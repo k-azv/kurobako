@@ -494,6 +494,91 @@ def set_prompt(automation: Automation, value: str) -> None:
     )
 
 
+def draft_prompt_text(draft: dict[str, Any]) -> str:
+    """拼接结构化草稿提示词中的文本 token；引用 token 由服务商驱动在提交时编译"""
+    return "".join(token.get("text", "") for token in draft.get("prompt") or [] if token.get("type") == "text")
+
+
+def draft_prompt_refs(draft: dict[str, Any]) -> list[dict[str, Any]]:
+    return [token for token in draft.get("prompt") or [] if token.get("type") == "ref"]
+
+
+def prompt_pills(automation: Automation) -> list[dict[str, Any]]:
+    return automation.eval(
+        "return [...document.querySelectorAll('[data-testid=prompt-ref-pill]')].map(el=>({"
+        "slotID:el.dataset.slotId||'',"
+        "label:(el.querySelector('span.truncate')?.textContent??el.textContent??'').trim(),"
+        "valid:el.dataset.valid==='true'}));"
+    )
+
+
+def prompt_mention_items(automation: Automation) -> list[dict[str, Any]]:
+    return automation.eval(
+        "return [...document.querySelectorAll('[data-testid=prompt-mention-item]')].map(el=>({"
+        "slotID:el.dataset.slotId||'',"
+        "text:(el.textContent??'').replace(/\\s+/g,' ').trim(),"
+        "active:el.dataset.active==='true'}));"
+    )
+
+
+def type_prompt_text(automation: Automation, value: str) -> None:
+    """在提示词编辑器当前光标处插入文本并触发 update，不移动既有选区"""
+    automation.eval(
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        f"ed.view.dispatch(ed.state.tr.insertText({json.dumps(value)}).scrollIntoView());return true;"
+    )
+
+
+def type_prompt_mention(automation: Automation, query: str = "") -> None:
+    """在提示词编辑器末尾键入 @ 查询并等待候选菜单"""
+    automation.eval(
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"
+        f"ed.commands.focus('end');ed.commands.insertContent({json.dumps('@' + query)});return true;"
+    )
+    wait_selector(automation, "[data-testid=prompt-mention-menu]", "prompt mention menu")
+
+
+def prompt_editor_key(automation: Automation, key: str) -> None:
+    automation.eval(
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed)throw new Error('prompt editor unavailable');"
+        f"ed.view.dom.dispatchEvent(new KeyboardEvent('keydown',{{key:{json.dumps(key)},code:{json.dumps(key)},bubbles:true,cancelable:true}}));return true;"
+    )
+
+
+def insert_prompt_ref(automation: Automation, query: str = "", *, item_index: int = 0) -> None:
+    """通过 @ 候选菜单追加一条行内引用，item_index 为候选序号"""
+    type_prompt_mention(automation, query)
+    for _ in range(item_index):
+        prompt_editor_key(automation, "ArrowDown")
+    prompt_editor_key(automation, "Enter")
+    wait_selector(automation, "[data-testid=prompt-mention-menu]", "prompt mention menu close", absent=True)
+
+
+def caret_after_last_prompt_ref(automation: Automation) -> None:
+    automation.eval(
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed)throw new Error('prompt editor unavailable');"
+        "let pos=null;ed.state.doc.descendants((n,p)=>{if(n.type.name==='promptRef')pos=p+n.nodeSize;});"
+        "if(pos===null)throw new Error('prompt ref missing');ed.commands.setTextSelection(pos);ed.commands.focus();return true;"
+    )
+
+
+def rename_node(automation: Automation, node_id: str, name: str) -> None:
+    automation.eval(
+        f"const l=document.querySelector('[data-testid=node-name-label-floating-{node_id}]');if(!l)throw new Error('missing node name label');"
+        "const r=l.getBoundingClientRect();l.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,cancelable:true,view:window,detail:2,"
+        "clientX:r.left+r.width/2,clientY:r.top+r.height/2}));return true;"
+    )
+    selector = f"[data-testid=node-name-input-floating-{node_id}]"
+    wait_selector(automation, selector, "node name input")
+    automation.eval(
+        f"const i=document.querySelector({json.dumps(selector)});i.focus();"
+        f"Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(i,{json.dumps(name)});"
+        f"i.dispatchEvent(new InputEvent('input',{{bubbles:true,inputType:'insertText',data:{json.dumps(name)}}}));"
+        "i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,bubbles:true,cancelable:true}));return true;"
+    )
+    wait_for(automation, f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})).name==={json.dumps(name)};", f"node renamed {name}")
+
+
 def append_prompt(automation: Automation, value: str) -> None:
     automation.eval(
         "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;if(!ed||!ed.isEditable)throw new Error('prompt editor unavailable');"

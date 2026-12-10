@@ -64,7 +64,7 @@ const fullAdm = (
 });
 
 function installMygo(
-  call: (method: string) => Promise<unknown>,
+  call: (method: string, ...args: unknown[]) => Promise<unknown>,
   onResource?: (listener: (change: { resource: string }) => void) => void,
 ) {
   const globals = globalThis as Record<string, unknown>;
@@ -97,12 +97,16 @@ async function mountPicker({
   admission?: DraftReferenceAdmission;
   currentNodeID?: string;
   referencedNodeIDs?: string[];
-  callOverride?: (method: string) => Promise<unknown>;
+  callOverride?: (method: string, ...args: unknown[]) => Promise<unknown>;
 } = {}) {
   let canvasNodes = [...nodes];
   let resourceListener: ((change: { resource: string }) => void) | undefined;
-  const defaultCall = async (method: string) => {
+  const defaultCall = async (method: string, ...args: unknown[]) => {
     if (method === "Projects.GetCanvas") return { nodes: canvasNodes };
+    if (method === "Nodes.GetNode") {
+      const id = String(args[0] ?? "");
+      return canvasNodes.find((entry) => entry.node.id === id)?.node ?? null;
+    }
     if (method === "Assets.ListProjectAssets") return projectAssets;
     if (method === "Library.ListMediaItems") return libraryItems;
     if (method === "MediaFiles.ChooseMedia") return "";

@@ -24,7 +24,7 @@
 
 ## 已保存提示词
 
-`SavePromptFromAsset` 在 `Store.WithWrite` 内强制校验节点内容（fail-closed）：未通过 `AttachNodeContent` 挂载 `NodeContentChecker` 或 `source_node_id` 去除首尾空白后为空时直接返回错误，随后调用 `VerifyCurrentNodeContent` 确认 `source_asset_id` 仍为来源节点当前的 `Node Content`，再读取来源素材与 `asset.GetAssetMetadata`，无 metadata 时返回 `ErrNoAssetMetadata`。`params_json` 必须是可解码为 `map[string]string` 的 JSON 对象；选中槽位按 `asset.AssetMetadataInput.SlotIndex` 去重，只接受 `Kind='image'` 且未标记 `Removed` 的直接参考图片，并再次确认输入素材与 `blob_id` 仍存在；失效槽位、缺失的素材或 Blob，以及 Blob 不匹配返回 `ErrAttachmentRemoved`；查询失败原样返回。提示词与附件在同一事务写入，附件 `slot_index` 按选中顺序从 `0` 连续分配
+`SavePromptFromAsset` 在 `Store.WithWrite` 内强制校验节点内容（fail-closed）：未通过 `AttachNodeContent` 挂载 `NodeContentChecker` 或 `source_node_id` 去除首尾空白后为空时直接返回错误，随后调用 `VerifyCurrentNodeContent` 确认 `source_asset_id` 仍为来源节点当前的 `Node Content`，再读取来源素材与 `asset.GetAssetMetadata`，无 metadata 时返回 `ErrNoAssetMetadata`。`params_json` 必须是可解码为 `map[string]string` 的 JSON 对象；选中槽位按 `asset.AssetMetadataInput.SlotIndex` 去重，只接受 `Kind='image'` 且未标记 `Removed` 的直接参考图片，并再次确认输入素材与 `blob_id` 仍存在；失效槽位、缺失的素材或 Blob，以及 Blob 不匹配返回 `ErrAttachmentRemoved`；查询失败原样返回。提示词与附件在同一事务写入，附件 `slot_index` 按选中顺序从 `0` 连续分配；提示词以 `[]asset.ArchivedPromptToken` 保存，按选中附件建立 `archived_slot_index → saved_slot_index` 映射改写引用，未勾选保存的附件或当前不支持保存为附件的引用改写为 `slot_index = -1` 的 detached token 并保留 `fallback_label`
 
 `GetSavedPrompt` 返回提示词及其水合后的附件。`GetAuthorizedSavedPrompt` 供 Go 后端取用链路按目标项目授权读取提示词，先复用 `GetSavedPrompt` 的服务可用性检查、提示词与附件查询及水合顺序，再执行与媒体条目相同的共享作用域规则，跨项目访问项目级提示词返回 `ErrScopeMismatch`。`RenameSavedPrompt` 与 `MoveSavedPrompt` 校验名称与目标目录归属。`DeleteSavedPrompt` 先在 `Store.WithWrite` 内收集附件 `blob_id`，删除提示词并依赖外键级联删除附件；提交后发布 `deleted`，再调用 `asset.ReclaimUnreferencedBlobs` 回收归零 `Blob`，并向上返回回收错误。回收的权威契约见 [asset Blob 回收](../asset/README.md#blob-回收)
 

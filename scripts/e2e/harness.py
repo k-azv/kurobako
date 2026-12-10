@@ -107,6 +107,15 @@ class SuiteContext:
     def capture_scene(self, automation: Automation, name: str, *, window: int | None = None) -> Path | None:
         return capture_scene(automation, name, window=window, artifacts_dir=self.scene_dir or self.artifacts_dir)
 
+    def capture_visual(self, automation: Automation, name: str, *, window: int | None = None) -> Path | None:
+        """按 KUROBAKO_E2E_SCREENSHOT_DIR 输出独立视觉盲审截图，未设置时零开销跳过"""
+        target = os.environ.get("KUROBAKO_E2E_SCREENSHOT_DIR")
+        if not target:
+            return None
+        path = capture_window(automation, Path(target) / name, window=window)
+        print(f"visual: {path.resolve()}")
+        return path
+
     def capture_screenshot(self, automation: Automation, name: str | None = None, *, window: int | None = None) -> Path | None:
         if name is not None:
             return capture_window(automation, self.artifacts_dir / name, window=window) if self.artifacts_dir else None

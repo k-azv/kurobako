@@ -16,6 +16,7 @@ import {
   type CanvasNode,
   type DraftReferenceAdmission,
   type MediaPreview,
+  type Node,
 } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
@@ -50,12 +51,14 @@ function summarizeTextExcerpt(value: string | undefined): string {
 export function canvasNodeReferenceChoices(
   nodes: readonly CanvasNode[],
   currentNodeID?: string,
+  textBodies?: readonly Node[],
 ): ReferenceAssetChoice[] {
+  const textBodyByID = new Map((textBodies ?? []).map((node) => [node.id, node.text_body]));
   const choices: ReferenceAssetChoice[] = [];
   for (const { node } of nodes) {
     if (currentNodeID && node.id === currentNodeID) continue;
     if (node.type === "text") {
-      const trimmedBody = node.text_body?.trim() ?? "";
+      const trimmedBody = (textBodyByID.get(node.id) ?? node.text_body ?? "").trim();
       if (!trimmedBody) continue;
       const nodeName = node.name?.trim() ?? "";
       choices.push({
@@ -242,9 +245,15 @@ function ReferencePickerPanelContent({
   const canvasQuery = useQuery({
     queryKey: [...queryKeys.projects.all, "canvas", projectID] as const,
     queryFn: () =>
-      fetchWithTopicFreshness("tasks", async () =>
-        canvasNodeReferenceChoices((await api.projects.getCanvas(projectID)).nodes),
-      ),
+      fetchWithTopicFreshness("tasks", async () => {
+        const canvasNodes = (await api.projects.getCanvas(projectID)).nodes;
+        // 画布轻量模型不含正文，仅对已持有内容的文本节点按需读取详情以排除空文本候选
+        const textIDs = canvasNodes
+          .filter(({ node }) => node.type === "text" && node.current_asset_id)
+          .map(({ node }) => node.id);
+        const textBodies = await Promise.all(textIDs.map((id) => api.nodes.getNode(id)));
+        return canvasNodeReferenceChoices(canvasNodes, undefined, textBodies);
+      }),
     enabled: open,
   });
   const projectAssetsQuery = useQuery({

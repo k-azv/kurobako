@@ -203,10 +203,10 @@ export function buildPromptReferences(
     if ((detailCounts.get(baseKey) ?? 0) > 1) {
       const roleKey = `${baseKey}\u0000${item.fixedRole ? item.roleLabel : ""}`;
       if (item.fixedRole && (roleDetailCounts.get(roleKey) ?? 0) === 1) {
-        parts.push(item.roleLabel);
+        parts.unshift(item.roleLabel);
       } else {
-        if (item.fixedRole) parts.push(item.roleLabel);
-        parts.push(item.positionLabel);
+        if (item.fixedRole) parts.unshift(item.roleLabel);
+        parts.unshift(item.positionLabel);
       }
     }
     return { ...item, disambiguationDetail: parts.join(" · ") };

@@ -1,6 +1,6 @@
 # 核心业务不变量抽检参考清单
 
-本文件沉淀了仓库三层测试（Go、TypeScript/Bun、Linux 无头桌面 E2E）对应的 19 项核心业务不变量，作为代码审查、重构回归与故障演练的抽检参考
+本文件沉淀了仓库三层测试（Go、TypeScript/Bun、Linux 无头桌面 E2E）对应的 24 项核心业务不变量，作为代码审查、重构回归与故障演练的抽检参考
 
 ## Go 后端与存储层（8 项）
 
@@ -14,6 +14,9 @@
 | Go#6 | 文本流原子性与空白拦截：文本流失败、空白输出或被终止后严禁覆写节点原正文或归档新版本 | [internal/generation/engine_text.go](../../internal/generation/engine_text.go) `runText` | `internal/generation`、`internal/node` (`TestTextRunRejectsWhitespaceAndEmptyOutcomeWithoutArchiving`、`TestTextStreamFailuresAndLocks`) |
 | Go#7 | 跨项目资源库授权隔离：`scope=project` 的媒体项、文本项与 `SavedPrompt` 仅允许所属 `project_id` 读取复用，跨项目访问必须返回 `ErrScopeMismatch` | [internal/library/service.go](../../internal/library/service.go) `authorizeScope` | `internal/library` (`TestAuthorizedSavedPromptReads`、`TestAuthorizedMediaItemReads`) |
 | Go#8 | 项目级联删除原子性：存在非终态生成任务的项目禁止删除；事务回滚时不得执行 post-commit Blob 回收 | [internal/project/cleanup.go](../../internal/project/cleanup.go) `(*Service).DeleteProject` | `internal/project` (`TestDeleteProjectPreconditionsAndGuards`)、根包 (`TestAssembledProjectDeletionLifecycle`) |
+| Go#9 | 参考槽位持久化身份与撤销恢复：槽位 `id` 在重排、角色与输入模式切换期间保持不变；断线与删节点快照携带原 `slot_id` 并在撤销时原样写回，普通重新连线分配新身份 | [internal/node/config.go](../../internal/node/config.go)、[references.go](../../internal/node/references.go)、[delete_snapshot.go](../../internal/node/delete_snapshot.go) | `internal/node` (`TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits`、`TestRemoveAndRestoreReferenceKeepsSlotIdentity`)、`internal/undo` (`TestUndoConfigRestoresSlotAndRevivesPromptRef`) |
+| Go#10 | 结构化提示词三次显式索引映射与失效拦截：提交冻结 `slot_id → archived_slot_index`，保存提示词建立 `archived → saved` 映射并将未保存引用置 `-1` detached，应用配置建立 `slot_index → 新槽位 id`；无法解析为有效出站输入的引用返回 `prompt_ref_invalid` 并阻断提交 | [internal/node/task.go](../../internal/node/task.go) `generationInputs`、[internal/library/prompts.go](../../internal/library/prompts.go) `rewriteSavedPromptTokens`、[internal/node/saved_prompt.go](../../internal/node/saved_prompt.go) | `internal/node` (`TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs`、`TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef`)、`internal/library` (`TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers`) |
+| Go#11 | AI 生成归档命名同源：完成事务内读取最新节点名称与分配版本号，并按真实媒体格式生成 `<清洗后节点名称>-V<版本号>.<扩展名>`；非法路径字符替换为 `-`，归档后改名不回改历史素材名 | [internal/node/naming.go](../../internal/node/naming.go) `archiveAssetStem`、[internal/node/task.go](../../internal/node/task.go) | `internal/node` (`TestSyncArchiveNamesMediaAssetAfterNodeAndVersion`、`TestSyncArchiveSanitizesNodeNameIntoValidStem`) |
 
 ## 前端状态与组件层（6 项）
 
@@ -25,6 +28,7 @@
 | TS#4 | 版本恢复选中一致性：重试应用版本配置前必须校验当前 `selected_version_id` 仍为目标版本，防止版本切换后将旧配置错写入当前配置 | [src/features/canvas/draftOverwritePreview.ts](../../src/features/canvas/draftOverwritePreview.ts) `retryVersionConfig` | [tests/canvasVersionCoordinator.test.ts](../../tests/canvasVersionCoordinator.test.ts) |
 | TS#5 | 工作区项目保存与外部同步防覆盖：工作区名称与视口保存失败时保留重试态并在退出前拦截，外部项目更新仅在无在途保存与无未落盘修改时应用 | [src/features/workspace/Workspace.tsx](../../src/features/workspace/Workspace.tsx) `useWorkspaceProjectSave` | [tests/workspaceDesktopSave.test.tsx](../../tests/workspaceDesktopSave.test.tsx) |
 | TS#6 | 查看器 `Escape` 分层关闭：打开元数据面板时首次按 `Escape` 先收起元数据面板，再次按 `Escape` 才关闭媒体查看器 | [src/features/media/MediaViewer.tsx](../../src/features/media/MediaViewer.tsx) `MediaViewer` | [tests/mediaViewer.test.tsx](../../tests/mediaViewer.test.tsx) |
+| TS#7 | 结构化提示词行内引用：`@` 候选按独立槽位插入原子标签并绑定 `slot_id`；源节点改名只刷新显示不产生下游脏写；删槽、断线、空源或模式不兼容时转红失效并阻断提交，撤销恢复原槽位后自动复活 | [src/features/configuration/PromptEditor.tsx](../../src/features/configuration/PromptEditor.tsx)、[promptReferences.ts](../../src/features/configuration/promptReferences.ts) `resolvePromptRefState` | [tests/promptMentionEditor.test.tsx](../../tests/promptMentionEditor.test.tsx)、[tests/promptMentionIntegration.test.tsx](../../tests/promptMentionIntegration.test.tsx)、[tests/promptRefDirtyBoundary.test.tsx](../../tests/promptRefDirtyBoundary.test.tsx) |
 
 ## 无头桌面 E2E 层（5 项）
 
@@ -35,3 +39,4 @@
 | E2E#3 | 媒体查看器舞台双层键盘焦点环：通过 Mutter `RemoteDesktop` 可信键盘事件聚焦后，亮暗媒体帧边缘像素对比度满足双层轮廓可见性；指针点击与文本键入不显示焦点环 | [src/styles/ui-primitives.css](../../src/styles/ui-primitives.css) `.media-viewer-stage:focus::after` 与 `src/lib/focusModality.ts` | `a11y_and_motion`（[a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py)） |
 | E2E#4 | 系统 `prefers-reduced-motion: reduce` 编辑器零位移即时卸载：GSettings 关闭动画后，双击文本节点打开/关闭编辑器无 `transform` 位移并即时完成卸载 | [src/features/canvas/TextEditor.tsx](../../src/features/canvas/TextEditor.tsx) `useReducedMotion` | `a11y_and_motion`（[a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py)） |
 | E2E#5 | 生产启动路径媒体驱动注册：`main.go` 装配路径必须真实调用 `RegisterMiniMaxMediaDrivers`，不依赖测试驱动覆盖即可完成生成闭环 | [main.go](../../main.go) | `generation_tasks`（[generation_tasks.py](../../scripts/e2e/suites/generation_tasks.py)） |
+| E2E#6 | 真实桌面结构化引用闭环：`@` 光标菜单插入行内标签、DOM `CompositionEvent` 与 `Backspace` 原子删除、真实指针拖拽重排不改写具名标签、断线红态拦截提交与撤销复活、重载保持结构化 token 与槽位 `id`；媒体配额已满时 `+` 仍打开四来源拾取器并经画布节点页签建立 `node_reference` 连线；查看器生成信息渲染归档引用标签 | [src/features/configuration/PromptEditor.tsx](../../src/features/configuration/PromptEditor.tsx)、[ReferencePickerPanel.tsx](../../src/features/configuration/ReferencePickerPanel.tsx) | `config_and_providers`（[config_and_providers.py](../../scripts/e2e/suites/config_and_providers.py)）、`versions_and_viewer`（[versions_and_viewer.py](../../scripts/e2e/suites/versions_and_viewer.py)） |

@@ -52,7 +52,7 @@ CGO_ENABLED=0 go test ./internal/project
 
 执行 `CanvasMigrations()` 后构造项目服务时接入 [node](../node/README.md) 模块。迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回项目视口与全部节点布局、类型、名称、自动命名标记、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.getNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选直接由该读模型提供：按返回顺序筛选非文本且具备 `current_asset_id` 的节点，直接消费 `type`、`current_asset_id`、名称与 `media`，无需逐节点读取素材
+`GetCanvas` 返回项目视口与全部节点布局、类型、名称、自动命名标记、固定状态、当前素材、媒体展示信息、草稿素材引用及节点引用，完整正文与草稿详情通过 `Nodes.GetNode` 按需读取。图片节点的 `media` 包含回环预览 URL、实际宽高与 `has_metadata`，界面据此按内容比例展示并提供生成信息入口。节点布局按 `z_index` 升序排列，同值时按 `rowid` 升序排列。画布节点参考候选消费该读模型：非文本且具备 `current_asset_id` 的媒体节点直接使用 `type`、`current_asset_id`、名称与 `media`，文本节点由前端按需调用 `Nodes.GetNode` 读取正文并仅保留非空候选，点选后经 `Nodes.AddPickerNodeReference` 建立节点引用
 
 `CreateCanvasNode` 创建节点与布局，初始布局尺寸为 `224×126`，并在写事务作用域内分配递增的 `z_index` 与当前类型的最小未占用默认名称，使新节点位于当前项目已有节点之上。`CreateCanvasNodeFromAsset` 绑定已有项目素材并原子分配名称、内容与布局。`UpdateNodePositions` 在拖动结束时批量保存位置与 `z_index`。事务提交后发布 `canvas-layout` 资源的 `updated` 通知，`id` 为项目 ID，`layout.node_ids` 为已更新的节点 ID。`GetCanvasPositions` 只读取该项目下指定节点的坐标与层级，忽略已删除或不属于该项目的节点
 
