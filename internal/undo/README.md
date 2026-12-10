@@ -17,7 +17,7 @@
 
 - **写锁内精确捕获与按提交顺序入栈**：配置与内容命令在 `node.Service` 同一 `Store.WithWrite` 写作用域内捕获提交前后的实际快照；同节点配置撤销项按提交 `revision` 顺序入栈，消除锁外预读与并发乱序
 - **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换命令记录写入后的状态（`ExpectedAssetID`、`ExpectedSelectedVersionID`、`ExpectedTextBody`），撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销经 `project.DeleteCreatedCanvasNode` 在删除事务写作用域内检测是否已有生成版本或成功生成任务，有成果时保留节点并返回跳过提示
-- **配置槽位三路逆向合入与字段隔离**：配置逆补丁使用 `ReferenceRestorePatch` 在写锁内对 `(before, after, current)` 执行三路合并，并仅对 `node_references` 做增量 `INSERT`/`DELETE`，绝不整表删除随后经画布新增的连线，也不会复活随后经画布删除的连线；提示词逆补丁携带 `ExpectedPrompt`，仅当当前提示词仍等于写入值时才恢复旧提示词；模型切换与节点类型切换完整记录并恢复或清理受影响的 `ParamStash` 条目
+- **配置槽位三路逆向合入与字段隔离**：配置逆补丁使用 `ReferenceRestorePatch` 在写锁内对 `(before, after, current)` 执行三路合并，并按参考槽位持久化 `id` 比较与保留身份，使同素材、同角色的独立槽位交换或单独变更也能精确逆转；仅对 `node_references` 做增量 `INSERT`/`DELETE`，绝不整表删除随后经画布新增的连线，也不会复活随后经画布删除的连线；断线与删除快照携带原 `slot_id`，撤销写回原身份，普通重新连线分配新身份；提示词逆补丁携带 `ExpectedPrompt`，仅当当前提示词仍等于写入值时才恢复旧提示词；模型切换与节点类型切换完整记录并恢复或清理受影响的 `ParamStash` 条目
 - **节点类型强绑定**：每条配置逆补丁绑定创建时的 `ExpectedNodeType`，且 `node` 写锁内无条件校验模型与当前节点类型兼容，阻止跨类型写回不兼容模型
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedDraftRevision` 在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 在单事务内原子回退版本指针与匹配的联动草稿，缺失旧独立素材时整笔回滚不半提交，并通过比较写入字段值支持连续版本切换的链式撤销
 - **统一空媒体节点首填语义**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 以及空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 均不压入替换撤销项，仅替换已有内容时登记 `nodeContentCommand`

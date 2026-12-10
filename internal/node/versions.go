@@ -412,7 +412,7 @@ func (service *Service) planApplyVersionConfig(
 			continue
 		}
 		independent = append(independent, ReferenceSlot{
-			Kind: "independent_asset", AssetID: assetRecord.ID, Role: input.Role,
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: input.Role,
 		})
 	}
 

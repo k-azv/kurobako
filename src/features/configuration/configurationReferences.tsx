@@ -48,11 +48,11 @@ import {
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./draftFormHelpers";
 import type {
-  DraftReferenceSlotTracker,
   KeyedReferenceSlot,
   PendingReferenceReorder,
   ReferenceSlotEditCommand,
 } from "./referenceSlotOrdering";
+import { planReferenceSlotEdit } from "./referenceSlotOrdering";
 import {
   overlayTransition,
   SORTABLE_TRANSITION,
@@ -251,7 +251,6 @@ export interface UseNodeReferenceActionsOptions {
   taskLockedRef: RefObject<boolean>;
   submittingValidationRef: RefObject<boolean>;
   serverDraftRef: RefObject<NodeDraft | undefined>;
-  slotTracker: DraftReferenceSlotTracker;
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
   applyServerDraft: (nextDraft: NodeDraft, allowPromptReset: boolean) => boolean;
@@ -304,7 +303,6 @@ export function useNodeReferenceActions({
   taskLockedRef,
   submittingValidationRef,
   serverDraftRef,
-  slotTracker,
   isTextReference,
   sourceTypes,
   applyServerDraft,
@@ -370,7 +368,9 @@ export function useNodeReferenceActions({
       const session = sessionID.current;
       const currentDraft = serverDraftRef.current;
       if (!isCurrentSession(session) || readOnlyRef.current || !currentDraft) return;
-      if (!slotTracker.canApply(currentDraft, command, isTextReference)) return;
+      if (!planReferenceSlotEdit(currentDraft, command, { isTextReference, sourceTypes: {} })) {
+        return;
+      }
       const isReorder = command.kind === "reorder";
       const chain = reorderChainRef.current;
       const seq = isReorder ? ++reorderSeqRef.current : null;
@@ -394,12 +394,12 @@ export function useNodeReferenceActions({
             if (isReorder && chain.aborted) {
               return undefined;
             }
-            const prepared = slotTracker.planEdit(latest, command, {
+            const request = planReferenceSlotEdit(latest, command, {
               isTextReference,
               sourceTypes,
             });
-            if (!prepared) return undefined;
-            const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
+            if (!request) return undefined;
+            const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, request);
             if (isReorder && chain.aborted) {
               return undefined;
             }
@@ -407,14 +407,10 @@ export function useNodeReferenceActions({
               expected_revision: latest.revision,
               references: plannedDraft.references,
             });
-            // 离屏或切节点后的写入仍须同步所捕获的旧 slotTracker，确保同一实体后续排队编辑键序一致
             if (!isCurrentSession(session)) {
-              slotTracker.sync(saved, prepared.nextEntries, saved);
-            } else if (
-              !serverDraftRef.current ||
-              saved.revision >= serverDraftRef.current.revision
-            ) {
-              slotTracker.sync(saved, prepared.nextEntries, saved);
+              return saved;
+            }
+            if (!serverDraftRef.current || saved.revision >= serverDraftRef.current.revision) {
               applyServerDraft(saved, false);
               clearMutationErrorState();
               if (seq !== null) {
@@ -460,7 +456,6 @@ export function useNodeReferenceActions({
       sessionID,
       setError,
       setPendingMutations,
-      slotTracker,
       sourceTypes,
     ],
   );

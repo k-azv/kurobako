@@ -74,7 +74,7 @@ describe("configuration reference pending uploads", () => {
     const plannedDraft = makeDraft({
       revision: 1,
       references: [
-        { kind: "independent_asset", source_node_id: "", asset_id: "pending-1", role: "reference" },
+        { id: "slot-pending-1", kind: "independent_asset", source_node_id: "", asset_id: "pending-1", role: "reference" },
       ],
     });
     const savedDraft = { ...plannedDraft, revision: 2, expected_revision: 2 };
@@ -195,7 +195,7 @@ describe("configuration reference pending uploads", () => {
     const plannedDraft = makeDraft({
       revision: 1,
       references: [
-        { kind: "independent_asset", source_node_id: "", asset_id: "pending-drop", role: "reference" },
+        { id: "slot-pending-drop", kind: "independent_asset", source_node_id: "", asset_id: "pending-drop", role: "reference" },
       ],
     });
     const savedDraft = { ...plannedDraft, revision: 2, expected_revision: 2 };

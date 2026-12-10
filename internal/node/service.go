@@ -116,7 +116,9 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 	if created.Draft == nil {
 		return statements, nil
 	}
-	configStatements, err := nodeConfigStatements(created.ID, configFromDraft(*created.Draft), max(1, created.Draft.Revision))
+	config := configFromDraft(*created.Draft)
+	config.References = ensureReferenceSlotIDs(config.References)
+	configStatements, err := nodeConfigStatements(created.ID, config, max(1, created.Draft.Revision))
 	if err != nil {
 		return nil, err
 	}

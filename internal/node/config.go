@@ -373,6 +373,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 			continue
 		}
 		slots = append(slots, ReferenceSlot{
+			ID:           newReferenceSlotID(),
 			Kind:         "node_reference",
 			SourceNodeID: reference.SourceNodeID,
 			AssetID:      reference.CurrentAssetID,
@@ -513,7 +514,7 @@ func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id stri
 			return err
 		}
 		config := configFromDraft(draft)
-		config.References = sanitizeReferenceSlots(config.References)
+		config.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(config.References))
 		preparedRecord := Node{
 			ID:             id,
 			ProjectID:      projectID,
@@ -587,7 +588,9 @@ func (service *Service) SetDraftAssetWithTransition(ctx context.Context, id, slo
 			}
 			references = append(references, existing)
 		}
-		references = append(references, ReferenceSlot{Kind: "independent_asset", AssetID: aid, Role: slotRole(slot)})
+		references = append(references, ReferenceSlot{
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: aid, Role: slotRole(slot),
+		})
 		config.References = references
 		statements, operationErr := nodeConfigStatements(id, config, revision+1)
 		if operationErr != nil {

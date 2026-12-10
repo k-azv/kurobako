@@ -1,12 +1,8 @@
 import { arrayMove } from "@dnd-kit/sortable";
 import type { NodeDraft, PlanNodeDraftEditRequest, ReferenceSlot } from "@/api/client";
 
-interface ReferenceSlotKeyEntry {
+export interface KeyedReferenceSlot {
   id: string;
-  identity: string;
-}
-
-export interface KeyedReferenceSlot extends ReferenceSlotKeyEntry {
   slot: ReferenceSlot;
   index: number;
 }
@@ -23,12 +19,7 @@ export interface PendingReferenceReorder {
   toID: string;
 }
 
-interface PlannedReferenceSlotEdit {
-  request: PlanNodeDraftEditRequest;
-  nextEntries: ReferenceSlotKeyEntry[];
-}
-
-interface ReferenceSlotPlanContext {
+export interface ReferenceSlotPlanContext {
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
 }
@@ -45,19 +36,8 @@ interface OptimisticReorderOptions {
   orderedImageMode: boolean;
 }
 
-export interface DraftReferenceSlotTracker {
-  resolve: (references: ReferenceSlot[]) => KeyedReferenceSlot[];
-  canApply: (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    isTextReference: (slot: ReferenceSlot) => boolean,
-  ) => boolean;
-  planEdit: (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    context: ReferenceSlotPlanContext,
-  ) => PlannedReferenceSlotEdit | undefined;
-  sync: (applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft) => void;
+export function keyReferenceSlots(references: ReferenceSlot[]): KeyedReferenceSlot[] {
+  return references.map((slot, index) => ({ id: slot.id, slot, index }));
 }
 
 function reorderMediaEntries(
@@ -90,195 +70,70 @@ function reorderMediaEntries(
   };
 }
 
-export function createDraftReferenceSlotTracker(): DraftReferenceSlotTracker {
-  let next = 0;
-  let entries: ReferenceSlotKeyEntry[] = [];
-  // 仅由 planEdit 写入当前规划键表，并在 sync 提交后清空，不随推演在途的普通 resolve() 被清除
-  let reserved: ReferenceSlotKeyEntry[] = [];
-  const bySlot = new WeakMap<ReferenceSlot, string>();
-
-  const computeKeys = (
-    references: ReferenceSlot[],
-    commit: boolean,
-    recordAsReserved = false,
-  ): KeyedReferenceSlot[] => {
-    const claimed = new Set<string>();
-    const directIDs = references.map((slot) => {
-      const existing = bySlot.get(slot);
-      if (existing) claimed.add(existing);
-      return existing;
-    });
-    const queued = new Set<string>(claimed);
-    const preferReserved = reserved.length > 0 && entriesMatchReferences(references, reserved);
-    const primaryPending = collectUnclaimedKeys(preferReserved ? reserved : entries, queued);
-    const fallbackPending = collectUnclaimedKeys(preferReserved ? entries : reserved, queued);
-    const resolved = references.map((slot, index) => {
-      const identity = referenceSlotIdentity(slot);
-      const matched =
-        directIDs[index] ??
-        primaryPending.get(identity)?.shift() ??
-        fallbackPending.get(identity)?.shift();
-      const id = matched ?? (commit ? `reference-slot-${++next}` : "");
-      if (commit) {
-        bySlot.set(slot, id);
-      }
-      return { id, identity, slot, index };
-    });
-    if (commit) {
-      const committed = stripSlotEntries(resolved);
-      entries = committed;
-      if (recordAsReserved) {
-        reserved = committed;
-      }
-    }
-    return resolved;
-  };
-
-  const buildEdit = (
-    base: NodeDraft,
-    baseEntries: ReadonlyArray<KeyedReferenceSlot>,
-    command: ReferenceSlotEditCommand,
-    context: ReferenceSlotPlanContext,
-  ): PlannedReferenceSlotEdit | undefined => {
-    switch (command.kind) {
-      case "set_role": {
-        if (!command.id) return undefined;
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
-        if (baseIndex < 0) return undefined;
-        return {
-          nextEntries: stripSlotEntries(baseEntries),
-          request: {
-            operation: "set_reference_role",
-            draft: base,
-            source_types: context.sourceTypes,
-            slot_index: baseIndex,
-            role: command.role,
-          },
-        };
-      }
-      case "remove_slot":
-        if (!command.id) return undefined;
-        return buildRemoveSlotEdit(
-          base,
-          baseEntries,
-          baseEntries.findIndex((entry) => entry.id === command.id),
-          context.sourceTypes,
-        );
-      case "remove_text":
-        return buildRemoveSlotEdit(
-          base,
-          baseEntries,
-          baseEntries.findIndex(({ slot }) => isMatchingTextReference(slot, command.sourceNodeID)),
-          context.sourceTypes,
-        );
-      case "reorder": {
-        const reordered = reorderMediaEntries(
-          baseEntries,
-          command.fromID,
-          command.toID,
-          context.isTextReference,
-        );
-        if (!reordered) return undefined;
-        return {
-          nextEntries: stripSlotEntries(reordered.reordered),
-          request: {
-            operation: "reorder_references",
-            draft: base,
-            source_types: context.sourceTypes,
-            from_slot_index: reordered.fromSlotIndex,
-            to_slot_index: reordered.toSlotIndex,
-          },
-        };
-      }
-    }
-  };
-
-  const canApply = (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    isTextReference: (slot: ReferenceSlot) => boolean,
-  ): boolean =>
-    buildEdit(base, computeKeys(base.references, false), command, {
-      isTextReference,
-      sourceTypes: {},
-    }) !== undefined;
-
-  return {
-    resolve: (references) => computeKeys(references, true),
-    canApply,
-    planEdit: (base, command, context) => {
-      if (!canApply(base, command, context.isTextReference)) {
-        return undefined;
-      }
-      return buildEdit(base, computeKeys(base.references, true, true), command, context);
-    },
-    sync: (applied, nextEntries, live) => {
-      if (!entriesMatchReferences(applied.references, nextEntries)) return;
-      entries = nextEntries.map((entry) => ({ ...entry }));
-      reserved = [];
-      const bind = (references: ReferenceSlot[]): void => {
-        if (!entriesMatchReferences(references, nextEntries)) return;
-        references.forEach((reference, index) => {
-          bySlot.set(reference, nextEntries[index]!.id);
-        });
-      };
-      bind(applied.references);
-      if (live) bind(live.references);
-    },
-  };
-}
-
-function collectUnclaimedKeys(
-  source: ReadonlyArray<ReferenceSlotKeyEntry>,
-  excludedIDs: Set<string>,
-): Map<string, string[]> {
-  const byIdentity = new Map<string, string[]>();
-  for (const entry of source) {
-    if (excludedIDs.has(entry.id)) continue;
-    excludedIDs.add(entry.id);
-    const ids = byIdentity.get(entry.identity) ?? [];
-    ids.push(entry.id);
-    byIdentity.set(entry.identity, ids);
-  }
-  return byIdentity;
-}
-
 function isMatchingTextReference(slot: ReferenceSlot, sourceNodeID: string): boolean {
   return slot.kind === "node_reference" && slot.source_node_id === sourceNodeID;
 }
 
-function buildRemoveSlotEdit(
+// 槽位身份由后端持久化 id 权威提供，规划时按 id 直接定位当前索引
+export function planReferenceSlotEdit(
   base: NodeDraft,
-  baseEntries: ReadonlyArray<KeyedReferenceSlot>,
-  baseIndex: number,
-  sourceTypes: Record<string, string>,
-): PlannedReferenceSlotEdit | undefined {
-  if (baseIndex < 0) return undefined;
-  return {
-    nextEntries: stripSlotEntries(baseEntries.filter((_entry, index) => index !== baseIndex)),
-    request: {
-      operation: "remove_reference",
-      draft: base,
-      source_types: sourceTypes,
-      slot_index: baseIndex,
-    },
-  };
-}
-
-function entriesMatchReferences(
-  references: ReadonlyArray<ReferenceSlot>,
-  entries: ReadonlyArray<ReferenceSlotKeyEntry>,
-): boolean {
-  return (
-    references.length === entries.length &&
-    references.every(
-      (reference, index) => referenceSlotIdentity(reference) === entries[index]!.identity,
-    )
-  );
-}
-
-function stripSlotEntries(entries: ReadonlyArray<ReferenceSlotKeyEntry>): ReferenceSlotKeyEntry[] {
-  return entries.map(({ id, identity }) => ({ id, identity }));
+  command: ReferenceSlotEditCommand,
+  context: ReferenceSlotPlanContext,
+): PlanNodeDraftEditRequest | undefined {
+  const entries = keyReferenceSlots(base.references);
+  switch (command.kind) {
+    case "set_role": {
+      if (!command.id) return undefined;
+      const slotIndex = entries.findIndex((entry) => entry.id === command.id);
+      if (slotIndex < 0) return undefined;
+      return {
+        operation: "set_reference_role",
+        draft: base,
+        source_types: context.sourceTypes,
+        slot_index: slotIndex,
+        role: command.role,
+      };
+    }
+    case "remove_slot": {
+      if (!command.id) return undefined;
+      const slotIndex = entries.findIndex((entry) => entry.id === command.id);
+      if (slotIndex < 0) return undefined;
+      return {
+        operation: "remove_reference",
+        draft: base,
+        source_types: context.sourceTypes,
+        slot_index: slotIndex,
+      };
+    }
+    case "remove_text": {
+      const slotIndex = entries.findIndex(({ slot }) =>
+        isMatchingTextReference(slot, command.sourceNodeID),
+      );
+      if (slotIndex < 0) return undefined;
+      return {
+        operation: "remove_reference",
+        draft: base,
+        source_types: context.sourceTypes,
+        slot_index: slotIndex,
+      };
+    }
+    case "reorder": {
+      const reordered = reorderMediaEntries(
+        entries,
+        command.fromID,
+        command.toID,
+        context.isTextReference,
+      );
+      if (!reordered) return undefined;
+      return {
+        operation: "reorder_references",
+        draft: base,
+        source_types: context.sourceTypes,
+        from_slot_index: reordered.fromSlotIndex,
+        to_slot_index: reordered.toSlotIndex,
+      };
+    }
+  }
 }
 
 function partitionKeyedSlots(
@@ -303,13 +158,6 @@ function partitionKeyedSlots(
     }
   }
   return { keyedDraftReferences: keyed, textSlots, mediaSlots, imageSlots };
-}
-
-function referenceSlotIdentity(slot: ReferenceSlot): string {
-  if (slot.kind === "node_reference") {
-    return JSON.stringify([slot.kind, slot.source_node_id]);
-  }
-  return JSON.stringify([slot.kind, slot.asset_id]);
 }
 
 export function applyOptimisticReorders(
@@ -359,7 +207,6 @@ export function applyOptimisticReorders(
 
 export function projectReferenceSlots(
   serverReferences: ReferenceSlot[],
-  slotTracker: DraftReferenceSlotTracker,
   pendingReorders: ReadonlyArray<PendingReferenceReorder>,
   options: OptimisticReorderOptions,
 ): {
@@ -369,7 +216,7 @@ export function projectReferenceSlots(
   mediaSlots: KeyedReferenceSlot[];
   imageSlots: KeyedReferenceSlot[];
 } {
-  const serverKeyedReferences = slotTracker.resolve(serverReferences);
+  const serverKeyedReferences = keyReferenceSlots(serverReferences);
   const authoritative = partitionKeyedSlots(
     serverKeyedReferences,
     options.isTextReference,

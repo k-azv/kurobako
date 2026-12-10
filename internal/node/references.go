@@ -169,6 +169,7 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 		if !found {
 			role := service.referenceRole(ctx, target.Type, config, source.Type)
 			config.References = append(config.References, ReferenceSlot{
+				ID:           newReferenceSlotID(),
 				Kind:         "node_reference",
 				SourceNodeID: sourceID,
 				Role:         role,
@@ -359,6 +360,7 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 		appendWire := func(sourceID string) {
 			config.References = merged
 			merged = append(merged, ReferenceSlot{
+				ID:           newReferenceSlotID(),
 				Kind:         "node_reference",
 				SourceNodeID: sourceID,
 				Role:         service.referenceRole(ctx, target.sourceType, config, sourceTypes[sourceID]),
@@ -509,6 +511,7 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 		}}
 		role := "reference"
 		slotIndex := -1
+		slotID := ""
 		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 		if err != nil {
 			return err
@@ -521,6 +524,7 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 						role = slot.Role
 					}
 					slotIndex = idx
+					slotID = slot.ID
 					continue
 				}
 				filtered = append(filtered, slot)
@@ -542,6 +546,7 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 			TargetNodeID: targetID,
 			Role:         role,
 			SlotIndex:    slotIndex,
+			SlotID:       slotID,
 		}
 		removed = true
 		return nil

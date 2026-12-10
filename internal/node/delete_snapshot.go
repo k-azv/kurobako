@@ -15,6 +15,7 @@ type DeletedReferenceSnapshot struct {
 	TargetNodeID string `json:"target_node_id"`
 	Role         string `json:"role"`
 	SlotIndex    int    `json:"slot_index"`
+	SlotID       string `json:"slot_id,omitempty"`
 }
 
 type DeletedNodeSnapshot struct {
@@ -167,6 +168,7 @@ func (service *Service) DeleteSelectionStatements(ctx context.Context, nodeIDs [
 				}
 				reference.Role = slot.Role
 				reference.SlotIndex = slotIndex
+				reference.SlotID = slot.ID
 				break
 			}
 		}

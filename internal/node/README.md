@@ -42,13 +42,13 @@
 
 图片等媒体素材设置为节点内容后，`GetNode` 与 `ListProjectNodeSummaries` 的 `media` 字段携带 `name`、`mime_type`、`media_url`、`size_bytes`、`width`、`height`、`duration_ms` 和 `fps`。节点模块先查询自身节点表与节点引用表，收集非空 `asset_id` 后调用 [asset](../asset/README.md) 的 `GetMediaPreviews` 批量组装展示信息，不读取媒体字节，也不在 SQL 中连接素材表
 
-删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteSelectionStatements` 位于 [delete_snapshot.go](delete_snapshot.go)，在删除前通过 generation 的未终结任务谓词校验整批节点，在同一写作用域内捕获每个待删节点的身份、草稿、独立素材槽位、当前素材、选用版本、下一版本号与全部版本行，并记录源端或目标端被删的 `node_references` 边以及调用方选中的额外边。记录边时从目标 `node_config` 读取原始角色与槽位序号；删除批次同时删除这些边，从存活下游节点移除对应 `node_reference` 槽位并递增 `revision`，再通过 generation SQL builder 删除节点版本记录和节点。返回的 `DeleteNodesResult` 携带节点与连线快照、受影响节点 ID 和待执行语句
+删除节点解除草稿与画布布局引用，底层素材继续保留。`DeleteSelectionStatements` 位于 [delete_snapshot.go](delete_snapshot.go)，在删除前通过 generation 的未终结任务谓词校验整批节点，在同一写作用域内捕获每个待删节点的身份、草稿、独立素材槽位、当前素材、选用版本、下一版本号与全部版本行，并记录源端或目标端被删的 `node_references` 边以及调用方选中的额外边。记录边时从目标 `node_config` 读取原始角色、槽位序号与槽位 `id`；删除批次同时删除这些边，从存活下游节点移除对应 `node_reference` 槽位并递增 `revision`，再通过 generation SQL builder 删除节点版本记录和节点。返回的 `DeleteNodesResult` 携带节点与连线快照、受影响节点 ID 和待执行语句
 
 `DeleteNode` 在 `store.WithWrite` 内直接调用 `DeleteSelectionStatements(ctx, []string{id}, nil)`，把 `DeleteNodesResult.Statements` 交给同一事务提交。提交成功后先发布 `platform.NodeResource` 中该节点的 `deleted`，再按 `AffectedNodeIDs` 发布受影响下游的 `updated`
 
 `RestoreNodesStatements` 位于 [restore.go](restore.go)，拒绝重复 ID、跨项目节点和数据库中已存在的 ID。它按节点类型通过 [asset](../asset/README.md) 的 `GetAssetSummaries` 核查当前素材与版本产出，过滤已删除的独立素材槽位并累计 `SkippedAssetCount`、`SkippedVersionCount`。文本节点、从未持有媒体的空媒体节点、仍有存活媒体或存活独立素材的媒体节点可恢复；曾持有媒体但当前素材、全部版本产出与独立素材都已删除的媒体节点，仅在草稿保留非空提示词、参数暂存、相对默认参数的自定义配置，或存在指向存活/可恢复源节点的入边时恢复，否则计入 `SkippedNodeCount`。整批无一节点可恢复时返回 `ErrRestoreMediaDeleted`
 
-恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 委托 [restore.go](restore.go) 中的同一恢复流程
+恢复语句按外键依赖排序：先插入节点且 `selected_version_id` 暂为空、当前素材仅在其存活时写入、`next_version_number` 保持原值；再通过 generation 的 `RestoreVersionStatements` 恢复存活版本，仅当原选用版本已恢复且其产出仍是恢复后的当前素材时回填 `selected_version_id`；随后恢复两端均存活的连线，写入过滤后的草稿与 `node_drafts`，最后为接收恢复入边的既有下游节点补入缺失槽位并递增 `revision`。补入既有下游草稿的缺失连线按捕获的 `SlotIndex` 升序插回原槽位，超出当前长度时追加，并写回快照中的 `SlotID`，仅快照未携带 `slot_id` 时分配新身份。现有下游节点的新编辑与槽位角色保持不变。`RestoreNode` 委托 [restore.go](restore.go) 中的同一恢复流程
 
 验证：`go test ./internal/node`
 
@@ -64,7 +64,7 @@
 
 ## 节点引用
 
-`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和生成面板文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
+`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。新槽位与通过草稿推演新增的槽位都分配新的持久化 `id`；`RemoveNodeReference` 的断线快照记录被移除槽位的 `role`、`SlotIndex` 与 `SlotID`，撤销经 `RestoreNodeReference` 原样写回该 `id`，普通重新连线则分配新 `id`。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和生成面板文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
 
 `AddNodeReferencesCaptured(ctx, sourceIDs, targetNodeID)` 与 `AddNodeReferences` 在单次写锁与单次 SQLite 事务内批量建立引用，按调用方传入顺序去重，校验目标与全部源节点存在且同项目；缺失源或跨项目源混入有效源时整批回滚，自环与数据库中已存在的 `(source_node_id, target_node_id)` 边被跳过。写入时把已有实时边（含缺少草稿槽位的边）与已有草稿槽位按源 ID 去重合并，再按调用顺序追加新 `node_reference` 槽位，基于写入后的完整引用源类型映射分配角色并执行专职图片角色规范化，`revision` 只递增一次并发布单次目标节点通知；净增为空时不写库、不递增 `revision` 且不发布通知，调用方通过 captured 返回值取得本次实际新增的源节点。`RemoveNodeReferences(ctx, sourceIDs, targetNodeID)` 在同一写锁与事务内删除指定源节点的边与目标草稿槽位、重规范剩余图片角色并单次递增 `revision`；指定边均不存在时不写库、不递增 `revision` 且不发布通知。批量接口与单边接口一致，不受未终结生成任务锁限制
 
@@ -110,7 +110,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 ## 生成配置草稿
 
-`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [config.go](config.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors`、`warnings` 与 `submit_errors` 是读取视图（均不写入 `node_config`）。`errors` 与 `warnings` 来自草稿级校验，`submit_errors` 来自提交级校验且包含必填提示词与角色检查，为空时省略；读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
+`GetNodeDraft`、`SaveNodeDraft` 与 `SetDraftAsset` 位于 [config.go](config.go)，管理服务商、模型、输入模式、提示词、参数、按 `(provider_id, model_id)` 隔离的 `param_stash`、修订号和有序参考槽位。每个参考槽位以 `id` 持久化唯一身份，在重排、角色变更与输入模式或模型切换期间保持不变；同一素材挂载为多个独立槽位时各自拥有独立 `id`，缺失身份的外部写入在提交时补齐。`param_stash` 外层键由 `ParamStashKey` 生成，格式为 `provider_id + "|" + model_id`。持久化 JSON 只保存这些配置事实；`revision`、`expected_revision`、服务商与模型可用性、`ordered_image_mode`、`reference_admission`、`errors`、`warnings` 与 `submit_errors` 是读取视图（均不写入 `node_config`）。`errors` 与 `warnings` 来自草稿级校验，`submit_errors` 来自提交级校验且包含必填提示词与角色检查，为空时省略；读取时 `expected_revision` 与 `revision` 相等，`SaveNodeDraft` 再把 `expected_revision` 作为并发乐观锁前置条件。`node_config` 尚无记录时返回 `revision = 0`，并选用当前节点类型的首个可用服务商与模型及默认参数；没有可用服务商时服务商与模型为空且 `provider_available` 为假
 
 `NodeDraft.ReferenceAdmission` 是只读准入摘要，`Ready` 表示当前模型与输入模式已解析，`Kinds` 为 `image`、`video`、`audio` 各媒体类型的 `Accepted`、`Used`、`HasLimit`/`Limit`、`RoleAvailable` 与 `DefaultRole`；`HasLimit` 精确区分缺省不限与显式 `0` 上限，角色可用性按排序后的角色检查支持类型、规则上限与双向互斥。`GetNodeDraft`、`SaveNodeDraft`、`AddDraftLibraryReference`、`ApplySavedPrompt` 与 `PlanNodeDraftEdit`（含 `refresh_view`）均同步刷新该视图，字段本身不写入 `node_config`
 

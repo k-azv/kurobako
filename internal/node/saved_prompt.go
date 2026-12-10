@@ -92,7 +92,7 @@ func (service *Service) prepareSavedPromptAttachments(
 			AssetID: assetRecord.ID,
 		})
 		plan.references = append(plan.references, ReferenceSlot{
-			Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
 		})
 	}
 	return plan, nil
@@ -270,7 +270,7 @@ func preservedNodeReferenceSlots(record Node, configured []ReferenceSlot) []Refe
 			role = "reference"
 		}
 		preserved = append(preserved, ReferenceSlot{
-			Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
+			ID: slot.ID, Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
 			AssetID: reference.CurrentAssetID, Role: role,
 		})
 	}
@@ -280,9 +280,9 @@ func preservedNodeReferenceSlots(record Node, configured []ReferenceSlot) []Refe
 		}
 		seen[reference.SourceNodeID] = true
 		preserved = append(preserved, ReferenceSlot{
-			Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
+			ID: newReferenceSlotID(), Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
 			AssetID: reference.CurrentAssetID, Role: "reference",
 		})
 	}
-	return preserved
+	return ensureReferenceSlotIDs(preserved)
 }

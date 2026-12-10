@@ -285,12 +285,16 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if role == "" {
 					role = "reference"
 				}
+				slotID := reference.SlotID
+				if slotID == "" {
+					slotID = newReferenceSlotID()
+				}
 				filtered = append(filtered, ReferenceSlot{
-					Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
+					ID: slotID, Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
 				})
 				presentSources[reference.SourceNodeID] = true
 			}
-			candidate.config.References = filtered
+			candidate.config.References = ensureReferenceSlotIDs(filtered)
 		}
 
 		nodeStatements := make([]sqlite.Statement, 0, len(candidates)*4)
@@ -455,10 +459,14 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if slotIndex > len(config.References) {
 					slotIndex = len(config.References)
 				}
+				slotID := reference.SlotID
+				if slotID == "" {
+					slotID = newReferenceSlotID()
+				}
 				config.References = append(config.References, ReferenceSlot{})
 				copy(config.References[slotIndex+1:], config.References[slotIndex:])
 				config.References[slotIndex] = ReferenceSlot{
-					Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
+					ID: slotID, Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
 				}
 				present[reference.SourceNodeID] = true
 				acceptedReferences = append(acceptedReferences, reference)

@@ -172,7 +172,7 @@ func (service *Service) planNodeConfigCommit(
 			sanitizeReferenceSlots(patch.ReferenceRestore.After),
 			currentMerged,
 		)
-		nextConfig.References = sanitizeReferenceSlots(restoredSlots)
+		nextConfig.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(restoredSlots))
 		refStatements, nextRefs, loadedAssets, err := service.prepareReferenceRestoreStatements(
 			ctx, nodeID, target.projectID, target.linkedReferences, nextConfig.References,
 		)
@@ -407,7 +407,7 @@ func (service *Service) applyNodeConfigPatch(
 		next.ParamStash[key] = cloneStringMap(entry)
 	}
 	if patch.References != nil {
-		next.References = cloneReferenceSlots(*patch.References)
+		next.References = ensureReferenceSlotIDs(cloneReferenceSlots(*patch.References))
 	}
 	return next, nil
 }
@@ -466,6 +466,7 @@ func mergeLinkedReferencesIntoConfig(references []ReferenceSlot, linked []NodeRe
 		}
 		seenSources[ref.SourceNodeID] = true
 		merged = append(merged, ReferenceSlot{
+			ID:           newReferenceSlotID(),
 			Kind:         "node_reference",
 			SourceNodeID: ref.SourceNodeID,
 			Role:         "reference",
@@ -479,6 +480,7 @@ func independentReferenceSlots(slots []ReferenceSlot) []ReferenceSlot {
 	for _, slot := range slots {
 		if slot.Kind == "independent_asset" {
 			out = append(out, ReferenceSlot{
+				ID:      slot.ID,
 				Kind:    slot.Kind,
 				AssetID: slot.AssetID,
 				Role:    slot.Role,
@@ -515,10 +517,9 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 	indepChanged := !slices.Equal(beforeIndep, afterIndep)
 	preserveCurrentIndep := !indepChanged && !slices.Equal(currentIndep, afterIndep)
 
-	type indepKey struct{ assetID, role string }
-	afterIndepCounts := make(map[indepKey]int, len(afterIndep))
+	afterIndepIDs := make(map[string]bool, len(afterIndep))
 	for _, slot := range afterIndep {
-		afterIndepCounts[indepKey{assetID: slot.AssetID, role: slot.Role}]++
+		afterIndepIDs[slot.ID] = true
 	}
 	var extraCurrent []ReferenceSlot
 	for _, slot := range current {
@@ -533,9 +534,7 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 			if preserveCurrentIndep {
 				continue
 			}
-			key := indepKey{assetID: slot.AssetID, role: slot.Role}
-			if afterIndepCounts[key] > 0 {
-				afterIndepCounts[key]--
+			if afterIndepIDs[slot.ID] {
 				continue
 			}
 			extraCurrent = append(extraCurrent, slot)
@@ -548,7 +547,10 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 		case "node_reference":
 			afterSlot, wasInAfter := afterWire[slot.SourceNodeID]
 			if !wasInAfter {
-				// 本次配置编辑移除了该连线，撤销时恢复
+				// 本次配置编辑移除了该连线，撤销时恢复；随后经画布重新建立时保留新槽位身份
+				if curSlot, stillInCurrent := currentWire[slot.SourceNodeID]; stillInCurrent && curSlot.ID != "" {
+					slot.ID = curSlot.ID
+				}
 				result = append(result, slot)
 				continue
 			}
@@ -561,7 +563,12 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 			if slot.Role != afterSlot.Role {
 				role = slot.Role
 			}
+			id := slot.ID
+			if curSlot.ID != "" {
+				id = curSlot.ID
+			}
 			result = append(result, ReferenceSlot{
+				ID:           id,
 				Kind:         "node_reference",
 				SourceNodeID: slot.SourceNodeID,
 				Role:         role,

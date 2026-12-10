@@ -332,7 +332,7 @@ func (service *Service) applyAddIndependentAssetPlan(
 		return NodeDraft{}, nil, fmt.Errorf("node: %s", result.Reason)
 	}
 	draft.References = append(draft.References, ReferenceSlot{
-		Kind: "independent_asset", AssetID: assetID, Role: result.Role, Media: media,
+		ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetID, Role: result.Role, Media: media,
 	})
 	kinds = append(kinds, kind)
 	if len(dedicatedImageRoleOrder(mode)) > 0 {

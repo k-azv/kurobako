@@ -57,6 +57,7 @@ type Node struct {
 }
 
 type ReferenceSlot struct {
+	ID           string              `json:"id"`
 	Kind         string              `json:"kind"`
 	SourceNodeID string              `json:"source_node_id"`
 	AssetID      string              `json:"asset_id"`

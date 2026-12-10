@@ -54,7 +54,7 @@ import {
   ConfigurationWarningStrip,
 } from "./configurationPanelView";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
-import { createDraftReferenceSlotTracker, projectReferenceSlots } from "./referenceSlotOrdering";
+import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
   buildValidationKey,
   collectReferencedAssetKey,
@@ -170,7 +170,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [drawerTransition, setDrawerTransition] = useState(false);
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
-  const [slotTracker, setSlotTracker] = useState(() => createDraftReferenceSlotTracker());
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
   const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
@@ -205,7 +204,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setSubmitting(false);
     setPendingMutations(0);
     setPendingModelSwitchCount(0);
-    setSlotTracker(createDraftReferenceSlotTracker());
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(false);
     resetPendingReordersRef.current();
@@ -906,7 +904,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     taskLockedRef,
     submittingValidationRef,
     serverDraftRef,
-    slotTracker,
     isTextReference,
     sourceTypes,
     applyServerDraft,
@@ -925,19 +922,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const { keyedDraftReferences, textSlots, mediaSlots, imageSlots } = useMemo(
     () =>
-      projectReferenceSlots(serverDraft?.references ?? [], slotTracker, pendingReorders, {
+      projectReferenceSlots(serverDraft?.references ?? [], pendingReorders, {
         isTextReference,
         slotKind,
         orderedImageMode,
       }),
-    [
-      isTextReference,
-      orderedImageMode,
-      pendingReorders,
-      serverDraft?.references,
-      slotKind,
-      slotTracker,
-    ],
+    [isTextReference, orderedImageMode, pendingReorders, serverDraft?.references, slotKind],
   );
 
   const quotaEntries = useMemo(

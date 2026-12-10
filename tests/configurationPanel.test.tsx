@@ -20,7 +20,7 @@ import {
   SortableReferenceSlot,
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
-import { createDraftReferenceSlotTracker } from "@/features/configuration/referenceSlotOrdering";
+import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrdering";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
   events,
@@ -220,7 +220,7 @@ describe("configuration reference origins & entry", () => {
   });
 
   test("shows referenced text node actual name with fallback chain inside text capsule", async () => {
-    const slots = createDraftReferenceSlotTracker().resolve([
+    const slots = keyReferenceSlots([
       nodeReferenceSlot("text-named-empty", ""),
       nodeReferenceSlot("text-named-body", ""),
       nodeReferenceSlot("text-live-name", ""),

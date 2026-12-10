@@ -366,21 +366,24 @@ describe("reference slot drag reorder & transitions", () => {
   ])("$label", async ({ modeID, ordered, roles, initialRoles, expectedCaptions }) => {
     const pendingWrite = Promise.withResolvers<boolean>();
     const nodeID = `node-reorder-${modeID}`;
-    setupReorderEnv(
+    const initialDraft = makeDraft({
+      prompt: "提示词",
+      input_mode: modeID,
+      ordered_image_mode: ordered,
+      references: [
+        nodeReferenceSlot("img-node", "img-1", initialRoles[0], makeMediaPreview({ name: "1.png" })),
+        independentReferenceSlot(
+          "img-2",
+          initialRoles[1],
+          makeMediaPreview({ name: "2.png" }),
+        ),
+      ],
+    });
+    const slotIDs = initialDraft.references.map((slot) => slot.id);
+    expect(slotIDs.every(Boolean)).toBe(true);
+    const env = setupReorderEnv(
       nodeID,
-      makeDraft({
-        prompt: "提示词",
-        input_mode: modeID,
-        ordered_image_mode: ordered,
-        references: [
-          nodeReferenceSlot("img-node", "img-1", initialRoles[0], makeMediaPreview({ name: "1.png" })),
-          independentReferenceSlot(
-            "img-2",
-            initialRoles[1],
-            makeMediaPreview({ name: "2.png" }),
-          ),
-        ],
-      }),
+      initialDraft,
       makeInputMode({ id: modeID, roles, limits: { image: 4 } }),
       async (nextDraft) => ((await pendingWrite.promise), nextDraft),
     );
@@ -414,6 +417,8 @@ describe("reference slot drag reorder & transitions", () => {
     );
     expect(slotAssets(view, 2)).toEqual(["img-2", "img-1"]);
     expect(slotCaptions(view, 2)).toEqual(expectedCaptions);
+    // 重排后的持久化顺序携带后端槽位 id，而不是前端按素材组合重新猜键
+    expect(env.getDraft().references.map((slot) => slot.id)).toEqual([slotIDs[1], slotIDs[0]]);
   });
 
   test("continues displaced sibling FLIP animation from mid-transition position on fast release", async () => {

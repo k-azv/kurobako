@@ -1,6 +1,7 @@
 package node
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -129,6 +130,22 @@ func normalizeDraft(draft *NodeDraft) {
 	if draft.Warnings == nil {
 		draft.Warnings = []string{}
 	}
+}
+
+func newReferenceSlotID() string {
+	return rand.Text()
+}
+
+// 补齐缺失的槽位身份，保留已有身份不变
+func ensureReferenceSlotIDs(references []ReferenceSlot) []ReferenceSlot {
+	out := make([]ReferenceSlot, len(references))
+	for index, slot := range references {
+		if slot.ID == "" {
+			slot.ID = newReferenceSlotID()
+		}
+		out[index] = slot
+	}
+	return out
 }
 
 func sanitizeReferenceSlots(references []ReferenceSlot) []ReferenceSlot {

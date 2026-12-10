@@ -143,6 +143,7 @@ export interface DeletedReferenceSnapshot {
   target_node_id: string;
   role: string;
   slot_index: number;
+  slot_id?: string;
 }
 
 /** DiscoverModelsResult reports remote model discovery state. */
@@ -443,6 +444,7 @@ export interface ProviderSummary {
 }
 
 export interface ReferenceSlot {
+  id: string;
   kind: string;
   source_node_id: string;
   asset_id: string;

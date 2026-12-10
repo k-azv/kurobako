@@ -53,7 +53,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			return fmt.Errorf("node: 文本素材不能作为配置参考")
 		}
 		config.References = append(config.References, ReferenceSlot{
-			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
 		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
 		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)

@@ -292,15 +292,24 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 		if role == "" {
 			role = "reference"
 		}
+		slotID := ref.SlotID
 		found := false
 		for index := range config.References {
 			if config.References[index].Kind == "node_reference" && config.References[index].SourceNodeID == ref.SourceNodeID {
 				config.References[index].Role = role
+				if slotID != "" {
+					config.References[index].ID = slotID
+				} else if config.References[index].ID == "" {
+					config.References[index].ID = newReferenceSlotID()
+				}
 				found = true
 				break
 			}
 		}
 		if !found {
+			if slotID == "" {
+				slotID = newReferenceSlotID()
+			}
 			slotIndex := ref.SlotIndex
 			if slotIndex < 0 || slotIndex > len(config.References) {
 				slotIndex = len(config.References)
@@ -308,6 +317,7 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 			config.References = append(config.References, ReferenceSlot{})
 			copy(config.References[slotIndex+1:], config.References[slotIndex:])
 			config.References[slotIndex] = ReferenceSlot{
+				ID:           slotID,
 				Kind:         "node_reference",
 				SourceNodeID: ref.SourceNodeID,
 				Role:         role,
@@ -374,11 +384,11 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 			}
 			if prevConfig.ReferenceRestore != nil {
 				currentMerged := sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, current.NodeReferences))
-				restoredConfig.References = sanitizeReferenceSlots(mergeReferenceRestore(
+				restoredConfig.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(mergeReferenceRestore(
 					sanitizeReferenceSlots(prevConfig.ReferenceRestore.Before),
 					sanitizeReferenceSlots(prevConfig.ReferenceRestore.After),
 					currentMerged,
-				))
+				)))
 				refStatements, _, _, err := service.prepareReferenceRestoreStatements(
 					ctx, nodeID, current.ProjectID, current.NodeReferences, restoredConfig.References,
 				)
