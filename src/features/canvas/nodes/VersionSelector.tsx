@@ -29,10 +29,10 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { translateLibraryError } from "@/lib/errorMessages";
-import { cn } from "@/lib/utils";
 import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
+const VERSION_APPLIED_FLASH_MS = 1500;
 
 interface VersionContextMenuState {
   version: NodeVersion;
@@ -41,17 +41,11 @@ interface VersionContextMenuState {
   fallbackFocus: HTMLElement | null;
 }
 
-interface VersionApplyFeedback {
-  versionID: string;
-  versionNumber: number;
-  status: "applying" | VersionApplyOutcome["status"];
-  message: string;
-}
-
 interface VersionContextMenuProps {
   menu: VersionContextMenuState;
   selected: boolean;
   taskLocked: boolean;
+  applyDisabled: boolean;
   onClose: () => void;
   onPreview: (version: NodeVersion) => void;
   onSwitch: (version: NodeVersion) => void;
@@ -63,6 +57,7 @@ function VersionContextMenu({
   menu,
   selected,
   taskLocked,
+  applyDisabled,
   onClose,
   onPreview,
   onSwitch,
@@ -114,7 +109,7 @@ function VersionContextMenu({
       <MenuItem
         testID="version-context-apply"
         icon={<SlidersHorizontal size={15} />}
-        disabled={taskLocked}
+        disabled={taskLocked || applyDisabled}
         onClick={() => runAction(false, () => onApply(menu.version))}
       >
         应用配置到草稿
@@ -149,39 +144,16 @@ function versionDeleteBlockedReason(
   return "";
 }
 
-function feedbackToneClass(status: VersionApplyFeedback["status"]): string {
-  if (status === "applied") return "text-status-done";
-  if (status === "write-failed" || status === "reload-failed" || status === "preview-changed") {
-    return "text-status-failed";
-  }
-  return "text-ink-secondary";
+function focusTargetFor(item: HTMLElement): HTMLElement | null {
+  if (item.classList.contains("audio-version-track")) return item;
+  return item.querySelector<HTMLElement>(".version-thumbnail-select") ?? item;
 }
 
-function renderVersionApplyFeedback(feedback: VersionApplyFeedback | null): ReactElement | null {
-  if (!feedback) return null;
-  const role =
-    feedback.status === "applying" ||
-    feedback.status === "applied" ||
-    feedback.status === "cancelled"
-      ? "status"
-      : "alert";
-  return (
-    <div
-      className={cn(
-        "version-apply-feedback mt-1 max-w-full rounded-xs bg-glass-popover px-[7px] py-1 text-[11px] leading-[1.4] tabular-nums shadow-card-sm [overflow-wrap:anywhere]",
-        feedbackToneClass(feedback.status),
-      )}
-      data-testid="version-apply-feedback"
-      data-version-id={feedback.versionID}
-      data-status={feedback.status}
-      role={role}
-      aria-live={role === "status" ? "polite" : undefined}
-    >
-      <span>
-        V{feedback.versionNumber} {feedback.message}
-      </span>
-    </div>
+function findVersionFocusTarget(root: HTMLElement | null, versionID: string): HTMLElement | null {
+  const item = Array.from(root?.querySelectorAll<HTMLElement>("[data-version-id]") ?? []).find(
+    (element) => element.dataset.versionId === versionID,
   );
+  return item ? focusTargetFor(item) : root;
 }
 
 interface VersionSelectorProps {
@@ -209,13 +181,16 @@ export function VersionSelector({
   const [versions, setVersions] = useState<NodeVersion[]>([]);
   const [pendingVersion, setPendingVersion] = useState<NodeVersion | null>(null);
   const [pendingDelete, setPendingDelete] = useState<NodeVersion | null>(null);
-  const [applyFeedback, setApplyFeedback] = useState<VersionApplyFeedback | null>(null);
   const [applyingVersionID, setApplyingVersionID] = useState<string | null>(null);
+  const [appliedVersionID, setAppliedVersionID] = useState<string | null>(null);
   const [versionMenu, setVersionMenu] = useState<VersionContextMenuState | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const switchTimer = useRef<number | null>(null);
+  const applyEpochRef = useRef(0);
+  const appliedTimerRef = useRef<number | null>(null);
+  const pendingApplyFocusRef = useRef<{ element: HTMLElement; versionID: string } | null>(null);
   const onVersionListChangeRef = useRef(ctx.onVersionListChange);
 
   useEffect(() => {
@@ -230,11 +205,28 @@ export function VersionSelector({
     setReloadToken((count) => count + 1);
   }, []);
 
+  const clearAppliedTimer = useCallback(() => {
+    if (appliedTimerRef.current === null) return;
+    window.clearTimeout(appliedTimerRef.current);
+    appliedTimerRef.current = null;
+  }, []);
+
+  const resetApplyMicrostate = useCallback(() => {
+    applyEpochRef.current += 1;
+    clearAppliedTimer();
+    pendingApplyFocusRef.current = null;
+    setApplyingVersionID(null);
+    setAppliedVersionID(null);
+  }, [clearAppliedTimer]);
+
   useEffect(
     () => () => {
       clearVersionSwitchTimer(switchTimer);
+      applyEpochRef.current += 1;
+      clearAppliedTimer();
+      pendingApplyFocusRef.current = null;
     },
-    [],
+    [clearAppliedTimer],
   );
   useEffect(() => {
     if (!expanded || taskLocked) clearVersionSwitchTimer(switchTimer);
@@ -243,11 +235,33 @@ export function VersionSelector({
     clearVersionSwitchTimer(switchTimer);
   }, [selectedVersionID, versionCount]);
   useEffect(() => {
+    resetApplyMicrostate();
+  }, [nodeID, resetApplyMicrostate]);
+  useEffect(() => {
     if (versionCount < 2 && expanded) ctx.setExpandedNodeID(null);
   }, [ctx, expanded, versionCount]);
   useEffect(() => {
-    if (!expanded || versionCount < 2) setVersionMenu(null);
-  }, [expanded, versionCount]);
+    if (!expanded || versionCount < 2) {
+      setVersionMenu(null);
+      resetApplyMicrostate();
+    }
+  }, [expanded, resetApplyMicrostate, versionCount]);
+  useEffect(() => {
+    if (!expanded || applyingVersionID !== null || taskLocked) return;
+    const pending = pendingApplyFocusRef.current;
+    if (!pending) return;
+    pendingApplyFocusRef.current = null;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) {
+      return;
+    }
+    if (pending.element.isConnected && !pending.element.hasAttribute("disabled")) {
+      pending.element.focus({ preventScroll: true });
+      return;
+    }
+    const fallback = findVersionFocusTarget(root.current, pending.versionID);
+    if (fallback?.isConnected) fallback.focus({ preventScroll: true });
+  }, [applyingVersionID, expanded, taskLocked]);
 
   useEffect(() => {
     if (!shouldLoad) return;
@@ -322,16 +336,9 @@ export function VersionSelector({
 
   if (versionCount < 2) return null;
 
-  const focusTargetFor = (item: HTMLElement): HTMLElement | null => {
-    if (item.classList.contains("audio-version-track")) return item;
-    return item.querySelector<HTMLElement>(".version-thumbnail-select") ?? item;
-  };
   const restoreVersionFocus = (versionID: string) => {
     requestAnimationFrame(() => {
-      const item = Array.from(
-        root.current?.querySelectorAll<HTMLElement>("[data-version-id]") ?? [],
-      ).find((element) => element.dataset.versionId === versionID);
-      const target = item ? focusTargetFor(item) : root.current;
+      const target = findVersionFocusTarget(root.current, versionID);
       if (target?.isConnected) target.focus({ preventScroll: true });
     });
   };
@@ -413,30 +420,39 @@ export function VersionSelector({
     setPendingVersion(null);
     if (version) restoreVersionFocus(version.id);
   };
-  const applyVersion = (version: NodeVersion) => {
+  const applyVersion = (version: NodeVersion, trigger?: HTMLElement | null) => {
     if (taskLocked || applyingVersionID) return;
     cancelPendingPointerSwitch();
+    clearAppliedTimer();
+    const activeElement = document.activeElement;
+    // 加载态会设置 disabled 并在真实浏览器内立刻丢失焦点，记录原聚焦控件以便弹窗取消或结束后恢复
+    if (
+      trigger &&
+      root.current?.contains(trigger) &&
+      (activeElement === trigger || activeElement?.closest?.(".ui-menu-popup"))
+    ) {
+      pendingApplyFocusRef.current = { element: trigger, versionID: version.id };
+    } else if (activeElement instanceof HTMLElement && root.current?.contains(activeElement)) {
+      pendingApplyFocusRef.current = { element: activeElement, versionID: version.id };
+    } else {
+      pendingApplyFocusRef.current = null;
+    }
+    const epoch = applyEpochRef.current;
+    setAppliedVersionID(null);
     setApplyingVersionID(version.id);
-    setApplyFeedback({
-      versionID: version.id,
-      versionNumber: version.version_number,
-      status: "applying",
-      message: "应用配置中",
-    });
     void ctx
       .onApplyVersionConfig(nodeID, version.id)
-      .catch((cause): VersionApplyOutcome => ({
-        status: "write-failed",
-        message: translateLibraryError(cause, "应用配置失败"),
-      }))
+      .catch((): VersionApplyOutcome => ({ status: "write-failed", message: "" }))
       .then((outcome) => {
-        setApplyFeedback({
-          versionID: version.id,
-          versionNumber: version.version_number,
-          status: outcome.status,
-          message: outcome.message,
-        });
+        if (applyEpochRef.current !== epoch) return;
         setApplyingVersionID(null);
+        if (outcome.status !== "applied") return;
+        setAppliedVersionID(version.id);
+        appliedTimerRef.current = window.setTimeout(() => {
+          appliedTimerRef.current = null;
+          if (applyEpochRef.current !== epoch) return;
+          setAppliedVersionID((current) => (current === version.id ? null : current));
+        }, VERSION_APPLIED_FLASH_MS);
       });
   };
   const deleteVersion = (version: NodeVersion) => {
@@ -503,14 +519,14 @@ export function VersionSelector({
       menu={versionMenu}
       selected={versionMenu.version.id === selectedVersionID}
       taskLocked={taskLocked}
+      applyDisabled={Boolean(applyingVersionID)}
       onClose={() => setVersionMenu(null)}
       onPreview={(version) => previewVersion(version, versionMenu.returnFocus)}
       onSwitch={openSwitchDialog}
-      onApply={applyVersion}
+      onApply={(version) => applyVersion(version, versionMenu.returnFocus)}
       onDelete={deleteVersion}
     />
   ) : null;
-  const feedback = renderVersionApplyFeedback(applyFeedback);
 
   const sharedProps = {
     root,
@@ -520,6 +536,7 @@ export function VersionSelector({
     taskLocked,
     loadError,
     applyingVersionID,
+    appliedVersionID,
     requestSwitch,
     requestPointerSwitch,
     previewVersion,
@@ -533,7 +550,6 @@ export function VersionSelector({
     dialog,
     deleteDialog,
     menu,
-    feedback,
   };
 
   if (placement === "audio") {

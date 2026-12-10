@@ -13,6 +13,7 @@ import {
 } from "react";
 import type { NodeVersion } from "@/api/client";
 import {
+  Check,
   ChevronRight,
   ChevronUp,
   LoaderCircle,
@@ -30,12 +31,43 @@ import { cn } from "@/lib/utils";
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
+type VersionApplyButtonState = "idle" | "applying" | "applied";
+
+const AUDIO_APPLY_TONE_CLASS: Record<VersionApplyButtonState, string> = {
+  idle: "text-ink-secondary opacity-[0.72] disabled:text-ink-muted",
+  applying: "text-ink-primary opacity-100",
+  applied:
+    "bg-status-done-soft text-status-done opacity-100 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-status-done",
+};
+
+const THUMBNAIL_APPLY_TONE_CLASS: Record<VersionApplyButtonState, string> = {
+  idle: "text-ink-primary disabled:text-ink-muted",
+  applying: "text-ink-primary",
+  applied: "text-status-done",
+};
+
+function resolveApplyButtonState(
+  versionID: string,
+  applyingVersionID: string | null,
+  appliedVersionID: string | null,
+): VersionApplyButtonState {
+  if (applyingVersionID === versionID) return "applying";
+  if (appliedVersionID === versionID) return "applied";
+  return "idle";
+}
+
+function renderApplyButtonIcon(state: VersionApplyButtonState, size: number): ReactElement {
+  if (state === "applying") return <LoaderCircle className="spin" size={size} />;
+  if (state === "applied") return <Check size={size} />;
+  return <SlidersHorizontal size={size} />;
+}
+
 interface AudioVersionTrackProps {
   nodeID: string;
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
-  applying: boolean;
+  applyState: VersionApplyButtonState;
   applyDisabled: boolean;
   auditionActive: boolean;
   autoPlay: boolean;
@@ -44,7 +76,7 @@ interface AudioVersionTrackProps {
   onSwitch: () => void;
   onPointerSwitch: () => void;
   onPreview: (trigger: HTMLElement) => void;
-  onApply: () => void;
+  onApply: (trigger: HTMLElement) => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -199,7 +231,7 @@ function AudioVersionTrackFrame({
   version,
   selected,
   taskLocked,
-  applying,
+  applyState,
   applyDisabled,
   onSwitch,
   onPointerSwitch,
@@ -216,6 +248,7 @@ function AudioVersionTrackFrame({
   children,
 }: AudioVersionTrackFrameProps): ReactElement {
   const interactive = !selected && !taskLocked;
+  const applying = applyState === "applying";
   return (
     <div
       ref={surfaceRef}
@@ -303,22 +336,26 @@ function AudioVersionTrackFrame({
       </span>
       <span className="flex flex-none items-center gap-px">
         <button
-          className="audio-version-action nodrag nowheel grid h-5 w-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-secondary opacity-[0.72] hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed disabled:text-ink-muted"
+          className={cn(
+            "audio-version-action nodrag nowheel grid h-5 w-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed",
+            AUDIO_APPLY_TONE_CLASS[applyState],
+          )}
           type="button"
           data-media-focus="outer"
           data-testid={`version-apply-${version.id}`}
+          data-apply-state={applyState}
           aria-label={`应用版本 V${version.version_number} 的配置`}
           title="应用配置到草稿"
           disabled={taskLocked || applyDisabled}
-          aria-busy={applying}
+          aria-busy={applying || undefined}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onApply();
+            onApply(event.currentTarget);
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          {applying ? <LoaderCircle className="spin" size={10} /> : <SlidersHorizontal size={10} />}
+          {renderApplyButtonIcon(applyState, 10)}
         </button>
         {selected ? null : (
           <button
@@ -418,12 +455,12 @@ interface VersionThumbnailProps {
   version: NodeVersion;
   selected: boolean;
   taskLocked: boolean;
-  applying: boolean;
+  applyState: VersionApplyButtonState;
   applyDisabled: boolean;
   onSwitch: () => void;
   onPointerSwitch: () => void;
   onPreview: (trigger: HTMLElement) => void;
-  onApply: () => void;
+  onApply: (trigger: HTMLElement) => void;
   onDelete: () => void;
   onOpenMenu: (event: ReactMouseEvent<HTMLElement>) => void;
   onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
@@ -435,7 +472,7 @@ function VersionThumbnail({
   version,
   selected,
   taskLocked,
-  applying,
+  applyState,
   applyDisabled,
   onSwitch,
   onPointerSwitch,
@@ -445,6 +482,8 @@ function VersionThumbnail({
   onOpenMenu,
   onOpenMenuKeyDown,
 }: VersionThumbnailProps): ReactElement {
+  const applying = applyState === "applying";
+  const applied = applyState === "applied";
   return (
     <div
       className={cn(
@@ -505,22 +544,29 @@ function VersionThumbnail({
         </button>
       )}
       <button
-        className="version-apply nodrag nowheel pointer-events-none absolute right-0.5 bottom-px z-[4] grid size-3.5 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+        className={cn(
+          "version-apply nodrag nowheel absolute right-0.5 bottom-px z-[4] grid size-3.5 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[160ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
+          applying || applied
+            ? "pointer-events-auto opacity-100"
+            : "pointer-events-none opacity-0 group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100",
+          THUMBNAIL_APPLY_TONE_CLASS[applyState],
+        )}
         type="button"
         data-media-focus="inset"
         data-testid={`version-apply-${version.id}`}
+        data-apply-state={applyState}
         aria-label={`应用版本 V${version.version_number} 的配置`}
         title="应用配置到草稿"
         disabled={taskLocked || applyDisabled}
-        aria-busy={applying}
+        aria-busy={applying || undefined}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
-          onApply();
+          onApply(event.currentTarget);
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        {applying ? <LoaderCircle className="spin" size={9} /> : <SlidersHorizontal size={9} />}
+        {renderApplyButtonIcon(applyState, 9)}
       </button>
       <span className="sr-only">{nodeID}</span>
     </div>
@@ -535,10 +581,11 @@ interface VersionStackSharedProps {
   taskLocked: boolean;
   loadError: string;
   applyingVersionID: string | null;
+  appliedVersionID: string | null;
   requestSwitch: (version: NodeVersion) => void;
   requestPointerSwitch: (version: NodeVersion) => void;
   previewVersion: (version: NodeVersion, trigger: HTMLElement) => void;
-  applyVersion: (version: NodeVersion) => void;
+  applyVersion: (version: NodeVersion, trigger?: HTMLElement | null) => void;
   deleteVersion: (version: NodeVersion) => void;
   openVersionMenu: (version: NodeVersion, event: ReactMouseEvent<HTMLElement>) => void;
   openVersionMenuFromKeyboard: (
@@ -551,7 +598,6 @@ interface VersionStackSharedProps {
   dialog: React.JSX.Element | null;
   menu: React.JSX.Element | null;
   deleteDialog: React.JSX.Element | null;
-  feedback: React.JSX.Element | null;
 }
 
 interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
@@ -613,7 +659,7 @@ function renderVersionLoadError(
   if (!empty || !loadError) return null;
   return (
     <div
-      className="version-apply-feedback mt-1 max-w-full rounded-xs bg-glass-popover px-[7px] py-1 text-[11px] leading-[1.4] tabular-nums text-status-failed shadow-card-sm [overflow-wrap:anywhere]"
+      className="version-load-error mt-1 max-w-full rounded-xs bg-glass-popover px-[7px] py-1 text-[11px] leading-[1.4] tabular-nums text-status-failed shadow-card-sm [overflow-wrap:anywhere]"
       data-testid={`version-load-error-${nodeID}`}
       role="alert"
     >
@@ -633,6 +679,7 @@ export function renderFloatingVersionStack({
   taskLocked,
   loadError,
   applyingVersionID,
+  appliedVersionID,
   requestSwitch,
   requestPointerSwitch,
   previewVersion,
@@ -646,7 +693,6 @@ export function renderFloatingVersionStack({
   dialog,
   menu,
   deleteDialog,
-  feedback,
 }: RenderFloatingVersionStackProps): React.JSX.Element {
   return (
     <div
@@ -676,12 +722,16 @@ export function renderFloatingVersionStack({
                   version={version}
                   selected={version.id === selectedVersionID}
                   taskLocked={taskLocked}
-                  applying={applyingVersionID === version.id}
+                  applyState={resolveApplyButtonState(
+                    version.id,
+                    applyingVersionID,
+                    appliedVersionID,
+                  )}
                   applyDisabled={Boolean(applyingVersionID)}
                   onSwitch={() => requestSwitch(version)}
                   onPointerSwitch={() => requestPointerSwitch(version)}
                   onPreview={(trigger) => previewVersion(version, trigger)}
-                  onApply={() => applyVersion(version)}
+                  onApply={(trigger) => applyVersion(version, trigger)}
                   onDelete={() => deleteVersion(version)}
                   onOpenMenu={(event) => openVersionMenu(version, event)}
                   onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
@@ -712,7 +762,6 @@ export function renderFloatingVersionStack({
             </button>
           </div>
           {renderVersionLoadError(nodeID, !orderedVersions.length, loadError)}
-          {feedback}
         </>
       ) : (
         <VersionStackTrigger
@@ -743,6 +792,7 @@ function AudioVersionDrawer({
   taskLocked,
   loadError,
   applyingVersionID,
+  appliedVersionID,
   requestSwitch,
   requestPointerSwitch,
   previewVersion,
@@ -752,7 +802,6 @@ function AudioVersionDrawer({
   openVersionMenuFromKeyboard,
   toggle,
   retryLoad,
-  feedback,
 }: Omit<
   RenderAudioVersionStackProps,
   "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
@@ -788,7 +837,7 @@ function AudioVersionDrawer({
             version={version}
             selected={version.id === selectedVersionID}
             taskLocked={taskLocked}
-            applying={applyingVersionID === version.id}
+            applyState={resolveApplyButtonState(version.id, applyingVersionID, appliedVersionID)}
             applyDisabled={Boolean(applyingVersionID)}
             auditionActive={auditionedIDs.has(version.id)}
             autoPlay={autoPlayVersionID === version.id}
@@ -797,7 +846,7 @@ function AudioVersionDrawer({
             onSwitch={() => requestSwitch(version)}
             onPointerSwitch={() => requestPointerSwitch(version)}
             onPreview={(trigger) => previewVersion(version, trigger)}
-            onApply={() => applyVersion(version)}
+            onApply={(trigger) => applyVersion(version, trigger)}
             onDelete={() => deleteVersion(version)}
             onOpenMenu={(event) => openVersionMenu(version, event)}
             onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
@@ -806,7 +855,6 @@ function AudioVersionDrawer({
         {renderVersionListPlaceholder(nodeID, !latestFirst.length, loadError, retryLoad, "audio")}
       </div>
       {renderVersionLoadError(nodeID, !latestFirst.length, loadError)}
-      {feedback}
       <button
         className="audio-version-collapse nodrag nowheel mx-auto flex h-3.5 w-[52px] flex-none cursor-pointer items-center justify-center rounded-pill border-0 bg-panel p-0 text-ink-secondary shadow-card-sm hover:bg-well hover:text-ink-primary"
         type="button"
@@ -836,6 +884,7 @@ export function renderAudioVersionStack({
   taskLocked,
   loadError,
   applyingVersionID,
+  appliedVersionID,
   requestSwitch,
   requestPointerSwitch,
   previewVersion,
@@ -849,7 +898,6 @@ export function renderAudioVersionStack({
   dialog,
   menu,
   deleteDialog,
-  feedback,
 }: RenderAudioVersionStackProps): React.JSX.Element {
   return (
     <div
@@ -872,6 +920,7 @@ export function renderAudioVersionStack({
           taskLocked={taskLocked}
           loadError={loadError}
           applyingVersionID={applyingVersionID}
+          appliedVersionID={appliedVersionID}
           requestSwitch={requestSwitch}
           requestPointerSwitch={requestPointerSwitch}
           previewVersion={previewVersion}
@@ -881,7 +930,6 @@ export function renderAudioVersionStack({
           openVersionMenuFromKeyboard={openVersionMenuFromKeyboard}
           toggle={toggle}
           retryLoad={retryLoad}
-          feedback={feedback}
         />
       ) : (
         <button

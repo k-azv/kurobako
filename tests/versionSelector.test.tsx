@@ -1,6 +1,7 @@
 import { StrictMode, act, useState } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createStore } from "zustand/vanilla";
+import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import {
   PlaybackSuspensionContext,
@@ -11,17 +12,67 @@ import { createCanvasPlaybackCoordinator } from "@/features/canvas/usePlaybackLi
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import { createDraftPreviewChangedError, type DraftPreviewPlan } from "@/lib/draftOverwrite";
+import {
+  createDraftPreviewChangedError,
+  type DraftOverwritePreview,
+  type DraftPreviewPlan,
+} from "@/lib/draftOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeDraft, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 let activeSpy: ReturnType<typeof spyOn<typeof Nodes, "listNodeVersions">> | undefined;
+let restoreApplyClock: (() => void) | undefined;
 afterEach(() => {
   activeSpy?.mockRestore();
   activeSpy = undefined;
+  restoreApplyClock?.();
+  restoreApplyClock = undefined;
 });
+
+function installApplyClock() {
+  const realSet = window.setTimeout;
+  const realClear = window.clearTimeout;
+  const realDateNow = Date.now;
+  const pending = new Map<number, { dueAt: number; callback: () => void }>();
+  let now = realDateNow();
+  let nextID = 300_000;
+  Date.now = () => now;
+  window.setTimeout = ((fn: TimerHandler, ms = 0, ...args: unknown[]) => {
+    if (typeof fn !== "function" || ms < 200) return realSet(fn, ms, ...args);
+    const id = nextID++;
+    pending.set(id, {
+      dueAt: now + ms,
+      callback: () => (fn as (...params: unknown[]) => void)(...args),
+    });
+    return id;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = ((id?: number) =>
+    id !== undefined && pending.delete(id)
+      ? undefined
+      : realClear(id)) as typeof window.clearTimeout;
+  restoreApplyClock = () => {
+    pending.clear();
+    Date.now = realDateNow;
+    window.setTimeout = realSet;
+    window.clearTimeout = realClear;
+  };
+  return {
+    advance: async (ms: number) => {
+      now += ms;
+      await act(async () => {
+        for (const [id, entry] of [...pending.entries()].sort(
+          (lhs, rhs) => lhs[1].dueAt - rhs[1].dueAt,
+        )) {
+          if (entry.dueAt <= now && pending.delete(id)) entry.callback();
+        }
+        await Promise.resolve();
+      });
+      await flushMicrotasks(1);
+    },
+  };
+}
 
 const audio = makeMediaPreview({
   duration_ms: 12_300,
@@ -83,7 +134,10 @@ const diffPlan = (revision = 9): DraftPreviewPlan => ({
   },
 });
 
-type ApplyRes = { status: "applied" | "write-failed" | "reload-failed"; message: string };
+type ApplyRes = {
+  status: "applied" | "write-failed" | "reload-failed" | "preview-changed" | "cancelled";
+  message: string;
+};
 type SwitchRes = { apply: ApplyRes | { status: "preview-changed"; message: string } | null };
 interface Props {
   initialVersions: NodeVersion[];
@@ -193,11 +247,7 @@ const confirmSw = async (view: RenderedView) => {
   await openSw(view);
   await tap(view, "version-switch-confirm");
 };
-const [delDlg, swDlg, fbID] = [
-  "version-delete-dialog",
-  "version-switch-dialog",
-  "version-apply-feedback",
-];
+const [delDlg, swDlg] = ["version-delete-dialog", "version-switch-dialog"];
 
 describe("version selector deletion, feedback, and switch preview", () => {
   test("handles deletion confirmation, Escape focus restore, context menu delete, and collapse fallback", async () => {
@@ -264,30 +314,244 @@ describe("version selector deletion, feedback, and switch preview", () => {
     );
   });
 
-  test("shows applying status then success, and renders write/reload failures as alerts", async () => {
-    const pending = Promise.withResolvers<ApplyRes>();
-    const results: Array<Promise<ApplyRes> | ApplyRes> = [
-      pending.promise,
-      { status: "write-failed", message: "草稿写入失败" },
-      { status: "reload-failed", message: "配置已写入草稿，但画布重读失败：画布读取失败" },
+  test("removes inline apply feedback, drives button microstate on image and audio, and guards in-flight apply", async () => {
+    const clock = installApplyClock();
+    const pendingImg = Promise.withResolvers<ApplyRes>();
+    const imgResults: Array<Promise<ApplyRes> | ApplyRes> = [
+      pendingImg.promise,
+      { status: "cancelled", message: "已取消应用配置" },
+      { status: "write-failed", message: "配置写入失败" },
+      { status: "reload-failed", message: "配置已写入，但画布重读失败：连接超时" },
     ];
-    let step = 0;
-    const view = await mount([ver("v1", 1), ver("v2", 2), ver("v3", 3)], {
-      onApply: async () => results[step++]!,
+    let imgStep = 0;
+    const imgAppliedCalls: string[] = [];
+    const imgView = await mount([ver("v1", 1), ver("v2", 2), ver("v3", 3)], {
+      onApply: async (id) => {
+        imgAppliedCalls.push(id);
+        return imgResults[imgStep++]!;
+      },
     });
+    const imgV2Btn = () => imgView.byTestID<HTMLButtonElement>("version-apply-v2");
+    const imgV3Btn = () => imgView.byTestID<HTMLButtonElement>("version-apply-v3");
+
+    expect(imgView.queryTestID("version-apply-feedback")).toBeNull();
+    expect(imgView.container.querySelector(".version-apply-feedback")).toBeNull();
+    expect(imgV2Btn().dataset.applyState).toBe("idle");
+    expect(imgV2Btn().className).toContain("opacity-0");
+    expect(imgV2Btn().className).toContain("pointer-events-none");
+    expect(imgV2Btn().getAttribute("data-media-focus")).toBe("inset");
+
+    // 发起应用：按钮原位旋转加载并标记 aria-busy="true"，禁用同节点其他版本按钮与右键菜单项
+    await act(async () => void imgV2Btn().click());
+    await flushMicrotasks(1);
+    expect(imgView.queryTestID("version-apply-feedback")).toBeNull();
+    expect(imgView.container.querySelector(".version-apply-feedback")).toBeNull();
+    expect(imgV2Btn().dataset.applyState).toBe("applying");
+    expect(imgV2Btn().disabled).toBe(true);
+    expect(imgV2Btn().getAttribute("aria-busy")).toBe("true");
+    expect(imgV2Btn().querySelector(".spin")).not.toBeNull();
+    expect(imgV2Btn().className).toContain("opacity-100");
+    expect(imgV2Btn().className).toContain("pointer-events-auto");
+    expect(imgV3Btn().disabled).toBe(true);
+    await click(imgV3Btn());
+    expect(imgAppliedCalls).toEqual(["v2"]);
+
+    // 同节点在途期间右键菜单「应用配置」项同步禁用
+    await act(
+      async () =>
+        void imgView.container
+          .querySelector<HTMLElement>('[data-version-id="v3"]')!
+          .dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 16,
+              clientY: 16,
+            }),
+          ),
+    );
+    await flushMicrotasks(1);
+    const applyMenuItem = imgView.byTestID("version-context-apply");
+    expect(applyMenuItem.getAttribute("aria-disabled")).toBe("true");
+    await pressKey(applyMenuItem, "Escape");
+    await flushMicrotasks(1);
+
+    // 同步成功：按钮原位显示 --status-done 绿色勾选 1500ms 后回到 idle
+    pendingImg.resolve({ status: "applied", message: "已应用 V2 配置" });
+    await flushMicrotasks(1);
+    expect(imgView.queryTestID("version-apply-feedback")).toBeNull();
+    expect(imgV2Btn().dataset.applyState).toBe("applied");
+    expect(imgV2Btn().disabled).toBe(false);
+    expect(imgV2Btn().getAttribute("aria-busy")).toBeNull();
+    expect(imgV2Btn().className).toContain("text-status-done");
+    expect(imgV2Btn().className).toContain("opacity-100");
+    expect(imgV2Btn().className).toContain("pointer-events-auto");
+    expect(imgV3Btn().disabled).toBe(false);
+    await clock.advance(1400);
+    expect(imgV2Btn().dataset.applyState).toBe("applied");
+    await clock.advance(150);
+    expect(imgV2Btn().dataset.applyState).toBe("idle");
+    expect(imgV2Btn().className).not.toContain("text-status-done");
+    expect(imgV2Btn().className).toContain("opacity-0");
+
+    // 取消、写入失败与重读失败均立即回到 idle 且不残留文字反馈
+    for (const id of ["version-apply-v2", "version-apply-v2", "version-apply-v3"]) {
+      await tap(imgView, id);
+      const btn = imgView.byTestID<HTMLButtonElement>(id);
+      expect(btn.dataset.applyState).toBe("idle");
+      expect(btn.className).not.toContain("text-status-done");
+      expect(imgView.queryTestID("version-apply-feedback")).toBeNull();
+      expect(imgView.container.querySelector(".version-apply-feedback")).toBeNull();
+    }
+    await imgView.unmount();
+
+    // 音频抽屉通过按钮及右键菜单触发同一原位微反馈，抽屉下方零局部反馈条
+    const pendingAudio = Promise.withResolvers<ApplyRes>();
+    const audioView = await mount([ver("v1", 1), ver("v2", 2)], {
+      kind: "audio",
+      placement: "audio",
+      onApply: async () => pendingAudio.promise,
+    });
+    const audioDrawer = () => audioView.byTestID("audio-version-drawer-node");
+    const audioV2Btn = () => audioView.byTestID<HTMLButtonElement>("version-apply-v2");
+    expect(audioDrawer().querySelector(".version-apply-feedback")).toBeNull();
+
+    await act(
+      async () =>
+        void audioView.container
+          .querySelector<HTMLElement>('[data-version-id="v2"]')!
+          .dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 18,
+              clientY: 22,
+            }),
+          ),
+    );
+    await flushMicrotasks(1);
+    await tap(audioView, "version-context-apply");
+    expect(audioV2Btn().dataset.applyState).toBe("applying");
+    expect(audioV2Btn().disabled).toBe(true);
+    expect(audioV2Btn().getAttribute("aria-busy")).toBe("true");
+    expect(audioV2Btn().querySelector(".spin")).not.toBeNull();
+    expect(audioView.byTestID<HTMLButtonElement>("version-apply-v1").disabled).toBe(true);
+    expect(audioDrawer().querySelector(".version-apply-feedback")).toBeNull();
+
+    pendingAudio.resolve({ status: "applied", message: "已应用 V2 配置" });
+    await flushMicrotasks(1);
+    expect(audioV2Btn().dataset.applyState).toBe("applied");
+    expect(audioV2Btn().className).toContain("text-status-done");
+    expect(audioV2Btn().className).toContain("bg-status-done-soft");
+    await clock.advance(1500);
+    expect(audioV2Btn().dataset.applyState).toBe("idle");
+    expect(audioV2Btn().className).not.toContain("text-status-done");
+  });
+
+  test("clears apply timer and bumps epoch on collapse so late results do not flash reopened strips", async () => {
+    const clock = installApplyClock();
+    const pendingLate = Promise.withResolvers<ApplyRes>();
+    const view = await mount([ver("v1", 1), ver("v2", 2)], {
+      onApply: async () => pendingLate.promise,
+    });
+
     await act(async () => void view.byTestID("version-apply-v2").click());
     await flushMicrotasks(1);
-    expect(view.byTestID(fbID).getAttribute("role")).toBe("status");
-    has(view, fbID, ["V2", "应用配置中"]);
-    pending.resolve({ status: "applied", message: "已应用到草稿" });
-    await flushMicrotasks(1);
-    expect(txt(view, fbID)).toContain("已应用到草稿");
+    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("applying");
 
-    await tap(view, "version-apply-v2");
-    expect(view.byTestID(fbID).getAttribute("role")).toBe("alert");
-    expect(txt(view, fbID)).toContain("草稿写入失败");
-    await tap(view, "version-apply-v3");
-    expect(txt(view, fbID)).toContain("画布重读失败");
+    // 在途期间收起并立即重新展开，迟到成功不再向重开版本条补闪
+    await tap(view, "version-collapse-node");
+    await tap(view, "version-trigger-node");
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
+    pendingLate.resolve({ status: "applied", message: "已应用 V2 配置" });
+    await flushMicrotasks(2);
+    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
+    expect(view.byTestID("version-apply-v2").className).not.toContain("text-status-done");
+    await clock.advance(1600);
+    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
+    await view.unmount();
+
+    // applied 1.5s 期内收起并重开，定时器已清理、不会残留勾选态
+    const switchView = await mount([ver("v1", 1), ver("v2", 2)], {
+      onApply: async () => ({ status: "applied", message: "已应用 V2 配置" }),
+    });
+    await tap(switchView, "version-apply-v2");
+    expect(switchView.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe(
+      "applied",
+    );
+    await tap(switchView, "version-collapse-node");
+    await tap(switchView, "version-trigger-node");
+    await flushMicrotasks(2);
+    expect(switchView.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe(
+      "idle",
+    );
+    await clock.advance(1600);
+    expect(switchView.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe(
+      "idle",
+    );
+  });
+
+  test("restores thumbnail apply button focus after cancelling overwrite dialog despite disabled state", async () => {
+    function DialogHarness() {
+      const [overwritePreview, setOverwritePreview] = useState<DraftOverwritePreview | null>(null);
+      const [resolveConfirm, setResolveConfirm] = useState<((accepted: boolean) => void) | null>(
+        null,
+      );
+      return (
+        <>
+          <Harness
+            initialVersions={[ver("v1", 1), ver("v2", 2)]}
+            onApply={async () => {
+              const accepted = await new Promise<boolean>((resolve) => {
+                setOverwritePreview(diffPlan().preview);
+                setResolveConfirm(() => resolve);
+              });
+              return accepted
+                ? { status: "applied", message: "已应用 V2 配置" }
+                : { status: "cancelled", message: "已取消应用配置" };
+            }}
+          />
+          {overwritePreview ? (
+            <DraftOverwriteDialog
+              preview={overwritePreview}
+              onCancel={() => {
+                setOverwritePreview(null);
+                resolveConfirm?.(false);
+              }}
+              onConfirm={() => {
+                setOverwritePreview(null);
+                resolveConfirm?.(true);
+              }}
+            />
+          ) : null}
+        </>
+      );
+    }
+
+    activeSpy?.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue([ver("v1", 1), ver("v2", 2)]);
+    const view = await render(<DialogHarness />);
+    await tap(view, "version-trigger-node");
+    await flushMicrotasks(2);
+
+    const applyBtn = view.byTestID<HTMLButtonElement>("version-apply-v2");
+    await act(async () => {
+      applyBtn.focus();
+      applyBtn.click();
+      // 模拟真实浏览器在按钮变为 disabled 时立即失焦回落到 body 的行为
+      applyBtn.blur();
+    });
+    await flushMicrotasks(2);
+    expect(view.queryTestID("draft-overwrite-dialog")).not.toBeNull();
+    expect(applyBtn.disabled).toBe(true);
+
+    await tap(view, "draft-overwrite-cancel");
+    await flushMicrotasks(2);
+    expect(view.queryTestID("draft-overwrite-dialog")).toBeNull();
+    expect(applyBtn.disabled).toBe(false);
+    expect(applyBtn.dataset.applyState).toBe("idle");
+    expect(document.activeElement).toBe(applyBtn);
   });
 
   test("shows inline draft diff before confirming and omits diff block when draft is empty", async () => {
@@ -430,6 +694,11 @@ describe("version selector deletion, feedback, and switch preview", () => {
     await tap(viewRetry, "version-trigger-node");
     await flushMicrotasks(2);
     open(viewRetry, "version-load-error-node");
+    expect(viewRetry.byTestID("version-load-error-node").getAttribute("role")).toBe("alert");
+    expect(viewRetry.byTestID("version-load-error-node").className).toContain("version-load-error");
+    expect(viewRetry.byTestID("version-load-error-node").className).not.toContain(
+      "version-apply-feedback",
+    );
     expect(viewRetry.queryTestID("version-loading-node")).toBeNull();
     await tap(viewRetry, "version-load-retry-node");
     await flushMicrotasks(2);
