@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -270,7 +271,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 		meta, _ := f.assets.GetAssetMetadata(f.ctx, w.id)
 		gotP := map[string]string{}
 		_ = json.Unmarshal([]byte(meta.ParamsJSON), &gotP)
-		if err != nil || !bytes.Equal(data, w.b) || meta.Prompt != "两个版本" || !reflect.DeepEqual(gotP, wantParams) {
+		if err != nil || !bytes.Equal(data, w.b) || !asset.ArchivedPromptTokensEqual(meta.Prompt, asset.ArchivedPromptTokensFromText("两个版本")) || !reflect.DeepEqual(gotP, wantParams) {
 			t.Fatalf("version %d mismatch", i+1)
 		}
 	}

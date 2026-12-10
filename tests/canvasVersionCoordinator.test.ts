@@ -471,7 +471,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
           provider_id: "provider",
           model_id: "model",
           input_mode: "generate",
-          prompt: "initial",
+          prompt: [{ type: "text", text: "initial" }],
           params_json: "{}",
           created_at: 0,
           inputs: [],

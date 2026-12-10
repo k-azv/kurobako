@@ -1,0 +1,412 @@
+package undo_test
+
+import (
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	f.catalog.AttachAssets(f.assets)
+	f.catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(f.nodes))
+	if err := generation.RegisterMiniMaxMediaDrivers(f.catalog); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.catalog.Start(f.ctx, generation.TaskEngineOptions{
+		MaxProviderTasks: 2,
+		MaxGlobalTasks:   2,
+		PollInterval:     10 * time.Millisecond,
+		RequestTimeout:   5 * time.Second,
+		CancelTimeout:    2 * time.Second,
+		DownloadTimeout:  5 * time.Second,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = f.catalog.Close() })
+
+	outPNG := testkit.PNG(12, 8)
+	outB64 := base64.StdEncoding.EncodeToString(outPNG)
+	requestEntered := make(chan struct{})
+	releaseResponse := make(chan struct{})
+	var enterOnce, releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseResponse) }) }
+	t.Cleanup(release)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/images/edits" {
+			enterOnce.Do(func() { close(requestEntered) })
+			<-releaseResponse
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"data": []map[string]any{{"b64_json": outB64}},
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	prov, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
+		Name: "黄金联调账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		BaseURL: srv.URL, APIKey: "golden-key",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := f.catalog.ResolveProviderModel(f.ctx, prov.ID, "MiniMax-H3-Image", generation.NodeKindImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	proj := f.createProject(t, "黄金归档恢复")
+	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.RenameNode(f.ctx, target.ID, "初始镜头"); err != nil {
+		t.Fatal(err)
+	}
+
+	emptyNode, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	txtUnwired, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.RenameNode(f.ctx, txtUnwired.ID, "氛围脚本"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, txtUnwired.ID, "霓虹雨夜"); err != nil {
+		t.Fatal(err)
+	}
+
+	txtCOW, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.RenameNode(f.ctx, txtCOW.ID, "台词约束"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, txtCOW.ID, "原版台词"); err != nil {
+		t.Fatal(err)
+	}
+
+	imgDual := f.importPNG(t, proj.ID, "角色原画.png", 40)
+	imgSoftDelete := f.importPNG(t, proj.ID, "待删素材.png", 80)
+
+	for _, srcID := range []string{emptyNode.ID, txtUnwired.ID, txtCOW.ID} {
+		if err := f.nodes.AddNodeReference(f.ctx, srcID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// 保存初始槽位顺序，再执行一次重排，确保重排后 slot_id 映射准确
+	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.ProviderID = prov.ID
+	draft.ModelID = "MiniMax-H3-Image"
+	draft.InputMode = "reference"
+	draft.Params = generation.DefaultParams(model, "reference")
+	draft.References = append(draft.References,
+		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
+		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
+		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgSoftDelete.ID, Role: "reference"},
+	)
+	savedSlots, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	findSlot := func(refs []node.ReferenceSlot, match func(node.ReferenceSlot) bool) node.ReferenceSlot {
+		for _, slot := range refs {
+			if match(slot) {
+				return slot
+			}
+		}
+		t.Fatalf("slot not found in %#v", refs)
+		return node.ReferenceSlot{}
+	}
+	slotEmpty := findSlot(savedSlots.References, func(s node.ReferenceSlot) bool { return s.SourceNodeID == emptyNode.ID })
+	slotTxtUnwired := findSlot(savedSlots.References, func(s node.ReferenceSlot) bool { return s.SourceNodeID == txtUnwired.ID })
+	slotTxtCOW := findSlot(savedSlots.References, func(s node.ReferenceSlot) bool { return s.SourceNodeID == txtCOW.ID })
+	slotSoftDel := findSlot(savedSlots.References, func(s node.ReferenceSlot) bool { return s.AssetID == imgSoftDelete.ID })
+	var dualSlots []node.ReferenceSlot
+	for _, s := range savedSlots.References {
+		if s.Kind == "independent_asset" && s.AssetID == imgDual.ID {
+			dualSlots = append(dualSlots, s)
+		}
+	}
+	if len(dualSlots) != 2 || dualSlots[0].ID == dualSlots[1].ID {
+		t.Fatalf("dual slots = %#v", dualSlots)
+	}
+
+	// 重排：空槽置顶，双槽互换顺序后引用第二条（dualSlots[0] 排到第 2 个位置），确保不靠数组位猜测
+	savedSlots.References = []node.ReferenceSlot{
+		slotEmpty,
+		dualSlots[1],
+		dualSlots[0],
+		slotSoftDel,
+		slotTxtUnwired,
+		slotTxtCOW,
+	}
+	savedSlots.Prompt = []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "主角用 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: dualSlots[0].ID, FallbackLabel: "角色原画"},
+		{Type: generation.PromptTokenTypeText, Text: " 辅以 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: slotSoftDel.ID, FallbackLabel: "待删素材"},
+		{Type: generation.PromptTokenTypeText, Text: " 氛围 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: slotTxtUnwired.ID, FallbackLabel: ""},
+		{Type: generation.PromptTokenTypeText, Text: " 台词 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: slotTxtCOW.ID, FallbackLabel: "旧台词名"},
+	}
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, savedSlots); err != nil {
+		t.Fatal(err)
+	}
+
+	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatalf("submit failed: %v", err)
+	}
+	select {
+	case <-requestEntered:
+	case <-time.After(5 * time.Second):
+		cur, _ := f.catalog.GetTask(f.ctx, task.ID)
+		t.Fatalf("timed out waiting for HTTP request; task=%#v", cur)
+	}
+
+	// 任务运行中重命名目标节点（含非法路径字符），验证归档按完成事务中的最新清洗名命名
+	if _, err := f.nodes.RenameNode(f.ctx, target.ID, "终稿镜头/01"); err != nil {
+		t.Fatal(err)
+	}
+	release()
+
+	var finished generation.TaskSummary
+	testkit.Eventually(t, 5*time.Second, "task succeeded", func() bool {
+		cur, err := f.catalog.GetTask(f.ctx, task.ID)
+		if err != nil {
+			return false
+		}
+		if cur.Status == generation.TaskStatusSucceeded || cur.Status == generation.TaskStatusFailed {
+			finished = cur
+			return true
+		}
+		return false
+	})
+	if finished.Status != generation.TaskStatusSucceeded {
+		t.Fatalf("task failed: %#v", finished)
+	}
+
+	outAsset, err := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if outAsset.Name != "终稿镜头-01-V1.png" {
+		t.Fatalf("archived output asset name = %q, want %q", outAsset.Name, "终稿镜头-01-V1.png")
+	}
+
+	meta, err := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
+	if err != nil || meta == nil {
+		t.Fatalf("metadata = %#v, err=%v", meta, err)
+	}
+	// 空槽被跳过，5 条有效冻结输入按 0..4 连续编号；asset_metadata_inputs.name 保持真实 project_assets.name（文本为空串）
+	if len(meta.Inputs) != 5 {
+		t.Fatalf("meta inputs len = %d, want 5: %#v", len(meta.Inputs), meta.Inputs)
+	}
+	if meta.Inputs[0].InputAssetID != imgDual.ID || meta.Inputs[1].InputAssetID != imgDual.ID ||
+		meta.Inputs[2].InputAssetID != imgSoftDelete.ID || meta.Inputs[3].Kind != "text" ||
+		meta.Inputs[3].Name != "" || meta.Inputs[4].Kind != "text" || meta.Inputs[4].Name != "" {
+		t.Fatalf("meta inputs = %#v", meta.Inputs)
+	}
+	wantArchivedPrompt := []asset.ArchivedPromptToken{
+		asset.NewArchivedTextToken("主角用 "),
+		asset.NewArchivedRefToken(1, "角色原画"),
+		asset.NewArchivedTextToken(" 辅以 "),
+		asset.NewArchivedRefToken(2, "待删素材"),
+		asset.NewArchivedTextToken(" 氛围 "),
+		asset.NewArchivedRefToken(3, "氛围脚本"),
+		asset.NewArchivedTextToken(" 台词 "),
+		asset.NewArchivedRefToken(4, "台词约束"),
+	}
+	if !asset.ArchivedPromptTokensEqual(meta.Prompt, wantArchivedPrompt) {
+		t.Fatalf("archived prompt = %#v, want %#v", meta.Prompt, wantArchivedPrompt)
+	}
+
+	// 归档后再次重命名目标节点与源节点，已归档产物名与元数据均不被回改
+	if _, err := f.nodes.RenameNode(f.ctx, target.ID, "归档后再改名"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.RenameNode(f.ctx, txtUnwired.ID, "改名后的脚本"); err != nil {
+		t.Fatal(err)
+	}
+	outAfterRename, _ := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
+	metaAfterRename, _ := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
+	if outAfterRename.Name != "终稿镜头-01-V1.png" || !asset.ArchivedPromptTokensEqual(metaAfterRename.Prompt, wantArchivedPrompt) {
+		t.Fatalf("post-archive rename polluted archive: asset=%#v meta=%#v", outAfterRename, metaAfterRename)
+	}
+
+	// 准备恢复现场：断开空槽与 txtUnwired；挂载一条持有 imgDual 的画布连线（测试同素材一对一消费不折叠）；
+	// 对 txtCOW 执行写时分离编辑；清空独立槽后对 imgSoftDelete 执行二级软删除
+	if err := f.nodes.RemoveNodeReference(f.ctx, emptyNode.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.RemoveNodeReference(f.ctx, txtUnwired.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	wireDualNode, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.SetNodeContent(f.ctx, wireDualNode.ID, imgDual.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, wireDualNode.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, txtCOW.ID, "写时分离新台词"); err != nil {
+		t.Fatal(err)
+	}
+
+	beforeApplyDraft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 清掉独立槽，留作应用前基线并解除对 imgSoftDelete 的草稿一级引用
+	wireOnlyRefs := []node.ReferenceSlot{}
+	for _, slot := range beforeApplyDraft.References {
+		if slot.Kind == "node_reference" {
+			wireOnlyRefs = append(wireOnlyRefs, slot)
+		}
+	}
+	beforeApplyDraft.Prompt = generation.PromptTokensFromText("应用前草稿")
+	beforeApplyDraft.References = wireOnlyRefs
+	beforeApplyDraft, err = f.nodes.SaveNodeDraft(f.ctx, target.ID, beforeApplyDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	delRes, err := f.assets.DeleteProjectAsset(f.ctx, imgSoftDelete.ID, []string{finished.OutputAssetID}, true)
+	if err != nil || !delRes.Deleted {
+		t.Fatalf("tier-2 delete imgSoftDelete = %#v, err=%v", delRes, err)
+	}
+
+	versions, err := f.nodes.ListNodeVersions(f.ctx, target.ID)
+	if err != nil || len(versions) != 1 {
+		t.Fatalf("versions = %#v, err=%v", versions, err)
+	}
+	applied, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.ID, versions[0].ID, beforeApplyDraft.Revision, versions[0].ID)
+	if err != nil {
+		t.Fatalf("apply version config failed: %v", err)
+	}
+	if applied.SkippedRemovedCount != 1 || applied.SkippedUnwiredTextCount != 2 {
+		t.Fatalf("skipped counts = removed:%d unwiredText:%d", applied.SkippedRemovedCount, applied.SkippedUnwiredTextCount)
+	}
+
+	// 验证一对一连线复用：slot_index=0 消费 wireDualNode 连线，slot_index=1 新建独立槽，绝不折叠错绑
+	var wireDualSlot, newDualSlot node.ReferenceSlot
+	for _, slot := range applied.Draft.References {
+		if slot.Kind == "node_reference" && slot.SourceNodeID == wireDualNode.ID {
+			wireDualSlot = slot
+		}
+		if slot.Kind == "independent_asset" && slot.AssetID == imgDual.ID {
+			newDualSlot = slot
+		}
+	}
+	if wireDualSlot.ID == "" || newDualSlot.ID == "" || wireDualSlot.ID == newDualSlot.ID {
+		t.Fatalf("expected distinct wire & independent slots for dual asset, got refs=%#v", applied.Draft.References)
+	}
+	refIDs := map[string]bool{}
+	for _, slot := range applied.Draft.References {
+		refIDs[slot.ID] = true
+	}
+
+	// 验证提示词引用精确重建：
+	// [1] slot_index=1 -> newDualSlot.ID（有效且精确指向第二槽，未错绑到 wireDualSlot.ID）
+	// [3] slot_index=2 (Tier-2 删除) -> 孤立占位 ID + 保留 "待删素材"
+	// [5] slot_index=3 (未连线文本) -> 孤立占位 ID + 保留 "氛围脚本"
+	// [7] slot_index=4 (COW 改内容文本) -> 孤立占位 ID + 保留 "台词约束"
+	if len(applied.Draft.Prompt) != 8 {
+		t.Fatalf("restored prompt len = %d: %#v", len(applied.Draft.Prompt), applied.Draft.Prompt)
+	}
+	if applied.Draft.Prompt[1].SlotID != newDualSlot.ID || applied.Draft.Prompt[1].FallbackLabel != "角色原画" {
+		t.Fatalf("dual ref misbound = %#v, want slot %q", applied.Draft.Prompt[1], newDualSlot.ID)
+	}
+	for _, tc := range []struct {
+		idx   int
+		label string
+	}{
+		{3, "待删素材"},
+		{5, "氛围脚本"},
+		{7, "台词约束"},
+	} {
+		tok := applied.Draft.Prompt[tc.idx]
+		if tok.Type != generation.PromptTokenTypeRef || tok.SlotID == "" || refIDs[tok.SlotID] || tok.FallbackLabel != tc.label {
+			t.Fatalf("orphan ref[%d] = %#v (known refs=%v), want orphan with label %q", tc.idx, tok, refIDs, tc.label)
+		}
+	}
+
+	// 带失效引用的恢复草稿可继续保存，但拦截生成提交
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, applied.Draft); err != nil {
+		t.Fatalf("draft with orphan refs should remain saveable: %v", err)
+	}
+	validation, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: applied.Draft})
+	if err != nil || validation.Valid {
+		t.Fatalf("expected invalid validation for orphan refs: %#v, err=%v", validation, err)
+	}
+	hasPromptRefInvalid := false
+	for _, issue := range validation.Errors {
+		if issue.Code == "prompt_ref_invalid" {
+			hasPromptRefInvalid = true
+		}
+	}
+	if !hasPromptRefInvalid {
+		t.Fatalf("expected prompt_ref_invalid error, got %#v", validation.Errors)
+	}
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+		t.Fatalf("expected submit blocked by invalid ref, got err=%v", err)
+	}
+
+	// 撤销整次应用：恢复至应用前草稿
+	// 注意刚才做了一次 SaveNodeDraft，但那是直接调 nodes.SaveNodeDraft（未入 undo 栈），
+	// 为验证 undo.ApplyVersionConfigToDraft 的完整撤销，先回退 revision 冲突检查需在未另存前撤销；
+	// 这里直接通过重新应用一次并立即撤销来验证完整的撤销闭环
+	latestDraft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latestDraft.Prompt = generation.PromptTokensFromText("撤销前基线草稿")
+	latestDraft.References = wireOnlyRefs
+	baselineDraft, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, latestDraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied2, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.ID, versions[0].ID, baselineDraft.Revision, versions[0].ID)
+	if err != nil || applied2.UndoCommandID == "" {
+		t.Fatalf("second apply = %#v, err=%v", applied2, err)
+	}
+	if _, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.ID); err != nil {
+		t.Fatalf("undo apply failed: %v", err)
+	}
+	afterUndo, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if promptText(afterUndo.Prompt) != "撤销前基线草稿" || len(afterUndo.References) != len(wireOnlyRefs) {
+		t.Fatalf("after undo draft = %#v", afterUndo)
+	}
+}

@@ -73,18 +73,3 @@ func joinCompiledExecutionText(compiled, appended string) string {
 	}
 	return strings.Join(parts, "\n")
 }
-
-// archivedPromptMetadataText 是 AssetMetadata.Prompt 仍为纯文本期间的边界投影
-func archivedPromptMetadataText(tokens []asset.ArchivedPromptToken) string {
-	var builder strings.Builder
-	for _, token := range tokens {
-		if token.Type == asset.ArchivedPromptTokenTypeText {
-			builder.WriteString(token.Text)
-			continue
-		}
-		if token.FallbackLabel != "" {
-			builder.WriteString("@" + token.FallbackLabel)
-		}
-	}
-	return builder.String()
-}

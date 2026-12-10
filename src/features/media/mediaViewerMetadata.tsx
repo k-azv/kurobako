@@ -42,6 +42,11 @@ import type {
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/draftOverwrite";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
+import {
+  archivedPromptTokensDisplayText,
+  archivedPromptTokensHaveContent,
+  resolveArchivedPromptRef,
+} from "@/lib/promptTokens";
 
 type GenerationCatalogState =
   | { readonly status: "idle" | "loading" }
@@ -328,10 +333,26 @@ function MetadataPanelContent({
     [generation.modelCapabilities, metadata],
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const [highlightedSlotIndex, setHighlightedSlotIndex] = useState<number | null>(null);
 
   useEffect(() => {
     setCopyState("idle");
+    setPromptCopyState("idle");
+    setHighlightedSlotIndex(null);
   }, [metadata?.asset_id]);
+
+  const copyPrompt = async () => {
+    if (!metadata) return;
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("clipboard unavailable");
+      const text = archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs);
+      await navigator.clipboard.writeText(text);
+      setPromptCopyState("copied");
+    } catch {
+      setPromptCopyState("failed");
+    }
+  };
 
   const copyRawJSON = async () => {
     if (!metadata) return;
@@ -430,10 +451,31 @@ function MetadataPanelContent({
         <>
           <GenerationFacts generation={generation} />
           <div className="grid gap-1.5">
-            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">提示词</span>
-            <p className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text">
-              {metadata.prompt || "未记录提示词"}
-            </p>
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">提示词</span>
+              {archivedPromptTokensHaveContent(metadata.prompt) ? (
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-[22px]! gap-1! bg-interactive-rest! px-2! font-sans text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-hover! hover:text-ink-primary!"
+                    data-testid="viewer-copy-prompt"
+                    aria-label="复制提示词"
+                    onClick={() => void copyPrompt()}
+                  >
+                    {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
+                    <span>{promptCopyState === "copied" ? "已复制" : "复制"}</span>
+                  </Button>
+                  {promptCopyState === "failed" ? (
+                    <span className="text-[11px] text-status-failed" role="alert">
+                      复制失败
+                    </span>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+            <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
           </div>
           <div className="grid gap-1.5">
             <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">参数</span>
@@ -452,7 +494,7 @@ function MetadataPanelContent({
           <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
           <div className="grid gap-1.5">
             <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">直接输入</span>
-            {renderMetadataInputs(metadata, previews)}
+            {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
           </div>
         </>
       ) : null}
@@ -624,20 +666,93 @@ function metadataMessage(error: unknown) {
   return error instanceof Error ? error.message : "生成信息读取失败";
 }
 
-function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, MediaPreview>) {
+function MetadataPromptView({
+  metadata,
+  onHighlightSlot,
+}: {
+  metadata: AssetMetadata;
+  onHighlightSlot: (slotIndex: number | null) => void;
+}) {
+  const inputsBySlotIndex = useMemo(
+    () => new Map(metadata.inputs.map((input) => [input.slot_index, input])),
+    [metadata.inputs],
+  );
+  if (!archivedPromptTokensHaveContent(metadata.prompt)) {
+    return (
+      <p
+        className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text"
+        data-testid="viewer-metadata-prompt"
+      >
+        未记录提示词
+      </p>
+    );
+  }
+  return (
+    <p
+      className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.65] whitespace-pre-wrap text-ink-secondary select-text"
+      data-testid="viewer-metadata-prompt"
+    >
+      {metadata.prompt.map((token, index) => {
+        if (token.type !== "ref") {
+          return <span key={index}>{token.text ?? ""}</span>;
+        }
+        const resolved = resolveArchivedPromptRef(token, inputsBySlotIndex);
+        if (!resolved.valid || resolved.slotIndex === null) {
+          return (
+            <span
+              key={index}
+              className="mx-0.5 inline-flex max-w-full items-center rounded-xs border border-status-failed/30 bg-status-failed-soft px-1.5 py-px align-baseline font-medium text-status-failed"
+              data-testid="viewer-prompt-ref-invalid"
+              data-invalid="true"
+              title="该引用对应的输入已移除或未随记录保留"
+            >
+              @{resolved.label}
+            </span>
+          );
+        }
+        const slotIndex = resolved.slotIndex;
+        return (
+          <span
+            key={index}
+            tabIndex={0}
+            className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-border-subtle bg-interactive-rest px-1.5 py-px align-baseline font-medium text-ink-primary transition-colors hover:border-border-emphasis hover:bg-interactive-hover focus-visible:border-border-emphasis focus-visible:bg-interactive-hover focus-visible:outline-none"
+            data-testid={`viewer-prompt-ref-${slotIndex}`}
+            onMouseEnter={() => onHighlightSlot(slotIndex)}
+            onMouseLeave={() => onHighlightSlot(null)}
+            onFocus={() => onHighlightSlot(slotIndex)}
+            onBlur={() => onHighlightSlot(null)}
+          >
+            @{resolved.label}
+          </span>
+        );
+      })}
+    </p>
+  );
+}
+
+function renderMetadataInputs(
+  metadata: AssetMetadata,
+  previews: Record<string, MediaPreview>,
+  highlightedSlotIndex: number | null,
+) {
   const rowBase =
-    "flex min-w-0 items-center gap-[9px] rounded-sm bg-interactive-subtle px-2 py-1.5";
+    "flex min-w-0 items-center gap-[9px] rounded-sm bg-interactive-subtle px-2 py-1.5 transition-colors";
   const visualBase =
     "grid size-[34px] flex-none place-items-center overflow-hidden rounded-xs bg-input text-ink-secondary";
 
   return metadata.inputs.length ? (
     <div className="grid gap-1.5">
-      {metadata.inputs.map((input) =>
-        input.removed ? (
+      {metadata.inputs.map((input) => {
+        const highlighted = highlightedSlotIndex === input.slot_index;
+        const highlightClass = highlighted
+          ? "bg-interactive-hover ring-1 ring-border-emphasis"
+          : "";
+        return input.removed ? (
           <div
             key={input.slot_index}
-            className={cn(rowBase, "bg-interactive-subtle/50 text-ink-muted")}
+            className={cn(rowBase, "bg-interactive-subtle/50 text-ink-muted", highlightClass)}
             data-testid={`metadata-input-removed-${input.slot_index}`}
+            data-highlighted={highlighted ? "true" : undefined}
           >
             <span className={cn(visualBase, "text-ink-muted opacity-65")}>
               <CircleSlash2 size={16} />
@@ -655,8 +770,9 @@ function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, 
         ) : (
           <div
             key={input.slot_index}
-            className={rowBase}
+            className={cn(rowBase, highlightClass)}
             data-testid={`metadata-input-${input.slot_index}`}
+            data-highlighted={highlighted ? "true" : undefined}
           >
             <span className={visualBase}>
               {input.kind === "text" ? (
@@ -678,8 +794,8 @@ function renderMetadataInputs(metadata: AssetMetadata, previews: Record<string, 
               </small>
             </span>
           </div>
-        ),
-      )}
+        );
+      })}
     </div>
   ) : (
     <p className="m-0 text-[11px] text-ink-muted select-text">未记录直接输入</p>

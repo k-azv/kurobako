@@ -1,5 +1,5 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import type { ComponentProps } from "react";
+import { act, type ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient, queryKeys } from "@/api/queries";
 import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
@@ -52,7 +52,7 @@ const meta = (overrides: Partial<AssetMetadata> = {}): AssetMetadata => ({
   provider_id: "provider-1",
   model_id: "model-1",
   input_mode: "reference",
-  prompt: "雨夜镜头",
+  prompt: [{ type: "text", text: "雨夜镜头" }],
   params_json: paramsJson,
   created_at: 0,
   inputs: [],
@@ -802,5 +802,108 @@ describe("MetadataPanel catalog and raw JSON", () => {
     expect(view.queryTestID("viewer-retry-reload")).toBeNull();
     expect(view.queryTestID("viewer-reload-undo")).toBeNull();
     expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+  });
+
+  test("renders structured archived prompt pills, cross-highlights direct inputs on hover/focus, and copies readable text", async () => {
+    await cleanupDom();
+    const copied: string[] = [];
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (text: string) => {
+          copied.push(text);
+        },
+      },
+    });
+    const metadata: AssetMetadata = meta({
+      prompt: [
+        { type: "text", text: "镜头参考 " },
+        { type: "ref", slot_index: 0, fallback_label: "旧名" },
+        { type: "text", text: " 与脚本 " },
+        { type: "ref", slot_index: 1, fallback_label: "氛围脚本" },
+        { type: "text", text: " 排除 " },
+        { type: "ref", slot_index: 2, fallback_label: "已删角色" },
+        { type: "text", text: " 以及 " },
+        { type: "ref", slot_index: -1, fallback_label: "未保留附件" },
+      ],
+      inputs: [
+        {
+          slot_index: 0,
+          role: "reference",
+          kind: "image",
+          name: "主角设定-V1.png",
+          input_asset_id: "img-1",
+          input_blob_id: "blob-1",
+          removed: false,
+        },
+        {
+          slot_index: 1,
+          role: "reference",
+          kind: "text",
+          name: "",
+          input_asset_id: "txt-1",
+          input_blob_id: "",
+          removed: false,
+        },
+        {
+          slot_index: 2,
+          role: "reference",
+          kind: "image",
+          name: "已删角色.png",
+          input_asset_id: "img-2",
+          input_blob_id: "blob-2",
+          removed: true,
+        },
+      ],
+    });
+    const view = await render(
+      <QueryClientProvider client={createAppQueryClient()}>
+        <MetadataPanel metadata={metadata} previews={{}} error="" kind="video" />
+      </QueryClientProvider>,
+    );
+    await flushMicrotasks(2);
+
+    // 有效媒体引用显示去扩展名归档素材名，空名文本引用显示冻结 fallback_label，均无冗余 title
+    const ref0 = view.byTestID("viewer-prompt-ref-0");
+    const ref1 = view.byTestID("viewer-prompt-ref-1");
+    expect(ref0.textContent).toBe("@主角设定-V1");
+    expect(ref0.getAttribute("title")).toBeNull();
+    expect(ref1.textContent).toBe("@氛围脚本");
+    expect(ref1.getAttribute("title")).toBeNull();
+
+    // 已移除与 detached 引用渲染失效态红标并保留冻结可读名
+    const invalidRefs = Array.from(
+      view.container.querySelectorAll('[data-testid="viewer-prompt-ref-invalid"]'),
+    );
+    expect(invalidRefs.map((el) => el.textContent)).toEqual(["@已删角色", "@未保留附件"]);
+    expect(invalidRefs.every((el) => el.getAttribute("data-invalid") === "true")).toBe(true);
+
+    // 悬停与键盘聚焦均联动高亮对应直接输入条目
+    const row0 = view.byTestID("metadata-input-0");
+    const row1 = view.byTestID("metadata-input-1");
+    expect(row0.getAttribute("data-highlighted")).toBeNull();
+    act(() => {
+      ref0.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+    });
+    expect(row0.getAttribute("data-highlighted")).toBe("true");
+    expect(row1.getAttribute("data-highlighted")).toBeNull();
+    act(() => {
+      ref0.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    expect(row0.getAttribute("data-highlighted")).toBeNull();
+
+    act(() => {
+      ref1.focus();
+    });
+    expect(row1.getAttribute("data-highlighted")).toBe("true");
+    act(() => {
+      ref1.blur();
+    });
+    expect(row1.getAttribute("data-highlighted")).toBeNull();
+
+    // 复制提示词复制人类可读文本，而非原始 JSON
+    await click(view.byTestID("viewer-copy-prompt"));
+    await flushMicrotasks(1);
+    expect(copied).toEqual(["镜头参考 @主角设定-V1 与脚本 @氛围脚本 排除 @已删角色 以及 @未保留附件"]);
   });
 });

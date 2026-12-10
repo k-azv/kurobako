@@ -180,7 +180,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
       provider_id: "provider-1",
       model_id: "model-1",
       input_mode: "generate",
-      prompt: "城市夜景",
+      prompt: [{ type: "text", text: "城市夜景" }],
       params_json: "{}",
       created_at: 0,
       inputs: [],

@@ -105,6 +105,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           close={() => slot.setConfigurationNode(null)}
           closeCanvasLayer={slot.closeCanvasLayer}
           registerPromptEditorFlush={slot.registerPromptEditorFlush}
+          onHighlightReferenceEdge={slot.onHighlightReferenceEdge}
         />
       ) : null}
 

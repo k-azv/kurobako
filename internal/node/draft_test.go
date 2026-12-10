@@ -69,7 +69,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		outID := importTestVideoMP4(t, f.assets, "project", "ver.mp4").ID
 		if err := f.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: outID, ProjectID: "project", ProviderID: reloaded.ProviderID, ModelID: reloaded.ModelID,
-			InputMode: "first-last-frame", Prompt: "版本首尾帧", ParamsJSON: string(paramsJSON), Inputs: []asset.AssetMetadataInput{},
+			InputMode: "first-last-frame", Prompt: asset.ArchivedPromptTokensFromText("版本首尾帧"), ParamsJSON: string(paramsJSON), Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		outID := importTestVideoMP4(t, f.assets, "project", "ver-adm.mp4").ID
 		if err := f.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: outID, ProjectID: "project", ProviderID: saved.ProviderID, ModelID: saved.ModelID,
-			InputMode: "first-last-frame", Prompt: "版本首帧", ParamsJSON: "{}", Inputs: []asset.AssetMetadataInput{},
+			InputMode: "first-last-frame", Prompt: asset.ArchivedPromptTokensFromText("版本首帧"), ParamsJSON: "{}", Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}

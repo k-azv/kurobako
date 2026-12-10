@@ -35,6 +35,7 @@ import {
   type EntityWriterResult,
 } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
+import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { isMissingNode } from "@/lib/errorMessages";
 import { EMPTY_PROMPT_TOKENS, promptTokensEqual } from "@/lib/promptTokens";
 import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
@@ -54,6 +55,7 @@ import {
   ConfigurationTaskFeedback,
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
+  useDrawerTransition,
 } from "./configurationPanelView";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
 import { projectReferenceSlots } from "./referenceSlotOrdering";
@@ -72,6 +74,7 @@ import {
   type SelectedNodeAnchor,
 } from "./draftFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
+import { usePromptReferences } from "./promptReferences";
 import { ReferencePicker } from "./ReferencePickerPanel";
 
 export interface NodeConfigurationProps {
@@ -91,6 +94,7 @@ export interface NodeConfigurationProps {
   close: () => void;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
+  onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
 }
 
 interface ValidationIssues {
@@ -125,6 +129,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     close,
     closeCanvasLayer,
     registerPromptEditorFlush,
+    onHighlightReferenceEdge,
     onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   } = props;
   const nodeNames = useContext(NodeNameContext);
@@ -145,8 +150,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const submittingValidationRef = useRef(false);
   const taskLockedRef = useRef(Boolean(activeTask));
   const resumedFromSuspension = useRef(false);
-  const previousAnchorBounds = useRef({ bottom: anchor.bottom, drawerBottom: anchor.drawerBottom });
-  const drawerTransitionTimer = useRef<number | undefined>(undefined);
   closeRef.current = close;
   closeCanvasLayerRef.current = closeCanvasLayer;
   suspendedRef.current = suspended;
@@ -168,7 +171,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [notice, setNotice] = useState("");
   const [validationIssues, setValidationIssues] =
     useState<ValidationIssues>(EMPTY_VALIDATION_ISSUES);
-  const [drawerTransition, setDrawerTransition] = useState(false);
+  const drawerTransition = useDrawerTransition(nodeID, anchor.bottom, anchor.drawerBottom);
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -199,7 +202,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setTypeChangeRecovery(null);
     setNotice("");
     setValidationIssues(EMPTY_VALIDATION_ISSUES);
-    setDrawerTransition(false);
     setDropHover(false);
     setActiveSlot(null);
     setSubmitting(false);
@@ -380,8 +382,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     submittingValidationRef.current = false;
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(true);
-    window.clearTimeout(drawerTransitionTimer.current);
-    previousAnchorBounds.current = { bottom: anchor.bottom, drawerBottom: anchor.drawerBottom };
     promptSessionRef.current = {
       nodeID,
       hasDraft: Boolean(serverDraftRef.current),
@@ -468,28 +468,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setDropHover(false);
   }, [readOnly]);
 
-  useLayoutEffect(() => {
-    const previous = previousAnchorBounds.current;
-    previousAnchorBounds.current = { bottom: anchor.bottom, drawerBottom: anchor.drawerBottom };
-    const sameBottom = Math.abs(previous.bottom - anchor.bottom) < 0.5;
-    const presenceChanged =
-      (previous.drawerBottom !== undefined) !== (anchor.drawerBottom !== undefined);
-    const heightChanged =
-      sameBottom && Math.abs((previous.drawerBottom ?? 0) - (anchor.drawerBottom ?? 0)) >= 0.5;
-    if (presenceChanged || heightChanged) {
-      window.clearTimeout(drawerTransitionTimer.current);
-      setDrawerTransition(true);
-      drawerTransitionTimer.current = window.setTimeout(() => setDrawerTransition(false), 340);
-    } else if (!sameBottom) {
-      window.clearTimeout(drawerTransitionTimer.current);
-      setDrawerTransition(false);
-    }
-  }, [anchor.bottom, anchor.drawerBottom]);
-
   useEffect(
     () => () => {
       if (providerFocusFrame.current !== null) cancelAnimationFrame(providerFocusFrame.current);
-      window.clearTimeout(drawerTransitionTimer.current);
     },
     [],
   );
@@ -932,6 +913,23 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [isTextReference, orderedImageMode, pendingReorders, serverDraft?.references, slotKind],
   );
 
+  const projectedSlots = useMemo(
+    () => keyedDraftReferences.map(({ slot }) => slot),
+    [keyedDraftReferences],
+  );
+  const { promptReferences, invalidPromptRefReason, highlightedSlotID, setHighlightedSlotID } =
+    usePromptReferences({
+      nodeID,
+      suspended,
+      slots: projectedSlots,
+      prompt: effectiveDraft?.prompt,
+      sources,
+      nameFor: nodeNames.nameFor,
+      slotKind,
+      mode,
+      onHighlightReferenceEdge,
+    });
+
   const quotaEntries = useMemo(
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
     [referenceAdmission, reservedUploadKinds],
@@ -1077,6 +1075,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         ),
         validationIssues,
         currentDraftKey: currentValidationKey,
+        invalidPromptRefReason,
       }),
     [
       currentValidationKey,
@@ -1084,6 +1083,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       footerParameters.moreGroups,
       hasDraftFailure,
       hasPendingWrites,
+      invalidPromptRefReason,
       mode,
       model,
       readOnly,
@@ -1181,6 +1181,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               roleMeta={mode?.role_meta}
               sources={sources}
               nameFor={nodeNames.nameFor}
+              highlightedSlotID={highlightedSlotID}
               orderedImageMode={orderedImageMode}
               changeReferenceRole={referenceActions.changeReferenceRole}
               removeReferenceSlot={referenceActions.removeReferenceSlot}
@@ -1192,6 +1193,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 slots={textSlots}
                 sources={sources}
                 nameFor={nodeNames.nameFor}
+                highlightedSlotID={highlightedSlotID}
                 readOnly={readOnly}
                 onRemove={referenceActions.removeTextReference}
               />
@@ -1200,10 +1202,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 nodeID={nodeID}
                 resetKey={`${nodeID}:${promptResetEpoch}`}
                 value={promptWriter.value}
+                references={promptReferences}
                 readOnly={readOnly}
                 disabled={!serverDraft}
                 onChange={editPrompt}
                 onBlur={flushPrompt}
+                onHighlightSlot={setHighlightedSlotID}
               />
             </ConfigurationPromptWell>
 
@@ -1211,7 +1215,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             <ConfigurationWarningStrip warnings={readiness.warnings} />
 
             <ConfigurationFeedback
-              error={error || mutationError}
+              error={error || mutationError || invalidPromptRefReason}
               saveError={promptWriter.error}
               onRetrySave={() => void promptWriter.retry().catch(() => {})}
               onRetryMutation={onRetryMutation}

@@ -146,6 +146,7 @@ export interface ConfigurationTextReferencesProps {
   slots: KeyedReferenceSlot[];
   sources: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
+  highlightedSlotID?: string | null;
   readOnly: boolean;
   onRemove: (sourceNodeID: string) => void;
 }
@@ -156,6 +157,7 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
   slots,
   sources,
   nameFor,
+  highlightedSlotID,
   readOnly,
   onRemove,
 }: ConfigurationTextReferencesProps): ReactElement | null {
@@ -168,6 +170,7 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
           slot={slot}
           source={sources[slot.source_node_id]}
           liveName={nameFor?.(slot.source_node_id)}
+          highlighted={highlightedSlotID === id}
           readOnly={readOnly}
           onRemove={onRemove}
         />
@@ -180,6 +183,7 @@ interface ConfigurationTextReferencePillProps {
   slot: KeyedReferenceSlot["slot"];
   source?: Node;
   liveName?: string;
+  highlighted?: boolean;
   readOnly: boolean;
   onRemove: (sourceNodeID: string) => void;
 }
@@ -188,6 +192,7 @@ function ConfigurationTextReferencePill({
   slot,
   source,
   liveName,
+  highlighted = false,
   readOnly,
   onRemove,
 }: ConfigurationTextReferencePillProps): ReactElement {
@@ -219,7 +224,14 @@ function ConfigurationTextReferencePill({
       variant="status"
       size="xs"
       tabIndex={hasTooltip ? 0 : undefined}
-      className="configuration-text-pill h-auto max-w-[240px] gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0 outline-none"
+      data-slot-id={slot.id}
+      data-ref-highlighted={highlighted ? "true" : undefined}
+      className={cn(
+        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary outline-none transition-colors duration-160 ease-optical",
+        highlighted
+          ? "bg-interactive-strong ring-1 ring-inset ring-focus-ring"
+          : "bg-interactive-hover ring-0",
+      )}
     >
       <b
         className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
@@ -584,6 +596,42 @@ export interface ConfigurationDockShellProps {
   children: (helpers: { onOpenProviders: () => void }) => ReactNode;
 }
 
+export function useDrawerTransition(
+  nodeID: string,
+  bottom: number,
+  drawerBottom: number | undefined,
+): boolean {
+  const [drawerTransition, setDrawerTransition] = useState(false);
+  const previousAnchorBounds = useRef({ bottom, drawerBottom });
+  const drawerTransitionTimer = useRef<number | undefined>(undefined);
+
+  useLayoutEffect(() => {
+    window.clearTimeout(drawerTransitionTimer.current);
+    previousAnchorBounds.current = { bottom, drawerBottom };
+    setDrawerTransition(false);
+  }, [nodeID]);
+
+  useLayoutEffect(() => {
+    const previous = previousAnchorBounds.current;
+    previousAnchorBounds.current = { bottom, drawerBottom };
+    const sameBottom = Math.abs(previous.bottom - bottom) < 0.5;
+    const presenceChanged = (previous.drawerBottom !== undefined) !== (drawerBottom !== undefined);
+    const heightChanged =
+      sameBottom && Math.abs((previous.drawerBottom ?? 0) - (drawerBottom ?? 0)) >= 0.5;
+    if (presenceChanged || heightChanged) {
+      window.clearTimeout(drawerTransitionTimer.current);
+      setDrawerTransition(true);
+      drawerTransitionTimer.current = window.setTimeout(() => setDrawerTransition(false), 340);
+    } else if (!sameBottom) {
+      window.clearTimeout(drawerTransitionTimer.current);
+      setDrawerTransition(false);
+    }
+  }, [bottom, drawerBottom]);
+
+  useEffect(() => () => window.clearTimeout(drawerTransitionTimer.current), []);
+  return drawerTransition;
+}
+
 export function ConfigurationDockShell({
   dock,
   nodeID,
@@ -765,7 +813,12 @@ function handleDockKeyDown(
     return;
   }
   if (event.key === "Escape") {
-    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+    if (
+      event.defaultPrevented ||
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229
+    )
+      return;
     event.preventDefault();
     event.stopPropagation();
     if (context.pickerOpen) context.setPickerOpen(false);

@@ -61,7 +61,8 @@ func uploadOrphanBlob(t *testing.T, f *mediaFixture, name string, shade uint8) a
 func recordInputRef(t *testing.T, f *mediaFixture, out, in asset.Asset) {
 	t.Helper()
 	if err := f.service.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
-		AssetID: out.ID, ProjectID: "project", ModelID: "model", InputMode: "reference", Prompt: "保留配方",
+		AssetID: out.ID, ProjectID: "project", ModelID: "model", InputMode: "reference",
+		Prompt: asset.ArchivedPromptTokensFromText("保留配方"),
 		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "image", Name: in.Name, InputAssetID: in.ID, InputBlobID: in.BlobID}},
 	}); err != nil {
 		t.Fatal(err)
@@ -193,9 +194,15 @@ func TestMetadataTwoTierDeletionAndUsageGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		promptTokens := []asset.ArchivedPromptToken{
+			asset.NewArchivedTextToken("生成 "),
+			asset.NewArchivedRefToken(0, "in"),
+			asset.NewArchivedTextToken(" 并参考 "),
+			asset.NewArchivedRefToken(1, "脚本"),
+		}
 		if err := f.service.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
 			AssetID: out.ID, ProjectID: "project", ProviderID: "provider", ModelID: "model",
-			InputMode: "reference", Prompt: "生成提示词", ParamsJSON: `{"duration":"5"}`,
+			InputMode: "reference", Prompt: promptTokens, ParamsJSON: `{"duration":"5"}`,
 			Inputs: []asset.AssetMetadataInput{
 				{SlotIndex: 1, Role: "reference", Kind: "text", Name: "脚本", InputAssetID: txt.ID},
 				{SlotIndex: 0, Role: "reference", Kind: "image", Name: "in.png", InputAssetID: in.ID, InputBlobID: in.BlobID},
@@ -203,7 +210,7 @@ func TestMetadataTwoTierDeletionAndUsageGuards(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		if got, err := f.service.GetAssetMetadata(f.ctx, out.ID); err != nil || got == nil || len(got.Inputs) != 2 || got.Inputs[0].SlotIndex != 0 {
+		if got, err := f.service.GetAssetMetadata(f.ctx, out.ID); err != nil || got == nil || len(got.Inputs) != 2 || got.Inputs[0].SlotIndex != 0 || !asset.ArchivedPromptTokensEqual(got.Prompt, promptTokens) {
 			t.Fatalf("metadata = %#v, err=%v", got, err)
 		}
 		if rec, err := f.service.GetAsset(f.ctx, out.ID); err != nil || !rec.HasMetadata {

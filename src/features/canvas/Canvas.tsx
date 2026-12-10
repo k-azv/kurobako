@@ -31,6 +31,7 @@ import type {
   CanvasNodeProjectionMap,
   CanvasOverlaySlotProps,
   CanvasReadState,
+  HighlightedReferenceEdge,
   SavePromptSource,
   SaveToLibrarySource,
   SelectedNodeAnchor,
@@ -233,6 +234,25 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [positionError, setPositionError] = useState("");
   const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
+  const [highlightedReferenceEdge, setHighlightedReferenceEdge] =
+    useState<HighlightedReferenceEdge | null>(null);
+  useEffect(() => {
+    setHighlightedReferenceEdge(null);
+  }, [configurationNode]);
+  const displayedEdges = useMemo(() => {
+    if (!highlightedReferenceEdge) return edges;
+    return edges.map((edge) =>
+      edge.source === highlightedReferenceEdge.sourceNodeID &&
+      edge.target === highlightedReferenceEdge.targetNodeID
+        ? {
+            ...edge,
+            className: edge.className
+              ? `${edge.className} is-ref-highlighted`
+              : "is-ref-highlighted",
+          }
+        : edge,
+    );
+  }, [edges, highlightedReferenceEdge]);
   const expandedStore = useMemo(
     () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
     [],
@@ -1060,6 +1080,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     undoNodeConfig,
     closeCanvasLayer: anchor.closeCanvasLayer,
     registerPromptEditorFlush,
+    onHighlightReferenceEdge: setHighlightedReferenceEdge,
     libraryOpen,
     setLibraryOpen,
     selectedLibraryNode,
@@ -1089,7 +1110,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       {...interactions}
       {...keyboardMenu}
       nodes={nodes}
-      edges={edges}
+      edges={displayedEdges}
       viewport={viewport}
       flow={flow}
       canvas={canvas}

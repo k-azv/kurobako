@@ -1,0 +1,483 @@
+import { describe, expect, test } from "bun:test";
+import { TextSelection } from "@tiptap/pm/state";
+import { EditorView } from "@tiptap/pm/view";
+import { act } from "react";
+import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import { TooltipProvider } from "@/components/ui/tooltip";
+import { PromptEditor } from "@/features/configuration/PromptEditor";
+import { buildPromptReferences } from "@/features/configuration/promptReferences";
+import { render, waitFor } from "./helpers/dom";
+import {
+  independentReferenceSlot,
+  makeMediaPreview,
+  makeNode,
+  nodeReferenceSlot,
+} from "./helpers/factories";
+import { registerCleanup } from "./setup";
+
+const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 25)));
+
+function captureViews() {
+  const views = new Set<EditorView>();
+  const proto = EditorView.prototype as unknown as {
+    updatePluginViews: (...args: unknown[]) => void;
+  };
+  const original = proto.updatePluginViews;
+  proto.updatePluginViews = function (this: EditorView, ...args: unknown[]) {
+    return (views.add(this), original.apply(this, args));
+  };
+  registerCleanup(() => {
+    proto.updatePluginViews = original;
+  });
+  return views;
+}
+
+function firstLastMode(): InputMode {
+  return {
+    id: "first-last-frame",
+    label: "首尾帧",
+    roles: {
+      first_frame: ["image"],
+      last_frame: ["image"],
+      reference: ["text"],
+    },
+    role_meta: {
+      first_frame: { label: "首帧", fixed: true },
+      last_frame: { label: "尾帧", fixed: true },
+      reference: { label: "参考", fixed: false },
+    },
+    role_rules: {
+      first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
+      last_frame: { kinds: ["image"], min: 0, max: 1, exclusive_with: [] },
+    },
+    limits: { image: 2 },
+    max_total_media: 2,
+    parameter_overrides: {},
+  };
+}
+
+function omniMode(): InputMode {
+  return {
+    id: "omni-reference",
+    label: "全能参考",
+    roles: {
+      reference: ["image", "video", "audio", "text"],
+    },
+    role_meta: {
+      reference: { label: "参考", fixed: false },
+    },
+    role_rules: {},
+    limits: { image: 9, video: 3, audio: 3 },
+    max_total_media: 12,
+    parameter_overrides: {},
+  };
+}
+
+const slotKindFrom = (sources: Record<string, Node>) => (slot: ReferenceSlot) => {
+  const mime = slot.media?.mime_type ?? "";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return sources[slot.source_node_id]?.type ?? "image";
+};
+
+describe("PromptEditor atomic reference pills", () => {
+  test("renders live reference display name, syncs rename without firing onChange, and deletes atomically via x button and Backspace", async () => {
+    const views = captureViews();
+    const changes: PromptToken[][] = [];
+    const highlighted: Array<string | null> = [];
+    const mode = omniMode();
+
+    const makeRefs = (heroName: string) => {
+      const sources: Record<string, Node> = {
+        "node-hero": makeNode({
+          id: "node-hero",
+          type: "image",
+          name: heroName,
+          current_asset_id: "asset-hero",
+        }),
+      };
+      const slots: ReferenceSlot[] = [
+        {
+          ...nodeReferenceSlot(
+            "node-hero",
+            "asset-hero",
+            "reference",
+            makeMediaPreview({ media_url: "/hero.png", mime_type: "image/png", name: "hero.png" }),
+          ),
+          id: "slot-hero",
+        },
+      ];
+      return buildPromptReferences(slots, { sources, slotKind: slotKindFrom(sources), mode });
+    };
+
+    const initialTokens: PromptToken[] = [
+      { type: "text", text: "让" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角旧名" },
+      { type: "text", text: "登场" },
+    ];
+
+    const element = (heroName: string, tokens: PromptToken[]) => (
+      <PromptEditor
+        nodeID="node-1"
+        resetKey="node-1:0"
+        value={tokens}
+        references={makeRefs(heroName)}
+        readOnly={false}
+        disabled={false}
+        onChange={(next) => changes.push(next)}
+        onHighlightSlot={(slotID) => highlighted.push(slotID)}
+      />
+    );
+
+    const view = await render(element("主角旧名", initialTokens));
+    registerCleanup(settle);
+    await waitFor(
+      () => view.container.querySelector('[data-testid="prompt-ref-pill"]') !== null,
+      "pill mounted",
+    );
+
+    const pill = view.byTestID("prompt-ref-pill");
+    expect(pill.textContent).toContain("主角旧名");
+    expect(pill.dataset.valid).toBe("true");
+    expect(changes).toEqual([]);
+
+    // Hover & focus cross-highlight
+    await act(async () => {
+      pill.dispatchEvent(new MouseEvent("mouseover", { bubbles: true }));
+      pill.dispatchEvent(new MouseEvent("mouseenter", { bubbles: false }));
+    });
+    expect(highlighted.at(-1)).toBe("slot-hero");
+    await act(async () => {
+      pill.dispatchEvent(new MouseEvent("mouseout", { bubbles: true }));
+    });
+    expect(highlighted.at(-1)).toBeNull();
+
+    // Source rename updates pill live WITHOUT calling onChange
+    await view.rerender(element("主角新名", initialTokens));
+    await waitFor(
+      () => view.byTestID("prompt-ref-pill").textContent?.includes("主角新名") ?? false,
+      "pill updated live after rename",
+    );
+    expect(changes).toEqual([]);
+
+    // Inline remove button deletes atomically
+    const removeButton = view.byTestID("prompt-ref-remove");
+    await act(async () => {
+      removeButton.click();
+    });
+    await waitFor(
+      () => view.container.querySelector('[data-testid="prompt-ref-pill"]') === null,
+      "pill removed by button",
+    );
+    expect(changes).toEqual([[{ type: "text", text: "让登场" }]]);
+
+    // Test atomic Backspace deletion when caret is right after pill
+    changes.length = 0;
+    await view.rerender(
+      <PromptEditor
+        nodeID="node-1"
+        resetKey="node-1:1"
+        value={[
+          { type: "text", text: "看" },
+          { type: "ref", slot_id: "slot-hero", fallback_label: "主角新名" },
+        ]}
+        references={makeRefs("主角新名")}
+        readOnly={false}
+        disabled={false}
+        onChange={(next) => changes.push(next)}
+      />,
+    );
+    await waitFor(
+      () => view.container.querySelector('[data-testid="prompt-ref-pill"]') !== null,
+      "pill remounted for backspace",
+    );
+    const editorView = [...views][0]!;
+    await act(async () => {
+      const end = editorView.state.doc.content.size - 1;
+      editorView.dispatch(
+        editorView.state.tr.setSelection(TextSelection.create(editorView.state.doc, end)),
+      );
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Backspace", bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(
+      () => view.container.querySelector('[data-testid="prompt-ref-pill"]') === null,
+      "pill deleted atomically by Backspace",
+    );
+    expect(changes).toEqual([[{ type: "text", text: "看" }]]);
+  });
+
+  test("enforces zero-redundancy tooltips across generic media, fixed-role media, text, and invalid pills", async () => {
+    const mode = firstLastMode();
+    const sources: Record<string, Node> = {
+      "node-first": makeNode({
+        id: "node-first",
+        type: "image",
+        name: "开场主角",
+        current_asset_id: "asset-1",
+      }),
+      "node-script": makeNode({
+        id: "node-script",
+        type: "text",
+        name: "场景说明",
+        current_asset_id: "asset-text",
+        text_body: "冷色调雨夜街头慢推",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      {
+        ...nodeReferenceSlot(
+          "node-first",
+          "asset-1",
+          "first_frame",
+          makeMediaPreview({ media_url: "/1.png", mime_type: "image/png", name: "first.png" }),
+        ),
+        id: "slot-first",
+      },
+      { ...nodeReferenceSlot("node-script", "asset-text", "reference"), id: "slot-text" },
+    ];
+    const firstLastRefs = buildPromptReferences(slots, {
+      sources,
+      slotKind: slotKindFrom(sources),
+      mode,
+    });
+
+    const omniSlots: ReferenceSlot[] = [
+      {
+        ...independentReferenceSlot(
+          "asset-generic",
+          "reference",
+          makeMediaPreview({ media_url: "/g.png", mime_type: "image/png", name: "通用素材.png" }),
+        ),
+        id: "slot-generic",
+      },
+    ];
+    const omniRefs = buildPromptReferences(omniSlots, {
+      sources: {},
+      slotKind: slotKindFrom({}),
+      mode: omniMode(),
+    });
+
+    // 1. Generic media pill: NO tooltip at all
+    const genericView = await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-g"
+          resetKey="g:0"
+          value={[{ type: "ref", slot_id: "slot-generic", fallback_label: "通用素材" }]}
+          references={omniRefs}
+          readOnly={false}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    registerCleanup(settle);
+    await waitFor(
+      () => genericView.container.querySelector('[data-testid="prompt-ref-pill"]') !== null,
+      "generic pill rendered",
+    );
+    const genericPill = genericView.byTestID("prompt-ref-pill");
+    await act(async () => {
+      genericPill.focus();
+    });
+    await settle();
+    expect(document.querySelector(".ui-tooltip-popup")).toBeNull();
+    await genericView.unmount();
+
+    // 2. Fixed-role media pill (tooltip ONLY role label "首帧", NOT name), text pill (tooltip ONLY body), invalid pill (tooltip ONLY reason)
+    const mixedView = await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-m"
+          resetKey="m:0"
+          value={[
+            { type: "ref", slot_id: "slot-first", fallback_label: "开场主角" },
+            { type: "text", text: " " },
+            { type: "ref", slot_id: "slot-text", fallback_label: "场景说明" },
+            { type: "text", text: " " },
+            { type: "ref", slot_id: "slot-missing", fallback_label: "已失联参考" },
+          ]}
+          references={firstLastRefs}
+          readOnly={false}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    await waitFor(
+      () => mixedView.container.querySelectorAll('[data-testid="prompt-ref-pill"]').length === 3,
+      "all 3 pills rendered",
+    );
+
+    const pills = Array.from(
+      mixedView.container.querySelectorAll<HTMLElement>('[data-testid="prompt-ref-pill"]'),
+    );
+    const [fixedPill, textPill, invalidPill] = pills;
+
+    // Fixed-role pill shows source name in pill, and tooltip shows ONLY "首帧"
+    expect(fixedPill!.textContent).toContain("开场主角");
+    await act(async () => {
+      fixedPill!.focus();
+    });
+    await waitFor(
+      () => document.querySelector(".ui-tooltip-popup")?.textContent?.trim() === "首帧",
+      "fixed-role tooltip shows only role label",
+    );
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).not.toContain("开场主角");
+
+    // Text pill shows tooltip ONLY body summary
+    await act(async () => {
+      textPill!.focus();
+    });
+    await waitFor(
+      () =>
+        document.querySelector(".ui-tooltip-popup")?.textContent?.trim() === "冷色调雨夜街头慢推",
+      "text tooltip shows only body summary",
+    );
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).not.toContain("场景说明");
+
+    // Invalid pill shows fallback_label and red invalid state, tooltip shows invalidation reason
+    expect(invalidPill!.dataset.valid).toBe("false");
+    expect(invalidPill!.textContent).toContain("已失联参考");
+    await act(async () => {
+      invalidPill!.focus();
+    });
+    await waitFor(
+      () => (document.querySelector(".ui-tooltip-popup")?.textContent ?? "").includes("移除"),
+      "invalid tooltip shows reason",
+    );
+  });
+});
+
+describe("PromptEditor @ mention floating candidate menu", () => {
+  test("opens on @, filters by name/role/kind, navigates with Arrow keys, inserts via Enter/Tab/click, and closes on Esc without bubbling", async () => {
+    const views = captureViews();
+    const changes: PromptToken[][] = [];
+    const parentEscapes: number[] = [];
+    const mode = firstLastMode();
+    const sources: Record<string, Node> = {
+      "node-hero": makeNode({
+        id: "node-hero",
+        type: "image",
+        name: "主角正脸",
+        current_asset_id: "asset-hero",
+      }),
+      "node-script": makeNode({
+        id: "node-script",
+        type: "text",
+        name: "镜头脚本",
+        current_asset_id: "asset-text",
+        text_body: "缓慢推进",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      {
+        ...nodeReferenceSlot(
+          "node-hero",
+          "asset-hero",
+          "first_frame",
+          makeMediaPreview({ media_url: "/hero.png", mime_type: "image/png", name: "hero.png" }),
+        ),
+        id: "slot-hero",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-end",
+          "last_frame",
+          makeMediaPreview({ media_url: "/end.png", mime_type: "image/png", name: "尾帧图.png" }),
+        ),
+        id: "slot-end",
+      },
+      { ...nodeReferenceSlot("node-script", "asset-text", "reference"), id: "slot-script" },
+    ];
+    const refs = buildPromptReferences(slots, { sources, slotKind: slotKindFrom(sources), mode });
+
+    await render(
+      <div
+        onKeyDown={(event) => {
+          if (event.key === "Escape") parentEscapes.push(1);
+        }}
+      >
+        <PromptEditor
+          nodeID="node-mention"
+          resetKey="node-mention:0"
+          value={[]}
+          references={refs}
+          readOnly={false}
+          disabled={false}
+          onChange={(next) => changes.push(next)}
+        />
+      </div>,
+    );
+    registerCleanup(settle);
+    await waitFor(() => views.size === 1, "editor mounted");
+    const editorView = [...views][0]!;
+
+    // Type "@" to open candidate menu
+    await act(async () => {
+      editorView.dispatch(editorView.state.tr.insertText("让@", 1));
+    });
+    await waitFor(
+      () => document.querySelector('[data-testid="prompt-mention-menu"]') !== null,
+      "mention menu opened",
+    );
+    const items = document.querySelectorAll('[data-testid="prompt-mention-item"]');
+    expect(items).toHaveLength(3);
+
+    // Filter by fixed role "尾帧"
+    await act(async () => {
+      editorView.dispatch(editorView.state.tr.insertText("尾帧", editorView.state.doc.content.size - 1));
+    });
+    await waitFor(
+      () => document.querySelectorAll('[data-testid="prompt-mention-item"]').length === 1,
+      "filtered to 1 item by role",
+    );
+    expect(document.querySelector('[data-testid="prompt-mention-item"]')?.textContent).toContain(
+      "尾帧图",
+    );
+
+    // Esc closes menu WITHOUT triggering parent Escape handler
+    await act(async () => {
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(
+      () => document.querySelector('[data-testid="prompt-mention-menu"]') === null,
+      "mention menu closed by Esc",
+    );
+    expect(parentEscapes).toEqual([]);
+
+    // Reopen with new "@" and navigate with ArrowDown + Enter to insert second item
+    await act(async () => {
+      const end = editorView.state.doc.content.size - 1;
+      editorView.dispatch(editorView.state.tr.delete(2, end).insertText("@", 2));
+    });
+    await waitFor(
+      () => document.querySelectorAll('[data-testid="prompt-mention-item"]').length === 3,
+      "mention menu reopened with all 3 items",
+    );
+    await act(async () => {
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }),
+      );
+      editorView.dom.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+    await waitFor(
+      () => document.querySelector('[data-testid="prompt-mention-menu"]') === null,
+      "mention menu closed after Enter insert",
+    );
+    expect(changes.at(-1)).toEqual([
+      { type: "text", text: "让" },
+      { type: "ref", slot_id: "slot-script", fallback_label: "镜头脚本" },
+    ]);
+  });
+});

@@ -152,7 +152,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 	upNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
 	gp := importTestImage(t, f.assets, proj.ID, "grandparent.png", 3, 3)
 	_ = f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
-		AssetID: gp.ID, ProjectID: proj.ID, ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "上游",
+		AssetID: gp.ID, ProjectID: proj.ID, ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: asset.ArchivedPromptTokensFromText("上游"),
 	})
 	refImg := importTestImage(t, f.assets, proj.ID, "char.png", 5, 5)
 	if _, err := f.nodes.SetNodeContent(f.ctx, upNode.ID, refImg.ID); err != nil {

@@ -130,7 +130,7 @@ function mountCanvasWithUndo(options: {
             provider_id: "provider",
             model_id: "model",
             input_mode: "reference",
-            prompt: "新提示词",
+            prompt: [{ type: "text", text: "新提示词" }],
             params_json: "{}",
             created_at: 0,
             inputs: [],

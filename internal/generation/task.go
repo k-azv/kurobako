@@ -266,13 +266,13 @@ func taskRecordFromRow(row []any) (taskRecord, error) {
 	if err != nil {
 		return taskRecord{}, err
 	}
-	promptRaw, err := text(8)
+	rawPrompt, err := text(8)
 	if err != nil {
 		return taskRecord{}, err
 	}
-	prompt, err := asset.DecodeArchivedPromptTokens(promptRaw)
+	prompt, err := asset.DecodeArchivedPromptTokens(rawPrompt)
 	if err != nil {
-		return taskRecord{}, fmt.Errorf("generation: invalid stored task prompt: %w", err)
+		return taskRecord{}, fmt.Errorf("generation: stored task prompt is invalid: %w", err)
 	}
 	paramsJSON, err := text(9)
 	if err != nil {
