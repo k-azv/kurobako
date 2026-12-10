@@ -1,6 +1,6 @@
 import type { Node, ReferenceSlot, RoleMetadata } from "@/api/client";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
-import { stripFileExtension } from "@/lib/promptTokens";
+import { isUnnamedDefaultAssetStem, stripFileExtension } from "@/lib/promptTokens";
 
 export { stripFileExtension };
 
@@ -15,10 +15,6 @@ export interface ReferenceDisplayNameOptions {
   sources?: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
-}
-
-function isUnnamedDefaultAssetStem(stem: string): boolean {
-  return stem === "" || /^kurobako-clipboard-/i.test(stem) || /^media-\d+$/i.test(stem);
 }
 
 export function summarizeTextBody(value?: string, maxChars = 60): string {

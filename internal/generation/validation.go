@@ -101,6 +101,9 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 			addError("input_kind_incompatible", "references", fmt.Sprintf("参考素材 %d（%s）不能用作%s", index+1, inputKindLabel(input.Kind), roleLabel(input.Role)))
 			continue
 		}
+		if input.Empty {
+			continue
+		}
 		roleCounts[input.Role]++
 		kindCounts[input.Kind]++
 		switch input.Kind {

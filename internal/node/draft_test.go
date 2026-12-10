@@ -483,3 +483,77 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 		t.Fatalf("derived diagnostics persisted: %s", raw)
 	}
 }
+
+func TestEmptyWiresExcludedFromAdmissionAndDraftLimitErrors(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "空连线配额账号")
+
+	// 1. 首尾帧模式下，两条空图片连线不应阻止 AssessDraftReferenceAdmission 添加图片
+	videoModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	videoTarget := f.createNode(t, "video")
+	emptyImg1 := f.createNode(t, "image")
+	emptyImg2 := f.createNode(t, "image")
+	if err := f.nodes.AddNodeReference(f.ctx, emptyImg1.ID, videoTarget.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, emptyImg2.ID, videoTarget.ID); err != nil {
+		t.Fatal(err)
+	}
+	vd, err := f.nodes.GetNodeDraft(f.ctx, videoTarget.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vd.ProviderID, vd.ModelID, vd.InputMode = provider.ID, "MiniMax-H3", "first-last-frame"
+	vd.Params = generation.DefaultParams(videoModel, "first-last-frame")
+	vd.References[0].Role = "first_frame"
+	vd.References[1].Role = "last_frame"
+	vd, err = f.nodes.SaveNodeDraft(f.ctx, videoTarget.ID, vd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	admit, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, videoTarget.ID, node.AssessDraftReferenceAdmissionRequest{
+		Draft: vd,
+		Kind:  "image",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !admit.Allowed {
+		t.Fatalf("expected empty wires not to block admission, got %#v", admit)
+	}
+
+	// 2. MiniMax-H3-Image 满 16 张有效图片 + 1 条空图片连线，草稿 Errors 与 SubmitErrors 均不应报超上限
+	imgModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3-Image", generation.NodeKindImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	imgTarget := f.createNode(t, "image")
+	emptyWire := f.createNode(t, "image")
+	if err := f.nodes.AddNodeReference(f.ctx, emptyWire.ID, imgTarget.ID); err != nil {
+		t.Fatal(err)
+	}
+	idraft, err := f.nodes.GetNodeDraft(f.ctx, imgTarget.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	idraft.ProviderID, idraft.ModelID, idraft.InputMode = provider.ID, "MiniMax-H3-Image", "reference"
+	idraft.Prompt = promptTokens("保持主体一致")
+	idraft.Params = generation.DefaultParams(imgModel, "reference")
+	for i := range 16 {
+		a := f.importImage(t, "valid-"+string(rune('a'+i))+".png")
+		idraft.References = append(idraft.References, node.ReferenceSlot{
+			Kind: "independent_asset", AssetID: a.ID, Role: "reference",
+		})
+	}
+	savedImg, err := f.nodes.SaveNodeDraft(f.ctx, imgTarget.ID, idraft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(savedImg.Errors) != 0 || len(savedImg.SubmitErrors) != 0 {
+		t.Fatalf("empty wire caused draft/submit errors: errors=%#v submit=%#v", savedImg.Errors, savedImg.SubmitErrors)
+	}
+}

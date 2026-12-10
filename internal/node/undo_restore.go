@@ -297,19 +297,17 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 		for index := range config.References {
 			if config.References[index].Kind == "node_reference" && config.References[index].SourceNodeID == ref.SourceNodeID {
 				config.References[index].Role = role
-				if slotID != "" {
-					config.References[index].ID = slotID
-				} else if config.References[index].ID == "" {
-					config.References[index].ID = newReferenceSlotID()
+				preferred := slotID
+				if preferred == "" {
+					preferred = config.References[index].ID
 				}
+				config.References[index].ID = allocateUniqueReferenceSlotID(config.References, preferred, index)
 				found = true
 				break
 			}
 		}
 		if !found {
-			if slotID == "" {
-				slotID = newReferenceSlotID()
-			}
+			slotID = allocateUniqueReferenceSlotID(config.References, slotID, -1)
 			slotIndex := ref.SlotIndex
 			if slotIndex < 0 || slotIndex > len(config.References) {
 				slotIndex = len(config.References)
@@ -323,6 +321,7 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 				Role:         role,
 			}
 		}
+		config.References = ensureReferenceSlotIDs(config.References)
 		// 恢复源节点连线后纳入类型解析并按恢复后的槽位顺序重算专职有序图片角色（first_frame/last_frame）
 		hasSource := false
 		for _, existing := range target.NodeReferences {

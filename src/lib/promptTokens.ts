@@ -60,6 +60,10 @@ export function stripFileExtension(name: string): string {
   return trimmed.slice(0, dot).trim() || trimmed;
 }
 
+export function isUnnamedDefaultAssetStem(stem: string): boolean {
+  return stem === "" || /^kurobako-clipboard-/i.test(stem) || /^media-\d+$/i.test(stem);
+}
+
 export interface ArchivedPromptSlotLike {
   readonly slot_index: number;
   readonly name: string;
@@ -81,8 +85,11 @@ export function resolveArchivedPromptRef(
   const input = hasSlotIndex ? inputsBySlotIndex.get(rawIndex) : undefined;
   const valid = Boolean(input && !input.removed);
   const inputStem = input ? stripFileExtension(input.name) : "";
+  const readableInputStem = isUnnamedDefaultAssetStem(inputStem) ? "" : inputStem;
   const fallback = (token.fallback_label ?? "").trim();
-  const label = valid ? inputStem || fallback || "参考" : fallback || inputStem || "已失效参考";
+  const label = valid
+    ? readableInputStem || fallback || inputStem || "参考"
+    : fallback || readableInputStem || inputStem || "已失效参考";
   return {
     label,
     valid,
@@ -130,23 +137,59 @@ const PASTE_BLOCK_TAGS = new Set([
   "PRE",
 ]);
 
+function hasBlockChild(element: Element): boolean {
+  for (const child of Array.from(element.children)) {
+    if (PASTE_BLOCK_TAGS.has(child.tagName.toUpperCase())) return true;
+  }
+  return false;
+}
+
+function isBlockElement(node: globalThis.Node | null): boolean {
+  return Boolean(
+    node && node.nodeType === 1 && PASTE_BLOCK_TAGS.has((node as Element).tagName.toUpperCase()),
+  );
+}
+
+function isOnlyChildTrailingBreak(element: Element): boolean {
+  if (element.classList.contains("ProseMirror-trailingBreak")) return true;
+  const parent = element.parentElement;
+  if (!parent || !PASTE_BLOCK_TAGS.has(parent.tagName.toUpperCase())) return false;
+  for (const sibling of Array.from(parent.childNodes)) {
+    if (sibling === element) continue;
+    if (sibling.nodeType === 3 && (sibling.textContent ?? "").trim() === "") continue;
+    return false;
+  }
+  return true;
+}
+
 export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | null {
   if (typeof DOMParser === "undefined") return null;
   const parsed = new DOMParser().parseFromString(html, "text/html");
   const tokens: PromptToken[] = [];
   let foundRef = false;
+  let started = false;
+  let pendingBreak = false;
 
-  const pushNewlineIfNeeded = () => {
-    const last = tokens[tokens.length - 1];
-    if (!last) return;
-    if (last.type === "text" && (last.text ?? "").endsWith("\n")) return;
+  const flushBreakIfNeeded = () => {
+    if (!pendingBreak) return;
     tokens.push({ type: "text", text: "\n" });
+    pendingBreak = false;
   };
 
-  const walk = (node: globalThis.Node) => {
+  const walk = (node: globalThis.Node, inBlockContainer: boolean) => {
     if (node.nodeType === 3) {
       const text = (node.textContent ?? "").replace(/\r\n?/g, "\n");
-      if (text) tokens.push({ type: "text", text });
+      if (!text) return;
+      if (
+        inBlockContainer &&
+        text.trim() === "" &&
+        (isBlockElement(node.previousSibling) || isBlockElement(node.nextSibling))
+      ) {
+        return;
+      }
+      flushBreakIfNeeded();
+      started = true;
+      tokens.push({ type: "text", text });
       return;
     }
     if (node.nodeType !== 1) return;
@@ -161,23 +204,51 @@ export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | nu
         element.textContent?.trim() ??
         "";
       if (slotID || fallbackLabel) {
+        flushBreakIfNeeded();
+        started = true;
         foundRef = true;
         tokens.push({ type: "ref", slot_id: slotID, fallback_label: fallbackLabel });
       }
       return;
     }
     if (tag === "BR") {
+      if (isOnlyChildTrailingBreak(element)) return;
+      flushBreakIfNeeded();
+      started = true;
       tokens.push({ type: "text", text: "\n" });
       return;
     }
-    if (PASTE_BLOCK_TAGS.has(tag)) pushNewlineIfNeeded();
+    if (PASTE_BLOCK_TAGS.has(tag)) {
+      const nestedBlocks = hasBlockChild(element);
+      if (nestedBlocks) {
+        if (started && !pendingBreak) pendingBreak = true;
+        for (const child of Array.from(element.childNodes)) {
+          walk(child, true);
+        }
+        if (started) pendingBreak = true;
+        return;
+      }
+      if (pendingBreak) {
+        tokens.push({ type: "text", text: "\n" });
+        pendingBreak = false;
+      } else if (started) {
+        tokens.push({ type: "text", text: "\n" });
+      }
+      started = true;
+      for (const child of Array.from(element.childNodes)) {
+        walk(child, false);
+      }
+      pendingBreak = true;
+      return;
+    }
     for (const child of Array.from(element.childNodes)) {
-      walk(child);
+      walk(child, false);
     }
   };
 
+  const bodyHasBlock = hasBlockChild(parsed.body);
   for (const child of Array.from(parsed.body.childNodes)) {
-    walk(child);
+    walk(child, bodyHasBlock);
   }
   return foundRef ? tokens : null;
 }

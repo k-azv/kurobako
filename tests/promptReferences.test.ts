@@ -7,6 +7,7 @@ import {
   firstInvalidPromptRefReason,
   resolvePromptRefState,
 } from "@/features/configuration/promptReferences";
+import { archivedPromptTokensDisplayText, resolveArchivedPromptRef } from "@/lib/promptTokens";
 import {
   independentReferenceSlot,
   makeDraft,
@@ -326,5 +327,36 @@ describe("promptReferences model", () => {
     expect(readiness.state).toBe("invalid");
     expect(readiness.disabled).toBe(true);
     expect(readiness.reason).toBe(reason);
+  });
+
+  test("resolves archived mechanical asset filenames via humanized fallback_label", () => {
+    const inputs = [
+      { slot_index: 0, name: "media-123.png", removed: false },
+      { slot_index: 1, name: "kurobako-clipboard-999.png", removed: false },
+      { slot_index: 2, name: "终稿设定.png", removed: false },
+    ];
+    const bySlot = new Map(inputs.map((item) => [item.slot_index, item]));
+
+    expect(
+      resolveArchivedPromptRef({ type: "ref", slot_index: 0, fallback_label: "图片 1" }, bySlot),
+    ).toEqual({ label: "图片 1", valid: true, slotIndex: 0 });
+    expect(
+      resolveArchivedPromptRef({ type: "ref", slot_index: 1, fallback_label: "图片 2" }, bySlot),
+    ).toEqual({ label: "图片 2", valid: true, slotIndex: 1 });
+    expect(
+      resolveArchivedPromptRef({ type: "ref", slot_index: 2, fallback_label: "旧名" }, bySlot),
+    ).toEqual({ label: "终稿设定", valid: true, slotIndex: 2 });
+
+    expect(
+      archivedPromptTokensDisplayText(
+        [
+          { type: "text", text: "参考" },
+          { type: "ref", slot_index: 0, fallback_label: "图片 1" },
+          { type: "text", text: "与" },
+          { type: "ref", slot_index: 2, fallback_label: "旧名" },
+        ],
+        inputs,
+      ),
+    ).toBe("参考@图片 1与@终稿设定");
   });
 });

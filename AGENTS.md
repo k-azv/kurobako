@@ -34,7 +34,7 @@
 - 不为了使测试通过而绕过应用原有的安全机制
 - 执行测试、构建、脚本验证等可能挂死或产生巨量输出的命令时，必须加硬超时（如 `timeout --kill-after=5s <N>s ...`）并限制输出体积或启用早停（如 `--bail`、`head -c` / `tail -n`），避免进程失控写爆日志或耗尽内存与 swap
 - 进行临时故障注入或对照探针改动时，每次仅改单点并在同一命令或 `finally` 路径中立即 `git checkout -- <file>` 还原，严禁残留未恢复的生产代码修改
-- 三层测试保护的 19 项核心业务不变量抽检清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)
+- 三层测试保护的 24 项核心业务不变量抽检清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)
 
 ## 注释与接口契约
 

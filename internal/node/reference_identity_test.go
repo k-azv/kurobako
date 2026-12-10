@@ -293,3 +293,71 @@ func TestDuplicateReferenceSlotIDRejectedOnConfigWrite(t *testing.T) {
 		t.Fatalf("UpdateNodeConfig accepted duplicate ReferenceSlot.ID")
 	}
 }
+
+func TestRestoreReferenceAndNodeDeduplicateCollidingSlotIDs(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	target := f.createNode(t, "video")
+	src1 := f.createNode(t, "image")
+	src2 := f.createNode(t, "image")
+	indep := f.importImage(t, "occupied.png")
+
+	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.References = []node.ReferenceSlot{
+		{ID: "shared-slot-id", Kind: "independent_asset", AssetID: indep.ID, Role: "reference"},
+	}
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. RestoreNodeReference 遇到已被占用的 SlotID 时必须重新分配唯一 ID，不能写入重复 ID
+	if err := f.nodes.RestoreNodeReference(f.ctx, node.DeletedReferenceSnapshot{
+		SourceNodeID: src1.ID,
+		TargetNodeID: target.ID,
+		Role:         "reference",
+		SlotIndex:    0,
+		SlotID:       "shared-slot-id",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	afterRefRestore, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireDistinctSlotIDs(t, afterRefRestore.References, 2)
+
+	// 2. RestoreNodesStatements 恢复软删节点连线时，若快照 SlotID 已被目标占用，同样必须去重分配新 ID
+	deleted, err := f.nodes.DeleteSelectionStatements(f.ctx, []string{src2.ID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, deleted.Statements); err != nil {
+		t.Fatal(err)
+	}
+	restoreStmts, _, err := f.nodes.RestoreNodesStatements(
+		f.ctx,
+		target.ProjectID,
+		deleted.DeletedNodes,
+		[]node.DeletedReferenceSnapshot{{
+			SourceNodeID: src2.ID,
+			TargetNodeID: target.ID,
+			Role:         "reference",
+			SlotIndex:    1,
+			SlotID:       "shared-slot-id",
+		}},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, restoreStmts); err != nil {
+		t.Fatal(err)
+	}
+	afterNodeRestore, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireDistinctSlotIDs(t, afterNodeRestore.References, 3)
+}

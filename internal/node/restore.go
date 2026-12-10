@@ -463,15 +463,13 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if slotIndex > len(config.References) {
 					slotIndex = len(config.References)
 				}
-				slotID := reference.SlotID
-				if slotID == "" {
-					slotID = newReferenceSlotID()
-				}
+				slotID := allocateUniqueReferenceSlotID(config.References, reference.SlotID, -1)
 				config.References = append(config.References, ReferenceSlot{})
 				copy(config.References[slotIndex+1:], config.References[slotIndex:])
 				config.References[slotIndex] = ReferenceSlot{
 					ID: slotID, Kind: "node_reference", SourceNodeID: reference.SourceNodeID, Role: role,
 				}
+				config.References = ensureReferenceSlotIDs(config.References)
 				present[reference.SourceNodeID] = true
 				acceptedReferences = append(acceptedReferences, reference)
 				added = true

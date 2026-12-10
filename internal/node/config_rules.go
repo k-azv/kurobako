@@ -161,6 +161,36 @@ func validateUniqueReferenceSlotIDs(references []ReferenceSlot) error {
 }
 
 // 补齐缺失的槽位身份并去重冲突身份，保留已有唯一身份不变
+func allocateUniqueReferenceSlotID(references []ReferenceSlot, preferred string, skipIndex int) string {
+	if preferred != "" {
+		conflict := false
+		for index, slot := range references {
+			if index == skipIndex {
+				continue
+			}
+			if slot.ID == preferred {
+				conflict = true
+				break
+			}
+		}
+		if !conflict {
+			return preferred
+		}
+	}
+	used := make(map[string]bool, len(references))
+	for index, slot := range references {
+		if index != skipIndex && slot.ID != "" {
+			used[slot.ID] = true
+		}
+	}
+	for {
+		candidate := newReferenceSlotID()
+		if !used[candidate] {
+			return candidate
+		}
+	}
+}
+
 func ensureReferenceSlotIDs(references []ReferenceSlot) []ReferenceSlot {
 	out := make([]ReferenceSlot, len(references))
 	seen := make(map[string]bool, len(references))

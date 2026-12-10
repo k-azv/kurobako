@@ -77,7 +77,6 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	releaseResponse := make(chan struct{})
 	var enterOnce, releaseOnce sync.Once
 	release := func() { releaseOnce.Do(func() { close(releaseResponse) }) }
-	t.Cleanup(release)
 
 	var (
 		capturedMu      sync.Mutex
@@ -101,7 +100,10 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		}
 		http.NotFound(w, r)
 	}))
-	t.Cleanup(srv.Close)
+	t.Cleanup(func() {
+		release()
+		srv.Close()
+	})
 
 	prov, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
 		Name: "黄金联调账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",

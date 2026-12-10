@@ -6,6 +6,7 @@ import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PromptEditor } from "@/features/configuration/PromptEditor";
 import { buildPromptReferences } from "@/features/configuration/promptReferences";
+import { parseStructuredPromptPasteHTML } from "@/lib/promptTokens";
 import { render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
@@ -564,6 +565,40 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       { type: "text", text: " 镜头推进" },
       { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
       { type: "text", text: "特写" },
+    ]);
+
+    // 3. Preserves empty paragraph boundaries and trailing inline text after block close
+    expect(
+      parseStructuredPromptPasteHTML(
+        '<p>甲<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span></p><p></p><p>乙</p>',
+      ),
+    ).toEqual([
+      { type: "text", text: "甲" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+      { type: "text", text: "\n" },
+      { type: "text", text: "\n" },
+      { type: "text", text: "乙" },
+    ]);
+    expect(
+      parseStructuredPromptPasteHTML(
+        '<p>甲<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span></p><p><br class="ProseMirror-trailingBreak"></p><p>乙</p>',
+      ),
+    ).toEqual([
+      { type: "text", text: "甲" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+      { type: "text", text: "\n" },
+      { type: "text", text: "\n" },
+      { type: "text", text: "乙" },
+    ]);
+    expect(
+      parseStructuredPromptPasteHTML(
+        '<div>甲<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span></div>乙',
+      ),
+    ).toEqual([
+      { type: "text", text: "甲" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+      { type: "text", text: "\n" },
+      { type: "text", text: "乙" },
     ]);
   });
 });
