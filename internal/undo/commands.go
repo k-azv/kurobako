@@ -94,6 +94,20 @@ func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (undo
 	return undoOutcome{applied: true}, nil
 }
 
+type addReferencesCommand struct {
+	sourceIDs []string
+	targetID  string
+}
+
+func (addReferencesCommand) kind() string  { return KindAddReferences }
+func (addReferencesCommand) label() string { return "添加连线" }
+func (cmd addReferencesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
+	if err := service.nodes.RemoveNodeReferences(ctx, cmd.sourceIDs, cmd.targetID); err != nil {
+		return undoOutcome{}, err
+	}
+	return undoOutcome{applied: true}, nil
+}
+
 type removeReferenceCommand struct {
 	ref node.DeletedReferenceSnapshot
 }
@@ -346,6 +360,17 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 	}
 	if added {
 		service.push(projectID, addReferenceCommand{sourceID: sourceID, targetID: targetID})
+	}
+	return nil
+}
+
+func (service *Service) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
+	projectID, added, err := service.nodes.AddNodeReferencesCaptured(ctx, sourceIDs, targetID)
+	if err != nil {
+		return err
+	}
+	if len(added) > 0 {
+		service.push(projectID, addReferencesCommand{sourceIDs: added, targetID: targetID})
 	}
 	return nil
 }

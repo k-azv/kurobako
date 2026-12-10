@@ -8,7 +8,7 @@
 
 每个项目维护两类独立撤销域，并通过 `projectStack.execMu` 串行化同项目撤销执行：
 
-- **画布域（`ScopeCanvas = "canvas"`）**：按项目共享单栈，承载节点创建/移动/删除选区、画布连线增删、显式媒体内容替换、文本正文编辑、节点重命名、节点类型切换与版本切换（含可选联动草稿切换）
+- **画布域（`ScopeCanvas = "canvas"`）**：按项目共享单栈，承载节点创建/移动/删除选区、画布连线增删（含多选聚合批量连线）、显式媒体内容替换、文本正文编辑、节点重命名、节点类型切换与版本切换（含可选联动草稿切换）
 - **配置域（`ScopeConfig = "config"`）**：按 `nodeID` 隔离，承载节点生成配置结构化修改、已保存提示词应用、历史版本配置回填与参考槽位调整；纯提示词键入不入栈，节点类型切换时清空该节点旧类型的配置栈
 
 每条入栈记录都会分配唯一 `commandID` 并在 `ApplySavedPrompt`、`ApplyVersionConfigToDraft` 与 `SelectNodeVersionWithConfig` 返回值中附带 `undo_command_id` 与 `undo_scope`。`UndoCommand(ctx, projectID, scope, nodeID, commandID)` 仅在目标命令仍位于对应域栈顶时弹栈执行，避免应用提示条误撤更新操作或跨栈误弹
@@ -21,6 +21,7 @@
 - **节点类型强绑定**：每条配置逆补丁绑定创建时的 `ExpectedNodeType`，且 `node` 写锁内无条件校验模型与当前节点类型兼容，阻止跨类型写回不兼容模型
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedDraftRevision` 在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 在单事务内原子回退版本指针与匹配的联动草稿，缺失旧独立素材时整笔回滚不半提交，并通过比较写入字段值支持连续版本切换的链式撤销
 - **统一空媒体节点首填语义**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 以及空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 均不压入替换撤销项，仅替换已有内容时登记 `nodeContentCommand`
+- **批量引用单步撤销**：`AddNodeReferences` 只在实际新增非空时压入单条画布命令，`Undo` 经 `node.RemoveNodeReferences` 仅删除本次新增的边与槽位，保留连线前目标节点已有的同向边与其他输入；净增为空不产生撤销记录
 - **并发清栈与失败回填安全**：`Undo`、`UndoNodeConfig` 与 `UndoCommand` 仅在可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）且当前 `service.stacks[projectID]` 仍指向原栈时回填命令，避免与并发 `ClearProject` 竞态触发 nil map panic
 
 ## 公开入口与验证

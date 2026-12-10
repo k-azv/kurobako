@@ -26,6 +26,7 @@ const (
 	KindCreateNode      = "create_node"
 	KindDeleteSelection = "delete_selection"
 	KindAddReference    = "add_reference"
+	KindAddReferences   = "add_references"
 	KindRemoveReference = "remove_reference"
 	KindNodeContent     = "node_content"
 	KindTextBody        = "text_body"
