@@ -23,6 +23,8 @@ export const TextDocumentContext = createContext<{
 
 export const EditingTextContext = createContext<string | null>(null);
 
+export const MultiSelectionContext = createContext<ReadonlySet<string> | null>(null);
+
 interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
   suspended: boolean;
   selectedNodeID: string | null;

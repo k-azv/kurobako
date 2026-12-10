@@ -5,7 +5,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
-import { NodeResizeContext } from "@/features/canvas/contexts";
+import { NodeResizeContext, MultiSelectionContext } from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import { cn } from "@/lib/utils";
 
@@ -116,6 +116,7 @@ export function NodeFrame({
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
   const taskOverlay = taskNodeOverlayState(displayTask);
+  const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
 
   return (
     <article
@@ -126,6 +127,7 @@ export function NodeFrame({
         hidden && "is-editor-source",
       )}
       data-task-locked={taskLocked ? "true" : undefined}
+      data-multi-selected={multiSelected ? "true" : undefined}
       aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="relative w-[224px]">

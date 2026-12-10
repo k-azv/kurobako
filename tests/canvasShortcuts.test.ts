@@ -50,6 +50,7 @@ const toolFacts = (ov: Partial<CanvasToolShortcutFacts> = {}): CanvasToolShortcu
   hasOpenEscapeLayer: false,
   hasCanvasLayer: false,
   hasSelection: false,
+  hasMultiSelection: false,
   toolMode: "select",
   spacePanActive: false,
   ...ov,
@@ -164,6 +165,10 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
 const toolDelegate = { kind: "delegate_to_editor" } as const;
 const setSelect = { kind: "execute_canvas_tool_action", action: "set_select" } as const;
 const setHand = { kind: "execute_canvas_tool_action", action: "set_hand" } as const;
+const clearSelection = {
+  kind: "execute_canvas_tool_action",
+  action: "clear_selection",
+} as const;
 const activateSpacePan = {
   kind: "execute_canvas_tool_action",
   action: "activate_space_pan",
@@ -212,6 +217,22 @@ describe("canvas tool mode shortcuts", () => {
     ["hand with nothing left to close", { toolMode: "hand" }, setSelect],
     ["space quasimode with nothing left to close", { spacePanActive: true }, setSelect],
     ["select mode does not consume Escape", {}, toolDelegate],
+    ["select mode keeps a single selection", { hasSelection: true }, toolDelegate],
+    [
+      "select mode clears a multi selection",
+      { hasSelection: true, hasMultiSelection: true },
+      clearSelection,
+    ],
+    [
+      "hand keeps the multi selection",
+      { toolMode: "hand", hasSelection: true, hasMultiSelection: true },
+      toolDelegate,
+    ],
+    [
+      "open menus keep the multi selection",
+      { hasSelection: true, hasMultiSelection: true, hasOpenEscapeLayer: true },
+      toolDelegate,
+    ],
     ["hand keeps layers open", { toolMode: "hand", hasCanvasLayer: true }, toolDelegate],
     ["hand keeps escape layers open", { toolMode: "hand", hasOpenEscapeLayer: true }, toolDelegate],
     [
@@ -240,6 +261,7 @@ describe("canvas tool mode shortcuts", () => {
           hasOpenEscapeLayer: read,
           hasCanvasLayer: read,
           hasSelection: read,
+          hasMultiSelection: read,
         }),
       ),
     ).toEqual(toolDelegate);

@@ -115,6 +115,51 @@
   background: var(--canvas-selection-bg);
 }
 
+/* 多选外框由受控 selected 集合唯一驱动，隐藏 React Flow 内部仅在框选结束时出现的选区矩形 */
+.ticket-canvas .react-flow__pane > .react-flow__nodesselection {
+  display: none;
+}
+
+.canvas-multi-selection-rect {
+  position: absolute;
+  z-index: 5;
+  pointer-events: none;
+  border: 1px solid var(--canvas-selection-border);
+  background: var(--canvas-selection-bg);
+}
+
+.canvas-multi-selection-hit {
+  position: absolute;
+  z-index: -1;
+  cursor: grab;
+}
+
+.ticket-canvas[data-canvas-tool="hand"] .canvas-multi-selection-hit {
+  pointer-events: none !important;
+}
+
+/* 多选成员视为整体：内部控件与端口不接收指针，点击落到主卡用于整体手势 */
+.ticket-canvas
+  .canvas-node[data-multi-selected="true"]
+  :is(
+    button:not(.node-name-trigger),
+    input,
+    textarea,
+    select,
+    audio,
+    video,
+    [contenteditable="true"],
+    [role="slider"],
+    .version-selector,
+    .version-switch-dialog
+  ) {
+  pointer-events: none;
+}
+
+.ticket-canvas .canvas-node[data-multi-selected="true"] .react-flow__handle {
+  pointer-events: none !important;
+}
+
 .react-flow__node:hover .node-name-trigger,
 .react-flow__node.selected .node-name-trigger,
 .node-name-control.is-editing .node-name-trigger {

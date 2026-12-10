@@ -39,6 +39,7 @@ export interface CanvasToolShortcutFacts {
   readonly hasOpenEscapeLayer: FactValue;
   readonly hasCanvasLayer: FactValue;
   readonly hasSelection: FactValue;
+  readonly hasMultiSelection: FactValue;
   readonly toolMode: CanvasToolMode;
   readonly spacePanActive: boolean;
 }
@@ -47,7 +48,7 @@ type CanvasCaptureAction = "close_canvas_layer";
 
 type CanvasBubbleAction = "undo" | "delete_selection";
 
-type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan";
+type CanvasToolAction = "set_select" | "set_hand" | "activate_space_pan" | "clear_selection";
 
 type ShortcutDecision<Action extends string> =
   | { readonly kind: "delegate_to_editor" }
@@ -150,9 +151,18 @@ export function decideCanvasToolShortcut(
       readFact(facts.hasBlockingOverlay) ||
       readFact(facts.blocksToolKey) ||
       readFact(facts.hasOpenEscapeLayer) ||
-      readFact(facts.hasCanvasLayer) ||
-      readFact(facts.hasSelection)
+      readFact(facts.hasCanvasLayer)
     ) {
+      return delegate;
+    }
+    if (readFact(facts.hasSelection)) {
+      if (
+        facts.toolMode === "select" &&
+        !facts.spacePanActive &&
+        readFact(facts.hasMultiSelection)
+      ) {
+        return { kind: "execute_canvas_tool_action", action: "clear_selection" };
+      }
       return delegate;
     }
     if (facts.toolMode === "hand" || facts.spacePanActive) {

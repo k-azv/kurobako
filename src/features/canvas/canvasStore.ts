@@ -88,6 +88,8 @@ export interface CanvasStoreState {
     promotedZIndex?: ReadonlyMap<string, number>,
   ) => void;
   applyFlowEdgeChanges: (changes: EdgeChange[]) => void;
+  selectOnlyNode: (nodeID: string) => void;
+  clearSelection: () => void;
   updateNodes: (updater: (current: CanvasFlowNode[]) => CanvasFlowNode[]) => void;
   updateNodeRecord: (node: Node) => void;
   setReadState: (next: CanvasReadState) => void;
@@ -487,6 +489,49 @@ export function createCanvasStore(): StoreApi<CanvasStoreState> {
       const nextEdges = applyEdgeChanges(changes, state.edges);
       if (nextEdges === state.edges) return;
       set({ edges: nextEdges });
+    },
+
+    selectOnlyNode(nodeID): void {
+      const state = get();
+      let nodesChanged = false;
+      const nextNodes = state.nodes.map((node) => {
+        const selected = node.id === nodeID;
+        if (node.selected === selected) return node;
+        nodesChanged = true;
+        return { ...node, selected };
+      });
+      let edgesChanged = false;
+      const nextEdges = state.edges.map((edge) => {
+        if (!edge.selected) return edge;
+        edgesChanged = true;
+        return { ...edge, selected: false };
+      });
+      if (!nodesChanged && !edgesChanged) return;
+      set({
+        nodes: nodesChanged ? nextNodes : state.nodes,
+        edges: edgesChanged ? nextEdges : state.edges,
+      });
+    },
+
+    clearSelection(): void {
+      const state = get();
+      let nodesChanged = false;
+      const nextNodes = state.nodes.map((node) => {
+        if (!node.selected) return node;
+        nodesChanged = true;
+        return { ...node, selected: false };
+      });
+      let edgesChanged = false;
+      const nextEdges = state.edges.map((edge) => {
+        if (!edge.selected) return edge;
+        edgesChanged = true;
+        return { ...edge, selected: false };
+      });
+      if (!nodesChanged && !edgesChanged) return;
+      set({
+        nodes: nodesChanged ? nextNodes : state.nodes,
+        edges: edgesChanged ? nextEdges : state.edges,
+      });
     },
 
     updateNodes(updater): void {

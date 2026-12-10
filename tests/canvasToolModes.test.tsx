@@ -147,6 +147,8 @@ describe("canvas tool modes", () => {
       openConfigurationNode: (nodeID: string) => opened.push(nodeID),
       scheduleAnchor: () => {},
       toolMode: "hand" as const,
+      nodesRef: { current: [flowNode] },
+      selectOnlyNode: () => {},
     };
     const event = {
       detail: 1,

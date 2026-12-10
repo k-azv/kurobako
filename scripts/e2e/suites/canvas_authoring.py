@@ -9,7 +9,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 from e2e.db import database_path_for_pid, temporary_task_lock
-from e2e.canvas_pointer import marquee_around, verify_canvas_tool_modes
+from e2e.canvas_pointer import (
+    marquee_around,
+    verify_canvas_tool_modes,
+    verify_multi_selection_boundaries,
+)
 from e2e.dom import (
     add_node,
     add_node_at,
@@ -617,7 +621,7 @@ def _verify_connections(automation: Automation, source: str, middle: str, target
         "hs=[...document.querySelectorAll('.react-flow__handle')].map(h=>{const b=h.getBoundingClientRect();return {x:b.left+b.width/2,y:b.top+b.height/2};});"
         "for(const [fx,fy] of [[0.18,0.2],[0.82,0.2],[0.2,0.8],[0.8,0.8],[0.5,0.15],[0.5,0.85]]){"
         "const cx=r.left+r.width*fx,cy=r.top+r.height*fy,t=document.elementFromPoint(cx,cy);"
-        "if(t?.closest('.react-flow__pane')&&!t.closest('.react-flow__node,.react-flow__handle,.react-flow__edge,.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection')"
+        "if(t?.closest('.react-flow__pane')&&!t.closest('.react-flow__node,.react-flow__handle,.react-flow__edge,.react-flow__connectionline,.react-flow__nodesselection,.react-flow__selection,.canvas-multi-selection-hit,.canvas-multi-selection-rect')"
         "&&!hs.some(h=>Math.hypot(h.x-cx,h.y-cy)<60))return {clientX:cx,clientY:cy};}throw new Error('no blank point');"
     )
     blank_js = f"(()=>({{clientX:{blank['clientX']},clientY:{blank['clientY']}}}))()"
@@ -869,9 +873,9 @@ def _verify_menus_and_selection(
         refresh_tasks()
         wait_node_lock(automation, source, locked=True)
         marquee_around(automation, env, [source, middle])
-        wait_for(automation, "return document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('.react-flow__nodesselection-rect');", "box selection")
+        wait_for(automation, "return document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('[data-testid=canvas-multi-selection]');", "box selection")
         ev = automation.eval(
-            "const r=document.querySelector('.react-flow__nodesselection-rect'),b=r.getBoundingClientRect(),"
+            "const r=document.querySelector('[data-testid=canvas-multi-selection]'),b=r.getBoundingClientRect(),"
             "e=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:b.left+b.width/2,clientY:b.top+b.height/2});"
             "return {dispatched:r.dispatchEvent(e),prevented:e.defaultPrevented};"
         )
@@ -880,7 +884,7 @@ def _verify_menus_and_selection(
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').textContent.trim();") == "删除 2 个节点"
         assert automation.eval("return document.querySelector('[data-testid=selection-context-delete]').hasAttribute('data-disabled');")
         _close_menu(automation, "selection-context-menu")
-        wait_for(automation, "return document.activeElement?.classList.contains('react-flow__nodesselection-rect');", "focus returns to selection rect")
+        wait_for(automation, "return document.activeElement?.classList.contains('canvas-multi-selection-rect');", "focus returns to selection frame")
 
     refresh_tasks()
     wait_node_lock(automation, source, locked=False)
@@ -912,15 +916,16 @@ def _verify_menus_and_selection(
     )
     check_sel_js = (
         f"return document.querySelector('.react-flow__edge[data-id=\"{indep_edge}\"]')?.classList.contains('selected')&&"
-        "document.querySelectorAll('.react-flow__node.selected').length===2&&!document.querySelector('.react-flow__nodesselection-rect');"
+        "document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('[data-testid=canvas-multi-selection]');"
     )
     wait_for(automation, "", "independent edge + 2 selected nodes", condition=lambda: automation.eval(check_sel_js), timeout=5.0)
 
+    # 多选成员的指针右键由多选菜单接管，且不改变当前选中集合
     context_menu(automation, f'[data-id="{source}"]')
-    _wait_menu(automation, "node-context-menu", "node-context-edit")
-    assert not exists(automation, "[data-testid=selection-context-menu]")
-    _close_menu(automation, "node-context-menu")
+    _wait_menu(automation, "selection-context-menu", "selection-context-delete")
+    assert not exists(automation, "[data-testid=node-context-menu]")
     assert automation.eval("return document.querySelectorAll('.react-flow__node.selected').length===2;")
+    _close_menu(automation, "selection-context-menu")
 
     automation.eval("const c=document.querySelector('.ticket-canvas');c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true}));return true;")
     _wait_menu(automation, "selection-context-menu", "selection-context-delete")
@@ -1121,6 +1126,8 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     _verify_menus_and_selection(automation, env, project, pid, first_text, image_node, img_a, img_b)
     _verify_trusted_pointer_menus(automation, env, first_text)
     verify_canvas_tool_modes(automation, env, ctx, project, img_a, img_b, first_text, temp_path)
+    # 多选成员关系、保持/取消边界与成员端口整体隔离
+    verify_multi_selection_boundaries(automation, env, project, img_b, img_a, first_text, video_node)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")

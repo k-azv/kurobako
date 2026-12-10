@@ -53,12 +53,14 @@ import type { CanvasToolMode } from "./canvasToolMode";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
   EditingTextContext,
+  MultiSelectionContext,
   NodeResizeContext,
   PlaybackSuspensionContext,
   TextDocumentContext,
   VersionSelectorContext,
   type VersionSelectorContextValue,
 } from "./contexts";
+import { MultiSelectionFrame } from "./MultiSelectionFrame";
 import { AudioNode } from "./nodes/AudioNode";
 import { ImageNode } from "./nodes/ImageNode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -135,8 +137,13 @@ interface NodeClickProps {
   toolMode: CanvasToolMode;
 }
 
+interface NodeClickInput extends NodeClickProps {
+  nodesRef: RefObject<CanvasFlowNode[]>;
+  selectOnlyNode: (nodeID: string) => void;
+}
+
 export function handleNodeClick(
-  input: NodeClickProps,
+  input: NodeClickInput,
   event: ReactMouseEvent<Element>,
   node: CanvasFlowNode,
 ): void {
@@ -146,6 +153,18 @@ export function handleNodeClick(
     input.setExpandedVersionNodeID(null);
   }
   if (event.detail >= 2) return;
+  if (event.shiftKey || event.ctrlKey || event.metaKey) {
+    input.setConfigurationNode(null);
+    return;
+  }
+  const selectedIDs = input.nodesRef.current
+    .filter((value) => value.selected)
+    .map((value) => value.id);
+  if (selectedIDs.length >= 2 && selectedIDs.includes(node.id)) {
+    input.selectOnlyNode(node.id);
+    input.openConfigurationNode(node.id);
+    return;
+  }
   if (input.configurationNode === node.id) return;
   input.openConfigurationNode(node.id);
 }
@@ -159,6 +178,7 @@ export function handleNodeDoubleClick(
   node: CanvasFlowNode,
 ): void {
   if (input.toolMode !== "select") return;
+  if (event.shiftKey || event.ctrlKey || event.metaKey) return;
   if (
     isInteractiveNodeControl(event.target) ||
     (event.target instanceof Element && event.target.closest(".node-name-trigger"))
@@ -254,6 +274,8 @@ const NO_PAN_CLASS_NAME = "canvas-pan-ignore";
 
 interface CanvasFlowSurfaceProps extends CanvasSurfaceProps {
   onPanningChange: (panning: boolean) => void;
+  clearSelection: () => void;
+  selectOnlyNode: (nodeID: string) => void;
 }
 
 function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
@@ -301,12 +323,6 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onEdgeContextMenu: (event: ReactMouseEvent<Element>, edge: Edge) => {
         const current = inputRef.current;
         createEdgeMenuHandler(current.setMenu, current.edgeElement, current.canvas)(event, edge);
-      },
-      onSelectionContextMenu: (
-        event: ReactMouseEvent<Element>,
-        selectedNodes: CanvasFlowNode[],
-      ) => {
-        createSelectionMenuHandler(inputRef.current)(event, selectedNodes);
       },
       onPaneContextMenu: (event: MouseEvent | ReactMouseEvent<Element>) => {
         const current = inputRef.current;
@@ -391,7 +407,6 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       onNodeDoubleClick={handlers.onNodeDoubleClick}
       onNodeContextMenu={handlers.onNodeContextMenu}
       onEdgeContextMenu={handlers.onEdgeContextMenu}
-      onSelectionContextMenu={handlers.onSelectionContextMenu}
       onPaneContextMenu={handlers.onPaneContextMenu}
       onPaneClick={handlers.onPaneClick}
       onMoveStart={handlers.onMoveStart}
@@ -426,6 +441,20 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       data-testid="flow-canvas"
     >
       <Background gap={24} color="var(--canvas-dot)" bgColor="var(--surface-canvas)" />
+      <MultiSelectionFrame
+        nodes={input.nodes}
+        toolMode={input.toolMode}
+        dragSessions={input.dragSessions}
+        promoteDraggedNodes={input.promoteDraggedNodes}
+        commitMovedPositions={input.commitMovedPositions}
+        setDragging={input.setDragging}
+        setConfigurationAnchorPending={input.setConfigurationAnchorPending}
+        scheduleAnchor={input.scheduleAnchor}
+        onContextMenu={(event, selected) =>
+          createSelectionMenuHandler(inputRef.current)(event, selected)
+        }
+        clearSelection={input.clearSelection}
+      />
       {input.children}
     </ReactFlow>
   );
@@ -483,6 +512,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
   } = context;
 
   const [panning, setPanning] = useState(false);
+  const multiSelectionMembers = useMemo(() => {
+    const selectedIDs = nodes.filter((node) => node.selected).map((node) => node.id);
+    return selectedIDs.length >= 2 ? new Set(selectedIDs) : null;
+  }, [nodes]);
 
   useEffect(() => {
     const clearPanning = () => setPanning(false);
@@ -502,6 +535,15 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     setMenu(null);
     setConfigurationNode(null);
     setExpandedVersionNodeID(null);
+  };
+
+  const clearSelection = () => {
+    canvasStore.getState().clearSelection();
+    closeBlankCanvasLayers();
+  };
+
+  const selectOnlyNode = (nodeID: string) => {
+    canvasStore.getState().selectOnlyNode(nodeID);
   };
 
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
@@ -544,7 +586,14 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   }}
                   onDrop={drop}
                 >
-                  <CanvasFlowSurface {...context} onPanningChange={setPanning} />
+                  <MultiSelectionContext value={multiSelectionMembers}>
+                    <CanvasFlowSurface
+                      {...context}
+                      onPanningChange={setPanning}
+                      clearSelection={clearSelection}
+                      selectOnlyNode={selectOnlyNode}
+                    />
+                  </MultiSelectionContext>
 
                   {canvasReadState === "ready" && nodes.length === 0 ? (
                     <EmptyCanvasGuide

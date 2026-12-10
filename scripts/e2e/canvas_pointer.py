@@ -14,6 +14,7 @@ from .remote_desktop import (
     BTN_RIGHT,
     KEY_ESC,
     KEY_H,
+    KEY_LEFTSHIFT,
     KEY_SPACE,
     KEY_TAB,
     KEY_V,
@@ -65,7 +66,7 @@ def _assert_viewport_changed(
 def _selection_state(automation: Automation) -> dict[str, Any]:
     return automation.eval(
         "return {selected:document.querySelectorAll('.react-flow__node.selected').length,"
-        "rect:!!document.querySelector('.react-flow__nodesselection-rect'),"
+        "rect:!!document.querySelector('[data-testid=canvas-multi-selection]'),"
         "dock:!!document.querySelector('[data-testid=node-configuration-dock]'),"
         "editor:!!document.querySelector('.text-editor-window'),"
         "viewer:!!document.querySelector('[data-testid=media-viewer]'),"
@@ -101,7 +102,7 @@ def _drag_start(automation: Automation, label: str, node_id: str) -> tuple[float
         return float(point["x"]), float(point["y"])
     if label == "selection":
         point = automation.eval(
-            "const r=document.querySelector('.react-flow__nodesselection-rect').getBoundingClientRect();"
+            "const r=document.querySelector('[data-testid=canvas-multi-selection]').getBoundingClientRect();"
             "return {x:r.left+r.width/2,y:r.top+r.height/2};"
         )
         return float(point["x"]), float(point["y"])
@@ -292,7 +293,7 @@ def verify_canvas_tool_modes(
         marquee_partial(automation, env, image_a, image_b, rd=rd)
         wait_for(
             automation,
-            "return document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('.react-flow__nodesselection-rect');",
+            "return document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('[data-testid=canvas-multi-selection]');",
             "partial marquee",
         )
         state = _selection_state(automation)
@@ -345,7 +346,7 @@ def verify_canvas_tool_modes(
             rd.pointer_up()
         wait_for(automation, "return !document.querySelector('.ticket-canvas').dataset.canvasPanning;", "panning clear")
 
-        # 空白轻点保留多选，节点右键菜单仍可用
+        # 空白轻点保留多选，已选成员右键由多选菜单接管
         blank = _drag_start(automation, "blank", image_a)
         rd.click_point(automation, blank[0], blank[1])
         state = _selection_state(automation)
@@ -355,13 +356,13 @@ def verify_canvas_tool_modes(
             "return {x:r.left+r.width/2,y:r.top+r.height/2};"
         )
         rd.click_point(automation, node_point["x"], node_point["y"], button=BTN_RIGHT)
-        dom.wait_selector(automation, "[data-testid=node-context-menu]", "hand node context menu")
+        dom.wait_selector(automation, "[data-testid=selection-context-menu]", "hand multi selection context menu")
         _ensure_keyboard_focus(automation, rd)
         rd.press_keycode(KEY_ESC)
         wait_until(
-            lambda: not dom.exists(automation, "[data-testid=node-context-menu]")
+            lambda: not dom.exists(automation, "[data-testid=selection-context-menu]")
             and not dom.exists(automation, ".ui-menu-popup"),
-            "hand node context menu closed",
+            "hand multi selection context menu closed",
             timeout=5.0,
             interval=0.03,
         )
@@ -429,3 +430,220 @@ def verify_canvas_tool_modes(
             dom.wait_selector(automation, "[data-testid=media-export-feedback]", "export cancel", absent=True)
         finally:
             _uninstall_deferred_export(automation)
+
+
+def verify_multi_selection_boundaries(
+    automation: Automation,
+    env: dict[str, str],
+    project: str,
+    left: str,
+    middle: str,
+    right: str,
+    outside: str,
+) -> None:
+    """真实指针验证多选成员关系、保持/取消边界与成员端口整体隔离"""
+    dom.mygo_call(
+        automation,
+        "Projects.UpdateNodePositions",
+        project,
+        [
+            {"id": left, "x": 100, "y": 160, "z_index": 30},
+            {"id": middle, "x": 420, "y": 160, "z_index": 31},
+            {"id": right, "x": 740, "y": 160, "z_index": 32},
+            {"id": outside, "x": 420, "y": 460, "z_index": 33},
+        ],
+    )
+    dom.flush_pending(automation)
+    dom.click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.4)
+
+    def selected_count() -> int:
+        return int(
+            automation.eval("return document.querySelectorAll('.react-flow__node.selected').length;")
+        )
+
+    def frame_visible() -> bool:
+        return bool(
+            automation.eval(
+                "return !!document.querySelector('[data-testid=canvas-multi-selection]')"
+                "&&!!document.querySelector('[data-testid=canvas-multi-selection-hit]');"
+            )
+        )
+
+    def dock_node() -> str | None:
+        return automation.eval(
+            "const d=document.querySelector('[data-testid=node-configuration-dock]');"
+            "return d?d.dataset.nodeId:null;"
+        )
+
+    def edge_count() -> int:
+        return len(dom.canvas_edges(automation))
+
+    with RemoteDesktopSession(env) as rd:
+        _ensure_keyboard_focus(automation, rd)
+
+        def card_point(node_id: str) -> tuple[float, float]:
+            rect = _node_rects(automation, [node_id])[node_id]
+            return rect["left"] + rect["width"] / 2, rect["top"] + rect["height"] / 2
+
+        def click_node(node_id: str, *, shift: bool = False) -> None:
+            x, y = card_point(node_id)
+            if not shift:
+                rd.click_point(automation, x, y)
+                return
+            # 合成快捷键测试只派发 keydown，先以 blur 清空 React Flow 的按下键集合
+            automation.eval("window.dispatchEvent(new Event('blur'));return true;")
+            time.sleep(0.05)
+            rd.key_down(KEY_LEFTSHIFT)
+            try:
+                time.sleep(0.15)
+                rd.click_point(automation, x, y)
+            finally:
+                time.sleep(0.1)
+                rd.key_up(KEY_LEFTSHIFT)
+
+        def select_pair() -> None:
+            click_node(left)
+            wait_for(
+                automation,
+                "return document.querySelectorAll('.react-flow__node.selected').length===1;",
+                "left single selection",
+            )
+            click_node(right, shift=True)
+            wait_for(
+                automation,
+                "return document.querySelectorAll('.react-flow__node.selected').length===2;",
+                "shift adds right member",
+            )
+
+        # 已打开生成面板时经修饰键加选进入多选：立即收起旧面板
+        click_node(left)
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(left)};",
+            "left generation panel",
+        )
+        click_node(right, shift=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===2;",
+            "shift add enters multi selection",
+        )
+        assert frame_visible()
+        assert dock_node() is None
+
+        # 包围矩形内未选中的中间卡片仍按成员关系加选与减选
+        click_node(middle, shift=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===3;",
+            "middle node added",
+        )
+        assert frame_visible() and dock_node() is None
+        click_node(middle, shift=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===2;",
+            "middle node removed",
+        )
+        assert frame_visible()
+
+        # 框内未选中节点仍属选区外：从其端口拖线到外部节点且保持原多选
+        before_edges = edge_count()
+        outside_refs_before = len(
+            dom.mygo_call(automation, "Nodes.GetNode", outside)["node_references"]
+        )
+        start = automation.eval(
+            f"const h=document.querySelector('[data-id=\"{middle}\"] .react-flow__handle.source'),r=h.getBoundingClientRect();"
+            "const x=r.left+r.width/2,y=r.top+r.height/2;"
+            "return {x,y,hit:document.elementFromPoint(x,y)===h};"
+        )
+        assert start["hit"], start
+        outside_x, outside_y = card_point(outside)
+        rd.drag_pointer(automation, (start["x"], start["y"]), (outside_x, outside_y))
+        dom.wait_edges_and_refs(
+            automation, before_edges + 1, {outside: outside_refs_before + 1}, check_draft=False
+        )
+        assert selected_count() == 2 and frame_visible()
+        dom.canvas_key(automation, "z", control=True)
+        dom.wait_edges_and_refs(
+            automation, before_edges, {outside: outside_refs_before}, check_draft=False
+        )
+        assert selected_count() == 2 and frame_visible()
+
+        # 无修饰键轻点已选成员主卡：退回单选并展开该节点生成面板
+        click_node(right)
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(right)};",
+            "plain click collapses to single member",
+        )
+        assert selected_count() == 1 and not frame_visible()
+
+        # 框内卡片间空白缝隙轻点清空多选
+        select_pair()
+        gap = automation.eval(
+            f"const l=document.querySelector('[data-id=\"{left}\"]').getBoundingClientRect(),"
+            f"m=document.querySelector('[data-id=\"{middle}\"]').getBoundingClientRect();"
+            "const x=(l.right+m.left)/2,y=Math.min(l.top,m.top)+24,hit=document.elementFromPoint(x,y);"
+            "return {x,y,hit:!!hit&&hit.classList.contains('canvas-multi-selection-hit')};"
+        )
+        assert gap["hit"], gap
+        rd.click_point(automation, gap["x"], gap["y"])
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===0;",
+            "gap click clears multi selection",
+        )
+        assert not frame_visible() and dock_node() is None
+
+        # 无上层弹层时 Esc 清空多选
+        select_pair()
+        _ensure_keyboard_focus(automation, rd)
+        rd.press_keycode(KEY_ESC)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===0;",
+            "escape clears multi selection",
+        )
+        assert not frame_visible()
+
+        # 已选成员端口不再独立起拖：拖拽按整体移动处理，不产生新连线
+        select_pair()
+        before_edges = edge_count()
+        member_start = automation.eval(
+            f"const h=document.querySelector('[data-id=\"{left}\"] .react-flow__handle.source'),r=h.getBoundingClientRect();"
+            "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+        )
+        positions_before = _canvas_positions(automation, project, [left, right])
+        rd.drag_pointer(
+            automation,
+            (member_start["x"], member_start["y"]),
+            card_point(outside),
+        )
+
+        def group_moved() -> dict[str, tuple[float, float]] | None:
+            positions = _canvas_positions(automation, project, [left, right])
+            moved = all(
+                abs(positions[node_id][0] - positions_before[node_id][0]) > 10
+                for node_id in (left, right)
+            )
+            return positions if moved else None
+
+        wait_until(group_moved, "member port drag moves the whole group", timeout=5.0, interval=0.05)
+        time.sleep(0.3)
+        assert edge_count() == before_edges, "member port drag must not create an independent edge"
+        assert selected_count() == 2 and frame_visible()
+
+        # 清理选中态，避免残留外框影响后续空白点判定
+        blank = _blank_point(
+            automation,
+            float(automation.eval("return innerWidth-24;")),
+            float(automation.eval("return innerHeight*0.5;")),
+        )
+        rd.click_point(automation, blank[0], blank[1])
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===0;",
+            "cleanup selection",
+        )

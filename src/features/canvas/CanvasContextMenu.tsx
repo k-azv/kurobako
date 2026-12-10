@@ -191,6 +191,7 @@ export interface CreateNodeMenuHandlerProps {
   setMenu: Dispatch<SetStateAction<CanvasMenu | null>>;
   nodeElement: (nodeID: string) => HTMLElement | null;
   canvas: RefObject<HTMLDivElement | null>;
+  selectionMenu: CreateSelectionMenuHandlerProps["selectionMenu"];
 }
 
 export function createNodeMenuHandler({
@@ -199,6 +200,7 @@ export function createNodeMenuHandler({
   setMenu,
   nodeElement,
   canvas,
+  selectionMenu,
 }: CreateNodeMenuHandlerProps): (
   event: ReactMouseEvent<Element, MouseEvent>,
   node: CanvasFlowNode,
@@ -211,6 +213,17 @@ export function createNodeMenuHandler({
     }
     event.preventDefault();
     event.stopPropagation();
+    const selectedNodes = nodesRef.current.filter((value) => value.selected);
+    if (node.selected && selectedNodes.length >= 2) {
+      setMenu(
+        selectionMenu(
+          selectedNodes,
+          menuPointAnchor(event.clientX, event.clientY),
+          nodeElement(node.id) ?? canvas.current,
+        ),
+      );
+      return;
+    }
     if (!nodesRef.current.find((value) => value.id === node.id)?.selected) {
       replaceNodes((current) =>
         current.map((value) => ({
@@ -271,7 +284,7 @@ export function createCanvasKeyboardMenu({
   const selectionMenuAnchor = (targets: SelectionMenuTargets): MenuAnchor => {
     const container = canvas.current;
     const selectionBounds = container
-      ?.querySelector<HTMLElement>(".react-flow__nodesselection-rect")
+      ?.querySelector<HTMLElement>(".canvas-multi-selection-rect")
       ?.getBoundingClientRect();
     if (selectionBounds?.width && selectionBounds.height) {
       return menuRectAnchor(selectionBounds);
@@ -322,7 +335,8 @@ export function createCanvasKeyboardMenu({
     const onCanvasBody =
       focusTarget === event.currentTarget ||
       focusTarget?.classList.contains("react-flow__pane") ||
-      focusTarget?.classList.contains("react-flow__nodesselection-rect");
+      focusTarget?.classList.contains("canvas-multi-selection-rect") ||
+      focusTarget?.classList.contains("canvas-multi-selection-hit");
     if (!onCanvasBody && shouldPreserveNativeContextMenuForKeyboard(event.target)) return false;
 
     const nodeTarget =
@@ -337,6 +351,17 @@ export function createCanvasKeyboardMenu({
       if (!nodeID || !node) return false;
       event.preventDefault();
       event.stopPropagation();
+      const selectedNodes = nodesRef.current.filter((candidate) => candidate.selected);
+      if (node.selected && selectedNodes.length >= 2) {
+        setMenu(
+          selectionMenu(
+            selectedNodes,
+            menuRectAnchor(nodeTarget.getBoundingClientRect()),
+            nodeTarget,
+          ),
+        );
+        return true;
+      }
       setMenu({
         kind: "node",
         anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
