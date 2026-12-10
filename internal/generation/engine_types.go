@@ -262,9 +262,10 @@ type MediaOutcome struct {
 }
 
 type MediaOutcomePlan struct {
-	Statements    []sqlite.Statement
-	VersionNumber int
-	Changes       []platform.Change
+	Statements      []sqlite.Statement
+	ArchiveBaseName string
+	VersionNumber   int
+	Changes         []platform.Change
 }
 
 type TextOutcome struct {
