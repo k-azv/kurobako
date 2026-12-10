@@ -22,59 +22,14 @@ import {
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeDraft, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
+import { installFakeClock } from "./helpers/fakeTimers";
 import { registerCleanup } from "./setup";
 
 let activeSpy: ReturnType<typeof spyOn<typeof Nodes, "listNodeVersions">> | undefined;
-let restoreApplyClock: (() => void) | undefined;
 afterEach(() => {
   activeSpy?.mockRestore();
   activeSpy = undefined;
-  restoreApplyClock?.();
-  restoreApplyClock = undefined;
 });
-
-function installApplyClock() {
-  const realSet = window.setTimeout;
-  const realClear = window.clearTimeout;
-  const realDateNow = Date.now;
-  const pending = new Map<number, { dueAt: number; callback: () => void }>();
-  let now = realDateNow();
-  let nextID = 300_000;
-  Date.now = () => now;
-  window.setTimeout = ((fn: TimerHandler, ms = 0, ...args: unknown[]) => {
-    if (typeof fn !== "function" || ms < 200) return realSet(fn, ms, ...args);
-    const id = nextID++;
-    pending.set(id, {
-      dueAt: now + ms,
-      callback: () => (fn as (...params: unknown[]) => void)(...args),
-    });
-    return id;
-  }) as typeof window.setTimeout;
-  window.clearTimeout = ((id?: number) =>
-    id !== undefined && pending.delete(id)
-      ? undefined
-      : realClear(id)) as typeof window.clearTimeout;
-  restoreApplyClock = () => {
-    pending.clear();
-    Date.now = realDateNow;
-    window.setTimeout = realSet;
-    window.clearTimeout = realClear;
-  };
-  return {
-    advance: async (ms: number) => {
-      now += ms;
-      await act(async () => {
-        for (const [id, entry] of [...pending.entries()].sort(
-          (lhs, rhs) => lhs[1].dueAt - rhs[1].dueAt,
-        )) {
-          if (entry.dueAt <= now && pending.delete(id)) entry.callback();
-        }
-        await Promise.resolve();
-      });
-      await flushMicrotasks(1);
-    },
-  };
-}
 
 const audio = makeMediaPreview({
   duration_ms: 12_300,
@@ -88,6 +43,7 @@ const ver = (id: string, num: number) =>
   makeVersion({ id, version_number: num, media: num === 2 ? audio : undefined });
 const diffPlan = (revision = 9): DraftPreviewPlan => ({
   basis: { revision, wires: [] },
+  versionNumber: 2,
   preview: {
     sourceLabel: "版本 V2",
     beforeModel: {
@@ -195,7 +151,9 @@ function Harness({
           },
           onRequestSwitchVersion: async (_n, target, apply, plan) => sw(target.id, apply, plan),
           onPreviewVersionConfig: async (_n, id) =>
-            onPreview ? onPreview(id) : { basis: { revision: 0, wires: [] }, preview: null },
+            onPreview
+              ? onPreview(id)
+              : { basis: { revision: 0, wires: [] }, preview: null, versionNumber: 2 },
           onApplyVersionConfig: async (_n, id) => onApply(id),
           onDeleteVersion: async (_n, id) => {
             const res = await del(id);
@@ -321,7 +279,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
   });
 
   test("removes inline apply feedback, drives button microstate on image and audio, and guards in-flight apply", async () => {
-    const clock = installApplyClock();
+    const clock = installFakeClock();
     const pendingImg = Promise.withResolvers<ApplyRes>();
     const imgResults: Array<Promise<ApplyRes> | ApplyRes> = [
       pendingImg.promise,
@@ -454,28 +412,62 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(audioV2Btn().className).not.toContain("text-status-done");
   });
 
-  test("clears apply timer and bumps epoch on collapse so late results do not flash reopened strips", async () => {
-    const clock = installApplyClock();
+  test("keeps same-node in-flight guard across collapse and reopen while suppressing late flash", async () => {
+    const clock = installFakeClock();
     const pendingLate = Promise.withResolvers<ApplyRes>();
+    const applyCalls: string[] = [];
     const view = await mount([ver("v1", 1), ver("v2", 2)], {
-      onApply: async () => pendingLate.promise,
+      onApply: async (id) => {
+        applyCalls.push(id);
+        return pendingLate.promise;
+      },
     });
 
     await act(async () => void view.byTestID("version-apply-v2").click());
     await flushMicrotasks(1);
     expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("applying");
 
-    // 在途期间收起并立即重新展开，迟到成功不再向重开版本条补闪
+    // 在途期间收起并立即重新展开：同节点按钮与右键菜单「应用配置」保持禁用、无法重复提交，且迟到成功不补闪
     await tap(view, "version-collapse-node");
     await tap(view, "version-trigger-node");
     await flushMicrotasks(2);
-    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
+    const reopenedV2 = view.byTestID<HTMLButtonElement>("version-apply-v2");
+    const reopenedV1 = view.byTestID<HTMLButtonElement>("version-apply-v1");
+    expect(reopenedV2.dataset.applyState).toBe("applying");
+    expect(reopenedV2.disabled).toBe(true);
+    expect(reopenedV2.getAttribute("aria-busy")).toBe("true");
+    expect(reopenedV1.disabled).toBe(true);
+    await click(reopenedV2);
+    await click(reopenedV1);
+    await act(
+      async () =>
+        void view.container
+          .querySelector<HTMLElement>('[data-version-id="v1"]')!
+          .dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              clientX: 14,
+              clientY: 14,
+            }),
+          ),
+    );
+    await flushMicrotasks(1);
+    const menuApply = view.byTestID("version-context-apply");
+    expect(menuApply.getAttribute("aria-disabled")).toBe("true");
+    await tap(view, "version-context-apply");
+    await pressKey(menuApply, "Escape");
+    await flushMicrotasks(1);
+    expect(applyCalls).toEqual(["v2"]);
+
     pendingLate.resolve({ status: "applied", message: "已应用 V2 配置" });
     await flushMicrotasks(2);
-    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
-    expect(view.byTestID("version-apply-v2").className).not.toContain("text-status-done");
+    expect(reopenedV2.dataset.applyState).toBe("idle");
+    expect(reopenedV2.disabled).toBe(false);
+    expect(reopenedV1.disabled).toBe(false);
+    expect(reopenedV2.className).not.toContain("text-status-done");
     await clock.advance(1600);
-    expect(view.byTestID<HTMLButtonElement>("version-apply-v2").dataset.applyState).toBe("idle");
+    expect(reopenedV2.dataset.applyState).toBe("idle");
     await view.unmount();
 
     // applied 1.5s 期内收起并重开，定时器已清理、不会残留勾选态
@@ -938,7 +930,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
   });
 
   test("renders audio drawer full-width at rest, synchronizes 38px dual-slot expansion across drawer, and aligns selected spacer with uniform meta width", async () => {
-    const clock = installApplyClock();
+    const clock = installFakeClock();
     const pendingApply = Promise.withResolvers<ApplyRes>();
     const timedAudio = (duration_ms: number, media_url: string) =>
       makeMediaPreview({ duration_ms, name: "音频", mime_type: "audio/mpeg", media_url, width: 0, height: 0 });

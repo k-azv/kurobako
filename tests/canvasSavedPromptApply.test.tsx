@@ -184,6 +184,7 @@ describe("saved prompt draft application", () => {
     expect(applyH.receipts).toEqual([
       {
         nodeID: "node",
+        commitSeq: 1,
         label: "已应用提示词「参考配置」",
         undoScope: "config",
         undoCommandID: "cmd-prompt-1",
@@ -248,6 +249,7 @@ describe("saved prompt draft application", () => {
         message: "配置已写入，但画布重读失败：画布离线",
         pendingReceipt: {
           nodeID: "node",
+          commitSeq: 1,
           label: "已应用提示词「参考配置」",
           undoScope: "config",
           undoCommandID: "cmd-prompt-reload",
@@ -305,6 +307,7 @@ describe("saved prompt draft application", () => {
     expect(receipts).toEqual([
       {
         nodeID: "node",
+        commitSeq: 1,
         label: "提示词「参考配置」配置已是最新",
       },
     ]);

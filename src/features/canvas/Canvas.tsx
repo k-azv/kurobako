@@ -607,8 +607,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
         onDraftApplied: draftOverwriteUi.onDraftApplied,
         onVersionApplyError: draftOverwriteUi.onVersionApplyError,
+        onClearVersionApplyError: draftOverwriteUi.clearNodeVersionApplyError,
+        allocateCommitSeq: draftOverwriteUi.allocateCommitSeq,
       }),
     [
+      draftOverwriteUi.allocateCommitSeq,
+      draftOverwriteUi.clearNodeVersionApplyError,
       draftOverwriteUi.confirmDraftOverwrite,
       draftOverwriteUi.onDraftApplied,
       draftOverwriteUi.onVersionApplyError,
@@ -814,6 +818,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
     onDraftApplied: draftOverwriteUi.onDraftApplied,
     onVersionApplyError: draftOverwriteUi.onVersionApplyError,
+    onClearVersionApplyError: draftOverwriteUi.clearNodeVersionApplyError,
+    allocateCommitSeq: draftOverwriteUi.allocateCommitSeq,
   });
 
   const nodeActions = createCanvasNodeActions({

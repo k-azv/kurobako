@@ -20,7 +20,11 @@ import type {
   ViewerMedia,
   ViewerVersionOpen,
 } from "@/components/shared/workspaceContracts";
-import { isDraftPreviewConflict, type DraftOverwritePreview } from "@/lib/draftOverwrite";
+import {
+  formatCanvasReloadFailedMessage,
+  isDraftPreviewConflict,
+  type DraftOverwritePreview,
+} from "@/lib/draftOverwrite";
 import { isMissingNode, rawErrorMessage, translateLibraryError } from "@/lib/errorMessages";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
@@ -172,7 +176,9 @@ export interface CreateCanvasAssetActionsInput {
   setError: Dispatch<SetStateAction<string>>;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
-  onVersionApplyError?: (error: VersionApplyError | null) => void;
+  onVersionApplyError?: (error: VersionApplyError) => void;
+  onClearVersionApplyError?: (nodeID: string) => void;
+  allocateCommitSeq?: () => number;
 }
 
 export interface CanvasAssetActionsResult {
@@ -225,7 +231,10 @@ export function createCanvasAssetActions(
     confirmDraftOverwrite,
     onDraftApplied,
     onVersionApplyError,
+    onClearVersionApplyError,
+    allocateCommitSeq,
   } = context;
+  let localCommitSeq = 0;
 
   const add = (kind: NodeKind, screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
@@ -432,8 +441,10 @@ export function createCanvasAssetActions(
             ? applied.undo_scope
             : undefined;
         const undoCommandID = applied.undo_command_id || undefined;
+        const commitSeq = allocateCommitSeq?.() ?? ++localCommitSeq;
         const receipt: DraftApplicationReceipt = {
           nodeID,
+          commitSeq,
           label: undoCommandID
             ? `已应用提示词「${prompt.name}」`
             : `提示词「${prompt.name}」配置已是最新`,
@@ -447,12 +458,12 @@ export function createCanvasAssetActions(
           onVersionApplyError({
             kind: "reload-failed",
             nodeID,
-            message: `配置已写入，但画布重读失败：${errorMessage(cause)}`,
+            message: formatCanvasReloadFailedMessage(errorMessage(cause)),
             pendingReceipt: receipt,
           });
           return "applied";
         }
-        onVersionApplyError?.(null);
+        onClearVersionApplyError?.(nodeID);
         onDraftApplied(receipt);
         return "applied";
       } catch (cause) {

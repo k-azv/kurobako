@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, formatApiError } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import { DraftApplyNotice, DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
@@ -8,13 +8,25 @@ import type {
   ViewerReceiptActionResult,
 } from "@/components/shared/workspaceContracts";
 import type { SerialQueue } from "@/lib/asyncQueue";
-import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
+import {
+  APPLY_FEEDBACK_SHORT_TTL_MS,
+  formatCanvasReloadFailedMessage,
+  type DraftOverwritePreview,
+} from "@/lib/draftOverwrite";
 import { errorMessage, isMissingUndoAssetError } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
 const RECEIPT_UNDO_TTL_MS = 6000;
-const RECEIPT_NOOP_TTL_MS = 3200;
 const RECEIPT_RESOURCE_GRACE_MS = 300;
+const RECEIPT_EXIT_FADE_MS = 220;
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 interface ActiveDraftReceipt {
   receipt: DraftApplicationReceipt & { id: string };
@@ -22,12 +34,33 @@ interface ActiveDraftReceipt {
   remainingMs: number;
   startedAt: number | null;
   graceDeadline: number;
+  exiting: boolean;
 }
+
+interface DraftOverwriteFeedbackState {
+  receiptState: ActiveDraftReceipt | null;
+  receiptPaused: boolean;
+  undoingReceiptID: string | null;
+  versionApplyError: VersionApplyError | null;
+  reloadingErrorID: string | null;
+  undoingErrorID: string | null;
+}
+
+const INITIAL_FEEDBACK_STATE: DraftOverwriteFeedbackState = {
+  receiptState: null,
+  receiptPaused: false,
+  undoingReceiptID: null,
+  versionApplyError: null,
+  reloadingErrorID: null,
+  undoingErrorID: null,
+};
 
 export interface DraftOverwriteUiState {
   confirmDraftOverwrite: (next: DraftOverwritePreview) => Promise<boolean>;
+  allocateCommitSeq: () => number;
   onDraftApplied: (next: DraftApplicationReceipt) => void;
-  onVersionApplyError: (next: VersionApplyError | null) => void;
+  onVersionApplyError: (next: VersionApplyError) => void;
+  clearNodeVersionApplyError: (nodeID: string) => void;
   discardNodeFeedback: (nodeID: string) => void;
   overlay: ReactNode;
   draftApplyNotice: ReactNode;
@@ -57,22 +90,36 @@ export function useDraftOverwriteUi(options: {
 }): DraftOverwriteUiState {
   const { projectID, queue, hasOpenViewer, reloadCanvas, showNotice, setError } = options;
   const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
-  const [receiptState, setReceiptState] = useState<ActiveDraftReceipt | null>(null);
-  const [receiptPaused, setReceiptPaused] = useState(false);
-  const [undoingReceiptID, setUndoingReceiptID] = useState<string | null>(null);
-  const [versionApplyError, setVersionApplyErrorState] = useState<VersionApplyError | null>(null);
-  const [reloadingErrorID, setReloadingErrorID] = useState<string | null>(null);
-  const [undoingErrorID, setUndoingErrorID] = useState<string | null>(null);
+  const stateRef = useRef<DraftOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
+  const [ui, setUi] = useState<DraftOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
 
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
   const receiptSeqRef = useRef(0);
   const errorSeqRef = useRef(0);
-  const receiptPausedRef = useRef(false);
-  const undoingReceiptIDRef = useRef<string | null>(null);
-  const reloadingErrorIDRef = useRef<string | null>(null);
-  const undoingErrorIDRef = useRef<string | null>(null);
-  const versionApplyErrorRef = useRef<VersionApplyError | null>(null);
-  versionApplyErrorRef.current = versionApplyError;
+  const commitSeqRef = useRef(0);
+  const maxCommitSeqRef = useRef(0);
+  const delayLockRef = useRef<{
+    receiptID: string;
+    hasOpenViewer: boolean;
+    elapsedMs: number;
+  } | null>(null);
+
+  const updateState = useCallback(
+    (updater: (current: DraftOverwriteFeedbackState) => DraftOverwriteFeedbackState) => {
+      const next = updater(stateRef.current);
+      if (next === stateRef.current) return next;
+      stateRef.current = next;
+      setUi(next);
+      return next;
+    },
+    [],
+  );
+
+  const allocateCommitSeq = useCallback(() => {
+    const next = ++commitSeqRef.current;
+    maxCommitSeqRef.current = Math.max(maxCommitSeqRef.current, next);
+    return next;
+  }, []);
 
   const settle = useCallback((accepted: boolean) => {
     const resolve = resolver.current;
@@ -97,102 +144,190 @@ export function useDraftOverwriteUi(options: {
     [],
   );
 
-  const activeReceiptID = receiptState?.receipt.id ?? null;
-  const activeReceiptNodeID = receiptState?.receipt.nodeID ?? null;
-  const activeGraceDeadline = receiptState?.graceDeadline ?? 0;
+  const activeReceiptID = ui.receiptState?.receipt.id ?? null;
+  const activeReceiptNodeID = ui.receiptState?.receipt.nodeID ?? null;
+  const activeGraceDeadline = ui.receiptState?.graceDeadline ?? 0;
 
   useEffect(() => {
     if (!activeReceiptID || !activeReceiptNodeID) return;
     return subscribeResourceChanges((change) => {
       if (Date.now() < activeGraceDeadline) return;
       if (change.resource === "node" && change.id === activeReceiptNodeID) {
-        setReceiptState((current) => (current?.receipt.id === activeReceiptID ? null : current));
+        updateState((current) =>
+          current.receiptState?.receipt.id === activeReceiptID
+            ? { ...current, receiptState: null }
+            : current,
+        );
       }
     });
-  }, [activeGraceDeadline, activeReceiptID, activeReceiptNodeID]);
+  }, [activeGraceDeadline, activeReceiptID, activeReceiptNodeID, updateState]);
 
-  const handleReceiptPauseChange = useCallback((paused: boolean) => {
-    if (receiptPausedRef.current === paused) return;
-    receiptPausedRef.current = paused;
-    setReceiptPaused(paused);
-    const now = Date.now();
-    setReceiptState((current) => {
-      if (!current) return current;
-      if (paused) {
-        const elapsed = current.startedAt !== null ? Math.max(0, now - current.startedAt) : 0;
+  const handleReceiptPauseChange = useCallback(
+    (paused: boolean) => {
+      updateState((current) => {
+        if (current.receiptState?.exiting) return current;
+        if (current.receiptPaused === paused) return current;
+        if (!current.receiptState) {
+          return { ...current, receiptPaused: paused };
+        }
+        const now = Date.now();
+        if (paused) {
+          const elapsed =
+            current.receiptState.startedAt !== null
+              ? Math.max(0, now - current.receiptState.startedAt)
+              : 0;
+          return {
+            ...current,
+            receiptPaused: true,
+            receiptState: {
+              ...current.receiptState,
+              remainingMs: Math.max(0, current.receiptState.remainingMs - elapsed),
+              startedAt: null,
+            },
+          };
+        }
         return {
           ...current,
-          remainingMs: Math.max(0, current.remainingMs - elapsed),
-          startedAt: null,
+          receiptPaused: false,
+          receiptState: {
+            ...current.receiptState,
+            startedAt: now,
+          },
         };
-      }
-      return {
-        ...current,
-        startedAt: now,
-      };
-    });
-  }, []);
+      });
+    },
+    [updateState],
+  );
 
   useEffect(() => {
-    if (hasOpenViewer && receiptPausedRef.current) {
+    if (hasOpenViewer && stateRef.current.receiptPaused) {
       handleReceiptPauseChange(false);
     }
   }, [handleReceiptPauseChange, hasOpenViewer]);
 
-  const remainingMs = receiptState?.remainingMs ?? 0;
-  const isTimerRunning = Boolean(activeReceiptID && !receiptPaused);
+  const remainingMs = ui.receiptState?.remainingMs ?? 0;
+  const isReceiptExiting = Boolean(ui.receiptState?.exiting);
+  const isTimerRunning = Boolean(activeReceiptID && !ui.receiptPaused && !isReceiptExiting);
 
   useEffect(() => {
     if (!activeReceiptID || !isTimerRunning) return;
+    const expireReceipt = () => {
+      const immediate = prefersReducedMotion();
+      updateState((current) => {
+        if (current.receiptState?.receipt.id !== activeReceiptID) return current;
+        if (immediate) return { ...current, receiptState: null };
+        return {
+          ...current,
+          receiptPaused: false,
+          receiptState: {
+            ...current.receiptState,
+            remainingMs: 0,
+            startedAt: null,
+            exiting: true,
+          },
+        };
+      });
+    };
     if (remainingMs <= 0) {
-      setReceiptState((current) => (current?.receipt.id === activeReceiptID ? null : current));
+      expireReceipt();
       return;
     }
-    const timer = window.setTimeout(() => {
-      setReceiptState((current) => (current?.receipt.id === activeReceiptID ? null : current));
-    }, remainingMs);
+    const timer = window.setTimeout(expireReceipt, remainingMs);
     return () => window.clearTimeout(timer);
-  }, [activeReceiptID, isTimerRunning, remainingMs]);
+  }, [activeReceiptID, isTimerRunning, remainingMs, updateState]);
 
-  const onDraftApplied = useCallback((next: DraftApplicationReceipt) => {
-    const id = `receipt-${++receiptSeqRef.current}`;
-    const ttlMs = next.undoCommandID ? RECEIPT_UNDO_TTL_MS : RECEIPT_NOOP_TTL_MS;
-    const now = Date.now();
-    receiptPausedRef.current = false;
-    setReceiptPaused(false);
-    setReceiptState({
-      receipt: { ...next, id },
-      ttlMs,
-      remainingMs: ttlMs,
-      startedAt: now,
-      graceDeadline: now + RECEIPT_RESOURCE_GRACE_MS,
-    });
-  }, []);
+  useEffect(() => {
+    if (!activeReceiptID || !isReceiptExiting) return;
+    const timer = window.setTimeout(() => {
+      updateState((current) =>
+        current.receiptState?.receipt.id === activeReceiptID
+          ? { ...current, receiptState: null }
+          : current,
+      );
+    }, RECEIPT_EXIT_FADE_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeReceiptID, isReceiptExiting, updateState]);
 
-  const onVersionApplyError = useCallback((next: VersionApplyError | null) => {
-    if (!next) {
-      setVersionApplyErrorState(null);
-      return;
-    }
-    const id = next.id ?? `apply-err-${++errorSeqRef.current}`;
-    setVersionApplyErrorState({ ...next, id });
-  }, []);
+  const onDraftApplied = useCallback(
+    (next: DraftApplicationReceipt) => {
+      if (next.commitSeq !== undefined) {
+        if (next.commitSeq < maxCommitSeqRef.current) return;
+        maxCommitSeqRef.current = next.commitSeq;
+      }
+      const id = `receipt-${++receiptSeqRef.current}`;
+      const ttlMs = next.undoCommandID ? RECEIPT_UNDO_TTL_MS : APPLY_FEEDBACK_SHORT_TTL_MS;
+      const now = Date.now();
+      updateState((current) => ({
+        ...current,
+        receiptPaused: false,
+        receiptState: {
+          receipt: { ...next, id },
+          ttlMs,
+          remainingMs: ttlMs,
+          startedAt: now,
+          graceDeadline: now + RECEIPT_RESOURCE_GRACE_MS,
+          exiting: false,
+        },
+      }));
+    },
+    [updateState],
+  );
 
-  const dismissVersionApplyError = useCallback((errorID?: string) => {
-    setVersionApplyErrorState((current) => {
-      if (!current) return null;
-      if (errorID && current.id !== errorID) return current;
-      return null;
-    });
-  }, []);
+  const onVersionApplyError = useCallback(
+    (next: VersionApplyError) => {
+      if (
+        next.kind === "reload-failed" &&
+        next.pendingReceipt.commitSeq !== undefined &&
+        next.pendingReceipt.commitSeq < maxCommitSeqRef.current
+      ) {
+        return;
+      }
+      const id = next.id ?? `apply-err-${++errorSeqRef.current}`;
+      updateState((current) => ({
+        ...current,
+        versionApplyError: { ...next, id },
+      }));
+    },
+    [updateState],
+  );
 
-  const clearMatchingTarget = useCallback((source: { kind: "receipt" | "error"; id: string }) => {
-    if (source.kind === "receipt") {
-      setReceiptState((current) => (current?.receipt.id === source.id ? null : current));
-      return;
-    }
-    setVersionApplyErrorState((current) => (current?.id === source.id ? null : current));
-  }, []);
+  const clearNodeVersionApplyError = useCallback(
+    (nodeID: string) => {
+      updateState((current) =>
+        current.versionApplyError?.nodeID === nodeID
+          ? { ...current, versionApplyError: null }
+          : current,
+      );
+    },
+    [updateState],
+  );
+
+  const dismissVersionApplyError = useCallback(
+    (errorID?: string) => {
+      updateState((current) => {
+        if (!current.versionApplyError) return current;
+        if (errorID && current.versionApplyError.id !== errorID) return current;
+        return { ...current, versionApplyError: null };
+      });
+    },
+    [updateState],
+  );
+
+  const clearMatchingTarget = useCallback(
+    (source: { kind: "receipt" | "error"; id: string }) => {
+      updateState((current) => {
+        if (source.kind === "receipt") {
+          return current.receiptState?.receipt.id === source.id
+            ? { ...current, receiptState: null }
+            : current;
+        }
+        return current.versionApplyError?.id === source.id
+          ? { ...current, versionApplyError: null }
+          : current;
+      });
+    },
+    [updateState],
+  );
 
   const executeReceiptUndo = useCallback(
     async (
@@ -207,16 +342,21 @@ export function useDraftOverwriteUi(options: {
         showNotice(message);
         return { ok: true, message };
       }
+      const snapshot = stateRef.current;
       if (source.kind === "receipt") {
-        if (undoingReceiptIDRef.current === source.id) return { ok: false, message: "" };
-        undoingReceiptIDRef.current = source.id;
-        setUndoingReceiptID(source.id);
+        if (snapshot.undoingReceiptID === source.id) return { ok: false, message: "" };
+        // 点击合并回执的「撤销」后立即从 UI 清除该回执，防止重复触发并满足即时收起约定
+        updateState((current) => ({
+          ...current,
+          undoingReceiptID: source.id,
+          receiptState:
+            current.receiptState?.receipt.id === source.id ? null : current.receiptState,
+        }));
       } else {
-        if (undoingErrorIDRef.current === source.id || reloadingErrorIDRef.current === source.id) {
+        if (snapshot.undoingErrorID === source.id || snapshot.reloadingErrorID === source.id) {
           return { ok: false, message: "" };
         }
-        undoingErrorIDRef.current = source.id;
-        setUndoingErrorID(source.id);
+        updateState((current) => ({ ...current, undoingErrorID: source.id }));
       }
       try {
         try {
@@ -253,27 +393,29 @@ export function useDraftOverwriteUi(options: {
         setError(message);
         return { ok: false, message };
       } finally {
-        if (source.kind === "receipt") {
-          if (undoingReceiptIDRef.current === source.id) {
-            undoingReceiptIDRef.current = null;
-            setUndoingReceiptID(null);
+        updateState((current) => {
+          if (source.kind === "receipt") {
+            return current.undoingReceiptID === source.id
+              ? { ...current, undoingReceiptID: null }
+              : current;
           }
-        } else if (undoingErrorIDRef.current === source.id) {
-          undoingErrorIDRef.current = null;
-          setUndoingErrorID(null);
-        }
+          return current.undoingErrorID === source.id
+            ? { ...current, undoingErrorID: null }
+            : current;
+        });
       }
     },
-    [clearMatchingTarget, projectID, queue, reloadCanvas, setError, showNotice],
+    [clearMatchingTarget, projectID, queue, reloadCanvas, setError, showNotice, updateState],
   );
 
   const handleUndoReceipt = useCallback(async (): Promise<ViewerReceiptActionResult> => {
-    if (!receiptState) return { ok: false, message: "" };
-    return executeReceiptUndo(receiptState.receipt, {
+    const active = stateRef.current.receiptState;
+    if (!active || active.exiting) return { ok: false, message: "" };
+    return executeReceiptUndo(active.receipt, {
       kind: "receipt",
-      id: receiptState.receipt.id,
+      id: active.receipt.id,
     });
-  }, [executeReceiptUndo, receiptState]);
+  }, [executeReceiptUndo]);
 
   const handleUndoError = useCallback(
     async (
@@ -291,49 +433,86 @@ export function useDraftOverwriteUi(options: {
     ): Promise<ViewerReceiptActionResult> => {
       const errorID = target.id;
       if (!errorID) return { ok: false, message: "" };
-      if (reloadingErrorIDRef.current === errorID || undoingErrorIDRef.current === errorID) {
+      const snapshot = stateRef.current;
+      if (snapshot.reloadingErrorID === errorID || snapshot.undoingErrorID === errorID) {
         return { ok: false, message: "" };
       }
-      reloadingErrorIDRef.current = errorID;
-      setReloadingErrorID(errorID);
+      updateState((current) => ({ ...current, reloadingErrorID: errorID }));
       try {
         await reloadCanvas(target.nodeID);
         // 仅在原错误实例仍处于激活态时清除错误并补发回执，避免迟到重读覆盖新状态
-        if (versionApplyErrorRef.current?.id !== errorID) return { ok: false, message: "" };
-        setVersionApplyErrorState((current) => (current?.id === errorID ? null : current));
-        onDraftApplied(target.pendingReceipt);
+        if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
+        updateState((current) =>
+          current.versionApplyError?.id === errorID
+            ? { ...current, versionApplyError: null }
+            : current,
+        );
+        onDraftApplied({ ...target.pendingReceipt, commitSeq: allocateCommitSeq() });
         return { ok: true, message: target.pendingReceipt.label };
       } catch (cause) {
-        if (versionApplyErrorRef.current?.id !== errorID) return { ok: false, message: "" };
-        const message = `配置已写入，但画布重读失败：${errorMessage(cause)}`;
-        setVersionApplyErrorState((current) =>
-          current?.id === errorID ? { ...current, message } : current,
+        if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
+        const message = formatCanvasReloadFailedMessage(errorMessage(cause));
+        updateState((current) =>
+          current.versionApplyError?.id === errorID
+            ? { ...current, versionApplyError: { ...current.versionApplyError, message } }
+            : current,
         );
         return { ok: false, message };
       } finally {
-        if (reloadingErrorIDRef.current === errorID) {
-          reloadingErrorIDRef.current = null;
-          setReloadingErrorID(null);
-        }
+        updateState((current) =>
+          current.reloadingErrorID === errorID ? { ...current, reloadingErrorID: null } : current,
+        );
       }
     },
-    [onDraftApplied, reloadCanvas],
+    [allocateCommitSeq, onDraftApplied, reloadCanvas, updateState],
   );
 
-  const discardNodeFeedback = useCallback((nodeID: string) => {
-    setReceiptState((current) => (current?.receipt.nodeID === nodeID ? null : current));
-    setVersionApplyErrorState((current) => (current?.nodeID === nodeID ? null : current));
-  }, []);
+  const discardNodeFeedback = useCallback(
+    (nodeID: string) => {
+      updateState((current) => {
+        const nextReceipt =
+          current.receiptState?.receipt.nodeID === nodeID ? null : current.receiptState;
+        const nextError =
+          current.versionApplyError?.nodeID === nodeID ? null : current.versionApplyError;
+        if (nextReceipt === current.receiptState && nextError === current.versionApplyError) {
+          return current;
+        }
+        return {
+          ...current,
+          receiptState: nextReceipt,
+          versionApplyError: nextError,
+        };
+      });
+    },
+    [updateState],
+  );
 
-  const initialElapsedMs = useMemo(() => {
-    if (!receiptState || hasOpenViewer) return 0;
-    const liveElapsed =
-      receiptState.startedAt !== null ? Math.max(0, Date.now() - receiptState.startedAt) : 0;
-    return Math.min(
-      receiptState.ttlMs,
-      receiptState.ttlMs - receiptState.remainingMs + liveElapsed,
-    );
-  }, [hasOpenViewer, receiptState]);
+  const activeReceipt = ui.receiptState;
+  let initialElapsedMs = 0;
+  if (activeReceipt && !hasOpenViewer) {
+    if (
+      delayLockRef.current?.receiptID === activeReceipt.receipt.id &&
+      delayLockRef.current.hasOpenViewer === false
+    ) {
+      initialElapsedMs = delayLockRef.current.elapsedMs;
+    } else {
+      const liveElapsed =
+        activeReceipt.startedAt !== null ? Math.max(0, Date.now() - activeReceipt.startedAt) : 0;
+      initialElapsedMs = Math.min(
+        activeReceipt.ttlMs,
+        activeReceipt.ttlMs - activeReceipt.remainingMs + liveElapsed,
+      );
+      delayLockRef.current = {
+        receiptID: activeReceipt.receipt.id,
+        hasOpenViewer: false,
+        elapsedMs: initialElapsedMs,
+      };
+    }
+  } else {
+    delayLockRef.current = activeReceipt
+      ? { receiptID: activeReceipt.receipt.id, hasOpenViewer: true, elapsedMs: 0 }
+      : null;
+  }
 
   const overlay = preview ? (
     <DraftOverwriteDialog
@@ -343,19 +522,22 @@ export function useDraftOverwriteUi(options: {
     />
   ) : null;
 
-  const draftApplyNotice = receiptState ? (
+  const draftApplyNotice = activeReceipt ? (
     <DraftApplyNotice
-      key={receiptState.receipt.id}
-      receipt={receiptState.receipt}
-      ttlMs={receiptState.ttlMs}
+      key={activeReceipt.receipt.id}
+      receipt={activeReceipt.receipt}
+      ttlMs={activeReceipt.ttlMs}
       initialElapsedMs={initialElapsedMs}
-      paused={receiptPaused}
-      undoBusy={undoingReceiptID === receiptState.receipt.id}
+      paused={ui.receiptPaused}
+      exiting={activeReceipt.exiting}
+      undoBusy={ui.undoingReceiptID === activeReceipt.receipt.id}
       onPauseChange={handleReceiptPauseChange}
       onUndo={() => void handleUndoReceipt()}
       onDismiss={() =>
-        setReceiptState((current) =>
-          current?.receipt.id === receiptState.receipt.id ? null : current,
+        updateState((current) =>
+          current.receiptState?.receipt.id === activeReceipt.receipt.id
+            ? { ...current, receiptState: null }
+            : current,
         )
       }
     />
@@ -363,21 +545,23 @@ export function useDraftOverwriteUi(options: {
 
   return {
     confirmDraftOverwrite,
+    allocateCommitSeq,
     onDraftApplied,
     onVersionApplyError,
+    clearNodeVersionApplyError,
     discardNodeFeedback,
     overlay,
     draftApplyNotice,
-    hasActiveReceipt: Boolean(receiptState),
-    activeReceipt: receiptState?.receipt ?? null,
-    undoingReceipt: Boolean(receiptState && undoingReceiptID === receiptState.receipt.id),
+    hasActiveReceipt: Boolean(activeReceipt),
+    activeReceipt: activeReceipt?.receipt ?? null,
+    undoingReceipt: Boolean(activeReceipt && ui.undoingReceiptID === activeReceipt.receipt.id),
     undoActiveReceipt: handleUndoReceipt,
-    versionApplyError,
+    versionApplyError: ui.versionApplyError,
     reloadingVersionApplyError: Boolean(
-      versionApplyError?.id && reloadingErrorID === versionApplyError.id,
+      ui.versionApplyError?.id && ui.reloadingErrorID === ui.versionApplyError.id,
     ),
     undoingVersionApplyError: Boolean(
-      versionApplyError?.id && undoingErrorID === versionApplyError.id,
+      ui.versionApplyError?.id && ui.undoingErrorID === ui.versionApplyError.id,
     ),
     retryVersionApplyReload: handleRetryReload,
     undoVersionApplyError: handleUndoError,

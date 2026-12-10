@@ -26,10 +26,11 @@ import {
 } from "@xyflow/react";
 import { AnimatePresence } from "motion/react";
 import { Button } from "@/components/ui/button";
-import { LoaderCircle, XIcon } from "@/components/ui/icons";
+import { XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
+import { VersionApplyReloadActions } from "@/components/shared/DraftOverwriteDialog";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
@@ -789,38 +790,16 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                           {versionApplyError.message}
                         </span>
                         {versionApplyError.kind === "reload-failed" ? (
-                          <span className="inline-flex flex-none items-center gap-1.5">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                              data-testid="retry-version-apply-reload"
-                              disabled={reloadingVersionApplyError || undoingVersionApplyError}
-                              aria-busy={reloadingVersionApplyError || undefined}
-                              onClick={() => onRetryVersionApplyReload(versionApplyError)}
-                            >
-                              {reloadingVersionApplyError ? (
-                                <LoaderCircle className="spin" size={11} aria-hidden="true" />
-                              ) : null}
-                              <span>重新读取画布</span>
-                            </Button>
-                            {versionApplyError.pendingReceipt.undoCommandID ? (
-                              <Button
-                                variant="secondary"
-                                size="sm"
-                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                                data-testid="undo-version-apply-reload"
-                                disabled={reloadingVersionApplyError || undoingVersionApplyError}
-                                aria-busy={undoingVersionApplyError || undefined}
-                                onClick={() => onUndoVersionApplyError(versionApplyError)}
-                              >
-                                {undoingVersionApplyError ? (
-                                  <LoaderCircle className="spin" size={11} aria-hidden="true" />
-                                ) : null}
-                                <span>撤销</span>
-                              </Button>
-                            ) : null}
-                          </span>
+                          <VersionApplyReloadActions
+                            canUndo={Boolean(versionApplyError.pendingReceipt.undoCommandID)}
+                            reloading={reloadingVersionApplyError}
+                            undoing={undoingVersionApplyError}
+                            retryTestID="retry-version-apply-reload"
+                            undoTestID="undo-version-apply-reload"
+                            buttonClassName="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                            onRetry={() => onRetryVersionApplyReload(versionApplyError)}
+                            onUndo={() => onUndoVersionApplyError(versionApplyError)}
+                          />
                         ) : null}
                         <Button
                           variant="icon"

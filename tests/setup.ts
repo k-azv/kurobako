@@ -6,6 +6,7 @@ type CleanupCallback = () => Promise<void> | void;
 
 const originalRegister = GlobalRegistrator.register.bind(GlobalRegistrator);
 const pendingCleanups = new Set<CleanupCallback>();
+const afterEachCleanups = new Set<CleanupCallback>();
 let patchedElementAnimate = false;
 let patchedDomInspect = false;
 
@@ -124,6 +125,13 @@ export function registerCleanup(cleanup: CleanupCallback): () => void {
   };
 }
 
+export function registerAfterEachCleanup(cleanup: CleanupCallback): () => void {
+  afterEachCleanups.add(cleanup);
+  return () => {
+    afterEachCleanups.delete(cleanup);
+  };
+}
+
 export async function runRegisteredCleanups(): Promise<void> {
   const cleanups = Array.from(pendingCleanups).reverse();
   pendingCleanups.clear();
@@ -138,6 +146,10 @@ beforeEach(() => {
 
 afterEach(async () => {
   await runRegisteredCleanups();
+  for (const cleanup of Array.from(afterEachCleanups).reverse()) {
+    afterEachCleanups.delete(cleanup);
+    await cleanup();
+  }
   resetFailedEntityWrites();
   resetDomState();
 });

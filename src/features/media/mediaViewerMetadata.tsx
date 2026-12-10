@@ -29,6 +29,7 @@ import {
   type ProviderSummary,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
+import { VersionApplyReloadActions } from "@/components/shared/DraftOverwriteDialog";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type {
   DraftApplicationReceipt,
@@ -38,6 +39,7 @@ import type {
   ViewerReceiptActionResult,
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
+import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/draftOverwrite";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
 
@@ -74,7 +76,6 @@ type ParsedParams =
   | { readonly ok: false; readonly message: string };
 
 const EMPTY_PREVIEWS: Record<string, MediaPreview> = {};
-const VIEWER_APPLY_FEEDBACK_TTL_MS = 3200;
 
 function useGenerationCatalog(
   metadata: AssetMetadata | null,
@@ -281,17 +282,12 @@ function parameterValueText(value: unknown): string {
 
 type ViewerReloadError = Extract<VersionApplyError, { kind: "reload-failed" }>;
 
-interface MetadataPanelProps {
-  metadata: AssetMetadata | null;
-  previews: Record<string, MediaPreview>;
-  error: string;
-  kind: ViewerMedia["kind"];
-  canApplyConfig: boolean;
-  applyingConfig: boolean;
-  applyDisabled: boolean;
-  applyFeedback: string;
-  applyFailed: boolean;
-  onApplyConfig: () => void;
+interface MetadataPanelApplyControl {
+  applying: boolean;
+  disabled: boolean;
+  feedback: string;
+  failed: boolean;
+  onApply: () => void;
   activeReceipt?: DraftApplicationReceipt | null;
   undoingReceipt?: boolean;
   onUndoReceipt?: () => void;
@@ -300,6 +296,14 @@ interface MetadataPanelProps {
   undoingReloadError?: boolean;
   onRetryReload?: () => void;
   onUndoReloadError?: () => void;
+}
+
+interface MetadataPanelProps {
+  metadata: AssetMetadata | null;
+  previews: Record<string, MediaPreview>;
+  error: string;
+  kind: ViewerMedia["kind"];
+  applyControl?: MetadataPanelApplyControl;
 }
 
 export function MetadataPanel(props: MetadataPanelProps): React.JSX.Element {
@@ -315,20 +319,7 @@ function MetadataPanelContent({
   previews,
   error,
   kind,
-  canApplyConfig,
-  applyingConfig,
-  applyDisabled,
-  applyFeedback,
-  applyFailed,
-  onApplyConfig,
-  activeReceipt,
-  undoingReceipt = false,
-  onUndoReceipt,
-  reloadError,
-  reloadingError = false,
-  undoingReloadError = false,
-  onRetryReload,
-  onUndoReloadError,
+  applyControl,
 }: MetadataPanelProps): React.JSX.Element {
   const catalog = useGenerationCatalog(metadata, kind);
   const generation = useMemo(() => resolveGenerationInfo(metadata, catalog), [catalog, metadata]);
@@ -353,6 +344,9 @@ function MetadataPanelContent({
     }
   };
 
+  const applyFeedback = applyControl?.feedback ?? "";
+  const applyFailed = applyControl?.failed ?? false;
+  const reloadError = applyControl?.reloadError ?? null;
   const visibleFeedback = applyFeedback || reloadError?.message || "";
   const visibleFailed = applyFeedback ? applyFailed : Boolean(reloadError);
 
@@ -366,7 +360,7 @@ function MetadataPanelContent({
       data-testid="viewer-metadata-panel"
       aria-label="生成信息"
     >
-      {canApplyConfig ? (
+      {applyControl ? (
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
@@ -374,13 +368,13 @@ function MetadataPanelContent({
             size="sm"
             className="h-7! flex-none gap-[5px]! px-3.5! text-[11px]! font-bold!"
             data-testid="viewer-apply-config"
-            disabled={applyDisabled || applyingConfig}
-            onClick={onApplyConfig}
+            disabled={applyControl.disabled || applyControl.applying}
+            onClick={applyControl.onApply}
           >
-            {applyingConfig ? <LoaderCircle className="spin" size={12} /> : null}
+            {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
             <span>应用配置</span>
           </Button>
-          {activeReceipt?.undoCommandID && onUndoReceipt ? (
+          {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
             <Button
               type="button"
               variant="secondary"
@@ -389,11 +383,15 @@ function MetadataPanelContent({
               data-testid="viewer-apply-undo"
               aria-label="撤销配置覆盖"
               title="撤销配置覆盖"
-              disabled={applyDisabled || applyingConfig || undoingReceipt}
-              aria-busy={undoingReceipt || undefined}
-              onClick={onUndoReceipt}
+              disabled={
+                applyControl.disabled ||
+                applyControl.applying ||
+                Boolean(applyControl.undoingReceipt)
+              }
+              aria-busy={applyControl.undoingReceipt || undefined}
+              onClick={applyControl.onUndoReceipt}
             >
-              {undoingReceipt ? (
+              {applyControl.undoingReceipt ? (
                 <LoaderCircle className="spin" size={12} aria-hidden="true" />
               ) : (
                 <RotateCcw size={12} aria-hidden="true" />
@@ -401,41 +399,18 @@ function MetadataPanelContent({
               <span>撤销</span>
             </Button>
           ) : null}
-          {reloadError && onRetryReload ? (
-            <span className="inline-flex flex-none items-center gap-1.5">
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
-                data-testid="viewer-retry-reload"
-                disabled={reloadingError || undoingReloadError}
-                aria-busy={reloadingError || undefined}
-                onClick={onRetryReload}
-              >
-                {reloadingError ? (
-                  <LoaderCircle className="spin" size={12} aria-hidden="true" />
-                ) : null}
-                <span>重新读取画布</span>
-              </Button>
-              {reloadError.pendingReceipt.undoCommandID && onUndoReloadError ? (
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
-                  data-testid="viewer-reload-undo"
-                  disabled={reloadingError || undoingReloadError}
-                  aria-busy={undoingReloadError || undefined}
-                  onClick={onUndoReloadError}
-                >
-                  {undoingReloadError ? (
-                    <LoaderCircle className="spin" size={12} aria-hidden="true" />
-                  ) : null}
-                  <span>撤销</span>
-                </Button>
-              ) : null}
-            </span>
+          {reloadError && applyControl.onRetryReload ? (
+            <VersionApplyReloadActions
+              canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
+              reloading={Boolean(applyControl.reloadingError)}
+              undoing={Boolean(applyControl.undoingReloadError)}
+              retryTestID="viewer-retry-reload"
+              undoTestID="viewer-reload-undo"
+              buttonClassName="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
+              iconSize={12}
+              onRetry={applyControl.onRetryReload}
+              onUndo={applyControl.onUndoReloadError}
+            />
           ) : null}
           {visibleFeedback ? (
             <p
@@ -771,13 +746,18 @@ export function useMediaViewerMetadata(
   });
 
   const matchingReceipt =
-    value.nodeID && versionApplyFeedback?.activeReceipt?.nodeID === value.nodeID
+    value.nodeID &&
+    versionApplyFeedback?.activeReceipt?.nodeID === value.nodeID &&
+    (!versionApplyFeedback.activeReceipt.versionID ||
+      versionApplyFeedback.activeReceipt.versionID === value.versionID)
       ? versionApplyFeedback.activeReceipt
       : null;
   const rawReloadError =
     value.nodeID &&
     versionApplyFeedback?.versionApplyError?.kind === "reload-failed" &&
-    versionApplyFeedback.versionApplyError.nodeID === value.nodeID
+    versionApplyFeedback.versionApplyError.nodeID === value.nodeID &&
+    (!versionApplyFeedback.versionApplyError.versionID ||
+      versionApplyFeedback.versionApplyError.versionID === value.versionID)
       ? versionApplyFeedback.versionApplyError
       : null;
   const reloadError =
@@ -799,7 +779,7 @@ export function useMediaViewerMetadata(
         if (versionEpochRef.current !== epoch) return;
         setApplyFeedback("");
         setApplyFailed(false);
-      }, VIEWER_APPLY_FEEDBACK_TTL_MS);
+      }, APPLY_FEEDBACK_SHORT_TTL_MS);
     },
     [clearFeedbackTimer],
   );

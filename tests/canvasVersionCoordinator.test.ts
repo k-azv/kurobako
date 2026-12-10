@@ -25,6 +25,7 @@ import {
   makeVersion,
   nodeReferenceSlot,
 } from "./helpers/factories";
+import { flushMicrotasks } from "./helpers/dom";
 
 interface HarnessOptions {
   node?: Partial<Node>;
@@ -186,6 +187,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
     },
     onDraftApplied: (receipt) => calls.appliedReceipts.push(receipt),
     onVersionApplyError: (applyError) => calls.versionApplyErrors.push(applyError),
+    onClearVersionApplyError: () => calls.versionApplyErrors.push(null),
   });
   return { ops, calls, state, lockedNodes };
 }
@@ -263,6 +265,8 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(skipped.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 1,
         label: `已应用 V2 配置（${skipNotice}）`,
         skippedSummary: skipNotice,
         undoScope: "config",
@@ -277,6 +281,8 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(plain.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 1,
         label: "当前配置已与 V2 一致",
       },
     ]);
@@ -295,6 +301,8 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(noopSkipped.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 1,
         label: "当前配置已与 V2 一致（已跳过 1 项已删除参考（旧图））",
         skippedSummary: "已跳过 1 项已删除参考（旧图）",
       },
@@ -321,6 +329,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
       {
         kind: "write-failed",
         nodeID: "node",
+        versionID: "new-version",
         message: "无法生成配置差异预览：元数据丢失",
       },
     ]);
@@ -337,6 +346,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
       {
         kind: "write-failed",
         nodeID: "node",
+        versionID: "new-version",
         versionNumber: 2,
         message: "配置读取失败",
       },
@@ -359,10 +369,13 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
       {
         kind: "reload-failed",
         nodeID: "node",
+        versionID: "new-version",
         versionNumber: 2,
         message: "配置已写入，但画布重读失败：画布读取失败",
         pendingReceipt: {
           nodeID: "node",
+          versionID: "new-version",
+          commitSeq: 1,
           label: "已应用 V2 配置",
           undoScope: "config",
           undoCommandID: "cmd-reload-1",
@@ -416,6 +429,8 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(atomic.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 1,
         label: "已应用 V1 配置",
         undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
@@ -518,6 +533,8 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(har.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 1,
         label: "已应用 V1 配置",
         undoScope: "config",
         undoCommandID: "cmd-retry-1",
@@ -538,15 +555,12 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const mkPreviewH = (
       confirm: boolean,
       execRev = 4,
-      nextPlan?: () => Promise<{
-        basis: { revision: number; wires: string[] };
-        preview: DraftOverwritePreview;
-      }>,
+      nextPlan?: () => Promise<DraftPreviewPlan>,
       wires = [] as ReturnType<typeof nodeReferenceSlot>[],
     ) =>
       createVersionHarness({
         previewVersionConfig:
-          nextPlan ?? (async () => ({ basis: { revision: 4, wires: [] }, preview })),
+          nextPlan ?? (async () => ({ basis: { revision: 4, wires: [] }, preview, versionNumber: 2 })),
         confirmDraftOverwrite: async () => confirm,
         getNodeDraft: () => makeDraft({ revision: execRev, prompt: "initial", references: wires }),
       });
@@ -571,6 +585,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const revH = mkPreviewH(true, 8, async () => ({
       basis: { revision: revCalls++ === 0 ? 7 : 8, wires: [] },
       preview,
+      versionNumber: 2,
     }));
     await expect(applyCfg(revH, "version")).resolves.toEqual(applied);
     expect([revCalls, revH.calls.confirmations.length]).toEqual([2, 2]);
@@ -590,6 +605,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
           ],
         },
         preview,
+        versionNumber: 2,
       }),
       [nodeReferenceSlot("source", "asset-new")],
     );
@@ -686,10 +702,130 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(reloadH.calls.appliedReceipts).toEqual([
       {
         nodeID: "node",
+        versionID: "new-version",
+        commitSeq: 2,
         label: "已应用 V1 配置",
         undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
       },
     ]);
+  });
+
+  test("preserves commit order when an earlier slow reload settles or fails after a later commit", async () => {
+    const reloadGates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+    const clearedErrors: string[] = [];
+    const appliedReceipts: DraftApplicationReceipt[] = [];
+    const applyErrors: VersionApplyError[] = [];
+    let nextSeq = 0;
+
+    const ops = createCanvasVersionOperations({
+      isTaskLocked: () => false,
+      allocateCommitSeq: () => ++nextSeq,
+      reloadCanvas: async (nodeID) => {
+        const gate = Promise.withResolvers<void>();
+        reloadGates.set(nodeID ?? "", gate);
+        await gate.promise;
+      },
+      onCollapseVersionUI: () => {},
+      onNotice: () => {},
+      onError: () => {},
+      confirmDraftOverwrite: async () => true,
+      onDraftApplied: (receipt) => appliedReceipts.push(receipt),
+      onVersionApplyError: (applyError) => {
+        if (applyError) applyErrors.push(applyError);
+      },
+      onClearVersionApplyError: (nodeID) => clearedErrors.push(nodeID),
+      previewVersionConfig: async (_nodeID, versionID) => ({
+        basis: { revision: 1, wires: [] },
+        preview: null,
+        versionNumber: versionID === "v1" ? 1 : 2,
+      }),
+      flushDraft: async () => {},
+      getNodeDraft: async () => makeDraft({ revision: 1 }),
+      applyVersionConfigToDraft: async () =>
+        makeApplyVersionResult(makeDraft({ revision: 2 }), {
+          undo_command_id: "cmd-seq",
+          undo_scope: "config",
+        }),
+    });
+
+    const p1 = ops.applyVersionConfig("node-a", "v1");
+    await flushMicrotasks(2);
+    const p2 = ops.applyVersionConfig("node-b", "v2");
+    await flushMicrotasks(2);
+
+    // V2 先完成 reloadCanvas，应立即收到 V2 回执并记录 versionID 与 commitSeq
+    reloadGates.get("node-b")!.resolve();
+    await p2;
+    expect(appliedReceipts).toHaveLength(1);
+    expect(appliedReceipts[0]).toMatchObject({
+      nodeID: "node-b",
+      versionID: "v2",
+      commitSeq: 2,
+      label: "已应用 V2 配置",
+    });
+
+    // V1 慢重读随后完成（成功），绝不得补发 V1 覆盖 V2
+    reloadGates.get("node-a")!.resolve();
+    await p1;
+    expect(appliedReceipts).toHaveLength(1);
+    expect(clearedErrors).toEqual(["node-b"]);
+
+    // 若 V1 慢重读晚于 V2 提交并失败，也不得发出 V1 的 reload-failed 错误破坏 V2
+    const p3 = ops.applyVersionConfig("node-a", "v1");
+    await flushMicrotasks(2);
+    const p4 = ops.applyVersionConfig("node-b", "v2");
+    await flushMicrotasks(2);
+    reloadGates.get("node-b")!.resolve();
+    await p4;
+    reloadGates.get("node-a")!.reject(new Error("慢重读超时"));
+    await p3;
+    expect(applyErrors).toEqual([]);
+    expect(appliedReceipts).toHaveLength(2);
+    expect(appliedReceipts[1]?.nodeID).toBe("node-b");
+  });
+
+  test("guards concurrent applyVersionConfig re-entry on the same node until in-flight call settles", async () => {
+    const har = createVersionHarness();
+    const gate = Promise.withResolvers<void>();
+    har.state.reloadError = undefined;
+    const ops = createCanvasVersionOperations({
+      isTaskLocked: () => false,
+      reloadCanvas: async () => gate.promise,
+      onCollapseVersionUI: () => {},
+      onNotice: () => {},
+      onError: () => {},
+      confirmDraftOverwrite: async () => true,
+      onDraftApplied: (receipt) => har.calls.appliedReceipts.push(receipt),
+      previewVersionConfig: async () => {
+        har.calls.previews.push("node:v");
+        return { basis: { revision: 1, wires: [] }, preview: null, versionNumber: 2 };
+      },
+      flushDraft: async () => {},
+      getNodeDraft: async () => makeDraft({ revision: 1 }),
+      applyVersionConfigToDraft: async () => {
+        har.calls.applyConfigs.push({
+          nodeID: "node",
+          versionID: "v",
+          expectedRevision: 1,
+          expectedSelectedVersionID: "",
+        });
+        return makeApplyVersionResult();
+      },
+    });
+
+    const first = ops.applyVersionConfig("node", "v1");
+    await flushMicrotasks(2);
+    await expect(ops.applyVersionConfig("node", "v2")).resolves.toEqual({
+      status: "cancelled",
+      message: "",
+    });
+    expect(har.calls.previews).toHaveLength(1);
+    expect(har.calls.applyConfigs).toHaveLength(1);
+
+    gate.resolve();
+    await expect(first).resolves.toEqual(applied);
+    await expect(ops.applyVersionConfig("node", "v2")).resolves.toEqual(applied);
+    expect(har.calls.previews).toHaveLength(2);
   });
 });

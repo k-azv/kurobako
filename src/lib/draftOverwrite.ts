@@ -1,6 +1,12 @@
 import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
 
+export const APPLY_FEEDBACK_SHORT_TTL_MS = 3200;
+
+export function formatCanvasReloadFailedMessage(detail: string): string {
+  return `配置已写入，但画布重读失败：${detail}`;
+}
+
 export function createDraftPreviewChangedError(
   message = "当前配置已更新，请重新确认覆盖内容",
 ): Error {

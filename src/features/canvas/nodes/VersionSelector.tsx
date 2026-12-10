@@ -197,7 +197,9 @@ export function VersionSelector({
   const strip = useRef<HTMLDivElement>(null);
   const drawer = useRef<HTMLDivElement>(null);
   const switchTimer = useRef<number | null>(null);
-  const applyEpochRef = useRef(0);
+  const flashEpochRef = useRef(0);
+  const inFlightSeqRef = useRef(0);
+  const inFlightApplyRef = useRef<{ nodeID: string; seq: number } | null>(null);
   const appliedTimerRef = useRef<number | null>(null);
   const pendingApplyFocusRef = useRef<{ element: HTMLElement; versionID: string } | null>(null);
   const prevExpandedRef = useRef(expanded);
@@ -223,18 +225,19 @@ export function VersionSelector({
     appliedTimerRef.current = null;
   }, []);
 
-  const resetApplyMicrostate = useCallback(() => {
-    applyEpochRef.current += 1;
+  const resetApplyFlash = useCallback(() => {
+    flashEpochRef.current += 1;
     clearAppliedTimer();
     pendingApplyFocusRef.current = null;
-    setApplyingVersionID(null);
     setAppliedVersionID(null);
   }, [clearAppliedTimer]);
 
   useEffect(
     () => () => {
       clearVersionSwitchTimer(switchTimer);
-      applyEpochRef.current += 1;
+      flashEpochRef.current += 1;
+      inFlightSeqRef.current += 1;
+      inFlightApplyRef.current = null;
       clearAppliedTimer();
       pendingApplyFocusRef.current = null;
     },
@@ -247,17 +250,20 @@ export function VersionSelector({
     clearVersionSwitchTimer(switchTimer);
   }, [selectedVersionID, versionCount]);
   useEffect(() => {
-    resetApplyMicrostate();
-  }, [nodeID, resetApplyMicrostate]);
+    inFlightSeqRef.current += 1;
+    inFlightApplyRef.current = null;
+    setApplyingVersionID(null);
+    resetApplyFlash();
+  }, [nodeID, resetApplyFlash]);
   useEffect(() => {
     if (versionCount < 2 && expanded) ctx.setExpandedNodeID(null);
   }, [ctx, expanded, versionCount]);
   useEffect(() => {
     if (!expanded || versionCount < 2) {
       setVersionMenu(null);
-      resetApplyMicrostate();
+      resetApplyFlash();
     }
-  }, [expanded, resetApplyMicrostate, versionCount]);
+  }, [expanded, resetApplyFlash, versionCount]);
   const selectorVisible = versionCount >= 2;
   useEffect(() => {
     const element = root.current;
@@ -474,7 +480,7 @@ export function VersionSelector({
     if (version) restoreVersionFocus(version.id);
   };
   const applyVersion = (version: NodeVersion, trigger?: HTMLElement | null) => {
-    if (taskLocked || applyingVersionID) return;
+    if (taskLocked || inFlightApplyRef.current !== null) return;
     cancelPendingPointerSwitch();
     clearAppliedTimer();
     const activeElement = document.activeElement;
@@ -490,20 +496,28 @@ export function VersionSelector({
     } else {
       pendingApplyFocusRef.current = null;
     }
-    const epoch = applyEpochRef.current;
+    const flashEpoch = flashEpochRef.current;
+    const inFlightSeq = ++inFlightSeqRef.current;
+    const targetNodeID = nodeID;
+    inFlightApplyRef.current = { nodeID: targetNodeID, seq: inFlightSeq };
     setAppliedVersionID(null);
     setApplyingVersionID(version.id);
     void ctx
-      .onApplyVersionConfig(nodeID, version.id)
+      .onApplyVersionConfig(targetNodeID, version.id)
       .catch((): VersionApplyOutcome => ({ status: "write-failed", message: "" }))
       .then((outcome) => {
-        if (applyEpochRef.current !== epoch) return;
-        setApplyingVersionID(null);
-        if (outcome.status !== "applied") return;
+        if (
+          inFlightApplyRef.current?.seq === inFlightSeq &&
+          inFlightApplyRef.current.nodeID === targetNodeID
+        ) {
+          inFlightApplyRef.current = null;
+          setApplyingVersionID(null);
+        }
+        if (flashEpochRef.current !== flashEpoch || outcome.status !== "applied") return;
         setAppliedVersionID(version.id);
         appliedTimerRef.current = window.setTimeout(() => {
           appliedTimerRef.current = null;
-          if (applyEpochRef.current !== epoch) return;
+          if (flashEpochRef.current !== flashEpoch) return;
           setAppliedVersionID((current) => (current === version.id ? null : current));
         }, VERSION_APPLIED_FLASH_MS);
       });

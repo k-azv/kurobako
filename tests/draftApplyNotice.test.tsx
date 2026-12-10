@@ -1,5 +1,5 @@
 import { act } from "react";
-import { afterEach, describe, expect, mock, test } from "bun:test";
+import { describe, expect, mock, test } from "bun:test";
 import { DraftApplyNotice } from "@/components/shared/DraftOverwriteDialog";
 import type {
   CanvasOverlaySlotProps,
@@ -12,6 +12,7 @@ import { deriveProjectTaskView } from "@/lib/taskState";
 import type { ApplyVersionConfigResult, SavedPrompt, UndoResult } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
 import { click, dispatchPointer, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeApplyVersionResult,
   makeCanvasNode,
@@ -42,55 +43,6 @@ const savedPrompt: SavedPrompt = {
   updated_at: 0,
 };
 
-let restoreReceiptClock: (() => void) | undefined;
-afterEach(() => {
-  restoreReceiptClock?.();
-  restoreReceiptClock = undefined;
-});
-
-function installReceiptClock() {
-  const realSet = window.setTimeout;
-  const realClear = window.clearTimeout;
-  const realDateNow = Date.now;
-  const pending = new Map<number, { dueAt: number; callback: () => void }>();
-  let now = realDateNow();
-  let nextID = 200_000;
-  Date.now = () => now;
-  window.setTimeout = ((fn: TimerHandler, ms = 0, ...args: unknown[]) => {
-    if (typeof fn !== "function" || ms < 200) return realSet(fn, ms, ...args);
-    const id = nextID++;
-    pending.set(id, {
-      dueAt: now + ms,
-      callback: () => (fn as (...params: unknown[]) => void)(...args),
-    });
-    return id;
-  }) as typeof window.setTimeout;
-  window.clearTimeout = ((id?: number) =>
-    id !== undefined && pending.delete(id)
-      ? undefined
-      : realClear(id)) as typeof window.clearTimeout;
-  restoreReceiptClock = () => {
-    pending.clear();
-    Date.now = realDateNow;
-    window.setTimeout = realSet;
-    window.clearTimeout = realClear;
-  };
-  return {
-    advance: async (ms: number) => {
-      now += ms;
-      await act(async () => {
-        for (const [id, entry] of [...pending.entries()].sort(
-          (lhs, rhs) => lhs[1].dueAt - rhs[1].dueAt,
-        )) {
-          if (entry.dueAt <= now && pending.delete(id)) entry.callback();
-        }
-        await Promise.resolve();
-      });
-      await flushMicrotasks(1);
-    },
-  };
-}
-
 function mountCanvasWithUndo(options: {
   undoHandler: (
     projectID: string,
@@ -106,6 +58,7 @@ function mountCanvasWithUndo(options: {
   switchVersionUndo?: { id?: string; scope?: string };
   promptUndo?: { id?: string; scope?: string };
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
+  extraNodes?: boolean;
 }) {
   const project = makeProject();
   const node = makeNode({
@@ -114,8 +67,26 @@ function mountCanvasWithUndo(options: {
     selected_version_id: "ver-1",
     version_count: 2,
   });
+  const node2 = makeNode({
+    id: "node-2",
+    type: "video",
+    selected_version_id: "ver-2-1",
+    version_count: 2,
+  });
   const ver1 = makeVersion({ id: "ver-1", node_id: "node-1", version_number: 1, selected: true });
   const ver2 = makeVersion({ id: "ver-2", node_id: "node-1", version_number: 2, selected: false });
+  const ver21 = makeVersion({
+    id: "ver-2-1",
+    node_id: "node-2",
+    version_number: 1,
+    selected: true,
+  });
+  const ver22 = makeVersion({
+    id: "ver-2-2",
+    node_id: "node-2",
+    version_number: 2,
+    selected: false,
+  });
   const draft = makeDraft({
     revision: 5,
     expected_revision: 5,
@@ -137,10 +108,13 @@ function mountCanvasWithUndo(options: {
   };
 
   let getCanvasHandler: (() => Promise<unknown>) | undefined;
+  const canvasNodes = options.extraNodes
+    ? [makeCanvasNode({ node }), makeCanvasNode({ node: node2, x: 400 })]
+    : [makeCanvasNode({ node })];
   const backend = createWorkspaceBackend({
     project,
-    nodes: [makeCanvasNode({ node })],
-    drafts: { "node-1": draft },
+    nodes: canvasNodes,
+    drafts: options.extraNodes ? { "node-1": draft, "node-2": draft } : { "node-1": draft },
     handle: async (method, args) => {
       switch (method) {
         case "Generation.ListModels":
@@ -148,7 +122,7 @@ function mountCanvasWithUndo(options: {
         case "Generation.ResolveProviderModel":
           return model;
         case "Nodes.ListNodeVersions":
-          return [ver1, ver2];
+          return String(args[0]) === "node-2" ? [ver21, ver22] : [ver1, ver2];
         case "Assets.GetAssetMetadata":
           return {
             asset_id: String(args[0]),
@@ -165,7 +139,7 @@ function mountCanvasWithUndo(options: {
           if (getCanvasHandler) return getCanvasHandler();
           const reloadErr = options.reloadError?.();
           if (reloadErr) throw reloadErr;
-          return { project, nodes: [makeCanvasNode({ node })] };
+          return { project, nodes: canvasNodes };
         }
         case "Nodes.ApplyVersionConfigToDraft": {
           const applyErr = options.applyError?.();
@@ -390,6 +364,7 @@ describe("DraftApplyNotice", () => {
         .versionSwitchFlow.onRequestSwitchVersion("node-1", harness.ver2, true, {
           basis: { revision: 5, wires: [] },
           preview: null,
+          versionNumber: 2,
         });
     });
     expect(
@@ -480,7 +455,7 @@ describe("DraftApplyNotice", () => {
     });
     await flushMicrotasks(2);
 
-    const clock = installReceiptClock();
+    const clock = installFakeClock();
     let applyPromise!: Promise<unknown>;
     await act(async () => {
       applyPromise = harness.getSlot().applyVersionConfig("node-1", "ver-2");
@@ -497,18 +472,32 @@ describe("DraftApplyNotice", () => {
       true,
     );
 
-    // 悬停暂停计时，移出恢复剩余时间
+    // 悬停暂停计时只切换 animationPlayState、不重写 animationDelay，移出恢复剩余时间
+    const ttlFill = () =>
+      view.byTestID("draft-apply-ttl").firstElementChild as HTMLElement;
+    expect(ttlFill().style.animationDelay).toBe("");
+    expect(ttlFill().style.animationPlayState).toBe("running");
+
     await clock.advance(3000);
     expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
     await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    expect(ttlFill().style.animationPlayState).toBe("paused");
+    expect(ttlFill().style.animationDelay).toBe("");
     await clock.advance(5000);
     expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
     await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerout", {
       relatedTarget: document.body,
     });
+    expect(ttlFill().style.animationPlayState).toBe("running");
+    expect(ttlFill().style.animationDelay).toBe("");
     await clock.advance(2500);
     expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
-    await clock.advance(600);
+    await clock.advance(550);
+    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    expect(view.byTestID("draft-apply-notice").className).toContain("pointer-events-none");
+    // 淡出期间不接受悬停恢复，220ms 淡出完成后卸载
+    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    await clock.advance(250);
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
 
     // 键盘聚焦与内部换焦保持暂停，取消覆盖确认框完全静默且不清除既有回执
@@ -552,11 +541,12 @@ describe("DraftApplyNotice", () => {
     expect(view.queryTestID("version-apply-error")).toBeNull();
     expect(view.queryTestID("draft-apply-notice")).toBe(notice2);
 
-    // 迟到的旧撤销回调不误清后续替换的新回执
+    // 迟到的旧撤销回调不误清后续替换的新回执，且点击撤销立即清除回执
     await act(async () => {
       closeBtn.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
     });
     await click(undoBtn);
+    expect(view.queryTestID("draft-apply-notice")).toBeNull();
     let apply3!: Promise<unknown>;
     await act(async () => {
       apply3 = harness.getSlot().applyVersionConfig("node-1", "ver-2");
@@ -658,7 +648,7 @@ describe("DraftApplyNotice", () => {
     expect(view.byTestID("canvas-notice").textContent).toContain("已撤销本次应用");
 
     // 大查看器打开时隐藏画布态回执，查看器内 3.2s 行内文案淡出不影响画布侧 6s 回执在关闭后承接剩余 TTL
-    const clock = installReceiptClock();
+    const clock = installFakeClock();
     await act(async () => {
       harness.getSlot().setViewer({
         nodeID: "node-1",
@@ -692,7 +682,17 @@ describe("DraftApplyNotice", () => {
       harness.getSlot().setViewer(null);
     });
     expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    const handoffFill = view.byTestID("draft-apply-ttl").firstElementChild as HTMLElement;
+    expect(handoffFill.style.animationDelay).toBe("-3300ms");
+    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    expect(handoffFill.style.animationDelay).toBe("-3300ms");
+    expect(handoffFill.style.animationPlayState).toBe("paused");
+    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerout", {
+      relatedTarget: document.body,
+    });
     await clock.advance(2800);
+    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    await clock.advance(250);
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
   });
 
@@ -706,7 +706,7 @@ describe("DraftApplyNotice", () => {
       }),
     });
     const view = await harness.ready();
-    const clock = installReceiptClock();
+    const clock = installFakeClock();
 
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
@@ -716,6 +716,8 @@ describe("DraftApplyNotice", () => {
     await clock.advance(3100);
     expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
     await clock.advance(150);
+    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    await clock.advance(250);
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
 
     // 300ms 宽限期内节点变更不误清回执，宽限期后节点配置保存清除回执
@@ -741,5 +743,151 @@ describe("DraftApplyNotice", () => {
       harness.backend.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-1" });
     });
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
+  });
+
+  test("keeps cross-node reload-failed error when another node succeeds and prevents late V1 reload from overwriting V2 receipt", async () => {
+    let reloadErrForNextCall: Error | null = null;
+    const harness = mountCanvasWithUndo({
+      extraNodes: true,
+      applyVersionUndo: { id: "cmd-cross", scope: "config" },
+      reloadError: () => reloadErrForNextCall,
+      undoHandler: () => ({
+        applied: true,
+        scope: "config",
+        command_id: "cmd-cross",
+        state: { project_id: "project", can_undo: false, depth: 0 },
+      }),
+    });
+    const view = await harness.ready();
+
+    // 节点 1 处于 reload-failed，节点 2 应用成功不得清除节点 1 的恢复入口
+    reloadErrForNextCall = new Error("节点 1 重读失败");
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-1", "ver-1");
+    });
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
+    reloadErrForNextCall = null;
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-2", "ver-2-2");
+    });
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
+    expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+
+    // V1 先提交但慢重读，V2 后提交且快重读，最终仅保留 V2 回执（V1 迟到完成或迟到失败均不破坏 V2）
+    const slowGate = Promise.withResolvers<unknown>();
+    const fastGate = Promise.withResolvers<unknown>();
+    let canvasCall = 0;
+    harness.setGetCanvasHandler(() => {
+      canvasCall += 1;
+      return canvasCall === 1 ? slowGate.promise : fastGate.promise;
+    });
+    let apply1!: Promise<unknown>;
+    let apply2!: Promise<unknown>;
+    await act(async () => {
+      apply1 = harness.getSlot().applyVersionConfig("node-1", "ver-1");
+    });
+    await flushMicrotasks(2);
+    await act(async () => {
+      apply2 = harness.getSlot().applyVersionConfig("node-2", "ver-2-2");
+    });
+    await flushMicrotasks(2);
+    fastGate.resolve({ project: makeProject(), nodes: [] });
+    await act(async () => {
+      await apply2;
+    });
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+
+    slowGate.resolve({ project: makeProject(), nodes: [] });
+    await act(async () => {
+      await apply1;
+    });
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+
+    // V1 慢重读晚于 V2 提交并失败，也不得用 V1 错误覆盖或破坏 V2
+    const slowFailGate = Promise.withResolvers<unknown>();
+    const fastOkGate = Promise.withResolvers<unknown>();
+    canvasCall = 0;
+    harness.setGetCanvasHandler(() => {
+      canvasCall += 1;
+      return canvasCall === 1 ? slowFailGate.promise : fastOkGate.promise;
+    });
+    let apply3!: Promise<unknown>;
+    let apply4!: Promise<unknown>;
+    await act(async () => {
+      apply3 = harness.getSlot().applyVersionConfig("node-1", "ver-1");
+    });
+    await flushMicrotasks(2);
+    await act(async () => {
+      apply4 = harness.getSlot().applyVersionConfig("node-2", "ver-2-2");
+    });
+    await flushMicrotasks(2);
+    fastOkGate.resolve({ project: makeProject(), nodes: [] });
+    await act(async () => {
+      await apply4;
+    });
+    await click(view.byTestID("dismiss-version-apply-error"));
+    slowFailGate.reject(new Error("迟到重读超时"));
+    await act(async () => {
+      await apply3;
+    });
+    expect(view.queryTestID("version-apply-error")).toBeNull();
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+  });
+
+  test("dismisses receipt immediately on undo click even before IPC settles or fails, and skips exit fade under reduced motion", async () => {
+    const undoGate = Promise.withResolvers<UndoResult>();
+    const harness = mountCanvasWithUndo({
+      applyVersionUndo: { id: "cmd-imm", scope: "config" },
+      undoHandler: () => undoGate.promise,
+    });
+    const view = await harness.ready();
+    const clock = installFakeClock();
+
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
+    });
+    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+
+    // 点击撤销后立即清除回执（即使后端 IPC 尚未返回），IPC 失败后报错且不保留已失效回执
+    await click(view.byTestID("undo-draft-apply"));
+    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    undoGate.reject(new Error("撤销超时"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.byTestID("canvas-error").textContent).toContain("撤销超时");
+
+    // 淡出期若新回执到达直接替换并重新计时
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
+    });
+    await clock.advance(6050);
+    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
+    });
+    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBeUndefined();
+
+    // 减弱动态效果下到期零时长直接卸载
+    const origMatchMedia = window.matchMedia;
+    window.matchMedia = ((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)",
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    })) as typeof window.matchMedia;
+    try {
+      await act(async () => {
+        await harness.getSlot().applyVersionConfig("node-1", "ver-2");
+      });
+      await clock.advance(6050);
+      expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    } finally {
+      window.matchMedia = origMatchMedia;
+    }
   });
 });

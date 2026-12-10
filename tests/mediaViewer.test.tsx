@@ -1,5 +1,4 @@
-import { act } from "react";
-import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
+import { describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient, queryKeys } from "@/api/queries";
@@ -28,6 +27,7 @@ import {
   type RenderedView,
 } from "./helpers/dom";
 import { makeInputMode, makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
+import { installFakeClock } from "./helpers/fakeTimers";
 
 const preview = (name: string) =>
   makeMediaPreview({
@@ -93,56 +93,13 @@ const catalogModel = (): ModelCapabilities => ({
   constraints: [],
 });
 const appliedOk = async () => ({ status: "applied" as const, message: "" });
-let restoreViewerClock: (() => void) | undefined;
-afterEach(() => {
-  restoreViewerClock?.();
-  restoreViewerClock = undefined;
-});
-function installViewerClock() {
-  const realSet = window.setTimeout;
-  const realClear = window.clearTimeout;
-  const realDateNow = Date.now;
-  const pending = new Map<number, { dueAt: number; callback: () => void }>();
-  let now = realDateNow();
-  let nextID = 400_000;
-  Date.now = () => now;
-  window.setTimeout = ((fn: TimerHandler, ms = 0, ...args: unknown[]) => {
-    if (typeof fn !== "function" || ms < 200) return realSet(fn, ms, ...args);
-    const id = nextID++;
-    pending.set(id, {
-      dueAt: now + ms,
-      callback: () => (fn as (...params: unknown[]) => void)(...args),
-    });
-    return id;
-  }) as typeof window.setTimeout;
-  window.clearTimeout = ((id?: number) =>
-    id !== undefined && pending.delete(id)
-      ? undefined
-      : realClear(id)) as typeof window.clearTimeout;
-  restoreViewerClock = () => {
-    pending.clear();
-    Date.now = realDateNow;
-    window.setTimeout = realSet;
-    window.clearTimeout = realClear;
-  };
-  return {
-    advance: async (ms: number) => {
-      now += ms;
-      await act(async () => {
-        for (const [id, entry] of [...pending.entries()].sort(
-          (lhs, rhs) => lhs[1].dueAt - rhs[1].dueAt,
-        )) {
-          if (entry.dueAt <= now && pending.delete(id)) entry.callback();
-        }
-        await Promise.resolve();
-      });
-      await flushMicrotasks(1);
-    },
-  };
-}
 const switchFlow = {
   onRequestSwitchVersion: async () => ({ apply: null }),
-  onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
+  onPreviewVersionConfig: async () => ({
+    basis: { revision: 0, wires: [] },
+    preview: null,
+    versionNumber: 1,
+  }),
   onRetryVersionConfig: appliedOk,
   onRetryVersionCanvasReload: appliedOk,
 };
@@ -329,12 +286,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
     previews: {},
     error: "",
     kind: "video" as const,
-    canApplyConfig: false,
-    applyingConfig: false,
-    applyDisabled: false,
-    applyFeedback: "",
-    applyFailed: false,
-    onApplyConfig: () => {},
   };
   const renderPanel = async (overrides: Partial<AssetMetadata> = {}) => {
     await cleanupDom();
@@ -467,12 +418,13 @@ describe("MetadataPanel catalog and raw JSON", () => {
         previews={{}}
         error=""
         kind="video"
-        canApplyConfig
-        applyingConfig={false}
-        applyDisabled={false}
-        applyFeedback={longError}
-        applyFailed
-        onApplyConfig={() => {}}
+        applyControl={{
+          applying: false,
+          disabled: false,
+          feedback: longError,
+          failed: true,
+          onApply: () => {},
+        }}
       />,
     );
     await flushMicrotasks(2);
@@ -484,7 +436,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
   });
 
   test("auto-clears success feedback at 3200ms, resets on second success, keeps failures persistent, and supports modal undo/reload", async () => {
-    const clock = installViewerClock();
+    const clock = installFakeClock();
     const applyCalls: string[] = [];
     let nextApply: () => Promise<VersionApplyOutcome> = async () => ({
       status: "applied",
@@ -687,5 +639,114 @@ describe("MetadataPanel catalog and raw JSON", () => {
     expect(
       dlgView.byTestID("draft-overwrite-dialog").querySelector('[aria-label="配置变更摘要"]'),
     ).not.toBeNull();
+  });
+
+  test("does not leak late V1 receipt or reload-failed error onto V2 after switching versions", async () => {
+    const v1Pending = Promise.withResolvers<VersionApplyOutcome>();
+    let sharedFeedback: ViewerVersionApplyFeedback = {
+      activeReceipt: null,
+      undoingReceipt: false,
+      onUndoReceipt: async () => ({ ok: true, message: "" }),
+      versionApplyError: null,
+      reloadingError: false,
+      undoingError: false,
+      onRetryReload: async () => ({ ok: true, message: "" }),
+      onUndoError: async () => ({ ok: true, message: "" }),
+    };
+
+    const view = await openViewer(
+      { metadataOpen: true },
+      {
+        versionSwitchFlow: undefined,
+        onApplyConfigToDraft: () => v1Pending.promise,
+        versionApplyFeedback: sharedFeedback,
+      },
+    );
+
+    await click(view.byTestID("viewer-apply-config"));
+    await pressStage(view, "ArrowRight");
+    expect(textOf(view, "viewer-version-status")).toContain("V2 / 共 2 版");
+
+    // V1 迟到成功回执到达（带 versionID: "v1"），绝不串显到 V2 行内
+    sharedFeedback = {
+      ...sharedFeedback,
+      activeReceipt: {
+        id: "r-v1",
+        nodeID: "node",
+        versionID: "v1",
+        label: "已应用 V1 配置",
+        undoScope: "config",
+        undoCommandID: "cmd-v1",
+      },
+    };
+    v1Pending.resolve({ status: "applied", message: "已应用配置" });
+    await view.rerender(
+      <MediaViewer
+        value={{
+          nodeID: "node",
+          source: "project-asset",
+          assetID: "asset-v1",
+          kind: "image",
+          media: preview("版本 1"),
+          versionID: "v1",
+          selectedVersionID: "v2",
+          versions: [ver("v1", 1), ver("v2", 2)],
+          metadataOpen: true,
+        }}
+        close={() => {}}
+        exportMedia={() => {}}
+        exportState={{ status: "idle" }}
+        onApplyConfigToDraft={() => v1Pending.promise}
+        versionApplyFeedback={sharedFeedback}
+      />,
+    );
+    await flushMicrotasks(2);
+    expect(view.queryTestID("viewer-apply-undo")).toBeNull();
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+
+    // V1 迟到重读失败错误到达（带 versionID: "v1"），同样绝不串显到 V2 行内
+    sharedFeedback = {
+      ...sharedFeedback,
+      activeReceipt: null,
+      versionApplyError: {
+        id: "err-v1",
+        kind: "reload-failed",
+        nodeID: "node",
+        versionID: "v1",
+        versionNumber: 1,
+        message: "配置已写入，但画布重读失败：连接超时",
+        pendingReceipt: {
+          nodeID: "node",
+          versionID: "v1",
+          label: "已应用 V1 配置",
+          undoScope: "config",
+          undoCommandID: "cmd-v1",
+        },
+      },
+    };
+    await view.rerender(
+      <MediaViewer
+        value={{
+          nodeID: "node",
+          source: "project-asset",
+          assetID: "asset-v1",
+          kind: "image",
+          media: preview("版本 1"),
+          versionID: "v1",
+          selectedVersionID: "v2",
+          versions: [ver("v1", 1), ver("v2", 2)],
+          metadataOpen: true,
+        }}
+        close={() => {}}
+        exportMedia={() => {}}
+        exportState={{ status: "idle" }}
+        onApplyConfigToDraft={() => v1Pending.promise}
+        versionApplyFeedback={sharedFeedback}
+      />,
+    );
+    await flushMicrotasks(2);
+    expect(view.queryTestID("viewer-retry-reload")).toBeNull();
+    expect(view.queryTestID("viewer-reload-undo")).toBeNull();
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
   });
 });

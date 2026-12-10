@@ -552,7 +552,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
         "const before={color:status?getComputedStyle(status).color:null,muted:getComputedStyle(mutedProbe).color,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
         "st.textContent=':root[data-theme=e2e-override]{--status-done:rgb(18, 52, 86);--ink-muted:rgb(120, 45, 90);--surface-glass-hud:rgb(34, 51, 68);}';"
         "document.head.appendChild(st);root.setAttribute('data-theme','e2e-override');"
-        "await new Promise(requestAnimationFrame);"
+        "await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);"
         "const after={color:status?getComputedStyle(status).color:null,muted:getComputedStyle(mutedProbe).color,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
         "return {state:status?.dataset?.state??null,before,after};"
         "}finally{root.removeAttribute('data-theme');st.remove();mutedProbe.remove();}"

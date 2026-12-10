@@ -22,6 +22,7 @@ import {
   createDraftPreviewChangedError,
   defaultDraftSelection,
   draftPreviewBasis,
+  formatCanvasReloadFailedMessage,
   isDraftPreviewConflict,
   sameDraftPreviewBasis,
   type DraftOverwritePreview,
@@ -248,7 +249,9 @@ export interface CanvasVersionOperationsDeps {
   onError: (message: string) => void;
   confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
   onDraftApplied: (receipt: DraftApplicationReceipt) => void;
-  onVersionApplyError?: (error: VersionApplyError | null) => void;
+  onVersionApplyError?: (error: VersionApplyError) => void;
+  onClearVersionApplyError?: (nodeID: string) => void;
+  allocateCommitSeq?: () => number;
   formatError?: (cause: unknown) => string;
   flushDraft?: (nodeID: string) => Promise<void>;
   previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
@@ -306,14 +309,6 @@ function toUndoScope(value?: string): DraftApplicationReceipt["undoScope"] {
   return value === "canvas" || value === "config" ? value : undefined;
 }
 
-function extractPlanVersionNumber(plan: DraftPreviewPlan): number | undefined {
-  if (plan.versionNumber !== undefined) return plan.versionNumber;
-  const match = /^版本 V(\d+)/.exec(plan.preview?.sourceLabel ?? "");
-  if (!match) return undefined;
-  const parsed = Number(match[1]);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
-
 function formatVersionReceiptBaseLabel(
   versionNumber: number | undefined,
   hasUndo: boolean,
@@ -324,13 +319,17 @@ function formatVersionReceiptBaseLabel(
   return versionNumber !== undefined ? `当前配置已与 V${versionNumber} 一致` : "当前配置已一致";
 }
 
-function buildVersionDraftReceipt(
-  nodeID: string,
-  versionNumber: number | undefined,
-  source?: { undo_command_id?: string; undo_scope?: string },
-  fallbackScope?: DraftApplicationReceipt["undoScope"],
-  applyResult?: ApplyVersionConfigResult,
-): DraftApplicationReceipt {
+function buildVersionDraftReceipt(options: {
+  nodeID: string;
+  versionID?: string;
+  versionNumber: number | undefined;
+  commitSeq: number;
+  source?: { undo_command_id?: string; undo_scope?: string };
+  fallbackScope?: DraftApplicationReceipt["undoScope"];
+  applyResult?: ApplyVersionConfigResult;
+}): DraftApplicationReceipt {
+  const { nodeID, versionID, versionNumber, commitSeq, source, fallbackScope, applyResult } =
+    options;
   const undoScope = toUndoScope(source?.undo_scope) ?? fallbackScope;
   const undoCommandID = source?.undo_command_id || undefined;
   const skippedSummary = applyResult ? formatVersionApplyNotice(applyResult) : "";
@@ -338,6 +337,8 @@ function buildVersionDraftReceipt(
   const label = skippedSummary ? `${baseLabel}（${skippedSummary}）` : baseLabel;
   return {
     nodeID,
+    ...(versionID ? { versionID } : {}),
+    commitSeq,
     label,
     ...(skippedSummary ? { skippedSummary } : {}),
     ...(undoScope ? { undoScope } : {}),
@@ -428,6 +429,17 @@ export function createCanvasVersionOperations(
     ((id: string, versionID: string) => api.nodes.deleteGenerationVersion(id, versionID));
 
   const pendingReloadReceipts = new Map<string, DraftApplicationReceipt>();
+  const inFlightApplyNodes = new Set<string>();
+  let localCommitSeq = 0;
+  let highestCommitSeq = 0;
+
+  const allocateSeq = (): number => {
+    const seq = deps.allocateCommitSeq?.() ?? ++localCommitSeq;
+    highestCommitSeq = Math.max(highestCommitSeq, seq);
+    return seq;
+  };
+
+  const isStaleCommit = (commitSeq: number): boolean => commitSeq < highestCommitSeq;
 
   const canSwitchVersion = async (nodeID: string, version: NodeVersion): Promise<boolean> => {
     if (deps.isTaskLocked(nodeID)) {
@@ -493,64 +505,81 @@ export function createCanvasVersionOperations(
       if (deps.isTaskLocked(nodeID)) {
         throw new Error(taskLockedContentMessage);
       }
-      while (true) {
-        let plan: DraftPreviewPlan;
-        try {
-          plan = await previewConfig(nodeID, versionID);
-        } catch (cause) {
-          const message = `无法生成配置差异预览：${formatError(cause)}`;
-          deps.onVersionApplyError?.({ kind: "write-failed", nodeID, message });
-          return {
-            status: "write-failed",
-            message,
-          };
-        }
-        const versionNumber = extractPlanVersionNumber(plan);
-        if (plan.preview) {
-          const confirmed = await deps.confirmDraftOverwrite(plan.preview);
-          if (!confirmed) {
-            return { status: "cancelled", message: "已取消应用配置" };
+      if (inFlightApplyNodes.has(nodeID)) {
+        return { status: "cancelled", message: "" };
+      }
+      inFlightApplyNodes.add(nodeID);
+      try {
+        while (true) {
+          let plan: DraftPreviewPlan;
+          try {
+            plan = await previewConfig(nodeID, versionID);
+          } catch (cause) {
+            const message = `无法生成配置差异预览：${formatError(cause)}`;
+            deps.onVersionApplyError?.({ kind: "write-failed", nodeID, versionID, message });
+            return {
+              status: "write-failed",
+              message,
+            };
           }
-        }
-        const application = await applyConfiguration(nodeID, versionID, plan.basis);
-        if (application.previewChanged) continue;
-        if (application.outcome.status === "write-failed") {
-          deps.onVersionApplyError?.({
-            kind: "write-failed",
+          const versionNumber = plan.versionNumber;
+          if (plan.preview) {
+            const confirmed = await deps.confirmDraftOverwrite(plan.preview);
+            if (!confirmed) {
+              return { status: "cancelled", message: "已取消应用配置" };
+            }
+          }
+          const application = await applyConfiguration(nodeID, versionID, plan.basis);
+          if (application.previewChanged) continue;
+          if (application.outcome.status === "write-failed") {
+            deps.onVersionApplyError?.({
+              kind: "write-failed",
+              nodeID,
+              versionID,
+              ...(versionNumber !== undefined ? { versionNumber } : {}),
+              message: application.outcome.message,
+            });
+            return application.outcome;
+          }
+          // 写入成功后立即锁定提交序号，避免慢重读的旧回执或迟到错误覆盖后续新提交
+          const commitSeq = allocateSeq();
+          const receipt = buildVersionDraftReceipt({
             nodeID,
-            ...(versionNumber !== undefined ? { versionNumber } : {}),
-            message: application.outcome.message,
+            versionID,
+            versionNumber,
+            commitSeq,
+            source: application.result,
+            applyResult: application.result,
           });
+          try {
+            await deps.reloadCanvas(nodeID);
+          } catch (cause) {
+            const message = formatCanvasReloadFailedMessage(formatError(cause));
+            if (!isStaleCommit(commitSeq)) {
+              pendingReloadReceipts.set(nodeID, receipt);
+              deps.onVersionApplyError?.({
+                kind: "reload-failed",
+                nodeID,
+                versionID,
+                ...(versionNumber !== undefined ? { versionNumber } : {}),
+                message,
+                pendingReceipt: receipt,
+              });
+            }
+            return {
+              status: "reload-failed",
+              message,
+            };
+          }
+          if (!isStaleCommit(commitSeq)) {
+            pendingReloadReceipts.delete(nodeID);
+            deps.onClearVersionApplyError?.(nodeID);
+            deps.onDraftApplied(receipt);
+          }
           return application.outcome;
         }
-        const receipt = buildVersionDraftReceipt(
-          nodeID,
-          versionNumber,
-          application.result,
-          undefined,
-          application.result,
-        );
-        try {
-          await deps.reloadCanvas(nodeID);
-        } catch (cause) {
-          const message = `配置已写入，但画布重读失败：${formatError(cause)}`;
-          pendingReloadReceipts.set(nodeID, receipt);
-          deps.onVersionApplyError?.({
-            kind: "reload-failed",
-            nodeID,
-            ...(versionNumber !== undefined ? { versionNumber } : {}),
-            message,
-            pendingReceipt: receipt,
-          });
-          return {
-            status: "reload-failed",
-            message,
-          };
-        }
-        pendingReloadReceipts.delete(nodeID);
-        deps.onVersionApplyError?.(null);
-        deps.onDraftApplied(receipt);
-        return application.outcome;
+      } finally {
+        inFlightApplyNodes.delete(nodeID);
       }
     },
 
@@ -612,23 +641,30 @@ export function createCanvasVersionOperations(
         status: "applied",
         message: formatAppliedMessage(switched.apply_result),
       };
-      const receipt = buildVersionDraftReceipt(
+      const commitSeq = allocateSeq();
+      const receipt = buildVersionDraftReceipt({
         nodeID,
-        version.version_number,
-        switched,
-        "canvas",
-        switched.apply_result,
-      );
+        versionID: version.id,
+        versionNumber: version.version_number,
+        commitSeq,
+        source: switched,
+        fallbackScope: "canvas",
+        applyResult: switched.apply_result,
+      });
       try {
         await deps.reloadCanvas(nodeID);
-        pendingReloadReceipts.delete(nodeID);
-        deps.onVersionApplyError?.(null);
-        deps.onDraftApplied(receipt);
+        if (!isStaleCommit(commitSeq)) {
+          pendingReloadReceipts.delete(nodeID);
+          deps.onClearVersionApplyError?.(nodeID);
+          deps.onDraftApplied(receipt);
+        }
       } catch (cause) {
-        pendingReloadReceipts.set(nodeID, receipt);
+        if (!isStaleCommit(commitSeq)) {
+          pendingReloadReceipts.set(nodeID, receipt);
+        }
         outcome = {
           status: "reload-failed",
-          message: `配置已写入，但画布重读失败：${formatError(cause)}`,
+          message: formatCanvasReloadFailedMessage(formatError(cause)),
         };
       }
       return { apply: outcome };
@@ -659,25 +695,31 @@ export function createCanvasVersionOperations(
       if (application.outcome.status !== "applied") {
         return application.outcome;
       }
-      const receipt = buildVersionDraftReceipt(
+      const commitSeq = allocateSeq();
+      const receipt = buildVersionDraftReceipt({
         nodeID,
-        version.version_number,
-        application.result,
-        undefined,
-        application.result,
-      );
+        versionID: version.id,
+        versionNumber: version.version_number,
+        commitSeq,
+        source: application.result,
+        applyResult: application.result,
+      });
       try {
         await deps.reloadCanvas(nodeID);
       } catch (cause) {
-        pendingReloadReceipts.set(nodeID, receipt);
+        if (!isStaleCommit(commitSeq)) {
+          pendingReloadReceipts.set(nodeID, receipt);
+        }
         return {
           status: "reload-failed",
-          message: `配置已写入，但画布重读失败：${formatError(cause)}`,
+          message: formatCanvasReloadFailedMessage(formatError(cause)),
         };
       }
-      pendingReloadReceipts.delete(nodeID);
-      deps.onVersionApplyError?.(null);
-      deps.onDraftApplied(receipt);
+      if (!isStaleCommit(commitSeq)) {
+        pendingReloadReceipts.delete(nodeID);
+        deps.onClearVersionApplyError?.(nodeID);
+        deps.onDraftApplied(receipt);
+      }
       return application.outcome;
     },
 
@@ -686,8 +728,10 @@ export function createCanvasVersionOperations(
         await deps.reloadCanvas(nodeID);
         const pending = pendingReloadReceipts.get(nodeID);
         pendingReloadReceipts.delete(nodeID);
-        deps.onVersionApplyError?.(null);
-        if (pending) deps.onDraftApplied(pending);
+        deps.onClearVersionApplyError?.(nodeID);
+        if (pending) {
+          deps.onDraftApplied({ ...pending, commitSeq: allocateSeq() });
+        }
         return { status: "applied", message: "已重新读取画布" };
       } catch (cause) {
         return {

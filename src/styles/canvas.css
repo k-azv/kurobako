@@ -279,6 +279,24 @@
   }
 }
 
+.draft-apply-notice {
+  transition:
+    opacity 220ms var(--motion-ease-optical),
+    transform 220ms var(--motion-ease-optical);
+}
+
+.draft-apply-notice[data-exiting="true"] {
+  opacity: 0;
+  transform: translateY(4px);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .draft-apply-notice {
+    transition: none;
+  }
+}
+
 .draft-apply-ttl-fill {
   animation-name: draft-apply-ttl-drain;
   animation-timing-function: linear;

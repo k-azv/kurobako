@@ -289,20 +289,25 @@ function MediaViewerContent({
             previews={metadataState.metadataPreviews}
             error={metadataState.metadataError}
             kind={value.kind}
-            canApplyConfig={canApplyConfig}
-            applyingConfig={metadataState.applyingConfig}
-            applyDisabled={Boolean(value.taskLocked)}
-            applyFeedback={metadataState.applyFeedback}
-            applyFailed={metadataState.applyFailed}
-            onApplyConfig={() => void metadataState.applyConfig()}
-            activeReceipt={metadataState.activeReceipt}
-            undoingReceipt={metadataState.undoingReceipt}
-            onUndoReceipt={() => void metadataState.undoReceipt()}
-            reloadError={metadataState.reloadError}
-            reloadingError={metadataState.reloadingError}
-            undoingReloadError={metadataState.undoingReloadError}
-            onRetryReload={() => void metadataState.retryReload()}
-            onUndoReloadError={() => void metadataState.undoReloadError()}
+            applyControl={
+              canApplyConfig
+                ? {
+                    applying: metadataState.applyingConfig,
+                    disabled: Boolean(value.taskLocked),
+                    feedback: metadataState.applyFeedback,
+                    failed: metadataState.applyFailed,
+                    onApply: () => void metadataState.applyConfig(),
+                    activeReceipt: metadataState.activeReceipt,
+                    undoingReceipt: metadataState.undoingReceipt,
+                    onUndoReceipt: () => void metadataState.undoReceipt(),
+                    reloadError: metadataState.reloadError,
+                    reloadingError: metadataState.reloadingError,
+                    undoingReloadError: metadataState.undoingReloadError,
+                    onRetryReload: () => void metadataState.retryReload(),
+                    onUndoReloadError: () => void metadataState.undoReloadError(),
+                  }
+                : undefined
+            }
           />
         ) : null}
         <ViewerFooter

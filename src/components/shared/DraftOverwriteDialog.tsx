@@ -1,18 +1,78 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { RotateCcw, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import { cn } from "@/lib/utils";
 import type { DraftPreviewReference, DraftOverwritePreview } from "@/lib/draftOverwrite";
 import type { DraftApplicationReceipt } from "./workspaceContracts";
+
+interface VersionApplyReloadActionsProps {
+  canUndo: boolean;
+  reloading: boolean;
+  undoing: boolean;
+  retryTestID: string;
+  undoTestID: string;
+  buttonClassName: string;
+  iconSize?: number;
+  onRetry: () => void;
+  onUndo?: () => void;
+}
+
+export function VersionApplyReloadActions({
+  canUndo,
+  reloading,
+  undoing,
+  retryTestID,
+  undoTestID,
+  buttonClassName,
+  iconSize = 11,
+  onRetry,
+  onUndo,
+}: VersionApplyReloadActionsProps): React.JSX.Element {
+  const busy = reloading || undoing;
+  return (
+    <span className="inline-flex flex-none items-center gap-1.5">
+      <Button
+        type="button"
+        variant="secondary"
+        size="sm"
+        className={buttonClassName}
+        data-testid={retryTestID}
+        disabled={busy}
+        aria-busy={reloading || undefined}
+        onClick={onRetry}
+      >
+        {reloading ? <LoaderCircle className="spin" size={iconSize} aria-hidden="true" /> : null}
+        <span>重新读取画布</span>
+      </Button>
+      {canUndo && onUndo ? (
+        <Button
+          type="button"
+          variant="secondary"
+          size="sm"
+          className={buttonClassName}
+          data-testid={undoTestID}
+          disabled={busy}
+          aria-busy={undoing || undefined}
+          onClick={onUndo}
+        >
+          {undoing ? <LoaderCircle className="spin" size={iconSize} aria-hidden="true" /> : null}
+          <span>撤销</span>
+        </Button>
+      ) : null}
+    </span>
+  );
+}
 
 interface DraftApplyNoticeProps {
   receipt: DraftApplicationReceipt;
   ttlMs?: number;
   initialElapsedMs?: number;
   paused?: boolean;
+  exiting?: boolean;
   undoBusy?: boolean;
   onPauseChange?: (paused: boolean) => void;
   onUndo: () => void;
@@ -24,6 +84,7 @@ export function DraftApplyNotice({
   ttlMs,
   initialElapsedMs = 0,
   paused = false,
+  exiting = false,
   undoBusy = false,
   onPauseChange,
   onUndo,
@@ -33,8 +94,16 @@ export function DraftApplyNotice({
   const focusedRef = useRef(false);
   const pauseChangeRef = useRef(onPauseChange);
   pauseChangeRef.current = onPauseChange;
+  const receiptKey = receipt.id ?? receipt.label;
+  // 仅在挂载或切换回执实例时锁定初始 animationDelay，悬停暂停只切换 animationPlayState
+  const delayInitRef = useRef<{ key: string; delayMs: number } | null>(null);
+  if (!delayInitRef.current || delayInitRef.current.key !== receiptKey) {
+    delayInitRef.current = { key: receiptKey, delayMs: initialElapsedMs };
+  }
+  const lockedInitialElapsedMs = delayInitRef.current.delayMs;
 
   const publishPaused = () => {
+    if (exiting) return;
     pauseChangeRef.current?.(hoveredRef.current || focusedRef.current);
   };
 
@@ -77,23 +146,31 @@ export function DraftApplyNotice({
     <Surface
       variant="hud"
       radius="pill"
-      className="draft-apply-notice pointer-events-auto relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs"
+      className={cn(
+        "draft-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs",
+        exiting ? "pointer-events-none" : "pointer-events-auto",
+      )}
       role="status"
       aria-live="polite"
       data-testid="draft-apply-notice"
+      data-exiting={exiting ? "true" : undefined}
       onPointerEnter={() => {
+        if (exiting) return;
         hoveredRef.current = true;
         publishPaused();
       }}
       onPointerLeave={() => {
+        if (exiting) return;
         hoveredRef.current = false;
         publishPaused();
       }}
       onFocus={() => {
+        if (exiting) return;
         focusedRef.current = true;
         publishPaused();
       }}
       onBlur={(event) => {
+        if (exiting) return;
         if (
           event.relatedTarget instanceof Node &&
           event.currentTarget.contains(event.relatedTarget)
@@ -113,7 +190,7 @@ export function DraftApplyNotice({
           data-testid="undo-draft-apply"
           aria-label="撤销配置覆盖"
           title="撤销配置覆盖"
-          disabled={undoBusy}
+          disabled={undoBusy || exiting}
           aria-busy={undoBusy || undefined}
           onClick={onUndo}
         >
@@ -124,6 +201,7 @@ export function DraftApplyNotice({
         variant="icon"
         className="size-[22px] flex-none p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
         aria-label="关闭应用提示"
+        disabled={exiting}
         onClick={onDismiss}
       >
         <XIcon size={10} />
@@ -135,12 +213,13 @@ export function DraftApplyNotice({
           data-testid="draft-apply-ttl"
         >
           <span
-            key={receipt.id ?? receipt.label}
+            key={receiptKey}
             className="draft-apply-ttl-fill block h-full w-full origin-left bg-status-done/70"
             style={{
               animationDuration: `${ttlMs}ms`,
-              animationDelay: initialElapsedMs > 0 ? `-${initialElapsedMs}ms` : undefined,
-              animationPlayState: paused ? "paused" : "running",
+              animationDelay:
+                lockedInitialElapsedMs > 0 ? `-${lockedInitialElapsedMs}ms` : undefined,
+              animationPlayState: paused || exiting ? "paused" : "running",
             }}
           />
         </span>
