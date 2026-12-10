@@ -608,5 +608,11 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       { type: "text", text: "甲" },
       { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
     ]);
+    // 4. Linear-time whitespace filtering across many interleaved comments
+    const manyComments = `<div><p>甲<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span></p>${"<!--a-->\n".repeat(4000)}</div>`;
+    expect(parseStructuredPromptPasteHTML(manyComments)).toEqual([
+      { type: "text", text: "甲" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+    ]);
   });
 });

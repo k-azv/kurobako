@@ -144,23 +144,8 @@ function hasBlockChild(element: Element): boolean {
   return false;
 }
 
-function adjacentNonCommentSibling(
-  node: globalThis.Node,
-  direction: "previousSibling" | "nextSibling",
-): globalThis.Node | null {
-  let cursor = node[direction];
-  while (cursor) {
-    if (cursor.nodeType === 8) {
-      cursor = cursor[direction];
-      continue;
-    }
-    if (cursor.nodeType === 3 && (cursor.textContent ?? "").trim() === "") {
-      cursor = cursor[direction];
-      continue;
-    }
-    return cursor;
-  }
-  return null;
+function isBlankTextOrComment(node: globalThis.Node): boolean {
+  return node.nodeType === 8 || (node.nodeType === 3 && (node.textContent ?? "").trim() === "");
 }
 
 function isBlockElement(node: globalThis.Node | null): boolean {
@@ -195,18 +180,41 @@ export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | nu
     pendingBreak = false;
   };
 
-  const walk = (node: globalThis.Node, inBlockContainer: boolean) => {
+  const walkChildren = (parent: Element, inBlockContainer: boolean) => {
+    const children = Array.from(parent.childNodes);
+    if (!inBlockContainer) {
+      for (const child of children) {
+        walk(child);
+      }
+      return;
+    }
+    const hasFollowingBlock = Array.from<boolean>({ length: children.length });
+    let nextIsBlock = false;
+    for (let index = children.length - 1; index >= 0; index -= 1) {
+      const child = children[index]!;
+      hasFollowingBlock[index] = nextIsBlock;
+      if (!isBlankTextOrComment(child)) {
+        nextIsBlock = isBlockElement(child);
+      }
+    }
+    let prevIsBlock = false;
+    for (let index = 0; index < children.length; index += 1) {
+      const child = children[index]!;
+      if (child.nodeType === 8) continue;
+      if (child.nodeType === 3 && (child.textContent ?? "").trim() === "") {
+        if (prevIsBlock || hasFollowingBlock[index]) continue;
+      }
+      walk(child);
+      if (!isBlankTextOrComment(child)) {
+        prevIsBlock = isBlockElement(child);
+      }
+    }
+  };
+
+  const walk = (node: globalThis.Node) => {
     if (node.nodeType === 3) {
       const text = (node.textContent ?? "").replace(/\r\n?/g, "\n");
       if (!text) return;
-      if (
-        inBlockContainer &&
-        text.trim() === "" &&
-        (isBlockElement(adjacentNonCommentSibling(node, "previousSibling")) ||
-          isBlockElement(adjacentNonCommentSibling(node, "nextSibling")))
-      ) {
-        return;
-      }
       flushBreakIfNeeded();
       started = true;
       tokens.push({ type: "text", text });
@@ -242,9 +250,7 @@ export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | nu
       const nestedBlocks = hasBlockChild(element);
       if (nestedBlocks) {
         if (started && !pendingBreak) pendingBreak = true;
-        for (const child of Array.from(element.childNodes)) {
-          walk(child, true);
-        }
+        walkChildren(element, true);
         if (started) pendingBreak = true;
         return;
       }
@@ -255,20 +261,13 @@ export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | nu
         tokens.push({ type: "text", text: "\n" });
       }
       started = true;
-      for (const child of Array.from(element.childNodes)) {
-        walk(child, false);
-      }
+      walkChildren(element, false);
       pendingBreak = true;
       return;
     }
-    for (const child of Array.from(element.childNodes)) {
-      walk(child, false);
-    }
+    walkChildren(element, false);
   };
 
-  const bodyHasBlock = hasBlockChild(parsed.body);
-  for (const child of Array.from(parsed.body.childNodes)) {
-    walk(child, bodyHasBlock);
-  }
+  walkChildren(parsed.body, hasBlockChild(parsed.body));
   return foundRef ? tokens : null;
 }
