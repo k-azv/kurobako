@@ -21,7 +21,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
 | `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步与查看器舞台菜单导出 |
-| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、配置浮舱锚定/参考拖拽排序、草稿保存失败门禁与窄视口布局 |
+| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、草稿保存失败门禁与窄视口布局 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、版本菜单与删除确认 |
@@ -42,7 +42,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
-界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、配置浮舱、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
+界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
 
 ## 桌面端到端验证
 
@@ -88,12 +88,12 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `media_playback` | `kurobako-scene-03-audio-playing.png` | 音频播放态纯白动态竖条、唯一底部进度条与居中 Handle/连线 |
 | `media_playback` | `kurobako-scene-06-media-viewer.png` | 音频共用大查看器、Wavesurfer 波形与底部控制栏 |
 | `media_playback` | `kurobako-scene-08-video-viewer.png` | 视频共用大查看器、分辨率与 fps 规格及叠层工具键 |
-| `config_and_providers` | `kurobako-scene-04-config-dock.png` | 已加载视频暂停态正下方的居中配置浮舱、参考缩略图与纯图标配额 |
+| `config_and_providers` | `kurobako-scene-04-config-dock.png` | 已加载视频暂停态正下方的居中生成面板、参考缩略图与纯图标配额 |
 | `resource_library` | `kurobako-scene-07-library-modal.png` | 本项目素材视图与「全部 / 视频 / 图片 / 音频」过滤顺序 |
 | `resource_library` | `kurobako-scene-09-library.png` | 全局资源库目录树、媒体条目、剧本文本与已保存提示词 |
 | `resource_library` | `kurobako-scene-10-save-prompt.png` | 保存提示词弹窗、存活参考图勾选与已移除历史参考占位 |
 | `versions_and_viewer` | `01-image-version-strip.png` | 图片版本条展开与版本缩略图 |
-| `versions_and_viewer` | `02-audio-version-drawer-and-dock.png` | 音频版本抽屉、独立试听/波形轨道与下移后的配置浮舱 |
+| `versions_and_viewer` | `02-audio-version-drawer-and-dock.png` | 音频版本抽屉、独立试听/波形轨道与下移后的生成面板 |
 | `versions_and_viewer` | `03-viewer-metadata-apply.png` | 共用查看器的 `Asset Metadata` 面板、已移除输入与应用配置反馈 |
 | `versions_and_viewer` | `04-before-restart.png` | 重启前的多版本画布与撤销恢复结果 |
 | `a11y_and_motion` | `a11y-focus-rings.png` | `RemoteDesktop` 可信 Tab 聚焦后的媒体双层焦点环 |

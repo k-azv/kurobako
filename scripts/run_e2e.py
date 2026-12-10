@@ -34,7 +34,7 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("app_lifecycle", "单实例锁、退出落盘屏障、托盘隐藏恢复、首页搜索/重命名与视口持久化"),
     ("canvas_authoring", "空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、磁吸连线与右键菜单"),
     ("media_playback", "图/视/音本地导入/拖放/粘贴、PipeWire 播放与 Wavesurfer、单活跃仲裁与导出"),
-    ("config_and_providers", "服务商管理与模型/音色发现、配置浮舱锚定/参考排序、保存门禁与窄视口布局"),
+    ("config_and_providers", "服务商管理与模型/音色发现、生成面板锚定/参考排序、保存门禁与窄视口布局"),
     ("resource_library", "项目与全局资源库目录树、跨项目复用与 SavedPrompt、两级删除与 Blob 清理"),
     ("generation_tasks", "生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定与 AC-13a/AC-13b 恢复"),
     ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与分域撤销"),

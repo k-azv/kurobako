@@ -1,4 +1,4 @@
-"""域 4：服务商管理、模型与音色发现、配置浮舱锚定、参考拖拽排序、保存门禁与窄视口布局"""
+"""域 4：服务商管理、模型与音色发现、生成面板锚定、参考拖拽排序、保存门禁与窄视口布局"""
 
 from __future__ import annotations
 
@@ -391,7 +391,7 @@ def _verify_config_dock_and_references(
     expected_order = before_order[1:] + [before_order[0]]
     dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_order, "dnd reorder 1->5")
 
-    # 浮舱内 prompt well 拦截 uri-list，slots 接收 uri-list
+    # 生成面板内 prompt well 拦截 uri-list，slots 接收 uri-list
     uri_dropped = automation.eval(
         "const t=document.querySelector('.configuration-prompt-well'),ev=new Event('drop',{bubbles:true,cancelable:true});"
         f"Object.defineProperty(ev,'dataTransfer',{{value:{{types:['text/uri-list'],files:[],items:[],getData:k=>k==='text/uri-list'?{json.dumps(replacement.resolve().as_uri())}:''}}}});"

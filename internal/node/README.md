@@ -64,7 +64,7 @@
 
 ## 节点引用
 
-`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和配置浮舱文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
+`AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和生成面板文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
 
 画布连线增删与数据库事务同步位于 [references.go](references.go)，角色兼容、专职图片排序与参考准入评估等纯规则位于 [reference_rules.go](reference_rules.go)
 
@@ -126,19 +126,19 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 槽位中的 `node_reference` 与 `node_references` 对应，读取时取得源节点当前内容；源节点尚无当前内容时仍保留槽位、参考准入与角色，但该槽位标记为 `Input.Empty`。读取视图组装 `Input.Empty` 时与提交路径使用同一判空规则：媒体源以当前素材标识为空为 `Empty`，文本源在标识为空、素材不存在或 `TrimSpace` 后正文为空时为 `Empty`，文本素材按批次读取。`independent_asset` 固定绑定本项目媒体素材，并通过 `node_drafts` 纳入一级删除保护。保存草稿时校验素材归属与媒体类型，通过 [generation](../generation/README.md#分级校验) 返回草稿诊断，提交时按当前有效输入重新校验。前端参考准入与粘贴交互见 [画布交互与媒体查看器](../../docs/architecture.md#画布交互与媒体查看器)。切换模型或输入模式仍保留参考槽位和连线。独立素材的内容在源节点替换或删除后继续保持
 
-配置浮舱中的编辑操作自动保存，焦点位于浮舱非文本输入控件时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈；`input`、`textarea`、`select` 与 `contenteditable` 内的 Ctrl+Z 保留原生文本撤销。节点级保存控制器串行提交最新待确认草稿；普通失败后暂停该节点的后台保存，后续提示词、参数与参考编辑合并到失败草稿，重试只发送一笔携带当前确认 `revision` 的请求。修订冲突会清空该节点撤销栈、刷新服务端草稿并取消失效上传，放弃则恢复确认草稿并删除未落盘的独占素材。错误条跨浮舱关闭保留，项目返回、生成与原生退出共用保存门禁。参考素材槽位保存横向顺序与用途。首帧与首尾帧等专职有序图片模式按图片槽位从左到右自动分配角色，不在槽位内显示用途下拉；文本参考槽位保持 `reference`，拖动图片只交换位置并随位置重算首帧与尾帧。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；打开或切换标签时，“画布节点”与“本项目素材”读取当前素材并按目标输入类型筛选媒体
+生成面板中的编辑操作自动保存，焦点位于生成面板非文本输入控件时 Ctrl+Z 按修改顺序恢复草稿，使用独立于画布的撤销栈；`input`、`textarea`、`select` 与 `contenteditable` 内的 Ctrl+Z 保留原生文本撤销。节点级保存控制器串行提交最新待确认草稿；普通失败后暂停该节点的后台保存，后续提示词、参数与参考编辑合并到失败草稿，重试只发送一笔携带当前确认 `revision` 的请求。修订冲突会清空该节点撤销栈、刷新服务端草稿并取消失效上传，放弃则恢复确认草稿并删除未落盘的独占素材。错误条跨生成面板关闭保留，项目返回、生成与原生退出共用保存门禁。参考素材槽位保存横向顺序与用途。首帧与首尾帧等专职有序图片模式按图片槽位从左到右自动分配角色，不在槽位内显示用途下拉；文本参考槽位保持 `reference`，拖动图片只交换位置并随位置重算首帧与尾帧。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；打开或切换标签时，“画布节点”与“本项目素材”读取当前素材并按目标输入类型筛选媒体
 
-本地路径与浏览器文件导入先由配置浮舱依据当前 `reference_admission` 同步预检，并由 `NodeDraftController` 的 `DraftUploadTracker` 登记在途上传预留，`controller.reservedKinds()` 提供按媒体类型的实时预留计数；随后在控制器的串行队列内经 `AssessDraftReferenceAdmission` 按最新草稿复检准入，再执行本地导入或浏览器流式上传。归档完成后通过 `PlanNodeDraftEdit(add_independent_asset)` 按后端探测的真实媒体类型完成准入、选角、槽位追加与专职有序图片重规范。入口层负责未移交前的取消与未知类型素材清理，移交 `commitUploadedAsset` 后由控制器独占预留释放与素材所有权。`reset()`、`discard()` 与冲突刷新会退役所有在途预留，使其立即停止计入新草稿配额，同时保留登记纪元供仍在后台传输的旧上传判定过期并清理素材；`dispose()` 清空全部预留记录
+本地路径与浏览器文件导入先由生成面板依据当前 `reference_admission` 同步预检，并由 `NodeDraftController` 的 `DraftUploadTracker` 登记在途上传预留，`controller.reservedKinds()` 提供按媒体类型的实时预留计数；随后在控制器的串行队列内经 `AssessDraftReferenceAdmission` 按最新草稿复检准入，再执行本地导入或浏览器流式上传。归档完成后通过 `PlanNodeDraftEdit(add_independent_asset)` 按后端探测的真实媒体类型完成准入、选角、槽位追加与专职有序图片重规范。入口层负责未移交前的取消与未知类型素材清理，移交 `commitUploadedAsset` 后由控制器独占预留释放与素材所有权。`reset()`、`discard()` 与冲突刷新会退役所有在途预留，使其立即停止计入新草稿配额，同时保留登记纪元供仍在后台传输的旧上传判定过期并清理素材；`dispose()` 清空全部预留记录
 
 本地路径无法从扩展名推断媒体类型时，入口层先调用 `Assets.importMediaFile` 完成导入探测，再抛出 `"无法识别媒体类型"` 并立即调用 `Assets.deleteAsset` 清理刚导入的素材
 
 普通保存失败（`failedSave`）期间保留待确认素材供重试，`SaveNodeDraft` 落盘包含该素材后解除待确认所有权；控制器仅在节点已删除、推演被拒、重置、修订冲突或放弃未保存修改时清理未落盘的孤立或独占素材
 
-浮舱订阅节点、素材与服务商变化，仅在本地编辑队列排空且无失败保存时刷新参考槽位、模型目录及画布素材来源；被门禁延后的刷新在保存恢复后补跑。文本节点引用在提示词井中显示为可断开的文本胶囊，断开时随草稿保存同步移除画布连线，并可通过浮舱的 Ctrl+Z 一次恢复
+生成面板订阅节点、素材与服务商变化，仅在本地编辑队列排空且无失败保存时刷新参考槽位、模型目录及画布素材来源；被门禁延后的刷新在保存恢复后补跑。文本节点引用在提示词井中显示为可断开的文本胶囊，断开时随草稿保存同步移除画布连线，并可通过生成面板的 Ctrl+Z 一次恢复
 
 ## 生成任务与锁
 
-`ValidateNodeDraft(ctx, nodeID, req)` 是配置浮舱生成按钮专用的只读提交前预校验入口，接收排空后的有效 `NodeDraft` 与最小源节点视图事实 `DraftSourceFact`（`type` 与 `current_asset_id` 映射），不锁定节点、不写入存储、不递增 `revision`，也不发布变更通知。草稿读取视图的 `submit_errors` 复用同一 `ForSubmit: true` 校验结果。服务缺少 `generation` 依赖时返回 `node: 生成服务不可用`，节点不存在时返回 `node: not found`；服务商、模型或输入模式不可解析时返回阻断错误 `"请选择可用的服务商与模型"`
+`ValidateNodeDraft(ctx, nodeID, req)` 是生成面板生成按钮专用的只读提交前预校验入口，接收排空后的有效 `NodeDraft` 与最小源节点视图事实 `DraftSourceFact`（`type` 与 `current_asset_id` 映射），不锁定节点、不写入存储、不递增 `revision`，也不发布变更通知。草稿读取视图的 `submit_errors` 复用同一 `ForSubmit: true` 校验结果。服务缺少 `generation` 依赖时返回 `node: 生成服务不可用`，节点不存在时返回 `node: not found`；服务商、模型或输入模式不可解析时返回阻断错误 `"请选择可用的服务商与模型"`
 
 预校验与 `SubmitNodeTask` 共用真实素材读取判空规则：空标识或 `TrimSpace` 后为空的文本置 `Empty`，其他读取错误直接返回。对 `node_reference` 槽位按「视图 `current_asset_id` → `node_references` 中 `current_asset_id` → 槽位 `asset_id`」顺序读取非空候选：候选返回 `asset.ErrAssetNotFound` 时继续下一个，读取到现有素材即停止；现有文本正文为空时置 `Empty` 且不回退旧正文，非空素材使用读取结果的实际 `kind`。所有候选都不存在时置 `Empty`。`independent_asset` 不适用空引用豁免，缺失或读取错误仍返回错误。只有既无有效文本输入又没有提示词时，预校验才触发 `prompt_required`；最终委托 [generation](../generation/README.md#分级校验) 的 `ValidateDraft(ForSubmit: true)` 返回 `ValidationResult`
 

@@ -1,4 +1,4 @@
-"""桌面 E2E 共享 DOM / IPC / ReactFlow / Tiptap / 浮舱 / 菜单 / 对话框桩原语"""
+"""桌面 E2E 共享 DOM / IPC / ReactFlow / Tiptap / 生成面板 / 菜单 / 对话框桩原语"""
 
 from __future__ import annotations
 
@@ -455,7 +455,7 @@ def close_text_editor(automation: Automation) -> None:
     wait_selector(automation, ".text-editor-window", "text editor close", absent=True)
 
 
-# --- 配置浮舱、服务商、资源库、查看器与任务 ---
+# --- 生成面板、服务商、资源库、查看器与任务 ---
 
 def open_config(automation: Automation, node_id: str, *, click_fraction: tuple[float, float] = (0.5, 0.5)) -> None:
     sel = f'[data-id="{node_id}"] .node-main-card'

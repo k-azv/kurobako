@@ -225,7 +225,7 @@
       {
         "name": "floating-composer",
         "value": "0 28px 68px rgba(0, 0, 0, 0.82)",
-        "purpose": "节点下方毛玻璃配置浮舱与弹出面板环境阴影"
+        "purpose": "节点下方毛玻璃生成面板与弹出面板环境阴影"
       },
       {
         "name": "hud-pill",
@@ -277,7 +277,7 @@
       "name": "Recessed Prompt Well",
       "kind": "input",
       "refersTo": "input-prompt-well",
-      "description": "配置浮舱内部的深色内凹提示词输入井（13px / 1.55）",
+      "description": "生成面板内部的深色内凹提示词输入井（13px / 1.55）",
       "html": "<textarea class=\"ds-prompt-well\" rows=\"2\">雨刚停，站台的暖黄灯光映在积水里，列车从远处减速进站，低机位缓慢推进</textarea>",
       "css": ".ds-prompt-well { width: 100%; background: rgba(0, 0, 0, 0.36); color: #F4F6FA; border: none; border-radius: 14px; padding: 10px 12px; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; font-size: 13px; line-height: 1.55; resize: none; transition: background 160ms cubic-bezier(0.22, 1, 0.36, 1); } .ds-prompt-well:focus-visible { outline: none; background: rgba(0, 0, 0, 0.46); }"
     },
@@ -285,7 +285,7 @@
       "name": "Floating Glass Composer",
       "kind": "card",
       "refersTo": "card-floating-composer",
-      "description": "水平居中锚定在激活节点正下方的半透明毛玻璃配置浮舱",
+      "description": "水平居中锚定在激活节点正下方的半透明毛玻璃生成面板",
       "html": "<div class=\"ds-floating-composer\"><div class=\"ds-composer-well\">雨刚停，站台的暖黄灯光映在积水里</div><div class=\"ds-composer-foot\"><span class=\"ds-composer-pill\">Wan 3.0 · 16:9 · 10S</span><button class=\"ds-composer-submit\" type=\"button\">生成</button></div></div>",
       "css": ".ds-floating-composer { background: rgba(19, 21, 27, 0.94); backdrop-filter: blur(24px); border-radius: 22px; padding: 14px 16px; color: #F4F6FA; font-family: Inter, PingFang SC, Noto Sans SC, sans-serif; box-shadow: 0 28px 68px rgba(0, 0, 0, 0.82), inset 0 0 0 1px rgba(255, 255, 255, 0.08); } .ds-composer-well { background: rgba(0, 0, 0, 0.36); border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.55; margin-bottom: 11px; } .ds-composer-foot { display: flex; justify-content: space-between; align-items: center; } .ds-composer-pill { background: rgba(255, 255, 255, 0.06); padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 500; } .ds-composer-submit { background: #F4F6FA; color: #08090C; border: none; border-radius: 999px; width: 34px; height: 34px; font-size: 13px; font-weight: 700; cursor: pointer; } .ds-composer-submit:hover { background: #FFFFFF; }"
     },
@@ -304,7 +304,7 @@
     "keyCharacteristics": [
       "纯正深黑光学画布背景（#08090C），凸显明亮的动画色彩与光影细节",
       "100% 满幅圆角画面容器（Full-Bleed Aperture），画面直接构成容器边界",
-      "悬浮毛玻璃控制舱（Floating Glass Composer），内部以明暗色阶切分参考区、输入井与参数胶囊条",
+      "悬浮毛玻璃生成面板（Floating Glass Composer），内部以明暗色阶切分参考区、输入井与参数胶囊条",
       "渐进式内嵌信息层（In-Frame Scrim & Filmstrip），按需展示标题、状态与多版本帧序列"
     ],
     "rules": [
@@ -331,7 +331,7 @@
     ],
     "dos": [
       "Do 让图片与视频直接撑满 10px 微倒角容器边界，不叠加装饰性文字或发光状态点",
-      "Do 在悬浮编辑舱内部使用清晰的明度阶梯（#13151B 面板底 → rgba(0,0,0,0.36) 输入井 → rgba(255,255,255,0.06) 参数胶囊）来建立视觉分区",
+      "Do 在生成面板内部使用清晰的明度阶梯（#13151B 面板底 → rgba(0,0,0,0.36) 输入井 → rgba(255,255,255,0.06) 参数胶囊）来建立视觉分区",
       "Do 将所有展开的编辑与版本控件就近锚定在当前激活的节点周围，并在全画布范围内保持单一激活展开实例",
       "Do 常规显隐使用 160ms–200ms cubic-bezier(0.22, 1, 0.36, 1)，版本展开与共享容器形变使用 280ms–360ms cubic-bezier(0.22, 1, 0.36, 1)"
     ],

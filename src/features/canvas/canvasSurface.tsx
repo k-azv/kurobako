@@ -91,7 +91,7 @@ const canvasNodeTypes = {
 
 function isInteractiveNodeControl(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  // 画布外置节点名称按钮允许单击穿透选中并展开配置舱，双击则由 NodeNameControl 拦截进入重命名
+  // 画布外置节点名称按钮允许单击穿透选中并展开生成面板，双击则由 NodeNameControl 拦截进入重命名
   if (target.closest(".node-name-trigger")) return false;
   return Boolean(
     target.closest(

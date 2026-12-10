@@ -138,7 +138,7 @@ Don't:
 - Don't 使用带有夸张回弹（Overshoot）的弹簧动画
 Do:
 - Do 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
-- Do 在悬浮编辑舱内部使用清晰的明度阶梯（`--surface-panel` 面板底 → `--surface-input` 输入井 → `--interactive-rest` 参数胶囊）来建立视觉分区
+- Do 在生成面板内部使用清晰的明度阶梯（`--surface-panel` 面板底 → `--surface-input` 输入井 → `--interactive-rest` 参数胶囊）来建立视觉分区
 - Do 将画布底栏最右侧生成按钮渲染为 `34×34px` 纯白圆形（`999px`），箭头图标居中
 - Do 将组件圆角限定在 `--corner-xs / sm / md / lg / xl / 2xl / pill` 阶梯（对应 Tailwind `rounded-xs / sm / md / lg / xl / 2xl / pill`）；音频波形条使用 `--corner-micro`（`2px`）微图形圆角，圆形图标使用 `50%`
 - (+2 more)

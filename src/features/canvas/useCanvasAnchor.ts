@@ -165,7 +165,7 @@ export function useCanvasAnchor(options: {
 
   const scheduleAnchor = useCallback(() => {
     if (dragSessions.current.size > 0) return;
-    // 无浮动配置舱打开且无外部锚点订阅者时跳过每帧测量，避免平移/缩放期间布局抖动
+    // 无生成面板打开且无外部锚点订阅者时跳过每帧测量，避免平移/缩放期间布局抖动
     if (!configurationNodeRef.current && !anchorCallback.current) {
       setConfigurationAnchorPending(false);
       return;
