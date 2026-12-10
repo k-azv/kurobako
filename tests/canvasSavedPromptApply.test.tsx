@@ -6,6 +6,7 @@ import type {
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
+import { promptTokensFromText } from "@/lib/promptTokens";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 
@@ -149,7 +150,7 @@ describe("saved prompt draft application", () => {
                 ...draft,
                 revision: Number(args[1]) + 1,
                 expected_revision: Number(args[1]) + 1,
-                prompt: "保存提示词",
+                prompt: promptTokensFromText("保存提示词"),
                 undo_command_id: "cmd-prompt-1",
                 undo_scope: "config",
               };

@@ -20,12 +20,12 @@ type NodeConfigPatch struct {
 	ProviderID         *string                      `json:"provider_id,omitempty"`
 	ModelID            *string                      `json:"model_id,omitempty"`
 	InputMode          *string                      `json:"input_mode,omitempty"`
-	Prompt             *string                      `json:"prompt,omitempty"`
+	Prompt             *[]generation.PromptToken    `json:"prompt,omitempty"`
 	Params             map[string]string            `json:"params,omitempty"`
 	DeleteParamKeys    []string                     `json:"delete_param_keys,omitempty"`
 	ReplaceParams      bool                         `json:"replace_params,omitempty"`
 	References         *[]ReferenceSlot             `json:"references,omitempty"`
-	ExpectedPrompt     *string                      `json:"-"`
+	ExpectedPrompt     *[]generation.PromptToken    `json:"-"`
 	ExpectedNodeType   string                       `json:"-"`
 	ParamStash         map[string]map[string]string `json:"-"`
 	DeleteStashKeys    []string                     `json:"-"`
@@ -300,7 +300,7 @@ func (service *Service) applyNodeConfigPatch(
 		ProviderID: current.ProviderID,
 		ModelID:    current.ModelID,
 		InputMode:  current.InputMode,
-		Prompt:     current.Prompt,
+		Prompt:     generation.ClonePromptTokens(current.Prompt),
 		Params:     cloneStringMap(current.Params),
 		ParamStash: cloneStash(current.ParamStash),
 		References: cloneReferenceSlots(current.References),
@@ -386,8 +386,8 @@ func (service *Service) applyNodeConfigPatch(
 	}
 
 	if patch.Prompt != nil {
-		if patch.ExpectedPrompt == nil || current.Prompt == *patch.ExpectedPrompt {
-			next.Prompt = *patch.Prompt
+		if patch.ExpectedPrompt == nil || generation.PromptTokensEqual(current.Prompt, *patch.ExpectedPrompt) {
+			next.Prompt = generation.NormalizePromptTokens(*patch.Prompt)
 		}
 	}
 	if patch.ReplaceParams {
@@ -695,7 +695,7 @@ func nodeConfigEqual(left, right nodeConfig) bool {
 	if left.ProviderID != right.ProviderID ||
 		left.ModelID != right.ModelID ||
 		left.InputMode != right.InputMode ||
-		left.Prompt != right.Prompt ||
+		!generation.PromptTokensEqual(left.Prompt, right.Prompt) ||
 		!maps.Equal(left.Params, right.Params) ||
 		!slices.Equal(sanitizeReferenceSlots(left.References), sanitizeReferenceSlots(right.References)) {
 		return false

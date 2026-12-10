@@ -80,7 +80,7 @@ func assertPlannedIdentities(t *testing.T, refs []node.ReferenceSlot, want []str
 
 // newDirtyDraft 构造带脏诊断与参数暂存的未保存草稿，用于只读隔离测试
 func newDirtyDraft(base node.NodeDraft, prompt, mode string, stash map[string]map[string]string, refs []node.ReferenceSlot) node.NodeDraft {
-	base.InputMode, base.Prompt = mode, prompt
+	base.InputMode, base.Prompt = mode, promptTokens(prompt)
 	base.ProviderName = "输入服务商"
 	base.ProviderAvailable, base.ModelAvailable = true, true
 	base.ParamStash = stash
@@ -133,7 +133,8 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 		f := newDraftPlanFixture(t)
 		target := f.createNode(t, "video")
 		saved, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		saved.Prompt, saved.Params["duration"], saved.Params["aspect_ratio"] = "已保存草稿", "8", "16:9"
+		saved.Prompt = promptTokens("已保存草稿")
+		saved.Params["duration"], saved.Params["aspect_ratio"] = "8", "16:9"
 		saved.ParamStash[node.ParamStashKey(saved.ProviderID, saved.ModelID)] = map[string]string{"duration": "10"}
 		saved, _ = f.nodes.SaveNodeDraft(f.ctx, target.ID, saved)
 		img1, img2 := f.importImage(t, "plan-first.png"), f.importImage(t, "plan-second.png")
@@ -150,7 +151,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 		}
 		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeDraft) {
 			if p.InputMode != "first-last-frame" || p.Revision != saved.Revision || p.ExpectedRevision != saved.ExpectedRevision ||
-				p.Prompt != "未保存提示词" || p.Params["duration"] != "10" || p.Params["aspect_ratio"] != "16:9" ||
+				promptText(p.Prompt) != "未保存提示词" || p.Params["duration"] != "10" || p.Params["aspect_ratio"] != "16:9" ||
 				p.ParamStash["provider|other"]["voice_id"] != "保留" || !p.ProviderAvailable || !p.ModelAvailable ||
 				p.ProviderName != "MiniMax 测试账号" || len(p.Errors) != 0 || len(p.Warnings) != 0 ||
 				p.References[0].Media == nil || p.References[0].Media.Name != "待保存.png" {
@@ -310,7 +311,7 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 		textSrc := f.createNode(t, "text")
 		draft := node.NodeDraft{
 			ProviderID: mA.ProviderID, ProviderName: mA.ProviderName, ProviderAvailable: true,
-			ModelID: mA.ID, ModelAvailable: true, InputMode: "tts", Prompt: "保留提示词",
+			ModelID: mA.ID, ModelAvailable: true, InputMode: "tts", Prompt: promptTokens("保留提示词"),
 			Params: generation.DefaultParams(mA, "tts"), ParamStash: map[string]map[string]string{},
 			References: []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: textSrc.ID, AssetID: "text-asset", Role: "reference"}},
 		}
@@ -334,7 +335,7 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 		f := newDraftPlanFixture(t)
 		target := f.createNode(t, "video")
 		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		base.Prompt = "保留提示词"
+		base.Prompt = promptTokens("保留提示词")
 		ff := mustPlanModel(t, f, target.ID, base, base.ProviderID, "MiniMax-H3", "first-frame", nil)
 		away := mustPlanModel(t, f, target.ID, ff, base.ProviderID, "MiniMax-Hailuo-02", "", nil)
 		if _, ok := away.Params["aspect_ratio"]; ok || away.InputMode != "first-frame" || away.Params["duration"] != "6" {
@@ -375,11 +376,11 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 		}
 		ids := []string{img.ID, vidSrc.ID, txtSrc.ID, img.ID, img.ID}
 		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		base.InputMode, base.Prompt, base.References = "omni-reference", "保留提示词", refs
+		base.InputMode, base.Prompt, base.References = "omni-reference", promptTokens("保留提示词"), refs
 		srcTypes := map[string]string{txtSrc.ID: "text"}
 
 		h23 := mustPlanModel(t, f, target.ID, base, base.ProviderID, "MiniMax-Hailuo-2.3", "omni-reference", srcTypes)
-		if h23.InputMode != "first-frame" || h23.Prompt != "保留提示词" {
+		if h23.InputMode != "first-frame" || promptText(h23.Prompt) != "保留提示词" {
 			t.Fatalf("Hailuo-2.3 = %#v", h23)
 		}
 		assertPlannedRoles(t, h23.References, []string{"first_frame", "reference", "reference", "reference", "reference"})

@@ -419,7 +419,7 @@ func (service *Service) planApplyVersionConfig(
 	config.ProviderID = metadata.ProviderID
 	config.ModelID = metadata.ModelID
 	config.InputMode = metadata.InputMode
-	config.Prompt = metadata.Prompt
+	config.Prompt = generation.PromptTokensFromText(metadata.Prompt)
 	config.Params = cloneStringMap(params)
 	config.References = sanitizeReferenceSlots(append(references, independent...))
 	draftStatements, err := nodeConfigStatements(record.ID, config, revision+1)

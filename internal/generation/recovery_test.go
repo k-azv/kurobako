@@ -367,7 +367,7 @@ func seedRemoteTask(t *testing.T, stack *recoveryStack) seededRemote {
 	noErr(t, err)
 	prompt := "重启后接回原成果"
 	_, err = stack.nodes.SaveNodeDraft(stack.ctx, nodeID, node.NodeDraft{
-		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: prompt, Params: generation.DefaultParams(model, "reference"),
+		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: generation.PromptTokensFromText(prompt), Params: generation.DefaultParams(model, "reference"),
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}},
 	})
 	noErr(t, err)
@@ -513,7 +513,7 @@ func TestStartupRecoveryRemoteOutcomes(t *testing.T) {
 		failed := waitTaskMatch(t, second.catalog, seeded.task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 		draft := second.getDraft(t, seeded.nodeID)
 		if failed.ErrorMessage != "远端任务已过期或不存在" || failed.RemoteTaskID != "remote-expired" || failed.FinishedAt == 0 ||
-			frozenCount(t, second.store, seeded.task.ID) != 0 || draft.Prompt != seeded.prompt || len(draft.References) != 1 || draft.References[0].AssetID != seeded.inputID {
+			frozenCount(t, second.store, seeded.task.ID) != 0 || generation.PromptTokensPlainText(draft.Prompt) != seeded.prompt || len(draft.References) != 1 || draft.References[0].AssetID != seeded.inputID {
 			t.Fatalf("expired=%#v draft=%#v", failed, draft)
 		}
 		_, err := second.nodes.SaveNodeDraft(second.ctx, seeded.nodeID, draft)

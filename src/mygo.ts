@@ -282,7 +282,7 @@ export interface NodeConfigPatch {
   provider_id?: string;
   model_id?: string;
   input_mode?: string;
-  prompt?: string;
+  prompt?: PromptToken[];
   params?: Record<string, string>;
   delete_param_keys?: string[];
   replace_params?: boolean;
@@ -300,7 +300,7 @@ export interface NodeDraft {
   ordered_image_mode?: boolean;
   reference_admission?: DraftReferenceAdmission;
   input_mode: string;
-  prompt: string;
+  prompt: PromptToken[];
   params: Record<string, string>;
   param_stash: Record<string, Record<string, string>>;
   references: ReferenceSlot[];
@@ -421,6 +421,14 @@ export interface ProjectSummary {
   asset_count: number;
   cover_media_url: string;
   cover_media_kind: string;
+}
+
+/** PromptToken 是服务商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id */
+export interface PromptToken {
+  type: string;
+  text?: string;
+  slot_id?: string;
+  fallback_label?: string;
 }
 
 /** ProviderSummary is the redacted provider view returned to the interface. */

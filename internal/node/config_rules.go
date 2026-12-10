@@ -30,7 +30,7 @@ func configFromDraft(draft NodeDraft) nodeConfig {
 		ProviderID: draft.ProviderID,
 		ModelID:    draft.ModelID,
 		InputMode:  draft.InputMode,
-		Prompt:     draft.Prompt,
+		Prompt:     generation.NormalizePromptTokens(draft.Prompt),
 		Params:     cloneStringMap(draft.Params),
 		ParamStash: cloneStash(draft.ParamStash),
 		References: references,
@@ -42,7 +42,7 @@ func draftFromConfig(config nodeConfig) NodeDraft {
 		ProviderID: config.ProviderID,
 		ModelID:    config.ModelID,
 		InputMode:  config.InputMode,
-		Prompt:     config.Prompt,
+		Prompt:     generation.ClonePromptTokens(config.Prompt),
 		Params:     cloneStringMap(config.Params),
 		ParamStash: cloneStash(config.ParamStash),
 		References: append([]ReferenceSlot(nil), config.References...),
@@ -54,6 +54,7 @@ func decodeNodeConfig(raw string) (nodeConfig, error) {
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
 		return nodeConfig{}, err
 	}
+	config.Prompt = generation.NormalizePromptTokens(config.Prompt)
 	config.Params = cloneStringMap(config.Params)
 	config.ParamStash = cloneStash(config.ParamStash)
 	config.References = append([]ReferenceSlot{}, config.References...)
@@ -104,6 +105,7 @@ func cloneNodeDraft(draft NodeDraft) NodeDraft {
 		}
 		clone.ReferenceAdmission = &admission
 	}
+	clone.Prompt = generation.ClonePromptTokens(draft.Prompt)
 	clone.Params = cloneStringMap(draft.Params)
 	clone.ParamStash = cloneStash(draft.ParamStash)
 	clone.References = cloneReferenceSlots(draft.References)
@@ -115,6 +117,9 @@ func cloneNodeDraft(draft NodeDraft) NodeDraft {
 }
 
 func normalizeDraft(draft *NodeDraft) {
+	if draft.Prompt == nil {
+		draft.Prompt = []generation.PromptToken{}
+	}
 	if draft.Params == nil {
 		draft.Params = map[string]string{}
 	}

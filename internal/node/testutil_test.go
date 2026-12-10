@@ -344,6 +344,19 @@ func rawNodeSnapshot(t *testing.T, f *taskEngineFixture, nodeID string) string {
 	return fmt.Sprint(rows.Values)
 }
 
+func promptTokens(text string) []generation.PromptToken {
+	return generation.PromptTokensFromText(text)
+}
+
+func promptTokensPtr(text string) *[]generation.PromptToken {
+	tokens := generation.PromptTokensFromText(text)
+	return &tokens
+}
+
+func promptText(tokens []generation.PromptToken) string {
+	return generation.PromptTokensPlainText(tokens)
+}
+
 func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind, providerID, modelID, mode, prompt string, refs []node.ReferenceSlot) generation.TaskSummary {
 	t.Helper()
 	if providerID == "" {
@@ -356,7 +369,7 @@ func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind
 	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
 	model, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, kind)
 	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
-		ProviderID: providerID, ModelID: modelID, InputMode: mode, Prompt: prompt,
+		ProviderID: providerID, ModelID: modelID, InputMode: mode, Prompt: promptTokens(prompt),
 		Params: generation.DefaultParams(model, mode), References: refs,
 	}); err != nil {
 		t.Fatal(err)

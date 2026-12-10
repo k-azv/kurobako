@@ -29,23 +29,23 @@ func TestDraftDefaultsRevisionAndConfigPersistence(t *testing.T) {
 		t.Fatalf("default draft = %#v", draft)
 	}
 
-	draft.Prompt = "第一版镜头"
+	draft.Prompt = promptTokens("第一版镜头")
 	saved, _ := nodes.SaveNodeDraft(ctx, video.ID, draft)
-	if saved.Revision != 1 || saved.ExpectedRevision != 1 || saved.Prompt != "第一版镜头" {
+	if saved.Revision != 1 || saved.ExpectedRevision != 1 || promptText(saved.Prompt) != "第一版镜头" {
 		t.Fatalf("saved = %#v", saved)
 	}
 	stale := draft
-	stale.Prompt, stale.ExpectedRevision = "过期覆盖", 0
+	stale.Prompt, stale.ExpectedRevision = promptTokens("过期覆盖"), 0
 	if _, err := nodes.SaveNodeDraft(ctx, video.ID, stale); !errors.Is(err, node.ErrDraftRevisionConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
 	cur, _ := nodes.GetNodeDraft(ctx, video.ID)
 	key := node.ParamStashKey(cur.ProviderID, cur.ModelID)
 	cur.ParamStash[key] = map[string]string{"voice_id": "stashed-voice"}
-	cur.Prompt = "第二版镜头"
+	cur.Prompt = promptTokens("第二版镜头")
 	saved, _ = nodes.SaveNodeDraft(ctx, video.ID, cur)
 	reloaded, _ := nodes.GetNodeDraft(ctx, video.ID)
-	if saved.Revision != 2 || reloaded.Revision != 2 || reloaded.Prompt != "第二版镜头" ||
+	if saved.Revision != 2 || reloaded.Revision != 2 || promptText(reloaded.Prompt) != "第二版镜头" ||
 		reloaded.ParamStash[key]["voice_id"] != "stashed-voice" {
 		t.Fatalf("reloaded = %#v", reloaded)
 	}
@@ -82,7 +82,7 @@ func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
 
 		txt, _ := nodes.CreateNode(ctx, "project", "text")
 		draft, _ := nodes.GetNodeDraft(ctx, txt.ID)
-		draft.Prompt = "保留提示词"
+		draft.Prompt = promptTokens("保留提示词")
 		saved, _ := nodes.SaveNodeDraft(ctx, txt.ID, draft)
 		_ = catalog.DeleteProvider(ctx, saved.ProviderID)
 
@@ -91,7 +91,7 @@ func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
 			unavail.ModelID != saved.ModelID || len(unavail.Errors) == 0 {
 			t.Fatalf("deleted provider view = %#v", unavail)
 		}
-		unavail.Prompt = "仍可保存"
+		unavail.Prompt = promptTokens("仍可保存")
 		if kept, err := nodes.SaveNodeDraft(ctx, txt.ID, unavail); err != nil || kept.ProviderID != saved.ProviderID || kept.Revision != 2 {
 			t.Fatalf("saved with deleted provider = %#v, %v", kept, err)
 		}
@@ -106,8 +106,8 @@ func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
 		if d.Revision != 0 || d.ProviderID != "" || d.ProviderAvailable || !slices.Contains(d.Errors, "尚未选择服务商") {
 			t.Fatalf("unconfigured draft = %#v", d)
 		}
-		d.Prompt = "空服务商草稿"
-		if s, err := nodes.SaveNodeDraft(ctx, img.ID, d); err != nil || s.Revision != 1 || s.Prompt != "空服务商草稿" {
+		d.Prompt = promptTokens("空服务商草稿")
+		if s, err := nodes.SaveNodeDraft(ctx, img.ID, d); err != nil || s.Revision != 1 || promptText(s.Prompt) != "空服务商草稿" {
 			t.Fatalf("save without provider = %#v, %v", s, err)
 		}
 	})
@@ -169,7 +169,8 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	_ = nodes.AddNodeReference(ctx, t2.ID, vTarget.ID)
 	vd, _ := nodes.GetNodeDraft(ctx, vTarget.ID)
 	img := importTestImage(t, assets, "project", "draft.png", 4, 3)
-	vd.Prompt, vd.Params["duration"] = "旧视频草稿", "10"
+	vd.Prompt = promptTokens("旧视频草稿")
+	vd.Params["duration"] = "10"
 	vd.References = append(vd.References, node.ReferenceSlot{Kind: "independent_asset", AssetID: img.ID, Role: "reference"})
 	if _, err := nodes.SaveNodeDraft(ctx, vTarget.ID, vd); err != nil {
 		t.Fatal(err)
@@ -177,7 +178,7 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	changed, _ := nodes.ChangeNodeType(ctx, vTarget.ID, "audio")
 	reset, _ := nodes.GetNodeDraft(ctx, vTarget.ID)
 	if changed.Type != "audio" || changed.Draft.ModelID != "speech-2.8-turbo" || len(changed.DraftAssets) != 0 ||
-		reset.Revision != 3 || reset.InputMode != "tts" || reset.Prompt != "" ||
+		reset.Revision != 3 || reset.InputMode != "tts" || promptText(reset.Prompt) != "" ||
 		reset.Params["voice_id"] != "male-qn-qingse" || len(reset.References) != 1 || reset.References[0].SourceNodeID != t2.ID {
 		t.Fatalf("type change reset = %#v", reset)
 	}

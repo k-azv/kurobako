@@ -283,12 +283,12 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		must(e.nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
 		mustOK(t, e.nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
 		srcRev := must(e.nodes.GetNodeDraft(e.ctx, srcTarget.ID))(t).Revision
-		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, srcRev, "prompt-project"))(t); applied.Prompt != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
+		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, srcRev, "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
 			t.Fatalf("same-project apply prompt = %#v", applied)
 		}
 
 		appliedGlobal := must(e.nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, added.Revision, "prompt-global"))(t)
-		if appliedGlobal.Prompt != "全局提示词" || len(appliedGlobal.References) != 3 ||
+		if generation.PromptTokensPlainText(appliedGlobal.Prompt) != "全局提示词" || len(appliedGlobal.References) != 3 ||
 			appliedGlobal.References[0].SourceNodeID != e.wireSource.ID ||
 			appliedGlobal.References[1].Role != "reference" || appliedGlobal.References[2].Role != "last_frame" ||
 			appliedGlobal.References[1].AssetID == "" || appliedGlobal.References[1].AssetID != appliedGlobal.References[2].AssetID {

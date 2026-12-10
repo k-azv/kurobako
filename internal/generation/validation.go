@@ -26,7 +26,7 @@ type ValidationRequest struct {
 	ModelID    string            `json:"model_id"`
 	NodeKind   string            `json:"node_kind"`
 	InputMode  string            `json:"input_mode"`
-	Prompt     string            `json:"prompt"`
+	Prompt     []PromptToken     `json:"prompt"`
 	Params     map[string]string `json:"params"`
 	Inputs     []Input           `json:"inputs"`
 	ForSubmit  bool              `json:"for_submit"`
@@ -106,6 +106,15 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 			hasText = true
 		}
 	}
+	acceptedSlots := acceptedPromptRefSlots(request.Inputs, mode)
+	for _, token := range request.Prompt {
+		if token.Type != PromptTokenTypeRef {
+			continue
+		}
+		if message := promptRefIssue(token, request.Inputs, acceptedSlots); message != "" {
+			addError("prompt_ref_invalid", "prompt", message)
+		}
+	}
 	roleRuleKeys := slices.Sorted(maps.Keys(mode.RoleRules))
 	for _, role := range roleRuleKeys {
 		rule := mode.RoleRules[role]
@@ -140,7 +149,7 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 				addError("role_required", "references", fmt.Sprintf("提交前需要至少 %d 个%s参考", rule.Min, roleLabel(role)))
 			}
 		}
-		if strings.TrimSpace(request.Prompt) == "" && !hasText {
+		if !PromptTokensHaveContent(request.Prompt, acceptedSlots) && !hasText {
 			addError("prompt_required", "prompt", "提交前需要填写提示词或提供文本参考")
 		}
 	}
@@ -209,6 +218,77 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 		}
 	}
 	return finish()
+}
+
+// acceptedPromptRefSlots 返回会被提交冻结实际发送的槽位；空来源与当前模式拒绝的输入不在其中
+func acceptedPromptRefSlots(inputs []Input, mode InputMode) map[string]bool {
+	eligible := make([]bool, len(inputs))
+	roleCounts := map[string]int{}
+	kindCounts := map[string]int{}
+	for index, input := range inputs {
+		if input.Empty {
+			continue
+		}
+		allowed, roleKnown := mode.Roles[input.Role]
+		if !roleKnown || !slices.Contains(allowed, input.Kind) {
+			continue
+		}
+		eligible[index] = true
+		roleCounts[input.Role]++
+		kindCounts[input.Kind]++
+	}
+	accepted := map[string]bool{}
+	for index, input := range inputs {
+		if !eligible[index] || input.SlotID == "" {
+			continue
+		}
+		if rule := mode.RoleRules[input.Role]; rule.Max > 0 && roleCounts[input.Role] > rule.Max {
+			continue
+		}
+		if limit, hasLimit := mode.Limits[input.Kind]; hasLimit && kindCounts[input.Kind] > limit {
+			continue
+		}
+		if promptRoleExclusive(input.Role, roleCounts, mode.RoleRules) {
+			continue
+		}
+		accepted[input.SlotID] = true
+	}
+	return accepted
+}
+
+func promptRoleExclusive(role string, roleCounts map[string]int, rules map[string]RoleRule) bool {
+	for occupied, count := range roleCounts {
+		if count == 0 || occupied == role {
+			continue
+		}
+		if slices.Contains(rules[role].ExclusiveWith, occupied) || slices.Contains(rules[occupied].ExclusiveWith, role) {
+			return true
+		}
+	}
+	return false
+}
+
+func promptRefIssue(token PromptToken, inputs []Input, acceptedSlots map[string]bool) string {
+	if token.SlotID == "" {
+		return "提示词引用缺少参考槽位，请移除后重新插入"
+	}
+	matched := false
+	for _, input := range inputs {
+		if input.SlotID != token.SlotID {
+			continue
+		}
+		matched = true
+		if input.Empty {
+			return "提示词引用的参考内容为空，请补全来源内容或移除该引用"
+		}
+	}
+	if !matched {
+		return "提示词引用的参考已被移除，请移除该引用后重新选择"
+	}
+	if !acceptedSlots[token.SlotID] {
+		return "提示词引用的参考在当前输入模式下不可用，请移除或重新选择"
+	}
+	return ""
 }
 
 func resolveWithinProvider(service *Service, provider Provider, modelID string) (ModelCapabilities, bool) {

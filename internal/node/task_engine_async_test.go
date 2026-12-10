@@ -35,7 +35,7 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 	params := generation.DefaultParams(m, "reference")
 	params["resolution"] = "2K"
 	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
-		ProviderID: p.ID, ModelID: "MiniMax-H3-Image", InputMode: "reference", Prompt: "两张参考图", Params: params,
+		ProviderID: p.ID, ModelID: "MiniMax-H3-Image", InputMode: "reference", Prompt: promptTokens("两张参考图"), Params: params,
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in1.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: in2.ID, Role: "reference"}},
 	}); err != nil {
 		t.Fatal(err)
@@ -240,7 +240,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	rec, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	wantParams := generation.DefaultParams(m, "text-to-image")
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, rec.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "两个版本", Params: wantParams}); err != nil {
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, rec.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("两个版本"), Params: wantParams}); err != nil {
 		t.Fatal(err)
 	}
 

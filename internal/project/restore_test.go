@@ -166,7 +166,7 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	prmVer := rf.importPNG(t, rf.projectID, "pv.png", 6, 4).ID
 	rf.insertVersion(t, promptN.Node.ID, "prompt-version-1", 1, prmVer, "")
 	pDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, promptN.Node.ID)
-	pDraft.Prompt = "删除后仍保留的提示词"
+	pDraft.Prompt = generation.PromptTokensFromText("删除后仍保留的提示词")
 	if _, err := rf.nodes.SaveNodeDraft(rf.ctx, promptN.Node.ID, pDraft); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	if _, err := rf.nodes.GetNode(rf.ctx, defaultN.Node.ID); err == nil {
 		t.Fatal("fully deleted media node was restored")
 	}
-	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || got.Draft.Prompt != "删除后仍保留的提示词" || len(got.DraftAssets) != 0 {
+	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || generation.PromptTokensPlainText(got.Draft.Prompt) != "删除后仍保留的提示词" || len(got.DraftAssets) != 0 {
 		t.Fatalf("restored prompt = %#v", got)
 	}
 	if got, _ := rf.nodes.GetNode(rf.ctx, paramsN.Node.ID); got.Draft.Params["restore_custom_param"] != "kept" {
@@ -222,7 +222,7 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 
 		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{src.Node.ID}, nil)
 		draft, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
-		draft.Prompt = "删除后新增编辑"
+		draft.Prompt = generation.PromptTokensFromText("删除后新增编辑")
 		if _, err := rf.nodes.SaveNodeDraft(rf.ctx, dst.Node.ID, draft); err != nil {
 			t.Fatal(err)
 		}
@@ -232,7 +232,7 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 			t.Fatalf("restore = %#v, err=%v", res, err)
 		}
 		merged, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
-		if merged.Prompt != "删除后新增编辑" || len(merged.References) != 2 ||
+		if generation.PromptTokensPlainText(merged.Prompt) != "删除后新增编辑" || len(merged.References) != 2 ||
 			merged.References[0].Kind != "node_reference" || merged.References[0].SourceNodeID != src.Node.ID ||
 			merged.References[1].Kind != "independent_asset" || merged.References[1].AssetID != ind {
 			t.Fatalf("merged draft = %#v", merged)

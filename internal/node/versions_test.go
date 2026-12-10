@@ -62,7 +62,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.Prompt = "保持这份草稿"
+		draft.Prompt = promptTokens("保持这份草稿")
 		if _, err := nodes.SaveNodeDraft(ctx, c.ID, draft); err != nil {
 			t.Fatal(err)
 		}
@@ -149,7 +149,7 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
-		ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "版本历史",
+		ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("版本历史"),
 		Params: generation.DefaultParams(model, "text-to-image"),
 	}); err != nil {
 		t.Fatal(err)
@@ -237,7 +237,8 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.ProviderID, draft.ModelID, draft.InputMode, draft.Prompt = pid, "MiniMax-H3-Image", "reference", "当前草稿提示词"
+		draft.ProviderID, draft.ModelID, draft.InputMode = pid, "MiniMax-H3-Image", "reference"
+		draft.Prompt = promptTokens("当前草稿提示词")
 		draft.Params = generation.DefaultParams(model, "reference")
 		draft.ParamStash = map[string]map[string]string{node.ParamStashKey(pid, "old-model"): {"resolution": "1K"}}
 		draft.References = []node.ReferenceSlot{
@@ -282,7 +283,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		if err != nil || applied.SkippedRemovedCount != 2 || applied.SkippedUnwiredTextCount != 1 ||
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
-			applied.Draft.Revision != before.Revision+1 || applied.Draft.Prompt != "历史提示词" ||
+			applied.Draft.Revision != before.Revision+1 || promptText(applied.Draft.Prompt) != "历史提示词" ||
 			!reflect.DeepEqual(applied.Draft.ParamStash, before.ParamStash) || len(applied.Draft.References) != 3 ||
 			applied.Draft.References[0].SourceNodeID != imgSrc.ID ||
 			applied.Draft.References[1].SourceNodeID != txtSrc.ID ||
@@ -484,7 +485,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		d.Prompt = "保留自定义提示词"
+		d.Prompt = promptTokens("保留自定义提示词")
 		if _, err := nodes.SaveNodeDraft(ctx, custom.ID, d); err != nil {
 			t.Fatal(err)
 		}
@@ -515,7 +516,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		}
 		rest, err := nodes.GetNode(ctx, custom.ID)
 		if err != nil || len(res.RestoredNodeIDs) != 2 || res.SkippedAssetCount != 2 ||
-			rest.CurrentAssetID != "" || rest.Draft.Prompt != "保留自定义提示词" {
+			rest.CurrentAssetID != "" || promptText(rest.Draft.Prompt) != "保留自定义提示词" {
 			t.Fatalf("restore custom res=%#v rest=%#v err=%v", res, rest, err)
 		}
 		if _, err := nodes.GetNode(ctx, empty.ID); err != nil {
@@ -618,7 +619,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.ProviderID, draft.ModelID, draft.InputMode, draft.Prompt = pid, "image-01", "reference", "当前提示词"
+		draft.ProviderID, draft.ModelID, draft.InputMode = pid, "image-01", "reference"
+		draft.Prompt = promptTokens("当前提示词")
 		draft.References = []node.ReferenceSlot{
 			{Kind: "node_reference", SourceNodeID: src2.ID, Role: "reference"},
 			{Kind: "node_reference", SourceNodeID: src1.ID, Role: "reference"},
@@ -677,7 +679,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		// 原子性：版本指针、当前素材与草稿提示词均未被写入
 		gotNode, _ := nodes.GetNode(ctx, target.ID)
 		gotDraft, _ := nodes.GetNodeDraft(ctx, target.ID)
-		if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != v2Out.ID || gotDraft.Prompt != "当前提示词" {
+		if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != v2Out.ID || promptText(gotDraft.Prompt) != "当前提示词" {
 			t.Fatalf("atomic reject violated: node=%#v draft=%#v", gotNode, gotDraft)
 		}
 
@@ -710,7 +712,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		if _, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, `[{"source_node_id":"missing","asset_id":""}]`); !errors.Is(err, node.ErrDraftRevisionConflict) {
 			t.Fatalf("non-empty wire sig on empty node err = %v, want ErrDraftRevisionConflict", err)
 		}
-		if res, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, "[]"); err != nil || !res.AppliedConfig || res.ApplyResult.Draft.Prompt != "无连线版本" {
+		if res, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, "[]"); err != nil || !res.AppliedConfig || promptText(res.ApplyResult.Draft.Prompt) != "无连线版本" {
 			t.Fatalf("empty wire sig [] failed = %#v, err=%v", res, err)
 		}
 	})
@@ -749,13 +751,13 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
 			t.Fatalf("changed selected version err = %v, want ErrSelectedVersionChanged", err)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || d.Prompt != "" {
+		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" {
 			t.Fatalf("ApplyVersionConfigToDraft mutated draft after ErrSelectedVersionChanged: %#v", d)
 		}
 
 		// 匹配当前选用版本 ver-2 -> 正常写入
 		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-2")
-		if err != nil || applied.Draft.Prompt != "版本一配置" || applied.Draft.Revision != 1 {
+		if err != nil || promptText(applied.Draft.Prompt) != "版本一配置" || applied.Draft.Revision != 1 {
 			t.Fatalf("matching expected selected version failed = %#v, err=%v", applied, err)
 		}
 	})

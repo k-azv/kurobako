@@ -60,6 +60,8 @@
 
 `ValidateDraft` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateDraft`，提交前预校验经由 `Nodes.ValidateNodeDraft` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
 
+`ValidationRequest.Prompt` 是服务商无关的 `[]PromptToken`（文本 token 或绑定参考槽位 `id` 的引用 token）。引用 token 只有在 `Inputs` 中存在同一 `slot_id`、该输入非空且会被当前输入模式实际接受（角色与类型兼容、未超角色上限、无互斥冲突、未超类型上限）时才有效；否则返回 `prompt_ref_invalid`（`field: "prompt"`）。非空白文本 token、有效引用与非空文本输入均满足提示词非空条件；失效引用不阻断配置保存与重载，但会阻断提交
+
 草稿校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件。面向用户的校验文案使用中文角色与素材类型标签，未知枚举回退为通用描述，不拼接后端参数 key 或原始取值；多个未知参数只产生一条提示
 
 模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略草稿残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查

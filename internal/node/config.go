@@ -427,7 +427,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 				break
 			}
 		}
-		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, Empty: empty})
+		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, SlotID: slot.ID, Empty: empty})
 	}
 	if err := service.populateDraftDiagnostics(ctx, record.Type, &draft, inputs); err != nil {
 		return draft, err

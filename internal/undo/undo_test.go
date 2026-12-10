@@ -64,6 +64,15 @@ func newUndoFixture(t *testing.T) *undoFixture {
 
 func strPtr(v string) *string { return &v }
 
+func promptTokensPtr(text string) *[]generation.PromptToken {
+	tokens := generation.PromptTokensFromText(text)
+	return &tokens
+}
+
+func promptText(tokens []generation.PromptToken) string {
+	return generation.PromptTokensPlainText(tokens)
+}
+
 func (f *undoFixture) createProject(t *testing.T, name string) project.Project {
 	t.Helper()
 	rec, err := f.projects.CreateProject(f.ctx, name)
@@ -274,7 +283,7 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("text"),
-		Prompt:     strPtr("初版提示词"),
+		Prompt:     promptTokensPtr("初版提示词"),
 		Params:     map[string]string{"aspect_ratio": "1:1"},
 	}); err != nil {
 		t.Fatal(err)
@@ -290,7 +299,7 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	generatedAsset := f.importPNG(t, proj.ID, "gen-v1.png", 99)
 	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-1", "task-1", 1, generatedAsset, provider.ID, "image-01", "text", "后台生成提示词")
 	if _, err := f.nodes.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
-		Prompt: strPtr("CLI 并发修改提示词"),
+		Prompt: promptTokensPtr("CLI 并发修改提示词"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +323,7 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	if gotDraft.Params["aspect_ratio"] != "1:1" {
 		t.Fatalf("aspect_ratio = %q, want 1:1", gotDraft.Params["aspect_ratio"])
 	}
-	if gotDraft.Prompt != "CLI 并发修改提示词" {
+	if promptText(gotDraft.Prompt) != "CLI 并发修改提示词" {
 		t.Fatalf("unrelated prompt clobbered: %q", gotDraft.Prompt)
 	}
 }
@@ -338,7 +347,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-1", "task-1", 1, asset1, provider.ID, "image-01", "text", "版本一提示词")
 	f.seedVersion(t, proj.ID, cn.Node.ID, "ver-2", "task-2", 2, asset2, provider.ID, "image-01", "text", "版本二提示词")
 	if _, err := f.nodes.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
-		ProviderID: strPtr(provider.ID), ModelID: strPtr("image-01"), InputMode: strPtr("text"), Prompt: strPtr("当前草稿提示词"),
+		ProviderID: strPtr(provider.ID), ModelID: strPtr("image-01"), InputMode: strPtr("text"), Prompt: promptTokensPtr("当前草稿提示词"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -352,7 +361,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if err != nil || !switched.AppliedConfig || switched.Node.SelectedVersionID != "ver-1" {
 		t.Fatalf("switched = %#v, err=%v", switched, err)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "版本一提示词" {
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "版本一提示词" {
 		t.Fatalf("linked draft prompt = %q", draft.Prompt)
 	}
 
@@ -368,7 +377,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != asset2.ID || gotNode.VersionCount != 2 {
 		t.Fatalf("node after undo version switch = %#v", gotNode)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "当前草稿提示词" {
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "当前草稿提示词" {
 		t.Fatalf("draft prompt after undo = %q, want 当前草稿提示词", draft.Prompt)
 	}
 
@@ -381,7 +390,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
-		Prompt: strPtr("耦合切换后的本地编辑"),
+		Prompt: promptTokensPtr("耦合切换后的本地编辑"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -394,7 +403,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if gotNode, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); gotNode.SelectedVersionID != "ver-2" {
 		t.Fatalf("selected version after degraded undo = %q, want ver-2", gotNode.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "耦合切换后的本地编辑" {
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "耦合切换后的本地编辑" {
 		t.Fatalf("degraded undo clobbered later prompt edit: %q", draft.Prompt)
 	}
 }

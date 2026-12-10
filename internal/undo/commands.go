@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/project"
 )
@@ -723,9 +724,9 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeDraft) (nod
 		patch.InputMode = &value
 		changed = true
 	}
-	if before.Prompt != after.Prompt {
-		prevValue := before.Prompt
-		afterValue := after.Prompt
+	if !generation.PromptTokensEqual(before.Prompt, after.Prompt) {
+		prevValue := generation.ClonePromptTokens(before.Prompt)
+		afterValue := generation.ClonePromptTokens(after.Prompt)
 		patch.Prompt = &prevValue
 		patch.ExpectedPrompt = &afterValue
 		changed = true

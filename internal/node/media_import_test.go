@@ -413,7 +413,7 @@ func TestPrepareNodeFromSavedPromptStatementsDeduplicatesAttachments(t *testing.
 	if created.Type != "image" || created.Name != "图片 1" || !created.NameIsAuto || created.ProjectID != "target-project" {
 		t.Fatalf("created = %#v", created)
 	}
-	if created.Draft == nil || created.Draft.Revision != 1 || created.Draft.Prompt != "复用提示词" ||
+	if created.Draft == nil || created.Draft.Revision != 1 || promptText(created.Draft.Prompt) != "复用提示词" ||
 		created.Draft.Params["seed"] != "7" || len(created.Draft.References) != 2 ||
 		created.Draft.References[0].Role != "first_frame" || created.Draft.References[1].Role != "last_frame" ||
 		created.Draft.References[0].AssetID != created.Draft.References[1].AssetID ||

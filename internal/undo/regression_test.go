@@ -203,7 +203,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("reference"),
-		Prompt:     strPtr("初始"),
+		Prompt:     promptTokensPtr("初始"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -248,7 +248,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		t.Fatalf("apply version config = %#v, err=%v", applied, err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, target.Node.ID, node.NodeConfigPatch{
-		Prompt: strPtr("后续手动编辑 C"),
+		Prompt: promptTokensPtr("后续手动编辑 C"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterPromptGuard.Prompt != "后续手动编辑 C" {
+	if promptText(afterPromptGuard.Prompt) != "后续手动编辑 C" {
 		t.Fatalf("manual prompt C overwritten by apply undo: %q", afterPromptGuard.Prompt)
 	}
 	if afterPromptGuard.InputMode != "reference" {
@@ -368,7 +368,7 @@ func TestUndoRemoveReferenceRecalculatesDedicatedImageRoles(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("MiniMax-H3"),
 		InputMode:  strPtr("first-last-frame"),
-		Prompt:     strPtr("首尾帧"),
+		Prompt:     promptTokensPtr("首尾帧"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -431,7 +431,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("reference"),
-		Prompt:     strPtr("初始草稿"),
+		Prompt:     promptTokensPtr("初始草稿"),
 		Params:     map[string]string{"aspect_ratio": "1:1"},
 	})
 	if err != nil {
@@ -480,7 +480,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-2" {
 		t.Fatalf("after undo sw2 version = %q, want ver-2", got.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "提示词二" {
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "提示词二" {
 		t.Fatalf("after undo sw2 prompt = %q, want 提示词二", draft.Prompt)
 	}
 
@@ -491,7 +491,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-3" {
 		t.Fatalf("after undo sw1 version = %q, want ver-3", got.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); draft.Prompt != "初始草稿" || len(draft.References) != 1 || draft.References[0].AssetID != oldIndep.ID {
+	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "初始草稿" || len(draft.References) != 1 || draft.References[0].AssetID != oldIndep.ID {
 		t.Fatalf("after undo sw1 draft = %#v", draft)
 	}
 

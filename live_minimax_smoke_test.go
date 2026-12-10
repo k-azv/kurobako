@@ -186,7 +186,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	now := time.Now().UnixMilli()
 	mustExec(t, seedStore, sqlite.Statement{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,progress,error_message,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'',?,?,0)`,
-		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredDraft.InputMode, expiredDraft.Prompt, string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
+		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredDraft.InputMode, generation.PromptTokensPlainText(expiredDraft.Prompt), string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
 	})
 	_ = seedStore.Close()
 
@@ -195,7 +195,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	mustOK(t, generation.EnsureNodeWritable(ctx, s.store, expiredNode.Node.ID))
 	report := liveMiniMaxSmokeReport{
 		ExpiredStatus: expiredTask.Status, ExpiredErr: expiredTask.ErrorMessage,
-		ExpiredPrompt: must(s.nodes.GetNodeDraft(ctx, expiredNode.Node.ID))(t).Prompt,
+		ExpiredPrompt: generation.PromptTokensPlainText(must(s.nodes.GetNodeDraft(ctx, expiredNode.Node.ID))(t).Prompt),
 	}
 
 	voices := must(s.catalog.ListOptions(ctx, mediaProv.ID, "voice_id", true))(t)

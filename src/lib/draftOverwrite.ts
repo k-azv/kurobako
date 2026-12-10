@@ -1,5 +1,6 @@
 import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
+import { promptTokensDisplayText } from "@/lib/promptTokens";
 
 export const APPLY_FEEDBACK_SHORT_TTL_MS = 3200;
 
@@ -145,7 +146,7 @@ export function isDraftNonEmpty(
   draft: NodeDraft,
   defaults: DraftSelectionDefaults | null,
 ): boolean {
-  if (draft.prompt.trim() !== "") return true;
+  if (promptTokensDisplayText(draft.prompt).trim() !== "") return true;
   if (draft.references.some((slot) => slot.kind === "independent_asset")) return true;
   if (
     defaults &&
@@ -240,9 +241,9 @@ function buildPreview(
       beforeModel.providerID !== afterModel.providerID ||
       beforeModel.modelID !== afterModel.modelID ||
       beforeModel.inputMode !== afterModel.inputMode,
-    promptBefore: draft.prompt,
+    promptBefore: promptTokensDisplayText(draft.prompt),
     promptAfter: source.prompt,
-    promptChanged: draft.prompt !== source.prompt,
+    promptChanged: promptTokensDisplayText(draft.prompt) !== source.prompt,
     changedParameterKeys: changedParamKeys(draft.params, source.params),
     preservedWireCount: references.preservedWireCount,
     replaced: references.replaced,

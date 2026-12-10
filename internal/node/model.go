@@ -90,7 +90,7 @@ type NodeDraft struct {
 	OrderedImageMode   bool                         `json:"ordered_image_mode,omitempty"`
 	ReferenceAdmission *DraftReferenceAdmission     `json:"reference_admission,omitempty"`
 	InputMode          string                       `json:"input_mode"`
-	Prompt             string                       `json:"prompt"`
+	Prompt             []generation.PromptToken     `json:"prompt"`
 	Params             map[string]string            `json:"params"`
 	ParamStash         map[string]map[string]string `json:"param_stash"`
 	References         []ReferenceSlot              `json:"references"`
@@ -133,7 +133,7 @@ type nodeConfig struct {
 	ProviderID string                       `json:"provider_id"`
 	ModelID    string                       `json:"model_id"`
 	InputMode  string                       `json:"input_mode"`
-	Prompt     string                       `json:"prompt"`
+	Prompt     []generation.PromptToken     `json:"prompt"`
 	Params     map[string]string            `json:"params"`
 	ParamStash map[string]map[string]string `json:"param_stash"`
 	References []ReferenceSlot              `json:"references"`

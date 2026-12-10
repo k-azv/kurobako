@@ -34,7 +34,8 @@ func saveValVideoDraft(t *testing.T, nodes *node.Service, catalog *generation.Se
 		t.Fatal(err)
 	}
 	d, _ := nodes.GetNodeDraft(ctx, nodeID)
-	d.ProviderID, d.ModelID, d.InputMode, d.Prompt, d.Params = pid, "MiniMax-H3", mode, prompt, generation.DefaultParams(model, mode)
+	d.ProviderID, d.ModelID, d.InputMode, d.Params = pid, "MiniMax-H3", mode, generation.DefaultParams(model, mode)
+	d.Prompt = promptTokens(prompt)
 	saved, err := nodes.SaveNodeDraft(ctx, nodeID, d)
 	if err != nil {
 		t.Fatal(err)
@@ -181,7 +182,7 @@ func TestValidateNodeDraftAndSubmitInputRules(t *testing.T) {
 		lastFrame := f.importImage(t, "effective-last-frame.png")
 		model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
 		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, node.NodeDraft{
-			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "first-last-frame", Prompt: "保留有效尾帧",
+			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "first-last-frame", Prompt: promptTokens("保留有效尾帧"),
 			Params: generation.DefaultParams(model, "first-last-frame"),
 			References: []node.ReferenceSlot{
 				{Kind: "node_reference", SourceNodeID: src.ID, Role: "first_frame"},
@@ -278,7 +279,7 @@ func TestValidateNodeDraftReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		ref, _ := f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "正文")
 		model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, node.NodeDraft{
-			ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: "读取真实素材",
+			ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: promptTokens("读取真实素材"),
 			Params:     generation.DefaultParams(model, "reference"),
 			References: []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: src.ID, Role: "reference"}},
 		})
@@ -343,7 +344,7 @@ func TestValidateNodeDraftReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		params := generation.DefaultParams(model, "text-to-video")
 		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
 		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, node.NodeDraft{
-			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: "镜头缓慢推进", Params: params,
+			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头缓慢推进"), Params: params,
 		})
 		res, _ := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: saved})
 		if !res.Valid || len(res.Warnings) == 0 {

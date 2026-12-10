@@ -19,7 +19,6 @@ import type {
   AssetMetadata,
   InputMode,
   ModelCapabilities,
-  NodeDraft,
   Parameter,
   SavedPrompt,
 } from "@/mygo";
@@ -30,6 +29,7 @@ import {
   makeInputMode,
   makeVersion,
   nodeReferenceSlot as nr,
+  type NodeDraftOverrides,
 } from "./helpers/factories";
 
 const mode = (id: string, parameter_overrides: InputMode["parameter_overrides"] = {}): InputMode =>
@@ -82,7 +82,7 @@ const currentModel = model(
   [mode("first-last-frame"), mode("reference")],
   [param("duration", "10")],
 );
-const owDraft = (overrides: Partial<NodeDraft> = {}) =>
+const owDraft = (overrides: NodeDraftOverrides = {}) =>
   makeDraft({
     revision: 7,
     provider_id: defaultModel.provider_id,
@@ -122,7 +122,7 @@ describe("draft overwrite detection & previews", () => {
     params: { duration: "10" },
   };
 
-  const nonEmptyCases: Array<[string, Partial<NodeDraft>, boolean]> = [
+  const nonEmptyCases: Array<[string, NodeDraftOverrides, boolean]> = [
     ["pristine default", {}, false],
     ["prompt", { prompt: " 镜头推进 " }, true],
     ["parameters", { params: { duration: "10" } }, true],

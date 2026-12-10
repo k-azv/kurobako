@@ -68,7 +68,7 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode, draft.Prompt = "omni-reference", "身份稳定性"
+	draft.InputMode, draft.Prompt = "omni-reference", promptTokens("身份稳定性")
 	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode, draft.Prompt = "omni-reference", "同一素材两次"
+	draft.InputMode, draft.Prompt = "omni-reference", promptTokens("同一素材两次")
 	draft, err = f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
 	if err != nil {
 		t.Fatal(err)
@@ -166,8 +166,8 @@ func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 	ids := requireDistinctSlotIDs(t, saved.References, 2)
 
 	// 后续仅调整提示词也必须保留既有身份
-	prompt := "只改提示词"
-	reloaded, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{Prompt: &prompt})
+	prompt := promptTokensPtr("只改提示词")
+	reloaded, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{Prompt: prompt})
 	if err != nil {
 		t.Fatal(err)
 	}

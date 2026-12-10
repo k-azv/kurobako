@@ -1,0 +1,307 @@
+package node_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/testkit"
+)
+
+func saveStructuredDraft(t *testing.T, f *draftPlanFixture, providerID, nodeID, mode string, prompt []generation.PromptToken) node.NodeDraft {
+	t.Helper()
+	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, "image-01", generation.NodeKindImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.ProviderID, draft.ModelID, draft.InputMode = providerID, "image-01", mode
+	draft.Prompt = prompt
+	draft.Params = generation.DefaultParams(model, mode)
+	saved, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return saved
+}
+
+func findPromptRefSlot(t *testing.T, draft node.NodeDraft) string {
+	t.Helper()
+	if len(draft.References) != 1 || draft.References[0].ID == "" {
+		t.Fatalf("expected one identified reference slot, got %#v", draft.References)
+	}
+	return draft.References[0].ID
+}
+
+func TestNodeConfigStructuredPromptPersistenceAndConditionalReplacement(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "结构化提示词账号")
+	target := f.createNode(t, "image")
+	image := f.importImage(t, "structured.png")
+	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+		t.Fatal(err)
+	}
+	base, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slotID := findPromptRefSlot(t, base)
+
+	first := []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "镜头 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
+	}
+	saved := saveStructuredDraft(t, f, provider.ID, target.ID, "reference", first)
+	if !generation.PromptTokensEqual(saved.Prompt, first) {
+		t.Fatalf("saved prompt = %#v", saved.Prompt)
+	}
+	reloaded, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil || !generation.PromptTokensEqual(reloaded.Prompt, first) {
+		t.Fatalf("reloaded prompt = %#v, err=%v", reloaded.Prompt, err)
+	}
+
+	stale := reloaded
+	stale.Revision = reloaded.Revision - 1
+	stale.ExpectedRevision = stale.Revision
+	stale.Prompt = generation.PromptTokensFromText("过期覆盖")
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, stale); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		t.Fatalf("stale save err = %v", err)
+	}
+
+	second := generation.PromptTokensFromText("第二次")
+	updated, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || !generation.PromptTokensEqual(updated.Prompt, first) {
+		t.Fatalf("update with empty patch = %#v, err=%v", updated.Prompt, err)
+	}
+
+	expectedFirst := generation.ClonePromptTokens(first)
+	patch := node.NodeConfigPatch{Prompt: &second, ExpectedPrompt: &expectedFirst}
+	replaced, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, patch)
+	if err != nil || !generation.PromptTokensEqual(replaced.Prompt, second) {
+		t.Fatalf("conditional replace = %#v, err=%v", replaced.Prompt, err)
+	}
+
+	third := generation.PromptTokensFromText("迟到的条件替换")
+	stalePatch := node.NodeConfigPatch{Prompt: &third, ExpectedPrompt: &expectedFirst}
+	kept, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, stalePatch)
+	if err != nil || !generation.PromptTokensEqual(kept.Prompt, second) {
+		t.Fatalf("stale conditional replace must keep current prompt: %#v, err=%v", kept.Prompt, err)
+	}
+
+	restored, applied, err := f.nodes.RestoreNodeConfigFieldsChecked(f.ctx, target.ID, node.NodeConfigPatch{
+		Prompt: &third, ExpectedPrompt: &expectedFirst,
+	})
+	if err != nil || applied || !generation.PromptTokensEqual(restored.Prompt, second) {
+		t.Fatalf("checked restore = applied=%v prompt=%#v err=%v", applied, restored.Prompt, err)
+	}
+}
+
+func TestPromptRefValidationBlocksSubmitButAllowsSave(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "提示词引用校验账号")
+	target := f.createNode(t, "image")
+	image := f.importImage(t, "prompt-ref.png")
+	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+		t.Fatal(err)
+	}
+	base, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	slotID := findPromptRefSlot(t, base)
+	prompt := []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
+	draft := saveStructuredDraft(t, f, provider.ID, target.ID, "reference", prompt)
+
+	valid, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || !valid.Valid {
+		t.Fatalf("valid prompt config = %#v, err=%v", valid, err)
+	}
+	draftResult, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: draft})
+	if err != nil || !draftResult.Valid {
+		t.Fatalf("valid prompt draft = %#v, err=%v", draftResult, err)
+	}
+
+	// 移除槽位后引用失效，但保存仍可继续
+	remaining := []node.ReferenceSlot{}
+	revision := draft.Revision
+	removed, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
+		ExpectedRevision: &revision, References: &remaining,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !generation.PromptTokensEqual(removed.Prompt, prompt) {
+		t.Fatalf("slot removal dropped prompt refs: %#v", removed.Prompt)
+	}
+	invalid, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || invalid.Valid || !hasValidationCode(invalid, "prompt_ref_invalid") {
+		t.Fatalf("removed slot validation = %#v, err=%v", invalid, err)
+	}
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, removed); err != nil {
+		t.Fatalf("invalid refs must stay saveable: %v", err)
+	}
+}
+
+func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
+	t.Parallel()
+	t.Run("empty source", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftPlanFixture(t)
+		provider := createValProvider(t, f.catalog, "空源引用账号")
+		target := f.createNode(t, "image")
+		source := f.createNode(t, "image")
+		if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		slotID := findPromptRefSlot(t, base)
+		saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+			{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "空源"},
+		})
+		result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
+			t.Fatalf("empty source validation = %#v, err=%v", result, err)
+		}
+		for _, issue := range result.Errors {
+			if issue.Code == "prompt_ref_invalid" && !strings.Contains(issue.Message, "内容为空") {
+				t.Fatalf("empty source message = %q", issue.Message)
+			}
+		}
+		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil || !strings.Contains(err.Error(), "提示词引用的参考内容为空") {
+			t.Fatalf("empty source submit err = %v", err)
+		}
+	})
+	t.Run("mode switch", func(t *testing.T) {
+		t.Parallel()
+		f := newDraftPlanFixture(t)
+		provider := createValProvider(t, f.catalog, "切模式引用账号")
+		target := f.createNode(t, "image")
+		image := f.importImage(t, "mode-switch.png")
+		if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+			t.Fatal(err)
+		}
+		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		slotID := findPromptRefSlot(t, base)
+		saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+			{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
+		})
+		switched, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{InputMode: strPtrValue("text-to-image")})
+		if err != nil {
+			t.Fatalf("mode switch must stay saveable: %v", err)
+		}
+		if switched.InputMode != "text-to-image" {
+			t.Fatalf("input mode = %q", switched.InputMode)
+		}
+		result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
+			t.Fatalf("mode switch validation = %#v, err=%v", result, err)
+		}
+	})
+}
+
+func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "撤销复活账号")
+	target := f.createNode(t, "image")
+	source := f.createNode(t, "image")
+	image := f.importImage(t, "revived.png")
+	if _, err := f.nodes.SetNodeContent(f.ctx, source.ID, image.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	slotID := findPromptRefSlot(t, base)
+	saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "来源"},
+	})
+
+	_, snapshot, removed, err := f.nodes.RemoveNodeReferenceCaptured(f.ctx, source.ID, target.ID)
+	if err != nil || !removed || snapshot.SlotID != slotID {
+		t.Fatalf("remove snapshot = %#v removed=%v err=%v", snapshot, removed, err)
+	}
+	result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
+		t.Fatalf("after removal validation = %#v, err=%v", result, err)
+	}
+	if err := f.nodes.RestoreNodeReference(f.ctx, snapshot); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil || len(restored.References) != 1 || restored.References[0].ID != slotID {
+		t.Fatalf("restored slot = %#v, err=%v", restored.References, err)
+	}
+	if len(restored.Prompt) != 1 || restored.Prompt[0].SlotID != slotID {
+		t.Fatalf("prompt ref changed across undo: %#v", restored.Prompt)
+	}
+	result, err = f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || !result.Valid {
+		t.Fatalf("restored reference validation = %#v, err=%v", result, err)
+	}
+}
+
+func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
+	t.Parallel()
+	f := newTaskEngineFixture(t)
+	f.driver.output = testkit.PNG(6, 4)
+	release := gateReleaser(t, f.driver.release)
+	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
+		Name: "结构化引用提交", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	image := importTestImage(t, f.assets, "project", "submit-ref.png", 5, 4)
+	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+		t.Fatal(err)
+	}
+	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	slotID := findPromptRefSlot(t, base)
+	prompt := []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
+	saveStructuredDraft(t, &draftPlanFixture{ctx: f.ctx, nodes: f.nodes, catalog: f.catalog}, provider.ID, target.ID, "reference", prompt)
+
+	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != generation.TaskStatusLocalQueued {
+		t.Fatalf("task status = %s", task.Status)
+	}
+	// 任务未终结期间配置写入被拒绝，冻结输入不随后续编辑变化
+	if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
+		Prompt: &[]generation.PromptToken{{Type: generation.PromptTokenTypeText, Text: "并发写入"}},
+	}); !errors.Is(err, generation.ErrNodeLocked) {
+		t.Fatalf("concurrent config write err = %v", err)
+	}
+	release()
+	finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+		return s.Status == generation.TaskStatusSucceeded
+	})
+	if finished.OutputAssetID == "" {
+		t.Fatalf("task = %#v", finished)
+	}
+}
+
+func hasValidationCode(result generation.ValidationResult, code string) bool {
+	for _, issue := range result.Errors {
+		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func strPtrValue(value string) *string { return &value }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -156,7 +157,7 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
-		config.Prompt = recipe.Prompt
+		config.Prompt = generation.PromptTokensFromText(recipe.Prompt)
 		config.Params = cloneStringMap(params)
 		config.References = sanitizeReferenceSlots(plan.references)
 		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
@@ -227,7 +228,7 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
-		config.Prompt = recipe.Prompt
+		config.Prompt = generation.PromptTokensFromText(recipe.Prompt)
 		config.Params = cloneStringMap(params)
 		config.References = plan.references
 		preparedDraft, err := service.completeDraftViewWithAssets(ctx, created, config, 1, true, plan.pendingAssets)

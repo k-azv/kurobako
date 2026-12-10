@@ -10,6 +10,7 @@ export interface UseEntityWriterOptions<Value> {
   write: (entityID: string, value: Value) => Promise<Value | void>;
   debounceMs?: number;
   formatError?: (error: unknown) => string;
+  isEqual?: (left: Value, right: Value) => boolean;
   registerExitFlush?: (flush: () => Promise<void>) => (() => void) | void;
 }
 
@@ -306,12 +307,18 @@ export function useEntityWriter<Value>({
   write,
   debounceMs = DEFAULT_DEBOUNCE_MS,
   formatError = formatApiError,
+  isEqual,
   registerExitFlush,
 }: UseEntityWriterOptions<Value>): EntityWriterResult<Value> {
   const [, setRenderTick] = useState(0);
   const mountedRef = useRef(true);
-  const optionsRef = useRef({ write, formatError, debounceMs });
-  optionsRef.current = { write, formatError, debounceMs };
+  const optionsRef = useRef({ write, formatError, debounceMs, isEqual });
+  optionsRef.current = { write, formatError, debounceMs, isEqual };
+  const valuesEqual = useCallback(
+    (left: Value, right: Value): boolean =>
+      optionsRef.current.isEqual ? optionsRef.current.isEqual(left, right) : Object.is(left, right),
+    [],
+  );
 
   const sessionRef = useRef<WriterSession<Value> | null>(null);
   if (sessionRef.current === null) {
@@ -322,7 +329,7 @@ export function useEntityWriter<Value>({
   if (sessionRef.current.entityID === entityID) {
     sessionRef.current.write = write;
     sessionRef.current.formatError = formatError;
-    if (!Object.is(sessionRef.current.latestServerValue, serverValue)) {
+    if (!valuesEqual(sessionRef.current.latestServerValue, serverValue)) {
       sessionRef.current.latestServerValue = serverValue;
       sessionRef.current.serverValueVersion += 1;
       sessionRef.current.hasPendingServerSync = true;
@@ -392,7 +399,7 @@ export function useEntityWriter<Value>({
           session.editVersion === session.confirmedVersion &&
           session.hasPendingServerSync &&
           session.serverValueVersion > serverVersionAtSubmit &&
-          !Object.is(session.value, session.latestServerValue)
+          !valuesEqual(session.value, session.latestServerValue)
         ) {
           session.value = session.latestServerValue;
           session.hasPendingServerSync = false;
@@ -525,14 +532,14 @@ export function useEntityWriter<Value>({
       session.entityID !== entityID ||
       session.editVersion !== session.confirmedVersion ||
       session.inFlightCount > 0 ||
-      Object.is(session.value, serverValue)
+      valuesEqual(session.value, serverValue)
     ) {
       return;
     }
     session.value = serverValue;
     session.hasPendingServerSync = false;
     notify();
-  }, [entityID, notify, serverValue]);
+  }, [entityID, notify, serverValue, valuesEqual]);
 
   useEffect(() => {
     const token = Symbol("entity-exit-flusher");

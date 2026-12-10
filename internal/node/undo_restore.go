@@ -169,7 +169,7 @@ func configMatchesAppliedVersionDraft(current nodeConfig, expectedAfter NodeDraf
 	return current.ProviderID == expectedAfter.ProviderID &&
 		current.ModelID == expectedAfter.ModelID &&
 		current.InputMode == expectedAfter.InputMode &&
-		current.Prompt == expectedAfter.Prompt &&
+		generation.PromptTokensEqual(current.Prompt, expectedAfter.Prompt) &&
 		maps.Equal(current.Params, expectedAfter.Params) &&
 		slices.Equal(
 			independentReferenceSlots(sanitizeReferenceSlots(current.References)),

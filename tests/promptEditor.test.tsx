@@ -7,7 +7,12 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { NodeConfigPatch, NodeDraft } from "@/mygo";
+import type { NodeConfigPatch, NodeDraft, PromptToken } from "@/mygo";
+import {
+  promptTokensDisplayText,
+  promptTokensFromText,
+  promptTokensPlainText,
+} from "@/lib/promptTokens";
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { makeDraft, makeNode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
@@ -78,7 +83,7 @@ function installMygo(call: (method: string, ...args: unknown[]) => Promise<unkno
   });
 }
 
-async function mountPrompt(initial: { value: string; resetKey: string }) {
+async function mountPrompt(initial: { value: string | PromptToken[]; resetKey: string }) {
   const capture = captureViews();
   const ref = createRef<PromptEditorHandle>();
   const changes: string[] = [];
@@ -88,10 +93,10 @@ async function mountPrompt(initial: { value: string; resetKey: string }) {
       ref={ref}
       nodeID="node"
       resetKey={next.resetKey}
-      value={next.value}
+      value={typeof next.value === "string" ? promptTokensFromText(next.value) : next.value}
       readOnly={false}
       disabled={false}
-      onChange={(text) => changes.push(text)}
+      onChange={(tokens) => changes.push(promptTokensDisplayText(tokens))}
     />
   );
   const vh = await render(elem(props));
@@ -274,7 +279,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
       if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
-        savedPrompts.push(patch.prompt ?? "");
+        savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
         draft = { ...draft, revision: draft.revision + 1, prompt: patch.prompt ?? draft.prompt };
         return structuredClone(draft);
       }
@@ -350,7 +355,9 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     });
     await act(async () => flushAllEntityWriters());
     await waitFor(() => view.state.doc.textContent === "节点B", "node-b loaded");
-    expect(saves).toEqual([{ nodeID: "node-a", patch: { prompt: "节点A拼音" } }]);
+    expect(
+      saves.map(({ nodeID, patch }) => [nodeID, promptTokensPlainText(patch.prompt ?? [])]),
+    ).toEqual([["node-a", "节点A拼音"]]);
   });
 
   test("configuration flushes dirty prompt edits before validation and generation submission", async () => {
@@ -373,11 +380,11 @@ describe("PromptEditor and NodeConfiguration integration", () => {
           expected_revision: draft.revision + 1,
           prompt: patch.prompt ?? draft.prompt,
         };
-        calls.push(`saved:${draft.revision}:${draft.prompt}`);
+        calls.push(`saved:${draft.revision}:${promptTokensPlainText(draft.prompt)}`);
         return structuredClone(draft);
       }
       if (method === "Nodes.ValidateNodeConfig") {
-        calls.push(`validate:${draft.prompt}`);
+        calls.push(`validate:${promptTokensPlainText(draft.prompt)}`);
         return { valid: true, errors: [], warnings: [] };
       }
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), submitted.resolve(), {});
@@ -414,7 +421,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
       <PromptEditor
         nodeID="node-disabled"
         resetKey="k1"
-        value="加载中"
+        value={promptTokensFromText("加载中")}
         readOnly={false}
         disabled
         onChange={() => {}}

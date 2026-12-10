@@ -11,6 +11,8 @@ import {
   type EntityWriterResult,
   type FailedEntityWrite,
 } from "@/api/useEntityWriter";
+import { promptTokensEqual } from "@/lib/promptTokens";
+import type { PromptToken } from "@/mygo";
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 
 interface Deferred<Value> {
@@ -51,6 +53,30 @@ function WriterHarness(props: HarnessProps): React.JSX.Element {
     "data-testid": "entity-input",
     value: writer.value,
     onChange: (event: React.ChangeEvent<HTMLInputElement>) => writer.onChange(event.target.value),
+    onBlur: writer.onBlur,
+  });
+}
+
+interface TokenHarnessProps {
+  entityID: string;
+  serverValue: PromptToken[];
+  write: (entityID: string, value: PromptToken[]) => Promise<PromptToken[] | void>;
+  onState: (state: EntityWriterResult<PromptToken[]>) => void;
+}
+
+function TokenWriterHarness(props: TokenHarnessProps): React.JSX.Element {
+  const writer = useEntityWriter({
+    entityID: props.entityID,
+    serverValue: props.serverValue,
+    write: props.write,
+    isEqual: promptTokensEqual,
+  });
+  props.onState(writer);
+  return createElement("input", {
+    "data-testid": "token-input",
+    value: writer.value.map((token) => token.text ?? token.fallback_label ?? "").join(""),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      writer.onChange([{ type: "text", text: event.target.value }]),
     onBlur: writer.onBlur,
   });
 }
@@ -764,5 +790,35 @@ describe("useEntityWriter", () => {
     discardFailedEntityWrite("entity-other-failing");
     await viewOther.unmount();
     await viewTarget.unmount();
+  });
+
+  test("isEqual treats structurally equal prompt tokens as the same server value", async () => {
+    let latest!: EntityWriterResult<PromptToken[]>;
+    const writes: PromptToken[][] = [];
+    const serverToken = (value: string): TokenHarnessProps => ({
+      entityID: "node-token",
+      serverValue: [{ type: "text", text: value }],
+      write: async (_id, value) => {
+        writes.push(value);
+        return value;
+      },
+      onState: (state) => {
+        latest = state;
+      },
+    });
+
+    const view = await render(createElement(TokenWriterHarness, serverToken("镜头")));
+    const initialValue = latest.value;
+    expect(latest.isDirty).toBe(false);
+
+    await view.rerender(createElement(TokenWriterHarness, serverToken("镜头")));
+    expect(latest.value).toBe(initialValue);
+    expect(latest.isDirty).toBe(false);
+    expect(writes).toEqual([]);
+
+    await view.rerender(createElement(TokenWriterHarness, serverToken("镜头推进")));
+    expect(latest.value).toEqual([{ type: "text", text: "镜头推进" }]);
+    expect(latest.isDirty).toBe(false);
+    expect(writes).toEqual([]);
   });
 });

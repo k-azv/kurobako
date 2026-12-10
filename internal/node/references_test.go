@@ -120,7 +120,7 @@ func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 	_, assets, _, nodes, _ := newTestNodeStore(t)
 	target, _ := nodes.CreateNode(ctx, "project", "video")
 	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode, draft.Prompt = "first-last-frame", "混排参考"
+	draft.InputMode, draft.Prompt = "first-last-frame", promptTokens("混排参考")
 	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
 		t.Fatal(err)
 	}

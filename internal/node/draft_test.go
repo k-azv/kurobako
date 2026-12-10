@@ -99,7 +99,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		assertAdm("initial", initial.ReferenceAdmission, 0, 10, "reference")
 
 		img := f.importImage(t, "admission-read-view.png")
-		initial.InputMode, initial.Prompt = "first-last-frame", "准入只读视图"
+		initial.InputMode, initial.Prompt = "first-last-frame", promptTokens("准入只读视图")
 		initial.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: img.ID, Role: "reference"}}
 		saved, err := f.nodes.SaveNodeDraft(ctx, target.ID, initial)
 		if err != nil {
@@ -274,7 +274,7 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 		}
 		if _, err := nodes.SaveNodeDraft(ctx, video.ID, node.NodeDraft{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video",
-			Prompt: "不得落盘", Params: map[string]string{"duration": "5", "resolution": "768P"},
+			Prompt: promptTokens("不得落盘"), Params: map[string]string{"duration": "5", "resolution": "768P"},
 		}); err == nil {
 			t.Fatal("save succeeded without generation_tasks")
 		}
@@ -317,7 +317,8 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 			len(saved.Warnings) != 0 || saved.References[0].Role != "first_frame" {
 			t.Fatalf("empty reference saved = %#v, err=%v", saved, err)
 		}
-		saved.ModelID, saved.Prompt, saved.InputMode = "MiniMax-Hailuo-02", "镜头缓慢推进", "text-to-video"
+		saved.ModelID, saved.InputMode = "MiniMax-Hailuo-02", "text-to-video"
+		saved.Prompt = promptTokens("镜头缓慢推进")
 		if _, err := nodes.SaveNodeDraft(ctx, target.ID, saved); err != nil {
 			t.Fatal(err)
 		}
@@ -329,7 +330,7 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		assets = asset.New(reopened, changes, testkit.NewMediaServer(t))
 		nodes = node.New(reopened, assets, changes, catalog)
 		d, err = nodes.GetNodeDraft(ctx, target.ID)
-		if err != nil || d.InputMode != "text-to-video" || d.Prompt != "镜头缓慢推进" || len(d.References) != 1 {
+		if err != nil || d.InputMode != "text-to-video" || promptText(d.Prompt) != "镜头缓慢推进" || len(d.References) != 1 {
 			t.Fatalf("reopened draft = %#v, err=%v", d, err)
 		}
 		txt, _ := assets.CreateText(ctx, "project", "正文")
@@ -400,10 +401,10 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		if td.ModelID != "MiniMax-M3.1-Flash" || td.InputMode != "script" {
 			t.Fatalf("default text draft = %#v", td)
 		}
-		td.Prompt = "扩写第三镜"
+		td.Prompt = promptTokens("扩写第三镜")
 		td.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: replacement.ID, Role: "reference"}}
 		ts, err := nodes.SaveNodeDraft(ctx, txtNode.ID, td)
-		if err != nil || ts.Prompt != td.Prompt || len(ts.References) != 1 || len(ts.Warnings) != 0 {
+		if err != nil || !generation.PromptTokensEqual(ts.Prompt, td.Prompt) || len(ts.References) != 1 || len(ts.Warnings) != 0 {
 			t.Fatalf("saved text draft = %#v, err=%v", ts, err)
 		}
 	})
@@ -428,7 +429,8 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	}
 	target := f.createNode(t, "video")
 	draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-	draft.ProviderID, draft.ModelID, draft.InputMode, draft.Prompt = provider.ID, "MiniMax-H3", "text-to-video", ""
+	draft.ProviderID, draft.ModelID, draft.InputMode = provider.ID, "MiniMax-H3", "text-to-video"
+	draft.Prompt = promptTokens("")
 	draft.Params = generation.DefaultParams(model, "text-to-video")
 	saved, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
 	if err != nil {

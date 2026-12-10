@@ -6,6 +6,7 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { promptTokensPlainText } from "@/lib/promptTokens";
 import type { ModelCapabilities, NodeConfigPatch, NodeDraft } from "@/mygo";
 import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import {
@@ -116,7 +117,9 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     await act(async () => flushAllEntityWriters());
     await waitFor(() => view.state.doc.textContent === "节点B初始", "node-b prompt loaded");
     expect([views.size, listModelsCalls]).toEqual([1, 1]);
-    expect(saves).toEqual([{ nodeID: "node-a", patch: { prompt: "节点A初始!" } }]);
+    expect(
+      saves.map(({ nodeID, patch }) => [nodeID, promptTokensPlainText(patch.prompt ?? [])]),
+    ).toEqual([["node-a", "节点A初始!"]]);
   });
 
   test("retains local prompt on save failure and recovers via in-place retry", async () => {
@@ -137,7 +140,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           if (failNextSave) {
             throw new Error("保存失败");
           }
-          savedPrompts.push(patch.prompt ?? "");
+          savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
           draft = {
             ...draft,
             revision: draft.revision + 1,

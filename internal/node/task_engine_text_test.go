@@ -148,7 +148,7 @@ func saveTextDraftFor(t *testing.T, f *taskEngineFixture, nodeID, providerID, mo
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, generation.NodeKindText)
 	params := generation.DefaultParams(m, "script")
 	params["temperature"] = "0.3"
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, node.NodeDraft{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: "生成旁白", Params: params}); err != nil {
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, node.NodeDraft{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: promptTokens("生成旁白"), Params: params}); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -6,10 +6,12 @@ import type {
   NodeDraft,
   Parameter,
   ParameterOption,
+  PromptToken,
   ReferenceSlot,
   ValidationIssue,
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
+import { promptTokensHaveContent } from "@/lib/promptTokens";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 
 export type { SelectedNodeAnchor };
@@ -249,6 +251,7 @@ const issueFallbacks: Record<string, string> = {
   model_unavailable: "所选模型不可用，请重新选择模型",
   input_mode_invalid: "当前输入模式不可用",
   model_or_mode_unavailable: "当前输入模式不可用",
+  prompt_ref_invalid: "提示词引用的参考已失效，请移除或重新选择",
 };
 
 function issueText(issue: ValidationIssue): string {
@@ -488,7 +491,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
     else if (!draft.model_available) invalidReasons.push("所选模型不可用，请重新选择模型");
     if (model && !mode) invalidReasons.push("当前输入模式不可用");
 
-    const promptEmpty = draft.prompt.trim() === "";
+    const promptEmpty = !promptTokensHaveContent(draft.prompt);
     let submitErrors: ValidationIssue[];
     if (draft.submit_errors !== undefined) {
       submitErrors = applyPromptOverride(draft.submit_errors, promptEmpty, textSlotCount);
@@ -678,7 +681,7 @@ function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {
 export function buildValidationKey(
   nodeID: string,
   draft: NodeDraft | undefined,
-  promptValue: string,
+  promptValue: readonly PromptToken[],
   sources: Record<string, Node>,
 ): string {
   const sourceSummary = Object.values(sources)
@@ -688,7 +691,7 @@ export function buildValidationKey(
     )
     .sort()
     .join("|");
-  return [nodeID, draft?.revision ?? 0, promptValue, sourceSummary].join("\u0000");
+  return [nodeID, draft?.revision ?? 0, JSON.stringify(promptValue), sourceSummary].join("\u0000");
 }
 
 export function collectReferencedAssetKey(

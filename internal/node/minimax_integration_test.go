@@ -46,7 +46,8 @@ func submitDraftAndWait(
 		params = generation.DefaultParams(m, mode)
 	}
 	d, _ := f.nodes.GetNodeDraft(f.ctx, c.ID)
-	d.ProviderID, d.ModelID, d.InputMode, d.Prompt, d.Params, d.References = providerID, modelID, mode, prompt, params, refs
+	d.ProviderID, d.ModelID, d.InputMode, d.Params, d.References = providerID, modelID, mode, params, refs
+	d.Prompt = promptTokens(prompt)
 	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, d); err != nil {
 		t.Fatal(err)
 	}
@@ -547,7 +548,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			}
 			n, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
 			if _, err := f.nodes.SaveNodeDraft(f.ctx, n.ID, node.NodeDraft{
-				ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: mode, Prompt: "取消",
+				ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: mode, Prompt: promptTokens("取消"),
 				Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", mode), References: refs,
 			}); err != nil {
 				t.Fatal(err)
@@ -618,7 +619,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		p := createMiniMaxProvider(t, f, "Recovery", fake.URL(), "recover-secret")
 		v2Node, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
 		if _, err := f.nodes.SaveNodeDraft(f.ctx, v2Node.ID, node.NodeDraft{
-			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: "保留草稿提示词",
+			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("保留草稿提示词"),
 			Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video"),
 		}); err != nil {
 			t.Fatal(err)
@@ -633,7 +634,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			}
 		}
 		fake.ClearFault("/v2/query/video_generation/")
-		if gd, _ := f.nodes.GetNodeDraft(f.ctx, v2Node.ID); gd.Prompt != "保留草稿提示词" {
+		if gd, _ := f.nodes.GetNodeDraft(f.ctx, v2Node.ID); promptText(gd.Prompt) != "保留草稿提示词" {
 			t.Fatalf("draft lost = %#v", gd)
 		}
 		v1Task := submitVideoTask(t, f, p.ID, "MiniMax-Hailuo-2.3")

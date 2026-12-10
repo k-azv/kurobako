@@ -93,9 +93,10 @@ type ModelCapabilities struct {
 }
 
 type Input struct {
-	Kind  string `json:"kind"`
-	Role  string `json:"role"`
-	Empty bool   `json:"empty,omitempty"`
+	Kind   string `json:"kind"`
+	Role   string `json:"role"`
+	SlotID string `json:"slot_id,omitempty"`
+	Empty  bool   `json:"empty,omitempty"`
 }
 
 func DefaultParams(model ModelCapabilities, modeID string) map[string]string {

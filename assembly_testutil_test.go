@@ -180,7 +180,7 @@ func saveDraft(
 	current.ProviderID = providerID
 	current.ModelID = modelID
 	current.InputMode = mode
-	current.Prompt = prompt
+	current.Prompt = generation.PromptTokensFromText(prompt)
 	current.Params = generation.DefaultParams(model, mode)
 	for _, ov := range paramOverrides {
 		maps.Copy(current.Params, ov)

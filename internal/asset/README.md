@@ -40,6 +40,8 @@
 
 ## 生成元数据
 
+[prompt_tokens.go](prompt_tokens.go) 定义归档侧的结构化提示词 token：文本 token 与绑定容器 `slot_index` 的引用 token（`-1` 表示 detached），`fallback_label` 保存冻结时的可读名称快照；提供编解码、克隆与值相等比较
+
 `RecordAssetMetadataStatements` 校验产出素材存在、直接输入与产出属于同一项目，并校验文本输入无 `blob_id`、媒体输入 `blob_id` 与素材记录一致。`PreparedAssetMetadataStatements` 接受尚未插入的 `Asset`，用于成果归档事务。返回的 `asset_metadata` 与 `asset_metadata_inputs` 插入语句由调用方放入同一事务
 
 `RecordAssetMetadata` 在写锁内提交上述语句并发布素材更新。`GetAssetMetadata` 对存在但无元数据的素材返回 `(nil, nil)`，对不存在的素材返回错误；直接输入按 `slot_index` 升序返回

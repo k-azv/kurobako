@@ -72,6 +72,7 @@ func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, re
 		default:
 			return generation.ValidationResult{}, fmt.Errorf("node: 未知参考素材类型")
 		}
+		input.SlotID = slot.ID
 		inputs[index] = input
 	}
 	return service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
@@ -187,7 +188,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			ProviderID:     config.ProviderID,
 			ModelID:        config.ModelID,
 			InputMode:      config.InputMode,
-			Prompt:         config.Prompt,
+			Prompt:         generation.PromptTokensPlainText(config.Prompt),
 			Params:         generation.EffectiveParams(model, config.InputMode, config.Params),
 			Inputs:         frozen,
 			SupportsCancel: model.SupportsCancel,
@@ -210,14 +211,15 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 
 func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, []generation.FrozenInput, error) {
 	type resolvedSlot struct {
+		slotID string
 		role   string
 		kind   string
 		asset  asset.Asset
 		empty  bool
 		frozen bool
 	}
-	resolveNodeReference := func(reference NodeReference, role string) (resolvedSlot, error) {
-		resolved := resolvedSlot{role: role, kind: reference.SourceType}
+	resolveNodeReference := func(reference NodeReference, role, slotID string) (resolvedSlot, error) {
+		resolved := resolvedSlot{slotID: slotID, role: role, kind: reference.SourceType}
 		assetRecord, empty, err := service.resolveNodeReferenceAsset(ctx, reference.CurrentAssetID)
 		if err != nil {
 			return resolvedSlot{}, err
@@ -247,7 +249,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 				continue
 			}
 			delete(linked, slot.SourceNodeID)
-			resolved, err := resolveNodeReference(reference, role)
+			resolved, err := resolveNodeReference(reference, role, slot.ID)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -258,7 +260,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 				return nil, nil, err
 			}
 			slots = append(slots, resolvedSlot{
-				role: role, kind: assetRecord.Kind, asset: assetRecord, frozen: true,
+				slotID: slot.ID, role: role, kind: assetRecord.Kind, asset: assetRecord, frozen: true,
 			})
 		default:
 			return nil, nil, fmt.Errorf("node: 未知参考素材类型")
@@ -268,7 +270,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		if _, ok := linked[reference.SourceNodeID]; !ok {
 			continue
 		}
-		resolved, err := resolveNodeReference(reference, "reference")
+		resolved, err := resolveNodeReference(reference, "reference", "")
 		if err != nil {
 			return nil, nil, err
 		}
@@ -278,7 +280,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 	frozen := make([]generation.FrozenInput, 0, len(slots))
 	for _, slot := range slots {
 		inputs = append(inputs, generation.Input{
-			Kind: slot.kind, Role: slot.role, Empty: slot.empty,
+			Kind: slot.kind, Role: slot.role, SlotID: slot.slotID, Empty: slot.empty,
 		})
 		if !slot.frozen {
 			continue

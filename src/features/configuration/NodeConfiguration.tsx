@@ -24,6 +24,7 @@ import {
   type ModelCapabilities,
   type Node,
   type NodeDraft,
+  type PromptToken,
   type TaskSummary,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
@@ -35,6 +36,7 @@ import {
 } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { isMissingNode } from "@/lib/errorMessages";
+import { EMPTY_PROMPT_TOKENS, promptTokensEqual } from "@/lib/promptTokens";
 import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import {
   ConfigurationOptionsProvider,
@@ -231,7 +233,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   serverDraftRef.current = serverDraft;
   const activeNodeIDRef = useRef(nodeID);
   activeNodeIDRef.current = nodeID;
-  const promptWriterRef = useRef<EntityWriterResult<string> | null>(null);
+  const promptWriterRef = useRef<EntityWriterResult<PromptToken[]> | null>(null);
 
   const applyServerDraft = useCallback(
     (nextDraft: NodeDraft, allowPromptReset: boolean): boolean => {
@@ -246,7 +248,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         allowPromptReset &&
         !promptWriterRef.current?.isDirty &&
         previousPrompt !== undefined &&
-        previousPrompt !== nextDraft.prompt
+        !promptTokensEqual(previousPrompt, nextDraft.prompt)
       ) {
         setPromptResetEpoch((epoch) => epoch + 1);
       }
@@ -256,7 +258,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const writePrompt = useCallback(
-    async (targetNodeID: string, prompt: string): Promise<string> => {
+    async (targetNodeID: string, prompt: PromptToken[]): Promise<PromptToken[]> => {
       const saved = await api.nodes.updateNodeConfig(targetNodeID, { prompt });
       if (active.current && !nodeDeleted.current && activeNodeIDRef.current === targetNodeID) {
         applyServerDraft(saved, false);
@@ -273,10 +275,11 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const promptWriter = useEntityWriter({
     entityID: nodeID,
-    serverValue: serverDraft?.prompt ?? "",
+    serverValue: serverDraft?.prompt ?? EMPTY_PROMPT_TOKENS,
     write: writePrompt,
     debounceMs: 300,
     formatError: formatWriterError,
+    isEqual: promptTokensEqual,
   });
   promptWriterRef.current = promptWriter;
 
@@ -385,7 +388,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       hasDraft: Boolean(serverDraftRef.current),
       readOnly: readOnlyRef.current,
       nodeDeleted: false,
-      value: promptWriterRef.current?.value ?? "",
+      value: promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
     };
     return () => {
       promptEditorRef.current?.flushPendingComposition();
@@ -689,10 +692,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const editPrompt = useCallback(
-    (nextPrompt: string) => {
+    (nextPrompt: PromptToken[]) => {
       const promptSession = promptSessionRef.current;
       if (!promptSession.hasDraft || promptSession.nodeDeleted || promptSession.readOnly) return;
-      if (promptSession.value === nextPrompt) return;
+      if (promptTokensEqual(promptSession.value, nextPrompt)) return;
       promptSession.value = nextPrompt;
       if (active.current && activeNodeIDRef.current === promptSession.nodeID) {
         setError("");
@@ -978,7 +981,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           draftKey: buildValidationKey(
             nodeID,
             undefined,
-            promptWriterRef.current?.value ?? "",
+            promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
             sources,
           ),
           errors: ["请选择可用的服务商与模型"],
@@ -986,14 +989,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         });
         return;
       }
-      const promptValue = promptWriterRef.current?.value ?? "";
+      const promptValue = promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS;
       const keyBefore = buildValidationKey(nodeID, currentDraft, promptValue, sources);
       const result = await api.nodes.validateNodeConfig(nodeID, {});
       if (!isCurrentSession(session)) return;
       const keyAfter = buildValidationKey(
         nodeID,
         serverDraftRef.current,
-        promptWriterRef.current?.value ?? "",
+        promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
         sources,
       );
       if (keyAfter !== keyBefore) return;

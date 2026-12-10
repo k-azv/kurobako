@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"maps"
 	"sort"
-	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -522,7 +521,7 @@ func (service *Service) restoreAssets(ctx context.Context, assetIDs []string) (m
 
 func (service *Service) restorableDraft(ctx context.Context, candidate *restoreCandidate) bool {
 	config := candidate.config
-	if strings.TrimSpace(config.Prompt) != "" ||
+	if len(config.Prompt) > 0 ||
 		candidate.survivingIndependent > 0 ||
 		len(config.ParamStash) > 0 {
 		return true

@@ -21,6 +21,7 @@ import {
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
 import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrdering";
+import { promptTokensPlainText } from "@/lib/promptTokens";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
   events,
@@ -816,7 +817,7 @@ describe("generate readiness surface", () => {
     expect(generateButton().dataset.generateState).toBe("invalid");
 
     await setPromptContent("编辑后的新提示词");
-    expect(draft.prompt).toBe("编辑后的新提示词");
+    expect(promptTokensPlainText(draft.prompt)).toBe("编辑后的新提示词");
     expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
     expect(view.queryTestID("retry-mutation-error")).not.toBeNull();
     expect(view.queryTestID("clear-mutation-error")).not.toBeNull();
@@ -832,7 +833,7 @@ describe("generate readiness surface", () => {
     );
     expect(generateButton().dataset.generateState).toBe("ready");
     expect(draft.params.aspect_ratio).toBe("1:1");
-    expect(draft.prompt).toBe("编辑后的新提示词");
+    expect(promptTokensPlainText(draft.prompt)).toBe("编辑后的新提示词");
 
     // 再次失败并编辑提示词后，点击清除也可解除锁定
     failParamUpdate = true;

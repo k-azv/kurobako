@@ -8,10 +8,12 @@ import type {
   NodeDraft,
   NodeVersion,
   Project,
+  PromptToken,
   ProviderSummary,
   ReferenceSlot,
   TaskSummary,
 } from "@/mygo";
+import { promptTokensFromText } from "@/lib/promptTokens";
 
 export function makeMediaPreview(overrides: Partial<MediaPreview> = {}): MediaPreview {
   return {
@@ -92,7 +94,12 @@ export function independentReferenceSlot(
   });
 }
 
-export function makeDraft(overrides: Partial<NodeDraft> = {}): NodeDraft {
+export type NodeDraftOverrides = Omit<Partial<NodeDraft>, "prompt"> & {
+  prompt?: string | PromptToken[];
+};
+
+export function makeDraft(overrides: NodeDraftOverrides = {}): NodeDraft {
+  const { prompt, ...rest } = overrides;
   const revision = overrides.revision ?? 1;
   return {
     revision,
@@ -103,13 +110,13 @@ export function makeDraft(overrides: Partial<NodeDraft> = {}): NodeDraft {
     model_id: "model",
     model_available: true,
     input_mode: "generate",
-    prompt: "",
+    prompt: typeof prompt === "string" ? promptTokensFromText(prompt) : (prompt ?? []),
     params: {},
     param_stash: {},
     references: [],
     errors: [],
     warnings: [],
-    ...overrides,
+    ...rest,
   };
 }
 

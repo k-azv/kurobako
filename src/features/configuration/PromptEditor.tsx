@@ -14,7 +14,9 @@ import {
   useRef,
   type Ref,
 } from "react";
+import type { PromptToken } from "@/api/client";
 import { ImeComposition } from "@/lib/imeComposition";
+import { promptTokensDisplayText, promptTokensFromText } from "@/lib/promptTokens";
 
 export function promptTextToDocument(text: string): JSONContent {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
@@ -63,10 +65,10 @@ export interface PromptEditorHandle {
 export interface PromptEditorProps {
   nodeID: string;
   resetKey: string;
-  value: string;
+  value: PromptToken[];
   readOnly: boolean;
   disabled: boolean;
-  onChange: (value: string) => void;
+  onChange: (value: PromptToken[]) => void;
   onBlur?: () => void;
 }
 
@@ -74,7 +76,7 @@ type EditorInstance = NonNullable<ReturnType<typeof useEditor>>;
 
 interface PromptEditorHandlers {
   nodeID: string;
-  onChange: (value: string) => void;
+  onChange: (value: PromptToken[]) => void;
   onBlur?: () => void;
   readOnly: boolean;
   disabled: boolean;
@@ -106,6 +108,7 @@ export const PromptEditor = memo(
     { nodeID, resetKey, value, readOnly, disabled, onChange, onBlur }: PromptEditorProps,
     ref: Ref<PromptEditorHandle>,
   ) {
+    const valueText = promptTokensDisplayText(value);
     const handlers = useRef<PromptEditorHandlers>({
       nodeID,
       onChange,
@@ -114,15 +117,15 @@ export const PromptEditor = memo(
       disabled,
     });
     // 暂存近期通过 onUpdate 发出但尚未被 React 回传的值，防止旧 render 覆盖输入与历史
-    const emittedQueue = useRef<string[]>([value]);
-    const lastSyncedText = useRef(value);
-    const latestProps = useRef({ value, resetKey, nodeID });
+    const emittedQueue = useRef<string[]>([valueText]);
+    const lastSyncedText = useRef(valueText);
+    const latestProps = useRef({ value: valueText, resetKey, nodeID });
     const lastEditor = useRef<ReturnType<typeof useEditor>>(null);
     const editorRef = useRef<ReturnType<typeof useEditor>>(null);
     const appliedResetKey = useRef(resetKey);
     const appliedNodeID = useRef(nodeID);
     const compositionRef = useRef<ImeComposition | null>(null);
-    const preComposeValue = useRef(value);
+    const preComposeValue = useRef(valueText);
 
     // 跨节点切换时保留旧节点回调，待 useLayoutEffect 冲刷完旧节点组合态后再切换
     if (handlers.current.nodeID === nodeID) {
@@ -134,7 +137,7 @@ export const PromptEditor = memo(
         disabled,
       };
     }
-    latestProps.current = { value, resetKey, nodeID };
+    latestProps.current = { value: valueText, resetKey, nodeID };
 
     const pushEmitted = (text: string) => {
       const queue = emittedQueue.current;
@@ -160,7 +163,7 @@ export const PromptEditor = memo(
       if (lastSyncedText.current === text) return;
       lastSyncedText.current = text;
       pushEmitted(text);
-      handlers.current.onChange(text);
+      handlers.current.onChange(promptTokensFromText(text));
     };
 
     const { settleComposition } = createPromptCompositionSettlement({
@@ -179,7 +182,7 @@ export const PromptEditor = memo(
     const { editor } = usePromptEditorInstance({
       readOnly,
       disabled,
-      value,
+      value: valueText,
       handlers,
       compositionRef,
       emitText,
@@ -211,7 +214,7 @@ export const PromptEditor = memo(
       preComposeValue,
       readOnly,
       resetKey,
-      value,
+      value: valueText,
       applyExternalState,
     });
 
@@ -227,7 +230,7 @@ export const PromptEditor = memo(
       lastEditor,
       appliedResetKey,
       resetKey,
-      value,
+      value: valueText,
       lastSyncedText,
       emittedQueue,
     });
@@ -261,7 +264,7 @@ interface UsePromptNodeSwitchOptions {
   lastSyncedText: RefObject<string>;
   nodeID: string;
   onBlur?: () => void;
-  onChange: (value: string) => void;
+  onChange: (value: PromptToken[]) => void;
   preComposeValue: RefObject<string>;
   readOnly: boolean;
   resetKey: string;

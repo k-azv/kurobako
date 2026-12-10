@@ -468,7 +468,7 @@ func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string
 				empty = assetID == ""
 			}
 		}
-		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, Empty: empty}
+		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, SlotID: slot.ID, Empty: empty}
 	}
 	if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
 		return NodeDraft{}, err

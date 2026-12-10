@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -271,7 +272,7 @@ func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
 	if value.X != 10 || value.Y != 20 || value.ZIndex != 1 || value.Node.Type != "image" ||
 		value.Node.Name != "图片 1" || !value.Node.NameIsAuto || value.Node.CurrentAssetID != "" ||
 		value.Node.Draft == nil || value.Node.Draft.Revision != 1 ||
-		value.Node.Draft.Prompt != "提示词正文" || value.Node.Draft.Params["seed"] != "7" ||
+		generation.PromptTokensPlainText(value.Node.Draft.Prompt) != "提示词正文" || value.Node.Draft.Params["seed"] != "7" ||
 		len(value.Node.Draft.References) != 2 ||
 		value.Node.Draft.References[0].Role != "first_frame" ||
 		value.Node.Draft.References[1].Role != "last_frame" ||

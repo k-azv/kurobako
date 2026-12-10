@@ -196,6 +196,36 @@ describe("generate readiness", () => {
     expect(authoritative.state).toBe("incomplete");
   });
 
+  test("blocks generation on an invalid prompt reference", () => {
+    const result = readiness({
+      draft: makeDraft({
+        prompt: "提示词",
+        submit_errors: [
+          issue("prompt_ref_invalid", "提示词引用的参考内容为空，请补全来源内容或移除该引用"),
+        ],
+      }),
+    });
+    expect([result.state, result.reason]).toEqual([
+      "invalid",
+      "提示词引用的参考内容为空，请补全来源内容或移除该引用",
+    ]);
+  });
+
+  test("a structured prompt reference token counts as prompt content", () => {
+    const refOnly = makeDraft({
+      prompt: [{ type: "ref", slot_id: "slot-1", fallback_label: "参考" }],
+    });
+    expect(readiness({ draft: refOnly }).state).toBe("ready");
+    expect(
+      readiness({
+        draft: makeDraft({
+          prompt: [{ type: "ref", slot_id: "slot-1" }],
+          submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
+        }),
+      }).state,
+    ).toBe("ready");
+  });
+
   test("honors server submit_errors for parameters while computing parameterStates for control display", () => {
     const model = makeModel({
       parameters: [selectParameter("duration", "时长", ["5", "10", "15"], "5")],

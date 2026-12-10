@@ -283,7 +283,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 	tts := mustModel(t, service, media.ID, "speech-2.8-turbo", generation.NodeKindAudio)
 
 	mkReq := func(model, kind, mode, prompt string, m generation.ModelCapabilities, fn func(*generation.ValidationRequest)) generation.ValidationRequest {
-		r := generation.ValidationRequest{ProviderID: media.ID, ModelID: model, NodeKind: kind, InputMode: mode, Prompt: prompt, Params: generation.DefaultParams(m, mode), ForSubmit: true}
+		r := generation.ValidationRequest{ProviderID: media.ID, ModelID: model, NodeKind: kind, InputMode: mode, Prompt: generation.PromptTokensFromText(prompt), Params: generation.DefaultParams(m, mode), ForSubmit: true}
 		if fn != nil {
 			fn(&r)
 		}
@@ -305,13 +305,13 @@ func TestValidateDraftMatrix(t *testing.T) {
 		wantWarn  string
 	}{
 		{"valid h3", h3Req("text-to-video", nil), true, nil, nil, ""},
-		{"draft empty prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ForSubmit, r.Prompt = false, "" }), true, nil, nil, ""},
+		{"draft empty prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ForSubmit, r.Prompt = false, nil }), true, nil, nil, ""},
 		{"missing provider", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ProviderID = "" }), false, []string{"provider_required"}, nil, ""},
 		{"missing model", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ModelID = "" }), false, []string{"model_required"}, nil, ""},
 		{"unknown model", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ModelID = "unknown-model" }), false, []string{"model_unavailable"}, nil, ""},
 		{"kind mismatch", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.NodeKind = generation.NodeKindText }), false, []string{"node_kind_mismatch"}, nil, ""},
 		{"invalid mode", h3Req("missing", nil), false, []string{"input_mode_invalid"}, nil, ""},
-		{"missing prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Prompt = "" }), false, []string{"prompt_required"}, nil, ""},
+		{"missing prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Prompt = nil }), false, []string{"prompt_required"}, nil, ""},
 		{"missing first frame", ff(nil), false, []string{"role_required"}, nil, ""},
 		{"valid first frame", ff(func(r *generation.ValidationRequest) {
 			r.Inputs = []generation.Input{{Kind: "image", Role: "first_frame"}}
@@ -344,7 +344,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 		{"unknown param", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["mystery"] = "x" }), false, []string{"parameter_unknown"}, nil, ""},
 		{"omni missing ref", h3Req("omni-reference", nil), false, []string{"role_required"}, nil, ""},
 		{"omni empty text", h3Req("omni-reference", func(r *generation.ValidationRequest) {
-			r.Prompt, r.Inputs = "", []generation.Input{{Kind: "text", Role: "reference", Empty: true}}
+			r.Prompt, r.Inputs = nil, []generation.Input{{Kind: "text", Role: "reference", Empty: true}}
 		}), false, []string{"prompt_required", "role_required"}, []string{"input_empty"}, ""},
 		{"omni over image limit", h3Req("omni-reference", func(r *generation.ValidationRequest) {
 			r.Inputs = slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 11)
@@ -398,7 +398,7 @@ func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
 	base := func(mode string) generation.ValidationRequest {
 		return generation.ValidationRequest{
 			ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo,
-			InputMode: mode, Prompt: "海边日落", Params: generation.DefaultParams(h3, mode), ForSubmit: true,
+			InputMode: mode, Prompt: generation.PromptTokensFromText("海边日落"), Params: generation.DefaultParams(h3, mode), ForSubmit: true,
 		}
 	}
 	issueMessage := func(req generation.ValidationRequest, code string) string {
@@ -462,7 +462,7 @@ func TestValidateDraftDeletedProviderAndTextLimits(t *testing.T) {
 	media := mediaProvider(t, service)
 	noErr(t, service.DeleteProvider(ctx, media.ID))
 	if res, err := service.ValidateDraft(ctx, generation.ValidationRequest{
-		ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, InputMode: "text-to-video", Prompt: "x", ForSubmit: true,
+		ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, InputMode: "text-to-video", Prompt: generation.PromptTokensFromText("x"), ForSubmit: true,
 	}); err != nil || res.Valid || !hasIssue(res.Errors, "provider_unavailable") {
 		t.Fatalf("deleted provider = %#v, %v", res, err)
 	}
@@ -474,7 +474,7 @@ func TestValidateDraftDeletedProviderAndTextLimits(t *testing.T) {
 	model := mustModel(t, service, tp.ID, "manual-alpha", generation.NodeKindText)
 	req := generation.ValidationRequest{
 		ProviderID: tp.ID, ModelID: "manual-alpha", NodeKind: generation.NodeKindText,
-		InputMode: "script", Prompt: "编写剧本", Params: generation.DefaultParams(model, "script"), ForSubmit: true,
+		InputMode: "script", Prompt: generation.PromptTokensFromText("编写剧本"), Params: generation.DefaultParams(model, "script"), ForSubmit: true,
 	}
 	if res, err := service.ValidateDraft(ctx, req); err != nil || !res.Valid {
 		t.Fatalf("text validation = %#v, %v", res, err)

@@ -48,7 +48,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("text"),
-		Prompt:     strPtr("清晨雨后的街道"),
+		Prompt:     promptTokensPtr("清晨雨后的街道"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterDryRun.Revision != beforeDraft.Revision || afterDryRun.Prompt != beforeDraft.Prompt {
+	if afterDryRun.Revision != beforeDraft.Revision || !generation.PromptTokensEqual(afterDryRun.Prompt, beforeDraft.Prompt) {
 		t.Fatalf("ValidateNodeConfig mutated stored draft: before=%#v after=%#v", beforeDraft, afterDryRun)
 	}
 
@@ -69,23 +69,23 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("text"),
-		Prompt:     strPtr("雪山日出"),
+		Prompt:     promptTokensPtr("雪山日出"),
 		Params:     map[string]string{"aspect_ratio": "16:9"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated.Revision != 1 || updated.Prompt != "雪山日出" || updated.Params["aspect_ratio"] != "16:9" {
+	if updated.Revision != 1 || promptText(updated.Prompt) != "雪山日出" || updated.Params["aspect_ratio"] != "16:9" {
 		t.Fatalf("updated draft = %#v", updated)
 	}
 
 	updated2, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
-		Prompt: strPtr("雪山黄昏"),
+		Prompt: promptTokensPtr("雪山黄昏"),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if updated2.Revision != 2 || updated2.Prompt != "雪山黄昏" || updated2.Params["aspect_ratio"] != "16:9" {
+	if updated2.Revision != 2 || promptText(updated2.Prompt) != "雪山黄昏" || updated2.Params["aspect_ratio"] != "16:9" {
 		t.Fatalf("prompt-only patch clobbered params: %#v", updated2)
 	}
 
@@ -138,7 +138,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("image-01"),
 		InputMode:  strPtr("reference"),
-		Prompt:     strPtr("新提示词"),
+		Prompt:     promptTokensPtr("新提示词"),
 		Params:     map[string]string{"aspect_ratio": "1:1"},
 	}); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := service.RestoreNodeConfigFields(ctx, target.ID, node.NodeConfigPatch{
-		Prompt: strPtr("旧提示词"),
+		Prompt: promptTokensPtr("旧提示词"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if draft.Prompt != "旧提示词" || draft.Params["aspect_ratio"] != "1:1" {
+	if promptText(draft.Prompt) != "旧提示词" || draft.Params["aspect_ratio"] != "1:1" {
 		t.Fatalf("draft = %#v", draft)
 	}
 	if _, err := service.RestoreNodeContent(ctx, target.ID, node.NodeContentRestore{
@@ -229,7 +229,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("MiniMax-H3"),
 		InputMode:  strPtr("first-frame"),
-		Prompt:     strPtr("首帧视频"),
+		Prompt:     promptTokensPtr("首帧视频"),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -286,7 +286,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 		Kind: "node_reference", SourceNodeID: imgSrc.ID, AssetID: imgAsset.ID, Role: "first_frame",
 	}}
 	valEmpty, err := service.ValidateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
-		Prompt:     strPtr("测试"),
+		Prompt:     promptTokensPtr("测试"),
 		References: &staleSlot,
 	})
 	if err != nil {
@@ -364,14 +364,14 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(provider2.ID),
 		ExpectedModelID:    strPtr(initial.ModelID),
-		Prompt:             strPtr("错服务商写入"),
+		Prompt:             promptTokensPtr("错服务商写入"),
 	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
 		t.Fatalf("mismatched initial ExpectedProviderID err = %v, want ErrDraftRevisionConflict", err)
 	}
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(initial.ProviderID),
 		ExpectedModelID:    strPtr("MiniMax-Hailuo-02"),
-		Prompt:             strPtr("错模型写入"),
+		Prompt:             promptTokensPtr("错模型写入"),
 	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
 		t.Fatalf("mismatched initial ExpectedModelID err = %v, want ErrDraftRevisionConflict", err)
 	}

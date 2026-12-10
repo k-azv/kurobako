@@ -32,7 +32,7 @@ func TestApplySavedPromptSharesBlobAndHydrates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if saved.Revision != 1 || saved.Prompt != "复用提示词" || saved.ProviderID != "provider" ||
+	if saved.Revision != 1 || promptText(saved.Prompt) != "复用提示词" || saved.ProviderID != "provider" ||
 		saved.ModelID != "model" || saved.InputMode != "reference" ||
 		saved.Params["seed"] != "7" || saved.Params["style"] != "clean" ||
 		len(saved.References) != 2 || saved.References[0].AssetID == "" ||
@@ -132,7 +132,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", rejected.BlobID); got != 0 {
 			t.Fatalf("stale prompt left %d assets", got)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 1 || d.Prompt != "" || len(d.References) != 1 {
+		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 1 || promptText(d.Prompt) != "" || len(d.References) != 1 {
 			t.Fatalf("draft changed = %#v", d)
 		}
 	})
@@ -155,7 +155,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", source.BlobID); got != 0 {
 			t.Fatalf("invalid params left %d assets", got)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || d.Prompt != "" || len(d.References) != 0 {
+		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" || len(d.References) != 0 {
 			t.Fatalf("draft changed = %#v", d)
 		}
 	})
@@ -180,7 +180,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		target, _ := nodes.CreateNode(ctx, "target-project", "image")
 		applied, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt")
 		if err != nil || applied.ProviderAvailable || applied.ModelAvailable ||
-			applied.Prompt != "保留的提示词" || applied.Params["resolution"] != "1K" ||
+			promptText(applied.Prompt) != "保留的提示词" || applied.Params["resolution"] != "1K" ||
 			len(applied.References) != 1 || applied.References[0].Media == nil ||
 			!strings.Contains(strings.Join(applied.Errors, "\n"), "原服务商已被删除或不可用") {
 			t.Fatalf("deleted provider applied = %#v, err=%v", applied, err)

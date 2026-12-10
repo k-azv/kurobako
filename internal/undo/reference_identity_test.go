@@ -220,7 +220,7 @@ func TestUndoSwappedIdenticalIndependentSlotsBySlotIdentity(t *testing.T) {
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("MiniMax-H3"),
 		InputMode:  strPtr("omni-reference"),
-		Prompt:     strPtr("同素材双槽"),
+		Prompt:     promptTokensPtr("同素材双槽"),
 	})
 	if err != nil {
 		t.Fatal(err)
