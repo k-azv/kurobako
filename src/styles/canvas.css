@@ -39,6 +39,11 @@
 .react-flow__edge-path {
   stroke: var(--canvas-edge);
   stroke-width: 1.25;
+  transition: stroke var(--motion-fast) var(--motion-ease-optical);
+}
+
+.react-flow__edge:hover .react-flow__edge-path {
+  stroke: var(--canvas-edge-hover);
 }
 
 .react-flow__edge.selected .react-flow__edge-path {

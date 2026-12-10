@@ -45,6 +45,7 @@
   --rim-snap: rgba(244, 246, 250, 0.36);
   --canvas-dot: rgba(255, 255, 255, 0.06);
   --canvas-edge: rgba(244, 246, 250, 0.24);
+  --canvas-edge-hover: rgba(244, 246, 250, 0.48);
   --canvas-edge-selected: rgba(244, 246, 250, 0.72);
   --canvas-connection: rgba(244, 246, 250, 0.52);
   --canvas-selection-bg: rgba(244, 246, 250, 0.035);
