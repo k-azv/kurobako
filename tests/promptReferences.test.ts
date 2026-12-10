@@ -1,0 +1,313 @@
+import { describe, expect, test } from "bun:test";
+import type { InputMode, ModelCapabilities, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import { evaluateDraftReadiness } from "@/features/configuration/draftFormHelpers";
+import {
+  buildPromptReferences,
+  filterPromptReferences,
+  firstInvalidPromptRefReason,
+  resolvePromptRefState,
+} from "@/features/configuration/promptReferences";
+import {
+  independentReferenceSlot,
+  makeDraft,
+  makeMediaPreview,
+  makeNode,
+  nodeReferenceSlot,
+} from "./helpers/factories";
+
+function makeOmniMode(): InputMode {
+  return {
+    id: "omni-reference",
+    label: "全能参考",
+    roles: {
+      reference: ["image", "video", "audio", "text"],
+    },
+    role_meta: {
+      reference: { label: "参考", fixed: false },
+    },
+    role_rules: {},
+    limits: { image: 2, video: 1, audio: 1 },
+    max_total_media: 2,
+    parameter_overrides: {},
+  };
+}
+
+function makeFirstLastMode(): InputMode {
+  return {
+    id: "first-last-frame",
+    label: "首尾帧",
+    roles: {
+      first_frame: ["image"],
+      last_frame: ["image"],
+      reference: ["text"],
+    },
+    role_meta: {
+      first_frame: { label: "首帧", fixed: true },
+      last_frame: { label: "尾帧", fixed: true },
+      reference: { label: "参考", fixed: false },
+    },
+    role_rules: {
+      first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
+      last_frame: { kinds: ["image"], min: 0, max: 1, exclusive_with: [] },
+    },
+    limits: { image: 2 },
+    max_total_media: 2,
+    parameter_overrides: {},
+  };
+}
+
+function makeVideoModel(modes: InputMode[]): ModelCapabilities {
+  return {
+    provider_id: "provider",
+    provider_name: "服务商",
+    preset_id: "minimax",
+    protocol: "minimax_video_v2",
+    id: "model",
+    label: "模型",
+    node_kind: "video",
+    supports_cancel: false,
+    modes,
+    parameters: [],
+    constraints: [],
+  };
+}
+
+const slotKindFrom = (sources: Record<string, Node>) => (slot: ReferenceSlot) => {
+  const mime = slot.media?.mime_type ?? "";
+  if (mime.startsWith("image/")) return "image";
+  if (mime.startsWith("video/")) return "video";
+  if (mime.startsWith("audio/")) return "audio";
+  return sources[slot.source_node_id]?.type ?? "image";
+};
+
+describe("promptReferences model", () => {
+  test("lists all mounted media, fixed-role, and text slots with live names and filters by name, role, and kind", () => {
+    const mode = makeFirstLastMode();
+    const sources: Record<string, Node> = {
+      "node-hero": makeNode({
+        id: "node-hero",
+        type: "image",
+        name: "主角正脸",
+        current_asset_id: "asset-hero",
+      }),
+      "node-script": makeNode({
+        id: "node-script",
+        type: "text",
+        name: "分镜脚本",
+        current_asset_id: "asset-text",
+        text_body: "雨夜霓虹街道慢推镜头",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      {
+        ...nodeReferenceSlot(
+          "node-hero",
+          "asset-hero",
+          "first_frame",
+          makeMediaPreview({ media_url: "/hero.png", mime_type: "image/png", name: "hero.png" }),
+        ),
+        id: "slot-first",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-end",
+          "last_frame",
+          makeMediaPreview({ media_url: "/end.png", mime_type: "image/png", name: "结尾定格.png" }),
+        ),
+        id: "slot-last",
+      },
+      {
+        ...nodeReferenceSlot("node-script", "asset-text", "reference"),
+        id: "slot-text",
+      },
+    ];
+
+    const refs = buildPromptReferences(slots, {
+      sources,
+      slotKind: slotKindFrom(sources),
+      mode,
+    });
+
+    expect(refs.items.map((item) => item.slotID)).toEqual(["slot-first", "slot-last", "slot-text"]);
+    expect(refs.bySlotID.get("slot-first")).toMatchObject({
+      displayName: "主角正脸",
+      fixedRole: true,
+      roleLabel: "首帧",
+      valid: true,
+    });
+    expect(refs.bySlotID.get("slot-last")).toMatchObject({
+      displayName: "结尾定格",
+      fixedRole: true,
+      roleLabel: "尾帧",
+      valid: true,
+    });
+    expect(refs.bySlotID.get("slot-text")).toMatchObject({
+      displayName: "分镜脚本",
+      kind: "text",
+      textBodySummary: "雨夜霓虹街道慢推镜头",
+      valid: true,
+    });
+
+    expect(filterPromptReferences(refs.items, "主角").map((item) => item.slotID)).toEqual([
+      "slot-first",
+    ]);
+    expect(filterPromptReferences(refs.items, "尾帧").map((item) => item.slotID)).toEqual([
+      "slot-last",
+    ]);
+    expect(filterPromptReferences(refs.items, "文本").map((item) => item.slotID)).toEqual([
+      "slot-text",
+    ]);
+    expect(filterPromptReferences(refs.items, "图片").map((item) => item.slotID)).toEqual([
+      "slot-first",
+      "slot-last",
+    ]);
+  });
+
+  test("disambiguates duplicate names and identical same-asset dual slots without exposing internal slot IDs", () => {
+    const mode = makeOmniMode();
+    const sources: Record<string, Node> = {
+      "node-dup": makeNode({
+        id: "node-dup",
+        type: "image",
+        name: "主角",
+        current_asset_id: "asset-a",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      {
+        ...nodeReferenceSlot(
+          "node-dup",
+          "asset-a",
+          "reference",
+          makeMediaPreview({ media_url: "/a.png", mime_type: "image/png", name: "node-hero.png" }),
+        ),
+        id: "slot-rand-1",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-b",
+          "reference",
+          makeMediaPreview({ media_url: "/b.png", mime_type: "image/png", name: "主角.png" }),
+        ),
+        id: "slot-rand-2",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-b",
+          "reference",
+          makeMediaPreview({ media_url: "/b.png", mime_type: "image/png", name: "主角.png" }),
+        ),
+        id: "slot-rand-3",
+      },
+    ];
+
+    const refs = buildPromptReferences(slots, {
+      sources,
+      slotKind: slotKindFrom(sources),
+      mode,
+    });
+
+    const first = refs.bySlotID.get("slot-rand-1")!;
+    const second = refs.bySlotID.get("slot-rand-2")!;
+    const third = refs.bySlotID.get("slot-rand-3")!;
+
+    expect(first.disambiguationDetail).toContain("画布节点");
+    expect(first.disambiguationDetail).toContain("node-hero.png");
+    expect(second.disambiguationDetail).toContain("独立素材");
+    expect(second.disambiguationDetail).toContain("主角.png");
+    expect(second.disambiguationDetail).toContain("槽位 2");
+    expect(third.disambiguationDetail).toContain("槽位 3");
+    expect(second.disambiguationDetail).not.toBe(third.disambiguationDetail);
+    for (const item of [first, second, third]) {
+      expect(item.disambiguationDetail).not.toContain(item.slotID);
+    }
+  });
+
+  test("marks missing, empty-source, and mode-incompatible or over-limit slots as invalid and blocks readiness", () => {
+    const mode = makeOmniMode();
+    const sources: Record<string, Node> = {
+      "node-empty-text": makeNode({
+        id: "node-empty-text",
+        type: "text",
+        name: "空白脚本",
+        text_body: "   ",
+      }),
+      "node-empty-img": makeNode({
+        id: "node-empty-img",
+        type: "image",
+        name: "空白图",
+        current_asset_id: "",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      { ...nodeReferenceSlot("node-empty-text", "", "reference"), id: "slot-empty-text" },
+      { ...nodeReferenceSlot("node-empty-img", "", "reference"), id: "slot-empty-img" },
+      {
+        ...independentReferenceSlot(
+          "asset-1",
+          "reference",
+          makeMediaPreview({ media_url: "/1.png", mime_type: "image/png", name: "图A.png" }),
+        ),
+        id: "slot-img-1",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-2",
+          "reference",
+          makeMediaPreview({ media_url: "/2.png", mime_type: "image/png", name: "图B.png" }),
+        ),
+        id: "slot-img-2",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-3",
+          "reference",
+          makeMediaPreview({ media_url: "/3.mp4", mime_type: "video/mp4", name: "视频C.mp4" }),
+        ),
+        id: "slot-vid-1",
+      },
+    ];
+
+    const refs = buildPromptReferences(slots, {
+      sources,
+      slotKind: slotKindFrom(sources),
+      mode,
+    });
+
+    expect(refs.bySlotID.get("slot-empty-text")?.valid).toBe(false);
+    expect(refs.bySlotID.get("slot-empty-img")?.valid).toBe(false);
+    expect(refs.bySlotID.get("slot-img-1")?.valid).toBe(false);
+    expect(refs.bySlotID.get("slot-vid-1")?.valid).toBe(false);
+
+    const missingToken: PromptToken = {
+      type: "ref",
+      slot_id: "slot-gone",
+      fallback_label: "已删素材",
+    };
+    const missingState = resolvePromptRefState(missingToken, refs.bySlotID);
+    expect(missingState.valid).toBe(false);
+    expect(missingState.label).toBe("已删素材");
+    expect(missingState.reason).not.toBe("");
+
+    const reason = firstInvalidPromptRefReason([missingToken], refs.bySlotID);
+    expect(reason).not.toBe("");
+    const model = makeVideoModel([mode]);
+    const draft = makeDraft({ input_mode: mode.id, prompt: [missingToken] });
+    const readiness = evaluateDraftReadiness({
+      draft,
+      model,
+      mode,
+      readOnly: false,
+      submitting: false,
+      hasDraftFailure: false,
+      textSlotCount: 0,
+      moreParamKeys: [],
+      validationIssues: { draftKey: "k", errors: [], warnings: [] },
+      currentDraftKey: "k",
+      invalidPromptRefReason: reason,
+    });
+    expect(readiness.state).toBe("invalid");
+    expect(readiness.disabled).toBe(true);
+    expect(readiness.reason).toBe(reason);
+  });
+});

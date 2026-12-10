@@ -63,7 +63,8 @@
 .node-configuration,
 .configuration-more-popover,
 .configuration-model-popover,
-.reference-picker-panel {
+.reference-picker-panel,
+.prompt-mention-menu {
   scrollbar-width: thin;
   scrollbar-color: var(--interactive-strong) transparent;
 }
@@ -100,4 +101,9 @@
 :where(:root[data-focus-modality="keyboard"]) .configuration-generate-slot:focus {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+:where(:root[data-focus-modality="keyboard"]) .prompt-ref-pill:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
 }

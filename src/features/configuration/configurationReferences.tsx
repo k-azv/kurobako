@@ -799,6 +799,7 @@ export interface SortableReferenceSlotProps {
   roleKinds: Record<string, string[]>;
   roleMeta?: Record<string, RoleMetadata>;
   orderedImageMode: boolean;
+  highlighted?: boolean;
   reducedMotion?: boolean;
   registerSlotNode?: (id: string, node: HTMLElement | null) => void;
   onRoleChange: (role: string) => void;
@@ -817,6 +818,7 @@ export function SortableReferenceSlot({
   roleKinds,
   roleMeta,
   orderedImageMode,
+  highlighted = false,
   reducedMotion = false,
   registerSlotNode,
   onRoleChange,
@@ -877,7 +879,9 @@ export function SortableReferenceSlot({
         sortable.isDragging && "is-dragging opacity-25",
       )}
       data-testid={`reference-slot-${number}`}
+      data-slot-id={slot.id}
       data-slot-asset={slot.asset_id}
+      data-ref-highlighted={highlighted ? "true" : undefined}
       aria-label={`参考素材 ${number}`}
       {...sortable.attributes}
       {...sortable.listeners}
@@ -891,7 +895,12 @@ export function SortableReferenceSlot({
       <MediaFrame
         radius="md"
         rim={false}
-        className="reference-slot-visual size-[54px] flex-none border border-border-subtle bg-interactive-subtle shadow-card-sm [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+        className={cn(
+          "reference-slot-visual size-[54px] flex-none border bg-interactive-subtle shadow-card-sm transition-shadow duration-160 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
+          highlighted
+            ? "border-focus-ring ring-2 ring-inset ring-focus-ring"
+            : "border-border-subtle",
+        )}
         data-testid={`reference-slot-${number}-visual`}
       >
         <MediaAssetVisual
@@ -904,7 +913,10 @@ export function SortableReferenceSlot({
       </MediaFrame>
       <div
         ref={captionRef}
-        className="mt-0.5 flex min-h-[15px] w-[54px] items-center justify-center overflow-hidden text-[11px] leading-[15px] whitespace-nowrap tabular-nums text-ink-secondary"
+        className={cn(
+          "mt-0.5 flex min-h-[15px] w-[54px] items-center justify-center overflow-hidden text-[11px] leading-[15px] whitespace-nowrap tabular-nums",
+          highlighted ? "text-ink-primary" : "text-ink-secondary",
+        )}
         data-testid={`reference-slot-${number}-caption`}
       >
         {chooseRole ? (
@@ -999,6 +1011,7 @@ export interface ConfigurationReferencesProps {
   roleMeta?: Record<string, RoleMetadata>;
   sources?: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
+  highlightedSlotID?: string | null;
   orderedImageMode: boolean;
   changeReferenceRole: (id: string, role: string) => void;
   removeReferenceSlot: (id: string) => void;
@@ -1027,6 +1040,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   roleMeta,
   sources,
   nameFor,
+  highlightedSlotID,
   orderedImageMode,
   changeReferenceRole,
   removeReferenceSlot,
@@ -1148,6 +1162,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
               roleKinds={roleKinds}
               roleMeta={roleMeta}
               orderedImageMode={orderedImageMode}
+              highlighted={highlightedSlotID === id}
               reducedMotion={reducedMotion}
               registerSlotNode={registerSlotNode}
               onRoleChange={(role) => changeReferenceRole(id, role)}

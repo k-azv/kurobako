@@ -233,6 +233,7 @@ export interface DraftReadinessInput {
   moreParamKeys: readonly string[];
   validationIssues: { draftKey: string; errors: string[]; warnings: string[] };
   currentDraftKey: string;
+  invalidPromptRefReason?: string;
 }
 
 const incompleteCodes = new Set([
@@ -451,6 +452,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
     moreParamKeys,
     validationIssues,
     currentDraftKey,
+    invalidPromptRefReason = "",
   } = input;
 
   const diagnostics =
@@ -508,6 +510,10 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
       const text = issueText(issue);
       if (incompleteCodes.has(issue.code)) incompleteReasons.push(text);
       else invalidReasons.push(text);
+    }
+
+    if (invalidPromptRefReason) {
+      invalidReasons.push(invalidPromptRefReason);
     }
 
     if (validationIssues.draftKey === currentDraftKey && validationIssues.errors.length > 0) {
