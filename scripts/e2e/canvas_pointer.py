@@ -432,6 +432,296 @@ def verify_canvas_tool_modes(
             _uninstall_deferred_export(automation)
 
 
+def _aggregate_state(automation: Automation) -> dict[str, Any]:
+    return automation.eval(
+        "const w=document.querySelector('[data-testid=canvas-aggregate-wire]'),"
+        "p=document.querySelector('[data-testid=canvas-aggregate-pill]'),"
+        "path=document.querySelector('.canvas-aggregate-wire-path');"
+        "return {wire:!!w,path:!!path,pathSnap:path?.dataset.snap==='true',"
+        "pill:p?p.textContent.trim():null,pillSnap:p?.dataset.snap==='true',"
+        "target:!!document.querySelector('[data-connection-target]'),"
+        "snapHandle:!!document.querySelector('[data-connection-snap]'),"
+        "selected:document.querySelectorAll('.react-flow__node.selected').length,"
+        "frame:!!document.querySelector('[data-testid=canvas-multi-selection]'),"
+        "port:!!document.querySelector('[data-testid=canvas-aggregate-port]')};"
+    )
+
+
+def _free_blank_point(automation: Automation) -> tuple[float, float]:
+    point = automation.eval(
+        "const hs=[...document.querySelectorAll('.react-flow__handle')].map(h=>{"
+        "const r=h.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};});"
+        "for(let fy=0.12;fy<=0.9;fy+=0.05)for(let fx=0.08;fx<=0.92;fx+=0.05){"
+        "const x=innerWidth*fx,y=innerHeight*fy,h=document.elementFromPoint(x,y);"
+        "if(h&&h.classList.contains('react-flow__pane')"
+        "&&!hs.some(p=>Math.hypot(p.x-x,p.y-y)<80))return {x,y};}return null;"
+    )
+    if not point:
+        raise AssertionError("no free blank pane point")
+    return float(point["x"]), float(point["y"])
+
+
+def _port_center(automation: Automation) -> tuple[float, float]:
+    point = automation.eval(
+        "const p=document.querySelector('[data-testid=canvas-aggregate-port]');"
+        "if(!p)throw new Error('missing aggregate port');const r=p.getBoundingClientRect();"
+        "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+    )
+    return float(point["x"]), float(point["y"])
+
+
+def _glide(
+    automation: Automation,
+    rd: RemoteDesktopSession,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    *,
+    steps: int = 8,
+) -> None:
+    for step in range(1, steps + 1):
+        fraction = step / steps
+        rd.move_pointer(
+            automation,
+            start[0] + (end[0] - start[0]) * fraction,
+            start[1] + (end[1] - start[1]) * fraction,
+        )
+        time.sleep(0.02)
+    time.sleep(0.12)
+
+
+def _wait_target_edges(
+    automation: Automation, target: str, edge_count: int, ref_count: int, label: str
+) -> None:
+    wait_for(
+        automation,
+        f"if(document.querySelectorAll('.react-flow__edge').length!=={edge_count})return false;"
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(target)})).node_references.length==={ref_count};",
+        label,
+    )
+
+
+def _draft_wire_sources(automation: Automation, target: str) -> list[str]:
+    draft = dom.get_draft(automation, target)
+    return [
+        slot["source_node_id"]
+        for slot in draft["references"]
+        if slot["kind"] == "node_reference"
+    ]
+
+
+def verify_aggregate_batch_wiring(
+    automation: Automation,
+    env: dict[str, str],
+    ctx: SuiteContext,
+    project: str,
+    left: str,
+    middle: str,
+    right: str,
+    target: str,
+) -> None:
+    """真实指针验证聚合输出口批量连线、净增过滤、空间排序与单步撤销"""
+    assert not dom.get_node(automation, target)["node_references"], "aggregate target must start without references"
+    dom.mygo_call(
+        automation,
+        "Projects.UpdateNodePositions",
+        project,
+        [
+            {"id": left, "x": 100, "y": 140, "z_index": 40},
+            {"id": middle, "x": 420, "y": 140, "z_index": 41},
+            {"id": right, "x": 100, "y": 420, "z_index": 42},
+            {"id": target, "x": 820, "y": 420, "z_index": 43},
+        ],
+    )
+    dom.flush_pending(automation)
+    dom.click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.4)
+
+    # 已存在的同向边在批量连线下被跳过并保留
+    dom.connect_nodes(automation, middle, target)
+    wait_for(
+        automation,
+        f"if(!document.querySelector('.react-flow__edge[data-id=\"{middle}->{target}\"]'))return false;"
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(target)})).node_references.length===1;",
+        "duplicate baseline edge",
+    )
+    baseline = len(dom.canvas_edges(automation))
+
+    def card_point(node_id: str) -> tuple[float, float]:
+        rect = _node_rects(automation, [node_id])[node_id]
+        return rect["left"] + rect["width"] / 2, rect["top"] + rect["height"] / 2
+
+    with RemoteDesktopSession(env) as rd:
+        _ensure_keyboard_focus(automation, rd)
+
+        def click_member(node_id: str, *, shift: bool = False) -> None:
+            x, y = card_point(node_id)
+            if not shift:
+                rd.click_point(automation, x, y)
+                return
+            automation.eval("window.dispatchEvent(new Event('blur'));return true;")
+            time.sleep(0.05)
+            rd.key_down(KEY_LEFTSHIFT)
+            try:
+                time.sleep(0.15)
+                rd.click_point(automation, x, y)
+            finally:
+                time.sleep(0.1)
+                rd.key_up(KEY_LEFTSHIFT)
+
+        click_member(left)
+        click_member(middle, shift=True)
+        click_member(right, shift=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===3&&!!document.querySelector('[data-testid=canvas-aggregate-port]');",
+            "aggregate port for three members",
+        )
+
+        geometry = automation.eval(
+            "const p=document.querySelector('[data-testid=canvas-aggregate-port]'),f=document.querySelector('[data-testid=canvas-multi-selection]');"
+            "const pr=p.getBoundingClientRect(),fr=f.getBoundingClientRect();"
+            "const hit=document.elementFromPoint(pr.left+pr.width/2,pr.top+pr.height/2);"
+            "return {text:p.textContent.trim(),onTop:hit===p||p.contains(hit),"
+            "gap:pr.left-fr.right,portMidY:pr.top+pr.height/2,frameMidY:fr.top+fr.height/2,"
+            "portZ:Number(getComputedStyle(p).zIndex),frameZ:Number(getComputedStyle(f).zIndex)};"
+        )
+        assert geometry["text"] == "3", geometry
+        assert geometry["onTop"], geometry
+        assert 8 <= geometry["gap"] <= 24, geometry
+        assert abs(geometry["portMidY"] - geometry["frameMidY"]) <= 1.5, geometry
+        assert geometry["portZ"] > geometry["frameZ"], geometry
+        ctx.capture_scene(automation, "kurobako-scene-15-canvas-aggregate-port.png")
+
+        blank = _free_blank_point(automation)
+        positions_before = _canvas_positions(automation, project, [left, middle, right])
+        start = _port_center(automation)
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        try:
+            _glide(automation, rd, start, blank)
+            wait_for(
+                automation,
+                "return !!document.querySelector('[data-testid=canvas-aggregate-wire]');",
+                "aggregate wire preview",
+            )
+            state = _aggregate_state(automation)
+            assert state["path"] and not state["pathSnap"] and not state["target"], state
+            assert state["pill"] == "3" and not state["pillSnap"], state
+            ctx.capture_scene(automation, "kurobako-scene-16-canvas-aggregate-wire.png")
+
+            target_center = card_point(target)
+            _glide(automation, rd, blank, target_center)
+            wait_for(
+                automation,
+                "return document.querySelector('[data-testid=canvas-aggregate-pill]')?.dataset.snap==='true';",
+                "aggregate magnetic target",
+            )
+            state = _aggregate_state(automation)
+            assert state["pill"] == "+2" and state["pillSnap"], state
+            assert state["target"] and state["snapHandle"], state
+            wait_for(
+                automation,
+                f"const c=document.querySelector('[data-id=\"{target}\"] .node-main-card'),"
+                f"h=document.querySelector('[data-id=\"{target}\"] .target');"
+                "if(!c||!h)return false;"
+                "if(c.dataset.connectionTarget!=='true'||h.dataset.connectionSnap!=='true')return false;"
+                "if(getComputedStyle(h).backgroundColor!=='rgb(244, 246, 250)')return false;"
+                "const rim=getComputedStyle(c,'::after');return rim.boxShadow.includes('inset');",
+                "aggregate snap highlight",
+            )
+            ctx.capture_scene(automation, "kurobako-scene-17-canvas-aggregate-snap.png")
+
+            _ensure_keyboard_focus(automation, rd)
+            rd.press_keycode(KEY_ESC)
+            wait_for(
+                automation,
+                "return !document.querySelector('[data-testid=canvas-aggregate-wire]')"
+                "&&!document.querySelector('[data-connection-target]')"
+                "&&!document.querySelector('[data-connection-snap]');",
+                "aggregate wire cancelled by Escape",
+            )
+        finally:
+            rd.pointer_up()
+        time.sleep(0.3)
+        state = _aggregate_state(automation)
+        assert state["selected"] == 3 and state["frame"] and state["port"], state
+        assert _canvas_positions(automation, project, [left, middle, right]) == positions_before
+        _wait_target_edges(automation, target, baseline, 1, "cancel writes nothing")
+
+        # 选区内成员不是有效目标，拖到成员卡身静默取消
+        start = _port_center(automation)
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        try:
+            _glide(automation, rd, start, card_point(middle))
+            time.sleep(0.25)
+            state = _aggregate_state(automation)
+            assert state["wire"] and not state["target"] and not state["snapHandle"], state
+            assert state["pill"] == "3" and not state["pillSnap"], state
+        finally:
+            rd.pointer_up()
+        _wait_target_edges(automation, target, baseline, 1, "member target writes nothing")
+
+        # 空白 12px 磁吸有效目标并松手批量写入，胶囊显示净增 +2
+        handle_point = automation.eval(
+            f"const h=document.querySelector('[data-id=\"{target}\"] .target').getBoundingClientRect();"
+            "return {x:h.left+h.width/2,y:h.top+h.height/2};"
+        )
+        start = _port_center(automation)
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        try:
+            _glide(automation, rd, start, (float(handle_point["x"]), float(handle_point["y"])))
+            wait_for(
+                automation,
+                "return document.querySelector('[data-testid=canvas-aggregate-pill]')?.textContent.trim()==='+2';",
+                "aggregate net increment pill",
+            )
+            state = _aggregate_state(automation)
+            assert state["pillSnap"] and state["target"] and state["snapHandle"], state
+        finally:
+            rd.pointer_up()
+        _wait_target_edges(automation, target, baseline + 2, 3, "aggregate batch write")
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===3"
+            "&&!!document.querySelector('[data-testid=canvas-multi-selection]')"
+            "&&!!document.querySelector('[data-testid=canvas-aggregate-port]');",
+            "selection survives batch wiring",
+        )
+        assert _draft_wire_sources(automation, target) == [middle, left, right], _draft_wire_sources(automation, target)
+
+        # 全部成员已连满时净增为 0，不磁吸且松手零写入
+        start = _port_center(automation)
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        try:
+            _glide(automation, rd, start, card_point(target))
+            time.sleep(0.25)
+            state = _aggregate_state(automation)
+            assert state["wire"] and not state["target"] and not state["snapHandle"], state
+            assert state["pill"] == "3" and not state["pillSnap"], state
+        finally:
+            rd.pointer_up()
+        _wait_target_edges(automation, target, baseline + 2, 3, "zero net writes nothing")
+
+        # 单步撤销只撤回本次新增边并保留已有同向边与多选态
+        _ensure_keyboard_focus(automation, rd)
+        dom.canvas_key(automation, "z", control=True)
+        _wait_target_edges(automation, target, baseline, 1, "one-step aggregate undo")
+        assert _draft_wire_sources(automation, target) == [middle], _draft_wire_sources(automation, target)
+        state = _aggregate_state(automation)
+        assert state["selected"] == 3 and state["frame"] and state["port"], state
+
+        blank = _free_blank_point(automation)
+        rd.click_point(automation, blank[0], blank[1])
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===0;",
+            "aggregate cleanup selection",
+        )
+
+
 def verify_multi_selection_boundaries(
     automation: Automation,
     env: dict[str, str],

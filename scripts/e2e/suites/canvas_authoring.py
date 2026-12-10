@@ -11,6 +11,7 @@ from urllib.parse import urlparse
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
     marquee_around,
+    verify_aggregate_batch_wiring,
     verify_canvas_tool_modes,
     verify_multi_selection_boundaries,
 )
@@ -1128,6 +1129,8 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     verify_canvas_tool_modes(automation, env, ctx, project, img_a, img_b, first_text, temp_path)
     # 多选成员关系、保持/取消边界与成员端口整体隔离
     verify_multi_selection_boundaries(automation, env, project, img_b, img_a, first_text, video_node)
+    # 聚合输出口批量连线、净增过滤、空间排序与单步撤销
+    verify_aggregate_batch_wiring(automation, env, ctx, project, img_b, img_a, first_text, audio_node)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")

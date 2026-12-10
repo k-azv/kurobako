@@ -19,7 +19,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | 套件 | 入口模块 | 核心验证职责 |
 | --- | --- | --- |
 | `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
-| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、Select/Hand 工具模式与底部 HUD 布局、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
+| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、Select/Hand 工具模式与底部 HUD 布局、聚合输出口批量连线与单步撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步、查看器舞台菜单导出及 `RemoteDesktop` 虚拟指针在只读规格文本上的原生菜单放行与拦截 |
 | `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、草稿保存失败门禁与窄视口布局 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
@@ -40,7 +40,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与文件路由、模型与音色发现及断网故障、4 类文本协议 SSE 流式响应与中断注入及可选 `/e2e/*` 路由 |
 | [media_fixtures.py](e2e/media_fixtures.py) | 最小合法 PNG/WAV 与 `ffmpeg` MP4 样本生成及逐字节导出校验 |
 | [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
-| [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助 |
+| [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助、聚合输出口批量连线与净增过滤验收 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
 界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
@@ -90,6 +90,9 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `canvas_authoring` | `kurobako-scene-12-canvas-bottom-feedback.png` | 底部导出回执与合并控制栏的避让 |
 | `canvas_authoring` | `kurobako-scene-13-canvas-space-hand.png` | 按住 `Space` 的临时抓手准模式与抓手按钮高亮 |
 | `canvas_authoring` | `kurobako-scene-14-canvas-bottom-feedback-panel.png` | 导出回执、生成面板与底部合并控制栏同时存在时的底部布局 |
+| `canvas_authoring` | `kurobako-scene-15-canvas-aggregate-port.png` | 三节点多选外框右侧垂直居中的聚合输出口与等宽计数 |
+| `canvas_authoring` | `kurobako-scene-16-canvas-aggregate-wire.png` | 聚合输出口自由拖动时的单条主干 Bézier 与选区总数微胶囊 |
+| `canvas_authoring` | `kurobako-scene-17-canvas-aggregate-snap.png` | 聚合拖线磁吸有效目标时的 `1px` 内描边、实心亮白端口与净增反白微胶囊 |
 | `media_playback` | `kurobako-scene-03-audio-playing.png` | 音频播放态纯白动态竖条、唯一底部进度条与居中 Handle/连线 |
 | `media_playback` | `kurobako-scene-06-media-viewer.png` | 音频共用大查看器、Wavesurfer 波形与底部控制栏 |
 | `media_playback` | `kurobako-scene-08-video-viewer.png` | 视频共用大查看器、分辨率与 fps 规格及叠层工具键 |
