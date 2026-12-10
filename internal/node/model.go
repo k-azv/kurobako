@@ -75,8 +75,11 @@ type DraftReferenceKindAdmission struct {
 }
 
 type DraftReferenceAdmission struct {
-	Ready bool                                   `json:"ready"`
-	Kinds map[string]DraftReferenceKindAdmission `json:"kinds"`
+	Ready         bool                                   `json:"ready"`
+	Kinds         map[string]DraftReferenceKindAdmission `json:"kinds"`
+	MediaUsed     int                                    `json:"media_used,omitempty"`
+	HasMediaLimit bool                                   `json:"has_media_limit,omitempty"`
+	MediaLimit    int                                    `json:"media_limit,omitempty"`
 }
 
 type NodeDraft struct {

@@ -22,6 +22,13 @@ const (
 	parameterGroupGeneration           = "生成参数"
 )
 
+const (
+	omniReferenceMaxImages     = 9
+	omniReferenceMaxVideos     = 3
+	omniReferenceMaxAudios     = 3
+	omniReferenceMaxTotalMedia = 12
+)
+
 var minimaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
 
 type miniMaxMediaModelSpec struct {
@@ -313,10 +320,16 @@ func videoV2Modes() []InputMode {
 			Default:  "adaptive",
 		},
 	}
+	omni := inputMode("omni-reference", omniRoles(), map[string]RoleRule{
+		"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
+	}, map[string]int{
+		"image": omniReferenceMaxImages,
+		"video": omniReferenceMaxVideos,
+		"audio": omniReferenceMaxAudios,
+	}, nil)
+	omni.MaxTotalMedia = omniReferenceMaxTotalMedia
 	return []InputMode{
-		inputMode("omni-reference", omniRoles(), map[string]RoleRule{
-			"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
-		}, map[string]int{"image": 10, "video": 5, "audio": 5}, nil),
+		omni,
 		inputMode("first-frame", firstFrameRoles(), map[string]RoleRule{
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 1}, cloneOverrides(aspectOverride)),
@@ -371,6 +384,19 @@ func cloneOverrides(overrides map[string]ParameterOverride) map[string]Parameter
 	return clone
 }
 
+func roleMetadata(role string) RoleMetadata {
+	switch role {
+	case "first_frame":
+		return RoleMetadata{Label: "首帧", Fixed: true}
+	case "last_frame":
+		return RoleMetadata{Label: "尾帧", Fixed: true}
+	case "reference":
+		return RoleMetadata{Label: "参考", Fixed: false}
+	default:
+		return RoleMetadata{Label: roleLabel(role), Fixed: false}
+	}
+}
+
 func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, limits map[string]int, overrides map[string]ParameterOverride) InputMode {
 	if roles == nil {
 		roles = map[string][]string{}
@@ -384,11 +410,16 @@ func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, 
 	if overrides == nil {
 		overrides = map[string]ParameterOverride{}
 	}
+	roleMeta := make(map[string]RoleMetadata, len(roles))
+	for role := range roles {
+		roleMeta[role] = roleMetadata(role)
+	}
 	return InputMode{
 		ID:                 id,
 		Label:              catalogInputModeLabel(id),
 		Roles:              roles,
 		RoleRules:          rules,
+		RoleMeta:           roleMeta,
 		Limits:             limits,
 		ParameterOverrides: overrides,
 	}

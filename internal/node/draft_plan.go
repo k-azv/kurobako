@@ -109,7 +109,7 @@ func (service *Service) AssessDraftReferenceAdmission(ctx context.Context, nodeI
 		req.SourceTypes,
 		target.linkedReferences,
 		req.Kind,
-		req.ReservedPendingKinds[req.Kind],
+		req.ReservedPendingKinds,
 	)
 	return result, err
 }
@@ -121,7 +121,7 @@ func (service *Service) assessDraftAdmissionForTarget(
 	sourceTypes map[string]string,
 	linked []NodeReference,
 	kind string,
-	reservedCount int,
+	reservedKinds map[string]int,
 ) (DraftReferenceAdmissionResult, []string, generation.InputMode, error) {
 	notLoaded := DraftReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	model, resolved, err := service.resolveDraftModel(ctx, nodeType, draft)
@@ -144,7 +144,7 @@ func (service *Service) assessDraftAdmissionForTarget(
 		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role}
 	}
 	admission := buildDraftReferenceAdmission(mode, inputs)
-	return evaluateReferenceAdmission(admission, kind, reservedCount), kinds, mode, nil
+	return evaluateReferenceAdmission(admission, kind, reservedKinds), kinds, mode, nil
 }
 
 func (service *Service) applySwitchInputModePlan(
@@ -323,7 +323,7 @@ func (service *Service) applyAddIndependentAssetPlan(
 		planCtx.req.SourceTypes,
 		planCtx.linkedReferences,
 		kind,
-		planCtx.req.ReservedPendingKinds[kind],
+		planCtx.req.ReservedPendingKinds,
 	)
 	if err != nil {
 		return NodeDraft{}, nil, err

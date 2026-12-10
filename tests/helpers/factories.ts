@@ -218,12 +218,24 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
   };
 }
 
+function defaultRoleMetadata(role: string): { label: string; fixed: boolean } {
+  if (role === "first_frame") return { label: "首帧", fixed: true };
+  if (role === "last_frame") return { label: "尾帧", fixed: true };
+  if (role === "reference") return { label: "参考", fixed: false };
+  return { label: role, fixed: false };
+}
+
 export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
+  const roles = overrides.roles ?? {};
+  const defaultRoleMeta = Object.fromEntries(
+    Object.keys(roles).map((role) => [role, defaultRoleMetadata(role)]),
+  );
   return {
     id: "generate",
     label: "生成",
-    roles: {},
+    roles,
     role_rules: {},
+    role_meta: overrides.role_meta ?? defaultRoleMeta,
     limits: {},
     parameter_overrides: {},
     ...overrides,

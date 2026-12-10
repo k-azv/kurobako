@@ -2,12 +2,15 @@ package node
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -136,6 +139,135 @@ func (service *Service) nodeReferenceSources(ctx context.Context, sourceIDs []st
 func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID string) error {
 	_, _, err := service.AddNodeReferenceCaptured(ctx, sourceID, targetID)
 	return err
+}
+
+func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) error {
+	_, _, err := service.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
+	return err
+}
+
+func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, added bool, err error) {
+	err = service.withWritableNode(ctx, targetID, func(ctx context.Context, target Node) error {
+		if sourceID == targetID {
+			return fmt.Errorf("node: 不能引用当前节点自身")
+		}
+		source, err := service.GetNode(ctx, sourceID)
+		if err != nil {
+			return err
+		}
+		if source.ProjectID != target.ProjectID {
+			return fmt.Errorf("node: 不能跨项目引用节点")
+		}
+		if err := service.validatePickerSourceContent(ctx, source); err != nil {
+			return err
+		}
+		for _, existing := range target.NodeReferences {
+			if existing.SourceNodeID == sourceID {
+				return fmt.Errorf("node: 该画布节点已引用")
+			}
+		}
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			config = configFromDraft(service.defaultDraft(ctx, target.Type))
+			revision = 0
+		}
+		for _, slot := range config.References {
+			if slot.Kind == "node_reference" && slot.SourceNodeID == sourceID {
+				return fmt.Errorf("node: 该画布节点已引用")
+			}
+		}
+		role, err := service.resolvePickerReferenceRole(ctx, target, config, source.Type)
+		if err != nil {
+			return err
+		}
+		config.References = append(config.References, ReferenceSlot{
+			ID:           newReferenceSlotID(),
+			Kind:         "node_reference",
+			SourceNodeID: sourceID,
+			Role:         role,
+		})
+		target.NodeReferences = append(target.NodeReferences, NodeReference{
+			SourceNodeID:   sourceID,
+			SourceType:     source.Type,
+			CurrentAssetID: source.CurrentAssetID,
+		})
+		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
+		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		if err != nil {
+			return err
+		}
+		statements := []sqlite.Statement{
+			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
+		}
+		if _, err = service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+			return err
+		}
+		projectID = target.ProjectID
+		added = true
+		return nil
+	})
+	if err == nil && added {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	}
+	return projectID, added, err
+}
+
+func (service *Service) validatePickerSourceContent(ctx context.Context, source Node) error {
+	if source.Type == generation.NodeKindText {
+		if strings.TrimSpace(source.TextBody) == "" {
+			return fmt.Errorf("node: 源文本节点内容为空，无法引用")
+		}
+		return nil
+	}
+	if source.CurrentAssetID == "" {
+		return fmt.Errorf("node: 源节点内容为空，无法引用")
+	}
+	if service.assets != nil {
+		assetRecord, err := service.assets.GetAsset(ctx, source.CurrentAssetID)
+		if err != nil {
+			return fmt.Errorf("node: 源节点素材不可用，无法引用")
+		}
+		if assetRecord.Status != "" && assetRecord.Status != asset.StatusReady {
+			return ErrAssetNotReady
+		}
+	}
+	return nil
+}
+
+func (service *Service) resolvePickerReferenceRole(ctx context.Context, target Node, config nodeConfig, sourceType string) (string, error) {
+	if service.catalog == nil {
+		return "reference", nil
+	}
+	if config.ProviderID == "" || config.ModelID == "" {
+		return "", fmt.Errorf("node: 节点配置尚未加载")
+	}
+	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, target.Type)
+	if err != nil {
+		switch {
+		case errors.Is(err, generation.ErrProviderNotFound):
+			return "", fmt.Errorf("node: 原服务商已被删除或不可用，请重新选型")
+		case errors.Is(err, generation.ErrModelNotFound):
+			return "", fmt.Errorf("node: 所选模型不可用，请重新选型")
+		case errors.Is(err, generation.ErrModelNodeKind):
+			return "", fmt.Errorf("node: 所选模型与节点类型不匹配")
+		default:
+			return "", err
+		}
+	}
+	mode, ok := referenceInputMode(model, config.InputMode)
+	if !ok {
+		return "", fmt.Errorf("node: 所选模型不支持当前输入模式")
+	}
+	inputs := service.draftReferenceInputs(ctx, target, config)
+	admission := buildDraftReferenceAdmission(mode, inputs)
+	result := evaluateReferenceAdmission(admission, sourceType, nil)
+	if !result.Allowed {
+		return "", fmt.Errorf("node: %s", result.Reason)
+	}
+	return result.Role, nil
 }
 
 func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, added bool, err error) {

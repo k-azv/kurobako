@@ -59,6 +59,7 @@ const inputMode: InputMode = {
   label: "语音合成",
   roles: {},
   role_rules: {},
+  role_meta: {},
   limits: {},
   parameter_overrides: {},
 };

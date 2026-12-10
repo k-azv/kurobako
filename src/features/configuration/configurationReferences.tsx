@@ -11,6 +11,8 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   memo,
   useCallback,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -24,6 +26,7 @@ import { Divider } from "@/components/ui/divider";
 import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import {
@@ -31,8 +34,10 @@ import {
   uploadPendingMedia,
   type Asset,
   type AssetItem,
+  type Node,
   type NodeDraft,
   type ReferenceSlot,
+  type RoleMetadata,
 } from "@/api/client";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
@@ -43,10 +48,16 @@ import {
   isMediaKind,
   mediaKindFromFile,
   mediaKindFromPath,
-  roleLabel,
 } from "@/lib/mediaAssets";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./draftFormHelpers";
+import {
+  isFixedSemanticRole,
+  measureTextWidth,
+  resolveReferenceDisplayNames,
+  resolveRoleLabel,
+  truncateMiddleToWidth,
+} from "./referenceDisplayName";
 import type {
   KeyedReferenceSlot,
   PendingReferenceReorder,
@@ -276,6 +287,7 @@ export interface NodeReferenceActionsResult {
   removeTextReference: (sourceNodeID: string) => void;
   reorder: (fromID: string, toID: string) => void;
   addAsset: (asset: { id: string; kind: string }) => Promise<void>;
+  addCanvasNodeReference: (sourceNodeID: string) => Promise<void>;
   addLibraryItem: (item: AssetItem) => Promise<void>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
@@ -509,6 +521,21 @@ export function useNodeReferenceActions({
     [isCurrentSession, readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
   );
 
+  const addCanvasNodeReference = useCallback(
+    async (sourceNodeID: string) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const saved = await runConfigMutation(async (targetNodeID) => {
+        await api.nodes.addPickerNodeReference(sourceNodeID, targetNodeID);
+        return api.nodes.getNodeDraft(targetNodeID);
+      }, session);
+      if (!saved && isCurrentSession(session)) {
+        throw new Error("节点配置已更新，请重试");
+      }
+    },
+    [isCurrentSession, readOnlyRef, runConfigMutation, sessionID],
+  );
+
   const addLibraryItem = useCallback(
     async (item: AssetItem) => {
       if (readOnlyRef.current) return;
@@ -720,6 +747,7 @@ export function useNodeReferenceActions({
     removeTextReference,
     reorder,
     addAsset,
+    addCanvasNodeReference,
     addLibraryItem,
     addBrowserFile,
     addLocalPath,
@@ -757,16 +785,19 @@ export function LinkedReferenceBadge({
   );
 }
 
+const DEFAULT_SLOT_CAPTION_WIDTH = 54;
+
 export interface SortableReferenceSlotProps {
   id: string;
   number: number;
   slot: ReferenceSlot;
   kind: string;
+  displayName: string;
   suspended: boolean;
   readOnly: boolean;
-  imageOrdinal: number;
   roles: string[];
   roleKinds: Record<string, string[]>;
+  roleMeta?: Record<string, RoleMetadata>;
   orderedImageMode: boolean;
   reducedMotion?: boolean;
   registerSlotNode?: (id: string, node: HTMLElement | null) => void;
@@ -779,11 +810,12 @@ export function SortableReferenceSlot({
   number,
   slot,
   kind,
+  displayName,
   suspended,
   readOnly,
-  imageOrdinal,
   roles,
   roleKinds,
+  roleMeta,
   orderedImageMode,
   reducedMotion = false,
   registerSlotNode,
@@ -803,18 +835,40 @@ export function SortableReferenceSlot({
     },
     [id, registerSlotNode, setSortableNodeRef],
   );
+  const captionRef = useRef<HTMLDivElement>(null);
+  const [captionWidth, setCaptionWidth] = useState(DEFAULT_SLOT_CAPTION_WIDTH);
+
+  useLayoutEffect(() => {
+    const element = captionRef.current;
+    if (!element) return;
+    const syncWidth = () => {
+      const measured = element.clientWidth;
+      if (measured > 0) {
+        setCaptionWidth((current) => (Math.abs(current - measured) >= 0.5 ? measured : current));
+      }
+    };
+    syncWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncWidth);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
+
   const isDragActive = sortable.active !== null;
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
-  const dedicatedImageRole =
-    orderedImageMode &&
-    kind === "image" &&
-    (slot.role === "first_frame" || slot.role === "last_frame");
-  const label =
-    kind === "image" && !dedicatedImageRole ? `图${imageOrdinal}` : roleLabel(slot.role);
-  return (
+  const fixedRole = isFixedSemanticRole(slot.role, roleMeta);
+  const captionLayout = fixedRole
+    ? { text: resolveRoleLabel(slot.role, roleMeta), truncated: false }
+    : truncateMiddleToWidth(displayName, captionWidth, (value) =>
+        measureTextWidth(value, captionRef.current),
+      );
+  const tooltipText =
+    !chooseRole && displayName && (fixedRole || captionLayout.truncated) ? displayName : "";
+
+  const article = (
     <article
       ref={setNodeRef}
       className={cn(
@@ -827,7 +881,7 @@ export function SortableReferenceSlot({
       aria-label={`参考素材 ${number}`}
       {...sortable.attributes}
       {...sortable.listeners}
-      tabIndex={readOnly ? -1 : 0}
+      tabIndex={readOnly && !tooltipText ? -1 : 0}
       aria-disabled={readOnly || undefined}
       style={{
         transform: CSS.Translate.toString(sortable.transform),
@@ -849,7 +903,8 @@ export function SortableReferenceSlot({
         <LinkedReferenceBadge kind={slot.kind} overlay />
       </MediaFrame>
       <div
-        className="mt-0.5 flex min-h-[15px] items-center justify-center text-[11px] leading-[15px] whitespace-nowrap tabular-nums text-ink-secondary"
+        ref={captionRef}
+        className="mt-0.5 flex min-h-[15px] w-[54px] items-center justify-center overflow-hidden text-[11px] leading-[15px] whitespace-nowrap tabular-nums text-ink-secondary"
         data-testid={`reference-slot-${number}-caption`}
       >
         {chooseRole ? (
@@ -857,7 +912,7 @@ export function SortableReferenceSlot({
             suspended={suspended}
             items={compatibleRoles.map((role) => ({
               value: role,
-              label: roleLabel(role),
+              label: resolveRoleLabel(role, roleMeta),
             }))}
             value={slot.role}
             disabled={readOnly}
@@ -871,18 +926,20 @@ export function SortableReferenceSlot({
               aria-label={`参考素材 ${number} 用途`}
               onPointerDown={(event) => event.stopPropagation()}
             >
-              <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
+              <SelectValue>
+                {(value) => resolveRoleLabel(String(value ?? ""), roleMeta)}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent finalFocus={!suspended}>
               {compatibleRoles.map((role) => (
                 <SelectItem key={role} value={role}>
-                  {roleLabel(role)}
+                  {resolveRoleLabel(role, roleMeta)}
                 </SelectItem>
               ))}
             </SelectContent>
           </ConfigurationSelect>
         ) : (
-          <span className="reference-slot-role-label">{label}</span>
+          <span className="reference-slot-role-label">{captionLayout.text}</span>
         )}
       </div>
       <button
@@ -905,12 +962,24 @@ export function SortableReferenceSlot({
       </button>
     </article>
   );
+
+  if (!tooltipText) {
+    return article;
+  }
+
+  return (
+    <Tooltip disabled={isDragActive}>
+      <TooltipTrigger delay={0} render={article} />
+      <TooltipContent side="top" align="center">
+        {tooltipText}
+      </TooltipContent>
+    </Tooltip>
+  );
 }
 
 export interface ConfigurationReferencesProps {
   dropHover: boolean;
   readOnly: boolean;
-  addDisabledReason: string;
   setDropHover: Dispatch<SetStateAction<boolean>>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
@@ -925,9 +994,11 @@ export interface ConfigurationReferencesProps {
   setActiveSlot: Dispatch<SetStateAction<string | null>>;
   slotKind: (slot: ReferenceSlot) => string;
   suspended: boolean;
-  imageSlots: KeyedReferenceSlot[];
   roles: string[];
   roleKinds: Record<string, string[]>;
+  roleMeta?: Record<string, RoleMetadata>;
+  sources?: Record<string, Node>;
+  nameFor?: (sourceNodeID: string) => string | undefined;
   orderedImageMode: boolean;
   changeReferenceRole: (id: string, role: string) => void;
   removeReferenceSlot: (id: string) => void;
@@ -937,7 +1008,6 @@ export interface ConfigurationReferencesProps {
 export const ConfigurationReferences = memo(function ConfigurationReferences({
   dropHover,
   readOnly,
-  addDisabledReason,
   setDropHover,
   addBrowserFile,
   addLocalPath,
@@ -952,15 +1022,25 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   setActiveSlot,
   slotKind,
   suspended,
-  imageSlots,
   roles,
   roleKinds,
+  roleMeta,
+  sources,
+  nameFor,
   orderedImageMode,
   changeReferenceRole,
   removeReferenceSlot,
   activeSlotValue,
 }: ConfigurationReferencesProps): React.JSX.Element {
   const reducedMotion = usePrefersReducedMotion();
+  const displayNames = useMemo(
+    () =>
+      resolveReferenceDisplayNames(
+        mediaSlots.map(({ slot }) => slot),
+        { sources, nameFor, slotKind },
+      ),
+    [mediaSlots, nameFor, slotKind, sources],
+  );
   const { registerSlotNode, dropAnimation, handleDragStart, handleDragEnd, handleDragCancel } =
     useReferenceDragMotion({
       mediaSlots,
@@ -1032,8 +1112,8 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         data-testid="reference-slot-add"
         type="button"
         aria-label="添加参考素材"
-        title={addDisabledReason || "添加参考素材"}
-        disabled={readOnly || Boolean(addDisabledReason)}
+        title="添加参考素材"
+        disabled={readOnly}
         onClick={() => {
           setPickerOpen(true);
         }}
@@ -1061,11 +1141,12 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
               number={position + 1}
               slot={slot}
               kind={slotKind(slot)}
+              displayName={displayNames[position] ?? ""}
               suspended={suspended}
               readOnly={readOnly}
-              imageOrdinal={imageSlots.findIndex(({ id: candidateID }) => candidateID === id) + 1}
               roles={roles}
               roleKinds={roleKinds}
+              roleMeta={roleMeta}
               orderedImageMode={orderedImageMode}
               reducedMotion={reducedMotion}
               registerSlotNode={registerSlotNode}

@@ -365,6 +365,17 @@ func (service *Service) AddNodeReference(ctx context.Context, sourceID, targetID
 	return nil
 }
 
+func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, targetID string) error {
+	projectID, added, err := service.nodes.AddPickerNodeReferenceCaptured(ctx, sourceID, targetID)
+	if err != nil {
+		return err
+	}
+	if added {
+		service.push(projectID, addReferenceCommand{sourceID: sourceID, targetID: targetID})
+	}
+	return nil
+}
+
 func (service *Service) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
 	projectID, added, err := service.nodes.AddNodeReferencesCaptured(ctx, sourceIDs, targetID)
 	if err != nil {

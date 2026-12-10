@@ -37,13 +37,37 @@ export type ReferenceAssetChoice = {
   kind: string;
   name: string;
   assetName?: string;
+  textBody?: string;
   media?: MediaPreview | null;
 };
 
-export function canvasNodeReferenceChoices(nodes: readonly CanvasNode[]): ReferenceAssetChoice[] {
+function summarizeTextExcerpt(value: string | undefined): string {
+  const text = (value ?? "").replace(/\s+/g, " ").trim();
+  if (!text) return "";
+  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+}
+
+export function canvasNodeReferenceChoices(
+  nodes: readonly CanvasNode[],
+  currentNodeID?: string,
+): ReferenceAssetChoice[] {
   const choices: ReferenceAssetChoice[] = [];
   for (const { node } of nodes) {
-    if (node.type === "text" || !node.current_asset_id) continue;
+    if (currentNodeID && node.id === currentNodeID) continue;
+    if (node.type === "text") {
+      const trimmedBody = node.text_body?.trim() ?? "";
+      if (!trimmedBody) continue;
+      const nodeName = node.name?.trim() ?? "";
+      choices.push({
+        nodeID: node.id,
+        assetID: node.current_asset_id,
+        kind: "text",
+        name: nodeName || summarizeTextExcerpt(trimmedBody) || "文本节点",
+        textBody: trimmedBody,
+      });
+      continue;
+    }
+    if (!node.current_asset_id) continue;
     const nodeName = node.name?.trim() ?? "";
     const assetName = node.media?.name?.trim() ?? "";
     choices.push({
@@ -68,7 +92,8 @@ export function filterReferenceChoices(
     .map((choice, index) => {
       const nameMatches = choice.name.toLowerCase().includes(normalized);
       const assetMatches = choice.assetName?.toLowerCase().includes(normalized) === true;
-      return { choice, index, matches: nameMatches || assetMatches, nameMatches };
+      const textMatches = choice.textBody?.toLowerCase().includes(normalized) === true;
+      return { choice, index, matches: nameMatches || assetMatches || textMatches, nameMatches };
     })
     .filter((entry) => entry.matches)
     .sort(
@@ -99,11 +124,14 @@ export interface ReferencePickerProps {
   open: boolean;
   suspended?: boolean;
   projectID: string;
+  currentNodeID?: string;
+  referencedNodeIDs?: readonly string[];
   referenceAdmission: DraftReferenceAdmission | undefined;
   reservedKinds?: Record<string, number>;
   resolveCloseFocus?: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
+  onChooseCanvasNode?: (nodeID: string) => Promise<void>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
 }
@@ -157,7 +185,11 @@ export const ReferencePicker = memo(function ReferencePicker({
             suspended={suspended}
             onOpenChange={onOpenChange}
             title={<DialogTitle>添加参考素材</DialogTitle>}
-            description={<DialogDescription>选择用于当前输入模式的媒体参考</DialogDescription>}
+            description={
+              <DialogDescription>
+                从画布节点建立节点引用，或从素材集合添加独立素材
+              </DialogDescription>
+            }
           />
         ) : null}
       </DialogContent>
@@ -177,10 +209,13 @@ function ReferencePickerPanelContent({
   open,
   suspended = false,
   projectID,
+  currentNodeID,
+  referencedNodeIDs,
   referenceAdmission,
   reservedKinds = EMPTY_RESERVED,
   onOpenChange,
   onChoose,
+  onChooseCanvasNode,
   onChooseLibraryItem,
   onChoosePath,
   title,
@@ -248,25 +283,46 @@ function ReferencePickerPanelContent({
   }
   const error = actionError || queryError;
 
+  const canvasChoices = useMemo(
+    () =>
+      (canvasQuery.data ?? []).filter(
+        (choice) => !currentNodeID || choice.nodeID !== currentNodeID,
+      ),
+    [canvasQuery.data, currentNodeID],
+  );
+  const referencedNodeSet = useMemo(() => new Set(referencedNodeIDs ?? []), [referencedNodeIDs]);
+
   const { kinds, kindByValue } = useMemo(() => {
-    const admissions = referenceMediaKinds.map((kind) =>
-      referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
+    const reservedTotalMedia = referenceMediaKinds.reduce(
+      (sum, kind) => sum + Math.max(0, Math.trunc(reservedKinds[kind] ?? 0)),
+      0,
     );
+    const admissions = referenceMediaKinds.map((kind) =>
+      referenceKindAdmission(
+        referenceAdmission,
+        kind,
+        reservedKinds[kind] ?? 0,
+        reservedTotalMedia,
+      ),
+    );
+    const textAdmission = referenceKindAdmission(referenceAdmission, "text", 0, reservedTotalMedia);
     return {
       kinds: admissions,
-      kindByValue: new Map<string, ReferenceKindAdmission>(
-        admissions.map((kind) => [kind.kind, kind]),
-      ),
+      kindByValue: new Map<string, ReferenceKindAdmission>([
+        ...admissions.map((kind) => [kind.kind, kind] as const),
+        ["text", textAdmission],
+      ]),
     };
   }, [referenceAdmission, reservedKinds]);
   const addableKinds = kinds.filter((kind) => kind.canAdd);
   const imageOnlyUpload = addableKinds.length === 1 && addableKinds[0]?.kind === "image";
   const addBlockReason = referenceAddBlockReason(referenceAdmission, reservedKinds);
 
-  const { upload, choose, chooseLibraryItem } = createReferencePickerActions({
+  const { upload, choose, chooseCanvasNode, chooseLibraryItem } = createReferencePickerActions({
     setChoosing,
     imageOnlyUpload,
     onChoose,
+    onChooseCanvasNode,
     setError: setActionError,
     onOpenChange,
     onChooseLibraryItem,
@@ -309,7 +365,8 @@ function ReferencePickerPanelContent({
           setActionError("");
           setSource(nextSource);
         }}
-        choices={canvasQuery.data ?? []}
+        choices={canvasChoices}
+        referencedNodeSet={referencedNodeSet}
         projectChoices={projectChoices}
         libraryItems={libraryItemsQuery.data ?? []}
         libraryScope={libraryScope}
@@ -325,6 +382,7 @@ function ReferencePickerPanelContent({
         canSwitchLocal={canSwitchLocal}
         onClearFilters={clearFilters}
         onChoose={choose}
+        onChooseCanvasNode={chooseCanvasNode}
         onChooseLibraryItem={chooseLibraryItem}
         localReady={referenceAdmission?.ready === true}
         addBlockReason={addBlockReason}
@@ -347,6 +405,7 @@ interface ReferencePickerTabsProps {
   source: ReferenceSource;
   onSourceChange: Dispatch<SetStateAction<ReferenceSource>>;
   choices: ReferenceAssetChoice[];
+  referencedNodeSet: ReadonlySet<string>;
   projectChoices: ReferenceAssetChoice[];
   libraryItems: AssetItem[];
   libraryScope: LibraryScopeFilter;
@@ -358,6 +417,7 @@ interface ReferencePickerTabsProps {
   canSwitchLocal: boolean;
   onClearFilters: () => void;
   onChoose: (asset: { id: string; kind: string }) => Promise<boolean>;
+  onChooseCanvasNode: (nodeID: string) => Promise<boolean>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   localReady: boolean;
   addBlockReason: string;
@@ -369,6 +429,7 @@ function ReferencePickerTabs({
   source,
   onSourceChange,
   choices,
+  referencedNodeSet,
   projectChoices,
   libraryItems,
   libraryScope,
@@ -380,6 +441,7 @@ function ReferencePickerTabs({
   canSwitchLocal,
   onClearFilters,
   onChoose,
+  onChooseCanvasNode,
   onChooseLibraryItem,
   localReady,
   addBlockReason,
@@ -409,15 +471,20 @@ function ReferencePickerTabs({
         {source === "canvas" ? (
           <AssetChoices
             choices={choices}
+            referencedNodeSet={referencedNodeSet}
             loading={loading}
             query={query}
             rejectionForKind={rejectionForKind}
             choosing={choosing}
             canSwitchLocal={canSwitchLocal}
-            empty="画布上暂无媒体节点"
+            empty="画布上暂无可引用节点"
             onClearFilter={onClearFilters}
             onSwitchLocal={() => onSourceChange("local")}
-            onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
+            onChoose={(choice) =>
+              choice.nodeID
+                ? onChooseCanvasNode(choice.nodeID)
+                : onChoose({ id: choice.assetID, kind: choice.kind })
+            }
           />
         ) : null}
       </TabsPanel>
@@ -526,6 +593,7 @@ interface CreateReferencePickerActionsOptions {
   setChoosing: Dispatch<SetStateAction<boolean>>;
   imageOnlyUpload: boolean;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
+  onChooseCanvasNode?: (nodeID: string) => Promise<void>;
   setError: Dispatch<SetStateAction<string>>;
   onOpenChange: (open: boolean) => void;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
@@ -536,6 +604,7 @@ function createReferencePickerActions({
   setChoosing,
   imageOnlyUpload,
   onChoose,
+  onChooseCanvasNode,
   setError,
   onOpenChange,
   onChooseLibraryItem,
@@ -545,6 +614,22 @@ function createReferencePickerActions({
     setChoosing(true);
     try {
       await onChoose(asset);
+      setError("");
+      onOpenChange(false);
+      return true;
+    } catch (cause) {
+      setError(referencePickerErrorMessage(cause));
+      return false;
+    } finally {
+      setChoosing(false);
+    }
+  };
+
+  const chooseCanvasNode = async (nodeID: string) => {
+    if (!onChooseCanvasNode) return false;
+    setChoosing(true);
+    try {
+      await onChooseCanvasNode(nodeID);
       setError("");
       onOpenChange(false);
       return true;
@@ -585,7 +670,7 @@ function createReferencePickerActions({
       setChoosing(false);
     }
   };
-  return { upload, choose, chooseLibraryItem };
+  return { upload, choose, chooseCanvasNode, chooseLibraryItem };
 }
 
 function ReferenceSearch({
@@ -795,6 +880,7 @@ function LibraryChoices({
 
 interface AssetChoicesProps {
   choices: ReferenceAssetChoice[];
+  referencedNodeSet?: ReadonlySet<string>;
   loading: boolean;
   query: string;
   rejectionForKind: (kind: string) => string;
@@ -808,6 +894,7 @@ interface AssetChoicesProps {
 
 function AssetChoices({
   choices,
+  referencedNodeSet,
   loading,
   query,
   rejectionForKind,
@@ -843,16 +930,21 @@ function AssetChoices({
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
       {visibleChoices.map((choice, index) => {
-        const rejection = rejectionForKind(choice.kind);
+        const alreadyReferenced = Boolean(choice.nodeID && referencedNodeSet?.has(choice.nodeID));
+        const rejection = alreadyReferenced ? "已引用" : rejectionForKind(choice.kind);
         const reasonID = `reference-reason-${choice.nodeID ?? choice.assetID}-${index}`;
+        const testID = choice.assetID
+          ? `reference-asset-${choice.assetID}`
+          : `reference-node-${choice.nodeID ?? index}`;
         return (
           <button
             key={`${choice.nodeID ?? choice.assetID}-${index}`}
             type="button"
-            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72"
-            data-testid={`reference-asset-${choice.assetID}`}
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle"
+            data-testid={testID}
             data-node-id={choice.nodeID}
-            data-asset-id={choice.assetID}
+            data-asset-id={choice.assetID || undefined}
+            data-referenced={alreadyReferenced ? "true" : undefined}
             data-blocked={rejection ? "true" : undefined}
             aria-disabled={rejection ? "true" : undefined}
             aria-describedby={rejection ? reasonID : undefined}
@@ -869,7 +961,16 @@ function AssetChoices({
               rim={false}
               className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
             >
-              <MediaAssetVisual kind={choice.kind} media={choice.media} name={choice.name} />
+              {choice.kind === "text" ? (
+                <span
+                  className="grid size-full place-items-center font-mono text-base font-semibold text-ink-secondary"
+                  aria-hidden="true"
+                >
+                  T
+                </span>
+              ) : (
+                <MediaAssetVisual kind={choice.kind} media={choice.media} name={choice.name} />
+              )}
             </MediaFrame>
             <span className="grid min-w-0 gap-1">
               <strong className="truncate text-[12.5px] font-semibold">{choice.name}</strong>
@@ -877,7 +978,7 @@ function AssetChoices({
                 id={rejection ? reasonID : undefined}
                 className={cn(
                   "truncate text-[11px]",
-                  rejection ? "text-status-failed" : "text-ink-muted",
+                  !alreadyReferenced && rejection ? "text-status-failed" : "text-ink-muted",
                 )}
               >
                 {rejection || referenceChoiceCaption(choice)}
@@ -891,6 +992,9 @@ function AssetChoices({
 }
 
 function referenceChoiceCaption(choice: ReferenceAssetChoice): string {
+  if (choice.kind === "text") {
+    return "文本";
+  }
   if (choice.nodeID && choice.assetName && choice.assetName !== choice.name) {
     return `${choice.assetName} · ${mediaKindLabel(choice.kind)}`;
   }

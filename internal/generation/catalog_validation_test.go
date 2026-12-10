@@ -28,9 +28,19 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 		noErr(t, err)
 		b, err := json.Marshal(models)
 		noErr(t, err)
-		for _, nf := range []string{`"limits":null`, `"roles":null`, `"role_rules":null`, `"parameter_overrides":null`, `"options":null`, `"constraints":null`} {
+		for _, nf := range []string{`"limits":null`, `"roles":null`, `"role_rules":null`, `"role_meta":null`, `"parameter_overrides":null`, `"options":null`, `"constraints":null`} {
 			if strings.Contains(string(b), nf) {
 				t.Fatalf("%s models marshal %s: %s", kind, nf, b)
+			}
+		}
+		for _, m := range models {
+			for _, mode := range m.Modes {
+				for role := range mode.Roles {
+					meta, ok := mode.RoleMeta[role]
+					if !ok || strings.TrimSpace(meta.Label) == "" {
+						t.Fatalf("%s/%s missing role_meta for role %q: %#v", m.ID, mode.ID, role, mode.RoleMeta)
+					}
+				}
 			}
 		}
 		ids := make([]string, len(models))
@@ -70,10 +80,16 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 	ov := ff.ParameterOverrides["aspect_ratio"]
 	if !h3.SupportsCancel || h3.ProviderName != provider.Name || h3.Protocol != "" || h3.PresetID != "minimax" ||
 		!slices.Equal(ff.Roles["first_frame"], []string{"image"}) || ff.RoleRules["first_frame"].Min != 1 || ff.Limits["image"] != 1 ||
+		ff.RoleMeta["first_frame"] != (generation.RoleMetadata{Label: "首帧", Fixed: true}) ||
+		ff.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
 		!ov.Disabled || ov.Default != "adaptive" || ov.Options[0].Label != "自适应" ||
 		fl.Limits["image"] != 2 || fl.RoleRules["last_frame"].Min != 1 ||
+		fl.RoleMeta["first_frame"] != (generation.RoleMetadata{Label: "首帧", Fixed: true}) ||
+		fl.RoleMeta["last_frame"] != (generation.RoleMetadata{Label: "尾帧", Fixed: true}) ||
+		fl.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
 		!slices.Equal(omni.Roles["reference"], []string{"text", "image", "video", "audio"}) ||
-		omni.Limits["image"] != 10 || omni.Limits["video"] != 5 || omni.Limits["audio"] != 5 || omni.RoleRules["reference"].Min != 1 {
+		omni.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
+		omni.Limits["image"] != 9 || omni.Limits["video"] != 3 || omni.Limits["audio"] != 3 || omni.MaxTotalMedia != 12 || omni.RoleRules["reference"].Min != 1 {
 		t.Fatalf("H3 capabilities mismatch: %#v", h3)
 	}
 	lite := mustModel(t, service, provider.ID, "MiniMax-H3-Lite", generation.NodeKindVideo)
@@ -347,8 +363,33 @@ func TestValidateDraftMatrix(t *testing.T) {
 			r.Prompt, r.Inputs = nil, []generation.Input{{Kind: "text", Role: "reference", Empty: true}}
 		}), false, []string{"prompt_required", "role_required"}, []string{"input_empty"}, ""},
 		{"omni over image limit", h3Req("omni-reference", func(r *generation.ValidationRequest) {
-			r.Inputs = slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 11)
+			r.Inputs = slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 10)
 		}), false, []string{"limit_exceeded"}, nil, ""},
+		{"omni over video limit", h3Req("omni-reference", func(r *generation.ValidationRequest) {
+			r.Inputs = slices.Repeat([]generation.Input{{Kind: "video", Role: "reference"}}, 4)
+		}), false, []string{"limit_exceeded"}, nil, ""},
+		{"omni over audio limit", h3Req("omni-reference", func(r *generation.ValidationRequest) {
+			r.Inputs = slices.Repeat([]generation.Input{{Kind: "audio", Role: "reference"}}, 4)
+		}), false, []string{"limit_exceeded"}, nil, ""},
+		{"omni over total media limit", h3Req("omni-reference", func(r *generation.ValidationRequest) {
+			r.Inputs = append(
+				slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 9),
+				append(
+					slices.Repeat([]generation.Input{{Kind: "video", Role: "reference"}}, 3),
+					generation.Input{Kind: "audio", Role: "reference"},
+				)...,
+			)
+		}), false, []string{"limit_exceeded"}, nil, ""},
+		{"omni at total media limit with text", h3Req("omni-reference", func(r *generation.ValidationRequest) {
+			r.Inputs = append(
+				slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 9),
+				append(
+					slices.Repeat([]generation.Input{{Kind: "video", Role: "reference"}}, 3),
+					generation.Input{Kind: "text", Role: "reference"},
+					generation.Input{Kind: "text", Role: "reference"},
+				)...,
+			)
+		}), true, nil, nil, ""},
 		{"first-last missing last", h3Req("first-last-frame", func(r *generation.ValidationRequest) {
 			r.Inputs = []generation.Input{{Kind: "image", Role: "first_frame"}}
 		}), false, []string{"role_required"}, nil, ""},

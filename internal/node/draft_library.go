@@ -132,10 +132,20 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 	if limit, hasLimit := mode.Limits[item.Kind]; hasLimit && kindCounts[item.Kind]+1 > limit {
 		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceKindLabel(item.Kind), limit)
 	}
+	if mode.MaxTotalMedia > 0 && isReferenceMediaKind(item.Kind) {
+		mediaUsed := kindCounts["image"] + kindCounts["video"] + kindCounts["audio"]
+		if mediaUsed+1 > mode.MaxTotalMedia {
+			return fmt.Errorf("node: 该输入模式最多支持 %d 个参考媒体", mode.MaxTotalMedia)
+		}
+	}
 	return nil
 }
 
 func (service *Service) countDraftReferences(ctx context.Context, record Node, config nodeConfig) (map[string]int, map[string]int) {
+	return countInputsByRoleAndKind(service.draftReferenceInputs(ctx, record, config), "reference")
+}
+
+func (service *Service) draftReferenceInputs(ctx context.Context, record Node, config nodeConfig) []generation.Input {
 	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
@@ -164,5 +174,5 @@ func (service *Service) countDraftReferences(ctx context.Context, record Node, c
 		}
 		inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: "reference"})
 	}
-	return countInputsByRoleAndKind(inputs, "reference")
+	return inputs
 }

@@ -444,6 +444,11 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 						result.SkippedReferenceCount++
 						continue
 					}
+					if activeMode.MaxTotalMedia > 0 && isReferenceMediaKind(sourceKind) &&
+						kindCounts["image"]+kindCounts["video"]+kindCounts["audio"]+1 > activeMode.MaxTotalMedia {
+						result.SkippedReferenceCount++
+						continue
+					}
 					if !canAssignDraftRole(role, sourceKind, activeMode, roleCounts) {
 						result.SkippedReferenceCount++
 						continue

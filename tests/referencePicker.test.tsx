@@ -6,11 +6,21 @@ import {
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
+import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
+import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ReferencePicker, ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import type { AssetItem, CanvasNode, DraftReferenceAdmission } from "@/mygo";
+import type { AssetItem, CanvasNode, DraftReferenceAdmission, ModelCapabilities } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
-import { makeAsset, makeCanvasNode, makeMediaPreview } from "./helpers/factories";
+import {
+  makeAsset,
+  makeCanvasNode,
+  makeDraft,
+  makeInputMode,
+  makeMediaPreview,
+  makeNode,
+} from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const pv = (name: string) =>
@@ -40,13 +50,16 @@ const kindAdm = (overrides: object = {}) => ({
   ...overrides,
 });
 const fullAdm = (
-  overrides: Partial<Record<"image" | "video" | "audio", object>> = {},
+  overrides: Partial<Record<"image" | "video" | "audio" | "text", object>> = {},
+  extra: Partial<Pick<DraftReferenceAdmission, "media_used" | "has_media_limit" | "media_limit">> = {},
 ): DraftReferenceAdmission => ({
   ready: true,
+  ...extra,
   kinds: {
     image: kindAdm(overrides.image),
     video: kindAdm(overrides.video),
     audio: kindAdm(overrides.audio),
+    text: kindAdm(overrides.text),
   },
 });
 
@@ -74,12 +87,16 @@ async function mountPicker({
   projectAssets = [],
   libraryItems = [],
   admission = fullAdm(),
+  currentNodeID = "current-node",
+  referencedNodeIDs = [],
   callOverride,
 }: {
   nodes?: CanvasNode[];
   projectAssets?: AssetItem[];
   libraryItems?: AssetItem[];
   admission?: DraftReferenceAdmission;
+  currentNodeID?: string;
+  referencedNodeIDs?: string[];
   callOverride?: (method: string) => Promise<unknown>;
 } = {}) {
   let canvasNodes = [...nodes];
@@ -93,24 +110,29 @@ async function mountPicker({
   };
   installMygo(callOverride ?? defaultCall, (listener) => (resourceListener = listener));
   const onChoose = mock(async () => {});
+  const onChooseCanvasNode = mock(async () => {});
   const noop = async () => {};
   const view = await render(
     <ReferencePickerPanel
       open
       projectID="project"
+      currentNodeID={currentNodeID}
+      referencedNodeIDs={referencedNodeIDs}
       referenceAdmission={admission}
       reservedKinds={{}}
       onOpenChange={mock(() => {})}
       onChoose={onChoose}
+      onChooseCanvasNode={onChooseCanvasNode}
       onChooseLibraryItem={noop}
       onChoosePath={noop}
       title={<h2>添加参考素材</h2>}
-      description={<p>选择用于当前输入模式的媒体参考</p>}
+      description={<p>从画布节点建立节点引用，或从素材集合添加独立素材</p>}
     />,
   );
   return {
     ...view,
     onChoose,
+    onChooseCanvasNode,
     waitID: (id: string, msg: string) => waitFor(() => Boolean(view.queryTestID(id)), msg),
     expectPair: (presentID: string, absentID: string) => {
       expect(view.queryTestID(presentID)).not.toBeNull();
@@ -151,7 +173,112 @@ describe("reference picker", () => {
     expect(incompatible.textContent).toContain("当前输入模式不接受该媒体类型");
 
     await click(document.querySelector<HTMLElement>('[data-node-id="node-b"]')!);
-    expect(picker.onChoose).toHaveBeenCalledWith({ id: "shared", kind: "image" });
+    expect(picker.onChooseCanvasNode).toHaveBeenCalledWith("node-b");
+    expect(picker.onChoose).not.toHaveBeenCalled();
+  });
+
+  test("lists non-empty text nodes, marks referenced nodes, and keeps text clickable when media quota is full", async () => {
+    const picker = await mountPicker({
+      currentNodeID: "target-node",
+      referencedNodeIDs: ["node-linked"],
+      nodes: [
+        pn("target-node", "image", "self-asset", "当前节点", "self.png"),
+        pn("node-linked", "image", "linked-asset", "已连线图", "linked.png"),
+        pn("node-media-full", "image", "full-asset", "待选图", "full.png"),
+        makeCanvasNode({
+          node: {
+            id: "node-text-ok",
+            type: "text",
+            name: "剧情脚本",
+            current_asset_id: "text-asset-1",
+            text_body: "雨夜镜头分镜说明",
+          },
+        }),
+        makeCanvasNode({
+          node: {
+            id: "node-text-empty",
+            type: "text",
+            name: "空脚本",
+            current_asset_id: "",
+            text_body: "   ",
+          },
+        }),
+      ],
+      admission: fullAdm(
+        {
+          image: { used: 2, has_limit: true, limit: 2, role_available: false },
+          video: { accepted: false, role_available: false },
+          audio: { accepted: false, role_available: false },
+          text: { accepted: true, has_limit: false, limit: 0, role_available: true, default_role: "reference" },
+        },
+      ),
+    });
+    await picker.waitID("reference-asset-linked-asset", "canvas choices loaded");
+
+    // Excludes currentNodeID and empty text node
+    expect(document.querySelector('[data-node-id="target-node"]')).toBeNull();
+    expect(document.querySelector('[data-node-id="node-text-empty"]')).toBeNull();
+
+    // Already referenced node shows 已引用 and aria-disabled="true"
+    const linkedCard = document.querySelector<HTMLElement>('[data-node-id="node-linked"]')!;
+    expect(linkedCard.getAttribute("aria-disabled")).toBe("true");
+    expect(linkedCard.textContent).toContain("已引用");
+    await click(linkedCard);
+    expect(picker.onChooseCanvasNode).not.toHaveBeenCalled();
+
+    // Quota-full media card stays focusable with block reason
+    const fullCard = document.querySelector<HTMLElement>('[data-node-id="node-media-full"]')!;
+    expect(fullCard.getAttribute("aria-disabled")).toBe("true");
+    expect(fullCard.textContent).toContain("该输入模式最多支持 2 个图片参考");
+    fullCard.focus();
+    expect(document.activeElement).toBe(fullCard);
+    await click(fullCard);
+    expect(picker.onChooseCanvasNode).not.toHaveBeenCalled();
+
+    // Unreferenced non-empty text node stays clickable even when media quota is 2/2 full
+    const textCard = document.querySelector<HTMLElement>('[data-node-id="node-text-ok"]')!;
+    expect(textCard.getAttribute("aria-disabled")).toBeNull();
+    await click(textCard);
+    expect(picker.onChooseCanvasNode).toHaveBeenCalledWith("node-text-ok");
+    expect(picker.onChoose).not.toHaveBeenCalled();
+  });
+
+  test("blocks audio card at H3 omni 12/12 total media limit while keeping text card clickable", async () => {
+    const picker = await mountPicker({
+      nodes: [
+        pn("node-audio", "audio", "audio-asset-1", "背景音", "bgm.wav"),
+        makeCanvasNode({
+          node: {
+            id: "node-text-omni",
+            type: "text",
+            name: "镜头词",
+            current_asset_id: "text-asset-omni",
+            text_body: "赛博朋克雨夜",
+          },
+        }),
+      ],
+      admission: fullAdm(
+        {
+          image: { used: 9, has_limit: true, limit: 9, role_available: true },
+          video: { used: 3, has_limit: true, limit: 3, role_available: true },
+          audio: { used: 0, has_limit: true, limit: 3, role_available: true },
+          text: { used: 0, has_limit: false, limit: 0, role_available: true },
+        },
+        { media_used: 12, has_media_limit: true, media_limit: 12 },
+      ),
+    });
+    await picker.waitID("reference-asset-audio-asset-1", "omni canvas choices");
+
+    const audioCard = document.querySelector<HTMLElement>('[data-node-id="node-audio"]')!;
+    expect(audioCard.getAttribute("aria-disabled")).toBe("true");
+    expect(audioCard.textContent).toContain("该输入模式最多支持 12 个参考媒体");
+    await click(audioCard);
+    expect(picker.onChooseCanvasNode).not.toHaveBeenCalled();
+
+    const textCard = document.querySelector<HTMLElement>('[data-node-id="node-text-omni"]')!;
+    expect(textCard.getAttribute("aria-disabled")).toBeNull();
+    await click(textCard);
+    expect(picker.onChooseCanvasNode).toHaveBeenCalledWith("node-text-omni");
   });
 
   test("keeps a full candidate focusable and intercepts activation with a readable reason", async () => {
@@ -528,5 +655,135 @@ describe("reference picker", () => {
     await click(multiView.byTestID("reference-local-upload"));
     expect(dialogCalls).toEqual(["MediaFiles.ChooseImage", "MediaFiles.ChooseMedia"]);
     await act(async () => resolveDialog(""));
+  });
+
+  test("keeps + enabled at 2/2 full media quota and links canvas text node via AddPickerNodeReference", async () => {
+    resetConfigurationCaches();
+    const pickerCalls: Array<[string, string]> = [];
+    const draft = makeDraft({
+      revision: 3,
+      input_mode: "first-last-frame",
+      reference_admission: fullAdm({
+        image: { used: 2, has_limit: true, limit: 2, role_available: false },
+        video: { accepted: false, role_available: false },
+        audio: { accepted: false, role_available: false },
+        text: { accepted: true, has_limit: false, limit: 0, role_available: true, default_role: "reference" },
+      }),
+      references: [
+        {
+          id: "slot-img-1",
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "img-1",
+          role: "first_frame",
+        },
+        {
+          id: "slot-img-2",
+          kind: "independent_asset",
+          source_node_id: "",
+          asset_id: "img-2",
+          role: "last_frame",
+        },
+      ],
+    });
+    const textSource = makeNode({
+      id: "src-text-1",
+      type: "text",
+      name: "分镜脚本",
+      current_asset_id: "text-asset-1",
+      text_body: "雨夜航拍镜头",
+    });
+    const model: ModelCapabilities = {
+      id: "MiniMax-H3",
+      label: "MiniMax-H3",
+      provider_id: "provider-1",
+      provider_name: "MiniMax",
+      preset_id: "minimax",
+      protocol: "",
+      node_kind: "video",
+      supports_cancel: true,
+      modes: [
+        makeInputMode({
+          id: "first-last-frame",
+          label: "首尾帧",
+          roles: { first_frame: ["image"], last_frame: ["image"], reference: ["text"] },
+          limits: { image: 2 },
+        }),
+      ],
+      parameters: [],
+      constraints: [],
+    };
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string, ...args: unknown[]) => {
+        if (method === "Nodes.GetNode") {
+          return String(args[0]) === "src-text-1"
+            ? textSource
+            : makeNode({ id: "node-full", type: "video", name: "视频节点" });
+        }
+        if (method === "Nodes.GetNodeDraft") return draft;
+        if (method === "Generation.ListModels") return [model];
+        if (method === "Projects.GetCanvas") {
+          return {
+            nodes: [
+              makeCanvasNode({ node: { id: "node-full", type: "video", name: "视频节点" } }),
+              makeCanvasNode({ node: textSource }),
+            ],
+          };
+        }
+        if (method === "Assets.ListProjectAssets") return [];
+        if (method === "Library.ListMediaItems") return [];
+        if (method === "Nodes.AddPickerNodeReference") {
+          pickerCalls.push([String(args[0]), String(args[1])]);
+          return undefined;
+        }
+        throw new Error(`unexpected call ${method}`);
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+    });
+
+    const view = await render(
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="node-full"
+          projectID="project"
+          anchor={{
+            nodeID: "node-full",
+            type: "video",
+            x: 100,
+            y: 100,
+            width: 240,
+            height: 160,
+            right: 340,
+            bottom: 260,
+            centerX: 220,
+            centerY: 180,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>,
+    );
+
+    const addBtn = view.byTestID<HTMLButtonElement>("reference-slot-add");
+    await waitFor(() => Boolean(view.queryTestID("reference-slot-2")), "slots loaded");
+    expect(addBtn.disabled).toBe(false);
+
+    await click(addBtn);
+    await waitFor(
+      () => Boolean(document.querySelector('[data-node-id="src-text-1"]')),
+      "canvas text node listed",
+    );
+    await click(document.querySelector<HTMLElement>('[data-node-id="src-text-1"]')!);
+    await waitFor(() => pickerCalls.length === 1, "AddPickerNodeReference invoked");
+    expect(pickerCalls).toEqual([["src-text-1", "node-full"]]);
   });
 });

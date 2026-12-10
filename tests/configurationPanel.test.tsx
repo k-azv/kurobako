@@ -174,18 +174,19 @@ describe("configuration options & dynamic voice labels", () => {
 
 describe("configuration reference origins & entry", () => {
   const linkSelector = '[role="img"][aria-label="画布连线引用"]';
-  const renderSlot = (slot: ReturnType<typeof nodeReferenceSlot>, kind: string) =>
+  const renderSlot = (slot: ReturnType<typeof nodeReferenceSlot>, kind: string, displayName: string) =>
     render(
       <SortableReferenceSlot
         id="slot"
         number={1}
         slot={slot}
         kind={kind}
+        displayName={displayName}
         suspended={false}
         readOnly={false}
-        imageOrdinal={1}
         roles={["reference"]}
         roleKinds={{}}
+        roleMeta={{ reference: { label: "参考", fixed: false } }}
         orderedImageMode={false}
         onRoleChange={() => {}}
         onRemove={() => {}}
@@ -193,11 +194,11 @@ describe("configuration reference origins & entry", () => {
     );
 
   test.each([
-    ["image", "图1"],
-    ["video", "参考"],
-    ["audio", "参考"],
-  ])("shows the link inside a linked %s preview and the label below", async (kind, label) => {
-    const view = await renderSlot(nodeReferenceSlot("source", "shared-asset"), kind);
+    ["image", "角色图"],
+    ["video", "镜头一"],
+    ["audio", "旁白"],
+  ])("shows the link inside a linked %s preview and the display name below", async (kind, label) => {
+    const view = await renderSlot(nodeReferenceSlot("source", "shared-asset"), kind, label);
     const visual = view.byTestID("reference-slot-1-visual");
     const caption = view.byTestID("reference-slot-1-caption");
     const linkBadge = visual.querySelector<HTMLElement>(linkSelector);
@@ -210,11 +211,11 @@ describe("configuration reference origins & entry", () => {
   });
 
   test.each([
-    ["local upload", "image", "图1"],
-    ["project asset", "video", "参考"],
-    ["library asset", "audio", "参考"],
-  ])("renders only the label below a %s preview", async (_source, kind, label) => {
-    const view = await renderSlot(independentReferenceSlot("shared-asset"), kind);
+    ["local upload", "image", "素材一"],
+    ["project asset", "video", "视频一"],
+    ["library asset", "audio", "音频一"],
+  ])("renders only the display name below a %s preview", async (_source, kind, label) => {
+    const view = await renderSlot(independentReferenceSlot("shared-asset"), kind, label);
     expect(view.byTestID("reference-slot-1").dataset.slotAsset).toBe("shared-asset");
     expect(view.byTestID("reference-slot-1-caption").textContent).toBe(label);
     expect(view.container.querySelector(linkSelector)).toBeNull();
@@ -261,18 +262,17 @@ describe("configuration reference origins & entry", () => {
     expect(pills.map((pill) => pill.querySelector<HTMLElement>("span.truncate")?.textContent)).toEqual(
       ["文本 1", "开场旁白", "文本 2", "无名节点正文兜底", "文本节点"],
     );
-    expect(pills[0]?.querySelector<HTMLElement>("span.truncate")?.title).toBe("文本 1");
+    expect(pills[0]?.querySelector<HTMLElement>("span.truncate")?.getAttribute("title")).toBeNull();
     expect(pills[0]?.textContent).toStartWith("T");
     expect(pills[0]?.querySelector(linkSelector)).not.toBeNull();
     expect(pills[0]?.querySelector('button[aria-label="断开文本引用"]')).not.toBeNull();
   });
 
-  test("opens the picker while addable and disables the trigger at full quota or read-only", async () => {
+  test("keeps the add trigger enabled while editable and disables it only when read-only", async () => {
     const noop = () => {};
     const baseRef: ConfigurationReferencesProps = {
       dropHover: false,
       readOnly: false,
-      addDisabledReason: "",
       setDropHover: noop,
       addBrowserFile: async () => {},
       addLocalPath: async () => {},
@@ -287,7 +287,6 @@ describe("configuration reference origins & entry", () => {
       setActiveSlot: noop,
       slotKind: () => "image",
       suspended: false,
-      imageSlots: [],
       roles: ["first_frame"],
       roleKinds: {},
       orderedImageMode: false,
@@ -300,29 +299,14 @@ describe("configuration reference origins & entry", () => {
     const editable = await render(
       <ConfigurationReferences {...baseRef} setPickerOpen={setPickerOpen} setError={setError} />,
     );
-    await click(
-      editable.container.querySelector<HTMLButtonElement>('[aria-label="添加参考素材"]')!,
-    );
+    const editableButton = editable.container.querySelector<HTMLButtonElement>(
+      '[aria-label="添加参考素材"]',
+    )!;
+    expect(editableButton.disabled).toBe(false);
+    await click(editableButton);
     expect(setPickerOpen).toHaveBeenCalledWith(true);
     expect(setError).not.toHaveBeenCalled();
     await editable.unmount();
-
-    const fullCalls = mock(noop);
-    const fullView = await render(
-      <ConfigurationReferences
-        {...baseRef}
-        addDisabledReason="当前输入模式的参考配额已满"
-        setPickerOpen={fullCalls}
-      />,
-    );
-    const fullButton = fullView.container.querySelector<HTMLButtonElement>(
-      '[aria-label="添加参考素材"]',
-    )!;
-    expect(fullButton.disabled).toBe(true);
-    expect(fullButton.title).toBe("当前输入模式的参考配额已满");
-    await click(fullButton);
-    expect(fullCalls).not.toHaveBeenCalled();
-    await fullView.unmount();
 
     const readOnlyCalls = mock(noop);
     const readOnlyView = await render(

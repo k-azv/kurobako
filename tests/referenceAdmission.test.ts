@@ -89,6 +89,32 @@ describe("reference kind admission & quota", () => {
     },
   );
 
+  test("enforces total media limit for media kinds while keeping text addable", () => {
+    const omniFull: DraftReferenceAdmission = {
+      ready: true,
+      media_used: 12,
+      has_media_limit: true,
+      media_limit: 12,
+      kinds: {
+        image: ka(true, 9, 9, true, "reference"),
+        video: ka(true, 3, 3, true, "reference"),
+        audio: ka(true, 0, 3, true, "reference"),
+        text: ka(true, 0, 0, true, "reference"),
+      },
+    };
+    const audioRes = referenceKindAdmission(omniFull, "audio", 0);
+    expect(audioRes.status).toBe("full");
+    expect(audioRes.canAdd).toBe(false);
+    expect(audioRes.rejection).toBe("该输入模式最多支持 12 个参考媒体");
+
+    const textRes = referenceKindAdmission(omniFull, "text", 0);
+    expect(textRes.status).toBe("unlimited");
+    expect(textRes.canAdd).toBe(true);
+    expect(textRes.rejection).toBe("");
+
+    expect(referenceAddBlockReason(omniFull, {})).toBe("该输入模式最多支持 12 个参考媒体");
+  });
+
   test("builds quota entries from accepted limited kinds", () => {
     const quotaAdm = {
       ready: true,
@@ -139,13 +165,25 @@ describe("canvasNodeReferenceChoices & filterReferenceChoices", () => {
     current_asset_id: string,
     media?: MediaPreview,
     name = "",
-  ) => makeCanvasNode({ node: { id, type, name, current_asset_id, ...(media ? { media } : {}) } });
+    text_body = "",
+  ) =>
+    makeCanvasNode({
+      node: {
+        id,
+        type,
+        name,
+        current_asset_id,
+        text_body,
+        ...(media ? { media } : {}),
+      },
+    });
 
-  const [nImg, nVid, nAud, nTxt] = [
+  const [nImg, nVid, nAud, nTxt, nEmptyTxt] = [
     cn("n1", "image", "image-1", pv("首图")),
     cn("n2", "video", "video-1", pv("片段")),
     cn("n3", "audio", "audio-1"),
-    cn("n1", "text", "text-1", pv("剧本")),
+    cn("n4", "text", "text-1", undefined, "剧本节点", "雨夜巷口追逐戏"),
+    cn("n5", "text", "text-empty", undefined, "空文本", "   \n "),
   ];
   const [nSh1, nSh2, nSh3] = [
     cn("n1", "image", "shared", pv("共享"), "A"),
@@ -155,7 +193,7 @@ describe("canvasNodeReferenceChoices & filterReferenceChoices", () => {
 
   test.each([
     ["non-text nodes", [nImg, nVid, nAud], ["image-1", "video-1", "audio-1"]],
-    ["filters text nodes", [nTxt, cn("n2", "image", "image-1")], ["image-1"]],
+    ["includes non-empty text and filters empty text", [nTxt, nEmptyTxt, cn("n2", "image", "image-1")], ["text-1", "image-1"]],
     ["filters empty nodes", [cn("n1", "image", ""), cn("n2", "video", "", pv("未生成"))], []],
     [
       "preserves order",
@@ -167,6 +205,11 @@ describe("canvasNodeReferenceChoices & filterReferenceChoices", () => {
     expect(canvasNodeReferenceChoices([...nodes]).map((choice) => choice.assetID)).toEqual([
       ...expected,
     ]);
+  });
+
+  test("excludes current node from canvas node choices", () => {
+    const choices = canvasNodeReferenceChoices([nImg, nVid, nTxt], "n2");
+    expect(choices.map((choice) => choice.nodeID)).toEqual(["n1", "n4"]);
   });
 
   test("keeps node/asset identity separate and matches search with node name priority", () => {
