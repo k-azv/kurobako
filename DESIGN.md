@@ -126,6 +126,7 @@ Rules:
 - The Media Overlay Focus Rule. 全局暗底焦点环 `--focus-ring` 为 `rgba(244, 246, 250, 0.56)`；叠在媒体画面上的控件使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，亮帧靠深色衬边显形、暗帧靠亮环显形；`overflow: hidden` 或贴边控件将两层画在内侧，不引入彩色发光环
 - The Keyboard Focus Rule. 全局与媒体叠层焦点环仅在键盘输入模态显示，完整模态契约与按键细则见 `.impeccable/design-full.md`
 - The Optical Switch Rule. 「更多参数」开关为 `34×20px` 胶囊轨道与 `14×14px` 圆珠；关闭态轨道 `--border-subtle`、描边 `--border-strong`、圆珠 `--ink-secondary`，开启态轨道与描边 `--ink-primary`、圆珠 `--ink-inverse`，状态切换使用 `--motion-normal`（`200ms`）`--motion-ease-optical`
+- The Self-Explaining Surface Rule. 全应用页面与组件应通过样式、外观、图标、空间层级与激活状态自解释其用途与当前状态，禁止使用说明性文字重复解释组件本身；仅保留真实业务数据、用户命名、动态取值、无通用图标可无歧义表达的菜单/表单项与错误/确认提示，操作名称与快捷键统一收口到 `title` / Tooltip 与 `aria-label`（典型反例：不要在「选择 / 抓手」等工具模式图标旁再印出“选择”“抓手”文字）
 Elevation:
 - Aperture Resting: `--elevation-aperture-resting` (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--rim-resting)`)
 - Aperture Focused: `--elevation-aperture-focused` (`0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px var(--rim-focused)`)
@@ -136,6 +137,7 @@ Don't:
 - Don't 在界面中使用偏棕或高饱和度的画布背景色，以免干扰创作者对画面色彩的判断
 - Don't 将后端数据结构术语直接作为面向用户的界面文案展示
 - Don't 使用带有夸张回弹（Overshoot）的弹簧动画
+- Don't 在可通过图标、样式、空间层级或激活态自解释的控件（如「选择 / 抓手」工具模式按钮）旁追加说明性文字标签重复解释组件用途
 Do:
 - Do 让图片与视频直接撑满 `10px` 微倒角容器边界，不叠加装饰性文字或发光状态点
 - Do 在生成面板内部使用清晰的明度阶梯（`--surface-panel` 面板底 → `--surface-input` 输入井 → `--interactive-rest` 参数胶囊）来建立视觉分区
