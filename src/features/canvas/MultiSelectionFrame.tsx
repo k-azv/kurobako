@@ -1,4 +1,6 @@
 import {
+  useCallback,
+  useEffect,
   useRef,
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
@@ -17,7 +19,9 @@ import type { CanvasFlowNode } from "./nodes/NodeFrame";
 const DEFAULT_NODE_WIDTH = 224;
 const DEFAULT_NODE_HEIGHT = 126;
 const DRAG_THRESHOLD_PX = 5;
-const HIT_PADDING_PX = 6;
+const FRAME_PADDING_X = 20;
+const FRAME_PADDING_TOP = 32;
+const FRAME_PADDING_BOTTOM = 20;
 
 interface FrameRect {
   x: number;
@@ -67,7 +71,12 @@ function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {
     right = Math.max(right, node.position.x + width);
     bottom = Math.max(bottom, node.position.y + height);
   }
-  return { x: left, y: top, width: right - left, height: bottom - top };
+  return {
+    x: left - FRAME_PADDING_X,
+    y: top - FRAME_PADDING_TOP,
+    width: right - left + FRAME_PADDING_X * 2,
+    height: bottom - top + FRAME_PADDING_TOP + FRAME_PADDING_BOTTOM,
+  };
 }
 
 export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactElement | null {
@@ -75,6 +84,30 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
   const rect = frameRect(selected);
   const viewport = useViewport();
   const drag = useRef<FrameDragState | null>(null);
+  const latest = useRef(props);
+  latest.current = props;
+
+  const abortDrag = useCallback((): void => {
+    const state = drag.current;
+    if (!state) return;
+    drag.current = null;
+    if (!state.moved) return;
+    latest.current.dragSessions.current.delete(state.anchorID);
+    canvasStore.getState().clearActiveDragPositions(Array.from(state.origins.keys()));
+    if (latest.current.dragSessions.current.size === 0) {
+      latest.current.setDragging(false);
+      latest.current.setConfigurationAnchorPending(false);
+      latest.current.scheduleAnchor();
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!rect || props.toolMode !== "select") {
+      abortDrag();
+    }
+  }, [abortDrag, props.toolMode, rect]);
+
+  useEffect(() => abortDrag, [abortDrag]);
 
   if (!rect) return null;
 
@@ -168,15 +201,21 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
     const state = drag.current;
     if (!state || state.pointerID !== event.pointerId) return;
-    event.currentTarget.releasePointerCapture?.(event.pointerId);
     finishDrag(state, state.moved, event.clientX, event.clientY);
+    event.currentTarget.releasePointerCapture?.(event.pointerId);
     event.stopPropagation();
   };
 
   const onPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
     const state = drag.current;
     if (!state || state.pointerID !== event.pointerId) return;
-    finishDrag(state, state.moved, event.clientX, event.clientY);
+    abortDrag();
+  };
+
+  const onLostPointerCapture = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const state = drag.current;
+    if (!state || state.pointerID !== event.pointerId) return;
+    abortDrag();
   };
 
   const openSelectionMenu = (event: ReactMouseEvent<Element>) => {
@@ -185,8 +224,6 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
     props.onContextMenu(event, selected);
   };
 
-  const padding = HIT_PADDING_PX / viewport.zoom;
-
   return (
     <>
       <ViewportPortal>
@@ -194,10 +231,10 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
           className="canvas-multi-selection-hit"
           data-testid="canvas-multi-selection-hit"
           style={{
-            left: rect.x - padding,
-            top: rect.y - padding,
-            width: rect.width + padding * 2,
-            height: rect.height + padding * 2,
+            left: rect.x,
+            top: rect.y,
+            width: rect.width,
+            height: rect.height,
             pointerEvents: props.toolMode === "select" ? "all" : "none",
           }}
           tabIndex={-1}
@@ -205,6 +242,7 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
+          onLostPointerCapture={onLostPointerCapture}
           onClick={(event) => event.stopPropagation()}
           onContextMenu={openSelectionMenu}
         />

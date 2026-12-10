@@ -125,6 +125,7 @@
   z-index: 5;
   pointer-events: none;
   border: 1px solid var(--canvas-selection-border);
+  border-radius: var(--corner-md);
   background: var(--canvas-selection-bg);
 }
 
@@ -260,11 +261,11 @@
   font-size: 11px;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  transform: translate(14px, -50%);
+  transform: translate(8px, -50%);
 }
 
 .canvas-aggregate-pill[data-snap="true"] {
   background: var(--ink-primary);
   color: var(--ink-inverse);
-  transform: translate(calc(-100% - 14px), -50%);
+  transform: translate(calc(-100% - 10px), -50%);
 }

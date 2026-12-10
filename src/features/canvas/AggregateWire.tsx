@@ -15,7 +15,7 @@ import {
   useViewport,
   type Edge,
 } from "@xyflow/react";
-import { Link } from "lucide-react";
+import { Link } from "@/components/ui/icons";
 import { orderAggregateSourceIDs, type AggregateSource } from "./aggregateSources";
 import type { CanvasToolMode } from "./canvasToolMode";
 import {
@@ -54,6 +54,11 @@ interface WireDragState {
   pointer: { x: number; y: number };
 }
 
+interface ActiveWireDrag {
+  readonly memberIDs: readonly string[];
+  readonly pointer: { readonly x: number; readonly y: number };
+}
+
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -77,7 +82,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   const viewport = useViewport();
   const store = useStoreApi();
   const flow = useReactFlow<CanvasFlowNode>();
-  const [dragPoint, setDragPoint] = useState<{ clientX: number; clientY: number } | null>(null);
+  const [activeDrag, setActiveDrag] = useState<ActiveWireDrag | null>(null);
   const drag = useRef<WireDragState | null>(null);
   const highlight = useRef<{ card: HTMLElement | null; handle: HTMLElement | null }>({
     card: null,
@@ -85,13 +90,13 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
   });
   const latest = useRef(props);
   latest.current = props;
-  const dragging = dragPoint !== null;
+  const dragging = activeDrag !== null;
 
   const cleanup = useCallback((): void => {
     drag.current = null;
     latest.current.activeRef.current = false;
     clearConnectionHighlight(highlight.current);
-    setDragPoint(null);
+    setActiveDrag(null);
   }, []);
 
   useEffect(() => {
@@ -103,8 +108,9 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
       if (!matches(event)) return;
       event.preventDefault();
       event.stopPropagation();
-      drag.current!.pointer = { x: event.clientX, y: event.clientY };
-      setDragPoint({ clientX: event.clientX, clientY: event.clientY });
+      const pointer = { x: event.clientX, y: event.clientY };
+      drag.current!.pointer = pointer;
+      setActiveDrag({ memberIDs: drag.current!.memberIDs, pointer });
     };
     const finish = (event: PointerEvent): void => {
       if (!matches(event)) return;
@@ -217,15 +223,17 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
 
   const root = store.getState().domNode;
   const rootRect = root?.getBoundingClientRect() ?? null;
-  const memberIDs = drag.current?.memberIDs ?? [];
+  const dragPoint = activeDrag
+    ? { clientX: activeDrag.pointer.x, clientY: activeDrag.pointer.y }
+    : null;
   const drop: AggregateDrop | null =
-    root && dragPoint
+    root && dragPoint && activeDrag
       ? resolveAggregateDrop({
           root,
           clientX: dragPoint.clientX,
           clientY: dragPoint.clientY,
           edges: props.edges,
-          memberIDs,
+          memberIDs: activeDrag.memberIDs,
         })
       : null;
   const snap = drop?.kind === "target" ? drop : null;
@@ -279,14 +287,16 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
     if (props.toolMode !== "select" || event.button !== 0 || drag.current) return;
     event.preventDefault();
     event.stopPropagation();
+    const memberIDs = props.members.map((member) => member.id);
+    const pointer = { x: event.clientX, y: event.clientY };
     drag.current = {
       pointerID: event.pointerId,
-      memberIDs: props.members.map((member) => member.id),
-      pointer: { x: event.clientX, y: event.clientY },
+      memberIDs,
+      pointer,
     };
     props.activeRef.current = true;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    setDragPoint({ clientX: event.clientX, clientY: event.clientY });
+    setActiveDrag({ memberIDs, pointer });
   };
 
   return (
