@@ -472,6 +472,8 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 		beforeSnapshot := draftSnapshotForUndo(beforeConfig, current.NodeReferences, currentRevision)
 		defaults := service.defaultDraft(ctx, kind)
 		afterConfig := configFromDraft(defaults)
+		// 保留画布连线时同步持久化对应槽位身份，避免读取视图每次组装临时槽位导致 id 漂移
+		afterConfig.References = mergeLinkedReferencesIntoConfig(afterConfig.References, current.NodeReferences)
 		configStatements, encodeErr := nodeConfigStatements(id, afterConfig, currentRevision+1)
 		if encodeErr != nil {
 			return encodeErr

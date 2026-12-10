@@ -4,7 +4,7 @@
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_drafts` 与 `node_references`；版本 7 为 `nodes` 增加 `name TEXT NOT NULL DEFAULT ''` 与 `name_is_auto INTEGER NOT NULL DEFAULT 1 CHECK(name_is_auto IN (0, 1))`。`nodes` 保存当前素材、节点名称与自动标记、可空 `selected_version_id` 与单调递增的 `next_version_number`；`node_config` 保存草稿 JSON 与单调递增的 `revision`
 
-业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点。类型实际变化时，同一事务内删除该节点的 `node_drafts` 独立素材槽位、把 `node_config` 重置为新类型的默认配置并递增 `revision`，保留 `node_references` 连线；返回的草稿包含新类型的默认服务商、模型与参数
+业务类型显式登记为 `text`、`image`、`video`、`audio`，`SetNodeContent` 按素材种类与项目归属校验并固定节点类型，`ChangeNodeType` 只允许修改尚未固定的节点。类型实际变化时，同一事务内删除该节点的 `node_drafts` 独立素材槽位、把 `node_config` 重置为新类型的默认配置并为保留的连线重建带新 `id` 的 `node_reference` 槽位、递增 `revision`，保留 `node_references` 连线；返回的草稿包含新类型的默认服务商、模型与参数
 
 `SetNodeContent` 将 `selected_version_id` 置空，保留既有生成版本。`GetNode` 与 `ListProjectNodeSummaries` 返回 `selected_version_id` 与 `next_version_number`
 

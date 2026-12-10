@@ -176,6 +176,41 @@ func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 	}
 }
 
+func TestTypeChangePersistsLiveWireSlotIDs(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	f := newDraftPlanFixture(t)
+	target := f.createNode(t, "video")
+	source := f.createNode(t, "image")
+	if err := f.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalIDs := requireDistinctSlotIDs(t, before.References, 1)
+
+	if _, err := f.nodes.ChangeNodeType(ctx, target.ID, "audio"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstIDs := requireDistinctSlotIDs(t, first.References, 1)
+	if firstIDs[0] == originalIDs[0] {
+		t.Fatalf("type change should allocate a fresh wire slot id, got %q", firstIDs[0])
+	}
+	if second.References[0].ID != firstIDs[0] {
+		t.Fatalf("wire slot id drifted across reads: %q -> %q", firstIDs[0], second.References[0].ID)
+	}
+}
+
 func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

@@ -153,6 +153,54 @@ func TestUndoDeleteTargetRestoresSnapshotSlotIdentity(t *testing.T) {
 	}
 }
 
+func TestUndoChangeNodeTypeRestoresOriginalWireSlotIdentity(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	ctx := context.Background()
+	proj := f.createProject(t, "类型切换身份")
+	src, err := f.undo.CreateCanvasNode(ctx, proj.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.undo.CreateCanvasNode(ctx, proj.ID, "video", 120, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalID := before.References[0].ID
+	if originalID == "" {
+		t.Fatalf("wire slot = %#v", before.References)
+	}
+
+	if _, err := f.undo.ChangeNodeType(ctx, dst.Node.ID, "audio"); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(changed.References) != 1 || changed.References[0].ID == "" || changed.References[0].ID == originalID {
+		t.Fatalf("changed wire slot = %#v, want fresh id != %q", changed.References, originalID)
+	}
+
+	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
+		t.Fatalf("undo type change = %#v, err=%v", res, err)
+	}
+	restored, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(restored.References) != 1 || restored.References[0].ID != originalID {
+		t.Fatalf("restored wire slot = %#v, want id %q", restored.References, originalID)
+	}
+}
+
 func TestUndoSwappedIdenticalIndependentSlotsBySlotIdentity(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)

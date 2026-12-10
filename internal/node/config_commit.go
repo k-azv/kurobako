@@ -563,8 +563,9 @@ func mergeReferenceRestore(before, after, current []ReferenceSlot) []ReferenceSl
 			if slot.Role != afterSlot.Role {
 				role = slot.Role
 			}
+			// 身份被本次编辑改变时恢复编辑前 id，否则保留当前实时身份
 			id := slot.ID
-			if curSlot.ID != "" {
+			if slot.ID == afterSlot.ID && curSlot.ID != "" {
 				id = curSlot.ID
 			}
 			result = append(result, ReferenceSlot{
