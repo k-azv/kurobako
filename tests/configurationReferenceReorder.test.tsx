@@ -312,6 +312,27 @@ describe("reference slot drag reorder & transitions", () => {
         new PointerEvent("pointerup", { ...base, button: 0, buttons: 0, clientX: tx, clientY: ty }),
       );
     });
+    // @dnd-kit PointerSensor 在 pointerup 后延迟 50ms 才卸载 document 级 click 捕获拦截，
+    // 清理阶段等待其释放以免紧随其后的测试文件首次 click 被吞掉
+    registerCleanup(async () => {
+      await waitFor(
+        () => {
+          let reached = false;
+          const probe = document.createElement("button");
+          probe.addEventListener("click", () => {
+            reached = true;
+          });
+          document.body.appendChild(probe);
+          try {
+            probe.click();
+          } finally {
+            probe.remove();
+          }
+          return reached;
+        },
+        { timeoutMs: 300, intervalMs: 10, label: "dnd-kit document click listener detached" },
+      );
+    });
     return during;
   }
 
