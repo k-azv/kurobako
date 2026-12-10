@@ -10,8 +10,8 @@
  * 6. async-queue-restricted：src/lib/asyncQueue.ts 仅允许 src/api/ 与 src/features/canvas/ 导入
  * 7. no-feature-export-class：禁止 src/features/ 导出 class
  * 8. no-feature-use-sync-external-store：禁止 src/features/ 直接导入或调用 useSyncExternalStore
- * 9. base-ui-only-in-ui：禁止 src/components/ui/ 之外导入或再导出 @base-ui/react
- * 10. no-unconstrained-tailwind：禁止 TSX 中使用未受约束的视觉 arbitrary 值、默认 Tailwind 物理色类、<11px 字号与内联裸色/裸圆角/裸阴影
+ * 9. base-ui-only-in-ui：禁止 src/components/ui/ 之外导入或再导出 @base-ui/react 或在 TSX 类名变体中引用 Base UI 私有数据属性
+ * 10. no-unconstrained-tailwind：禁止 TSX 中使用未受约束的视觉 arbitrary 值、任意视觉属性、默认 Tailwind 物理色类、<11px 字号与内联裸色/裸圆角/裸阴影
  *
  * 门禁维护铁律：
  * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
@@ -21,26 +21,23 @@
 import fs from "node:fs";
 import path from "node:path";
 import { parseSync } from "vite";
+import {
+  findBlurViolation,
+  findColorViolation,
+  findRadiusViolation,
+  findShadowViolation,
+  findSub11pxFontSize,
+  inspectTailwindClassString,
+} from "./check-style-gates.mjs";
 
 const TOP_LEVEL_COMPOSITION_FILES = new Set(["src/features/workspace/Workspace.tsx"]);
 const ALLOWED_MYGO_RUNTIME_IMPORTS = new Set(["onFileDrop", "FileDrop"]);
 const TS_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts)$/;
 const MODULE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEventListener"]);
+const CLASS_NAME_ENTRY_PATTERN = /^(?:className|.*ClassName)$/;
+const CLASS_COMBINER_NAMES = new Set(["cn", "clsx"]);
 
-const DEFAULT_TAILWIND_COLOR_PATTERN =
-  /^(?:bg|text|border(?:-[trblxyse])?|ring|inset-ring|outline|fill|stroke|from|via|to|divide(?:-[xy])?|accent|caret|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?(?:\/(?:\d+|\[[^\]]+\]))?$/;
-const DEFAULT_TAILWIND_BLUR_PATTERN = /^backdrop-blur(?:-(?:xs|sm|md|lg|xl|2xl|3xl))?$/;
-const ARBITRARY_RADIUS_OR_SHADOW_OR_BLUR_PATTERN =
-  /^(?:rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?|shadow|drop-shadow|inset-shadow|text-shadow|backdrop-blur)-\[.+\]$/;
-const ARBITRARY_COLOR_PREFIX_PATTERN =
-  /^(?:bg|text|border(?:-[trblxyse])?|ring|inset-ring|outline|fill|stroke|from|via|to|divide(?:-[xy])?|accent|caret|decoration)-\[([^\]]+)\](?:\/(?:\d+|\[[^\]]+\]))?$/i;
-const ARBITRARY_COLOR_VALUE_PATTERN =
-  /^(?:#|rgb\(|rgba\(|hsl\(|hsla\(|oklch\(|oklab\(|color-mix\(|hwb\(|lab\(|lch\(|color:|0_|\d+px_\d+px)/i;
-const ARBITRARY_FONT_SIZE_PATTERN = /^text-\[(?:length:)?([0-9.]+)(px|rem|em)\]$/i;
-
-const RAW_COLOR_PATTERN =
-  /#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\b|\b(?:rgb|rgba|hsl|hsla|oklch|oklab|color|hwb|lab|lch)\s*\(/i;
 const INLINE_COLOR_PROPS = new Set([
   "color",
   "background",
@@ -64,163 +61,13 @@ const INLINE_RADIUS_PROPS = new Set([
   "borderTopRightRadius",
   "borderBottomRightRadius",
   "borderBottomLeftRadius",
+  "borderStartStartRadius",
+  "borderStartEndRadius",
+  "borderEndStartRadius",
+  "borderEndEndRadius",
 ]);
 const INLINE_SHADOW_PROPS = new Set(["boxShadow", "textShadow"]);
 const INLINE_BLUR_PROPS = new Set(["backdropFilter", "WebkitBackdropFilter"]);
-const ALLOWED_CORNER_VAR_PATTERN = /^var\(--corner-(?:micro|xs|sm|md|lg|xl|2xl|pill)\)$/;
-const ALLOWED_SHADOW_VAR_PATTERN = /var\(--(?:elevation|rim|focus|status)-/;
-const ALLOWED_BLUR_VAR_PATTERN = /^blur\(var\(--blur-(?:subtle|scrim|panel)\)\)$/;
-const ALLOWED_STATIC_RADIUS = new Set(["0", "0px", "50%", "inherit", "initial", "unset"]);
-const CSS_NAMED_COLORS = new Set([
-  "aliceblue",
-  "antiquewhite",
-  "aqua",
-  "aquamarine",
-  "azure",
-  "beige",
-  "bisque",
-  "black",
-  "blanchedalmond",
-  "blue",
-  "blueviolet",
-  "brown",
-  "burlywood",
-  "cadetblue",
-  "chartreuse",
-  "chocolate",
-  "coral",
-  "cornflowerblue",
-  "cornsilk",
-  "crimson",
-  "cyan",
-  "darkblue",
-  "darkcyan",
-  "darkgoldenrod",
-  "darkgray",
-  "darkgreen",
-  "darkgrey",
-  "darkkhaki",
-  "darkmagenta",
-  "darkolivegreen",
-  "darkorange",
-  "darkorchid",
-  "darkred",
-  "darksalmon",
-  "darkseagreen",
-  "darkslateblue",
-  "darkslategray",
-  "darkslategrey",
-  "darkturquoise",
-  "darkviolet",
-  "deeppink",
-  "deepskyblue",
-  "dimgray",
-  "dimgrey",
-  "dodgerblue",
-  "firebrick",
-  "floralwhite",
-  "forestgreen",
-  "fuchsia",
-  "gainsboro",
-  "ghostwhite",
-  "gold",
-  "goldenrod",
-  "gray",
-  "green",
-  "greenyellow",
-  "grey",
-  "honeydew",
-  "hotpink",
-  "indianred",
-  "indigo",
-  "ivory",
-  "khaki",
-  "lavender",
-  "lavenderblush",
-  "lawngreen",
-  "lemonchiffon",
-  "lightblue",
-  "lightcoral",
-  "lightcyan",
-  "lightgoldenrodyellow",
-  "lightgray",
-  "lightgreen",
-  "lightgrey",
-  "lightpink",
-  "lightsalmon",
-  "lightseagreen",
-  "lightskyblue",
-  "lightslategray",
-  "lightslategrey",
-  "lightsteelblue",
-  "lightyellow",
-  "lime",
-  "limegreen",
-  "linen",
-  "magenta",
-  "maroon",
-  "mediumaquamarine",
-  "mediumblue",
-  "mediumorchid",
-  "mediumpurple",
-  "mediumseagreen",
-  "mediumslateblue",
-  "mediumspringgreen",
-  "mediumturquoise",
-  "mediumvioletred",
-  "midnightblue",
-  "mintcream",
-  "mistyrose",
-  "moccasin",
-  "navajowhite",
-  "navy",
-  "oldlace",
-  "olive",
-  "olivedrab",
-  "orange",
-  "orangered",
-  "orchid",
-  "palegoldenrod",
-  "palegreen",
-  "paleturquoise",
-  "palevioletred",
-  "papayawhip",
-  "peachpuff",
-  "peru",
-  "pink",
-  "plum",
-  "powderblue",
-  "purple",
-  "rebeccapurple",
-  "red",
-  "rosybrown",
-  "royalblue",
-  "saddlebrown",
-  "salmon",
-  "sandybrown",
-  "seagreen",
-  "seashell",
-  "sienna",
-  "silver",
-  "skyblue",
-  "slateblue",
-  "slategray",
-  "slategrey",
-  "snow",
-  "springgreen",
-  "steelblue",
-  "tan",
-  "teal",
-  "thistle",
-  "tomato",
-  "turquoise",
-  "violet",
-  "wheat",
-  "white",
-  "whitesmoke",
-  "yellow",
-  "yellowgreen",
-]);
 
 function walkTypeScriptFiles(dir, output = []) {
   if (!fs.existsSync(dir)) return output;
@@ -268,6 +115,23 @@ function walkAst(node, visit) {
       walkAst(value, visit);
     }
   }
+}
+
+function unwrapTsNode(node) {
+  let current = node;
+  while (
+    current &&
+    typeof current === "object" &&
+    (current.type === "TSAsExpression" ||
+      current.type === "TSSatisfiesExpression" ||
+      current.type === "TSNonNullExpression" ||
+      current.type === "ParenthesizedExpression" ||
+      current.type === "ChainExpression" ||
+      current.type === "TSTypeAssertion")
+  ) {
+    current = current.expression;
+  }
+  return current;
 }
 
 function resolveSrcModule(file, specifier) {
@@ -378,131 +242,226 @@ function exportsDeclaredClass(program, declaredClassNames) {
   return false;
 }
 
-function stripTailwindVariantPrefix(token) {
-  let bracketDepth = 0;
-  let lastColon = -1;
-  for (let idx = 0; idx < token.length; idx++) {
-    const ch = token[idx];
-    if (ch === "[") bracketDepth++;
-    else if (ch === "]" && bracketDepth > 0) bracketDepth--;
-    else if (ch === ":" && bracketDepth === 0) lastColon = idx;
+function pushBinding(map, name, node) {
+  let list = map.get(name);
+  if (!list) {
+    list = [];
+    map.set(name, list);
   }
-  const base = lastColon >= 0 ? token.slice(lastColon + 1) : token;
-  return base.replace(/^!/, "").replace(/!$/, "");
+  list.push(node);
 }
 
-function toPxValue(rawNumber, unit) {
+function collectReturnExpressions(fnNode, out = []) {
+  if (!fnNode?.body) return out;
+  if (fnNode.body.type !== "BlockStatement") {
+    out.push(fnNode.body);
+    return out;
+  }
+  const visitStmt = (node) => {
+    if (!node || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const item of node) visitStmt(item);
+      return;
+    }
+    if (
+      node.type === "FunctionDeclaration" ||
+      node.type === "FunctionExpression" ||
+      node.type === "ArrowFunctionExpression" ||
+      node.type === "ClassDeclaration"
+    ) {
+      return;
+    }
+    if (node.type === "ReturnStatement") {
+      if (node.argument) out.push(node.argument);
+      return;
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "type" || key === "start" || key === "end" || key === "loc") continue;
+      if (value && typeof value === "object") visitStmt(value);
+    }
+  };
+  visitStmt(fnNode.body.body);
+  return out;
+}
+
+function resolveBindingTargets(expr, varBindings, seen = new Set()) {
+  const unwrapped = unwrapTsNode(expr);
+  if (!unwrapped) return [];
+  if (unwrapped.type !== "Identifier") return [unwrapped];
+  if (seen.has(unwrapped.name)) return [];
+  seen.add(unwrapped.name);
+  const bound = varBindings.get(unwrapped.name);
+  if (!bound) return [];
+  const results = [];
+  for (const item of bound) {
+    results.push(...resolveBindingTargets(item, varBindings, seen));
+  }
+  seen.delete(unwrapped.name);
+  return results;
+}
+
+function getPropertyKeyName(prop) {
+  if (!prop || prop.type !== "Property") return null;
+  if (!prop.computed && prop.key?.type === "Identifier") return prop.key.name;
+  return readStaticString(prop.key);
+}
+
+function getStaticMemberKey(memberExpr) {
+  if (!memberExpr.computed && memberExpr.property?.type === "Identifier") {
+    return memberExpr.property.name;
+  }
+  if (memberExpr.computed) {
+    return readStaticString(memberExpr.property);
+  }
+  return null;
+}
+
+function collectMemberTargetNodes(memberExpr, varBindings) {
+  const targets = resolveBindingTargets(memberExpr.object, varBindings);
+  const memberKey = getStaticMemberKey(memberExpr);
+  const out = [];
+  for (const target of targets) {
+    if (target.type === "ObjectExpression" && memberKey !== null) {
+      const matched = (target.properties ?? []).filter(
+        (prop) => prop.type === "Property" && getPropertyKeyName(prop) === memberKey,
+      );
+      if (matched.length > 0) {
+        for (const prop of matched) out.push(prop.value);
+        continue;
+      }
+    }
+    if (
+      target.type === "ArrayExpression" &&
+      memberExpr.computed &&
+      memberExpr.property?.type === "Literal" &&
+      typeof memberExpr.property.value === "number"
+    ) {
+      const elem = target.elements?.[memberExpr.property.value];
+      if (elem) out.push(elem);
+      continue;
+    }
+    out.push(target);
+  }
+  return out;
+}
+
+function collectClassStringsFromExpr(rawNode, ctx, asObjectKeys = false) {
+  const node = unwrapTsNode(rawNode);
+  if (!node || typeof node !== "object") return;
+
+  const visitSet = asObjectKeys ? ctx.visitedObjKeys : ctx.visitedExpr;
+  if (visitSet.has(node)) return;
+  visitSet.add(node);
+
+  if (node.type === "Literal" && typeof node.value === "string") {
+    ctx.out.push(node.value);
+    return;
+  }
+  if (node.type === "TemplateLiteral") {
+    for (const quasi of node.quasis ?? []) {
+      const text = quasi?.value?.cooked ?? quasi?.value?.raw;
+      if (typeof text === "string" && text) ctx.out.push(text);
+    }
+    for (const expr of node.expressions ?? []) {
+      collectClassStringsFromExpr(expr, ctx, false);
+    }
+    return;
+  }
+  if (node.type === "JSXExpressionContainer") {
+    collectClassStringsFromExpr(node.expression, ctx, false);
+    return;
+  }
+  if (node.type === "ConditionalExpression") {
+    collectClassStringsFromExpr(node.consequent, ctx, asObjectKeys);
+    collectClassStringsFromExpr(node.alternate, ctx, asObjectKeys);
+    return;
+  }
+  if (node.type === "LogicalExpression") {
+    collectClassStringsFromExpr(node.left, ctx, asObjectKeys);
+    collectClassStringsFromExpr(node.right, ctx, asObjectKeys);
+    return;
+  }
+  if (node.type === "BinaryExpression" && node.operator === "+") {
+    collectClassStringsFromExpr(node.left, ctx, false);
+    collectClassStringsFromExpr(node.right, ctx, false);
+    return;
+  }
+  if (node.type === "ArrayExpression") {
+    for (const elem of node.elements ?? []) {
+      collectClassStringsFromExpr(elem, ctx, asObjectKeys);
+    }
+    return;
+  }
+  if (node.type === "SpreadElement") {
+    collectClassStringsFromExpr(node.argument, ctx, asObjectKeys);
+    return;
+  }
+  if (node.type === "ObjectExpression") {
+    collectObjectClassStrings(node, ctx, asObjectKeys);
+    return;
+  }
+  if (node.type === "MemberExpression") {
+    for (const target of collectMemberTargetNodes(node, ctx.varBindings)) {
+      collectClassStringsFromExpr(target, ctx, false);
+    }
+    return;
+  }
+  if (node.type === "Identifier") {
+    for (const boundNode of ctx.varBindings.get(node.name) ?? []) {
+      collectClassStringsFromExpr(boundNode, ctx, asObjectKeys);
+    }
+    return;
+  }
+  if (node.type === "CallExpression") {
+    collectCallClassStrings(node, ctx);
+  }
+}
+
+function collectObjectClassStrings(objNode, ctx, asObjectKeys) {
+  for (const prop of objNode.properties ?? []) {
+    if (prop.type === "SpreadElement") {
+      collectClassStringsFromExpr(prop.argument, ctx, asObjectKeys);
+      continue;
+    }
+    if (prop.type !== "Property") continue;
+    if (asObjectKeys) {
+      const keyName = getPropertyKeyName(prop);
+      if (keyName) ctx.out.push(keyName);
+      else if (prop.computed) collectClassStringsFromExpr(prop.key, ctx, false);
+    } else {
+      collectClassStringsFromExpr(prop.value, ctx, false);
+    }
+  }
+}
+
+function collectCallClassStrings(callNode, ctx) {
+  const callee = unwrapTsNode(callNode.callee);
+  const isCombiner =
+    callee?.type === "Identifier" && CLASS_COMBINER_NAMES.has(callee.name);
+  if (callee?.type === "MemberExpression") {
+    collectClassStringsFromExpr(callee.object, ctx, false);
+  }
+  for (const arg of callNode.arguments ?? []) {
+    collectClassStringsFromExpr(arg, ctx, isCombiner);
+  }
+  if (callee?.type === "Identifier") {
+    for (const fnNode of ctx.fnBindings.get(callee.name) ?? []) {
+      for (const retExpr of collectReturnExpressions(fnNode)) {
+        collectClassStringsFromExpr(retExpr, ctx, false);
+      }
+    }
+  }
+}
+
+function toInlineFontPx(rawNumber, unit) {
   const value = Number(rawNumber);
   if (!Number.isFinite(value)) return null;
   if (unit === "rem" || unit === "em") return value * 16;
   return value;
 }
 
-function isArbitraryVisualToken(baseToken) {
-  if (DEFAULT_TAILWIND_BLUR_PATTERN.test(baseToken)) return true;
-  if (ARBITRARY_RADIUS_OR_SHADOW_OR_BLUR_PATTERN.test(baseToken)) return true;
-  const colorMatch = ARBITRARY_COLOR_PREFIX_PATTERN.exec(baseToken);
-  if (!colorMatch) return false;
-  const inner = colorMatch[1].trim();
-  if (ARBITRARY_COLOR_VALUE_PATTERN.test(inner)) return true;
-  return CSS_NAMED_COLORS.has(inner.toLowerCase());
-}
-
-function inspectTailwindClassString(rawText, file, seenTokens, failures) {
-  for (const rawToken of rawText.split(/\s+/)) {
-    if (!rawToken) continue;
-    const baseToken = stripTailwindVariantPrefix(rawToken);
-    if (!baseToken || seenTokens.has(rawToken)) continue;
-
-    if (DEFAULT_TAILWIND_COLOR_PATTERN.test(baseToken)) {
-      seenTokens.add(rawToken);
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止使用默认 Tailwind 物理色类 "${rawToken}": ${file}（请改用 tokens.css 语义色类）`,
-      );
-      continue;
-    }
-
-    if (isArbitraryVisualToken(baseToken)) {
-      seenTokens.add(rawToken);
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止使用视觉 arbitrary 或默认模糊类 "${rawToken}": ${file}（请改用 @theme inline 闭集类或语义原语）`,
-      );
-      continue;
-    }
-
-    const fontMatch = ARBITRARY_FONT_SIZE_PATTERN.exec(baseToken);
-    if (fontMatch) {
-      const px = toPxValue(fontMatch[1], fontMatch[2].toLowerCase());
-      if (px !== null && px < 11) {
-        seenTokens.add(rawToken);
-        failures.push(
-          `[no-unconstrained-tailwind] 禁止 <11px 字号类 "${rawToken}": ${file}`,
-        );
-      }
-    }
-  }
-}
-
-function collectClassStringsFromExpr(node, out) {
-  if (!node || typeof node !== "object") return;
-  if (node.type === "Literal" && typeof node.value === "string") {
-    out.push(node.value);
-    return;
-  }
-  if (node.type === "TemplateLiteral") {
-    for (const quasi of node.quasis ?? []) {
-      const text = quasi?.value?.cooked ?? quasi?.value?.raw;
-      if (typeof text === "string" && text) out.push(text);
-    }
-    for (const expr of node.expressions ?? []) {
-      collectClassStringsFromExpr(expr, out);
-    }
-    return;
-  }
-  if (node.type === "JSXExpressionContainer") {
-    collectClassStringsFromExpr(node.expression, out);
-    return;
-  }
-  if (node.type === "ConditionalExpression") {
-    collectClassStringsFromExpr(node.consequent, out);
-    collectClassStringsFromExpr(node.alternate, out);
-    return;
-  }
-  if (node.type === "LogicalExpression") {
-    collectClassStringsFromExpr(node.left, out);
-    collectClassStringsFromExpr(node.right, out);
-    return;
-  }
-  if (node.type === "ArrayExpression") {
-    for (const elem of node.elements ?? []) collectClassStringsFromExpr(elem, out);
-    return;
-  }
-  if (node.type === "ObjectExpression") {
-    for (const prop of node.properties ?? []) {
-      if (prop.type !== "Property") continue;
-      if (prop.key?.type === "Literal" && typeof prop.key.value === "string") {
-        out.push(prop.key.value);
-      } else if (prop.key?.type === "Identifier") {
-        out.push(prop.key.name);
-      }
-    }
-    return;
-  }
-  if (node.type === "CallExpression") {
-    for (const arg of node.arguments ?? []) collectClassStringsFromExpr(arg, out);
-  }
-}
-
-function hasNamedColorToken(rawValue) {
-  const withoutFuncs = rawValue.replace(/var\([^)]*\)|url\([^)]*\)/gi, " ");
-  for (const word of withoutFuncs.toLowerCase().split(/[^a-z-]+/)) {
-    if (word && CSS_NAMED_COLORS.has(word)) return word;
-  }
-  return null;
-}
-
-function inspectInlineFontSize(valueNode, file, failures) {
-  if (valueNode?.type === "Literal" && typeof valueNode.value === "number") {
+function inspectInlineFontSize(keyName, valueNode, file, failures) {
+  if (keyName === "fontSize" && valueNode?.type === "Literal" && typeof valueNode.value === "number") {
     if (valueNode.value < 11) {
       failures.push(
         `[no-unconstrained-tailwind] 禁止内联 style fontSize < 11px (${valueNode.value}): ${file}`,
@@ -512,9 +471,18 @@ function inspectInlineFontSize(valueNode, file, failures) {
   }
   const strVal = readStaticString(valueNode);
   if (!strVal) return;
+  if (keyName === "font") {
+    const badFont = findSub11pxFontSize("font", strVal);
+    if (badFont) {
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止内联 style font < 11px (${badFont}): ${file}`,
+      );
+    }
+    return;
+  }
   const match = /^([0-9.]+)(px|rem|em)?$/i.exec(strVal.trim());
   if (!match) return;
-  const px = toPxValue(match[1], (match[2] ?? "px").toLowerCase());
+  const px = toInlineFontPx(match[1], (match[2] ?? "px").toLowerCase());
   if (px !== null && px < 11) {
     failures.push(
       `[no-unconstrained-tailwind] 禁止内联 style fontSize < 11px (${strVal}): ${file}`,
@@ -533,35 +501,44 @@ function inspectInlineRadius(keyName, valueNode, file, failures) {
   }
   const strVal = readStaticString(valueNode);
   if (!strVal) return;
-  for (const tok of strVal.replace(/!important/g, "").trim().split(/[\s/]+/)) {
-    if (tok && !ALLOWED_STATIC_RADIUS.has(tok) && !ALLOWED_CORNER_VAR_PATTERN.test(tok)) {
-      failures.push(
-        `[no-unconstrained-tailwind] 禁止内联 style 未登记圆角 ${keyName}: "${tok}" (${file})`,
-      );
-    }
+  const badToken = findRadiusViolation(strVal);
+  if (badToken) {
+    failures.push(
+      `[no-unconstrained-tailwind] 禁止内联 style 未登记圆角 ${keyName}: "${badToken}" (${file})`,
+    );
   }
 }
 
-function collectStaticExprBranches(node, out = []) {
-  if (!node || typeof node !== "object") return out;
+function collectStaticValueBranches(rawNode, varBindings, out = [], visited = new Set()) {
+  const node = unwrapTsNode(rawNode);
+  if (!node || typeof node !== "object" || visited.has(node)) return out;
+  visited.add(node);
+
   if (node.type === "ConditionalExpression") {
-    collectStaticExprBranches(node.consequent, out);
-    collectStaticExprBranches(node.alternate, out);
+    collectStaticValueBranches(node.consequent, varBindings, out, visited);
+    collectStaticValueBranches(node.alternate, varBindings, out, visited);
     return out;
   }
   if (node.type === "LogicalExpression") {
-    collectStaticExprBranches(node.left, out);
-    collectStaticExprBranches(node.right, out);
+    collectStaticValueBranches(node.left, varBindings, out, visited);
+    collectStaticValueBranches(node.right, varBindings, out, visited);
+    return out;
+  }
+  if (node.type === "Identifier") {
+    for (const boundNode of varBindings.get(node.name) ?? []) {
+      collectStaticValueBranches(boundNode, varBindings, out, visited);
+    }
     return out;
   }
   out.push(node);
   return out;
 }
 
-function inspectInlineStyleProp(keyName, valueNode, file, failures) {
-  for (const branchNode of collectStaticExprBranches(valueNode)) {
-    if (keyName === "fontSize") {
-      inspectInlineFontSize(branchNode, file, failures);
+function inspectInlineStyleProp(keyName, valueNode, ctx) {
+  const { file, failures, varBindings } = ctx;
+  for (const branchNode of collectStaticValueBranches(valueNode, varBindings)) {
+    if (keyName === "fontSize" || keyName === "font") {
+      inspectInlineFontSize(keyName, branchNode, file, failures);
       continue;
     }
     if (INLINE_RADIUS_PROPS.has(keyName)) {
@@ -572,33 +549,28 @@ function inspectInlineStyleProp(keyName, valueNode, file, failures) {
     if (!strVal) continue;
 
     if (INLINE_SHADOW_PROPS.has(keyName)) {
-      const trimmed = strVal.trim();
-      if (trimmed === "none" || trimmed === "inherit") continue;
-      if (
-        RAW_COLOR_PATTERN.test(trimmed) ||
-        hasNamedColorToken(trimmed) ||
-        !ALLOWED_SHADOW_VAR_PATTERN.test(trimmed)
-      ) {
+      const shadowErr = findShadowViolation(strVal);
+      if (shadowErr) {
         failures.push(
-          `[no-unconstrained-tailwind] 禁止内联 style 裸阴影 ${keyName}: "${trimmed}" (${file})`,
+          `[no-unconstrained-tailwind] 禁止内联 style 裸阴影 ${keyName}: "${strVal.trim()}" (${file}：${shadowErr})`,
         );
       }
       continue;
     }
 
     if (INLINE_BLUR_PROPS.has(keyName)) {
-      const trimmed = strVal.trim();
-      if (trimmed !== "none" && trimmed !== "inherit" && !ALLOWED_BLUR_VAR_PATTERN.test(trimmed)) {
+      const blurErr = findBlurViolation(strVal);
+      if (blurErr) {
         failures.push(
-          `[no-unconstrained-tailwind] 禁止内联 style 裸模糊 ${keyName}: "${trimmed}" (${file})`,
+          `[no-unconstrained-tailwind] 禁止内联 style 裸模糊 ${keyName}: "${strVal.trim()}" (${file})`,
         );
       }
       continue;
     }
 
     if (INLINE_COLOR_PROPS.has(keyName)) {
-      const namedColor = hasNamedColorToken(strVal);
-      if (RAW_COLOR_PATTERN.test(strVal) || namedColor) {
+      const colorErr = findColorViolation(keyName, strVal, true);
+      if (colorErr) {
         failures.push(
           `[no-unconstrained-tailwind] 禁止内联 style 裸颜色 ${keyName}: "${strVal}" (${file})`,
         );
@@ -607,16 +579,55 @@ function inspectInlineStyleProp(keyName, valueNode, file, failures) {
   }
 }
 
-function inspectInlineStyleObject(objExpr, file, failures) {
-  for (const prop of objExpr.properties ?? []) {
-    if (prop.type !== "Property" || prop.computed) continue;
-    let keyName = null;
-    if (prop.key?.type === "Identifier") keyName = prop.key.name;
-    else if (prop.key?.type === "Literal" && typeof prop.key.value === "string") {
-      keyName = prop.key.value;
+function inspectInlineStyleExpr(rawExpr, ctx, visited = new Set()) {
+  const expr = unwrapTsNode(rawExpr);
+  if (!expr || typeof expr !== "object" || visited.has(expr)) return;
+  visited.add(expr);
+
+  if (expr.type === "ConditionalExpression") {
+    inspectInlineStyleExpr(expr.consequent, ctx, visited);
+    inspectInlineStyleExpr(expr.alternate, ctx, visited);
+    return;
+  }
+  if (expr.type === "LogicalExpression") {
+    inspectInlineStyleExpr(expr.left, ctx, visited);
+    inspectInlineStyleExpr(expr.right, ctx, visited);
+    return;
+  }
+  if (expr.type === "Identifier") {
+    for (const boundNode of ctx.varBindings.get(expr.name) ?? []) {
+      inspectInlineStyleExpr(boundNode, ctx, visited);
     }
+    return;
+  }
+  if (expr.type === "MemberExpression") {
+    for (const target of collectMemberTargetNodes(expr, ctx.varBindings)) {
+      inspectInlineStyleExpr(target, ctx, visited);
+    }
+    return;
+  }
+  if (expr.type === "CallExpression") {
+    const callee = unwrapTsNode(expr.callee);
+    if (callee?.type === "Identifier") {
+      for (const fnNode of ctx.fnBindings.get(callee.name) ?? []) {
+        for (const retExpr of collectReturnExpressions(fnNode)) {
+          inspectInlineStyleExpr(retExpr, ctx, visited);
+        }
+      }
+    }
+    return;
+  }
+  if (expr.type !== "ObjectExpression") return;
+
+  for (const prop of expr.properties ?? []) {
+    if (prop.type === "SpreadElement") {
+      inspectInlineStyleExpr(prop.argument, ctx, visited);
+      continue;
+    }
+    if (prop.type !== "Property" || prop.computed) continue;
+    const keyName = getPropertyKeyName(prop);
     if (keyName) {
-      inspectInlineStyleProp(keyName, prop.value, file, failures);
+      inspectInlineStyleProp(keyName, prop.value, ctx);
     }
   }
 }
@@ -659,12 +670,29 @@ export function inspectArchSource(source, rawFile) {
   let hasFeatureUseSyncExternalStore = false;
   const forbiddenMygoRuntimeImports = new Set();
   const forbiddenBaseUiSpecifiers = new Set();
-  const seenTailwindTokens = new Set();
+  const varBindings = new Map();
+  const fnBindings = new Map();
+  const classEntryExprs = [];
+  const inlineStyleExprs = [];
 
   walkAst(program, (node) => {
     switch (node.type) {
       case "ClassDeclaration":
         if (node.id?.type === "Identifier") declaredClassNames.add(node.id.name);
+        return;
+
+      case "FunctionDeclaration":
+        if (node.id?.type === "Identifier") pushBinding(fnBindings, node.id.name, node);
+        return;
+
+      case "VariableDeclarator":
+        if (node.id?.type === "Identifier" && node.init) {
+          pushBinding(varBindings, node.id.name, node.init);
+          const init = unwrapTsNode(node.init);
+          if (init?.type === "ArrowFunctionExpression" || init?.type === "FunctionExpression") {
+            pushBinding(fnBindings, node.id.name, init);
+          }
+        }
         return;
 
       case "ImportDeclaration": {
@@ -769,44 +797,23 @@ export function inspectArchSource(source, rawFile) {
         return;
       }
 
-      case "VariableDeclarator": {
-        if (node.init) {
-          const strings = [];
-          collectClassStringsFromExpr(node.init, strings);
-          for (const str of strings) {
-            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
-          }
-        }
-        return;
-      }
-
       case "Property": {
-        if (node.value) {
-          const strings = [];
-          collectClassStringsFromExpr(node.value, strings);
-          for (const str of strings) {
-            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
-          }
+        if (node.computed || !node.value) return;
+        const keyName = getPropertyKeyName(node);
+        if (keyName && CLASS_NAME_ENTRY_PATTERN.test(keyName)) {
+          classEntryExprs.push({ expr: node.value, asObjectKeys: false });
         }
         return;
       }
 
       case "JSXAttribute": {
         if (node.name?.type !== "JSXIdentifier") return;
-        if (node.name.name === "className") {
-          const strings = [];
-          collectClassStringsFromExpr(node.value, strings);
-          for (const str of strings) {
-            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
-          }
+        if (CLASS_NAME_ENTRY_PATTERN.test(node.name.name) && node.value) {
+          classEntryExprs.push({ expr: node.value, asObjectKeys: false });
           return;
         }
-        if (
-          node.name.name === "style" &&
-          node.value?.type === "JSXExpressionContainer" &&
-          node.value.expression?.type === "ObjectExpression"
-        ) {
-          inspectInlineStyleObject(node.value.expression, file, failures);
+        if (node.name.name === "style" && node.value?.type === "JSXExpressionContainer") {
+          inlineStyleExprs.push(node.value.expression);
         }
         return;
       }
@@ -816,13 +823,9 @@ export function inspectArchSource(source, rawFile) {
           hasFeatureUseSyncExternalStore = true;
         }
         const calleeName = extractCalleeName(node.callee);
-        if (calleeName === "cn" || calleeName === "clsx") {
-          const strings = [];
+        if (calleeName && CLASS_COMBINER_NAMES.has(calleeName)) {
           for (const arg of node.arguments ?? []) {
-            collectClassStringsFromExpr(arg, strings);
-          }
-          for (const str of strings) {
-            inspectTailwindClassString(str, file, seenTailwindTokens, failures);
+            classEntryExprs.push({ expr: arg, asObjectKeys: true });
           }
         }
         if (isApiOrMygo || !Array.isArray(node.arguments) || node.arguments.length === 0) return;
@@ -837,6 +840,27 @@ export function inspectArchSource(source, rawFile) {
         return;
     }
   });
+
+  const classCtx = {
+    out: [],
+    varBindings,
+    fnBindings,
+    visitedExpr: new Set(),
+    visitedObjKeys: new Set(),
+  };
+  for (const entry of classEntryExprs) {
+    collectClassStringsFromExpr(entry.expr, classCtx, entry.asObjectKeys);
+  }
+  const seenTailwindTokens = new Set();
+  const classOptions = { location: file, allowBaseUiData: isUiPrimitiveFile };
+  for (const str of classCtx.out) {
+    inspectTailwindClassString(str, classOptions, seenTailwindTokens, failures);
+  }
+
+  const styleCtx = { file, failures, varBindings, fnBindings };
+  for (const styleExpr of inlineStyleExprs) {
+    inspectInlineStyleExpr(styleExpr, styleCtx);
+  }
 
   if (isFeatureFile && !hasFeatureExportClass && exportsDeclaredClass(program, declaredClassNames)) {
     hasFeatureExportClass = true;

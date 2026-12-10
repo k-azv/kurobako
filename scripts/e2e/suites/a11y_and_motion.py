@@ -507,20 +507,26 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     assert not offenders, offenders
 
     # 验证真实 WebKitGTK 渲染下通过 [data-theme] 覆写语义变量时关键组件的计算样式实时跟随切换
+    dom.wait_for_saved(automation)
     theme_probe = automation.eval(
         "const root=document.documentElement,status=document.querySelector('[data-testid=save-status]'),ctrl=document.querySelector('[data-testid=canvas-zoom-controls]');"
-        "const before={color:status?getComputedStyle(status).color:null,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
+        "const mutedProbe=document.createElement('span');mutedProbe.className='text-ink-muted';mutedProbe.textContent='probe';"
+        "document.body.appendChild(mutedProbe);"
         "const st=document.createElement('style');"
-        "st.textContent=':root[data-theme=e2e-override]{--status-done:rgb(18, 52, 86);--ink-muted:rgb(18, 52, 86);--surface-glass-hud:rgb(34, 51, 68);}';"
+        "try{"
+        "const before={color:status?getComputedStyle(status).color:null,muted:getComputedStyle(mutedProbe).color,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
+        "st.textContent=':root[data-theme=e2e-override]{--status-done:rgb(18, 52, 86);--ink-muted:rgb(120, 45, 90);--surface-glass-hud:rgb(34, 51, 68);}';"
         "document.head.appendChild(st);root.setAttribute('data-theme','e2e-override');"
         "await new Promise(requestAnimationFrame);"
-        "const after={color:status?getComputedStyle(status).color:null,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
-        "root.removeAttribute('data-theme');st.remove();"
-        "return {before,after};"
+        "const after={color:status?getComputedStyle(status).color:null,muted:getComputedStyle(mutedProbe).color,bg:ctrl?getComputedStyle(ctrl).backgroundColor:null};"
+        "return {state:status?.dataset?.state??null,before,after};"
+        "}finally{root.removeAttribute('data-theme');st.remove();mutedProbe.remove();}"
     )
     assert (
-        theme_probe["before"] != theme_probe["after"]
+        theme_probe["state"] == "saved"
+        and theme_probe["before"] != theme_probe["after"]
         and theme_probe["after"]["color"] == "rgb(18, 52, 86)"
+        and theme_probe["after"]["muted"] == "rgb(120, 45, 90)"
         and theme_probe["after"]["bg"] == "rgb(34, 51, 68)"
     ), theme_probe
 

@@ -480,6 +480,7 @@ def _verify_zoom_controls(automation: Automation) -> None:
 
 def _verify_project_card_menu(automation: Automation, project_id: str, name: str) -> str:
     card_sel, open_sel = f'[data-testid="project-card-{project_id}"]', f'[data-testid="open-project-{project_id}"]'
+    title_sel = f'{card_sel} [data-testid="project-card-title"]'
     open_tid, input_tid = f"open-project-{project_id}", f"rename-project-input-{project_id}"
     pointer = automation.eval(
         f"const c=document.querySelector({json.dumps(card_sel)}),b=c.getBoundingClientRect(),"
@@ -525,7 +526,7 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
     press_escape(automation)
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' [data-testid=\"project-card-title\"]')})?.textContent.trim()==={json.dumps(name)};",
+        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(title_sel)})?.textContent.trim()==={json.dumps(name)};",
         "menu rename cancel",
     )
     assert mygo_call(automation, "Projects.GetProject", project_id)["name"] == name
@@ -547,7 +548,7 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
     set_input(automation, input_tid, menu_renamed, follow_up="el.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));")
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(card_sel + ' [data-testid=\"project-card-title\"]')})?.textContent.trim()==={json.dumps(menu_renamed)};",
+        f"return !document.querySelector('[data-testid=\"{input_tid}\"]')&&document.querySelector({json.dumps(title_sel)})?.textContent.trim()==={json.dumps(menu_renamed)};",
         "menu rename commit",
     )
     return menu_renamed

@@ -178,17 +178,26 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
   backdrop-filter: blur(8px);
   font-size: 9px;
 }
+.bad-font-shorthand {
+  font: 10px/1.4 sans-serif;
+}
 .bad-shadow {
   box-shadow: 0 4px 12px var(--surface-canvas);
+}
+.bad-layered-shadow {
+  box-shadow: var(--elevation-thumb), 0 2px 8px;
 }
 .leak[data-popup-open] {
   transform-origin: var(--transform-origin);
 }
+.leak[ data-open ] {
+  opacity: 1;
+}
 .leak[data-dragging] {
   opacity: 0.5;
 }
-.leak[data-open] {
-  opacity: 1;
+.bad-apply {
+  @apply rounded-[13px] bg-red-500 data-[popup-open]:opacity-100;
 }
 .bad-var-fallback {
   color: var(--missing, red);
@@ -212,8 +221,16 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
       true,
     );
     expect(violations.some((msg) => msg.includes("[no-raw-shadow]"))).toBe(true);
+    expect(
+      violations.some((msg) => msg.includes("[no-raw-shadow]") && msg.includes("每一层")),
+    ).toBe(true);
     expect(violations.some((msg) => msg.includes("[no-raw-blur]"))).toBe(true);
-    expect(violations.some((msg) => msg.includes("[no-sub-11px-font]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[no-sub-11px-font]") && msg.includes("9px"))).toBe(
+      true,
+    );
+    expect(
+      violations.some((msg) => msg.includes("[no-sub-11px-font]") && msg.includes("10px")),
+    ).toBe(true);
     expect(
       violations.some(
         (msg) =>
@@ -233,7 +250,14 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
     ).toBe(true);
     expect(
       violations.some(
-        (msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-open]"),
+        (msg) => msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[ data-open ]"),
+      ),
+    ).toBe(true);
+    expect(violations.some((msg) => msg.includes("rounded-[13px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-red-500"))).toBe(true);
+    expect(
+      violations.some(
+        (msg) => msg.includes("[base-ui-only-in-ui]") && msg.includes("data-[popup-open]:opacity-100"),
       ),
     ).toBe(true);
 
@@ -242,6 +266,81 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
       "src/features/fake/tokens.css",
     );
     expect(fakeTokensViolations.some((msg) => msg.includes("[no-raw-color]"))).toBe(true);
+
+    const tokensBaseUiLeak = `
+:root { --surface-canvas: #08090c; --leak: var(--transform-origin); }
+@theme inline {
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --blur-*: initial;
+}
+.menu[data-popup-open] { opacity: 1; }
+`;
+    const tokensLeakViolations = inspectStylesheet(tokensBaseUiLeak, "src/styles/tokens.css");
+    expect(
+      tokensLeakViolations.some(
+        (msg) =>
+          msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("[data-popup-open]"),
+      ),
+    ).toBe(true);
+    expect(
+      tokensLeakViolations.some(
+        (msg) =>
+          msg.includes("[no-base-ui-data-in-feature-css]") && msg.includes("--transform-origin"),
+      ),
+    ).toBe(true);
+  });
+
+  test("enforces tokens.css @theme inline reset order/values and src/style.css entry import contract", () => {
+    const missingResetTokens = `
+@theme inline {
+  --color-*: initial;
+  --radius-sm: var(--corner-sm);
+  --radius-*: initial;
+  --radius-card: 13px;
+  --color-bad: #ff0000;
+  --shadow-bad: 0 2px 8px var(--rim-resting);
+  --blur-bad: 12px;
+}
+`;
+    const tokenViolations = inspectStylesheet(missingResetTokens, "src/styles/tokens.css");
+    expect(
+      tokenViolations.some(
+        (msg) => msg.includes("[theme-namespace-reset]") && msg.includes("--radius-sm"),
+      ),
+    ).toBe(true);
+    expect(
+      tokenViolations.some(
+        (msg) => msg.includes("[theme-namespace-reset]") && msg.includes("--shadow-*: initial"),
+      ),
+    ).toBe(true);
+    expect(
+      tokenViolations.some(
+        (msg) => msg.includes("[theme-namespace-reset]") && msg.includes("--blur-*: initial"),
+      ),
+    ).toBe(true);
+    expect(
+      tokenViolations.some((msg) => msg.includes("[no-raw-radius]") && msg.includes("--radius-card")),
+    ).toBe(true);
+    expect(
+      tokenViolations.some((msg) => msg.includes("[no-raw-color]") && msg.includes("--color-bad")),
+    ).toBe(true);
+    expect(
+      tokenViolations.some((msg) => msg.includes("[no-raw-shadow]") && msg.includes("--shadow-bad")),
+    ).toBe(true);
+    expect(
+      tokenViolations.some((msg) => msg.includes("[no-raw-blur]") && msg.includes("--blur-bad")),
+    ).toBe(true);
+
+    const badOrderEntry = `
+@import "./styles/tokens.css";
+@import "tailwindcss";
+@import "./styles/canvas.css";
+`;
+    const entryViolations = inspectStylesheet(badOrderEntry, "src/style.css");
+    expect(entryViolations.some((msg) => msg.includes("[style-entry-import-order]"))).toBe(true);
+    expect(entryViolations.some((msg) => msg.includes("[style-entry-missing-import]"))).toBe(true);
   });
 
   test("allows compliant semantic tokens and restricts Base UI selectors to ui-primitives.css", () => {
@@ -250,9 +349,21 @@ describe("CSS AST gate (check-style-gates.mjs)", () => {
   color: var(--ink-primary);
   background: color-mix(in srgb, var(--surface-panel) 80%, transparent);
   border-radius: var(--corner-sm);
-  box-shadow: var(--elevation-hud-pill);
+  box-shadow: var(--elevation-hud-pill), inset 0 0 0 1px var(--rim-resting);
   backdrop-filter: blur(var(--blur-scrim));
   font-size: 11px;
+}
+.good-font-shorthand {
+  font: 12px/10px sans-serif;
+}
+.good-keyword-font {
+  font: inherit;
+}
+.good-apply {
+  @apply bg-panel text-ink-primary rounded-sm;
+}
+.ok-attr[data-open-delay="200"] {
+  opacity: 1;
 }
 .circle {
   border-radius: 50%;
@@ -301,14 +412,41 @@ describe("TS/TSX AST gates (check-arch-gates.mjs)", () => {
     expect(inspectArchSource(okUi, "src/components/ui/demo.tsx")).toEqual([]);
   });
 
-  test("blocks unconstrained Tailwind classes and inline styles in TSX", () => {
+  test("blocks unconstrained Tailwind classes, arbitrary properties, Base UI variants, and inline styles in TSX", () => {
     const badTsx = `
-export function Bad({ active }: { active: boolean }): React.JSX.Element {
+import { cn } from "@/lib/utils";
+
+const LOCAL_STYLE = { color: "red", boxShadow: "var(--elevation-thumb), 0 2px 8px" };
+const LOCAL_CLASS_MAP = { danger: "bg-[linear-gradient(red,blue)]" };
+
+export function Bad({ active, mode }: { active: boolean; mode: "danger" }): React.JSX.Element {
+  const localClass = "rounded-tl-[11px] bg-[rebeccapurple]";
   return (
     <div
-      className="bg-red-500 text-white bg-[#123456] bg-[red] border-t-[#abcdef] rounded-[13px] rounded-t-[13px] shadow-[0_2px_8px_black] drop-shadow-[0_2px_4px_black] backdrop-blur-md text-[9px]"
-      style={{ color: active ? "#ffffff" : "#000000", borderRadius: "8px", fontSize: 10 }}
-    />
+      className={cn(
+        "bg-red-500 text-white bg-[#123456] bg-[red] bg-[radial-gradient(#fff,transparent)] border-t-[#abcdef] rounded-[13px] rounded-t-[13px] shadow-[0_2px_8px_black] drop-shadow-[0_2px_4px_black] backdrop-blur-md text-[9px]",
+        "[border-radius:13px] [color:red] [background:#fff] [box-shadow:0_2px_8px_black] [font-size:10px] [backdrop-filter:blur(10px)]",
+        "data-[popup-open]:opacity-100 data-[starting-style]:scale-95 data-[highlighted]:bg-well [&[data-open]]:block",
+        localClass,
+        LOCAL_CLASS_MAP[mode],
+      )}
+      style={{
+        ...LOCAL_STYLE,
+        borderStartStartRadius: 13,
+        borderEndEndRadius: "8px",
+        color: active ? "var(--missing, red)" : "#000000",
+        borderRadius: "8px",
+        fontSize: 10,
+      }}
+    >
+      <DialogContent
+        backdropClassName="rounded-[15px]"
+        viewportClassName="bg-sky-500"
+        inputClassName="text-[8px]"
+        triggerClassName="shadow-[0_1px_2px_black]"
+      />
+      <div style={active ? { color: "red", borderStartEndRadius: "9px", borderEndStartRadius: "10px" } : undefined} />
+    </div>
   );
 }
 `;
@@ -317,18 +455,47 @@ export function Bad({ active }: { active: boolean }): React.JSX.Element {
     expect(violations.some((msg) => msg.includes("text-white"))).toBe(true);
     expect(violations.some((msg) => msg.includes("bg-[#123456]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("bg-[red]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-[linear-gradient(red,blue)]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-[radial-gradient(#fff,transparent)]"))).toBe(
+      true,
+    );
     expect(violations.some((msg) => msg.includes("border-t-[#abcdef]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("rounded-[13px]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("rounded-t-[13px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("rounded-tl-[11px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-[rebeccapurple]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("shadow-[0_2px_8px_black]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("drop-shadow-[0_2px_4px_black]"))).toBe(true);
     expect(violations.some((msg) => msg.includes("backdrop-blur-md"))).toBe(true);
     expect(violations.some((msg) => msg.includes("text-[9px]"))).toBe(true);
-    expect(violations.some((msg) => msg.includes("color") && msg.includes("#ffffff"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[border-radius:13px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[color:red]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[background:#fff]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[box-shadow:0_2px_8px_black]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[font-size:10px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[backdrop-filter:blur(10px)]"))).toBe(true);
+    expect(
+      violations.some(
+        (msg) => msg.includes("[base-ui-only-in-ui]") && msg.includes("data-[popup-open]:opacity-100"),
+      ),
+    ).toBe(true);
+    expect(violations.some((msg) => msg.includes("data-[starting-style]:scale-95"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("data-[highlighted]:bg-well"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("[&[data-open]]:block"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("rounded-[15px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("bg-sky-500"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("text-[8px]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("shadow-[0_1px_2px_black]"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("var(--missing, red)"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("boxShadow"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("borderStartStartRadius"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("borderStartEndRadius"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("borderEndStartRadius"))).toBe(true);
+    expect(violations.some((msg) => msg.includes("borderEndEndRadius"))).toBe(true);
     expect(violations.some((msg) => msg.includes("borderRadius"))).toBe(true);
     expect(violations.some((msg) => msg.includes("fontSize"))).toBe(true);
 
-    const badTsHelper = `export const BAD_CLASS = "rounded-tl-[11px] bg-[rebeccapurple]";`;
+    const badTsHelper = `import { cn } from "@/lib/utils"; export const BAD_CLASS = cn("rounded-tl-[11px] bg-[rebeccapurple]");`;
     expect(
       inspectArchSource(badTsHelper, "src/features/canvas/badHelper.ts").some((msg) =>
         msg.includes("rounded-tl-[11px]"),
@@ -336,16 +503,34 @@ export function Bad({ active }: { active: boolean }): React.JSX.Element {
     ).toBe(true);
 
     const okTsx = `
+const OK_HINT = "请移除 bg-red-500 与 rounded-[13px]";
+const OK_OBJ = { title: "禁止 bg-[red] 裸色" };
+
 export function Good(): React.JSX.Element {
   return (
     <div
-      className="bg-panel text-ink-primary rounded-sm shadow-hud-pill w-[224px] text-[11px]"
-      style={{ width: "50%", aspectRatio: "16/9" }}
-    />
+      className="bg-panel text-ink-primary rounded-sm shadow-hud-pill w-[224px] text-[11px] bg-[linear-gradient(to_right,var(--surface-panel),var(--surface-elevated))] [scrollbar-color:var(--border-strong)_transparent] data-[open-delay]:opacity-100 [&[data-open-delay]]:opacity-100"
+      style={{
+        width: "50%",
+        aspectRatio: "16/9",
+        borderStartStartRadius: "var(--corner-sm)",
+        boxShadow: "0 0 0 4px var(--focus-media-backdrop)",
+      }}
+    >
+      {OK_HINT}
+      {OK_OBJ.title}
+    </div>
   );
 }
 `;
     expect(inspectArchSource(okTsx, "src/features/canvas/Good.tsx")).toEqual([]);
+
+    const okUiPrimitive = `
+export function UiPrimitive(): React.JSX.Element {
+  return <div className="data-[popup-open]:opacity-100 [&[data-open]]:block" />;
+}
+`;
+    expect(inspectArchSource(okUiPrimitive, "src/components/ui/primitive.tsx")).toEqual([]);
   });
 });
 
