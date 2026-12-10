@@ -757,4 +757,49 @@ describe("LibraryModal race guards and upload readiness", () => {
     expect(readyCard.getAttribute("data-asset-status")).toBe("ready");
     await setInput(document.createElement("input"), "");
   });
+
+  test("renders attachment thumbnail previews on prompt cards and hides placeholder caption text", async () => {
+    const promptWithMedia: SavedPrompt = {
+      ...mkPrompt("prompt-with-thumbs"),
+      name: "带参考图提示词",
+      prompt: "雨夜镜头",
+      attachments: [
+        {
+          id: "att-img",
+          slot_index: 0,
+          role: "image",
+          kind: "image",
+          name: "角色参考.png",
+          blob_id: "blob-img",
+          media: makeMediaPreview({
+            name: "角色参考.png",
+            thumbnail_url: "/thumb/character.png",
+            media_url: "/media/character.png",
+          }),
+        },
+        {
+          id: "att-empty",
+          slot_index: 1,
+          role: "audio",
+          kind: "audio",
+          name: "缺失音频",
+          blob_id: "blob-empty",
+        },
+      ],
+    };
+
+    const view = await setupModal({
+      listLibrary: (scope) =>
+        scope === "project"
+          ? { folders: [], asset_items: [], prompts: [promptWithMedia] }
+          : { folders: [], asset_items: [], prompts: [] },
+    });
+
+    const card = view.byTestID("library-prompt-prompt-with-thumbs");
+    const thumbImg = card.querySelector<HTMLImageElement>("img");
+    expect(thumbImg).not.toBeNull();
+    expect(thumbImg?.getAttribute("src")).toBe("/thumb/character.png");
+    const placeholderSmall = card.querySelector(".media-asset-icon small");
+    expect(placeholderSmall?.closest(".\\[\\&_small\\]\\:hidden")).not.toBeNull();
+  });
 });

@@ -454,7 +454,7 @@ function usePromptEditorInstance({
       editorProps: {
         attributes: {
           class:
-            "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false]]:cursor-text [&[contenteditable=false]]:select-text",
+            "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false][aria-disabled=false]]:cursor-text [&[contenteditable=false]]:select-text",
           "data-testid": "configuration-prompt-input",
           role: "textbox",
           "aria-label": "提示词",

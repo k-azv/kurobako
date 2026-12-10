@@ -270,4 +270,118 @@ describe("project card controls & rename focus", () => {
       "/fresh-cover.png",
     );
   });
+
+  test("focuses search input when clicking search icon label and isolates concurrent rename sessions", async () => {
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const projects = [alpha(), makeProject({ id: "beta", name: "Beta 站台" })];
+    const renameGates: Array<{
+      id: string;
+      name: string;
+      deferred: ReturnType<typeof Promise.withResolvers<Project>>;
+    }> = [];
+    const renameCalls: Array<{ id: string; name: string }> = [];
+
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Assets.RegisterMediaOrigin") return "";
+          if (method === "Projects.ListProjects") return structuredClone(projects);
+          if (method === "Projects.RenameProject") {
+            const id = String(args[0]);
+            const name = String(args[1]);
+            renameCalls.push({ id, name });
+            const deferred = Promise.withResolvers<Project>();
+            renameGates.push({ id, name, deferred });
+            return deferred.promise;
+          }
+          throw new Error(method);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(<App />);
+    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project list");
+
+    // #40: 搜索放大镜图标位于指向 project-search-input 的可见 label 内
+    const searchLabel = document.querySelector<HTMLLabelElement>(
+      'search label[for="project-search-input"]:not(.sr-only)',
+    );
+    expect(searchLabel).not.toBeNull();
+    expect(searchLabel?.control).toBe(view.byTestID("project-search-input"));
+    expect(searchLabel?.querySelector("svg")).not.toBeNull();
+
+    // #79: A 重命名在途时切换到重命名 B，A 迟到失败不得污染 B 的错误提示或抢走焦点
+    await click(view.byTestID("rename-project-alpha"));
+    const alphaInput = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    await setInput(alphaInput, "Alpha 失败名");
+    await act(async () => alphaInput.blur());
+    expect(renameGates).toHaveLength(1);
+
+    await click(view.byTestID("rename-project-beta"));
+    const betaInput = view.byTestID<HTMLInputElement>("rename-project-input-beta");
+    expect(document.activeElement).toBe(betaInput);
+
+    await act(async () => {
+      renameGates[0]!.deferred.reject(new Error("rename alpha failed"));
+      await renameGates[0]!.deferred.promise.catch(() => {});
+      await flushMicrotasks(4);
+    });
+    expect(view.queryTestID("project-list-error")).toBeNull();
+    expect(view.queryTestID("rename-project-input-beta")).not.toBeNull();
+
+    // #81: 对同项目在重命名请求返回前再次打开重命名，未修改第二份草稿失焦不得覆盖刚保存的新名称
+    await pressKey(betaInput, "Escape");
+    await waitFor(() => !view.queryTestID("rename-project-input-beta"), "beta rename closed");
+
+    await click(view.byTestID("rename-project-alpha"));
+    const alphaFirst = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    await setInput(alphaFirst, "Gamma 街道");
+    await act(async () => alphaFirst.blur());
+    expect(renameGates).toHaveLength(2);
+
+    await act(async () => {
+      view
+        .byTestID("project-card-alpha")
+        .dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+    });
+    await waitFor(() => Boolean(view.queryTestID("project-context-rename")), "context rename menu");
+    await click(view.byTestID("project-context-rename"));
+    const alphaSecond = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    expect(alphaSecond.value).toBe("Alpha 街道");
+
+    const gammaProject = { ...projects[0]!, name: "Gamma 街道" };
+    projects[0] = gammaProject;
+    await act(async () => {
+      renameGates[1]!.deferred.resolve(structuredClone(gammaProject));
+      await flushMicrotasks(4);
+    });
+    // 第二份未编辑草稿聚焦后失焦，应跳过提交并保留 Gamma 街道
+    await act(async () => alphaSecond.focus());
+    await act(async () => alphaSecond.blur());
+    await waitFor(() => !view.queryTestID("rename-project-input-alpha"), "second rename input closed");
+    expect(renameCalls).toHaveLength(2);
+    expect(
+      document.querySelector('[data-testid="project-card-alpha"] [data-testid="project-card-title"]')
+        ?.textContent,
+    ).toBe("Gamma 街道");
+
+    // #80: 提交重命名期间变更搜索条件为不再匹配新名称，响应返回后应聚焦到搜索框
+    await click(view.byTestID("rename-project-alpha"));
+    const alphaThird = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    await setInput(alphaThird, "Delta 街道");
+    await pressKey(alphaThird, "Enter");
+    expect(renameGates).toHaveLength(3);
+
+    await setInput(view.byTestID<HTMLInputElement>("project-search-input"), "Gamma");
+    const deltaProject = { ...projects[0]!, name: "Delta 街道" };
+    projects[0] = deltaProject;
+    await act(async () => {
+      renameGates[2]!.deferred.resolve(structuredClone(deltaProject));
+      await flushMicrotasks(4);
+    });
+    await waitFor(() => activeTestID() === "project-search-input", "focus moves to latest search");
+  });
 });

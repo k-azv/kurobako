@@ -52,7 +52,7 @@ export function TaskActionErrorNotice({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6! min-w-6! px-[7px]! text-[11px]! font-semibold text-ink-secondary! hover:bg-interactive-hover! hover:text-ink-primary! disabled:cursor-wait"
+            className="h-6! min-w-6! px-[7px]! text-[11px]! font-semibold text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait"
             data-testid={`task-action-error-retry-${task.id}`}
             disabled={pendingAction !== undefined}
             onClick={() => onRetry(failure.action, task.id)}

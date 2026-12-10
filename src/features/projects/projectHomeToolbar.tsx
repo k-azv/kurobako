@@ -128,7 +128,15 @@ export function renderProjectHeader({
           radius="pill"
           className="h-[33px] w-full border-transparent bg-interactive-rest pr-1.5 pl-3 text-xs shadow-rim-subtle hover:bg-interactive-hover focus-within:border-border-strong focus-within:bg-input"
           inputClassName="[&::-webkit-search-cancel-button]:hidden"
-          leading={<Search className="shrink-0 text-ink-muted" size={14} aria-hidden="true" />}
+          leading={
+            <label
+              htmlFor="project-search-input"
+              className="flex cursor-text items-center text-ink-muted"
+              aria-hidden="true"
+            >
+              <Search className="shrink-0" size={14} aria-hidden="true" />
+            </label>
+          }
           trailing={
             searchQuery ? (
               <button

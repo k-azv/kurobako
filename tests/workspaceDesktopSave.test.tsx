@@ -438,6 +438,8 @@ describe("Workspace task DOM integration", () => {
     const view = await mountWorkspace({ mygo: backend.mygo, project });
     try {
       await waitNode();
+      const hudDivider = view.byTestID("project-hud").querySelector('[role="separator"]');
+      expect(hudDivider?.getAttribute("aria-hidden")).toBe("true");
       await click(view.byTestID("task-list-trigger"));
       await waitID(view, "task-action-refresh-t-archiving", "refresh button");
       await click(view.byTestID("task-action-refresh-t-archiving"));

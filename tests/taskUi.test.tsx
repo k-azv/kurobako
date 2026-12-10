@@ -306,4 +306,18 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(video?.getAttribute("src")).toBe(clip);
     expect(video?.getAttribute("preload")).toBe("metadata");
   });
+
+  test("toggles TaskListPopover trigger open styling cleanly and hides empty inline state", async () => {
+    const closedView = await renderList([], { open: false });
+    const closedClasses = closedView.byTestID("task-list-trigger").className.split(/\s+/);
+    expect(closedClasses).toContain("bg-glass-hud");
+    expect(closedClasses).toContain("text-ink-secondary");
+    expect(closedClasses).not.toContain("bg-well");
+
+    const openView = await renderList([], { open: true });
+    const openClasses = openView.byTestID("task-list-trigger").className.split(/\s+/);
+    expect(openClasses).toContain("bg-well");
+    expect(openClasses).toContain("text-ink-primary");
+    expect(openClasses).not.toContain("bg-glass-hud");
+  });
 });

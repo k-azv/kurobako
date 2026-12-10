@@ -71,7 +71,7 @@ function TaskAbandonActions({
       ) : null}
       <Button
         variant="ghost"
-        className="bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border hover:bg-status-warning-soft! hover:text-status-warning!"
+        className="bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border enabled:hover:bg-status-warning/20! enabled:hover:text-status-warning!"
         size="sm"
         data-testid="task-abandon-confirm"
         disabled={busy || !canAbandon}

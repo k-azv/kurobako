@@ -73,7 +73,10 @@ export function TaskListPopover({
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
-        className="task-trigger inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-pill border-0 bg-glass-hud px-[13px] text-[11.5px] font-semibold text-ink-secondary ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary"
+        className={cn(
+          "task-trigger inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[11.5px] font-semibold ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary",
+          open ? "bg-well text-ink-primary" : "bg-glass-hud text-ink-secondary",
+        )}
         data-testid="task-list-trigger"
         type="button"
         aria-label="任务列表"
@@ -228,12 +231,6 @@ function TaskItem({
   const submittedDateTime = taskSubmittedDateTime(task.created_at);
 
   const statusVariant = taskStatusChipVariant(task.status);
-  const activeStatus =
-    task.status === "running" ||
-    task.status === "queued" ||
-    task.status === "local_queued" ||
-    task.status === "submitting" ||
-    task.status === "downloading_archiving";
 
   const body = (
     <>
@@ -242,11 +239,7 @@ function TaskItem({
           className="block h-7 w-11 flex-none overflow-hidden rounded-xs ring-1 ring-inset ring-rim-resting"
           data-testid="task-node-thumbnail"
         >
-          <NodeThumbnail
-            className="grid size-full place-items-center overflow-hidden rounded-xs bg-interactive-rest text-ink-secondary [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
-            kind={nodeKind}
-            media={node?.media}
-          />
+          <NodeThumbnail className="size-full" kind={nodeKind} media={node?.media} />
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-px">
           <span
@@ -276,7 +269,7 @@ function TaskItem({
             "flex-none px-1.5 font-sans leading-[1.35] ring-0",
             task.status === "succeeded" && "bg-interactive-subtle",
             statusVariant === "status" && "bg-interactive-subtle text-ink-secondary",
-            activeStatus && "text-ink-primary",
+            showProgress && "text-ink-primary",
           )}
         >
           {taskStatusLabel(task)}
@@ -402,7 +395,7 @@ function TaskItemControls({
           {actions.map((action) => (
             <Button
               key={action}
-              className="h-6! gap-1! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
+              className="h-6! gap-1! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! enabled:hover:bg-interactive-active! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
               data-testid={`task-action-${action}-${taskID}`}
               type="button"
               variant="secondary"
@@ -542,10 +535,7 @@ function renderTaskListBody({
   onOpenProviders,
 }: RenderTaskListBodyProps) {
   return (
-    <div
-      className="task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]"
-      style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
-    >
+    <div className="task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
       {empty ? (
         <div
           className="grid justify-items-center rounded-md bg-interactive-subtle/70 px-4 pt-[26px] pb-6 text-center text-ink-muted"

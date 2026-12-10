@@ -405,4 +405,28 @@ describe("MetadataPanel catalog and raw JSON", () => {
       regSpy.mockRestore();
     }
   });
+
+  test("MetadataPanel wraps long apply-config failure feedback instead of truncating", async () => {
+    const longError = `写入草稿失败_${"长错误详情片段".repeat(20)}`;
+    const view = await render(
+      <MetadataPanel
+        metadata={meta()}
+        previews={{}}
+        error=""
+        kind="video"
+        canApplyConfig
+        applyingConfig={false}
+        applyDisabled={false}
+        applyFeedback={longError}
+        applyFailed
+        onApplyConfig={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+    const feedback = view.byTestID("viewer-apply-feedback");
+    expect(feedback.textContent).toBe(longError);
+    expect(feedback.getAttribute("role")).toBe("alert");
+    expect(feedback.className).toContain("[overflow-wrap:anywhere]");
+    expect(feedback.className).not.toContain("truncate");
+  });
 });

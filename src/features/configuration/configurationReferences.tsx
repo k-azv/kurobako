@@ -1057,6 +1057,7 @@ export function SortableReferenceSlot({
           "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-160 ease-optical group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           readOnly && "hidden",
         )}
+        data-media-focus="inset"
         data-testid={`reference-slot-remove-${number}`}
         type="button"
         aria-label={`移除参考素材 ${number}`}

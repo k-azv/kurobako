@@ -75,7 +75,7 @@
 
 .configuration-mode-tabs::-webkit-scrollbar,
 .configuration-slots::-webkit-scrollbar,
-[data-testid="reference-search-input"]::-webkit-search-cancel-button {
+.reference-search-input::-webkit-search-cancel-button {
   display: none;
 }
 

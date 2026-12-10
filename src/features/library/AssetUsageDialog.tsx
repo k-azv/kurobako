@@ -139,7 +139,7 @@ export function AssetUsageDialog({
           <Button
             variant="primary"
             size="md"
-            className="h-8! px-4! text-[11.5px]! font-semibold! hover:not-disabled:scale-none!"
+            className="h-8! px-4! text-[11.5px]! font-semibold! hover:not-disabled:transform-none!"
             data-testid={isTier2 ? "confirm-detach-delete" : undefined}
             disabled={isTier2 && deleting === usage.asset.id}
             aria-describedby={error ? "asset-usage-error" : undefined}
@@ -394,7 +394,7 @@ export function LibraryTextPreviewDialog({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
+              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
               onClick={() => {
                 onOpenChange(false);
                 onAddToCanvas(item);
@@ -532,8 +532,8 @@ function SavedPromptDetailDialogContent({
           </Button>
         </header>
         {prompt ? (
-          <div className="grid gap-[13px]">
-            <div className="flex flex-wrap gap-[5px]">
+          <div className="grid min-w-0 gap-[13px]">
+            <div className="flex min-w-0 flex-wrap gap-[5px]">
               <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
                 {mediaKindLabel(prompt.node_kind)}
               </Chip>
@@ -545,7 +545,10 @@ function SavedPromptDetailDialogContent({
                 size="xs"
                 data-testid="saved-prompt-provider-status"
                 data-warning={providerDisplay.removed ? "true" : undefined}
-                className={cn("h-6 px-2 font-normal", !providerDisplay.removed && "ring-0")}
+                className={cn(
+                  "h-auto min-h-6 min-w-0 max-w-full px-2 py-0.5 font-normal whitespace-normal wrap-anywhere",
+                  !providerDisplay.removed && "ring-0",
+                )}
               >
                 {providerDisplay.text}
               </Chip>
@@ -645,7 +648,7 @@ function SavedPromptDetailDialogContent({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
+              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
               data-testid="saved-prompt-detail-apply"
               onClick={() => onApply(prompt)}
             >
@@ -714,7 +717,7 @@ export function LibraryDeleteDialog({
           <Button
             variant="primary"
             size="md"
-            className="bg-status-danger-strong! px-5! text-[12.5px]! text-ink-on-strong! hover:not-disabled:scale-none! hover:not-disabled:bg-status-danger-strong-hover!"
+            className="bg-status-danger-strong! px-5! text-[12.5px]! text-ink-on-strong! hover:not-disabled:transform-none! hover:not-disabled:bg-status-danger-strong-hover!"
             data-testid="library-delete-confirm"
             disabled={deleting}
             onClick={onConfirm}

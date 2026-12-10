@@ -33,6 +33,7 @@ import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToo
 
 type RenameDraft = {
   id: string;
+  initialValue: string;
   value: string;
 };
 
@@ -80,8 +81,12 @@ function ProjectHomeContent({
     open: home.open,
     setCardMenu: home.setCardMenu,
     searchQuery,
-    focusSearch: () => {
-      requestAnimationFrame(() => searchInputRef.current?.focus({ preventScroll: true }));
+    focusSearch: (shouldRestore = () => true) => {
+      requestAnimationFrame(() => {
+        if (shouldRestore()) {
+          searchInputRef.current?.focus({ preventScroll: true });
+        }
+      });
     },
   });
   const { projects, cardMenu, createOpen, error } = home;
@@ -219,10 +224,11 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
               aria-label={`项目名称 ${project.name}`}
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) =>
-                cards.setRenameDraft({
-                  id: project.id,
-                  value: event.target.value,
-                })
+                cards.setRenameDraft((current) =>
+                  current && current.id === project.id
+                    ? { ...current, value: event.target.value }
+                    : { id: project.id, initialValue: project.name, value: event.target.value },
+                )
               }
               onBlur={(event) => {
                 const restoreFocus = cards.renameRestoreFocus.current;
@@ -403,7 +409,7 @@ interface UseProjectCardActionsOptions {
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
   searchQuery: string;
-  focusSearch: () => void;
+  focusSearch: (shouldRestore?: () => boolean) => void;
 }
 
 function useProjectCardActions({
@@ -419,12 +425,14 @@ function useProjectCardActions({
   const renameRestoreFocus = useRef(false);
   const renameSessionRef = useRef(0);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const searchQueryRef = useRef(searchQuery);
+  searchQueryRef.current = searchQuery;
 
   const beginRename = (project: Project) => {
     renameSessionRef.current += 1;
     renameCancelled.current = false;
     renameRestoreFocus.current = false;
-    setRenameDraft({ id: project.id, value: project.name });
+    setRenameDraft({ id: project.id, initialValue: project.name, value: project.name });
   };
 
   const commitRename = async (project: Project, nextName: string, restoreFocus: boolean) => {
@@ -436,8 +444,9 @@ function useProjectCardActions({
       setRenameDraft(null);
       return;
     }
+    const initialValue = renameDraft?.id === project.id ? renameDraft.initialValue : project.name;
     const trimmed = nextName.trim();
-    if (!trimmed || trimmed === project.name) {
+    if (!trimmed || trimmed === initialValue.trim()) {
       setRenameDraft(null);
       if (restoreFocus) restoreCardFocus(openButton, shouldRestore);
       return;
@@ -445,22 +454,25 @@ function useProjectCardActions({
     try {
       const renamed = await api.projects.renameProject(project.id, trimmed);
       updateProjectInCache(renamed);
-      setError("");
       if (!shouldRestore()) {
         return;
       }
-      if (searchQuery.trim() && !projectMatchesSearch(renamed.name, searchQuery)) {
-        focusSearch();
+      setError("");
+      const currentSearchQuery = searchQueryRef.current;
+      if (currentSearchQuery.trim() && !projectMatchesSearch(renamed.name, currentSearchQuery)) {
+        focusSearch(shouldRestore);
       } else if (restoreFocus) {
         restoreCardFocus(openButton, shouldRestore);
       }
     } catch (cause) {
-      setError(errorMessage(cause));
-      requestAnimationFrame(() => {
-        if (shouldRestore()) {
-          renameInputRef.current?.focus({ preventScroll: true });
-        }
-      });
+      if (shouldRestore()) {
+        setError(errorMessage(cause));
+        requestAnimationFrame(() => {
+          if (shouldRestore()) {
+            renameInputRef.current?.focus({ preventScroll: true });
+          }
+        });
+      }
       return;
     }
     setRenameDraft(null);

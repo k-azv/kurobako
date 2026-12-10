@@ -1,3 +1,7 @@
+.task-list-body {
+  scrollbar-color: var(--interactive-strong) transparent;
+}
+
 .task-list-body::-webkit-scrollbar {
   width: 6px;
 }

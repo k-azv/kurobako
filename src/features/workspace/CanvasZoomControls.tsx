@@ -63,7 +63,7 @@ export const CanvasZoomControls = memo(function CanvasZoomControls({
       >
         <Plus size={15} />
       </button>
-      <Divider orientation="vertical" className="mx-[3px]" />
+      <Divider orientation="vertical" className="mx-[3px]" aria-hidden="true" />
       <button
         className={iconBtnClass}
         type="button"

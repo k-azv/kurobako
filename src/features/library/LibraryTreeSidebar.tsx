@@ -216,7 +216,7 @@ function LibraryTreeRow({
         )}
         {renaming ? (
           <InlineNameInput
-            className="h-[26px] bg-input-hover font-normal"
+            className="h-[26px] min-w-0 flex-1 bg-input-hover font-normal"
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
             ariaLabel={`重命名文件夹 ${folder.name}`}

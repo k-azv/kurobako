@@ -173,7 +173,6 @@ function useCardMenu(
 }
 
 type CardInteractionOptions = {
-  selected?: boolean;
   cut?: boolean;
   renaming?: boolean;
   onSelect: () => void;
@@ -372,7 +371,6 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
             : "ring-1 ring-inset ring-rim-resting hover:bg-well hover:ring-rim-focused",
         ),
         {
-          selected,
           cut,
           renaming,
           onSelect,
@@ -487,7 +485,6 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
             : "ring-1 ring-inset ring-rim-resting",
         ),
         {
-          selected,
           cut,
           renaming,
           onSelect,
@@ -646,7 +643,6 @@ export const SavedPromptCard = memo(function SavedPromptCard({
             : "ring-1 ring-inset ring-rim-resting",
         ),
         {
-          selected,
           cut,
           renaming,
           onSelect,
@@ -720,13 +716,12 @@ export const SavedPromptCard = memo(function SavedPromptCard({
             <MediaFrame
               key={attachment.id}
               radius="xs"
-              className="h-6 w-9 flex-none bg-base [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
+              className="h-6 w-9 flex-none bg-base [&_img]:block [&_img]:size-full [&_img]:object-cover [&_small]:hidden [&_video]:block [&_video]:size-full [&_video]:object-cover"
             >
               <MediaAssetVisual
                 kind={attachment.kind}
                 media={attachment.media}
                 name={attachment.name}
-                mode="icon"
               />
             </MediaFrame>
           ))}
@@ -741,7 +736,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         <Button
           variant="primary"
           size="sm"
-          className="h-[26px]! w-full gap-[5px]! px-2.5! text-[11.5px]! hover:not-disabled:scale-none!"
+          className="h-[26px]! w-full gap-[5px]! px-2.5! text-[11.5px]! hover:not-disabled:transform-none!"
           data-testid={`library-prompt-apply-${prompt.id}`}
           disabled={applying}
           onClick={(event) => {
@@ -773,7 +768,7 @@ export interface ProjectAssetCardProps {
 
 export const ProjectAssetCard = memo(function ProjectAssetCard({
   asset,
-  selected = false,
+  selected: _selected = false,
   busy = false,
   adding = false,
   deleting = false,
@@ -810,7 +805,6 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       {...cardInteractions(
         "group relative flex h-[146px] cursor-grab touch-none flex-col overflow-hidden rounded-md bg-elevated shadow-card-sm active:cursor-grabbing [contain-intrinsic-size:auto_146px] [content-visibility:auto]",
         {
-          selected,
           onSelect,
           onActivate: onPreview,
           onBeginDrag: (event) => {

@@ -95,7 +95,7 @@ function segmentButtonClass(active: boolean): string {
     "h-[30px] min-w-0 flex-1 cursor-pointer truncate rounded-pill border-0 px-[11px] font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
     active
       ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
-      : "bg-transparent text-ink-muted hover:text-ink-primary",
+      : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
   );
 }
 
@@ -215,7 +215,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
             >
               <SelectTrigger
                 type="button"
-                className="h-[38px]! w-full rounded-md! border-transparent! px-[11px]! font-sans text-[13px]! hover:border-transparent! hover:bg-input-hover!"
+                className="h-[38px]! w-full rounded-md! border-transparent! px-[11px]! font-sans text-[13px]! hover:border-transparent! hover:not-disabled:bg-input-hover! aria-expanded:border-border-emphasis! aria-expanded:bg-input-hover! aria-expanded:hover:border-border-emphasis! disabled:cursor-not-allowed disabled:opacity-45"
                 data-testid="provider-protocol"
                 aria-label="接口协议"
               >
@@ -461,7 +461,7 @@ function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): Rea
               <span className="truncate">{value}</span>
               {onRemove ? (
                 <button
-                  className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-active hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
+                  className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
                   type="button"
                   aria-label={`移除模型 ${value}`}
                   title="移除"
@@ -528,7 +528,7 @@ export function ProviderModels({
         <InputWell
           radius="pill"
           size="sm"
-          className="h-8 flex-1 border-transparent px-2.5 text-[13px] focus:border-border-emphasis"
+          className="h-8 min-w-0 flex-1 border-transparent px-2.5 text-[13px] focus:border-border-emphasis"
           data-testid="provider-manual-model-input"
           value={manualModel}
           placeholder="输入模型 ID，回车添加"

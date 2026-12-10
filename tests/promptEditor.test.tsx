@@ -408,4 +408,23 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     expect(calls).toEqual(["saved:2:旧提示词完成", "validate:旧提示词完成", "submit"]);
     expect(input.textContent).toBe("旧提示词完成");
   });
+
+  test("restricts readonly text cursor selector to non-disabled PromptEditor", async () => {
+    const disabledView = await render(
+      <PromptEditor
+        nodeID="node-disabled"
+        resetKey="k1"
+        value="加载中"
+        readOnly={false}
+        disabled
+        onChange={() => {}}
+      />,
+    );
+    await settle();
+    const textbox = disabledView.byTestID("configuration-prompt-input");
+    expect(textbox.getAttribute("aria-disabled")).toBe("true");
+    expect(textbox.getAttribute("contenteditable")).toBe("false");
+    expect(textbox.className).toContain("[&[contenteditable=false][aria-disabled=false]]:cursor-text");
+    expect(textbox.className).not.toContain("[&[contenteditable=false]]:cursor-text");
+  });
 });

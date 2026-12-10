@@ -406,4 +406,37 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     await promptView.unmount();
     expect(clearSpy.mock.calls.length).toBeGreaterThan(callsBeforeUnmount);
   });
+
+  test("SavedPromptDetailDialog allows long 120-char provider names to wrap inside the chip", async () => {
+    const longProviderName = "超长中文服务商名称测试".repeat(12);
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Generation.ListProviders") {
+            return [makeProvider({ id: "provider-long", name: longProviderName })];
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+
+    const view = await render(
+      <SavedPromptDetailDialog
+        prompt={makePrompt({ provider_id: "provider-long" })}
+        onOpenChange={() => {}}
+      />,
+    );
+    await flushMicrotasks(2);
+
+    const chip = view.byTestID("saved-prompt-provider-status");
+    expect(chip.textContent).toBe(longProviderName);
+    expect(chip.className).toContain("whitespace-normal");
+    expect(chip.className).toContain("wrap-anywhere");
+    expect(chip.className).toContain("max-w-full");
+    expect(chip.className).not.toContain("whitespace-nowrap");
+  });
 });

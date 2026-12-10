@@ -389,7 +389,7 @@ function WorkspaceProjectPill({
       data-testid="project-hud"
     >
       <Button
-        className="size-[26px]! flex-none p-0! text-ink-secondary! hover:bg-interactive-hover! hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
+        className="size-[26px]! flex-none p-0! text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
         data-testid="back-to-projects"
         type="button"
         variant="icon"
@@ -419,7 +419,7 @@ function WorkspaceProjectPill({
         maxLength={120}
       />
 
-      <Divider orientation="vertical" className="h-3.5" />
+      <Divider orientation="vertical" className="h-3.5" aria-hidden="true" />
 
       <span
         className={cn(

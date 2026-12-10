@@ -339,7 +339,7 @@ function MetadataPanelContent({
           {applyFeedback ? (
             <p
               className={cn(
-                "m-0 min-w-0 truncate text-[11px] leading-[1.45] text-ink-secondary",
+                "m-0 min-w-0 text-[11px] leading-[1.45] text-ink-secondary [overflow-wrap:anywhere]",
                 applyFailed && "text-status-failed",
               )}
               role={applyFailed ? "alert" : "status"}

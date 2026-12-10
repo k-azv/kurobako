@@ -62,6 +62,9 @@ import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 
 export type { ViewerMedia };
 
+const VIEWER_STAGE_TOOL_BUTTON_CLASS =
+  "grid size-[34px] cursor-pointer place-items-center rounded-pill border border-border-emphasis bg-glass-panel/70 p-0 text-ink-primary backdrop-blur-(--blur-panel) transition-[background-color,border-color,color] duration-150 ease-optical enabled:hover:border-rim-focused enabled:hover:bg-glass-panel disabled:cursor-wait disabled:opacity-55 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-strong";
+
 export interface ViewerStageMenuState {
   anchor: MenuAnchor;
   returnFocus: HTMLElement | null;
@@ -239,8 +242,7 @@ function MediaViewerContent({
                 data-viewer-control="true"
               >
                 <button
-                  className="grid size-[34px] cursor-pointer place-items-center rounded-pill border border-border-emphasis bg-glass-panel/70 p-0 text-ink-primary transition-[background-color,border-color,color] duration-150 ease-optical hover:border-rim-focused hover:bg-glass-panel disabled:cursor-wait disabled:opacity-55 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-strong"
-                  style={{ backdropFilter: "blur(var(--blur-panel))" }}
+                  className={VIEWER_STAGE_TOOL_BUTTON_CLASS}
                   data-media-focus="outer"
                   type="button"
                   aria-label="另存为"
@@ -257,8 +259,7 @@ function MediaViewerContent({
                 </button>
                 {metadataAvailable ? (
                   <button
-                    className="grid size-[34px] cursor-pointer place-items-center rounded-pill border border-border-emphasis bg-glass-panel/70 p-0 text-ink-primary transition-[background-color,border-color,color] duration-150 ease-optical hover:border-rim-focused hover:bg-glass-panel disabled:cursor-wait disabled:opacity-55 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-strong"
-                    style={{ backdropFilter: "blur(var(--blur-panel))" }}
+                    className={VIEWER_STAGE_TOOL_BUTTON_CLASS}
                     data-media-focus="outer"
                     type="button"
                     aria-label="生成信息"

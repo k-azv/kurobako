@@ -104,7 +104,7 @@ export function ProviderManagerDialog({
           </p>
         </div>
         <Button
-          className="size-[30px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+          className="size-[30px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
           type="button"
           variant="icon"
           size="sm"
@@ -160,7 +160,7 @@ function ProviderList({ beginNew, providers, editing, editProvider, disabled }: 
           interactive
           size="sm"
           variant="status"
-          className="h-[25px] gap-1 bg-interactive-hover px-[9px] font-sans text-xs font-normal text-ink-secondary ring-0 hover:bg-interactive-active hover:text-ink-primary"
+          className="h-[25px] gap-1 bg-interactive-hover px-[9px] font-sans text-xs font-normal text-ink-secondary ring-0 hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
           data-testid="provider-new-button"
           disabled={disabled}
           onClick={beginNew}
@@ -176,7 +176,7 @@ function ProviderList({ beginNew, providers, editing, editProvider, disabled }: 
             <button
               key={provider.id}
               className={cn(
-                "grid min-w-0 cursor-pointer gap-[5px] rounded-md border border-transparent bg-transparent p-2.5 text-left text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
+                "grid min-w-0 cursor-pointer gap-[5px] rounded-md border border-transparent bg-transparent p-2.5 text-left text-ink-secondary transition-colors hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
                 active && "border-border-subtle bg-interactive-hover text-ink-primary",
               )}
               data-testid={`provider-item-${provider.id}`}
@@ -233,9 +233,9 @@ function ProviderEditorPanel({
         {editing && editor.providers.some((provider) => provider.id === editing.id) ? (
           <Button
             className={cn(
-              "border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:border-status-failed-border! hover:bg-status-failed-soft-strong! hover:text-status-failed!",
+              "border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:not-disabled:border-status-failed-border! hover:not-disabled:bg-status-failed-soft-strong! hover:not-disabled:text-status-failed!",
               editor.confirmDelete &&
-                "border-status-failed! bg-status-danger-strong! font-semibold! text-ink-on-strong! shadow-rim-subtle! hover:border-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!",
+                "border-status-failed! bg-status-danger-strong! font-semibold! text-ink-on-strong! shadow-rim-subtle! hover:not-disabled:border-ink-on-strong! hover:not-disabled:bg-status-danger-strong-hover! hover:not-disabled:text-ink-on-strong!",
             )}
             data-confirming={editor.confirmDelete ? "true" : undefined}
             data-testid="provider-delete-button"
@@ -331,7 +331,7 @@ function ProviderEditorPanel({
 
       {editing ? (
         <button
-          className="inline-flex cursor-pointer items-center gap-1 self-start border-0 bg-transparent p-0 text-xs text-ink-muted hover:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex cursor-pointer items-center gap-1 self-start border-0 bg-transparent p-0 text-xs text-ink-muted hover:not-disabled:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-45"
           data-testid="provider-edit-shortcut"
           type="button"
           disabled={busy}

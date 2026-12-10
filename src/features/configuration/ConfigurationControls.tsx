@@ -557,14 +557,15 @@ export const ParameterControl = memo(function ParameterControl({
     >
       <SelectTrigger
         className={cn(
-          "configuration-parameter overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
+          "configuration-parameter overflow-hidden text-xs! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
             : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! border-0! px-2! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
           stateClass,
           state === "invalid" && "text-status-failed! ring-1 ring-inset ring-status-failed-border",
-          state === "warning" &&
-            "bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border",
+          state === "warning"
+            ? "bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border"
+            : "bg-interactive-rest! hover:not-disabled:bg-interactive-hover!",
         )}
         data-param-state={state}
         aria-label={parameter.label}

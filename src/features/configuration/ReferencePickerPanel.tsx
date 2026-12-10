@@ -614,7 +614,7 @@ function ReferenceSearch({
         radius="sm"
         size="sm"
         className="h-[34px] border-border-subtle bg-input/78 pr-1 pl-[11px] text-xs"
-        inputClassName="text-xs"
+        inputClassName="reference-search-input text-xs"
         value={query}
         placeholder="按名称搜索"
         autoComplete="off"

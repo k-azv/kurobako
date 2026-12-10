@@ -296,7 +296,7 @@ function SaveToLibraryDialogContent({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:scale-none!"
+              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
               type="submit"
               data-testid="save-library-submit"
               disabled={saving || catalogNotReady || !name.trim()}
