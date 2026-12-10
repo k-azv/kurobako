@@ -48,9 +48,13 @@ from e2e.media_fixtures import write_png
 from e2e.remote_desktop import (
     BTN_LEFT,
     BTN_RIGHT,
+    CLICK_SEQUENCE,
     RemoteDesktopSession,
+    assert_native_popup_dismissed,
     clear_pointer_log,
     read_pointer_log,
+    trusted_events,
+    wait_pointer_event,
 )
 
 
@@ -669,6 +673,90 @@ def _verify_connections(automation: Automation, source: str, middle: str, target
     wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
 
 
+def _verify_trusted_port_drags(
+    automation: Automation, env: dict[str, str], source: str, middle: str, target: str
+) -> None:
+    """以真实指针验证端口起拖热区、同向/反向卡身落点、遮挡与连线悬停高亮"""
+    click(automation, "[data-testid=zoom-fit]")
+    time.sleep(0.35)
+    for _ in range(2):
+        click(automation, "[data-testid=zoom-out]")
+        time.sleep(0.25)
+    zoom = float(automation.eval("return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"))
+    assert 0.5 < zoom < 0.95, zoom
+    time.sleep(0.25)
+
+    with RemoteDesktopSession(env) as rd:
+        # 视觉圆点外、隐藏热区内的起点仍能起拖；落点在目标卡身靠近同向端口处仍按卡身优先
+        forward = automation.eval(
+            f"const z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom),"
+            f"h=document.querySelector('[data-id=\"{source}\"] .source'),same=document.querySelector('[data-id=\"{target}\"] .source'),"
+            f"card=document.querySelector('[data-id=\"{target}\"] .node-main-card');"
+            "const hr=h.getBoundingClientRect(),sr=same.getBoundingClientRect(),cr=card.getBoundingClientRect();"
+            "const sx=hr.left+hr.width/2,sy=hr.top+hr.height/2+9*z,ex=cr.right-9*z,ey=cr.top+cr.height/2+5*z;"
+            "const sh=document.elementFromPoint(sx,sy),eh=document.elementFromPoint(ex,ey);"
+            "return {sx,sy,ex,ey,startHandle:sh===h,"
+            "startOutsideCore:!(sx>=hr.left&&sx<=hr.right&&sy>=hr.top&&sy<=hr.bottom),"
+            "endSameDirectionHandle:eh===same,"
+            "endInsideCard:ex>=cr.left&&ex<=cr.right&&ey>=cr.top&&ey<=cr.bottom,"
+            "sameCore:Math.abs(sr.width-9*z)<0.01&&Math.abs(sr.height-9*z)<0.01};"
+        )
+        assert forward["startHandle"] and forward["startOutsideCore"] and forward["sameCore"], forward
+        assert forward["endSameDirectionHandle"] and forward["endInsideCard"], forward
+        rd.drag_pointer(automation, (forward["sx"], forward["sy"]), (forward["ex"], forward["ey"]))
+        wait_edges_and_refs(automation, 3, {middle: 1, target: 2})
+        canvas_key(automation, "z", control=True)
+        wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
+
+        # 反向：从目标输入端口热区起拖，释放到来源卡身仍建立同一条有向边
+        reverse = automation.eval(
+            f"const z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom),"
+            f"h=document.querySelector('[data-id=\"{target}\"] .target'),card=document.querySelector('[data-id=\"{source}\"] .node-main-card');"
+            "const hr=h.getBoundingClientRect(),cr=card.getBoundingClientRect();"
+            "const sx=hr.left+hr.width/2,sy=hr.top+hr.height/2-9*z,ex=cr.left+cr.width/2,ey=cr.top+cr.height/2;"
+            "const sh=document.elementFromPoint(sx,sy);"
+            "return {sx,sy,ex,ey,startHandle:sh===h,"
+            "startOutsideCore:!(sx>=hr.left&&sx<=hr.right&&sy>=hr.top&&sy<=hr.bottom)};"
+        )
+        assert reverse["startHandle"] and reverse["startOutsideCore"], reverse
+        rd.drag_pointer(automation, (reverse["sx"], reverse["sy"]), (reverse["ex"], reverse["ey"]))
+        wait_edges_and_refs(automation, 3, {middle: 1, target: 2})
+        canvas_key(automation, "z", control=True)
+        wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
+
+        # 遮挡：释放点落在目标节点生成面板上时不落线也不穿透到邻居
+        open_config(automation, target)
+        blocked = automation.eval(
+            f"const h=document.querySelector('[data-id=\"{source}\"] .source'),"
+            "dock=document.querySelector('[data-testid=node-configuration-dock]');"
+            "const hr=h.getBoundingClientRect(),dr=dock.getBoundingClientRect();"
+            "return {sx:hr.left+hr.width/2,sy:hr.top+hr.height/2,ex:dr.left+dr.width/2,ey:dr.top+dr.height/2};"
+        )
+        rd.drag_pointer(automation, (blocked["sx"], blocked["sy"]), (blocked["ex"], blocked["ey"]))
+        time.sleep(0.3)
+        assert automation.eval("return document.querySelectorAll('.react-flow__edge').length===2;")
+        close_config(automation)
+
+        # 连线悬停高亮：真实指针进入与离开后描边在两个令牌色之间切换
+        hover_point = automation.eval(
+            f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),"
+            "pt=p.getPointAtLength(p.getTotalLength()/2),sc=new DOMPoint(pt.x,pt.y).matrixTransform(p.getScreenCTM());"
+            "return {x:sc.x,y:sc.y};"
+        )
+        rd.move_pointer(automation, hover_point["x"], hover_point["y"])
+        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.48)';", "edge hover highlight")
+        away = automation.eval(
+            f"const r=document.querySelector('[data-id=\"{source}\"] .node-main-card').getBoundingClientRect();"
+            "return {x:r.left+r.width/2,y:r.top+r.height/2};"
+        )
+        rd.move_pointer(automation, away["x"], away["y"])
+        wait_for(automation, f"const p=document.querySelector('.react-flow__edge[data-id=\"{source}->{middle}\"] .react-flow__edge-path'),s=getComputedStyle(p);return s.stroke==='rgba(244, 246, 250, 0.24)';", "edge hover highlight cleared")
+
+    automation.eval("window.getSelection()?.removeAllRanges();return true;")
+    click(automation, "[data-testid=zoom-level]")
+    wait_for(automation, "const w=document.querySelector('[data-testid=\"workspace\"]');return Math.abs(Number(w.dataset.viewportZoom)-1)<0.01;", "viewport restored after trusted port drags")
+
+
 def _verify_menus_and_selection(
     automation: Automation, project: str, pid: int, source: str, middle: str, img_a: str, img_b: str
 ) -> None:
@@ -691,30 +779,29 @@ def _verify_menus_and_selection(
     )
     assert native_in == {"dispatched": True, "prevented": False}, native_in
 
-    partial = automation.eval(
-        f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),tx=p.firstChild,"
-        "sr=document.createRange();sr.setStart(tx,0);sr.setEnd(tx,5);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(sr);"
-        "const r1=sr.getClientRects()[0],x1=r1.left+r1.width/2,y1=r1.top+r1.height/2;"
-        "const e1=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x1,clientY:y1});"
-        "const d1=document.elementFromPoint(x1,y1).dispatchEvent(e1);"
+    # 文本小卡取消卡内划选后，指针右键直接打开节点业务菜单，键盘召唤同为业务菜单
+    text_menu = automation.eval(
+        f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),"
+        "m=p.closest('.markdown-preview'),r=p.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,"
+        "s=getComputedStyle(m);"
+        "const e=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x,clientY:y});"
+        "const d=document.elementFromPoint(x,y).dispatchEvent(e);"
         f"const n=document.querySelector('[data-id=\"{source}\"]');n.focus();"
-        "const k1=new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true}),dk1=n.dispatchEvent(k1);"
-        "const ur=document.createRange();ur.setStart(tx,5);ur.setEnd(tx,6);const r2=ur.getClientRects()[0],x2=r2.left+r2.width/4,y2=r2.top+r2.height/2;"
-        "const e2=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x2,clientY:y2});"
-        "return {d1,p1:e1.defaultPrevented,m1:!!document.querySelector('[data-testid=node-context-menu]'),dk1,pk1:k1.defaultPrevented,"
-        "d2:document.elementFromPoint(x2,y2).dispatchEvent(e2),p2:e2.defaultPrevented};"
+        "const k=new KeyboardEvent('keydown',{key:'F10',code:'F10',shiftKey:true,bubbles:true,cancelable:true}),dk=n.dispatchEvent(k);"
+        "return {d,p:e.defaultPrevented,dk,pk:k.defaultPrevented,"
+        "userSelect:(s.userSelect||s.webkitUserSelect||s.getPropertyValue('-webkit-user-select')||s.getPropertyValue('user-select')||'').trim(),"
+        "selection:window.getSelection()?.toString()??''};"
     )
-    assert partial == {"d1": True, "p1": False, "m1": False, "dk1": True, "pk1": False, "d2": False, "p2": True}, partial
+    assert text_menu == {
+        "d": False,
+        "p": True,
+        "dk": False,
+        "pk": True,
+        "userSelect": "none",
+        "selection": "",
+    }, text_menu
     _wait_menu(automation, "node-context-menu", "node-context-edit")
     _close_menu(automation, "node-context-menu")
-    automation.eval(
-        f"const c=document.querySelector('.ticket-canvas'),tx=document.querySelector('[data-id=\"{source}\"] .markdown-preview p').firstChild,"
-        "rg=document.createRange();rg.setStart(tx,0);rg.setEnd(tx,5);const sel=window.getSelection();sel.removeAllRanges();sel.addRange(rg);"
-        "c.focus();c.dispatchEvent(new KeyboardEvent('keydown',{key:'ContextMenu',code:'ContextMenu',bubbles:true,cancelable:true}));return true;"
-    )
-    _wait_menu(automation, "node-context-menu", "node-context-edit")
-    _close_menu(automation, "node-context-menu")
-    automation.eval("window.getSelection().removeAllRanges();return true;")
 
     pane = automation.eval(
         "const b=document.querySelector('.react-flow__pane').getBoundingClientRect(),w=document.querySelector('[data-testid=workspace]');"
@@ -866,62 +953,9 @@ def _verify_menus_and_selection(
     assert sorted(canvas_edges(automation)) == before_edges
 
 
-_CLICK_SEQUENCE = ("pointerdown", "pointerup", "click")
-
-
-def _trusted_events(
-    events: list[dict[str, Any]],
-    event_type: str,
-    button: int,
-    *,
-    prevented: bool | None = None,
-    point: tuple[float, float] | None = None,
-) -> list[dict[str, Any]]:
-    return [
-        e
-        for e in events
-        if e["trusted"]
-        and e["type"] == event_type
-        and e["button"] == button
-        and (prevented is None or e["prevented"] is prevented)
-        and (point is None or (abs(e["x"] - point[0]) <= 1.5 and abs(e["y"] - point[1]) <= 1.5))
-    ]
-
-
-def _wait_pointer_event(
-    automation: Automation,
-    event_type: str,
-    label: str,
-    *,
-    button: int | None = None,
-    point: tuple[float, float] | None = None,
-) -> list[dict[str, Any]]:
-    def arrived() -> list[dict[str, Any]] | None:
-        log = read_pointer_log(automation)
-        if any(
-            e["trusted"]
-            and e["type"] == event_type
-            and (button is None or e["button"] == button)
-            and (point is None or (abs(e["x"] - point[0]) <= 1.5 and abs(e["y"] - point[1]) <= 1.5))
-            for e in log
-        ):
-            return log
-        return None
-
-    return wait_until(arrived, label, timeout=5.0, interval=0.03)
-
-
-def _assert_native_popup_dismissed(rd: RemoteDesktopSession, automation: Automation, safe: tuple[float, float]) -> None:
-    dismissed = rd.dismiss_native_popup(automation, safe)
-    assert not [e for e in dismissed["first"] if e["trusted"] and e["type"] in _CLICK_SEQUENCE], dismissed["first"]
-    for event_type in _CLICK_SEQUENCE:
-        assert _trusted_events(dismissed["second"], event_type, 0, point=safe), (event_type, dismissed["second"])
-
-
 def _verify_trusted_pointer_menus(automation: Automation, env: dict[str, str], source: str) -> None:
-    """以隔离无头 mutter 的真实 evdev 指针验证原生菜单抑制、画布业务菜单与文本选区放行"""
+    """以隔离无头 mutter 的真实 evdev 指针验证原生菜单抑制、画布业务菜单与文本小卡拖动/右键"""
     selection_text = "复制选区正文0123456789abcdefghij"
-    selection_prefix = selection_text[:8]
     wait_for(
         automation,
         f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p');"
@@ -955,24 +989,24 @@ def _verify_trusted_pointer_menus(automation: Automation, env: dict[str, str], s
         # 非文本桌面壳体由 preventDefault 阻止原生 GtkMenu，正对照证明 grab 未建立
         clear_pointer_log(automation)
         shell_point = rd.click_selector(automation, "[data-testid=save-status]", button=BTN_RIGHT)
-        events = _wait_pointer_event(automation, "pointerup", "shell contextmenu pointerup", button=2, point=shell_point)
-        assert _trusted_events(events, "pointerdown", 2, point=shell_point), events
-        assert _trusted_events(events, "contextmenu", 2, prevented=True, point=shell_point), events
-        assert _trusted_events(events, "pointerup", 2, point=shell_point), events
+        events = wait_pointer_event(automation, "pointerup", "shell contextmenu pointerup", button=2, point=shell_point)
+        assert trusted_events(events, "pointerdown", 2, point=shell_point), events
+        assert trusted_events(events, "contextmenu", 2, prevented=True, point=shell_point), events
+        assert trusted_events(events, "pointerup", 2, point=shell_point), events
         assert not automation.eval("return !!document.querySelector('.ui-menu-popup');")
         clear_pointer_log(automation)
         rd.click_point(automation, safe[0], safe[1], button=BTN_LEFT)
-        events = _wait_pointer_event(automation, "click", "blank click after shell suppression", button=0, point=safe)
-        for event_type in _CLICK_SEQUENCE:
-            assert _trusted_events(events, event_type, 0, point=safe), (event_type, events)
+        events = wait_pointer_event(automation, "click", "blank click after shell suppression", button=0, point=safe)
+        for event_type in CLICK_SEQUENCE:
+            assert trusted_events(events, event_type, 0, point=safe), (event_type, events)
 
         # 画布业务菜单由真实右键打开，再由菜单矩形外的预检画布空白点左键按下关闭
         clear_pointer_log(automation)
         rd.click_point(automation, menu_point[0], menu_point[1], button=BTN_RIGHT)
         wait_selector(automation, "[data-testid=canvas-context-menu]", "trusted canvas context menu")
-        events = _wait_pointer_event(automation, "pointerup", "canvas contextmenu pointerup", button=2, point=menu_point)
-        assert _trusted_events(events, "contextmenu", 2, prevented=True, point=menu_point), events
-        assert _trusted_events(events, "pointerup", 2, point=menu_point), events
+        events = wait_pointer_event(automation, "pointerup", "canvas contextmenu pointerup", button=2, point=menu_point)
+        assert trusted_events(events, "contextmenu", 2, prevented=True, point=menu_point), events
+        assert trusted_events(events, "pointerup", 2, point=menu_point), events
         bounds = automation.eval(
             "const r=document.querySelector('[data-testid=canvas-context-menu]').getBoundingClientRect();"
             "return {l:r.left,t:r.top,r:r.right,b:r.bottom,vw:innerWidth,vh:innerHeight};"
@@ -999,67 +1033,50 @@ def _verify_trusted_pointer_menus(automation: Automation, env: dict[str, str], s
         wait_for(automation, "return document.activeElement===document.querySelector('[data-testid=project-name]');", "project name pointer focus")
         clear_pointer_log(automation)
         input_point = rd.click_selector(automation, "[data-testid=project-name]", button=BTN_RIGHT, x_fraction=0.4)
-        events = _wait_pointer_event(automation, "contextmenu", "native input contextmenu", button=2, point=input_point)
-        assert _trusted_events(events, "contextmenu", 2, prevented=False, point=input_point), events
-        assert not _trusted_events(events, "pointerup", 2), events
+        events = wait_pointer_event(automation, "contextmenu", "native input contextmenu", button=2, point=input_point)
+        assert trusted_events(events, "contextmenu", 2, prevented=False, point=input_point), events
+        assert not trusted_events(events, "pointerup", 2), events
         assert not automation.eval("return !!document.querySelector('.ui-menu-popup');")
-        _assert_native_popup_dismissed(rd, automation, safe)
+        assert_native_popup_dismissed(rd, automation, safe)
 
-        # 选区内的真实右键保留原生菜单与选区，选区外的真实右键被业务菜单拦截
-        selection = automation.eval(
-            f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),tx=p.firstChild;"
-            "if(!tx||tx.nodeType!==Node.TEXT_NODE)throw new Error('missing selection text node');"
-            "const range=document.createRange();range.setStart(tx,0);range.setEnd(tx,8);"
-            "const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);"
-            "const rect=range.getClientRects()[0];if(!rect)throw new Error('missing selection rect');"
-            "const x=rect.left+rect.width/2,y=rect.top+rect.height/2,hit=document.elementFromPoint(x,y);"
-            "return {x,y,text:sel.toString(),left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,"
-            f"hitText:!!hit&&!!hit.closest('[data-id=\"{source}\"] .markdown-preview')}};"
+        # 画布文本小卡关闭卡内划选：可信指针拖过正文只移动节点，不产生文本选区
+        select_state = automation.eval(
+            f"const m=document.querySelector('[data-id=\"{source}\"] .markdown-preview'),s=getComputedStyle(m);"
+            "return {userSelect:(s.userSelect||s.webkitUserSelect||s.getPropertyValue('-webkit-user-select')||s.getPropertyValue('user-select')||'').trim()};"
         )
-        assert selection["text"] == selection_prefix and selection["hitText"], selection
-        assert all(
-            (
-                selection["x"] - selection["left"],
-                selection["right"] - selection["x"],
-                selection["y"] - selection["top"],
-                selection["bottom"] - selection["y"],
+        assert select_state == {"userSelect": "none"}, select_state
+        before = automation.eval(
+            f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),r=p.getBoundingClientRect(),"
+            f"n=document.querySelector('[data-id=\"{source}\"]').getBoundingClientRect();"
+            "return {sx:r.left+2,ex:r.right-2,y:r.top+r.height/2,nx:n.left,ny:n.top};"
+        )
+        rd.drag_pointer(automation, (before["sx"], before["y"]), (before["ex"], before["y"]))
+
+        def card_dragged() -> dict[str, Any] | None:
+            state = automation.eval(
+                f"const n=document.querySelector('[data-id=\"{source}\"]').getBoundingClientRect();"
+                "return {nx:n.left,ny:n.top,selection:window.getSelection()?.toString()??''};"
             )
-        ), selection
-        sel_point = (float(selection["x"]), float(selection["y"]))
-        clear_pointer_log(automation)
-        rd.click_point(automation, sel_point[0], sel_point[1], button=BTN_RIGHT)
-        events = _wait_pointer_event(automation, "contextmenu", "selected text contextmenu", button=2, point=sel_point)
-        assert _trusted_events(events, "contextmenu", 2, prevented=False, point=sel_point), events
-        assert not automation.eval("return !!document.querySelector('[data-testid=node-context-menu]')||!!document.querySelector('.ui-menu-popup');")
-        preserved = automation.eval(
-            "const sel=window.getSelection();if(!sel||sel.rangeCount===0)return null;"
-            "const range=sel.getRangeAt(0);return {text:sel.toString(),start:range.startOffset,end:range.endOffset};"
-        )
-        assert preserved == {"text": selection_prefix, "start": 0, "end": 8}, preserved
-        _assert_native_popup_dismissed(rd, automation, safe)
+            return state if abs(state["nx"] - before["nx"]) > 40 and state["selection"] == "" else None
 
-        target = automation.eval(
-            f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),tx=p.firstChild;"
-            "const near=document.createRange();near.setStart(tx,0);near.setEnd(tx,6);"
-            "const sel=window.getSelection();sel.removeAllRanges();sel.addRange(near);"
-            "const a=near.getClientRects()[0];if(!a)throw new Error('missing selection rect');"
-            "const len=(tx.textContent??'').length;"
-            "for(let i=6;i<len;i++){"
-            "const far=document.createRange();far.setStart(tx,i);far.setEnd(tx,Math.min(i+3,len));"
-            "const b=far.getClientRects()[0];if(!b||b.left-a.right<20)continue;"
-            "const x=b.left+b.width/2,y=b.top+b.height/2,hit=document.elementFromPoint(x,y);"
-            f"if(hit&&hit.closest('[data-id=\"{source}\"] .markdown-preview'))"
-            "return {x,y,gap:b.left-a.right,offset:i};}"
-            "throw new Error('missing range outside selection');"
+        moved = wait_until(card_dragged, "trusted text card drag moves node without selection", timeout=5.0, interval=0.05)
+        assert moved["selection"] == "", moved
+
+        # 画布文本小卡普通右键：直接打开节点业务菜单并保持零选区
+        card_point = automation.eval(
+            f"const p=document.querySelector('[data-id=\"{source}\"] .markdown-preview p'),r=p.getBoundingClientRect(),"
+            "x=r.left+r.width/2,y=r.top+r.height/2,hit=document.elementFromPoint(x,y);"
+            f"return {{x,y,hitText:!!hit&&!!hit.closest('[data-id=\"{source}\"] .markdown-preview')}};"
         )
-        assert target["gap"] >= 20, target
-        outside_sel_point = (float(target["x"]), float(target["y"]))
+        assert card_point["hitText"], card_point
+        menu_point_for_card = (float(card_point["x"]), float(card_point["y"]))
         clear_pointer_log(automation)
-        rd.click_point(automation, outside_sel_point[0], outside_sel_point[1], button=BTN_RIGHT)
-        wait_selector(automation, "[data-testid=node-context-menu]", "node menu outside selection")
-        events = _wait_pointer_event(automation, "pointerup", "node contextmenu pointerup", button=2, point=outside_sel_point)
-        assert _trusted_events(events, "contextmenu", 2, prevented=True, point=outside_sel_point), events
-        assert _trusted_events(events, "pointerup", 2, point=outside_sel_point), events
+        rd.click_point(automation, menu_point_for_card[0], menu_point_for_card[1], button=BTN_RIGHT)
+        wait_selector(automation, "[data-testid=node-context-menu]", "trusted text card context menu")
+        events = wait_pointer_event(automation, "pointerup", "text card contextmenu pointerup", button=2, point=menu_point_for_card)
+        assert trusted_events(events, "contextmenu", 2, prevented=True, point=menu_point_for_card), events
+        assert trusted_events(events, "pointerup", 2, point=menu_point_for_card), events
+        assert automation.eval("return (window.getSelection()?.toString()??'')==='';")
         _wait_menu(automation, "node-context-menu", "node-context-edit")
         _close_menu(automation, "node-context-menu")
         automation.eval("window.getSelection().removeAllRanges();return true;")
@@ -1118,6 +1135,7 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     _arrange_nodes(automation, project, conn_layout)
     time.sleep(0.25)
     _verify_connections(automation, first_text, image_node, video_node)
+    _verify_trusted_port_drags(automation, env, first_text, image_node, video_node)
     _verify_menus_and_selection(automation, project, pid, first_text, image_node, img_a, img_b)
     _verify_trusted_pointer_menus(automation, env, first_text)
 

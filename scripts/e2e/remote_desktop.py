@@ -234,6 +234,37 @@ class RemoteDesktopSession:
         self.click_point(automation, point["x"], point["y"], button=button)
         return (float(point["x"]), float(point["y"]))
 
+    def drag_pointer(
+        self,
+        automation: Automation,
+        start: tuple[float, float],
+        end: tuple[float, float],
+        *,
+        button: int = BTN_LEFT,
+        steps: int = 8,
+    ) -> None:
+        """在可信指针下完成按下、分段移动与释放，保持拖动期间页面收到连续 pointermove"""
+        import dbus
+
+        if self._closed:
+            raise RuntimeError("RemoteDesktopSession is already closed")
+        self.move_pointer(automation, start[0], start[1])
+        time.sleep(0.04)
+        self._pressed_buttons.add(button)
+        self._session.NotifyPointerButton(dbus.Int32(button), True, timeout=5)
+        try:
+            time.sleep(0.05)
+            for step in range(1, steps + 1):
+                fraction = step / steps
+                self._move_pointer_blind(
+                    start[0] + (end[0] - start[0]) * fraction,
+                    start[1] + (end[1] - start[1]) * fraction,
+                )
+                time.sleep(0.03)
+            time.sleep(0.08)
+        finally:
+            self._release_pointer_button(button)
+
     def dismiss_native_popup(self, automation: Automation, safe_point: tuple[float, float]) -> dict[str, Any]:
         """空白点第一次左键由原生 popup grab 消费，同点第二次左键证明 grab 已释放且页面完整收到点击"""
         clear_pointer_log(automation)
@@ -299,6 +330,62 @@ def read_pointer_log(automation: Automation) -> list[dict[str, Any]]:
         "return p.events.map(e=>({type:e.type,trusted:e.trusted,button:e.button,x:e.x,y:e.y,"
         "target:e.target,prevented:e.event.defaultPrevented}));"
     )
+
+
+CLICK_SEQUENCE = ("pointerdown", "pointerup", "click")
+
+
+def trusted_events(
+    events: list[dict[str, Any]],
+    event_type: str,
+    button: int,
+    *,
+    prevented: bool | None = None,
+    point: tuple[float, float] | None = None,
+) -> list[dict[str, Any]]:
+    return [
+        e
+        for e in events
+        if e["trusted"]
+        and e["type"] == event_type
+        and e["button"] == button
+        and (prevented is None or e["prevented"] is prevented)
+        and (point is None or (abs(e["x"] - point[0]) <= 1.5 and abs(e["y"] - point[1]) <= 1.5))
+    ]
+
+
+def wait_pointer_event(
+    automation: Automation,
+    event_type: str,
+    label: str,
+    *,
+    button: int | None = None,
+    point: tuple[float, float] | None = None,
+    timeout: float = 5.0,
+) -> list[dict[str, Any]]:
+    def arrived() -> list[dict[str, Any]] | None:
+        log = read_pointer_log(automation)
+        if any(
+            e["trusted"]
+            and e["type"] == event_type
+            and (button is None or e["button"] == button)
+            and (point is None or (abs(e["x"] - point[0]) <= 1.5 and abs(e["y"] - point[1]) <= 1.5))
+            for e in log
+        ):
+            return log
+        return None
+
+    return wait_until(arrived, label, timeout=timeout, interval=0.03)
+
+
+def assert_native_popup_dismissed(
+    rd: RemoteDesktopSession, automation: Automation, safe: tuple[float, float]
+) -> None:
+    """空白点第一次左键由原生 popup grab 消费，同点第二次左键证明 grab 已释放且页面完整收到点击"""
+    dismissed = rd.dismiss_native_popup(automation, safe)
+    assert not [e for e in dismissed["first"] if e["trusted"] and e["type"] in CLICK_SEQUENCE], dismissed["first"]
+    for event_type in CLICK_SEQUENCE:
+        assert trusted_events(dismissed["second"], event_type, 0, point=safe), (event_type, dismissed["second"])
 
 
 def tab_roundtrip(automation: Automation, session: RemoteDesktopSession, selector: str, label: str) -> dict[str, Any]:

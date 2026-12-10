@@ -18,6 +18,14 @@ from e2e.harness import (
     run_two_phase_suite,
     wait_for,
 )
+from e2e.remote_desktop import (
+    BTN_RIGHT,
+    RemoteDesktopSession,
+    assert_native_popup_dismissed,
+    clear_pointer_log,
+    trusted_events,
+    wait_pointer_event,
+)
 
 
 def _run_ffmpeg(args: list[str], out: Path) -> Path:
@@ -561,8 +569,67 @@ def _contextmenu_stage(automation: Automation, *, expect_export_focus: bool = Tr
     return res
 
 
+def _verify_viewer_specs_native_menu(automation: Automation, env: dict[str, str]) -> None:
+    """真实指针验证查看器只读规格文本的原生菜单放行、未命中字符拦截与选区保持"""
+    geometry = automation.eval(
+        "const sp=document.querySelector('[data-testid=viewer-specs]');"
+        "const tx=[...sp.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&(n.textContent??'').trim().length>=14);"
+        "if(!tx)throw new Error('missing viewer specs text node');"
+        "const range=document.createRange();range.setStart(tx,0);range.setEnd(tx,8);"
+        "const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);"
+        "const rect=range.getClientRects()[0];if(!rect)throw new Error('missing selection rect');"
+        "const len=(tx.textContent??'').length;let outside=null;"
+        "for(let i=8;i<len;i++){const far=document.createRange();far.setStart(tx,i);far.setEnd(tx,Math.min(i+3,len));"
+        "const b=far.getClientRects()[0];if(!b||b.left-rect.right<20)continue;"
+        "const x=b.left+b.width/2,y=b.top+b.height/2,hit=document.elementFromPoint(x,y);"
+        "if(hit&&hit.closest('[data-testid=viewer-specs]')){outside={x,y,gap:b.left-rect.right};break;}}"
+        "if(!outside)throw new Error('missing range outside selection');"
+        "return {text:sel.toString(),x:rect.left+rect.width/2,y:rect.top+rect.height/2,outside};"
+    )
+    assert geometry["text"] and geometry["outside"]["gap"] >= 20, geometry
+    selected_point = (float(geometry["x"]), float(geometry["y"]))
+    outside_point = (float(geometry["outside"]["x"]), float(geometry["outside"]["y"]))
+    safe = automation.eval(
+        "const r=document.querySelector('[data-testid=media-viewer-stage]').getBoundingClientRect();"
+        "return {x:r.left+r.width/2,y:r.top+r.height*0.3};"
+    )
+    safe_point = (float(safe["x"]), float(safe["y"]))
+
+    with RemoteDesktopSession(env) as rd:
+        # 选区内右键保留原生菜单与选区，pointerup 由原生 popup grab 消费
+        clear_pointer_log(automation)
+        rd.click_point(automation, selected_point[0], selected_point[1], button=BTN_RIGHT)
+        events = wait_pointer_event(automation, "contextmenu", "viewer specs selected contextmenu", button=2, point=selected_point)
+        assert trusted_events(events, "contextmenu", 2, prevented=False, point=selected_point), events
+        assert not trusted_events(events, "pointerup", 2), events
+        assert not automation.eval(
+            "return !!document.querySelector('[data-testid=viewer-stage-menu]')||!!document.querySelector('.ui-menu-popup');"
+        )
+        preserved = automation.eval(
+            "const sel=window.getSelection();if(!sel||sel.rangeCount===0)return null;"
+            "const range=sel.getRangeAt(0);return {text:sel.toString(),start:range.startOffset,end:range.endOffset};"
+        )
+        assert preserved == {"text": geometry["text"], "start": 0, "end": 8}, preserved
+        assert_native_popup_dismissed(rd, automation, safe_point)
+
+        # 同一规格文本内未命中选区的字符不放行原生菜单
+        automation.eval(
+            "const sp=document.querySelector('[data-testid=viewer-specs]');"
+            "const tx=[...sp.childNodes].find(n=>n.nodeType===Node.TEXT_NODE&&(n.textContent??'').trim().length>=14);"
+            "const range=document.createRange();range.setStart(tx,0);range.setEnd(tx,8);"
+            "const sel=window.getSelection();sel.removeAllRanges();sel.addRange(range);return true;"
+        )
+        clear_pointer_log(automation)
+        rd.click_point(automation, outside_point[0], outside_point[1], button=BTN_RIGHT)
+        events = wait_pointer_event(automation, "contextmenu", "viewer specs outside selection", button=2, point=outside_point)
+        assert trusted_events(events, "contextmenu", 2, prevented=True, point=outside_point), events
+        assert trusted_events(events, "pointerup", 2, point=outside_point), events
+        assert not automation.eval("return !!document.querySelector('[data-testid=viewer-stage-menu]');")
+        automation.eval("window.getSelection().removeAllRanges();return true;")
+
+
 def _verify_viewer_and_stage_menu(
-    ctx: SuiteContext, automation: Automation, pid: int, project: str, image_node: str, audio_id: str, video_id: str, fixtures: dict[str, Any], media_dir: Path
+    ctx: SuiteContext, automation: Automation, pid: int, project: str, image_node: str, audio_id: str, video_id: str, fixtures: dict[str, Any], media_dir: Path, env: dict[str, str]
 ) -> None:
     dom.open_provider_manager(automation)
     dom.click(automation, "[data-testid=provider-new-button]")
@@ -621,16 +688,7 @@ def _verify_viewer_and_stage_menu(
     dom.click(automation, "[data-testid=viewer-stage-metadata]")
     wait_for(automation, "const p=document.querySelector('[data-testid=viewer-metadata-panel]');return p&&p.textContent.includes('MiniMax 验收账号')&&p.textContent.includes('参考生成');", "metadata panel")
 
-    # 规格文本选区右键放行
-    sel = automation.eval(
-        "const sp=document.querySelector('[data-testid=viewer-specs]'),rg=document.createRange();rg.selectNodeContents(sp);"
-        "const s=window.getSelection();s.removeAllRanges();s.addRange(rg);"
-        "const r=rg.getClientRects()[0]||rg.getBoundingClientRect(),x=r.left+Math.min(3,r.width/2),y=r.top+r.height/2;"
-        "const ev=new MouseEvent('contextmenu',{bubbles:true,cancelable:true,view:window,button:2,buttons:2,clientX:x,clientY:y});"
-        "const d=document.elementFromPoint(x,y).dispatchEvent(ev),txt=s.toString();s.removeAllRanges();"
-        "return {d,p:ev.defaultPrevented,txt,menu:!!document.querySelector('[data-testid=viewer-stage-menu]')};"
-    )
-    assert sel["d"] and not sel["p"] and sel["txt"] and not sel["menu"], sel
+    # 规格文本选区右键放行由真实指针在视频查看器阶段验证
 
     # 共享导出协调（禁用重入、另存为回执与取消静默）
     _install_deferred_export(automation)
@@ -675,6 +733,7 @@ def _verify_viewer_and_stage_menu(
 
     specs = dom.text_of(automation, "[data-testid=media-viewer] [data-testid=viewer-specs]")
     assert "160×90" in specs and "10 fps" in specs and "0:10" in specs, specs
+    _verify_viewer_specs_native_menu(automation, env)
     _verify_viewer_volume(automation, "[data-testid=media-viewer-video-controls]", "[data-testid=media-viewer] video", f'[data-id="{video_id}"] video', "[data-testid=viewer-video-play]", 60)
 
     automation.eval("document.querySelector('[data-testid=media-viewer] video').muted=true;return true;")
@@ -733,14 +792,14 @@ def _verify_viewer_and_stage_menu(
     dom.close_viewer(automation)
 
 
-def _run_first(ctx: SuiteContext, automation: Automation, _window: int, pid: int, temp_path: Path, _env: dict[str, str]) -> dict[str, Any]:
+def _run_first(ctx: SuiteContext, automation: Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str]) -> dict[str, Any]:
     media_dir = temp_path / "media"
     fixtures = _make_fixtures(media_dir)
     project = dom.create_project(automation, "Media Playback")
 
     image_node = _verify_image_flow(automation, project, fixtures, media_dir)
     audio_id, video_id = _verify_canvas_playback_and_hud_volume(ctx, automation, fixtures, media_dir)
-    _verify_viewer_and_stage_menu(ctx, automation, pid, project, image_node, audio_id, video_id, fixtures, media_dir)
+    _verify_viewer_and_stage_menu(ctx, automation, pid, project, image_node, audio_id, video_id, fixtures, media_dir, env)
 
     # 跨项目关闭/重开释放流后设置 70% 全局音量验证跨重启持久化
     dom.back_to_projects(automation)
