@@ -744,6 +744,7 @@ function renderUsageReferences(
       <>
         {node ? (
           <MediaFrame
+            as="span"
             radius="xs"
             data-testid="asset-usage-thumbnail"
             className="h-7 w-11 flex-none [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"

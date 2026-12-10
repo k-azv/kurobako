@@ -860,6 +860,7 @@ function LibraryChoices({
                 }}
               >
                 <MediaFrame
+                  as="span"
                   radius="md"
                   rim={false}
                   className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
@@ -973,6 +974,7 @@ function AssetChoices({
             }}
           >
             <MediaFrame
+              as="span"
               radius="md"
               rim={false}
               className="size-[54px] flex-none bg-panel [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"

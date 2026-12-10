@@ -521,6 +521,7 @@ function PromptAttachmentsSection({
                 data-testid={`save-prompt-attachment-${input.slot_index}`}
               >
                 <MediaFrame
+                  as="span"
                   radius="xs"
                   rim={false}
                   className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
