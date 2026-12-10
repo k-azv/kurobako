@@ -276,6 +276,7 @@ export interface NodeReferenceActionsResult {
   removeTextReference: (sourceNodeID: string) => void;
   reorder: (fromID: string, toID: string) => void;
   addAsset: (asset: { id: string; kind: string }) => Promise<void>;
+  addCanvasNodeReference: (sourceNodeID: string) => Promise<void>;
   addLibraryItem: (item: AssetItem) => Promise<void>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
@@ -509,6 +510,21 @@ export function useNodeReferenceActions({
     [isCurrentSession, readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
   );
 
+  const addCanvasNodeReference = useCallback(
+    async (sourceNodeID: string) => {
+      if (readOnlyRef.current) return;
+      const session = sessionID.current;
+      const saved = await runConfigMutation(async (targetNodeID) => {
+        await api.nodes.addPickerNodeReference(sourceNodeID, targetNodeID);
+        return api.nodes.getNodeDraft(targetNodeID);
+      }, session);
+      if (!saved && isCurrentSession(session)) {
+        throw new Error("节点配置已更新，请重试");
+      }
+    },
+    [isCurrentSession, readOnlyRef, runConfigMutation, sessionID],
+  );
+
   const addLibraryItem = useCallback(
     async (item: AssetItem) => {
       if (readOnlyRef.current) return;
@@ -720,6 +736,7 @@ export function useNodeReferenceActions({
     removeTextReference,
     reorder,
     addAsset,
+    addCanvasNodeReference,
     addLibraryItem,
     addBrowserFile,
     addLocalPath,
@@ -910,7 +927,6 @@ export function SortableReferenceSlot({
 export interface ConfigurationReferencesProps {
   dropHover: boolean;
   readOnly: boolean;
-  addDisabledReason: string;
   setDropHover: Dispatch<SetStateAction<boolean>>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
@@ -937,7 +953,6 @@ export interface ConfigurationReferencesProps {
 export const ConfigurationReferences = memo(function ConfigurationReferences({
   dropHover,
   readOnly,
-  addDisabledReason,
   setDropHover,
   addBrowserFile,
   addLocalPath,
@@ -1032,8 +1047,8 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         data-testid="reference-slot-add"
         type="button"
         aria-label="添加参考素材"
-        title={addDisabledReason || "添加参考素材"}
-        disabled={readOnly || Boolean(addDisabledReason)}
+        title="添加参考素材"
+        disabled={readOnly}
         onClick={() => {
           setPickerOpen(true);
         }}

@@ -166,6 +166,10 @@ func countInputsByRoleAndKind(inputs []generation.Input, defaultEmptyRole string
 	return roleCounts, kindCounts
 }
 
+func isReferenceMediaKind(kind string) bool {
+	return kind == "image" || kind == "video" || kind == "audio"
+}
+
 func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation.Input) DraftReferenceAdmission {
 	acceptedSet := map[string]bool{}
 	for _, kinds := range mode.Roles {
@@ -180,7 +184,7 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 	}
 	slices.Sort(roles)
 	kinds := map[string]DraftReferenceKindAdmission{}
-	for _, kind := range []string{"image", "video", "audio"} {
+	for _, kind := range []string{"image", "video", "audio", "text"} {
 		kindAdmission := DraftReferenceKindAdmission{
 			Accepted: acceptedSet[kind],
 			Used:     kindCounts[kind],
@@ -200,17 +204,30 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 		}
 		kinds[kind] = kindAdmission
 	}
-	return DraftReferenceAdmission{Ready: true, Kinds: kinds}
+	admission := DraftReferenceAdmission{
+		Ready:     true,
+		Kinds:     kinds,
+		MediaUsed: kindCounts["image"] + kindCounts["video"] + kindCounts["audio"],
+	}
+	if mode.MaxTotalMedia > 0 {
+		admission.HasMediaLimit = true
+		admission.MediaLimit = mode.MaxTotalMedia
+	}
+	return admission
 }
 
-func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedCount int) DraftReferenceAdmissionResult {
+func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedKinds map[string]int) DraftReferenceAdmissionResult {
 	if !admission.Ready {
 		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	}
 	kindAdmission, ok := admission.Kinds[kind]
 	if !ok || !kindAdmission.Accepted {
+		if kind == "text" {
+			return DraftReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"}
+		}
 		return DraftReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"}
 	}
+	reservedCount := reservedKinds[kind]
 	if reservedCount < 0 {
 		reservedCount = 0
 	}
@@ -218,6 +235,20 @@ func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, 
 		return DraftReferenceAdmissionResult{
 			Allowed: false,
 			Reason:  fmt.Sprintf("该输入模式最多支持 %d 个%s参考", kindAdmission.Limit, referenceKindLabel(kind)),
+		}
+	}
+	if isReferenceMediaKind(kind) && admission.HasMediaLimit {
+		reservedMedia := 0
+		for _, mediaKind := range []string{"image", "video", "audio"} {
+			if count := reservedKinds[mediaKind]; count > 0 {
+				reservedMedia += count
+			}
+		}
+		if admission.MediaUsed+reservedMedia+1 > admission.MediaLimit {
+			return DraftReferenceAdmissionResult{
+				Allowed: false,
+				Reason:  fmt.Sprintf("该输入模式最多支持 %d 个参考媒体", admission.MediaLimit),
+			}
 		}
 	}
 	if !kindAdmission.RoleAvailable || kindAdmission.DefaultRole == "" {

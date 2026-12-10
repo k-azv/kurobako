@@ -266,12 +266,11 @@ describe("configuration reference origins & entry", () => {
     expect(pills[0]?.querySelector('button[aria-label="断开文本引用"]')).not.toBeNull();
   });
 
-  test("opens the picker while addable and disables the trigger at full quota or read-only", async () => {
+  test("keeps the add trigger enabled while editable and disables it only when read-only", async () => {
     const noop = () => {};
     const baseRef: ConfigurationReferencesProps = {
       dropHover: false,
       readOnly: false,
-      addDisabledReason: "",
       setDropHover: noop,
       addBrowserFile: async () => {},
       addLocalPath: async () => {},
@@ -299,29 +298,14 @@ describe("configuration reference origins & entry", () => {
     const editable = await render(
       <ConfigurationReferences {...baseRef} setPickerOpen={setPickerOpen} setError={setError} />,
     );
-    await click(
-      editable.container.querySelector<HTMLButtonElement>('[aria-label="添加参考素材"]')!,
-    );
+    const editableButton = editable.container.querySelector<HTMLButtonElement>(
+      '[aria-label="添加参考素材"]',
+    )!;
+    expect(editableButton.disabled).toBe(false);
+    await click(editableButton);
     expect(setPickerOpen).toHaveBeenCalledWith(true);
     expect(setError).not.toHaveBeenCalled();
     await editable.unmount();
-
-    const fullCalls = mock(noop);
-    const fullView = await render(
-      <ConfigurationReferences
-        {...baseRef}
-        addDisabledReason="当前输入模式的参考配额已满"
-        setPickerOpen={fullCalls}
-      />,
-    );
-    const fullButton = fullView.container.querySelector<HTMLButtonElement>(
-      '[aria-label="添加参考素材"]',
-    )!;
-    expect(fullButton.disabled).toBe(true);
-    expect(fullButton.title).toBe("当前输入模式的参考配额已满");
-    await click(fullButton);
-    expect(fullCalls).not.toHaveBeenCalled();
-    await fullView.unmount();
 
     const readOnlyCalls = mock(noop);
     const readOnlyView = await render(

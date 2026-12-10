@@ -96,7 +96,13 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		}
 		target := f.createNode(t, "video")
 		initial, _ := f.nodes.GetNodeDraft(ctx, target.ID)
-		assertAdm("initial", initial.ReferenceAdmission, 0, 10, "reference")
+		assertAdm("initial", initial.ReferenceAdmission, 0, 9, "reference")
+		if !initial.ReferenceAdmission.HasMediaLimit || initial.ReferenceAdmission.MediaLimit != 12 || initial.ReferenceAdmission.MediaUsed != 0 {
+			t.Fatalf("initial media admission = %#v", initial.ReferenceAdmission)
+		}
+		if ta := initial.ReferenceAdmission.Kinds["text"]; !ta.Accepted || ta.HasLimit || !ta.RoleAvailable || ta.DefaultRole != "reference" {
+			t.Fatalf("initial text admission = %#v", ta)
+		}
 
 		img := f.importImage(t, "admission-read-view.png")
 		initial.InputMode, initial.Prompt = "first-last-frame", "准入只读视图"

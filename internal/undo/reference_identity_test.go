@@ -73,6 +73,54 @@ func TestUndoRemoveReferenceRestoresOriginalSlotIdentity(t *testing.T) {
 	}
 }
 
+func TestUndoAddPickerNodeReference(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	ctx := context.Background()
+	if _, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "MiniMax", Track: generation.TrackMedia, PresetID: generation.PresetMiniMax, SiteID: "cn",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	proj := f.createProject(t, "拾取器原子连线撤销")
+	src, err := f.undo.CreateCanvasNodeWithText(ctx, proj.ID, "文本参考正文", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := f.undo.CreateCanvasNode(ctx, proj.ID, "image", 120, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.undo.AddPickerNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
+		t.Fatalf("AddPickerNodeReference failed: %v", err)
+	}
+	afterAdd, err := f.nodes.GetNode(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterAdd.NodeReferences) != 1 || afterAdd.NodeReferences[0].SourceNodeID != src.Node.ID {
+		t.Fatalf("afterAdd node_references = %#v", afterAdd.NodeReferences)
+	}
+	res, err := f.undo.Undo(ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindAddReference {
+		t.Fatalf("undo AddPickerNodeReference = %#v, err=%v", res, err)
+	}
+	afterUndo, err := f.nodes.GetNode(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterUndo.NodeReferences) != 0 {
+		t.Fatalf("afterUndo node_references = %#v, want empty", afterUndo.NodeReferences)
+	}
+	afterUndoDraft, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterUndoDraft.References) != 0 {
+		t.Fatalf("afterUndo draft references = %#v, want empty", afterUndoDraft.References)
+	}
+}
+
 func TestUndoDeleteSourceRestoresSlotIdentityOnExistingTarget(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)

@@ -75,6 +75,7 @@ type InputMode struct {
 	Roles              map[string][]string          `json:"roles"`
 	RoleRules          map[string]RoleRule          `json:"role_rules"`
 	Limits             map[string]int               `json:"limits"`
+	MaxTotalMedia      int                          `json:"max_total_media,omitempty"`
 	ParameterOverrides map[string]ParameterOverride `json:"parameter_overrides"`
 }
 

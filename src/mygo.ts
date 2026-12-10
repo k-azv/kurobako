@@ -162,6 +162,9 @@ export interface DraftAsset {
 export interface DraftReferenceAdmission {
   ready: boolean;
   kinds: Record<string, DraftReferenceKindAdmission>;
+  media_used?: number;
+  has_media_limit?: boolean;
+  media_limit?: number;
 }
 
 export interface DraftReferenceAdmissionResult {
@@ -220,6 +223,7 @@ export interface InputMode {
   roles: Record<string, string[]>;
   role_rules: Record<string, RoleRule>;
   limits: Record<string, number>;
+  max_total_media?: number;
   parameter_overrides: Record<string, ParameterOverride>;
 }
 
@@ -638,6 +642,9 @@ export const Nodes = {
   },
   addNodeReferences(sourceIDs: string[], targetID: string): Promise<void> {
     return call("Nodes.AddNodeReferences", sourceIDs, targetID);
+  },
+  addPickerNodeReference(sourceID: string, targetID: string): Promise<void> {
+    return call("Nodes.AddPickerNodeReference", sourceID, targetID);
   },
   applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);

@@ -70,16 +70,16 @@ func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request
 		}
 	}
 	if request.InputMode == "omni-reference" {
-		if imageCount > 9 {
+		if imageCount > omniReferenceMaxImages {
 			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 9 张参考图片", Retryable: false}
 		}
-		if videoCount > 3 {
+		if videoCount > omniReferenceMaxVideos {
 			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 3 个参考视频", Retryable: false}
 		}
-		if audioCount > 3 {
+		if audioCount > omniReferenceMaxAudios {
 			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 3 个参考音频", Retryable: false}
 		}
-		if mediaTotal > 12 {
+		if mediaTotal > omniReferenceMaxTotalMedia {
 			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式参考媒体总数不能超过 12 个", Retryable: false}
 		}
 	}

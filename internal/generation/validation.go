@@ -82,6 +82,7 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 
 	roleCounts := map[string]int{}
 	kindCounts := map[string]int{}
+	mediaTotal := 0
 	hasText := false
 	for index, input := range request.Inputs {
 		if request.ForSubmit && input.Empty {
@@ -102,8 +103,11 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 		}
 		roleCounts[input.Role]++
 		kindCounts[input.Kind]++
-		if input.Kind == NodeKindText {
+		switch input.Kind {
+		case NodeKindText:
 			hasText = true
+		case NodeKindImage, NodeKindVideo, NodeKindAudio:
+			mediaTotal++
 		}
 	}
 	roleRuleKeys := slices.Sorted(maps.Keys(mode.RoleRules))
@@ -132,6 +136,9 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 		if kindCounts[kind] > limit {
 			addError("limit_exceeded", "references", fmt.Sprintf("%s参考数量 %d 超出上限 %d", inputKindLabel(kind), kindCounts[kind], limit))
 		}
+	}
+	if mode.MaxTotalMedia > 0 && mediaTotal > mode.MaxTotalMedia {
+		addError("limit_exceeded", "references", fmt.Sprintf("参考媒体总数 %d 超出上限 %d", mediaTotal, mode.MaxTotalMedia))
 	}
 	if request.ForSubmit {
 		for _, role := range roleRuleKeys {

@@ -549,6 +549,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
 export const referenceMediaKinds = ["image", "video", "audio"] as const;
 
 type ReferenceMediaKind = (typeof referenceMediaKinds)[number];
+export type ReferenceKind = ReferenceMediaKind | "text";
 
 type ReferenceKindStatus =
   | "not-ready"
@@ -559,7 +560,7 @@ type ReferenceKindStatus =
   | "unlimited";
 
 export interface ReferenceKindAdmission {
-  kind: ReferenceMediaKind;
+  kind: ReferenceKind;
   status: ReferenceKindStatus;
   accepted: boolean;
   ready: boolean;
@@ -580,12 +581,24 @@ interface ReferenceQuotaEntry {
   maximum: number;
 }
 
+function totalReservedMedia(reservedKinds: Record<string, number>): number {
+  let total = 0;
+  for (const kind of referenceMediaKinds) {
+    const count = Math.max(0, Math.trunc(reservedKinds[kind] ?? 0));
+    total += count;
+  }
+  return total;
+}
+
 export function referenceKindAdmission(
   admission: DraftReferenceAdmission | undefined,
-  kind: ReferenceMediaKind,
+  kind: ReferenceKind,
   reserved = 0,
+  reservedTotalMedia?: number,
 ): ReferenceKindAdmission {
   const reservedCount = Math.max(0, Math.trunc(reserved));
+  const reservedMediaCount =
+    reservedTotalMedia !== undefined ? Math.max(0, Math.trunc(reservedTotalMedia)) : reservedCount;
   const ready = admission?.ready === true;
   const kindAdmission = ready ? admission.kinds[kind] : undefined;
   const accepted = kindAdmission?.accepted === true;
@@ -593,8 +606,19 @@ export function referenceKindAdmission(
   const limit = kindAdmission?.limit ?? 0;
   const used = kindAdmission?.used ?? 0;
   const roleAvailable = kindAdmission?.role_available === true;
-  const remaining =
+  const isMedia = isReferenceMediaKind(kind);
+  const hasTotalMediaLimit = isMedia && ready && admission.has_media_limit === true;
+  const totalMediaLimit = admission?.media_limit ?? 0;
+  const totalMediaUsed = admission?.media_used ?? 0;
+  const totalMediaFull =
+    hasTotalMediaLimit && totalMediaUsed + reservedMediaCount + 1 > totalMediaLimit;
+
+  let remaining: number | null =
     ready && accepted && hasLimit ? Math.max(limit - used - reservedCount, 0) : null;
+  if (hasTotalMediaLimit && accepted) {
+    const mediaRemaining = Math.max(totalMediaLimit - totalMediaUsed - reservedMediaCount, 0);
+    remaining = remaining === null ? mediaRemaining : Math.min(remaining, mediaRemaining);
+  }
 
   let status: ReferenceKindStatus;
   let rejection = "";
@@ -603,14 +627,17 @@ export function referenceKindAdmission(
     rejection = "节点配置尚未加载";
   } else if (!accepted) {
     status = "unsupported";
-    rejection = "当前输入模式不接受该媒体类型";
+    rejection = kind === "text" ? "当前输入模式不接受文本参考" : "当前输入模式不接受该媒体类型";
   } else if (hasLimit && used + reservedCount + 1 > limit) {
     status = "full";
     rejection = `该输入模式最多支持 ${limit} 个${formatMediaKindLabel(kind)}参考`;
+  } else if (totalMediaFull) {
+    status = "full";
+    rejection = `该输入模式最多支持 ${totalMediaLimit} 个参考媒体`;
   } else if (!roleAvailable) {
     status = "no-role";
     rejection = "没有可用的参考角色";
-  } else if (hasLimit) {
+  } else if (hasLimit || hasTotalMediaLimit) {
     status = "limited";
   } else {
     status = "unlimited";
@@ -638,16 +665,22 @@ export function referenceKindRejection(
   kind: string,
   reservedKinds: Record<string, number> = {},
 ): string {
-  if (!isReferenceMediaKind(kind)) return "当前输入模式不接受该媒体类型";
-  return referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0).rejection;
+  if (!isReferenceMediaKind(kind) && kind !== "text") return "当前输入模式不接受该媒体类型";
+  return referenceKindAdmission(
+    admission,
+    kind,
+    reservedKinds[kind] ?? 0,
+    totalReservedMedia(reservedKinds),
+  ).rejection;
 }
 
 export function referenceQuotaEntries(
   admission: DraftReferenceAdmission | undefined,
   reservedKinds: Record<string, number> = {},
 ): ReferenceQuotaEntry[] {
+  const reservedMedia = totalReservedMedia(reservedKinds);
   return referenceMediaKinds.flatMap((kind) => {
-    const state = referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0);
+    const state = referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0, reservedMedia);
     if (!state.accepted || !state.hasLimit || state.limit <= 0) return [];
     return [{ kind, used: state.used + state.reserved, maximum: state.limit }];
   });
@@ -658,10 +691,17 @@ export function referenceAddBlockReason(
   reservedKinds: Record<string, number> = {},
 ): string {
   if (admission?.ready !== true) return "";
+  const reservedMedia = totalReservedMedia(reservedKinds);
   const accepted = referenceMediaKinds
-    .map((kind) => referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0))
+    .map((kind) => referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0, reservedMedia))
     .filter((state) => state.accepted);
   if (!accepted.length || accepted.some((state) => state.canAdd)) return "";
+  if (
+    admission.has_media_limit === true &&
+    (admission.media_used ?? 0) + reservedMedia >= (admission.media_limit ?? 0)
+  ) {
+    return `该输入模式最多支持 ${admission.media_limit} 个参考媒体`;
+  }
   if (accepted.every((state) => state.status === "full")) {
     return "当前输入模式的参考配额已满";
   }

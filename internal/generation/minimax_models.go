@@ -22,6 +22,13 @@ const (
 	parameterGroupGeneration           = "生成参数"
 )
 
+const (
+	omniReferenceMaxImages     = 9
+	omniReferenceMaxVideos     = 3
+	omniReferenceMaxAudios     = 3
+	omniReferenceMaxTotalMedia = 12
+)
+
 var minimaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
 
 type miniMaxMediaModelSpec struct {
@@ -313,10 +320,16 @@ func videoV2Modes() []InputMode {
 			Default:  "adaptive",
 		},
 	}
+	omni := inputMode("omni-reference", omniRoles(), map[string]RoleRule{
+		"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
+	}, map[string]int{
+		"image": omniReferenceMaxImages,
+		"video": omniReferenceMaxVideos,
+		"audio": omniReferenceMaxAudios,
+	}, nil)
+	omni.MaxTotalMedia = omniReferenceMaxTotalMedia
 	return []InputMode{
-		inputMode("omni-reference", omniRoles(), map[string]RoleRule{
-			"reference": {Kinds: []string{"text", "image", "video", "audio"}, Min: 1},
-		}, map[string]int{"image": 10, "video": 5, "audio": 5}, nil),
+		omni,
 		inputMode("first-frame", firstFrameRoles(), map[string]RoleRule{
 			"first_frame": {Kinds: []string{"image"}, Min: 1, Max: 1},
 		}, map[string]int{"image": 1}, cloneOverrides(aspectOverride)),

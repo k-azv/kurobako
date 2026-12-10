@@ -64,7 +64,6 @@ import {
   formatModelDisplay,
   matchesDraftModel,
   partitionFooterParametersForViewport,
-  referenceAddBlockReason,
   referenceQuotaEntries,
   resolveReferenceSlotKind,
   shouldRefreshForChange,
@@ -934,10 +933,18 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
     [referenceAdmission, reservedUploadKinds],
   );
-  const addBlockReason = useMemo(
-    () => referenceAddBlockReason(referenceAdmission, reservedUploadKinds),
-    [referenceAdmission, reservedUploadKinds],
-  );
+  const referencedNodeIDs = useMemo(() => {
+    const ids = new Set<string>();
+    for (const ref of node?.node_references ?? []) {
+      if (ref.source_node_id) ids.add(ref.source_node_id);
+    }
+    for (const slot of serverDraft?.references ?? []) {
+      if (slot.kind === "node_reference" && slot.source_node_id) {
+        ids.add(slot.source_node_id);
+      }
+    }
+    return [...ids];
+  }, [node?.node_references, serverDraft?.references]);
 
   const generate = useCallback(async () => {
     if (
@@ -1152,7 +1159,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             <ConfigurationReferences
               dropHover={dropHover}
               readOnly={readOnly}
-              addDisabledReason={addBlockReason}
               setDropHover={setDropHover}
               addBrowserFile={referenceActions.addBrowserFile}
               addLocalPath={referenceActions.addLocalPath}
@@ -1239,11 +1245,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               open={pickerOpen}
               suspended={suspended}
               projectID={projectID}
+              currentNodeID={nodeID}
+              referencedNodeIDs={referencedNodeIDs}
               referenceAdmission={referenceAdmission}
               reservedKinds={reservedUploadKinds}
               resolveCloseFocus={resolvePickerCloseFocus}
               onOpenChange={setPickerOpen}
               onChoose={referenceActions.addAsset}
+              onChooseCanvasNode={referenceActions.addCanvasNodeReference}
               onChooseLibraryItem={referenceActions.addLibraryItem}
               onChoosePath={referenceActions.addLocalPath}
             />
