@@ -17,10 +17,10 @@ import {
 } from "@/features/configuration/configurationPanelView";
 import {
   ConfigurationReferences,
-  createDraftReferenceSlotTracker,
   SortableReferenceSlot,
   type ConfigurationReferencesProps,
 } from "@/features/configuration/configurationReferences";
+import { createDraftReferenceSlotTracker } from "@/features/configuration/referenceSlotOrdering";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
   events,
@@ -41,6 +41,48 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+
+function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
+  resetConfigurationCaches();
+  const globals = globalThis as Record<string, unknown>;
+  const previousMygo = globals.mygo;
+  globals.mygo = { call, on: () => () => {} };
+  registerCleanup(async () => {
+    await act(async () => flushAllEntityWriters());
+    resetConfigurationCaches();
+    if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+    else globals.mygo = previousMygo;
+  });
+}
+
+function makeDockAnchor(nodeID: string, type: "image" | "video" = "image") {
+  return { nodeID, type, x: 100, y: 100, width: 240, height: 160, right: 340, bottom: 260, centerX: 220, centerY: 180 };
+}
+
+function renderDock(
+  nodeID: string,
+  options: {
+    type?: "image" | "video";
+    failureTask?: ReturnType<typeof makeTaskSummary> | null;
+    onUndo?: () => Promise<void>;
+  } = {},
+) {
+  return render(
+    <ProviderManagerProvider>
+      <NodeConfiguration
+        nodeID={nodeID}
+        projectID="project"
+        anchor={makeDockAnchor(nodeID, options.type ?? "image")}
+        suspended={false}
+        failureTask={options.failureTask ?? null}
+        enqueue={(work) => work()}
+        onUndo={options.onUndo}
+        close={() => {}}
+        closeCanvasLayer={() => {}}
+      />
+    </ProviderManagerProvider>,
+  );
+}
 
 describe("configuration options & dynamic voice labels", () => {
   test("voice labels survive model switches and catalogue reloads, with a placeholder for a cold provider", async () => {
@@ -317,29 +359,15 @@ describe("configuration task bar & failure guidance", () => {
   });
 
   test("configuration failure guidance waits for the explicit generate button", async () => {
-    resetConfigurationCaches();
     const calls: string[] = [];
     const nodeID = "node-failed-task";
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
-        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "失败后重试" });
-        if (method === "Generation.ListModels") return [];
-        if (method === "Nodes.ValidateNodeConfig") {
-          calls.push("validate");
-          return { valid: true, errors: [], warnings: [] };
-        }
-        if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
-        throw new Error(`Unexpected call: ${method}`);
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
+      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "失败后重试" });
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.ValidateNodeConfig") return (calls.push("validate"), { valid: true, errors: [], warnings: [] });
+      if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
+      throw new Error(`Unexpected call: ${method}`);
     });
 
     const failureTask = makeTaskSummary({
@@ -351,32 +379,7 @@ describe("configuration task bar & failure guidance", () => {
       error_message: "参考图数量超出上限",
       finished_at: 2,
     });
-    const anchor = {
-      nodeID,
-      type: "video" as const,
-      x: 100,
-      y: 100,
-      width: 240,
-      height: 160,
-      right: 340,
-      bottom: 260,
-      centerX: 220,
-      centerY: 180,
-    };
-    const view = await render(
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID={nodeID}
-          projectID="project"
-          anchor={anchor}
-          suspended={false}
-          failureTask={failureTask}
-          enqueue={(work) => work()}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-        />
-      </ProviderManagerProvider>,
-    );
+    const view = await renderDock(nodeID, { type: "video", failureTask });
     await waitFor(
       () => Boolean(view.queryTestID("task-failure-guidance-failed-task")),
       "failure guidance",
@@ -415,84 +418,28 @@ describe("generate readiness surface", () => {
       default: "false",
     };
     const model: ModelCapabilities = {
-      id: "model",
-      label: "图片模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "image",
-      supports_cancel: false,
-      modes: [makeInputMode()],
-      parameters: [fast, promptOptimizer],
-      constraints: [
-        {
-          when_param: "fast_pretreatment",
-          when_values: ["true"],
-          target_param: "prompt_optimizer",
-          allowed_values: ["true"],
-          disabled: false,
-          message: "快速预处理仅在提示词优化开启时生效",
-          severity: "warning",
-        },
-      ],
+      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
+      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
+      modes: [makeInputMode()], parameters: [fast, promptOptimizer],
+      constraints: [{
+        when_param: "fast_pretreatment", when_values: ["true"], target_param: "prompt_optimizer",
+        allowed_values: ["true"], disabled: false, message: "快速预处理仅在提示词优化开启时生效", severity: "warning",
+      }],
     };
     const nodeID = "node-readiness";
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
-        if (method === "Nodes.GetNodeDraft") {
-          return makeDraft({
-            prompt: "",
-            submit_errors: [
-              {
-                severity: "error",
-                code: "prompt_required",
-                message: "提交前需要填写提示词或提供文本参考",
-                field: "prompt",
-              },
-            ],
-          });
-        }
-        if (method === "Generation.ListModels") return [model];
-        throw new Error(`Unexpected call: ${method}`);
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
+      if (method === "Nodes.GetNodeDraft") {
+        return makeDraft({
+          prompt: "",
+          submit_errors: [{ severity: "error", code: "prompt_required", message: "提交前需要填写提示词或提供文本参考", field: "prompt" }],
+        });
+      }
+      if (method === "Generation.ListModels") return [model];
+      throw new Error(`Unexpected call: ${method}`);
     });
 
-    const anchor = {
-      nodeID,
-      type: "image" as const,
-      x: 100,
-      y: 100,
-      width: 240,
-      height: 160,
-      right: 340,
-      bottom: 260,
-      centerX: 220,
-      centerY: 180,
-    };
-    const view = await render(
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID={nodeID}
-          projectID="project"
-          anchor={anchor}
-          suspended={false}
-          failureTask={null}
-          enqueue={(work) => work()}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-        />
-      </ProviderManagerProvider>,
-    );
+    const view = await renderDock(nodeID);
 
     await waitFor(() => Boolean(view.queryTestID("configuration-warning")), "warning strip");
     expect(view.byTestID("configuration-warning").textContent).toContain(
@@ -564,54 +511,24 @@ describe("generate readiness surface", () => {
 
   test("selecting a valid option to replace an out-of-constraint fallback keeps the chosen value", async () => {
     const duration: Parameter = {
-      key: "duration",
-      label: "时长",
-      kind: "select",
-      default: "5",
-      options: [
-        { value: "5", label: "5" },
-        { value: "8", label: "8" },
-        { value: "10", label: "10" },
-        { value: "15", label: "15" },
-      ],
-      advanced: false,
-      dynamic_options: false,
+      key: "duration", label: "时长", kind: "select", default: "5",
+      options: [{ value: "5", label: "5" }, { value: "8", label: "8" }, { value: "10", label: "10" }, { value: "15", label: "15" }],
+      advanced: false, dynamic_options: false,
     };
     const resolution: Parameter = {
-      key: "resolution",
-      label: "分辨率",
-      kind: "select",
-      default: "768P",
-      options: [
-        { value: "768P", label: "768P" },
-        { value: "2K", label: "2K" },
-      ],
-      advanced: false,
-      dynamic_options: false,
+      key: "resolution", label: "分辨率", kind: "select", default: "768P",
+      options: [{ value: "768P", label: "768P" }, { value: "2K", label: "2K" }],
+      advanced: false, dynamic_options: false,
     };
     const mode = makeInputMode();
     const model: ModelCapabilities = {
-      id: "MiniMax-H3",
-      label: "MiniMax-H3",
-      provider_id: "provider",
-      provider_name: "MiniMax",
-      preset_id: "minimax",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [mode],
-      parameters: [duration, resolution],
-      constraints: [
-        {
-          when_param: "resolution",
-          when_values: ["2K"],
-          target_param: "duration",
-          allowed_values: ["5", "8", "10"],
-          disabled: false,
-          message: "2K 分辨率不支持 15 秒时长",
-          severity: "error",
-        },
-      ],
+      id: "MiniMax-H3", label: "MiniMax-H3", provider_id: "provider", provider_name: "MiniMax",
+      preset_id: "minimax", protocol: "", node_kind: "video", supports_cancel: false,
+      modes: [mode], parameters: [duration, resolution],
+      constraints: [{
+        when_param: "resolution", when_values: ["2K"], target_param: "duration",
+        allowed_values: ["5", "8", "10"], disabled: false, message: "2K 分辨率不支持 15 秒时长", severity: "error",
+      }],
     };
     const recorded: string[] = [];
     function Harness() {
@@ -682,24 +599,13 @@ describe("generate readiness surface", () => {
   });
 
   test("loadModelsCached rejects stale normal or forceRefresh responses and resolves consumers with latest list", async () => {
-    resetConfigurationCaches();
     const slowFirst = Promise.withResolvers<ModelCapabilities[]>();
     const fastSecond = Promise.withResolvers<ModelCapabilities[]>();
     let calls = 0;
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method !== "Generation.ListModels") return [];
-        calls += 1;
-        return calls === 1 ? slowFirst.promise : fastSecond.promise;
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method) => {
+      if (method !== "Generation.ListModels") return [];
+      calls += 1;
+      return calls === 1 ? slowFirst.promise : fastSecond.promise;
     });
 
     const staleModel: ModelCapabilities = {
@@ -741,68 +647,22 @@ describe("generate readiness surface", () => {
     });
 
     const ratioParam: Parameter = {
-      key: "aspect_ratio",
-      label: "画幅",
-      kind: "select",
-      default: "16:9",
-      options: [{ value: "16:9", label: "16:9" }],
-      advanced: false,
-      dynamic_options: false,
+      key: "aspect_ratio", label: "画幅", kind: "select", default: "16:9",
+      options: [{ value: "16:9", label: "16:9" }], advanced: false, dynamic_options: false,
     };
     const model: ModelCapabilities = {
-      id: "model",
-      label: "图片模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "image",
-      supports_cancel: false,
-      modes: [makeInputMode()],
-      parameters: [ratioParam],
-      constraints: [],
+      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
+      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
+      modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
     };
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
-        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
-        if (method === "Generation.ListModels") return [model];
-        return [];
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
+      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+      if (method === "Generation.ListModels") return [model];
+      return [];
     });
 
-    const view = await render(
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID="node-resize"
-          projectID="project"
-          anchor={{
-            nodeID: "node-resize",
-            type: "image",
-            x: 100,
-            y: 100,
-            width: 240,
-            height: 160,
-            right: 340,
-            bottom: 260,
-            centerX: 220,
-            centerY: 180,
-          }}
-          suspended={false}
-          failureTask={null}
-          enqueue={(work) => work()}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-        />
-      </ProviderManagerProvider>,
-    );
+    const view = await renderDock("node-resize");
 
     await waitFor(
       () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')),
@@ -831,52 +691,17 @@ describe("generate readiness surface", () => {
   });
 
   test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {
-    resetConfigurationCaches();
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: "node-undo-err", type: "image" });
-        if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
-        if (method === "Generation.ListModels") return [];
-        return [];
-      },
-      on: () => () => {},
-    };
-    registerCleanup(() => {
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-undo-err", type: "image" });
+      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+      return [];
     });
 
-    const view = await render(
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID="node-undo-err"
-          projectID="project"
-          anchor={{
-            nodeID: "node-undo-err",
-            type: "image",
-            x: 100,
-            y: 100,
-            width: 240,
-            height: 160,
-            right: 340,
-            bottom: 260,
-            centerX: 220,
-            centerY: 180,
-          }}
-          suspended={false}
-          failureTask={null}
-          enqueue={(work) => work()}
-          onUndo={async () => {
-            throw new Error("撤销失败");
-          }}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-        />
-      </ProviderManagerProvider>,
-    );
+    const view = await renderDock("node-undo-err", {
+      onUndo: async () => {
+        throw new Error("撤销失败");
+      },
+    });
 
     const dock = view.byTestID("node-configuration-dock");
     await waitFor(() => !view.byTestID<HTMLButtonElement>("configuration-generate").disabled, "ready");
@@ -889,91 +714,36 @@ describe("generate readiness surface", () => {
     resetConfigurationCaches();
     const nodeID = "node-mutation-prompt";
     const ratioParam: Parameter = {
-      key: "aspect_ratio",
-      label: "画幅",
-      kind: "select",
-      default: "16:9",
-      options: [
-        { value: "16:9", label: "16:9" },
-        { value: "1:1", label: "1:1" },
-      ],
-      advanced: false,
-      dynamic_options: false,
+      key: "aspect_ratio", label: "画幅", kind: "select", default: "16:9",
+      options: [{ value: "16:9", label: "16:9" }, { value: "1:1", label: "1:1" }],
+      advanced: false, dynamic_options: false,
     };
     const model: ModelCapabilities = {
-      id: "model",
-      label: "图片模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "image",
-      supports_cancel: false,
-      modes: [makeInputMode()],
-      parameters: [ratioParam],
-      constraints: [],
+      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
+      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
+      modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
     };
-    let draft: NodeDraft = makeDraft({
-      prompt: "初始提示词",
-      params: { aspect_ratio: "16:9" },
-    });
+    let draft: NodeDraft = makeDraft({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
     let failParamUpdate = true;
-    const globals = globalThis as Record<string, unknown>;
-    const previousMygo = globals.mygo;
-    globals.mygo = {
-      call: async (method: string, ...args: unknown[]) => {
-        if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
-        if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
-        if (method === "Generation.ListModels") return [model];
-        if (method === "Nodes.UpdateNodeConfig") {
-          const patch = args[1] as NodeConfigPatch;
-          if (patch.params && failParamUpdate) {
-            throw new Error("参数写入失败");
-          }
-          draft = {
-            ...draft,
-            revision: draft.revision + 1,
-            prompt: patch.prompt ?? draft.prompt,
-            params: patch.params ? { ...draft.params, ...patch.params } : draft.params,
-          };
-          return structuredClone(draft);
-        }
-        return [];
-      },
-      on: () => () => {},
-    };
-    registerCleanup(async () => {
-      await act(async () => flushAllEntityWriters());
-      resetConfigurationCaches();
-      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
-      else globals.mygo = previousMygo;
+    installMockMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
+      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Generation.ListModels") return [model];
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        if (patch.params && failParamUpdate) throw new Error("参数写入失败");
+        draft = {
+          ...draft,
+          revision: draft.revision + 1,
+          prompt: patch.prompt ?? draft.prompt,
+          params: patch.params ? { ...draft.params, ...patch.params } : draft.params,
+        };
+        return structuredClone(draft);
+      }
+      return [];
     });
 
-    const view = await render(
-      <ProviderManagerProvider>
-        <NodeConfiguration
-          nodeID={nodeID}
-          projectID="project"
-          anchor={{
-            nodeID,
-            type: "image",
-            x: 100,
-            y: 100,
-            width: 240,
-            height: 160,
-            right: 340,
-            bottom: 260,
-            centerX: 220,
-            centerY: 180,
-          }}
-          suspended={false}
-          failureTask={null}
-          enqueue={(work) => work()}
-          close={() => {}}
-          closeCanvasLayer={() => {}}
-        />
-      </ProviderManagerProvider>,
-    );
+    const view = await renderDock(nodeID);
 
     const generateButton = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(() => !generateButton().disabled, "initial generate ready");

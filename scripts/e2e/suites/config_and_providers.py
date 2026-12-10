@@ -93,22 +93,148 @@ def _assert_full_picker(automation: Automation, project: str, node_id: str, tab:
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "full picker close", absent=True)
 
 
-def _drag_slot(automation: Automation, source: int, target: int) -> None:
-    ok = automation.eval(
+def _drag_slot_hold(
+    automation: Automation,
+    source: int,
+    target: int,
+    *,
+    offset_x: float = 0.0,
+    offset_y: float = 0.0,
+    pointer_id: int = 19,
+    settle_target: bool = False,
+) -> dict[str, Any]:
+    settle_expr = (
+        "&&Math.abs(new DOMMatrixReadOnly(getComputedStyle(t).transform).m41-(sr.left-tr.left))<0.5"
+        if settle_target
+        else ""
+    )
+    state = automation.eval(
         f"const s=document.querySelector('[data-testid=reference-slot-{source}]'),t=document.querySelector('[data-testid=reference-slot-{target}]');"
         "if(!s||!t)throw new Error('missing slots');"
         "const settled=()=>[s,t].every(x=>getComputedStyle(x).transform==='none');"
         "const d0=performance.now()+2000;while(!settled()&&performance.now()<d0)await new Promise(r=>requestAnimationFrame(r));"
-        "const sr=s.getBoundingClientRect(),tr=t.getBoundingClientRect(),sx=sr.left+sr.width/2,sy=sr.top+sr.height/2,tx=tr.left+tr.width/2,ty=tr.top+tr.height/2;"
-        "const b={bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true};"
+        f"const sr=s.getBoundingClientRect(),tr=t.getBoundingClientRect(),sx=sr.left+sr.width/2,sy=sr.top+sr.height/2,tx=tr.left+tr.width/2+({offset_x}),ty=tr.top+tr.height/2+({offset_y});"
+        f"const b={{bubbles:true,cancelable:true,pointerId:{pointer_id},pointerType:'mouse',isPrimary:true}};"
         "s.dispatchEvent(new PointerEvent('pointerdown',{...b,button:0,buttons:1,clientX:sx,clientY:sy}));"
         "for(let i=1;i<=8;i++){document.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:sx+(tx-sx)*i/8,clientY:sy+(ty-sy)*i/8}));"
         "await new Promise(r=>requestAnimationFrame(r));await new Promise(r=>setTimeout(r,16));}"
-        "const atTarget=()=>Math.abs(new DOMMatrixReadOnly(s.style.transform||'none').m41-(tx-sx))<1&&!!document.querySelector('.reference-slot-drag-overlay');"
+        "const atTarget=()=>{const ov=document.querySelector('.reference-slot-drag-overlay');if(!ov?.parentElement)return false;"
+        "const mo=new DOMMatrixReadOnly(ov.parentElement.style.transform||'none'),ms=new DOMMatrixReadOnly(s.style.transform||'none');"
+        f"return Math.abs(mo.m41-(tx-sx))<1&&Math.abs(mo.m42-(ty-sy))<1&&Math.abs(ms.m41-(tr.left-sr.left))<1{settle_expr};}};"
         "const d1=performance.now()+2000;while(!atTarget()&&performance.now()<d1)await new Promise(r=>requestAnimationFrame(r));"
-        "const ready=atTarget();document.dispatchEvent(new PointerEvent(ready?'pointerup':'pointercancel',{...b,button:0,buttons:0,clientX:tx,clientY:ty}));return ready;"
+        "const ov=document.querySelector('.reference-slot-drag-overlay');"
+        "const rm=t.querySelector('.reference-slot-remove');"
+        "return {ready:atTarget(),tx,ty,hasOverlay:!!ov,hasLinked:!!ov?.querySelector('[role=img][aria-label=\"画布连线引用\"]'),"
+        "overlayPointerEvents:ov?.parentElement?getComputedStyle(ov.parentElement).pointerEvents:'',"
+        "removeClassSuppressed:rm?!rm.className.includes('group-hover:opacity-100'):false};"
     )
-    assert ok, f"slot {source} did not reach {target}"
+    if not state["ready"]:
+        automation.eval(
+            f"document.dispatchEvent(new PointerEvent('pointercancel',{{bubbles:true,cancelable:true,pointerId:{pointer_id},pointerType:'mouse',isPrimary:true,button:0,buttons:0,clientX:{state['tx']},clientY:{state['ty']}}}));return true;"
+        )
+        raise AssertionError(f"slot {source} did not reach {target}: {state}")
+    return state
+
+
+def _release_drag_and_probe(automation: Automation, count: int, tx: float, ty: float, *, pointer_id: int = 19) -> dict[str, Any]:
+    return automation.eval(
+        f"const b={{bubbles:true,cancelable:true,pointerId:{pointer_id},pointerType:'mouse',isPrimary:true,button:0,buttons:0,clientX:{tx},clientY:{ty}}};"
+        "document.dispatchEvent(new PointerEvent('pointerup',b));"
+        "await new Promise(r=>requestAnimationFrame(r));"
+        f"const idx=Array.from({{length:{count}}},(_,i)=>i+1);"
+        "const slots=idx.map(i=>document.querySelector(`[data-testid=reference-slot-${i}]`));"
+        "const ovs=[...document.querySelectorAll('.reference-slot-drag-overlay')];"
+        "const ov=ovs[0]??null;"
+        "return {assets:slots.map(el=>el?.dataset.slotAsset??null),"
+        "captions:idx.map(i=>document.querySelector(`[data-testid=reference-slot-${i}-caption]`)?.textContent?.trim()??''),"
+        "transforms:slots.map(el=>el?getComputedStyle(el).transform:''),"
+        "hasOverlay:!!ov,overlayCount:ovs.length,"
+        "overlayPointerEvents:ov?.parentElement?getComputedStyle(ov.parentElement).pointerEvents:'',"
+        "overlayHasLinked:!!ov?.querySelector('[role=img][aria-label=\"画布连线引用\"]')};"
+    )
+
+
+def _release_eccentric_and_redrag(
+    automation: Automation, count: int, first_tx: float, first_ty: float, second_source: int, second_target: int
+) -> dict[str, Any]:
+    """偏心释放后首帧断言落位动画存在，并在落位结束前立即二次起拖，校验全程浮层数量 <= 1 且二次正常落位"""
+    return automation.eval(
+        f"const b1={{bubbles:true,cancelable:true,pointerId:19,pointerType:'mouse',isPrimary:true,button:0,buttons:0,clientX:{first_tx},clientY:{first_ty}}};"
+        "document.dispatchEvent(new PointerEvent('pointerup',b1));"
+        "await new Promise(r=>requestAnimationFrame(r));"
+        f"const idx=Array.from({{length:{count}}},(_,i)=>i+1);"
+        "const readSlots=()=>idx.map(i=>document.querySelector(`[data-testid=reference-slot-${i}]`));"
+        "const readCaptions=()=>idx.map(i=>document.querySelector(`[data-testid=reference-slot-${i}-caption]`)?.textContent?.trim()??'');"
+        "const ovs1=[...document.querySelectorAll('.reference-slot-drag-overlay')];"
+        "const ov1=ovs1[0]??null;"
+        "const dist=(a,b)=>a&&b?Math.hypot(a.left-b.left,a.top-b.top):0;"
+        f"const target1Rect=document.querySelector('[data-testid=reference-slot-{second_source}]')?.getBoundingClientRect()??null;"
+        "const first={assets:readSlots().map(el=>el?.dataset.slotAsset??null),captions:readCaptions(),"
+        "hasOverlay:!!ov1,overlayCount:ovs1.length,"
+        "overlayDistToTarget:dist(ov1?.getBoundingClientRect()??null,target1Rect),"
+        "overlayPointerEvents:ov1?.parentElement?getComputedStyle(ov1.parentElement).pointerEvents:'',"
+        "overlayHasLinked:!!ov1?.querySelector('[role=img][aria-label=\"画布连线引用\"]')};"
+        f"const s2=document.querySelector('[data-testid=reference-slot-{second_source}]'),t2=document.querySelector('[data-testid=reference-slot-{second_target}]');"
+        "if(!s2||!t2)throw new Error('missing second drag slots');"
+        "const sr2=s2.getBoundingClientRect(),tr2=t2.getBoundingClientRect();"
+        "const sx2=sr2.left+sr2.width/2,sy2=sr2.top+sr2.height/2,tx2=tr2.left+tr2.width/2-14,ty2=tr2.top+tr2.height/2+8;"
+        "const b2={bubbles:true,cancelable:true,pointerId:21,pointerType:'mouse',isPrimary:true};"
+        "let maxOverlayCount=ovs1.length;"
+        "const track=()=>maxOverlayCount=Math.max(maxOverlayCount,document.querySelectorAll('.reference-slot-drag-overlay').length);"
+        "s2.dispatchEvent(new PointerEvent('pointerdown',{...b2,button:0,buttons:1,clientX:sx2,clientY:sy2}));track();"
+        "document.dispatchEvent(new PointerEvent('pointermove',{...b2,buttons:1,clientX:sx2-8,clientY:sy2}));track();"
+        "await new Promise(r=>requestAnimationFrame(r));track();"
+        "for(let i=1;i<=6;i++){document.dispatchEvent(new PointerEvent('pointermove',{...b2,buttons:1,clientX:sx2+(tx2-sx2)*i/6,clientY:sy2+(ty2-sy2)*i/6}));"
+        "track();await new Promise(r=>requestAnimationFrame(r));track();}"
+        "const atTarget2=()=>{const ov=document.querySelector('.reference-slot-drag-overlay');if(!ov?.parentElement)return false;"
+        "const mo=new DOMMatrixReadOnly(ov.parentElement.style.transform||'none'),ms=new DOMMatrixReadOnly(s2.style.transform||'none');"
+        "return Math.abs(mo.m41-(tx2-sx2))<1&&Math.abs(mo.m42-(ty2-sy2))<1&&Math.abs(ms.m41-(tr2.left-sr2.left))<1;};"
+        "const d2=performance.now()+2000;while(!atTarget2()&&performance.now()<d2){await new Promise(r=>requestAnimationFrame(r));track();}"
+        "const ready2=atTarget2();"
+        "document.dispatchEvent(new PointerEvent('pointerup',{...b2,button:0,buttons:0,clientX:tx2,clientY:ty2}));"
+        "await new Promise(r=>requestAnimationFrame(r));track();"
+        "const ovs2=[...document.querySelectorAll('.reference-slot-drag-overlay')];"
+        "const ov2=ovs2[0]??null;"
+        f"const target2Rect=document.querySelector('[data-testid=reference-slot-{second_target}]')?.getBoundingClientRect()??null;"
+        "const distStart=dist(ov2?.getBoundingClientRect()??null,target2Rect);"
+        "await new Promise(r=>setTimeout(r,55));await new Promise(r=>requestAnimationFrame(r));"
+        "const ov2Mid=document.querySelector('.reference-slot-drag-overlay');"
+        "const distMid=ov2Mid?dist(ov2Mid.getBoundingClientRect(),target2Rect):0;"
+        "const second={ready:ready2,assets:readSlots().map(el=>el?.dataset.slotAsset??null),captions:readCaptions(),"
+        "hasOverlay:!!ov2,overlayCount:ovs2.length,"
+        "overlayDistStart:distStart,overlayDistMid:distMid,"
+        "overlayPointerEvents:ov2?.parentElement?getComputedStyle(ov2.parentElement).pointerEvents:''};"
+        "return {first,second,maxOverlayCount};"
+    )
+
+
+def _probe_fast_release_sibling_flip(automation: Automation, target: int) -> dict[str, Any]:
+    """在兄弟槽位 200ms 过渡中途快速松手，校验释放首帧不回弹也不瞬跳并平滑收敛"""
+    return automation.eval(
+        f"const s1=document.querySelector('[data-testid=reference-slot-1]'),s2=document.querySelector('[data-testid=reference-slot-2]'),t=document.querySelector('[data-testid=reference-slot-{target}]');"
+        "if(!s1||!s2||!t)throw new Error('missing flip slots');"
+        "const settled=()=>[s1,s2,t].every(x=>getComputedStyle(x).transform==='none');"
+        "const d0=performance.now()+2000;while(!settled()&&performance.now()<d0)await new Promise(r=>requestAnimationFrame(r));"
+        "const s1BeforeLeft=s1.getBoundingClientRect().left,s2BeforeLeft=s2.getBoundingClientRect().left;"
+        "const sr=s1.getBoundingClientRect(),tr=t.getBoundingClientRect(),sx=sr.left+sr.width/2,sy=sr.top+sr.height/2,tx=tr.left+tr.width/2,ty=tr.top+tr.height/2;"
+        "const b={bubbles:true,cancelable:true,pointerId:23,pointerType:'mouse',isPrimary:true};"
+        "s1.dispatchEvent(new PointerEvent('pointerdown',{...b,button:0,buttons:1,clientX:sx,clientY:sy}));"
+        "document.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:sx+8,clientY:sy}));"
+        "await new Promise(r=>requestAnimationFrame(r));"
+        "document.dispatchEvent(new PointerEvent('pointermove',{...b,buttons:1,clientX:tx,clientY:ty}));"
+        "const midStart=performance.now();let midLeft=s2.getBoundingClientRect().left;"
+        "while(performance.now()-midStart<160){await new Promise(r=>requestAnimationFrame(r));midLeft=s2.getBoundingClientRect().left;"
+        "if(midLeft<s2BeforeLeft-6&&midLeft>s1BeforeLeft+12)break;}"
+        "document.dispatchEvent(new PointerEvent('pointerup',{...b,button:0,buttons:0,clientX:tx,clientY:ty}));"
+        "const commitStart=performance.now();"
+        "while(s2.dataset.testid!=='reference-slot-1'&&performance.now()-commitStart<200){await new Promise(r=>setTimeout(r,0));}"
+        "const firstFrameLeft=s2.getBoundingClientRect().left;"
+        "const firstFrameRunningAnims=s2.getAnimations().filter(a=>a.playState==='running').length;"
+        "const d1=performance.now()+1000;"
+        "while(performance.now()<d1){if(Math.abs(s2.getBoundingClientRect().left-s1BeforeLeft)<=1&&getComputedStyle(s2).transform==='none')break;await new Promise(r=>requestAnimationFrame(r));}"
+        "const settledLeft=s2.getBoundingClientRect().left;"
+        "return {movedTestid:s2.dataset.testid,s1BeforeLeft,s2BeforeLeft,midLeft,firstFrameLeft,firstFrameRunningAnims,settledLeft,settledTransform:getComputedStyle(s2).transform};"
+    )
 
 
 def _measure_footer(automation: Automation) -> dict[str, Any]:
@@ -393,9 +519,53 @@ def _verify_config_dock_and_references(
 
     before_order = [s["asset_id"] for s in dom.get_draft(automation, video)["references"]]
     dom.wait_config_idle(automation)
-    _drag_slot(automation, 1, 5)
-    expected_order = before_order[1:] + [before_order[0]]
-    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_order, "dnd reorder 1->5")
+    expected_after_first = before_order[1:] + [before_order[0]]
+    expected_after_second = [before_order[1], before_order[0], *before_order[2:]]
+    dom.install_mygo_interceptor(automation, "__e2eHoldOmniReorder", "Nodes.UpdateNodeConfig")
+    try:
+        held_state = _drag_slot_hold(automation, 1, 5, offset_x=18.0, offset_y=-10.0)
+        assert held_state["hasOverlay"] and held_state["hasLinked"] and held_state["overlayPointerEvents"] == "none" and held_state["removeClassSuppressed"], held_state
+        ctx.capture_scene(automation, "kurobako-scene-reference-drag-overlay.png")
+
+        chain_probe = _release_eccentric_and_redrag(automation, 5, held_state["tx"], held_state["ty"], 5, 2)
+        first_frame = chain_probe["first"]
+        assert first_frame["assets"] == expected_after_first, first_frame
+        assert first_frame["captions"] == ["图1", "图2", "图3", "图4", "图5"], first_frame
+        assert first_frame["hasOverlay"] and first_frame["overlayCount"] == 1, first_frame
+        assert first_frame["overlayDistToTarget"] > 2.0, first_frame
+        assert first_frame["overlayPointerEvents"] == "none" and first_frame["overlayHasLinked"], first_frame
+
+        # 落位与首次 IPC 未完成时连续快速重拖，全程最多仅 1 个浮层且二次释放沿目标槽位方向收敛
+        assert chain_probe["maxOverlayCount"] <= 1, chain_probe
+        fast_frame = chain_probe["second"]
+        assert fast_frame["ready"], fast_frame
+        assert fast_frame["assets"] == expected_after_second, fast_frame
+        assert fast_frame["captions"] == ["图1", "图2", "图3", "图4", "图5"], fast_frame
+        assert fast_frame["hasOverlay"] and fast_frame["overlayCount"] == 1 and fast_frame["overlayPointerEvents"] == "none", fast_frame
+        assert fast_frame["overlayDistStart"] > 4.0 and fast_frame["overlayDistMid"] < fast_frame["overlayDistStart"] - 1.0, fast_frame
+    finally:
+        dom.release_mygo_interceptor(automation, "__e2eHoldOmniReorder")
+    dom.wait_selector(automation, ".reference-slot-drag-overlay", "omni overlay unmount", absent=True)
+    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_second, "dnd reorder 1->5 then 5->2")
+    dom.wait_config_idle(automation)
+    ctx.capture_scene(automation, "kurobako-scene-reference-omni-settled.png")
+
+    # 快速松手时兄弟槽位仍在 200ms 过渡中途，首帧不回弹也不瞬跳并平滑收敛
+    expected_after_flip = [expected_after_second[1], expected_after_second[2], expected_after_second[3], expected_after_second[0], expected_after_second[4]]
+    dom.install_mygo_interceptor(automation, "__e2eHoldFastFlip", "Nodes.UpdateNodeConfig")
+    try:
+        flip_probe = _probe_fast_release_sibling_flip(automation, 4)
+        assert flip_probe["movedTestid"] == "reference-slot-1", flip_probe
+        assert flip_probe["s1BeforeLeft"] + 12 < flip_probe["midLeft"] < flip_probe["s2BeforeLeft"] - 6, flip_probe
+        assert flip_probe["midLeft"] - 8.0 <= flip_probe["firstFrameLeft"] <= flip_probe["midLeft"] + 1.0, flip_probe
+        assert flip_probe["firstFrameLeft"] > flip_probe["s1BeforeLeft"] + 5.0, flip_probe
+        assert flip_probe["firstFrameRunningAnims"] >= 1, flip_probe
+        assert abs(flip_probe["settledLeft"] - flip_probe["s1BeforeLeft"]) <= 1.0 and flip_probe["settledTransform"] == "none", flip_probe
+    finally:
+        dom.release_mygo_interceptor(automation, "__e2eHoldFastFlip")
+    dom.wait_selector(automation, ".reference-slot-drag-overlay", "fast flip overlay unmount", absent=True)
+    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_flip, "fast flip 1->4")
+    dom.wait_config_idle(automation)
 
     # 生成面板内 prompt well 拦截 uri-list，slots 接收 uri-list
     uri_dropped = automation.eval(
@@ -433,7 +603,19 @@ def _verify_config_dock_and_references(
     dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 2, "flf 2 refs")
     before_flf = dom.get_draft(automation, quota_v)["references"]
     dom.wait_config_idle(automation)
-    _drag_slot(automation, 1, 2)
+    dom.install_mygo_interceptor(automation, "__e2eHoldFlfReorder", "Nodes.UpdateNodeConfig")
+    try:
+        flf_hold = _drag_slot_hold(automation, 1, 2, settle_target=True)
+        assert flf_hold["hasOverlay"] and flf_hold["overlayPointerEvents"] == "none", flf_hold
+        flf_frame = _release_drag_and_probe(automation, 2, flf_hold["tx"], flf_hold["ty"])
+        assert flf_frame["assets"] == [before_flf[1]["asset_id"], before_flf[0]["asset_id"]], flf_frame
+        assert flf_frame["captions"] == ["首帧", "尾帧"], flf_frame
+        assert flf_frame["transforms"] == ["none", "none"], flf_frame
+        if flf_frame["hasOverlay"]:
+            assert flf_frame["overlayPointerEvents"] == "none", flf_frame
+    finally:
+        dom.release_mygo_interceptor(automation, "__e2eHoldFlfReorder")
+    dom.wait_selector(automation, ".reference-slot-drag-overlay", "flf overlay unmount", absent=True)
     dom.wait_draft(
         automation,
         quota_v,
@@ -443,6 +625,8 @@ def _verify_config_dock_and_references(
         and d["references"][1]["asset_id"] == before_flf[0]["asset_id"],
         "first-last drag swap keeps roles",
     )
+    dom.wait_config_idle(automation)
+    ctx.capture_scene(automation, "kurobako-scene-reference-flf-settled.png")
     _assert_full_picker(automation, project, quota_v, "project", rep_asset, "首尾帧已满", "该输入模式最多支持 2 个图片参考")
     dom.close_config(automation)
     dom.node_context(automation, quota_v, "node-context-delete")

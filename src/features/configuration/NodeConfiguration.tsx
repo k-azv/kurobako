@@ -54,12 +54,8 @@ import {
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
 } from "./configurationPanelView";
-import {
-  ConfigurationReferences,
-  createDraftReferenceSlotTracker,
-  partitionKeyedSlots,
-  useNodeReferenceActions,
-} from "./configurationReferences";
+import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
+import { createDraftReferenceSlotTracker, projectReferenceSlots } from "./referenceSlotOrdering";
 import {
   buildValidationKey,
   collectReferencedAssetKey,
@@ -186,6 +182,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const mutationErrorRef = useRef(mutationError);
   mutationErrorRef.current = mutationError;
   const resetUploadTrackingRef = useRef<(clearQueue?: boolean) => void>(() => {});
+  const resetPendingReordersRef = useRef<() => void>(() => {});
+  const createReorderChainAborterRef = useRef<() => () => void>(() => () => {});
 
   if (trackedNodeID !== nodeID) {
     setTrackedNodeID(nodeID);
@@ -211,6 +209,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setSlotTracker(createDraftReferenceSlotTracker());
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(false);
+    resetPendingReordersRef.current();
   }
 
   const readOnly = Boolean(activeTask) || submitting;
@@ -609,16 +608,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [sourceTypes],
   );
 
-  const { keyedDraftReferences, textSlots, mediaSlots, imageSlots } = useMemo(
-    () =>
-      partitionKeyedSlots(
-        slotTracker.resolve(serverDraft?.references ?? []),
-        isTextReference,
-        slotKind,
-      ),
-    [isTextReference, serverDraft?.references, slotKind, slotTracker],
-  );
-
   const roleKinds = mode?.roles ?? EMPTY_ROLE_KINDS;
   const roles = useMemo(() => (mode?.roles ? Object.keys(mode.roles) : EMPTY_ROLES), [mode?.roles]);
   const orderedImageMode = Boolean(serverDraft?.ordered_image_mode);
@@ -852,7 +841,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           if (!isCurrentSession(session)) return;
           await enqueueEntityWrite(nodeID, async () => {
             if (!isCurrentSession(session) || readOnlyRef.current) return;
+            // 在类型切换 IPC 发起前捕获当前重排链，确保切走或关面板后类型切换成功仍中止旧类型排队重排
+            const abortNodeReorders = createReorderChainAborterRef.current();
             const changed = await api.nodes.changeNodeType(nodeID, kind);
+            abortNodeReorders();
             if (!isCurrentSession(session)) return;
             setNode(changed);
             setModels([]);
@@ -899,21 +891,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       });
   }, [isCurrentSession, nodeID, reportMutationError, runTypeSwitchRecovery, typeChangeRecovery]);
 
-  const {
-    pendingUploads,
-    reservedUploadKinds,
-    changeReferenceRole,
-    removeReferenceSlot,
-    removeTextReference,
-    reorder,
-    addAsset,
-    addLibraryItem,
-    addBrowserFile,
-    addLocalPath,
-    addLocalPathRef,
-    waitForPendingUploads,
-    resetUploadTracking,
-  } = useNodeReferenceActions({
+  const referenceActions = useNodeReferenceActions({
     nodeID,
     projectID,
     sessionID,
@@ -934,16 +912,36 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     reportMutationError,
     clearMutationErrorState,
   });
-  resetUploadTrackingRef.current = resetUploadTracking;
+  const { pendingUploads, pendingReorders, reservedUploadKinds } = referenceActions;
+  resetUploadTrackingRef.current = referenceActions.resetUploadTracking;
+  resetPendingReordersRef.current = referenceActions.resetPendingReorders;
+  createReorderChainAborterRef.current = referenceActions.createReorderChainAborter;
+
+  const { keyedDraftReferences, textSlots, serverMediaSlots, mediaSlots, imageSlots } = useMemo(
+    () =>
+      projectReferenceSlots(serverDraft?.references ?? [], slotTracker, pendingReorders, {
+        isTextReference,
+        slotKind,
+        orderedImageMode,
+      }),
+    [
+      isTextReference,
+      orderedImageMode,
+      pendingReorders,
+      serverDraft?.references,
+      slotKind,
+      slotTracker,
+    ],
+  );
 
   const resolvedRoleSlots = useMemo(
     () =>
       referenceRoleSlots(
         mode,
-        mediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
+        serverMediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
         reservedUploadKinds,
       ),
-    [mediaSlots, mode, reservedUploadKinds, slotKind],
+    [mode, reservedUploadKinds, serverMediaSlots, slotKind],
   );
   const quotaEntries = useMemo(
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
@@ -968,7 +966,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setError("");
     setValidationIssues(EMPTY_VALIDATION_ISSUES);
     try {
-      const uploadsSucceeded = await waitForPendingUploads();
+      const uploadsSucceeded = await referenceActions.waitForPendingUploads();
       if (!isCurrentSession(session)) return;
 
       try {
@@ -1025,7 +1023,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         setSubmitting(false);
       }
     }
-  }, [closeIfMissingNode, isCurrentSession, nodeID, sources, waitForPendingUploads]);
+  }, [closeIfMissingNode, isCurrentSession, nodeID, referenceActions, sources]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1041,10 +1039,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     (event: DragEndEvent) => {
       setActiveSlot(null);
       if (!readOnly && event.over) {
-        reorder(String(event.active.id), String(event.over.id));
+        referenceActions.reorder(String(event.active.id), String(event.over.id));
       }
     },
-    [readOnly, reorder],
+    [readOnly, referenceActions],
   );
 
   const activeSlotValue = useMemo(
@@ -1128,9 +1126,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         closeCanvasLayerRef={closeCanvasLayerRef}
         restoreDockFocus={restoreDockFocus}
         onUndo={onUndo}
-        addBrowserFile={addBrowserFile}
-        addLocalPath={addLocalPath}
-        addLocalPathRef={addLocalPathRef}
+        addBrowserFile={referenceActions.addBrowserFile}
+        addLocalPath={referenceActions.addLocalPath}
+        addLocalPathRef={referenceActions.addLocalPathRef}
         setError={setError}
       >
         {({ onOpenProviders }) => (
@@ -1165,8 +1163,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               dropHover={dropHover}
               readOnly={readOnly}
               setDropHover={setDropHover}
-              addBrowserFile={addBrowserFile}
-              addLocalPath={addLocalPath}
+              addBrowserFile={referenceActions.addBrowserFile}
+              addLocalPath={referenceActions.addLocalPath}
               active={active}
               nodeDeleted={nodeDeleted}
               setError={setError}
@@ -1182,8 +1180,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               roles={roles}
               roleKinds={roleKinds}
               orderedImageMode={orderedImageMode}
-              changeReferenceRole={changeReferenceRole}
-              removeReferenceSlot={removeReferenceSlot}
+              changeReferenceRole={referenceActions.changeReferenceRole}
+              removeReferenceSlot={referenceActions.removeReferenceSlot}
               activeSlotValue={activeSlotValue}
             />
 
@@ -1193,7 +1191,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 sources={sources}
                 nameFor={nodeNames.nameFor}
                 readOnly={readOnly}
-                onRemove={removeTextReference}
+                onRemove={referenceActions.removeTextReference}
               />
               <PromptEditor
                 ref={promptEditorRef}
@@ -1256,9 +1254,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               reservedKinds={reservedUploadKinds}
               referenceRoleSlots={resolvedRoleSlots}
               onOpenChange={setPickerOpen}
-              onChoose={addAsset}
-              onChooseLibraryItem={addLibraryItem}
-              onChoosePath={addLocalPath}
+              onChoose={referenceActions.addAsset}
+              onChooseLibraryItem={referenceActions.addLibraryItem}
+              onChoosePath={referenceActions.addLocalPath}
             />
           </>
         )}

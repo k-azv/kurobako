@@ -43,12 +43,8 @@ import {
   shouldIsolateOverlayUndo,
 } from "@/lib/uiTargets";
 import { formatConfigurationError } from "./ConfigurationControls";
-import {
-  LinkedReferenceBadge,
-  quotaIcons,
-  quotaLabels,
-  type KeyedReferenceSlot,
-} from "./configurationReferences";
+import { LinkedReferenceBadge, quotaIcons, quotaLabels } from "./configurationReferences";
+import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
 import type { ConfigurationDockLayout, DraftReadiness } from "./draftFormHelpers";
 
 export interface ConfigurationTaskBarProps {

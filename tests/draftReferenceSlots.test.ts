@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  applyOptimisticReorders,
   createDraftReferenceSlotTracker,
   type DraftReferenceSlotTracker,
   type ReferenceSlotEditCommand,
-} from "@/features/configuration/configurationReferences";
+} from "@/features/configuration/referenceSlotOrdering";
 import type { ReferenceSlot } from "@/mygo";
 import {
   independentReferenceSlot,
@@ -250,5 +251,151 @@ describe("DraftReferenceSlotTracker", () => {
       slot_index: 0,
     });
     expectIDs(removeEdit.nextEntries, [kExtra!]);
+  });
+});
+
+describe("applyOptimisticReorders", () => {
+  const slotKind = (slot: ReferenceSlot): string => {
+    if (slot.kind === "node_reference" && slot.source_node_id.startsWith("text-")) return "text";
+    const mime = slot.media?.mime_type ?? "";
+    if (mime.startsWith("video/")) return "video";
+    if (mime.startsWith("audio/")) return "audio";
+    return "image";
+  };
+
+  test("returns the exact reference when pendingReorders is empty or all items are no-ops", () => {
+    const tracker = createDraftReferenceSlotTracker();
+    const keyed = tracker.resolve([sl("img-a", "first_frame"), sl("img-b", "last_frame")]);
+
+    expect(
+      applyOptimisticReorders(keyed, [], {
+        isTextReference: isText,
+        slotKind,
+        orderedImageMode: true,
+      }),
+    ).toBe(keyed);
+
+    expect(
+      applyOptimisticReorders(
+        keyed,
+        [
+          { seq: 1, fromID: keyed[0]!.id, toID: keyed[0]!.id },
+          { seq: 2, fromID: "missing-id", toID: keyed[1]!.id },
+          { seq: 3, fromID: keyed[0]!.id, toID: "missing-id" },
+        ],
+        {
+          isTextReference: isText,
+          slotKind,
+          orderedImageMode: true,
+        },
+      ),
+    ).toBe(keyed);
+  });
+
+  test("replays cross-text reorders, consecutive steps, and duplicate assets while skipping invalid steps", () => {
+    const tracker = createDraftReferenceSlotTracker();
+    const initial = [
+      sl("shared-img", "reference"),
+      nodeReferenceSlot("text-1"),
+      sl("shared-img", "reference"),
+      independentReferenceSlot(
+        "vid-1",
+        "reference",
+        makeMediaPreview({ name: "vid.mp4", mime_type: "video/mp4" }),
+      ),
+    ];
+    const keyed = tracker.resolve(initial);
+    const [kImg1, kText, kImg2, kVid] = idsOf(keyed);
+
+    const projected = applyOptimisticReorders(
+      keyed,
+      [
+        { seq: 1, fromID: "missing", toID: kVid! },
+        { seq: 2, fromID: kImg1!, toID: kVid! },
+        { seq: 3, fromID: kVid!, toID: kImg1! },
+      ],
+      {
+        isTextReference: isText,
+        slotKind,
+        orderedImageMode: false,
+      },
+    );
+
+    expect(idsOf(projected)).toEqual([kImg2!, kText!, kImg1!, kVid!]);
+    expect(projected.map((entry) => entry.index)).toEqual([0, 1, 2, 3]);
+    expect(projected[1]!.slot).toBe(initial[1]!);
+    expect(idsOf(keyed)).toEqual([kImg1!, kText!, kImg2!, kVid!]);
+  });
+
+  test("maps server authoritative image role sequence on orderedImageMode without mutating server slots", () => {
+    const tracker = createDraftReferenceSlotTracker();
+    const flfInitial = [sl("img-1", "first_frame"), sl("img-2", "last_frame")];
+    const flfKeyed = tracker.resolve(flfInitial);
+    const [k1, k2] = idsOf(flfKeyed);
+
+    const swapped = applyOptimisticReorders(
+      flfKeyed,
+      [{ seq: 1, fromID: k1!, toID: k2! }],
+      {
+        isTextReference: isText,
+        slotKind,
+        orderedImageMode: true,
+      },
+    );
+    expect(swapped.map((entry) => [entry.slot.asset_id, entry.slot.role])).toEqual([
+      ["img-2", "first_frame"],
+      ["img-1", "last_frame"],
+    ]);
+    // 权威输入槽位保持不变
+    expect(flfInitial.map((slot) => slot.role)).toEqual(["first_frame", "last_frame"]);
+
+    const multiTracker = createDraftReferenceSlotTracker();
+    const multiInitial = [
+      nodeReferenceSlot("text-1"),
+      sl("img-a", "first_frame"),
+      independentReferenceSlot(
+        "aud-1",
+        "audio_ref",
+        makeMediaPreview({ name: "bgm.wav", mime_type: "audio/wav" }),
+      ),
+      sl("img-b", "last_frame"),
+      sl("img-c", "Alpha"),
+      sl("img-d", "reference"),
+    ];
+    const multiKeyed = multiTracker.resolve(multiInitial);
+    const multiIDs = idsOf(multiKeyed);
+
+    const multiProjected = applyOptimisticReorders(
+      multiKeyed,
+      [{ seq: 1, fromID: multiIDs[5]!, toID: multiIDs[1]! }],
+      {
+        isTextReference: isText,
+        slotKind,
+        orderedImageMode: true,
+      },
+    );
+    expect(multiProjected.map((entry) => [entry.slot.asset_id || entry.slot.source_node_id, entry.slot.role])).toEqual([
+      ["text-1", "reference"],
+      ["img-d", "first_frame"],
+      ["img-a", "last_frame"],
+      ["aud-1", "audio_ref"],
+      ["img-b", "Alpha"],
+      ["img-c", "reference"],
+    ]);
+
+    // orderedImageMode 为 false 时保留各自原有角色而不按位置重映射
+    const preserved = applyOptimisticReorders(
+      flfKeyed,
+      [{ seq: 1, fromID: k1!, toID: k2! }],
+      {
+        isTextReference: isText,
+        slotKind,
+        orderedImageMode: false,
+      },
+    );
+    expect(preserved.map((entry) => [entry.slot.asset_id, entry.slot.role])).toEqual([
+      ["img-2", "last_frame"],
+      ["img-1", "first_frame"],
+    ]);
   });
 });

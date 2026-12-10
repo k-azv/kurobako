@@ -97,6 +97,9 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `media_playback` | `kurobako-scene-06-media-viewer.png` | 音频共用大查看器、Wavesurfer 波形与底部控制栏 |
 | `media_playback` | `kurobako-scene-08-video-viewer.png` | 视频共用大查看器、分辨率与 fps 规格及叠层工具键 |
 | `config_and_providers` | `kurobako-scene-04-config-dock.png` | 已加载视频暂停态正下方的居中生成面板、参考缩略图与纯图标配额 |
+| `config_and_providers` | `kurobako-scene-reference-drag-overlay.png` | 全能参考拖拽中的 `DragOverlay` 浮层（含画布连线角标）与半透明占位 |
+| `config_and_providers` | `kurobako-scene-reference-omni-settled.png` | 全能参考连续快速重拖并落位后的顺序与序号标签 |
+| `config_and_providers` | `kurobako-scene-reference-flf-settled.png` | 首尾帧互换落位后的「首帧 / 尾帧」角色与缩略图状态 |
 | `config_and_providers` | `kurobako-scene-config-short-bottom-hud.png` | `860×560` 短视口下生成面板与底部合并控制栏的避让 |
 | `resource_library` | `kurobako-scene-07-library-modal.png` | 本项目素材视图与「全部 / 视频 / 图片 / 音频」过滤顺序 |
 | `resource_library` | `kurobako-scene-09-library.png` | 全局资源库目录树、媒体条目、剧本文本与已保存提示词 |

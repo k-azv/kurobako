@@ -6,12 +6,7 @@ import {
   type DragEndEvent,
   type DragStartEvent,
 } from "@dnd-kit/core";
-import {
-  arrayMove,
-  horizontalListSortingStrategy,
-  SortableContext,
-  useSortable,
-} from "@dnd-kit/sortable";
+import { horizontalListSortingStrategy, SortableContext, useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import {
   memo,
@@ -29,6 +24,7 @@ import { Divider } from "@/components/ui/divider";
 import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -36,7 +32,6 @@ import {
   type Asset,
   type AssetItem,
   type NodeDraft,
-  type PlanNodeDraftEditRequest,
   type ReferenceSlot,
 } from "@/api/client";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
@@ -52,6 +47,17 @@ import {
 } from "@/lib/mediaAssets";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./draftFormHelpers";
+import type {
+  DraftReferenceSlotTracker,
+  KeyedReferenceSlot,
+  PendingReferenceReorder,
+  ReferenceSlotEditCommand,
+} from "./referenceSlotOrdering";
+import {
+  overlayTransition,
+  SORTABLE_TRANSITION,
+  useReferenceDragMotion,
+} from "./referenceDragMotion";
 
 const quotaKinds = ["image", "video", "audio"] as const;
 type QuotaKind = (typeof quotaKinds)[number];
@@ -78,273 +84,6 @@ function createReferenceAdmissionRejectionError(message: string): Error {
 
 export function isReferenceAdmissionRejectionError(error: unknown): boolean {
   return error instanceof Error && error.name === REFERENCE_ADMISSION_ERROR_NAME;
-}
-
-interface ReferenceSlotKeyEntry {
-  id: string;
-  identity: string;
-}
-
-export interface KeyedReferenceSlot extends ReferenceSlotKeyEntry {
-  slot: ReferenceSlot;
-  index: number;
-}
-
-export type ReferenceSlotEditCommand =
-  | { kind: "set_role"; id: string; role: string }
-  | { kind: "remove_slot"; id: string }
-  | { kind: "remove_text"; sourceNodeID: string }
-  | { kind: "reorder"; fromID: string; toID: string };
-
-interface PlannedReferenceSlotEdit {
-  request: PlanNodeDraftEditRequest;
-  nextEntries: ReferenceSlotKeyEntry[];
-}
-
-interface ReferenceSlotPlanContext {
-  isTextReference: (slot: ReferenceSlot) => boolean;
-  sourceTypes: Record<string, string>;
-}
-
-export interface DraftReferenceSlotTracker {
-  resolve: (references: ReferenceSlot[]) => KeyedReferenceSlot[];
-  canApply: (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    isTextReference: (slot: ReferenceSlot) => boolean,
-  ) => boolean;
-  planEdit: (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    context: ReferenceSlotPlanContext,
-  ) => PlannedReferenceSlotEdit | undefined;
-  sync: (applied: NodeDraft, entries: ReferenceSlotKeyEntry[], live?: NodeDraft) => void;
-}
-
-export function createDraftReferenceSlotTracker(): DraftReferenceSlotTracker {
-  let next = 0;
-  let entries: ReferenceSlotKeyEntry[] = [];
-  // 仅由 planEdit 写入当前规划键表，并在 sync 提交后清空，不随推演在途的普通 resolve() 被清除
-  let reserved: ReferenceSlotKeyEntry[] = [];
-  const bySlot = new WeakMap<ReferenceSlot, string>();
-
-  const computeKeys = (
-    references: ReferenceSlot[],
-    commit: boolean,
-    recordAsReserved = false,
-  ): KeyedReferenceSlot[] => {
-    const claimed = new Set<string>();
-    const directIDs = references.map((slot) => {
-      const existing = bySlot.get(slot);
-      if (existing) claimed.add(existing);
-      return existing;
-    });
-    const queued = new Set<string>(claimed);
-    const preferReserved = reserved.length > 0 && entriesMatchReferences(references, reserved);
-    const primaryPending = collectUnclaimedKeys(preferReserved ? reserved : entries, queued);
-    const fallbackPending = collectUnclaimedKeys(preferReserved ? entries : reserved, queued);
-    const resolved = references.map((slot, index) => {
-      const identity = referenceSlotIdentity(slot);
-      const matched =
-        directIDs[index] ??
-        primaryPending.get(identity)?.shift() ??
-        fallbackPending.get(identity)?.shift();
-      const id = matched ?? (commit ? `reference-slot-${++next}` : "");
-      if (commit) {
-        bySlot.set(slot, id);
-      }
-      return { id, identity, slot, index };
-    });
-    if (commit) {
-      const committed = stripSlotEntries(resolved);
-      entries = committed;
-      if (recordAsReserved) {
-        reserved = committed;
-      }
-    }
-    return resolved;
-  };
-
-  const buildEdit = (
-    base: NodeDraft,
-    baseEntries: ReadonlyArray<KeyedReferenceSlot>,
-    command: ReferenceSlotEditCommand,
-    context: ReferenceSlotPlanContext,
-  ): PlannedReferenceSlotEdit | undefined => {
-    switch (command.kind) {
-      case "set_role": {
-        if (!command.id) return undefined;
-        const baseIndex = baseEntries.findIndex((entry) => entry.id === command.id);
-        if (baseIndex < 0) return undefined;
-        return {
-          nextEntries: stripSlotEntries(baseEntries),
-          request: {
-            operation: "set_reference_role",
-            draft: base,
-            source_types: context.sourceTypes,
-            slot_index: baseIndex,
-            role: command.role,
-          },
-        };
-      }
-      case "remove_slot":
-        if (!command.id) return undefined;
-        return buildRemoveSlotEdit(
-          base,
-          baseEntries,
-          baseEntries.findIndex((entry) => entry.id === command.id),
-          context.sourceTypes,
-        );
-      case "remove_text":
-        return buildRemoveSlotEdit(
-          base,
-          baseEntries,
-          baseEntries.findIndex(({ slot }) => isMatchingTextReference(slot, command.sourceNodeID)),
-          context.sourceTypes,
-        );
-      case "reorder": {
-        if (!command.fromID || !command.toID) return undefined;
-        const baseMediaEntries = baseEntries.filter(({ slot }) => !context.isTextReference(slot));
-        const baseFrom = baseMediaEntries.findIndex(({ id }) => id === command.fromID);
-        const baseTo = baseMediaEntries.findIndex(({ id }) => id === command.toID);
-        if (baseFrom < 0 || baseTo < 0) return undefined;
-        const positions = baseMediaEntries.map(({ index }) => index);
-        const order = arrayMove(positions, baseFrom, baseTo);
-        const reorderedEntries = [...baseEntries];
-        positions.forEach((position, index) => {
-          reorderedEntries[position] = baseEntries[order[index]!]!;
-        });
-        return {
-          nextEntries: stripSlotEntries(reorderedEntries),
-          request: {
-            operation: "reorder_references",
-            draft: base,
-            source_types: context.sourceTypes,
-            from_slot_index: baseMediaEntries[baseFrom]!.index,
-            to_slot_index: baseMediaEntries[baseTo]!.index,
-          },
-        };
-      }
-    }
-  };
-
-  const canApply = (
-    base: NodeDraft,
-    command: ReferenceSlotEditCommand,
-    isTextReference: (slot: ReferenceSlot) => boolean,
-  ): boolean =>
-    buildEdit(base, computeKeys(base.references, false), command, {
-      isTextReference,
-      sourceTypes: {},
-    }) !== undefined;
-
-  return {
-    resolve: (references) => computeKeys(references, true),
-    canApply,
-    planEdit: (base, command, context) => {
-      if (!canApply(base, command, context.isTextReference)) {
-        return undefined;
-      }
-      return buildEdit(base, computeKeys(base.references, true, true), command, context);
-    },
-    sync: (applied, nextEntries, live) => {
-      if (!entriesMatchReferences(applied.references, nextEntries)) return;
-      entries = nextEntries.map((entry) => ({ ...entry }));
-      reserved = [];
-      const bind = (references: ReferenceSlot[]): void => {
-        if (!entriesMatchReferences(references, nextEntries)) return;
-        references.forEach((reference, index) => {
-          bySlot.set(reference, nextEntries[index]!.id);
-        });
-      };
-      bind(applied.references);
-      if (live) bind(live.references);
-    },
-  };
-}
-
-function collectUnclaimedKeys(
-  source: ReadonlyArray<ReferenceSlotKeyEntry>,
-  excludedIDs: Set<string>,
-): Map<string, string[]> {
-  const byIdentity = new Map<string, string[]>();
-  for (const entry of source) {
-    if (excludedIDs.has(entry.id)) continue;
-    excludedIDs.add(entry.id);
-    const ids = byIdentity.get(entry.identity) ?? [];
-    ids.push(entry.id);
-    byIdentity.set(entry.identity, ids);
-  }
-  return byIdentity;
-}
-
-function isMatchingTextReference(slot: ReferenceSlot, sourceNodeID: string): boolean {
-  return slot.kind === "node_reference" && slot.source_node_id === sourceNodeID;
-}
-
-function buildRemoveSlotEdit(
-  base: NodeDraft,
-  baseEntries: ReadonlyArray<KeyedReferenceSlot>,
-  baseIndex: number,
-  sourceTypes: Record<string, string>,
-): PlannedReferenceSlotEdit | undefined {
-  if (baseIndex < 0) return undefined;
-  return {
-    nextEntries: stripSlotEntries(baseEntries.filter((_entry, index) => index !== baseIndex)),
-    request: {
-      operation: "remove_reference",
-      draft: base,
-      source_types: sourceTypes,
-      slot_index: baseIndex,
-    },
-  };
-}
-
-function entriesMatchReferences(
-  references: ReadonlyArray<ReferenceSlot>,
-  entries: ReadonlyArray<ReferenceSlotKeyEntry>,
-): boolean {
-  return (
-    references.length === entries.length &&
-    references.every(
-      (reference, index) => referenceSlotIdentity(reference) === entries[index]!.identity,
-    )
-  );
-}
-
-function stripSlotEntries(entries: ReadonlyArray<ReferenceSlotKeyEntry>): ReferenceSlotKeyEntry[] {
-  return entries.map(({ id, identity }) => ({ id, identity }));
-}
-
-export function partitionKeyedSlots(
-  keyed: KeyedReferenceSlot[],
-  isTextReference: (slot: ReferenceSlot) => boolean,
-  slotKind: (slot: ReferenceSlot) => string,
-): {
-  keyedDraftReferences: KeyedReferenceSlot[];
-  textSlots: KeyedReferenceSlot[];
-  mediaSlots: KeyedReferenceSlot[];
-  imageSlots: KeyedReferenceSlot[];
-} {
-  const textSlots: KeyedReferenceSlot[] = [];
-  const mediaSlots: KeyedReferenceSlot[] = [];
-  const imageSlots: KeyedReferenceSlot[] = [];
-  for (const entry of keyed) {
-    if (isTextReference(entry.slot)) {
-      textSlots.push(entry);
-    } else {
-      mediaSlots.push(entry);
-      if (slotKind(entry.slot) === "image") imageSlots.push(entry);
-    }
-  }
-  return { keyedDraftReferences: keyed, textSlots, mediaSlots, imageSlots };
-}
-
-function referenceSlotIdentity(slot: ReferenceSlot): string {
-  if (slot.kind === "node_reference") {
-    return JSON.stringify([slot.kind, slot.source_node_id]);
-  }
-  return JSON.stringify([slot.kind, slot.asset_id]);
 }
 
 // ---- Go pending 上传与本地路径导入参考素材 ----
@@ -531,6 +270,7 @@ export interface UseNodeReferenceActionsOptions {
 
 export interface NodeReferenceActionsResult {
   pendingUploads: number;
+  pendingReorders: PendingReferenceReorder[];
   reservedUploadKinds: Record<string, number>;
   changeReferenceRole: (id: string, role: string) => void;
   removeReferenceSlot: (id: string) => void;
@@ -543,6 +283,16 @@ export interface NodeReferenceActionsResult {
   addLocalPathRef: RefObject<(path: string) => Promise<void>>;
   waitForPendingUploads: () => Promise<boolean>;
   resetUploadTracking: (clearQueue?: boolean) => void;
+  resetPendingReorders: () => void;
+  createReorderChainAborter: () => () => void;
+}
+
+function removePendingReorder(
+  current: PendingReferenceReorder[],
+  seq: number,
+): PendingReferenceReorder[] {
+  if (!current.some((item) => item.seq === seq)) return current;
+  return current.filter((item) => item.seq !== seq);
 }
 
 export function useNodeReferenceActions({
@@ -567,9 +317,12 @@ export function useNodeReferenceActions({
   clearMutationErrorState,
 }: UseNodeReferenceActionsOptions): NodeReferenceActionsResult {
   const [pendingUploads, setPendingUploads] = useState(0);
+  const [pendingReorders, setPendingReorders] = useState<PendingReferenceReorder[]>([]);
   const [reservedUploadKinds, setReservedUploadKinds] = useState<Record<string, number>>({});
   const reservedUploadKindsRef = useRef<Record<string, number>>({});
   const pendingUploadPromisesRef = useRef(new Set<Promise<boolean>>());
+  const reorderSeqRef = useRef(0);
+  const reorderChainRef = useRef({ aborted: false });
 
   const resetUploadTracking = useCallback((clearQueue = false) => {
     reservedUploadKindsRef.current = {};
@@ -579,6 +332,26 @@ export function useNodeReferenceActions({
       pendingUploadPromisesRef.current.clear();
     }
   }, []);
+
+  const resetPendingReorders = useCallback(() => {
+    // 切节点仅清当前可见乐观顺序并开新链，不置位旧链 aborted，使旧节点已入队编辑仍可落盘
+    reorderChainRef.current = { aborted: false };
+    setPendingReorders((current) => (current.length ? [] : current));
+  }, []);
+
+  const createReorderChainAborter = useCallback((): (() => void) => {
+    const chain = reorderChainRef.current;
+    const ownerSession = sessionID.current;
+    return () => {
+      chain.aborted = true;
+      if (reorderChainRef.current === chain) {
+        reorderChainRef.current = { aborted: false };
+      }
+      if (isCurrentSession(ownerSession)) {
+        setPendingReorders((current) => (current.length ? [] : current));
+      }
+    };
+  }, [isCurrentSession, sessionID]);
 
   const waitForPendingUploads = useCallback(async (): Promise<boolean> => {
     let allSucceeded = true;
@@ -598,33 +371,78 @@ export function useNodeReferenceActions({
       const currentDraft = serverDraftRef.current;
       if (!isCurrentSession(session) || readOnlyRef.current || !currentDraft) return;
       if (!slotTracker.canApply(currentDraft, command, isTextReference)) return;
+      const isReorder = command.kind === "reorder";
+      const chain = reorderChainRef.current;
+      const seq = isReorder ? ++reorderSeqRef.current : null;
+      if (isReorder && seq !== null) {
+        setPendingReorders((current) => [
+          ...current,
+          { seq, fromID: command.fromID, toID: command.toID },
+        ]);
+      }
       setError("");
       clearMutationErrorState();
       clearValidationIssues();
       setPendingMutations((count) => count + 1);
       try {
-        let plannedEntries: ReturnType<DraftReferenceSlotTracker["planEdit"]> | undefined;
-        const saved = await enqueueEntityWrite(nodeID, async () => {
-          const latest = await api.nodes.getNodeDraft(nodeID);
-          const prepared = slotTracker.planEdit(latest, command, { isTextReference, sourceTypes });
-          if (!prepared) return undefined;
-          plannedEntries = prepared;
-          const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
-          return api.nodes.updateNodeConfig(nodeID, {
-            expected_revision: latest.revision,
-            references: plannedDraft.references,
-          });
+        await enqueueEntityWrite(nodeID, async () => {
+          if (isReorder && chain.aborted) {
+            return undefined;
+          }
+          try {
+            const latest = await api.nodes.getNodeDraft(nodeID);
+            if (isReorder && chain.aborted) {
+              return undefined;
+            }
+            const prepared = slotTracker.planEdit(latest, command, {
+              isTextReference,
+              sourceTypes,
+            });
+            if (!prepared) return undefined;
+            const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, prepared.request);
+            if (isReorder && chain.aborted) {
+              return undefined;
+            }
+            const saved = await api.nodes.updateNodeConfig(nodeID, {
+              expected_revision: latest.revision,
+              references: plannedDraft.references,
+            });
+            // 离屏或切节点后的写入仍须同步所捕获的旧 slotTracker，确保同一实体后续排队编辑键序一致
+            if (!isCurrentSession(session)) {
+              slotTracker.sync(saved, prepared.nextEntries, saved);
+            } else if (
+              !serverDraftRef.current ||
+              saved.revision >= serverDraftRef.current.revision
+            ) {
+              slotTracker.sync(saved, prepared.nextEntries, saved);
+              applyServerDraft(saved, false);
+              clearMutationErrorState();
+              if (seq !== null) {
+                setPendingReorders((current) => removePendingReorder(current, seq));
+              }
+            }
+            return saved;
+          } catch (cause) {
+            // 在 SerialQueue 释放队尾前同步中止当前重排链，阻止同链后续重排在旧顺序上继续写入并覆盖错误反馈
+            if (isReorder && !chain.aborted) {
+              chain.aborted = true;
+              if (reorderChainRef.current === chain) {
+                reorderChainRef.current = { aborted: false };
+              }
+              if (isCurrentSession(session)) {
+                setPendingReorders((current) => (current.length ? [] : current));
+              }
+            }
+            throw cause;
+          }
         });
-        if (!saved || !isCurrentSession(session)) return;
-        applyServerDraft(saved, false);
-        clearMutationErrorState();
-        if (plannedEntries) {
-          slotTracker.sync(saved, plannedEntries.nextEntries, saved);
-        }
       } catch (cause) {
         reportMutationError(cause, session, () => void dispatchSlotEdit(command));
       } finally {
         if (isCurrentSession(session)) {
+          if (seq !== null) {
+            setPendingReorders((current) => removePendingReorder(current, seq));
+          }
           setPendingMutations((count) => Math.max(0, count - 1));
         }
       }
@@ -900,6 +718,7 @@ export function useNodeReferenceActions({
 
   return {
     pendingUploads,
+    pendingReorders,
     reservedUploadKinds,
     changeReferenceRole,
     removeReferenceSlot,
@@ -912,6 +731,8 @@ export function useNodeReferenceActions({
     addLocalPathRef,
     waitForPendingUploads,
     resetUploadTracking,
+    resetPendingReorders,
+    createReorderChainAborter,
   };
 }
 
@@ -952,6 +773,8 @@ export interface SortableReferenceSlotProps {
   roles: string[];
   roleKinds: Record<string, string[]>;
   orderedImageMode: boolean;
+  reducedMotion?: boolean;
+  registerSlotNode?: (id: string, node: HTMLElement | null) => void;
   onRoleChange: (role: string) => void;
   onRemove: () => void;
 }
@@ -967,10 +790,25 @@ export function SortableReferenceSlot({
   roles,
   roleKinds,
   orderedImageMode,
+  reducedMotion = false,
+  registerSlotNode,
   onRoleChange,
   onRemove,
 }: SortableReferenceSlotProps): ReactElement {
-  const sortable = useSortable({ id, disabled: readOnly });
+  const sortable = useSortable({
+    id,
+    disabled: readOnly,
+    transition: reducedMotion ? null : SORTABLE_TRANSITION,
+  });
+  const setSortableNodeRef = sortable.setNodeRef;
+  const setNodeRef = useCallback(
+    (node: HTMLElement | null) => {
+      setSortableNodeRef(node);
+      registerSlotNode?.(id, node);
+    },
+    [id, registerSlotNode, setSortableNodeRef],
+  );
+  const isDragActive = sortable.active !== null;
   const compatibleRoles = roles.filter(
     (role) => role === slot.role || roleKinds[role]?.includes(kind),
   );
@@ -983,7 +821,7 @@ export function SortableReferenceSlot({
     kind === "image" && !dedicatedImageRole ? `图${imageOrdinal}` : roleLabel(slot.role);
   return (
     <article
-      ref={sortable.setNodeRef}
+      ref={setNodeRef}
       className={cn(
         "reference-slot group relative w-[54px] flex-none touch-none outline-none",
         readOnly ? "is-readonly cursor-default" : "cursor-grab active:cursor-grabbing",
@@ -997,7 +835,7 @@ export function SortableReferenceSlot({
       tabIndex={readOnly ? -1 : 0}
       aria-disabled={readOnly || undefined}
       style={{
-        transform: CSS.Transform.toString(sortable.transform),
+        transform: CSS.Translate.toString(sortable.transform),
         transition: sortable.transition,
       }}
     >
@@ -1054,7 +892,9 @@ export function SortableReferenceSlot({
       </div>
       <button
         className={cn(
-          "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-160 ease-optical group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
+          "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-160 ease-optical",
+          !isDragActive &&
+            "group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           readOnly && "hidden",
         )}
         data-media-focus="inset"
@@ -1123,6 +963,16 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   removeReferenceSlot,
   activeSlotValue,
 }: ConfigurationReferencesProps): React.JSX.Element {
+  const reducedMotion = usePrefersReducedMotion();
+  const { registerSlotNode, dropAnimation, handleDragStart, handleDragEnd, handleDragCancel } =
+    useReferenceDragMotion({
+      mediaSlots,
+      readOnly,
+      reducedMotion,
+      dragStart,
+      dragEnd,
+      setActiveSlot,
+    });
   return (
     <div
       className={cn(
@@ -1199,9 +1049,9 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       <DndContext
         sensors={sensors}
         collisionDetection={closestCenter}
-        onDragStart={dragStart}
-        onDragEnd={dragEnd}
-        onDragCancel={() => setActiveSlot(null)}
+        onDragStart={handleDragStart}
+        onDragEnd={handleDragEnd}
+        onDragCancel={handleDragCancel}
       >
         <SortableContext
           items={mediaSlots.map(({ id }) => id)}
@@ -1220,18 +1070,25 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
               roles={roles}
               roleKinds={roleKinds}
               orderedImageMode={orderedImageMode}
+              reducedMotion={reducedMotion}
+              registerSlotNode={registerSlotNode}
               onRoleChange={(role) => changeReferenceRole(id, role)}
               onRemove={() => removeReferenceSlot(id)}
             />
           ))}
         </SortableContext>
         {createPortal(
-          <DragOverlay style={{ zIndex: 95 }} dropAnimation={null}>
+          <DragOverlay
+            style={{ zIndex: 95, pointerEvents: "none" }}
+            transition={reducedMotion ? "none" : overlayTransition}
+            dropAnimation={reducedMotion ? null : dropAnimation}
+          >
             {activeSlotValue ? (
               <MediaFrame
                 radius="md"
                 rim={false}
-                className="reference-slot-drag-overlay z-95 size-[54px] flex-none shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                aria-hidden="true"
+                className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing bg-interactive-subtle shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
                 data-testid="reference-slot-drag-overlay"
               >
                 <MediaAssetVisual
@@ -1240,6 +1097,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
                   name={activeSlotValue.media?.name}
                   mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
                 />
+                <LinkedReferenceBadge kind={activeSlotValue.kind} overlay />
               </MediaFrame>
             ) : null}
           </DragOverlay>,
