@@ -20,32 +20,34 @@ func NewOutcomeStatementBuilder(service *Service) *OutcomeBuilder {
 type outcomeTarget struct {
 	projectID         string
 	kind              string
+	name              string
 	currentAssetID    string
 	nextVersionNumber int
 }
 
 func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID, nodeID, expectedKind string) (outcomeTarget, error) {
 	rows, err := builder.service.store.Query(ctx, `SELECT
-		project_id,type,COALESCE(current_asset_id,''),next_version_number
+		project_id,type,name,COALESCE(current_asset_id,''),next_version_number
 		FROM nodes WHERE id=?`, nodeID)
 	if err != nil {
 		return outcomeTarget{}, err
 	}
-	if len(rows.Values) != 1 || len(rows.Values[0]) != 4 {
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 5 {
 		return outcomeTarget{}, fmt.Errorf("node: not found: %s", nodeID)
 	}
 	storedProjectID, projectOK := rows.Values[0][0].(string)
 	kind, kindOK := rows.Values[0][1].(string)
-	currentAssetID, assetOK := rows.Values[0][2].(string)
-	nextVersion, versionOK := rows.Values[0][3].(int64)
-	if !projectOK || !kindOK || !assetOK || !versionOK {
+	name, nameOK := rows.Values[0][2].(string)
+	currentAssetID, assetOK := rows.Values[0][3].(string)
+	nextVersion, versionOK := rows.Values[0][4].(int64)
+	if !projectOK || !kindOK || !nameOK || !assetOK || !versionOK {
 		return outcomeTarget{}, fmt.Errorf("node: stored outcome target has unexpected types")
 	}
 	if storedProjectID != projectID || kind != expectedKind {
 		return outcomeTarget{}, fmt.Errorf("node: outcome target changed")
 	}
 	return outcomeTarget{
-		projectID: storedProjectID, kind: kind, currentAssetID: currentAssetID,
+		projectID: storedProjectID, kind: kind, name: name, currentAssetID: currentAssetID,
 		nextVersionNumber: int(nextVersion),
 	}, nil
 }
@@ -68,8 +70,9 @@ func (builder *OutcomeBuilder) BuildMediaOutcomeStatements(ctx context.Context, 
 		},
 	}}
 	return generation.MediaOutcomePlan{
-		Statements:    statements,
-		VersionNumber: versionNumber,
+		Statements:      statements,
+		ArchiveBaseName: archiveAssetStem(target.name, target.kind),
+		VersionNumber:   versionNumber,
 		Changes: []platform.Change{
 			{Resource: platform.NodeResource, ID: outcome.NodeID, Kind: "updated"},
 		},

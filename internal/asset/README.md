@@ -28,7 +28,7 @@
 
 受管文件名使用随机 `blob_id` 加扩展名。`ImportImageFile`、`ImportMediaFile` 与 `MediaUploadHandler` 在同一事务内插入 `blobs` 与 `project_assets`；`PrepareBlobFromFile` 仅返回 `blobs` 插入语句，由 `library` 等调用方在同一事务内连同自身持有者记录一并提交。归档或数据库写入失败时删除临时文件和已重命名文件，不发布素材变化。数据库记录成功后才发布 `platform.AssetResource` 的 `created` 变化
 
-`PrepareMedia` 从上传流程提取同一套临时文件、格式探测、尺寸/容器校验、`Sync`、关闭与原子重命名逻辑，返回尚未提交的 `PreparedMedia`、插入语句和受管文件所有权入口。调用方可以将其插入语句与 metadata、节点和任务语句放入同一事务。`PrepareMediaFromFile` 从本地路径打开文件并复用同一入口。`PreparedMedia.Release` 幂等删除本次尚未提交的受管文件；事务提交成功后由 `PreparedMedia.Commit` 转移所有权，使文件继续由受管目录持有且不再由本次释放回收。`OpenBlob` 为生成驱动提供受管文件读取流，不暴露访问 token
+`PrepareMedia` 从上传流程提取同一套临时文件、格式探测、尺寸/容器校验、`Sync`、关闭与原子重命名逻辑，返回尚未提交的 `PreparedMedia`、插入语句和受管文件所有权入口。调用方可以将其插入语句与 metadata、节点和任务语句放入同一事务。`SetAssetName` 在事务提交前替换 `PreparedMedia.Asset.Name` 并同步重写 `project_assets` 插入语句参数。`PrepareMediaFromFile` 从本地路径打开文件并复用同一入口。`PreparedMedia.Release` 幂等删除本次尚未提交的受管文件；事务提交成功后由 `PreparedMedia.Commit` 转移所有权，使文件继续由受管目录持有且不再由本次释放回收。`OpenBlob` 为生成驱动提供受管文件读取流，不暴露访问 token
 
 完整复制后的空文件、图片头或像素解码失败、图片尺寸或格式不支持、声明 MIME 与实际类型不符，以及 `ffprobe`/`ffmpeg` 正常退出且诊断明确指向输入损坏时使用 `ErrInvalidMedia` 分类。信号终止、工具不存在、子进程启动或运行中的权限/IO 失败、上下文取消、探测 JSON 异常、泛化解码诊断、非法或缺失 ffmpeg 进度输出及不明非零退出保留工具故障分类
 

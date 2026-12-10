@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 )
@@ -42,6 +43,20 @@ func (prepared *PreparedMedia) Commit() {
 	prepared.released = true
 	if prepared.releaseProtection != nil {
 		prepared.releaseProtection()
+	}
+}
+
+// SetAssetName 在事务提交前替换未提交素材名称，并同步重写 project_assets 插入语句参数
+func (prepared *PreparedMedia) SetAssetName(name string) {
+	if prepared == nil {
+		return
+	}
+	prepared.Asset.Name = name
+	for index := range prepared.Statements {
+		if strings.HasPrefix(strings.TrimSpace(prepared.Statements[index].SQL), "INSERT INTO project_assets") {
+			prepared.Statements[index] = insertProjectAssetStatement(prepared.Asset, prepared.Blob)
+			return
+		}
 	}
 }
 
@@ -87,14 +102,18 @@ func (service *Service) PrepareMedia(ctx context.Context, projectID, fileName, d
 		releaseProtection: releaseProtection,
 		Statements: []sqlite.Statement{
 			insertBlobStatement(blob),
-			{
-				SQL: `INSERT INTO project_assets(
-					id,project_id,kind,blob_id,text_body,name,created_at
-				) VALUES(?,?,?,?,?,?,?)`,
-				Args: []any{
-					assetID, projectID, blob.Kind, blob.ID, "", record.Name, blob.CreatedAt,
-				},
-			},
+			insertProjectAssetStatement(record, blob),
 		},
 	}, nil
+}
+
+func insertProjectAssetStatement(record Asset, blob Blob) sqlite.Statement {
+	return sqlite.Statement{
+		SQL: `INSERT INTO project_assets(
+			id,project_id,kind,blob_id,text_body,name,created_at
+		) VALUES(?,?,?,?,?,?,?)`,
+		Args: []any{
+			record.ID, record.ProjectID, blob.Kind, blob.ID, "", record.Name, blob.CreatedAt,
+		},
+	}
 }

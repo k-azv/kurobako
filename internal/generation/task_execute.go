@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -305,6 +307,8 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 		if err != nil {
 			return err
 		}
+		prepared.SetAssetName(plan.ArchiveBaseName + "-V" + strconv.Itoa(plan.VersionNumber) +
+			filepath.Ext(prepared.Blob.RelativePath))
 		statements := append([]sqlite.Statement{}, prepared.Statements...)
 		statements = append(statements, metadataStatements...)
 		statements = append(statements, insertGenerationVersionStatement(

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -13,6 +14,28 @@ import (
 )
 
 var generatedMediaName = regexp.MustCompile(`(?i)^media-\d+$`)
+
+var archiveStemReplacer = strings.NewReplacer(
+	"/", "-", `\`, "-", ":", "-", "*", "-", "?", "-", `"`, "-", "<", "-", ">", "-", "|", "-",
+)
+
+// 归档素材名主干须同时满足文件名合法性与可辨认性：非法字符与控制字符替换为 -，
+// 去除首尾空白与点，全部被清洗时回退到节点类型默认前缀
+func archiveAssetStem(name, kind string) string {
+	name = strings.Map(func(value rune) rune {
+		if unicode.IsControl(value) {
+			return '-'
+		}
+		return value
+	}, name)
+	name = strings.TrimFunc(archiveStemReplacer.Replace(name), func(value rune) bool {
+		return unicode.IsSpace(value) || value == '.'
+	})
+	if name == "" {
+		return nodeKindNamePrefix(kind)
+	}
+	return name
+}
 
 func nodeKindNamePrefix(kind string) string {
 	switch kind {
