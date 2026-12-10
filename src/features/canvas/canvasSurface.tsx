@@ -9,10 +9,11 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
-import { memo, useMemo, useRef } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   ReactFlow,
+  SelectionMode,
   type Connection,
   type ConnectionLineComponentProps,
   type Edge,
@@ -32,6 +33,7 @@ import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
 import type { CanvasReadState } from "@/components/shared/workspaceContracts";
+import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import type { TextEditingSession } from "./canvasAssetActions";
 import { connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
@@ -47,6 +49,7 @@ import {
   type SelectionMenuEdge,
 } from "./CanvasContextMenu";
 import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
+import type { CanvasToolMode } from "./canvasToolMode";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
   EditingTextContext,
@@ -100,6 +103,13 @@ function isInteractiveNodeControl(target: EventTarget | null): boolean {
   );
 }
 
+function isBlankCanvasTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element) || !target.closest(".react-flow__pane")) return false;
+  return !target.closest(
+    ".react-flow__node,.react-flow__edge,.react-flow__handle,.react-flow__panel,.react-flow__nodesselection,.react-flow__selection,.react-flow__connectionline",
+  );
+}
+
 function activePromotedZIndices(
   dragSessions: Map<string, DragSession>,
 ): ReadonlyMap<string, number> | undefined {
@@ -122,6 +132,7 @@ interface NodeClickProps {
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   openConfigurationNode: (nodeID: string) => void;
   scheduleAnchor: () => void;
+  toolMode: CanvasToolMode;
 }
 
 export function handleNodeClick(
@@ -129,6 +140,7 @@ export function handleNodeClick(
   event: ReactMouseEvent<Element>,
   node: CanvasFlowNode,
 ): void {
+  if (input.toolMode !== "select") return;
   if (isInteractiveNodeControl(event.target)) return;
   if (input.expandedVersionNodeID) {
     input.setExpandedVersionNodeID(null);
@@ -139,10 +151,14 @@ export function handleNodeClick(
 }
 
 export function handleNodeDoubleClick(
-  input: Pick<NodeClickProps, "setConfigurationNode" | "openTextEditor" | "openViewer">,
+  input: Pick<
+    NodeClickProps,
+    "setConfigurationNode" | "openTextEditor" | "openViewer" | "toolMode"
+  >,
   event: ReactMouseEvent<Element>,
   node: CanvasFlowNode,
 ): void {
+  if (input.toolMode !== "select") return;
   if (
     isInteractiveNodeControl(event.target) ||
     (event.target instanceof Element && event.target.closest(".node-name-trigger"))
@@ -225,15 +241,22 @@ export interface CanvasSurfaceProps
   error: string;
   positionError: string;
   canvasReadState: CanvasReadState;
+  toolMode: CanvasToolMode;
   onOnboardingNodeCreated: (nodeID: string) => void;
   draftOverwriteOverlay: ReactNode;
 }
 
 const PRO_OPTIONS = { hideAttribution: true };
-const PAN_ON_DRAG: number[] = [0, 1];
+const PAN_ON_DRAG_SELECT: number[] = [1];
+const PAN_ON_DRAG_HAND: number[] = [0, 1];
 const MULTI_SELECTION_KEY_CODE = ["Shift", "Control", "Meta"];
+const NO_PAN_CLASS_NAME = "canvas-pan-ignore";
 
-function CanvasFlowSurface(input: CanvasSurfaceProps): ReactElement {
+interface CanvasFlowSurfaceProps extends CanvasSurfaceProps {
+  onPanningChange: (panning: boolean) => void;
+}
+
+function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
   const inputRef = useRef(input);
   inputRef.current = input;
 
@@ -296,6 +319,9 @@ function CanvasFlowSurface(input: CanvasSurfaceProps): ReactElement {
         current.setExpandedVersionNodeID(null);
       },
       onMoveStart: (event: MouseEvent | TouchEvent | null, value: Viewport) => {
+        if (event && event.type !== "wheel") {
+          inputRef.current.onPanningChange(true);
+        }
         // React Flow reports the first pan-on-scroll tick only as a move start.
         if (event?.type === "wheel") {
           inputRef.current.onMove(event, value);
@@ -374,14 +400,26 @@ function CanvasFlowSurface(input: CanvasSurfaceProps): ReactElement {
       onNodeDragStop={handlers.onNodeDragStop}
       nodeDragThreshold={5}
       nodeClickDistance={6}
-      selectionOnDrag
-      panOnDrag={PAN_ON_DRAG}
+      paneClickDistance={6}
+      selectionOnDrag={input.toolMode === "select"}
+      selectionMode={SelectionMode.Partial}
+      selectionKeyCode={null}
+      panActivationKeyCode={null}
+      panOnDrag={input.toolMode === "select" ? PAN_ON_DRAG_SELECT : PAN_ON_DRAG_HAND}
+      noPanClassName={NO_PAN_CLASS_NAME}
+      elementsSelectable={input.toolMode === "select"}
+      nodesDraggable={input.toolMode === "select"}
+      nodesConnectable={input.toolMode === "select"}
+      nodesFocusable={input.toolMode === "select"}
+      edgesFocusable={input.toolMode === "select"}
+      connectOnClick={input.toolMode === "select"}
       multiSelectionKeyCode={MULTI_SELECTION_KEY_CODE}
       deleteKeyCode={null}
       minZoom={0.15}
       maxZoom={2.5}
       panOnScroll
-      zoomOnScroll
+      zoomOnScroll={false}
+      zoomOnPinch
       zoomOnDoubleClick={false}
       proOptions={PRO_OPTIONS}
       className="flow-canvas"
@@ -439,7 +477,32 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     canvasReadState,
     onOnboardingNodeCreated,
     draftOverwriteOverlay,
+    toolMode,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
   } = context;
+
+  const [panning, setPanning] = useState(false);
+
+  useEffect(() => {
+    const clearPanning = () => setPanning(false);
+    window.addEventListener("pointerup", clearPanning, true);
+    window.addEventListener("pointercancel", clearPanning, true);
+    window.addEventListener("mouseup", clearPanning, true);
+    window.addEventListener("blur", clearPanning);
+    return () => {
+      window.removeEventListener("pointerup", clearPanning, true);
+      window.removeEventListener("pointercancel", clearPanning, true);
+      window.removeEventListener("mouseup", clearPanning, true);
+      window.removeEventListener("blur", clearPanning);
+    };
+  }, []);
+
+  const closeBlankCanvasLayers = () => {
+    setMenu(null);
+    setConfigurationNode(null);
+    setExpandedVersionNodeID(null);
+  };
 
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
 
@@ -454,6 +517,23 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   ref={canvas}
                   className="ticket-canvas"
                   tabIndex={0}
+                  data-canvas-tool={toolMode}
+                  data-canvas-panning={panning && toolMode === "hand" ? "true" : undefined}
+                  onPointerDownCapture={(event) => {
+                    if (event.button !== 0 || !isBlankCanvasTarget(event.target)) return;
+                    closeBlankCanvasLayers();
+                  }}
+                  onClickCapture={(event) => {
+                    if (
+                      toolMode !== "hand" ||
+                      event.button !== 0 ||
+                      !isBlankCanvasTarget(event.target)
+                    ) {
+                      return;
+                    }
+                    event.stopPropagation();
+                    closeBlankCanvasLayers();
+                  }}
                   onKeyDown={openContextMenuFromKeyboard}
                   onPaste={paste}
                   onDragOver={(event) => {
@@ -464,7 +544,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   }}
                   onDrop={drop}
                 >
-                  <CanvasFlowSurface {...context} />
+                  <CanvasFlowSurface {...context} onPanningChange={setPanning} />
 
                   {canvasReadState === "ready" && nodes.length === 0 ? (
                     <EmptyCanvasGuide
@@ -532,10 +612,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     />
                   ) : null}
 
-                  {!hasOpenViewer ? (
-                    <MediaExportFeedback state={exportState} placement="canvas" />
-                  ) : null}
-
                   {overlays}
 
                   <AnimatePresence>
@@ -558,71 +634,81 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                   {draftOverwriteOverlay}
 
-                  {notice && !error && !positionError && !detachedPromptError ? (
-                    <Surface
-                      variant="hud"
-                      radius="pill"
-                      className="pointer-events-none absolute bottom-[72px] left-1/2 z-[80] max-w-[min(560px,calc(100%-48px))] -translate-x-1/2 border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
-                      role="status"
-                      data-testid="canvas-notice"
-                    >
-                      {notice}
-                    </Surface>
-                  ) : null}
+                  <div
+                    className="pointer-events-none absolute inset-x-0 z-[80] flex flex-col items-center gap-2 px-6"
+                    style={{ bottom: canvasFeedbackBottom }}
+                    data-testid="canvas-bottom-feedback"
+                  >
+                    {notice && !error && !positionError && !detachedPromptError ? (
+                      <Surface
+                        variant="hud"
+                        radius="pill"
+                        className="pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
+                        role="status"
+                        data-testid="canvas-notice"
+                      >
+                        {notice}
+                      </Surface>
+                    ) : null}
 
-                  {error || positionError || detachedPromptError ? (
-                    <Surface
-                      variant="hud"
-                      radius="sm"
-                      rim="none"
-                      className="canvas-error absolute bottom-[72px] left-1/2 z-[80] max-w-[min(640px,calc(100%-48px))] -translate-x-1/2 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
-                      role="alert"
-                      data-testid="canvas-error"
-                    >
-                      {error ? <span>{error}</span> : null}
-                      {positionError ? (
-                        <>
-                          <span>节点位置保存失败：{positionError}</span>
-                          <span className="ml-2 inline-flex items-center gap-1.5">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                              data-testid="retry-position-save"
-                              onClick={() => void retryFailedPositions().catch(() => {})}
-                            >
-                              重试保存位置
-                            </Button>
-                          </span>
-                        </>
-                      ) : null}
-                      {detachedPromptError ? (
-                        <>
-                          <span>提示词尚未保存：{detachedPromptError}</span>
-                          <span className="ml-2 inline-flex items-center gap-1.5">
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                              data-testid="retry-detached-prompt-save"
-                              onClick={() => void retryDetachedPromptSaves().catch(() => {})}
-                            >
-                              重试保存提示词
-                            </Button>
-                            <Button
-                              variant="secondary"
-                              size="sm"
-                              className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
-                              data-testid="discard-detached-prompt-save"
-                              onClick={discardDetachedPromptSaves}
-                            >
-                              放弃未保存提示词
-                            </Button>
-                          </span>
-                        </>
-                      ) : null}
-                    </Surface>
-                  ) : null}
+                    {error || positionError || detachedPromptError ? (
+                      <Surface
+                        variant="hud"
+                        radius="sm"
+                        rim="none"
+                        className="canvas-error pointer-events-auto max-w-[min(640px,100%)] border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
+                        role="alert"
+                        data-testid="canvas-error"
+                      >
+                        {error ? <span>{error}</span> : null}
+                        {positionError ? (
+                          <>
+                            <span>节点位置保存失败：{positionError}</span>
+                            <span className="ml-2 inline-flex items-center gap-1.5">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                                data-testid="retry-position-save"
+                                onClick={() => void retryFailedPositions().catch(() => {})}
+                              >
+                                重试保存位置
+                              </Button>
+                            </span>
+                          </>
+                        ) : null}
+                        {detachedPromptError ? (
+                          <>
+                            <span>提示词尚未保存：{detachedPromptError}</span>
+                            <span className="ml-2 inline-flex items-center gap-1.5">
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                                data-testid="retry-detached-prompt-save"
+                                onClick={() => void retryDetachedPromptSaves().catch(() => {})}
+                              >
+                                重试保存提示词
+                              </Button>
+                              <Button
+                                variant="secondary"
+                                size="sm"
+                                className="h-6 border border-border-strong bg-interactive-rest px-2 text-xs font-normal text-ink-primary shadow-none ring-0 hover:bg-interactive-active"
+                                data-testid="discard-detached-prompt-save"
+                                onClick={discardDetachedPromptSaves}
+                              >
+                                放弃未保存提示词
+                              </Button>
+                            </span>
+                          </>
+                        ) : null}
+                      </Surface>
+                    ) : null}
+
+                    {!hasOpenViewer ? (
+                      <MediaExportFeedback state={exportState} placement="canvas" />
+                    ) : null}
+                  </div>
                 </div>
               </NodeResizeContext>
             </PlaybackSuspensionContext>

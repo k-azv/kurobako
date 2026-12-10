@@ -303,7 +303,7 @@ def wait_viewport_stable(automation: Automation, label: str, *, timeout: float =
 def pan_canvas(automation: Automation, dx: int, dy: int) -> None:
     automation.eval(
         f"const p=document.querySelector('.react-flow__pane'),r=p.getBoundingClientRect(),x=r.left+r.width*0.52,y=r.top+r.height*0.5;"
-        "const b={bubbles:true,cancelable:true,view:window,button:0,buttons:1};"
+        "const b={bubbles:true,cancelable:true,view:window,button:1,buttons:4};"
         "p.dispatchEvent(new MouseEvent('mousedown',{...b,clientX:x,clientY:y}));"
         f"window.dispatchEvent(new MouseEvent('mousemove',{{...b,clientX:x+{dx},clientY:y+{dy}}}));"
         f"window.dispatchEvent(new MouseEvent('mouseup',{{...b,clientX:x+{dx},clientY:y+{dy},buttons:0}}));return true;"

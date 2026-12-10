@@ -137,6 +137,7 @@ test("floating name trigger allows single-click configuration open but blocks do
     openViewer: (id: string) => events.push(`viewer:${id}`),
     setConfigurationNode,
     openConfigurationNode: (id: string) => events.push(`config:${id}`),
+    toolMode: "select" as const,
   };
   const node = { id: "node-a", type: "text" } as never;
 

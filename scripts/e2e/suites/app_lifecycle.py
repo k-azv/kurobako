@@ -465,10 +465,10 @@ def _verify_zoom_controls(automation: Automation) -> None:
     wait_for(automation, "return Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom)>1.1;", "zoom in")
     wait_for_saved(automation)
     placement = automation.eval(
-        "const r=document.querySelector('[data-testid=\"canvas-zoom-controls\"]').getBoundingClientRect();"
-        "return {left:r.left,bottom:r.bottom,height:innerHeight};"
+        "const r=document.querySelector('[data-testid=\"canvas-view-controls\"]').getBoundingClientRect();"
+        "return {left:r.left,right:r.right,bottom:r.bottom,height:innerHeight,width:innerWidth};"
     )
-    assert placement["left"] < 220 and placement["bottom"] > placement["height"] - 120, placement
+    assert abs((placement["left"] + placement["right"]) / 2 - placement["width"] / 2) < 2 and placement["bottom"] > placement["height"] - 120, placement
     fit_before = read_viewport(automation)
     click(automation, '[data-testid="zoom-fit"]')
     time.sleep(0.35)

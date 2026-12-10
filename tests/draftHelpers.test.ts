@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import {
+  configurationLayout,
   footerBaseWidth,
   footerDockWidth,
   footerMaxWidth,
   partitionFooterParameters,
   partitionFooterParametersForViewport,
+  type SelectedNodeAnchor,
 } from "@/features/configuration/draftFormHelpers";
+import { canvasBottomHudInset, canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import type { ModelCapabilities, Parameter } from "@/mygo";
 import { makeInputMode } from "./helpers/factories";
 
@@ -100,5 +103,63 @@ describe("draftFormHelpers footer partitioning", () => {
   ] as const)("computes viewport-independent dock widths (%i)", (viewport, margin, dock, max) => {
     expect(footerDockWidth(viewport, margin)).toBe(dock);
     if (max !== undefined) expect(footerMaxWidth(viewport, margin)).toBe(max);
+  });
+});
+
+describe("configurationLayout bottom HUD reservation", () => {
+  const viewport = { width: 1280, height: 860 };
+
+  const anchor = (overrides: Partial<SelectedNodeAnchor> = {}): SelectedNodeAnchor => ({
+    nodeID: "node-1",
+    type: "video",
+    x: 100,
+    y: 100,
+    width: 224,
+    height: 126,
+    right: 324,
+    bottom: 226,
+    centerX: 212,
+    centerY: 163,
+    ...overrides,
+  });
+
+  function withViewport(run: () => void): void {
+    const previousWidth = window.innerWidth;
+    const previousHeight = window.innerHeight;
+    Object.assign(window, { innerWidth: viewport.width, innerHeight: viewport.height });
+    try {
+      run();
+    } finally {
+      Object.assign(window, { innerWidth: previousWidth, innerHeight: previousHeight });
+    }
+  }
+
+  test("keeps the feedback stack above the floating control bar", () => {
+    expect(canvasBottomHudInset).toBeGreaterThan(canvasFeedbackBottom);
+  });
+
+  test("below placement stops above the bottom HUD", () => {
+    withViewport(() => {
+      const layout = configurationLayout(anchor({ centerX: 640 }));
+      expect(layout.placement).toBe("below");
+      expect(layout.top! + layout.maxHeight).toBe(viewport.height - canvasBottomHudInset);
+    });
+  });
+
+  test("viewport placement reserves the bottom HUD", () => {
+    withViewport(() => {
+      const layout = configurationLayout(anchor({ y: 10, bottom: 800, centerY: 405 }));
+      expect(layout.placement).toBe("viewport");
+      expect(layout.top! + layout.maxHeight).toBe(viewport.height - canvasBottomHudInset);
+    });
+  });
+
+  test("above placement never descends into the bottom HUD", () => {
+    withViewport(() => {
+      const layout = configurationLayout(anchor({ y: 800, bottom: 820, centerY: 813 }));
+      expect(layout.placement).toBe("above");
+      expect(layout.bottom!).toBeGreaterThanOrEqual(canvasBottomHudInset);
+      expect(layout.bottom! + layout.maxHeight).toBe(viewport.height - 16);
+    });
   });
 });

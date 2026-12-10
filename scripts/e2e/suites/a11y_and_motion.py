@@ -509,7 +509,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     # 验证真实 WebKitGTK 渲染下通过 [data-theme] 覆写语义变量时关键组件的计算样式实时跟随切换
     dom.wait_for_saved(automation)
     theme_probe = automation.eval(
-        "const root=document.documentElement,status=document.querySelector('[data-testid=save-status]'),ctrl=document.querySelector('[data-testid=canvas-zoom-controls]');"
+        "const root=document.documentElement,status=document.querySelector('[data-testid=save-status]'),ctrl=document.querySelector('[data-testid=canvas-view-controls]');"
         "const mutedProbe=document.createElement('span');mutedProbe.className='text-ink-muted';mutedProbe.textContent='probe';"
         "document.body.appendChild(mutedProbe);"
         "const st=document.createElement('style');"

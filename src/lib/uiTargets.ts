@@ -1,7 +1,9 @@
 const textEntryControls = "input,textarea,select,[contenteditable='true']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
+const toolShortcutBlockedSelector = `${textEntrySelector},audio,video,[role='slider'],.media-scrubber`;
+const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem']`;
 
-const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-zoom-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
+const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;
 
 const escapeLayerSelectors = [
   ".ui-dialog",
@@ -25,6 +27,14 @@ const blockingOverlaySelector = [
 
 export function isTextEntryTarget(target: EventTarget | null): boolean {
   return target instanceof Element && Boolean(target.closest(textEntrySelector));
+}
+
+export function blocksCanvasToolShortcut(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(toolShortcutBlockedSelector));
+}
+
+export function blocksCanvasSpaceShortcut(target: EventTarget | null): boolean {
+  return target instanceof Element && Boolean(target.closest(spaceShortcutBlockedSelector));
 }
 
 export function isPlaybackSuspendedFocusTarget(target: unknown): boolean {

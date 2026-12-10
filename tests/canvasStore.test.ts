@@ -7,6 +7,7 @@ import {
   queryKeys,
 } from "@/api/queries";
 import { createCanvasStore, createPositionSaver, createTextSaver } from "@/features/canvas/canvasStore";
+import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
 
@@ -63,6 +64,27 @@ describe("canvasStore", () => {
     expect(store.getState().project?.id).toBe("project-b");
     expect(store.getState().lastRevision).toBe(1);
     expect(store.getState().nodes.map((node) => node.id)).toEqual(["node-b1"]);
+  });
+
+  test("maintains one exclusive tool mode and resets to select", () => {
+    const store = createCanvasStore();
+    expect(store.getState().toolMode).toBe("select");
+    expect(store.getState().spacePanActive).toBe(false);
+
+    store.getState().setSpacePanActive(true);
+    expect(effectiveCanvasToolMode(store.getState())).toBe("hand");
+    store.getState().setToolMode("hand");
+    expect(store.getState().toolMode).toBe("hand");
+    expect(store.getState().spacePanActive).toBe(false);
+    expect(effectiveCanvasToolMode(store.getState())).toBe("hand");
+
+    store.getState().setToolMode("select");
+    expect(effectiveCanvasToolMode(store.getState())).toBe("select");
+
+    store.getState().setSpacePanActive(true);
+    store.getState().reset();
+    expect(store.getState().toolMode).toBe("select");
+    expect(store.getState().spacePanActive).toBe(false);
   });
 
   test("结构共享保持未变化节点、连线与数组引用稳定", () => {

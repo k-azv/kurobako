@@ -24,7 +24,7 @@ export function MediaExportFeedback({
         "flex min-w-0 items-start gap-2 rounded-sm border border-border-subtle bg-glass-panel text-[11px] leading-[1.45] text-ink-primary select-text",
         placement === "viewer"
           ? "mx-3.5 mt-2 flex-none px-2.5 py-2"
-          : "pointer-events-none absolute bottom-[72px] left-1/2 z-[81] w-max max-w-[min(620px,calc(100%-48px))] -translate-x-1/2 px-3 py-[9px] shadow-hud-pill",
+          : "w-max max-w-[min(620px,100%)] px-3 py-[9px] shadow-hud-pill",
         saved && "border-status-done/25",
         failed && "border-status-failed-border bg-sunken text-status-failed",
       )}

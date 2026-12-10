@@ -9,6 +9,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from e2e.db import database_path_for_pid, temporary_task_lock
+from e2e.canvas_pointer import marquee_around, verify_canvas_tool_modes
 from e2e.dom import (
     add_node,
     add_node_at,
@@ -181,25 +182,6 @@ def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: fl
         "d=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();"
         "return Math.abs((d.left+d.width/2)-(n.left+n.width/2))<1.5&&(Math.abs((d.top-n.bottom)-12)<1.5||Math.abs((n.top-d.bottom)-12)<1.5);",
         "configuration anchored after drag",
-    )
-
-
-def _select_box(automation: Automation, selected_ids: list[str]) -> None:
-    bounds = automation.eval(
-        f"const rects={json.dumps(selected_ids)}.map(id=>document.querySelector('[data-id=\"'+id+'\"]').getBoundingClientRect());"
-        "return {left:Math.min(...rects.map(r=>r.left))-18,top:Math.min(...rects.map(r=>r.top))-18,"
-        "right:Math.max(...rects.map(r=>r.right))+18,bottom:Math.max(...rects.map(r=>r.bottom))+18};"
-    )
-    automation.eval(
-        "const p=document.querySelector('.react-flow__pane');p.setPointerCapture=()=>{};p.releasePointerCapture=()=>{};"
-        "const b={bubbles:true,cancelable:true,view:window,button:0,pointerId:1,pointerType:'mouse',isPrimary:true};"
-        f"p.dispatchEvent(new PointerEvent('pointerdown',{{...b,buttons:1,clientX:{bounds['left']},clientY:{bounds['top']}}}));"
-        f"p.dispatchEvent(new PointerEvent('pointermove',{{...b,buttons:1,clientX:{(bounds['left'] + bounds['right']) / 2},clientY:{(bounds['top'] + bounds['bottom']) / 2}}}));"
-        "await new Promise(r=>requestAnimationFrame(r));"
-        f"p.dispatchEvent(new PointerEvent('pointermove',{{...b,buttons:1,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));"
-        "await new Promise(r=>requestAnimationFrame(r));"
-        f"p.dispatchEvent(new PointerEvent('pointerup',{{...b,buttons:0,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));"
-        f"p.dispatchEvent(new MouseEvent('click',{{...b,clientX:{bounds['right']},clientY:{bounds['bottom']}}}));return true;"
     )
 
 
@@ -758,7 +740,7 @@ def _verify_trusted_port_drags(
 
 
 def _verify_menus_and_selection(
-    automation: Automation, project: str, pid: int, source: str, middle: str, img_a: str, img_b: str
+    automation: Automation, env: dict[str, str], project: str, pid: int, source: str, middle: str, img_a: str, img_b: str
 ) -> None:
     mygo_call(automation, "Nodes.UpdateTextNodeBody", source, "复制选区正文0123456789abcdefghij")
     wait_for(
@@ -886,7 +868,7 @@ def _verify_menus_and_selection(
     with temporary_task_lock(database_path_for_pid(pid), project_id=project, node_id=source, node_kind="text"):
         refresh_tasks()
         wait_node_lock(automation, source, locked=True)
-        _select_box(automation, [source, middle])
+        marquee_around(automation, env, [source, middle])
         wait_for(automation, "return document.querySelectorAll('.react-flow__node.selected').length===2&&!!document.querySelector('.react-flow__nodesselection-rect');", "box selection")
         ev = automation.eval(
             "const r=document.querySelector('.react-flow__nodesselection-rect'),b=r.getBoundingClientRect(),"
@@ -1136,8 +1118,9 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     time.sleep(0.25)
     _verify_connections(automation, first_text, image_node, video_node)
     _verify_trusted_port_drags(automation, env, first_text, image_node, video_node)
-    _verify_menus_and_selection(automation, project, pid, first_text, image_node, img_a, img_b)
+    _verify_menus_and_selection(automation, env, project, pid, first_text, image_node, img_a, img_b)
     _verify_trusted_pointer_menus(automation, env, first_text)
+    verify_canvas_tool_modes(automation, env, ctx, project, img_a, img_b, first_text, temp_path)
 
     deselect_canvas(automation)
     click(automation, "[data-testid=zoom-fit]")
