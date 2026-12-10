@@ -489,10 +489,7 @@ def _verify_node_naming(automation: Automation, temp_path: Path) -> tuple[str, s
     wait_name(img_a, "雨夜街道", False)
 
     open_config(automation, img_b)
-    click(automation, f"[data-testid=node-name-label-dock-{img_b}]")
-    wait_for(automation, f"return document.activeElement===document.querySelector('[data-testid=node-name-input-dock-{img_b}]');", "dock name focus")
-    set_name("dock", img_b, "厨房镜头")
-    wait_name(img_b, "厨房镜头", False)
+    assert automation.eval("return !document.querySelector('[data-testid=node-configuration-dock] .node-name-control');"), "dock must not render node name"
     close_config(automation)
 
     node_context(automation, img_b, "node-context-rename")
@@ -500,7 +497,7 @@ def _verify_node_naming(automation: Automation, temp_path: Path) -> tuple[str, s
     set_name("floating", img_b, "不应保存", key="Escape")
     wait_selector(automation, f"[data-testid=node-name-input-floating-{img_b}]", "rename cancel", absent=True)
     wait_for(automation, f"return document.activeElement===document.querySelector('[data-testid=node-name-label-floating-{img_b}]');", "rename cancel focus")
-    wait_name(img_b, "厨房镜头", False)
+    wait_name(img_b, name_b, True)
 
     node_context(automation, img_b, "node-context-rename")
     set_name("floating", img_b, "第二镜头")

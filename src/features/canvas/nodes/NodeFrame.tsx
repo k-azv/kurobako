@@ -131,7 +131,7 @@ export function NodeFrame({
       aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="relative w-[224px]">
-        <NodeNameControl nodeID={nodeID} name={name} surface="floating" />
+        <NodeNameControl nodeID={nodeID} name={name} />
         <Handle
           type="target"
           position={Position.Left}

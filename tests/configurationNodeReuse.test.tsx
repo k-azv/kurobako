@@ -202,19 +202,29 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(view.state.doc.textContent).toBe("初始未保存文本");
   });
 
-  test("ConfigurationModeRow updates displayed node name when nodeName prop changes under React.memo", async () => {
-    const rowFor = (nodeName: string) => (
+  test("ConfigurationModeRow renders mode tabs without displaying node name control", async () => {
+    const view = await render(
       <ConfigurationModeRow
-        nodeID="node-rename"
-        nodeName={nodeName}
-        model={undefined}
+        model={{
+          id: "m1",
+          label: "模型",
+          provider_id: "p1",
+          provider_name: "服务商",
+          preset_id: "",
+          protocol: "",
+          node_kind: "image",
+          supports_cancel: false,
+          modes: [makeInputMode({ id: "text-to-image", label: "文生图" })],
+          parameters: [],
+          constraints: [],
+        }}
         inputMode="text-to-image"
         hasDraft
         readOnly={false}
         readiness={{
-          state: "incomplete",
-          disabled: true,
-          reason: "节点草稿尚未加载",
+          state: "ready",
+          disabled: false,
+          reason: "",
           modelUnavailable: false,
           modelReason: "",
           parameterStates: {},
@@ -222,13 +232,12 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           warnings: [],
         }}
         changeInputMode={() => {}}
-        quotaEntries={[]}
-      />
+        quotaEntries={[{ kind: "image", used: 0, maximum: 16 }]}
+      />,
     );
-    const view = await render(rowFor("旧名称"));
-    expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("旧名称");
-    await view.rerender(rowFor("新名称"));
-    expect(view.byTestID("node-name-label-dock-node-rename").textContent).toBe("新名称");
+    expect(view.container.querySelector(".node-name-control")).toBeNull();
+    expect(view.byTestID("configuration-mode-tabs").textContent).toContain("文生图");
+    expect(view.byTestID("quota-chip-image").textContent).toContain("0/16");
   });
 
   test("passes latest expected_revision when replacing references via slot edit or asset picker", async () => {
@@ -369,8 +378,8 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       references: [nodeReferenceSlot("src-a", "asset-a", "reference")],
     });
     const sourceNodes: Record<string, ReturnType<typeof makeNode>> = {
-      "src-a": makeNode({ id: "src-a", type: "text", text_body: "原始文本A" }),
-      "src-b": makeNode({ id: "src-b", type: "text", text_body: "最新文本B" }),
+      "src-a": makeNode({ id: "src-a", type: "text", name: "原始文本A", text_body: "正文A" }),
+      "src-b": makeNode({ id: "src-b", type: "text", name: "最新文本B", text_body: "正文B" }),
     };
 
     const globals = globalThis as Record<string, unknown>;
@@ -463,13 +472,15 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
     await waitFor(() => view.container.textContent.includes("最新文本B"), "src-b displayed");
     await act(async () =>
-      slowSourceGate.resolve(makeNode({ id: "src-a", type: "text", text_body: "迟到文本A" })),
+      slowSourceGate.resolve(
+        makeNode({ id: "src-a", type: "text", name: "迟到文本A", text_body: "迟到正文A" }),
+      ),
     );
     await flushMicrotasks();
     expect(view.container.textContent).toContain("最新文本B");
     expect(view.container.textContent).not.toContain("迟到文本A");
 
-    // 恢复指向 src-a，删除再恢复 src-a：restored 事件必须解除 deletedSources 屏蔽并重新加载文本
+    // 恢复指向 src-a，验证重命名事件实时刷新胶囊名称，再验证删除与恢复解除 deletedSources 屏蔽
     draft = makeDraft({
       revision: 7,
       prompt: "最新修订提示词",
@@ -478,10 +489,25 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
     await waitFor(() => view.container.textContent.includes("原始文本A"), "src-a restored to draft");
 
-    await act(async () => listener?.({ resource: "node", kind: "deleted", id: "src-a" }));
-    await waitFor(() => !view.container.textContent.includes("原始文本A"), "deleted source masked");
+    sourceNodes["src-a"] = makeNode({
+      id: "src-a",
+      type: "text",
+      name: "重命名文本A",
+      text_body: "",
+    });
+    await act(async () => listener?.({ resource: "node", kind: "renamed", id: "src-a" }));
+    await waitFor(() => view.container.textContent.includes("重命名文本A"), "renamed source reflected");
+    expect(view.container.textContent).not.toContain("文本节点");
 
-    sourceNodes["src-a"] = makeNode({ id: "src-a", type: "text", text_body: "恢复后文本A" });
+    await act(async () => listener?.({ resource: "node", kind: "deleted", id: "src-a" }));
+    await waitFor(() => !view.container.textContent.includes("重命名文本A"), "deleted source masked");
+
+    sourceNodes["src-a"] = makeNode({
+      id: "src-a",
+      type: "text",
+      name: "恢复后文本A",
+      text_body: "",
+    });
     await act(async () => listener?.({ resource: "node", kind: "restored", id: "src-a" }));
     await waitFor(() => view.container.textContent.includes("恢复后文本A"), "restored source reloaded");
   });

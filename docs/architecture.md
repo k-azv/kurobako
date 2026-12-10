@@ -392,7 +392,7 @@ Canvas 将当前项目任务视图同步到每个画布节点的 `taskLocked` �
 | `LibraryCards` | 资源库目录卡片、素材条目卡片、已保存提示词卡片与本项目素材卡片（`ProjectAssetCard`），共用指针/键盘菜单与焦点恢复 |
 | `NodeFrame` | 224px 节点主卡、左右居中 Handle、单节点 ResizeObserver、不改变几何尺寸的任务状态覆盖层与主卡上方 `6px` 常驻节点名称 |
 | `MultiSelectionFrame` | 受控 `selected` 集合驱动的多选外框与成员关系命中层：`selectedCount >= 2` 时渲染，拖动外框整体移动成员，轻点缝隙清空并在 `select` 模式下为成员端口与内部控件让路 |
-| `NodeNameControl` | 画布外置名称与生成面板模式行的共用内联重命名控件，及配套 `useCanvasNodeNaming`（画布节点名称编辑状态、独立写调用、同步重读与焦点归还） |
+| `NodeNameControl` | 画布节点外置名称的内联重命名控件，及配套 `useCanvasNodeNaming`（画布节点名称编辑状态、独立写调用、同步重读与焦点归还） |
 | `TextNode` | 限高 Markdown 预览与按需正文读取 |
 | `ImageNode`、`VideoNode`、`AudioNode` | 内容宽高比、原位播放、播放态视频进度条、音频纯白动态指示器与底部进度条、资源生命周期 |
 | `VersionSelector`、`versionSelectorViews` | 图片/视频右下角条形版本历史列表、音频主卡下方抽屉、版本条目右键菜单、指针单击延迟与双击查看器预览、版本切换与删除确认、独立试听与原位「应用配置到草稿」入口 |

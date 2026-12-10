@@ -177,19 +177,51 @@ describe("configuration reference origins & entry", () => {
     expect(view.container.querySelector(linkSelector)).toBeNull();
   });
 
-  test("shows the same link origin inside an upstream text capsule", async () => {
-    const slots = createDraftReferenceSlotTracker().resolve([nodeReferenceSlot("text-node", "")]);
+  test("shows referenced text node actual name with fallback chain inside text capsule", async () => {
+    const slots = createDraftReferenceSlotTracker().resolve([
+      nodeReferenceSlot("text-named-empty", ""),
+      nodeReferenceSlot("text-named-body", ""),
+      nodeReferenceSlot("text-live-name", ""),
+      nodeReferenceSlot("text-blank-name", ""),
+      nodeReferenceSlot("text-missing", ""),
+    ]);
     const view = await render(
       <ConfigurationTextReferences
         slots={slots}
-        sources={{}}
+        sources={{
+          "text-named-empty": makeNode({
+            id: "text-named-empty",
+            type: "text",
+            name: "文本 1",
+            text_body: "",
+          }),
+          "text-named-body": makeNode({
+            id: "text-named-body",
+            type: "text",
+            name: "开场旁白",
+            text_body: "雨夜街头的独白内容",
+          }),
+          "text-blank-name": makeNode({
+            id: "text-blank-name",
+            type: "text",
+            name: "   ",
+            text_body: "无名节点正文兜底",
+          }),
+        }}
+        nameFor={(id) => (id === "text-live-name" ? "文本 2" : undefined)}
         readOnly={false}
         onRemove={() => {}}
       />,
     );
-    expect(view.container.textContent).toStartWith("T");
-    expect(view.container.querySelector(linkSelector)).not.toBeNull();
-    expect(view.container.querySelector('button[aria-label="断开文本引用"]')).not.toBeNull();
+    const pills = [...view.container.querySelectorAll<HTMLElement>(".configuration-text-pill")];
+    expect(pills).toHaveLength(5);
+    expect(pills.map((pill) => pill.querySelector<HTMLElement>("span.truncate")?.textContent)).toEqual(
+      ["文本 1", "开场旁白", "文本 2", "无名节点正文兜底", "文本节点"],
+    );
+    expect(pills[0]?.querySelector<HTMLElement>("span.truncate")?.title).toBe("文本 1");
+    expect(pills[0]?.textContent).toStartWith("T");
+    expect(pills[0]?.querySelector(linkSelector)).not.toBeNull();
+    expect(pills[0]?.querySelector('button[aria-label="断开文本引用"]')).not.toBeNull();
   });
 
   test("opens the picker at full quota and stays disabled in read-only mode", async () => {

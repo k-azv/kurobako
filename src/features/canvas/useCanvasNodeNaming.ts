@@ -5,7 +5,6 @@ import type {
   NodeNameContextValue,
   NodeNameEditorState,
   NodeNameEditorStoreState,
-  NodeNameSurface,
 } from "@/components/shared/NodeNameControl";
 import { focusConnectedElement } from "@/lib/focus";
 
@@ -48,8 +47,8 @@ export function useCanvasNodeNaming(options: {
   );
 
   const beginRename = useCallback(
-    (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => {
-      setActiveEditor({ nodeID, surface, returnFocus });
+    (nodeID: string, returnFocus: HTMLElement | null) => {
+      setActiveEditor({ nodeID, returnFocus });
     },
     [setActiveEditor],
   );
@@ -101,7 +100,7 @@ export function useCanvasNodeNaming(options: {
           `.react-flow__node[data-id="${nodeID}"] .node-main-card`,
         ) ??
         null;
-      beginRename(nodeID, "floating", trigger);
+      beginRename(nodeID, trigger);
     },
     [beginRename, canvas],
   );

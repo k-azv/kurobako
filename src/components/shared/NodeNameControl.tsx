@@ -4,11 +4,8 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { cn } from "@/lib/utils";
 
-export type NodeNameSurface = "floating" | "dock";
-
 export interface NodeNameEditorState {
   nodeID: string;
-  surface: NodeNameSurface;
   returnFocus: HTMLElement | null;
 }
 
@@ -19,7 +16,7 @@ export interface NodeNameEditorStoreState {
 export interface NodeNameContextValue {
   editorStore: StoreApi<NodeNameEditorStoreState>;
   nameFor: (nodeID: string) => string | undefined;
-  beginRename: (nodeID: string, surface: NodeNameSurface, returnFocus: HTMLElement | null) => void;
+  beginRename: (nodeID: string, returnFocus: HTMLElement | null) => void;
   closeRename: (restoreFocus: boolean) => void;
   saveRename: (nodeID: string, name: string, restoreFocus: boolean) => Promise<boolean>;
 }
@@ -37,79 +34,52 @@ export const NodeNameContext = createContext<NodeNameContextValue>({
 export interface NodeNameControlProps {
   nodeID: string;
   name: string;
-  surface: NodeNameSurface;
 }
 
-export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps): ReactElement {
+export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactElement {
   const context = useContext(NodeNameContext);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const isEditing = useStore(
-    context.editorStore,
-    (state) => state.editor?.nodeID === nodeID && state.editor.surface === surface,
-  );
+  const isEditing = useStore(context.editorStore, (state) => state.editor?.nodeID === nodeID);
 
   const begin = () => {
-    context.beginRename(nodeID, surface, triggerRef.current);
+    context.beginRename(nodeID, triggerRef.current);
   };
 
   return (
     <span
       className={cn(
-        "node-name-control min-w-0",
-        surface === "dock"
-          ? "static max-w-[148px] flex-[0_1_auto]"
-          : "absolute bottom-[calc(100%+6px)] left-[2px] z-[7] max-w-[calc(100%-4px)]",
+        "node-name-control absolute bottom-[calc(100%+6px)] left-[2px] z-[7] min-w-0 max-w-[calc(100%-4px)]",
         isEditing && "is-editing",
       )}
-      data-surface={surface}
+      data-surface="floating"
     >
       <button
         ref={triggerRef}
         type="button"
         className={cn(
-          "node-name-trigger nodrag w-full min-w-0 truncate rounded-xs border-0 bg-transparent text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
+          "node-name-trigger nodrag w-full min-w-0 cursor-default truncate rounded-xs border-0 bg-transparent px-1 py-px text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary opacity-[0.72] transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
           isEditing ? "hidden" : "block",
-          surface === "dock"
-            ? "min-h-6 cursor-text px-[5px] py-0.5 opacity-[0.82] hover:text-ink-primary hover:opacity-100"
-            : "cursor-default px-1 py-px opacity-[0.72]",
         )}
         hidden={isEditing}
-        data-testid={`node-name-label-${surface}-${nodeID}`}
+        data-testid={`node-name-label-floating-${nodeID}`}
         data-node-name={nodeID}
         title={name}
         aria-label={`重命名节点 ${name}`}
-        onDoubleClick={
-          surface === "floating"
-            ? (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                begin();
-              }
-            : undefined
-        }
-        onClick={
-          surface === "dock"
-            ? (event) => {
-                event.preventDefault();
-                event.stopPropagation();
-                begin();
-              }
-            : undefined
-        }
-        onKeyDown={
-          surface === "floating"
-            ? (event) => {
-                if (event.key !== "Enter" && event.key !== "F2") return;
-                event.preventDefault();
-                event.stopPropagation();
-                begin();
-              }
-            : undefined
-        }
+        onDoubleClick={(event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          begin();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" && event.key !== "F2") return;
+          event.preventDefault();
+          event.stopPropagation();
+          begin();
+        }}
       >
         {name}
       </button>
-      {isEditing ? <NodeNameEditor nodeID={nodeID} initialValue={name} surface={surface} /> : null}
+      {isEditing ? <NodeNameEditor nodeID={nodeID} initialValue={name} /> : null}
     </span>
   );
 }
@@ -117,10 +87,9 @@ export function NodeNameControl({ nodeID, name, surface }: NodeNameControlProps)
 interface NodeNameEditorProps {
   nodeID: string;
   initialValue: string;
-  surface: NodeNameSurface;
 }
 
-function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps): ReactElement {
+function NodeNameEditor({ nodeID, initialValue }: NodeNameEditorProps): ReactElement {
   const context = useContext(NodeNameContext);
   const [value, setValue] = useState(initialValue);
   const [submitting, setSubmitting] = useState(false);
@@ -159,13 +128,8 @@ function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps):
     <input
       ref={inputRef}
       type="text"
-      className={cn(
-        "node-name-editor nodrag nowheel max-w-full rounded-xs border border-border-strong bg-panel text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40",
-        surface === "dock"
-          ? "min-h-6 w-[148px] px-1.5 py-0.5"
-          : "min-h-[22px] w-[180px] px-1.5 py-px",
-      )}
-      data-testid={`node-name-input-${surface}-${nodeID}`}
+      className="node-name-editor nodrag nowheel min-h-[22px] w-[180px] max-w-full rounded-xs border border-border-strong bg-panel px-1.5 py-px text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40"
+      data-testid={`node-name-input-floating-${nodeID}`}
       aria-label={`重命名节点 ${initialValue}`}
       value={value}
       disabled={submitting}

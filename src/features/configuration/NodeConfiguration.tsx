@@ -1153,8 +1153,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             />
 
             <ConfigurationModeRow
-              nodeID={nodeID}
-              nodeName={targetNodeName}
               model={model}
               inputMode={serverDraft?.input_mode}
               hasDraft={Boolean(serverDraft)}
@@ -1194,6 +1192,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               <ConfigurationTextReferences
                 slots={textSlots}
                 sources={sources}
+                nameFor={nodeNames.nameFor}
                 readOnly={readOnly}
                 onRemove={removeTextReference}
               />

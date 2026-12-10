@@ -18,7 +18,6 @@ import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/T
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import { api, type ModelCapabilities, type Node, type TaskSummary } from "@/api/client";
-import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import {
   useProviderManager,
   type ProviderManagerHandle,
@@ -145,6 +144,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
 export interface ConfigurationTextReferencesProps {
   slots: KeyedReferenceSlot[];
   sources: Record<string, Node>;
+  nameFor?: (sourceNodeID: string) => string | undefined;
   readOnly: boolean;
   onRemove: (sourceNodeID: string) => void;
 }
@@ -152,45 +152,58 @@ export interface ConfigurationTextReferencesProps {
 export const ConfigurationTextReferences = memo(function ConfigurationTextReferences({
   slots,
   sources,
+  nameFor,
   readOnly,
   onRemove,
 }: ConfigurationTextReferencesProps): ReactElement | null {
   if (slots.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-[5px]">
-      {slots.map(({ slot, id }) => (
-        <Chip
-          key={id}
-          variant="status"
-          size="xs"
-          className="configuration-text-pill h-auto max-w-full gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0"
-        >
-          <b
-            className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
-            aria-hidden="true"
+      {slots.map(({ slot, id }) => {
+        const label = resolveTextReferenceLabel(
+          sources[slot.source_node_id],
+          nameFor?.(slot.source_node_id),
+        );
+        return (
+          <Chip
+            key={id}
+            variant="status"
+            size="xs"
+            className="configuration-text-pill h-auto max-w-full gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0"
           >
-            T
-          </b>
-          <LinkedReferenceBadge kind={slot.kind} />
-          <span className="truncate">
-            {summarizeTextSource(sources[slot.source_node_id]?.text_body)}
-          </span>
-          <button
-            className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
-            type="button"
-            aria-label="断开文本引用"
-            title="断开文本引用"
-            disabled={readOnly}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={() => onRemove(slot.source_node_id)}
-          >
-            <XIcon size={11} />
-          </button>
-        </Chip>
-      ))}
+            <b
+              className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
+              aria-hidden="true"
+            >
+              T
+            </b>
+            <LinkedReferenceBadge kind={slot.kind} />
+            <span className="truncate" title={label}>
+              {label}
+            </span>
+            <button
+              className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+              type="button"
+              aria-label="断开文本引用"
+              title="断开文本引用"
+              disabled={readOnly}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => onRemove(slot.source_node_id)}
+            >
+              <XIcon size={11} />
+            </button>
+          </Chip>
+        );
+      })}
     </div>
   );
 });
+
+function resolveTextReferenceLabel(source?: Node, fallbackName?: string): string {
+  const name = source?.name?.trim() || fallbackName?.trim() || "";
+  if (name) return name;
+  return summarizeTextSource(source?.text_body);
+}
 
 function summarizeTextSource(value?: string): string {
   const text = (value ?? "").replace(/\s+/g, " ").trim();
@@ -308,8 +321,6 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
 });
 
 export interface ConfigurationModeRowProps {
-  nodeID: string;
-  nodeName: string;
   model: ModelCapabilities | undefined;
   inputMode: string | undefined;
   hasDraft: boolean;
@@ -320,8 +331,6 @@ export interface ConfigurationModeRowProps {
 }
 
 export const ConfigurationModeRow = memo(function ConfigurationModeRow({
-  nodeID,
-  nodeName,
   model,
   inputMode,
   hasDraft,
@@ -335,7 +344,6 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
       className="flex min-w-0 items-center justify-between gap-2.5"
       data-generate-state={readiness.state}
     >
-      <NodeNameControl nodeID={nodeID} name={nodeName} surface="dock" />
       <div
         className="configuration-mode-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         role="group"
