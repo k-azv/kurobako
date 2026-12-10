@@ -31,7 +31,10 @@ import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { isRemovedAttachmentError } from "@/lib/errorMessages";
 import { inputModeLabel } from "@/lib/presetCatalog";
-import { archivedPromptTokensDisplayText } from "@/lib/promptTokens";
+import {
+  archivedPromptTokensDisplayText,
+  archivedPromptTokensHaveContent,
+} from "@/lib/promptTokens";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryTreeSidebar";
 import { parseParamEntries, type SaveLibraryScope } from "./libraryTypes";
 
@@ -382,9 +385,13 @@ function SavePromptDialogContent({
                       {inputModeLabel(metadata.input_mode)}
                     </Chip>
                   </div>
-                  <p className="m-0 line-clamp-3 text-xs leading-[1.55] break-words text-ink-primary">
-                    {archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs).trim() ||
-                      "空提示词"}
+                  <p
+                    className="m-0 line-clamp-3 text-xs leading-[1.55] break-words text-ink-primary"
+                    data-testid="save-prompt-preview-text"
+                  >
+                    {archivedPromptTokensHaveContent(metadata.prompt)
+                      ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs)
+                      : "空提示词"}
                   </p>
                   {paramEntries.length ? (
                     <div className="flex flex-wrap gap-[5px]">
@@ -444,9 +451,9 @@ function SavePromptDialogContent({
 
 function suggestPromptName(metadata: AssetMetadata | null): string {
   if (!metadata) return "";
-  const promptPrefix = archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs)
-    .trim()
-    .slice(0, 28);
+  const promptPrefix = archivedPromptTokensHaveContent(metadata.prompt)
+    ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs).trim().slice(0, 28)
+    : "";
   if (promptPrefix) return promptPrefix;
   if (metadata.model_id) return `${metadata.model_id} 提示词`;
   return "未命名提示词";

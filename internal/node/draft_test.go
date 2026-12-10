@@ -57,7 +57,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			return node.SavedPromptRecipe{
 				ID: "ordered-prompt", Scope: "global", NodeKind: "video",
 				ProviderID: reloaded.ProviderID, ModelID: reloaded.ModelID, InputMode: "first-last-frame",
-				Prompt: "已保存首尾帧", ParamsJSON: string(paramsJSON),
+				Prompt: asset.ArchivedPromptTokensFromText("已保存首尾帧"), ParamsJSON: string(paramsJSON),
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "first_frame", Kind: "image", Name: "首帧", BlobID: blobAsset.BlobID}},
 			}, nil
 		}))
@@ -140,7 +140,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			return node.SavedPromptRecipe{
 				ID: "admission-prompt", Scope: "global", NodeKind: "video",
 				ProviderID: saved.ProviderID, ModelID: saved.ModelID, InputMode: "first-last-frame",
-				Prompt: "已保存首帧", ParamsJSON: "{}",
+				Prompt: asset.ArchivedPromptTokensFromText("已保存首帧"), ParamsJSON: "{}",
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "first_frame", Kind: "image", Name: "首帧", BlobID: blobAsset.BlobID}},
 			}, nil
 		}))

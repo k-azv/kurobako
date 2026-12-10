@@ -250,12 +250,17 @@ describe("draft overwrite detection & previews", () => {
       provider_id: currentModel.provider_id,
       model_id: currentModel.id,
       input_mode: "reference",
-      prompt: "已保存提示词",
+      prompt: [
+        { type: "text", text: "合成 " },
+        { type: "ref", slot_index: 0, fallback_label: "旧名" },
+        { type: "text", text: " 与 " },
+        { type: "ref", slot_index: -1, fallback_label: "未勾选背景" },
+      ],
       params_json: JSON.stringify({ duration: "10" }),
       attachments: [
-        att("a1", 0, "first_frame", "image", "复用连线", "blob-wire"),
-        att("a2", 1, "last_frame", "image", "新增尾帧", "blob-wire"),
-        att("a3", 2, "reference", "video", "新增视频", "blob-video"),
+        att("a1", 0, "first_frame", "image", "复用连线.png", "blob-wire"),
+        att("a2", 1, "last_frame", "image", "新增尾帧.png", "blob-wire"),
+        att("a3", 2, "reference", "video", "新增视频.mp4", "blob-video"),
       ],
       created_at: 0,
       updated_at: 0,
@@ -278,15 +283,24 @@ describe("draft overwrite detection & previews", () => {
     });
     expect(preview).toMatchObject({
       promptBefore: "当前提示词",
-      promptAfter: "已保存提示词",
+      promptAfter: "合成 @复用连线 与 @未勾选背景",
       preservedWireCount: 1,
       skipped: [],
     });
     expect(preview?.replaced.map((item) => item.name)).toEqual(["旧独立图"]);
     expect(preview?.added.map((item) => [item.name, item.role])).toEqual([
-      ["新增尾帧", "last_frame"],
-      ["新增视频", "reference"],
+      ["新增尾帧.png", "last_frame"],
+      ["新增视频.mp4", "reference"],
     ]);
+    const plainPreview = computeSavedPromptDraftPreview({
+      draft,
+      defaults: allDefaults,
+      currentModel,
+      incomingModel: currentModel,
+      prompt: { ...prompt, prompt: archivedPromptTokensFromText("已保存提示词"), attachments: [] },
+      assets,
+    });
+    expect(plainPreview?.promptAfter).toBe("已保存提示词");
   });
 });
 

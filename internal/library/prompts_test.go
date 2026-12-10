@@ -188,9 +188,13 @@ func TestAuthorizedSavedPromptReads(t *testing.T) {
 		if projID != "" {
 			storedProj = projID
 		}
+		encodedPrompt, err := asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText(text))
+		if err != nil {
+			t.Fatal(err)
+		}
 		stmts := []sqlite.Statement{{
 			SQL:  `INSERT INTO saved_prompts(id,scope,project_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES(?,?,?,?,'image','provider','model','reference',?,'{"seed":"1"}',1,1)`,
-			Args: []any{id, scope, storedProj, id, text},
+			Args: []any{id, scope, storedProj, id, encodedPrompt},
 		}}
 		for i, s := range slots {
 			stmts = append(stmts, sqlite.Statement{
@@ -242,5 +246,94 @@ func TestAuthorizedSavedPromptReads(t *testing.T) {
 	}
 	if _, err := f.service.GetAuthorizedSavedPrompt(f.ctx, "bad-p", "project"); err == nil || err.Error() != "asset: stored blob has unexpected column types" {
 		t.Fatalf("malformed prompt = %v", err)
+	}
+}
+
+func TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers(t *testing.T) {
+	t.Parallel()
+	f := openLibraryFixture(t)
+	output := f.projectImage(t, "project", "output.png")
+	img0 := f.projectImage(t, "project", "bg-unselected.png")
+	img1 := f.projectImage(t, "project", "hero-face.png")
+	txt2, err := f.assets.CreateText(f.ctx, "project", "旁白正文")
+	if err != nil {
+		t.Fatal(err)
+	}
+	img3 := f.projectImage(t, "project", "costume.png")
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{
+		{SQL: "INSERT INTO blobs(id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at) VALUES('video-blob-4','video','video/mp4','motion.mp4',1,16,16,1000,24,1),('audio-blob-5','audio','audio/mpeg','bgm.mp3',1,0,0,1000,0,1)"},
+		{SQL: "INSERT INTO project_assets(id,project_id,kind,name,blob_id,created_at) VALUES('video-asset-4','project','video','motion.mp4','video-blob-4',1),('audio-asset-5','project','audio','bgm.mp3','audio-blob-5',1)"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.attachNodeContents(map[string]string{"n-out": output.ID})
+
+	if err := f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
+		AssetID: output.ID, ProjectID: "project", ProviderID: "provider",
+		ModelID: "model", InputMode: "omni-reference",
+		Prompt: []asset.ArchivedPromptToken{
+			asset.NewArchivedTextToken("镜头 "),
+			asset.NewArchivedRefToken(1, "主角正脸"),
+			asset.NewArchivedTextToken(" 背景 "),
+			asset.NewArchivedRefToken(0, "背景图"),
+			asset.NewArchivedTextToken(" 台词 "),
+			asset.NewArchivedRefToken(2, "旁白脚本"),
+			asset.NewArchivedTextToken(" 服装 "),
+			asset.NewArchivedRefToken(3, ""),
+			asset.NewArchivedRefToken(4, "动作参考"),
+			asset.NewArchivedRefToken(5, "配乐参考"),
+			asset.NewArchivedRefToken(-1, "早已失效"),
+		},
+		ParamsJSON: `{"duration":"5"}`,
+		Inputs: []asset.AssetMetadataInput{
+			{SlotIndex: 0, Role: "reference", Kind: "image", Name: "bg-unselected.png", InputAssetID: img0.ID, InputBlobID: img0.BlobID},
+			{SlotIndex: 1, Role: "reference", Kind: "image", Name: "hero-face.png", InputAssetID: img1.ID, InputBlobID: img1.BlobID},
+			{SlotIndex: 2, Role: "reference", Kind: "text", Name: "script.txt", InputAssetID: txt2.ID},
+			{SlotIndex: 3, Role: "reference", Kind: "image", Name: "costume.png", InputAssetID: img3.ID, InputBlobID: img3.BlobID},
+			{SlotIndex: 4, Role: "reference", Kind: "video", Name: "motion.mp4", InputAssetID: "video-asset-4", InputBlobID: "video-blob-4"},
+			{SlotIndex: 5, Role: "reference", Kind: "audio", Name: "bgm.mp3", InputAssetID: "audio-asset-5", InputBlobID: "audio-blob-5"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, err := f.service.SavePromptFromAsset(f.ctx, library.SavePromptFromAssetInput{
+		Scope: library.ScopeProject, ProjectID: "project", SourceNodeID: "n-out",
+		SourceAssetID: output.ID, Name: "重映射提示词", SelectedSlotIndices: []int{1, 3},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantTokens := []asset.ArchivedPromptToken{
+		asset.NewArchivedTextToken("镜头 "),
+		asset.NewArchivedRefToken(0, "主角正脸"),
+		asset.NewArchivedTextToken(" 背景 "),
+		asset.NewArchivedRefToken(-1, "背景图"),
+		asset.NewArchivedTextToken(" 台词 "),
+		asset.NewArchivedRefToken(-1, "旁白脚本"),
+		asset.NewArchivedTextToken(" 服装 "),
+		asset.NewArchivedRefToken(1, "costume"),
+		asset.NewArchivedRefToken(-1, "动作参考"),
+		asset.NewArchivedRefToken(-1, "配乐参考"),
+		asset.NewArchivedRefToken(-1, "早已失效"),
+	}
+	if !asset.ArchivedPromptTokensEqual(saved.Prompt, wantTokens) {
+		t.Fatalf("saved.Prompt = %#v, want %#v", saved.Prompt, wantTokens)
+	}
+	if len(saved.Attachments) != 2 ||
+		saved.Attachments[0].SlotIndex != 0 || saved.Attachments[0].BlobID != img1.BlobID ||
+		saved.Attachments[1].SlotIndex != 1 || saved.Attachments[1].BlobID != img3.BlobID {
+		t.Fatalf("saved.Attachments = %#v", saved.Attachments)
+	}
+	reloaded, err := f.service.GetSavedPrompt(f.ctx, saved.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !asset.ArchivedPromptTokensEqual(reloaded.Prompt, wantTokens) {
+		t.Fatalf("reloaded.Prompt = %#v, want %#v", reloaded.Prompt, wantTokens)
+	}
+	snap, err := f.service.ListLibrary(f.ctx, library.ScopeProject, "project")
+	if err != nil || len(snap.Prompts) != 1 || !asset.ArchivedPromptTokensEqual(snap.Prompts[0].Prompt, wantTokens) {
+		t.Fatalf("ListLibrary prompt = %#v, err=%v", snap.Prompts, err)
 	}
 }

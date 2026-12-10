@@ -1,4 +1,4 @@
-import type { ArchivedPromptToken, AssetMetadataInput, PromptToken } from "@/api/client";
+import type { ArchivedPromptToken, PromptToken } from "@/api/client";
 
 export const EMPTY_PROMPT_TOKENS: PromptToken[] = [];
 
@@ -58,6 +58,12 @@ function stripFileExtension(name: string): string {
   return trimmed.slice(0, dot).trim() || trimmed;
 }
 
+export interface ArchivedPromptSlotLike {
+  readonly slot_index: number;
+  readonly name: string;
+  readonly removed?: boolean;
+}
+
 export interface ResolvedArchivedPromptRef {
   readonly label: string;
   readonly valid: boolean;
@@ -66,7 +72,7 @@ export interface ResolvedArchivedPromptRef {
 
 export function resolveArchivedPromptRef(
   token: ArchivedPromptToken,
-  inputsBySlotIndex: ReadonlyMap<number, AssetMetadataInput>,
+  inputsBySlotIndex: ReadonlyMap<number, ArchivedPromptSlotLike>,
 ): ResolvedArchivedPromptRef {
   const rawIndex = token.slot_index;
   const hasSlotIndex = typeof rawIndex === "number" && rawIndex >= 0;
@@ -84,9 +90,9 @@ export function resolveArchivedPromptRef(
 
 export function archivedPromptTokensDisplayText(
   tokens: readonly ArchivedPromptToken[],
-  inputs?: readonly AssetMetadataInput[],
+  inputs?: readonly ArchivedPromptSlotLike[],
 ): string {
-  const bySlot = new Map<number, AssetMetadataInput>();
+  const bySlot = new Map<number, ArchivedPromptSlotLike>();
   if (inputs) {
     for (const input of inputs) {
       bySlot.set(input.slot_index, input);

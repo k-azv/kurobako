@@ -397,7 +397,7 @@ func TestPrepareNodeFromSavedPromptStatementsDeduplicatesAttachments(t *testing.
 		return node.SavedPromptRecipe{
 			ID: "prompt", Scope: "global", NodeKind: "image",
 			ProviderID: "provider", ModelID: "model", InputMode: "reference",
-			Prompt: "复用提示词", ParamsJSON: `{"seed":"7"}`,
+			Prompt: asset.ArchivedPromptTokensFromText("复用提示词"), ParamsJSON: `{"seed":"7"}`,
 			Attachments: []node.SavedPromptAttachmentRecipe{
 				{SlotIndex: 0, Role: "first_frame", Kind: "image", Name: "首帧", BlobID: source.BlobID},
 				{SlotIndex: 1, Role: "last_frame", Kind: "image", Name: "尾帧", BlobID: source.BlobID},
@@ -481,7 +481,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 		source := importTestImage(t, f.assets, "source-project", "参数.png", 4, 3)
 		f.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
-				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: "非法参数", ParamsJSON: `{"seed":`,
+				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: asset.ArchivedPromptTokensFromText("非法参数"), ParamsJSON: `{"seed":`,
 				Attachments: []node.SavedPromptAttachmentRecipe{
 					{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID},
 				},
@@ -525,7 +525,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 			return node.SavedPromptRecipe{
 				ID: "prompt", Scope: "global", NodeKind: "image",
 				ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
-				Prompt: "保留的提示词", ParamsJSON: `{"resolution":"1K"}`,
+				Prompt: asset.ArchivedPromptTokensFromText("保留的提示词"), ParamsJSON: `{"resolution":"1K"}`,
 			}, nil
 		}))
 		created, _, _, err := f.nodes.PrepareNodeFromSavedPromptStatements(f.ctx, "project", "prompt")

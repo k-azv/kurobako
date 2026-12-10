@@ -8,6 +8,7 @@ import type {
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { Canvas } from "@/features/canvas/Canvas";
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
+import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { ApplyVersionConfigResult, SavedPrompt, UndoResult } from "@/mygo";
 import { createWorkspaceBackend } from "./helpers/coordinators";
@@ -36,7 +37,7 @@ const savedPrompt: SavedPrompt = {
   provider_id: "provider",
   model_id: "model",
   input_mode: "reference",
-  prompt: "新提示词",
+  prompt: archivedPromptTokensFromText("新提示词"),
   params_json: "{}",
   attachments: [],
   created_at: 0,

@@ -29,7 +29,7 @@ func promptFromRow(row []any) (SavedPrompt, error) {
 	providerID, providerOK := row[6].(string)
 	modelID, modelOK := row[7].(string)
 	inputMode, inputOK := row[8].(string)
-	prompt, promptOK := row[9].(string)
+	rawPrompt, promptOK := row[9].(string)
 	paramsJSON, paramsOK := row[10].(string)
 	createdAt, createdOK := row[11].(int64)
 	updatedAt, updatedOK := row[12].(int64)
@@ -38,10 +38,14 @@ func promptFromRow(row []any) (SavedPrompt, error) {
 		!createdOK || !updatedOK {
 		return SavedPrompt{}, fmt.Errorf("library: stored saved prompt has unexpected column types")
 	}
+	promptTokens, err := asset.DecodeArchivedPromptTokens(rawPrompt)
+	if err != nil {
+		return SavedPrompt{}, fmt.Errorf("library: stored saved prompt tokens are invalid: %w", err)
+	}
 	return SavedPrompt{
 		ID: id, Scope: scope, ProjectID: projectID, FolderID: folderID,
 		Name: name, NodeKind: nodeKind, ProviderID: providerID, ModelID: modelID,
-		InputMode: inputMode, Prompt: prompt, ParamsJSON: paramsJSON,
+		InputMode: inputMode, Prompt: promptTokens, ParamsJSON: paramsJSON,
 		Attachments: []SavedPromptAttachment{},
 		CreatedAt:   createdAt, UpdatedAt: updatedAt,
 	}, nil
@@ -203,12 +207,22 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 			selected = append(selected, metadataInput)
 		}
 
+		savedSlotByArchivedIndex := make(map[int]int, len(selected))
+		for index, metadataInput := range selected {
+			savedSlotByArchivedIndex[metadataInput.SlotIndex] = index
+		}
+		savedTokens := rewriteSavedPromptTokens(metadata.Prompt, metadataInputs, savedSlotByArchivedIndex)
+		encodedPrompt, err := asset.EncodeArchivedPromptTokens(savedTokens)
+		if err != nil {
+			return err
+		}
+
 		now := time.Now().UnixMilli()
 		prompt = SavedPrompt{
 			ID: rand.Text(), Scope: input.Scope, ProjectID: input.ProjectID,
 			FolderID: input.FolderID, Name: name, NodeKind: nodeKind,
 			ProviderID: metadata.ProviderID, ModelID: metadata.ModelID,
-			InputMode: metadata.InputMode, Prompt: asset.ArchivedPromptTokensPlainText(metadata.Prompt),
+			InputMode: metadata.InputMode, Prompt: savedTokens,
 			ParamsJSON: paramsJSON, Attachments: make([]SavedPromptAttachment, 0, len(selected)),
 			CreatedAt: now, UpdatedAt: now,
 		}
@@ -220,7 +234,7 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 			Args: []any{
 				prompt.ID, prompt.Scope, nullIfEmpty(prompt.ProjectID), nullIfEmpty(prompt.FolderID),
 				prompt.Name, prompt.NodeKind, prompt.ProviderID, prompt.ModelID,
-				prompt.InputMode, prompt.Prompt, prompt.ParamsJSON, now, now,
+				prompt.InputMode, encodedPrompt, prompt.ParamsJSON, now, now,
 			},
 		}}
 		for index, metadataInput := range selected {
@@ -382,4 +396,48 @@ func (service *Service) DeleteSavedPrompt(ctx context.Context, id string) error 
 	}
 	service.publish(id, "deleted")
 	return service.assets.ReclaimUnreferencedBlobs(ctx, blobIDs)
+}
+
+func rewriteSavedPromptTokens(
+	tokens []asset.ArchivedPromptToken,
+	metadataInputs map[int]asset.AssetMetadataInput,
+	savedSlotByArchivedIndex map[int]int,
+) []asset.ArchivedPromptToken {
+	rewritten := make([]asset.ArchivedPromptToken, 0, len(tokens))
+	for _, token := range tokens {
+		switch token.Type {
+		case asset.ArchivedPromptTokenTypeText:
+			rewritten = append(rewritten, asset.NewArchivedTextToken(token.Text))
+		case asset.ArchivedPromptTokenTypeRef:
+			fallback := strings.TrimSpace(token.FallbackLabel)
+			if fallback == "" && token.SlotIndex != nil && *token.SlotIndex >= 0 {
+				if metadataInput, ok := metadataInputs[*token.SlotIndex]; ok {
+					fallback = stripSavedAttachmentExtension(metadataInput.Name)
+				}
+			}
+			if token.SlotIndex != nil && *token.SlotIndex >= 0 {
+				if savedSlotIndex, ok := savedSlotByArchivedIndex[*token.SlotIndex]; ok {
+					rewritten = append(rewritten, asset.NewArchivedRefToken(savedSlotIndex, fallback))
+					continue
+				}
+			}
+			rewritten = append(rewritten, asset.NewArchivedRefToken(-1, fallback))
+		}
+	}
+	return rewritten
+}
+
+func stripSavedAttachmentExtension(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ""
+	}
+	dot := strings.LastIndex(trimmed, ".")
+	if dot <= 0 {
+		return trimmed
+	}
+	if stem := strings.TrimSpace(trimmed[:dot]); stem != "" {
+		return stem
+	}
+	return trimmed
 }

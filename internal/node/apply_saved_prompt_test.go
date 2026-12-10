@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
@@ -20,7 +22,7 @@ func TestApplySavedPromptSharesBlobAndHydrates(t *testing.T) {
 		return node.SavedPromptRecipe{
 			ID: "prompt", Scope: "global", NodeKind: "image",
 			ProviderID: "provider", ModelID: "model", InputMode: "reference",
-			Prompt: "复用提示词", ParamsJSON: `{"seed":"7","style":"clean"}`,
+			Prompt: asset.ArchivedPromptTokensFromText("复用提示词"), ParamsJSON: `{"seed":"7","style":"clean"}`,
 			Attachments: []node.SavedPromptAttachmentRecipe{
 				{SlotIndex: 0, Role: "first_frame", Kind: "image", Name: "槽位一", BlobID: source.BlobID},
 				{SlotIndex: 1, Role: "last_frame", Kind: "image", Name: "槽位二", BlobID: source.BlobID},
@@ -84,7 +86,7 @@ func TestApplySavedPromptPreservesWiresAndDeduplicates(t *testing.T) {
 	withOld, _ := nodes.AddDraftLibraryReference(ctx, target.ID, saved.Revision, "old-independent-item", "last_frame")
 	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 		return node.SavedPromptRecipe{
-			ID: "prompt", Scope: "global", NodeKind: "video", Prompt: "带动画参考", ParamsJSON: `{"duration":"5"}`,
+			ID: "prompt", Scope: "global", NodeKind: "video", Prompt: asset.ArchivedPromptTokensFromText("带动画参考"), ParamsJSON: `{"duration":"5"}`,
 			Attachments: []node.SavedPromptAttachmentRecipe{
 				{SlotIndex: 0, Role: "first_frame", Kind: "image", Name: "首帧", BlobID: source.BlobID},
 				{SlotIndex: 1, Role: "last_frame", Kind: "image", Name: "尾帧", BlobID: source.BlobID},
@@ -122,7 +124,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		_, _ = nodes.AddDraftLibraryReference(ctx, target.ID, 0, "existing-item", "reference")
 		nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
-				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: "过期", ParamsJSON: `{}`,
+				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: asset.ArchivedPromptTokensFromText("过期"), ParamsJSON: `{}`,
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "不应创建", BlobID: rejected.BlobID}},
 			}, nil
 		}))
@@ -144,7 +146,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		source := importTestImage(t, assets, "source-project", "invalid-params.png", 4, 3)
 		nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
-				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: "非法参数", ParamsJSON: `{"seed":`,
+				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: asset.ArchivedPromptTokensFromText("非法参数"), ParamsJSON: `{"seed":`,
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID}},
 			}, nil
 		}))
@@ -173,7 +175,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 			return node.SavedPromptRecipe{
 				ID: "prompt", Scope: "global", NodeKind: "image",
 				ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
-				Prompt: "保留的提示词", ParamsJSON: `{"resolution":"1K"}`,
+				Prompt: asset.ArchivedPromptTokensFromText("保留的提示词"), ParamsJSON: `{"resolution":"1K"}`,
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID}},
 			}, nil
 		}))
@@ -186,4 +188,164 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 			t.Fatalf("deleted provider applied = %#v, err=%v", applied, err)
 		}
 	})
+}
+
+func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	catalog := newTestGeneration(t)
+	models, err := catalog.ListModels(ctx, "video")
+	if err != nil || len(models) == 0 {
+		t.Fatalf("ListModels = %#v, %v", models, err)
+	}
+	model := models[0]
+	inputMode := "omni-reference"
+	_, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
+
+	shared := importTestImage(t, assets, "source-project", "hero.png", 6, 4)
+	target, _ := nodes.CreateNode(ctx, "target-project", "video")
+	wireNodeA, _ := nodes.CreateNode(ctx, "target-project", "image")
+	wireNodeB, _ := nodes.CreateNode(ctx, "target-project", "image")
+	attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
+		"shared-item": {ID: "shared-item", Scope: "global", Kind: "image", Name: "主角", BlobID: shared.BlobID},
+	}, errors.New("scope mismatch"))
+	_, _ = nodes.FillEmptyNodeFromLibraryItem(ctx, wireNodeA.ID, "shared-item")
+	_, _ = nodes.FillEmptyNodeFromLibraryItem(ctx, wireNodeB.ID, "shared-item")
+	if err := nodes.AddNodeReference(ctx, wireNodeA.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := nodes.AddNodeReference(ctx, wireNodeB.ID, target.ID); err != nil {
+		t.Fatal(err)
+	}
+	beforeDraft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil || len(beforeDraft.References) != 2 {
+		t.Fatalf("beforeDraft = %#v, %v", beforeDraft, err)
+	}
+	wireAID := beforeDraft.References[0].ID
+	wireBID := beforeDraft.References[1].ID
+
+	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
+		return node.SavedPromptRecipe{
+			ID: "prompt-remap", Scope: "global", NodeKind: "video",
+			ProviderID: model.ProviderID, ModelID: model.ID, InputMode: inputMode,
+			Prompt: []asset.ArchivedPromptToken{
+				asset.NewArchivedTextToken("合成 "),
+				asset.NewArchivedRefToken(0, "图A"),
+				asset.NewArchivedRefToken(1, "图B"),
+				asset.NewArchivedRefToken(2, "图C"),
+				asset.NewArchivedRefToken(-1, "未勾选背景"),
+			},
+			ParamsJSON: `{}`,
+			Attachments: []node.SavedPromptAttachmentRecipe{
+				{SlotIndex: 0, Role: "reference", Kind: "image", Name: "hero-a.png", BlobID: shared.BlobID},
+				{SlotIndex: 1, Role: "reference", Kind: "image", Name: "hero-b.png", BlobID: shared.BlobID},
+				{SlotIndex: 2, Role: "reference", Kind: "image", Name: "hero-c.png", BlobID: shared.BlobID},
+			},
+		}, nil
+	}))
+
+	applied, transition, err := nodes.ApplySavedPromptWithTransition(ctx, target.ID, beforeDraft.Revision, "prompt-remap")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(applied.References) != 3 {
+		t.Fatalf("expected 3 references (2 reused wires + 1 new independent), got %#v", applied.References)
+	}
+	newIndepID := applied.References[2].ID
+	if applied.References[0].ID != wireAID || applied.References[1].ID != wireBID ||
+		applied.References[2].Kind != "independent_asset" || newIndepID == "" ||
+		newIndepID == wireAID || newIndepID == wireBID {
+		t.Fatalf("unexpected slot IDs = %#v", applied.References)
+	}
+	if len(applied.Prompt) != 5 {
+		t.Fatalf("unexpected prompt tokens = %#v", applied.Prompt)
+	}
+	if applied.Prompt[1].Type != generation.PromptTokenTypeRef || applied.Prompt[1].SlotID != wireAID || applied.Prompt[1].FallbackLabel != "图A" {
+		t.Fatalf("ref 0 = %#v, want slot %s", applied.Prompt[1], wireAID)
+	}
+	if applied.Prompt[2].Type != generation.PromptTokenTypeRef || applied.Prompt[2].SlotID != wireBID || applied.Prompt[2].FallbackLabel != "图B" {
+		t.Fatalf("ref 1 = %#v, want slot %s", applied.Prompt[2], wireBID)
+	}
+	if applied.Prompt[3].Type != generation.PromptTokenTypeRef || applied.Prompt[3].SlotID != newIndepID || applied.Prompt[3].FallbackLabel != "图C" {
+		t.Fatalf("ref 2 = %#v, want slot %s", applied.Prompt[3], newIndepID)
+	}
+	detached := applied.Prompt[4]
+	if detached.Type != generation.PromptTokenTypeRef || detached.SlotID == "" || detached.FallbackLabel != "未勾选背景" {
+		t.Fatalf("detached ref = %#v", detached)
+	}
+	for _, ref := range applied.References {
+		if ref.ID == detached.SlotID {
+			t.Fatalf("detached ref slot_id %s collided with live reference", detached.SlotID)
+		}
+	}
+	validation, err := nodes.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{})
+	if err != nil || validation.Valid || !hasValidationCode(validation, "prompt_ref_invalid") {
+		t.Fatalf("expected prompt_ref_invalid validation error, got %#v, err=%v", validation, err)
+	}
+	if len(transition.After.Prompt) != 5 {
+		t.Fatalf("transition.After.Prompt = %#v", transition.After.Prompt)
+	}
+}
+
+func TestCreateNodeFromSavedPromptRemapsSlotsAndDetachedRefBlocksSubmit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	catalog := newTestGeneration(t)
+	models, err := catalog.ListModels(ctx, "image")
+	if err != nil || len(models) == 0 {
+		t.Fatalf("ListModels = %#v, %v", models, err)
+	}
+	model := models[0]
+	store, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
+	shared := importTestImage(t, assets, "source-project", "ref.png", 6, 4)
+
+	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
+		return node.SavedPromptRecipe{
+			ID: "prompt-create", Scope: "global", NodeKind: "image",
+			ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
+			Prompt: []asset.ArchivedPromptToken{
+				asset.NewArchivedRefToken(0, "参考一"),
+				asset.NewArchivedTextToken(" + "),
+				asset.NewArchivedRefToken(1, "参考二"),
+				asset.NewArchivedRefToken(-1, "已移除视频"),
+			},
+			ParamsJSON: `{}`,
+			Attachments: []node.SavedPromptAttachmentRecipe{
+				{SlotIndex: 0, Role: "reference", Kind: "image", Name: "ref-1.png", BlobID: shared.BlobID},
+				{SlotIndex: 1, Role: "reference", Kind: "image", Name: "ref-2.png", BlobID: shared.BlobID},
+			},
+		}, nil
+	}))
+
+	created, statements, _, err := nodes.PrepareNodeFromSavedPromptStatements(ctx, "target-project", "prompt-create")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.Draft == nil || len(created.Draft.References) != 2 {
+		t.Fatalf("created.Draft = %#v", created.Draft)
+	}
+	slot0ID := created.Draft.References[0].ID
+	slot1ID := created.Draft.References[1].ID
+	if slot0ID == "" || slot1ID == "" || slot0ID == slot1ID {
+		t.Fatalf("slot IDs = %q, %q", slot0ID, slot1ID)
+	}
+	if len(created.Draft.Prompt) != 4 ||
+		created.Draft.Prompt[0].SlotID != slot0ID ||
+		created.Draft.Prompt[2].SlotID != slot1ID ||
+		created.Draft.Prompt[3].SlotID == "" ||
+		created.Draft.Prompt[3].SlotID == slot0ID ||
+		created.Draft.Prompt[3].SlotID == slot1ID ||
+		created.Draft.Prompt[3].FallbackLabel != "已移除视频" {
+		t.Fatalf("created.Draft.Prompt = %#v", created.Draft.Prompt)
+	}
+	if len(created.Draft.SubmitErrors) == 0 {
+		t.Fatalf("expected submit error on created node draft, got %#v", created.Draft)
+	}
+	if _, err := store.Transaction(ctx, statements); err != nil {
+		t.Fatal(err)
+	}
+	validation, err := nodes.ValidateNodeConfig(ctx, created.ID, node.NodeConfigPatch{})
+	if err != nil || validation.Valid || !hasValidationCode(validation, "prompt_ref_invalid") {
+		t.Fatalf("expected prompt_ref_invalid on created node, got %#v, err=%v", validation, err)
+	}
 }

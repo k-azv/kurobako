@@ -47,6 +47,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { archivedPromptTokensDisplayText } from "@/lib/promptTokens";
 import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -708,7 +709,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         <strong className="truncate text-xs font-semibold text-ink-primary">{prompt.name}</strong>
       )}
       <p className="m-0 line-clamp-2 min-h-8 text-[11.5px] leading-[1.45] text-ink-secondary">
-        {excerpt(prompt.prompt)}
+        {excerpt(archivedPromptTokensDisplayText(prompt.prompt, prompt.attachments))}
       </p>
       {visibleThumbs.length ? (
         <div className="flex items-center gap-[5px]">

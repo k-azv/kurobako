@@ -65,20 +65,20 @@ type SavedPromptAttachment struct {
 }
 
 type SavedPrompt struct {
-	ID          string                  `json:"id"`
-	Scope       string                  `json:"scope"`
-	ProjectID   string                  `json:"project_id,omitempty"`
-	FolderID    string                  `json:"folder_id,omitempty"`
-	Name        string                  `json:"name"`
-	NodeKind    string                  `json:"node_kind"`
-	ProviderID  string                  `json:"provider_id"`
-	ModelID     string                  `json:"model_id"`
-	InputMode   string                  `json:"input_mode"`
-	Prompt      string                  `json:"prompt"`
-	ParamsJSON  string                  `json:"params_json"`
-	Attachments []SavedPromptAttachment `json:"attachments"`
-	CreatedAt   int64                   `json:"created_at"`
-	UpdatedAt   int64                   `json:"updated_at"`
+	ID          string                      `json:"id"`
+	Scope       string                      `json:"scope"`
+	ProjectID   string                      `json:"project_id,omitempty"`
+	FolderID    string                      `json:"folder_id,omitempty"`
+	Name        string                      `json:"name"`
+	NodeKind    string                      `json:"node_kind"`
+	ProviderID  string                      `json:"provider_id"`
+	ModelID     string                      `json:"model_id"`
+	InputMode   string                      `json:"input_mode"`
+	Prompt      []asset.ArchivedPromptToken `json:"prompt"`
+	ParamsJSON  string                      `json:"params_json"`
+	Attachments []SavedPromptAttachment     `json:"attachments"`
+	CreatedAt   int64                       `json:"created_at"`
+	UpdatedAt   int64                       `json:"updated_at"`
 }
 
 type LibrarySnapshot struct {

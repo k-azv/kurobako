@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/undo"
@@ -91,4 +92,93 @@ func hasPromptRefIssue(result generation.ValidationResult) bool {
 		}
 	}
 	return false
+}
+
+type undoSavedPromptReaderFunc func(context.Context, string, string) (node.SavedPromptRecipe, error)
+
+func (fn undoSavedPromptReaderFunc) GetSavedPromptRecipe(ctx context.Context, id, projectID string) (node.SavedPromptRecipe, error) {
+	return fn(ctx, id, projectID)
+}
+
+func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	ctx := context.Background()
+	proj := f.createProject(t, "已保存提示词撤销")
+	provider, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "已保存提示词账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := f.undo.CreateCanvasNode(ctx, proj.ID, "image", 100, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beforeImg := f.importPNG(t, proj.ID, "before-ref.png", 3)
+	savedImg := f.importPNG(t, proj.ID, "saved-ref.png", 4)
+	if err := f.nodes.SetDraftAsset(ctx, target.Node.ID, "reference", beforeImg.ID); err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
+	if err != nil || len(draft.References) != 1 {
+		t.Fatalf("initial draft = %#v, err=%v", draft, err)
+	}
+	beforeSlotID := draft.References[0].ID
+	model, err := f.catalog.ResolveProviderModel(ctx, provider.ID, "image-01", generation.NodeKindImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.ProviderID, draft.ModelID, draft.InputMode = provider.ID, "image-01", "reference"
+	draft.Params = generation.DefaultParams(model, "reference")
+	draft.Prompt = []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "原配置 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: beforeSlotID, FallbackLabel: "原图"},
+	}
+	saved, err := f.nodes.SaveNodeDraft(ctx, target.Node.ID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.nodes.AttachSavedPrompts(undoSavedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
+		return node.SavedPromptRecipe{
+			ID: "saved-prompt-1", Scope: "global", NodeKind: "image",
+			ProviderID: provider.ID, ModelID: "image-01", InputMode: "reference",
+			Prompt: []asset.ArchivedPromptToken{
+				asset.NewArchivedRefToken(0, "新图"),
+				asset.NewArchivedRefToken(-1, "未勾选参考"),
+			},
+			ParamsJSON: `{}`,
+			Attachments: []node.SavedPromptAttachmentRecipe{
+				{SlotIndex: 0, Role: "reference", Kind: "image", Name: "saved-ref.png", BlobID: savedImg.BlobID},
+			},
+		}, nil
+	}))
+
+	applied, err := f.undo.ApplySavedPrompt(ctx, target.Node.ID, saved.Revision, "saved-prompt-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if applied.UndoCommandID == "" || len(applied.References) != 1 || len(applied.Prompt) != 2 ||
+		applied.Prompt[0].SlotID != applied.References[0].ID || applied.Prompt[1].FallbackLabel != "未勾选参考" {
+		t.Fatalf("applied = %#v", applied)
+	}
+	invalid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	if err != nil || invalid.Valid || !hasPromptRefIssue(invalid) {
+		t.Fatalf("applied validation = %#v, err=%v", invalid, err)
+	}
+
+	res, err := f.undo.UndoCommand(ctx, proj.ID, applied.UndoScope, target.Node.ID, applied.UndoCommandID)
+	if err != nil || !res.Applied {
+		t.Fatalf("UndoCommand = %#v, err=%v", res, err)
+	}
+	restored, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
+	if err != nil || len(restored.References) != 1 || restored.References[0].ID != beforeSlotID ||
+		len(restored.Prompt) != 2 || restored.Prompt[1].SlotID != beforeSlotID {
+		t.Fatalf("restored draft = %#v, err=%v", restored, err)
+	}
+	valid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	if err != nil || !valid.Valid {
+		t.Fatalf("restored validation = %#v, err=%v", valid, err)
+	}
 }

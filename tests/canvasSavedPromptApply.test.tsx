@@ -6,7 +6,7 @@ import type {
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
 import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
-import { promptTokensFromText } from "@/lib/promptTokens";
+import { archivedPromptTokensFromText, promptTokensFromText } from "@/lib/promptTokens";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
 
@@ -22,7 +22,7 @@ const savedPrompt: SavedPrompt = {
   provider_id: "provider",
   model_id: "model",
   input_mode: "reference",
-  prompt: "保存提示词",
+  prompt: archivedPromptTokensFromText("保存提示词"),
   params_json: "{}",
   attachments: [],
   created_at: 0,
