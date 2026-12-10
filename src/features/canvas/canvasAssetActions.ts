@@ -529,7 +529,7 @@ export interface CreateCanvasNodeActionsInput {
   editorSession: RefObject<number>;
   editing: TextEditingSession | null;
   taskViewRef: RefObject<ProjectTaskView>;
-  audioDrawerBottoms: RefObject<Map<string, number>>;
+  audioDrawerHeights: RefObject<Map<string, number>>;
   closeMatchingNodeUI: (shouldClose: (nodeID: string) => boolean) => void;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   edgesRef: RefObject<Edge[]>;
@@ -581,7 +581,7 @@ export function createCanvasNodeActions(
     editorSession,
     editing,
     taskViewRef,
-    audioDrawerBottoms,
+    audioDrawerHeights,
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
@@ -825,7 +825,7 @@ export function createCanvasNodeActions(
           slot_index: -1,
         })),
       );
-      for (const id of ids) audioDrawerBottoms.current.delete(id);
+      for (const id of ids) audioDrawerHeights.current.delete(id);
       closeMatchingNodeUI((candidate) => ids.includes(candidate));
       for (const id of ids) textSaver.discardTextState(id);
       await reloadCanvas();

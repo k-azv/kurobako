@@ -6,9 +6,11 @@ import {
   useMemo,
   useRef,
   useState,
+  type Dispatch,
   type ReactElement,
   type ReactNode,
   type Ref,
+  type SetStateAction,
 } from "react";
 import type { Viewport } from "@xyflow/react";
 import type { FileDrop } from "mygo-runtime";
@@ -359,7 +361,23 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [positionError, setPositionError] = useState("");
   const [notice, setNotice] = useState("");
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
-  const [expandedVersionNodeID, setExpandedVersionNodeID] = useState<string | null>(null);
+  const expandedStore = useMemo(
+    () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
+    [],
+  );
+  const getExpandedVersionNodeID = useCallback(
+    () => expandedStore.getState().expandedNodeID,
+    [expandedStore],
+  );
+  const setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>> = useCallback(
+    (update) => {
+      const current = expandedStore.getState().expandedNodeID;
+      const next = typeof update === "function" ? update(current) : update;
+      if (current === next) return;
+      expandedStore.setState({ expandedNodeID: next });
+    },
+    [expandedStore],
+  );
   const [viewer, setViewer] = useState<ViewerMedia | null>(null);
   const [selectedAnchor, setSelectedAnchor] = useState<SelectedNodeAnchor | null>(null);
   const [configurationAnchorPending, setConfigurationAnchorPending] = useState(false);
@@ -385,7 +403,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const textEditorRef = useRef<TextEditorHandle | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
-  const audioDrawerBottoms = useRef(new Map<string, number>());
+  const audioDrawerHeights = useRef(new Map<string, number>());
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
@@ -574,7 +592,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       discardTextState: (nodeID) => textSaver.discardTextState(nodeID),
       discardPosition: (nodeID) => positionSaver.discardPosition(nodeID),
       onNodeDeleted: (nodeID) => {
-        audioDrawerBottoms.current.delete(nodeID);
+        audioDrawerHeights.current.delete(nodeID);
         discardFailedEntityWrite(nodeID);
         if (editingID.current === nodeID) editorRequest.current += 1;
         closeMatchingNodeUI((candidate) => candidate === nodeID);
@@ -706,7 +724,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         reloadCanvas,
         onCollapseVersionUI: (nodeID) => {
           setExpandedVersionNodeID((current) => (current === nodeID ? null : current));
-          audioDrawerBottoms.current.delete(nodeID);
+          audioDrawerHeights.current.delete(nodeID);
         },
         onNotice: showNotice,
         onError: setError,
@@ -718,6 +736,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       draftOverwriteUi.onDraftApplied,
       isTaskLocked,
       reloadCanvas,
+      setExpandedVersionNodeID,
       showNotice,
     ],
   );
@@ -733,7 +752,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     flow,
     configurationNode,
     setSelectedAnchor,
-    audioDrawerBottoms,
+    audioDrawerHeights,
     setExpandedVersionNodeID,
     setConfigurationNode,
     nodes,
@@ -754,7 +773,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
         insideNodeNameEditor: () =>
           event.target instanceof Element && Boolean(event.target.closest(".node-name-editor")),
-        hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
+        hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
       });
       if (decision.kind === "block_penetration") {
         event.preventDefault();
@@ -777,7 +796,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         blocksToolKey: () => blocksCanvasToolShortcut(event.target),
         blocksSpaceKey: () => blocksCanvasSpaceShortcut(event.target),
         hasOpenEscapeLayer: () => hasOpenEscapeLayer(event.target),
-        hasCanvasLayer: () => Boolean(configurationNode || expandedVersionNodeID),
+        hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
         hasSelection: () => {
           const state = canvasStore.getState();
           return (
@@ -809,7 +828,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [configurationNode, expandedVersionNodeID]);
+  }, [configurationNode, expandedStore, setExpandedVersionNodeID]);
 
   useEffect(() => {
     const releaseSpacePan = () => {
@@ -940,7 +959,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     editorSession,
     editing,
     taskViewRef,
-    audioDrawerBottoms,
+    audioDrawerHeights,
     closeMatchingNodeUI,
     reloadCanvas,
     edgesRef,
@@ -977,15 +996,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     reloadCanvas,
     run,
   });
-
-  const expandedStore = useMemo(
-    () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
-    [],
-  );
-  useEffect(() => {
-    if (expandedStore.getState().expandedNodeID === expandedVersionNodeID) return;
-    expandedStore.setState({ expandedNodeID: expandedVersionNodeID });
-  }, [expandedStore, expandedVersionNodeID]);
 
   const versionActionRef = useRef({
     setExpandedVersion: anchor.setExpandedVersion,
@@ -1177,7 +1187,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
       retryDetachedPromptSaves={retryDetachedPromptSaves}
       discardDetachedPromptSaves={discardDetachedPromptSaves}
-      expandedVersionNodeID={expandedVersionNodeID}
+      getExpandedVersionNodeID={getExpandedVersionNodeID}
       setExpandedVersionNodeID={setExpandedVersionNodeID}
       configurationNode={configurationNode}
       setConfigurationNode={setConfigurationNode}

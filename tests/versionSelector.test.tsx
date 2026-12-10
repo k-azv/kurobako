@@ -1,12 +1,21 @@
-import { act, useState } from "react";
+import { StrictMode, act, useState } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createStore } from "zustand/vanilla";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
-import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
+import {
+  PlaybackSuspensionContext,
+  VersionSelectorContext,
+  type ExpandedVersionStoreState,
+} from "@/features/canvas/contexts";
+import { createCanvasPlaybackCoordinator } from "@/features/canvas/usePlaybackLifecycle";
+import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
+import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
+import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { createDraftPreviewChangedError, type DraftPreviewPlan } from "@/lib/draftOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
-import { makeMediaPreview, makeVersion } from "./helpers/factories";
+import { makeDraft, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
+import { registerCleanup } from "./setup";
 
 let activeSpy: ReturnType<typeof spyOn<typeof Nodes, "listNodeVersions">> | undefined;
 afterEach(() => {
@@ -103,46 +112,57 @@ function Harness({
   const [expandedStore] = useState(() =>
     createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
   );
+  const [arbitrator] = useState(() => createCanvasPlaybackCoordinator());
   const del = onDelete ?? (async () => ({ remaining: versions.slice(0, 1), collapsed: true }));
   const sw = onSwitch ?? (async () => ({ apply: null }));
   return (
-    <VersionSelectorContext
+    <PlaybackSuspensionContext
       value={{
-        expandedStore,
-        setExpandedNodeID: (next) => {
-          if (expandedStore.getState().expandedNodeID !== next) {
-            expandedStore.setState({ expandedNodeID: next });
-          }
-        },
-        onRequestSwitchVersion: async (_n, target, apply, plan) => sw(target.id, apply, plan),
-        onPreviewVersionConfig: async (_n, id) =>
-          onPreview ? onPreview(id) : { basis: { revision: 0, wires: [] }, preview: null },
-        onApplyVersionConfig: async (_n, id) => onApply(id),
-        onDeleteVersion: async (_n, id) => {
-          const res = await del(id);
-          setVersions(res.remaining);
-          return res;
-        },
-        onRetryVersionConfig: async (_n, target, plan) =>
-          onRetryApply ? onRetryApply(target.id, plan) : onApply(target.id),
-        onRetryVersionCanvasReload: async () => ({ status: "applied", message: "已重新读取画布" }),
-        onOpenVersionViewer: noop,
-        onVersionListChange: noop,
-        onAudioDrawerResize: noop,
+        suspended: false,
+        selectedNodeID: null,
+        arbitrator,
+        registerFocusListener: () => () => {},
+        registerPauseHandler: () => () => {},
       }}
     >
-      <div data-canvas-main-card="node" tabIndex={-1}>
-        节点
-      </div>
-      <VersionSelector
-        nodeID="node"
-        kind={kind}
-        versionCount={versions.length}
-        selectedVersionID="v1"
-        taskLocked={false}
-        placement={placement}
-      />
-    </VersionSelectorContext>
+      <VersionSelectorContext
+        value={{
+          expandedStore,
+          setExpandedNodeID: (next) => {
+            if (expandedStore.getState().expandedNodeID !== next) {
+              expandedStore.setState({ expandedNodeID: next });
+            }
+          },
+          onRequestSwitchVersion: async (_n, target, apply, plan) => sw(target.id, apply, plan),
+          onPreviewVersionConfig: async (_n, id) =>
+            onPreview ? onPreview(id) : { basis: { revision: 0, wires: [] }, preview: null },
+          onApplyVersionConfig: async (_n, id) => onApply(id),
+          onDeleteVersion: async (_n, id) => {
+            const res = await del(id);
+            setVersions(res.remaining);
+            return res;
+          },
+          onRetryVersionConfig: async (_n, target, plan) =>
+            onRetryApply ? onRetryApply(target.id, plan) : onApply(target.id),
+          onRetryVersionCanvasReload: async () => ({ status: "applied", message: "已重新读取画布" }),
+          onOpenVersionViewer: noop,
+          onVersionListChange: noop,
+          onAudioDrawerResize: noop,
+        }}
+      >
+        <div data-canvas-main-card="node" tabIndex={-1}>
+          节点
+        </div>
+        <VersionSelector
+          nodeID="node"
+          kind={kind}
+          versionCount={versions.length}
+          selectedVersionID="v1"
+          taskLocked={false}
+          placement={placement}
+        />
+      </VersionSelectorContext>
+    </PlaybackSuspensionContext>
   );
 }
 
@@ -418,24 +438,36 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(thumb(viewRetry, "v2")).not.toBeNull();
   });
 
-  test("uses translate custom properties for collapsed stack and semantic unplayed waveform token", async () => {
+  test("uses translate custom properties for collapsed stack, smaller thumbnails, and semantic unplayed waveform token", async () => {
     const versions = [ver("v1", 1), ver("v2", 2)];
     activeSpy?.mockRestore();
     activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
     const imageView = await render(<Harness initialVersions={versions} kind="image" />);
     const trigger = imageView.byTestID("version-trigger-node");
+    expect(trigger.className).toContain("h-[34px]");
+    expect(trigger.className).toContain("w-[52px]");
     await act(async () => {
       trigger.focus();
     });
     await flushMicrotasks(2);
     const frames = trigger.querySelectorAll<HTMLElement>(":scope > span");
     expect(frames).toHaveLength(2);
-    expect(frames[0]!.style.getPropertyValue("--stack-x")).toBe("-4px");
-    expect(frames[0]!.style.getPropertyValue("--stack-y")).toBe("-3px");
+    expect(frames[0]!.className).toContain("h-[26px]");
+    expect(frames[0]!.className).toContain("w-[42px]");
+    expect(frames[0]!.style.getPropertyValue("--stack-x")).toBe("-3px");
+    expect(frames[0]!.style.getPropertyValue("--stack-y")).toBe("-2px");
     expect(frames[0]!.className).toContain("translate-x-(--stack-x)");
     expect(frames[0]!.className).toContain("group-hover/stack:translate-x-0");
     expect(frames[0]!.className).toContain("transition-[translate]");
     expect(frames[0]!.style.transform).toBe("");
+    await tap(imageView, "version-trigger-node");
+    const thumbBox = imageView.container.querySelector<HTMLElement>('[data-version-id="v1"]')!;
+    expect(thumbBox.className).toContain("h-[29px]");
+    expect(thumbBox.className).toContain("w-[44px]");
+    expect(imageView.byTestID("version-apply-v1").className).toContain("size-3.5");
+    expect(imageView.byTestID("version-apply-v1").className).toContain("bottom-px");
+    expect(imageView.byTestID("version-delete-v2").className).toContain("size-3");
+    expect(imageView.byTestID("version-delete-v2").className).toContain("top-px");
     await imageView.unmount();
 
     const audioView = await mount(versions, { kind: "audio", placement: "audio" });
@@ -445,5 +477,188 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(unselectedBars.length).toBeGreaterThan(0);
     expect(unselectedBars[0]!.className).toContain("bg-wave-unplayed");
     expect(unselectedBars[0]!.className).not.toContain("bg-ink-on-strong");
+  });
+
+  test("mounts audio audition on demand while preserving DOM identity/focus and reusing cached list", async () => {
+    const audio1 = makeMediaPreview({
+      duration_ms: 12_300,
+      name: "音频 1",
+      mime_type: "audio/mpeg",
+      media_url: "/version-1.mp3",
+      width: 0,
+      height: 0,
+    });
+    const audio2 = makeMediaPreview({
+      duration_ms: 4_500,
+      name: "音频 2",
+      mime_type: "audio/mpeg",
+      media_url: "/version-2.mp3",
+      width: 0,
+      height: 0,
+    });
+    const versions = [
+      makeVersion({ id: "v1", version_number: 1, media: audio1 }),
+      makeVersion({ id: "v2", version_number: 2, media: audio2 }),
+    ];
+    activeSpy?.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+
+    const playCalls: HTMLMediaElement[] = [];
+    const playSpy = spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      playCalls.push(this);
+      Object.defineProperty(this, "paused", { configurable: true, value: false });
+      this.dispatchEvent(new Event("play"));
+      return Promise.resolve();
+    });
+    const pauseSpy = spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(function (
+      this: HTMLMediaElement,
+    ) {
+      Object.defineProperty(this, "paused", { configurable: true, value: true });
+      this.dispatchEvent(new Event("pause"));
+    });
+
+    try {
+      const view = await render(
+        <StrictMode>
+          <Harness initialVersions={versions} kind="audio" placement="audio" />
+        </StrictMode>,
+      );
+
+      // 未悬停直接展开：首次请求 1 次，抽屉默认 0 个 <audio> 并展示 duration_ms 格式化时长
+      await tap(view, "version-trigger-node");
+      await flushMicrotasks(2);
+      expect(activeSpy).toHaveBeenCalledTimes(1);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(0);
+      expect(view.container.querySelector('[data-version-id="v1"]')?.textContent).toContain("00:12.3");
+      expect(view.container.querySelector('[data-version-id="v2"]')?.textContent).toContain("00:04.5");
+
+      // 收起后再次展开复用预取缓存，不再重复请求 listNodeVersions
+      await tap(view, "version-collapse-node");
+      expect(view.queryTestID("audio-version-drawer-node")).toBeNull();
+      await tap(view, "version-trigger-node");
+      await flushMicrotasks(2);
+      expect(activeSpy).toHaveBeenCalledTimes(1);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(0);
+
+      // 首次点击 v1 播放键挂载单个 <audio>，保持行与按钮 DOM 身份及焦点
+      const rowV1 = view.container.querySelector<HTMLElement>('[data-version-id="v1"]')!;
+      const playBtnV1 = view.byTestID<HTMLButtonElement>("version-audio-play-v1");
+      await act(async () => {
+        playBtnV1.focus();
+      });
+      await click(playBtnV1);
+      await flushMicrotasks(2);
+      expect(view.container.querySelector('[data-version-id="v1"]')).toBe(rowV1);
+      expect(view.byTestID("version-audio-play-v1")).toBe(playBtnV1);
+      expect(document.activeElement).toBe(playBtnV1);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(1);
+      expect(view.container.querySelector('[data-version-id="v1"] audio')).not.toBeNull();
+      expect(playCalls.length).toBeGreaterThanOrEqual(1);
+
+      // 再次点击 v1 播放键暂停并保留 <audio> 挂载
+      await click(playBtnV1);
+      await flushMicrotasks(1);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(1);
+      expect(playBtnV1.getAttribute("aria-label")).toBe("播放试听");
+
+      // 续播 v1 并模拟推进 currentTime 后切播 v2：保留 v1 <audio> 挂载（共 2 个 <audio>）且由仲裁器暂停 v1
+      await click(playBtnV1);
+      await flushMicrotasks(2);
+      const audioV1 = view.container.querySelector<HTMLAudioElement>('[data-version-id="v1"] audio')!;
+      audioV1.currentTime = 4.2;
+      await click(view.byTestID("version-audio-play-v2"));
+      await flushMicrotasks(2);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(2);
+      expect(view.container.querySelector('[data-version-id="v1"] audio')).toBe(audioV1);
+      const audioV2 = view.container.querySelector<HTMLAudioElement>('[data-version-id="v2"] audio')!;
+      expect(audioV1.paused).toBe(true);
+      expect(audioV1.currentTime).toBe(4.2);
+      expect(audioV2.paused).toBe(false);
+
+      // 切回 v1 试听：复用原 <audio> 保留原 currentTime 续播，并暂停 v2
+      await click(playBtnV1);
+      await flushMicrotasks(2);
+      expect(view.container.querySelectorAll("audio")).toHaveLength(2);
+      expect(view.container.querySelector('[data-version-id="v1"] audio')).toBe(audioV1);
+      expect(audioV1.currentTime).toBe(4.2);
+      expect(audioV1.paused).toBe(false);
+      expect(audioV2.paused).toBe(true);
+
+      // 收起抽屉释放全部 <audio>
+      await tap(view, "version-collapse-node");
+      expect(view.container.querySelectorAll("audio")).toHaveLength(0);
+    } finally {
+      playSpy.mockRestore();
+      pauseSpy.mockRestore();
+    }
+  });
+
+  test("toggles CSS top/bottom drawer transition on audio drawer open/resize and disables it on canvas pan", async () => {
+    resetConfigurationCaches();
+    const globals = globalThis as Record<string, unknown>;
+    const prevMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Nodes.GetNode") return makeNode({ id: "aud-1", type: "audio" });
+        if (method === "Nodes.GetNodeDraft") return makeDraft();
+        return [];
+      },
+      on: () => () => {},
+    };
+    registerCleanup(() => {
+      resetConfigurationCaches();
+      if (prevMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = prevMygo;
+    });
+
+    const dockFor = (bottom: number, drawerBottom?: number) => (
+      <ProviderManagerProvider>
+        <NodeConfiguration
+          nodeID="aud-1"
+          projectID="project"
+          anchor={{
+            nodeID: "aud-1",
+            type: "audio",
+            x: 100,
+            y: 100,
+            width: 224,
+            height: 64,
+            right: 324,
+            bottom,
+            centerX: 212,
+            centerY: 132,
+            drawerBottom,
+          }}
+          suspended={false}
+          failureTask={null}
+          enqueue={(work) => work()}
+          close={() => {}}
+          closeCanvasLayer={() => {}}
+        />
+      </ProviderManagerProvider>
+    );
+
+    const view = await render(dockFor(164));
+    const dock = () => view.byTestID("node-configuration-dock");
+    expect(dock().dataset.drawerTransition).toBe("false");
+    expect(dock().className).toContain("data-[drawer-transition=true]:transition-[top,bottom]");
+    expect(dock().className).toContain("motion-reduce:transition-none");
+
+    await view.rerender(dockFor(188));
+    expect(dock().dataset.drawerTransition).toBe("false");
+
+    await view.rerender(dockFor(188, 328));
+    expect(dock().dataset.drawerTransition).toBe("true");
+
+    await view.rerender(dockFor(188.3, 368));
+    expect(dock().dataset.drawerTransition).toBe("true");
+
+    await view.rerender(dockFor(228, 408));
+    expect(dock().dataset.drawerTransition).toBe("false");
+
+    await view.rerender(dockFor(228));
+    expect(dock().dataset.drawerTransition).toBe("true");
   });
 });

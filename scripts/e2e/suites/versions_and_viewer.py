@@ -11,6 +11,7 @@ from typing import Any
 from e2e import db, dom, harness
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png, write_wav
+from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession
 
 
 LOCKED_PROMPT = "锁定版本菜单"
@@ -282,7 +283,7 @@ def _menu_disabled_map(automation: harness.Automation) -> dict[str, bool]:
 
 
 def _verify_audio_drawer_and_preemption(
-    automation: harness.Automation, provider_id: str, temp_path: Path, ctx: harness.SuiteContext
+    automation: harness.Automation, provider_id: str, temp_path: Path, env: dict[str, str], ctx: harness.SuiteContext
 ) -> tuple[str, list[dict[str, Any]]]:
     audio_id = dom.add_node_at(automation, "audio", 620, 150)
     _open_config(automation, audio_id)
@@ -334,6 +335,7 @@ def _verify_audio_drawer_and_preemption(
             assert tr["top"] - drawer_style["tracks"][i - 1]["bottom"] >= 5, drawer_style
     assert abs(drawer_style["col"]["w"] - 52) <= 1 and abs(drawer_style["col"]["h"] - 14) <= 1 and drawer_style["col"]["bg"] == "rgb(18, 21, 28)", drawer_style
     assert drawer_style["col"]["top"] >= drawer_style["tracks"][-1]["bottom"] + 3, drawer_style
+    assert automation.eval(f"return document.querySelectorAll('[data-testid=audio-version-drawer-{audio_id}] audio').length;") == 0
 
     _el_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
     harness.wait_for(automation, f"const a=document.querySelector('.audio-version-track[data-version-id=\"{audio_v1['id']}\"] audio');return Boolean(a)&&!a.paused&&a.currentTime>0;", "audio audition play")
@@ -371,6 +373,31 @@ def _verify_audio_drawer_and_preemption(
     if not dom.exists(automation, f"[data-testid=audio-version-drawer-{audio_id}]"):
         dom.click(automation, f"[data-testid=version-trigger-{audio_id}]")
         dom.wait_selector(automation, f"[data-testid=audio-version-drawer-{audio_id}]", "reopen audio drawer")
+    assert automation.eval(f"return document.querySelectorAll('[data-testid=audio-version-drawer-{audio_id}] audio').length;") == 0
+    play_sel = f"[data-testid=version-audio-play-{audio_v1['id']}]"
+    with RemoteDesktopSession(env) as rd:
+        for _ in range(3):
+            if automation.eval("return document.hasFocus();"):
+                break
+            rd.press_tab()
+            time.sleep(0.2)
+        assert automation.eval(
+            f"const btn=document.querySelector({json.dumps(play_sel)});if(!btn)return false;window.__audPlayBtn=btn;btn.focus();return document.activeElement===btn&&document.hasFocus();"
+        )
+        rd.press_keycode(KEY_ENTER)
+        harness.wait_for(
+            automation,
+            f"const a=document.querySelector({json.dumps(track_sel)});"
+            "return Boolean(a)&&!a.paused&&a.currentTime>0&&document.activeElement===window.__audPlayBtn;",
+            "keyboard Enter starts audio audition and preserves focus",
+        )
+        rd.press_keycode(KEY_SPACE)
+        harness.wait_for(
+            automation,
+            f"const a=document.querySelector({json.dumps(track_sel)});"
+            "return Boolean(a)&&a.paused&&document.activeElement===window.__audPlayBtn;",
+            "keyboard Space pauses audio audition and preserves focus",
+        )
     main_sel = f'[data-id="{audio_id}"] .node-main-card audio'
     automation.eval(
         f"document.querySelector('.ticket-canvas').focus();const m=document.querySelector({json.dumps(main_sel)}),t=document.querySelector({json.dumps(track_sel)});"
@@ -869,13 +896,13 @@ def run(ctx: harness.SuiteContext) -> None:
     with _VersionSuiteProvider() as fake:
         try:
 
-            def run_first(automation: harness.Automation, _window: int, pid: int, temp_path: Path, _env: dict[str, str]) -> dict[str, Any]:
+            def run_first(automation: harness.Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str]) -> dict[str, Any]:
                 project_id = dom.create_project(automation, "多版本与查看器验收")
                 provider_id = _ensure_minimax(automation)
                 dom.click(automation, "[data-testid=zoom-level]")
                 harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
 
-                audio_id, audio_versions = _verify_audio_drawer_and_preemption(automation, provider_id, temp_path, ctx)
+                audio_id, audio_versions = _verify_audio_drawer_and_preemption(automation, provider_id, temp_path, env, ctx)
                 img_state = _verify_image_versions_and_undo(automation, fake, project_id, provider_id, temp_path, ctx)
                 undo_state = _verify_delete_and_undo_recovery(
                     automation, project_id, provider_id, img_state["text_source"], img_state["image_id"], img_state["image_v5"], temp_path

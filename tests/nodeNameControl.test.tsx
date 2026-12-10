@@ -113,7 +113,7 @@ test("floating name trigger allows single-click configuration open but blocks do
   const setConfigurationNode = (val: string | null | ((cur: string | null) => string | null)) =>
     events.push(`set:${typeof val === "function" ? val(null) : val}`);
   const props = {
-    expandedVersionNodeID: null,
+    getExpandedVersionNodeID: () => null,
     setExpandedVersionNodeID: noop,
     configurationNode: null,
     scheduleAnchor: noop,

@@ -149,10 +149,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const submittingValidationRef = useRef(false);
   const taskLockedRef = useRef(Boolean(activeTask));
   const resumedFromSuspension = useRef(false);
-  const previousAnchorBounds = useRef({
-    bottom: anchor.bottom,
-    drawerBottom: anchor.drawerBottom,
-  });
+  const previousAnchorBounds = useRef({ bottom: anchor.bottom, drawerBottom: anchor.drawerBottom });
+  const drawerTransitionTimer = useRef<number | undefined>(undefined);
   closeRef.current = close;
   closeCanvasLayerRef.current = closeCanvasLayer;
   suspendedRef.current = suspended;
@@ -384,10 +382,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     submittingValidationRef.current = false;
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(true);
-    previousAnchorBounds.current = {
-      bottom: anchor.bottom,
-      drawerBottom: anchor.drawerBottom,
-    };
+    window.clearTimeout(drawerTransitionTimer.current);
+    previousAnchorBounds.current = { bottom: anchor.bottom, drawerBottom: anchor.drawerBottom };
     promptSessionRef.current = {
       nodeID,
       hasDraft: Boolean(serverDraftRef.current),
@@ -476,23 +472,26 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   useLayoutEffect(() => {
     const previous = previousAnchorBounds.current;
-    previousAnchorBounds.current = {
-      bottom: anchor.bottom,
-      drawerBottom: anchor.drawerBottom,
-    };
+    previousAnchorBounds.current = { bottom: anchor.bottom, drawerBottom: anchor.drawerBottom };
+    const sameBottom = Math.abs(previous.bottom - anchor.bottom) < 0.5;
     const presenceChanged =
       (previous.drawerBottom !== undefined) !== (anchor.drawerBottom !== undefined);
-    const drawerHeightChanged =
-      previous.bottom === anchor.bottom && previous.drawerBottom !== anchor.drawerBottom;
-    if (!presenceChanged && !drawerHeightChanged) return;
-    setDrawerTransition(true);
-    const timer = setTimeout(() => setDrawerTransition(false), 340);
-    return () => clearTimeout(timer);
+    const heightChanged =
+      sameBottom && Math.abs((previous.drawerBottom ?? 0) - (anchor.drawerBottom ?? 0)) >= 0.5;
+    if (presenceChanged || heightChanged) {
+      window.clearTimeout(drawerTransitionTimer.current);
+      setDrawerTransition(true);
+      drawerTransitionTimer.current = window.setTimeout(() => setDrawerTransition(false), 340);
+    } else if (!sameBottom) {
+      window.clearTimeout(drawerTransitionTimer.current);
+      setDrawerTransition(false);
+    }
   }, [anchor.bottom, anchor.drawerBottom]);
 
   useEffect(
     () => () => {
       if (providerFocusFrame.current !== null) cancelAnimationFrame(providerFocusFrame.current);
+      window.clearTimeout(drawerTransitionTimer.current);
     },
     [],
   );

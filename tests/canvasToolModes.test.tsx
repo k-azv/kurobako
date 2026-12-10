@@ -195,7 +195,7 @@ describe("canvas tool modes", () => {
   test("node click helpers ignore hand mode", () => {
     const opened: string[] = [];
     const input = {
-      expandedVersionNodeID: null,
+      getExpandedVersionNodeID: () => null,
       setExpandedVersionNodeID: () => {},
       openTextEditor: () => {},
       openViewer: () => {},

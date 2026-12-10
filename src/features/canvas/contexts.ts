@@ -86,7 +86,7 @@ export interface VersionSelectorContextValue {
     returnFocus: HTMLElement | null,
   ) => void;
   onVersionListChange: (nodeID: string, versions: NodeVersion[]) => void;
-  onAudioDrawerResize: (nodeID: string, bottom: number | null) => void;
+  onAudioDrawerResize: (nodeID: string, height: number | null) => void;
 }
 
 export const VersionSelectorContext = createContext<VersionSelectorContextValue>({

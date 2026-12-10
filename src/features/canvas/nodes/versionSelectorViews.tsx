@@ -1,11 +1,15 @@
-import type {
-  AudioHTMLAttributes,
-  CSSProperties,
-  KeyboardEvent as ReactKeyboardEvent,
-  MouseEvent as ReactMouseEvent,
-  ReactElement,
-  Ref,
-  RefObject,
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type ReactElement,
+  type ReactNode,
+  type RefObject,
 } from "react";
 import type { NodeVersion } from "@/api/client";
 import {
@@ -26,10 +30,6 @@ import { cn } from "@/lib/utils";
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
-type AudioElementProps = AudioHTMLAttributes<HTMLAudioElement> & {
-  ref?: Ref<HTMLAudioElement>;
-};
-
 interface AudioVersionTrackProps {
   nodeID: string;
   version: NodeVersion;
@@ -37,6 +37,10 @@ interface AudioVersionTrackProps {
   taskLocked: boolean;
   applying: boolean;
   applyDisabled: boolean;
+  auditionActive: boolean;
+  autoPlay: boolean;
+  onStartAudition: () => void;
+  onAutoPlayDone: () => void;
   onSwitch: () => void;
   onPointerSwitch: () => void;
   onPreview: (trigger: HTMLElement) => void;
@@ -46,33 +50,138 @@ interface AudioVersionTrackProps {
   onOpenMenuKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
 }
 
-function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
-  if (!props.version.media) {
-    return <AudioVersionTrackFrame {...props} playing={false} paused mediaDuration={0} />;
-  }
-  return <AudioVersionTrackLive {...props} />;
-}
-
-function AudioVersionTrackLive(props: AudioVersionTrackProps): ReactElement {
-  const media = props.version.media!;
+function AudioVersionAuditionPlayer({
+  nodeID,
+  versionID,
+  media,
+  surfaceRef,
+  autoPlay,
+  onAutoPlayDone,
+  onPlaybackChange,
+  toggleRef,
+}: {
+  nodeID: string;
+  versionID: string;
+  media: NonNullable<NodeVersion["media"]>;
+  surfaceRef: RefObject<HTMLDivElement | null>;
+  autoPlay: boolean;
+  onAutoPlayDone: () => void;
+  onPlaybackChange: (state: { paused: boolean; duration: number }) => void;
+  toggleRef: RefObject<(() => void) | null>;
+}): ReactElement {
+  const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
-    nodeID: `${props.nodeID}:version:${props.version.id}`,
+    nodeID: `${nodeID}:version:${versionID}`,
     media,
     failureMessage: "音频播放失败",
+    initialVisible: true,
+    surfaceRef,
+    onElement: (element) => {
+      audioElementRef.current = element;
+    },
   });
+
+  useLayoutEffect(() => {
+    toggleRef.current = playback.toggle;
+    return () => {
+      if (toggleRef.current === playback.toggle) {
+        toggleRef.current = null;
+      }
+    };
+  }, [playback.toggle, toggleRef]);
+
+  useLayoutEffect(() => {
+    onPlaybackChange({ paused: playback.paused, duration: playback.duration });
+  }, [onPlaybackChange, playback.duration, playback.paused]);
+
+  // StrictMode 会重置首次 effect，保持 autoPlay 到真实 onPlay 或非 AbortError 失败才清除
+  useEffect(() => {
+    if (!autoPlay) return;
+    const element = audioElementRef.current;
+    if (!element || !element.paused) return;
+    playback.toggle();
+  }, [autoPlay, playback.toggle]);
+
+  useEffect(() => {
+    if (autoPlay && playback.error) {
+      onAutoPlayDone();
+    }
+  }, [autoPlay, onAutoPlayDone, playback.error]);
+
+  return (
+    <audio
+      ref={playback.mediaRef}
+      className="hidden"
+      aria-hidden="true"
+      preload="metadata"
+      {...playback.handlers}
+      onPlay={() => {
+        playback.handlers.onPlay();
+        onAutoPlayDone();
+      }}
+    />
+  );
+}
+
+function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const toggleRef = useRef<(() => void) | null>(null);
+  const fallbackDuration = (props.version.media?.duration_ms ?? 0) / 1000;
+  const [playbackState, setPlaybackState] = useState<{
+    paused: boolean;
+    duration: number;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!props.auditionActive) setPlaybackState(null);
+  }, [props.auditionActive]);
+
+  const handlePlaybackChange = useCallback((next: { paused: boolean; duration: number }) => {
+    setPlaybackState((current) =>
+      current && current.paused === next.paused && current.duration === next.duration
+        ? current
+        : next,
+    );
+  }, []);
+
+  const paused = props.auditionActive && playbackState ? playbackState.paused : true;
+  const playing = !paused;
+  const mediaDuration =
+    props.auditionActive && playbackState ? playbackState.duration : fallbackDuration;
+
+  const handleToggle = props.version.media
+    ? () => {
+        if (props.auditionActive && toggleRef.current) {
+          props.onAutoPlayDone();
+          toggleRef.current();
+        } else {
+          props.onStartAudition();
+        }
+      }
+    : undefined;
+
   return (
     <AudioVersionTrackFrame
       {...props}
-      playing={!playback.paused}
-      paused={playback.paused}
-      onToggle={playback.toggle}
-      mediaDuration={playback.duration}
-      surfaceRef={playback.surface}
-      audioProps={{
-        ref: playback.mediaRef,
-        ...playback.handlers,
-      }}
-    />
+      playing={playing}
+      paused={paused}
+      onToggle={handleToggle}
+      mediaDuration={mediaDuration}
+      surfaceRef={surfaceRef}
+    >
+      {props.auditionActive && props.version.media ? (
+        <AudioVersionAuditionPlayer
+          nodeID={props.nodeID}
+          versionID={props.version.id}
+          media={props.version.media}
+          surfaceRef={surfaceRef}
+          autoPlay={props.autoPlay}
+          onAutoPlayDone={props.onAutoPlayDone}
+          onPlaybackChange={handlePlaybackChange}
+          toggleRef={toggleRef}
+        />
+      ) : null}
+    </AudioVersionTrackFrame>
   );
 }
 
@@ -81,8 +190,8 @@ interface AudioVersionTrackFrameProps extends AudioVersionTrackProps {
   paused: boolean;
   onToggle?: () => void;
   mediaDuration: number;
-  surfaceRef?: RefObject<HTMLDivElement | null>;
-  audioProps?: AudioElementProps;
+  surfaceRef: RefObject<HTMLDivElement | null>;
+  children?: ReactNode;
 }
 
 function AudioVersionTrackFrame({
@@ -104,7 +213,7 @@ function AudioVersionTrackFrame({
   onToggle,
   mediaDuration,
   surfaceRef,
-  audioProps,
+  children,
 }: AudioVersionTrackFrameProps): ReactElement {
   const interactive = !selected && !taskLocked;
   return (
@@ -152,9 +261,7 @@ function AudioVersionTrackFrame({
         onSwitch();
       }}
     >
-      {audioProps ? (
-        <audio className="hidden" aria-hidden="true" preload="metadata" {...audioProps} />
-      ) : null}
+      {children}
       <button
         className="audio-version-play nodrag nowheel grid size-[22px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-active p-0 text-ink-primary hover:not-disabled:bg-interactive-strong disabled:cursor-not-allowed disabled:text-ink-muted"
         type="button"
@@ -255,10 +362,10 @@ function VersionStackTrigger({
 }: VersionStackTriggerProps): ReactElement {
   const stack = versions.slice(-3);
   const stackFrameClass =
-    "absolute right-0 bottom-0 block h-[31px] w-[50px] overflow-hidden rounded-xs shadow-card-sm transition-[translate] duration-[180ms] ease-optical group-hover/stack:translate-x-0 group-hover/stack:translate-y-0";
+    "absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm transition-[translate] duration-[180ms] ease-optical group-hover/stack:translate-x-0 group-hover/stack:translate-y-0";
   return (
     <button
-      className="group/stack nodrag nowheel relative block h-[31px] w-14 cursor-pointer border-0 bg-transparent p-0"
+      className="group/stack nodrag nowheel relative block h-[34px] w-[52px] cursor-pointer border-0 bg-transparent p-0"
       type="button"
       data-testid={`version-trigger-${nodeID}`}
       aria-label="版本历史"
@@ -286,8 +393,8 @@ function VersionStackTrigger({
               style={
                 {
                   zIndex: index + 1,
-                  "--stack-x": `${-depth * 4}px`,
-                  "--stack-y": `${-depth * 3}px`,
+                  "--stack-x": `${-depth * 3}px`,
+                  "--stack-y": `${-depth * 2}px`,
                 } as CSSProperties
               }
             >
@@ -341,7 +448,7 @@ function VersionThumbnail({
   return (
     <div
       className={cn(
-        "version-thumbnail group/thumb relative isolate block h-[31px] w-[50px] flex-none overflow-hidden rounded-xs bg-sunken",
+        "version-thumbnail group/thumb relative isolate block h-[29px] w-[44px] flex-none overflow-hidden rounded-xs bg-sunken",
         selected ? "is-selected ring-[1.5px] ring-inset ring-ink-primary" : "shadow-rim-subtle",
       )}
       data-version-id={version.id}
@@ -380,7 +487,7 @@ function VersionThumbnail({
         />
       ) : (
         <button
-          className="version-delete nodrag nowheel pointer-events-none absolute top-0.5 right-0.5 z-[4] grid size-3 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+          className="version-delete nodrag nowheel pointer-events-none absolute top-px right-0.5 z-[4] grid size-3 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
@@ -398,7 +505,7 @@ function VersionThumbnail({
         </button>
       )}
       <button
-        className="version-apply nodrag nowheel pointer-events-none absolute right-0.5 bottom-0.5 z-[4] grid size-3.5 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+        className="version-apply nodrag nowheel pointer-events-none absolute right-0.5 bottom-px z-[4] grid size-3.5 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
         type="button"
         data-media-focus="inset"
         data-testid={`version-apply-${version.id}`}
@@ -458,13 +565,16 @@ function renderVersionListPlaceholder(
   empty: boolean,
   loadError: string,
   retryLoad: () => void,
-  spinnerSize: number,
+  placement: "inline" | "audio",
 ): ReactElement | null {
   if (!empty) return null;
   if (loadError) {
     return (
       <button
-        className="version-collapse nodrag nowheel grid h-[25px] w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary"
+        className={cn(
+          "version-collapse nodrag nowheel grid w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary",
+          placement === "inline" ? "h-6" : "h-[25px]",
+        )}
         type="button"
         data-media-focus="outer"
         data-testid={`version-load-retry-${nodeID}`}
@@ -483,11 +593,14 @@ function renderVersionListPlaceholder(
   }
   return (
     <span
-      className="grid h-[31px] w-6 flex-none place-items-center text-ink-muted"
+      className={cn(
+        "grid w-6 flex-none place-items-center text-ink-muted",
+        placement === "inline" ? "h-[29px]" : "h-[31px]",
+      )}
       data-testid={`version-loading-${nodeID}`}
       aria-hidden="true"
     >
-      <LoaderCircle className="spin" size={spinnerSize} />
+      <LoaderCircle className="spin" size={placement === "inline" ? 12 : 13} />
     </span>
   );
 }
@@ -579,11 +692,11 @@ export function renderFloatingVersionStack({
                 !orderedVersions.length,
                 loadError,
                 retryLoad,
-                12,
+                "inline",
               )}
             </div>
             <button
-              className="version-collapse nodrag nowheel grid h-[25px] w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary"
+              className="version-collapse nodrag nowheel grid h-6 w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary"
               type="button"
               data-media-focus="outer"
               data-testid={`version-collapse-${nodeID}`}
@@ -620,6 +733,97 @@ export function renderFloatingVersionStack({
 interface RenderAudioVersionStackProps extends VersionStackSharedProps {
   drawer: RefObject<HTMLDivElement | null>;
   latestFirst: NodeVersion[];
+}
+
+function AudioVersionDrawer({
+  drawer,
+  nodeID,
+  latestFirst,
+  selectedVersionID,
+  taskLocked,
+  loadError,
+  applyingVersionID,
+  requestSwitch,
+  requestPointerSwitch,
+  previewVersion,
+  applyVersion,
+  deleteVersion,
+  openVersionMenu,
+  openVersionMenuFromKeyboard,
+  toggle,
+  retryLoad,
+  feedback,
+}: Omit<
+  RenderAudioVersionStackProps,
+  "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
+>): ReactElement {
+  const [auditionedIDs, setAuditionedIDs] = useState<Set<string>>(() => new Set());
+  const [autoPlayVersionID, setAutoPlayVersionID] = useState<string | null>(null);
+  const startAudition = useCallback((versionID: string) => {
+    setAuditionedIDs((current) => {
+      if (current.has(versionID)) return current;
+      const next = new Set(current);
+      next.add(versionID);
+      return next;
+    });
+    setAutoPlayVersionID(versionID);
+  }, []);
+  const clearAutoPlay = useCallback((versionID: string) => {
+    setAutoPlayVersionID((current) => (current === versionID ? null : current));
+  }, []);
+
+  return (
+    <div
+      ref={drawer}
+      className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
+      data-testid={`audio-version-drawer-${nodeID}`}
+      data-node-id={nodeID}
+      aria-label="版本历史"
+    >
+      <div className="audio-version-list flex max-h-[180px] flex-col gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+        {latestFirst.map((version) => (
+          <AudioVersionTrack
+            key={version.id}
+            nodeID={nodeID}
+            version={version}
+            selected={version.id === selectedVersionID}
+            taskLocked={taskLocked}
+            applying={applyingVersionID === version.id}
+            applyDisabled={Boolean(applyingVersionID)}
+            auditionActive={auditionedIDs.has(version.id)}
+            autoPlay={autoPlayVersionID === version.id}
+            onStartAudition={() => startAudition(version.id)}
+            onAutoPlayDone={() => clearAutoPlay(version.id)}
+            onSwitch={() => requestSwitch(version)}
+            onPointerSwitch={() => requestPointerSwitch(version)}
+            onPreview={(trigger) => previewVersion(version, trigger)}
+            onApply={() => applyVersion(version)}
+            onDelete={() => deleteVersion(version)}
+            onOpenMenu={(event) => openVersionMenu(version, event)}
+            onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
+          />
+        ))}
+        {renderVersionListPlaceholder(nodeID, !latestFirst.length, loadError, retryLoad, "audio")}
+      </div>
+      {renderVersionLoadError(nodeID, !latestFirst.length, loadError)}
+      {feedback}
+      <button
+        className="audio-version-collapse nodrag nowheel mx-auto flex h-3.5 w-[52px] flex-none cursor-pointer items-center justify-center rounded-pill border-0 bg-panel p-0 text-ink-secondary shadow-card-sm hover:bg-well hover:text-ink-primary"
+        type="button"
+        data-media-focus="outer"
+        data-testid={`version-collapse-${nodeID}`}
+        aria-label="收起版本历史"
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => {
+          event.stopPropagation();
+          toggle();
+        }}
+        onDoubleClick={(event) => event.stopPropagation()}
+      >
+        <ChevronUp size={10} />
+      </button>
+    </div>
+  );
 }
 
 export function renderAudioVersionStack({
@@ -660,52 +864,25 @@ export function renderAudioVersionStack({
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {expanded ? (
-        <div
-          ref={drawer}
-          className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
-          data-testid={`audio-version-drawer-${nodeID}`}
-          data-node-id={nodeID}
-          aria-label="版本历史"
-        >
-          <div className="audio-version-list flex max-h-[180px] flex-col gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
-            {latestFirst.map((version) => (
-              <AudioVersionTrack
-                key={version.id}
-                nodeID={nodeID}
-                version={version}
-                selected={version.id === selectedVersionID}
-                taskLocked={taskLocked}
-                applying={applyingVersionID === version.id}
-                applyDisabled={Boolean(applyingVersionID)}
-                onSwitch={() => requestSwitch(version)}
-                onPointerSwitch={() => requestPointerSwitch(version)}
-                onPreview={(trigger) => previewVersion(version, trigger)}
-                onApply={() => applyVersion(version)}
-                onDelete={() => deleteVersion(version)}
-                onOpenMenu={(event) => openVersionMenu(version, event)}
-                onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
-              />
-            ))}
-            {renderVersionListPlaceholder(nodeID, !latestFirst.length, loadError, retryLoad, 13)}
-          </div>
-          {renderVersionLoadError(nodeID, !latestFirst.length, loadError)}
-          {feedback}
-          <button
-            className="audio-version-collapse nodrag nowheel mx-auto flex h-3.5 w-[52px] flex-none cursor-pointer items-center justify-center rounded-pill border-0 bg-panel p-0 text-ink-secondary shadow-card-sm hover:bg-well hover:text-ink-primary"
-            type="button"
-            data-media-focus="outer"
-            data-testid={`version-collapse-${nodeID}`}
-            aria-label="收起版本历史"
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggle();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <ChevronUp size={10} />
-          </button>
-        </div>
+        <AudioVersionDrawer
+          drawer={drawer}
+          nodeID={nodeID}
+          latestFirst={latestFirst}
+          selectedVersionID={selectedVersionID}
+          taskLocked={taskLocked}
+          loadError={loadError}
+          applyingVersionID={applyingVersionID}
+          requestSwitch={requestSwitch}
+          requestPointerSwitch={requestPointerSwitch}
+          previewVersion={previewVersion}
+          applyVersion={applyVersion}
+          deleteVersion={deleteVersion}
+          openVersionMenu={openVersionMenu}
+          openVersionMenuFromKeyboard={openVersionMenuFromKeyboard}
+          toggle={toggle}
+          retryLoad={retryLoad}
+          feedback={feedback}
+        />
       ) : (
         <button
           className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0"

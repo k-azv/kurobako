@@ -24,7 +24,10 @@ function sameAnchor(left: SelectedNodeAnchor | null, right: SelectedNodeAnchor |
     Math.abs(left.y - right.y) < 0.25 &&
     Math.abs(left.width - right.width) < 0.25 &&
     Math.abs(left.height - right.height) < 0.25 &&
-    left.drawerBottom === right.drawerBottom &&
+    (left.drawerBottom === right.drawerBottom ||
+      (left.drawerBottom !== undefined &&
+        right.drawerBottom !== undefined &&
+        Math.abs(left.drawerBottom - right.drawerBottom) < 0.25)) &&
     left.bottomHudInset === right.bottomHudInset
   );
 }
@@ -51,10 +54,10 @@ function computeAnchor(options: {
   nodes: readonly CanvasFlowNode[];
   fallbackType: NodeKind | null;
   canvasRect: DOMRect | null;
-  drawerBottom: number | undefined;
+  drawerHeight: number | undefined;
   bottomHudInset: number;
 }): SelectedNodeAnchor | null {
-  const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerBottom, bottomHudInset } =
+  const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerHeight, bottomHudInset } =
     options;
   if (!container) return null;
   const flowNode = flow?.getNode(nodeID) ?? nodes.find((candidate) => candidate.id === nodeID);
@@ -67,6 +70,8 @@ function computeAnchor(options: {
     const height = (flowNode.measured?.height ?? flowNode.height ?? 126) * currentViewport.zoom;
     const posX = canvasRect.left + flowNode.position.x * currentViewport.zoom + currentViewport.x;
     const posY = canvasRect.top + flowNode.position.y * currentViewport.zoom + currentViewport.y;
+    const drawerBottom =
+      drawerHeight !== undefined ? posY + height + drawerHeight * currentViewport.zoom : undefined;
     return {
       nodeID,
       type,
@@ -86,6 +91,12 @@ function computeAnchor(options: {
   const element = container.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`);
   if (!element) return null;
   const rect = element.getBoundingClientRect();
+  const drawerBottom =
+    drawerHeight !== undefined
+      ? (container
+          .querySelector<HTMLElement>(`[data-testid="audio-version-drawer-${nodeID}"]`)
+          ?.getBoundingClientRect().bottom ?? rect.bottom + drawerHeight)
+      : undefined;
   return {
     nodeID,
     type,
@@ -106,7 +117,7 @@ export interface CanvasAnchorControls {
   scheduleAnchor: () => void;
   openConfigurationNode: (nodeID: string) => void;
   setExpandedVersion: (nodeID: string | null) => void;
-  resizeAudioDrawer: (nodeID: string, bottom: number | null) => void;
+  resizeAudioDrawer: (nodeID: string, height: number | null) => void;
   closeCanvasLayer: () => void;
 }
 
@@ -121,7 +132,7 @@ export function useCanvasAnchor(options: {
   flow: RefObject<FlowInstance | null>;
   configurationNode: string | null;
   setSelectedAnchor: Dispatch<SetStateAction<SelectedNodeAnchor | null>>;
-  audioDrawerBottoms: RefObject<Map<string, number>>;
+  audioDrawerHeights: RefObject<Map<string, number>>;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   setConfigurationNode: Dispatch<SetStateAction<string | null>>;
   nodes: CanvasFlowNode[];
@@ -140,7 +151,7 @@ export function useCanvasAnchor(options: {
     flow,
     configurationNode,
     setSelectedAnchor,
-    audioDrawerBottoms,
+    audioDrawerHeights,
     setExpandedVersionNodeID,
     setConfigurationNode,
     nodes,
@@ -158,11 +169,6 @@ export function useCanvasAnchor(options: {
       if (container && (!canvasRectRef.current || canvasRectRef.current.width === 0)) {
         canvasRectRef.current = container.getBoundingClientRect();
       }
-      const drawerBottom = audioDrawerBottoms.current.has(nodeID)
-        ? (container
-            ?.querySelector<HTMLElement>(`[data-testid="audio-version-drawer-${nodeID}"]`)
-            ?.getBoundingClientRect().bottom ?? audioDrawerBottoms.current.get(nodeID))
-        : undefined;
       return computeAnchor({
         nodeID,
         container,
@@ -170,11 +176,11 @@ export function useCanvasAnchor(options: {
         nodes: nodesRef.current,
         fallbackType: selectedType.current,
         canvasRect: canvasRectRef.current,
-        drawerBottom,
+        drawerHeight: audioDrawerHeights.current.get(nodeID),
         bottomHudInset: measureBottomHudInset(container),
       });
     },
-    [audioDrawerBottoms, canvas, flow, nodesRef, selectedType],
+    [audioDrawerHeights, canvas, flow, nodesRef, selectedType],
   );
 
   const commitAnchor = useCallback(
@@ -229,12 +235,12 @@ export function useCanvasAnchor(options: {
   );
 
   const resizeAudioDrawer = useCallback(
-    (nodeID: string, bottom: number | null) => {
-      if (bottom === null) audioDrawerBottoms.current.delete(nodeID);
-      else audioDrawerBottoms.current.set(nodeID, bottom);
+    (nodeID: string, height: number | null) => {
+      if (height === null) audioDrawerHeights.current.delete(nodeID);
+      else audioDrawerHeights.current.set(nodeID, height);
       scheduleAnchor();
     },
-    [audioDrawerBottoms, scheduleAnchor],
+    [audioDrawerHeights, scheduleAnchor],
   );
 
   const setExpandedVersion = useCallback(

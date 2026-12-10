@@ -260,6 +260,7 @@ export function VersionSelector({
         const ordered = [...next].sort((left, right) => left.version_number - right.version_number);
         setVersions(ordered);
         setLoadError("");
+        setPrefetched(true);
         // 发布回调会随展开状态重建，不能把它的身份变化当成重读版本列表的信号
         onVersionListChangeRef.current(nodeID, ordered);
       })
@@ -298,25 +299,26 @@ export function VersionSelector({
     if (!expanded || placement !== "audio") return;
     const element = drawer.current;
     if (!element) return;
-    const report = () => {
-      ctx.onAudioDrawerResize(nodeID, element.getBoundingClientRect().bottom);
+    let reported: number | null = null;
+    const reportHeight = (height: number) => {
+      if (reported === height) return;
+      reported = height;
+      ctx.onAudioDrawerResize(nodeID, height);
     };
-    report();
-    const observer = new ResizeObserver(report);
+    const observer = new ResizeObserver((entries) => {
+      const blockSize = entries[0]?.borderBoxSize?.[0]?.blockSize;
+      const height =
+        typeof blockSize === "number" && blockSize > 0 ? blockSize : element.offsetHeight;
+      reportHeight(height);
+    });
     observer.observe(element);
-    const settle = window.setTimeout(report, 320);
     return () => {
-      window.clearTimeout(settle);
       observer.disconnect();
       ctx.onAudioDrawerResize(nodeID, null);
     };
   }, [ctx, expanded, nodeID, placement]);
 
-  const orderedVersions = useMemo(
-    () => [...versions].sort((left, right) => left.version_number - right.version_number),
-    [versions],
-  );
-  const latestFirst = useMemo(() => [...orderedVersions].reverse(), [orderedVersions]);
+  const latestFirst = useMemo(() => [...versions].reverse(), [versions]);
 
   if (versionCount < 2) return null;
 
@@ -455,7 +457,7 @@ export function VersionSelector({
       throw new Error("待删除的生成版本已失效");
     }
     const version = pendingDelete;
-    const deletedIndex = orderedVersions.findIndex((item) => item.id === version.id);
+    const deletedIndex = versions.findIndex((item) => item.id === version.id);
     const result = await ctx.onDeleteVersion(nodeID, version.id);
     const remaining = [...result.remaining].sort(
       (left, right) => left.version_number - right.version_number,
@@ -537,5 +539,5 @@ export function VersionSelector({
   if (placement === "audio") {
     return renderAudioVersionStack({ ...sharedProps, drawer, latestFirst });
   }
-  return renderFloatingVersionStack({ ...sharedProps, strip, orderedVersions, kind });
+  return renderFloatingVersionStack({ ...sharedProps, strip, orderedVersions: versions, kind });
 }

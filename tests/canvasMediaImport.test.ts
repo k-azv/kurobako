@@ -362,7 +362,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
     });
     const discarded: string[] = [];
     const closed: string[] = [];
-    const drawerBottoms = new Map<string, number>([["node-1", 200]]);
+    const drawerHeights = new Map<string, number>([["node-1", 200]]);
     const textSaver = {
       discardTextState: (id: string) => discarded.push(id),
     } as unknown as CanvasTextSaver;
@@ -389,7 +389,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       editorSession: { current: 0 },
       editing: null,
       taskViewRef: { current: deriveProjectTaskView([], new Set()) },
-      audioDrawerBottoms: { current: drawerBottoms },
+      audioDrawerHeights: { current: drawerHeights },
       closeMatchingNodeUI: (predicate) => {
         if (predicate("node-1")) closed.push("node-1");
       },
@@ -403,14 +403,14 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
     await flushMicrotasks(3);
     expect(discarded).toEqual([]);
     expect(closed).toEqual([]);
-    expect(drawerBottoms.has("node-1")).toBe(true);
+    expect(drawerHeights.has("node-1")).toBe(true);
 
     shouldFail = false;
     nodeActions.deleteNodes(["node-1"]);
     await flushMicrotasks(3);
     expect(discarded).toEqual(["node-1"]);
     expect(closed).toEqual(["node-1"]);
-    expect(drawerBottoms.has("node-1")).toBe(false);
+    expect(drawerHeights.has("node-1")).toBe(false);
   });
 
   test("isMissingUndoAssetError recognizes raw backend asset not found errors", () => {
@@ -477,7 +477,7 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
       editorSession: { current: 0 },
       editing: null,
       taskViewRef: { current: deriveProjectTaskView([], new Set()) },
-      audioDrawerBottoms: { current: new Map() },
+      audioDrawerHeights: { current: new Map() },
       closeMatchingNodeUI: noop,
       reloadCanvas: async () => {},
       edgesRef: { current: [] },

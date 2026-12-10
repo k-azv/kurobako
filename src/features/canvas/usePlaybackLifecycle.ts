@@ -243,14 +243,19 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   media,
   failureMessage,
   onElement,
+  initialVisible = false,
+  surfaceRef,
 }: {
   nodeID: string;
   media: MediaPreview;
   failureMessage: string;
   onElement?: (element: MediaElement | null) => void;
+  initialVisible?: boolean;
+  surfaceRef?: RefObject<HTMLDivElement | null>;
 }): PlaybackLifecycle<MediaElement> {
-  const surface = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const internalSurface = useRef<HTMLDivElement>(null);
+  const surface = surfaceRef ?? internalSurface;
+  const [visible, setVisible] = useState(initialVisible);
   const [focusSuspended, setFocusSuspended] = useState(false);
   const [selectionSuspended, setSelectionSuspended] = useState(false);
   const {
@@ -285,7 +290,7 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
     });
     if (surface.current) observer.observe(surface.current);
     return () => observer.disconnect();
-  }, []);
+  }, [surface]);
 
   useEffect(() => registerFocusListener(setFocusSuspended), [registerFocusListener]);
 

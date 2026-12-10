@@ -126,7 +126,7 @@ function activePromotedZIndices(
 }
 
 interface NodeClickProps {
-  expandedVersionNodeID: string | null;
+  getExpandedVersionNodeID: () => string | null;
   setExpandedVersionNodeID: Dispatch<SetStateAction<string | null>>;
   openTextEditor: (nodeID: string) => void;
   openViewer: (nodeID: string, metadataOpen?: boolean) => void;
@@ -149,7 +149,7 @@ export function handleNodeClick(
 ): void {
   if (input.toolMode !== "select") return;
   if (isInteractiveNodeControl(event.target)) return;
-  if (input.expandedVersionNodeID) {
+  if (input.getExpandedVersionNodeID()) {
     input.setExpandedVersionNodeID(null);
   }
   if (event.detail >= 2) return;
