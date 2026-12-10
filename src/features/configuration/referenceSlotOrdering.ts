@@ -139,25 +139,21 @@ export function planReferenceSlotEdit(
 function partitionKeyedSlots(
   keyed: KeyedReferenceSlot[],
   isTextReference: (slot: ReferenceSlot) => boolean,
-  slotKind: (slot: ReferenceSlot) => string,
 ): {
   keyedDraftReferences: KeyedReferenceSlot[];
   textSlots: KeyedReferenceSlot[];
   mediaSlots: KeyedReferenceSlot[];
-  imageSlots: KeyedReferenceSlot[];
 } {
   const textSlots: KeyedReferenceSlot[] = [];
   const mediaSlots: KeyedReferenceSlot[] = [];
-  const imageSlots: KeyedReferenceSlot[] = [];
   for (const entry of keyed) {
     if (isTextReference(entry.slot)) {
       textSlots.push(entry);
     } else {
       mediaSlots.push(entry);
-      if (slotKind(entry.slot) === "image") imageSlots.push(entry);
     }
   }
-  return { keyedDraftReferences: keyed, textSlots, mediaSlots, imageSlots };
+  return { keyedDraftReferences: keyed, textSlots, mediaSlots };
 }
 
 export function applyOptimisticReorders(
@@ -214,14 +210,9 @@ export function projectReferenceSlots(
   textSlots: KeyedReferenceSlot[];
   serverMediaSlots: KeyedReferenceSlot[];
   mediaSlots: KeyedReferenceSlot[];
-  imageSlots: KeyedReferenceSlot[];
 } {
   const serverKeyedReferences = keyReferenceSlots(serverReferences);
-  const authoritative = partitionKeyedSlots(
-    serverKeyedReferences,
-    options.isTextReference,
-    options.slotKind,
-  );
+  const authoritative = partitionKeyedSlots(serverKeyedReferences, options.isTextReference);
   const optimisticKeyedReferences = applyOptimisticReorders(
     serverKeyedReferences,
     pendingReorders,
@@ -233,19 +224,13 @@ export function projectReferenceSlots(
       textSlots: authoritative.textSlots,
       serverMediaSlots: authoritative.mediaSlots,
       mediaSlots: authoritative.mediaSlots,
-      imageSlots: authoritative.imageSlots,
     };
   }
-  const optimistic = partitionKeyedSlots(
-    optimisticKeyedReferences,
-    options.isTextReference,
-    options.slotKind,
-  );
+  const optimistic = partitionKeyedSlots(optimisticKeyedReferences, options.isTextReference);
   return {
     keyedDraftReferences: optimistic.keyedDraftReferences,
     textSlots: authoritative.textSlots,
     serverMediaSlots: authoritative.mediaSlots,
     mediaSlots: optimistic.mediaSlots,
-    imageSlots: optimistic.imageSlots,
   };
 }

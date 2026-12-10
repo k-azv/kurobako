@@ -348,12 +348,12 @@ describe("reference slot drag reorder & transitions", () => {
 
   test.each([
     {
-      label: "omni-reference keeps immediate order and 图1/图2 captions without bounce under delayed IPC",
+      label: "omni-reference keeps immediate order and display name captions without bounce under delayed IPC",
       modeID: "omni-reference",
       ordered: false,
       roles: { reference: ["image"] } as Record<string, string[]>,
       initialRoles: ["reference", "reference"] as const,
-      expectedCaptions: ["图1", "图2"],
+      expectedCaptions: ["2", "图片 1"],
     },
     {
       label: "first-last-frame recomputes 首帧/尾帧 immediately on drop under delayed IPC",

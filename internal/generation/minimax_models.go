@@ -384,6 +384,19 @@ func cloneOverrides(overrides map[string]ParameterOverride) map[string]Parameter
 	return clone
 }
 
+func roleMetadata(role string) RoleMetadata {
+	switch role {
+	case "first_frame":
+		return RoleMetadata{Label: "首帧", Fixed: true}
+	case "last_frame":
+		return RoleMetadata{Label: "尾帧", Fixed: true}
+	case "reference":
+		return RoleMetadata{Label: "参考", Fixed: false}
+	default:
+		return RoleMetadata{Label: roleLabel(role), Fixed: false}
+	}
+}
+
 func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, limits map[string]int, overrides map[string]ParameterOverride) InputMode {
 	if roles == nil {
 		roles = map[string][]string{}
@@ -397,11 +410,16 @@ func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, 
 	if overrides == nil {
 		overrides = map[string]ParameterOverride{}
 	}
+	roleMeta := make(map[string]RoleMetadata, len(roles))
+	for role := range roles {
+		roleMeta[role] = roleMetadata(role)
+	}
 	return InputMode{
 		ID:                 id,
 		Label:              catalogInputModeLabel(id),
 		Roles:              roles,
 		RoleRules:          rules,
+		RoleMeta:           roleMeta,
 		Limits:             limits,
 		ParameterOverrides: overrides,
 	}
