@@ -43,7 +43,7 @@ import {
   getCachedModels,
   loadModelsCached,
 } from "./ConfigurationControls";
-import { ConfigurationFooter, useViewportWidth } from "./configurationFooter";
+import { ConfigurationFooter, useViewportSize } from "./configurationFooter";
 import {
   ConfigurationDockShell,
   ConfigurationFeedback,
@@ -181,7 +181,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
   const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
-  const viewportWidth = useViewportWidth();
+  const { width: viewportWidth } = useViewportSize();
 
   const mutationRetryRef = useRef<(() => void) | null>(null);
   const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
@@ -586,10 +586,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     () => model?.modes.find((candidate) => candidate.id === serverDraft?.input_mode),
     [model, serverDraft?.input_mode],
   );
-  const layout = useMemo(
-    () => configurationLayout(anchor),
-    [anchor.bottom, anchor.centerX, anchor.drawerBottom, anchor.y],
-  );
+  const layout = configurationLayout(anchor);
   const footerParameters = useMemo(
     () =>
       model && mode

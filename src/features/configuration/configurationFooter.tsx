@@ -318,14 +318,23 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   );
 });
 
-export function useViewportWidth(): number {
-  const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+export function useViewportSize(): { width: number; height: number } {
+  const [size, setSize] = useState(() => ({
+    width: window.innerWidth,
+    height: window.innerHeight,
+  }));
   useEffect(() => {
-    const handleResize = () => setViewportWidth(window.innerWidth);
+    const handleResize = () => {
+      setSize((current) =>
+        current.width === window.innerWidth && current.height === window.innerHeight
+          ? current
+          : { width: window.innerWidth, height: window.innerHeight },
+      );
+    };
     window.addEventListener("resize", handleResize);
     return () => window.removeEventListener("resize", handleResize);
   }, []);
-  return viewportWidth;
+  return size;
 }
 
 export interface ConfigurationFooterProps {

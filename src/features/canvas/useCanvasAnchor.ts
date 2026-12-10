@@ -9,6 +9,7 @@ import {
 import type { Viewport } from "@xyflow/react";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
+import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import type { DragSession } from "./canvasStore";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
@@ -23,8 +24,24 @@ function sameAnchor(left: SelectedNodeAnchor | null, right: SelectedNodeAnchor |
     Math.abs(left.y - right.y) < 0.25 &&
     Math.abs(left.width - right.width) < 0.25 &&
     Math.abs(left.height - right.height) < 0.25 &&
-    left.drawerBottom === right.drawerBottom
+    left.drawerBottom === right.drawerBottom &&
+    left.bottomHudInset === right.bottomHudInset
   );
+}
+
+function isVisibleFeedbackContainer(element: HTMLElement | null): element is HTMLElement {
+  if (!element || element.childElementCount === 0) return false;
+  return getComputedStyle(element).display !== "none";
+}
+
+function measureBottomHudInset(container: HTMLDivElement | null): number {
+  const feedbackElement = container?.querySelector<HTMLElement>(
+    '[data-testid="canvas-bottom-feedback"]',
+  );
+  const feedbackHeight = isVisibleFeedbackContainer(feedbackElement ?? null)
+    ? Math.ceil(feedbackElement!.getBoundingClientRect().height)
+    : 0;
+  return computeCanvasBottomHudInset(feedbackHeight);
 }
 
 function computeAnchor(options: {
@@ -35,8 +52,10 @@ function computeAnchor(options: {
   fallbackType: NodeKind | null;
   canvasRect: DOMRect | null;
   drawerBottom: number | undefined;
+  bottomHudInset: number;
 }): SelectedNodeAnchor | null {
-  const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerBottom } = options;
+  const { nodeID, container, flow, nodes, fallbackType, canvasRect, drawerBottom, bottomHudInset } =
+    options;
   if (!container) return null;
   const flowNode = flow?.getNode(nodeID) ?? nodes.find((candidate) => candidate.id === nodeID);
   const type = (flowNode?.type ?? fallbackType) as NodeKind | null;
@@ -59,6 +78,7 @@ function computeAnchor(options: {
       bottom: posY + height,
       centerX: posX + width / 2,
       centerY: posY + height / 2,
+      bottomHudInset,
       ...(drawerBottom !== undefined ? { drawerBottom } : {}),
     };
   }
@@ -77,6 +97,7 @@ function computeAnchor(options: {
     bottom: rect.bottom,
     centerX: rect.left + rect.width / 2,
     centerY: rect.top + rect.height / 2,
+    bottomHudInset,
     ...(drawerBottom !== undefined ? { drawerBottom } : {}),
   };
 }
@@ -150,6 +171,7 @@ export function useCanvasAnchor(options: {
         fallbackType: selectedType.current,
         canvasRect: canvasRectRef.current,
         drawerBottom,
+        bottomHudInset: measureBottomHudInset(container),
       });
     },
     [audioDrawerBottoms, canvas, flow, nodesRef, selectedType],
@@ -242,7 +264,20 @@ export function useCanvasAnchor(options: {
       scheduleAnchor();
     };
     window.addEventListener("resize", resize);
-    return () => window.removeEventListener("resize", resize);
+    const feedbackElement = canvas.current?.querySelector<HTMLElement>(
+      '[data-testid="canvas-bottom-feedback"]',
+    );
+    const feedbackObserver =
+      feedbackElement && typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => scheduleAnchor())
+        : null;
+    if (feedbackElement && feedbackObserver) {
+      feedbackObserver.observe(feedbackElement);
+    }
+    return () => {
+      window.removeEventListener("resize", resize);
+      feedbackObserver?.disconnect();
+    };
   }, [canvas, scheduleAnchor]);
 
   useEffect(

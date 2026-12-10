@@ -8,7 +8,7 @@ import {
   partitionFooterParametersForViewport,
   type SelectedNodeAnchor,
 } from "@/features/configuration/draftFormHelpers";
-import { canvasBottomHudInset, canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import { canvasFeedbackBottom, computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import type { ModelCapabilities, Parameter } from "@/mygo";
 import { makeInputMode } from "./helpers/factories";
 
@@ -107,7 +107,7 @@ describe("draftFormHelpers footer partitioning", () => {
 });
 
 describe("configurationLayout bottom HUD reservation", () => {
-  const viewport = { width: 1280, height: 860 };
+  const defaultViewport = { width: 1280, height: 860 };
 
   const anchor = (overrides: Partial<SelectedNodeAnchor> = {}): SelectedNodeAnchor => ({
     nodeID: "node-1",
@@ -123,7 +123,7 @@ describe("configurationLayout bottom HUD reservation", () => {
     ...overrides,
   });
 
-  function withViewport(run: () => void): void {
+  function withViewport(run: () => void, viewport = defaultViewport): void {
     const previousWidth = window.innerWidth;
     const previousHeight = window.innerHeight;
     Object.assign(window, { innerWidth: viewport.width, innerHeight: viewport.height });
@@ -134,32 +134,63 @@ describe("configurationLayout bottom HUD reservation", () => {
     }
   }
 
-  test("keeps the feedback stack above the floating control bar", () => {
-    expect(canvasBottomHudInset).toBeGreaterThan(canvasFeedbackBottom);
+  test("reserves only the baseline bar clearance when feedback is absent and adds feedback height when visible", () => {
+    expect(computeCanvasBottomHudInset(0)).toBe(canvasFeedbackBottom);
+    expect(computeCanvasBottomHudInset(44)).toBe(canvasFeedbackBottom + 44 + 12);
   });
 
-  test("below placement stops above the bottom HUD", () => {
+  test("below placement stops at baseline without feedback and expands clearance for visible feedback", () => {
     withViewport(() => {
-      const layout = configurationLayout(anchor({ centerX: 640 }));
-      expect(layout.placement).toBe("below");
-      expect(layout.top! + layout.maxHeight).toBe(viewport.height - canvasBottomHudInset);
+      const noFeedback = configurationLayout(anchor({ centerX: 640 }));
+      expect(noFeedback.placement).toBe("below");
+      expect(noFeedback.top! + noFeedback.maxHeight).toBe(
+        defaultViewport.height - canvasFeedbackBottom,
+      );
+
+      const inset = computeCanvasBottomHudInset(48);
+      const withFeedback = configurationLayout(anchor({ centerX: 640, bottomHudInset: inset }));
+      expect(withFeedback.placement).toBe("below");
+      expect(withFeedback.top! + withFeedback.maxHeight).toBe(defaultViewport.height - inset);
     });
   });
 
-  test("viewport placement reserves the bottom HUD", () => {
+  test("short 860x560 viewport avoids redundant gap without feedback and clears stacked feedback", () => {
+    const shortViewport = { width: 860, height: 560 };
     withViewport(() => {
-      const layout = configurationLayout(anchor({ y: 10, bottom: 800, centerY: 405 }));
+      const noFeedback = configurationLayout(anchor({ centerX: 430, y: 80, bottom: 206 }));
+      expect(noFeedback.placement).toBe("below");
+      expect(noFeedback.top! + noFeedback.maxHeight).toBe(
+        shortViewport.height - canvasFeedbackBottom,
+      );
+
+      const stackedInset = computeCanvasBottomHudInset(110);
+      const withStacked = configurationLayout(
+        anchor({ centerX: 430, y: 80, bottom: 206, bottomHudInset: stackedInset }),
+      );
+      expect(withStacked.top! + withStacked.maxHeight).toBe(shortViewport.height - stackedInset);
+    }, shortViewport);
+  });
+
+  test("viewport placement reserves the dynamic bottom HUD inset", () => {
+    withViewport(() => {
+      const inset = computeCanvasBottomHudInset(60);
+      const layout = configurationLayout(
+        anchor({ y: 10, bottom: 800, centerY: 405, bottomHudInset: inset }),
+      );
       expect(layout.placement).toBe("viewport");
-      expect(layout.top! + layout.maxHeight).toBe(viewport.height - canvasBottomHudInset);
+      expect(layout.top! + layout.maxHeight).toBe(defaultViewport.height - inset);
     });
   });
 
-  test("above placement never descends into the bottom HUD", () => {
+  test("above placement never descends into the dynamic bottom HUD inset", () => {
     withViewport(() => {
-      const layout = configurationLayout(anchor({ y: 800, bottom: 820, centerY: 813 }));
+      const inset = computeCanvasBottomHudInset(60);
+      const layout = configurationLayout(
+        anchor({ y: 800, bottom: 820, centerY: 813, bottomHudInset: inset }),
+      );
       expect(layout.placement).toBe("above");
-      expect(layout.bottom!).toBeGreaterThanOrEqual(canvasBottomHudInset);
-      expect(layout.bottom! + layout.maxHeight).toBe(viewport.height - 16);
+      expect(layout.bottom!).toBeGreaterThanOrEqual(inset);
+      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 16);
     });
   });
 });
