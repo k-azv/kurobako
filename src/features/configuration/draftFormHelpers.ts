@@ -42,19 +42,6 @@ export interface ConfigurationDockLayout {
   placement: "above" | "below" | "viewport";
 }
 
-function formatRoleLabel(role: string): string {
-  switch (role) {
-    case "first_frame":
-      return "首帧";
-    case "last_frame":
-      return "尾帧";
-    case "reference":
-      return "参考";
-    default:
-      return role;
-  }
-}
-
 function formatMediaKindLabel(kind: string): string {
   switch (kind) {
     case "image":
@@ -587,21 +574,6 @@ export interface ReferenceKindAdmission {
   canAdd: boolean;
 }
 
-interface ReferenceRoleFact {
-  role: string;
-  kind: string;
-}
-
-export interface ReferenceRoleSlot {
-  role: string;
-  label: string;
-  minimum: number;
-  maximum: number;
-  filled: number;
-  pending: number;
-  remaining: number;
-}
-
 interface ReferenceQuotaEntry {
   kind: ReferenceMediaKind;
   used: number;
@@ -681,133 +653,22 @@ export function referenceQuotaEntries(
   });
 }
 
-export function referenceRoleSlots(
-  mode: InputMode | undefined,
-  references: readonly ReferenceRoleFact[],
+export function referenceAddBlockReason(
+  admission: DraftReferenceAdmission | undefined,
   reservedKinds: Record<string, number> = {},
-): ReferenceRoleSlot[] {
-  if (!mode) return [];
-
-  const roles = orderedSlotRoles(mode);
-  if (!roles.length) return [];
-
-  const counts = new Map<string, number>();
-  for (const reference of references) {
-    if (!isReferenceMediaKind(reference.kind)) continue;
-    if (!roleAllowsKind(mode, reference.role, reference.kind)) continue;
-    counts.set(reference.role, (counts.get(reference.role) ?? 0) + 1);
+): string {
+  if (admission?.ready !== true) return "";
+  const accepted = referenceMediaKinds
+    .map((kind) => referenceKindAdmission(admission, kind, reservedKinds[kind] ?? 0))
+    .filter((state) => state.accepted);
+  if (!accepted.length || accepted.some((state) => state.canAdd)) return "";
+  if (accepted.every((state) => state.status === "full")) {
+    return "当前输入模式的参考配额已满";
   }
-
-  const pending = assignPendingReservations(mode, roles, counts, reservedKinds);
-  return roles.flatMap((role) => {
-    const rule = mode.role_rules[role];
-    if (!rule) return [];
-    const maximum = rule.max;
-    const filled = Math.min(counts.get(role) ?? 0, maximum);
-    const pendingCount = Math.min(pending.get(role) ?? 0, Math.max(maximum - filled, 0));
-    return {
-      role,
-      label: formatRoleLabel(role),
-      minimum: rule.min,
-      maximum,
-      filled,
-      pending: pendingCount,
-      remaining: Math.max(maximum - filled - pendingCount, 0),
-    };
-  });
-}
-
-export function referenceRoleSummary(slots: readonly ReferenceRoleSlot[]): string {
-  if (!slots.length) return "";
-  const parts: string[] = [];
-  for (const slot of slots) {
-    if (slot.pending > 0) parts.push(`${slot.label}待提交`);
+  if (accepted.every((state) => state.status === "no-role")) {
+    return "没有可用的参考角色";
   }
-  for (const slot of slots) {
-    if (slot.remaining === 0) continue;
-    parts.push(slot.minimum > 0 ? `待补${slot.label}` : `${slot.label}可添加`);
-  }
-  if (parts.length) return parts.join(" · ");
-  const hasFirst = slots.some((slot) => slot.role === "first_frame");
-  const hasLast = slots.some((slot) => slot.role === "last_frame");
-  if (hasFirst && hasLast) return "首尾帧已满";
-  return `${slots.map((slot) => slot.label).join("")}已满`;
-}
-
-function orderedSlotRoles(mode: InputMode): string[] {
-  return Object.entries(mode.roles)
-    .flatMap(([role, kinds]) => {
-      const rule = mode.role_rules[role];
-      if (!rule || rule.max <= 0) return [];
-      if (!kinds.some(isReferenceMediaKind)) return [];
-      if (!rule.kinds.some(isReferenceMediaKind)) return [];
-      return [role];
-    })
-    .sort(compareRoleOrder);
-}
-
-function assignPendingReservations(
-  mode: InputMode,
-  roles: readonly string[],
-  counts: ReadonlyMap<string, number>,
-  reservedKinds: Record<string, number>,
-): Map<string, number> {
-  const pending = new Map<string, number>();
-  const dedicatedImageRoles = dedicatedImageRoleOrder(mode);
-  for (const kind of referenceMediaKinds) {
-    let count = Math.max(0, Math.trunc(reservedKinds[kind] ?? 0));
-    while (count > 0) {
-      const role =
-        kind === "image" && dedicatedImageRoles.length
-          ? nextRoleWithCapacity(mode, dedicatedImageRoles, counts, pending, kind)
-          : nextRoleWithCapacity(mode, roles, counts, pending, kind);
-      if (!role) break;
-      pending.set(role, (pending.get(role) ?? 0) + 1);
-      count -= 1;
-    }
-  }
-  return pending;
-}
-
-function nextRoleWithCapacity(
-  mode: InputMode,
-  roles: readonly string[],
-  counts: ReadonlyMap<string, number>,
-  pending: ReadonlyMap<string, number>,
-  kind: ReferenceMediaKind,
-): string | undefined {
-  return roles.find((role) => {
-    if (!roleAllowsKind(mode, role, kind)) return false;
-    const rule = mode.role_rules[role];
-    if (!rule || rule.max <= 0) return false;
-    return (counts.get(role) ?? 0) + (pending.get(role) ?? 0) < rule.max;
-  });
-}
-
-function dedicatedImageRoleOrder(mode: InputMode): string[] {
-  if (mode.roles.reference?.includes("image")) return [];
-  const roles = Object.entries(mode.roles)
-    .filter(([role, kinds]) => role !== "reference" && kinds.includes("image"))
-    .map(([role]) => role)
-    .sort(compareRoleOrder);
-  const limit = mode.limits.image;
-  if (limit === undefined) return roles;
-  return roles.slice(0, Math.max(0, limit));
-}
-
-function compareRoleOrder(left: string, right: string): number {
-  const order = (role: string) => {
-    if (role === "first_frame") return 0;
-    if (role === "last_frame") return 1;
-    return 2;
-  };
-  return order(left) - order(right) || left.localeCompare(right);
-}
-
-function roleAllowsKind(mode: InputMode, role: string, kind: string): boolean {
-  if (!mode.roles[role]?.includes(kind)) return false;
-  const rule = mode.role_rules[role];
-  return !rule || rule.kinds.includes(kind);
+  return "当前输入模式暂无可继续添加的参考配额";
 }
 
 function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {

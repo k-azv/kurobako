@@ -915,6 +915,7 @@ export function SortableReferenceSlot({
 export interface ConfigurationReferencesProps {
   dropHover: boolean;
   readOnly: boolean;
+  addDisabledReason: string;
   setDropHover: Dispatch<SetStateAction<boolean>>;
   addBrowserFile: (file: File) => Promise<void>;
   addLocalPath: (path: string) => Promise<void>;
@@ -941,6 +942,7 @@ export interface ConfigurationReferencesProps {
 export const ConfigurationReferences = memo(function ConfigurationReferences({
   dropHover,
   readOnly,
+  addDisabledReason,
   setDropHover,
   addBrowserFile,
   addLocalPath,
@@ -1031,12 +1033,12 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       }}
     >
       <button
-        className="reference-slot-add grid size-[54px] flex-none cursor-pointer place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary shadow-card-sm hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
+        className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary shadow-card-sm enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
         data-testid="reference-slot-add"
         type="button"
         aria-label="添加参考素材"
-        title="添加参考素材"
-        disabled={readOnly}
+        title={addDisabledReason || "添加参考素材"}
+        disabled={readOnly || Boolean(addDisabledReason)}
         onClick={() => {
           setPickerOpen(true);
         }}

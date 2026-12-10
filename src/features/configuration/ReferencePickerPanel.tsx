@@ -4,10 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Divider } from "@/components/ui/divider";
 import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
-import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
@@ -24,11 +22,10 @@ import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { assetPreview, isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
 import {
+  referenceAddBlockReason,
   referenceKindAdmission,
   referenceMediaKinds,
-  referenceRoleSummary,
   type ReferenceKindAdmission,
-  type ReferenceRoleSlot,
 } from "./draftFormHelpers";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
@@ -102,11 +99,9 @@ export interface ReferencePickerProps {
   open: boolean;
   suspended?: boolean;
   projectID: string;
-  targetNodeName: string;
-  modeLabel: string;
   referenceAdmission: DraftReferenceAdmission | undefined;
   reservedKinds?: Record<string, number>;
-  referenceRoleSlots: readonly ReferenceRoleSlot[];
+  resolveCloseFocus?: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
@@ -123,10 +118,14 @@ const EMPTY_RESERVED: Record<string, number> = {};
 export const ReferencePicker = memo(function ReferencePicker({
   open,
   suspended = false,
+  resolveCloseFocus,
   onOpenChange,
   ...panelProps
 }: ReferencePickerProps): React.JSX.Element {
   const visible = open && !suspended;
+  let finalFocus: boolean | (() => HTMLElement | true) = true;
+  if (suspended) finalFocus = false;
+  else if (resolveCloseFocus) finalFocus = () => resolveCloseFocus();
   return (
     <Dialog
       open={visible}
@@ -136,7 +135,7 @@ export const ReferencePicker = memo(function ReferencePicker({
     >
       <DialogContent
         className="reference-picker-dialog flex! h-[min(580px,calc(100vh-48px))] w-[min(820px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! px-5! py-[18px]!"
-        finalFocus={!suspended}
+        finalFocus={finalFocus}
         data-testid="reference-picker-dialog"
         onKeyDownCapture={(event) => {
           if (!shouldIsolateOverlayUndo(event.nativeEvent)) return;
@@ -178,11 +177,8 @@ function ReferencePickerPanelContent({
   open,
   suspended = false,
   projectID,
-  targetNodeName,
-  modeLabel,
   referenceAdmission,
   reservedKinds = EMPTY_RESERVED,
-  referenceRoleSlots,
   onOpenChange,
   onChoose,
   onChooseLibraryItem,
@@ -214,19 +210,19 @@ function ReferencePickerPanelContent({
       fetchWithTopicFreshness("tasks", async () =>
         canvasNodeReferenceChoices((await api.projects.getCanvas(projectID)).nodes),
       ),
-    enabled: open && source === "canvas",
+    enabled: open,
   });
   const projectAssetsQuery = useQuery({
     queryKey: queryKeys.library.projectAssets(projectID),
     queryFn: async () =>
       (await api.assets.listProjectAssets(projectID)).filter((asset) => isMediaKind(asset.kind)),
-    enabled: open && source === "project",
+    enabled: open,
   });
   const libraryItemsQuery = useQuery({
     queryKey: queryKeys.library.mediaItems(projectID),
     queryFn: async () =>
       (await api.library.listMediaItems(projectID)).filter((item) => isMediaKind(item.kind)),
-    enabled: open && source === "library",
+    enabled: open,
   });
 
   const projectChoices = useMemo<ReferenceAssetChoice[]>(
@@ -242,18 +238,6 @@ function ReferencePickerPanelContent({
     [projectAssetsQuery.data],
   );
 
-  let choices: ReferenceAssetChoice[] = [];
-  if (source === "canvas") {
-    choices = canvasQuery.data ?? [];
-  } else if (source === "project") {
-    choices = projectChoices;
-  }
-  const libraryItems = source === "library" ? (libraryItemsQuery.data ?? []) : [];
-  const loading =
-    (source === "canvas" && canvasQuery.isPending) ||
-    (source === "project" && projectAssetsQuery.isPending) ||
-    (source === "library" && libraryItemsQuery.isPending);
-
   let queryError = "";
   if (source === "canvas" && canvasQuery.isError) {
     queryError = referencePickerErrorMessage(canvasQuery.error);
@@ -264,14 +248,20 @@ function ReferencePickerPanelContent({
   }
   const error = actionError || queryError;
 
-  const kinds = referenceMediaKinds.map((kind) =>
-    referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
-  );
-  const kindByValue = new Map<string, ReferenceKindAdmission>(
-    kinds.map((kind) => [kind.kind, kind]),
-  );
+  const { kinds, kindByValue } = useMemo(() => {
+    const admissions = referenceMediaKinds.map((kind) =>
+      referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
+    );
+    return {
+      kinds: admissions,
+      kindByValue: new Map<string, ReferenceKindAdmission>(
+        admissions.map((kind) => [kind.kind, kind]),
+      ),
+    };
+  }, [referenceAdmission, reservedKinds]);
   const addableKinds = kinds.filter((kind) => kind.canAdd);
   const imageOnlyUpload = addableKinds.length === 1 && addableKinds[0]?.kind === "image";
+  const addBlockReason = referenceAddBlockReason(referenceAdmission, reservedKinds);
 
   const { upload, choose, chooseLibraryItem } = createReferencePickerActions({
     setChoosing,
@@ -286,10 +276,6 @@ function ReferencePickerPanelContent({
   const rejectionForKind = (kind: string) =>
     kindByValue.get(kind)?.rejection ?? "当前输入模式不接受该媒体类型";
   const canSwitchLocal = addableKinds.length > 0;
-  const reservedTotal = Object.values(reservedKinds).reduce(
-    (total, count) => total + Math.max(0, Math.trunc(count)),
-    0,
-  );
   const clearFilters = () => {
     setQuery("");
     setLibraryScope("all");
@@ -313,14 +299,6 @@ function ReferencePickerPanelContent({
         </Button>
       </header>
 
-      <ReferenceContextSummary
-        targetNodeName={targetNodeName}
-        modeLabel={modeLabel}
-        kinds={kinds}
-        roleSlots={referenceRoleSlots}
-        reservedTotal={reservedTotal}
-      />
-
       {source !== "local" ? (
         <ReferenceSearch query={query} onChange={setQuery} onClear={() => setQuery("")} />
       ) : null}
@@ -331,11 +309,16 @@ function ReferencePickerPanelContent({
           setActionError("");
           setSource(nextSource);
         }}
-        choices={choices}
-        libraryItems={libraryItems}
+        choices={canvasQuery.data ?? []}
+        projectChoices={projectChoices}
+        libraryItems={libraryItemsQuery.data ?? []}
         libraryScope={libraryScope}
         onLibraryScopeChange={setLibraryScope}
-        loading={loading}
+        loading={
+          (source === "canvas" && canvasQuery.isPending) ||
+          (source === "project" && projectAssetsQuery.isPending) ||
+          (source === "library" && libraryItemsQuery.isPending)
+        }
         query={query}
         rejectionForKind={rejectionForKind}
         choosing={choosing}
@@ -344,6 +327,7 @@ function ReferencePickerPanelContent({
         onChoose={choose}
         onChooseLibraryItem={chooseLibraryItem}
         localReady={referenceAdmission?.ready === true}
+        addBlockReason={addBlockReason}
         kinds={kinds}
         onUpload={upload}
       />
@@ -363,6 +347,7 @@ interface ReferencePickerTabsProps {
   source: ReferenceSource;
   onSourceChange: Dispatch<SetStateAction<ReferenceSource>>;
   choices: ReferenceAssetChoice[];
+  projectChoices: ReferenceAssetChoice[];
   libraryItems: AssetItem[];
   libraryScope: LibraryScopeFilter;
   onLibraryScopeChange: Dispatch<SetStateAction<LibraryScopeFilter>>;
@@ -375,6 +360,7 @@ interface ReferencePickerTabsProps {
   onChoose: (asset: { id: string; kind: string }) => Promise<boolean>;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   localReady: boolean;
+  addBlockReason: string;
   kinds: readonly ReferenceKindAdmission[];
   onUpload: () => Promise<void>;
 }
@@ -383,6 +369,7 @@ function ReferencePickerTabs({
   source,
   onSourceChange,
   choices,
+  projectChoices,
   libraryItems,
   libraryScope,
   onLibraryScopeChange,
@@ -395,9 +382,12 @@ function ReferencePickerTabs({
   onChoose,
   onChooseLibraryItem,
   localReady,
+  addBlockReason,
   kinds,
   onUpload,
 }: ReferencePickerTabsProps) {
+  const panelClassName = (active: boolean) =>
+    cn("reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto", !active && "hidden");
   return (
     <Tabs
       className="flex min-h-0 flex-1 flex-col gap-3"
@@ -415,68 +405,65 @@ function ReferencePickerTabs({
         ))}
       </TabsList>
 
-      <TabsPanel
-        value="canvas"
-        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
-      >
-        <AssetChoices
-          choices={choices}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          empty="画布上暂无媒体节点"
-          onClearFilter={onClearFilters}
-          onSwitchLocal={() => onSourceChange("local")}
-          onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
-        />
+      <TabsPanel value="canvas" className={panelClassName(source === "canvas")}>
+        {source === "canvas" ? (
+          <AssetChoices
+            choices={choices}
+            loading={loading}
+            query={query}
+            rejectionForKind={rejectionForKind}
+            choosing={choosing}
+            canSwitchLocal={canSwitchLocal}
+            empty="画布上暂无媒体节点"
+            onClearFilter={onClearFilters}
+            onSwitchLocal={() => onSourceChange("local")}
+            onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
+          />
+        ) : null}
       </TabsPanel>
-      <TabsPanel
-        value="project"
-        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
-      >
-        <AssetChoices
-          choices={choices}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          empty="项目内暂无媒体素材"
-          onClearFilter={onClearFilters}
-          onSwitchLocal={() => onSourceChange("local")}
-          onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
-        />
+      <TabsPanel value="project" className={panelClassName(source === "project")}>
+        {source === "project" ? (
+          <AssetChoices
+            choices={projectChoices}
+            loading={loading}
+            query={query}
+            rejectionForKind={rejectionForKind}
+            choosing={choosing}
+            canSwitchLocal={canSwitchLocal}
+            empty="项目内暂无媒体素材"
+            onClearFilter={onClearFilters}
+            onSwitchLocal={() => onSourceChange("local")}
+            onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
+          />
+        ) : null}
       </TabsPanel>
-      <TabsPanel
-        value="library"
-        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
-      >
-        <LibraryChoices
-          items={libraryItems}
-          scopeFilter={libraryScope}
-          onScopeFilterChange={onLibraryScopeChange}
-          loading={loading}
-          query={query}
-          rejectionForKind={rejectionForKind}
-          choosing={choosing}
-          canSwitchLocal={canSwitchLocal}
-          onClearFilter={onClearFilters}
-          onSwitchLocal={() => onSourceChange("local")}
-          onChoose={onChooseLibraryItem}
-        />
+      <TabsPanel value="library" className={panelClassName(source === "library")}>
+        {source === "library" ? (
+          <LibraryChoices
+            items={libraryItems}
+            scopeFilter={libraryScope}
+            onScopeFilterChange={onLibraryScopeChange}
+            loading={loading}
+            query={query}
+            rejectionForKind={rejectionForKind}
+            choosing={choosing}
+            canSwitchLocal={canSwitchLocal}
+            onClearFilter={onClearFilters}
+            onSwitchLocal={() => onSourceChange("local")}
+            onChoose={onChooseLibraryItem}
+          />
+        ) : null}
       </TabsPanel>
-      <TabsPanel
-        value="local"
-        className="reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto"
-      >
-        {renderLocalUploadContent({
-          ready: localReady,
-          kinds,
-          choosing,
-          upload: onUpload,
-        })}
+      <TabsPanel value="local" className={panelClassName(source === "local")}>
+        {source === "local"
+          ? renderLocalUploadContent({
+              ready: localReady,
+              addBlockReason,
+              kinds,
+              choosing,
+              upload: onUpload,
+            })
+          : null}
       </TabsPanel>
     </Tabs>
   );
@@ -484,6 +471,7 @@ function ReferencePickerTabs({
 
 interface RenderLocalUploadContentOptions {
   ready: boolean;
+  addBlockReason: string;
   kinds: readonly ReferenceKindAdmission[];
   choosing: boolean;
   upload: () => Promise<void>;
@@ -491,6 +479,7 @@ interface RenderLocalUploadContentOptions {
 
 function renderLocalUploadContent({
   ready,
+  addBlockReason,
   kinds,
   choosing,
   upload,
@@ -510,11 +499,10 @@ function renderLocalUploadContent({
     );
   }
   if (!addable.length) {
-    const blocker = accepted.find((kind) => !kind.canAdd);
     return (
       <PickerEmpty
         icon={<Upload size={22} />}
-        title={blocker?.status === "no-role" ? "没有可用的参考角色" : "当前输入模式的参考配额已满"}
+        title={addBlockReason || "当前输入模式的参考配额已满"}
         detail="请先移除已有参考或切换输入模式"
       />
     );
@@ -648,71 +636,6 @@ function ReferenceSearch({
   );
 }
 
-function ReferenceContextSummary({
-  targetNodeName,
-  modeLabel,
-  kinds,
-  roleSlots,
-  reservedTotal,
-}: {
-  targetNodeName: string;
-  modeLabel: string;
-  kinds: readonly ReferenceKindAdmission[];
-  roleSlots: readonly ReferenceRoleSlot[];
-  reservedTotal: number;
-}): React.JSX.Element {
-  const ready = kinds[0]?.ready === true;
-  const accepted = kinds.filter((kind) => kind.accepted);
-  const roleSummary = referenceRoleSummary(roleSlots);
-  let quotaContent: React.ReactNode;
-  if (!ready) {
-    quotaContent = <span className="text-[11px] text-ink-muted">参考配额尚未就绪</span>;
-  } else if (accepted.length) {
-    quotaContent = accepted.map((kind) => <ReferenceQuotaChip key={kind.kind} state={kind} />);
-  } else {
-    quotaContent = <span className="text-[11px] text-ink-muted">当前输入模式不支持媒体参考</span>;
-  }
-  return (
-    <Surface
-      variant="sunken"
-      radius="md"
-      rim="resting"
-      className="grid flex-none gap-[7px] bg-input/60 px-3 py-2.5"
-      data-testid="reference-picker-context"
-      role="group"
-      aria-label="参考上下文"
-    >
-      <div className="flex flex-wrap items-baseline gap-x-[7px] gap-y-1 text-xs text-ink-muted">
-        <span>目标节点</span>
-        <strong className="max-w-[220px] truncate font-semibold text-ink-primary">
-          {targetNodeName || "未命名节点"}
-        </strong>
-        <Divider orientation="vertical" className="mx-[3px] h-2.5 bg-interactive-active" />
-        <span>输入模式</span>
-        <strong className="max-w-[320px] truncate font-semibold text-ink-primary">
-          {modeLabel || "未选择"}
-        </strong>
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {quotaContent}
-        {reservedTotal > 0 ? (
-          <span className="text-[11px] text-ink-muted" data-testid="reference-reserved-count">
-            {reservedTotal} 个参考正在提交
-          </span>
-        ) : null}
-      </div>
-      {roleSummary ? (
-        <p
-          className="m-0 text-[11px] tabular-nums text-ink-secondary"
-          data-testid="reference-role-summary"
-        >
-          {roleSummary}
-        </p>
-      ) : null}
-    </Surface>
-  );
-}
-
 function supportedMediaText(kinds: readonly ReferenceKindAdmission[]): string {
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
@@ -722,47 +645,6 @@ function supportedMediaText(kinds: readonly ReferenceKindAdmission[]): string {
   if (addable.length < accepted.length) return `仍可添加${labels.join("、")}`;
   if (labels.length === 1) return `支持${labels[0]}`;
   return `支持${labels.slice(0, -1).join("、")}与${labels[labels.length - 1]}`;
-}
-
-const QUOTA_CHIP_VARIANTS: Record<string, "danger" | "warning" | "status"> = {
-  full: "danger",
-  "no-role": "warning",
-};
-
-function ReferenceQuotaChip({ state }: { state: ReferenceKindAdmission }): React.JSX.Element {
-  const chipVariant = QUOTA_CHIP_VARIANTS[state.status] ?? "status";
-  let value: React.ReactNode;
-  if (state.status === "no-role") {
-    value = <span>无可用角色</span>;
-  } else if (!state.hasLimit) {
-    value = <span>不限</span>;
-  } else if (state.remaining === 0) {
-    value = <span>已满</span>;
-  } else {
-    value = (
-      <span>
-        剩余 <b className="font-semibold text-ink-primary">{state.remaining}</b>
-      </span>
-    );
-  }
-  return (
-    <Chip
-      variant={chipVariant}
-      size="xs"
-      tabular
-      className="h-[22px] gap-[5px] px-2 font-sans font-normal ring-0"
-      data-testid={`reference-quota-${state.kind}`}
-      data-state={state.status}
-      title={`${mediaKindLabel(state.kind)}参考：已用 ${state.used + state.reserved}${
-        state.hasLimit ? `，上限 ${state.limit}` : "，不限"
-      }`}
-    >
-      <span className={chipVariant === "status" ? "text-ink-muted" : undefined}>
-        {mediaKindLabel(state.kind)}
-      </span>
-      {value}
-    </Chip>
-  );
 }
 
 interface LibraryChoicesProps {
@@ -936,6 +818,7 @@ function AssetChoices({
   onSwitchLocal,
   onChoose,
 }: AssetChoicesProps): React.JSX.Element {
+  const visibleChoices = useMemo(() => filterReferenceChoices(choices, query), [choices, query]);
   if (loading) {
     return (
       <PickerEmpty
@@ -948,7 +831,6 @@ function AssetChoices({
   if (!choices.length) {
     return <PickerEmpty icon={<Library size={24} />} title={empty} detail="" />;
   }
-  const visibleChoices = filterReferenceChoices(choices, query);
   if (!visibleChoices.length) {
     return (
       <PickerFilterEmpty

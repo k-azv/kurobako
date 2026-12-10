@@ -35,7 +35,6 @@ import {
 } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import { isMissingNode } from "@/lib/errorMessages";
-import { inputModeLabel } from "@/lib/presetCatalog";
 import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import {
   ConfigurationOptionsProvider,
@@ -65,8 +64,8 @@ import {
   formatModelDisplay,
   matchesDraftModel,
   partitionFooterParametersForViewport,
+  referenceAddBlockReason,
   referenceQuotaEntries,
-  referenceRoleSlots,
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
@@ -612,7 +611,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const roles = useMemo(() => (mode?.roles ? Object.keys(mode.roles) : EMPTY_ROLES), [mode?.roles]);
   const orderedImageMode = Boolean(serverDraft?.ordered_image_mode);
   const referenceAdmission = serverDraft?.reference_admission;
-  const modeLabel = mode?.label || inputModeLabel(serverDraft?.input_mode ?? "");
 
   const restoreDockFocus = useCallback(() => {
     if (providerFocusFrame.current !== null) cancelAnimationFrame(providerFocusFrame.current);
@@ -622,6 +620,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         dock.current?.focus({ preventScroll: true });
       }
     });
+  }, []);
+
+  const resolvePickerCloseFocus = useCallback((): HTMLElement | true => {
+    const addButton = dock.current?.querySelector<HTMLButtonElement>(
+      '[data-testid="reference-slot-add"]',
+    );
+    if (!addButton || addButton.disabled) return dock.current ?? true;
+    return true;
   }, []);
 
   const clearMutationErrorState = useCallback(() => {
@@ -917,7 +923,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   resetPendingReordersRef.current = referenceActions.resetPendingReorders;
   createReorderChainAborterRef.current = referenceActions.createReorderChainAborter;
 
-  const { keyedDraftReferences, textSlots, serverMediaSlots, mediaSlots, imageSlots } = useMemo(
+  const { keyedDraftReferences, textSlots, mediaSlots, imageSlots } = useMemo(
     () =>
       projectReferenceSlots(serverDraft?.references ?? [], slotTracker, pendingReorders, {
         isTextReference,
@@ -934,17 +940,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     ],
   );
 
-  const resolvedRoleSlots = useMemo(
-    () =>
-      referenceRoleSlots(
-        mode,
-        serverMediaSlots.map(({ slot }) => ({ role: slot.role, kind: slotKind(slot) })),
-        reservedUploadKinds,
-      ),
-    [mode, reservedUploadKinds, serverMediaSlots, slotKind],
-  );
   const quotaEntries = useMemo(
     () => referenceQuotaEntries(referenceAdmission, reservedUploadKinds),
+    [referenceAdmission, reservedUploadKinds],
+  );
+  const addBlockReason = useMemo(
+    () => referenceAddBlockReason(referenceAdmission, reservedUploadKinds),
     [referenceAdmission, reservedUploadKinds],
   );
 
@@ -1092,7 +1093,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     ],
   );
 
-  const targetNodeName = nodeNames.nameFor(nodeID) ?? node?.name ?? "";
   const audio = (node?.type ?? anchor.type) === "audio";
   let onRetryMutation: (() => void) | undefined;
   if (typeChangeRecovery) {
@@ -1162,6 +1162,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             <ConfigurationReferences
               dropHover={dropHover}
               readOnly={readOnly}
+              addDisabledReason={addBlockReason}
               setDropHover={setDropHover}
               addBrowserFile={referenceActions.addBrowserFile}
               addLocalPath={referenceActions.addLocalPath}
@@ -1248,11 +1249,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               open={pickerOpen}
               suspended={suspended}
               projectID={projectID}
-              targetNodeName={targetNodeName}
-              modeLabel={modeLabel}
               referenceAdmission={referenceAdmission}
               reservedKinds={reservedUploadKinds}
-              referenceRoleSlots={resolvedRoleSlots}
+              resolveCloseFocus={resolvePickerCloseFocus}
               onOpenChange={setPickerOpen}
               onChoose={referenceActions.addAsset}
               onChooseLibraryItem={referenceActions.addLibraryItem}

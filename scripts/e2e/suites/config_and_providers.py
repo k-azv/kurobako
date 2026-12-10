@@ -11,6 +11,7 @@ from typing import Any
 
 from e2e import db, dom, fake_provider, media_fixtures
 from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for
+from e2e.remote_desktop import KEY_ENTER, RemoteDesktopSession
 
 LONG_MEDIA_PROVIDER = "跨区域低延迟官方媒体服务商完整可读超长名称验收账号"
 
@@ -71,26 +72,49 @@ def _choose_picker_asset(automation: Automation, asset_id: str) -> None:
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker close", absent=True)
 
 
-def _assert_full_picker(automation: Automation, project: str, node_id: str, tab: str, asset_id: str, summary: str, rejection: str) -> None:
+def _assert_add_disabled(automation: Automation, project: str, node_id: str, reason: str) -> None:
     dom.wait_config_idle(automation)
     refs_before = [(s["kind"], s.get("source_node_id"), s.get("asset_id"), s.get("role")) for s in dom.get_draft(automation, node_id)["references"]]
     assets_before = len(dom.mygo_call(automation, "Assets.ListProjectAssets", project))
-    _open_reference_picker(automation)
-    dom.click(automation, f"[data-testid=reference-tab-{tab}]")
-    dom.wait_selector(automation, f"[data-testid=reference-asset-{asset_id}]", "full picker candidate")
-    blocked = automation.eval(
-        f"const ctx=document.querySelector('[data-testid=reference-picker-context]'),c=document.querySelector('[data-testid=reference-asset-{asset_id}]');"
-        "c.focus();const db=c.getAttribute('aria-describedby'),r=db?document.getElementById(db)?.textContent?.trim()??'':'';c.click();"
-        "return {sum:document.querySelector('[data-testid=reference-role-summary]')?.textContent?.trim()??'',"
-        "ctx:ctx.textContent??'',dis:c.getAttribute('aria-disabled'),foc:document.activeElement===c,r};"
+    state = automation.eval(
+        "const b=document.querySelector('[data-testid=reference-slot-add]');if(!b)throw new Error('missing add trigger');"
+        "const disabled=b.disabled,title=b.title;b.click();"
+        "return {disabled,title,dialog:!!document.querySelector('[data-testid=reference-picker-dialog]')};"
     )
-    assert blocked["sum"] == summary and summary in blocked["ctx"] and blocked["dis"] == "true" and blocked["foc"] and rejection in blocked["r"], blocked
+    assert state["disabled"] and state["title"] == reason and not state["dialog"], state
     time.sleep(0.2)
-    assert dom.exists(automation, "[data-testid=reference-picker-dialog]")
+    assert not dom.exists(automation, "[data-testid=reference-picker-dialog]")
     refs_after = [(s["kind"], s.get("source_node_id"), s.get("asset_id"), s.get("role")) for s in dom.get_draft(automation, node_id)["references"]]
     assert refs_after == refs_before and len(dom.mygo_call(automation, "Assets.ListProjectAssets", project)) == assets_before
+
+
+def _assert_blocked_candidate(automation: Automation, tab: str, asset_id: str, rejection: str) -> None:
+    _open_reference_picker(automation)
+    dom.click(automation, f"[data-testid=reference-tab-{tab}]")
+    dom.wait_selector(automation, f"[data-testid=reference-asset-{asset_id}]", "blocked picker candidate")
+    state = automation.eval(
+        f"const c=document.querySelector('[data-testid=reference-asset-{asset_id}]');c.focus();"
+        "const db=c.getAttribute('aria-describedby'),r=db?document.getElementById(db)?.textContent?.trim()??'':'';c.click();"
+        "return {foc:document.activeElement===c,dis:c.getAttribute('aria-disabled'),r,dialog:!!document.querySelector('[data-testid=reference-picker-dialog]')};"
+    )
+    assert state["foc"] and state["dis"] == "true" and rejection in state["r"] and state["dialog"], state
     dom.press_escape(automation, "[data-testid=reference-picker-dialog]")
-    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "full picker close", absent=True)
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "blocked picker close", absent=True)
+
+
+def _select_reference_with_keyboard(automation: Automation, env: dict[str, str], asset_id: str) -> None:
+    with RemoteDesktopSession(env) as rd:
+        for _ in range(3):
+            if automation.eval("return document.hasFocus();"):
+                break
+            rd.press_tab()
+            time.sleep(0.15)
+        focused = automation.eval(
+            f"const c=document.querySelector('[data-testid=reference-asset-{asset_id}]');if(!c)return false;c.focus();"
+            "return document.activeElement===c;"
+        )
+        assert focused, "blocked reference candidate is not focusable"
+        rd.press_keycode(KEY_ENTER)
 
 
 def _drag_slot_hold(
@@ -411,7 +435,7 @@ def _verify_voice_discovery_and_fallback(automation: Automation, stub: fake_prov
 
 
 def _verify_config_dock_and_references(
-    ctx: SuiteContext, automation: Automation, project: str, temp_path: Path, media_provider_id: str, text_provider: dict[str, Any], manual_model: str
+    ctx: SuiteContext, automation: Automation, project: str, temp_path: Path, env: dict[str, str], media_provider_id: str, text_provider: dict[str, Any], manual_model: str
 ) -> tuple[str, str, str]:
     image = dom.add_node(automation, "image")
     video = dom.add_node(automation, "video")
@@ -426,6 +450,7 @@ def _verify_config_dock_and_references(
         capture_output=True,
     )
     source_asset = dom.import_node_media(automation, image, primary)
+    video_asset = dom.mygo_call(automation, "Assets.ImportMediaFile", project, str(scene_mp4))
 
     dom.connect_nodes(automation, image, video)
     dom.wait_edges_and_refs(automation, 1, {video: 1})
@@ -587,12 +612,20 @@ def _verify_config_dock_and_references(
     dom.open_config(automation, quota_v)
     dom.click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
     dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-frame", "first-frame mode")
+    # 仍可添加图片时，不兼容的视频候选保持可聚焦并保留拒绝原因
+    _assert_blocked_candidate(automation, "project", video_asset["id"], "当前输入模式不接受该媒体类型")
     _open_reference_picker(automation)
     dom.click(automation, "[data-testid=reference-tab-canvas]")
     dom.wait_selector(automation, f"[data-testid=reference-asset-{source_asset}]", "ff asset")
-    _choose_picker_asset(automation, source_asset)
-    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 1, "ff added")
-    _assert_full_picker(automation, project, quota_v, "canvas", source_asset, "首帧已满", "该输入模式最多支持 1 个图片参考")
+    _select_reference_with_keyboard(automation, env, source_asset)
+    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 1, "ff added by keyboard")
+    dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "ff picker close", absent=True)
+    _assert_add_disabled(automation, project, quota_v, "当前输入模式的参考配额已满")
+    close_focus = automation.eval(
+        "const d=document.querySelector('[data-testid=node-configuration-dock]');"
+        "return {inDock:!!d&&d.contains(document.activeElement),body:document.activeElement===document.body};"
+    )
+    assert close_focus["inDock"] and not close_focus["body"], close_focus
 
     dom.click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
     dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-last-frame", "flf mode")
@@ -627,10 +660,29 @@ def _verify_config_dock_and_references(
     )
     dom.wait_config_idle(automation)
     ctx.capture_scene(automation, "kurobako-scene-reference-flf-settled.png")
-    _assert_full_picker(automation, project, quota_v, "project", rep_asset, "首尾帧已满", "该输入模式最多支持 2 个图片参考")
+    _assert_add_disabled(automation, project, quota_v, "当前输入模式的参考配额已满")
     dom.close_config(automation)
     dom.node_context(automation, quota_v, "node-context-delete")
     dom.wait_selector(automation, f'[data-id="{quota_v}"]', "quota node cleanup", absent=True)
+
+    # 图片配额已满但视频仍可加入时，超配额候选卡仍可聚焦并保留拒绝原因
+    over_v = dom.add_node_at(automation, "video", 300, 180)
+    dom.open_config(automation, over_v)
+    dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
+    dom.wait_draft(automation, over_v, lambda d: d.get("input_mode") == "omni-reference", "over-quota omni")
+    automation.eval(
+        f"for(let i=0;i<10;i++){{const d=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(over_v)});"
+        f"const p=await window.mygo.call('Nodes.PlanNodeDraftEdit',{json.dumps(over_v)},{{operation:'add_independent_asset',draft:d,source_types:{{}},asset_id:{json.dumps(source_asset)},kind:'image'}});"
+        f"await window.mygo.call('Nodes.UpdateNodeConfig',{json.dumps(over_v)},{{expected_revision:d.revision,references:p.references}});}}"
+        "return true;"
+    )
+    wait_for(automation, "return document.querySelectorAll('[data-slot-asset]').length===10;", "seeded image quota")
+    dom.wait_config_idle(automation)
+    assert automation.eval("return document.querySelector('[data-testid=reference-slot-add]').disabled===false;")
+    _assert_blocked_candidate(automation, "canvas", source_asset, "该输入模式最多支持 10 个图片参考")
+    dom.close_config(automation)
+    dom.node_context(automation, over_v, "node-context-delete")
+    dom.wait_selector(automation, f'[data-id="{over_v}"]', "over-quota node cleanup", absent=True)
 
     # scene-04 截图节点
     scene_v = dom.add_node_at(automation, "video", 528, 250)
@@ -853,7 +905,7 @@ def _verify_generate_readiness(automation: Automation) -> None:
     dom.wait_selector(automation, f'[data-id="{node}"]', "readiness node cleanup", absent=True)
 
 
-def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, temp_path: Path, _env: dict[str, str]) -> dict[str, Any]:
+def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, temp_path: Path, env: dict[str, str]) -> dict[str, Any]:
     db_path = db.database_path_for_pid(pid)
     project = dom.create_project(automation, "Config and Providers")
     temp_video = dom.add_node(automation, "video")
@@ -866,7 +918,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
     dom.wait_selector(automation, f'[data-id="{temp_video}"]', "temp video cleanup", absent=True)
 
     video, _asset, replacement = _verify_config_dock_and_references(
-        ctx, automation, project, temp_path, discovery["media_provider_id"], discovery["text_provider"], discovery["manual_model"]
+        ctx, automation, project, temp_path, env, discovery["media_provider_id"], discovery["text_provider"], discovery["manual_model"]
     )
     _verify_save_gates(automation, pid, project, db_path, Path(replacement))
     _verify_generate_readiness(automation)

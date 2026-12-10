@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import {
+  referenceAddBlockReason,
   referenceKindAdmission,
   referenceQuotaEntries,
-  referenceRoleSlots,
-  referenceRoleSummary,
 } from "@/features/configuration/draftFormHelpers";
 import {
   canvasNodeReferenceChoices,
@@ -11,7 +10,7 @@ import {
   type ReferenceAssetChoice,
 } from "@/features/configuration/ReferencePickerPanel";
 import type { DraftReferenceAdmission, MediaPreview } from "@/mygo";
-import { makeCanvasNode, makeInputMode, makeMediaPreview } from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";
 
 const ka = (
   accepted: boolean,
@@ -35,16 +34,6 @@ const img = (
 ): DraftReferenceAdmission => ({
   ready: true,
   kinds: { image: ka(true, used, limit, roleAvail, role) },
-});
-const firstLast = makeInputMode({
-  id: "first-last-frame",
-  label: "首尾帧图生视频",
-  roles: { first_frame: ["image"], last_frame: ["image"], reference: ["text"] },
-  role_rules: {
-    first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
-    last_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
-  },
-  limits: { image: 2 },
 });
 
 const unsup: DraftReferenceAdmission = {
@@ -100,7 +89,7 @@ describe("reference kind admission & quota", () => {
     },
   );
 
-  test("builds quota entries and handles unbounded roles", () => {
+  test("builds quota entries from accepted limited kinds", () => {
     const quotaAdm = {
       ready: true,
       kinds: { image: ka(true, 1, 2, true, "last_frame"), video: ka(false, 0, 0, false) },
@@ -108,67 +97,36 @@ describe("reference kind admission & quota", () => {
     expect(referenceQuotaEntries(quotaAdm, { image: 1 })).toEqual([
       { kind: "image", used: 2, maximum: 2 },
     ]);
-    const omni = makeInputMode({
-      ...firstLast,
-      id: "omni-reference",
-      roles: { reference: ["text", "image", "video", "audio"] },
-      role_rules: {
-        reference: {
-          kinds: ["text", "image", "video", "audio"],
-          min: 1,
-          max: 0,
-          exclusive_with: [],
-        },
-      },
-      limits: { image: 10, video: 5, audio: 5 },
-    });
-    const refs = [
-      { role: "reference", kind: "text" },
-      { role: "reference", kind: "image" },
-    ] as const;
-    expect(referenceRoleSlots(omni, [...refs], { image: 1 })).toEqual([]);
-    expect(referenceRoleSummary([])).toBe("");
   });
 
-  const ff = { role: "first_frame", kind: "image" } as const;
-  const lf = { role: "last_frame", kind: "image" } as const;
-  const roleCases: Array<
+  const addCases: Array<[string, DraftReferenceAdmission | undefined, Record<string, number>, string]> =
     [
-      string,
-      Array<{ role: string; kind: "text" | "image" | "video" | "audio" }>,
-      Record<string, number>,
-      number[][] | undefined,
-      string,
-    ]
-  > = [
-    [
-      "missing last",
-      [ff],
-      {},
+      ["not ready", undefined, {}, ""],
       [
-        [1, 0, 0],
-        [0, 0, 1],
+        "no accepted kind",
+        {
+          ready: true,
+          kinds: { image: ka(false, 0, 0, false), video: ka(false, 0, 0, false) },
+        },
+        {},
+        "",
       ],
-      "待补尾帧",
-    ],
-    ["missing first", [lf], {}, undefined, "待补首帧"],
-    ["both full", [ff, lf], {}, undefined, "首尾帧已满"],
-    [
-      "pending upload",
-      [],
-      { image: 1 },
+      ["one addable kind", unsup, {}, ""],
+      ["all full", img(2, 2, false), {}, "当前输入模式的参考配额已满"],
+      ["reserved fills quota", img(1, 2, true), { image: 1 }, "当前输入模式的参考配额已满"],
+      ["all without role", img(1, 4, false), {}, "没有可用的参考角色"],
       [
-        [0, 1, 0],
-        [0, 0, 1],
+        "mixed full and no-role",
+        {
+          ready: true,
+          kinds: { image: ka(true, 2, 2, false), video: ka(true, 0, 5, false) },
+        },
+        {},
+        "当前输入模式暂无可继续添加的参考配额",
       ],
-      "首帧待提交 · 待补尾帧",
-    ],
-  ];
-  test.each(roleCases)("role slots for %s", (_l, refs, reserved, counts, summary) => {
-    const slots = referenceRoleSlots(firstLast, refs, reserved);
-    if (counts)
-      expect(slots.map((slot) => [slot.filled, slot.pending, slot.remaining])).toEqual(counts);
-    expect(referenceRoleSummary(slots)).toBe(summary);
+    ];
+  test.each(addCases)("add block reason for %s", (_l, adm, reserved, reason) => {
+    expect(referenceAddBlockReason(adm, reserved)).toBe(reason);
   });
 });
 

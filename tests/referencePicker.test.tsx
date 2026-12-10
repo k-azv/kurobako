@@ -1,13 +1,13 @@
 import { describe, expect, mock, test } from "bun:test";
 import { QueryClientProvider } from "@tanstack/react-query";
-import { act } from "react";
+import { act, useState } from "react";
 import {
   bridgeResourceChangesToQueries,
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
-import { ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
-import type { ReferenceRoleSlot } from "@/features/configuration/draftFormHelpers";
+import { ReferencePicker, ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
+import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { AssetItem, CanvasNode, DraftReferenceAdmission } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
 import { makeAsset, makeCanvasNode, makeMediaPreview } from "./helpers/factories";
@@ -49,20 +49,6 @@ const fullAdm = (
     audio: kindAdm(overrides.audio),
   },
 });
-const roleSlot = (
-  role: string,
-  label: string,
-  filled: number,
-  remaining: number,
-): ReferenceRoleSlot => ({
-  role,
-  label,
-  minimum: 1,
-  maximum: 1,
-  filled,
-  pending: 0,
-  remaining,
-});
 
 function installMygo(
   call: (method: string) => Promise<unknown>,
@@ -88,14 +74,12 @@ async function mountPicker({
   projectAssets = [],
   libraryItems = [],
   admission = fullAdm(),
-  roleSlots = [],
   callOverride,
 }: {
   nodes?: CanvasNode[];
   projectAssets?: AssetItem[];
   libraryItems?: AssetItem[];
   admission?: DraftReferenceAdmission;
-  roleSlots?: ReferenceRoleSlot[];
   callOverride?: (method: string) => Promise<unknown>;
 } = {}) {
   let canvasNodes = [...nodes];
@@ -114,11 +98,8 @@ async function mountPicker({
     <ReferencePickerPanel
       open
       projectID="project"
-      targetNodeName="镜头 A"
-      modeLabel="首尾帧图生视频"
       referenceAdmission={admission}
       reservedKinds={{}}
-      referenceRoleSlots={roleSlots}
       onOpenChange={mock(() => {})}
       onChoose={onChoose}
       onChooseLibraryItem={noop}
@@ -148,7 +129,7 @@ async function mountPicker({
 }
 
 describe("reference picker", () => {
-  test("shows target, mode, remaining quota and role slots while keeping shared assets distinct", async () => {
+  test("keeps shared assets distinct and disables incompatible candidates", async () => {
     const picker = await mountPicker({
       nodes: [
         pn("node-a", "image", "shared", "画布一", "底图.png"),
@@ -159,15 +140,9 @@ describe("reference picker", () => {
         image: { used: 1, has_limit: true, limit: 2, default_role: "last_frame" },
         video: { accepted: false, role_available: false },
       }),
-      roleSlots: [roleSlot("first_frame", "首帧", 1, 0), roleSlot("last_frame", "尾帧", 0, 1)],
     });
     await picker.waitID("reference-asset-shared", "canvas choices");
 
-    const ctx = picker.byTestID("reference-picker-context").textContent;
-    expect(ctx).toContain("镜头 A");
-    expect(ctx).toContain("首尾帧图生视频");
-    expect(picker.byTestID("reference-quota-image").textContent).toContain("剩余 1");
-    expect(picker.byTestID("reference-role-summary").textContent).toBe("待补尾帧");
     expect(document.querySelectorAll("[data-node-id]")).toHaveLength(3);
     expect(document.querySelectorAll('[data-node-id][data-asset-id="shared"]')).toHaveLength(2);
 
@@ -183,7 +158,6 @@ describe("reference picker", () => {
     const picker = await mountPicker({
       nodes: [pn("node-a", "image", "shared", "画布一", "底图.png")],
       admission: fullAdm({ image: { used: 2, has_limit: true, limit: 2, role_available: false } }),
-      roleSlots: [roleSlot("first_frame", "首帧", 1, 0), roleSlot("last_frame", "尾帧", 1, 0)],
     });
     await picker.waitID("reference-asset-shared", "blocked canvas choice");
 
@@ -257,7 +231,6 @@ describe("reference picker", () => {
         video: { accepted: false, role_available: false },
         audio: { accepted: false, role_available: false },
       }),
-      roleSlots: [roleSlot("first_frame", "首帧", 1, 0)],
     });
     await fullPicker.clickTab("local");
     expect(fullPicker.queryTestID("reference-local-upload")).toBeNull();
@@ -339,11 +312,8 @@ describe("reference picker", () => {
         <ReferencePickerPanel
           open
           projectID="project"
-          targetNodeName="镜头 A"
-          modeLabel="参考图"
           referenceAdmission={fullAdm()}
           reservedKinds={{}}
-          referenceRoleSlots={[]}
           onOpenChange={() => {}}
           onChoose={async () => {}}
           onChooseLibraryItem={async () => {}}
@@ -381,6 +351,112 @@ describe("reference picker", () => {
     expect(calls).toContain("Library.ListMediaItems");
   });
 
+  test("prefetches every source on open so tab switches issue no IPC", async () => {
+    const nodes = [pn("node-rain", "image", "rain", "雨夜街道", "rain.png")];
+    const projectAssets = [pa("project-rain", "项目雨夜素材")];
+    const libraryItems = [pa("library-rain", "资源库雨夜素材")];
+    const calls: string[] = [];
+    const picker = await mountPicker({
+      nodes,
+      projectAssets,
+      libraryItems,
+      callOverride: async (method) => {
+        calls.push(method);
+        if (method === "Projects.GetCanvas") return { nodes };
+        if (method === "Assets.ListProjectAssets") return projectAssets;
+        if (method === "Library.ListMediaItems") return libraryItems;
+        throw new Error(`unexpected call ${method}`);
+      },
+    });
+    await waitFor(
+      () =>
+        calls.includes("Projects.GetCanvas") &&
+        calls.includes("Assets.ListProjectAssets") &&
+        calls.includes("Library.ListMediaItems"),
+      "all reference sources prefetched",
+    );
+    await picker.waitID("reference-asset-rain", "prefetched canvas choices");
+    const callCount = calls.length;
+
+    await picker.clickTab("project");
+    expect(picker.queryTestID("reference-asset-project-rain")).not.toBeNull();
+    await picker.clickTab("library");
+    expect(picker.queryTestID("reference-library-item-library-rain")).not.toBeNull();
+    await picker.clickTab("canvas");
+    expect(picker.queryTestID("reference-asset-rain")).not.toBeNull();
+    expect(calls.length).toBe(callCount);
+  });
+
+  test("restores focus to the dock when the add trigger is disabled", async () => {
+    const fallback = document.body.appendChild(document.createElement("div"));
+    fallback.tabIndex = -1;
+    fallback.dataset.testid = "dock-focus-fallback";
+    const trigger = document.body.appendChild(document.createElement("button"));
+    trigger.dataset.testid = "reference-slot-add";
+    trigger.disabled = true;
+    registerCleanup(() => {
+      fallback.remove();
+      trigger.remove();
+    });
+    installMygo(async (method) => {
+      if (method === "Projects.GetCanvas") return { nodes: [] };
+      if (method === "Assets.ListProjectAssets") return [];
+      if (method === "Library.ListMediaItems") return [];
+      throw new Error(`unexpected call ${method}`);
+    });
+    const resolveCloseFocus = () => {
+      const add = document.querySelector<HTMLButtonElement>('[data-testid="reference-slot-add"]');
+      return !add || add.disabled ? fallback : true;
+    };
+    function Harness(): React.JSX.Element {
+      const [open, setOpen] = useState(true);
+      return (
+        <ReferencePicker
+          open={open}
+          projectID="project"
+          referenceAdmission={fullAdm()}
+          reservedKinds={{}}
+          resolveCloseFocus={resolveCloseFocus}
+          onOpenChange={setOpen}
+          onChoose={async () => {}}
+          onChooseLibraryItem={async () => {}}
+          onChoosePath={async () => {}}
+        />
+      );
+    }
+
+    const view = await render(<Harness />);
+    await waitFor(
+      () => Boolean(document.querySelector("[data-testid=reference-picker-dialog]")),
+      "reference picker opened",
+    );
+    await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭参考素材窗口"]')!);
+    await waitFor(
+      () => !document.querySelector("[data-testid=reference-picker-dialog]"),
+      "reference picker closed",
+    );
+    await waitFor(() => document.activeElement === fallback, "focus returned to dock");
+    await view.unmount();
+  });
+
+  test("falls back to a video placeholder when the poster thumbnail fails", async () => {
+    const media = makeMediaPreview({
+      name: "片段.mp4",
+      media_url: "/media/clip.mp4",
+      thumbnail_url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z8xQAAAAASUVORK5CYII=",
+    });
+    const view = await render(<MediaAssetVisual kind="video" media={media} name="片段.mp4" />);
+    const poster = view.container.querySelector("img");
+    expect(poster?.getAttribute("src")).toBe(media.thumbnail_url);
+    await act(async () => {
+      poster!.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    expect(view.container.querySelector("img")).toBeNull();
+    expect(view.container.querySelector("video")).toBeNull();
+    expect(view.container.querySelector(".media-asset-icon")).not.toBeNull();
+    await view.unmount();
+  });
+
   test("picks ChooseImage for image-only admission and ChooseMedia for multi-kind admission", async () => {
     const dialogCalls: string[] = [];
     let resolveDialog!: (path: string) => void;
@@ -388,6 +464,8 @@ describe("reference picker", () => {
 
     installMygo(async (method) => {
       if (method === "Projects.GetCanvas") return { nodes: [] };
+      if (method === "Assets.ListProjectAssets") return [];
+      if (method === "Library.ListMediaItems") return [];
       if (method === "MediaFiles.ChooseImage" || method === "MediaFiles.ChooseMedia") {
         dialogCalls.push(method);
         return await new Promise<string>((resolve) => {
@@ -402,15 +480,12 @@ describe("reference picker", () => {
       <ReferencePickerPanel
         open
         projectID="project"
-        targetNodeName="镜头 A"
-        modeLabel="首帧图生视频"
         referenceAdmission={fullAdm({
           image: { accepted: true, role_available: true },
           video: { accepted: false, role_available: false },
           audio: { accepted: false, role_available: false },
         })}
         reservedKinds={{}}
-        referenceRoleSlots={[]}
         onOpenChange={onOpenChange}
         onChoose={async () => {}}
         onChooseLibraryItem={async () => {}}
@@ -439,11 +514,8 @@ describe("reference picker", () => {
       <ReferencePickerPanel
         open
         projectID="project"
-        targetNodeName="镜头 B"
-        modeLabel="全能参考"
         referenceAdmission={fullAdm()}
         reservedKinds={{}}
-        referenceRoleSlots={[]}
         onOpenChange={() => {}}
         onChoose={async () => {}}
         onChooseLibraryItem={async () => {}}
