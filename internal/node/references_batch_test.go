@@ -317,3 +317,51 @@ func TestRemoveNodeReferencesBatchRenormalizesRemainingSlots(t *testing.T) {
 		t.Fatalf("empty removal published %d notifications", got-notificationsBefore)
 	}
 }
+
+func TestAddNodeReferencesBatchResolvesMissingSlotExistingImageSourceType(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, _, _, nodes, _ := newTestNodeStore(t)
+
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.InputMode = "first-last-frame"
+	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		t.Fatal(err)
+	}
+
+	existingA, _ := nodes.CreateNode(ctx, "project", "image")
+	sourceB, _ := nodes.CreateNode(ctx, "project", "image")
+	sourceC, _ := nodes.CreateNode(ctx, "project", "image")
+	if _, err := store.Transaction(ctx, []sqlite.Statement{
+		{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{existingA.ID, target.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, added, err := nodes.AddNodeReferencesCaptured(ctx, []string{sourceB.ID, sourceC.ID}, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(added, []string{sourceB.ID, sourceC.ID}) {
+		t.Fatalf("added = %v, want %v", added, []string{sourceB.ID, sourceC.ID})
+	}
+
+	slots := requireDraftWireSlots(t, ctx, nodes, target.ID)
+	wantSources := []string{existingA.ID, sourceB.ID, sourceC.ID}
+	wantRoles := []string{"first_frame", "last_frame", "reference"}
+	if len(slots) != len(wantSources) {
+		t.Fatalf("wire slots = %#v, want %d slots", slots, len(wantSources))
+	}
+	for index := range wantSources {
+		if slots[index].SourceNodeID != wantSources[index] || slots[index].Role != wantRoles[index] {
+			t.Fatalf("slot[%d] = %#v, want source=%s role=%s", index, slots[index], wantSources[index], wantRoles[index])
+		}
+	}
+}

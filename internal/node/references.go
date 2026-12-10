@@ -314,7 +314,22 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 			return nil
 		}
 
-		// 角色分配基于写入后的完整引用集合，已有实时边即使缺少草稿槽位也先补入
+		// 角色分配基于写入后的完整引用集合，已有实时边即使缺少草稿槽位也先补入，且须补查未在本批入参中的边源类型
+		missingEdgeSourceIDs := make([]string, 0, len(edgeSourceIDs))
+		for _, sourceID := range edgeSourceIDs {
+			if _, ok := sources[sourceID]; !ok {
+				missingEdgeSourceIDs = append(missingEdgeSourceIDs, sourceID)
+			}
+		}
+		if len(missingEdgeSourceIDs) > 0 {
+			extraSources, err := service.nodeReferenceSources(ctx, missingEdgeSourceIDs)
+			if err != nil {
+				return err
+			}
+			for id, source := range extraSources {
+				sources[id] = source
+			}
+		}
 		sourceTypes := make(map[string]string, len(edgeSourceIDs)+len(newSourceIDs))
 		for _, sourceID := range edgeSourceIDs {
 			sourceTypes[sourceID] = sources[sourceID].sourceType
