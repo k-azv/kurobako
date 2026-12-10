@@ -219,6 +219,7 @@ export interface InputMode {
   label: string;
   roles: Record<string, string[]>;
   role_rules: Record<string, RoleRule>;
+  role_meta: Record<string, RoleMetadata>;
   limits: Record<string, number>;
   parameter_overrides: Record<string, ParameterOverride>;
 }
@@ -474,6 +475,11 @@ export interface RestoreNodesResult {
   skipped_version_count: number;
   skipped_reference_count: number;
   skipped_node_count: number;
+}
+
+export interface RoleMetadata {
+  label: string;
+  fixed: boolean;
 }
 
 export interface RoleRule {

@@ -920,7 +920,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   resetPendingReordersRef.current = referenceActions.resetPendingReorders;
   createReorderChainAborterRef.current = referenceActions.createReorderChainAborter;
 
-  const { keyedDraftReferences, textSlots, mediaSlots, imageSlots } = useMemo(
+  const { keyedDraftReferences, textSlots, mediaSlots } = useMemo(
     () =>
       projectReferenceSlots(serverDraft?.references ?? [], pendingReorders, {
         isTextReference,
@@ -1167,9 +1167,11 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               setActiveSlot={setActiveSlot}
               slotKind={slotKind}
               suspended={suspended}
-              imageSlots={imageSlots}
               roles={roles}
               roleKinds={roleKinds}
+              roleMeta={mode?.role_meta}
+              sources={sources}
+              nameFor={nodeNames.nameFor}
               orderedImageMode={orderedImageMode}
               changeReferenceRole={referenceActions.changeReferenceRole}
               removeReferenceSlot={referenceActions.removeReferenceSlot}

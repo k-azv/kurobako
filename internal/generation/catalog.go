@@ -53,6 +53,11 @@ type RoleRule struct {
 	ExclusiveWith []string `json:"exclusive_with"`
 }
 
+type RoleMetadata struct {
+	Label string `json:"label"`
+	Fixed bool   `json:"fixed"`
+}
+
 type ParameterOverride struct {
 	Disabled bool              `json:"disabled"`
 	Options  []ParameterOption `json:"options"`
@@ -74,6 +79,7 @@ type InputMode struct {
 	Label              string                       `json:"label"`
 	Roles              map[string][]string          `json:"roles"`
 	RoleRules          map[string]RoleRule          `json:"role_rules"`
+	RoleMeta           map[string]RoleMetadata      `json:"role_meta"`
 	Limits             map[string]int               `json:"limits"`
 	ParameterOverrides map[string]ParameterOverride `json:"parameter_overrides"`
 }

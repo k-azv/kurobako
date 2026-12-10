@@ -1,6 +1,9 @@
 import {
   memo,
   useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
   type ClipboardEvent as ReactClipboardEvent,
   type Dispatch,
   type DragEvent as ReactDragEvent,
@@ -14,6 +17,7 @@ import { onFileDrop } from "mygo-runtime";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
@@ -44,6 +48,7 @@ import {
 } from "@/lib/uiTargets";
 import { formatConfigurationError } from "./ConfigurationControls";
 import { LinkedReferenceBadge, quotaIcons, quotaLabels } from "./configurationReferences";
+import { measureTextWidth, summarizeTextBody } from "./referenceDisplayName";
 import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
 import type { ConfigurationDockLayout, DraftReadiness } from "./draftFormHelpers";
 
@@ -145,6 +150,8 @@ export interface ConfigurationTextReferencesProps {
   onRemove: (sourceNodeID: string) => void;
 }
 
+const TEXT_PILL_NAME_FALLBACK_MAX_WIDTH = 180;
+
 export const ConfigurationTextReferences = memo(function ConfigurationTextReferences({
   slots,
   sources,
@@ -155,56 +162,119 @@ export const ConfigurationTextReferences = memo(function ConfigurationTextRefere
   if (slots.length === 0) return null;
   return (
     <div className="flex flex-wrap gap-[5px]">
-      {slots.map(({ slot, id }) => {
-        const label = resolveTextReferenceLabel(
-          sources[slot.source_node_id],
-          nameFor?.(slot.source_node_id),
-        );
-        return (
-          <Chip
-            key={id}
-            variant="status"
-            size="xs"
-            className="configuration-text-pill h-auto max-w-full gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0"
-          >
-            <b
-              className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
-              aria-hidden="true"
-            >
-              T
-            </b>
-            <LinkedReferenceBadge kind={slot.kind} />
-            <span className="truncate" title={label}>
-              {label}
-            </span>
-            <button
-              className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
-              type="button"
-              aria-label="断开文本引用"
-              title="断开文本引用"
-              disabled={readOnly}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => onRemove(slot.source_node_id)}
-            >
-              <XIcon size={11} />
-            </button>
-          </Chip>
-        );
-      })}
+      {slots.map(({ slot, id }) => (
+        <ConfigurationTextReferencePill
+          key={id}
+          slot={slot}
+          source={sources[slot.source_node_id]}
+          liveName={nameFor?.(slot.source_node_id)}
+          readOnly={readOnly}
+          onRemove={onRemove}
+        />
+      ))}
     </div>
   );
 });
 
-function resolveTextReferenceLabel(source?: Node, fallbackName?: string): string {
-  const name = source?.name?.trim() || fallbackName?.trim() || "";
-  if (name) return name;
-  return summarizeTextSource(source?.text_body);
+interface ConfigurationTextReferencePillProps {
+  slot: KeyedReferenceSlot["slot"];
+  source?: Node;
+  liveName?: string;
+  readOnly: boolean;
+  onRemove: (sourceNodeID: string) => void;
 }
 
-function summarizeTextSource(value?: string): string {
-  const text = (value ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "文本节点";
-  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
+function ConfigurationTextReferencePill({
+  slot,
+  source,
+  liveName,
+  readOnly,
+  onRemove,
+}: ConfigurationTextReferencePillProps): ReactElement {
+  const label = resolveTextReferenceLabel(source, liveName);
+  const bodySummary = summarizeTextBody(source?.text_body, 120);
+  const nameRef = useRef<HTMLSpanElement>(null);
+  const [nameTruncated, setNameTruncated] = useState(false);
+
+  useLayoutEffect(() => {
+    const element = nameRef.current;
+    if (!element) return;
+    const syncTruncation = () => {
+      if (element.clientWidth > 0) {
+        setNameTruncated(element.scrollWidth > element.clientWidth + 0.5);
+      } else {
+        setNameTruncated(measureTextWidth(label, element, 12) > TEXT_PILL_NAME_FALLBACK_MAX_WIDTH);
+      }
+    };
+    syncTruncation();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncTruncation);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [label]);
+
+  const hasTooltip = nameTruncated || bodySummary !== "";
+  const chip = (
+    <Chip
+      variant="status"
+      size="xs"
+      tabIndex={hasTooltip ? 0 : undefined}
+      className="configuration-text-pill h-auto max-w-[240px] gap-[5px] bg-interactive-hover py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary ring-0 outline-none"
+    >
+      <b
+        className="grid size-4 flex-none place-items-center rounded-full bg-interactive-active font-mono text-[11px] text-ink-secondary"
+        aria-hidden="true"
+      >
+        T
+      </b>
+      <LinkedReferenceBadge kind={slot.kind} />
+      <span ref={nameRef} className="truncate">
+        {label}
+      </span>
+      <button
+        className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
+        type="button"
+        aria-label="断开文本引用"
+        title="断开文本引用"
+        disabled={readOnly}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={() => onRemove(slot.source_node_id)}
+      >
+        <XIcon size={11} />
+      </button>
+    </Chip>
+  );
+
+  if (!hasTooltip) {
+    return chip;
+  }
+
+  let tooltipBody: ReactNode = bodySummary;
+  if (nameTruncated && bodySummary) {
+    tooltipBody = (
+      <div className="grid gap-0.5">
+        <span className="font-medium break-all">{label}</span>
+        <span className="text-[11px] text-ink-secondary">{bodySummary}</span>
+      </div>
+    );
+  } else if (nameTruncated) {
+    tooltipBody = label;
+  }
+
+  return (
+    <Tooltip>
+      <TooltipTrigger delay={0} render={chip} />
+      <TooltipContent side="top" align="center">
+        {tooltipBody}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
+function resolveTextReferenceLabel(source?: Node, liveName?: string): string {
+  const name = liveName?.trim() || source?.name?.trim() || "";
+  if (name) return name;
+  return summarizeTextBody(source?.text_body, 24) || "文本节点";
 }
 
 export function ConfigurationPromptWell({ children }: { children: ReactNode }): ReactElement {
