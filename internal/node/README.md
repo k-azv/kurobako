@@ -66,6 +66,8 @@
 
 `AddNodeReference(ctx, sourceNodeID, targetNodeID)` 建立目标草稿对源节点的直接引用，校验两个节点存在、属于同一项目且不同，并拒绝重复引用。写入在同一 `store.WithWrite` 事务内插入 `node_references`、确保目标 `node_config` 包含对应 `node_reference` 槽位并把 `revision` 加一；目标尚无配置时先写入该类型的默认配置。槽位角色依据目标当前草稿的有效模型与输入模式选择：优先使用接受源类型且未超限、无角色互斥的 `reference`，否则选择其他兼容空余角色；无法解析模型或找不到兼容角色时回退 `reference`，专职图片角色已满时不会重复返回 `last_frame`。当输入模式不接受通用图片 `reference` 且只提供 `first_frame`、`last_frame` 等专职图片角色时，添加、删除与保存草稿都按参考槽位中的图片顺序重规范角色，文本槽位保持不变；超出专职角色容量的图片保存为非专职 `reference` 标记并由分级校验处理。`RemoveNodeReference` 供画布删除连线和生成面板文本参考移除共用，存在连线时删除边、移除目标槽位、重规范剩余图片角色并递增 `revision`，连线不存在时幂等成功且不发布通知。两者成功持久化后都发布目标节点的 `NodeResource` 通知
 
+`AddNodeReferencesCaptured(ctx, sourceIDs, targetNodeID)` 与 `AddNodeReferences` 在单次写锁与单次 SQLite 事务内批量建立引用，按调用方传入顺序去重，校验目标与全部源节点存在且同项目；缺失源或跨项目源混入有效源时整批回滚，自环与数据库中已存在的 `(source_node_id, target_node_id)` 边被跳过。写入时把已有实时边（含缺少草稿槽位的边）与已有草稿槽位按源 ID 去重合并，再按调用顺序追加新 `node_reference` 槽位，基于写入后的完整引用源类型映射分配角色并执行专职图片角色规范化，`revision` 只递增一次并发布单次目标节点通知；净增为空时不写库、不递增 `revision` 且不发布通知，调用方通过 captured 返回值取得本次实际新增的源节点。`RemoveNodeReferences(ctx, sourceIDs, targetNodeID)` 在同一写锁与事务内删除指定源节点的边与目标草稿槽位、重规范剩余图片角色并单次递增 `revision`；指定边均不存在时不写库、不递增 `revision` 且不发布通知。批量接口与单边接口一致，不受未终结生成任务锁限制
+
 画布连线增删与数据库事务同步位于 [references.go](references.go)，角色兼容、专职图片排序与参考准入评估等纯规则位于 [reference_rules.go](reference_rules.go)
 
 引用由节点模块的 `node_references` 表维护，源或目标节点删除时由外键在同一事务内清理。`GetNode` 与 `ListProjectNodeSummaries` 返回 `node_references`，包含源节点 ID、类型、当前素材 ID 和媒体展示信息；素材关联在读取时解析，因此跟随源节点当前内容。文本正文通过源节点的 `GetNode` 按需读取，图片名称和缩略预览直接使用引用中的 `media`

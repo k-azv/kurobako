@@ -243,6 +243,238 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 	return err
 }
 
+func uniqueNodeIDs(ids []string) []string {
+	unique := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		unique = append(unique, id)
+	}
+	return unique
+}
+
+func (service *Service) AddNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
+	_, _, err := service.AddNodeReferencesCaptured(ctx, sourceIDs, targetID)
+	return err
+}
+
+func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs []string, targetID string) (projectID string, addedSourceIDs []string, err error) {
+	addedSourceIDs = []string{}
+	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+		uniqueSourceIDs := uniqueNodeIDs(sourceIDs)
+		sources, err := service.nodeReferenceSources(ctx, append(uniqueSourceIDs, targetID))
+		if err != nil {
+			return err
+		}
+		target, ok := sources[targetID]
+		if !ok {
+			return fmt.Errorf("node: not found: %s", targetID)
+		}
+		for _, sourceID := range uniqueSourceIDs {
+			if sourceID == targetID {
+				continue
+			}
+			source, ok := sources[sourceID]
+			if !ok {
+				return fmt.Errorf("node: not found: %s", sourceID)
+			}
+			if source.projectID != target.projectID {
+				return fmt.Errorf("node: incompatible reference")
+			}
+		}
+
+		links, err := service.queryNodeReferences(ctx, []string{targetID})
+		if err != nil {
+			return err
+		}
+		edgeSourceIDs := make([]string, 0, len(links))
+		edgeSources := make(map[string]struct{}, len(links))
+		for _, link := range links {
+			if link.targetNodeID != targetID {
+				continue
+			}
+			edgeSourceIDs = append(edgeSourceIDs, link.sourceNodeID)
+			edgeSources[link.sourceNodeID] = struct{}{}
+		}
+		newSourceIDs := make([]string, 0, len(uniqueSourceIDs))
+		for _, sourceID := range uniqueSourceIDs {
+			if sourceID == targetID {
+				continue
+			}
+			if _, exists := edgeSources[sourceID]; exists {
+				continue
+			}
+			newSourceIDs = append(newSourceIDs, sourceID)
+		}
+		projectID = target.projectID
+		if len(newSourceIDs) == 0 {
+			return nil
+		}
+
+		// 角色分配基于写入后的完整引用集合，已有实时边即使缺少草稿槽位也先补入
+		sourceTypes := make(map[string]string, len(edgeSourceIDs)+len(newSourceIDs))
+		for _, sourceID := range edgeSourceIDs {
+			sourceTypes[sourceID] = sources[sourceID].sourceType
+		}
+		for _, sourceID := range newSourceIDs {
+			sourceTypes[sourceID] = sources[sourceID].sourceType
+		}
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			config = configFromDraft(service.defaultDraft(ctx, target.sourceType))
+			revision = 0
+		}
+		merged := make([]ReferenceSlot, 0, len(config.References)+len(edgeSourceIDs)+len(newSourceIDs))
+		slotted := make(map[string]struct{}, len(config.References))
+		for _, slot := range config.References {
+			if slot.Kind == "node_reference" {
+				if _, duplicate := slotted[slot.SourceNodeID]; duplicate {
+					continue
+				}
+				slotted[slot.SourceNodeID] = struct{}{}
+			}
+			merged = append(merged, slot)
+		}
+		appendWire := func(sourceID string) {
+			config.References = merged
+			merged = append(merged, ReferenceSlot{
+				Kind:         "node_reference",
+				SourceNodeID: sourceID,
+				Role:         service.referenceRole(ctx, target.sourceType, config, sourceTypes[sourceID]),
+			})
+		}
+		for _, sourceID := range edgeSourceIDs {
+			if _, ok := slotted[sourceID]; ok {
+				continue
+			}
+			slotted[sourceID] = struct{}{}
+			appendWire(sourceID)
+		}
+		for _, sourceID := range newSourceIDs {
+			appendWire(sourceID)
+		}
+		config.References = merged
+
+		record := Node{ID: targetID, ProjectID: target.projectID, Type: target.sourceType}
+		for _, slot := range merged {
+			if slot.Kind != "node_reference" {
+				continue
+			}
+			record.NodeReferences = append(record.NodeReferences, NodeReference{
+				SourceNodeID: slot.SourceNodeID,
+				SourceType:   sourceTypes[slot.SourceNodeID],
+			})
+		}
+		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
+		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		if err != nil {
+			return err
+		}
+		statements := make([]sqlite.Statement, 0, len(newSourceIDs)+len(draftStatements))
+		for _, sourceID := range newSourceIDs {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
+				Args: []any{sourceID, targetID},
+			})
+		}
+		if _, err := service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+			return err
+		}
+		addedSourceIDs = newSourceIDs
+		return nil
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	if len(addedSourceIDs) > 0 {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	}
+	return projectID, addedSourceIDs, nil
+}
+
+func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []string, targetID string) error {
+	removed := false
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		uniqueSourceIDs := uniqueNodeIDs(sourceIDs)
+		if len(uniqueSourceIDs) == 0 {
+			return nil
+		}
+		links, err := service.queryNodeReferences(ctx, []string{targetID})
+		if err != nil {
+			return err
+		}
+		existing := make(map[string]struct{}, len(links))
+		for _, link := range links {
+			if link.targetNodeID == targetID {
+				existing[link.sourceNodeID] = struct{}{}
+			}
+		}
+		deleteIDs := make([]string, 0, len(uniqueSourceIDs))
+		for _, sourceID := range uniqueSourceIDs {
+			if _, ok := existing[sourceID]; ok {
+				deleteIDs = append(deleteIDs, sourceID)
+			}
+		}
+		if len(deleteIDs) == 0 {
+			return nil
+		}
+		target, err := service.GetNode(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		requested := make(map[string]struct{}, len(uniqueSourceIDs))
+		for _, sourceID := range uniqueSourceIDs {
+			requested[sourceID] = struct{}{}
+		}
+		args := make([]any, 0, len(deleteIDs)+1)
+		args = append(args, targetID)
+		for _, sourceID := range deleteIDs {
+			args = append(args, sourceID)
+		}
+		statements := []sqlite.Statement{{
+			SQL:  "DELETE FROM node_references WHERE target_node_id=? AND source_node_id IN (" + platform.SQLPlaceholders(len(deleteIDs)) + ")",
+			Args: args,
+		}}
+		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
+		if err != nil {
+			return err
+		}
+		if exists {
+			kept := make([]ReferenceSlot, 0, len(config.References))
+			for _, slot := range config.References {
+				if slot.Kind == "node_reference" {
+					if _, remove := requested[slot.SourceNodeID]; remove {
+						continue
+					}
+				}
+				kept = append(kept, slot)
+			}
+			config.References = kept
+			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
+			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+			if err != nil {
+				return err
+			}
+			statements = append(statements, draftStatements...)
+		}
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		removed = true
+		return nil
+	})
+	if err == nil && removed {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: targetID, Kind: "updated"})
+	}
+	return err
+}
+
 func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, removedRef DeletedReferenceSnapshot, removed bool, err error) {
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, "SELECT 1 FROM node_references WHERE source_node_id=? AND target_node_id=?", sourceID, targetID)
