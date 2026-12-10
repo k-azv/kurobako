@@ -293,6 +293,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
     <>
       <button
         type="button"
+        tabIndex={-1}
         className={`canvas-aggregate-port${dragging ? " is-dragging" : ""}`}
         data-testid="canvas-aggregate-port"
         aria-label={`聚合输出口，已选 ${props.members.length} 个节点`}
