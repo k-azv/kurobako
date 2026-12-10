@@ -249,6 +249,46 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	}
 }
 
+func TestRestoreNodesStatementsPreservesStructuredPromptRef(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	provider := createValProvider(t, f.catalog, "删除恢复提示词账号")
+	target := f.createNode(t, "image")
+	image := f.importImage(t, "restored-ref.png")
+	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+		t.Fatal(err)
+	}
+	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	slotID := findPromptRefSlot(t, base)
+	prompt := []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "保留 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
+	}
+	saveStructuredDraft(t, f, provider.ID, target.ID, "reference", prompt)
+
+	deleted, err := f.nodes.DeleteSelectionStatements(f.ctx, []string{target.ID}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.Transaction(f.ctx, deleted.Statements); err != nil {
+		t.Fatal(err)
+	}
+	statements, result, err := f.nodes.RestoreNodesStatements(f.ctx, "project", deleted.DeletedNodes, deleted.References)
+	if err != nil || len(result.RestoredNodeIDs) != 1 {
+		t.Fatalf("restore result = %#v, err=%v", result, err)
+	}
+	if _, err := f.store.Transaction(f.ctx, statements); err != nil {
+		t.Fatal(err)
+	}
+	restored, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil || !generation.PromptTokensEqual(restored.Prompt, prompt) {
+		t.Fatalf("restored prompt = %#v, err=%v", restored.Prompt, err)
+	}
+	if len(restored.References) != 1 || restored.References[0].ID != slotID {
+		t.Fatalf("restored slot = %#v", restored.References)
+	}
+}
+
 func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	t.Parallel()
 	f := newTaskEngineFixture(t)
