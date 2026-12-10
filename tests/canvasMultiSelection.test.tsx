@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { CanvasNode, Position } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
-import { click, dispatchPointer, flushMicrotasks, waitFor } from "./helpers/dom";
+import { click, dispatchPointer, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
 
 const project = makeProject({ name: "多选边界" });
@@ -344,6 +344,148 @@ describe("canvas multi selection boundaries", () => {
     expect(document.querySelector('[data-id="node-left"] .canvas-node')?.getAttribute(
       "data-multi-selected",
     )).toBeNull();
+  });
+
+  test("multi selection frame includes balanced breathing padding around nodes", async () => {
+    const { view } = await mountCanvas();
+    await clickCard("node-left");
+    await shiftClickCard("node-right");
+    await waitFor(() => selectedNodeIDs().length === 2, "two selected");
+
+    const frame = view.byTestID("canvas-multi-selection");
+    const hit = view.byTestID("canvas-multi-selection-hit");
+    expect(frame.style.left).toBe("60px");
+    expect(frame.style.top).toBe("88px");
+    expect(frame.style.width).toBe("944px");
+    expect(frame.style.height).toBe("178px");
+    expect(hit.style.left).toBe("60px");
+    expect(hit.style.top).toBe("88px");
+    expect(hit.style.width).toBe("944px");
+    expect(hit.style.height).toBe("178px");
+  });
+
+  test("Escape while dragging the multi selection frame clears drag state cleanly", async () => {
+    const { backend, view } = await mountCanvas();
+    await clickCard("node-left");
+    await shiftClickCard("node-right");
+    await waitFor(() => selectedNodeIDs().length === 2, "two selected");
+
+    const hit = view.byTestID("canvas-multi-selection-hit");
+    await dispatchPointer(hit, "pointerdown", {
+      button: 0,
+      pointerId: 17,
+      clientX: 300,
+      clientY: 150,
+    });
+    await dispatchPointer(hit, "pointermove", {
+      pointerId: 17,
+      buttons: 1,
+      clientX: 360,
+      clientY: 180,
+    });
+    await waitFor(() => nodePosition("node-left").x > 120, "temporary drag position");
+
+    await act(async () => {
+      window.dispatchEvent(
+        new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Escape" }),
+      );
+    });
+    await waitFor(() => selectedNodeIDs().length === 0, "selection cleared on Escape");
+    await waitFor(() => nodePosition("node-left").x === 80, "aborted drag resets position");
+    expect(
+      backend.calls.some((call) => call.method === "Projects.UpdateNodePositions"),
+    ).toBe(false);
+
+    await clickCard("node-left");
+    await shiftClickCard("node-right");
+    await waitFor(() => selectedNodeIDs().length === 2, "re-selected");
+    const nextHit = view.byTestID("canvas-multi-selection-hit");
+    await dispatchPointer(nextHit, "pointerdown", {
+      button: 0,
+      pointerId: 18,
+      clientX: 300,
+      clientY: 150,
+    });
+    await dispatchPointer(nextHit, "pointermove", {
+      pointerId: 18,
+      buttons: 1,
+      clientX: 340,
+      clientY: 160,
+    });
+    await dispatchPointer(nextHit, "pointerup", {
+      button: 0,
+      pointerId: 18,
+      clientX: 340,
+      clientY: 160,
+    });
+    await flushMicrotasks();
+    await waitFor(() => nodePosition("node-left").x === 120, "second drag succeeds");
+    expect(nodePosition("node-right")).toEqual({ x: 800, y: 130 });
+  });
+
+  test("right click inside the frame gap in hand mode opens the multi selection menu", async () => {
+    const { view } = await mountCanvas();
+    await clickCard("node-left");
+    await shiftClickCard("node-right");
+    await waitFor(() => selectedNodeIDs().length === 2, "two selected");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "h" }));
+    });
+    await waitFor(
+      () => document.querySelector<HTMLElement>(".ticket-canvas")?.dataset.canvasTool === "hand",
+      "hand mode",
+    );
+
+    const frame = view.byTestID("canvas-multi-selection");
+    frame.getBoundingClientRect = () =>
+      ({
+        left: 60,
+        top: 88,
+        right: 1004,
+        bottom: 266,
+        width: 944,
+        height: 178,
+        x: 60,
+        y: 88,
+        toJSON: () => ({}),
+      }) as DOMRect;
+    const pane = document.querySelector<HTMLElement>(".react-flow__pane")!;
+    await act(async () => {
+      pane.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 400,
+          clientY: 180,
+        }),
+      );
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("selection-context-menu")),
+      "hand gap opens selection menu",
+    );
+    expect(view.queryTestID("canvas-context-menu")).toBeNull();
+
+    await pressKey(view.byTestID("selection-context-menu"), "Escape");
+    await waitFor(() => view.queryTestID("selection-context-menu") === null, "menu closed");
+
+    await act(async () => {
+      pane.dispatchEvent(
+        new MouseEvent("contextmenu", {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: 20,
+          clientY: 20,
+        }),
+      );
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("canvas-context-menu")),
+      "outside frame opens pane menu",
+    );
   });
 });
 

@@ -4,7 +4,7 @@ import { handleNodeClick, handleNodeDoubleClick } from "@/features/canvas/canvas
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, dispatchPointer, pressKey, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
 
 const project = makeProject({ name: "画布工具模式" });
 const nodeRecord = makeCanvasNode({ node: { id: "node-1", name: "镜头 1", type: "image" } });
@@ -54,10 +54,20 @@ describe("canvas tool modes", () => {
     expect(canvas.dataset.canvasTool).toBe("select");
     expect(view.byTestID("canvas-tool-select").getAttribute("aria-pressed")).toBe("true");
     expect(view.byTestID("canvas-tool-hand").getAttribute("aria-pressed")).toBe("false");
+    expect(view.byTestID("canvas-tool-select").textContent?.trim()).toBe("");
+    expect(view.byTestID("canvas-tool-hand").textContent?.trim()).toBe("");
+    expect(view.byTestID("canvas-tool-select").getAttribute("title")).toBe("选择 (V)");
+    expect(view.byTestID("canvas-tool-hand").getAttribute("title")).toBe("抓手 (H)");
+    expect(view.byTestID("canvas-tool-select").className).toContain("bg-ink-primary");
+    expect(view.byTestID("canvas-tool-select").className).not.toContain("bg-transparent");
+    expect(view.byTestID("canvas-tool-hand").className).toContain("bg-transparent");
 
     await pressWindowKey("h");
     await waitFor(() => canvas.dataset.canvasTool === "hand", "hand shortcut");
     expect(view.byTestID("canvas-tool-hand").getAttribute("aria-pressed")).toBe("true");
+    expect(view.byTestID("canvas-tool-hand").className).toContain("bg-ink-primary");
+    expect(view.byTestID("canvas-tool-hand").className).not.toContain("bg-transparent");
+    expect(view.byTestID("canvas-tool-select").className).toContain("bg-transparent");
 
     await pressWindowKey("v");
     await waitFor(() => canvas.dataset.canvasTool === "select", "select shortcut");
@@ -103,6 +113,53 @@ describe("canvas tool modes", () => {
     await pressKey(video, " ");
     expect(canvas.dataset.canvasTool).toBe("select");
     video.remove();
+  });
+
+  test("real audio and video play buttons block V, H, and Space tool shortcuts", async () => {
+    const mediaNodes = [
+      makeCanvasNode({
+        node: {
+          id: "video-1",
+          name: "视频卡",
+          type: "video",
+          media: makeMediaPreview({ name: "clip.mp4", media_url: "/clip.mp4" }),
+        },
+        x: 80,
+        y: 120,
+      }),
+      makeCanvasNode({
+        node: {
+          id: "audio-1",
+          name: "音频卡",
+          type: "audio",
+          media: makeMediaPreview({ name: "voice.mp3", media_url: "/voice.mp3" }),
+        },
+        x: 380,
+        y: 120,
+      }),
+    ];
+    const backend = createWorkspaceBackend({
+      project,
+      nodes: mediaNodes,
+      handle: async (method) => (method === "Nodes.ListNodeVersions" ? [] : undefined),
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    await waitFor(
+      () => Boolean(view.queryTestID("video-play-video-1") && view.queryTestID("audio-play-audio-1")),
+      "media play buttons",
+    );
+    const canvas = canvasElement(view.container);
+
+    for (const button of [
+      view.byTestID("video-play-video-1"),
+      view.byTestID("audio-play-audio-1"),
+    ]) {
+      await act(async () => button.focus());
+      await pressKey(button, "h");
+      await pressKey(button, "v");
+      await pressKey(button, " ");
+      expect(canvas.dataset.canvasTool).toBe("select");
+    }
   });
 
   test("hand mode guards node clicks and double clicks from opening node surfaces", async () => {

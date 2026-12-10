@@ -183,7 +183,7 @@ def marquee_single(
 def _hud_layout(automation: Automation) -> dict[str, Any]:
     return automation.eval(
         "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
-        "const bar=r('[data-testid=canvas-view-controls]'),fb=r('[data-testid=canvas-bottom-feedback]'),dock=r('[data-testid=node-configuration-dock]');"
+        "const bar=r('[data-testid=canvas-view-controls]'),fb=r('[data-testid=canvas-bottom-feedback]'),dock=r('[data-testid=node-configuration-dock]'),gen=r('[data-testid=configuration-generate]');"
         "return {vw:innerWidth,vh:innerHeight,"
         "bar:bar&&{l:bar.left,t:bar.top,r:bar.right,b:bar.bottom},"
         "feedback:fb&&{t:fb.top,b:fb.bottom},"
@@ -191,6 +191,7 @@ def _hud_layout(automation: Automation) -> dict[str, Any]:
         "feedbackCount:document.querySelectorAll('[data-testid=canvas-bottom-feedback] > *').length,"
         "paneCursor:getComputedStyle(document.querySelector('.react-flow__pane')).cursor,"
         "barHit:!!document.elementFromPoint((bar.left+bar.right)/2,bar.top+bar.height/2)?.closest('[data-testid=canvas-view-controls]'),"
+        "dockHit:!gen||!!document.elementFromPoint((gen.left+gen.right)/2,gen.top+gen.height/2)?.closest('[data-testid=node-configuration-dock]'),"
         "zoomControls:!!document.querySelector('[data-testid=canvas-zoom-controls]')};"
     )
 
@@ -202,6 +203,7 @@ def _assert_bottom_hud(layout: dict[str, Any], *, require_feedback: bool = False
     assert abs((bar["l"] + bar["r"]) / 2 - layout["vw"] / 2) <= 1.5, layout
     assert bar["b"] <= layout["vh"] - 8, layout
     assert layout["barHit"], layout
+    assert layout["dockHit"], layout
     assert not layout["zoomControls"], layout
     assert feedback is not None and feedback["b"] <= bar["t"] - 8, layout
     if require_feedback:
@@ -209,7 +211,7 @@ def _assert_bottom_hud(layout: dict[str, Any], *, require_feedback: bool = False
     dock = layout["dock"]
     if dock is not None:
         limit = feedback["t"] if layout["feedbackCount"] else bar["t"]
-        assert dock["b"] <= limit - 4, layout
+        assert dock["b"] <= limit - 8, layout
 
 
 def _cursor(automation: Automation, selector: str) -> str:
@@ -270,6 +272,16 @@ def verify_canvas_tool_modes(
         _assert_bottom_hud(layout)
         assert automation.eval("return document.querySelector('.ticket-canvas').dataset.canvasTool;") == "select"
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-select]').getAttribute('aria-pressed');") == "true"
+        wait_for(
+            automation,
+            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgb(244, 246, 250)'"
+            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "select active highlight settled",
+        )
+        assert automation.eval(
+            "const s=document.querySelector('[data-testid=canvas-tool-select]'),h=document.querySelector('[data-testid=canvas-tool-hand]');"
+            "return s.textContent.trim()===''&&h.textContent.trim()===''&&s.title==='选择 (V)'&&h.title==='抓手 (H)';"
+        )
         assert layout["paneCursor"] == "default", layout
 
         # 工具栏在框选态下仍可被真实指针命中
@@ -305,6 +317,12 @@ def verify_canvas_tool_modes(
         rd.press_keycode(KEY_H)
         wait_for(automation, "return document.querySelector('.ticket-canvas').dataset.canvasTool==='hand';", "hand shortcut")
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-hand]').getAttribute('aria-pressed');") == "true"
+        wait_for(
+            automation,
+            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgb(244, 246, 250)'"
+            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "hand active highlight settled",
+        )
         assert _cursor(automation, ".react-flow__pane") == "grab"
         assert _cursor(automation, f'[data-id="{image_a}"]') == "grab"
         ctx.capture_scene(automation, "kurobako-scene-11-canvas-tool-hand.png")
@@ -346,7 +364,7 @@ def verify_canvas_tool_modes(
             rd.pointer_up()
         wait_for(automation, "return !document.querySelector('.ticket-canvas').dataset.canvasPanning;", "panning clear")
 
-        # 空白轻点保留多选，已选成员右键由多选菜单接管
+        # 空白轻点保留多选，已选成员与外框内空白缝隙右键均由多选菜单接管
         blank = _drag_start(automation, "blank", image_a)
         rd.click_point(automation, blank[0], blank[1])
         state = _selection_state(automation)
@@ -367,6 +385,44 @@ def verify_canvas_tool_modes(
             interval=0.03,
         )
 
+        # Hand 模式下右键多选外框内空白缝隙同样打开多选菜单
+        gap_point = automation.eval(
+            f"const a=document.querySelector('[data-id=\"{image_a}\"]').getBoundingClientRect(),"
+            f"b=document.querySelector('[data-id=\"{image_b}\"]').getBoundingClientRect(),"
+            "f=document.querySelector('[data-testid=canvas-multi-selection]').getBoundingClientRect();"
+            "const x=(a.right+b.left)/2,y=f.top+f.height/2;"
+            "const hit=document.elementFromPoint(x,y);"
+            "return {x,y,onPane:!!hit&&hit.classList.contains('react-flow__pane'),inFrame:x>=f.left&&x<=f.right&&y>=f.top&&y<=f.bottom};"
+        )
+        assert gap_point["onPane"] and gap_point["inFrame"], gap_point
+        rd.click_point(automation, gap_point["x"], gap_point["y"], button=BTN_RIGHT)
+        dom.wait_selector(automation, "[data-testid=selection-context-menu]", "hand gap selection menu")
+        _ensure_keyboard_focus(automation, rd)
+        rd.press_keycode(KEY_ESC)
+        wait_until(
+            lambda: not dom.exists(automation, "[data-testid=selection-context-menu]")
+            and not dom.exists(automation, ".ui-menu-popup"),
+            "hand gap selection menu closed",
+            timeout=5.0,
+            interval=0.03,
+        )
+
+        # Hand 模式下按一次 Esc 先清空选区，再按一次 Esc 兜底切回 Select
+        _ensure_keyboard_focus(automation, rd)
+        rd.press_keycode(KEY_ESC)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===0"
+            "&&document.querySelector('.ticket-canvas').dataset.canvasTool==='hand';",
+            "first Escape clears selection in hand mode",
+        )
+        rd.press_keycode(KEY_ESC)
+        wait_for(
+            automation,
+            "return document.querySelector('.ticket-canvas').dataset.canvasTool==='select';",
+            "second Escape returns to select mode",
+        )
+
         # Space 准模式：按住即为抓手，松开恢复选择
         rd.click_selector(automation, "[data-testid=zoom-fit]")
         time.sleep(0.4)
@@ -383,6 +439,12 @@ def verify_canvas_tool_modes(
         rd.key_down(KEY_SPACE)
         wait_for(automation, "return document.querySelector('.ticket-canvas').dataset.canvasTool==='hand';", "space quasimode")
         assert automation.eval("return document.querySelector('[data-testid=canvas-tool-hand]').getAttribute('aria-pressed');") == "true"
+        wait_for(
+            automation,
+            "return getComputedStyle(document.querySelector('[data-testid=canvas-tool-hand]')).backgroundColor==='rgb(244, 246, 250)'"
+            "&&getComputedStyle(document.querySelector('[data-testid=canvas-tool-select]')).backgroundColor==='rgba(0, 0, 0, 0)';",
+            "space quasimode active highlight settled",
+        )
         ctx.capture_scene(automation, "kurobako-scene-13-canvas-space-hand.png")
         rd.key_up(KEY_SPACE)
         wait_for(automation, "return document.querySelector('.ticket-canvas').dataset.canvasTool==='select';", "space release")
@@ -710,6 +772,47 @@ def verify_aggregate_batch_wiring(
         dom.canvas_key(automation, "z", control=True)
         _wait_target_edges(automation, target, baseline, 1, "one-step aggregate undo")
         assert _draft_wire_sources(automation, target) == [middle], _draft_wire_sources(automation, target)
+        state = _aggregate_state(automation)
+        assert state["selected"] == 3 and state["frame"] and state["port"], state
+
+        # 编辑目标节点草稿提示词后立即从聚合输出口批量连线，首次 Ctrl+Z 仅撤回新增边并保留刚编辑的提示词
+        target_x, target_y = card_point(target)
+        rd.click_point(automation, target_x, target_y)
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId==={json.dumps(target)}"
+            "&&!!document.querySelector('[data-testid=configuration-prompt-input]')?.editor;",
+            "target dock for prompt flush check",
+        )
+        edited_prompt = "批量连线前刚编辑的提示词"
+        dom.set_prompt(automation, edited_prompt)
+        click_member(left)
+        click_member(middle, shift=True)
+        click_member(right, shift=True)
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.react-flow__node.selected').length===3&&!!document.querySelector('[data-testid=canvas-aggregate-port]');",
+            "reselect members after prompt edit",
+        )
+        start = _port_center(automation)
+        rd.move_pointer(automation, start[0], start[1])
+        rd.pointer_down()
+        try:
+            _glide(automation, rd, start, (float(handle_point["x"]), float(handle_point["y"])))
+            wait_for(
+                automation,
+                "return document.querySelector('[data-testid=canvas-aggregate-pill]')?.textContent.trim()==='+2';",
+                "aggregate net increment after prompt edit",
+            )
+        finally:
+            rd.pointer_up()
+        _wait_target_edges(automation, target, baseline + 2, 3, "aggregate batch write after prompt edit")
+        assert dom.get_draft(automation, target)["prompt"] == edited_prompt
+
+        _ensure_keyboard_focus(automation, rd)
+        dom.canvas_key(automation, "z", control=True)
+        _wait_target_edges(automation, target, baseline, 1, "first Ctrl+Z undoes only newly wired edges")
+        assert dom.get_draft(automation, target)["prompt"] == edited_prompt
         state = _aggregate_state(automation)
         assert state["selected"] == 3 and state["frame"] and state["port"], state
 

@@ -717,30 +717,39 @@ def _run_restart(ctx: SuiteContext, automation: Automation, _w: int, _p: int, st
 
 
 def _run_short_footer(ctx: SuiteContext) -> None:
-    def _flow(automation: Automation, _w: int, _p: int, _tp: Path, _env: dict[str, str]) -> None:
-        dom.create_project(automation, "Short Footer 860x560")
+    def _flow(automation: Automation, _w: int, _p: int, temp_path: Path, _env: dict[str, str]) -> None:
+        project = dom.create_project(automation, "Short Footer 860x560")
         media_p = _create_provider(automation, "MiniMax 验收账号", track="media", api_key="k1")
         long_model = "text-model-with-an-extremely-long-identifier-" + ("segment-" * 7)
         text_p = _create_provider(automation, "超长文本服务商名称用于窄视口配置底栏宽度验收", track="text", base_url="http://127.0.0.1:9", api_key="k2", manual_models=[long_model])
         dom.close_provider_manager(automation)
 
         video = dom.add_node(automation, "video")
+        dom.mygo_call(automation, "Projects.UpdateNodePositions", project, [{"id": video, "x": 300, "y": 40, "z_index": 1}])
         dom.open_config(automation, video)
         dom.choose_model(automation, media_p["id"], "MiniMax-H3")
         dom.wait_config_idle(automation)
         hud = automation.eval(
             "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
-            "const b=r('[data-testid=canvas-view-controls]'),f=r('[data-testid=canvas-bottom-feedback]'),d=r('[data-testid=node-configuration-dock]');"
-            "return {vw:innerWidth,vh:innerHeight,bt:b.top,bb:b.bottom,fb:f.bottom,db:d.bottom,"
-            "hit:!!document.elementFromPoint((b.left+b.right)/2,b.top+b.height/2)?.closest('[data-testid=canvas-view-controls]')};"
+            "const b=r('[data-testid=canvas-view-controls]'),f=r('[data-testid=canvas-bottom-feedback]'),"
+            "dEl=document.querySelector('[data-testid=node-configuration-dock]'),d=dEl?.getBoundingClientRect(),g=r('[data-testid=configuration-generate]');"
+            "return {vw:innerWidth,vh:innerHeight,bt:b.top,bb:b.bottom,fh:f.height,fb:f.bottom,dt:d.top,db:d.bottom,"
+            "dMaxH:parseFloat(dEl.style.maxHeight||'0'),dScrollH:dEl.scrollHeight,dClientH:dEl.clientHeight,"
+            "gb:g.bottom,genVisible:g.bottom<=d.bottom+1&&g.bottom<=b.top-8,"
+            "barHit:!!document.elementFromPoint((b.left+b.right)/2,b.top+b.height/2)?.closest('[data-testid=canvas-view-controls]'),"
+            "genHit:!!document.elementFromPoint((g.left+g.right)/2,g.top+g.height/2)?.closest('[data-testid=configuration-generate]')};"
         )
         assert (
             hud["vw"] == 860
             and hud["vh"] == 560
+            and hud["fh"] == 0
             and hud["bb"] <= hud["vh"] - 8
-            and hud["fb"] <= hud["bt"] - 8
             and hud["db"] <= hud["bt"] - 8
-            and hud["hit"]
+            and abs(hud["dt"] + hud["dMaxH"] - (hud["vh"] - 72)) <= 1.5
+            and hud["dScrollH"] <= hud["dClientH"] + 1
+            and hud["genVisible"]
+            and hud["barHit"]
+            and hud["genHit"]
         ), hud
         ctx.capture_scene(automation, "kurobako-scene-config-short-bottom-hud.png")
         m0 = _measure_footer(automation)
@@ -754,6 +763,44 @@ def _run_short_footer(ctx: SuiteContext) -> None:
         dom.click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
         dom.wait_config_idle(automation)
         _assert_stable_anchors(m1, _measure_footer(automation), "860x560 mode switch")
+        dom.close_config(automation)
+
+        # 860x560 短视口下反馈条与生成面板同屏时三者矩形零交叠且均可点击
+        img = dom.add_node(automation, "image")
+        dom.mygo_call(automation, "Projects.UpdateNodePositions", project, [{"id": img, "x": 60, "y": 40, "z_index": 2}])
+        short_png = media_fixtures.write_png(temp_path / "short-hud.png", 6, 6, (90, 140, 180))
+        dom.import_node_media(automation, img, short_png)
+        export_out = temp_path / "short-hud-export.png"
+        dom.install_native_responses(automation, {"MediaFiles.ChooseExportPath": str(export_out)})
+        dom.node_context(automation, img, "node-context-export")
+        wait_for(
+            automation,
+            "return document.querySelector('[data-testid=media-export-feedback][data-placement=canvas]')?.dataset.state==='saved';",
+            "860x560 export feedback visible",
+        )
+        dom.open_config(automation, video)
+        dom.wait_config_idle(automation)
+        wait_for(
+            automation,
+            "const f=document.querySelector('[data-testid=canvas-bottom-feedback]'),d=document.querySelector('[data-testid=node-configuration-dock]');"
+            "return !!f&&!!d&&d.getBoundingClientRect().bottom<=f.getBoundingClientRect().top-8;",
+            "860x560 dock clears visible feedback",
+        )
+        short_with_fb = automation.eval(
+            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
+            "const b=r('[data-testid=canvas-view-controls]'),f=r('[data-testid=canvas-bottom-feedback]'),"
+            "d=r('[data-testid=node-configuration-dock]'),g=r('[data-testid=configuration-generate]');"
+            "return {db:d.bottom,ft:f.top,fb:f.bottom,bt:b.top,bb:b.bottom,vh:innerHeight,"
+            "barHit:!!document.elementFromPoint((b.left+b.right)/2,b.top+b.height/2)?.closest('[data-testid=canvas-view-controls]'),"
+            "dockHit:!!document.elementFromPoint((g.left+g.right)/2,g.top+g.height/2)?.closest('[data-testid=node-configuration-dock]')};"
+        )
+        assert (
+            short_with_fb["db"] <= short_with_fb["ft"] - 8
+            and short_with_fb["fb"] <= short_with_fb["bt"] - 8
+            and short_with_fb["bb"] <= short_with_fb["vh"] - 8
+            and short_with_fb["barHit"]
+            and short_with_fb["dockHit"]
+        ), short_with_fb
         dom.close_config(automation)
 
         text_node = dom.add_node(automation, "text")
