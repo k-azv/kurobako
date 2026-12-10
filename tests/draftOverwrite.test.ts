@@ -14,6 +14,7 @@ import {
   isDraftPreviewConflict,
   type DraftPreviewAsset,
 } from "@/lib/draftOverwrite";
+import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type {
   Asset,
   AssetMetadata,
@@ -99,13 +100,16 @@ const assetMap = (entries: Array<[string, string, string]>) =>
       { id, blobID, name, kind: "image" } satisfies DraftPreviewAsset,
     ]),
   );
-const metadata = (inputs: AssetMetadata["inputs"] = [], prompt = "版本提示词"): AssetMetadata => ({
+const metadata = (
+  inputs: AssetMetadata["inputs"] = [],
+  prompt: string | AssetMetadata["prompt"] = "版本提示词",
+): AssetMetadata => ({
   asset_id: "output-asset",
   project_id: "project",
   provider_id: currentModel.provider_id,
   model_id: currentModel.id,
   input_mode: "reference",
-  prompt,
+  prompt: typeof prompt === "string" ? archivedPromptTokensFromText(prompt) : prompt,
   params_json: JSON.stringify({ duration: "10" }),
   created_at: 0,
   inputs,
@@ -176,15 +180,26 @@ describe("draft overwrite detection & previews", () => {
       input_mode: "reference",
       prompt: "旧提示词",
       params: { duration: "5" },
-      references: [nr("source-wire", "asset-wire"), ir("asset-old")],
+      references: [
+        nr("source-wire", "asset-wire"),
+        nr("source-text", "asset-text-wired"),
+        ir("asset-old"),
+      ],
     });
-    const meta = metadata([
-      inp(0, "reference", "image", "同一连线素材", "asset-wire-copy", "blob-wire"),
-      inp(1, "first_frame", "image", "新增首帧", "asset-new", "blob-new"),
-      inp(2, "reference", "text", "已连线文本", "asset-wire", ""),
-      inp(3, "reference", "text", "未连线文本", "asset-text-unwired", ""),
-      inp(4, "reference", "video", "已删除视频", "", "", true),
-    ]);
+    const meta = metadata(
+      [
+        inp(0, "reference", "image", "同一连线素材", "asset-wire-copy", "blob-wire"),
+        inp(1, "reference", "image", "同素材第二槽", "asset-wire-copy", "blob-wire"),
+        inp(2, "first_frame", "image", "新增首帧", "asset-new", "blob-new"),
+        inp(3, "reference", "text", "已连线文本", "asset-text-wired", ""),
+        inp(4, "reference", "text", "未连线文本", "asset-text-unwired", ""),
+        inp(5, "reference", "video", "已删除视频", "", "", true),
+      ],
+      [
+        { type: "text", text: "参考 " },
+        { type: "ref", slot_index: 1, fallback_label: "旧名" },
+      ],
+    );
     const assets = assetMap([
       ["asset-wire", "blob-wire", "连线图"],
       ["asset-wire-copy", "blob-wire", "同一 Blob 图"],
@@ -204,12 +219,12 @@ describe("draft overwrite detection & previews", () => {
       modelChanged: false,
       promptChanged: true,
       promptBefore: "旧提示词",
-      promptAfter: "版本提示词",
+      promptAfter: "参考 @同素材第二槽",
       changedParameterKeys: ["duration"],
-      preservedWireCount: 1,
+      preservedWireCount: 2,
     });
     expect(preview?.replaced.map((item) => item.name)).toEqual(["旧独立图"]);
-    expect(preview?.added.map((item) => item.name)).toEqual(["新增首帧"]);
+    expect(preview?.added.map((item) => item.name)).toEqual(["同素材第二槽", "新增首帧"]);
     expect(preview?.skipped.map((item) => [item.name, item.reason])).toEqual([
       ["未连线文本", "unwired_text"],
       ["已删除视频", "removed"],

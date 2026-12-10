@@ -595,7 +595,7 @@ func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testin
 	holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
 	mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 		AssetID: holder.ID, ProjectID: proj.ID, ProviderID: prov.ID, ModelID: model, InputMode: "script",
-		Prompt: "归档", ParamsJSON: "{}",
+		Prompt: asset.ArchivedPromptTokensFromText("归档"), ParamsJSON: "{}",
 		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "text", Name: "修订前正文", InputAssetID: oldAssetID}},
 	}))
 	task, _ := s.nodes.SubmitNodeTask(ctx, txt.Node.ID)
@@ -652,7 +652,7 @@ func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 	holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
 	mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 		AssetID: holder.ID, ProjectID: proj.ID, ProviderID: prov.ID, ModelID: model, InputMode: "script",
-		Prompt: "归档", ParamsJSON: "{}",
+		Prompt: asset.ArchivedPromptTokensFromText("归档"), ParamsJSON: "{}",
 		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "text", Name: "修订前正文", InputAssetID: oldAssetID}},
 	}))
 	task, _ := s.nodes.SubmitNodeTask(ctx, txt.Node.ID)
@@ -760,7 +760,7 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 		holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
 		mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: holder.ID, ProjectID: proj.ID, ProviderID: prov.ID, ModelID: model, InputMode: "script",
-			Prompt: "归档", ParamsJSON: "{}",
+			Prompt: asset.ArchivedPromptTokensFromText("归档"), ParamsJSON: "{}",
 			Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "text", Name: "基线旧正文", InputAssetID: oldAssetID}},
 		}))
 		mustExec(t, s.store, sqlite.Statement{

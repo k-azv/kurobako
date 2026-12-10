@@ -75,7 +75,7 @@ func (f *libraryFixture) recordMetadata(t *testing.T, output asset.Asset, inputs
 	t.Helper()
 	if err := f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
 		AssetID: output.ID, ProjectID: output.ProjectID, ProviderID: "provider",
-		ModelID: "model", InputMode: "reference", Prompt: "生成提示词",
+		ModelID: "model", InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("生成提示词"),
 		ParamsJSON: `{"duration":"5"}`, Inputs: inputs,
 	}); err != nil {
 		t.Fatal(err)

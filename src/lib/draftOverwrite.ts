@@ -1,6 +1,6 @@
 import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
-import { promptTokensDisplayText } from "@/lib/promptTokens";
+import { archivedPromptTokensDisplayText, promptTokensDisplayText } from "@/lib/promptTokens";
 
 export const APPLY_FEEDBACK_SHORT_TTL_MS = 3200;
 
@@ -186,7 +186,7 @@ export function computeVersionDraftPreview(
     providerID: input.metadata.provider_id,
     modelID: input.metadata.model_id,
     inputMode: input.metadata.input_mode,
-    prompt: input.metadata.prompt,
+    prompt: archivedPromptTokensDisplayText(input.metadata.prompt, input.metadata.inputs),
     params: parseParamsJSON(input.metadata.params_json),
   };
   const references = versionReferences(input.draft, input.metadata, input.assets);
@@ -276,25 +276,31 @@ function versionReferences(
 ) {
   const replaced = independentReferences(draft, assets);
   const wires = draft.references.filter((slot) => slot.kind === "node_reference");
-  const wiredAssetIDs = new Set<string>();
-  const wiredBlobIDs = new Set<string>();
-  for (const slot of wires) {
-    if (!slot.asset_id) continue;
-    wiredAssetIDs.add(slot.asset_id);
-    const blobID = assets[slot.asset_id]?.blobID;
-    if (blobID) wiredBlobIDs.add(blobID);
-  }
+  const availableWires = wires
+    .filter((slot) => Boolean(slot.asset_id))
+    .map((slot) => ({
+      assetID: slot.asset_id,
+      blobID: assets[slot.asset_id]?.blobID ?? "",
+      role: slot.role || "reference",
+      used: false,
+    }));
 
   const added: DraftPreviewReference[] = [];
   const skipped: DraftPreviewReference[] = [];
   const inputs = [...metadata.inputs].sort((left, right) => left.slot_index - right.slot_index);
   for (const input of inputs) {
+    const inputRole = input.role || "reference";
     if (input.kind === "text") {
       if (input.removed) {
         skipped.push(metadataSkippedReference(input, "removed"));
         continue;
       }
-      if (!input.input_asset_id || !wiredAssetIDs.has(input.input_asset_id)) {
+      const matchedWire = input.input_asset_id
+        ? availableWires.find((wire) => !wire.used && wire.assetID === input.input_asset_id)
+        : undefined;
+      if (matchedWire) {
+        matchedWire.used = true;
+      } else {
         skipped.push(metadataSkippedReference(input, "unwired_text"));
       }
       continue;
@@ -308,7 +314,14 @@ function versionReferences(
       skipped.push(metadataSkippedReference(input, "removed"));
       continue;
     }
-    if (wiredAssetIDs.has(asset.id) || (asset.blobID && wiredBlobIDs.has(asset.blobID))) {
+    const matchedWire = availableWires.find(
+      (wire) =>
+        !wire.used &&
+        wire.role === inputRole &&
+        (wire.assetID === asset.id || (Boolean(asset.blobID) && wire.blobID === asset.blobID)),
+    );
+    if (matchedWire) {
+      matchedWire.used = true;
       continue;
     }
     added.push({

@@ -191,7 +191,7 @@ func TestCancelDuringOrdinaryQueryReturnsRunningAndContinuesPolling(t *testing.T
 
 	summary, commit, err := service.SubmitTask(ctx, TaskSubmission{
 		ProjectID: "project", NodeID: "node", NodeKind: NodeKindImage,
-		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: "T6 取消交界", SupportsCancel: true,
+		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: asset.ArchivedPromptTokensFromText("T6 取消交界"), SupportsCancel: true,
 	})
 	mustOK(t, err)
 	commit()

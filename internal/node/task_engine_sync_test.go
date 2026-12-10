@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -82,9 +83,11 @@ func TestLoopbackSyncImageDeliversResponseBodyDirectly(t *testing.T) {
 	wantParams, gotParams := generation.DefaultParams(model, "text-to-image"), map[string]string{}
 	_ = json.Unmarshal([]byte(meta.ParamsJSON), &gotParams)
 	rows, _ := f.store.Query(f.ctx, `SELECT provider_id,model_id,input_mode,prompt FROM generation_tasks WHERE id=?`, task.ID)
-	if d.submitCount.Load() != 1 || d.statusCount.Load() != 0 || d.downloadCount.Load() != 0 ||
-		!bytes.Equal(data, output) || detail.SelectedVersionID == "" || meta.Prompt != "同步回环" ||
-		len(gotParams) != len(wantParams) || rows.Values[0][0] != p.ID || rows.Values[0][3] != "同步回环" {
+	storedTaskPrompt, decodeErr := asset.DecodeArchivedPromptTokens(rows.Values[0][3].(string))
+	wantPrompt := asset.ArchivedPromptTokensFromText("同步回环")
+	if decodeErr != nil || d.submitCount.Load() != 1 || d.statusCount.Load() != 0 || d.downloadCount.Load() != 0 ||
+		!bytes.Equal(data, output) || detail.SelectedVersionID == "" || !asset.ArchivedPromptTokensEqual(meta.Prompt, wantPrompt) ||
+		len(gotParams) != len(wantParams) || rows.Values[0][0] != p.ID || !asset.ArchivedPromptTokensEqual(storedTaskPrompt, wantPrompt) {
 		t.Fatalf("loopback sync mismatch: fin=%#v meta=%#v", fin, meta)
 	}
 	for k, v := range wantParams {

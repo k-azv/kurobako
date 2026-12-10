@@ -125,7 +125,7 @@ func (f *undoFixture) seedVersion(t *testing.T, projectID, nodeID, versionID, ta
 		ProviderID: providerID,
 		ModelID:    modelID,
 		InputMode:  mode,
-		Prompt:     prompt,
+		Prompt:     asset.ArchivedPromptTokensFromText(prompt),
 		ParamsJSON: `{"aspect_ratio":"16:9"}`,
 	}); err != nil {
 		t.Fatal(err)

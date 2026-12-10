@@ -599,7 +599,7 @@ func TestTextDriverLoopbackCancelAndAbandon(t *testing.T) {
 		srv, entered, canceled := newBlockingSSEServer(t)
 		p, err := service.CreateProvider(ctx, CreateProviderInput{Name: "放弃文本账号", Track: TrackText, Protocol: ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "abandon-key", ManualModels: []string{"abandon-model"}})
 		mustOK(t, err)
-		task, commit, err := service.SubmitTask(ctx, TaskSubmission{ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText, ProviderID: p.ID, ModelID: "abandon-model", InputMode: "script", Prompt: "开始生成"})
+		task, commit, err := service.SubmitTask(ctx, TaskSubmission{ProjectID: "project", NodeID: "text-node", NodeKind: NodeKindText, ProviderID: p.ID, ModelID: "abandon-model", InputMode: "script", Prompt: asset.ArchivedPromptTokensFromText("开始生成")})
 		mustOK(t, err)
 		commit()
 		<-entered

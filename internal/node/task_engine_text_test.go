@@ -292,7 +292,7 @@ func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
 		{name: "asset_metadata_input", wantMetaRows: 1, hold: func(_ *testing.T, f *taskEngineFixture, _ string, id string) {
 			out, _ := f.assets.CreateText(f.ctx, "project", "已有成果正文")
 			_ = f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
-				AssetID: out.ID, ProjectID: "project", ProviderID: "provider", ModelID: "text", InputMode: "script", Prompt: "已有成果", ParamsJSON: "{}",
+				AssetID: out.ID, ProjectID: "project", ProviderID: "provider", ModelID: "text", InputMode: "script", Prompt: asset.ArchivedPromptTokensFromText("已有成果"), ParamsJSON: "{}",
 				Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "text", Name: "共享原正文", InputAssetID: id}},
 			})
 		}},

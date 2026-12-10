@@ -1,4 +1,4 @@
-import type { PromptToken } from "@/api/client";
+import type { ArchivedPromptToken, AssetMetadataInput, PromptToken } from "@/api/client";
 
 export const EMPTY_PROMPT_TOKENS: PromptToken[] = [];
 
@@ -41,6 +41,68 @@ export function promptTokensDisplayText(tokens: readonly PromptToken[]): string 
 }
 
 export function promptTokensHaveContent(tokens: readonly PromptToken[]): boolean {
+  return tokens.some(
+    (token) => token.type === "ref" || (token.type === "text" && (token.text ?? "").trim() !== ""),
+  );
+}
+
+export function archivedPromptTokensFromText(text: string): ArchivedPromptToken[] {
+  return text === "" ? [] : [{ type: "text", text }];
+}
+
+function stripFileExtension(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return "";
+  const dot = trimmed.lastIndexOf(".");
+  if (dot <= 0) return trimmed;
+  return trimmed.slice(0, dot).trim() || trimmed;
+}
+
+export interface ResolvedArchivedPromptRef {
+  readonly label: string;
+  readonly valid: boolean;
+  readonly slotIndex: number | null;
+}
+
+export function resolveArchivedPromptRef(
+  token: ArchivedPromptToken,
+  inputsBySlotIndex: ReadonlyMap<number, AssetMetadataInput>,
+): ResolvedArchivedPromptRef {
+  const rawIndex = token.slot_index;
+  const hasSlotIndex = typeof rawIndex === "number" && rawIndex >= 0;
+  const input = hasSlotIndex ? inputsBySlotIndex.get(rawIndex) : undefined;
+  const valid = Boolean(input && !input.removed);
+  const inputStem = input ? stripFileExtension(input.name) : "";
+  const fallback = (token.fallback_label ?? "").trim();
+  const label = valid ? inputStem || fallback || "参考" : fallback || inputStem || "已失效参考";
+  return {
+    label,
+    valid,
+    slotIndex: hasSlotIndex ? rawIndex : null,
+  };
+}
+
+export function archivedPromptTokensDisplayText(
+  tokens: readonly ArchivedPromptToken[],
+  inputs?: readonly AssetMetadataInput[],
+): string {
+  const bySlot = new Map<number, AssetMetadataInput>();
+  if (inputs) {
+    for (const input of inputs) {
+      bySlot.set(input.slot_index, input);
+    }
+  }
+  return tokens
+    .map((token) => {
+      if (token.type === "ref") {
+        return `@${resolveArchivedPromptRef(token, bySlot).label}`;
+      }
+      return token.text ?? "";
+    })
+    .join("");
+}
+
+export function archivedPromptTokensHaveContent(tokens: readonly ArchivedPromptToken[]): boolean {
   return tokens.some(
     (token) => token.type === "ref" || (token.type === "text" && (token.text ?? "").trim() !== ""),
   );

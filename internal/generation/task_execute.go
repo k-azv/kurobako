@@ -177,7 +177,7 @@ func (service *Service) executionRequest(ctx context.Context, task taskRecord) (
 	request := ExecutionRequest{
 		TaskID: task.ID, ProjectID: task.ProjectID, NodeID: task.NodeID,
 		NodeKind: task.NodeKind, ProviderID: task.ProviderID, ModelID: task.ModelID,
-		InputMode: task.InputMode, Prompt: task.Prompt, Params: params,
+		InputMode: task.InputMode, Prompt: asset.ArchivedPromptTokensPlainText(task.Prompt), Params: params,
 		Inputs: make([]ExecutionInput, 0, len(inputs)),
 	}
 	for _, input := range inputs {
@@ -290,7 +290,7 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 		metadata := asset.AssetMetadata{
 			AssetID: prepared.Asset.ID, ProjectID: task.ProjectID,
 			ProviderID: task.ProviderID, ModelID: task.ModelID,
-			InputMode: task.InputMode, Prompt: task.Prompt,
+			InputMode: task.InputMode, Prompt: asset.CloneArchivedPromptTokens(task.Prompt),
 			ParamsJSON: current.ParamsJSON, Inputs: metadataInputs,
 		}
 		metadataStatements, err := assets.PreparedAssetMetadataStatements(ctx, prepared.Asset, metadata)

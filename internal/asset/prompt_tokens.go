@@ -27,6 +27,23 @@ func NewArchivedRefToken(slotIndex int, fallbackLabel string) ArchivedPromptToke
 	return ArchivedPromptToken{Type: ArchivedPromptTokenTypeRef, SlotIndex: &index, FallbackLabel: fallbackLabel}
 }
 
+func ArchivedPromptTokensFromText(text string) []ArchivedPromptToken {
+	if text == "" {
+		return []ArchivedPromptToken{}
+	}
+	return []ArchivedPromptToken{NewArchivedTextToken(text)}
+}
+
+func ArchivedPromptTokensPlainText(tokens []ArchivedPromptToken) string {
+	var builder strings.Builder
+	for _, token := range tokens {
+		if token.Type == ArchivedPromptTokenTypeText {
+			builder.WriteString(token.Text)
+		}
+	}
+	return builder.String()
+}
+
 func CloneArchivedPromptTokens(tokens []ArchivedPromptToken) []ArchivedPromptToken {
 	if tokens == nil {
 		return nil

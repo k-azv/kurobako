@@ -14,6 +14,14 @@ export interface ApplyVersionConfigResult {
   undo_scope?: string;
 }
 
+/** ArchivedPromptToken 绑定所属容器的 slot_index；未随附件保存或缺失时 SlotIndex 为 -1（detached），文本 token 为 nil */
+export interface ArchivedPromptToken {
+  type: string;
+  text?: string;
+  slot_index?: number;
+  fallback_label?: string;
+}
+
 export interface AssessDraftReferenceAdmissionRequest {
   draft: NodeDraft;
   source_types?: Record<string, string>;
@@ -61,7 +69,7 @@ export interface AssetMetadata {
   provider_id: string;
   model_id: string;
   input_mode: string;
-  prompt: string;
+  prompt: ArchivedPromptToken[];
   params_json: string;
   created_at: number;
   inputs: AssetMetadataInput[];

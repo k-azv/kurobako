@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -156,7 +157,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if err != nil {
 			return err
 		}
-		inputs, frozen, err := service.generationInputs(ctx, record, config)
+		inputs, frozen, archivedPrompt, err := service.generationInputs(ctx, record, config)
 		if err != nil {
 			return err
 		}
@@ -188,7 +189,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			ProviderID:     config.ProviderID,
 			ModelID:        config.ModelID,
 			InputMode:      config.InputMode,
-			Prompt:         generation.PromptTokensPlainText(config.Prompt),
+			Prompt:         archivedPrompt,
 			Params:         generation.EffectiveParams(model, config.InputMode, config.Params),
 			Inputs:         frozen,
 			SupportsCancel: model.SupportsCancel,
@@ -209,17 +210,18 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	return summary, nil
 }
 
-func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, []generation.FrozenInput, error) {
+func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, []generation.FrozenInput, []asset.ArchivedPromptToken, error) {
 	type resolvedSlot struct {
-		slotID string
-		role   string
-		kind   string
-		asset  asset.Asset
-		empty  bool
-		frozen bool
+		slotID       string
+		sourceNodeID string
+		role         string
+		kind         string
+		asset        asset.Asset
+		empty        bool
+		frozen       bool
 	}
 	resolveNodeReference := func(reference NodeReference, role, slotID string) (resolvedSlot, error) {
-		resolved := resolvedSlot{slotID: slotID, role: role, kind: reference.SourceType}
+		resolved := resolvedSlot{slotID: slotID, sourceNodeID: reference.SourceNodeID, role: role, kind: reference.SourceType}
 		assetRecord, empty, err := service.resolveNodeReferenceAsset(ctx, reference.CurrentAssetID)
 		if err != nil {
 			return resolvedSlot{}, err
@@ -251,19 +253,19 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			delete(linked, slot.SourceNodeID)
 			resolved, err := resolveNodeReference(reference, role, slot.ID)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			slots = append(slots, resolved)
 		case "independent_asset":
 			assetRecord, err := service.independentGenerationAsset(ctx, record.ProjectID, slot.AssetID)
 			if err != nil {
-				return nil, nil, err
+				return nil, nil, nil, err
 			}
 			slots = append(slots, resolvedSlot{
 				slotID: slot.ID, role: role, kind: assetRecord.Kind, asset: assetRecord, frozen: true,
 			})
 		default:
-			return nil, nil, fmt.Errorf("node: 未知参考素材类型")
+			return nil, nil, nil, fmt.Errorf("node: 未知参考素材类型")
 		}
 	}
 	for _, reference := range record.NodeReferences {
@@ -272,12 +274,19 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		}
 		resolved, err := resolveNodeReference(reference, "reference", "")
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		slots = append(slots, resolved)
 	}
+	type frozenSlotMeta struct {
+		slotIndex    int
+		sourceNodeID string
+		assetName    string
+		kind         string
+	}
 	inputs := make([]generation.Input, 0, len(slots))
 	frozen := make([]generation.FrozenInput, 0, len(slots))
+	slotIndexByID := make(map[string]frozenSlotMeta, len(slots))
 	for _, slot := range slots {
 		inputs = append(inputs, generation.Input{
 			Kind: slot.kind, Role: slot.role, SlotID: slot.slotID, Empty: slot.empty,
@@ -285,10 +294,102 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		if !slot.frozen {
 			continue
 		}
+		frozenIndex := len(frozen)
 		frozen = append(frozen, generation.FrozenInput{
-			SlotIndex: len(frozen), Role: slot.role, Kind: slot.kind,
+			SlotIndex: frozenIndex, Role: slot.role, Kind: slot.kind,
 			Name: slot.asset.Name, AssetID: slot.asset.ID, BlobID: slot.asset.BlobID,
 		})
+		if slot.slotID != "" {
+			slotIndexByID[slot.slotID] = frozenSlotMeta{
+				slotIndex:    frozenIndex,
+				sourceNodeID: slot.sourceNodeID,
+				assetName:    slot.asset.Name,
+				kind:         slot.kind,
+			}
+		}
 	}
-	return inputs, frozen, nil
+	archivedPrompt := make([]asset.ArchivedPromptToken, 0, len(config.Prompt))
+	for _, token := range config.Prompt {
+		switch token.Type {
+		case generation.PromptTokenTypeText:
+			archivedPrompt = append(archivedPrompt, asset.NewArchivedTextToken(token.Text))
+		case generation.PromptTokenTypeRef:
+			if meta, ok := slotIndexByID[token.SlotID]; ok {
+				label, err := service.freezeRefFallbackLabel(ctx, meta.sourceNodeID, meta.assetName, meta.kind, token.FallbackLabel)
+				if err != nil {
+					return nil, nil, nil, err
+				}
+				archivedPrompt = append(archivedPrompt, asset.NewArchivedRefToken(meta.slotIndex, label))
+			} else {
+				label := strings.TrimSpace(token.FallbackLabel)
+				if label == "" {
+					label = "参考"
+				}
+				archivedPrompt = append(archivedPrompt, asset.NewArchivedRefToken(-1, label))
+			}
+		}
+	}
+	return inputs, frozen, archivedPrompt, nil
+}
+
+func (service *Service) freezeRefFallbackLabel(ctx context.Context, sourceNodeID, assetName, kind, draftFallback string) (string, error) {
+	if stem := stripAssetExtension(assetName); stem != "" && !isDefaultGeneratedAssetStem(stem) {
+		return stem, nil
+	}
+	if sourceNodeID != "" {
+		rows, err := service.store.Query(ctx, "SELECT name FROM nodes WHERE id=?", sourceNodeID)
+		if err != nil {
+			return "", err
+		}
+		if len(rows.Values) == 1 && len(rows.Values[0]) == 1 {
+			if name, ok := rows.Values[0][0].(string); ok && strings.TrimSpace(name) != "" {
+				return strings.TrimSpace(name), nil
+			}
+		}
+	}
+	if label := strings.TrimSpace(draftFallback); label != "" {
+		return label, nil
+	}
+	if stem := stripAssetExtension(assetName); stem != "" {
+		return stem, nil
+	}
+	switch kind {
+	case "text":
+		return "文本", nil
+	case "image":
+		return "图片", nil
+	case "video":
+		return "视频", nil
+	case "audio":
+		return "音频", nil
+	default:
+		return "参考", nil
+	}
+}
+
+func stripAssetExtension(name string) string {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return ""
+	}
+	ext := filepath.Ext(trimmed)
+	if ext == "" || len(ext) >= len(trimmed) {
+		return trimmed
+	}
+	return strings.TrimSpace(strings.TrimSuffix(trimmed, ext))
+}
+
+func isDefaultGeneratedAssetStem(stem string) bool {
+	if strings.HasPrefix(stem, "kurobako-clipboard-") {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(stem, "media-"); ok && rest != "" {
+		for _, ch := range rest {
+			if ch < '0' || ch > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	return false
 }

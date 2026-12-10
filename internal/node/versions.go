@@ -322,7 +322,7 @@ func (service *Service) planApplyVersionConfig(
 	if !exists {
 		config = configFromDraft(service.defaultDraft(ctx, record.Type))
 	}
-	references := preservedNodeReferenceSlots(record, config.References)
+	references := ensureReferenceSlotIDs(preservedNodeReferenceSlots(record, config.References))
 	if expectedWireSignature != "" {
 		currentSignature, err := encodeWireSignature(references)
 		if err != nil {
@@ -351,23 +351,29 @@ func (service *Service) planApplyVersionConfig(
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象")
 	}
 
-	// 同 Blob 去重仅作用于保留的连线，metadata 中同一 Blob 担任多角色的槽位保持独立
-	wiredAssetIDs := map[string]bool{}
-	wiredBlobIDs := map[string]bool{}
-	resolvedWires := map[string]bool{}
+	// 已有画布连线按 (asset_id/blob_id, role) 一对一消费复用，避免同素材多槽被去重折叠或错绑
+	type existingWire struct {
+		slotID  string
+		assetID string
+		blobID  string
+		role    string
+		used    bool
+	}
+	wires := make([]existingWire, 0, len(references))
 	for _, slot := range references {
-		if slot.Kind != "node_reference" || slot.AssetID == "" || resolvedWires[slot.AssetID] {
+		if slot.Kind != "node_reference" || slot.AssetID == "" {
 			continue
 		}
-		resolvedWires[slot.AssetID] = true
-		wiredAssetIDs[slot.AssetID] = true
 		assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
 		if err != nil {
 			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 		}
-		if assetRecord.BlobID != "" {
-			wiredBlobIDs[assetRecord.BlobID] = true
-		}
+		wires = append(wires, existingWire{
+			slotID:  slot.ID,
+			assetID: slot.AssetID,
+			blobID:  assetRecord.BlobID,
+			role:    normalizeVersionInputRole(slot.Role),
+		})
 	}
 
 	inputs := append([]asset.AssetMetadataInput(nil), metadata.Inputs...)
@@ -375,17 +381,32 @@ func (service *Service) planApplyVersionConfig(
 		return inputs[left].SlotIndex < inputs[right].SlotIndex
 	})
 	independent := []ReferenceSlot{}
+	slotIDByArchivedIndex := make(map[int]string, len(inputs))
 	for _, input := range inputs {
+		inputRole := normalizeVersionInputRole(input.Role)
 		if input.Kind == "text" {
 			if input.Removed {
 				result.SkippedRemovedCount++
 				result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
 				continue
 			}
-			if input.InputAssetID == "" || !wiredAssetIDs[input.InputAssetID] {
+			matchedWireID := ""
+			if input.InputAssetID != "" {
+				for index := range wires {
+					if wires[index].used || wires[index].assetID != input.InputAssetID {
+						continue
+					}
+					wires[index].used = true
+					matchedWireID = wires[index].slotID
+					break
+				}
+			}
+			if matchedWireID == "" {
 				result.SkippedUnwiredTextCount++
 				result.SkippedUnwiredTextNames = append(result.SkippedUnwiredTextNames, input.Name)
+				continue
 			}
+			slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
 			continue
 		}
 		if input.Removed || input.InputAssetID == "" {
@@ -407,19 +428,33 @@ func (service *Service) planApplyVersionConfig(
 			result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
 			continue
 		}
-		if wiredAssetIDs[assetRecord.ID] ||
-			(assetRecord.BlobID != "" && wiredBlobIDs[assetRecord.BlobID]) {
+		matchedWireID := ""
+		for index := range wires {
+			if wires[index].used || wires[index].role != inputRole {
+				continue
+			}
+			if wires[index].assetID == assetRecord.ID ||
+				(assetRecord.BlobID != "" && wires[index].blobID == assetRecord.BlobID) {
+				wires[index].used = true
+				matchedWireID = wires[index].slotID
+				break
+			}
+		}
+		if matchedWireID != "" {
+			slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
 			continue
 		}
-		independent = append(independent, ReferenceSlot{
+		newSlot := ReferenceSlot{
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: input.Role,
-		})
+		}
+		independent = append(independent, newSlot)
+		slotIDByArchivedIndex[input.SlotIndex] = newSlot.ID
 	}
 
 	config.ProviderID = metadata.ProviderID
 	config.ModelID = metadata.ModelID
 	config.InputMode = metadata.InputMode
-	config.Prompt = generation.PromptTokensFromText(metadata.Prompt)
+	config.Prompt = restoreArchivedPromptTokens(metadata.Prompt, slotIDByArchivedIndex)
 	config.Params = cloneStringMap(params)
 	config.References = sanitizeReferenceSlots(append(references, independent...))
 	draftStatements, err := nodeConfigStatements(record.ID, config, revision+1)
@@ -440,4 +475,39 @@ func (service *Service) planApplyVersionConfig(
 		After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
 	}
 	return result, draftStatements, transition, nil
+}
+
+func normalizeVersionInputRole(role string) string {
+	if role == "" {
+		return "reference"
+	}
+	return role
+}
+
+func restoreArchivedPromptTokens(tokens []asset.ArchivedPromptToken, slotIDByArchivedIndex map[int]string) []generation.PromptToken {
+	restored := make([]generation.PromptToken, 0, len(tokens))
+	for _, token := range tokens {
+		switch token.Type {
+		case asset.ArchivedPromptTokenTypeText:
+			restored = append(restored, generation.PromptToken{
+				Type: generation.PromptTokenTypeText,
+				Text: token.Text,
+			})
+		case asset.ArchivedPromptTokenTypeRef:
+			targetSlotID := ""
+			if token.SlotIndex != nil && *token.SlotIndex >= 0 {
+				targetSlotID = slotIDByArchivedIndex[*token.SlotIndex]
+			}
+			if targetSlotID == "" {
+				// 孤立占位 ID 不在 config.References 中：允许非阻断应用与保存，但在提交校验时作为失效引用拦截
+				targetSlotID = newReferenceSlotID()
+			}
+			restored = append(restored, generation.PromptToken{
+				Type:          generation.PromptTokenTypeRef,
+				SlotID:        targetSlotID,
+				FallbackLabel: token.FallbackLabel,
+			})
+		}
+	}
+	return restored
 }

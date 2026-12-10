@@ -267,7 +267,7 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 			return nil
 		}
 
-		inputs, _, err := service.generationInputs(ctx, candidateRecord, candidate)
+		inputs, _, _, err := service.generationInputs(ctx, candidateRecord, candidate)
 		if err != nil {
 			return err
 		}

@@ -208,7 +208,7 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 			ID: rand.Text(), Scope: input.Scope, ProjectID: input.ProjectID,
 			FolderID: input.FolderID, Name: name, NodeKind: nodeKind,
 			ProviderID: metadata.ProviderID, ModelID: metadata.ModelID,
-			InputMode: metadata.InputMode, Prompt: metadata.Prompt,
+			InputMode: metadata.InputMode, Prompt: asset.ArchivedPromptTokensPlainText(metadata.Prompt),
 			ParamsJSON: paramsJSON, Attachments: make([]SavedPromptAttachment, 0, len(selected)),
 			CreatedAt: now, UpdatedAt: now,
 		}

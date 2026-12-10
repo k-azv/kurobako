@@ -127,7 +127,7 @@ func seedCleanupPrompt(t *testing.T, s *appServices, pid, scope, folderID, name,
 	cn := must(s.projects.CreateCanvasNode(ctx, pid, "image", 0, 0))(t)
 	must(s.nodes.SetNodeContent(ctx, cn.Node.ID, out.ID))(t)
 	mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
-		AssetID: out.ID, ProjectID: pid, ProviderID: "p", ModelID: "m", InputMode: "reference", Prompt: prompt, ParamsJSON: `{"seed":"42"}`,
+		AssetID: out.ID, ProjectID: pid, ProviderID: "p", ModelID: "m", InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText(prompt), ParamsJSON: `{"seed":"42"}`,
 		Inputs: []asset.AssetMetadataInput{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "in.png", InputAssetID: in.ID, InputBlobID: in.BlobID}},
 	}))
 	libPID := ""

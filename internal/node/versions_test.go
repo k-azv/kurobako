@@ -264,7 +264,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		paramsJSON, _ := json.Marshal(generation.DefaultParams(model, "reference"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: output.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-H3-Image",
-			InputMode: "reference", Prompt: "历史提示词", ParamsJSON: string(paramsJSON),
+			InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("历史提示词"), ParamsJSON: string(paramsJSON),
 			Inputs: []asset.AssetMetadataInput{
 				{SlotIndex: 0, Role: "reference", Kind: "text", InputAssetID: wireTxt.ID},
 				{SlotIndex: 1, Role: "reference", Kind: "text", InputAssetID: oldTxt.ID, Name: "未连线文本.txt"},
@@ -284,13 +284,14 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
 			applied.Draft.Revision != before.Revision+1 || promptText(applied.Draft.Prompt) != "历史提示词" ||
-			!reflect.DeepEqual(applied.Draft.ParamStash, before.ParamStash) || len(applied.Draft.References) != 3 ||
+			!reflect.DeepEqual(applied.Draft.ParamStash, before.ParamStash) || len(applied.Draft.References) != 4 ||
 			applied.Draft.References[0].SourceNodeID != imgSrc.ID ||
 			applied.Draft.References[1].SourceNodeID != txtSrc.ID ||
-			applied.Draft.References[2].AssetID != indep.ID {
+			applied.Draft.References[2].AssetID != "shared-blob-image" ||
+			applied.Draft.References[3].AssetID != indep.ID {
 			t.Fatalf("applied = %#v, err=%v", applied, err)
 		}
-		if d, _ := nodes.GetNode(ctx, target.ID); len(d.NodeReferences) != 2 || len(d.DraftAssets) != 1 || d.NextVersionNumber != 1 {
+		if d, _ := nodes.GetNode(ctx, target.ID); len(d.NodeReferences) != 2 || len(d.DraftAssets) != 2 || d.NextVersionNumber != 1 {
 			t.Fatalf("node after apply = %#v", d)
 		}
 		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision, ""); !errors.Is(err, node.ErrDraftRevisionConflict) {
@@ -315,7 +316,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		pjVid, _ := json.Marshal(generation.DefaultParams(mVideo, "first-last-frame"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: outVid.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-Hailuo-02",
-			InputMode: "first-last-frame", Prompt: "首尾帧", ParamsJSON: string(pjVid),
+			InputMode: "first-last-frame", Prompt: asset.ArchivedPromptTokensFromText("首尾帧"), ParamsJSON: string(pjVid),
 			Inputs: []asset.AssetMetadataInput{
 				{SlotIndex: 0, Role: "first_frame", Kind: "image", InputAssetID: inImg.ID, InputBlobID: inImg.BlobID},
 				{SlotIndex: 1, Role: "last_frame", Kind: "image", InputAssetID: inImg.ID, InputBlobID: inImg.BlobID},
@@ -341,7 +342,7 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		pjImg, _ := json.Marshal(generation.DefaultParams(mImg, "reference"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: oi.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
-			InputMode: "reference", Prompt: "超配额", ParamsJSON: string(pjImg),
+			InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("超配额"), ParamsJSON: string(pjImg),
 			Inputs: []asset.AssetMetadataInput{
 				{SlotIndex: 0, Role: "reference", Kind: "image", InputAssetID: i1.ID, InputBlobID: i1.BlobID},
 				{SlotIndex: 1, Role: "reference", Kind: "image", InputAssetID: i2.ID, InputBlobID: i2.BlobID},
@@ -634,13 +635,13 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		v2Out := importTestImage(t, assets, "project", "v2-out.png", 4, 4)
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: v1Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
-			InputMode: "text", Prompt: "版本一提示词", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+			InputMode: "text", Prompt: asset.ArchivedPromptTokensFromText("版本一提示词"), ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: v2Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
-			InputMode: "text", Prompt: "版本二提示词", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+			InputMode: "text", Prompt: asset.ArchivedPromptTokensFromText("版本二提示词"), ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -704,7 +705,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		nv1 := importTestImage(t, assets, "project", "nw-v1.png", 4, 4)
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: nv1.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
-			InputMode: "text", Prompt: "无连线版本", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+			InputMode: "text", Prompt: asset.ArchivedPromptTokensFromText("无连线版本"), ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -734,7 +735,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		v2Out := importTestImage(t, assets, "project", "sel-v2.png", 4, 4)
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: v1Out.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
-			InputMode: "text", Prompt: "版本一配置", ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
+			InputMode: "text", Prompt: asset.ArchivedPromptTokensFromText("版本一配置"), ParamsJSON: string(pj), Inputs: []asset.AssetMetadataInput{},
 		}); err != nil {
 			t.Fatal(err)
 		}

@@ -12,15 +12,15 @@ import (
 )
 
 type AssetMetadata struct {
-	AssetID    string               `json:"asset_id"`
-	ProjectID  string               `json:"project_id"`
-	ProviderID string               `json:"provider_id"`
-	ModelID    string               `json:"model_id"`
-	InputMode  string               `json:"input_mode"`
-	Prompt     string               `json:"prompt"`
-	ParamsJSON string               `json:"params_json"`
-	CreatedAt  int64                `json:"created_at"`
-	Inputs     []AssetMetadataInput `json:"inputs"`
+	AssetID    string                `json:"asset_id"`
+	ProjectID  string                `json:"project_id"`
+	ProviderID string                `json:"provider_id"`
+	ModelID    string                `json:"model_id"`
+	InputMode  string                `json:"input_mode"`
+	Prompt     []ArchivedPromptToken `json:"prompt"`
+	ParamsJSON string                `json:"params_json"`
+	CreatedAt  int64                 `json:"created_at"`
+	Inputs     []AssetMetadataInput  `json:"inputs"`
 }
 
 type AssetMetadataInput struct {
@@ -86,6 +86,10 @@ func (service *Service) recordAssetMetadataStatements(ctx context.Context, metad
 	if !json.Valid([]byte(metadata.ParamsJSON)) {
 		return nil, fmt.Errorf("asset: params_json is not valid JSON")
 	}
+	promptJSON, err := EncodeArchivedPromptTokens(metadata.Prompt)
+	if err != nil {
+		return nil, fmt.Errorf("asset: encode metadata prompt: %w", err)
+	}
 	if metadata.CreatedAt == 0 {
 		metadata.CreatedAt = time.Now().UnixMilli()
 	}
@@ -95,7 +99,7 @@ func (service *Service) recordAssetMetadataStatements(ctx context.Context, metad
 		) VALUES(?,?,?,?,?,?,?,?)`,
 		Args: []any{
 			metadata.AssetID, metadata.ProjectID, metadata.ProviderID,
-			metadata.ModelID, metadata.InputMode, metadata.Prompt,
+			metadata.ModelID, metadata.InputMode, promptJSON,
 			metadata.ParamsJSON, metadata.CreatedAt,
 		},
 	}}
@@ -225,9 +229,13 @@ func (service *Service) GetAssetMetadata(ctx context.Context, assetID string) (*
 	if !ok {
 		return nil, fmt.Errorf("asset: stored input mode has unexpected type")
 	}
-	metadata.Prompt, ok = row[5].(string)
+	rawPrompt, ok := row[5].(string)
 	if !ok {
 		return nil, fmt.Errorf("asset: stored prompt has unexpected type")
+	}
+	metadata.Prompt, err = DecodeArchivedPromptTokens(rawPrompt)
+	if err != nil {
+		return nil, fmt.Errorf("asset: stored prompt is not valid structured tokens: %w", err)
 	}
 	metadata.ParamsJSON, ok = row[6].(string)
 	if !ok {
