@@ -121,6 +121,21 @@ function isPointInside(rect: DOMRect, clientX: number, clientY: number): boolean
   );
 }
 
+// Ports render an invisible hot zone for starting drags; landing must keep the old
+// semantics, so skip any handle whose visual core does not contain the pointer.
+function topElementAtPoint(root: HTMLElement, clientX: number, clientY: number): Element | null {
+  const doc = root.ownerDocument;
+  const stack =
+    typeof doc.elementsFromPoint === "function" ? doc.elementsFromPoint(clientX, clientY) : [];
+  if (stack.length === 0) return doc.elementFromPoint(clientX, clientY);
+  for (const element of stack) {
+    const handle = element.closest<HTMLElement>(HANDLE_SELECTOR);
+    if (handle && !isPointInside(handle.getBoundingClientRect(), clientX, clientY)) continue;
+    return element;
+  }
+  return null;
+}
+
 function handleTypeOf(handle: HTMLElement): ConnectionHandleType | null {
   if (handle.classList.contains("source")) return "source";
   if (handle.classList.contains("target")) return "target";
@@ -259,7 +274,7 @@ export function resolveConnectionDrop(input: ConnectionDropInput): ConnectionDro
   if (!isPointInside(rootRect, input.clientX, input.clientY)) {
     return { kind: "none", reason: "outside" };
   }
-  const top = input.root.ownerDocument.elementFromPoint(input.clientX, input.clientY);
+  const top = topElementAtPoint(input.root, input.clientX, input.clientY);
   if (!top || !input.root.contains(top)) return { kind: "none", reason: "outside" };
 
   const handle = top.closest<HTMLElement>(HANDLE_SELECTOR);

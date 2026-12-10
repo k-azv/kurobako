@@ -11,27 +11,29 @@ import { registerCleanup } from "./setup";
 type Rect = { left: number; top: number; width: number; height: number };
 let hits: Array<{ element: HTMLElement; rect: Rect; priority: number }> = [];
 
+const containsPoint = (rect: Rect, px: number, py: number) =>
+  px >= rect.left && px <= rect.left + rect.width && py >= rect.top && py <= rect.top + rect.height;
+
 beforeEach(() => {
   hits = [];
-  const originalDescriptor = Object.getOwnPropertyDescriptor(document, "elementFromPoint");
+  const originalDescriptors = {
+    elementFromPoint: Object.getOwnPropertyDescriptor(document, "elementFromPoint"),
+    elementsFromPoint: Object.getOwnPropertyDescriptor(document, "elementsFromPoint"),
+  };
   registerCleanup(() => {
-    if (originalDescriptor) {
-      Object.defineProperty(document, "elementFromPoint", originalDescriptor);
-    } else {
-      Reflect.deleteProperty(document, "elementFromPoint");
+    for (const name of ["elementFromPoint", "elementsFromPoint"] as const) {
+      const descriptor = originalDescriptors[name];
+      if (descriptor) Object.defineProperty(document, name, descriptor);
+      else Reflect.deleteProperty(document, name);
     }
   });
   document.elementFromPoint = (px: number, py: number) =>
-    hits.find(
-      ({ rect }) =>
-        px >= rect.left &&
-        px <= rect.left + rect.width &&
-        py >= rect.top &&
-        py <= rect.top + rect.height,
-    )?.element ?? null;
+    hits.find(({ rect }) => containsPoint(rect, px, py))?.element ?? null;
+  document.elementsFromPoint = (px: number, py: number) =>
+    hits.filter(({ rect }) => containsPoint(rect, px, py)).map(({ element }) => element);
 });
 
-function place(el: HTMLElement, box: Rect, priority: number | null = 0) {
+function place(el: HTMLElement, box: Rect, priority: number | null = 0, hitBox: Rect = box) {
   el.getBoundingClientRect = () =>
     ({
       ...box,
@@ -42,7 +44,8 @@ function place(el: HTMLElement, box: Rect, priority: number | null = 0) {
       toJSON: () => ({}),
     }) as DOMRect;
   if (priority !== null) {
-    hits.push({ element: el, rect: box, priority });
+    hits = hits.filter((hit) => hit.element !== el);
+    hits.push({ element: el, rect: hitBox, priority });
     hits.sort((lhs, rhs) => rhs.priority - lhs.priority);
   }
 }
@@ -88,6 +91,54 @@ const drop = (root: HTMLElement, cx: number, cy: number, start = srcA, edges: Ed
   resolveConnectionDrop({ root, clientX: cx, clientY: cy, start, edges });
 
 describe("canvas connection resolution", () => {
+  test("expanded port drag hot zones keep landing on port cores, cards, and magnetic fallback", () => {
+    const root = flowRoot();
+    const [nodeA, nodeB] = [flowNode("a", boxA), flowNode("b", boxB)];
+    root.append(nodeA.root, nodeB.root);
+    const expandPort = (el: HTMLElement) => {
+      const core = el.getBoundingClientRect();
+      const size = 28;
+      place(el, core, 3, {
+        left: core.left - (size - core.width) / 2,
+        top: core.top - (size - core.height) / 2,
+        width: size,
+        height: size,
+      });
+    };
+    for (const handle of [nodeA.source, nodeB.target, nodeB.source]) expandPort(handle);
+
+    const bCard = nodeB.card.getBoundingClientRect();
+    const bSource = nodeB.source.getBoundingClientRect();
+    const centerY = bCard.top + bCard.height / 2;
+    const adjacentCard = { x: bCard.right - 10, y: centerY - 6 };
+    expect(document.elementFromPoint(adjacentCard.x, adjacentCard.y)).toBe(nodeB.source);
+    expect(drop(root, adjacentCard.x, adjacentCard.y)).toMatchObject({
+      kind: "target",
+      connection: { source: "a", target: "b" },
+    });
+
+    expect(drop(root, bSource.left + 4.5, bSource.top + 4.5)).toEqual({
+      kind: "none",
+      reason: "wrong-direction",
+    });
+
+    const outsideCard = { x: bCard.left - 10, y: centerY };
+    expect(document.elementFromPoint(outsideCard.x, outsideCard.y)).toBe(nodeB.target);
+    expect(drop(root, outsideCard.x, outsideCard.y)).toMatchObject({
+      kind: "target",
+      connection: { source: "a", target: "b" },
+    });
+
+    const nodeC = flowNode("c", { left: 300, top: 140, width: 120, height: 60 });
+    root.append(nodeC.root);
+    place(nodeC.card, { left: 300, top: 140, width: 120, height: 60 }, 5);
+    expect(document.elementFromPoint(330, 163)).toBe(nodeC.card);
+    expect(drop(root, 330, 163)).toMatchObject({
+      kind: "target",
+      connection: { source: "a", target: "c" },
+    });
+  });
+
   test("resolves handles, card controls, snapping, and rejections across standard flow scenes", () => {
     const root = flowRoot();
     const [nodeA, nodeB] = [flowNode("a", boxA), flowNode("b", boxB)];

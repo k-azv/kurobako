@@ -29,6 +29,17 @@
     transform var(--motion-fast) var(--motion-ease-optical);
 }
 
+.canvas-node-handle::before {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--corner-pill);
+  transform: translate(-50%, -50%);
+  content: "";
+}
+
 .canvas-node-handle[data-connection-snap="true"] {
   opacity: 1;
   border-color: var(--ink-primary) !important;
