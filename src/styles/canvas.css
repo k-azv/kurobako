@@ -105,6 +105,11 @@
   stroke: var(--canvas-edge-selected);
 }
 
+.react-flow__edge.is-ref-highlighted .react-flow__edge-path {
+  stroke: var(--canvas-edge-selected);
+  stroke-width: 2;
+}
+
 .react-flow__connection-path {
   stroke: var(--canvas-connection);
 }

@@ -209,6 +209,11 @@ export interface ViewerVersionApplyFeedback {
   ) => Promise<ViewerReceiptActionResult>;
 }
 
+export interface HighlightedReferenceEdge {
+  sourceNodeID: string;
+  targetNodeID: string;
+}
+
 export interface CanvasOverlaySlotProps {
   projectID: string;
   viewer: ViewerMedia | null;
@@ -234,6 +239,7 @@ export interface CanvasOverlaySlotProps {
   undoNodeConfig: (nodeID: string) => Promise<boolean>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
+  onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
   libraryOpen: boolean;
   setLibraryOpen: Dispatch<SetStateAction<boolean>>;
   selectedLibraryNode: { nodeID: string; type: NodeKind; taskLocked: boolean } | undefined;
