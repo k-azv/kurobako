@@ -445,6 +445,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
     let activeReceipt: ViewerVersionApplyFeedback["activeReceipt"] = {
       id: "r-1",
       nodeID: "node",
+      versionID: "v1",
       label: "已应用 V1 配置",
       undoScope: "config",
       undoCommandID: "cmd-1",
@@ -537,6 +538,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
     activeReceipt = {
       id: "r-keep",
       nodeID: "node",
+      versionID: "v1",
       label: "已应用 V1 配置",
       undoScope: "config",
       undoCommandID: "cmd-keep",
@@ -562,17 +564,19 @@ describe("MetadataPanel catalog and raw JSON", () => {
       id: "err-reload-1",
       kind: "reload-failed",
       nodeID: "node",
+      versionID: "v2",
       versionNumber: 2,
       message: "配置已写入，但画布重读失败：连接超时",
       pendingReceipt: {
         nodeID: "node",
+        versionID: "v2",
         label: "已应用 V2 配置",
         undoScope: "config",
         undoCommandID: "cmd-r2",
       },
     };
     const reloadView = await openViewer(
-      { metadataOpen: true },
+      { versionID: "v2", metadataOpen: true },
       {
         versionSwitchFlow: undefined,
         onApplyConfigToDraft: async () => ({
@@ -593,7 +597,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
 
     // 节点不匹配的回执与错误不透出到当前查看器，OverwriteDialog 去草稿化文案验证
     const otherView = await openViewer(
-      { nodeID: "other-node", metadataOpen: true },
+      { nodeID: "other-node", versionID: "v2", metadataOpen: true },
       { versionSwitchFlow: undefined, versionApplyFeedback: buildFeedback() },
     );
     expect(otherView.queryTestID("viewer-apply-undo")).toBeNull();
@@ -745,6 +749,56 @@ describe("MetadataPanel catalog and raw JSON", () => {
       />,
     );
     await flushMicrotasks(2);
+    expect(view.queryTestID("viewer-retry-reload")).toBeNull();
+    expect(view.queryTestID("viewer-reload-undo")).toBeNull();
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+
+    // 切回 V1 时，V1 自身的重读失败与恢复按钮必须正常可见（不被 suppressedErrorID 误伤）
+    await pressStage(view, "ArrowLeft");
+    expect(textOf(view, "viewer-version-status")).toContain("V1 / 共 2 版");
+    expect(view.byTestID("viewer-apply-feedback").textContent).toContain("画布重读失败");
+    expect(view.queryTestID("viewer-retry-reload")).not.toBeNull();
+    expect(view.queryTestID("viewer-reload-undo")).not.toBeNull();
+  });
+
+  test("does not match prompt feedback without versionID onto historical version rows in viewer", async () => {
+    const promptFeedback: ViewerVersionApplyFeedback = {
+      activeReceipt: {
+        id: "r-prompt",
+        nodeID: "node",
+        label: "已应用提示词「测试」",
+        undoScope: "config",
+        undoCommandID: "cmd-prompt",
+      },
+      undoingReceipt: false,
+      onUndoReceipt: async () => ({ ok: true, message: "" }),
+      versionApplyError: {
+        id: "err-prompt",
+        kind: "reload-failed",
+        nodeID: "node",
+        message: "配置已写入，但画布重读失败：连接超时",
+        pendingReceipt: {
+          nodeID: "node",
+          label: "已应用提示词「测试」",
+          undoScope: "config",
+          undoCommandID: "cmd-prompt",
+        },
+      },
+      reloadingError: false,
+      undoingError: false,
+      onRetryReload: async () => ({ ok: true, message: "" }),
+      onUndoError: async () => ({ ok: true, message: "" }),
+    };
+
+    const view = await openViewer(
+      { metadataOpen: true },
+      {
+        versionSwitchFlow: undefined,
+        onApplyConfigToDraft: appliedOk,
+        versionApplyFeedback: promptFeedback,
+      },
+    );
+    expect(view.queryTestID("viewer-apply-undo")).toBeNull();
     expect(view.queryTestID("viewer-retry-reload")).toBeNull();
     expect(view.queryTestID("viewer-reload-undo")).toBeNull();
     expect(view.queryTestID("viewer-apply-feedback")).toBeNull();

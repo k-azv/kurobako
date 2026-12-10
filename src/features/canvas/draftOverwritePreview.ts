@@ -430,16 +430,35 @@ export function createCanvasVersionOperations(
 
   const pendingReloadReceipts = new Map<string, DraftApplicationReceipt>();
   const inFlightApplyNodes = new Set<string>();
+  const latestCommitSeqByNode = new Map<string, number>();
   let localCommitSeq = 0;
   let highestCommitSeq = 0;
 
-  const allocateSeq = (): number => {
+  const allocateSeq = (nodeID: string): number => {
     const seq = deps.allocateCommitSeq?.() ?? ++localCommitSeq;
     highestCommitSeq = Math.max(highestCommitSeq, seq);
+    latestCommitSeqByNode.set(nodeID, seq);
     return seq;
   };
 
-  const isStaleCommit = (commitSeq: number): boolean => commitSeq < highestCommitSeq;
+  const isLatestNodeCommit = (nodeID: string, commitSeq: number): boolean =>
+    latestCommitSeqByNode.get(nodeID) === commitSeq;
+
+  const isCurrentGlobalCommit = (commitSeq: number): boolean => commitSeq >= highestCommitSeq;
+
+  const settleReloadSuccess = (
+    nodeID: string,
+    receipt: DraftApplicationReceipt,
+    commitSeq: number,
+  ) => {
+    if (isLatestNodeCommit(nodeID, commitSeq)) {
+      pendingReloadReceipts.delete(nodeID);
+      deps.onClearVersionApplyError?.(nodeID);
+    }
+    if (isCurrentGlobalCommit(commitSeq)) {
+      deps.onDraftApplied(receipt);
+    }
+  };
 
   const canSwitchVersion = async (nodeID: string, version: NodeVersion): Promise<boolean> => {
     if (deps.isTaskLocked(nodeID)) {
@@ -542,7 +561,7 @@ export function createCanvasVersionOperations(
             return application.outcome;
           }
           // 写入成功后立即锁定提交序号，避免慢重读的旧回执或迟到错误覆盖后续新提交
-          const commitSeq = allocateSeq();
+          const commitSeq = allocateSeq(nodeID);
           const receipt = buildVersionDraftReceipt({
             nodeID,
             versionID,
@@ -555,7 +574,7 @@ export function createCanvasVersionOperations(
             await deps.reloadCanvas(nodeID);
           } catch (cause) {
             const message = formatCanvasReloadFailedMessage(formatError(cause));
-            if (!isStaleCommit(commitSeq)) {
+            if (isLatestNodeCommit(nodeID, commitSeq)) {
               pendingReloadReceipts.set(nodeID, receipt);
               deps.onVersionApplyError?.({
                 kind: "reload-failed",
@@ -571,11 +590,7 @@ export function createCanvasVersionOperations(
               message,
             };
           }
-          if (!isStaleCommit(commitSeq)) {
-            pendingReloadReceipts.delete(nodeID);
-            deps.onClearVersionApplyError?.(nodeID);
-            deps.onDraftApplied(receipt);
-          }
+          settleReloadSuccess(nodeID, receipt, commitSeq);
           return application.outcome;
         }
       } finally {
@@ -641,7 +656,7 @@ export function createCanvasVersionOperations(
         status: "applied",
         message: formatAppliedMessage(switched.apply_result),
       };
-      const commitSeq = allocateSeq();
+      const commitSeq = allocateSeq(nodeID);
       const receipt = buildVersionDraftReceipt({
         nodeID,
         versionID: version.id,
@@ -653,13 +668,9 @@ export function createCanvasVersionOperations(
       });
       try {
         await deps.reloadCanvas(nodeID);
-        if (!isStaleCommit(commitSeq)) {
-          pendingReloadReceipts.delete(nodeID);
-          deps.onClearVersionApplyError?.(nodeID);
-          deps.onDraftApplied(receipt);
-        }
+        settleReloadSuccess(nodeID, receipt, commitSeq);
       } catch (cause) {
-        if (!isStaleCommit(commitSeq)) {
+        if (isLatestNodeCommit(nodeID, commitSeq)) {
           pendingReloadReceipts.set(nodeID, receipt);
         }
         outcome = {
@@ -695,7 +706,7 @@ export function createCanvasVersionOperations(
       if (application.outcome.status !== "applied") {
         return application.outcome;
       }
-      const commitSeq = allocateSeq();
+      const commitSeq = allocateSeq(nodeID);
       const receipt = buildVersionDraftReceipt({
         nodeID,
         versionID: version.id,
@@ -707,7 +718,7 @@ export function createCanvasVersionOperations(
       try {
         await deps.reloadCanvas(nodeID);
       } catch (cause) {
-        if (!isStaleCommit(commitSeq)) {
+        if (isLatestNodeCommit(nodeID, commitSeq)) {
           pendingReloadReceipts.set(nodeID, receipt);
         }
         return {
@@ -715,11 +726,7 @@ export function createCanvasVersionOperations(
           message: formatCanvasReloadFailedMessage(formatError(cause)),
         };
       }
-      if (!isStaleCommit(commitSeq)) {
-        pendingReloadReceipts.delete(nodeID);
-        deps.onClearVersionApplyError?.(nodeID);
-        deps.onDraftApplied(receipt);
-      }
+      settleReloadSuccess(nodeID, receipt, commitSeq);
       return application.outcome;
     },
 
@@ -729,8 +736,11 @@ export function createCanvasVersionOperations(
         const pending = pendingReloadReceipts.get(nodeID);
         pendingReloadReceipts.delete(nodeID);
         deps.onClearVersionApplyError?.(nodeID);
-        if (pending) {
-          deps.onDraftApplied({ ...pending, commitSeq: allocateSeq() });
+        if (
+          pending &&
+          (pending.commitSeq === undefined || isCurrentGlobalCommit(pending.commitSeq))
+        ) {
+          deps.onDraftApplied(pending);
         }
         return { status: "applied", message: "已重新读取画布" };
       } catch (cause) {

@@ -703,7 +703,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       {
         nodeID: "node",
         versionID: "new-version",
-        commitSeq: 2,
+        commitSeq: 1,
         label: "已应用 V1 配置",
         undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
@@ -712,18 +712,23 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
   });
 
   test("preserves commit order when an earlier slow reload settles or fails after a later commit", async () => {
-    const reloadGates = new Map<string, ReturnType<typeof Promise.withResolvers<void>>>();
+    const reloadGates = new Map<string, Array<ReturnType<typeof Promise.withResolvers<void>>>>();
+    const takeGate = (nodeID: string) => reloadGates.get(nodeID)?.shift();
     const clearedErrors: string[] = [];
     const appliedReceipts: DraftApplicationReceipt[] = [];
     const applyErrors: VersionApplyError[] = [];
     let nextSeq = 0;
+    let selectedVersionID = "v0";
 
     const ops = createCanvasVersionOperations({
       isTaskLocked: () => false,
       allocateCommitSeq: () => ++nextSeq,
       reloadCanvas: async (nodeID) => {
+        const key = nodeID ?? "";
+        const queue = reloadGates.get(key) ?? [];
         const gate = Promise.withResolvers<void>();
-        reloadGates.set(nodeID ?? "", gate);
+        queue.push(gate);
+        reloadGates.set(key, queue);
         await gate.promise;
       },
       onCollapseVersionUI: () => {},
@@ -741,12 +746,26 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         versionNumber: versionID === "v1" ? 1 : 2,
       }),
       flushDraft: async () => {},
+      getNode: async (nodeID) => makeNode({ id: nodeID, selected_version_id: selectedVersionID }),
       getNodeDraft: async () => makeDraft({ revision: 1 }),
       applyVersionConfigToDraft: async () =>
         makeApplyVersionResult(makeDraft({ revision: 2 }), {
           undo_command_id: "cmd-seq",
           undo_scope: "config",
         }),
+      selectNodeVersionWithConfig: async (nodeID, versionID) => {
+        selectedVersionID = versionID;
+        return {
+          node: makeNode({ id: nodeID, selected_version_id: versionID }),
+          applied_config: true,
+          apply_result: makeApplyVersionResult(makeDraft({ revision: 3 }), {
+            undo_command_id: "cmd-switch-seq",
+            undo_scope: "config",
+          }),
+          undo_command_id: "cmd-switch-seq",
+          undo_scope: "config",
+        };
+      },
     });
 
     const p1 = ops.applyVersionConfig("node-a", "v1");
@@ -755,7 +774,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     await flushMicrotasks(2);
 
     // V2 先完成 reloadCanvas，应立即收到 V2 回执并记录 versionID 与 commitSeq
-    reloadGates.get("node-b")!.resolve();
+    takeGate("node-b")!.resolve();
     await p2;
     expect(appliedReceipts).toHaveLength(1);
     expect(appliedReceipts[0]).toMatchObject({
@@ -765,24 +784,63 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       label: "已应用 V2 配置",
     });
 
-    // V1 慢重读随后完成（成功），绝不得补发 V1 覆盖 V2
-    reloadGates.get("node-a")!.resolve();
+    // V1 慢重读随后完成（成功）：清理节点 A 错误，但绝不补发 V1 覆盖 V2
+    takeGate("node-a")!.resolve();
     await p1;
     expect(appliedReceipts).toHaveLength(1);
-    expect(clearedErrors).toEqual(["node-b"]);
+    expect(clearedErrors).toEqual(["node-b", "node-a"]);
 
-    // 若 V1 慢重读晚于 V2 提交并失败，也不得发出 V1 的 reload-failed 错误破坏 V2
+    // 跨节点：node-a 先写入、node-b 后写入且快重读成功、node-a 后重读失败时，
+    // node-b 回执保持有效，同时保留 node-a 的 reload-failed 恢复入口；重读恢复成功时清错误但不重发旧回执
     const p3 = ops.applyVersionConfig("node-a", "v1");
     await flushMicrotasks(2);
     const p4 = ops.applyVersionConfig("node-b", "v2");
     await flushMicrotasks(2);
-    reloadGates.get("node-b")!.resolve();
+    takeGate("node-b")!.resolve();
     await p4;
-    reloadGates.get("node-a")!.reject(new Error("慢重读超时"));
+    takeGate("node-a")!.reject(new Error("慢重读超时"));
     await p3;
-    expect(applyErrors).toEqual([]);
     expect(appliedReceipts).toHaveLength(2);
     expect(appliedReceipts[1]?.nodeID).toBe("node-b");
+    expect(applyErrors).toHaveLength(1);
+    expect(applyErrors[0]).toMatchObject({
+      kind: "reload-failed",
+      nodeID: "node-a",
+      versionID: "v1",
+      pendingReceipt: {
+        nodeID: "node-a",
+        versionID: "v1",
+        commitSeq: 3,
+      },
+    });
+
+    const retryP = ops.retryVersionCanvasReload("node-a");
+    await flushMicrotasks(2);
+    takeGate("node-a")!.resolve();
+    await expect(retryP).resolves.toEqual({ status: "applied", message: "已重新读取画布" });
+    expect(clearedErrors.at(-1)).toBe("node-a");
+    expect(appliedReceipts).toHaveLength(2);
+
+    // 同节点：node-a 先发 V1（commitSeq=5）慢重读，期间同节点又完成 V2（commitSeq=6），
+    // V1 的迟到失败不得触发 reload-failed 或覆盖同节点更新提交
+    const p5 = ops.applyVersionConfig("node-a", "v1");
+    await flushMicrotasks(2);
+    const p6 = ops.switchVersionAndApplyConfig("node-a", makeVersion({ id: "v2", version_number: 2 }));
+    await flushMicrotasks(2);
+    const gate5 = takeGate("node-a")!;
+    const gate6 = takeGate("node-a")!;
+    gate6.resolve();
+    await p6;
+    expect(appliedReceipts).toHaveLength(3);
+    expect(appliedReceipts[2]).toMatchObject({
+      nodeID: "node-a",
+      versionID: "v2",
+      commitSeq: 6,
+    });
+    gate5.reject(new Error("同节点旧提交迟到失败"));
+    await p5;
+    expect(applyErrors).toHaveLength(1);
+    expect(appliedReceipts).toHaveLength(3);
   });
 
   test("guards concurrent applyVersionConfig re-entry on the same node until in-flight call settles", async () => {

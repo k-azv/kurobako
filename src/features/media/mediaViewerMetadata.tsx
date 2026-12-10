@@ -715,7 +715,6 @@ export function useMediaViewerMetadata(
   const [applyingConfig, setApplyingConfig] = useState(false);
   const [applyFeedback, setApplyFeedback] = useState("");
   const [applyFailed, setApplyFailed] = useState(false);
-  const [suppressedErrorID, setSuppressedErrorID] = useState<string | null>(null);
   const versionEpochRef = useRef(0);
   const feedbackTimerRef = useRef<number | null>(null);
 
@@ -747,23 +746,19 @@ export function useMediaViewerMetadata(
 
   const matchingReceipt =
     value.nodeID &&
+    value.versionID &&
     versionApplyFeedback?.activeReceipt?.nodeID === value.nodeID &&
-    (!versionApplyFeedback.activeReceipt.versionID ||
-      versionApplyFeedback.activeReceipt.versionID === value.versionID)
+    versionApplyFeedback.activeReceipt.versionID === value.versionID
       ? versionApplyFeedback.activeReceipt
       : null;
-  const rawReloadError =
+  const reloadError =
     value.nodeID &&
+    value.versionID &&
     versionApplyFeedback?.versionApplyError?.kind === "reload-failed" &&
     versionApplyFeedback.versionApplyError.nodeID === value.nodeID &&
-    (!versionApplyFeedback.versionApplyError.versionID ||
-      versionApplyFeedback.versionApplyError.versionID === value.versionID)
+    versionApplyFeedback.versionApplyError.versionID === value.versionID
       ? versionApplyFeedback.versionApplyError
       : null;
-  const reloadError =
-    rawReloadError && rawReloadError.id !== suppressedErrorID ? rawReloadError : null;
-  const latestReloadErrorIDRef = useRef<string | null>(rawReloadError?.id ?? null);
-  latestReloadErrorIDRef.current = rawReloadError?.id ?? null;
 
   const clearFeedbackTimer = useCallback(() => {
     if (feedbackTimerRef.current === null) return;
@@ -785,13 +780,8 @@ export function useMediaViewerMetadata(
   );
 
   const versionKey = `${value.source ?? ""}\u0000${value.assetID ?? ""}\u0000${value.versionID ?? ""}`;
-  const prevVersionKeyRef = useRef(versionKey);
 
   useEffect(() => {
-    if (prevVersionKeyRef.current !== versionKey) {
-      prevVersionKeyRef.current = versionKey;
-      setSuppressedErrorID(latestReloadErrorIDRef.current);
-    }
     versionEpochRef.current += 1;
     clearFeedbackTimer();
     setApplyFeedback("");
@@ -809,7 +799,6 @@ export function useMediaViewerMetadata(
     setApplyingConfig(true);
     setApplyFeedback("");
     setApplyFailed(false);
-    setSuppressedErrorID(null);
     try {
       const outcome = await onApplyConfigToDraft(value.versionID);
       if (epoch !== versionEpochRef.current) return;

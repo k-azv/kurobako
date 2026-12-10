@@ -750,6 +750,7 @@ describe("DraftApplyNotice", () => {
     const harness = mountCanvasWithUndo({
       extraNodes: true,
       applyVersionUndo: { id: "cmd-cross", scope: "config" },
+      switchVersionUndo: { id: "cmd-switch-v2", scope: "canvas" },
       reloadError: () => reloadErrForNextCall,
       undoHandler: () => ({
         applied: true,
@@ -760,7 +761,8 @@ describe("DraftApplyNotice", () => {
     });
     const view = await harness.ready();
 
-    // 节点 1 处于 reload-failed，节点 2 应用成功不得清除节点 1 的恢复入口
+    // 节点 1 处于 reload-failed，节点 2 应用成功不得清除节点 1 的恢复入口；
+    // 节点 1 重读恢复成功后清除错误槽，但不得用节点 1 的旧回执覆盖节点 2 的 V2 回执
     reloadErrForNextCall = new Error("节点 1 重读失败");
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-1");
@@ -772,6 +774,11 @@ describe("DraftApplyNotice", () => {
     });
     expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
     expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+
+    await click(view.byTestID("retry-version-apply-reload"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("version-apply-error")).toBeNull();
     expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
 
     // V1 先提交但慢重读，V2 后提交且快重读，最终仅保留 V2 回执（V1 迟到完成或迟到失败均不破坏 V2）
@@ -804,7 +811,8 @@ describe("DraftApplyNotice", () => {
     });
     expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
 
-    // V1 慢重读晚于 V2 提交并失败，也不得用 V1 错误覆盖或破坏 V2
+    // 节点 1 慢重读晚于节点 2 提交并失败时，节点 2 合并回执保持可见，同时保留节点 1 的重读/撤销恢复入口；
+    // 同一节点（节点 2）上更旧 commitSeq 的 reload-failed 则必须被拦截
     const slowFailGate = Promise.withResolvers<unknown>();
     const fastOkGate = Promise.withResolvers<unknown>();
     canvasCall = 0;
@@ -826,12 +834,48 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await apply4;
     });
-    await click(view.byTestID("dismiss-version-apply-error"));
     slowFailGate.reject(new Error("迟到重读超时"));
     await act(async () => {
       await apply3;
     });
-    expect(view.queryTestID("version-apply-error")).toBeNull();
+    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
+    expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
+    expect(view.queryTestID("undo-version-apply-reload")).not.toBeNull();
+
+    const slowNode2FailGate = Promise.withResolvers<unknown>();
+    const fastNode2OkGate = Promise.withResolvers<unknown>();
+    canvasCall = 0;
+    harness.setGetCanvasHandler(() => {
+      canvasCall += 1;
+      return canvasCall === 1 ? slowNode2FailGate.promise : fastNode2OkGate.promise;
+    });
+    let applyOldNode2!: Promise<unknown>;
+    let switchNewNode2!: Promise<unknown>;
+    await act(async () => {
+      applyOldNode2 = harness.getSlot().applyVersionConfig("node-2", "ver-2-1");
+    });
+    await flushMicrotasks(2);
+    await act(async () => {
+      switchNewNode2 = harness
+        .getSlot()
+        .versionSwitchFlow.onRequestSwitchVersion(
+          "node-2",
+          makeVersion({ id: "ver-2-2", node_id: "node-2", version_number: 2 }),
+          true,
+        );
+    });
+    await flushMicrotasks(2);
+    fastNode2OkGate.resolve({ project: makeProject(), nodes: [] });
+    await act(async () => {
+      await switchNewNode2;
+    });
+    slowNode2FailGate.reject(new Error("同节点旧提交重读失败"));
+    await act(async () => {
+      await applyOldNode2;
+    });
+    expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
+    expect(view.byTestID("version-apply-error").textContent).not.toContain("同节点旧提交重读失败");
     expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
   });
 

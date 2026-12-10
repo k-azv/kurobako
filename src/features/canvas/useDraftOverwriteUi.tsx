@@ -98,6 +98,7 @@ export function useDraftOverwriteUi(options: {
   const errorSeqRef = useRef(0);
   const commitSeqRef = useRef(0);
   const maxCommitSeqRef = useRef(0);
+  const maxCommitSeqByNodeRef = useRef<Map<string, number>>(new Map());
   const delayLockRef = useRef<{
     receiptID: string;
     hasOpenViewer: boolean;
@@ -251,6 +252,10 @@ export function useDraftOverwriteUi(options: {
   const onDraftApplied = useCallback(
     (next: DraftApplicationReceipt) => {
       if (next.commitSeq !== undefined) {
+        const prevNodeSeq = maxCommitSeqByNodeRef.current.get(next.nodeID) ?? 0;
+        if (next.commitSeq > prevNodeSeq) {
+          maxCommitSeqByNodeRef.current.set(next.nodeID, next.commitSeq);
+        }
         if (next.commitSeq < maxCommitSeqRef.current) return;
         maxCommitSeqRef.current = next.commitSeq;
       }
@@ -275,12 +280,11 @@ export function useDraftOverwriteUi(options: {
 
   const onVersionApplyError = useCallback(
     (next: VersionApplyError) => {
-      if (
-        next.kind === "reload-failed" &&
-        next.pendingReceipt.commitSeq !== undefined &&
-        next.pendingReceipt.commitSeq < maxCommitSeqRef.current
-      ) {
-        return;
+      if (next.kind === "reload-failed" && next.pendingReceipt.commitSeq !== undefined) {
+        const seq = next.pendingReceipt.commitSeq;
+        const prevNodeSeq = maxCommitSeqByNodeRef.current.get(next.nodeID) ?? 0;
+        if (seq < prevNodeSeq) return;
+        maxCommitSeqByNodeRef.current.set(next.nodeID, seq);
       }
       const id = next.id ?? `apply-err-${++errorSeqRef.current}`;
       updateState((current) => ({
@@ -447,7 +451,7 @@ export function useDraftOverwriteUi(options: {
             ? { ...current, versionApplyError: null }
             : current,
         );
-        onDraftApplied({ ...target.pendingReceipt, commitSeq: allocateCommitSeq() });
+        onDraftApplied(target.pendingReceipt);
         return { ok: true, message: target.pendingReceipt.label };
       } catch (cause) {
         if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
@@ -464,7 +468,7 @@ export function useDraftOverwriteUi(options: {
         );
       }
     },
-    [allocateCommitSeq, onDraftApplied, reloadCanvas, updateState],
+    [onDraftApplied, reloadCanvas, updateState],
   );
 
   const discardNodeFeedback = useCallback(
