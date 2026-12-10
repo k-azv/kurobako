@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
 import type { MediaPreview, NodeVersion } from "@/api/client";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/lib/mediaAssets";
@@ -23,6 +24,7 @@ export function MediaAssetVisual({
   name?: string;
   mode?: "thumbnail" | "icon";
 }): React.JSX.Element {
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
   if (kind === "image" && mode === "thumbnail") {
     const src = mediaThumbnailURL(media);
     if (src) {
@@ -40,7 +42,7 @@ export function MediaAssetVisual({
   }
   if (kind === "video" && mode === "thumbnail") {
     const poster = mediaPosterThumbnailURL(media);
-    if (poster) {
+    if (poster && poster !== failedPoster) {
       return (
         <img
           className="block size-full object-cover"
@@ -49,10 +51,11 @@ export function MediaAssetVisual({
           draggable={false}
           decoding="async"
           loading="lazy"
+          onError={() => setFailedPoster(poster)}
         />
       );
     }
-    if (media?.media_url) {
+    if (!poster && media?.media_url) {
       return (
         <video
           className="block size-full object-cover"

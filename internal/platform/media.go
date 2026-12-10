@@ -28,7 +28,8 @@ type MediaServer struct {
 	uploadHandler http.Handler
 	origins       map[string]bool
 
-	thumbnails thumbnailGenerations
+	thumbnails          thumbnailGenerations
+	videoThumbnailSlots chan struct{}
 
 	closeOnce sync.Once
 	closeErr  error
@@ -52,10 +53,11 @@ func NewMediaServer(root string) (*MediaServer, error) {
 		return nil, err
 	}
 	media := &MediaServer{
-		root:     absolute,
-		token:    rand.Text(),
-		rootFS:   rootFS,
-		listener: listener,
+		root:                absolute,
+		token:               rand.Text(),
+		rootFS:              rootFS,
+		listener:            listener,
+		videoThumbnailSlots: make(chan struct{}, videoThumbnailConcurrency()),
 	}
 	media.server = &http.Server{Handler: http.HandlerFunc(media.serve)}
 	go func() {
@@ -198,10 +200,30 @@ func (media *MediaServer) serve(response http.ResponseWriter, request *http.Requ
 		return
 	}
 	if thumbnail {
-		if thumbnailPath := media.thumbnail(relativePath, info); thumbnailPath != "" {
-			if thumbnailFile, openErr := media.rootFS.Open(thumbnailPath); openErr == nil {
+		video := videoThumbnailSource(relativePath)
+		// 视频缩略图只用于 <img> 封面，失败时不能回退原始视频字节；图片保留回退原图的既有行为
+		thumbnailPath := media.thumbnail(request.Context(), relativePath, info, video)
+		if thumbnailPath == "" {
+			if video {
+				http.NotFound(response, request)
+				return
+			}
+		} else {
+			thumbnailFile, openErr := media.rootFS.Open(thumbnailPath)
+			if openErr != nil {
+				if video {
+					http.NotFound(response, request)
+					return
+				}
+			} else {
 				defer thumbnailFile.Close()
-				if thumbnailInfo, statErr := thumbnailFile.Stat(); statErr == nil {
+				thumbnailInfo, statErr := thumbnailFile.Stat()
+				if statErr != nil {
+					if video {
+						http.NotFound(response, request)
+						return
+					}
+				} else {
 					file, info = thumbnailFile, thumbnailInfo
 				}
 			}
@@ -227,6 +249,15 @@ func (media *MediaServer) setCORSHeaders(response http.ResponseWriter, origin st
 	response.Header().Set("Access-Control-Expose-Headers", "Accept-Ranges, Content-Length, Content-Range")
 	response.Header().Add("Vary", "Origin")
 	return true
+}
+
+func videoThumbnailSource(relativePath string) bool {
+	switch strings.ToLower(path.Ext(relativePath)) {
+	case ".mp4", ".webm":
+		return true
+	default:
+		return false
+	}
 }
 
 func cleanManagedPath(relativePath string) string {

@@ -50,7 +50,7 @@ Unix 使用 `flock` 非阻塞独占锁，Windows 使用 `LockFileEx` 锁定固�
 
 服务只接受带有效 token 的 `GET`、`HEAD` 和 `OPTIONS` 请求。文件路径必须位于 `Root()` 内并通过 `os.Root` 打开；缺少或错误 token 返回 `401`，不存在或越出根目录的路径返回 `404`。响应使用 `http.ServeContent`，对不可变受管文件与缩略图附带 `Cache-Control: private, max-age=31536000, immutable` 与 `ETag`（支持 `If-None-Match` 304），并支持 Content-Type、Content-Length 与 Range 请求（单段返回 `206`、`Accept-Ranges: bytes` 和 `Content-Range`，多段返回 `multipart/byteranges`）
 
-`ThumbnailURL(relativePath, mimeType, width, height)` 为最长边超过 512 像素的 JPEG/PNG 受管图片返回 `/thumb/<relativePath>` 地址，请求时在纯 Go 中按需生成并落盘缓存为 `.thumb.jpg` / `.thumb.png`（同 key 并发去重，不支持格式或非标准方向时安全回退原图）；`ThumbnailSource` 与 `ThumbnailPaths` 供素材回收流程识别并清理关联缩略图缓存
+`ThumbnailURL(relativePath, mimeType, width, height)` 为最长边超过 512 像素的 JPEG/PNG 受管图片以及 `video/mp4`、`video/webm` 受管视频返回 `/thumb/<relativePath>` 地址。图片在纯 Go 中按需缩放并落盘缓存为 `.thumb.jpg` / `.thumb.png`（同 key 并发去重，不支持格式或非标准方向时安全回退原图）；视频封面仅在支持向子进程继承文件描述符的 Linux 与 macOS 启用，其他平台对视频返回空地址并沿用原始视频预览；视频通过 FFmpeg 截取首帧并落盘为 `.thumb.jpg`，输入复用 `os.Root` 已打开的文件描述符以保证尾部 `moov` 可 seek 且不绕过受管目录边界，缩放后宽高均不小于 1 像素且不超过 512，生成受服务级并发上限与独立 10 秒超时约束，排队等待并发槽位时随最后一个等待请求取消而退出，失败时 `/thumb/` 返回 `404` 而不回退原始视频字节。`ThumbnailSource` 与 `ThumbnailPaths` 供素材回收流程识别并清理关联缩略图缓存
 
 `RegisterOrigin(origin)` 登记可信前端 origin。已登记 origin 的媒体 `GET`、`HEAD` 与预检响应包含 `Access-Control-Allow-Origin`、`Vary: Origin` 及 Range 相关暴露头，未登记 origin 不获得 CORS 授权。`Assets.RegisterMediaOrigin` 通过业务绑定登记当前 Workspace origin，供共用查看器中的 Wavesurfer 以 `fetch` 解码回环音频
 

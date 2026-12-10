@@ -1,5 +1,5 @@
 import { AudioLines, FileText, Film, ImageIcon } from "@/components/ui/icons";
-import type { ReactElement } from "react";
+import { useState, type ReactElement } from "react";
 import type { MediaPreview } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/lib/mediaAssets";
@@ -12,6 +12,7 @@ export interface NodeThumbnailProps {
 }
 
 export function NodeThumbnail({ kind, media, className }: NodeThumbnailProps): ReactElement {
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
   return (
     <span
       className={cn(
@@ -21,7 +22,7 @@ export function NodeThumbnail({ kind, media, className }: NodeThumbnailProps): R
       data-node-kind={kind}
       aria-hidden="true"
     >
-      {nodeThumbnailVisual(kind, media)}
+      {nodeThumbnailVisual(kind, media, failedPoster, setFailedPoster)}
     </span>
   );
 }
@@ -29,6 +30,8 @@ export function NodeThumbnail({ kind, media, className }: NodeThumbnailProps): R
 function nodeThumbnailVisual(
   kind: NodeKind | string,
   media: MediaPreview | null | undefined,
+  failedPoster: string | null,
+  onPosterError: (poster: string) => void,
 ): ReactElement {
   if (kind === "image") {
     const src = mediaThumbnailURL(media);
@@ -38,10 +41,19 @@ function nodeThumbnailVisual(
   }
   if (kind === "video") {
     const poster = mediaPosterThumbnailURL(media);
-    if (poster) {
-      return <img src={poster} alt="" draggable={false} decoding="async" loading="lazy" />;
+    if (poster && poster !== failedPoster) {
+      return (
+        <img
+          src={poster}
+          alt=""
+          draggable={false}
+          decoding="async"
+          loading="lazy"
+          onError={() => onPosterError(poster)}
+        />
+      );
     }
-    if (media?.media_url) {
+    if (!poster && media?.media_url) {
       return <video src={media.media_url} muted playsInline preload="metadata" />;
     }
   }
