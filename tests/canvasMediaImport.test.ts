@@ -9,6 +9,7 @@ import type { CanvasTextSaver } from "@/features/canvas/canvasStore";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { AssetItem, ImportNodeMediaResult, Node } from "@/mygo";
 import { flushMicrotasks } from "./helpers/dom";
+import { makeCanvasNode } from "./helpers/factories";
 
 const originalFetch = globalThis.fetch;
 
@@ -416,5 +417,103 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
     expect(isMissingUndoAssetError(new Error("asset: not found: asset-123"))).toBe(true);
     expect(isMissingUndoAssetError(new Error("undo: asset not found"))).toBe(true);
     expect(isMissingUndoAssetError(new Error("unrelated error"))).toBe(false);
+  });
+
+  test("chooseMedia and importLocal open file dialogs without waiting on or blocking SerialQueue", async () => {
+    const { SerialQueue } = await import("@/lib/asyncQueue");
+    const queue = new SerialQueue();
+    let releaseQueueBlocker!: () => void;
+    const queueBlocker = new Promise<void>((resolve) => {
+      releaseQueueBlocker = resolve;
+    });
+    void queue.enqueue(() => queueBlocker);
+
+    let resolveDialog!: (path: string) => void;
+    const dialogCalls: string[] = [];
+    installBackend({
+      "MediaFiles.ChooseImage": () => {
+        dialogCalls.push("MediaFiles.ChooseImage");
+        return new Promise<string>((resolve) => {
+          resolveDialog = resolve;
+        });
+      },
+      "MediaFiles.ChooseMedia": () => {
+        dialogCalls.push("MediaFiles.ChooseMedia");
+        return new Promise<string>((resolve) => {
+          resolveDialog = resolve;
+        });
+      },
+    });
+
+    const replaced: Array<{ nodeID: string; source: LocalMediaSource }> = [];
+    const created: Array<{ source: LocalMediaSource }> = [];
+    const fileDialogOpen = { current: false };
+    const nodeActions = createCanvasNodeActions({
+      projectID: "project",
+      rejectTaskLockedContentChange: () => false,
+      canvas: { current: null },
+      run: (work, reportError) => queue.enqueue(work, reportError),
+      records: {
+        current: [makeCanvasNode({ node: makeMediaNode("img-1", "asset-1") })],
+      },
+      replaceMedia: async (nodeID, source) => {
+        replaced.push({ nodeID, source });
+      },
+      setMenu: noop,
+      createMedia: async (_point, source) => {
+        created.push({ source });
+        return "created-1";
+      },
+      setConfigurationNode: noop,
+      setEditing: noop,
+      setViewer: noop,
+      isTaskLocked: () => false,
+      textSaver: {} as CanvasTextSaver,
+      setSaveLibrarySource: noop,
+      setError: noop,
+      setSavePromptSource: noop,
+      editorRequest: { current: 0 },
+      bumpTextRevision: noop,
+      editorSession: { current: 0 },
+      editing: null,
+      taskViewRef: { current: deriveProjectTaskView([], new Set()) },
+      audioDrawerBottoms: { current: new Map() },
+      closeMatchingNodeUI: noop,
+      reloadCanvas: async () => {},
+      edgesRef: { current: [] },
+      connectionDrag: { current: null },
+      exportCoordinator: {} as never,
+      fileDialogOpen,
+    });
+
+    // 队列被前置任务阻塞时，chooseMedia 仍立即弹出图片选择器，且并发点击被 fileDialogOpen 拦截
+    nodeActions.chooseMedia("img-1");
+    nodeActions.chooseMedia("img-1");
+    await flushMicrotasks(2);
+    expect(dialogCalls).toEqual(["MediaFiles.ChooseImage"]);
+    expect(fileDialogOpen.current).toBe(true);
+
+    // 对话框打开期间不占据队列；释放前置阻塞后其他队列任务可立刻完成
+    releaseQueueBlocker();
+    let backgroundDone = false;
+    await queue.enqueue(async () => {
+      backgroundDone = true;
+    });
+    expect(backgroundDone).toBe(true);
+
+    // 选中文件后再经队列执行 replaceMedia
+    resolveDialog("/tmp/picked.png");
+    await queue.waitTail();
+    await flushMicrotasks(3);
+    expect(fileDialogOpen.current).toBe(false);
+    expect(replaced).toEqual([{ nodeID: "img-1", source: { kind: "path", path: "/tmp/picked.png" } }]);
+
+    // importLocal 同样不阻塞队列，取消时直接返回 null
+    const importPromise = nodeActions.importLocal({ x: 10, y: 20 });
+    await flushMicrotasks(2);
+    expect(dialogCalls).toEqual(["MediaFiles.ChooseImage", "MediaFiles.ChooseMedia"]);
+    resolveDialog("");
+    await expect(importPromise).resolves.toBeNull();
+    expect(created).toEqual([]);
   });
 });

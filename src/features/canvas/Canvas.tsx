@@ -390,6 +390,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const taskViewRef = useRef(taskView);
   const promptEditorFlushRef = useRef<(() => void) | null>(null);
   const syncHandleRef = useRef<CanvasProjectSyncHandle | null>(null);
+  const fileDialogOpenRef = useRef(false);
 
   taskViewRef.current = taskView;
   editingID.current = editing?.id ?? null;
@@ -945,6 +946,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     edgesRef,
     connectionDrag,
     exportCoordinator: mediaExport.controller,
+    fileDialogOpen: fileDialogOpenRef,
   });
 
   const interactions = useCanvasInteractions({

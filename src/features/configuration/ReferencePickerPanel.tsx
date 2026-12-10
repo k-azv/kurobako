@@ -264,8 +264,18 @@ function ReferencePickerPanelContent({
   }
   const error = actionError || queryError;
 
+  const kinds = referenceMediaKinds.map((kind) =>
+    referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
+  );
+  const kindByValue = new Map<string, ReferenceKindAdmission>(
+    kinds.map((kind) => [kind.kind, kind]),
+  );
+  const addableKinds = kinds.filter((kind) => kind.canAdd);
+  const imageOnlyUpload = addableKinds.length === 1 && addableKinds[0]?.kind === "image";
+
   const { upload, choose, chooseLibraryItem } = createReferencePickerActions({
     setChoosing,
+    imageOnlyUpload,
     onChoose,
     setError: setActionError,
     onOpenChange,
@@ -273,15 +283,9 @@ function ReferencePickerPanelContent({
     onChoosePath,
   });
 
-  const kinds = referenceMediaKinds.map((kind) =>
-    referenceKindAdmission(referenceAdmission, kind, reservedKinds[kind] ?? 0),
-  );
-  const kindByValue = new Map<string, ReferenceKindAdmission>(
-    kinds.map((kind) => [kind.kind, kind]),
-  );
   const rejectionForKind = (kind: string) =>
     kindByValue.get(kind)?.rejection ?? "当前输入模式不接受该媒体类型";
-  const canSwitchLocal = kinds.some((kind) => kind.canAdd);
+  const canSwitchLocal = addableKinds.length > 0;
   const reservedTotal = Object.values(reservedKinds).reduce(
     (total, count) => total + Math.max(0, Math.trunc(count)),
     0,
@@ -532,6 +536,7 @@ function renderLocalUploadContent({
 
 interface CreateReferencePickerActionsOptions {
   setChoosing: Dispatch<SetStateAction<boolean>>;
+  imageOnlyUpload: boolean;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
   setError: Dispatch<SetStateAction<string>>;
   onOpenChange: (open: boolean) => void;
@@ -541,6 +546,7 @@ interface CreateReferencePickerActionsOptions {
 
 function createReferencePickerActions({
   setChoosing,
+  imageOnlyUpload,
   onChoose,
   setError,
   onOpenChange,
@@ -578,7 +584,9 @@ function createReferencePickerActions({
   const upload = async () => {
     setChoosing(true);
     try {
-      const path = await api.mediaFiles.chooseMedia();
+      const path = imageOnlyUpload
+        ? await api.mediaFiles.chooseImage()
+        : await api.mediaFiles.chooseMedia();
       if (!path) return;
       await onChoosePath(path);
       setError("");

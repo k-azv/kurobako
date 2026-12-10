@@ -72,11 +72,12 @@ func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 }
 
 func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string, error) {
-	options := mygo.OpenDialogOptions{Parent: files.window, Title: "选择媒体"}
-	if kind == "image" {
-		options.Title, options.Filters = "选择图片", imageDialogFilters()
-	}
-	paths, err := mygo.Dialog.Open(options)
+	title, filters := mediaDialogSpec(kind)
+	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+		Parent:  files.window,
+		Title:   title,
+		Filters: filters,
+	})
 	if err != nil {
 		return "", err
 	}
@@ -108,10 +109,56 @@ func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName s
 	return path, nil
 }
 
+func mediaDialogSpec(kind string) (string, []mygo.FileFilter) {
+	if kind == "image" {
+		return "选择图片", imageDialogFilters()
+	}
+	return "选择媒体", mediaDialogFilters()
+}
+
 func imageDialogFilters() []mygo.FileFilter {
-	return []mygo.FileFilter{{
-		Name:       "图片",
-		Extensions: []string{"png", "jpg", "jpeg", "gif"},
-		MIMETypes:  []string{"image/*"},
-	}}
+	return []mygo.FileFilter{
+		{
+			Name:       "图片",
+			Extensions: []string{"png", "jpg", "jpeg", "gif"},
+			MIMETypes:  []string{"image/png", "image/jpeg", "image/gif"},
+		},
+		{
+			Name:       "所有文件",
+			Extensions: []string{"*"},
+		},
+	}
+}
+
+func mediaDialogFilters() []mygo.FileFilter {
+	return []mygo.FileFilter{
+		{
+			Name:       "媒体文件",
+			Extensions: []string{"png", "jpg", "jpeg", "gif", "mp4", "webm", "wav", "mp3", "ogg", "flac"},
+			MIMETypes: []string{
+				"image/png", "image/jpeg", "image/gif",
+				"video/mp4", "video/webm",
+				"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac",
+			},
+		},
+		{
+			Name:       "图片",
+			Extensions: []string{"png", "jpg", "jpeg", "gif"},
+			MIMETypes:  []string{"image/png", "image/jpeg", "image/gif"},
+		},
+		{
+			Name:       "视频",
+			Extensions: []string{"mp4", "webm"},
+			MIMETypes:  []string{"video/mp4", "video/webm"},
+		},
+		{
+			Name:       "音频",
+			Extensions: []string{"wav", "mp3", "ogg", "flac"},
+			MIMETypes:  []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"},
+		},
+		{
+			Name:       "所有文件",
+			Extensions: []string{"*"},
+		},
+	}
 }

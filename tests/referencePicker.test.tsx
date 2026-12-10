@@ -380,4 +380,81 @@ describe("reference picker", () => {
     expect(calls).toContain("Assets.ListProjectAssets");
     expect(calls).toContain("Library.ListMediaItems");
   });
+
+  test("picks ChooseImage for image-only admission and ChooseMedia for multi-kind admission", async () => {
+    const dialogCalls: string[] = [];
+    let resolveDialog!: (path: string) => void;
+    const importedPaths: string[] = [];
+
+    installMygo(async (method) => {
+      if (method === "Projects.GetCanvas") return { nodes: [] };
+      if (method === "MediaFiles.ChooseImage" || method === "MediaFiles.ChooseMedia") {
+        dialogCalls.push(method);
+        return await new Promise<string>((resolve) => {
+          resolveDialog = resolve;
+        });
+      }
+      throw new Error(`unexpected call ${method}`);
+    });
+
+    const onOpenChange = mock(() => {});
+    const view = await render(
+      <ReferencePickerPanel
+        open
+        projectID="project"
+        targetNodeName="镜头 A"
+        modeLabel="首帧图生视频"
+        referenceAdmission={fullAdm({
+          image: { accepted: true, role_available: true },
+          video: { accepted: false, role_available: false },
+          audio: { accepted: false, role_available: false },
+        })}
+        reservedKinds={{}}
+        referenceRoleSlots={[]}
+        onOpenChange={onOpenChange}
+        onChoose={async () => {}}
+        onChooseLibraryItem={async () => {}}
+        onChoosePath={async (path) => {
+          importedPaths.push(path);
+        }}
+        title={<h2>添加参考素材</h2>}
+        description={<p>选择用于当前输入模式的媒体参考</p>}
+      />,
+    );
+
+    await click(view.byTestID("reference-tab-local"));
+    const uploadButton = view.byTestID<HTMLButtonElement>("reference-local-upload");
+    await click(uploadButton);
+
+    expect(dialogCalls).toEqual(["MediaFiles.ChooseImage"]);
+    expect(uploadButton.disabled).toBe(true);
+    expect(uploadButton.querySelector(".spin")).not.toBeNull();
+
+    await act(async () => resolveDialog("/tmp/ref.png"));
+    await waitFor(() => onOpenChange.mock.calls.length === 1, "dialog closed after import");
+    expect(importedPaths).toEqual(["/tmp/ref.png"]);
+    await view.unmount();
+
+    const multiView = await render(
+      <ReferencePickerPanel
+        open
+        projectID="project"
+        targetNodeName="镜头 B"
+        modeLabel="全能参考"
+        referenceAdmission={fullAdm()}
+        reservedKinds={{}}
+        referenceRoleSlots={[]}
+        onOpenChange={() => {}}
+        onChoose={async () => {}}
+        onChooseLibraryItem={async () => {}}
+        onChoosePath={async () => {}}
+        title={<h2>添加参考素材</h2>}
+        description={<p>选择用于当前输入模式的媒体参考</p>}
+      />,
+    );
+    await click(multiView.byTestID("reference-tab-local"));
+    await click(multiView.byTestID("reference-local-upload"));
+    expect(dialogCalls).toEqual(["MediaFiles.ChooseImage", "MediaFiles.ChooseMedia"]);
+    await act(async () => resolveDialog(""));
+  });
 });

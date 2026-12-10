@@ -535,6 +535,7 @@ export interface CreateCanvasNodeActionsInput {
   edgesRef: RefObject<Edge[]>;
   connectionDrag: RefObject<ConnectionDragState | null>;
   exportCoordinator: MediaExportController;
+  fileDialogOpen?: RefObject<boolean>;
 }
 
 export interface CanvasNodeActionsResult {
@@ -586,42 +587,52 @@ export function createCanvasNodeActions(
     edgesRef,
     connectionDrag,
     exportCoordinator,
+    fileDialogOpen,
   } = context;
 
   const chooseMedia = (nodeID: string) => {
-    if (rejectTaskLockedContentChange(nodeID)) return;
+    if (rejectTaskLockedContentChange(nodeID) || fileDialogOpen?.current) return;
     const focusTrigger = activeFocusElement();
     const focusFallback = canvas.current;
-    void run(async () => {
-      const record = records.current.find((value) => value.node.id === nodeID);
+    const record = records.current.find((value) => value.node.id === nodeID);
+    const openDialog =
+      record?.node.type === "image" ? api.mediaFiles.chooseImage : api.mediaFiles.chooseMedia;
+    if (fileDialogOpen) fileDialogOpen.current = true;
+    // 文件选择对话不经 SerialQueue 排队，避免等待前置同步或打开期间阻塞画布落盘
+    void (async () => {
       let path: string;
       try {
-        path =
-          record?.node.type === "image"
-            ? await api.mediaFiles.chooseImage()
-            : await api.mediaFiles.chooseMedia();
+        path = await openDialog();
+      } catch (cause) {
+        setError(errorMessage(cause));
+        return;
       } finally {
+        if (fileDialogOpen) fileDialogOpen.current = false;
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
       if (!path) return;
-      await replaceMedia(nodeID, { kind: "path", path });
-    });
+      await run(() => replaceMedia(nodeID, { kind: "path", path }));
+    })();
   };
 
-  const importLocal = (screenPoint?: { x: number; y: number }): Promise<string | null> => {
+  const importLocal = async (screenPoint?: { x: number; y: number }): Promise<string | null> => {
     setMenu(null);
+    if (fileDialogOpen?.current) return null;
     const focusTrigger = activeFocusElement();
     const focusFallback = canvas.current;
-    return run(async () => {
-      let path: string;
-      try {
-        path = await api.mediaFiles.chooseMedia();
-      } finally {
-        restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
-      }
-      if (!path) return null;
-      return createMedia(screenPoint, { kind: "path", path });
-    }).catch(() => null);
+    if (fileDialogOpen) fileDialogOpen.current = true;
+    let path: string;
+    try {
+      path = await api.mediaFiles.chooseMedia();
+    } catch (cause) {
+      setError(errorMessage(cause));
+      return null;
+    } finally {
+      if (fileDialogOpen) fileDialogOpen.current = false;
+      restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
+    }
+    if (!path) return null;
+    return run(() => createMedia(screenPoint, { kind: "path", path })).catch(() => null);
   };
 
   const exportMedia = (nodeID: string) => {
