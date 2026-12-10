@@ -477,10 +477,10 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
     reason = "正在同步节点配置";
   } else if (!draft) {
     state = "incomplete";
-    reason = "节点草稿尚未加载";
+    reason = "节点配置尚未加载";
   } else if (hasDraftFailure) {
     state = "invalid";
-    reason = "草稿保存失败，请先重试保存";
+    reason = "配置保存失败，请先重试保存";
   } else {
     if (draft.provider_id === "") incompleteReasons.push("尚未选择服务商");
     else if (!draft.provider_available) invalidReasons.push("原服务商不可用，请重新选择模型");
@@ -600,7 +600,7 @@ export function referenceKindAdmission(
   let rejection = "";
   if (!ready) {
     status = "not-ready";
-    rejection = "节点草稿尚未加载";
+    rejection = "节点配置尚未加载";
   } else if (!accepted) {
     status = "unsupported";
     rejection = "当前输入模式不接受该媒体类型";

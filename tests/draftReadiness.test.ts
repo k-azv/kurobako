@@ -125,12 +125,12 @@ describe("generate readiness", () => {
 
   test("incomplete while the draft has not loaded", () => {
     const result = readiness({ draft: undefined });
-    expect([result.state, result.reason]).toEqual(["incomplete", "节点草稿尚未加载"]);
+    expect([result.state, result.reason]).toEqual(["incomplete", "节点配置尚未加载"]);
   });
 
   test("draft save failure is invalid with a recovery instruction", () => {
     const result = readiness({ hasDraftFailure: true });
-    expect([result.state, result.reason]).toEqual(["invalid", "草稿保存失败，请先重试保存"]);
+    expect([result.state, result.reason]).toEqual(["invalid", "配置保存失败，请先重试保存"]);
   });
 
   test("classifies missing and unavailable provider or model", () => {

@@ -487,7 +487,7 @@ function renderLocalUploadContent({
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
   if (!ready) {
-    return <PickerEmpty icon={<Upload size={22} />} title="节点草稿尚未加载" detail="请稍后重试" />;
+    return <PickerEmpty icon={<Upload size={22} />} title="节点配置尚未加载" detail="请稍后重试" />;
   }
   if (!accepted.length) {
     return (

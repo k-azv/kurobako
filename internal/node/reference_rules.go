@@ -205,7 +205,7 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 
 func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedCount int) DraftReferenceAdmissionResult {
 	if !admission.Ready {
-		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点草稿尚未加载"}
+		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	}
 	kindAdmission, ok := admission.Kinds[kind]
 	if !ok || !kindAdmission.Accepted {

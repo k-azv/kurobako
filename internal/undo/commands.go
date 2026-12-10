@@ -203,7 +203,7 @@ func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (und
 		return undoOutcome{}, err
 	}
 	if result.ConfigSkipped {
-		return undoOutcome{applied: true, notice: "草稿已被后续编辑，仅恢复节点版本"}, nil
+		return undoOutcome{applied: true, notice: "当前配置已被后续编辑，仅恢复节点版本"}, nil
 	}
 	return undoOutcome{applied: true}, nil
 }

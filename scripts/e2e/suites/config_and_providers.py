@@ -750,7 +750,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         dom.set_prompt(automation, "失败暂停期间提示词")
         wait_for(
             automation,
-            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点草稿保存失败');",
+            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');",
             "save failure error",
         )
         dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
@@ -820,7 +820,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         dom.set_prompt(automation, "卸载门禁期间提示词")
         wait_for(
             automation,
-            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点草稿保存失败');",
+            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');",
             "save failure before unmount",
         )
         dom.install_mygo_interceptor(automation, "__e2eHoldUnmountWrite", "Nodes.UpdateNodeConfig")

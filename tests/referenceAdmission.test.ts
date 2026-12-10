@@ -62,7 +62,7 @@ describe("reference kind admission & quota", () => {
       string | undefined,
     ]
   > = [
-    ["not-ready", undefined, "image", 0, "not-ready", undefined, false, "节点草稿尚未加载"],
+    ["not-ready", undefined, "image", 0, "not-ready", undefined, false, "节点配置尚未加载"],
     [
       "unsupported",
       unsup,

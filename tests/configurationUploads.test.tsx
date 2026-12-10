@@ -386,7 +386,7 @@ describe("configuration reference pending uploads", () => {
         },
         "/tmp/unknown-ext",
       ),
-    ).rejects.toThrow("节点草稿尚未加载");
+    ).rejects.toThrow("节点配置尚未加载");
     expect(calls).toEqual([]);
 
     const rejectionDraft = readyDraft();

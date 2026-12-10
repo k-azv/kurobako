@@ -85,7 +85,7 @@ export interface TaskFailureGuidanceProps {
 }
 
 const guidanceActionLabels: Record<TaskFailureRecoveryAction, string> = {
-  "edit-draft": "修改草稿",
+  "edit-draft": "修改配置",
   providers: "打开服务商",
 };
 

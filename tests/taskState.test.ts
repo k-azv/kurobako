@@ -147,7 +147,7 @@ describe("taskState", () => {
       "edit-draft",
     ]);
     checkGuide("连接服务商超时", "connection", "检查服务商连接或稍后重新提交", ["edit-draft"]);
-    checkGuide("生成未完成", "unknown", "检查当前草稿后重新提交", ["edit-draft"]);
+    checkGuide("生成未完成", "unknown", "检查当前配置后重新提交", ["edit-draft"]);
     expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 
     const retryErr: TaskActionFailure = { action: "cancel", message: "动作失败" };

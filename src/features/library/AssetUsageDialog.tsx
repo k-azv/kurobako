@@ -832,7 +832,7 @@ function usageKindLabel(kind: string): string {
     case "node_content":
       return "当前节点内容";
     case "node_draft":
-      return "节点草稿参考素材";
+      return "节点当前配置参考";
     case "generation_task_input":
       return "生成任务输入";
     case "generation_version_output":

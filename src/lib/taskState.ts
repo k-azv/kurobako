@@ -226,7 +226,7 @@ export function taskFailureGuidance(
   }
   return {
     kind: "unknown",
-    message: "检查当前草稿后重新提交",
+    message: "检查当前配置后重新提交",
     actions: ["edit-draft"],
   };
 }

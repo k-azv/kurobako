@@ -658,11 +658,11 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			{"neg_reserved", "image", "last_frame", "", oneImg, map[string]int{"image": -4}, true},
 			{"audio_reject", "audio", "", "当前输入模式不接受该媒体类型", draft, nil, false},
 			{"occupied_roles", "image", "", "没有可用的参考角色", occupied, nil, false},
-			{"empty_provider", "image", "", "节点草稿尚未加载", node.NodeDraft{InputMode: "first-last-frame"}, nil, false},
-			{"missing_provider", "image", "", "节点草稿尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ProviderID = "missing-provider" }), nil, false},
-			{"missing_model", "image", "", "节点草稿尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "missing-model" }), nil, false},
-			{"kind_mismatch", "image", "", "节点草稿尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "image-01" }), nil, false},
-			{"unsupported_mode", "image", "", "节点草稿尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.InputMode = "missing-mode" }), nil, false},
+			{"empty_provider", "image", "", "节点配置尚未加载", node.NodeDraft{InputMode: "first-last-frame"}, nil, false},
+			{"missing_provider", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ProviderID = "missing-provider" }), nil, false},
+			{"missing_model", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "missing-model" }), nil, false},
+			{"kind_mismatch", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "image-01" }), nil, false},
+			{"unsupported_mode", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.InputMode = "missing-mode" }), nil, false},
 		} {
 			r, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, target.ID, node.AssessDraftReferenceAdmissionRequest{
 				Draft: tc.d, Kind: tc.kind, ReservedPendingKinds: tc.reserved,
@@ -676,7 +676,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 		}
 		noCat := newDraftPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
-		if r, err := noCat.nodes.AssessDraftReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessDraftReferenceAdmissionRequest{Draft: draft, Kind: "image"}); err != nil || r.Allowed || r.Reason != "节点草稿尚未加载" {
+		if r, err := noCat.nodes.AssessDraftReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessDraftReferenceAdmissionRequest{Draft: draft, Kind: "image"}); err != nil || r.Allowed || r.Reason != "节点配置尚未加载" {
 			t.Fatalf("catalogless assess = %#v, %v", r, err)
 		}
 
@@ -728,7 +728,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			{"missing_asset", draft, "missing-asset", nil, "not found"},
 			{"other_project", draft, otherAsset.ID, nil, "请选择本项目媒体素材"},
 			{"text_asset", draft, txtAsset.ID, nil, "请选择本项目媒体素材"},
-			{"unloaded", unloaded, img1.ID, nil, "节点草稿尚未加载"},
+			{"unloaded", unloaded, img1.ID, nil, "节点配置尚未加载"},
 		} {
 			if _, err := planAdd(tc.d, tc.aid, tc.res); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
 				t.Fatalf("add %s err = %v, want %q", tc.name, err, tc.wantSub)
@@ -740,7 +740,7 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 		ncAsset := noCat.importImage(t, "nc-add.png")
 		if _, err := noCat.nodes.PlanNodeDraftEdit(noCat.ctx, ncTarget.ID, node.PlanNodeDraftEditRequest{
 			Operation: node.DraftEditAddIndependentAsset, Draft: node.NodeDraft{InputMode: "first-last-frame"}, AssetID: ncAsset.ID, Kind: "image",
-		}); err == nil || err.Error() != "node: 节点草稿尚未加载" {
+		}); err == nil || err.Error() != "node: 节点配置尚未加载" {
 			t.Fatalf("catalogless add err = %v", err)
 		}
 	})

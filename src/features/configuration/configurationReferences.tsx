@@ -220,7 +220,7 @@ export async function importReferenceLocalPath(
     await assertReferenceAdmission(context, guessedKind);
     if (!context.isStillWritable()) return undefined;
   } else if (context.draft.reference_admission?.ready !== true) {
-    throw createReferenceAdmissionRejectionError("节点草稿尚未加载");
+    throw createReferenceAdmissionRejectionError("节点配置尚未加载");
   }
   const imported = await api.assets.importMediaFile(context.projectID, path);
   if (!context.isStillWritable()) {
@@ -508,7 +508,7 @@ export function useNodeReferenceActions({
         });
       }, session);
       if (!saved && isCurrentSession(session)) {
-        throw new Error("节点草稿已更新，请重试");
+        throw new Error("节点配置已更新，请重试");
       }
     },
     [isCurrentSession, readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],

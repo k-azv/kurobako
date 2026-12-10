@@ -269,7 +269,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const formatWriterError = useCallback(
-    (cause: unknown) => formatApiError(cause, "configuration", "节点草稿保存失败"),
+    (cause: unknown) => formatApiError(cause, "configuration", "节点配置保存失败"),
     [],
   );
 

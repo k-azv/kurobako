@@ -123,7 +123,7 @@ func (service *Service) assessDraftAdmissionForTarget(
 	kind string,
 	reservedCount int,
 ) (DraftReferenceAdmissionResult, []string, generation.InputMode, error) {
-	notLoaded := DraftReferenceAdmissionResult{Allowed: false, Reason: "节点草稿尚未加载"}
+	notLoaded := DraftReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	model, resolved, err := service.resolveDraftModel(ctx, nodeType, draft)
 	if err != nil {
 		return DraftReferenceAdmissionResult{}, nil, generation.InputMode{}, err

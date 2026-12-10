@@ -114,7 +114,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 `NodeDraft.ReferenceAdmission` 是只读准入摘要，`Ready` 表示当前模型与输入模式已解析，`Kinds` 为 `image`、`video`、`audio` 各媒体类型的 `Accepted`、`Used`、`HasLimit`/`Limit`、`RoleAvailable` 与 `DefaultRole`；`HasLimit` 精确区分缺省不限与显式 `0` 上限，角色可用性按排序后的角色检查支持类型、规则上限与双向互斥。`GetNodeDraft`、`SaveNodeDraft`、`AddDraftLibraryReference`、`ApplySavedPrompt` 与 `PlanNodeDraftEdit`（含 `refresh_view`）均同步刷新该视图，字段本身不写入 `node_config`
 
-`AssessDraftReferenceAdmission(ctx, nodeID, req)` 接收当前有效草稿、`source_types`、候选媒体 `kind` 与 `reserved_pending_kinds`，按 `Media.MIMEType`、`source_types`/`node_references`、`nodes`/`project_assets` 回退与默认 `"image"` 的既有优先级解析现有槽位类型，再复用同一准入引擎判断模型/模式是否就绪、媒体类型是否接受、计入预留后的媒体配额以及可用角色。拒绝顺序固定为 `"节点草稿尚未加载"`、`"当前输入模式不接受该媒体类型"`、媒体数量上限文案与 `"没有可用的参考角色"`，成功时返回确定的 `Role`；查询不锁节点、不写入存储、不递增 `revision`，也不发布变更通知
+`AssessDraftReferenceAdmission(ctx, nodeID, req)` 接收当前有效草稿、`source_types`、候选媒体 `kind` 与 `reserved_pending_kinds`，按 `Media.MIMEType`、`source_types`/`node_references`、`nodes`/`project_assets` 回退与默认 `"image"` 的既有优先级解析现有槽位类型，再复用同一准入引擎判断模型/模式是否就绪、媒体类型是否接受、计入预留后的媒体配额以及可用角色。拒绝顺序固定为 `"节点配置尚未加载"`、`"当前输入模式不接受该媒体类型"`、媒体数量上限文案与 `"没有可用的参考角色"`，成功时返回确定的 `Role`；查询不锁节点、不写入存储、不递增 `revision`，也不发布变更通知
 
 `GetNodeDraft` 在 `store.WithWrite` 内读取节点类型、连线及其源节点内容和一份 `node_config`，保证 `revision`、参考槽位、服务商与模型视图来自同一已提交快照。所有草稿写入都在该作用域内完成
 

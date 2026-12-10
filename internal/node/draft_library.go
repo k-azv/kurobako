@@ -40,7 +40,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			return err
 		}
 		if item.Kind == "text" {
-			return fmt.Errorf("node: 文本素材不能作为草稿参考")
+			return fmt.Errorf("node: 文本素材不能作为配置参考")
 		}
 		if err := service.validateDraftLibraryReference(ctx, record, config, item, role); err != nil {
 			return err
@@ -50,7 +50,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			return err
 		}
 		if assetRecord.Kind == "text" {
-			return fmt.Errorf("node: 文本素材不能作为草稿参考")
+			return fmt.Errorf("node: 文本素材不能作为配置参考")
 		}
 		config.References = append(config.References, ReferenceSlot{
 			Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
