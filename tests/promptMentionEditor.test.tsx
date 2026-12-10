@@ -600,5 +600,13 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       { type: "text", text: "\n" },
       { type: "text", text: "乙" },
     ]);
+    expect(
+      parseStructuredPromptPasteHTML(
+        '<div><p>甲<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span></p><!--a-->\n<!--b--></div>',
+      ),
+    ).toEqual([
+      { type: "text", text: "甲" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+    ]);
   });
 });

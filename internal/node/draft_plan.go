@@ -139,9 +139,9 @@ func (service *Service) assessDraftAdmissionForTarget(
 	if err != nil {
 		return DraftReferenceAdmissionResult{}, nil, generation.InputMode{}, err
 	}
-	inputs, err := service.buildDraftInputs(ctx, draft.References, kinds, linked)
-	if err != nil {
-		return DraftReferenceAdmissionResult{}, nil, generation.InputMode{}, err
+	inputs := make([]generation.Input, len(draft.References))
+	for index, slot := range draft.References {
+		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role}
 	}
 	admission := buildDraftReferenceAdmission(mode, inputs)
 	return evaluateReferenceAdmission(admission, kind, reservedKinds), kinds, mode, nil
@@ -427,19 +427,14 @@ func (service *Service) finishPlannedDraft(ctx context.Context, nodeType string,
 	return service.finishDraftEditPlan(ctx, nodeType, draft, kinds, linked)
 }
 
-func (service *Service) buildDraftInputs(
-	ctx context.Context,
-	references []ReferenceSlot,
-	kinds []string,
-	linked []NodeReference,
-) ([]generation.Input, error) {
+func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string, draft NodeDraft, kinds []string, linked []NodeReference) (NodeDraft, error) {
 	linkedBySource := make(map[string]NodeReference, len(linked))
 	for _, reference := range linked {
 		linkedBySource[reference.SourceNodeID] = reference
 	}
-	assetIDs := make([]string, len(references))
+	assetIDs := make([]string, len(draft.References))
 	textAssetIDs := []string{}
-	for index, slot := range references {
+	for index, slot := range draft.References {
 		if slot.Kind != "node_reference" {
 			continue
 		}
@@ -457,11 +452,11 @@ func (service *Service) buildDraftInputs(
 		var err error
 		textAssets, err = service.assets.GetAssets(ctx, textAssetIDs)
 		if err != nil {
-			return nil, err
+			return NodeDraft{}, err
 		}
 	}
-	inputs := make([]generation.Input, len(references))
-	for index, slot := range references {
+	inputs := make([]generation.Input, len(draft.References))
+	for index, slot := range draft.References {
 		empty := false
 		if slot.Kind == "node_reference" {
 			assetID := assetIDs[index]
@@ -474,14 +469,6 @@ func (service *Service) buildDraftInputs(
 			}
 		}
 		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, SlotID: slot.ID, Empty: empty}
-	}
-	return inputs, nil
-}
-
-func (service *Service) finishDraftEditPlan(ctx context.Context, nodeType string, draft NodeDraft, kinds []string, linked []NodeReference) (NodeDraft, error) {
-	inputs, err := service.buildDraftInputs(ctx, draft.References, kinds, linked)
-	if err != nil {
-		return NodeDraft{}, err
 	}
 	if err := service.populateDraftDiagnostics(ctx, nodeType, &draft, inputs); err != nil {
 		return NodeDraft{}, err

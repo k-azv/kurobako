@@ -144,6 +144,25 @@ function hasBlockChild(element: Element): boolean {
   return false;
 }
 
+function adjacentNonCommentSibling(
+  node: globalThis.Node,
+  direction: "previousSibling" | "nextSibling",
+): globalThis.Node | null {
+  let cursor = node[direction];
+  while (cursor) {
+    if (cursor.nodeType === 8) {
+      cursor = cursor[direction];
+      continue;
+    }
+    if (cursor.nodeType === 3 && (cursor.textContent ?? "").trim() === "") {
+      cursor = cursor[direction];
+      continue;
+    }
+    return cursor;
+  }
+  return null;
+}
+
 function isBlockElement(node: globalThis.Node | null): boolean {
   return Boolean(
     node && node.nodeType === 1 && PASTE_BLOCK_TAGS.has((node as Element).tagName.toUpperCase()),
@@ -183,7 +202,8 @@ export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | nu
       if (
         inBlockContainer &&
         text.trim() === "" &&
-        (isBlockElement(node.previousSibling) || isBlockElement(node.nextSibling))
+        (isBlockElement(adjacentNonCommentSibling(node, "previousSibling")) ||
+          isBlockElement(adjacentNonCommentSibling(node, "nextSibling")))
       ) {
         return;
       }

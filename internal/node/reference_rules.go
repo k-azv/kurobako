@@ -152,9 +152,6 @@ func countInputsByRoleAndKind(inputs []generation.Input, defaultEmptyRole string
 	roleCounts := map[string]int{}
 	kindCounts := map[string]int{}
 	for _, input := range inputs {
-		if input.Empty {
-			continue
-		}
 		role := input.Role
 		if role == "" {
 			role = defaultEmptyRole

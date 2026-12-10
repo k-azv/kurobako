@@ -484,12 +484,13 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	}
 }
 
-func TestEmptyWiresExcludedFromAdmissionAndDraftLimitErrors(t *testing.T) {
+func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndDraft(t *testing.T) {
 	t.Parallel()
 	f := newDraftPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "空连线配额账号")
 
-	// 1. 首尾帧模式下，两条空图片连线不应阻止 AssessDraftReferenceAdmission 添加图片
+	// 按 internal/node/README.md 契约，空源节点连线在草稿期保留槽位、参考准入占位与角色：
+	// 首尾帧模式下 2 条空图片连线已占满 2/2，视图配额、AssessDraftReferenceAdmission 与 PlanNodeDraftEdit 保持同一口径拒绝新增图片
 	videoModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	if err != nil {
 		t.Fatal(err)
@@ -515,6 +516,9 @@ func TestEmptyWiresExcludedFromAdmissionAndDraftLimitErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if vd.ReferenceAdmission == nil || vd.ReferenceAdmission.Kinds["image"].Used != 2 || vd.ReferenceAdmission.Kinds["image"].RoleAvailable {
+		t.Fatalf("draft admission image = %#v, want used=2 role_available=false", vd.ReferenceAdmission)
+	}
 	admit, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, videoTarget.ID, node.AssessDraftReferenceAdmissionRequest{
 		Draft: vd,
 		Kind:  "image",
@@ -522,38 +526,24 @@ func TestEmptyWiresExcludedFromAdmissionAndDraftLimitErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !admit.Allowed {
-		t.Fatalf("expected empty wires not to block admission, got %#v", admit)
+	if admit.Allowed {
+		t.Fatalf("expected full empty first/last frame wires to block extra image admission, got %#v", admit)
 	}
-
-	// 2. MiniMax-H3-Image 满 16 张有效图片 + 1 条空图片连线，草稿 Errors 与 SubmitErrors 均不应报超上限
-	imgModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3-Image", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
+	realImg := f.importImage(t, "blocked-third.png")
+	if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, videoTarget.ID, node.PlanNodeDraftEditRequest{
+		Operation: node.DraftEditAddIndependentAsset,
+		Draft:     vd,
+		AssetID:   realImg.ID,
+		Kind:      "image",
+	}); err == nil {
+		t.Fatalf("expected PlanNodeDraftEdit(add_independent_asset) to reject extra image when empty wires fill 2/2")
 	}
-	imgTarget := f.createNode(t, "image")
-	emptyWire := f.createNode(t, "image")
-	if err := f.nodes.AddNodeReference(f.ctx, emptyWire.ID, imgTarget.ID); err != nil {
-		t.Fatal(err)
-	}
-	idraft, err := f.nodes.GetNodeDraft(f.ctx, imgTarget.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
-	idraft.ProviderID, idraft.ModelID, idraft.InputMode = provider.ID, "MiniMax-H3-Image", "reference"
-	idraft.Prompt = promptTokens("保持主体一致")
-	idraft.Params = generation.DefaultParams(imgModel, "reference")
-	for i := range 16 {
-		a := f.importImage(t, "valid-"+string(rune('a'+i))+".png")
-		idraft.References = append(idraft.References, node.ReferenceSlot{
-			Kind: "independent_asset", AssetID: a.ID, Role: "reference",
-		})
-	}
-	savedImg, err := f.nodes.SaveNodeDraft(f.ctx, imgTarget.ID, idraft)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(savedImg.Errors) != 0 || len(savedImg.SubmitErrors) != 0 {
-		t.Fatalf("empty wire caused draft/submit errors: errors=%#v submit=%#v", savedImg.Errors, savedImg.SubmitErrors)
+	// 但非空文本引用仍被首尾帧模式准入放行，不与图片配额冲突
+	textAdmit, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, videoTarget.ID, node.AssessDraftReferenceAdmissionRequest{
+		Draft: vd,
+		Kind:  "text",
+	})
+	if err != nil || !textAdmit.Allowed {
+		t.Fatalf("expected text admission allowed alongside full image wires, got %#v, err=%v", textAdmit, err)
 	}
 }
