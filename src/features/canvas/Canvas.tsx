@@ -24,7 +24,9 @@ import { subscribeResourceChanges } from "@/api/events";
 import {
   discardFailedEntityWrite,
   discardFailedEntityWritesNotIn,
+  enqueueEntityWrite,
   flushAllEntityWriters,
+  flushEntityWriter,
   retryFailedEntityWrites,
   useFailedEntityWrites,
 } from "@/api/useEntityWriter";
@@ -371,6 +373,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
 
   const connectionDrag = useRef<ConnectionDragState | null>(null);
+  const aggregateDragRef = useRef(false);
   const dragSessions = useRef(new Map<string, DragSession>());
   const nextZIndex = useRef(1);
   const selectedID = useRef<string | null>(null);
@@ -673,6 +676,20 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [projectID, queue, reloadCanvas, showNotice],
   );
 
+  const commitAggregateReferences = useCallback(
+    async (sourceIDs: string[], targetID: string): Promise<void> => {
+      await run(async () => {
+        // 先排空 IME 组合与目标节点未提交草稿，避免迟到的草稿保存覆盖刚写入的连线
+        promptEditorFlushRef.current?.();
+        textEditorRef.current?.flushPendingComposition();
+        await flushEntityWriter(targetID);
+        await enqueueEntityWrite(targetID, () => api.nodes.addNodeReferences(sourceIDs, targetID));
+        await reloadCanvas(targetID);
+      });
+    },
+    [reloadCanvas, run],
+  );
+
   const draftOverwriteUi = useDraftOverwriteUi({
     projectID,
     queue,
@@ -726,7 +743,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && connectionDrag.current) return;
+      if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
       const decision = decideCanvasCaptureShortcut({
         keyEvent: event,
         hasBlockingOverlay: () => hasBlockingOverlay(),
@@ -1188,6 +1205,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       positionError={positionError}
       canvasReadState={canvasReadState}
       toolMode={toolMode}
+      aggregateDragRef={aggregateDragRef}
+      aggregateCommit={commitAggregateReferences}
       onOnboardingNodeCreated={setOnboardingFocusNodeID}
       draftOverwriteOverlay={draftOverwriteUi.overlay}
     >

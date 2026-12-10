@@ -262,6 +262,8 @@ export interface CanvasSurfaceProps
   positionError: string;
   canvasReadState: CanvasReadState;
   toolMode: CanvasToolMode;
+  aggregateDragRef: RefObject<boolean>;
+  aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
   onOnboardingNodeCreated: (nodeID: string) => void;
   draftOverwriteOverlay: ReactNode;
 }
@@ -443,6 +445,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       <Background gap={24} color="var(--canvas-dot)" bgColor="var(--surface-canvas)" />
       <MultiSelectionFrame
         nodes={input.nodes}
+        edges={input.edges}
         toolMode={input.toolMode}
         dragSessions={input.dragSessions}
         promoteDraggedNodes={input.promoteDraggedNodes}
@@ -454,6 +457,8 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
           createSelectionMenuHandler(inputRef.current)(event, selected)
         }
         clearSelection={input.clearSelection}
+        aggregateDragRef={input.aggregateDragRef}
+        aggregateCommit={input.aggregateCommit}
       />
       {input.children}
     </ReactFlow>

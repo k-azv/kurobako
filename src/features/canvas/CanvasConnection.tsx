@@ -10,6 +10,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
+import { netAggregateSourceIDs } from "./aggregateSources";
 
 type ConnectionHandleType = "source" | "target";
 
@@ -216,20 +217,23 @@ function visibleHandleAtPoint(handle: HTMLElement, clientX: number, clientY: num
   return top === handle || Boolean(top && handle.contains(top));
 }
 
-function closestMagneticHandle({
-  root,
-  start,
-  clientX,
-  clientY,
-  edges,
-}: ConnectionDropInput): { handle: HTMLElement; nodeID: string; distance: number } | null {
-  const handleType = oppositeHandleType(start.handleType);
+interface MagneticHandleSearch {
+  root: HTMLElement;
+  clientX: number;
+  clientY: number;
+  handleType: ConnectionHandleType;
+  excludedNodeIDs: ReadonlySet<string>;
+  accept: (nodeID: string) => boolean;
+}
+
+function closestMagneticHandle(search: MagneticHandleSearch): SnapCandidate | null {
+  const { root, clientX, clientY, handleType, excludedNodeIDs, accept } = search;
   const rootRect = root.getBoundingClientRect();
   let best: { handle: HTMLElement; nodeID: string; distance: number } | null = null;
   let secondClosestDistance = Infinity;
   for (const handle of root.querySelectorAll<HTMLElement>(`${HANDLE_SELECTOR}.${handleType}`)) {
     const nodeID = handle.dataset.nodeid;
-    if (!nodeID || nodeID === start.nodeID) continue;
+    if (!nodeID || excludedNodeIDs.has(nodeID)) continue;
     const rect = handle.getBoundingClientRect();
     if (rect.width === 0 || rect.height === 0) continue;
     const centerX = rect.left + rect.width / 2;
@@ -238,8 +242,7 @@ function closestMagneticHandle({
     const distance = Math.hypot(centerX - clientX, centerY - clientY);
     if (distance > CONNECTION_SNAP_RADIUS_CSS_PX) continue;
     if (distance > secondClosestDistance) continue;
-    const connection = connectionBetween(start, nodeID, handleType);
-    if (!connection || !connectionAllowed(connection, edges)) continue;
+    if (!accept(nodeID)) continue;
     if (!visibleHandleAtPoint(handle, centerX, centerY)) continue;
     if (best && distance >= best.distance) {
       secondClosestDistance = distance;
@@ -248,25 +251,32 @@ function closestMagneticHandle({
     secondClosestDistance = best?.distance ?? Infinity;
     best = { handle, nodeID, distance };
   }
-  return best && secondClosestDistance - best.distance > MIN_MAGNETIC_DISTANCE_GAP_CSS_PX
-    ? best
-    : null;
+  if (!best || secondClosestDistance - best.distance <= MIN_MAGNETIC_DISTANCE_GAP_CSS_PX) {
+    return null;
+  }
+  return {
+    nodeID: best.nodeID,
+    handleType,
+    card: nodeMainCard(best.handle.closest(NODE_SELECTOR)),
+    handle: best.handle,
+  };
 }
 
 function resolveBlankCanvasDrop(input: ConnectionDropInput): ConnectionDrop {
-  const candidate = closestMagneticHandle(input);
-  if (!candidate) return { kind: "none", reason: "no-target" };
-  const card = nodeMainCard(candidate.handle.closest(NODE_SELECTOR));
-  return resolveCandidate(
-    input.start,
-    {
-      nodeID: candidate.nodeID,
-      handleType: oppositeHandleType(input.start.handleType),
-      card,
-      handle: candidate.handle,
+  const handleType = oppositeHandleType(input.start.handleType);
+  const candidate = closestMagneticHandle({
+    root: input.root,
+    clientX: input.clientX,
+    clientY: input.clientY,
+    handleType,
+    excludedNodeIDs: new Set([input.start.nodeID]),
+    accept: (nodeID) => {
+      const connection = connectionBetween(input.start, nodeID, handleType);
+      return Boolean(connection) && connectionAllowed(connection!, input.edges);
     },
-    input.edges,
-  );
+  });
+  if (!candidate) return { kind: "none", reason: "no-target" };
+  return resolveCandidate(input.start, candidate, input.edges);
 }
 
 export function resolveConnectionDrop(input: ConnectionDropInput): ConnectionDrop {
@@ -293,6 +303,89 @@ export function resolveConnectionDrop(input: ConnectionDropInput): ConnectionDro
   }
   if (top.closest(NON_BLANK_PANE_SELECTOR)) return { kind: "none", reason: "blocked" };
   return resolveBlankCanvasDrop(input);
+}
+
+export interface AggregateDropInput {
+  root: HTMLElement;
+  clientX: number;
+  clientY: number;
+  edges: readonly Edge[];
+  memberIDs: readonly string[];
+}
+
+export type AggregateDrop =
+  | {
+      kind: "target";
+      targetID: string;
+      sourceIDs: string[];
+      card: HTMLElement | null;
+      handle: HTMLElement;
+    }
+  | { kind: "none"; reason: ConnectionRejectReason };
+
+function resolveAggregateCandidate(
+  input: AggregateDropInput,
+  targetID: string,
+  handle: HTMLElement,
+  card: HTMLElement | null,
+): AggregateDrop {
+  if (input.memberIDs.includes(targetID)) return { kind: "none", reason: "self" };
+  const sourceIDs = netAggregateSourceIDs(input.memberIDs, input.edges, targetID);
+  if (sourceIDs.length === 0) return { kind: "none", reason: "duplicate" };
+  return { kind: "target", targetID, sourceIDs, card, handle };
+}
+
+export function resolveAggregateDrop(input: AggregateDropInput): AggregateDrop {
+  const rootRect = input.root.getBoundingClientRect();
+  if (!isPointInside(rootRect, input.clientX, input.clientY)) {
+    return { kind: "none", reason: "outside" };
+  }
+  const top = topElementAtPoint(input.root, input.clientX, input.clientY);
+  if (!top || !input.root.contains(top)) return { kind: "none", reason: "outside" };
+
+  const handle = top.closest<HTMLElement>(HANDLE_SELECTOR);
+  if (handle) {
+    const handleType = handleTypeOf(handle);
+    const nodeID = handle.dataset.nodeid;
+    if (handleType !== "target") return { kind: "none", reason: "wrong-direction" };
+    if (!nodeID) return { kind: "none", reason: "blocked" };
+    return resolveAggregateCandidate(
+      input,
+      nodeID,
+      handle,
+      nodeMainCard(handle.closest(NODE_SELECTOR)),
+    );
+  }
+
+  const card = mainCardOf(top);
+  if (card) {
+    if (!isPointInside(card.getBoundingClientRect(), input.clientX, input.clientY)) {
+      return { kind: "none", reason: "blocked" };
+    }
+    const nodeElement = card.closest<HTMLElement>(NODE_SELECTOR);
+    const nodeID = nodeElement?.dataset.id;
+    const targetHandle = endpointHandle(nodeElement ?? null, "target");
+    if (!nodeID || !targetHandle) return { kind: "none", reason: "blocked" };
+    return resolveAggregateCandidate(input, nodeID, targetHandle, card);
+  }
+
+  if (top.closest(NODE_SELECTOR) || !top.closest(PANE_SELECTOR)) {
+    return { kind: "none", reason: "blocked" };
+  }
+  if (top.closest(NON_BLANK_PANE_SELECTOR)) return { kind: "none", reason: "blocked" };
+
+  const memberIDs = new Set(input.memberIDs);
+  const candidate = closestMagneticHandle({
+    root: input.root,
+    clientX: input.clientX,
+    clientY: input.clientY,
+    handleType: "target",
+    excludedNodeIDs: memberIDs,
+    // 批量资格先于距离排名与歧义判定，净增为 0 或选区内的目标不参与候选
+    accept: (nodeID) => netAggregateSourceIDs(input.memberIDs, input.edges, nodeID).length > 0,
+  });
+  if (!candidate) return { kind: "none", reason: "no-target" };
+  return resolveAggregateCandidate(input, candidate.nodeID, candidate.handle, candidate.card);
 }
 
 export function pointerClientPoint(
@@ -332,7 +425,10 @@ function oppositePosition(position: Position): Position {
   }
 }
 
-function clearHighlight(highlight: { card: HTMLElement | null; handle: HTMLElement | null }): void {
+export function clearConnectionHighlight(highlight: {
+  card: HTMLElement | null;
+  handle: HTMLElement | null;
+}): void {
   highlight.card?.removeAttribute("data-connection-target");
   highlight.handle?.removeAttribute("data-connection-snap");
   highlight.card = null;
@@ -395,7 +491,7 @@ function CanvasConnectionLine({
 
   useEffect(
     () => () => {
-      clearHighlight(highlight.current);
+      clearConnectionHighlight(highlight.current);
     },
     [],
   );

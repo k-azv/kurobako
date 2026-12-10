@@ -3,6 +3,7 @@ import type { Edge } from "@xyflow/react";
 import {
   CONNECTION_SNAP_RADIUS_CSS_PX,
   connectionAllowed,
+  resolveAggregateDrop,
   resolveConnectionDrop,
   type ConnectionDropStart,
 } from "@/features/canvas/CanvasConnection";
@@ -231,6 +232,75 @@ describe("canvas connection resolution", () => {
       connection: { source: "a", target: "c" },
     });
     expect(drop(multiRoot, 490, 158)).toEqual({ kind: "none", reason: "no-target" });
+  });
+});
+
+describe("canvas aggregate connection resolution", () => {
+  const members = ["a", "b"];
+  const aggregate = (root: HTMLElement, cx: number, cy: number, edges: Edge[] = []) =>
+    resolveAggregateDrop({ root, clientX: cx, clientY: cy, edges, memberIDs: members });
+
+  test("accepts external targets and rejects member or zero-net targets", () => {
+    const root = flowRoot();
+    const [nodeA, nodeB, nodeC] = [
+      flowNode("a", boxA),
+      flowNode("b", boxB),
+      flowNode("c", { left: 900, top: 400, width: 224, height: 126 }),
+    ];
+    root.append(nodeA.root, nodeB.root, nodeC.root);
+    const [aCard, cCard, cTarget] = [nodeA.card, nodeC.card, nodeC.target].map((el) =>
+      el.getBoundingClientRect(),
+    );
+
+    expect(aggregate(root, aCard!.left + 40, aCard!.top + 40)).toMatchObject({
+      kind: "none",
+      reason: "self",
+    });
+    expect(aggregate(root, cCard!.left + 40, cCard!.top + 40)).toMatchObject({
+      kind: "target",
+      targetID: "c",
+      sourceIDs: ["a", "b"],
+      card: nodeC.card,
+    });
+    expect(
+      aggregate(root, cCard!.left + 40, cCard!.top + 40, [mkEdge("a", "c")]),
+    ).toMatchObject({ kind: "target", targetID: "c", sourceIDs: ["b"] });
+    expect(
+      aggregate(root, cCard!.left + 40, cCard!.top + 40, [mkEdge("a", "c"), mkEdge("b", "c")]),
+    ).toEqual({ kind: "none", reason: "duplicate" });
+    expect(aggregate(root, cTarget!.left + 4.5, cTarget!.top + 4.5)).toMatchObject({
+      kind: "target",
+      targetID: "c",
+      handle: nodeC.target,
+    });
+  });
+
+  test("filters ineligible magnetic candidates before distance ranking and ambiguity", () => {
+    const root = flowRoot();
+    const invalid = flowNode("d", { left: 560, top: 900, width: 120, height: 60 });
+    const valid = flowNode("c", { left: 560, top: 980, width: 120, height: 60 });
+    root.append(invalid.root, valid.root);
+    // 指针空白点位于两个目标输入端口之间，更近的 d 已由全部成员连满
+    place(invalid.target, { left: 690, top: 395, width: 9, height: 9 }, 3);
+    place(valid.target, { left: 705, top: 395, width: 9, height: 9 }, 3);
+    const edges = [mkEdge("a", "d"), mkEdge("b", "d")];
+
+    expect(aggregate(root, 700, 400, edges)).toMatchObject({
+      kind: "target",
+      targetID: "c",
+      sourceIDs: ["a", "b"],
+    });
+  });
+
+  test("keeps the magnetic ambiguity gap between two eligible targets", () => {
+    const root = flowRoot();
+    const left = flowNode("c", { left: 560, top: 900, width: 120, height: 60 });
+    const right = flowNode("d", { left: 560, top: 980, width: 120, height: 60 });
+    root.append(left.root, right.root);
+    // 两个输入端口中心到空白指针距离相同且都不包含指针，歧义判定维持静默取消
+    place(left.target, { left: 691, top: 395, width: 9, height: 9 }, 3);
+    place(right.target, { left: 705, top: 395, width: 9, height: 9 }, 3);
+    expect(aggregate(root, 702.5, 400)).toMatchObject({ kind: "none", reason: "no-target" });
   });
 });
 

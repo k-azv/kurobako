@@ -7,8 +7,9 @@ import {
   type RefObject,
   type SetStateAction,
 } from "react";
-import { useViewport, ViewportPortal } from "@xyflow/react";
+import { useViewport, ViewportPortal, type Edge } from "@xyflow/react";
 import type { Position } from "@/api/client";
+import { AggregateWire } from "./AggregateWire";
 import { canvasStore, type DragSession } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
@@ -38,6 +39,7 @@ interface FrameDragState {
 
 interface MultiSelectionFrameProps {
   nodes: CanvasFlowNode[];
+  edges: Edge[];
   toolMode: CanvasToolMode;
   dragSessions: RefObject<Map<string, DragSession>>;
   promoteDraggedNodes: (nodeID: string) => Map<string, number>;
@@ -47,6 +49,8 @@ interface MultiSelectionFrameProps {
   scheduleAnchor: () => void;
   onContextMenu: (event: ReactMouseEvent<Element>, selected: CanvasFlowNode[]) => void;
   clearSelection: () => void;
+  aggregateDragRef: RefObject<boolean>;
+  aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
 }
 
 function frameRect(selected: readonly CanvasFlowNode[]): FrameRect | null {
@@ -216,6 +220,14 @@ export function MultiSelectionFrame(props: MultiSelectionFrameProps): ReactEleme
         }}
         tabIndex={-1}
         onContextMenu={openSelectionMenu}
+      />
+      <AggregateWire
+        rect={rect}
+        members={selected}
+        edges={props.edges}
+        toolMode={props.toolMode}
+        activeRef={props.aggregateDragRef}
+        commit={props.aggregateCommit}
       />
     </>
   );
