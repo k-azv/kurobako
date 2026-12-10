@@ -1,0 +1,233 @@
+import { act } from "react";
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { ReactFlowProvider } from "@xyflow/react";
+import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import { CanvasToolbar } from "@/features/canvas/CanvasToolbar";
+import { AudioNode } from "@/features/canvas/nodes/AudioNode";
+import { VideoNode } from "@/features/canvas/nodes/VideoNode";
+import { TextEditor } from "@/features/canvas/TextEditor";
+import type { CanvasNode, Project } from "@/mygo";
+import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
+import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
+import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
+
+describe("canvas nodes and focus handoff regressions", () => {
+  test("AudioNode sets inert on paused scrubber and returns focus to play button on pause", async () => {
+    const media = makeMediaPreview({
+      mime_type: "audio/mpeg",
+      name: "雨声.mp3",
+      media_url: "/rain.mp3",
+      duration_ms: 15_000,
+    });
+    const view = await render(
+      <ReactFlowProvider>
+        <AudioNode
+          id="audio-1"
+          data={{
+            media,
+            name: "音频 1",
+            versionCount: 1,
+            selectedVersionID: "v1",
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+
+    const card = view.container.querySelector<HTMLElement>('[data-canvas-main-card="audio-1"]')!;
+    const playBtn = view.byTestID<HTMLButtonElement>("audio-play-audio-1");
+    const audioEl = view.container.querySelector<HTMLAudioElement>("audio")!;
+    const scrubberRow = view.container.querySelector<HTMLElement>(".audio-scrubber-row")!;
+    const slider = view.container.querySelector<HTMLElement>('[role="slider"]')!;
+
+    expect(playBtn.className).toContain("transition-[background,scale]");
+    expect(scrubberRow.hasAttribute("inert")).toBe(true);
+    expect(card.className).not.toContain("is-expanded");
+
+    await act(async () => {
+      Object.defineProperty(audioEl, "paused", { configurable: true, value: false });
+      audioEl.dispatchEvent(new Event("play"));
+    });
+    expect(scrubberRow.hasAttribute("inert")).toBe(false);
+    expect(card.className).toContain("h-[88px]");
+    expect(card.className).not.toContain("is-expanded");
+
+    await act(async () => {
+      slider.focus();
+    });
+    expect(document.activeElement).toBe(slider);
+
+    await act(async () => {
+      Object.defineProperty(audioEl, "paused", { configurable: true, value: true });
+      audioEl.dispatchEvent(new Event("pause"));
+    });
+    expect(scrubberRow.hasAttribute("inert")).toBe(true);
+    expect(document.activeElement).toBe(playBtn);
+  });
+
+  test("VideoNode transitions scale on play button and clears translate on multi-version scrubber", async () => {
+    const media = makeMediaPreview({
+      mime_type: "video/mp4",
+      name: "镜头.mp4",
+      media_url: "/shot.mp4",
+      duration_ms: 8000,
+      width: 640,
+      height: 360,
+    });
+    const view = await render(
+      <ReactFlowProvider>
+        <VideoNode
+          id="video-1"
+          data={{
+            media,
+            name: "视频 1",
+            versionCount: 2,
+            selectedVersionID: "v1",
+          }}
+        />
+      </ReactFlowProvider>,
+    );
+
+    const playBtn = view.byTestID<HTMLButtonElement>("video-play-video-1");
+    expect(playBtn.className).toContain("transition-[background,scale]");
+
+    const videoEl = view.container.querySelector<HTMLVideoElement>("video")!;
+    await act(async () => {
+      Object.defineProperty(videoEl, "paused", { configurable: true, value: false });
+      videoEl.dispatchEvent(new Event("play"));
+    });
+    expect(
+      view.container.querySelector(".video-node-card .inline-version-selector"),
+    ).not.toBeNull();
+    expect(view.container.querySelector(".video-node-card .video-inline-scrubber")).not.toBeNull();
+
+    const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
+    expect(nodesCss).toContain("translate: none;");
+  });
+
+  test("TextEditor, CanvasToolbar, and DraftOverwriteDialog preserve scale/transform overrides", async () => {
+    const toolbarView = await render(
+      <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
+    );
+    expect(toolbarView.byTestID("toolbar-add").className).toContain(
+      "transition-[background,color,scale]",
+    );
+    await toolbarView.unmount();
+
+    const editorView = await render(
+      <TextEditor
+        nodeID="text-1"
+        initialBody="正文"
+        sourceRect={null}
+        onChange={() => {}}
+        onFlush={() => {}}
+        onClose={() => {}}
+      />,
+    );
+    expect(editorView.byTestID("close-text-editor").className).toContain(
+      "transition-[background,border-color,scale]",
+    );
+    await editorView.unmount();
+
+    const dialogView = await render(
+      <DraftOverwriteDialog
+        preview={{
+          sourceLabel: "版本 V2",
+          beforeModel: {
+            providerID: "p1",
+            providerLabel: "A",
+            modelID: "m1",
+            modelLabel: "M1",
+            inputMode: "text-to-image",
+            inputModeLabel: "文生图",
+          },
+          afterModel: {
+            providerID: "p1",
+            providerLabel: "A",
+            modelID: "m1",
+            modelLabel: "M1",
+            inputMode: "text-to-image",
+            inputModeLabel: "文生图",
+          },
+          modelChanged: false,
+          promptBefore: "a",
+          promptAfter: "b",
+          promptChanged: true,
+          changedParameterKeys: [],
+          preservedWireCount: 0,
+          skipped: [],
+          replaced: [],
+          added: [],
+        }}
+        onCancel={() => {}}
+        onConfirm={() => {}}
+      />,
+    );
+    expect(dialogView.byTestID("draft-overwrite-confirm").className).toContain(
+      "hover:not-disabled:transform-none!",
+    );
+  });
+
+  test("onboarding focus handoff stops retrying and never steals focus once user tabs away", async () => {
+    const project = makeProject({ name: "空画布" });
+    let canvasNodes: CanvasNode[] = [];
+    const backend = createWorkspaceBackend({
+      project,
+      handle: async (method, args) => {
+        if (method === "Projects.GetCanvas") {
+          return { project, nodes: structuredClone(canvasNodes) } satisfies {
+            project: Project;
+            nodes: CanvasNode[];
+          };
+        }
+        if (method === "Projects.CreateCanvasNode") {
+          const created = makeCanvasNode({
+            node: { id: "node-1", project_id: project.id, type: String(args[1]), name: "文本 1" },
+          });
+          canvasNodes = [created];
+          return structuredClone(created);
+        }
+        return undefined;
+      },
+    });
+
+    const origFocus = HTMLElement.prototype.focus;
+    HTMLElement.prototype.focus = function (this: HTMLElement, options?: FocusOptions) {
+      // 模拟首帧节点尚未完成 ResizeObserver 测量时被浏览器忽略 focus()
+      if (this.dataset.canvasMainCard === "node-1") return;
+      return origFocus.call(this, options);
+    };
+
+    try {
+      const view = await mountWorkspace({ mygo: backend.mygo, project });
+      await waitFor(() => Boolean(view.queryTestID("empty-canvas-guide")), "empty canvas guide");
+
+      await click(view.byTestID("empty-canvas-add"));
+      await waitFor(() => Boolean(view.queryTestID("add-text")), "create menu");
+      await click(view.byTestID("add-text"));
+      await waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "created node");
+      await waitFor(
+        () => document.activeElement?.classList.contains("ticket-canvas") ?? false,
+        "canvas fallback focus",
+      );
+
+      const toolbarLib = view.byTestID<HTMLButtonElement>("toolbar-library");
+      await act(async () => {
+        toolbarLib.focus();
+      });
+      expect(document.activeElement).toBe(toolbarLib);
+
+      HTMLElement.prototype.focus = origFocus;
+      for (let idx = 0; idx < 12; idx++) {
+        await act(
+          async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+        );
+      }
+      await flushMicrotasks();
+      expect(document.activeElement).toBe(toolbarLib);
+    } finally {
+      HTMLElement.prototype.focus = origFocus;
+    }
+  });
+});

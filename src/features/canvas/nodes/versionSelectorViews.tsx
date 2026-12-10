@@ -1,5 +1,6 @@
 import type {
   AudioHTMLAttributes,
+  CSSProperties,
   KeyboardEvent as ReactKeyboardEvent,
   MouseEvent as ReactMouseEvent,
   ReactElement,
@@ -110,7 +111,7 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] shadow-card-sm outline-none transition-[background,box-shadow,transform] duration-[160ms] ease-optical",
+        "audio-version-track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] shadow-card-sm outline-none transition-[background,box-shadow,translate] duration-[160ms] ease-optical",
         selected
           ? "is-selected bg-well shadow-aperture-resting ring-1 ring-inset ring-border-emphasis"
           : "bg-glass-menu",
@@ -179,7 +180,7 @@ function AudioVersionTrackFrame({
             key={`${height}-${index}`}
             className={cn(
               "w-0.5 flex-none origin-center rounded-micro",
-              selected ? "bg-wave-played" : "bg-ink-on-strong/34",
+              selected ? "bg-wave-played" : "bg-wave-unplayed",
             )}
             style={{ height: `${height}px` }}
           />
@@ -253,6 +254,8 @@ function VersionStackTrigger({
   onPrefetch,
 }: VersionStackTriggerProps): ReactElement {
   const stack = versions.slice(-3);
+  const stackFrameClass =
+    "absolute right-0 bottom-0 block h-[31px] w-[50px] overflow-hidden rounded-xs shadow-card-sm transition-[translate] duration-[180ms] ease-optical group-hover/stack:translate-x-0 group-hover/stack:translate-y-0";
   return (
     <button
       className="group/stack nodrag nowheel relative block h-[31px] w-14 cursor-pointer border-0 bg-transparent p-0"
@@ -276,11 +279,17 @@ function VersionStackTrigger({
           return (
             <span
               key={version.id}
-              className="absolute right-0 bottom-0 block h-[31px] w-[50px] overflow-hidden rounded-xs bg-sunken shadow-card-sm transition-transform duration-[180ms] ease-optical group-hover/stack:!translate-x-0 group-hover/stack:!translate-y-0 [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
-              style={{
-                zIndex: index + 1,
-                transform: `translate(${-depth * 4}px, ${-depth * 3}px)`,
-              }}
+              className={cn(
+                stackFrameClass,
+                "translate-x-(--stack-x) translate-y-(--stack-y) bg-sunken",
+              )}
+              style={
+                {
+                  zIndex: index + 1,
+                  "--stack-x": `${-depth * 4}px`,
+                  "--stack-y": `${-depth * 3}px`,
+                } as CSSProperties
+              }
             >
               <VersionVisual version={version} kind={kind} />
             </span>
@@ -288,14 +297,8 @@ function VersionStackTrigger({
         })
       ) : (
         <>
-          <span
-            className="absolute right-0 bottom-0 block h-[31px] w-[50px] overflow-hidden rounded-xs bg-panel shadow-card-sm transition-transform duration-[180ms] ease-optical group-hover/stack:!translate-x-0 group-hover/stack:!translate-y-0"
-            aria-hidden="true"
-          />
-          <span
-            className="absolute right-0 bottom-0 block h-[31px] w-[50px] overflow-hidden rounded-xs bg-elevated shadow-card-sm transition-transform duration-[180ms] ease-optical group-hover/stack:!translate-x-0 group-hover/stack:!translate-y-0"
-            aria-hidden="true"
-          />
+          <span className={cn(stackFrameClass, "bg-panel")} aria-hidden="true" />
+          <span className={cn(stackFrameClass, "bg-elevated")} aria-hidden="true" />
         </>
       )}
     </button>
@@ -346,7 +349,7 @@ function VersionThumbnail({
       onKeyDown={onOpenMenuKeyDown}
     >
       <button
-        className="version-thumbnail-select nodrag nowheel block size-full cursor-pointer overflow-hidden border-0 bg-transparent p-0 text-ink-primary disabled:cursor-default aria-disabled:cursor-default [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
+        className="version-thumbnail-select nodrag nowheel block size-full cursor-pointer overflow-hidden border-0 bg-transparent p-0 text-ink-primary disabled:cursor-default aria-disabled:cursor-default"
         type="button"
         aria-label={`切换到版本 V${version.version_number}`}
         aria-current={selected ? "true" : undefined}
@@ -721,11 +724,11 @@ export function renderAudioVersionStack({
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <span
-            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated shadow-card-sm transition-[background,transform] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
+            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated shadow-card-sm transition-[background,translate] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
             aria-hidden="true"
           />
           <span
-            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-glass-popover shadow-card-sm transition-[background,transform] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-[5px]"
+            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-glass-popover shadow-card-sm transition-[background,translate] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-[5px]"
             aria-hidden="true"
           >
             <span

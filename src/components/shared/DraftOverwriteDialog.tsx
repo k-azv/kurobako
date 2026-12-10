@@ -115,7 +115,7 @@ export function DraftOverwriteDialog({
           </Button>
           <Button
             variant="primary"
-            className="h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:scale-100"
+            className="h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:transform-none!"
             data-testid="draft-overwrite-confirm"
             onClick={onConfirm}
           >

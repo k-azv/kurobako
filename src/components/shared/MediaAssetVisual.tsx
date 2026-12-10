@@ -95,11 +95,7 @@ export function VersionVisual({
 }): React.JSX.Element {
   const media = version.media;
   if (!media?.media_url) {
-    return (
-      <span className="version-visual-placeholder grid size-full place-items-center bg-elevated text-ink-secondary [&_small]:hidden">
-        <MediaAssetVisual kind={kind} mode="icon" />
-      </span>
-    );
+    return <MediaAssetVisual kind={kind} mode="icon" />;
   }
   if (kind === "audio") {
     return (

@@ -160,7 +160,7 @@ function NodeNameEditor({ nodeID, initialValue, surface }: NodeNameEditorProps):
       ref={inputRef}
       type="text"
       className={cn(
-        "node-name-editor nodrag nowheel max-w-full rounded-xs border border-border-strong bg-panel text-[11px] font-medium leading-[1.35] text-ink-primary outline-none focus:border-ink-primary/40",
+        "node-name-editor nodrag nowheel max-w-full rounded-xs border border-border-strong bg-panel text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40",
         surface === "dock"
           ? "min-h-6 w-[148px] px-1.5 py-0.5"
           : "min-h-[22px] w-[180px] px-1.5 py-px",

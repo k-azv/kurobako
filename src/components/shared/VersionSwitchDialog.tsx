@@ -540,7 +540,7 @@ function VersionSwitchFooter({
       </Button>
       <Button
         variant="primary"
-        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:scale-100 disabled:opacity-[0.55]"
+        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:transform-none! disabled:opacity-[0.55]"
         data-testid={retryControl.testID}
         disabled={disabled}
         aria-busy={busy || previewLoading || (!previewRetryRequired && previewBlocked)}
@@ -636,7 +636,7 @@ export function VersionDeleteDialog({
     >
       <div
         className={cn(
-          "relative grid w-full place-items-center overflow-hidden rounded-sm bg-sunken ring-1 ring-inset ring-rim-resting [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover",
+          "relative grid w-full place-items-center overflow-hidden rounded-sm bg-sunken ring-1 ring-inset ring-rim-resting",
           kind === "audio" ? "h-[72px]" : "h-[118px]",
         )}
         data-testid="version-delete-preview"

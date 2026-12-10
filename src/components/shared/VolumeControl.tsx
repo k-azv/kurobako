@@ -126,7 +126,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
               className={cn("volume-track", `volume-track--${variant}`)}
               data-media-focus-within={isHorizontal ? undefined : "outer"}
             >
-              <SliderIndicator className={cn("volume-fill", `volume-fill--${variant}`)} />
+              <SliderIndicator />
               <SliderThumb
                 aria-label="播放音量"
                 aria-valuetext={`${effective}%`}

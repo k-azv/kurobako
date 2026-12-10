@@ -39,8 +39,10 @@
   --border-subtle: rgba(255, 255, 255, 0.08);
   --border-strong: rgba(255, 255, 255, 0.14);
   --border-emphasis: rgba(255, 255, 255, 0.24);
+  --border-handle: rgba(244, 246, 250, 0.48);
   --rim-resting: rgba(255, 255, 255, 0.08);
   --rim-focused: rgba(255, 255, 255, 0.18);
+  --rim-snap: rgba(244, 246, 250, 0.36);
   --canvas-dot: rgba(255, 255, 255, 0.06);
   --canvas-edge: rgba(244, 246, 250, 0.24);
   --canvas-edge-selected: rgba(244, 246, 250, 0.72);

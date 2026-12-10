@@ -433,9 +433,15 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       return false;
     };
 
+    const canRetryHandoff = (): boolean => {
+      if (attempts === 0) return true;
+      const active = document.activeElement;
+      return active === null || active === document.body || active === canvas.current;
+    };
+
     const handoff = (): void => {
       if (cancelled) return;
-      if (focusTarget() || attempts >= 10) {
+      if (!canRetryHandoff() || focusTarget() || attempts >= 10) {
         setOnboardingFocusNodeID(null);
         return;
       }

@@ -61,6 +61,7 @@ async function renderNameControl(surface: "floating" | "dock", initialName = "å›
     }
     const input = view.byTestID<HTMLInputElement>(`node-name-input-${surface}-node-a`);
     await waitFor(() => document.activeElement === input, "name input focus");
+    expect(input.className).not.toContain("outline-none");
     return input;
   };
   return { ...view, saves, closes, openEditor };

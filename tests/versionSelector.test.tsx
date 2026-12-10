@@ -3,10 +3,7 @@ import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createStore } from "zustand/vanilla";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
-import {
-  createDraftPreviewChangedError,
-  type DraftPreviewPlan,
-} from "@/lib/draftOverwrite";
+import { createDraftPreviewChangedError, type DraftPreviewPlan } from "@/lib/draftOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
@@ -419,5 +416,34 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(activeSpy).toHaveBeenCalledTimes(2);
     open(viewRetry, "version-load-error-node", false);
     expect(thumb(viewRetry, "v2")).not.toBeNull();
+  });
+
+  test("uses translate custom properties for collapsed stack and semantic unplayed waveform token", async () => {
+    const versions = [ver("v1", 1), ver("v2", 2)];
+    activeSpy?.mockRestore();
+    activeSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const imageView = await render(<Harness initialVersions={versions} kind="image" />);
+    const trigger = imageView.byTestID("version-trigger-node");
+    await act(async () => {
+      trigger.focus();
+    });
+    await flushMicrotasks(2);
+    const frames = trigger.querySelectorAll<HTMLElement>(":scope > span");
+    expect(frames).toHaveLength(2);
+    expect(frames[0]!.style.getPropertyValue("--stack-x")).toBe("-4px");
+    expect(frames[0]!.style.getPropertyValue("--stack-y")).toBe("-3px");
+    expect(frames[0]!.className).toContain("translate-x-(--stack-x)");
+    expect(frames[0]!.className).toContain("group-hover/stack:translate-x-0");
+    expect(frames[0]!.className).toContain("transition-[translate]");
+    expect(frames[0]!.style.transform).toBe("");
+    await imageView.unmount();
+
+    const audioView = await mount(versions, { kind: "audio", placement: "audio" });
+    const unselectedBars = audioView.container.querySelectorAll<HTMLElement>(
+      '[data-version-id="v2"] .audio-version-wave > span',
+    );
+    expect(unselectedBars.length).toBeGreaterThan(0);
+    expect(unselectedBars[0]!.className).toContain("bg-wave-unplayed");
+    expect(unselectedBars[0]!.className).not.toContain("bg-ink-on-strong");
   });
 });

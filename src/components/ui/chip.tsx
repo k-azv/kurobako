@@ -46,7 +46,7 @@ export function Chip({
     SIZE_CLASSES[size],
     tabular && "font-mono tabular-nums",
     interactive &&
-      "cursor-pointer transition-colors hover:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45",
+      "cursor-pointer transition-colors hover:not-disabled:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45",
     className,
   );
 

@@ -1,9 +1,13 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render } from "./helpers/dom";
+import { VolumeControl } from "../src/components/shared/VolumeControl";
 import { Chip } from "../src/components/ui/chip";
 import { Divider } from "../src/components/ui/divider";
 import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
 import { MediaFrame } from "../src/components/ui/media-frame";
+import { Popover, PopoverTrigger } from "../src/components/ui/popover";
 import {
   Slider,
   SliderControl,
@@ -66,6 +70,14 @@ describe("UI primitives", () => {
           trailing={<button type="button">清除</button>}
         />
         <InputWell aria-label="纯输入框" radius="xs" />
+        <InputWell aria-label="数值前置槽" leading={0} />
+        <InputWell aria-label="数值后置槽" trailing={0} />
+        <InputWell
+          aria-label="忽略布尔空槽"
+          leading={false}
+          trailing={null}
+          data-testid="ignored-adornments"
+        />
         <TextAreaWell aria-label="提示词输入" radius="lg" />
       </div>,
     );
@@ -77,6 +89,19 @@ describe("UI primitives", () => {
     const plainInput = view.byRole<HTMLInputElement>("textbox", "纯输入框");
     expect(plainInput.className).toContain("bg-input");
     expect(plainInput.className).toContain("rounded-xs");
+
+    const zeroLeading = view.byRole<HTMLInputElement>("textbox", "数值前置槽");
+    const zeroLeadingWell = zeroLeading.closest(".ui-input-well");
+    expect(zeroLeadingWell).not.toBeNull();
+    expect(zeroLeadingWell?.textContent).toBe("0");
+
+    const zeroTrailing = view.byRole<HTMLInputElement>("textbox", "数值后置槽");
+    const zeroTrailingWell = zeroTrailing.closest(".ui-input-well");
+    expect(zeroTrailingWell).not.toBeNull();
+    expect(zeroTrailingWell?.textContent).toBe("0");
+
+    const ignoredInput = view.byTestID<HTMLInputElement>("ignored-adornments");
+    expect(ignoredInput.closest(".ui-input-well")).toBeNull();
 
     const textarea = view.byRole<HTMLTextAreaElement>("textbox", "提示词输入");
     expect(textarea.tagName).toBe("TEXTAREA");
@@ -92,6 +117,9 @@ describe("UI primitives", () => {
         <Chip variant="parameter" interactive>
           1080p
         </Chip>
+        <Chip variant="parameter" interactive disabled>
+          已禁用操作
+        </Chip>
       </div>,
     );
 
@@ -105,9 +133,15 @@ describe("UI primitives", () => {
     expect(button.tagName).toBe("BUTTON");
     expect(button.type).toBe("button");
     expect(button.className).toContain("bg-well");
+    expect(button.className).toContain("hover:not-disabled:bg-interactive-hover");
+    expect(button.className).not.toContain(" hover:bg-interactive-hover");
+
+    const disabledButton = view.byRole<HTMLButtonElement>("button", "已禁用操作");
+    expect(disabledButton.disabled).toBe(true);
+    expect(disabledButton.className).toContain("hover:not-disabled:bg-interactive-hover");
   });
 
-  test("MediaFrame attaches data-media-focus attribute and rim classes", async () => {
+  test("MediaFrame renders phrasing span variant and pointer-events-none rim overlay", async () => {
     const view = await render(
       <div>
         <MediaFrame data-testid="media-outer" mediaFocus="outer" radius="sm" tabIndex={0}>
@@ -116,18 +150,36 @@ describe("UI primitives", () => {
         <MediaFrame data-testid="media-plain" mediaFocus="none" rim={false} radius="md">
           <span>空帧</span>
         </MediaFrame>
+        <button type="button" data-testid="media-button">
+          <MediaFrame as="span" data-testid="media-span" radius="md">
+            <img alt="按钮缩略图" src="data:image/gif;base64,R0lGODlhAQABAAAAACw=" />
+          </MediaFrame>
+        </button>
       </div>,
     );
 
     const outer = view.byTestID("media-outer");
+    expect(outer.tagName).toBe("DIV");
     expect(outer.getAttribute("data-media-focus")).toBe("outer");
     expect(outer.className).toContain("rounded-sm");
-    expect(outer.className).toContain("ring-rim-resting");
+    expect(outer.className).not.toContain("ring-rim-resting");
+    const outerRim = outer.querySelector(".ui-media-frame-rim");
+    expect(outerRim).not.toBeNull();
+    expect(outerRim?.tagName).toBe("SPAN");
+    expect(outerRim?.getAttribute("aria-hidden")).toBe("true");
+    expect(outerRim?.className).toContain("pointer-events-none");
+    expect(outerRim?.className).toContain("ring-rim-resting");
 
     const plain = view.byTestID("media-plain");
     expect(plain.getAttribute("data-media-focus")).toBeNull();
     expect(plain.className).toContain("rounded-md");
-    expect(plain.className).not.toContain("ring-rim-resting");
+    expect(plain.querySelector(".ui-media-frame-rim")).toBeNull();
+
+    const spanFrame = view.byTestID("media-span");
+    expect(spanFrame.tagName).toBe("SPAN");
+    expect(spanFrame.className).toContain("block");
+    expect(spanFrame.querySelector("div")).toBeNull();
+    expect(spanFrame.querySelector(".ui-media-frame-rim")?.tagName).toBe("SPAN");
   });
 
   test("Divider exposes separator role and orientation", async () => {
@@ -169,5 +221,34 @@ describe("UI primitives", () => {
     );
     expect(thumb).not.toBeNull();
     expect(thumb?.getAttribute("aria-valuenow")).toBe("40");
+  });
+
+  test("VolumeControl relies on ui-slider-indicator without redundant volume-fill classes", async () => {
+    const view = await render(<VolumeControl variant="horizontal" testID="vol" />);
+    const track = view.byTestID("vol").querySelector(".ui-slider-track");
+    const indicator = track?.querySelector(".ui-slider-indicator");
+    expect(indicator).not.toBeNull();
+    expect(indicator?.className).not.toContain("volume-fill");
+  });
+
+  test("PopoverTrigger and ComboboxSearch keep open-state cascade and keyboard focus rings in ui-primitives.css", async () => {
+    const view = await render(
+      <Popover open>
+        <PopoverTrigger className="bg-glass-hud text-ink-secondary" data-testid="pop-trigger">
+          任务
+        </PopoverTrigger>
+      </Popover>,
+    );
+    expect(view.byTestID("pop-trigger").hasAttribute("data-popup-open")).toBe(true);
+
+    const css = readFileSync(join(import.meta.dir, "../src/styles/ui-primitives.css"), "utf8");
+    expect(css).toContain(
+      ':where(:root[data-focus-modality="keyboard"]) .ui-combobox-search:has(.ui-combobox-input:focus)',
+    );
+    expect(css).toContain(
+      '.ui-popover-trigger[data-popup-open]:not(.bg-accent, [data-param-state="warning"])',
+    );
+    expect(css).not.toContain(".volume-fill {");
+    expect(css).not.toContain(".volume-track {");
   });
 });

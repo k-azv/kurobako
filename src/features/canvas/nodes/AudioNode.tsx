@@ -1,8 +1,10 @@
+import { useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
 import type { MediaPreview, TaskSummary } from "@/api/client";
 import { MediaScrubber, formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
+import { focusConnectedElement } from "@/lib/focus";
 import { cn } from "@/lib/utils";
 import { VersionSelector } from "./VersionSelector";
 
@@ -70,13 +72,32 @@ function AudioPlayer({
     media,
     failureMessage: "音频播放失败",
   });
+  const playButtonRef = useRef<HTMLButtonElement>(null);
+  const scrubberRowRef = useRef<HTMLDivElement>(null);
+  const scrubberFocusedRef = useRef(false);
+  const prevPausedRef = useRef(playback.paused);
+
+  useLayoutEffect(() => {
+    const wasPaused = prevPausedRef.current;
+    prevPausedRef.current = playback.paused;
+    if (!playback.paused || wasPaused) return;
+    const row = scrubberRowRef.current;
+    const active = document.activeElement;
+    const stillInside = Boolean(row && active instanceof Node && row.contains(active));
+    const droppedByInert =
+      scrubberFocusedRef.current && (active === null || active === document.body);
+    if (stillInside || droppedByInert) {
+      scrubberFocusedRef.current = false;
+      focusConnectedElement(playButtonRef.current);
+    }
+  }, [playback.paused]);
 
   return (
     <NodeFrame
       nodeID={id}
       name={data.name}
       variant="audio"
-      mainCardClassName={playback.paused ? "" : "is-expanded h-[88px]"}
+      mainCardClassName={playback.paused ? "" : "h-[88px]"}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
       afterCard={
@@ -100,7 +121,8 @@ function AudioPlayer({
         />
         <div className="flex w-full min-w-0 flex-none items-center gap-2.5">
           <button
-            className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,transform] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-interactive-strong"
+            ref={playButtonRef}
+            className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,scale] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-interactive-strong"
             type="button"
             data-media-focus="outer"
             aria-label={playback.paused ? "播放音频" : "暂停音频"}
@@ -144,10 +166,26 @@ function AudioPlayer({
           </div>
         </div>
         <div
+          ref={scrubberRowRef}
+          inert={playback.paused}
           className={cn(
             "audio-scrubber-row flex flex-none items-center overflow-hidden transition-[max-height,opacity,margin-top] duration-[260ms,220ms,260ms] ease-optical",
             playback.paused ? "max-h-0 opacity-0" : "mt-2 max-h-[22px] opacity-100",
           )}
+          onFocus={() => {
+            scrubberFocusedRef.current = true;
+          }}
+          onBlur={(event) => {
+            if (
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            ) {
+              return;
+            }
+            if (event.relatedTarget !== null) {
+              scrubberFocusedRef.current = false;
+            }
+          }}
         >
           <MediaScrubber
             testID={`audio-scrubber-${id}`}

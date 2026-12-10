@@ -39,6 +39,10 @@ const TEXTAREA_RADIUS_CLASSES: Record<TextAreaWellRadius, string> = {
   lg: "rounded-lg",
 };
 
+function hasAdornment(node: ReactNode): boolean {
+  return node !== null && node !== undefined && typeof node !== "boolean" && node !== "";
+}
+
 export function InputWell({
   radius = "sm",
   size = "md",
@@ -49,7 +53,7 @@ export function InputWell({
   inputClassName,
   ...props
 }: InputWellProps): JSX.Element {
-  if (leading || trailing) {
+  if (hasAdornment(leading) || hasAdornment(trailing)) {
     return (
       <div
         className={cn(

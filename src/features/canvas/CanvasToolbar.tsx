@@ -106,7 +106,7 @@ export function CanvasToolbar({
       onClick={(event) => event.stopPropagation()}
     >
       <CanvasNodeCreateMenu
-        triggerClassName="grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background,color,transform] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-accent-hover"
+        triggerClassName="grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background,color,scale] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-accent-hover"
         triggerContent={<Plus size={17} strokeWidth={2.2} />}
         triggerTestID="toolbar-add"
         onAdd={onAdd}

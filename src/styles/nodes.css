@@ -9,7 +9,7 @@
   z-index: 18;
   inset: 0;
   border-radius: inherit;
-  box-shadow: var(--elevation-rim-strong);
+  box-shadow: inset 0 0 0 1px var(--rim-snap);
   pointer-events: none;
   content: "";
 }
@@ -18,7 +18,7 @@
   z-index: 20 !important;
   width: 9px !important;
   height: 9px !important;
-  border: 1.5px solid var(--border-emphasis) !important;
+  border: 1.5px solid var(--border-handle) !important;
   border-radius: var(--corner-pill) !important;
   background: var(--surface-well) !important;
   opacity: 0.72;
@@ -166,8 +166,9 @@
   }
 }
 
+/* LightningCSS 会将与 transform: none 并存的 translate: none 优化掉，此处仅清除 Tailwind -translate-x-1/2 设置的 translate 属性 */
 .video-node-card:has(.inline-version-selector) .video-inline-scrubber {
   right: 74px;
   left: auto;
-  transform: none;
+  translate: none;
 }

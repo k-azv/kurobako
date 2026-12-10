@@ -87,7 +87,7 @@ function VideoPlayer({
           {...playback.handlers}
         />
         <button
-          className="video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-[38px] -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background,transform] duration-[180ms] ease-optical hover:scale-[1.06] hover:bg-glass-panel"
+          className="video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-[38px] -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background,scale] duration-[180ms] ease-optical hover:scale-[1.06] hover:bg-glass-panel"
           type="button"
           data-media-focus="outer"
           aria-label={playback.paused ? "播放视频" : "暂停视频"}

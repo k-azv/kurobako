@@ -621,7 +621,7 @@ function renderTextEditorSurface({
           <Button
             variant="secondary"
             size="sm"
-            className="h-7 flex-none border border-border-strong bg-interactive-rest px-3.5 text-[11px] font-bold text-ink-primary shadow-none ring-0 hover:scale-[1.03] hover:border-rim-focused hover:bg-interactive-active"
+            className="h-7 flex-none border border-border-strong bg-interactive-rest px-3.5 text-[11px] font-bold text-ink-primary shadow-none ring-0 transition-[background,border-color,scale] duration-[160ms] ease-optical hover:scale-[1.03] hover:border-rim-focused hover:bg-interactive-active"
             aria-label="完成正文编辑"
             data-testid="close-text-editor"
             onClick={closeEditor}
