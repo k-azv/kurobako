@@ -1,6 +1,8 @@
 import { StrictMode, act, useState } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
-import { createStore } from "zustand/vanilla";
+import { createStore, type StoreApi } from "zustand/vanilla";
 import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import {
@@ -143,6 +145,7 @@ interface Props {
   initialVersions: NodeVersion[];
   kind?: "image" | "video" | "audio";
   placement?: "inline" | "audio";
+  expandedStore?: StoreApi<ExpandedVersionStoreState>;
   onApply?: (id: string) => Promise<ApplyRes>;
   onDelete?: (id: string) => Promise<{ remaining: NodeVersion[]; collapsed: boolean }>;
   onSwitch?: (id: string, applyConfig: boolean, plan?: DraftPreviewPlan) => Promise<SwitchRes>;
@@ -156,6 +159,7 @@ function Harness({
   initialVersions,
   kind = "image",
   placement = "inline",
+  expandedStore: providedStore,
   onApply = okApply,
   onDelete,
   onSwitch,
@@ -163,8 +167,10 @@ function Harness({
   onRetryApply,
 }: Props) {
   const [versions, setVersions] = useState(initialVersions);
-  const [expandedStore] = useState(() =>
-    createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
+  const [expandedStore] = useState(
+    () =>
+      providedStore ??
+      createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
   );
   const [arbitrator] = useState(() => createCanvasPlaybackCoordinator());
   const del = onDelete ?? (async () => ({ remaining: versions.slice(0, 1), collapsed: true }));
@@ -929,5 +935,161 @@ describe("version selector deletion, feedback, and switch preview", () => {
 
     await view.rerender(dockFor(228));
     expect(dock().dataset.drawerTransition).toBe("true");
+  });
+
+  test("renders audio drawer full-width at rest, synchronizes 38px dual-slot expansion across drawer, and aligns selected spacer with uniform meta width", async () => {
+    const clock = installApplyClock();
+    const pendingApply = Promise.withResolvers<ApplyRes>();
+    const timedAudio = (duration_ms: number, media_url: string) =>
+      makeMediaPreview({ duration_ms, name: "音频", mime_type: "audio/mpeg", media_url, width: 0, height: 0 });
+    const versions = [
+      makeVersion({ id: "v1", version_number: 1, media: timedAudio(8_000, "/v1.mp3") }),
+      makeVersion({ id: "v2", version_number: 12, media: timedAudio(754_500, "/v2.mp3") }),
+      makeVersion({ id: "v3", version_number: 100, media: timedAudio(1_700, "/v3.mp3") }),
+    ];
+
+    const view = await mount(versions, {
+      kind: "audio",
+      placement: "audio",
+      onApply: async () => pendingApply.promise,
+    });
+    const drawer = () => view.byTestID("audio-version-drawer-node");
+    expect(drawer().dataset.actionsExpanded).toBe("false");
+    expect(
+      Array.from(view.container.querySelectorAll<HTMLElement>(".audio-version-track")).map(
+        (track) => track.dataset.versionId,
+      ),
+    ).toEqual(["v3", "v2", "v1"]);
+
+    for (const version of versions) {
+      const track = view.container.querySelector<HTMLElement>(`[data-version-id="${version.id}"]`)!;
+      const meta = track.querySelector<HTMLElement>(".audio-version-meta")!;
+      expect(meta.className).toContain("min-w-12");
+      expect(meta.className).toContain("flex-none");
+      const applyBtn = view.byTestID<HTMLButtonElement>(`version-apply-${version.id}`);
+      expect(track.querySelector(".audio-version-actions")?.contains(applyBtn)).toBe(true);
+      expect(applyBtn.className).toContain("w-[18px]");
+      expect(applyBtn.className).toContain("h-5");
+    }
+
+    expect(view.queryTestID("version-delete-v1")).toBeNull();
+    const spacer = view.byTestID("version-delete-spacer-v1");
+    expect([spacer.tagName, spacer.getAttribute("aria-hidden"), spacer.tabIndex]).toEqual(["SPAN", "true", -1]);
+    expect(spacer.className).toContain("w-[18px]");
+    expect(spacer.className).toContain("h-5");
+    expect(spacer.className).toContain("pointer-events-none");
+    expect(view.byTestID<HTMLButtonElement>("version-delete-v2").className).toContain("w-[18px]");
+
+    await act(async () => void view.byTestID("version-apply-v2").click());
+    await flushMicrotasks(1);
+    expect(drawer().dataset.actionsExpanded).toBe("true");
+    pendingApply.resolve({ status: "applied", message: "已应用 V12 配置" });
+    await flushMicrotasks(1);
+    expect(drawer().dataset.actionsExpanded).toBe("true");
+    await clock.advance(1500);
+    expect(drawer().dataset.actionsExpanded).toBe("false");
+  });
+
+  test("preserves audio drawer Tab order, expands slots via focus-within/tokens CSS, and restores focus to trigger on collapse", async () => {
+    const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
+    const tokensCss = readFileSync(join(import.meta.dir, "../src/styles/tokens.css"), "utf8");
+    const styleEl = document.createElement("style");
+    styleEl.textContent = `${tokensCss.replace(/@theme\s+inline\s*\{[\s\S]*?\n\}/, "")}\n${nodesCss}`;
+    document.head.appendChild(styleEl);
+    registerCleanup(() => {
+      styleEl.remove();
+    });
+    for (const token of [
+      "var(--motion-normal)",
+      "var(--motion-fast)",
+      "var(--motion-ease-optical)",
+      ".audio-version-drawer:hover .audio-version-actions",
+      ".audio-version-drawer:focus-within .audio-version-actions",
+      '.audio-version-drawer[data-actions-expanded="true"] .audio-version-actions',
+      ':where(:root[data-focus-modality="keyboard"]) .audio-version-actions:focus-within',
+      "@media (hover: none)",
+      "@media (prefers-reduced-motion: reduce)",
+    ]) {
+      expect(nodesCss).toContain(token);
+    }
+
+    const expandedStore = createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null }));
+    const pendingApply = Promise.withResolvers<ApplyRes>();
+    const view = await mount([ver("v1", 1), ver("v2", 2)], {
+      kind: "audio",
+      placement: "audio",
+      expandedStore,
+      onApply: async () => pendingApply.promise,
+    });
+    const drawer = () => view.byTestID("audio-version-drawer-node");
+    const actionsList = () => Array.from(drawer().querySelectorAll<HTMLElement>(".audio-version-actions"));
+    for (const actions of actionsList()) {
+      const style = getComputedStyle(actions);
+      expect([style.display, style.width, style.marginLeft, style.opacity, style.pointerEvents]).toEqual([
+        "grid",
+        "0px",
+        "-5px",
+        "0",
+        "none",
+      ]);
+      expect(style.visibility).not.toBe("hidden");
+    }
+    expect(
+      Array.from(drawer().querySelectorAll<HTMLElement>('[tabindex="0"], button')).map(
+        (el) => el.dataset.testid ?? el.dataset.versionId,
+      ),
+    ).toEqual([
+      "v2",
+      "version-audio-play-v2",
+      "version-apply-v2",
+      "version-delete-v2",
+      "v1",
+      "version-audio-play-v1",
+      "version-apply-v1",
+      "version-collapse-node",
+    ]);
+
+    document.documentElement.dataset.focusModality = "keyboard";
+    await act(async () => void view.byTestID("version-apply-v2").focus());
+    expect(document.activeElement).toBe(view.byTestID("version-apply-v2"));
+    await act(async () => void view.byTestID("version-apply-v2").click());
+    await flushMicrotasks(1);
+    expect(drawer().dataset.actionsExpanded).toBe("true");
+    for (const actions of actionsList()) {
+      const style = getComputedStyle(actions);
+      expect([style.width, style.marginLeft, style.opacity, style.pointerEvents]).toEqual([
+        "38px",
+        "0px",
+        "1",
+        "auto",
+      ]);
+    }
+    pendingApply.resolve({ status: "cancelled", message: "已取消应用配置" });
+    await flushMicrotasks(1);
+    expect(drawer().dataset.actionsExpanded).toBe("false");
+    expect(document.activeElement).toBe(view.byTestID("version-apply-v2"));
+
+    await act(async () => void expandedStore.setState({ expandedNodeID: null }));
+    await flushMicrotasks(1);
+    expect(document.activeElement).toBe(view.byTestID("version-trigger-node"));
+
+    await tap(view, "version-trigger-node");
+    const collapseBtn = view.byTestID("version-collapse-node");
+    await act(async () => {
+      collapseBtn.focus();
+      collapseBtn.click();
+    });
+    await flushMicrotasks(1);
+    expect(document.activeElement).toBe(view.byTestID("version-trigger-node"));
+
+    await tap(view, "version-trigger-node");
+    const externalFocus = view.container.querySelector<HTMLElement>('[data-canvas-main-card="node"]')!;
+    await act(async () => {
+      view.byTestID("version-apply-v2").focus();
+      externalFocus.focus();
+      expandedStore.setState({ expandedNodeID: null });
+    });
+    await flushMicrotasks(1);
+    expect(document.activeElement).toBe(externalFocus);
   });
 });

@@ -158,6 +158,53 @@
   scrollbar-color: var(--interactive-strong) transparent;
 }
 
+.audio-version-actions {
+  display: grid;
+  grid-template-columns: 18px 18px;
+  align-items: center;
+  gap: 2px;
+  width: 0;
+  /* 抵消 .audio-version-track 的 5px flex gap，确保静息态信息列贴齐行右内边距 */
+  margin-left: -5px;
+  opacity: 0;
+  overflow: hidden;
+  flex: none;
+  pointer-events: none;
+  transition:
+    width var(--motion-normal) var(--motion-ease-optical),
+    margin-left var(--motion-normal) var(--motion-ease-optical),
+    opacity var(--motion-fast) var(--motion-ease-optical);
+}
+
+.audio-version-drawer:hover .audio-version-actions,
+.audio-version-drawer:focus-within .audio-version-actions,
+.audio-version-drawer[data-actions-expanded="true"] .audio-version-actions {
+  width: 38px;
+  margin-left: 0;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+@media (hover: none) {
+  .audio-version-actions {
+    width: 38px;
+    margin-left: 0;
+    opacity: 1;
+    pointer-events: auto;
+  }
+}
+
+/* 键盘聚焦操作键时放开裁剪，避免外侧双层媒体焦点环被 width 盒子切边 */
+:where(:root[data-focus-modality="keyboard"]) .audio-version-actions:focus-within {
+  overflow: visible;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .audio-version-actions {
+    transition: none;
+  }
+}
+
 .ui-dialog-backdrop.version-dialog-backdrop {
   background: transparent;
   backdrop-filter: none;

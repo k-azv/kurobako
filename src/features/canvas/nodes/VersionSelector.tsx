@@ -4,7 +4,15 @@ import type {
   ReactElement,
   RefObject,
 } from "react";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useStore } from "zustand";
 import { api, type NodeVersion } from "@/api/client";
 import { VersionDeleteDialog, VersionSwitchDialog } from "@/components/shared/VersionSwitchDialog";
@@ -29,6 +37,7 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { focusConnectedElement } from "@/lib/focus";
 import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
@@ -191,6 +200,9 @@ export function VersionSelector({
   const applyEpochRef = useRef(0);
   const appliedTimerRef = useRef<number | null>(null);
   const pendingApplyFocusRef = useRef<{ element: HTMLElement; versionID: string } | null>(null);
+  const prevExpandedRef = useRef(expanded);
+  const focusInsideRef = useRef(false);
+  const restoreTriggerFocusRef = useRef(false);
   const onVersionListChangeRef = useRef(ctx.onVersionListChange);
 
   useEffect(() => {
@@ -246,6 +258,44 @@ export function VersionSelector({
       resetApplyMicrostate();
     }
   }, [expanded, resetApplyMicrostate, versionCount]);
+  const selectorVisible = versionCount >= 2;
+  useEffect(() => {
+    const element = root.current;
+    if (!selectorVisible || !element) {
+      focusInsideRef.current = false;
+      return;
+    }
+    const handleFocusIn = () => {
+      focusInsideRef.current = true;
+    };
+    const handleFocusOut = (event: FocusEvent) => {
+      // 抽屉卸载移除当前焦点节点时保持标记，交由收拢 effect 决定是否回焦触发入口
+      if (event.target instanceof Node && !event.target.isConnected) return;
+      if (!(event.relatedTarget instanceof Node) || !element.contains(event.relatedTarget)) {
+        focusInsideRef.current = false;
+      }
+    };
+    element.addEventListener("focusin", handleFocusIn);
+    element.addEventListener("focusout", handleFocusOut);
+    return () => {
+      element.removeEventListener("focusin", handleFocusIn);
+      element.removeEventListener("focusout", handleFocusOut);
+    };
+  }, [selectorVisible]);
+  useLayoutEffect(() => {
+    const wasExpanded = prevExpandedRef.current;
+    prevExpandedRef.current = expanded;
+    if (!wasExpanded || expanded) return;
+    const shouldRestore = restoreTriggerFocusRef.current || focusInsideRef.current;
+    restoreTriggerFocusRef.current = false;
+    focusInsideRef.current = false;
+    if (!shouldRestore || versionCount < 2) return;
+    const active = document.activeElement;
+    if (active && active !== document.body && active !== document.documentElement) return;
+    focusConnectedElement(
+      root.current?.querySelector<HTMLElement>(`[data-testid="version-trigger-${nodeID}"]`) ?? null,
+    );
+  }, [expanded, nodeID, versionCount]);
   useEffect(() => {
     if (!expanded || applyingVersionID !== null || taskLocked) return;
     const pending = pendingApplyFocusRef.current;
@@ -389,6 +439,9 @@ export function VersionSelector({
   };
   const toggle = () => {
     cancelPendingPointerSwitch();
+    if (expanded && root.current?.contains(document.activeElement)) {
+      restoreTriggerFocusRef.current = true;
+    }
     ctx.setExpandedNodeID(expanded ? null : nodeID);
   };
   const requestSwitch = (version: NodeVersion) => {

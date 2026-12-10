@@ -34,7 +34,7 @@ const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 type VersionApplyButtonState = "idle" | "applying" | "applied";
 
 const AUDIO_APPLY_TONE_CLASS: Record<VersionApplyButtonState, string> = {
-  idle: "text-ink-secondary opacity-[0.72] disabled:text-ink-muted",
+  idle: "text-ink-secondary opacity-[0.72] group-hover/track:not-disabled:opacity-[0.95] disabled:text-ink-muted",
   applying: "text-ink-primary opacity-100",
   applied:
     "bg-status-done-soft text-status-done opacity-100 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-status-done",
@@ -253,7 +253,7 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] shadow-card-sm outline-none transition-[background,box-shadow,translate] duration-[160ms] ease-optical",
+        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] shadow-card-sm outline-none transition-[background,box-shadow,translate] duration-[160ms] ease-optical",
         selected
           ? "is-selected bg-well shadow-aperture-resting ring-1 ring-inset ring-border-emphasis"
           : "bg-glass-menu",
@@ -326,7 +326,7 @@ function AudioVersionTrackFrame({
           />
         ))}
       </span>
-      <span className="grid min-w-8 flex-none justify-items-end gap-px">
+      <span className="audio-version-meta grid min-w-12 flex-none justify-items-end gap-px">
         <b className="font-mono text-[11px] font-semibold leading-[1.3] tabular-nums whitespace-nowrap text-ink-primary">
           V{version.version_number}
         </b>
@@ -334,10 +334,10 @@ function AudioVersionTrackFrame({
           {formatPlaybackTime(mediaDuration)}
         </small>
       </span>
-      <span className="flex flex-none items-center gap-px">
+      <span className="audio-version-actions">
         <button
           className={cn(
-            "audio-version-action nodrag nowheel grid h-5 w-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed",
+            "audio-version-action nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed",
             AUDIO_APPLY_TONE_CLASS[applyState],
           )}
           type="button"
@@ -357,9 +357,15 @@ function AudioVersionTrackFrame({
         >
           {renderApplyButtonIcon(applyState, 10)}
         </button>
-        {selected ? null : (
+        {selected ? (
+          <span
+            className="audio-version-action-spacer pointer-events-none block h-5 w-[18px]"
+            data-testid={`version-delete-spacer-${version.id}`}
+            aria-hidden="true"
+          />
+        ) : (
           <button
-            className="audio-version-action is-delete nodrag nowheel grid h-5 w-4 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-secondary opacity-[0.72] hover:not-disabled:bg-interactive-active hover:not-disabled:text-status-failed hover:not-disabled:opacity-100 disabled:cursor-not-allowed disabled:text-ink-muted"
+            className="audio-version-action is-delete nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-secondary opacity-[0.72] transition-[background-color,color,opacity] duration-[160ms] ease-optical group-hover/track:not-disabled:opacity-[0.95] hover:not-disabled:bg-interactive-active hover:not-disabled:text-status-failed hover:not-disabled:opacity-100 disabled:cursor-not-allowed disabled:text-ink-muted"
             type="button"
             data-media-focus="outer"
             data-testid={`version-delete-${version.id}`}
@@ -821,12 +827,15 @@ function AudioVersionDrawer({
     setAutoPlayVersionID((current) => (current === versionID ? null : current));
   }, []);
 
+  const actionsExpanded = Boolean(applyingVersionID || appliedVersionID);
+
   return (
     <div
       ref={drawer}
       className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
       data-testid={`audio-version-drawer-${nodeID}`}
       data-node-id={nodeID}
+      data-actions-expanded={actionsExpanded ? "true" : "false"}
       aria-label="版本历史"
     >
       <div className="audio-version-list flex max-h-[180px] flex-col gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
