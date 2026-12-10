@@ -147,6 +147,21 @@ func TestValidateDraftPromptRefs(t *testing.T) {
 		}
 		requireInvalid(t, res)
 	})
+	t.Run("over total media limit", func(t *testing.T) {
+		inputs := make([]generation.Input, 0, 13)
+		for index := 0; index < 9; index++ {
+			inputs = append(inputs, generation.Input{Kind: "image", Role: "reference", SlotID: "slot-a"})
+		}
+		for index := 0; index < 3; index++ {
+			inputs = append(inputs, generation.Input{Kind: "video", Role: "reference", SlotID: "slot-v"})
+		}
+		inputs = append(inputs, generation.Input{Kind: "audio", Role: "reference", SlotID: "slot-x"})
+		res, err := service.ValidateDraft(ctx, req("omni-reference", []generation.PromptToken{ref("slot-a")}, inputs))
+		if err != nil {
+			t.Fatal(err)
+		}
+		requireInvalid(t, res)
+	})
 	t.Run("over role max", func(t *testing.T) {
 		inputs := []generation.Input{
 			{Kind: "image", Role: "first_frame", SlotID: "slot-1"},

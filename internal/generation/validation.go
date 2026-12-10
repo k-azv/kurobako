@@ -232,6 +232,7 @@ func acceptedPromptRefSlots(inputs []Input, mode InputMode) map[string]bool {
 	eligible := make([]bool, len(inputs))
 	roleCounts := map[string]int{}
 	kindCounts := map[string]int{}
+	mediaCount := 0
 	for index, input := range inputs {
 		if input.Empty {
 			continue
@@ -243,6 +244,9 @@ func acceptedPromptRefSlots(inputs []Input, mode InputMode) map[string]bool {
 		eligible[index] = true
 		roleCounts[input.Role]++
 		kindCounts[input.Kind]++
+		if isMediaInputKind(input.Kind) {
+			mediaCount++
+		}
 	}
 	accepted := map[string]bool{}
 	for index, input := range inputs {
@@ -255,12 +259,19 @@ func acceptedPromptRefSlots(inputs []Input, mode InputMode) map[string]bool {
 		if limit, hasLimit := mode.Limits[input.Kind]; hasLimit && kindCounts[input.Kind] > limit {
 			continue
 		}
+		if mode.MaxTotalMedia > 0 && mediaCount > mode.MaxTotalMedia && isMediaInputKind(input.Kind) {
+			continue
+		}
 		if promptRoleExclusive(input.Role, roleCounts, mode.RoleRules) {
 			continue
 		}
 		accepted[input.SlotID] = true
 	}
 	return accepted
+}
+
+func isMediaInputKind(kind string) bool {
+	return kind == NodeKindImage || kind == NodeKindVideo || kind == NodeKindAudio
 }
 
 func promptRoleExclusive(role string, roleCounts map[string]int, rules map[string]RoleRule) bool {
