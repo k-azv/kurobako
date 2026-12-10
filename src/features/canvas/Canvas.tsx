@@ -783,8 +783,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
             state.nodes.some((node) => node.selected) || state.edges.some((edge) => edge.selected)
           );
         },
-        hasMultiSelection: () =>
-          canvasStore.getState().nodes.filter((node) => node.selected).length >= 2,
         toolMode: canvasStore.getState().toolMode,
         spacePanActive: canvasStore.getState().spacePanActive,
       });

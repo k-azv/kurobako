@@ -50,7 +50,6 @@ const toolFacts = (ov: Partial<CanvasToolShortcutFacts> = {}): CanvasToolShortcu
   hasOpenEscapeLayer: false,
   hasCanvasLayer: false,
   hasSelection: false,
-  hasMultiSelection: false,
   toolMode: "select",
   spacePanActive: false,
   ...ov,
@@ -217,20 +216,12 @@ describe("canvas tool mode shortcuts", () => {
     ["hand with nothing left to close", { toolMode: "hand" }, setSelect],
     ["space quasimode with nothing left to close", { spacePanActive: true }, setSelect],
     ["select mode does not consume Escape", {}, toolDelegate],
-    ["select mode keeps a single selection", { hasSelection: true }, toolDelegate],
+    ["select mode clears a single selection", { hasSelection: true }, clearSelection],
+    ["hand clears selection before falling back to select", { toolMode: "hand", hasSelection: true }, clearSelection],
+    ["space quasimode keeps selection on Escape", { spacePanActive: true, hasSelection: true }, toolDelegate],
     [
-      "select mode clears a multi selection",
-      { hasSelection: true, hasMultiSelection: true },
-      clearSelection,
-    ],
-    [
-      "hand keeps the multi selection",
-      { toolMode: "hand", hasSelection: true, hasMultiSelection: true },
-      toolDelegate,
-    ],
-    [
-      "open menus keep the multi selection",
-      { hasSelection: true, hasMultiSelection: true, hasOpenEscapeLayer: true },
+      "open menus keep the selection",
+      { hasSelection: true, hasOpenEscapeLayer: true },
       toolDelegate,
     ],
     ["hand keeps layers open", { toolMode: "hand", hasCanvasLayer: true }, toolDelegate],
@@ -240,7 +231,6 @@ describe("canvas tool mode shortcuts", () => {
       { toolMode: "hand", hasBlockingOverlay: true },
       toolDelegate,
     ],
-    ["hand keeps the selection", { toolMode: "hand", hasSelection: true }, toolDelegate],
     ["hand keeps text entry focus", { toolMode: "hand", blocksToolKey: true }, toolDelegate],
   ])("Escape fallback (%s)", (_label, facts, expected) =>
     expect(
@@ -261,7 +251,6 @@ describe("canvas tool mode shortcuts", () => {
           hasOpenEscapeLayer: read,
           hasCanvasLayer: read,
           hasSelection: read,
-          hasMultiSelection: read,
         }),
       ),
     ).toEqual(toolDelegate);

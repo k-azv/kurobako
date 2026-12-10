@@ -39,7 +39,6 @@ export interface CanvasToolShortcutFacts {
   readonly hasOpenEscapeLayer: FactValue;
   readonly hasCanvasLayer: FactValue;
   readonly hasSelection: FactValue;
-  readonly hasMultiSelection: FactValue;
   readonly toolMode: CanvasToolMode;
   readonly spacePanActive: boolean;
 }
@@ -156,14 +155,9 @@ export function decideCanvasToolShortcut(
       return delegate;
     }
     if (readFact(facts.hasSelection)) {
-      if (
-        facts.toolMode === "select" &&
-        !facts.spacePanActive &&
-        readFact(facts.hasMultiSelection)
-      ) {
-        return { kind: "execute_canvas_tool_action", action: "clear_selection" };
-      }
-      return delegate;
+      return facts.spacePanActive
+        ? delegate
+        : { kind: "execute_canvas_tool_action", action: "clear_selection" };
     }
     if (facts.toolMode === "hand" || facts.spacePanActive) {
       return { kind: "execute_canvas_tool_action", action: "set_select" };

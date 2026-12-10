@@ -1,6 +1,6 @@
 const textEntryControls = "input,textarea,select,[contenteditable='true']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
-const toolShortcutBlockedSelector = `${textEntrySelector},audio,video,[role='slider'],.media-scrubber`;
+const toolShortcutBlockedSelector = `${textEntrySelector},audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem']`;
 
 const PLAYBACK_SUSPENDED_FOCUS_SELECTOR = `.node-configuration, .canvas-toolbar, .hud-pill, .task-trigger, .canvas-view-controls, [role='dialog'], [role='menu'], .ui-popover, .ui-combobox-popup, ${textEntryControls}`;

@@ -102,10 +102,16 @@ export type CanvasMenu =
       taskLocked: boolean;
     });
 
-export function createPaneMenuHandler(
-  setMenu: Dispatch<SetStateAction<CanvasMenu | null>>,
-  canvas: RefObject<HTMLDivElement | null>,
-): (event: MouseEvent | ReactMouseEvent<Element, MouseEvent>) => void {
+export interface CreatePaneMenuHandlerProps extends CreateSelectionMenuHandlerProps {
+  nodesRef: RefObject<CanvasFlowNode[]>;
+}
+
+export function createPaneMenuHandler({
+  setMenu,
+  selectionMenu,
+  canvas,
+  nodesRef,
+}: CreatePaneMenuHandlerProps): (event: MouseEvent | ReactMouseEvent<Element, MouseEvent>) => void {
   return (event) => {
     const nativeEvent = "nativeEvent" in event ? event.nativeEvent : event;
     if (shouldPreserveNativeContextMenu(nativeEvent)) {
@@ -113,6 +119,31 @@ export function createPaneMenuHandler(
       return;
     }
     event.preventDefault();
+    const selectedNodes = nodesRef.current.filter((node) => node.selected);
+    if (selectedNodes.length >= 2) {
+      const frame = canvas.current?.querySelector<HTMLElement>(
+        '[data-testid="canvas-multi-selection"]',
+      );
+      const rect = frame?.getBoundingClientRect();
+      if (
+        rect &&
+        rect.width > 0 &&
+        rect.height > 0 &&
+        event.clientX >= rect.left &&
+        event.clientX <= rect.right &&
+        event.clientY >= rect.top &&
+        event.clientY <= rect.bottom
+      ) {
+        setMenu(
+          selectionMenu(
+            selectedNodes,
+            menuPointAnchor(event.clientX, event.clientY),
+            frame ?? canvas.current,
+          ),
+        );
+        return;
+      }
+    }
     setMenu({
       kind: "pane",
       anchor: menuPointAnchor(event.clientX, event.clientY),

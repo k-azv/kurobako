@@ -125,6 +125,7 @@ function AudioPlayer({
             className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,scale] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-interactive-strong"
             type="button"
             data-media-focus="outer"
+            data-media-playback-control="true"
             aria-label={playback.paused ? "播放音频" : "暂停音频"}
             data-testid={`audio-play-${id}`}
             onPointerDown={(event) => event.stopPropagation()}

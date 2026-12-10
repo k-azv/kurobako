@@ -327,8 +327,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
         createEdgeMenuHandler(current.setMenu, current.edgeElement, current.canvas)(event, edge);
       },
       onPaneContextMenu: (event: MouseEvent | ReactMouseEvent<Element>) => {
-        const current = inputRef.current;
-        createPaneMenuHandler(current.setMenu, current.canvas)(event);
+        createPaneMenuHandler(inputRef.current)(event);
       },
       onPaneClick: () => {
         const current = inputRef.current;
