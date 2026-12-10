@@ -1,7 +1,13 @@
-import { describe, expect, mock, spyOn, test } from "bun:test";
+import { act } from "react";
+import { afterEach, describe, expect, mock, spyOn, test } from "bun:test";
 import type { ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient, queryKeys } from "@/api/queries";
+import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import type {
+  VersionApplyError,
+  ViewerVersionApplyFeedback,
+} from "@/components/shared/workspaceContracts";
 import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
 import * as mediaOrigin from "@/lib/mediaOrigin";
 import { MediaViewer } from "@/features/media/MediaViewer";
@@ -87,6 +93,53 @@ const catalogModel = (): ModelCapabilities => ({
   constraints: [],
 });
 const appliedOk = async () => ({ status: "applied" as const, message: "" });
+let restoreViewerClock: (() => void) | undefined;
+afterEach(() => {
+  restoreViewerClock?.();
+  restoreViewerClock = undefined;
+});
+function installViewerClock() {
+  const realSet = window.setTimeout;
+  const realClear = window.clearTimeout;
+  const realDateNow = Date.now;
+  const pending = new Map<number, { dueAt: number; callback: () => void }>();
+  let now = realDateNow();
+  let nextID = 400_000;
+  Date.now = () => now;
+  window.setTimeout = ((fn: TimerHandler, ms = 0, ...args: unknown[]) => {
+    if (typeof fn !== "function" || ms < 200) return realSet(fn, ms, ...args);
+    const id = nextID++;
+    pending.set(id, {
+      dueAt: now + ms,
+      callback: () => (fn as (...params: unknown[]) => void)(...args),
+    });
+    return id;
+  }) as typeof window.setTimeout;
+  window.clearTimeout = ((id?: number) =>
+    id !== undefined && pending.delete(id)
+      ? undefined
+      : realClear(id)) as typeof window.clearTimeout;
+  restoreViewerClock = () => {
+    pending.clear();
+    Date.now = realDateNow;
+    window.setTimeout = realSet;
+    window.clearTimeout = realClear;
+  };
+  return {
+    advance: async (ms: number) => {
+      now += ms;
+      await act(async () => {
+        for (const [id, entry] of [...pending.entries()].sort(
+          (lhs, rhs) => lhs[1].dueAt - rhs[1].dueAt,
+        )) {
+          if (entry.dueAt <= now && pending.delete(id)) entry.callback();
+        }
+        await Promise.resolve();
+      });
+      await flushMicrotasks(1);
+    },
+  };
+}
 const switchFlow = {
   onRequestSwitchVersion: async () => ({ apply: null }),
   onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
@@ -206,7 +259,7 @@ describe("MediaViewer version preview, selection, export, and dismiss", () => {
     const reqs: Array<{ versionID: string; applyConfig: boolean }> = [];
     const onSwitch = async (_id: string, target: NodeVersion, applyConfig: boolean) => (
       reqs.push({ versionID: target.id, applyConfig }),
-      { apply: { status: "write-failed" as const, message: "草稿写入失败" } }
+      { apply: { status: "write-failed" as const, message: "配置写入失败" } }
     );
     const sv = await openViewer(
       {},
@@ -407,7 +460,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
   });
 
   test("MetadataPanel wraps long apply-config failure feedback instead of truncating", async () => {
-    const longError = `写入草稿失败_${"长错误详情片段".repeat(20)}`;
+    const longError = `写入配置失败_${"长错误详情片段".repeat(20)}`;
     const view = await render(
       <MetadataPanel
         metadata={meta()}
@@ -428,5 +481,211 @@ describe("MetadataPanel catalog and raw JSON", () => {
     expect(feedback.getAttribute("role")).toBe("alert");
     expect(feedback.className).toContain("[overflow-wrap:anywhere]");
     expect(feedback.className).not.toContain("truncate");
+  });
+
+  test("auto-clears success feedback at 3200ms, resets on second success, keeps failures persistent, and supports modal undo/reload", async () => {
+    const clock = installViewerClock();
+    const applyCalls: string[] = [];
+    let nextApply: () => Promise<VersionApplyOutcome> = async () => ({
+      status: "applied",
+      message: "已应用配置",
+    });
+    let activeReceipt: ViewerVersionApplyFeedback["activeReceipt"] = {
+      id: "r-1",
+      nodeID: "node",
+      label: "已应用 V1 配置",
+      undoScope: "config",
+      undoCommandID: "cmd-1",
+    };
+    let reloadErr: VersionApplyError | null = null;
+    const undoCalls: string[] = [];
+    const retryCalls: string[] = [];
+    const buildFeedback = (): ViewerVersionApplyFeedback => ({
+      activeReceipt,
+      undoingReceipt: false,
+      onUndoReceipt: async () => {
+        undoCalls.push(activeReceipt?.id ?? "");
+        activeReceipt = null;
+        return { ok: true, message: "已撤销本次应用" };
+      },
+      versionApplyError: reloadErr,
+      reloadingError: false,
+      undoingError: false,
+      onRetryReload: async (target) => {
+        retryCalls.push(target.id ?? "");
+        reloadErr = null;
+        activeReceipt = target.pendingReceipt;
+        return { ok: true, message: target.pendingReceipt.label };
+      },
+      onUndoError: async (target) => {
+        undoCalls.push(target.id ?? "");
+        reloadErr = null;
+        return { ok: true, message: "已撤销本次应用" };
+      },
+    });
+
+    const view = await openViewer(
+      { metadataOpen: true },
+      {
+        versionSwitchFlow: undefined,
+        onApplyConfigToDraft: async (id) => (applyCalls.push(id), nextApply()),
+        versionApplyFeedback: buildFeedback(),
+      },
+    );
+    expect(view.byTestID("viewer-apply-config").textContent).toContain("应用配置");
+    expect(view.byTestID("viewer-apply-config").textContent).not.toContain("草稿");
+
+    // 首次成功 3200ms 自动清除，且第二次成功重置计时
+    await click(view.byTestID("viewer-apply-config"));
+    await flushMicrotasks(2);
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已应用配置");
+    expect(view.byTestID("viewer-apply-feedback").getAttribute("role")).toBe("status");
+    expect(view.queryTestID("viewer-apply-undo")).not.toBeNull();
+    await clock.advance(2000);
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已应用配置");
+
+    await click(view.byTestID("viewer-apply-config"));
+    await flushMicrotasks(2);
+    await clock.advance(2000);
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已应用配置");
+    await clock.advance(1250);
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+    expect(view.queryTestID("viewer-apply-undo")).not.toBeNull();
+
+    // 撤销回执清除按钮并显示 3200ms 撤销提示
+    await click(view.byTestID("viewer-apply-undo"));
+    await view.rerender(
+      <MediaViewer
+        value={{
+          nodeID: "node",
+          source: "project-asset",
+          assetID: "asset-v1",
+          kind: "image",
+          media: preview("版本 1"),
+          versionID: "v1",
+          selectedVersionID: "v2",
+          versions: [ver("v1", 1), ver("v2", 2)],
+          metadataOpen: true,
+        }}
+        close={() => {}}
+        exportMedia={() => {}}
+        exportState={{ status: "idle" }}
+        onApplyConfigToDraft={async (id) => (applyCalls.push(id), nextApply())}
+        versionApplyFeedback={buildFeedback()}
+      />,
+    );
+    await flushMicrotasks(2);
+    expect(undoCalls).toEqual(["r-1"]);
+    expect(view.queryTestID("viewer-apply-undo")).toBeNull();
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已撤销本次应用");
+    await clock.advance(3250);
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+
+    // 取消保持静默，不清除既有回执
+    activeReceipt = {
+      id: "r-keep",
+      nodeID: "node",
+      label: "已应用 V1 配置",
+      undoScope: "config",
+      undoCommandID: "cmd-keep",
+    };
+    nextApply = async () => ({ status: "cancelled", message: "已取消应用配置" });
+    await click(view.byTestID("viewer-apply-config"));
+    await flushMicrotasks(2);
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+
+    // 失败提示常驻超过 3200ms，直至重试或切换版本才清空
+    nextApply = async () => ({ status: "write-failed", message: "配置写入失败" });
+    await click(view.byTestID("viewer-apply-config"));
+    await flushMicrotasks(2);
+    expect(view.byTestID("viewer-apply-feedback").getAttribute("role")).toBe("alert");
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("配置写入失败");
+    await clock.advance(5000);
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("配置写入失败");
+    await pressStage(view, "ArrowRight");
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+
+    // reload-failed 在查看器内提供重新读取画布与撤销入口，切版本清空且其它节点不串显
+    reloadErr = {
+      id: "err-reload-1",
+      kind: "reload-failed",
+      nodeID: "node",
+      versionNumber: 2,
+      message: "配置已写入，但画布重读失败：连接超时",
+      pendingReceipt: {
+        nodeID: "node",
+        label: "已应用 V2 配置",
+        undoScope: "config",
+        undoCommandID: "cmd-r2",
+      },
+    };
+    const reloadView = await openViewer(
+      { metadataOpen: true },
+      {
+        versionSwitchFlow: undefined,
+        onApplyConfigToDraft: async () => ({
+          status: "reload-failed",
+          message: "配置已写入，但画布重读失败：连接超时",
+        }),
+        versionApplyFeedback: buildFeedback(),
+      },
+    );
+    expect(reloadView.byTestID("viewer-apply-feedback").textContent).toContain("画布重读失败");
+    expect(reloadView.queryTestID("viewer-retry-reload")).not.toBeNull();
+    expect(reloadView.queryTestID("viewer-reload-undo")).not.toBeNull();
+    await click(reloadView.byTestID("viewer-retry-reload"));
+    await flushMicrotasks(2);
+    expect(retryCalls).toEqual(["err-reload-1"]);
+    expect(reloadView.byTestID("viewer-apply-feedback").textContent).toBe("已应用 V2 配置");
+    expect(reloadView.byTestID("viewer-apply-feedback").getAttribute("role")).toBe("status");
+
+    // 节点不匹配的回执与错误不透出到当前查看器，OverwriteDialog 去草稿化文案验证
+    const otherView = await openViewer(
+      { nodeID: "other-node", metadataOpen: true },
+      { versionSwitchFlow: undefined, versionApplyFeedback: buildFeedback() },
+    );
+    expect(otherView.queryTestID("viewer-apply-undo")).toBeNull();
+
+    const dlgView = await render(
+      <DraftOverwriteDialog
+        preview={{
+          sourceLabel: "版本 V2",
+          beforeModel: {
+            providerID: "p",
+            providerLabel: "P",
+            modelID: "m",
+            modelLabel: "M",
+            inputMode: "i",
+            inputModeLabel: "I",
+          },
+          afterModel: {
+            providerID: "p",
+            providerLabel: "P",
+            modelID: "m",
+            modelLabel: "M",
+            inputMode: "i",
+            inputModeLabel: "I",
+          },
+          modelChanged: false,
+          promptBefore: "旧",
+          promptAfter: "新",
+          promptChanged: true,
+          changedParameterKeys: [],
+          preservedWireCount: 0,
+          replaced: [],
+          added: [],
+          skipped: [],
+        }}
+        onCancel={() => {}}
+        onConfirm={() => {}}
+      />,
+    );
+    const dlgText = dlgView.byTestID("draft-overwrite-dialog").textContent ?? "";
+    expect(dlgText).toContain("覆盖当前配置？");
+    expect(dlgText).toContain("应用版本 V2会改写当前配置");
+    expect(dlgText).not.toContain("草稿");
+    expect(
+      dlgView.byTestID("draft-overwrite-dialog").querySelector('[aria-label="配置变更摘要"]'),
+    ).not.toBeNull();
   });
 });

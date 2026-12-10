@@ -335,12 +335,12 @@ def _flow_images(automation: Automation, fake: FakeProviderServer, providers: di
     wait_for(
         automation,
         "return !!document.querySelector('[data-testid=draft-overwrite-confirm]') || "
-        "!!document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用到草稿');",
+        "!!document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');",
         "metadata apply or overwrite confirm",
     )
     if exists(automation, "[data-testid=draft-overwrite-confirm]"):
         click(automation, "[data-testid=draft-overwrite-confirm]")
-    wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用到草稿');", "metadata apply")
+    wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');", "metadata apply")
     close_viewer(automation)
     open_config(automation, nid)
     wait_draft(automation, nid, lambda d: d.get("prompt") == "图片文生图 V1" and d.get("model_id") == "image-01", "metadata restored draft")

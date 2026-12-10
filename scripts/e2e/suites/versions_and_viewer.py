@@ -11,7 +11,7 @@ from typing import Any
 from e2e import db, dom, harness
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png, write_wav
-from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession
+from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession, install_focus_probe, tab_roundtrip
 
 
 LOCKED_PROMPT = "锁定版本菜单"
@@ -193,10 +193,11 @@ def _handle_draft_overwrite(automation: harness.Automation, source_label: str, l
         "desc:d.querySelector('.draft-overwrite-description')?.textContent?.trim()??'',"
         "source:d.querySelector('.draft-overwrite-source')?.textContent?.trim()??'',"
         "summary:d.querySelector('.draft-overwrite-summary')?.textContent??'',"
+        "summaryLabel:d.querySelector('.draft-overwrite-summary')?.getAttribute('aria-label')??'',"
         "wires:d.querySelector('.draft-overwrite-wires')?.textContent?.trim()??'',"
         "active:document.activeElement?.getAttribute('data-testid')??''};"
     )
-    assert state["title"] == "覆盖当前草稿？" and state["desc"], state
+    assert state["title"] == "覆盖当前配置？" and "会改写当前配置" in state["desc"] and state["summaryLabel"] == "配置变更摘要", state
     assert state["active"] == "draft-overwrite-cancel" and source_label in state["source"] and "保留当前画布连线" in state["wires"], state
     for frag in fragments:
         assert frag in state["summary"], (frag, state)
@@ -227,6 +228,7 @@ def _switch_version(
     assert ds["l"] >= 0 and ds["t"] >= 0 and ds["r"] <= ds["vw"] and ds["b"] <= ds["vh"], ds
 
     checked = bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;"))
+    assert automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]')?.closest('label')?.textContent?.trim();") == "同时应用此版本配置"
     assert not checked or apply_config, f"{label} unexpectedly defaulted to apply_config=True"
     if apply_config and not checked:
         _el_click(automation, "[data-testid=version-switch-apply-checkbox]")
@@ -283,7 +285,7 @@ def _menu_disabled_map(automation: harness.Automation) -> dict[str, bool]:
 
 
 def _verify_audio_drawer_and_preemption(
-    automation: harness.Automation, provider_id: str, temp_path: Path, env: dict[str, str], ctx: harness.SuiteContext
+    automation: harness.Automation, provider_id: str, temp_path: Path, env: dict[str, str], ctx: harness.SuiteContext, db_path: Path
 ) -> tuple[str, list[dict[str, Any]]]:
     audio_id = dom.add_node_at(automation, "audio", 620, 150)
     _open_config(automation, audio_id)
@@ -342,12 +344,13 @@ def _verify_audio_drawer_and_preemption(
     _el_click(automation, f"[data-testid=version-audio-play-{audio_v1['id']}]")
     harness.wait_for(automation, f"const a=document.querySelector('.audio-version-track[data-version-id=\"{audio_v1['id']}\"] audio');return Boolean(a)&&a.paused;", "audio audition pause")
 
-    other_wav = write_wav(temp_path / "media" / "other-audio.wav", frequency=880, duration_ms=1200)
+    other_wav = write_wav(temp_path / "media" / "other-audio.wav", frequency=880, duration_ms=65000)
     dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(other_wav)})
     before_nodes = set(dom.node_ids(automation))
     _el_click(automation, "[data-testid=toolbar-import]")
     harness.wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length==={len(before_nodes) + 1};", "second audio import")
     other_id = (set(dom.node_ids(automation)) - before_nodes).pop()
+    long_asset_id = dom.get_node(automation, other_id)["current_asset_id"]
     other_sel = f'[data-id="{other_id}"] .node-main-card audio'
     track_sel = f'[data-testid=audio-version-drawer-{audio_id}] .audio-version-track[data-version-id="{audio_v1["id"]}"] audio'
     automation.eval(
@@ -421,15 +424,66 @@ def _verify_audio_drawer_and_preemption(
     )
     automation.eval(f"const m=document.querySelector({json.dumps(main_sel)});if(m){{m.loop=false;m.pause();}}return true;")
 
+    # 满滚动列表、长时长与 V10+ 版本的静息贴右对齐、可信指针悬停整屉联动对齐与 Tab 聚焦展开
+    extra_versions = db.insert_generation_versions(db_path, audio_id, [audio_v1["output_asset_id"], long_asset_id, audio_v2["output_asset_id"]], start_version=10)
+    dom.mygo_call(automation, "Nodes.SelectNodeVersion", audio_id, extra_versions[0]["id"])
+    _wait_versions(automation, audio_id, 5, "five audio versions")
     _open_config(automation, audio_id)
     dom.click(automation, f"[data-testid=version-trigger-{audio_id}]")
     harness.wait_for(
         automation,
-        f"const dr=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]')?.getBoundingClientRect(),dk=document.querySelector('[data-testid=node-configuration-dock]');"
-        "return Boolean(dr&&dk)&&dk.dataset.placement==='below'&&dk.getBoundingClientRect().top>=dr.bottom+9;",
-        "configuration dock below audio drawer",
+        f"const dr=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]'),dk=document.querySelector('[data-testid=node-configuration-dock]');"
+        "return Boolean(dr&&dk)&&dr.querySelectorAll('.audio-version-track').length===5&&dk.dataset.placement==='below'&&dk.getBoundingClientRect().top>=dr.getBoundingClientRect().bottom+9;",
+        "configuration dock below 5-version audio drawer",
     )
-    ctx.capture_scene(automation, "02-audio-version-drawer-and-dock.png")
+    with RemoteDesktopSession(env) as rd:
+        rd.move_pointer(automation, 16.0, 16.0)
+        automation.eval("document.activeElement?.blur?.();return true;")
+        time.sleep(0.28)
+        rest = automation.eval(
+            f"const d=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]'),l=d.querySelector('.audio-version-list');"
+            "const rows=[...d.querySelectorAll('.audio-version-track')].map(t=>({"
+            "tr:t.getBoundingClientRect().right,mr:t.querySelector('.audio-version-meta').getBoundingClientRect().right,"
+            "aw:t.querySelector('.audio-version-actions').getBoundingClientRect().width,"
+            "op:getComputedStyle(t.querySelector('.audio-version-actions')).opacity,"
+            "title:t.querySelector('[data-testid^=version-apply-]').title}));"
+            "return {sh:l.scrollHeight,ch:l.clientHeight,rows};"
+        )
+        assert rest["sh"] > rest["ch"] and all(r["aw"] < 0.5 and r["op"] == "0" and abs((r["tr"] - 10) - r["mr"]) <= 1.2 and r["title"] == "应用配置" for r in rest["rows"]), rest
+        ctx.capture_scene(automation, "05-audio-drawer-resting.png")
+
+        pt = automation.eval(f"const r=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]').getBoundingClientRect();return {{x:r.left+r.width/2,y:r.top+18}};")
+        rd.move_pointer(automation, float(pt["x"]), float(pt["y"]))
+        time.sleep(0.28)
+        exp = automation.eval(
+            f"const d=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]'),dr=d.getBoundingClientRect(),"
+            "dk=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();"
+            "const rows=[...d.querySelectorAll('.audio-version-track')].map(t=>({"
+            "sel:t.classList.contains('is-selected'),"
+            "aw:t.querySelector('.audio-version-actions').getBoundingClientRect().width,"
+            "apL:t.querySelector('[data-testid^=version-apply-]').getBoundingClientRect().left,"
+            "apW:t.querySelector('[data-testid^=version-apply-]').getBoundingClientRect().width,"
+            "wvR:t.querySelector('.audio-version-wave').getBoundingClientRect().right,"
+            "delW:(t.querySelector('[data-testid^=version-delete-]')?.getBoundingClientRect().width)??0}));"
+            "return {drB:dr.bottom,dkT:dk.top,rows};"
+        )
+        assert exp["dkT"] >= exp["drB"] + 9 and len(exp["rows"]) == 5, exp
+        assert all(abs(r["aw"] - 38) <= 0.5 and abs(r["delW"] - 18) <= 0.5 for r in exp["rows"]), exp
+        assert max(r["apL"] for r in exp["rows"]) - min(r["apL"] for r in exp["rows"]) <= 0.5, exp
+        assert max(r["wvR"] for r in exp["rows"]) - min(r["wvR"] for r in exp["rows"]) <= 0.5, exp
+        ctx.capture_scene(automation, "02-audio-version-drawer-and-dock.png")
+
+        rd.move_pointer(automation, 16.0, 16.0)
+        time.sleep(0.28)
+        assert automation.eval(f"return document.querySelector('[data-testid=audio-version-drawer-{audio_id}] .audio-version-actions').getBoundingClientRect().width;") < 0.5
+        automation.eval(f"document.querySelector('[data-testid=audio-version-drawer-{audio_id}] .audio-version-track').focus();return true;")
+        rd.press_tab()
+        time.sleep(0.28)
+        assert abs(automation.eval(f"return document.querySelector('[data-testid=audio-version-drawer-{audio_id}] .audio-version-actions').getBoundingClientRect().width;") - 38) <= 0.5
+
+    db.delete_generation_versions(db_path, [v["id"] for v in extra_versions])
+    dom.mygo_call(automation, "Nodes.SelectNodeVersion", audio_id, audio_v2["id"])
+    _wait_versions(automation, audio_id, 2, "restore 2 audio versions")
     dom.click(automation, f"[data-testid=version-collapse-{audio_id}]")
     dom.wait_selector(automation, f"[data-testid=audio-version-drawer-{audio_id}]", "audio drawer collapse", absent=True)
     dom.close_config(automation)
@@ -437,7 +491,7 @@ def _verify_audio_drawer_and_preemption(
 
 
 def _verify_image_versions_and_undo(
-    automation: harness.Automation, fake: _VersionSuiteProvider, project_id: str, provider_id: str, temp_path: Path, ctx: harness.SuiteContext
+    automation: harness.Automation, fake: _VersionSuiteProvider, project_id: str, provider_id: str, temp_path: Path, env: dict[str, str], ctx: harness.SuiteContext
 ) -> dict[str, Any]:
     text_source = dom.add_node_at(automation, "text", 150, 430)
     image_id = dom.add_node_at(automation, "image", 430, 430)
@@ -538,8 +592,12 @@ def _verify_image_versions_and_undo(
     _handle_draft_overwrite(automation, "版本 V2", "reset draft to v2", ("版本一提示词后续本地修改", "版本二提示词"), accept=True)
     dom.wait_draft(automation, image_id, lambda d: d["prompt"] == "版本二提示词" and all(r["kind"] != "independent_asset" for r in d["references"]), "draft v2")
     _ensure_strip(automation, image_id)
+    v1_apply_id = image_v1["id"]
+    assert automation.eval(f"return document.querySelector('[data-testid=version-apply-{v1_apply_id}]')?.title;") == "应用配置"
     _el_click(automation, f"[data-testid=version-apply-{image_v1['id']}]")
     _handle_draft_overwrite(automation, "版本 V1", "apply v1 from strip", ("版本二提示词", "版本一提示词", ref_name), accept=True)
+    harness.wait_for(automation, "return document.querySelector('[data-testid=draft-apply-notice]')?.textContent.includes('已应用 V1 配置');", "strip apply receipt")
+    ctx.capture_scene(automation, "06-image-strip-apply-receipt.png")
     dom.wait_draft(automation, image_id, lambda d: d["prompt"] == "版本一提示词" and any(r["asset_id"] == ref_asset for r in d["references"]), "draft v1")
     assert dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"]
     dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
@@ -560,33 +618,61 @@ def _verify_image_versions_and_undo(
     panel_text = dom.text_of(automation, "[data-testid=viewer-metadata-panel]")
     assert "版本一提示词" in panel_text and ref_name in panel_text and dom.exists(automation, "[data-testid^=metadata-input-removed-]"), panel_text
 
-    before_apply_draft = dom.get_draft(automation, image_id)
-    dom.click(automation, "[data-testid=viewer-apply-config]")
-    _handle_draft_overwrite(automation, "版本 V1", "viewer apply cancel", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=False)
-    assert dom.exists(automation, "[aria-label=媒体查看器]") and not dom.exists(automation, "[data-testid=viewer-apply-feedback]")
-    assert dom.get_draft(automation, image_id)["revision"] == before_apply_draft["revision"]
-    harness.wait_for(automation, "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled;", "viewer apply ready")
+    with RemoteDesktopSession(env) as rd:
+        assert dom.text_of(automation, "[data-testid=viewer-apply-config]") == "应用配置"
+        before_apply_draft = dom.get_draft(automation, image_id)
+        rd.click_selector(automation, "[data-testid=viewer-apply-config]")
+        _handle_draft_overwrite(automation, "版本 V1", "viewer apply cancel", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=False)
+        assert dom.exists(automation, "[aria-label=媒体查看器]") and not dom.exists(automation, "[data-testid=viewer-apply-feedback]")
+        assert dom.get_draft(automation, image_id)["revision"] == before_apply_draft["revision"]
+        harness.wait_for(automation, "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled;", "viewer apply ready")
 
-    dom.click(automation, "[data-testid=viewer-apply-config]")
-    _handle_draft_overwrite(automation, "版本 V1", "viewer apply confirm", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
-    harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用到草稿');", "viewer apply feedback")
-    assert not dom.exists(automation, "[data-testid=draft-apply-notice]")
-    dom.close_viewer(automation)
-    harness.wait_for(automation, "const t=document.querySelector('[data-testid=draft-apply-notice]')?.textContent??'';return t.includes('已应用 V1 配置')&&t.includes('已跳过 1 项已删除参考');", "viewer draft apply notice")
-    dom.click(automation, "[data-testid=undo-draft-apply]")
-    dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "draft apply notice cleared", absent=True)
-    dom.wait_draft(automation, image_id, lambda d: d["prompt"] == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "viewer undo draft apply")
-    assert dom.get_node(automation, image_id)["selected_version_id"] == image_v1["id"]
-    harness.wait_for(automation, "return document.querySelector('[data-testid=canvas-notice]')?.textContent.includes('已撤销本次应用');", "undo canvas notice")
+        rd.click_selector(automation, "[data-testid=viewer-apply-config]")
+        _handle_draft_overwrite(automation, "版本 V1", "viewer apply confirm", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置')&&!!document.querySelector('[data-testid=viewer-apply-undo]');", "viewer apply feedback and undo")
+        assert not dom.exists(automation, "[data-testid=draft-apply-notice]")
+        ctx.capture_scene(automation, "03-viewer-metadata-apply.png")
+        harness.wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled&&!document.querySelector('[data-testid=viewer-apply-undo]')?.disabled;",
+            "viewer apply and undo interactive",
+        )
+        install_focus_probe(automation)
+        tab_roundtrip(automation, rd, "[data-testid=viewer-apply-undo]", "viewer apply undo")
+        automation.eval("document.querySelector('[data-testid=viewer-apply-config]').focus({preventScroll:true});return true;")
+        rd.press_tab()
+        harness.wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='viewer-apply-undo';", "Tab reaches viewer undo")
+        rd.click_selector(automation, "[data-testid=viewer-apply-undo]")
+        dom.wait_selector(automation, "[data-testid=viewer-apply-undo]", "viewer undo cleared", absent=True)
+        dom.wait_draft(automation, image_id, lambda d: d["prompt"] == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "viewer undo draft apply")
 
-    _open_viewer_card(automation, image_id)
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", "viewer metadata toggle reopen")
-    dom.click(automation, "[data-testid=viewer-metadata-toggle]")
-    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "viewer metadata panel reopen")
-    dom.click(automation, "[data-testid=viewer-apply-config]")
-    _handle_draft_overwrite(automation, "版本 V1", "viewer apply reapply", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
-    dom.wait_draft(automation, image_id, lambda d: d["prompt"] == "版本一提示词", "viewer reapply")
-    ctx.capture_scene(automation, "03-viewer-metadata-apply.png")
+        # 3.2s 行内成功文案自动清除不影响关闭查看器后 6s 撤销回执承接，并验证 reload-failed 模态内重读恢复
+        rd.click_selector(automation, "[data-testid=viewer-apply-config]")
+        _handle_draft_overwrite(automation, "版本 V1", "viewer apply ttl", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');", "viewer apply ttl shown")
+        dom.wait_selector(automation, "[data-testid=viewer-apply-feedback]", "viewer inline feedback auto-cleared at 3.2s", absent=True, timeout=5.5)
+        assert dom.exists(automation, "[data-testid=viewer-apply-undo]")
+        dom.close_viewer(automation)
+        harness.wait_for(automation, "const t=document.querySelector('[data-testid=draft-apply-notice]')?.textContent??'';return t.includes('已应用 V1 配置')&&t.includes('已跳过 1 项已删除参考');", "viewer draft apply notice handoff")
+        dom.click(automation, "[data-testid=undo-draft-apply]")
+        dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "draft apply notice cleared", absent=True)
+        harness.wait_for(automation, "return document.querySelector('[data-testid=canvas-notice]')?.textContent.includes('已撤销本次应用');", "undo canvas notice")
+
+        _open_viewer_card(automation, image_id)
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", "viewer metadata toggle reopen")
+        dom.click(automation, "[data-testid=viewer-metadata-toggle]")
+        dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "viewer metadata panel reopen")
+        automation.eval(
+            "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+            "window.__e2eFailReload={orig,armed:true};h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
+            "if(window.__e2eFailReload?.armed&&p.m==='Projects.GetCanvas'){window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'simulated reload error'}]);return;}}catch{}return orig(msg);};return true;})()"
+        )
+        rd.click_selector(automation, "[data-testid=viewer-apply-config]")
+        _handle_draft_overwrite(automation, "版本 V1", "viewer reload fail", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('画布重读失败')&&!!document.querySelector('[data-testid=viewer-retry-reload]')&&!!document.querySelector('[data-testid=viewer-reload-undo]');", "viewer reload-failed controls")
+        automation.eval("if(window.__e2eFailReload){window.webkit.messageHandlers.mygo.postMessage=window.__e2eFailReload.orig;delete window.__e2eFailReload;}return true;")
+        rd.click_selector(automation, "[data-testid=viewer-retry-reload]")
+        harness.wait_for(automation, "return !document.querySelector('[data-testid=viewer-retry-reload]')&&document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用 V1 配置')&&!!document.querySelector('[data-testid=viewer-apply-undo]');", "viewer retry reload recovered")
     dom.close_viewer(automation)
     harness.wait_for(automation, "return document.querySelector('[data-testid=draft-apply-notice]')?.textContent.includes('已应用 V1 配置');", "viewer handoff draft apply notice")
     _open_config(automation, image_id)
@@ -684,6 +770,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
 
     _pointer_contextmenu(automation, f'[data-version-id="{img_v1["id"]}"]')
     _wait_menu(automation)
+    assert dom.text_of(automation, "[data-testid=version-context-apply]") == "应用配置"
     assert _menu_disabled_map(automation) == {"version-context-preview": False, "version-context-switch": False, "version-context-apply": False, "version-context-delete": False}
     seq = automation.eval(
         "return [...document.querySelectorAll('[data-testid=version-context-menu] [role=menuitem],[data-testid=version-context-menu] [role=separator]')]"
@@ -908,8 +995,9 @@ def run(ctx: harness.SuiteContext) -> None:
                 dom.click(automation, "[data-testid=zoom-level]")
                 harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
 
-                audio_id, audio_versions = _verify_audio_drawer_and_preemption(automation, provider_id, temp_path, env, ctx)
-                img_state = _verify_image_versions_and_undo(automation, fake, project_id, provider_id, temp_path, ctx)
+                db_path = db.database_path_for_pid(pid)
+                audio_id, audio_versions = _verify_audio_drawer_and_preemption(automation, provider_id, temp_path, env, ctx, db_path)
+                img_state = _verify_image_versions_and_undo(automation, fake, project_id, provider_id, temp_path, env, ctx)
                 undo_state = _verify_delete_and_undo_recovery(
                     automation, project_id, provider_id, img_state["text_source"], img_state["image_id"], img_state["image_v5"], temp_path
                 )
@@ -965,5 +1053,63 @@ def run(ctx: harness.SuiteContext) -> None:
                 run_restart,
                 env_overrides={"KUROBAKO_E2E_DRIVER": "loopback", "KUROBAKO_E2E_PROVIDER_URL": fake.base_url},
             )
+            _verify_short_viewport_feedback(ctx, fake.base_url)
         finally:
             fake.release_lock.set()
+
+
+def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str) -> None:
+    def _flow(automation: harness.Automation, _w: int, _p: int, temp_path: Path, _env: dict[str, str]) -> None:
+        project = dom.create_project(automation, "Short Receipt 860x560")
+        provider_id = _ensure_minimax(automation)
+        img_id = dom.add_node_at(automation, "image", 240, 40)
+        _open_config(automation, img_id)
+        dom.choose_model(automation, provider_id, "image-01")
+        dom.set_prompt(automation, "短视口版本一")
+        dom.wait_draft(automation, img_id, lambda d: d["prompt"] == "短视口版本一", "short v1 prompt")
+        versions = _generate_version(automation, img_id, 1, "short v1")
+        dom.set_prompt(automation, "短视口版本二")
+        dom.wait_draft(automation, img_id, lambda d: d["prompt"] == "短视口版本二", "short v2 prompt")
+        versions = _generate_version(automation, img_id, 2, "short v2")
+        dom.set_prompt(automation, "短视口待覆盖配置")
+        dom.wait_draft(automation, img_id, lambda d: d["prompt"] == "短视口待覆盖配置", "short pending prompt")
+
+        _ensure_strip(automation, img_id)
+        _el_click(automation, f"[data-testid=version-apply-{versions[0]['id']}]")
+        _handle_draft_overwrite(automation, "版本 V1", "short apply v1", ("短视口待覆盖配置", "短视口版本一"), accept=True)
+        dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "short receipt")
+
+        automation.eval(
+            "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
+            "h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
+            "if(p.m==='Assets.GetAssetMetadata'){h.postMessage=orig;window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'short viewport preview fail'}]);return;}}catch{}return orig(msg);};return true;})()"
+        )
+        _el_click(automation, f"[data-testid=version-apply-{versions[1]['id']}]")
+        dom.wait_selector(automation, "[data-testid=version-apply-error]", "short apply error")
+        layout = automation.eval(
+            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
+            "document.querySelector('[data-testid=configuration-generate]')?.scrollIntoView({block:'nearest'});"
+            "await new Promise(requestAnimationFrame);"
+            "const dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]'),"
+            "bar=r('[data-testid=canvas-view-controls]'),gen=r('[data-testid=configuration-generate]'),"
+            "undo=r('[data-testid=undo-draft-apply]'),errClose=r('[data-testid=dismiss-version-apply-error]');"
+            "const hit=(rc,sel)=>Boolean(rc&&document.elementFromPoint(rc.left+rc.width/2,rc.top+rc.height/2)?.closest(sel));"
+            "return {vw:innerWidth,vh:innerHeight,dkB:dk.bottom,fbT:fb.top,fbB:fb.bottom,barT:bar.top,barB:bar.bottom,"
+            "genB:gen.bottom,hitGen:hit(gen,'[data-testid=configuration-generate]'),hitUndo:hit(undo,'[data-testid=undo-draft-apply]'),"
+            "hitErrClose:hit(errClose,'[data-testid=dismiss-version-apply-error]'),hitBar:hit(bar,'[data-testid=canvas-view-controls]')};"
+        )
+        assert layout["vw"] == 860 and layout["vh"] == 560, layout
+        assert layout["dkB"] <= layout["fbT"] - 8 and layout["fbB"] <= layout["barT"] - 8 and layout["barB"] <= layout["vh"] - 8, layout
+        assert layout["genB"] <= layout["dkB"] + 0.5, layout
+        assert layout["hitGen"] and layout["hitUndo"] and layout["hitErrClose"] and layout["hitBar"], layout
+        ctx.capture_scene(automation, "07-short-viewport-bottom-feedback.png")
+        dom.flush_pending(automation)
+        automation.menu("文件", "退出 Kurobako")
+
+    harness.run_two_phase_suite(
+        ctx,
+        _flow,
+        None,
+        content_size="860x560",
+        env_overrides={"KUROBAKO_E2E_DRIVER": "loopback", "KUROBAKO_E2E_PROVIDER_URL": provider_url},
+    )

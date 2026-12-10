@@ -8,6 +8,7 @@ import {
 import {
   computeSavedPromptDraftPreview,
   computeVersionDraftPreview,
+  createDraftPreviewChangedError,
   defaultDraftSelection,
   isDraftNonEmpty,
   isDraftPreviewConflict,
@@ -300,6 +301,7 @@ describe("draft overwrite basis freshness guard", () => {
       ),
     ).resolves.toBeUndefined();
 
+    expect(createDraftPreviewChangedError().message).toBe("当前配置已更新，请重新确认覆盖内容");
     expect(isDraftPreviewConflict(new Error("node: draft revision conflict"))).toBe(true);
     expect(isDraftPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
     expect(isDraftPreviewConflict(new Error("node: not found"))).toBe(false);

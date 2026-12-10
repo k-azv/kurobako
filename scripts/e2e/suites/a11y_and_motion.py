@@ -500,6 +500,41 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
         tab_roundtrip(automation, rd, sel, lbl)
         _assert_ring(_computed_style(automation, sel), lbl)
 
+    # 减弱动态效果下：音频抽屉操作槽下一帧即达目标几何且底部合并回执 TTL 正常生效
+    rd.move_pointer(automation, 16.0, 16.0)
+    automation.eval("document.activeElement?.blur?.();return true;")
+    collapsed_actions = automation.eval(
+        f"const d=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]');"
+        "const a=d.querySelector('.audio-version-actions');"
+        "await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);"
+        "return {dur:getComputedStyle(a).transitionDuration,ow:a.offsetWidth,w:a.getBoundingClientRect().width};"
+    )
+    assert collapsed_actions["ow"] == 0 and collapsed_actions["w"] < 0.5, collapsed_actions
+    drawer_pt = automation.eval(
+        f"const r=document.querySelector('[data-testid=audio-version-drawer-{audio_id}]').getBoundingClientRect();"
+        "return {x:r.left+r.width/2,y:r.top+16};"
+    )
+    rd.move_pointer(automation, float(drawer_pt["x"]), float(drawer_pt["y"]))
+    expanded_actions = automation.eval(
+        f"const a=document.querySelector('[data-testid=audio-version-drawer-{audio_id}] .audio-version-actions');"
+        "const zoom=Number(document.querySelector('[data-testid=workspace]')?.dataset.viewportZoom||'1')||1;"
+        "await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);"
+        "return {dur:getComputedStyle(a).transitionDuration,ow:a.offsetWidth,w:a.getBoundingClientRect().width,zoom};"
+    )
+    assert float(expanded_actions["dur"].rstrip("s")) <= 0.001, expanded_actions
+    assert expanded_actions["ow"] == 38, expanded_actions
+    assert abs(expanded_actions["w"] - 38 * expanded_actions["zoom"]) <= 1.0, expanded_actions
+    av2_id = audio_versions[-1]["id"]
+    rd.click_selector(automation, f"[data-testid=version-apply-{av2_id}]")
+    dom.wait_selector(automation, "[data-testid=draft-overwrite-confirm]", "reduced motion apply confirm")
+    dom.click(automation, "[data-testid=draft-overwrite-confirm]")
+    dom.wait_selector(automation, "[data-testid=draft-overwrite-dialog]", "reduced motion apply dialog close", absent=True)
+    dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "reduced motion receipt mounted")
+    assert "当前配置已与 V2 一致" in dom.text_of(automation, "[data-testid=draft-apply-notice]")
+    dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "reduced motion receipt auto-dismiss", absent=True, timeout=6.0)
+    dom.click(automation, f"[data-testid=version-collapse-{audio_id}]")
+    dom.wait_selector(automation, f"[data-testid=audio-version-drawer-{audio_id}]", "audio drawer collapse", absent=True)
+
     offenders = automation.eval(
         "return [...document.querySelectorAll('body *')].filter(el=>parseFloat(getComputedStyle(el).fontSize)<11)"
         ".map(el=>({tag:el.tagName,cls:el.className?.toString?.()??'',size:getComputedStyle(el).fontSize}));"

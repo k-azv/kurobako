@@ -105,9 +105,12 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `resource_library` | `kurobako-scene-09-library.png` | 全局资源库目录树、媒体条目、剧本文本与已保存提示词 |
 | `resource_library` | `kurobako-scene-10-save-prompt.png` | 保存提示词弹窗、存活参考图勾选与已移除历史参考占位 |
 | `versions_and_viewer` | `01-image-version-strip.png` | 图片版本条展开与版本缩略图 |
-| `versions_and_viewer` | `02-audio-version-drawer-and-dock.png` | 音频版本抽屉、独立试听/波形轨道与下移后的生成面板 |
-| `versions_and_viewer` | `03-viewer-metadata-apply.png` | 共用查看器的 `Asset Metadata` 面板、已移除输入与应用配置反馈 |
+| `versions_and_viewer` | `02-audio-version-drawer-and-dock.png` | 音频版本抽屉悬停展开对齐操作槽与下移让位后的生成面板 |
+| `versions_and_viewer` | `03-viewer-metadata-apply.png` | 共用查看器的 `Asset Metadata` 面板、已移除输入、应用配置结果与模态内撤销 |
 | `versions_and_viewer` | `04-before-restart.png` | 重启前的多版本画布与撤销恢复结果 |
+| `versions_and_viewer` | `05-audio-drawer-resting.png` | 音频满滚动列表、长时长与 `V10+` 在静息态下的信息列贴右对齐 |
+| `versions_and_viewer` | `06-image-strip-apply-receipt.png` | 图片版本条展开态与画布底部合并回执胶囊 |
+| `versions_and_viewer` | `07-short-viewport-bottom-feedback.png` | `860×560` 短视口下合并回执、错误条、生成面板与控制栏避让态 |
 | `a11y_and_motion` | `a11y-focus-rings.png` | `RemoteDesktop` 可信 Tab 聚焦后的媒体双层焦点环 |
 
 ## mygo dev 冷启动冒烟

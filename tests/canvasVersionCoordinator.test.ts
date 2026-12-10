@@ -193,7 +193,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
 const taskLockedMsg = "节点存在未结束的生成任务，暂时无法修改内容";
 const newVer = makeVersion({ id: "new-version" });
 const oldNode = { selected_version_id: "old-version", current_asset_id: "old-asset" };
-const applied = { status: "applied", message: "已应用到草稿" } as const;
+const applied = { status: "applied", message: "已应用配置" } as const;
 type Har = ReturnType<typeof createVersionHarness>;
 const makeHar = (node = oldNode) => createVersionHarness({ node });
 const sels = (...ids: string[]) => ids.map((versionID) => ({ nodeID: "node", versionID }));
@@ -247,7 +247,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
       }),
     });
     const skipNotice = "已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）";
-    const notice = `已应用到草稿；${skipNotice}`;
+    const notice = `已应用配置；${skipNotice}`;
     await expect(applyCfg(skipped)).resolves.toEqual({ status: "applied", message: notice });
     expect(skipped.calls.notices).toEqual([]);
     expect(skipped.calls.expectedRevisions).toEqual([9]);
@@ -289,7 +289,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     });
     await expect(applyCfg(noopSkipped)).resolves.toEqual({
       status: "applied",
-      message: "已应用到草稿；已跳过 1 项已删除参考（旧图）",
+      message: "已应用配置；已跳过 1 项已删除参考（旧图）",
     });
     expect(noopSkipped.calls.notices).toEqual([]);
     expect(noopSkipped.calls.appliedReceipts).toEqual([
@@ -614,7 +614,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         basis: { revision: 7, wires: ["source\u0000asset-old\u0000reference"] },
         preview: makePreview(),
       }),
-    ).rejects.toThrow("草稿已更新，请重新确认覆盖内容");
+    ).rejects.toThrow("当前配置已更新，请重新确认覆盖内容");
     expect(conflictSwitch.state.node.selected_version_id).toBe("old-version");
     expect(conflictSwitch.calls.reloads).toEqual([]);
     expect(conflictSwitch.calls.appliedReceipts).toEqual([]);

@@ -154,7 +154,7 @@ interface Props {
 }
 
 const noop = () => {};
-const okApply = async (): Promise<ApplyRes> => ({ status: "applied", message: "已应用到草稿" });
+const okApply = async (): Promise<ApplyRes> => ({ status: "applied", message: "已应用配置" });
 function Harness({
   initialVersions,
   kind = "image",
@@ -591,7 +591,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
       onPreview: async () => ({ basis: { revision: 3, wires: [] }, preview: null }),
     });
     await openSw(emptyView);
-    expect(txt(emptyView, swDlg)).not.toContain("草稿变更摘要");
+    expect(txt(emptyView, swDlg)).not.toContain("配置变更摘要");
     expect(txt(emptyView, swDlg)).not.toContain("保留当前画布连线");
   });
 
@@ -628,19 +628,19 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const viewP = await mount(versions, {
       onPreview: async () =>
         ++previewCalls === 2
-          ? Promise.reject(new Error("重读草稿差异失败"))
+          ? Promise.reject(new Error("读取配置差异失败"))
           : diffPlan(previewCalls),
       onSwitch: async () => ({
-        apply: { status: "preview-changed", message: "草稿已更新，请重新确认覆盖内容" },
+        apply: { status: "preview-changed", message: "当前配置已更新，请重新确认覆盖内容" },
       }),
       onRetryApply: async (_id, plan) => (
         retryPlans.push(plan),
-        { status: "applied", message: "已应用到草稿" }
+        { status: "applied", message: "已应用配置" }
       ),
     });
     await confirmSw(viewP);
     expect(txt(viewP, "version-switch-partial")).toContain("已选用 V2");
-    expect(txt(viewP, swDlg)).toContain("重读草稿差异失败");
+    expect(txt(viewP, swDlg)).toContain("读取配置差异失败");
     open(viewP, "version-switch-retry-preview");
     open(viewP, "version-switch-retry-apply", false);
     await tap(viewP, "version-switch-retry-preview");
@@ -657,16 +657,16 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const viewA = await mount(versions, {
       onSwitch: async (versionID, applyConfig) => (
         applySwitches.push({ versionID, applyConfig }),
-        { apply: { status: "write-failed", message: "草稿写入失败" } }
+        { apply: { status: "write-failed", message: "配置写入失败" } }
       ),
       onRetryApply: async (id) => (
         retryCalls.push(id),
-        { status: "applied", message: "已应用到草稿" }
+        { status: "applied", message: "已应用配置" }
       ),
     });
     await confirmSw(viewA);
     expect(applySwitches).toEqual([{ versionID: "v2", applyConfig: true }]);
-    has(viewA, "version-switch-partial", ["已选用 V2", "草稿写入失败"]);
+    has(viewA, "version-switch-partial", ["已选用 V2", "配置写入失败"]);
     await tap(viewA, "version-switch-retry-apply");
     expect(retryCalls).toEqual(["v2"]);
     open(viewA, swDlg, false);

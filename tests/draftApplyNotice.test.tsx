@@ -5,6 +5,7 @@ import type {
   CanvasOverlaySlotProps,
   SelectedNodeAnchor,
 } from "@/components/shared/workspaceContracts";
+import { MediaViewer } from "@/features/media/MediaViewer";
 import { Canvas } from "@/features/canvas/Canvas";
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import { deriveProjectTaskView } from "@/lib/taskState";
@@ -236,7 +237,21 @@ function mountCanvasWithUndo(options: {
       onSelectionAnchorChange={options.onSelectionAnchorChange}
       renderOverlays={(nextSlot) => {
         slot = nextSlot;
-        return null;
+        return nextSlot.viewer ? (
+          <MediaViewer
+            value={nextSlot.viewer}
+            close={() => nextSlot.setViewer(null)}
+            exportMedia={nextSlot.exportViewerMedia}
+            exportState={nextSlot.exportState}
+            versionSwitchFlow={nextSlot.versionSwitchFlow}
+            onApplyConfigToDraft={
+              nextSlot.viewer.nodeID && nextSlot.viewer.versionID
+                ? (versionID) => nextSlot.applyVersionConfig(nextSlot.viewer!.nodeID!, versionID)
+                : undefined
+            }
+            versionApplyFeedback={nextSlot.versionApplyFeedback}
+          />
+        ) : null;
       }}
     >
       {null}
@@ -642,7 +657,7 @@ describe("DraftApplyNotice", () => {
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
     expect(view.byTestID("canvas-notice").textContent).toContain("已撤销本次应用");
 
-    // 大查看器打开时隐藏画布态回执，关闭后承接剩余 TTL
+    // 大查看器打开时隐藏画布态回执，查看器内 3.2s 行内文案淡出不影响画布侧 6s 回执在关闭后承接剩余 TTL
     const clock = installReceiptClock();
     await act(async () => {
       harness.getSlot().setViewer({
@@ -660,19 +675,24 @@ describe("DraftApplyNotice", () => {
           duration_ms: 0,
           has_metadata: true,
         }),
+        metadataOpen: true,
         versionID: "ver-2",
       });
     });
-    await act(async () => {
-      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
-    });
+    await flushMicrotasks(2);
+    await click(view.byTestID("viewer-apply-config"));
+    await flushMicrotasks(2);
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
-    await clock.advance(2500);
+    expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已应用配置");
+    expect(view.queryTestID("viewer-apply-undo")).not.toBeNull();
+    await clock.advance(3300);
+    expect(view.queryTestID("viewer-apply-feedback")).toBeNull();
+    expect(view.queryTestID("viewer-apply-undo")).not.toBeNull();
     await act(async () => {
       harness.getSlot().setViewer(null);
     });
     expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
-    await clock.advance(3600);
+    await clock.advance(2800);
     expect(view.queryTestID("draft-apply-notice")).toBeNull();
   });
 
