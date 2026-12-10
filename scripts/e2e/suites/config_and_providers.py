@@ -686,6 +686,7 @@ def _verify_config_dock_and_references(
         "textBlocked:t?.getAttribute('aria-disabled')==='true',textListed:!!t,tabsVisible:[...d.querySelectorAll('[data-testid^=reference-tab-]')].every(v=>v.getBoundingClientRect().width>0)};"
     )
     assert full_quota["tabs"] == 4 and full_quota["mediaBlocked"] and full_quota["textListed"] and not full_quota["textBlocked"] and full_quota["tabsVisible"], full_quota
+    dom.wait_dialog_settled(automation, "[data-testid=reference-picker-dialog]", "picker dialog settled")
     ctx.capture_visual(automation, "03-picker-4-tabs-full-quota.png")
     dom.click(automation, f'[data-testid=reference-picker-dialog] [data-node-id="{text}"]')
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "full quota picker close", absent=True)

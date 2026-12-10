@@ -288,6 +288,12 @@ function versionReferences(
   const added: DraftPreviewReference[] = [];
   const skipped: DraftPreviewReference[] = [];
   const inputs = [...metadata.inputs].sort((left, right) => left.slot_index - right.slot_index);
+  const mediaInputs: Array<{
+    input: AssetMetadata["inputs"][number];
+    role: string;
+    asset: DraftPreviewAsset;
+    matched: boolean;
+  }> = [];
   for (const input of inputs) {
     const inputRole = input.role || "reference";
     if (input.kind === "text") {
@@ -314,23 +320,36 @@ function versionReferences(
       skipped.push(metadataSkippedReference(input, "removed"));
       continue;
     }
+    mediaInputs.push({ input, role: inputRole, asset, matched: false });
+  }
+  for (const item of mediaInputs) {
     const matchedWire = availableWires.find(
-      (wire) =>
-        !wire.used &&
-        wire.role === inputRole &&
-        (wire.assetID === asset.id || (Boolean(asset.blobID) && wire.blobID === asset.blobID)),
+      (wire) => !wire.used && wire.role === item.role && wire.assetID === item.asset.id,
     );
     if (matchedWire) {
       matchedWire.used = true;
-      continue;
+      item.matched = true;
     }
+  }
+  for (const item of mediaInputs) {
+    if (item.matched || !item.asset.blobID) continue;
+    const matchedWire = availableWires.find(
+      (wire) => !wire.used && wire.role === item.role && wire.blobID === item.asset.blobID,
+    );
+    if (matchedWire) {
+      matchedWire.used = true;
+      item.matched = true;
+    }
+  }
+  for (const item of mediaInputs) {
+    if (item.matched) continue;
     added.push({
-      key: `metadata:${input.slot_index}`,
-      assetID: asset.id,
-      blobID: asset.blobID || input.input_blob_id,
-      name: input.name || asset.name,
-      kind: input.kind,
-      role: input.role,
+      key: `metadata:${item.input.slot_index}`,
+      assetID: item.asset.id,
+      blobID: item.asset.blobID || item.input.input_blob_id,
+      name: item.input.name || item.asset.name,
+      kind: item.input.kind,
+      role: item.input.role,
     });
   }
   return { preservedWireCount: wires.length, replaced, added, skipped };

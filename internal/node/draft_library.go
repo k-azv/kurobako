@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -148,8 +149,28 @@ func (service *Service) countDraftReferences(ctx context.Context, record Node, c
 func (service *Service) draftReferenceInputs(ctx context.Context, record Node, config nodeConfig) []generation.Input {
 	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
+	textAssetIDs := make([]string, 0, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {
 		linked[reference.SourceNodeID] = reference
+		if reference.SourceType == generation.NodeKindText && reference.CurrentAssetID != "" {
+			textAssetIDs = append(textAssetIDs, reference.CurrentAssetID)
+		}
+	}
+	textAssets := map[string]asset.Asset{}
+	if len(textAssetIDs) > 0 {
+		if loaded, err := service.assets.GetAssets(ctx, textAssetIDs); err == nil {
+			textAssets = loaded
+		}
+	}
+	isNodeRefEmpty := func(reference NodeReference) bool {
+		if reference.CurrentAssetID == "" {
+			return true
+		}
+		if reference.SourceType != generation.NodeKindText {
+			return false
+		}
+		textAsset, ok := textAssets[reference.CurrentAssetID]
+		return !ok || (textAsset.Kind == generation.NodeKindText && strings.TrimSpace(textAsset.TextBody) == "")
 	}
 	for _, slot := range config.References {
 		switch slot.Kind {
@@ -159,7 +180,11 @@ func (service *Service) draftReferenceInputs(ctx context.Context, record Node, c
 				continue
 			}
 			delete(linked, slot.SourceNodeID)
-			inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: slot.Role})
+			inputs = append(inputs, generation.Input{
+				Kind:  reference.SourceType,
+				Role:  slot.Role,
+				Empty: isNodeRefEmpty(reference),
+			})
 		case "independent_asset":
 			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
 			if err != nil {
@@ -172,7 +197,11 @@ func (service *Service) draftReferenceInputs(ctx context.Context, record Node, c
 		if _, ok := linked[reference.SourceNodeID]; !ok {
 			continue
 		}
-		inputs = append(inputs, generation.Input{Kind: reference.SourceType, Role: "reference"})
+		inputs = append(inputs, generation.Input{
+			Kind:  reference.SourceType,
+			Role:  "reference",
+			Empty: isNodeRefEmpty(reference),
+		})
 	}
 	return inputs
 }

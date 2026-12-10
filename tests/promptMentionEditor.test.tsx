@@ -480,4 +480,90 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       { type: "ref", slot_id: "slot-script", fallback_label: "镜头脚本" },
     ]);
   });
+
+  test("preserves structured promptRef nodes when pasting HTML containing data-prompt-ref", async () => {
+    const mode = omniMode();
+    const sources: Record<string, Node> = {
+      "node-hero": makeNode({
+        id: "node-hero",
+        type: "image",
+        name: "主角正脸",
+        current_asset_id: "asset-hero",
+      }),
+    };
+    const slots: ReferenceSlot[] = [
+      {
+        ...nodeReferenceSlot(
+          "node-hero",
+          "asset-hero",
+          "reference",
+          makeMediaPreview({ media_url: "/hero.png", mime_type: "image/png", name: "hero.png" }),
+        ),
+        id: "slot-hero",
+      },
+    ];
+    const refs = buildPromptReferences(slots, { sources, slotKind: slotKindFrom(sources), mode });
+    const changes: PromptToken[][] = [];
+
+    const view = await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-paste"
+          resetKey="paste:0"
+          value={[]}
+          references={refs}
+          readOnly={false}
+          disabled={false}
+          onChange={(tokens) => changes.push(tokens)}
+        />
+      </TooltipProvider>,
+    );
+    registerCleanup(settle);
+
+    const editorEl = view.container.querySelector(".ProseMirror") as HTMLElement & {
+      pmViewDesc?: { view?: { dom: HTMLElement; state: { doc: { content: { size: number } } } } };
+    };
+    expect(editorEl).not.toBeNull();
+
+    const dispatchPaste = (html: string, plain: string) => {
+      const event = new Event("paste", { bubbles: true, cancelable: true }) as ClipboardEvent;
+      Object.defineProperty(event, "clipboardData", {
+        value: {
+          getData: (type: string) => {
+            if (type === "text/html") return html;
+            if (type === "text/plain") return plain;
+            return "";
+          },
+        },
+      });
+      editorEl.dispatchEvent(event);
+    };
+
+    // 1. Standalone promptRef pill HTML
+    await act(async () => {
+      dispatchPaste(
+        '<span data-prompt-ref="" data-slot-id="slot-hero" data-fallback-label="主角正脸"></span>',
+        "@主角正脸",
+      );
+    });
+    await settle();
+    expect(changes.at(-1)).toEqual([
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+    ]);
+
+    // 2. Mixed text + promptRef + unsafe script tag stripped
+    await act(async () => {
+      dispatchPaste(
+        '<p> 镜头推进<script>alert(1)</script><span data-prompt-ref="" slotid="slot-hero" fallbacklabel="主角正脸"></span>特写</p>',
+        " 镜头推进@主角正脸特写",
+      );
+    });
+    await settle();
+    expect(changes.at(-1)).toEqual([
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+      { type: "text", text: " 镜头推进" },
+      { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
+      { type: "text", text: "特写" },
+    ]);
+  });
 });

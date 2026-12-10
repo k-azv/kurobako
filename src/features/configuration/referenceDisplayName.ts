@@ -1,5 +1,8 @@
 import type { Node, ReferenceSlot, RoleMetadata } from "@/api/client";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import { stripFileExtension } from "@/lib/promptTokens";
+
+export { stripFileExtension };
 
 const DEFAULT_FONT_SIZE_PX = 11;
 const DEFAULT_CAPTION_FONT = '500 11px Inter, "PingFang SC", "Noto Sans SC", system-ui, sans-serif';
@@ -12,16 +15,6 @@ export interface ReferenceDisplayNameOptions {
   sources?: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
-}
-
-export function stripFileExtension(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "";
-  const dot = trimmed.lastIndexOf(".");
-  if (dot <= 0 || dot === trimmed.length - 1) return trimmed;
-  const ext = trimmed.slice(dot + 1);
-  if (!/^[A-Za-z0-9]{1,10}$/.test(ext)) return trimmed;
-  return trimmed.slice(0, dot).trim();
 }
 
 function isUnnamedDefaultAssetStem(stem: string): boolean {

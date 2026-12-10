@@ -422,6 +422,8 @@ func rewriteSavedPromptTokens(
 				}
 			}
 			rewritten = append(rewritten, asset.NewArchivedRefToken(-1, fallback))
+		default:
+			rewritten = append(rewritten, token)
 		}
 	}
 	return rewritten

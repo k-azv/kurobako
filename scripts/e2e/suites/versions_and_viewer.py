@@ -545,10 +545,15 @@ def _verify_image_versions_and_undo(
     assert "@deleted-reference" in prompt_display and f"@{text_name}" in prompt_display, prompt_display
     assert dom.text_of(automation, "[data-testid=viewer-prompt-ref-1]") == "@deleted-reference"
     assert "deleted-reference.png" in dom.text_of(automation, "[data-testid=metadata-input-1]")
-    automation.eval("document.querySelector('[data-testid=viewer-metadata-panel]').scrollTop=60;return true;")
-    automation.eval("document.querySelector('[data-testid=viewer-prompt-ref-1]')?.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));return true;")
+    automation.eval(
+        "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
+        "if(p)p.scrollTop=p.scrollHeight;"
+        "document.querySelector('[data-testid=viewer-prompt-ref-1]')?.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));"
+        "return true;"
+    )
     harness.wait_for(automation, "return document.querySelector('[data-testid=metadata-input-1]')?.dataset.highlighted==='true';", "viewer prompt ref highlights direct input")
-    ctx.capture_visual(automation, "06-viewer-generation-info.png")
+    automation.eval("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;")
+    ctx.capture_visual(automation, "07-viewer-direct-inputs-highlight.png")
     dom.close_viewer(automation)
     _open_config(automation, image_id)
     ref_slot_id = next(s["id"] for s in dom.get_draft(automation, image_id)["references"] if s.get("asset_id") == ref_asset)
@@ -647,6 +652,13 @@ def _verify_image_versions_and_undo(
     panel_text = dom.text_of(automation, "[data-testid=viewer-metadata-panel]")
     assert "版本一提示词" in panel_text and ref_name in panel_text and dom.exists(automation, "[data-testid^=metadata-input-removed-]"), panel_text
     assert dom.text_of(automation, "[data-testid=viewer-prompt-ref-invalid]") == "@deleted-reference", panel_text
+    automation.eval(
+        "const p=document.querySelector('[data-testid=viewer-metadata-panel]');"
+        "if(p)p.scrollTop=0;"
+        "await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));"
+        "return true;"
+    )
+    ctx.capture_visual(automation, "06-viewer-generation-info.png")
 
     with RemoteDesktopSession(env) as rd:
         assert dom.text_of(automation, "[data-testid=viewer-apply-config]") == "应用配置"

@@ -661,3 +661,16 @@ def wait_node_lock(automation: Automation, node_id: str, *, locked: bool = True,
 
 def wait_task(automation: Automation, project_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 20.0) -> dict[str, Any]:
     return wait_until(lambda: next((t for t in mygo_call(automation, "Generation.ListProjectTasks", project_id) if predicate(t)), None), label, timeout=timeout)
+
+
+def wait_dialog_settled(automation: Automation, selector: str, label: str = "dialog settled") -> None:
+    wait_for(
+        automation,
+        f"const d=document.querySelector({json.dumps(selector)});"
+        "if(!d)return false;"
+        "const cs=getComputedStyle(d);"
+        "const anims=d.getAnimations?d.getAnimations().filter(a=>a.playState==='running'):[];"
+        "return cs.opacity==='1'&&anims.length===0;",
+        label,
+    )
+    automation.eval("await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return true;")

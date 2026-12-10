@@ -1,6 +1,7 @@
 package undo_test
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"net/http"
@@ -12,9 +13,43 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
+
+type goldenSavedPromptAdapter struct {
+	lib *library.Service
+}
+
+func (a goldenSavedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, targetProjectID string) (node.SavedPromptRecipe, error) {
+	saved, err := a.lib.GetAuthorizedSavedPrompt(ctx, id, targetProjectID)
+	if err != nil {
+		return node.SavedPromptRecipe{}, err
+	}
+	attachments := make([]node.SavedPromptAttachmentRecipe, len(saved.Attachments))
+	for i, att := range saved.Attachments {
+		attachments[i] = node.SavedPromptAttachmentRecipe{
+			SlotIndex: att.SlotIndex,
+			Role:      att.Role,
+			Kind:      att.Kind,
+			Name:      att.Name,
+			BlobID:    att.BlobID,
+		}
+	}
+	return node.SavedPromptRecipe{
+		ID:          saved.ID,
+		Scope:       saved.Scope,
+		ProjectID:   saved.ProjectID,
+		NodeKind:    saved.NodeKind,
+		ProviderID:  saved.ProviderID,
+		ModelID:     saved.ModelID,
+		InputMode:   saved.InputMode,
+		Prompt:      saved.Prompt,
+		ParamsJSON:  saved.ParamsJSON,
+		Attachments: attachments,
+	}, nil
+}
 
 func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	t.Parallel()
@@ -44,8 +79,18 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	release := func() { releaseOnce.Do(func() { close(releaseResponse) }) }
 	t.Cleanup(release)
 
+	var (
+		capturedMu      sync.Mutex
+		capturedPayload map[string]any
+	)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/v1/images/edits" {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err == nil {
+				capturedMu.Lock()
+				capturedPayload = body
+				capturedMu.Unlock()
+			}
 			enterOnce.Do(func() { close(requestEntered) })
 			<-releaseResponse
 			w.Header().Set("Content-Type", "application/json")
@@ -106,7 +151,11 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	}
 
 	imgDual := f.importPNG(t, proj.ID, "角色原画.png", 40)
-	imgSoftDelete := f.importPNG(t, proj.ID, "待删素材.png", 80)
+	imgSoftDeletePath := testkit.WritePNG(t, "", "待删素材.png", 6, 4)
+	imgSoftDelete, err := f.assets.ImportImageFile(f.ctx, proj.ID, imgSoftDeletePath)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	for _, srcID := range []string{emptyNode.ID, txtUnwired.ID, txtCOW.ID} {
 		if err := f.nodes.AddNodeReference(f.ctx, srcID, target.ID); err != nil {
@@ -212,6 +261,28 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		t.Fatalf("task failed: %#v", finished)
 	}
 
+	// 断言 Fake HTTP Server 实际收到的出站编译提示词与图片顺序
+	capturedMu.Lock()
+	outbound := capturedPayload
+	capturedMu.Unlock()
+	wantCompiledPrompt := "主角用 <Picture 2> 辅以 <Picture 3> 氛围 霓虹雨夜 台词 原版台词"
+	if gotPrompt, _ := outbound["prompt"].(string); gotPrompt != wantCompiledPrompt {
+		t.Fatalf("outbound compiled prompt = %q, want %q", gotPrompt, wantCompiledPrompt)
+	}
+	outboundImages, ok := outbound["images"].([]any)
+	if !ok || len(outboundImages) != 3 {
+		t.Fatalf("outbound images = %#v, want 3 images in order [imgDual, imgDual, imgSoftDelete]", outbound["images"])
+	}
+	imgURL := func(idx int) string {
+		entry, _ := outboundImages[idx].(map[string]any)
+		val, _ := entry["image_url"].(string)
+		return val
+	}
+	if imgURL(0) == "" || imgURL(0) != imgURL(1) || imgURL(2) == "" || imgURL(2) == imgURL(0) {
+		t.Fatalf("outbound image order unexpected: len=%d same01=%v same02=%v",
+			len(outboundImages), imgURL(0) == imgURL(1), imgURL(0) == imgURL(2))
+	}
+
 	outAsset, err := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
 	if err != nil {
 		t.Fatal(err)
@@ -258,6 +329,79 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	metaAfterRename, _ := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
 	if outAfterRename.Name != "终稿镜头-01-V1.png" || !asset.ArchivedPromptTokensEqual(metaAfterRename.Prompt, wantArchivedPrompt) {
 		t.Fatalf("post-archive rename polluted archive: asset=%#v meta=%#v", outAfterRename, metaAfterRename)
+	}
+
+	// 链式验证 SavePromptFromAsset（部分选中图片槽位 1，未选槽位 2 与非图片文本槽位 3/4 转为 detached）
+	// -> ApplySavedPrompt -> PrepareNodeFromSavedPromptStatements
+	f.nodes.AttachSavedPrompts(goldenSavedPromptAdapter{lib: f.libraries})
+	savedPrompt, err := f.libraries.SavePromptFromAsset(f.ctx, library.SavePromptFromAssetInput{
+		Scope:               library.ScopeProject,
+		ProjectID:           proj.ID,
+		Name:                "黄金保存提示词",
+		NodeKind:            "image",
+		SourceNodeID:        target.ID,
+		SourceAssetID:       finished.OutputAssetID,
+		SelectedSlotIndices: []int{1},
+	})
+	if err != nil {
+		t.Fatalf("SavePromptFromAsset failed: %v", err)
+	}
+	if len(savedPrompt.Attachments) != 1 || savedPrompt.Attachments[0].SlotIndex != 0 || savedPrompt.Attachments[0].BlobID != imgDual.BlobID {
+		t.Fatalf("saved prompt attachments = %#v", savedPrompt.Attachments)
+	}
+	wantSavedPromptTokens := []asset.ArchivedPromptToken{
+		asset.NewArchivedTextToken("主角用 "),
+		asset.NewArchivedRefToken(0, "角色原画"),
+		asset.NewArchivedTextToken(" 辅以 "),
+		asset.NewArchivedRefToken(-1, "待删素材"),
+		asset.NewArchivedTextToken(" 氛围 "),
+		asset.NewArchivedRefToken(-1, "氛围脚本"),
+		asset.NewArchivedTextToken(" 台词 "),
+		asset.NewArchivedRefToken(-1, "台词约束"),
+	}
+	if !asset.ArchivedPromptTokensEqual(savedPrompt.Prompt, wantSavedPromptTokens) {
+		t.Fatalf("saved prompt tokens = %#v, want %#v", savedPrompt.Prompt, wantSavedPromptTokens)
+	}
+
+	applyTarget, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	appliedPromptDraft, err := f.nodes.ApplySavedPrompt(f.ctx, applyTarget.ID, 0, savedPrompt.ID)
+	if err != nil {
+		t.Fatalf("ApplySavedPrompt failed: %v", err)
+	}
+	if len(appliedPromptDraft.References) != 1 || appliedPromptDraft.References[0].Kind != "independent_asset" {
+		t.Fatalf("applied saved prompt refs = %#v", appliedPromptDraft.References)
+	}
+	if appliedPromptDraft.Prompt[1].SlotID != appliedPromptDraft.References[0].ID {
+		t.Fatalf("applied saved prompt remapped ref = %#v, want slot %q", appliedPromptDraft.Prompt[1], appliedPromptDraft.References[0].ID)
+	}
+	if appliedPromptDraft.Prompt[3].SlotID == appliedPromptDraft.References[0].ID ||
+		appliedPromptDraft.Prompt[5].SlotID == appliedPromptDraft.References[0].ID ||
+		appliedPromptDraft.Prompt[7].SlotID == appliedPromptDraft.References[0].ID {
+		t.Fatalf("detached refs unexpectedly bound to live slot: %#v", appliedPromptDraft.Prompt)
+	}
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, applyTarget.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+		t.Fatalf("expected detached saved prompt ref to block submit on applyTarget, got err=%v", err)
+	}
+
+	createdNode, createStmts, _, err := f.nodes.PrepareNodeFromSavedPromptStatements(f.ctx, proj.ID, savedPrompt.ID)
+	if err != nil {
+		t.Fatalf("PrepareNodeFromSavedPromptStatements failed: %v", err)
+	}
+	if _, err := f.store.Transaction(f.ctx, createStmts); err != nil {
+		t.Fatal(err)
+	}
+	createdDraft, err := f.nodes.GetNodeDraft(f.ctx, createdNode.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(createdDraft.References) != 1 || createdDraft.Prompt[1].SlotID != createdDraft.References[0].ID {
+		t.Fatalf("created node draft = %#v", createdDraft)
+	}
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, createdNode.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+		t.Fatalf("expected detached saved prompt ref to block submit on createdNode, got err=%v", err)
 	}
 
 	// 准备恢复现场：断开空槽与 txtUnwired；挂载一条持有 imgDual 的画布连线（测试同素材一对一消费不折叠）；

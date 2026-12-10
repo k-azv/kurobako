@@ -91,13 +91,17 @@ func (service *Service) allocateAutomaticNodeName(
 	}
 }
 
+func isMechanicalMediaStem(stem string) bool {
+	return stem == "" || generatedMediaName.MatchString(stem) ||
+		strings.HasPrefix(strings.ToLower(stem), "kurobako-clipboard-")
+}
+
 func assetNodeName(record asset.Asset) string {
 	if record.HasMetadata {
 		return ""
 	}
 	stem := nodeNameWithoutExtension(filepath.Base(record.Name))
-	if stem == "" || generatedMediaName.MatchString(stem) ||
-		strings.HasPrefix(strings.ToLower(stem), "kurobako-clipboard-") {
+	if isMechanicalMediaStem(stem) {
 		return ""
 	}
 	return stem

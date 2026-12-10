@@ -320,6 +320,7 @@ export interface NodeDraft {
   errors: string[];
   warnings: string[];
   submit_errors?: ValidationIssue[];
+  prompt_slot_issues?: Record<string, string>;
   undo_command_id?: string;
   undo_scope?: string;
 }

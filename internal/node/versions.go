@@ -380,7 +380,13 @@ func (service *Service) planApplyVersionConfig(
 	sort.SliceStable(inputs, func(left, right int) bool {
 		return inputs[left].SlotIndex < inputs[right].SlotIndex
 	})
-	independent := []ReferenceSlot{}
+	type survivingMediaInput struct {
+		input       asset.AssetMetadataInput
+		role        string
+		assetRecord asset.Asset
+		matchedWire string
+	}
+	mediaInputs := make([]survivingMediaInput, 0, len(inputs))
 	slotIDByArchivedIndex := make(map[int]string, len(inputs))
 	for _, input := range inputs {
 		inputRole := normalizeVersionInputRole(input.Role)
@@ -428,27 +434,50 @@ func (service *Service) planApplyVersionConfig(
 			result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
 			continue
 		}
-		matchedWireID := ""
-		for index := range wires {
-			if wires[index].used || wires[index].role != inputRole {
+		mediaInputs = append(mediaInputs, survivingMediaInput{
+			input:       input,
+			role:        inputRole,
+			assetRecord: assetRecord,
+		})
+	}
+	// Pass 1 优先精确匹配 (asset_id, role)，防止排在前面的同 Blob 输入抢占后续精确连线
+	for idx := range mediaInputs {
+		item := &mediaInputs[idx]
+		for wireIdx := range wires {
+			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].assetID != item.assetRecord.ID {
 				continue
 			}
-			if wires[index].assetID == assetRecord.ID ||
-				(assetRecord.BlobID != "" && wires[index].blobID == assetRecord.BlobID) {
-				wires[index].used = true
-				matchedWireID = wires[index].slotID
-				break
-			}
+			wires[wireIdx].used = true
+			item.matchedWire = wires[wireIdx].slotID
+			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
+			break
 		}
-		if matchedWireID != "" {
-			slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
+	}
+	for idx := range mediaInputs {
+		item := &mediaInputs[idx]
+		if item.matchedWire != "" || item.assetRecord.BlobID == "" {
+			continue
+		}
+		for wireIdx := range wires {
+			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].blobID != item.assetRecord.BlobID {
+				continue
+			}
+			wires[wireIdx].used = true
+			item.matchedWire = wires[wireIdx].slotID
+			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
+			break
+		}
+	}
+	independent := []ReferenceSlot{}
+	for _, item := range mediaInputs {
+		if item.matchedWire != "" {
 			continue
 		}
 		newSlot := ReferenceSlot{
-			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: input.Role,
+			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: item.assetRecord.ID, Role: item.input.Role,
 		}
 		independent = append(independent, newSlot)
-		slotIDByArchivedIndex[input.SlotIndex] = newSlot.ID
+		slotIDByArchivedIndex[item.input.SlotIndex] = newSlot.ID
 	}
 
 	config.ProviderID = metadata.ProviderID

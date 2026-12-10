@@ -33,7 +33,7 @@ import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { CircleAlert, XIcon } from "@/components/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ImeComposition } from "@/lib/imeComposition";
-import { promptTokensEqual } from "@/lib/promptTokens";
+import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { cn } from "@/lib/utils";
 import {
   filterPromptReferences,
@@ -200,8 +200,24 @@ const PromptRefNode = TiptapNode.create({
   selectable: true,
   addAttributes() {
     return {
-      slotId: { default: "" },
-      fallbackLabel: { default: "" },
+      slotId: {
+        default: "",
+        parseHTML: (element) =>
+          element.getAttribute("data-slot-id") ?? element.getAttribute("slotid") ?? "",
+        renderHTML: (attributes) =>
+          attributes.slotId ? { "data-slot-id": String(attributes.slotId) } : {},
+      },
+      fallbackLabel: {
+        default: "",
+        parseHTML: (element) =>
+          element.getAttribute("data-fallback-label") ??
+          element.getAttribute("fallbacklabel") ??
+          "",
+        renderHTML: (attributes) =>
+          attributes.fallbackLabel
+            ? { "data-fallback-label": String(attributes.fallbackLabel) }
+            : {},
+      },
     };
   },
   parseHTML() {
@@ -363,7 +379,7 @@ function detectMentionMatch(state: EditorState): MentionMatch | null {
 
 function resolveMentionCoords(editor: Editor, pos: number): { left: number; top: number } {
   const menuWidth = 280;
-  const menuHeight = 240;
+  const menuHeight = 256;
   const margin = 12;
   let rawLeft = margin;
   let rawTop = margin;
@@ -1131,6 +1147,18 @@ function usePromptEditorInstance({
         },
         handlePaste(view, event) {
           if (handlers.current.readOnly) return false;
+          const html = event.clipboardData?.getData("text/html") ?? "";
+          if (html.includes("data-prompt-ref")) {
+            const tokens = parseStructuredPromptPasteHTML(html);
+            if (tokens) {
+              event.preventDefault();
+              const content = view.state.schema.nodeFromJSON(promptTokensToDocument(tokens));
+              view.dispatch(
+                view.state.tr.replaceSelection(new Slice(content.content, 1, 1)).scrollIntoView(),
+              );
+              return true;
+            }
+          }
           const text = event.clipboardData?.getData("text/plain");
           if (text === undefined) return false;
           event.preventDefault();

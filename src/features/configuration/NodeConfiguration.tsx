@@ -927,6 +927,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       nameFor: nodeNames.nameFor,
       slotKind,
       mode,
+      promptSlotIssues: effectiveDraft?.prompt_slot_issues,
       onHighlightReferenceEdge,
     });
 

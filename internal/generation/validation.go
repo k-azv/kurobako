@@ -227,6 +227,28 @@ func (service *Service) ValidateDraft(ctx context.Context, request ValidationReq
 	return finish()
 }
 
+// PromptRefSlotIssues 返回存在空来源或模式/配额冲突的槽位诊断文案，与 acceptedPromptRefSlots 共享同一规则源
+func PromptRefSlotIssues(inputs []Input, mode InputMode) map[string]string {
+	accepted := acceptedPromptRefSlots(inputs, mode)
+	issues := map[string]string{}
+	for _, input := range inputs {
+		if input.SlotID == "" {
+			continue
+		}
+		if input.Empty {
+			issues[input.SlotID] = "提示词引用的参考内容为空，请补全来源内容或移除该引用"
+			continue
+		}
+		if !accepted[input.SlotID] {
+			issues[input.SlotID] = "提示词引用的参考在当前输入模式下不可用，请移除或重新选择"
+		}
+	}
+	if len(issues) == 0 {
+		return nil
+	}
+	return issues
+}
+
 // acceptedPromptRefSlots 返回会被提交冻结实际发送的槽位；空来源与当前模式拒绝的输入不在其中
 func acceptedPromptRefSlots(inputs []Input, mode InputMode) map[string]bool {
 	eligible := make([]bool, len(inputs))

@@ -21,6 +21,7 @@ from e2e.dom import (
     context_menu,
     create_project,
     double_click,
+    draft_prompt_text,
     drag_node,
     exists,
     flush_pending,
@@ -90,7 +91,7 @@ def _upload_for_uri(fake: FakeProviderServer, uri: str) -> dict[str, Any]:
 
 def _set_prompt_and_wait(automation: Automation, node_id: str, prompt: str) -> None:
     set_prompt(automation, prompt)
-    wait_draft(automation, node_id, lambda d: d.get("prompt") == prompt, f"draft prompt {prompt}")
+    wait_draft(automation, node_id, lambda d: draft_prompt_text(d) == prompt, f"draft prompt {prompt}")
 
 
 def _submit_task(automation: Automation, project_id: str, node_id: str, label: str) -> dict[str, Any]:
@@ -343,7 +344,7 @@ def _flow_images(automation: Automation, fake: FakeProviderServer, providers: di
     wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');", "metadata apply")
     close_viewer(automation)
     open_config(automation, nid)
-    wait_draft(automation, nid, lambda d: d.get("prompt") == "图片文生图 V1" and d.get("model_id") == "image-01", "metadata restored draft")
+    wait_draft(automation, nid, lambda d: draft_prompt_text(d) == "图片文生图 V1" and d.get("model_id") == "image-01", "metadata restored draft")
     _switch_version(automation, nid, v3)
     close_config(automation)
     _export_node(automation, nid, artifacts / "image-v3.png", fake.image_outputs["H3 参考 V3"])
@@ -419,7 +420,7 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     wait_for(automation, f"return document.querySelector('[data-testid=task-failure-guidance-{failed['id']}]')?.textContent.includes('权限');", "music 2013 feedback")
     wait_node_lock(automation, music, locked=False)
     draft_after_err = get_draft(automation, music)
-    assert draft_after_err["prompt"] == "音乐权限错误" and draft_after_err["model_id"] == "music-2.0" and len(draft_after_err["references"]) >= 1
+    assert draft_prompt_text(draft_after_err) == "音乐权限错误" and draft_after_err["model_id"] == "music-2.0" and len(draft_after_err["references"]) >= 1
     choose_model(automation, providers["media_cn"]["id"], "speech-2.8-turbo")
     _set_prompt_and_wait(automation, music, "权限恢复 TTS")
     assert _generate_version(automation, music, 3, "TTS fallback")[-1]["version_number"] == 3
@@ -802,16 +803,16 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     versions = wait_until(lambda: v if len(v := _node_versions(automation, ra["node"])) == 1 and v[0].get("media", {}).get("media_url") else None, "recovered video version", timeout=60.0)
     rec_node = get_node(automation, ra["node"])
     assert rec_node["selected_version_id"] == versions[0]["id"] and rec_node["current_asset_id"] == versions[0]["output_asset_id"]
-    assert get_draft(automation, ra["node"])["prompt"] == "重启接回"
+    assert draft_prompt_text(get_draft(automation, ra["node"])) == "重启接回"
     meta = _asset_metadata(automation, rec_node["current_asset_id"])
-    assert meta and meta["model_id"] == "MiniMax-H3-Max" and meta["prompt"] == "重启接回" and meta["input_mode"] == "first-frame", meta
+    assert meta and meta["model_id"] == "MiniMax-H3-Max" and draft_prompt_text(meta) == "重启接回" and meta["input_mode"] == "first-frame", meta
     assert len(meta["inputs"]) == 1 and meta["inputs"][0]["role"] == "first_frame" and meta["inputs"][0]["input_asset_id"] == state["ref1_asset"] and not meta["inputs"][0]["removed"], meta
     wait_for(automation, f"const v=document.querySelector('[data-id=\"{ra['node']}\"] video');return Boolean(v)&&v.readyState>=1;", "recovered video ready")
 
     # AC-13b：远端 404 过期转失败解锁、保留原草稿提示词并可重提成功
     exp_node = get_node(automation, rb["node"])
     assert exp_node["current_asset_id"] == "" and exp_node["version_count"] == 0
-    assert get_draft(automation, rb["node"])["prompt"] == "重启过期"
+    assert draft_prompt_text(get_draft(automation, rb["node"])) == "重启过期"
     assert "不存在" in exp["error_message"] or "过期" in exp["error_message"], exp
     open_config(automation, rb["node"])
     wait_for(automation, f"const f=document.querySelector('[data-testid=task-failure-guidance-{rb['task']}]');return Boolean(f)&&(f.textContent.includes('不存在')||f.textContent.includes('过期'));", "expired feedback")

@@ -261,3 +261,35 @@ func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 		t.Fatalf("normal re-attach reused removed slot id %q", originalID)
 	}
 }
+
+func TestDuplicateReferenceSlotIDRejectedOnConfigWrite(t *testing.T) {
+	t.Parallel()
+	f := newDraftPlanFixture(t)
+	target := f.createNode(t, "video")
+	img1 := f.importImage(t, "dup-id-1.png")
+	img2 := f.importImage(t, "dup-id-2.png")
+
+	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dupRefs := []node.ReferenceSlot{
+		{ID: "dup-slot-id", Kind: "independent_asset", AssetID: img1.ID, Role: "reference"},
+		{ID: "dup-slot-id", Kind: "independent_asset", AssetID: img2.ID, Role: "reference"},
+	}
+
+	// SaveNodeDraft 必须拒绝重复非空 ReferenceSlot.ID
+	draft.References = dupRefs
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err == nil {
+		t.Fatalf("SaveNodeDraft accepted duplicate ReferenceSlot.ID")
+	}
+
+	// UpdateNodeConfig 必须拒绝重复非空 ReferenceSlot.ID
+	rev := draft.Revision
+	if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
+		ExpectedRevision: &rev,
+		References:       &dupRefs,
+	}); err == nil {
+		t.Fatalf("UpdateNodeConfig accepted duplicate ReferenceSlot.ID")
+	}
+}

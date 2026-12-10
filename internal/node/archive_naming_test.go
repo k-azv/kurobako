@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -197,5 +198,61 @@ func TestSyncArchiveKeepsIndependentAssetAndMetadataInputNames(t *testing.T) {
 	if metadata == nil || len(metadata.Inputs) != 1 || metadata.Inputs[0].Name != input.Name ||
 		metadata.Inputs[0].InputAssetID != input.ID {
 		t.Fatalf("metadata inputs = %#v", metadata)
+	}
+}
+
+func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
+	t.Parallel()
+	f := newTaskEngineFixture(t)
+	release := gateReleaser(t, f.driver.release)
+	f.driver.output = testkit.PNG(6, 4)
+	provider, _, _ := setupReferenceFixture(t, f)
+	mechanical := importTestImage(t, f.assets, "project", "media-123.png", 6, 4)
+
+	target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	draft.ProviderID = provider.ID
+	draft.ModelID = "image-01"
+	draft.InputMode = "reference"
+	draft.Params = generation.DefaultParams(model, "reference")
+	draft.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: mechanical.ID, Role: "reference"}}
+	saved, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	saved.Prompt = []generation.PromptToken{
+		{Type: generation.PromptTokenTypeText, Text: "使用 "},
+		{Type: generation.PromptTokenTypeRef, SlotID: saved.References[0].ID, FallbackLabel: ""},
+	}
+	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, saved); err != nil {
+		t.Fatal(err)
+	}
+	summary, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
+	finished := waitForTask(t, f.catalog, summary.ID, func(s generation.TaskSummary) bool {
+		return s.Status == generation.TaskStatusSucceeded
+	})
+	metadata, err := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
+	if err != nil || metadata == nil {
+		t.Fatalf("metadata = %#v, err=%v", metadata, err)
+	}
+	if len(metadata.Inputs) != 1 || metadata.Inputs[0].Name != "media-123.png" {
+		t.Fatalf("FrozenInput.Name = %#v, want media-123.png", metadata.Inputs)
+	}
+	if len(metadata.Prompt) != 2 || metadata.Prompt[1].FallbackLabel != "图片 1" {
+		t.Fatalf("archived prompt = %#v, want FallbackLabel '图片 1'", metadata.Prompt)
 	}
 }

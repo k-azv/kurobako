@@ -221,13 +221,20 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         updates.push(patch);
+        const nextMode = patch.input_mode ?? draft.input_mode;
         draft = {
           ...draft,
           revision: draft.revision + 1,
           expected_revision: draft.revision + 1,
-          ...(patch.input_mode !== undefined ? { input_mode: patch.input_mode } : {}),
+          input_mode: nextMode,
           ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
           ...(patch.references !== undefined ? { references: patch.references } : {}),
+          prompt_slot_issues:
+            nextMode === "text-to-video"
+              ? {
+                  "slot-first": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+                }
+              : undefined,
         };
         return structuredClone(draft);
       }

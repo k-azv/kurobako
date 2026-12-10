@@ -50,11 +50,13 @@ export function archivedPromptTokensFromText(text: string): ArchivedPromptToken[
   return text === "" ? [] : [{ type: "text", text }];
 }
 
-function stripFileExtension(name: string): string {
+export function stripFileExtension(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "";
   const dot = trimmed.lastIndexOf(".");
-  if (dot <= 0) return trimmed;
+  if (dot <= 0 || dot === trimmed.length - 1) return trimmed;
+  const ext = trimmed.slice(dot + 1);
+  if (!/^[A-Za-z0-9]{1,10}$/.test(ext)) return trimmed;
   return trimmed.slice(0, dot).trim() || trimmed;
 }
 
@@ -112,4 +114,70 @@ export function archivedPromptTokensHaveContent(tokens: readonly ArchivedPromptT
   return tokens.some(
     (token) => token.type === "ref" || (token.type === "text" && (token.text ?? "").trim() !== ""),
   );
+}
+
+const PASTE_BLOCK_TAGS = new Set([
+  "P",
+  "DIV",
+  "LI",
+  "H1",
+  "H2",
+  "H3",
+  "H4",
+  "H5",
+  "H6",
+  "BLOCKQUOTE",
+  "PRE",
+]);
+
+export function parseStructuredPromptPasteHTML(html: string): PromptToken[] | null {
+  if (typeof DOMParser === "undefined") return null;
+  const parsed = new DOMParser().parseFromString(html, "text/html");
+  const tokens: PromptToken[] = [];
+  let foundRef = false;
+
+  const pushNewlineIfNeeded = () => {
+    const last = tokens[tokens.length - 1];
+    if (!last) return;
+    if (last.type === "text" && (last.text ?? "").endsWith("\n")) return;
+    tokens.push({ type: "text", text: "\n" });
+  };
+
+  const walk = (node: globalThis.Node) => {
+    if (node.nodeType === 3) {
+      const text = (node.textContent ?? "").replace(/\r\n?/g, "\n");
+      if (text) tokens.push({ type: "text", text });
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const element = node as Element;
+    const tag = element.tagName.toUpperCase();
+    if (tag === "SCRIPT" || tag === "STYLE") return;
+    if (element.hasAttribute("data-prompt-ref")) {
+      const slotID = element.getAttribute("data-slot-id") ?? element.getAttribute("slotid") ?? "";
+      const fallbackLabel =
+        element.getAttribute("data-fallback-label") ??
+        element.getAttribute("fallbacklabel") ??
+        element.textContent?.trim() ??
+        "";
+      if (slotID || fallbackLabel) {
+        foundRef = true;
+        tokens.push({ type: "ref", slot_id: slotID, fallback_label: fallbackLabel });
+      }
+      return;
+    }
+    if (tag === "BR") {
+      tokens.push({ type: "text", text: "\n" });
+      return;
+    }
+    if (PASTE_BLOCK_TAGS.has(tag)) pushNewlineIfNeeded();
+    for (const child of Array.from(element.childNodes)) {
+      walk(child);
+    }
+  };
+
+  for (const child of Array.from(parsed.body.childNodes)) {
+    walk(child);
+  }
+  return foundRef ? tokens : null;
 }

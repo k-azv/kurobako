@@ -590,7 +590,7 @@ interface ReferenceQuotaEntry {
   maximum: number;
 }
 
-function totalReservedMedia(reservedKinds: Record<string, number>): number {
+export function totalReservedMedia(reservedKinds: Record<string, number>): number {
   let total = 0;
   for (const kind of referenceMediaKinds) {
     const count = Math.max(0, Math.trunc(reservedKinds[kind] ?? 0));
@@ -606,8 +606,11 @@ export function referenceKindAdmission(
   reservedTotalMedia?: number,
 ): ReferenceKindAdmission {
   const reservedCount = Math.max(0, Math.trunc(reserved));
-  const reservedMediaCount =
-    reservedTotalMedia !== undefined ? Math.max(0, Math.trunc(reservedTotalMedia)) : reservedCount;
+  const isMedia = isReferenceMediaKind(kind);
+  let reservedMediaCount = isMedia ? reservedCount : 0;
+  if (reservedTotalMedia !== undefined) {
+    reservedMediaCount = Math.max(0, Math.trunc(reservedTotalMedia));
+  }
   const ready = admission?.ready === true;
   const kindAdmission = ready ? admission.kinds[kind] : undefined;
   const accepted = kindAdmission?.accepted === true;
@@ -615,7 +618,6 @@ export function referenceKindAdmission(
   const limit = kindAdmission?.limit ?? 0;
   const used = kindAdmission?.used ?? 0;
   const roleAvailable = kindAdmission?.role_available === true;
-  const isMedia = isReferenceMediaKind(kind);
   const hasTotalMediaLimit = isMedia && ready && admission.has_media_limit === true;
   const totalMediaLimit = admission?.media_limit ?? 0;
   const totalMediaUsed = admission?.media_used ?? 0;

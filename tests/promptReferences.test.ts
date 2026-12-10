@@ -163,7 +163,7 @@ describe("promptReferences model", () => {
     ]);
   });
 
-  test("disambiguates duplicate names and identical same-asset dual slots without exposing internal slot IDs", () => {
+  test("uses media-only 1-based slot ordinals and separate text ordinals when disambiguating duplicates", () => {
     const mode = makeOmniMode();
     const sources: Record<string, Node> = {
       "node-dup": makeNode({
@@ -171,6 +171,13 @@ describe("promptReferences model", () => {
         type: "image",
         name: "主角",
         current_asset_id: "asset-a",
+      }),
+      "node-script": makeNode({
+        id: "node-script",
+        type: "text",
+        name: "脚本",
+        current_asset_id: "asset-t",
+        text_body: "雨夜镜头说明",
       }),
     };
     const slots: ReferenceSlot[] = [
@@ -182,6 +189,10 @@ describe("promptReferences model", () => {
           makeMediaPreview({ media_url: "/a.png", mime_type: "image/png", name: "node-hero.png" }),
         ),
         id: "slot-rand-1",
+      },
+      {
+        ...nodeReferenceSlot("node-script", "asset-t", "reference"),
+        id: "slot-text-1",
       },
       {
         ...independentReferenceSlot(
@@ -208,9 +219,11 @@ describe("promptReferences model", () => {
     });
 
     const first = refs.bySlotID.get("slot-rand-1")!;
+    const textItem = refs.bySlotID.get("slot-text-1")!;
     const second = refs.bySlotID.get("slot-rand-2")!;
     const third = refs.bySlotID.get("slot-rand-3")!;
 
+    expect(textItem.positionLabel).toBe("文本 1");
     expect(first.disambiguationDetail).toContain("画布节点");
     expect(first.disambiguationDetail).toContain("node-hero.png");
     expect(second.disambiguationDetail).toContain("独立素材");
@@ -218,7 +231,7 @@ describe("promptReferences model", () => {
     expect(second.disambiguationDetail).toContain("槽位 2");
     expect(third.disambiguationDetail).toContain("槽位 3");
     expect(second.disambiguationDetail).not.toBe(third.disambiguationDetail);
-    for (const item of [first, second, third]) {
+    for (const item of [first, textItem, second, third]) {
       expect(item.disambiguationDetail).not.toContain(item.slotID);
     }
   });
@@ -272,6 +285,10 @@ describe("promptReferences model", () => {
       sources,
       slotKind: slotKindFrom(sources),
       mode,
+      promptSlotIssues: {
+        "slot-img-1": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+        "slot-vid-1": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+      },
     });
 
     expect(refs.bySlotID.get("slot-empty-text")?.valid).toBe(false);

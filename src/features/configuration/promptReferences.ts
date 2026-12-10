@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
-import { mediaKindLabel } from "@/lib/mediaAssets";
+import { isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
@@ -42,16 +42,13 @@ export interface PromptRefResolvedState {
 
 export interface BuildPromptReferencesOptions extends ReferenceDisplayNameOptions {
   mode?: InputMode;
+  promptSlotIssues?: Record<string, string>;
 }
 
 const MISSING_SLOT_REASON = "该参考已被移除或断开，请删除此引用或重新挂载";
 const EMPTY_SLOT_REASON = "提示词引用的参考内容为空，请补全来源内容或移除该引用";
 const INCOMPATIBLE_MODE_REASON = "提示词引用的参考在当前输入模式下不可用，请移除或重新选择";
 const MISSING_SLOT_ID_REASON = "提示词引用缺少参考槽位，请移除后重新插入";
-
-function isMediaKind(kind: string): boolean {
-  return kind === "image" || kind === "video" || kind === "audio";
-}
 
 function isSlotEmpty(slot: ReferenceSlot, kind: string, sources?: Record<string, Node>): boolean {
   if (slot.kind === "node_reference") {
@@ -68,53 +65,17 @@ function isSlotEmpty(slot: ReferenceSlot, kind: string, sources?: Record<string,
   return !slot.asset_id && !slot.media;
 }
 
-function isRoleExclusive(
-  role: string,
-  roleCounts: Record<string, number>,
-  roleRules: InputMode["role_rules"],
-): boolean {
-  for (const [occupied, count] of Object.entries(roleCounts)) {
-    if (!count || occupied === role) continue;
-    if (
-      roleRules[role]?.exclusive_with?.includes(occupied) ||
-      roleRules[occupied]?.exclusive_with?.includes(role)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 export function buildPromptReferences(
   slots: readonly ReferenceSlot[],
   options: BuildPromptReferencesOptions,
 ): PromptReferenceCatalog {
-  const { mode, sources, slotKind } = options;
+  const { mode, sources, slotKind, promptSlotIssues } = options;
   const displayNames = resolveReferenceDisplayNames(slots, options);
 
-  // 与 Go generation.acceptedPromptRefSlots 保持同一套准入与配额判定
   const kinds = slots.map((slot) => slotKind(slot));
   const emptyFlags = slots.map((slot, index) => isSlotEmpty(slot, kinds[index]!, sources));
-  const eligible = Array.from({ length: slots.length }, () => false);
-  const roleCounts: Record<string, number> = {};
-  const kindCounts: Record<string, number> = {};
-  let mediaCount = 0;
-
-  for (let index = 0; index < slots.length; index += 1) {
-    if (emptyFlags[index]) continue;
-    const slot = slots[index]!;
-    const kind = kinds[index]!;
-    if (mode) {
-      const allowed = mode.roles[slot.role];
-      if (!allowed || !allowed.includes(kind)) continue;
-    }
-    eligible[index] = true;
-    roleCounts[slot.role] = (roleCounts[slot.role] ?? 0) + 1;
-    kindCounts[kind] = (kindCounts[kind] ?? 0) + 1;
-    if (isMediaKind(kind)) {
-      mediaCount += 1;
-    }
-  }
+  let mediaOrdinal = 0;
+  let textOrdinal = 0;
 
   const baseItems: PromptReferenceItem[] = slots.map((slot, index) => {
     const kind = kinds[index]!;
@@ -126,32 +87,16 @@ export function buildPromptReferences(
     const fileName = slot.media?.name?.trim() ?? "";
     const textBodySummary =
       kind === "text" ? summarizeTextBody(sources?.[slot.source_node_id]?.text_body, 120) : "";
-    const positionLabel = `槽位 ${index + 1}`;
+    const positionLabel = isMediaKind(kind) ? `槽位 ${++mediaOrdinal}` : `文本 ${++textOrdinal}`;
 
     let valid = true;
     let invalidReason = "";
     if (emptyFlags[index]) {
       valid = false;
       invalidReason = EMPTY_SLOT_REASON;
-    } else if (mode) {
-      if (!eligible[index]) {
-        valid = false;
-        invalidReason = INCOMPATIBLE_MODE_REASON;
-      } else {
-        const roleRule = mode.role_rules[slot.role];
-        const kindLimit = mode.limits[kind];
-        const overRole = Boolean(
-          roleRule && roleRule.max > 0 && (roleCounts[slot.role] ?? 0) > roleRule.max,
-        );
-        const overKind = kindLimit !== undefined && (kindCounts[kind] ?? 0) > kindLimit;
-        const maxTotalMedia = mode.max_total_media ?? 0;
-        const overTotalMedia = maxTotalMedia > 0 && isMediaKind(kind) && mediaCount > maxTotalMedia;
-        const exclusive = isRoleExclusive(slot.role, roleCounts, mode.role_rules);
-        if (overRole || overKind || overTotalMedia || exclusive) {
-          valid = false;
-          invalidReason = INCOMPATIBLE_MODE_REASON;
-        }
-      }
+    } else if (slot.id && promptSlotIssues?.[slot.id]) {
+      valid = false;
+      invalidReason = promptSlotIssues[slot.id]!;
     }
 
     return {
@@ -305,6 +250,7 @@ export interface UsePromptReferencesOptions {
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
   mode?: InputMode;
+  promptSlotIssues?: Record<string, string>;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
 }
 
@@ -324,6 +270,7 @@ export function usePromptReferences({
   nameFor,
   slotKind,
   mode,
+  promptSlotIssues,
   onHighlightReferenceEdge,
 }: UsePromptReferencesOptions): UsePromptReferencesResult {
   const [highlightedSlotID, setHighlightedSlotID] = useState<string | null>(null);
@@ -333,8 +280,8 @@ export function usePromptReferences({
   }, [nodeID, suspended]);
 
   const promptReferences = useMemo(
-    () => buildPromptReferences(slots, { sources, nameFor, slotKind, mode }),
-    [mode, nameFor, slotKind, slots, sources],
+    () => buildPromptReferences(slots, { sources, nameFor, slotKind, mode, promptSlotIssues }),
+    [mode, nameFor, promptSlotIssues, slotKind, slots, sources],
   );
 
   const invalidPromptRefReason = useMemo(

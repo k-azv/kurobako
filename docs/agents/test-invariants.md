@@ -2,7 +2,7 @@
 
 本文件沉淀了仓库三层测试（Go、TypeScript/Bun、Linux 无头桌面 E2E）对应的 24 项核心业务不变量，作为代码审查、重构回归与故障演练的抽检参考
 
-## Go 后端与存储层（8 项）
+## Go 后端与存储层（11 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖测试包 / 用例 |
 | --- | --- | --- | --- |
@@ -18,7 +18,7 @@
 | Go#10 | 结构化提示词三次显式索引映射与失效拦截：提交冻结 `slot_id → archived_slot_index`，保存提示词建立 `archived → saved` 映射并将未保存引用置 `-1` detached，应用配置建立 `slot_index → 新槽位 id`；无法解析为有效出站输入的引用返回 `prompt_ref_invalid` 并阻断提交 | [internal/node/task.go](../../internal/node/task.go) `generationInputs`、[internal/library/prompts.go](../../internal/library/prompts.go) `rewriteSavedPromptTokens`、[internal/node/saved_prompt.go](../../internal/node/saved_prompt.go) | `internal/node` (`TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs`、`TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef`)、`internal/library` (`TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers`) |
 | Go#11 | AI 生成归档命名同源：完成事务内读取最新节点名称与分配版本号，并按真实媒体格式生成 `<清洗后节点名称>-V<版本号>.<扩展名>`；非法路径字符替换为 `-`，归档后改名不回改历史素材名 | [internal/node/naming.go](../../internal/node/naming.go) `archiveAssetStem`、[internal/node/task.go](../../internal/node/task.go) | `internal/node` (`TestSyncArchiveNamesMediaAssetAfterNodeAndVersion`、`TestSyncArchiveSanitizesNodeNameIntoValidStem`) |
 
-## 前端状态与组件层（6 项）
+## 前端状态与组件层（7 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖测试文件 |
 | --- | --- | --- | --- |
@@ -30,7 +30,7 @@
 | TS#6 | 查看器 `Escape` 分层关闭：打开元数据面板时首次按 `Escape` 先收起元数据面板，再次按 `Escape` 才关闭媒体查看器 | [src/features/media/MediaViewer.tsx](../../src/features/media/MediaViewer.tsx) `MediaViewer` | [tests/mediaViewer.test.tsx](../../tests/mediaViewer.test.tsx) |
 | TS#7 | 结构化提示词行内引用：`@` 候选按独立槽位插入原子标签并绑定 `slot_id`；源节点改名只刷新显示不产生下游脏写；删槽、断线、空源或模式不兼容时转红失效并阻断提交，撤销恢复原槽位后自动复活 | [src/features/configuration/PromptEditor.tsx](../../src/features/configuration/PromptEditor.tsx)、[promptReferences.ts](../../src/features/configuration/promptReferences.ts) `resolvePromptRefState` | [tests/promptMentionEditor.test.tsx](../../tests/promptMentionEditor.test.tsx)、[tests/promptMentionIntegration.test.tsx](../../tests/promptMentionIntegration.test.tsx)、[tests/promptRefDirtyBoundary.test.tsx](../../tests/promptRefDirtyBoundary.test.tsx) |
 
-## 无头桌面 E2E 层（5 项）
+## 无头桌面 E2E 层（6 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖 E2E 套件 |
 | --- | --- | --- | --- |

@@ -407,6 +407,9 @@ func (service *Service) applyNodeConfigPatch(
 		next.ParamStash[key] = cloneStringMap(entry)
 	}
 	if patch.References != nil {
+		if err := validateUniqueReferenceSlotIDs(*patch.References); err != nil {
+			return nodeConfig{}, err
+		}
 		next.References = ensureReferenceSlotIDs(cloneReferenceSlots(*patch.References))
 	}
 	return next, nil
@@ -717,6 +720,9 @@ func (service *Service) prepareConfigReferences(
 	nodeID, projectID string,
 	references []ReferenceSlot,
 ) ([]sqlite.Statement, []NodeReference, map[string]asset.Asset, error) {
+	if err := validateUniqueReferenceSlotIDs(references); err != nil {
+		return nil, nil, nil, err
+	}
 	independentAssetIDs := make([]string, 0, len(references))
 	sourceNodeIDs := make([]string, 0, len(references))
 	for _, slot := range references {

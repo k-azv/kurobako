@@ -762,4 +762,95 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			t.Fatalf("matching expected selected version failed = %#v, err=%v", applied, err)
 		}
 	})
+
+	t.Run("apply_version_config_matches_exact_asset_id_before_blob_id", func(t *testing.T) {
+		t.Parallel()
+		ctx := context.Background()
+		store, assets, _, nodes, catalog := newTestNodeStore(t)
+		providers, _ := catalog.ListProviders(ctx)
+		pid := providers[0].ID
+		mVid, _ := catalog.ResolveProviderModel(ctx, pid, "video-01", generation.NodeKindVideo)
+		pjVid, _ := json.Marshal(generation.DefaultParams(mVid, "omni-reference"))
+
+		// 两个独立资产共享同一个 BlobID（如版本回放或跨节点复用同一 Blob）
+		assetA := importTestImage(t, assets, "project", "shared-a.png", 6, 4)
+		if _, err := store.Transaction(ctx, []sqlite.Statement{{
+			SQL:  "INSERT INTO project_assets(id,project_id,kind,blob_id,text_body,name,created_at) VALUES(?,?,?,?,'',?,?)",
+			Args: []any{"shared-blob-asset-b", "project", "image", assetA.BlobID, "shared-b.png", 200},
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		assetB, err := assets.GetAsset(ctx, "shared-blob-asset-b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if assetA.ID == assetB.ID || assetA.BlobID == "" || assetA.BlobID != assetB.BlobID {
+			t.Fatalf("expected distinct assets sharing blob: A=%#v B=%#v", assetA, assetB)
+		}
+		outVid := importTestVideoMP4(t, assets, "project", "shared-blob-out.mp4")
+
+		wireSrc, err := nodes.CreateNode(ctx, "project", "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := nodes.SetNodeContent(ctx, wireSrc.ID, assetB.ID); err != nil {
+			t.Fatal(err)
+		}
+		target, err := nodes.CreateNode(ctx, "project", "video")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := nodes.AddNodeReference(ctx, wireSrc.ID, target.ID); err != nil {
+			t.Fatal(err)
+		}
+		beforeDraft, err := nodes.GetNodeDraft(ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(beforeDraft.References) != 1 {
+			t.Fatalf("expected 1 wire reference, got %#v", beforeDraft.References)
+		}
+		wireSlotID := beforeDraft.References[0].ID
+
+		slot0, slot1 := 0, 1
+		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
+			AssetID: outVid.ID, ProjectID: "project", ProviderID: pid, ModelID: "video-01",
+			InputMode: "omni-reference",
+			Prompt: []asset.ArchivedPromptToken{
+				{Type: asset.ArchivedPromptTokenTypeRef, SlotIndex: &slot0, FallbackLabel: "shared-a"},
+				{Type: asset.ArchivedPromptTokenTypeText, Text: " -> "},
+				{Type: asset.ArchivedPromptTokenTypeRef, SlotIndex: &slot1, FallbackLabel: "shared-b"},
+			},
+			ParamsJSON: string(pjVid),
+			Inputs: []asset.AssetMetadataInput{
+				{SlotIndex: 0, Role: "reference", Kind: "image", InputAssetID: assetA.ID, InputBlobID: assetA.BlobID, Name: assetA.Name},
+				{SlotIndex: 1, Role: "reference", Kind: "image", InputAssetID: assetB.ID, InputBlobID: assetB.BlobID, Name: assetB.Name},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		insertVersion(t, store, target.ID, "ver-shared-blob", 1, outVid.ID, 100)
+
+		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-shared-blob", beforeDraft.Revision, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(applied.Draft.References) != 2 {
+			t.Fatalf("expected 2 references (1 matched wire + 1 independent), got %#v", applied.Draft.References)
+		}
+		// 精确 asset_id 匹配（slot 1 = assetB）必须命中 wireSlotID，不得被排在前面的同 Blob assetA 抢占
+		indepSlot := applied.Draft.References[1]
+		if indepSlot.Kind != "independent_asset" || indepSlot.AssetID != assetA.ID {
+			t.Fatalf("independent slot = %#v, want assetA (%s)", indepSlot, assetA.ID)
+		}
+		if len(applied.Draft.Prompt) != 3 {
+			t.Fatalf("prompt = %#v", applied.Draft.Prompt)
+		}
+		if applied.Draft.Prompt[0].SlotID != indepSlot.ID {
+			t.Fatalf("prompt[0] (assetA) SlotID = %q, want independent slot %q (wire was stolen!)", applied.Draft.Prompt[0].SlotID, indepSlot.ID)
+		}
+		if applied.Draft.Prompt[2].SlotID != wireSlotID {
+			t.Fatalf("prompt[2] (assetB) SlotID = %q, want wire slot %q", applied.Draft.Prompt[2].SlotID, wireSlotID)
+		}
+	})
 }

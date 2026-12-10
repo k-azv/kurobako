@@ -100,6 +100,7 @@ type NodeDraft struct {
 	Errors             []string                     `json:"errors"`
 	Warnings           []string                     `json:"warnings"`
 	SubmitErrors       []generation.ValidationIssue `json:"submit_errors,omitempty"`
+	PromptSlotIssues   map[string]string            `json:"prompt_slot_issues,omitempty"`
 	UndoCommandID      string                       `json:"undo_command_id,omitempty"`
 	UndoScope          string                       `json:"undo_scope,omitempty"`
 }

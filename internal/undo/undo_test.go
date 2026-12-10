@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -20,15 +21,16 @@ import (
 )
 
 type undoFixture struct {
-	ctx      context.Context
-	store    *platform.Store
-	changes  *platform.Changes
-	media    *platform.MediaServer
-	assets   *asset.Service
-	catalog  *generation.Service
-	nodes    *node.Service
-	projects *project.Service
-	undo     *undo.Service
+	ctx       context.Context
+	store     *platform.Store
+	changes   *platform.Changes
+	media     *platform.MediaServer
+	assets    *asset.Service
+	catalog   *generation.Service
+	nodes     *node.Service
+	libraries *library.Service
+	projects  *project.Service
+	undo      *undo.Service
 }
 
 func newUndoFixture(t *testing.T) *undoFixture {
@@ -37,6 +39,7 @@ func newUndoFixture(t *testing.T) *undoFixture {
 	migrations = append(migrations, generation.Migrations()...)
 	migrations = append(migrations, node.Migrations()...)
 	migrations = append(migrations, project.CanvasMigrations()...)
+	migrations = append(migrations, library.Migrations()...)
 
 	store := testkit.OpenStore(t, migrations...)
 	changes := testkit.NewChanges(t)
@@ -44,21 +47,24 @@ func newUndoFixture(t *testing.T) *undoFixture {
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, t.TempDir())
 	nodes := node.New(store, assets, changes, catalog)
+	libraries := library.New(store, assets, changes)
+	libraries.AttachNodeContent(nodes)
 	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	assets.RegisterUsageChecker(nodes)
 	assets.RegisterUsageChecker(catalog)
 	assets.RegisterProjectChecker(projects)
 	undoService := undo.New(projects, nodes, assets, catalog, changes)
 	return &undoFixture{
-		ctx:      context.Background(),
-		store:    store,
-		changes:  changes,
-		media:    media,
-		assets:   assets,
-		catalog:  catalog,
-		nodes:    nodes,
-		projects: projects,
-		undo:     undoService,
+		ctx:       context.Background(),
+		store:     store,
+		changes:   changes,
+		media:     media,
+		assets:    assets,
+		catalog:   catalog,
+		nodes:     nodes,
+		libraries: libraries,
+		projects:  projects,
+		undo:      undoService,
 	}
 }
 

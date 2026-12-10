@@ -112,6 +112,11 @@ func cloneNodeDraft(draft NodeDraft) NodeDraft {
 	clone.Errors = append([]string(nil), draft.Errors...)
 	clone.Warnings = append([]string(nil), draft.Warnings...)
 	clone.SubmitErrors = append([]generation.ValidationIssue(nil), draft.SubmitErrors...)
+	if len(draft.PromptSlotIssues) > 0 {
+		clone.PromptSlotIssues = cloneStringMap(draft.PromptSlotIssues)
+	} else {
+		clone.PromptSlotIssues = nil
+	}
 	normalizeDraft(&clone)
 	return clone
 }
@@ -141,13 +146,29 @@ func newReferenceSlotID() string {
 	return rand.Text()
 }
 
-// 补齐缺失的槽位身份，保留已有身份不变
+func validateUniqueReferenceSlotIDs(references []ReferenceSlot) error {
+	seen := make(map[string]bool, len(references))
+	for _, slot := range references {
+		if slot.ID == "" {
+			continue
+		}
+		if seen[slot.ID] {
+			return fmt.Errorf("node: 参考槽位 ID 重复: %s", slot.ID)
+		}
+		seen[slot.ID] = true
+	}
+	return nil
+}
+
+// 补齐缺失的槽位身份并去重冲突身份，保留已有唯一身份不变
 func ensureReferenceSlotIDs(references []ReferenceSlot) []ReferenceSlot {
 	out := make([]ReferenceSlot, len(references))
+	seen := make(map[string]bool, len(references))
 	for index, slot := range references {
-		if slot.ID == "" {
+		for slot.ID == "" || seen[slot.ID] {
 			slot.ID = newReferenceSlotID()
 		}
+		seen[slot.ID] = true
 		out[index] = slot
 	}
 	return out
@@ -202,6 +223,7 @@ func preparePlannedDraft(req PlanNodeDraftEditRequest) NodeDraft {
 	draft.Errors = []string{}
 	draft.Warnings = []string{}
 	draft.SubmitErrors = nil
+	draft.PromptSlotIssues = nil
 	return draft
 }
 

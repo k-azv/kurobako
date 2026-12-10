@@ -807,12 +807,12 @@ def verify_aggregate_batch_wiring(
         finally:
             rd.pointer_up()
         _wait_target_edges(automation, target, baseline + 2, 3, "aggregate batch write after prompt edit")
-        assert dom.get_draft(automation, target)["prompt"] == edited_prompt
+        assert dom.draft_prompt_text(dom.get_draft(automation, target)) == edited_prompt
 
         _ensure_keyboard_focus(automation, rd)
         dom.canvas_key(automation, "z", control=True)
         _wait_target_edges(automation, target, baseline, 1, "first Ctrl+Z undoes only newly wired edges")
-        assert dom.get_draft(automation, target)["prompt"] == edited_prompt
+        assert dom.draft_prompt_text(dom.get_draft(automation, target)) == edited_prompt
         state = _aggregate_state(automation)
         assert state["selected"] == 3 and state["frame"] and state["port"], state
 

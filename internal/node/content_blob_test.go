@@ -279,8 +279,16 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing
 	idraft, _ = nodes.SaveNodeDraft(ctx, imgTarget.ID, idraft)
 	_ = nodes.AddNodeReference(ctx, wireSrc.ID, imgTarget.ID)
 	idraft, _ = nodes.GetNodeDraft(ctx, imgTarget.ID)
+	if idraft.ReferenceAdmission == nil || idraft.ReferenceAdmission.Kinds["image"].Used != 0 {
+		t.Fatalf("empty wire should not consume image quota: %#v", idraft.ReferenceAdmission)
+	}
+	wireAsset := importTestImage(t, assets, "target-project", "wire-filled.png", 6, 4)
+	if _, err := nodes.SetNodeContent(ctx, wireSrc.ID, wireAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+	idraft, _ = nodes.GetNodeDraft(ctx, imgTarget.ID)
 	if _, err := nodes.AddDraftLibraryReference(ctx, imgTarget.ID, idraft.Revision, "item-second", "reference"); err == nil {
-		t.Fatal("image-01 Limits[image]=1 exceeded with wire")
+		t.Fatal("image-01 Limits[image]=1 exceeded with filled wire")
 	}
 	assertBlobCount(secondSrc.BlobID, 0)
 }

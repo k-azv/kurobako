@@ -460,6 +460,9 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	if len(blank.Errors) != 0 || !hasSubmitErrorCode(blank.SubmitErrors, "prompt_required") {
 		t.Fatalf("blank text draft = %#v", blank)
 	}
+	if len(blank.References) != 1 || blank.PromptSlotIssues[blank.References[0].ID] == "" {
+		t.Fatalf("expected PromptSlotIssues for blank text slot, got %#v", blank.PromptSlotIssues)
+	}
 
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, source.ID, "有效台词"); err != nil {
 		t.Fatal(err)
@@ -468,7 +471,7 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(filled.Errors) != 0 || len(filled.SubmitErrors) != 0 {
+	if len(filled.Errors) != 0 || len(filled.SubmitErrors) != 0 || len(filled.PromptSlotIssues) != 0 {
 		t.Fatalf("filled text draft = %#v", filled)
 	}
 
@@ -476,7 +479,7 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	if err != nil || len(rows.Values) != 1 {
 		t.Fatalf("config rows = %#v, %v", rows.Values, err)
 	}
-	if raw, _ := rows.Values[0][0].(string); strings.Contains(raw, "submit_errors") {
-		t.Fatalf("submit_errors persisted: %s", raw)
+	if raw, _ := rows.Values[0][0].(string); strings.Contains(raw, "submit_errors") || strings.Contains(raw, "prompt_slot_issues") {
+		t.Fatalf("derived diagnostics persisted: %s", raw)
 	}
 }

@@ -26,8 +26,10 @@ import {
   referenceAddBlockReason,
   referenceKindAdmission,
   referenceMediaKinds,
+  totalReservedMedia,
   type ReferenceKindAdmission,
 } from "./draftFormHelpers";
+import { summarizeTextBody } from "./referenceDisplayName";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";
 type LibraryScopeFilter = "all" | "project" | "global";
@@ -41,12 +43,6 @@ export type ReferenceAssetChoice = {
   textBody?: string;
   media?: MediaPreview | null;
 };
-
-function summarizeTextExcerpt(value: string | undefined): string {
-  const text = (value ?? "").replace(/\s+/g, " ").trim();
-  if (!text) return "";
-  return text.length > 24 ? `${text.slice(0, 24)}…` : text;
-}
 
 export function canvasNodeReferenceChoices(
   nodes: readonly CanvasNode[],
@@ -65,7 +61,7 @@ export function canvasNodeReferenceChoices(
         nodeID: node.id,
         assetID: node.current_asset_id,
         kind: "text",
-        name: nodeName || summarizeTextExcerpt(trimmedBody) || "文本节点",
+        name: nodeName || summarizeTextBody(trimmedBody, 24) || "文本节点",
         textBody: trimmedBody,
       });
       continue;
@@ -302,10 +298,7 @@ function ReferencePickerPanelContent({
   const referencedNodeSet = useMemo(() => new Set(referencedNodeIDs ?? []), [referencedNodeIDs]);
 
   const { kinds, kindByValue } = useMemo(() => {
-    const reservedTotalMedia = referenceMediaKinds.reduce(
-      (sum, kind) => sum + Math.max(0, Math.trunc(reservedKinds[kind] ?? 0)),
-      0,
-    );
+    const reservedTotalMedia = totalReservedMedia(reservedKinds);
     const admissions = referenceMediaKinds.map((kind) =>
       referenceKindAdmission(
         referenceAdmission,

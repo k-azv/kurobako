@@ -236,6 +236,7 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 	draft.OrderedImageMode = false
 	draft.ReferenceAdmission = nil
 	draft.SubmitErrors = nil
+	draft.PromptSlotIssues = nil
 	if service.catalog == nil {
 		return nil
 	}
@@ -259,6 +260,7 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 						if mode, ok := referenceInputMode(model, draft.InputMode); ok {
 							draft.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
 							admission = buildDraftReferenceAdmission(mode, inputs)
+							draft.PromptSlotIssues = generation.PromptRefSlotIssues(inputs, mode)
 						}
 					}
 				}

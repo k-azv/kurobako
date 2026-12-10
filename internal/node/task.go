@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -256,6 +257,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		linked[reference.SourceNodeID] = reference
 	}
 	slots := make([]resolvedSlot, 0, len(config.References)+len(record.NodeReferences))
+	kindFallbackCount := make(map[string]int)
 	for _, slot := range config.References {
 		role := slot.Role
 		if role == "" {
@@ -278,9 +280,14 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			if err != nil {
 				return nil, frozenInputPlan{}, err
 			}
+			label := nodeNameWithoutExtension(filepath.Base(assetRecord.Name))
+			if isMechanicalMediaStem(label) {
+				kindFallbackCount[assetRecord.Kind]++
+				label = fmt.Sprintf("%s %d", nodeKindNamePrefix(assetRecord.Kind), kindFallbackCount[assetRecord.Kind])
+			}
 			slots = append(slots, resolvedSlot{
 				slotID: slot.ID, role: role, kind: assetRecord.Kind,
-				label: nodeNameWithoutExtension(assetRecord.Name),
+				label: label,
 				asset: assetRecord, frozen: true,
 			})
 		default:
