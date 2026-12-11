@@ -67,7 +67,7 @@ def read_project_viewport(db_path: Path, project_id: str, *, deadline: float | N
 
 
 def set_draft_save_failure(db_path: Path, enabled: bool) -> None:
-    """在 node_config 表安装或切换保存失败触发器，验证 Nodes.SaveNodeDraft 门禁"""
+    """在 node_config 表安装或切换保存失败触发器，验证 Nodes.UpdateNodeConfig 门禁"""
     with sqlite3.connect(db_path, timeout=5) as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS e2e_save_failure(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL)")
         conn.execute("INSERT INTO e2e_save_failure(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled", (1 if enabled else 0,))

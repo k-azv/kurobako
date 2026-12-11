@@ -275,11 +275,11 @@ func TestUncertainSubmitAndBodyTimeoutCases(t *testing.T) {
 			t.Fatalf("refresh without id = %v", err)
 		}
 		ab, _ := f.catalog.AbandonTask(f.ctx, task.ID)
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
 		if ab.Status != generation.TaskStatusAbandoned || ab.FinishedAt == 0 || countRows(t, f, "generation_task_inputs") != 0 {
 			t.Fatalf("abandon = %#v", ab)
 		}
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
 			t.Fatalf("abandon kept lock: %v", err)
 		}
 	})
@@ -443,11 +443,11 @@ func TestAbandonCancelsInFlightAndSerializesSameNode(t *testing.T) {
 			_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
 			<-reqCanceled
 			cur, _ := f.catalog.GetTask(f.ctx, task.ID)
-			draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+			config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
 			if cur.Status != generation.TaskStatusAbandoned || countRows(t, f, "generation_task_inputs") != 0 {
 				t.Fatalf("abandoned %s = %#v", phase, cur)
 			}
-			if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+			if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
 				t.Fatalf("abandon kept lock: %v", err)
 			}
 		})

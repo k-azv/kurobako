@@ -78,7 +78,7 @@ func waitDriverStart(t *testing.T, started <-chan string, taskID string) {
 
 func submitAssemblyImageTask(t *testing.T, s *appServices, nodeID, providerID, prompt string) generation.TaskSummary {
 	t.Helper()
-	saveDraft(t, s, nodeID, providerID, "image-01", generation.NodeKindImage, "text-to-image", prompt, nil)
+	saveConfig(t, s, nodeID, providerID, "image-01", generation.NodeKindImage, "text-to-image", prompt, nil)
 	task, err := s.nodes.SubmitNodeTask(context.Background(), nodeID)
 	if err != nil {
 		t.Fatal(err)
@@ -315,7 +315,7 @@ func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(t *testing.
 	if subs != 0 || !slices.Contains(seen, "remote-"+t1.ID) || !slices.Contains(seen, "remote-"+t2.ID) {
 		t.Fatalf("recovery submits=%d gets=%v", subs, seen)
 	}
-	saveDraft(t, restarted, n1.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "恢复后已解锁", nil)
+	saveConfig(t, restarted, n1.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "恢复后已解锁", nil)
 }
 
 func TestAssembledDesktopServicesSubmitAndReadTask(t *testing.T) {
@@ -413,7 +413,7 @@ func TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState(t *testin
 	cn, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0)
 	prov := createMediaProvider(t, s, "关闭账号")
 	input := mustImportPNG(t, s, proj.ID, "shutdown-in.png", 6, 4, 10)
-	saveDraft(t, s, cn.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "关闭等待",
+	saveConfig(t, s, cn.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "关闭等待",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}})
 	task, err := s.nodes.SubmitNodeTask(ctx, cn.Node.ID)
 	if err != nil {
@@ -465,7 +465,7 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	prov, _ := s.catalog.CreateProvider(ctx, generation.CreateProviderInput{
 		Name: "装配锁账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "original-assembled-key",
 	})
-	saveDraft(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "装配锁",
+	saveConfig(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "装配锁",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}})
 	task := must(s.nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
 	waitTask(t, s.catalog, task.ID, func(st generation.TaskSummary) bool { return st.Status == generation.TaskStatusQueued })
@@ -513,13 +513,13 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	if testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 0 {
 		t.Fatal("abandon retained frozen inputs")
 	}
-	saveDraft(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "解锁", []node.ReferenceSlot{})
+	saveConfig(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "解锁", []node.ReferenceSlot{})
 	mustOK(t, s.assets.DeleteAsset(ctx, in.ID))
 
 	// 验证纯连线引用冻结后即使断开连线并替换源内容，仍阻止删除原素材直至 Abandon
 	wireAsset := mustImportPNG(t, s, proj.ID, "wire-orig.png", 6, 4, 3)
 	must(s.nodes.SetNodeContent(ctx, source.Node.ID, wireAsset.ID))(t)
-	saveDraft(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "断线冻结", []node.ReferenceSlot{})
+	saveConfig(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "断线冻结", []node.ReferenceSlot{})
 	mustOK(t, s.nodes.AddNodeReference(ctx, source.Node.ID, target.Node.ID))
 	wireTask := must(s.nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
 	waitTask(t, s.catalog, wireTask.ID, func(st generation.TaskSummary) bool { return st.Status == generation.TaskStatusQueued })
@@ -559,7 +559,7 @@ func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
 	proj, _ := s.projects.CreateProject(ctx, "文本流超时")
 	cn, _ := s.projects.CreateCanvasNodeWithText(ctx, proj.ID, "原正文", 0, 0)
 	prov, model := createTextProvider(t, s, "流式服务商", srv.URL)
-	saveDraft(t, s, cn.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成正文", nil)
+	saveConfig(t, s, cn.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成正文", nil)
 	task, _ := s.nodes.SubmitNodeTask(ctx, cn.Node.ID)
 	fin := waitTask(t, s.catalog, task.ID, func(s generation.TaskSummary) bool {
 		return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
@@ -589,7 +589,7 @@ func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testin
 	down, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0)
 	_ = s.nodes.AddNodeReference(ctx, txt.Node.ID, down.Node.ID)
 	prov, model := createTextProvider(t, s, "文本重开账号", srv.URL)
-	saveDraft(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成", nil)
+	saveConfig(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成", nil)
 
 	oldAssetID := txt.Node.CurrentAssetID
 	holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
@@ -647,7 +647,7 @@ func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 	down, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0)
 	_ = s.nodes.AddNodeReference(ctx, txt.Node.ID, down.Node.ID)
 	prov, model := createTextProvider(t, s, "文本收敛账号", srv.URL)
-	saveDraft(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成", nil)
+	saveConfig(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "生成", nil)
 	oldAssetID := txt.Node.CurrentAssetID
 	holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
 	mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
@@ -709,7 +709,7 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 		proj, _ := s.projects.CreateProject(ctx, "媒体归档失败")
 		cn, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0)
 		prov := createMediaProvider(t, s, "媒体归档账号")
-		saveDraft(t, s, cn.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "归档", nil)
+		saveConfig(t, s, cn.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "归档", nil)
 		rec := testkit.NewChangeRecorder(t, s.changes)
 		mustExec(t, s.store, sqlite.Statement{
 			SQL: `CREATE TEMP TRIGGER reject_media_archive BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject media archive'); END`,
@@ -755,7 +755,7 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 		down, _ := s.projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0)
 		_ = s.nodes.AddNodeReference(ctx, txt.Node.ID, down.Node.ID)
 		prov, model := createTextProvider(t, s, "文本归档账号", srv.URL)
-		saveDraft(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "文本归档", nil)
+		saveConfig(t, s, txt.Node.ID, prov.ID, model, generation.NodeKindText, "script", "文本归档", nil)
 		oldAssetID := txt.Node.CurrentAssetID
 		holder := must(s.assets.CreateText(ctx, proj.ID, "归档正文"))(t)
 		mustOK(t, s.assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
@@ -783,7 +783,7 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 	})
 }
 
-func TestAssembledDraftValidateAndFreezeSmoke(t *testing.T) {
+func TestAssembledConfigValidateAndFreezeSmoke(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	started, release := make(chan string, 1), make(chan struct{})
@@ -804,17 +804,13 @@ func TestAssembledDraftValidateAndFreezeSmoke(t *testing.T) {
 	txtSrc, _ := s.nodes.CreateNode(ctx, proj.ID, "text")
 	imgSrc, _ := s.nodes.CreateNode(ctx, proj.ID, "image")
 	target, _ := s.nodes.CreateNode(ctx, proj.ID, "video")
-	saveDraft(t, s, target.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "", nil)
+	saveConfig(t, s, target.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "", nil)
 	_ = s.nodes.AddNodeReference(ctx, txtSrc.ID, target.ID)
 	_, _ = s.nodes.UpdateTextNodeBody(ctx, txtSrc.ID, " \t\n ")
 
 	nAPI, gAPI, pAPI := nodesAPI{service: s.nodes}, generationAPI{service: s.catalog}, projectsAPI{service: s.projects}
 	_ = must(pAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 10))(t)
-	draft, _ := nAPI.GetNodeDraft(ctx, target.ID)
-	srcRec, _ := nAPI.GetNode(ctx, txtSrc.ID)
-	val, err := nAPI.ValidateNodeDraft(ctx, target.ID, node.ValidateNodeDraftRequest{
-		Draft: draft, Sources: map[string]node.DraftSourceFact{txtSrc.ID: {Type: srcRec.Type, CurrentAssetID: srcRec.CurrentAssetID}},
-	})
+	val, err := nAPI.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{})
 	if err != nil || val.Valid || val.Errors[0].Code != "prompt_required" {
 		t.Fatalf("blank text validate = %#v, %v", val, err)
 	}
@@ -832,7 +828,7 @@ func TestAssembledDraftValidateAndFreezeSmoke(t *testing.T) {
 	if _, err := nAPI.SetNodeContent(ctx, imgSrc.ID, a1.ID); err != nil {
 		t.Fatal(err)
 	}
-	saveDraft(t, s, target.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "first-frame", "沿用最新首帧", nil)
+	saveConfig(t, s, target.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "first-frame", "沿用最新首帧", nil)
 	_ = nAPI.AddNodeReference(ctx, imgSrc.ID, target.ID)
 	if _, err := nAPI.SetNodeContent(ctx, imgSrc.ID, a2.ID); err != nil {
 		t.Fatal(err)

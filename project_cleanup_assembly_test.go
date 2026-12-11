@@ -48,7 +48,7 @@ func (c *projectCleanupHolderChecker) blobIDs() []string {
 var projectCleanupTables = []string{
 	"asset_metadata", "asset_metadata_inputs", "blobs", "canvas_nodes", "generation_tasks",
 	"generation_task_inputs", "generation_versions", "library_asset_items", "library_folders",
-	"node_config", "node_drafts", "node_references", "nodes", "project_assets", "projects",
+	"node_config", "node_config_assets", "node_references", "nodes", "project_assets", "projects",
 	"saved_prompt_attachments", "saved_prompts",
 }
 
@@ -103,7 +103,7 @@ func assertProjectRowsGone(t *testing.T, s *appServices, pid string, nodeIDs, ta
 		}
 	}
 	for _, nid := range nodeIDs {
-		for _, sql := range []string{"SELECT COUNT(*) FROM node_config WHERE node_id=?", "SELECT COUNT(*) FROM node_drafts WHERE node_id=?"} {
+		for _, sql := range []string{"SELECT COUNT(*) FROM node_config WHERE node_id=?", "SELECT COUNT(*) FROM node_config_assets WHERE node_id=?"} {
 			if n := testkit.RowCount(t, s.store, sql, nid); n != 0 {
 				t.Fatalf("%s retained %d rows for %s", sql, n, nid)
 			}
@@ -151,7 +151,7 @@ func seedProjectDeletionRows(t *testing.T, s *appServices, name string) (string,
 	child := must(s.libraries.CreateFolder(ctx, library.CreateFolderInput{Scope: library.ScopeProject, ProjectID: proj.ID, ParentID: parent.ID, Name: "来源"}))(t)
 	mustExec(t, s.store,
 		sqlite.Statement{SQL: "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,1)", Args: []any{n1.Node.ID, `{"references":[]}`}},
-		sqlite.Statement{SQL: "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)", Args: []any{n2.Node.ID, "reference:0:reference", imp.ID}},
+		sqlite.Statement{SQL: "INSERT INTO node_config_assets(node_id,slot,asset_id) VALUES(?,?,?)", Args: []any{n2.Node.ID, "reference:0:reference", imp.ID}},
 		sqlite.Statement{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{n1.Node.ID, n2.Node.ID}},
 		sqlite.Statement{SQL: "INSERT INTO library_asset_items(id,scope,project_id,folder_id,kind,name,blob_id,text_body,created_at,updated_at) VALUES('seed-item','project',?,?,'image','项目素材',?,'',1,1)", Args: []any{proj.ID, child.ID, imp.BlobID}},
 		sqlite.Statement{SQL: "INSERT INTO saved_prompts(id,scope,project_id,folder_id,name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('seed-prompt','project',?,?,'项目提示词','image','','','','','{}',1,1)", Args: []any{proj.ID, child.ID}},
@@ -197,7 +197,7 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	taskInput := mustImportPNG(t, s, srcProj.ID, "task-in.png", 3, 2, 40)
 	mustExec(t, s.store,
 		sqlite.Statement{SQL: "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,1)", Args: []any{pNodeID, `{"references":[]}`}},
-		sqlite.Statement{SQL: "INSERT INTO node_drafts(node_id,slot,asset_id) VALUES(?,?,?)", Args: []any{pNodeID, "reference:0:reference", taskInput.ID}},
+		sqlite.Statement{SQL: "INSERT INTO node_config_assets(node_id,slot,asset_id) VALUES(?,?,?)", Args: []any{pNodeID, "reference:0:reference", taskInput.ID}},
 		sqlite.Statement{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{remNode.Node.ID, pNodeID}},
 		sqlite.Statement{SQL: "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('cleanup-task',?,?,'image','uncertain','p','m','reference','','{}',1,1)", Args: []any{srcProj.ID, pNodeID}},
 		sqlite.Statement{SQL: "INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES('cleanup-task',0,'reference','image','任务输入',?,?)", Args: []any{taskInput.ID, taskInput.BlobID}},
@@ -421,11 +421,11 @@ func TestAssembledProjectsAPIDeleteCanvasNodes(t *testing.T) {
 
 	mustExec(t, s.store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='bind-lock'"})
 	mustOK(t, s.nodes.AddNodeReference(ctx, lockedNode.Node.ID, downstream.Node.ID))
-	beforeRev := must(s.nodes.GetNodeDraft(ctx, downstream.Node.ID))(t).Revision
+	beforeRev := must(s.nodes.GetNodeConfig(ctx, downstream.Node.ID))(t).Revision
 	okRec := testkit.NewChangeRecorder(t, s.changes)
 	mustOK(t, api.DeleteCanvasNodes(ctx, proj.ID, []string{lockedNode.Node.ID}))
-	if after := must(s.nodes.GetNodeDraft(ctx, downstream.Node.ID))(t); after.Revision != beforeRev+1 || len(after.References) != 0 {
-		t.Fatalf("downstream draft = %#v", after)
+	if after := must(s.nodes.GetNodeConfig(ctx, downstream.Node.ID))(t); after.Revision != beforeRev+1 || len(after.References) != 0 {
+		t.Fatalf("downstream config = %#v", after)
 	}
 	wantChanges := []platform.Change{
 		{Resource: platform.ProjectResource, ID: proj.ID, Kind: "canvas-updated"},

@@ -166,17 +166,17 @@ func createTextProvider(t *testing.T, services *appServices, name, baseURL strin
 	return p, modelID
 }
 
-func saveDraft(
+func saveConfig(
 	t *testing.T,
 	services *appServices,
 	nodeID, providerID, modelID, kind, mode, prompt string,
 	refs []node.ReferenceSlot,
 	paramOverrides ...map[string]string,
-) node.NodeDraft {
+) node.NodeConfig {
 	t.Helper()
 	ctx := context.Background()
 	model := must(services.catalog.ResolveProviderModel(ctx, providerID, modelID, kind))(t)
-	current := must(services.nodes.GetNodeDraft(ctx, nodeID))(t)
+	current := must(services.nodes.GetNodeConfig(ctx, nodeID))(t)
 	current.ProviderID = providerID
 	current.ModelID = modelID
 	current.InputMode = mode
@@ -188,7 +188,7 @@ func saveDraft(
 	if refs != nil {
 		current.References = refs
 	}
-	return must(services.nodes.SaveNodeDraft(ctx, nodeID, current))(t)
+	return must(services.nodes.SaveNodeConfig(ctx, nodeID, current))(t)
 }
 
 func waitTask(t *testing.T, catalog *generation.Service, taskID string, pred func(generation.TaskSummary) bool) generation.TaskSummary {

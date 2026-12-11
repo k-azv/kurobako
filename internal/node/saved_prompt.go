@@ -21,7 +21,6 @@ type existingSavedPromptWire struct {
 
 type savedPromptAttachmentPlan struct {
 	references         []ReferenceSlot
-	draftAssets        []DraftAsset
 	statements         []sqlite.Statement
 	createdAssetIDs    []string
 	pendingAssets      map[string]asset.Asset
@@ -100,10 +99,6 @@ func (service *Service) prepareSavedPromptAttachments(
 		if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
 			return savedPromptAttachmentPlan{}, fmt.Errorf("node: 已保存提示词附件类型与素材不兼容")
 		}
-		plan.draftAssets = append(plan.draftAssets, DraftAsset{
-			Slot:    fmt.Sprintf("reference:%d:%s", len(plan.references), attachment.Role),
-			AssetID: assetRecord.ID,
-		})
 		newSlot := ReferenceSlot{
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
 		}
@@ -113,12 +108,12 @@ func (service *Service) prepareSavedPromptAttachments(
 	return plan, nil
 }
 
-func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (NodeDraft, error) {
+func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (NodeConfig, error) {
 	saved, _, err := service.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
 	return saved, err
 }
 
-func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeDraft, transition NodeConfigTransition, err error) {
+func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeConfig, transition NodeConfigTransition, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
@@ -126,7 +121,7 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 			return err
 		}
 		if expectedRevision != revision {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
 		if service.savedPrompts == nil {
 			return fmt.Errorf("node: 已保存提示词服务不可用")
@@ -143,9 +138,9 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, record.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 		}
-		beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
+		beforeSnapshot := configSnapshotForUndo(config, record.NodeReferences, revision)
 
 		references := preservedNodeReferenceSlots(record, config.References)
 		wires := make([]existingSavedPromptWire, 0, len(references))
@@ -178,15 +173,15 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 		config.Prompt = restoreArchivedPromptTokens(recipe.Prompt, plan.slotIDBySavedIndex)
 		config.Params = cloneStringMap(params)
 		config.References = sanitizeReferenceSlots(plan.references)
-		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
+		configStatements, err := nodeConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, plan.pendingAssets)
+		prepared, err := service.completeConfigViewWithAssets(ctx, record, config, revision+1, true, plan.pendingAssets)
 		if err != nil {
 			return err
 		}
-		statements := append(plan.statements, draftStatements...)
+		statements := append(plan.statements, configStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -195,12 +190,12 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 			ProjectID: record.ProjectID,
 			NodeType:  record.Type,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+			After:     configSnapshotForUndo(config, record.NodeReferences, revision+1),
 		}
 		return nil
 	})
 	if err != nil {
-		return NodeDraft{}, NodeConfigTransition{}, err
+		return NodeConfig{}, NodeConfigTransition{}, err
 	}
 	for _, assetID := range createdAssetIDs {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetID, Kind: "created"})
@@ -240,20 +235,18 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 		if err != nil {
 			return err
 		}
-		created.DraftAssets = plan.draftAssets
-
-		config := configFromDraft(service.defaultDraft(ctx, recipe.NodeKind))
+		config := storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, recipe.NodeKind))
 		config.ProviderID = recipe.ProviderID
 		config.ModelID = recipe.ModelID
 		config.InputMode = recipe.InputMode
 		config.Prompt = restoreArchivedPromptTokens(recipe.Prompt, plan.slotIDBySavedIndex)
 		config.Params = cloneStringMap(params)
 		config.References = plan.references
-		preparedDraft, err := service.completeDraftViewWithAssets(ctx, created, config, 1, true, plan.pendingAssets)
+		prepared, err := service.completeConfigViewWithAssets(ctx, created, config, 1, true, plan.pendingAssets)
 		if err != nil {
 			return err
 		}
-		created.Draft = &preparedDraft
+		created.Config = &prepared
 		nodeStatements, err := service.CreateNodeStatements(created)
 		if err != nil {
 			return err

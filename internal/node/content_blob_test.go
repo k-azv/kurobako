@@ -198,7 +198,7 @@ func TestFillEmptyTextNodeRejectsExistingContent(t *testing.T) {
 	}
 }
 
-func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing.T) {
+func TestAddConfigLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, assets, _, nodes, _ := newTestNodeStore(t)
@@ -206,7 +206,7 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing
 	secondSrc := importTestImage(t, assets, "source-project", "second.png", 3, 3)
 	target, _ := nodes.CreateNode(ctx, "target-project", "video")
 
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "item-first", "first_frame"); err == nil {
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, 0, "item-first", "first_frame"); err == nil {
 		t.Fatal("succeeded without LibraryItemReader")
 	}
 	errScopeMismatch := errors.New("library: scope mismatch")
@@ -224,62 +224,62 @@ func TestAddDraftLibraryReferenceAuthorizesAndValidatesStaleAndQuotas(t *testing
 		}
 	}
 
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "item-other-project", "reference"); !errors.Is(err, errScopeMismatch) {
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, 0, "item-other-project", "reference"); !errors.Is(err, errScopeMismatch) {
 		t.Fatalf("scope mismatch = %v", err)
 	}
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "item-text", "reference"); err == nil {
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, 0, "item-text", "reference"); err == nil {
 		t.Fatal("text item accepted")
 	}
 	assertBlobCount(secondSrc.BlobID, 0)
-	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode = "text-to-video"
-	draft, _ = nodes.SaveNodeDraft(ctx, target.ID, draft)
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, draft.Revision, "item-first", "reference"); err == nil {
+	config, _ := nodes.GetNodeConfig(ctx, target.ID)
+	config.InputMode = "text-to-video"
+	config, _ = nodes.SaveNodeConfig(ctx, target.ID, config)
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, config.Revision, "item-first", "reference"); err == nil {
 		t.Fatal("image accepted in text-to-video")
 	}
 	assertBlobCount(firstSrc.BlobID, 0)
 
-	draft.InputMode = "first-last-frame"
-	draft, _ = nodes.SaveNodeDraft(ctx, target.ID, draft)
+	config.InputMode = "first-last-frame"
+	config, _ = nodes.SaveNodeConfig(ctx, target.ID, config)
 	for _, bad := range []struct{ item, role string }{{"item-video", "first_frame"}, {"item-second", "reference"}} {
-		if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, draft.Revision, bad.item, bad.role); err == nil {
+		if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, config.Revision, bad.item, bad.role); err == nil {
 			t.Fatalf("invalid (%s, %s) accepted", bad.item, bad.role)
 		}
 	}
 	assertBlobCount(secondSrc.BlobID, 0)
 
-	added, err := nodes.AddDraftLibraryReference(ctx, target.ID, draft.Revision, "item-first", "first_frame")
-	if err != nil || added.Revision != draft.Revision+1 || len(added.References) != 1 ||
+	added, err := nodes.AddConfigLibraryReference(ctx, target.ID, config.Revision, "item-first", "first_frame")
+	if err != nil || added.Revision != config.Revision+1 || len(added.References) != 1 ||
 		added.References[0].Role != "first_frame" || added.References[0].Media.Width != 9 ||
 		added.ReferenceAdmission == nil || !added.ReferenceAdmission.Ready ||
 		added.ReferenceAdmission.Kinds["image"].Used != 1 || added.ReferenceAdmission.Kinds["image"].DefaultRole != "last_frame" {
 		t.Fatalf("added = %#v, err=%v", added, err)
 	}
-	if usages, _ := nodes.AssetUsages(ctx, added.References[0].AssetID); len(usages) != 1 || usages[0].Kind != "node_draft" {
+	if usages, _ := nodes.AssetUsages(ctx, added.References[0].AssetID); len(usages) != 1 || usages[0].Kind != "node_config" {
 		t.Fatalf("usages = %#v", usages)
 	}
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, added.Revision, "item-second", "first_frame"); err == nil {
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, added.Revision, "item-second", "first_frame"); err == nil {
 		t.Fatal("second first_frame exceeded RoleRules.Max")
 	}
-	reused, err := nodes.AddDraftLibraryReference(ctx, target.ID, added.Revision, "item-first", "last_frame")
+	reused, err := nodes.AddConfigLibraryReference(ctx, target.ID, added.Revision, "item-first", "last_frame")
 	if err != nil || reused.References[1].AssetID != added.References[0].AssetID ||
 		reused.ReferenceAdmission.Kinds["image"].Used != 2 || reused.ReferenceAdmission.Kinds["image"].RoleAvailable {
 		t.Fatalf("reused = %#v, err=%v", reused, err)
 	}
 	assertBlobCount(firstSrc.BlobID, 1)
-	if _, err := nodes.AddDraftLibraryReference(ctx, target.ID, 0, "item-second", "last_frame"); !errors.Is(err, node.ErrDraftRevisionConflict) {
+	if _, err := nodes.AddConfigLibraryReference(ctx, target.ID, 0, "item-second", "last_frame"); !errors.Is(err, node.ErrConfigRevisionConflict) {
 		t.Fatalf("stale ref err = %v", err)
 	}
 	assertBlobCount(secondSrc.BlobID, 0)
 
 	wireSrc, _ := nodes.CreateNode(ctx, "target-project", "image")
 	imgTarget, _ := nodes.CreateNode(ctx, "target-project", "image")
-	idraft, _ := nodes.GetNodeDraft(ctx, imgTarget.ID)
-	idraft.ModelID, idraft.InputMode = "image-01", "reference"
-	idraft, _ = nodes.SaveNodeDraft(ctx, imgTarget.ID, idraft)
+	imgConfig, _ := nodes.GetNodeConfig(ctx, imgTarget.ID)
+	imgConfig.ModelID, imgConfig.InputMode = "image-01", "reference"
+	imgConfig, _ = nodes.SaveNodeConfig(ctx, imgTarget.ID, imgConfig)
 	_ = nodes.AddNodeReference(ctx, wireSrc.ID, imgTarget.ID)
-	idraft, _ = nodes.GetNodeDraft(ctx, imgTarget.ID)
-	if _, err := nodes.AddDraftLibraryReference(ctx, imgTarget.ID, idraft.Revision, "item-second", "reference"); err == nil {
+	imgConfig, _ = nodes.GetNodeConfig(ctx, imgTarget.ID)
+	if _, err := nodes.AddConfigLibraryReference(ctx, imgTarget.ID, imgConfig.Revision, "item-second", "reference"); err == nil {
 		t.Fatal("image-01 Limits[image]=1 exceeded with wire")
 	}
 	assertBlobCount(secondSrc.BlobID, 0)

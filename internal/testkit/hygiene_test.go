@@ -16,7 +16,7 @@ var (
 	protectedWriteMethods = map[string]bool{
 		"WithWrite":           true,
 		"Transaction":         true,
-		"SaveNodeDraft":       true,
+		"SaveNodeConfig":      true,
 		"SetNodeContent":      true,
 		"UpdateNodePositions": true,
 		"DeleteProjectAsset":  true,

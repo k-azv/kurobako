@@ -9,7 +9,7 @@ import {
   filterReferenceChoices,
   type ReferenceAssetChoice,
 } from "@/features/configuration/ReferencePickerPanel";
-import type { DraftReferenceAdmission, MediaPreview } from "@/mygo";
+import type { ConfigReferenceAdmission, MediaPreview } from "@/mygo";
 import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";
 
 const ka = (
@@ -31,12 +31,12 @@ const img = (
   limit: number,
   roleAvail: boolean,
   role?: string,
-): DraftReferenceAdmission => ({
+): ConfigReferenceAdmission => ({
   ready: true,
   kinds: { image: ka(true, used, limit, roleAvail, role) },
 });
 
-const unsup: DraftReferenceAdmission = {
+const unsup: ConfigReferenceAdmission = {
   ready: true,
   kinds: { image: ka(true, 0, 1, true, "first_frame"), video: ka(false, 0, 0, false) },
 };
@@ -53,7 +53,7 @@ describe("reference kind admission & quota", () => {
   const kindCases: Array<
     [
       string,
-      DraftReferenceAdmission | undefined,
+      ConfigReferenceAdmission | undefined,
       "image" | "video",
       number,
       string,
@@ -90,7 +90,7 @@ describe("reference kind admission & quota", () => {
   );
 
   test("enforces total media limit for media kinds while keeping text addable", () => {
-    const omniFull: DraftReferenceAdmission = {
+    const omniFull: ConfigReferenceAdmission = {
       ready: true,
       media_used: 12,
       has_media_limit: true,
@@ -125,7 +125,7 @@ describe("reference kind admission & quota", () => {
     ]);
   });
 
-  const addCases: Array<[string, DraftReferenceAdmission | undefined, Record<string, number>, string]> =
+  const addCases: Array<[string, ConfigReferenceAdmission | undefined, Record<string, number>, string]> =
     [
       ["not ready", undefined, {}, ""],
       [

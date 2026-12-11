@@ -843,7 +843,7 @@ function usageKindLabel(kind: string): string {
   switch (kind) {
     case "node_content":
       return "当前节点内容";
-    case "node_draft":
+    case "node_config":
       return "节点当前配置参考";
     case "generation_task_input":
       return "生成任务输入";

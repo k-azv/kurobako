@@ -25,7 +25,7 @@ var ErrRestoreMediaDeleted = errors.New("素材已删除，无法撤销")
 
 type restoreCandidate struct {
 	snapshot             DeletedNodeSnapshot
-	config               nodeConfig
+	config               storedNodeConfig
 	hasConfig            bool
 	revision             int
 	currentAssetID       string
@@ -96,8 +96,8 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				}
 				assetIDs = append(assetIDs, version.OutputAssetID)
 			}
-			if snapshot.Node.Draft != nil {
-				for _, slot := range snapshot.Node.Draft.References {
+			if snapshot.Node.Config != nil {
+				for _, slot := range snapshot.Node.Config.References {
 					if slot.Kind == "independent_asset" {
 						assetIDs = append(assetIDs, slot.AssetID)
 					}
@@ -147,10 +147,10 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				candidate.versions = append(candidate.versions,
 					versionRowFromNodeVersion(version, projectID, snapshot.Node.ID))
 			}
-			if snapshot.Node.Draft != nil {
+			if snapshot.Node.Config != nil {
 				candidate.hasConfig = true
-				candidate.config = configFromDraft(*snapshot.Node.Draft)
-				candidate.revision = snapshot.Node.Draft.Revision
+				candidate.config = storedConfigFromNodeConfig(*snapshot.Node.Config)
+				candidate.revision = snapshot.Node.Config.Revision
 				if candidate.revision < 1 {
 					candidate.revision = 1
 				}
@@ -181,7 +181,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				candidate.restorable = true
 			case candidate.currentAssetID != "" || len(candidate.versions) > 0 || candidate.survivingIndependent > 0:
 				candidate.restorable = true
-			case candidate.hasConfig && service.restorableDraft(ctx, candidate):
+			case candidate.hasConfig && service.restorableConfig(ctx, candidate):
 				candidate.restorable = true
 			default:
 				candidate.needsIncomingEdge = true
@@ -338,11 +338,11 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !candidate.restorable || !candidate.hasConfig {
 				continue
 			}
-			draftStatements, err := nodeConfigStatements(candidate.snapshot.Node.ID, candidate.config, candidate.revision)
+			encodedStatements, err := nodeConfigStatements(candidate.snapshot.Node.ID, candidate.config, candidate.revision)
 			if err != nil {
 				return err
 			}
-			configStatements = append(configStatements, draftStatements...)
+			configStatements = append(configStatements, encodedStatements...)
 		}
 
 		finalNodeKinds := make(map[string]string, len(existingNodes)+len(candidates))
@@ -381,7 +381,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				return err
 			}
 			if !exists {
-				config = configFromDraft(service.defaultDraft(ctx, targetKind))
+				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, targetKind))
 				revision = 0
 			}
 			currentRefs, err := service.listNodeReferences(ctx, targetID)
@@ -404,7 +404,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				roleCounts map[string]int
 				kindCounts map[string]int
 			)
-			model, resolved, err := service.resolveDraftModel(ctx, targetKind, draftFromConfig(config))
+			model, resolved, err := service.resolveConfigModel(ctx, targetKind, config.ProviderID, config.ModelID)
 			if err != nil {
 				return err
 			}
@@ -412,7 +412,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 				if mode, ok := referenceInputMode(model, config.InputMode); ok {
 					checkMode = true
 					activeMode = mode
-					roleCounts, kindCounts = service.countDraftReferences(ctx, Node{
+					roleCounts, kindCounts = service.countConfigReferences(ctx, Node{
 						ID:             targetID,
 						ProjectID:      projectID,
 						Type:           targetKind,
@@ -449,7 +449,7 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 						result.SkippedReferenceCount++
 						continue
 					}
-					if !canAssignDraftRole(role, sourceKind, activeMode, roleCounts) {
+					if !canAssignConfigRole(role, sourceKind, activeMode, roleCounts) {
 						result.SkippedReferenceCount++
 						continue
 					}
@@ -477,12 +477,12 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 			if !added {
 				continue
 			}
-			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+			configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
 			updatedStatements = append(updatedStatements,
-				draftStatements...)
+				configStatements...)
 			result.UpdatedNodeIDs = append(result.UpdatedNodeIDs, targetID)
 		}
 
@@ -522,7 +522,7 @@ func (service *Service) restoreAssets(ctx context.Context, assetIDs []string) (m
 	return assets, nil
 }
 
-func (service *Service) restorableDraft(ctx context.Context, candidate *restoreCandidate) bool {
+func (service *Service) restorableConfig(ctx context.Context, candidate *restoreCandidate) bool {
 	config := candidate.config
 	if len(config.Prompt) > 0 ||
 		candidate.survivingIndependent > 0 ||

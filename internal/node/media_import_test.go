@@ -413,19 +413,15 @@ func TestPrepareNodeFromSavedPromptStatementsDeduplicatesAttachments(t *testing.
 	if created.Type != "image" || created.Name != "图片 1" || !created.NameIsAuto || created.ProjectID != "target-project" {
 		t.Fatalf("created = %#v", created)
 	}
-	if created.Draft == nil || created.Draft.Revision != 1 || promptText(created.Draft.Prompt) != "复用提示词" ||
-		created.Draft.Params["seed"] != "7" || len(created.Draft.References) != 2 ||
-		created.Draft.References[0].Role != "first_frame" || created.Draft.References[1].Role != "last_frame" ||
-		created.Draft.References[0].AssetID != created.Draft.References[1].AssetID ||
-		created.Draft.References[0].Media == nil || created.Draft.References[0].Media.Width != 8 {
-		t.Fatalf("draft = %#v", created.Draft)
+	if created.Config == nil || created.Config.Revision != 1 || promptText(created.Config.Prompt) != "复用提示词" ||
+		created.Config.Params["seed"] != "7" || len(created.Config.References) != 2 ||
+		created.Config.References[0].Role != "first_frame" || created.Config.References[1].Role != "last_frame" ||
+		created.Config.References[0].AssetID != created.Config.References[1].AssetID ||
+		created.Config.References[0].Media == nil || created.Config.References[0].Media.Width != 8 {
+		t.Fatalf("config = %#v", created.Config)
 	}
-	if len(createdAssetIDs) != 1 || createdAssetIDs[0] != created.Draft.References[0].AssetID {
+	if len(createdAssetIDs) != 1 || createdAssetIDs[0] != created.Config.References[0].AssetID {
 		t.Fatalf("created assets = %v", createdAssetIDs)
-	}
-	if len(created.DraftAssets) != 2 || created.DraftAssets[0].Slot != "reference:0:first_frame" ||
-		created.DraftAssets[1].Slot != "reference:1:last_frame" {
-		t.Fatalf("draft assets = %#v", created.DraftAssets)
 	}
 	if events := recorder.Snapshot(); len(events) != 0 {
 		t.Fatalf("prepare published changes = %#v", events)
@@ -433,13 +429,13 @@ func TestPrepareNodeFromSavedPromptStatementsDeduplicatesAttachments(t *testing.
 	if _, err := f.store.Transaction(f.ctx, statements); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := f.store.Query(f.ctx, "SELECT slot,asset_id FROM node_drafts WHERE node_id=? ORDER BY slot", created.ID)
+	rows, err := f.store.Query(f.ctx, "SELECT slot,asset_id FROM node_config_assets WHERE node_id=? ORDER BY slot", created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(rows.Values) != 2 || rows.Values[0][0] != "reference:0:first_frame" ||
 		rows.Values[1][0] != "reference:1:last_frame" || rows.Values[0][1] != rows.Values[1][1] {
-		t.Fatalf("stored draft assets = %#v", rows.Values)
+		t.Fatalf("stored config assets = %#v", rows.Values)
 	}
 	if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project'") != 1 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes") != 1 {
@@ -500,7 +496,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 		t.Parallel()
 		f := newMediaImportFixture(t)
 		f.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
-			return node.SavedPromptRecipe{ID: "prompt", Scope: "global", NodeKind: "draft", ParamsJSON: `{}`}, nil
+			return node.SavedPromptRecipe{ID: "prompt", Scope: "global", NodeKind: "config", ParamsJSON: `{}`}, nil
 		}))
 		if _, _, _, err := f.nodes.PrepareNodeFromSavedPromptStatements(f.ctx, "project", "prompt"); err == nil ||
 			!strings.Contains(err.Error(), "invalid type") {
@@ -532,9 +528,9 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if created.Draft == nil || created.Draft.ProviderAvailable || created.Draft.ModelAvailable ||
-			!strings.Contains(strings.Join(created.Draft.Errors, "\n"), "原服务商已被删除或不可用") {
-			t.Fatalf("diagnostics = %#v", created.Draft)
+		if created.Config == nil || created.Config.ProviderAvailable || created.Config.ModelAvailable ||
+			!strings.Contains(strings.Join(created.Config.Errors, "\n"), "原服务商已被删除或不可用") {
+			t.Fatalf("diagnostics = %#v", created.Config)
 		}
 	})
 }

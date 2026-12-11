@@ -98,11 +98,11 @@ func TestLoopbackSixStatesHoldEveryNodeWriteBoundary(t *testing.T) {
 	assertLocked := func(t *testing.T, st generation.TaskStatus, nodeID string) {
 		t.Helper()
 		peer, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, nodeID)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, nodeID)
 		before := rawNodeSnapshot(t, f, nodeID)
 		for op, err := range map[string]error{
-			"save":   func() error { _, e := f.nodes.SaveNodeDraft(f.ctx, nodeID, draft); return e }(),
-			"asset":  f.nodes.SetDraftAsset(f.ctx, nodeID, "reference", other.ID),
+			"save":   func() error { _, e := f.nodes.SaveNodeConfig(f.ctx, nodeID, config); return e }(),
+			"asset":  f.nodes.SetConfigAsset(f.ctx, nodeID, "reference", other.ID),
 			"type":   func() error { _, e := f.nodes.ChangeNodeType(f.ctx, nodeID, "video"); return e }(),
 			"body":   func() error { _, e := f.nodes.SetNodeContent(f.ctx, nodeID, input.ID); return e }(),
 			"submit": func() error { _, e := f.nodes.SubmitNodeTask(f.ctx, nodeID); return e }(),
@@ -160,8 +160,8 @@ func TestLoopbackSixStatesHoldEveryNodeWriteBoundary(t *testing.T) {
 					t.Fatal("abandoned download archived a version")
 				}
 			}
-			d, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
-			if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, d); err != nil {
+			d, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
+			if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, d); err != nil {
 				t.Fatalf("node remained locked: %v", err)
 			}
 		})

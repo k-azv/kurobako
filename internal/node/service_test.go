@@ -52,7 +52,7 @@ func TestTextOwnership(t *testing.T) {
 	}
 }
 
-func TestNodeKindsAndDraftUsage(t *testing.T) {
+func TestNodeKindsAndConfigUsage(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	_, assets, _, nodes, _ := newTestNodeStore(t)
@@ -90,16 +90,16 @@ func TestNodeKindsAndDraftUsage(t *testing.T) {
 	v, _ := nodes.CreateNode(ctx, "p", "text")
 	v, _ = nodes.UpdateTextNodeBody(ctx, v.ID, "原文")
 	other, _ := nodes.CreateNode(ctx, "p", "image")
-	if err := nodes.SetDraftAsset(ctx, other.ID, "reference", v.CurrentAssetID); err != nil {
+	if err := nodes.SetConfigAsset(ctx, other.ID, "reference", v.CurrentAssetID); err != nil {
 		t.Fatal(err)
 	}
 	old := v.CurrentAssetID
 	v, _ = nodes.UpdateTextNodeBody(ctx, v.ID, "新文")
 	if v.CurrentAssetID == old {
-		t.Fatalf("draft-referenced asset not split: %#v", v)
+		t.Fatalf("config-referenced asset not split: %#v", v)
 	}
 	if err := assets.DeleteAsset(ctx, old); err == nil {
-		t.Fatal("draft reference ignored")
+		t.Fatal("config reference ignored")
 	}
 	if err := nodes.DeleteNode(ctx, other.ID); err != nil {
 		t.Fatal(err)

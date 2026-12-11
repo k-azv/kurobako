@@ -166,20 +166,20 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	}
 
 	// 保存初始槽位顺序，再执行一次重排，确保重排后 slot_id 映射准确
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID = prov.ID
-	draft.ModelID = "MiniMax-H3-Image"
-	draft.InputMode = "reference"
-	draft.Params = generation.DefaultParams(model, "reference")
-	draft.References = append(draft.References,
+	config.ProviderID = prov.ID
+	config.ModelID = "MiniMax-H3-Image"
+	config.InputMode = "reference"
+	config.Params = generation.DefaultParams(model, "reference")
+	config.References = append(config.References,
 		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
 		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
 		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgSoftDelete.ID, Role: "reference"},
 	)
-	savedSlots, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	savedSlots, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		{Type: generation.PromptTokenTypeText, Text: " 台词 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: slotTxtCOW.ID, FallbackLabel: "旧台词名"},
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, savedSlots); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, savedSlots); err != nil {
 		t.Fatal(err)
 	}
 
@@ -369,20 +369,20 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	appliedPromptDraft, err := f.nodes.ApplySavedPrompt(f.ctx, applyTarget.ID, 0, savedPrompt.ID)
+	appliedPromptConfig, err := f.nodes.ApplySavedPrompt(f.ctx, applyTarget.ID, 0, savedPrompt.ID)
 	if err != nil {
 		t.Fatalf("ApplySavedPrompt failed: %v", err)
 	}
-	if len(appliedPromptDraft.References) != 1 || appliedPromptDraft.References[0].Kind != "independent_asset" {
-		t.Fatalf("applied saved prompt refs = %#v", appliedPromptDraft.References)
+	if len(appliedPromptConfig.References) != 1 || appliedPromptConfig.References[0].Kind != "independent_asset" {
+		t.Fatalf("applied saved prompt refs = %#v", appliedPromptConfig.References)
 	}
-	if appliedPromptDraft.Prompt[1].SlotID != appliedPromptDraft.References[0].ID {
-		t.Fatalf("applied saved prompt remapped ref = %#v, want slot %q", appliedPromptDraft.Prompt[1], appliedPromptDraft.References[0].ID)
+	if appliedPromptConfig.Prompt[1].SlotID != appliedPromptConfig.References[0].ID {
+		t.Fatalf("applied saved prompt remapped ref = %#v, want slot %q", appliedPromptConfig.Prompt[1], appliedPromptConfig.References[0].ID)
 	}
-	if appliedPromptDraft.Prompt[3].SlotID == appliedPromptDraft.References[0].ID ||
-		appliedPromptDraft.Prompt[5].SlotID == appliedPromptDraft.References[0].ID ||
-		appliedPromptDraft.Prompt[7].SlotID == appliedPromptDraft.References[0].ID {
-		t.Fatalf("detached refs unexpectedly bound to live slot: %#v", appliedPromptDraft.Prompt)
+	if appliedPromptConfig.Prompt[3].SlotID == appliedPromptConfig.References[0].ID ||
+		appliedPromptConfig.Prompt[5].SlotID == appliedPromptConfig.References[0].ID ||
+		appliedPromptConfig.Prompt[7].SlotID == appliedPromptConfig.References[0].ID {
+		t.Fatalf("detached refs unexpectedly bound to live slot: %#v", appliedPromptConfig.Prompt)
 	}
 	if _, err := f.nodes.SubmitNodeTask(f.ctx, applyTarget.ID); err == nil || !strings.Contains(err.Error(), "引用") {
 		t.Fatalf("expected detached saved prompt ref to block submit on applyTarget, got err=%v", err)
@@ -395,12 +395,12 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if _, err := f.store.Transaction(f.ctx, createStmts); err != nil {
 		t.Fatal(err)
 	}
-	createdDraft, err := f.nodes.GetNodeDraft(f.ctx, createdNode.ID)
+	createdConfig, err := f.nodes.GetNodeConfig(f.ctx, createdNode.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(createdDraft.References) != 1 || createdDraft.Prompt[1].SlotID != createdDraft.References[0].ID {
-		t.Fatalf("created node draft = %#v", createdDraft)
+	if len(createdConfig.References) != 1 || createdConfig.Prompt[1].SlotID != createdConfig.References[0].ID {
+		t.Fatalf("created node config = %#v", createdConfig)
 	}
 	if _, err := f.nodes.SubmitNodeTask(f.ctx, createdNode.ID); err == nil || !strings.Contains(err.Error(), "引用") {
 		t.Fatalf("expected detached saved prompt ref to block submit on createdNode, got err=%v", err)
@@ -428,20 +428,20 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	beforeApplyDraft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	beforeApplyConfig, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// 清掉独立槽，留作应用前基线并解除对 imgSoftDelete 的草稿一级引用
 	wireOnlyRefs := []node.ReferenceSlot{}
-	for _, slot := range beforeApplyDraft.References {
+	for _, slot := range beforeApplyConfig.References {
 		if slot.Kind == "node_reference" {
 			wireOnlyRefs = append(wireOnlyRefs, slot)
 		}
 	}
-	beforeApplyDraft.Prompt = generation.PromptTokensFromText("应用前草稿")
-	beforeApplyDraft.References = wireOnlyRefs
-	beforeApplyDraft, err = f.nodes.SaveNodeDraft(f.ctx, target.ID, beforeApplyDraft)
+	beforeApplyConfig.Prompt = generation.PromptTokensFromText("应用前草稿")
+	beforeApplyConfig.References = wireOnlyRefs
+	beforeApplyConfig, err = f.nodes.SaveNodeConfig(f.ctx, target.ID, beforeApplyConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -455,7 +455,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil || len(versions) != 1 {
 		t.Fatalf("versions = %#v, err=%v", versions, err)
 	}
-	applied, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.ID, versions[0].ID, beforeApplyDraft.Revision, versions[0].ID)
+	applied, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, beforeApplyConfig.Revision, versions[0].ID)
 	if err != nil {
 		t.Fatalf("apply version config failed: %v", err)
 	}
@@ -465,7 +465,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 
 	// 验证一对一连线复用：slot_index=0 消费 wireDualNode 连线，slot_index=1 新建独立槽，绝不折叠错绑
 	var wireDualSlot, newDualSlot node.ReferenceSlot
-	for _, slot := range applied.Draft.References {
+	for _, slot := range applied.Config.References {
 		if slot.Kind == "node_reference" && slot.SourceNodeID == wireDualNode.ID {
 			wireDualSlot = slot
 		}
@@ -474,10 +474,10 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		}
 	}
 	if wireDualSlot.ID == "" || newDualSlot.ID == "" || wireDualSlot.ID == newDualSlot.ID {
-		t.Fatalf("expected distinct wire & independent slots for dual asset, got refs=%#v", applied.Draft.References)
+		t.Fatalf("expected distinct wire & independent slots for dual asset, got refs=%#v", applied.Config.References)
 	}
 	refIDs := map[string]bool{}
-	for _, slot := range applied.Draft.References {
+	for _, slot := range applied.Config.References {
 		refIDs[slot.ID] = true
 	}
 
@@ -486,11 +486,11 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	// [3] slot_index=2 (Tier-2 删除) -> 孤立占位 ID + 保留 "待删素材"
 	// [5] slot_index=3 (未连线文本) -> 孤立占位 ID + 保留 "氛围脚本"
 	// [7] slot_index=4 (COW 改内容文本) -> 孤立占位 ID + 保留 "台词约束"
-	if len(applied.Draft.Prompt) != 8 {
-		t.Fatalf("restored prompt len = %d: %#v", len(applied.Draft.Prompt), applied.Draft.Prompt)
+	if len(applied.Config.Prompt) != 8 {
+		t.Fatalf("restored prompt len = %d: %#v", len(applied.Config.Prompt), applied.Config.Prompt)
 	}
-	if applied.Draft.Prompt[1].SlotID != newDualSlot.ID || applied.Draft.Prompt[1].FallbackLabel != "角色原画" {
-		t.Fatalf("dual ref misbound = %#v, want slot %q", applied.Draft.Prompt[1], newDualSlot.ID)
+	if applied.Config.Prompt[1].SlotID != newDualSlot.ID || applied.Config.Prompt[1].FallbackLabel != "角色原画" {
+		t.Fatalf("dual ref misbound = %#v, want slot %q", applied.Config.Prompt[1], newDualSlot.ID)
 	}
 	for _, tc := range []struct {
 		idx   int
@@ -500,17 +500,17 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		{5, "氛围脚本"},
 		{7, "台词约束"},
 	} {
-		tok := applied.Draft.Prompt[tc.idx]
+		tok := applied.Config.Prompt[tc.idx]
 		if tok.Type != generation.PromptTokenTypeRef || tok.SlotID == "" || refIDs[tok.SlotID] || tok.FallbackLabel != tc.label {
 			t.Fatalf("orphan ref[%d] = %#v (known refs=%v), want orphan with label %q", tc.idx, tok, refIDs, tc.label)
 		}
 	}
 
 	// 带失效引用的恢复草稿可继续保存，但拦截生成提交
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, applied.Draft); err != nil {
-		t.Fatalf("draft with orphan refs should remain saveable: %v", err)
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, applied.Config); err != nil {
+		t.Fatalf("config with orphan refs should remain saveable: %v", err)
 	}
-	validation, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: applied.Draft})
+	validation, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
 	if err != nil || validation.Valid {
 		t.Fatalf("expected invalid validation for orphan refs: %#v, err=%v", validation, err)
 	}
@@ -528,31 +528,31 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	}
 
 	// 撤销整次应用：恢复至应用前草稿
-	// 注意刚才做了一次 SaveNodeDraft，但那是直接调 nodes.SaveNodeDraft（未入 undo 栈），
-	// 为验证 undo.ApplyVersionConfigToDraft 的完整撤销，先回退 revision 冲突检查需在未另存前撤销；
+	// 注意刚才做了一次 SaveNodeConfig，但那是直接调 nodes.SaveNodeConfig（未入 undo 栈），
+	// 为验证 undo.ApplyVersionConfig 的完整撤销，先回退 revision 冲突检查需在未另存前撤销；
 	// 这里直接通过重新应用一次并立即撤销来验证完整的撤销闭环
-	latestDraft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	latestConfig, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	latestDraft.Prompt = generation.PromptTokensFromText("撤销前基线草稿")
-	latestDraft.References = wireOnlyRefs
-	baselineDraft, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, latestDraft)
+	latestConfig.Prompt = generation.PromptTokensFromText("撤销前基线草稿")
+	latestConfig.References = wireOnlyRefs
+	baselineConfig, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, latestConfig)
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied2, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.ID, versions[0].ID, baselineDraft.Revision, versions[0].ID)
+	applied2, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, baselineConfig.Revision, versions[0].ID)
 	if err != nil || applied2.UndoCommandID == "" {
 		t.Fatalf("second apply = %#v, err=%v", applied2, err)
 	}
 	if _, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.ID); err != nil {
 		t.Fatalf("undo apply failed: %v", err)
 	}
-	afterUndo, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	afterUndo, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if promptText(afterUndo.Prompt) != "撤销前基线草稿" || len(afterUndo.References) != len(wireOnlyRefs) {
-		t.Fatalf("after undo draft = %#v", afterUndo)
+		t.Fatalf("after undo config = %#v", afterUndo)
 	}
 }

@@ -703,8 +703,8 @@ def _verify_config_dock_and_references(
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
     dom.wait_draft(automation, over_v, lambda d: d.get("input_mode") == "omni-reference", "over-quota omni")
     automation.eval(
-        f"for(let i=0;i<9;i++){{const d=await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(over_v)});"
-        f"const p=await window.mygo.call('Nodes.PlanNodeDraftEdit',{json.dumps(over_v)},{{operation:'add_independent_asset',draft:d,source_types:{{}},asset_id:{json.dumps(source_asset)},kind:'image'}});"
+        f"for(let i=0;i<9;i++){{const d=await window.mygo.call('Nodes.GetNodeConfig',{json.dumps(over_v)});"
+        f"const p=await window.mygo.call('Nodes.PlanNodeConfigEdit',{json.dumps(over_v)},{{operation:'add_independent_asset',config:d,source_types:{{}},asset_id:{json.dumps(source_asset)},kind:'image'}});"
         f"await window.mygo.call('Nodes.UpdateNodeConfig',{json.dumps(over_v)},{{expected_revision:d.revision,references:p.references}});}}"
         "return true;"
     )
@@ -1070,7 +1070,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
         "i.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));"
         "i.editor.commands.insertContentAt(i.editor.state.doc.content.size-1,'退出前确认');"
         "i.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'退出前确认'}));"
-        f"await window.kurobakoFlushPending();return (await window.mygo.call('Nodes.GetNodeDraft',{json.dumps(video)})).prompt;"
+        f"await window.kurobakoFlushPending();return (await window.mygo.call('Nodes.GetNodeConfig',{json.dumps(video)})).prompt;"
     )
     assert saved_prompt == expected["prompt"], (saved_prompt, expected["prompt"])
     prompt_expected = dom.get_draft(automation, prompt_node)

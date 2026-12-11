@@ -3,7 +3,7 @@ import {
   type ApplyVersionConfigResult,
   type Asset,
   type Node,
-  type NodeDraft,
+  type NodeConfig,
   type NodeVersion,
   type SavedPrompt,
   type SelectVersionResult,
@@ -50,21 +50,21 @@ const liveDraftPreviewRepository: DraftPreviewRepository = {
 
 interface VersionPreviewRequest {
   nodeKind: string;
-  draft: NodeDraft;
+  draft: NodeConfig;
   version: NodeVersion;
   repository?: DraftPreviewRepository;
 }
 
 interface SavedPromptPreviewRequest {
   nodeKind: string;
-  draft: NodeDraft;
+  draft: NodeConfig;
   prompt: SavedPrompt;
   repository?: DraftPreviewRepository;
 }
 
 const wireSignatureByBasis = new WeakMap<DraftPreviewBasis, string>();
 
-function encodeDraftWireSignature(draft: Pick<NodeDraft, "references">): string {
+function encodeDraftWireSignature(draft: Pick<NodeConfig, "references">): string {
   return JSON.stringify(
     draft.references
       .filter((slot) => slot.kind === "node_reference")
@@ -72,7 +72,7 @@ function encodeDraftWireSignature(draft: Pick<NodeDraft, "references">): string 
   );
 }
 
-function capturePreviewBasis(draft: NodeDraft): DraftPreviewBasis {
+function capturePreviewBasis(draft: NodeConfig): DraftPreviewBasis {
   const basis = draftPreviewBasis(draft);
   wireSignatureByBasis.set(basis, encodeDraftWireSignature(draft));
   return basis;
@@ -81,8 +81,8 @@ function capturePreviewBasis(draft: NodeDraft): DraftPreviewBasis {
 export async function prepareStableDraft(
   nodeID: string,
   flushDraft: (nodeID: string) => Promise<void>,
-  load: (nodeID: string) => Promise<NodeDraft>,
-): Promise<NodeDraft> {
+  load: (nodeID: string) => Promise<NodeConfig>,
+): Promise<NodeConfig> {
   await flushDraft(nodeID);
   return load(nodeID);
 }
@@ -90,8 +90,8 @@ export async function prepareStableDraft(
 async function loadVerifiedDraft(
   nodeID: string,
   basis: DraftPreviewBasis,
-  load: (nodeID: string) => Promise<NodeDraft>,
-): Promise<NodeDraft> {
+  load: (nodeID: string) => Promise<NodeConfig>,
+): Promise<NodeConfig> {
   const fresh = await load(nodeID);
   const expectedSignature = wireSignatureByBasis.get(basis);
   if (
@@ -106,7 +106,7 @@ async function loadVerifiedDraft(
 export async function assertDraftPreviewCurrent(
   nodeID: string,
   basis: DraftPreviewBasis,
-  load: (nodeID: string) => Promise<NodeDraft>,
+  load: (nodeID: string) => Promise<NodeConfig>,
 ): Promise<void> {
   await loadVerifiedDraft(nodeID, basis, load);
 }
@@ -270,7 +270,7 @@ export interface CanvasVersionOperationsDeps {
     expectedRevision: number,
     expectedSelectedVersionID: string,
   ) => Promise<ApplyVersionConfigResult>;
-  getNodeDraft?: (nodeID: string) => Promise<NodeDraft>;
+  getNodeDraft?: (nodeID: string) => Promise<NodeConfig>;
   listNodeVersions?: (nodeID: string) => Promise<NodeVersion[]>;
   deleteGenerationVersion?: (nodeID: string, versionID: string) => Promise<NodeVersion[]>;
 }
@@ -360,7 +360,7 @@ async function previewNodeVersionConfig(
   ]);
   const version = versions.find((candidate) => candidate.id === versionID);
   if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
-  const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeDraft);
+  const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
   return loadVersionDraftPreviewPlan({
     nodeKind: node.type,
     draft,
@@ -415,13 +415,8 @@ export function createCanvasVersionOperations(
   const applyConfigToDraft =
     deps.applyVersionConfigToDraft ??
     ((id: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string) =>
-      api.nodes.applyVersionConfigToDraft(
-        id,
-        versionID,
-        expectedRevision,
-        expectedSelectedVersionID,
-      ));
-  const getNodeDraft = deps.getNodeDraft ?? ((id: string) => api.nodes.getNodeDraft(id));
+      api.nodes.applyVersionConfig(id, versionID, expectedRevision, expectedSelectedVersionID));
+  const getNodeDraft = deps.getNodeDraft ?? ((id: string) => api.nodes.getNodeConfig(id));
   const listNodeVersions =
     deps.listNodeVersions ?? ((id: string) => api.nodes.listNodeVersions(id));
   const deleteVersion =

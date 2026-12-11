@@ -36,12 +36,12 @@ type libraryAuthEnv struct {
 	sourceImg, wireImg                         asset.Asset
 	projItem, globItem, projTxt, globTxt, tgtI library.AssetItem
 	targetNode, wireSource                     node.Node
-	draftRevision                              int
+	configRevision                             int
 }
 
 type libraryAuthSnapshot struct {
 	node          node.Node
-	draft         node.NodeDraft
+	config        node.NodeConfig
 	canvas        project.Canvas
 	projectAssets []asset.Asset
 	rows          map[string][][]any
@@ -73,7 +73,7 @@ func newLibraryAuthEnv(t *testing.T) *libraryAuthEnv {
 	must(e.nodes.SetNodeContent(ctx, e.wireSource.ID, e.wireImg.ID))(t)
 	e.targetNode = must(e.nodes.CreateNode(ctx, e.target.ID, "image"))(t)
 	mustOK(t, e.nodes.AddNodeReference(ctx, e.wireSource.ID, e.targetNode.ID))
-	e.draftRevision = must(e.nodes.GetNodeDraft(ctx, e.targetNode.ID))(t).Revision
+	e.configRevision = must(e.nodes.GetNodeConfig(ctx, e.targetNode.ID))(t).Revision
 	return e
 }
 
@@ -105,7 +105,7 @@ func (e *libraryAuthEnv) captureState(t *testing.T, nodeID, projectID string) li
 	queries := map[string]string{
 		"blobs":                    `SELECT id,kind,mime_type,relative_path,size_bytes,width,height,duration_ms,fps,created_at FROM blobs ORDER BY id`,
 		"project_assets":           `SELECT id,project_id,kind,COALESCE(blob_id,''),text_body,name FROM project_assets ORDER BY id`,
-		"node_drafts":              `SELECT node_id,slot,asset_id FROM node_drafts ORDER BY node_id,slot`,
+		"node_config_assets":       `SELECT node_id,slot,asset_id FROM node_config_assets ORDER BY node_id,slot`,
 		"node_references":          `SELECT source_node_id,target_node_id FROM node_references ORDER BY source_node_id,target_node_id`,
 		"nodes":                    `SELECT id,project_id,type,type_locked,COALESCE(current_asset_id,''),COALESCE(selected_version_id,''),next_version_number FROM nodes ORDER BY id`,
 		"canvas_nodes":             `SELECT node_id,project_id,x,y,width,height,z_index FROM canvas_nodes ORDER BY node_id`,
@@ -118,7 +118,7 @@ func (e *libraryAuthEnv) captureState(t *testing.T, nodeID, projectID string) li
 	}
 	return libraryAuthSnapshot{
 		node:          must(e.nodes.GetNode(e.ctx, nodeID))(t),
-		draft:         must(e.nodes.GetNodeDraft(e.ctx, nodeID))(t),
+		config:        must(e.nodes.GetNodeConfig(e.ctx, nodeID))(t),
 		canvas:        must(e.projects.GetCanvas(e.ctx, projectID))(t),
 		projectAssets: must(e.services.assets.ListProjectAssets(e.ctx, projectID))(t),
 		rows:          rows,
@@ -145,12 +145,14 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('auth-lock',?,?,'image','queued','provider','model','reference',1,1)`,
 			Args: []any{e.target.ID, lockedNode.ID},
 		})
-		lockedRev := must(e.nodes.GetNodeDraft(e.ctx, lockedNode.ID))(t).Revision
+		lockedRev := must(e.nodes.GetNodeConfig(e.ctx, lockedNode.ID))(t).Revision
 		prov := createMediaProvider(t, e.services, "配额账号")
 		quotaNode := must(e.nodes.CreateNode(e.ctx, e.target.ID, "image"))(t)
-		quotaRev := must(e.nodes.SaveNodeDraft(e.ctx, quotaNode.ID, node.NodeDraft{
-			ProviderID: prov.ID, ModelID: "image-01", InputMode: "reference",
-			References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: e.wireImg.ID, Role: "reference"}},
+		expectedRev, providerID, modelID, inputMode := 0, prov.ID, "image-01", "reference"
+		refs := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: e.wireImg.ID, Role: "reference"}}
+		quotaRev := must(e.nodes.UpdateNodeConfig(e.ctx, quotaNode.ID, node.NodeConfigPatch{
+			ExpectedRevision: &expectedRev, ProviderID: &providerID, ModelID: &modelID, InputMode: &inputMode,
+			References: &refs,
 		}))(t).Revision
 
 		// 种子缺陷 #7：跨项目/全局/未授权/写失败必须拒绝且不改变任何存储或发布变更事件
@@ -178,20 +180,20 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			{"fill/non-empty precedes scope", e.target.ID, filledNode.ID, e.projItem.ID, authOpFill, 0, node.ErrNodeNotEmpty, ""},
 			{"fill/task lock precedes non-empty", e.target.ID, lockedNode.ID, e.projItem.ID, authOpFill, 0, generation.ErrNodeLocked, ""},
 
-			{"add_ref/cross-project media", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.draftRevision, library.ErrScopeMismatch, ""},
-			{"add_ref/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpAddRef, e.draftRevision, nil, "library: 非媒体条目不能复用"},
-			{"add_ref/cross-project text", e.target.ID, e.targetNode.ID, e.projTxt.ID, authOpAddRef, e.draftRevision, library.ErrScopeMismatch, ""},
-			{"add_ref/missing item", e.target.ID, e.targetNode.ID, "missing-item", authOpAddRef, e.draftRevision, library.ErrItemNotFound, ""},
-			{"add_ref/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpAddRef, e.draftRevision, library.ErrItemNotFound, ""},
+			{"add_ref/cross-project media", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.configRevision, library.ErrScopeMismatch, ""},
+			{"add_ref/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpAddRef, e.configRevision, nil, "library: 非媒体条目不能复用"},
+			{"add_ref/cross-project text", e.target.ID, e.targetNode.ID, e.projTxt.ID, authOpAddRef, e.configRevision, library.ErrScopeMismatch, ""},
+			{"add_ref/missing item", e.target.ID, e.targetNode.ID, "missing-item", authOpAddRef, e.configRevision, library.ErrItemNotFound, ""},
+			{"add_ref/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpAddRef, e.configRevision, library.ErrItemNotFound, ""},
 			{"add_ref/quota limit", e.target.ID, quotaNode.ID, e.tgtI.ID, authOpAddRef, quotaRev, nil, "node: 图片参考数量已达上限 1"},
 			{"add_ref/scope before quota", e.target.ID, quotaNode.ID, e.projItem.ID, authOpAddRef, quotaRev, library.ErrScopeMismatch, ""},
-			{"add_ref/stale revision", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.draftRevision - 1, node.ErrDraftRevisionConflict, ""},
+			{"add_ref/stale revision", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.configRevision - 1, node.ErrConfigRevisionConflict, ""},
 			{"add_ref/task lock", e.target.ID, lockedNode.ID, e.projItem.ID, authOpAddRef, lockedRev - 1, generation.ErrNodeLocked, ""},
 
-			{"apply_prompt/cross-project", e.target.ID, e.targetNode.ID, "prompt-project", authOpApplyPrompt, e.draftRevision, library.ErrScopeMismatch, ""},
-			{"apply_prompt/missing id", e.target.ID, e.targetNode.ID, "missing-prompt", authOpApplyPrompt, e.draftRevision, library.ErrPromptNotFound, ""},
-			{"apply_prompt/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpApplyPrompt, e.draftRevision, library.ErrPromptNotFound, ""},
-			{"apply_prompt/stale revision", e.target.ID, e.targetNode.ID, "prompt-project", authOpApplyPrompt, e.draftRevision - 1, node.ErrDraftRevisionConflict, ""},
+			{"apply_prompt/cross-project", e.target.ID, e.targetNode.ID, "prompt-project", authOpApplyPrompt, e.configRevision, library.ErrScopeMismatch, ""},
+			{"apply_prompt/missing id", e.target.ID, e.targetNode.ID, "missing-prompt", authOpApplyPrompt, e.configRevision, library.ErrPromptNotFound, ""},
+			{"apply_prompt/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpApplyPrompt, e.configRevision, library.ErrPromptNotFound, ""},
+			{"apply_prompt/stale revision", e.target.ID, e.targetNode.ID, "prompt-project", authOpApplyPrompt, e.configRevision - 1, node.ErrConfigRevisionConflict, ""},
 			{"apply_prompt/task lock", e.target.ID, lockedNode.ID, "prompt-project", authOpApplyPrompt, lockedRev - 1, generation.ErrNodeLocked, ""},
 		}
 
@@ -210,7 +212,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 				case authOpFill:
 					_, err = e.nodes.FillEmptyNodeFromLibraryItem(e.ctx, tc.nid, tc.target)
 				case authOpAddRef:
-					_, err = e.nodes.AddDraftLibraryReference(e.ctx, tc.nid, tc.rev, tc.target, "reference")
+					_, err = e.nodes.AddConfigLibraryReference(e.ctx, tc.nid, tc.rev, tc.target, "reference")
 				case authOpApplyPrompt:
 					_, err = e.nodes.ApplySavedPrompt(e.ctx, tc.nid, tc.rev, tc.target)
 				}
@@ -274,7 +276,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			t.Fatalf("global fill = %#v / %#v", fA, fB)
 		}
 
-		added := must(e.nodes.AddDraftLibraryReference(e.ctx, e.targetNode.ID, e.draftRevision, e.globItem.ID, "reference"))(t)
+		added := must(e.nodes.AddConfigLibraryReference(e.ctx, e.targetNode.ID, e.configRevision, e.globItem.ID, "reference"))(t)
 		if len(added.References) != 2 || added.References[0].SourceNodeID != e.wireSource.ID || added.References[1].Media == nil {
 			t.Fatalf("global add ref = %#v", added)
 		}
@@ -283,7 +285,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		srcWire, srcTarget := must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t), must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
 		must(e.nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
 		mustOK(t, e.nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
-		srcRev := must(e.nodes.GetNodeDraft(e.ctx, srcTarget.ID))(t).Revision
+		srcRev := must(e.nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t).Revision
 		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, srcRev, "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
 			t.Fatalf("same-project apply prompt = %#v", applied)
 		}
@@ -297,12 +299,12 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		}
 		var locs []string
 		for _, u := range must(e.services.assets.AssetUsages(e.ctx, appliedGlobal.References[1].AssetID))(t) {
-			if u.NodeID == e.targetNode.ID && u.Kind == "node_draft" && u.Tier == asset.UsageTierBlocking {
+			if u.NodeID == e.targetNode.ID && u.Kind == "node_config" && u.Tier == asset.UsageTierBlocking {
 				locs = append(locs, u.Location)
 			}
 		}
 		slices.Sort(locs)
-		if !slices.Equal(locs, []string{"draft:reference:1:reference", "draft:reference:2:last_frame"}) {
+		if !slices.Equal(locs, []string{"config:reference:1:reference", "config:reference:2:last_frame"}) {
 			t.Fatalf("global prompt usages = %v", locs)
 		}
 		if got := testkit.RowCount(t, e.services.store, "SELECT COUNT(*) FROM blobs WHERE id=?", e.sourceImg.BlobID); got != 1 {

@@ -28,33 +28,33 @@ func promptTextToken(text string) generation.PromptToken {
 	return generation.PromptToken{Type: generation.PromptTokenTypeText, Text: text}
 }
 
-func savePromptDraft(
+func savePromptConfig(
 	t *testing.T,
 	f *taskEngineFixture,
 	nodeID, providerID, modelID, mode string,
 	refs []node.ReferenceSlot,
 	prompt []generation.PromptToken,
-) node.NodeDraft {
+) node.NodeConfig {
 	t.Helper()
-	draft, err := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, draftNodeKind(t, f, nodeID))
+	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, configNodeKind(t, f, nodeID))
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID, draft.ModelID, draft.InputMode = providerID, modelID, mode
-	draft.References, draft.Prompt = refs, prompt
-	draft.Params = generation.DefaultParams(model, mode)
-	saved, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, draft)
+	config.ProviderID, config.ModelID, config.InputMode = providerID, modelID, mode
+	config.References, config.Prompt = refs, prompt
+	config.Params = generation.DefaultParams(model, mode)
+	saved, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return saved
 }
 
-func draftNodeKind(t *testing.T, f *taskEngineFixture, nodeID string) string {
+func configNodeKind(t *testing.T, f *taskEngineFixture, nodeID string) string {
 	t.Helper()
 	record, err := f.nodes.GetNode(f.ctx, nodeID)
 	if err != nil {
@@ -148,7 +148,7 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 		promptRefToken("slot-text-1"),
 		promptTextToken("结束"),
 	}
-	savePromptDraft(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", refs, prompt)
+	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", refs, prompt)
 
 	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 	if err != nil {
@@ -218,7 +218,7 @@ func TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs(t *testing.T) {
 	prompt := []generation.PromptToken{
 		promptTextToken("图"), promptRefToken("slot-b"),
 	}
-	savePromptDraft(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", refs, prompt)
+	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", refs, prompt)
 
 	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 	if err != nil {
@@ -262,7 +262,7 @@ func TestSubmitNodeTaskSwappedFramesKeepOutboundOrderConsistent(t *testing.T) {
 	prompt := []generation.PromptToken{
 		promptTextToken("从"), promptRefToken("slot-first"), promptTextToken("到"), promptRefToken("slot-last"),
 	}
-	savePromptDraft(t, f, target.ID, p.ID, "MiniMax-Hailuo-02", "first-last-frame", []node.ReferenceSlot{
+	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-Hailuo-02", "first-last-frame", []node.ReferenceSlot{
 		promptSlot("slot-first", "independent_asset", firstImage.ID, "", "first_frame"),
 		promptSlot("slot-last", "independent_asset", lastImage.ID, "", "last_frame"),
 	}, prompt)
@@ -270,12 +270,12 @@ func TestSubmitNodeTaskSwappedFramesKeepOutboundOrderConsistent(t *testing.T) {
 		t.Fatalf("first submit = %#v", done)
 	}
 
-	draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-	draft.References = []node.ReferenceSlot{
+	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+	config.References = []node.ReferenceSlot{
 		promptSlot("slot-last", "independent_asset", lastImage.ID, "", "last_frame"),
 		promptSlot("slot-first", "independent_asset", firstImage.ID, "", "first_frame"),
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 		t.Fatalf("swap save: %v", err)
 	}
 	if done := submitPromptTask(t, f, target.ID); done.Status != generation.TaskStatusSucceeded {
@@ -327,7 +327,7 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, textExtra.ID, "未引用")
 
 	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
-	savePromptDraft(t, f, target.ID, p.ID, "MiniMax-H3-Image", "reference", []node.ReferenceSlot{
+	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3-Image", "reference", []node.ReferenceSlot{
 		promptSlot("slot-a", "independent_asset", imageA.ID, "", "reference"),
 		promptSlot("slot-text", "node_reference", "", textReferenced.ID, "reference"),
 		promptSlot("slot-b", "independent_asset", imageB.ID, "", "reference"),
@@ -350,7 +350,7 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 	}
 
 	single, _ := f.nodes.CreateNode(f.ctx, proj.ID, "image")
-	savePromptDraft(t, f, single.ID, p.ID, "image-01", "reference", []node.ReferenceSlot{
+	savePromptConfig(t, f, single.ID, p.ID, "image-01", "reference", []node.ReferenceSlot{
 		promptSlot("slot-single", "independent_asset", imageA.ID, "", "reference"),
 		promptSlot("slot-text", "node_reference", "", textReferenced.ID, "reference"),
 	}, []generation.PromptToken{
@@ -376,15 +376,15 @@ func TestSubmitNodeTaskTTSCompilesTextReferences(t *testing.T) {
 	extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "未引用")
 	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "audio")
-	savePromptDraft(t, f, target.ID, p.ID, "speech-2.8-turbo", "tts", []node.ReferenceSlot{
+	savePromptConfig(t, f, target.ID, p.ID, "speech-2.8-turbo", "tts", []node.ReferenceSlot{
 		promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
 		promptSlot("slot-extra", "node_reference", "", extra.ID, "reference"),
 	}, []generation.PromptToken{
 		promptTextToken("朗读："), promptRefToken("slot-text"),
 	})
-	draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-	draft.Params["voice_id"] = "sys-1"
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+	config.Params["voice_id"] = "sys-1"
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 	if done := submitPromptTask(t, f, target.ID); done.Status != generation.TaskStatusSucceeded {
@@ -419,10 +419,10 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 		if !withExtra {
 			usedRefs = refs[:1]
 		}
-		savePromptDraft(t, f, target.ID, p.ID, modelID, "music", usedRefs, prompt)
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		draft.Params["instrumental"] = instrumental
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+		savePromptConfig(t, f, target.ID, p.ID, modelID, "music", usedRefs, prompt)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		config.Params["instrumental"] = instrumental
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 			t.Fatal(err)
 		}
 		return submitPromptTask(t, f, target.ID)
@@ -478,7 +478,7 @@ func TestSubmitNodeTaskTextDriversCompilePromptReferences(t *testing.T) {
 			extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "未引用正文")
 			target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
-			savePromptDraft(t, f, target.ID, p.ID, "vision-model", "script", []node.ReferenceSlot{
+			savePromptConfig(t, f, target.ID, p.ID, "vision-model", "script", []node.ReferenceSlot{
 				promptSlot("slot-image", "independent_asset", image.ID, "", "reference"),
 				promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
 				promptSlot("slot-extra", "node_reference", "", extra.ID, "reference"),
@@ -567,7 +567,7 @@ func TestConcurrentConfigWriteDuringSubmitKeepsFrozenPrompt(t *testing.T) {
 
 	image := importTestImage(t, f.assets, proj.ID, "a.png", 2, 2)
 	target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
-	savePromptDraft(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", []node.ReferenceSlot{
+	savePromptConfig(t, f, target.ID, p.ID, "MiniMax-H3", "omni-reference", []node.ReferenceSlot{
 		promptSlot("slot-a", "independent_asset", image.ID, "", "reference"),
 	}, []generation.PromptToken{
 		promptTextToken("冻结提示词"), promptRefToken("slot-a"),

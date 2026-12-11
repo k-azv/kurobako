@@ -6,7 +6,7 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { promptTokensPlainText } from "@/lib/promptTokens";
-import type { NodeConfigPatch, NodeDraft } from "@/mygo";
+import type { NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
 import { makeDraft, makeNode, nodeReferenceSlot } from "./helpers/factories";
 import { registerCleanup } from "./setup";
@@ -36,7 +36,7 @@ describe("source rename keeps downstream prompt clean", () => {
     let sourceRenamed = false;
     let draftFetches = 0;
     const updates: NodeConfigPatch[] = [];
-    let draft: NodeDraft = makeDraft({
+    let draft: NodeConfig = makeDraft({
       prompt: "镜头",
       references: [nodeReferenceSlot("source-node", "asset-text")],
     });
@@ -62,7 +62,7 @@ describe("source rename keeps downstream prompt clean", () => {
             ],
           });
         }
-        if (method === "Nodes.GetNodeDraft") {
+        if (method === "Nodes.GetNodeConfig") {
           draftFetches += 1;
           return structuredClone(draft);
         }

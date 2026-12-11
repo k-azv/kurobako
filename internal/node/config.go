@@ -20,7 +20,7 @@ const configAssetRows = `SELECT config.node_id,
 	FROM node_config AS config JOIN json_each(config.config,'$.references') AS ref
 	WHERE json_extract(ref.value,'$.kind')='independent_asset'`
 
-func nodeConfigStatements(nodeID string, config nodeConfig, revision int) ([]sqlite.Statement, error) {
+func nodeConfigStatements(nodeID string, config storedNodeConfig, revision int) ([]sqlite.Statement, error) {
 	encoded, err := json.Marshal(config)
 	if err != nil {
 		return nil, err
@@ -35,19 +35,19 @@ func nodeConfigStatements(nodeID string, config nodeConfig, revision int) ([]sql
 
 func configAssetIndexStatements(nodeID string) []sqlite.Statement {
 	return []sqlite.Statement{
-		{SQL: "DELETE FROM node_drafts WHERE node_id=?", Args: []any{nodeID}},
+		{SQL: "DELETE FROM node_config_assets WHERE node_id=?", Args: []any{nodeID}},
 		{
-			SQL:  "INSERT INTO node_drafts(node_id,slot,asset_id) " + configAssetRows + " AND config.node_id=?",
+			SQL:  "INSERT INTO node_config_assets(node_id,slot,asset_id) " + configAssetRows + " AND config.node_id=?",
 			Args: []any{nodeID},
 		},
 	}
 }
 
-func (service *Service) ReconcileDraftAssetIndex(ctx context.Context) error {
+func (service *Service) ReconcileConfigAssetIndex(ctx context.Context) error {
 	return service.store.WithWrite(ctx, func(ctx context.Context) error {
 		rows, err := service.store.Query(ctx, `WITH expected AS (`+configAssetRows+`),
-			missing AS (SELECT * FROM expected EXCEPT SELECT node_id,slot,asset_id FROM node_drafts),
-			extra AS (SELECT node_id,slot,asset_id FROM node_drafts EXCEPT SELECT * FROM expected)
+			missing AS (SELECT * FROM expected EXCEPT SELECT node_id,slot,asset_id FROM node_config_assets),
+			extra AS (SELECT node_id,slot,asset_id FROM node_config_assets EXCEPT SELECT * FROM expected)
 			SELECT node_id FROM missing UNION SELECT node_id FROM extra ORDER BY node_id`)
 		if err != nil {
 			return err
@@ -96,25 +96,25 @@ func (service *Service) ReconcileDraftAssetIndex(ctx context.Context) error {
 	})
 }
 
-func (service *Service) loadNodeConfig(ctx context.Context, nodeID string) (nodeConfig, int, bool, error) {
+func (service *Service) loadNodeConfig(ctx context.Context, nodeID string) (storedNodeConfig, int, bool, error) {
 	rows, err := service.store.Query(ctx, "SELECT config,revision FROM node_config WHERE node_id=?", nodeID)
 	if err != nil {
-		return nodeConfig{}, 0, false, err
+		return storedNodeConfig{}, 0, false, err
 	}
 	if len(rows.Values) == 0 {
-		return nodeConfig{}, 0, false, nil
+		return storedNodeConfig{}, 0, false, nil
 	}
 	raw, ok := rows.Values[0][0].(string)
 	if !ok {
-		return nodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][0])
+		return storedNodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][0])
 	}
 	revision, ok := rows.Values[0][1].(int64)
 	if !ok {
-		return nodeConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
+		return storedNodeConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
 	}
 	config, err := decodeNodeConfig(raw)
 	if err != nil {
-		return nodeConfig{}, 0, false, err
+		return storedNodeConfig{}, 0, false, err
 	}
 	return config, int(revision), true, nil
 }
@@ -135,7 +135,7 @@ func (service *Service) loadNodeConfigRevision(ctx context.Context, nodeID strin
 }
 
 // 单条 SELECT 读取节点、节点生成配置与连线，避免 WAL 读视图在 node_config 与 node_references 间出现撕裂读
-func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (Node, nodeConfig, int, bool, error) {
+func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (Node, storedNodeConfig, int, bool, error) {
 	rows, err := service.store.Query(ctx, `SELECT n.project_id, n.type, c.config, c.revision, s.id, s.type, s.current_asset_id
 		FROM nodes n
 		LEFT JOIN node_config c ON c.node_id = n.id
@@ -144,34 +144,34 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 		WHERE n.id = ?
 		ORDER BY r.source_node_id`, id)
 	if err != nil {
-		return Node{}, nodeConfig{}, 0, false, err
+		return Node{}, storedNodeConfig{}, 0, false, err
 	}
 	if len(rows.Values) == 0 {
-		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: not found: %s", id)
+		return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: not found: %s", id)
 	}
 	projectID, ok := rows.Values[0][0].(string)
 	if !ok {
-		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored project_id has unexpected type %T", rows.Values[0][0])
+		return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored project_id has unexpected type %T", rows.Values[0][0])
 	}
 	nodeType, ok := rows.Values[0][1].(string)
 	if !ok {
-		return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][1])
+		return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored type has unexpected type %T", rows.Values[0][1])
 	}
-	var config nodeConfig
+	var config storedNodeConfig
 	var revision int
 	var exists bool
 	if rows.Values[0][2] != nil {
 		raw, ok := rows.Values[0][2].(string)
 		if !ok {
-			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][2])
+			return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored config has type %T", rows.Values[0][2])
 		}
 		rev, ok := rows.Values[0][3].(int64)
 		if !ok {
-			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
+			return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored config revision has unexpected type")
 		}
 		decoded, err := decodeNodeConfig(raw)
 		if err != nil {
-			return Node{}, nodeConfig{}, 0, false, err
+			return Node{}, storedNodeConfig{}, 0, false, err
 		}
 		config = decoded
 		revision = int(rev)
@@ -185,13 +185,13 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 		sourceID, sourceIDOK := row[4].(string)
 		sourceType, sourceTypeOK := row[5].(string)
 		if !sourceIDOK || !sourceTypeOK {
-			return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored reference source has unexpected column types")
+			return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored reference source has unexpected column types")
 		}
 		assetID := ""
 		if row[6] != nil {
 			value, assetOK := row[6].(string)
 			if !assetOK {
-				return Node{}, nodeConfig{}, 0, false, fmt.Errorf("node: stored reference asset has unexpected type %T", row[6])
+				return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: stored reference asset has unexpected type %T", row[6])
 			}
 			assetID = value
 		}
@@ -204,8 +204,8 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 	return Node{ID: id, ProjectID: projectID, Type: nodeType, NodeReferences: references}, config, revision, exists, nil
 }
 
-func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft {
-	draft := NodeDraft{
+func (service *Service) defaultNodeConfig(ctx context.Context, kind string) NodeConfig {
+	view := NodeConfig{
 		Params:     map[string]string{},
 		ParamStash: map[string]map[string]string{},
 		References: []ReferenceSlot{},
@@ -213,54 +213,54 @@ func (service *Service) defaultDraft(ctx context.Context, kind string) NodeDraft
 		Warnings:   []string{},
 	}
 	if service.catalog == nil {
-		return draft
+		return view
 	}
 	models, err := service.catalog.ListModels(ctx, kind)
 	if err != nil || len(models) == 0 {
-		return draft
+		return view
 	}
 	model := models[0]
-	draft.ProviderID = model.ProviderID
-	draft.ProviderName = model.ProviderName
-	draft.ProviderAvailable = true
-	draft.ModelID = model.ID
-	draft.ModelAvailable = true
+	view.ProviderID = model.ProviderID
+	view.ProviderName = model.ProviderName
+	view.ProviderAvailable = true
+	view.ModelID = model.ID
+	view.ModelAvailable = true
 	if len(model.Modes) > 0 {
-		draft.InputMode = model.Modes[0].ID
+		view.InputMode = model.Modes[0].ID
 	}
-	draft.Params = generation.DefaultParams(model, draft.InputMode)
-	return draft
+	view.Params = generation.DefaultParams(model, view.InputMode)
+	return view
 }
 
-func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType string, draft *NodeDraft, inputs []generation.Input) error {
-	draft.OrderedImageMode = false
-	draft.ReferenceAdmission = nil
-	draft.SubmitErrors = nil
-	draft.PromptSlotIssues = nil
+func (service *Service) populateConfigDiagnostics(ctx context.Context, nodeType string, view *NodeConfig, inputs []generation.Input) error {
+	view.OrderedImageMode = false
+	view.ReferenceAdmission = nil
+	view.SubmitErrors = nil
+	view.PromptSlotIssues = nil
 	if service.catalog == nil {
 		return nil
 	}
-	draft.ProviderAvailable = false
-	draft.ProviderName = ""
-	draft.ModelAvailable = false
-	admission := DraftReferenceAdmission{
+	view.ProviderAvailable = false
+	view.ProviderName = ""
+	view.ModelAvailable = false
+	admission := ConfigReferenceAdmission{
 		Ready: false,
-		Kinds: map[string]DraftReferenceKindAdmission{},
+		Kinds: map[string]ConfigReferenceKindAdmission{},
 	}
-	if draft.ProviderID != "" {
-		summary, err := service.catalog.GetProviderSummary(ctx, draft.ProviderID)
+	if view.ProviderID != "" {
+		summary, err := service.catalog.GetProviderSummary(ctx, view.ProviderID)
 		switch {
 		case err == nil:
-			draft.ProviderAvailable = true
-			draft.ProviderName = summary.Name
-			if draft.ModelID != "" {
-				if model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, ""); resolveErr == nil {
-					draft.ModelAvailable = true
+			view.ProviderAvailable = true
+			view.ProviderName = summary.Name
+			if view.ModelID != "" {
+				if model, resolveErr := service.catalog.ResolveProviderModel(ctx, view.ProviderID, view.ModelID, ""); resolveErr == nil {
+					view.ModelAvailable = true
 					if model.NodeKind == nodeType {
-						if mode, ok := referenceInputMode(model, draft.InputMode); ok {
-							draft.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
-							admission = buildDraftReferenceAdmission(mode, inputs)
-							draft.PromptSlotIssues = generation.PromptRefSlotIssues(inputs, mode)
+						if mode, ok := referenceInputMode(model, view.InputMode); ok {
+							view.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
+							admission = buildConfigReferenceAdmission(mode, inputs)
+							view.PromptSlotIssues = generation.PromptRefSlotIssues(inputs, mode)
 						}
 					}
 				}
@@ -270,14 +270,14 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 			return err
 		}
 	}
-	draft.ReferenceAdmission = &admission
-	result, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
-		ProviderID: draft.ProviderID,
-		ModelID:    draft.ModelID,
+	view.ReferenceAdmission = &admission
+	result, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
+		ProviderID: view.ProviderID,
+		ModelID:    view.ModelID,
 		NodeKind:   nodeType,
-		InputMode:  draft.InputMode,
-		Prompt:     draft.Prompt,
-		Params:     draft.Params,
+		InputMode:  view.InputMode,
+		Prompt:     view.Prompt,
+		Params:     view.Params,
 		Inputs:     inputs,
 		ForSubmit:  false,
 	})
@@ -285,18 +285,18 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 		return err
 	}
 	for _, issue := range result.Errors {
-		draft.Errors = append(draft.Errors, issue.Message)
+		view.Errors = append(view.Errors, issue.Message)
 	}
 	for _, issue := range result.Warnings {
-		draft.Warnings = append(draft.Warnings, issue.Message)
+		view.Warnings = append(view.Warnings, issue.Message)
 	}
-	submitResult, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
-		ProviderID: draft.ProviderID,
-		ModelID:    draft.ModelID,
+	submitResult, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
+		ProviderID: view.ProviderID,
+		ModelID:    view.ModelID,
 		NodeKind:   nodeType,
-		InputMode:  draft.InputMode,
-		Prompt:     draft.Prompt,
-		Params:     draft.Params,
+		InputMode:  view.InputMode,
+		Prompt:     view.Prompt,
+		Params:     view.Params,
 		Inputs:     inputs,
 		ForSubmit:  true,
 	})
@@ -304,24 +304,24 @@ func (service *Service) populateDraftDiagnostics(ctx context.Context, nodeType s
 		return err
 	}
 	for _, issue := range submitResult.Errors {
-		draft.SubmitErrors = append(draft.SubmitErrors, issue)
+		view.SubmitErrors = append(view.SubmitErrors, issue)
 	}
 	return nil
 }
 
-func (service *Service) completeDraftViewWithAssets(ctx context.Context, record Node, config nodeConfig, revision int, exists bool, pendingAssets map[string]asset.Asset) (NodeDraft, error) {
-	var draft NodeDraft
+func (service *Service) completeConfigViewWithAssets(ctx context.Context, record Node, config storedNodeConfig, revision int, exists bool, pendingAssets map[string]asset.Asset) (NodeConfig, error) {
+	var view NodeConfig
 	if exists {
-		draft = draftFromConfig(config)
+		view = nodeConfigFromStored(config)
 	} else {
-		draft = service.defaultDraft(ctx, record.Type)
+		view = service.defaultNodeConfig(ctx, record.Type)
 	}
-	draft.Revision = revision
-	draft.ExpectedRevision = revision
-	normalizeDraft(&draft)
+	view.Revision = revision
+	view.ExpectedRevision = revision
+	normalizeNodeConfig(&view)
 
 	missingAssetIDs := []string{}
-	for _, slot := range draft.References {
+	for _, slot := range view.References {
 		if slot.Kind == "independent_asset" && slot.AssetID != "" {
 			if _, ok := pendingAssets[slot.AssetID]; !ok {
 				missingAssetIDs = append(missingAssetIDs, slot.AssetID)
@@ -333,7 +333,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 		var err error
 		loadedAssets, err = service.assets.GetAssets(ctx, missingAssetIDs)
 		if err != nil {
-			return NodeDraft{}, err
+			return NodeConfig{}, err
 		}
 	}
 
@@ -343,7 +343,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 	}
 	slots := []ReferenceSlot{}
 	assetsByID := map[string]asset.Asset{}
-	for _, slot := range draft.References {
+	for _, slot := range view.References {
 		switch slot.Kind {
 		case "node_reference":
 			reference, ok := linked[slot.SourceNodeID]
@@ -383,7 +383,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 			Media:        reference.SourceMedia,
 		})
 	}
-	draft.References = slots
+	view.References = slots
 
 	textAssetIDs := []string{}
 	for _, slot := range slots {
@@ -401,7 +401,7 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 		var err error
 		textAssets, err = service.assets.GetAssets(ctx, textAssetIDs)
 		if err != nil {
-			return NodeDraft{}, err
+			return NodeConfig{}, err
 		}
 	}
 	inputs := []generation.Input{}
@@ -431,14 +431,14 @@ func (service *Service) completeDraftViewWithAssets(ctx context.Context, record 
 		}
 		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, SlotID: slot.ID, Empty: empty})
 	}
-	if err := service.populateDraftDiagnostics(ctx, record.Type, &draft, inputs); err != nil {
-		return draft, err
+	if err := service.populateConfigDiagnostics(ctx, record.Type, &view, inputs); err != nil {
+		return view, err
 	}
-	return draft, nil
+	return view, nil
 }
 
-func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft, error) {
-	var draft NodeDraft
+func (service *Service) GetNodeConfig(ctx context.Context, id string) (NodeConfig, error) {
+	var view NodeConfig
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
 		record, config, revision, exists, err := service.loadNodeConfigSnapshot(ctx, id)
 		if err != nil {
@@ -447,37 +447,37 @@ func (service *Service) GetNodeDraft(ctx context.Context, id string) (NodeDraft,
 		if err := service.attachMediaPreviews(ctx, []*Node{&record}); err != nil {
 			return err
 		}
-		draft, err = service.completeDraftViewWithAssets(ctx, record, config, revision, exists, nil)
+		view, err = service.completeConfigViewWithAssets(ctx, record, config, revision, exists, nil)
 		return err
 	})
 	if err != nil {
-		return NodeDraft{}, err
+		return NodeConfig{}, err
 	}
-	return draft, nil
+	return view, nil
 }
 
-func draftSnapshotForUndo(config nodeConfig, linked []NodeReference, revision int) NodeDraft {
-	draft := draftFromConfig(config)
-	draft.Revision = revision
-	draft.ExpectedRevision = revision
-	draft.References = sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, linked))
-	normalizeDraft(&draft)
-	return draft
+func configSnapshotForUndo(config storedNodeConfig, linked []NodeReference, revision int) NodeConfig {
+	view := nodeConfigFromStored(config)
+	view.Revision = revision
+	view.ExpectedRevision = revision
+	view.References = sanitizeReferenceSlots(mergeLinkedReferencesIntoConfig(config.References, linked))
+	normalizeNodeConfig(&view)
+	return view
 }
 
-func (service *Service) SaveNodeDraft(ctx context.Context, id string, draft NodeDraft) (NodeDraft, error) {
-	saved, _, err := service.SaveNodeDraftWithTransition(ctx, id, draft)
+func (service *Service) SaveNodeConfig(ctx context.Context, id string, config NodeConfig) (NodeConfig, error) {
+	saved, _, err := service.SaveNodeConfigWithTransition(ctx, id, config)
 	return saved, err
 }
 
-func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id string, draft NodeDraft) (NodeDraft, NodeConfigTransition, error) {
+func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id string, config NodeConfig) (NodeConfig, NodeConfigTransition, error) {
 	var (
-		saved      NodeDraft
+		saved      NodeConfig
 		transition NodeConfigTransition
 	)
 	committed := false
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		target, err := service.loadDraftTarget(ctx, id)
+		target, err := service.loadConfigTarget(ctx, id)
 		if err != nil {
 			return err
 		}
@@ -489,16 +489,16 @@ func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id stri
 		if err != nil {
 			return err
 		}
-		if draft.ExpectedRevision != currentRevision {
-			return ErrDraftRevisionConflict
+		if config.ExpectedRevision != currentRevision {
+			return ErrConfigRevisionConflict
 		}
 		if !exists {
-			beforeConfig = configFromDraft(service.defaultDraft(ctx, nodeType))
+			beforeConfig = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, nodeType))
 		}
-		beforeSnapshot := draftSnapshotForUndo(beforeConfig, target.linkedReferences, currentRevision)
+		beforeSnapshot := configSnapshotForUndo(beforeConfig, target.linkedReferences, currentRevision)
 
-		if service.catalog != nil && draft.ProviderID != "" && draft.ModelID != "" {
-			model, resolveErr := service.catalog.ResolveProviderModel(ctx, draft.ProviderID, draft.ModelID, "")
+		if service.catalog != nil && config.ProviderID != "" && config.ModelID != "" {
+			model, resolveErr := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, "")
 			switch {
 			case resolveErr == nil:
 				if model.NodeKind != nodeType {
@@ -511,25 +511,25 @@ func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id stri
 			}
 		}
 
-		refStatements, nodeRefs, assetsByID, err := service.prepareConfigReferences(ctx, id, projectID, draft.References)
+		refStatements, nodeRefs, assetsByID, err := service.prepareConfigReferences(ctx, id, projectID, config.References)
 		if err != nil {
 			return err
 		}
-		config := configFromDraft(draft)
-		config.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(config.References))
+		stored := storedConfigFromNodeConfig(config)
+		stored.References = sanitizeReferenceSlots(ensureReferenceSlotIDs(stored.References))
 		preparedRecord := Node{
 			ID:             id,
 			ProjectID:      projectID,
 			Type:           nodeType,
 			NodeReferences: nodeRefs,
 		}
-		service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &config, assetsByID)
-		configStatements, err := nodeConfigStatements(id, config, currentRevision+1)
+		service.normalizeDedicatedImageRoleOrder(ctx, preparedRecord, &stored, assetsByID)
+		configStatements, err := nodeConfigStatements(id, stored, currentRevision+1)
 		if err != nil {
 			return err
 		}
 		statements := append(refStatements, configStatements...)
-		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, currentRevision+1, true, assetsByID)
+		prepared, err := service.completeConfigViewWithAssets(ctx, preparedRecord, stored, currentRevision+1, true, assetsByID)
 		if err != nil {
 			return err
 		}
@@ -542,7 +542,7 @@ func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id stri
 			ProjectID: projectID,
 			NodeType:  nodeType,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(config, nodeRefs, currentRevision+1),
+			After:     configSnapshotForUndo(stored, nodeRefs, currentRevision+1),
 		}
 		return nil
 	})
@@ -550,17 +550,17 @@ func (service *Service) SaveNodeDraftWithTransition(ctx context.Context, id stri
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
 	}
 	if err != nil {
-		return NodeDraft{}, NodeConfigTransition{}, err
+		return NodeConfig{}, NodeConfigTransition{}, err
 	}
 	return saved, transition, nil
 }
 
-func (service *Service) SetDraftAsset(ctx context.Context, id, slot, aid string) error {
-	_, err := service.SetDraftAssetWithTransition(ctx, id, slot, aid)
+func (service *Service) SetConfigAsset(ctx context.Context, id, slot, aid string) error {
+	_, err := service.SetConfigAssetWithTransition(ctx, id, slot, aid)
 	return err
 }
 
-func (service *Service) SetDraftAssetWithTransition(ctx context.Context, id, slot, aid string) (transition NodeConfigTransition, err error) {
+func (service *Service) SetConfigAssetWithTransition(ctx context.Context, id, slot, aid string) (transition NodeConfigTransition, err error) {
 	defer func() {
 		if err == nil {
 			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: id, Kind: "updated"})
@@ -579,10 +579,10 @@ func (service *Service) SetDraftAssetWithTransition(ctx context.Context, id, slo
 			return operationErr
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, nodeRecord.Type))
 			revision = 0
 		}
-		beforeSnapshot := draftSnapshotForUndo(config, nodeRecord.NodeReferences, revision)
+		beforeSnapshot := configSnapshotForUndo(config, nodeRecord.NodeReferences, revision)
 		references := make([]ReferenceSlot, 0, len(config.References)+1)
 		for _, existing := range config.References {
 			if existing.Kind == "independent_asset" && existing.AssetID == aid {
@@ -605,7 +605,7 @@ func (service *Service) SetDraftAssetWithTransition(ctx context.Context, id, slo
 			ProjectID: nodeRecord.ProjectID,
 			NodeType:  nodeRecord.Type,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(config, nodeRecord.NodeReferences, revision+1),
+			After:     configSnapshotForUndo(config, nodeRecord.NodeReferences, revision+1),
 		}
 		return nil
 	})

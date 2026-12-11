@@ -1,4 +1,4 @@
-import type { AssetMetadata, ModelCapabilities, NodeDraft, SavedPrompt } from "@/api/client";
+import type { AssetMetadata, ModelCapabilities, NodeConfig, SavedPrompt } from "@/api/client";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
 import { archivedPromptTokensDisplayText, promptTokensDisplayText } from "@/lib/promptTokens";
 
@@ -94,7 +94,7 @@ interface PreviewSource {
 }
 
 interface VersionDraftPreviewInput {
-  draft: NodeDraft;
+  draft: NodeConfig;
   defaults: DraftSelectionDefaults | null;
   currentModel?: ModelCapabilities | null;
   incomingModel?: ModelCapabilities | null;
@@ -104,7 +104,7 @@ interface VersionDraftPreviewInput {
 }
 
 interface SavedPromptDraftPreviewInput {
-  draft: NodeDraft;
+  draft: NodeConfig;
   defaults: DraftSelectionDefaults | null;
   currentModel?: ModelCapabilities | null;
   incomingModel?: ModelCapabilities | null;
@@ -143,7 +143,7 @@ function defaultParameterValues(
 }
 
 export function isDraftNonEmpty(
-  draft: NodeDraft,
+  draft: NodeConfig,
   defaults: DraftSelectionDefaults | null,
 ): boolean {
   if (promptTokensDisplayText(draft.prompt).trim() !== "") return true;
@@ -159,7 +159,7 @@ export function isDraftNonEmpty(
   return !sameParams(draft.params, defaults?.params ?? {});
 }
 
-export function draftPreviewBasis(draft: NodeDraft): DraftPreviewBasis {
+export function draftPreviewBasis(draft: NodeConfig): DraftPreviewBasis {
   return {
     revision: draft.revision,
     wires: draft.references
@@ -210,7 +210,7 @@ export function computeSavedPromptDraftPreview(
 }
 
 function buildPreview(
-  draft: NodeDraft,
+  draft: NodeConfig,
   currentModel: ModelCapabilities | null | undefined,
   incomingModel: ModelCapabilities | null | undefined,
   source: PreviewSource,
@@ -270,7 +270,7 @@ function previewModel(
 }
 
 function versionReferences(
-  draft: NodeDraft,
+  draft: NodeConfig,
   metadata: AssetMetadata,
   assets: Record<string, DraftPreviewAsset>,
 ) {
@@ -371,7 +371,7 @@ function metadataSkippedReference(
 }
 
 function savedPromptReferences(
-  draft: NodeDraft,
+  draft: NodeConfig,
   prompt: SavedPrompt,
   assets: Record<string, DraftPreviewAsset>,
 ) {
@@ -410,7 +410,7 @@ function savedPromptReferences(
 }
 
 function independentReferences(
-  draft: NodeDraft,
+  draft: NodeConfig,
   assets: Record<string, DraftPreviewAsset>,
 ): DraftPreviewReference[] {
   return draft.references

@@ -261,7 +261,7 @@ func textTemperature(params map[string]string) (*float64, error) {
 	return &value, nil
 }
 
-// 仅在 Live 冒烟出站边界截断 max_tokens 以控制开销，不改动模型参数白名单与 ValidateDraft 契约
+// 仅在 Live 冒烟出站边界截断 max_tokens 以控制开销，不改动模型参数白名单与 ValidateConfig 契约
 func textLiveMaxTokens(modelID string) *int {
 	if os.Getenv(liveMiniMaxEnv) != "1" {
 		return nil

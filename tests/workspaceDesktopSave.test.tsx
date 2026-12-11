@@ -354,7 +354,7 @@ describe("Workspace task DOM integration", () => {
       "dock",
     );
     const methods = () => backend.calls.map((entry) => entry.method);
-    expect(methods()).toContain("Nodes.GetNodeDraft");
+    expect(methods()).toContain("Nodes.GetNodeConfig");
     expect(methods()).not.toContain("Nodes.ValidateNodeConfig");
     expect(methods()).not.toContain("Nodes.SubmitNodeTask");
 

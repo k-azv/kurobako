@@ -12,101 +12,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-type DraftSourceFact struct {
-	Type           string `json:"type"`
-	CurrentAssetID string `json:"current_asset_id"`
-}
-
-type ValidateNodeDraftRequest struct {
-	Draft   NodeDraft                  `json:"draft"`
-	Sources map[string]DraftSourceFact `json:"sources,omitempty"`
-}
-
-func (service *Service) ValidateNodeDraft(ctx context.Context, nodeID string, req ValidateNodeDraftRequest) (generation.ValidationResult, error) {
-	if service.catalog == nil {
-		return generation.ValidationResult{}, fmt.Errorf("node: 生成服务不可用")
-	}
-	target, err := service.loadDraftTarget(ctx, nodeID)
-	if err != nil {
-		return generation.ValidationResult{}, err
-	}
-	draft := cloneNodeDraft(req.Draft)
-	model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draft)
-	if err != nil {
-		return generation.ValidationResult{}, err
-	}
-	mode, modeFound := referenceInputMode(model, draft.InputMode)
-	if !resolved || !modeFound {
-		return generation.ValidationResult{
-			Valid: false,
-			Errors: []generation.ValidationIssue{{
-				Severity: "error",
-				Code:     "model_or_mode_unavailable",
-				Message:  "请选择可用的服务商与模型",
-				Field:    "model_id",
-			}},
-			Warnings: []generation.ValidationIssue{},
-		}, nil
-	}
-	linkedBySource := make(map[string]NodeReference, len(target.linkedReferences))
-	for _, reference := range target.linkedReferences {
-		linkedBySource[reference.SourceNodeID] = reference
-	}
-	inputs := make([]generation.Input, len(draft.References))
-	for index, slot := range draft.References {
-		input := generation.Input{Role: slot.Role}
-		switch slot.Kind {
-		case "independent_asset":
-			assetRecord, err := service.independentGenerationAsset(ctx, target.projectID, slot.AssetID)
-			if err != nil {
-				return generation.ValidationResult{}, err
-			}
-			input.Kind = assetRecord.Kind
-		case "node_reference":
-			assetRecord, empty, err := service.resolveNodeReferenceAsset(
-				ctx, validationAssetCandidates(slot, req.Sources, linkedBySource)...,
-			)
-			if err != nil {
-				return generation.ValidationResult{}, err
-			}
-			input.Empty = empty
-			input.Kind = assetRecord.Kind
-		default:
-			return generation.ValidationResult{}, fmt.Errorf("node: 未知参考素材类型")
-		}
-		input.SlotID = slot.ID
-		inputs[index] = input
-	}
-	return service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
-		ProviderID: model.ProviderID,
-		ModelID:    model.ID,
-		NodeKind:   target.nodeType,
-		InputMode:  mode.ID,
-		Prompt:     draft.Prompt,
-		Params:     draft.Params,
-		Inputs:     inputs,
-		ForSubmit:  true,
-	})
-}
-
-func validationAssetCandidates(
-	slot ReferenceSlot,
-	sources map[string]DraftSourceFact,
-	linkedBySource map[string]NodeReference,
-) []string {
-	candidates := make([]string, 0, 3)
-	if source, ok := sources[slot.SourceNodeID]; ok && source.CurrentAssetID != "" {
-		candidates = append(candidates, source.CurrentAssetID)
-	}
-	if reference, ok := linkedBySource[slot.SourceNodeID]; ok && reference.CurrentAssetID != "" {
-		candidates = append(candidates, reference.CurrentAssetID)
-	}
-	if slot.AssetID != "" {
-		candidates = append(candidates, slot.AssetID)
-	}
-	return candidates
-}
-
 func (service *Service) resolveNodeReferenceAsset(ctx context.Context, assetIDs ...string) (asset.Asset, bool, error) {
 	for _, assetID := range assetIDs {
 		if assetID == "" {
@@ -152,7 +57,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, record.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 		}
 		model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
 		if err != nil {
@@ -162,7 +67,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if err != nil {
 			return err
 		}
-		result, err := service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
+		result, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
 			ProviderID: config.ProviderID,
 			ModelID:    config.ModelID,
 			NodeKind:   record.Type,
@@ -221,7 +126,7 @@ type frozenInputPlan struct {
 	labels      map[string]string
 }
 
-func (service *Service) generationInputs(ctx context.Context, record Node, config nodeConfig) ([]generation.Input, frozenInputPlan, error) {
+func (service *Service) generationInputs(ctx context.Context, record Node, config storedNodeConfig) ([]generation.Input, frozenInputPlan, error) {
 	type resolvedSlot struct {
 		slotID string
 		role   string

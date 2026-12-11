@@ -1,10 +1,10 @@
 # generation
 
-维护双轨服务商配置、模型能力目录、动态选项缓存、生成草稿分级校验及进程内生成任务引擎，公开契约见 [providers](providers.go)、[能力目录](catalog.go)、[动态选项](options_cache.go)、[校验](validation.go) 与 [任务引擎](engine.go)
+维护双轨服务商配置、模型能力目录、动态选项缓存、生成配置分级校验及进程内生成任务引擎，公开契约见 [providers](providers.go)、[能力目录](catalog.go)、[动态选项](options_cache.go)、[校验](validation.go) 与 [任务引擎](engine.go)
 
 ## 服务商配置
 
-`New(store, changes, dataDir)` 从应用用户数据目录加载 `providers.json`。`dataDir` 为空时只在内存中维护状态，不读写磁盘；文件损坏时读取失败关闭，后续服务商操作返回错误且不覆盖原文件。目录权限为 `0700`，文件通过同目录临时文件、`Sync`、`Chmod(0600)` 与 `Rename` 原子替换，加载与落盘逻辑由 [providers_store.go](providers_store.go) 维护。项目 SQLite 只保存草稿与任务中的不可变 `provider_id`，不保存认证凭据
+`New(store, changes, dataDir)` 从应用用户数据目录加载 `providers.json`。`dataDir` 为空时只在内存中维护状态，不读写磁盘；文件损坏时读取失败关闭，后续服务商操作返回错误且不覆盖原文件。目录权限为 `0700`，文件通过同目录临时文件、`Sync`、`Chmod(0600)` 与 `Rename` 原子替换，加载与落盘逻辑由 [providers_store.go](providers_store.go) 维护。项目 SQLite 只保存配置与任务中的不可变 `provider_id`，不保存认证凭据
 
 `Provider` 保存不可变 `ID`、展示 `Name`、轨道、预设、站点、协议、可选 `BaseURL`、`APIKey`、`ManualModels` 与 `DiscoveredModels`。`CreateProvider` 用 `rand.Text()` 生成 `ID`；`Name` 去除首尾空白后必须非空且全局唯一。`ListProviders` 与 `GetProviderSummary` 返回脱敏的 `ProviderSummary`，只暴露 `HasAPIKey` 与 `APIKeyMasked`，并提供 `EffectiveBaseURL`、合并去重后的 `Models` 与当前 `LockedByTasks`
 
@@ -36,7 +36,7 @@
 
 文本轨道的模型列表由预设内置型号、`ManualModels` 与 `DiscoveredModels` 非破坏性合并去重。所有文本模型使用 `script` 输入模式，图片参考上限为 5。`InputMode.Limits` 始终序列化为空对象而非 `null`；`Roles`、`RoleRules` 与 `ParameterOverrides` 同样保持非空
 
-`DefaultParams(model, modeID)` 返回节点草稿初始化使用的可编辑参数默认值；模式内 `Disabled` 参数不写入该字典，跨参数规则通过 `effectiveParamValue` 使用其强制默认值
+`DefaultParams(model, modeID)` 返回节点配置初始化使用的可编辑参数默认值；模式内 `Disabled` 参数不写入该字典，跨参数规则通过 `effectiveParamValue` 使用其强制默认值
 
 ## 连通性与模型发现
 
@@ -58,13 +58,13 @@
 
 ## 分级校验
 
-`ValidateDraft` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateDraft`，提交前预校验经由 `Nodes.ValidateNodeDraft` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，草稿仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
+`ValidateConfig` 作为面向 [node](../node/README.md#生成任务与锁) 等内部调用方的服务层分级校验契约，接收 `ValidationRequest` 并返回 `ValidationResult`（桌面前端不直接绑定 `Generation.ValidateConfig`，提交前预校验经由 `Nodes.ValidateNodeConfig` 接入）。`Errors` 阻断提交，`Warnings` 仅提示，配置仍可保存。校验覆盖服务商与模型可用性、节点类型归属、输入模式、参考类型与角色兼容、角色互斥、角色与媒体数量上限、提交时的必填角色与提示词、参数存在性与取值，以及 `ParameterConstraint` 跨参数规则
 
 `ValidationRequest.Prompt` 是服务商无关的 `[]PromptToken`（文本 token 或绑定参考槽位 `id` 的引用 token）。引用 token 只有在 `Inputs` 中存在同一 `slot_id`、该输入非空且会被当前输入模式实际接受（角色与类型兼容、未超角色上限、无互斥冲突、未超类型上限与媒体总数上限）时才有效；否则返回 `prompt_ref_invalid`（`field: "prompt"`）。非空白文本 token、有效引用与非空文本输入均满足提示词非空条件；失效引用不阻断配置保存与重载，但会阻断提交
 
-草稿校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件。面向用户的校验文案使用中文角色与素材类型标签，未知枚举回退为通用描述，不拼接后端参数 key 或原始取值；多个未知参数只产生一条提示
+配置校验按槽位检查类型、角色、互斥与配额。提交校验跳过标记为 `Input.Empty` 的空白连线，按有效输入检查类型、角色、互斥、配额与必填条件。面向用户的校验文案使用中文角色与素材类型标签，未知枚举回退为通用描述，不拼接后端参数 key 或原始取值；多个未知参数只产生一条提示
 
-模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略草稿残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查
+模式级 `ParameterOverride.Disabled` 为真时该参数不参与取值校验；若同时声明非空 `Default`，该值优先作为跨参数规则读取到的生效值，忽略配置残留。`toggle` 只接受 `true` 与 `false`；`dynamic_option` 接受任意非空已选值。`ForSubmit` 为假时跳过必填角色与提示词检查
 
 ## 任务引擎
 
@@ -74,7 +74,7 @@
 
 文本驱动的 `Submit` 只返回 `text` 模式，`StreamText` 负责请求组装、SSE 解析与错误分类；请求组装与驱动实现位于 [text_drivers.go](text_drivers.go)，通用 SSE 扫描器与四协议流事件解码器位于 [text_sse.go](text_sse.go)。四协议共用 `protocolEndpointBase` 与 `protocolAuthHeaders`：MiniMax 预设追加 `/v1`，`openai_chat` 与 `openai_responses` 分别请求 `/chat/completions` 与 `/responses`，`anthropic_messages` 请求 `/v1/messages`，`google_gemini` 请求 `v1beta` 下的 `:streamGenerateContent?alt=sse`。`ExecutionRequest.Prompt` 是归档后的 `[]asset.ArchivedPromptToken`：已引用的文本输入在 token 位置原地展开，未引用文本输入按冻结顺序前置，编译后提示词随后追加，最终组成单一合并文本；图片引用按发送图片数组的 1-based 顺序编译为 `图片 N`。无法解析的槽位索引与不受协议支持的引用类型返回不可重试的 `prompt_ref_invalid`，不会按数组位置猜测。图片通过 `ExecutionInput.Open` 读取，限制 32 MiB，只接受 PNG、JPEG、GIF 与 WebP，并以 base64 data URL 或协议对应字段发送；不传本地素材 URL。`temperature` 从 `params` 解析，非法值在发请求前失败
 
-`StreamText` 在未启用 `KUROBAKO_LIVE_MINIMAX=1` 时不向请求体注入未在模型能力中声明的 `max_tokens`（仅 Anthropic 使用默认 `4096`）；仅在显式设置 `KUROBAKO_LIVE_MINIMAX=1` 且请求模型为 `MiniMax-M3` 或 `MiniMax-M3.1-Flash` 时，由 `StreamText` 在出站请求按协议写入 `64` 上限（`max_tokens`、`max_output_tokens` 或 `generationConfig.maxOutputTokens`），其他文本模型不受影响，且不改动 `EffectiveParams` 与 `ValidateDraft` 的参数契约
+`StreamText` 在未启用 `KUROBAKO_LIVE_MINIMAX=1` 时不向请求体注入未在模型能力中声明的 `max_tokens`（仅 Anthropic 使用默认 `4096`）；仅在显式设置 `KUROBAKO_LIVE_MINIMAX=1` 且请求模型为 `MiniMax-M3` 或 `MiniMax-M3.1-Flash` 时，由 `StreamText` 在出站请求按协议写入 `64` 上限（`max_tokens`、`max_output_tokens` 或 `generationConfig.maxOutputTokens`），其他文本模型不受影响，且不改动 `EffectiveParams` 与 `ValidateConfig` 的参数契约
 
 四协议都要求收到完成信号，EOF 早于完成信号时返回不可重试的 `stream_truncated` 错误，已流出的正文不会归档。HTTP 非 `2xx` 与 `2xx application/json` 错误响应读取受限正文，提取 `error.message` 或 `base_resp.status_msg`，脱敏 `APIKey` 后返回 `TaskError`；`429` 与 `5xx` 可重试。流内错误事件直接终止
 
@@ -107,7 +107,7 @@
 
 运行时普通任务状态更新中，任务状态、远端标识、进度、错误与产出均未变化的重复更新返回原摘要并保留 `UpdatedAt`，不发布 `task/updated` 或节点通知；任一字段实际变化时，事务提交成功后才发布 `task/updated`，且仅当本次实际写入的目标状态为终态时发布 `node/updated`，订阅回调读到的已是提交后的摘要
 
-`Nodes.SubmitNodeTask` 在节点写作用域内读取当前草稿与连线，展开直接输入，先执行 `ValidateDraft(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序冻结槽位；空输入不会写入冻结行，并因未满足必填角色或文本参考替代而可能触发 `role_required` 或 `prompt_required`。冻结提示词与输入在同一读边界内改写：`config.Prompt` 的 `slot_id` 引用按跳过空槽后的冻结顺序映射为 `slot_index`，并以源节点当前名称或去掉扩展名的素材名冻结 `fallback_label`；存在无法解析为冻结输入的引用时拒绝提交。任务以 `[]asset.ArchivedPromptToken` 的 JSON 形式保存到 `generation_tasks.prompt`
+`Nodes.SubmitNodeTask` 在节点写作用域内读取当前配置与连线，展开直接输入，先执行 `ValidateConfig(ForSubmit: true)`，再合并模式默认参数与合法覆盖，写入任务和 `generation_task_inputs`。`SubmitTask` 在成功时返回提交后回调，节点外层写作用域退出后同步执行该回调；回调依次发布 `task/created`、`node/updated`，然后唤醒调度器。失败不发布通知也不入队。冻结输入只保存实际使用的素材身份、Blob 身份、类型、角色、名称与有序冻结槽位；空输入不会写入冻结行，并因未满足必填角色或文本参考替代而可能触发 `role_required` 或 `prompt_required`。冻结提示词与输入在同一读边界内改写：`config.Prompt` 的 `slot_id` 引用按跳过空槽后的冻结顺序映射为 `slot_index`，并以源节点当前名称或去掉扩展名的素材名冻结 `fallback_label`；存在无法解析为冻结输入的引用时拒绝提交。任务以 `[]asset.ArchivedPromptToken` 的 JSON 形式保存到 `generation_tasks.prompt`
 
 ## 启动恢复与退出协作
 
@@ -120,8 +120,8 @@
 | 重启前状态 | 有无 `remote_task_id` | 启动处理 |
 | --- | --- | --- |
 | 文本 `local_queued`、`running` | 无 | 第一阶段落 `failed`（`文本生成因应用重启中断，已保留原正文`），保留节点正文、`output_asset_id` 与进度，清理冻结输入并解锁 |
-| 其余 `local_queued`、`running` | 无 | 第二阶段落 `failed`，错误说明为中断原因，清理冻结输入、解锁并保留草稿 |
-| `downloading_archiving` | 无 | 第二阶段落 `failed`，错误说明为同步媒体归档未完成，清理冻结输入、解锁并保留草稿 |
+| 其余 `local_queued`、`running` | 无 | 第二阶段落 `failed`，错误说明为中断原因，清理冻结输入、解锁并保留配置 |
+| `downloading_archiving` | 无 | 第二阶段落 `failed`，错误说明为同步媒体归档未完成，清理冻结输入、解锁并保留配置 |
 | `submitting` | 无 | 第二阶段落 `uncertain`（`提交期间应用中断，远端状态待确认`），保留冻结输入、`finished_at`、进度与产出素材并保持锁定 |
 | `queued`、`uncertain` | 无 | 保持原记录与未终结锁定 |
 | `submitting` | 有 | 先转 `queued`，再进入恢复队列 |

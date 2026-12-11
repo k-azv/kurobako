@@ -72,13 +72,13 @@ func nodeVersionFromRow(version generation.VersionRow, selectedID string) NodeVe
 }
 
 type ApplyVersionConfigResult struct {
-	Draft                   NodeDraft `json:"draft"`
-	SkippedRemovedCount     int       `json:"skipped_removed_count"`
-	SkippedRemovedNames     []string  `json:"skipped_removed_names"`
-	SkippedUnwiredTextCount int       `json:"skipped_unwired_text_count"`
-	SkippedUnwiredTextNames []string  `json:"skipped_unwired_text_names"`
-	UndoCommandID           string    `json:"undo_command_id,omitempty"`
-	UndoScope               string    `json:"undo_scope,omitempty"`
+	Config                  NodeConfig `json:"config"`
+	SkippedRemovedCount     int        `json:"skipped_removed_count"`
+	SkippedRemovedNames     []string   `json:"skipped_removed_names"`
+	SkippedUnwiredTextCount int        `json:"skipped_unwired_text_count"`
+	SkippedUnwiredTextNames []string   `json:"skipped_unwired_text_names"`
+	UndoCommandID           string     `json:"undo_command_id,omitempty"`
+	UndoScope               string     `json:"undo_scope,omitempty"`
 }
 
 func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]NodeVersion, error) {
@@ -194,8 +194,8 @@ type SelectVersionResult struct {
 	UndoScope     string                    `json:"undo_scope,omitempty"`
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (SelectVersionResult, error) {
-	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (SelectVersionResult, error) {
+	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature)
 	return result, err
 }
 
@@ -203,7 +203,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	ctx context.Context,
 	nodeID, versionID string,
 	applyConfig bool,
-	expectedDraftRevision int,
+	expectedConfigRevision int,
 	expectedWireSignature string,
 ) (SelectVersionResult, NodeContentSnapshot, *NodeConfigTransition, error) {
 	var (
@@ -236,11 +236,11 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			Args: []any{assetRecord.ID, version.ID, nodeID},
 		}}
 		if applyConfig {
-			applyResult, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedDraftRevision, expectedWireSignature)
+			applyResult, configStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedConfigRevision, expectedWireSignature)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, draftStatements...)
+			statements = append(statements, configStatements...)
 			out.AppliedConfig = true
 			out.ApplyResult = &applyResult
 			transition = &cfgTransition
@@ -262,12 +262,12 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	return out, beforeNode, transition, nil
 }
 
-func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (ApplyVersionConfigResult, error) {
-	result, _, err := service.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (ApplyVersionConfigResult, error) {
+	result, _, err := service.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	return result, err
 }
 
-func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
+func (service *Service) ApplyVersionConfigWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		if expectedSelectedVersionID != "" && record.SelectedVersionID != expectedSelectedVersionID {
 			return ErrSelectedVersionChanged
@@ -282,11 +282,11 @@ func (service *Service) ApplyVersionConfigToDraftWithTransition(ctx context.Cont
 		if version.ProjectID != record.ProjectID {
 			return ErrVersionNotFound
 		}
-		planned, draftStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision, "")
+		planned, configStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision, "")
 		if err != nil {
 			return err
 		}
-		if _, err := service.store.Transaction(ctx, draftStatements); err != nil {
+		if _, err := service.store.Transaction(ctx, configStatements); err != nil {
 			return err
 		}
 		result = planned
@@ -317,10 +317,10 @@ func (service *Service) planApplyVersionConfig(
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	if checkRevision && expectedRevision != revision {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrDraftRevisionConflict
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrConfigRevisionConflict
 	}
 	if !exists {
-		config = configFromDraft(service.defaultDraft(ctx, record.Type))
+		config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 	}
 	references := ensureReferenceSlotIDs(preservedNodeReferenceSlots(record, config.References))
 	if expectedWireSignature != "" {
@@ -329,10 +329,10 @@ func (service *Service) planApplyVersionConfig(
 			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 		}
 		if currentSignature != expectedWireSignature {
-			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrDraftRevisionConflict
+			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrConfigRevisionConflict
 		}
 	}
-	beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
+	beforeSnapshot := configSnapshotForUndo(config, record.NodeReferences, revision)
 	metadata, err := service.assets.GetAssetMetadata(ctx, version.OutputAssetID)
 	if err != nil {
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
@@ -486,24 +486,24 @@ func (service *Service) planApplyVersionConfig(
 	config.Prompt = restoreArchivedPromptTokens(metadata.Prompt, slotIDByArchivedIndex)
 	config.Params = cloneStringMap(params)
 	config.References = sanitizeReferenceSlots(append(references, independent...))
-	draftStatements, err := nodeConfigStatements(record.ID, config, revision+1)
+	configStatements, err := nodeConfigStatements(record.ID, config, revision+1)
 	if err != nil {
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
-	prepared, err := service.completeDraftViewWithAssets(
+	prepared, err := service.completeConfigViewWithAssets(
 		ctx, record, config, revision+1, true, nil,
 	)
 	if err != nil {
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
-	result.Draft = prepared
+	result.Config = prepared
 	transition := NodeConfigTransition{
 		ProjectID: record.ProjectID,
 		NodeType:  record.Type,
 		Before:    beforeSnapshot,
-		After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+		After:     configSnapshotForUndo(config, record.NodeReferences, revision+1),
 	}
-	return result, draftStatements, transition, nil
+	return result, configStatements, transition, nil
 }
 
 func normalizeVersionInputRole(role string) string {

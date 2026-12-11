@@ -69,13 +69,13 @@ describe("error message translation rules", () => {
     ["sub", "execution driver unavailable", "所选模型的执行服务不可用"],
     ["sub", "provider not found", "所选服务商不可用"],
     ["sub", "driver conflict", "所选模型的执行服务正忙，请稍后重试"],
-    ["sub", "draft revision conflict", "节点配置已更新，请重新提交"],
+    ["sub", "config revision conflict", "节点配置已更新，请重新提交"],
     ["sub", "asset not ready", "素材尚未上传完成，请稍后重试"],
     ["sub", "task engine paused for quit", "应用正在准备退出，暂时无法提交任务"],
     ["sub", "task engine is not started", "任务服务尚未就绪，请稍后重试"],
     ["sub", "generation service is unavailable", "生成服务不可用，请稍后重试"],
     ["sub", "node not found", "节点已不存在"],
-    ["conf", "draft revision conflict", "节点配置已更新，请重新提交"],
+    ["conf", "config revision conflict", "节点配置已更新，请重新提交"],
     ["conf", "node has non-terminal tasks", "节点已有未结束的生成任务"],
     ["conf", "provider has non-terminal tasks", "服务商仍有关联的未结束任务，暂时无法操作"],
     ["conf", "provider not found", "所选服务商不可用"],
@@ -256,7 +256,7 @@ test("error predicates match exact prefixes, conflict phrasing, and attachment r
     expect(isMissingNode(err(no))).toBe(false);
   for (const raw of ["node: not found", null]) expect(isMissingNode(raw)).toBe(false);
   const rev =
-    "draft revision conflict|REVISION CONFLICT|Draft Revision Conflict|node: revision conflict: revision 4";
+    "config revision conflict|REVISION CONFLICT|Draft Revision Conflict|node: revision conflict: revision 4";
   for (const ok of rev.split("|")) expect(isRevisionConflict(ok)).toBe(true);
   for (const no of ["draft conflict", ""]) expect(isRevisionConflict(no)).toBe(false);
   const att = "attachment was removed|ATTACHMENT WAS REMOVED|部分附件已移除|参考素材不可用";

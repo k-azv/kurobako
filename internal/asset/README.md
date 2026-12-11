@@ -48,7 +48,7 @@
 
 ## 两级删除
 
-`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_draft`，生成模块返回未终结任务的 `generation_task_input` 与现存版本的 `generation_version_output`，`asset` 自身在只读作用域内按输出素材 ID 批查 `asset_metadata` 与 `project_assets`，返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
+`AssetUsage.Tier` 区分一级硬拦截与二级可断链引用。节点模块返回 `node_content` 与 `node_config`，生成模块返回未终结任务的 `generation_task_input` 与现存版本的 `generation_version_output`，`asset` 自身在只读作用域内按输出素材 ID 批查 `asset_metadata` 与 `project_assets`，返回 `metadata_input` 并把槽位与角色编码在 `location`，同时提供产出素材标识与名称
 
 `DeleteProjectAsset` 在 `Store.WithWrite` 内重新汇总占用。存在一级占用时返回 `blocked_tier = 1`。仅存在二级占用时，未确认返回 `blocked_tier = 2`；确认后若出现未包含在预期产出标识中的新成果，返回 `scope_expanded = true` 与最新清单
 
@@ -74,7 +74,7 @@
 
 ## 文本写时分离
 
-`EditTextStatements` 在写锁作用域内检查全部占用。仅当请求节点独占 `current_asset_id` 时原地更新 `text_body`；存在草稿、生成元数据或其他引用时分配新的 `asset_id`。节点模块把文本语句与节点关联更新放入同一事务提交
+`EditTextStatements` 在写锁作用域内检查全部占用。仅当请求节点独占 `current_asset_id` 时原地更新 `text_body`；存在配置、生成元数据或其他引用时分配新的 `asset_id`。节点模块把文本语句与节点关联更新放入同一事务提交
 
 ## 导出
 

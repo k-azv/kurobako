@@ -20,16 +20,11 @@ var rules = map[string]Rule{
 }
 
 var (
-	ErrNodeNotEmpty          = errors.New("node: target node already has content")
-	ErrAssetNotReady         = errors.New("node: asset not ready")
-	ErrDraftRevisionConflict = errors.New("node: draft revision conflict")
-	ErrUndoTargetChanged     = errors.New("node: 节点当前状态已变更，无法撤销")
+	ErrNodeNotEmpty           = errors.New("node: target node already has content")
+	ErrAssetNotReady          = errors.New("node: asset not ready")
+	ErrConfigRevisionConflict = errors.New("node: config revision conflict")
+	ErrUndoTargetChanged      = errors.New("node: 节点当前状态已变更，无法撤销")
 )
-
-type DraftAsset struct {
-	Slot    string `json:"slot"`
-	AssetID string `json:"asset_id"`
-}
 
 type NodeReference struct {
 	SourceNodeID   string              `json:"source_node_id"`
@@ -39,9 +34,8 @@ type NodeReference struct {
 }
 
 type Node struct {
-	Draft             *NodeDraft          `json:"draft,omitempty"`
+	Config            *NodeConfig         `json:"config,omitempty"`
 	NodeReferences    []NodeReference     `json:"node_references"`
-	DraftAssets       []DraftAsset        `json:"draft_assets"`
 	ID                string              `json:"id"`
 	ProjectID         string              `json:"project_id"`
 	Type              string              `json:"type"`
@@ -65,7 +59,7 @@ type ReferenceSlot struct {
 	Media        *asset.MediaPreview `json:"media,omitempty"`
 }
 
-type DraftReferenceKindAdmission struct {
+type ConfigReferenceKindAdmission struct {
 	Accepted      bool   `json:"accepted"`
 	Used          int    `json:"used"`
 	HasLimit      bool   `json:"has_limit"`
@@ -74,15 +68,15 @@ type DraftReferenceKindAdmission struct {
 	DefaultRole   string `json:"default_role,omitempty"`
 }
 
-type DraftReferenceAdmission struct {
-	Ready         bool                                   `json:"ready"`
-	Kinds         map[string]DraftReferenceKindAdmission `json:"kinds"`
-	MediaUsed     int                                    `json:"media_used,omitempty"`
-	HasMediaLimit bool                                   `json:"has_media_limit,omitempty"`
-	MediaLimit    int                                    `json:"media_limit,omitempty"`
+type ConfigReferenceAdmission struct {
+	Ready         bool                                    `json:"ready"`
+	Kinds         map[string]ConfigReferenceKindAdmission `json:"kinds"`
+	MediaUsed     int                                     `json:"media_used,omitempty"`
+	HasMediaLimit bool                                    `json:"has_media_limit,omitempty"`
+	MediaLimit    int                                     `json:"media_limit,omitempty"`
 }
 
-type NodeDraft struct {
+type NodeConfig struct {
 	Revision           int                          `json:"revision"`
 	ExpectedRevision   int                          `json:"expected_revision"`
 	ProviderID         string                       `json:"provider_id"`
@@ -91,7 +85,7 @@ type NodeDraft struct {
 	ModelID            string                       `json:"model_id"`
 	ModelAvailable     bool                         `json:"model_available"`
 	OrderedImageMode   bool                         `json:"ordered_image_mode,omitempty"`
-	ReferenceAdmission *DraftReferenceAdmission     `json:"reference_admission,omitempty"`
+	ReferenceAdmission *ConfigReferenceAdmission    `json:"reference_admission,omitempty"`
 	InputMode          string                       `json:"input_mode"`
 	Prompt             []generation.PromptToken     `json:"prompt"`
 	Params             map[string]string            `json:"params"`
@@ -109,8 +103,8 @@ type NodeDraft struct {
 type NodeConfigTransition struct {
 	ProjectID string
 	NodeType  string
-	Before    NodeDraft
-	After     NodeDraft
+	Before    NodeConfig
+	After     NodeConfig
 }
 
 // ReferenceRestorePatch 描述某次配置编辑对参考槽位的精确变更，用于在当前画布连线上执行三路逆向合入
@@ -132,8 +126,8 @@ type NodeContentSnapshot struct {
 	TextBody          string
 }
 
-// nodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段
-type nodeConfig struct {
+// storedNodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段
+type storedNodeConfig struct {
 	ProviderID string                       `json:"provider_id"`
 	ModelID    string                       `json:"model_id"`
 	InputMode  string                       `json:"input_mode"`

@@ -34,7 +34,7 @@ function canvasNodes(): CanvasNode[] {
 
 function baseHandle(method: string, _args: unknown[]): unknown | undefined {
   if (method === "Nodes.ListNodeVersions") return [];
-  if (method === "Nodes.GetNodeDraft") return makeDraft();
+  if (method === "Nodes.GetNodeConfig") return makeDraft();
   if (method === "Nodes.UpdateNodeConfig") return makeDraft();
   return undefined;
 }

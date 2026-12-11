@@ -5,7 +5,7 @@ import type {
   InputMode,
   MediaPreview,
   Node,
-  NodeDraft,
+  NodeConfig,
   NodeVersion,
   Project,
   PromptToken,
@@ -94,11 +94,11 @@ export function independentReferenceSlot(
   });
 }
 
-export type NodeDraftOverrides = Omit<Partial<NodeDraft>, "prompt"> & {
+export type NodeConfigOverrides = Omit<Partial<NodeConfig>, "prompt"> & {
   prompt?: string | PromptToken[];
 };
 
-export function makeDraft(overrides: NodeDraftOverrides = {}): NodeDraft {
+export function makeDraft(overrides: NodeConfigOverrides = {}): NodeConfig {
   const { prompt, ...rest } = overrides;
   const revision = overrides.revision ?? 1;
   return {
@@ -134,7 +134,6 @@ export function makeNode(overrides: Partial<Node> = {}): Node {
     version_count: 0,
     text_body: "",
     node_references: [],
-    draft_assets: [],
     ...overrides,
   };
 }
@@ -243,11 +242,11 @@ export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
 }
 
 export function makeApplyVersionResult(
-  draftValue: NodeDraft = makeDraft({ revision: 2, prompt: "version prompt" }),
+  draftValue: NodeConfig = makeDraft({ revision: 2, prompt: "version prompt" }),
   overrides: Partial<ApplyVersionConfigResult> = {},
 ): ApplyVersionConfigResult {
   return {
-    draft: draftValue,
+    config: draftValue,
     skipped_removed_count: 0,
     skipped_removed_names: [],
     skipped_unwired_text_count: 0,

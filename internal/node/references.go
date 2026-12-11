@@ -171,7 +171,7 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.Type))
 			revision = 0
 		}
 		for _, slot := range config.References {
@@ -195,14 +195,14 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 			CurrentAssetID: source.CurrentAssetID,
 		})
 		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
 		}
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
-		if _, err = service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+		if _, err = service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
 			return err
 		}
 		projectID = target.ProjectID
@@ -237,7 +237,7 @@ func (service *Service) validatePickerSourceContent(ctx context.Context, source 
 	return nil
 }
 
-func (service *Service) resolvePickerReferenceRole(ctx context.Context, target Node, config nodeConfig, sourceType string) (string, error) {
+func (service *Service) resolvePickerReferenceRole(ctx context.Context, target Node, config storedNodeConfig, sourceType string) (string, error) {
 	if service.catalog == nil {
 		return "reference", nil
 	}
@@ -261,8 +261,8 @@ func (service *Service) resolvePickerReferenceRole(ctx context.Context, target N
 	if !ok {
 		return "", fmt.Errorf("node: 所选模型不支持当前输入模式")
 	}
-	inputs := service.draftReferenceInputs(ctx, target, config)
-	admission := buildDraftReferenceAdmission(mode, inputs)
+	inputs := service.configReferenceInputs(ctx, target, config)
+	admission := buildConfigReferenceAdmission(mode, inputs)
 	result := evaluateReferenceAdmission(admission, sourceType, nil)
 	if !result.Allowed {
 		return "", fmt.Errorf("node: %s", result.Reason)
@@ -288,7 +288,7 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.Type))
 			revision = 0
 		}
 		found := false
@@ -308,14 +308,14 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 			})
 		}
 		service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
 		}
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
-		if _, err = service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+		if _, err = service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
 			return err
 		}
 		projectID = target.ProjectID
@@ -328,7 +328,7 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 	return projectID, added, err
 }
 
-func (service *Service) referenceRole(ctx context.Context, targetType string, config nodeConfig, sourceType string) string {
+func (service *Service) referenceRole(ctx context.Context, targetType string, config storedNodeConfig, sourceType string) string {
 	const fallback = "reference"
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return fallback
@@ -447,7 +447,7 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 			return nil
 		}
 
-		// 角色分配基于写入后的完整引用集合，已有实时边即使缺少草稿槽位也先补入，且须补查未在本批入参中的边源类型
+		// 角色分配基于写入后的完整引用集合，已有实时边即使缺少配置槽位也先补入，且须补查未在本批入参中的边源类型
 		missingEdgeSourceIDs := make([]string, 0, len(edgeSourceIDs))
 		for _, sourceID := range edgeSourceIDs {
 			if _, ok := sources[sourceID]; !ok {
@@ -475,7 +475,7 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.sourceType))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.sourceType))
 			revision = 0
 		}
 		merged := make([]ReferenceSlot, 0, len(config.References)+len(edgeSourceIDs)+len(newSourceIDs))
@@ -521,18 +521,18 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 			})
 		}
 		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
-		draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+		configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 		if err != nil {
 			return err
 		}
-		statements := make([]sqlite.Statement, 0, len(newSourceIDs)+len(draftStatements))
+		statements := make([]sqlite.Statement, 0, len(newSourceIDs)+len(configStatements))
 		for _, sourceID := range newSourceIDs {
 			statements = append(statements, sqlite.Statement{
 				SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)",
 				Args: []any{sourceID, targetID},
 			})
 		}
-		if _, err := service.store.Transaction(ctx, append(statements, draftStatements...)); err != nil {
+		if _, err := service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
 			return err
 		}
 		addedSourceIDs = newSourceIDs
@@ -606,11 +606,11 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 			}
 			config.References = kept
 			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+			configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, draftStatements...)
+			statements = append(statements, configStatements...)
 		}
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
@@ -663,11 +663,11 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 			}
 			config.References = filtered
 			service.normalizeDedicatedImageRoleOrder(ctx, target, &config, nil)
-			draftStatements, err := nodeConfigStatements(targetID, config, revision+1)
+			configStatements, err := nodeConfigStatements(targetID, config, revision+1)
 			if err != nil {
 				return err
 			}
-			statements = append(statements, draftStatements...)
+			statements = append(statements, configStatements...)
 		}
 		if _, err = service.store.Transaction(ctx, statements); err != nil {
 			return err
@@ -689,7 +689,7 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 	return projectID, removedRef, removed, err
 }
 
-func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *nodeConfig, knownAssets map[string]asset.Asset) {
+func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, record Node, config *storedNodeConfig, knownAssets map[string]asset.Asset) {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return
 	}

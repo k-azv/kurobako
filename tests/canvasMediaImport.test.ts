@@ -109,7 +109,6 @@ const makeMediaNode = (id: string, currentAssetID = ""): Node => ({
   version_count: 0,
   text_body: "",
   node_references: [],
-  draft_assets: [],
 });
 
 describe("createMedia", () => {

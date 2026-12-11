@@ -29,7 +29,7 @@ import {
   type DynamicOptionsResult,
   type ModelCapabilities,
   type NodeConfigPatch,
-  type NodeDraft,
+  type NodeConfig,
   type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, waitFor } from "./helpers/dom";
@@ -366,7 +366,7 @@ describe("configuration task bar & failure guidance", () => {
     const nodeID = "node-failed-task";
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
-      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "失败后重试" });
+      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "失败后重试" });
       if (method === "Generation.ListModels") return [];
       if (method === "Nodes.ValidateNodeConfig") return (calls.push("validate"), { valid: true, errors: [], warnings: [] });
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
@@ -432,7 +432,7 @@ describe("generate readiness surface", () => {
     const nodeID = "node-readiness";
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
-      if (method === "Nodes.GetNodeDraft") {
+      if (method === "Nodes.GetNodeConfig") {
         return makeDraft({
           prompt: "",
           submit_errors: [{ severity: "error", code: "prompt_required", message: "提交前需要填写提示词或提供文本参考", field: "prompt" }],
@@ -660,7 +660,7 @@ describe("generate readiness surface", () => {
     };
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
-      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "提示词" });
       if (method === "Generation.ListModels") return [model];
       return [];
     });
@@ -696,7 +696,7 @@ describe("generate readiness surface", () => {
   test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-undo-err", type: "image" });
-      if (method === "Nodes.GetNodeDraft") return makeDraft({ prompt: "提示词" });
+      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "提示词" });
       return [];
     });
 
@@ -726,11 +726,11 @@ describe("generate readiness surface", () => {
       preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
       modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
     };
-    let draft: NodeDraft = makeDraft({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
+    let draft: NodeConfig = makeDraft({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
     let failParamUpdate = true;
     installMockMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
-      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
@@ -845,7 +845,7 @@ describe("generate readiness surface", () => {
       nodeID: string;
       nodeType: "text" | "audio" | "image";
       model: ModelCapabilities;
-      draft: NodeDraft;
+      draft: NodeConfig;
     }) => {
       resetConfigurationCaches();
       const globals = globalThis as Record<string, unknown>;
@@ -853,7 +853,7 @@ describe("generate readiness surface", () => {
       globals.mygo = {
         call: async (method: string) => {
           if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: nodeType });
-          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
           if (method === "Generation.ListModels") return [model];
           throw new Error(`Unexpected call: ${method}`);
         },

@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"fmt"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -73,13 +72,13 @@ func Migrations() []platform.Migration {
 				config TEXT NOT NULL,
 				revision INTEGER NOT NULL DEFAULT 1 CHECK(revision >= 1)
 			)`},
-				{SQL: `CREATE TABLE node_drafts(
+				{SQL: `CREATE TABLE node_config_assets(
 				node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
 				slot TEXT NOT NULL,
 				asset_id TEXT NOT NULL REFERENCES project_assets(id),
 				PRIMARY KEY(node_id,slot)
 			)`},
-				{SQL: `CREATE INDEX node_drafts_asset ON node_drafts(asset_id)`},
+				{SQL: `CREATE INDEX node_config_assets_asset ON node_config_assets(asset_id)`},
 				{SQL: `CREATE TABLE node_references(
 				source_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
 				target_node_id TEXT NOT NULL REFERENCES nodes(id) ON DELETE CASCADE,
@@ -103,7 +102,7 @@ func Migrations() []platform.Migration {
 func NewNode(projectID, kind string) Node {
 	return Node{
 		ID: rand.Text(), ProjectID: projectID, Type: kind,
-		DraftAssets: []DraftAsset{}, NextVersionNumber: 1,
+		NextVersionNumber: 1,
 	}
 }
 
@@ -113,12 +112,12 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 		return nil, fmt.Errorf("node: invalid type")
 	}
 	statements := []sqlite.Statement{insertNodeStatement(created)}
-	if created.Draft == nil {
+	if created.Config == nil {
 		return statements, nil
 	}
-	config := configFromDraft(*created.Draft)
+	config := storedConfigFromNodeConfig(*created.Config)
 	config.References = ensureReferenceSlotIDs(config.References)
-	configStatements, err := nodeConfigStatements(created.ID, config, max(1, created.Draft.Revision))
+	configStatements, err := nodeConfigStatements(created.ID, config, max(1, created.Config.Revision))
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +166,6 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	summaries := []Node{}
 	for _, row := range rows.Values {
 		summaries = append(summaries, Node{
-			DraftAssets:       []DraftAsset{},
 			ID:                row[0].(string),
 			ProjectID:         row[1].(string),
 			Type:              row[2].(string),
@@ -191,40 +189,6 @@ func (service *Service) listProjectNodeSummaries(ctx context.Context, projectID 
 	}
 	for index := range summaries {
 		summaries[index].VersionCount = versionCounts[summaries[index].ID]
-	}
-	err = platform.EachIDBatch(targetIDs, func(batch []string) error {
-		args := make([]any, len(batch))
-		for index, targetID := range batch {
-			args[index] = targetID
-		}
-		rows, err := service.store.Query(ctx, `SELECT node_id,slot,asset_id
-			FROM node_drafts WHERE node_id IN (`+platform.SQLPlaceholders(len(batch))+`)
-			ORDER BY node_id,slot`, args...)
-		if err != nil {
-			return err
-		}
-		for _, row := range rows.Values {
-			if len(row) != 3 {
-				return fmt.Errorf("node: expected 3 draft asset columns")
-			}
-			nodeID, nodeOK := row[0].(string)
-			slot, slotOK := row[1].(string)
-			assetID, assetOK := row[2].(string)
-			if !nodeOK || !slotOK || !assetOK {
-				return fmt.Errorf("node: stored draft asset has unexpected column types")
-			}
-			index, ok := indices[nodeID]
-			if !ok {
-				continue
-			}
-			summaries[index].DraftAssets = append(summaries[index].DraftAssets, DraftAsset{
-				Slot: slot, AssetID: assetID,
-			})
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
 	}
 	for index := range summaries {
 		summaries[index].NodeReferences = []NodeReference{}
@@ -310,27 +274,15 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 		nodeRecord.TextBody = assetRecord.TextBody
 	}
 
-	drafts, operationErr := service.store.Query(ctx, "SELECT slot,asset_id FROM node_drafts WHERE node_id=? ORDER BY slot", id)
-	if operationErr != nil {
-		return Node{}, operationErr
-	}
-	nodeRecord.DraftAssets = []DraftAsset{}
-	for _, value := range drafts.Values {
-		nodeRecord.DraftAssets = append(nodeRecord.DraftAssets, DraftAsset{value[0].(string), value[1].(string)})
-	}
-	configs, configErr := service.store.Query(ctx, "SELECT config,revision FROM node_config WHERE node_id=?", id)
+	config, revision, exists, configErr := service.loadNodeConfig(ctx, id)
 	if configErr != nil {
 		return Node{}, configErr
 	}
-	if len(configs.Values) > 0 {
-		if configErr = json.Unmarshal([]byte(configs.Values[0][0].(string)), &nodeRecord.Draft); configErr != nil {
-			return Node{}, configErr
-		}
-		revision, ok := configs.Values[0][1].(int64)
-		if !ok {
-			return Node{}, fmt.Errorf("node: stored config revision has unexpected type")
-		}
-		nodeRecord.Draft.Revision = int(revision)
+	if exists {
+		view := nodeConfigFromStored(config)
+		view.Revision = revision
+		view.ExpectedRevision = revision
+		nodeRecord.Config = &view
 	}
 	nodeRecord.NodeReferences, operationErr = service.listNodeReferences(ctx, id)
 	if operationErr != nil {
@@ -466,12 +418,12 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 			return cfgErr
 		}
 		if !exists {
-			beforeConfig = configFromDraft(service.defaultDraft(ctx, nodeRecord.Type))
+			beforeConfig = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, nodeRecord.Type))
 			currentRevision = 0
 		}
-		beforeSnapshot := draftSnapshotForUndo(beforeConfig, current.NodeReferences, currentRevision)
-		defaults := service.defaultDraft(ctx, kind)
-		afterConfig := configFromDraft(defaults)
+		beforeSnapshot := configSnapshotForUndo(beforeConfig, current.NodeReferences, currentRevision)
+		defaults := service.defaultNodeConfig(ctx, kind)
+		afterConfig := storedConfigFromNodeConfig(defaults)
 		// 保留画布连线时同步持久化对应槽位身份，避免读取视图每次组装临时槽位导致 id 漂移
 		afterConfig.References = mergeLinkedReferencesIntoConfig(afterConfig.References, current.NodeReferences)
 		configStatements, encodeErr := nodeConfigStatements(id, afterConfig, currentRevision+1)
@@ -498,7 +450,7 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 			ProjectID: current.ProjectID,
 			NodeType:  current.Type,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(afterConfig, current.NodeReferences, currentRevision+1),
+			After:     configSnapshotForUndo(afterConfig, current.NodeReferences, currentRevision+1),
 		}
 		nodeRecord, operationErr = service.GetNode(ctx, id)
 		return operationErr
@@ -544,7 +496,7 @@ func (service *Service) UpdateTextNodeBodyCaptured(ctx context.Context, id, body
 	return
 }
 func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.AssetUsage, error) {
-	rows, operationErr := service.store.Query(ctx, "SELECT id,'current_asset_id' FROM nodes WHERE current_asset_id=? UNION ALL SELECT node_id,'draft:'||slot FROM node_drafts WHERE asset_id=?", id, id)
+	rows, operationErr := service.store.Query(ctx, "SELECT id,'current_asset_id' FROM nodes WHERE current_asset_id=? UNION ALL SELECT node_id,'config:'||slot FROM node_config_assets WHERE asset_id=?", id, id)
 	if operationErr != nil {
 		return nil, operationErr
 	}
@@ -552,7 +504,7 @@ func (service *Service) AssetUsages(ctx context.Context, id string) ([]asset.Ass
 	for _, value := range rows.Values {
 		nodeID := value[0].(string)
 		location := value[1].(string)
-		kind := "node_draft"
+		kind := "node_config"
 		if location == "current_asset_id" {
 			kind = "node_content"
 		}

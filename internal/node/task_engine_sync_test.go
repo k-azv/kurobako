@@ -106,10 +106,10 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		src, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 		dst, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 		_ = f.nodes.AddNodeReference(f.ctx, src.ID, dst.ID)
-		d, _ := f.nodes.GetNodeDraft(f.ctx, dst.ID)
+		d, _ := f.nodes.GetNodeConfig(f.ctx, dst.ID)
 		d.ProviderID, d.ModelID, d.InputMode = p.ID, "image-01", "reference"
 		d.Prompt = promptTokens("使用空参考")
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, dst.ID, d); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, dst.ID, d); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.nodes.SubmitNodeTask(f.ctx, dst.ID); err == nil || !strings.Contains(err.Error(), "提交前需要至少 1 个参考") {
@@ -130,7 +130,7 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
 		params := generation.DefaultParams(m, "text-to-video")
 		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
-		saved, _ := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头推进"), Params: params})
+		saved, _ := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头推进"), Params: params})
 		if !strings.Contains(strings.Join(saved.Warnings, "\n"), "快速预处理仅在提示词优化开启时生效") {
 			t.Fatalf("warnings = %#v", saved.Warnings)
 		}
@@ -163,7 +163,7 @@ func TestSubmitCallbackRunsOutsideWriteScope(t *testing.T) {
 	in := importTestImage(t, f.assets, proj.ID, "input.png", 2, 2)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "回调", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.Node.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.Node.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: promptTokens("回调顺序"),
 		Params: generation.DefaultParams(m, "reference"), References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}},
 	}); err != nil {
@@ -234,7 +234,7 @@ func TestSubmitFailureDoesNotNotifyOrDispatch(t *testing.T) {
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "失败", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	for _, it := range []struct{ id, prompt string }{{target.Node.ID, "失败"}, {sentinel.Node.ID, "哨兵"}} {
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, it.id, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens(it.prompt), Params: generation.DefaultParams(m, "text-to-image")}); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, it.id, node.NodeConfig{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens(it.prompt), Params: generation.DefaultParams(m, "text-to-image")}); err != nil {
 			t.Fatal(err)
 		}
 	}

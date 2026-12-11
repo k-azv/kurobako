@@ -43,7 +43,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		}
 	})
 
-	t.Run("select_switches_without_mutating_draft", func(t *testing.T) {
+	t.Run("select_switches_without_mutating_config", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
@@ -58,18 +58,18 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET next_version_number=7 WHERE id=?", Args: []any{c.ID}}}); err != nil {
 			t.Fatal(err)
 		}
-		draft, err := nodes.GetNodeDraft(ctx, c.ID)
+		config, err := nodes.GetNodeConfig(ctx, c.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.Prompt = promptTokens("保持这份草稿")
-		if _, err := nodes.SaveNodeDraft(ctx, c.ID, draft); err != nil {
+		config.Prompt = promptTokens("保持这份草稿")
+		if _, err := nodes.SaveNodeConfig(ctx, c.ID, config); err != nil {
 			t.Fatal(err)
 		}
-		before, _ := nodes.GetNodeDraft(ctx, c.ID)
+		before, _ := nodes.GetNodeConfig(ctx, c.ID)
 		for _, tc := range []struct{ vid, aid string }{{"version-1", a1}, {"version-2", a2}} {
 			sel, err := nodes.SelectNodeVersion(ctx, c.ID, tc.vid)
-			after, _ := nodes.GetNodeDraft(ctx, c.ID)
+			after, _ := nodes.GetNodeConfig(ctx, c.ID)
 			if err != nil || sel.CurrentAssetID != tc.aid || sel.SelectedVersionID != tc.vid ||
 				!sel.TypeLocked || sel.NextVersionNumber != 7 || !reflect.DeepEqual(after, before) {
 				t.Fatalf("select %s = %#v, err=%v", tc.vid, sel, err)
@@ -107,7 +107,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n1.ID, "version-1"); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n1.ID, "version-1", 0, ""); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := nodes.ApplyVersionConfig(ctx, n1.ID, "version-1", 0, ""); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked apply = %v", err)
 		}
 
@@ -117,14 +117,14 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n2.ID, "version-1"); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-1", 0, ""); !errors.Is(err, node.ErrVersionNotFound) {
+		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-1", 0, ""); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign apply = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, n2.ID, "version-other", 0, ""); err == nil {
+		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-other", 0, ""); err == nil {
 			t.Fatal("version without metadata applied")
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM node_config"); got != 0 {
-			t.Fatalf("metadata failure wrote %d drafts", got)
+			t.Fatalf("metadata failure wrote %d configs", got)
 		}
 	})
 }
@@ -148,7 +148,7 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("版本历史"),
 		Params: generation.DefaultParams(model, "text-to-image"),
 	}); err != nil {
@@ -195,7 +195,7 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 	}
 }
 
-func TestApplyVersionConfigToDraftRules(t *testing.T) {
+func TestApplyVersionConfigToConfigRules(t *testing.T) {
 	t.Parallel()
 	t.Run("preserves_wires_skips_historical_and_conflicts_stale", func(t *testing.T) {
 		t.Parallel()
@@ -233,19 +233,19 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		if err := nodes.AddNodeReference(ctx, imgSrc.ID, target.ID); err != nil {
 			t.Fatal(err)
 		}
-		draft, err := nodes.GetNodeDraft(ctx, target.ID)
+		config, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.ProviderID, draft.ModelID, draft.InputMode = pid, "MiniMax-H3-Image", "reference"
-		draft.Prompt = promptTokens("当前草稿提示词")
-		draft.Params = generation.DefaultParams(model, "reference")
-		draft.ParamStash = map[string]map[string]string{node.ParamStashKey(pid, "old-model"): {"resolution": "1K"}}
-		draft.References = []node.ReferenceSlot{
+		config.ProviderID, config.ModelID, config.InputMode = pid, "MiniMax-H3-Image", "reference"
+		config.Prompt = promptTokens("当前草稿提示词")
+		config.Params = generation.DefaultParams(model, "reference")
+		config.ParamStash = map[string]map[string]string{node.ParamStashKey(pid, "old-model"): {"resolution": "1K"}}
+		config.References = []node.ReferenceSlot{
 			{Kind: "node_reference", SourceNodeID: imgSrc.ID, Role: "reference"},
 			{Kind: "node_reference", SourceNodeID: txtSrc.ID, Role: "reference"},
 		}
-		before, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+		before, err := nodes.SaveNodeConfig(ctx, target.ID, config)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,22 +279,25 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 		}
 		insertVersion(t, store, target.ID, "version-1", 1, output.ID, 400)
 
-		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision, "")
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", before.Revision, "")
 		if err != nil || applied.SkippedRemovedCount != 2 || applied.SkippedUnwiredTextCount != 1 ||
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
-			applied.Draft.Revision != before.Revision+1 || promptText(applied.Draft.Prompt) != "历史提示词" ||
-			!reflect.DeepEqual(applied.Draft.ParamStash, before.ParamStash) || len(applied.Draft.References) != 4 ||
-			applied.Draft.References[0].SourceNodeID != imgSrc.ID ||
-			applied.Draft.References[1].SourceNodeID != txtSrc.ID ||
-			applied.Draft.References[2].AssetID != "shared-blob-image" ||
-			applied.Draft.References[3].AssetID != indep.ID {
+			applied.Config.Revision != before.Revision+1 || promptText(applied.Config.Prompt) != "历史提示词" ||
+			!reflect.DeepEqual(applied.Config.ParamStash, before.ParamStash) || len(applied.Config.References) != 4 ||
+			applied.Config.References[0].SourceNodeID != imgSrc.ID ||
+			applied.Config.References[1].SourceNodeID != txtSrc.ID ||
+			applied.Config.References[2].AssetID != "shared-blob-image" ||
+			applied.Config.References[3].AssetID != indep.ID {
 			t.Fatalf("applied = %#v, err=%v", applied, err)
 		}
-		if d, _ := nodes.GetNode(ctx, target.ID); len(d.NodeReferences) != 2 || len(d.DraftAssets) != 2 || d.NextVersionNumber != 1 {
+		if d, _ := nodes.GetNode(ctx, target.ID); len(d.NodeReferences) != 2 || d.NextVersionNumber != 1 {
 			t.Fatalf("node after apply = %#v", d)
 		}
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "version-1", before.Revision, ""); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		if testkit.RowCount(t, store, "SELECT COUNT(*) FROM node_config_assets WHERE node_id=?", target.ID) != 2 {
+			t.Fatal("config asset index after apply mismatch")
+		}
+		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", before.Revision, ""); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale apply = %v", err)
 		}
 	})
@@ -325,9 +328,9 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, tv.ID, "v-same", 1, outVid.ID, 100)
-		apSame, err := nodes.ApplyVersionConfigToDraft(ctx, tv.ID, "v-same", 0, "")
-		if err != nil || len(apSame.Draft.Errors) != 0 || len(apSame.Draft.References) != 2 ||
-			apSame.Draft.References[0].Role != "first_frame" || apSame.Draft.References[1].Role != "last_frame" {
+		apSame, err := nodes.ApplyVersionConfig(ctx, tv.ID, "v-same", 0, "")
+		if err != nil || len(apSame.Config.Errors) != 0 || len(apSame.Config.References) != 2 ||
+			apSame.Config.References[0].Role != "first_frame" || apSame.Config.References[1].Role != "last_frame" {
 			t.Fatalf("same-blob roles = %#v, err=%v", apSame, err)
 		}
 
@@ -351,12 +354,12 @@ func TestApplyVersionConfigToDraftRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, ti.ID, "v-oq", 1, oi.ID, 100)
-		apOQ, err := nodes.ApplyVersionConfigToDraft(ctx, ti.ID, "v-oq", 0, "")
-		if err != nil || len(apOQ.Draft.Errors) == 0 || len(apOQ.Draft.References) != 2 {
-			t.Fatalf("over-quota draft = %#v, err=%v", apOQ, err)
+		apOQ, err := nodes.ApplyVersionConfig(ctx, ti.ID, "v-oq", 0, "")
+		if err != nil || len(apOQ.Config.Errors) == 0 || len(apOQ.Config.References) != 2 {
+			t.Fatalf("over-quota config = %#v, err=%v", apOQ, err)
 		}
 		if _, err := nodes.SubmitNodeTask(ctx, ti.ID); err == nil || testkit.RowCount(t, store, "SELECT COUNT(*) FROM generation_tasks") != 0 {
-			t.Fatalf("over-quota draft submitted")
+			t.Fatalf("over-quota config submitted")
 		}
 	})
 }
@@ -384,7 +387,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if err := nodes.AddNodeReference(ctx, src.ID, target.ID); err != nil {
 			t.Fatal(err)
 		}
-		before, err := nodes.GetNodeDraft(ctx, target.ID)
+		before, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -397,9 +400,9 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := store.Transaction(ctx, plan.Statements); err != nil {
 			t.Fatal(err)
 		}
-		if after, err := nodes.GetNodeDraft(ctx, target.ID); err != nil || after.Revision != before.Revision+1 || len(after.References) != 0 ||
+		if after, err := nodes.GetNodeConfig(ctx, target.ID); err != nil || after.Revision != before.Revision+1 || len(after.References) != 0 ||
 			testkit.RowCount(t, store, "SELECT COUNT(*) FROM generation_versions") != 0 {
-			t.Fatalf("after delete draft=%#v, err=%v", after, err)
+			t.Fatalf("after delete config=%#v, err=%v", after, err)
 		}
 
 		// Standalone edge deletion
@@ -414,7 +417,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if err := nodes.AddNodeReference(ctx, s2.ID, t2.ID); err != nil {
 			t.Fatal(err)
 		}
-		b2, err := nodes.GetNodeDraft(ctx, t2.ID)
+		b2, err := nodes.GetNodeConfig(ctx, t2.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -425,9 +428,9 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := store.Transaction(ctx, edgePlan.Statements); err != nil {
 			t.Fatal(err)
 		}
-		if a2, _ := nodes.GetNodeDraft(ctx, t2.ID); len(edgePlan.DeletedNodes) != 0 || len(edgePlan.References) != 1 ||
+		if a2, _ := nodes.GetNodeConfig(ctx, t2.ID); len(edgePlan.DeletedNodes) != 0 || len(edgePlan.References) != 1 ||
 			a2.Revision != b2.Revision+1 || len(a2.References) != 0 {
-			t.Fatalf("edge delete draft = %#v", a2)
+			t.Fatalf("edge delete config = %#v", a2)
 		}
 	})
 
@@ -444,7 +447,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := nodes.SetNodeContent(ctx, c.ID, cur); err != nil {
 			t.Fatal(err)
 		}
-		if err := nodes.SetDraftAsset(ctx, c.ID, "reference", ind); err != nil {
+		if err := nodes.SetConfigAsset(ctx, c.ID, "reference", ind); err != nil {
 			t.Fatal(err)
 		}
 		plan, err := nodes.DeleteSelectionStatements(ctx, []string{c.ID}, nil)
@@ -466,7 +469,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		}
 	})
 
-	t.Run("restore_custom_draft_empty_node_and_surviving_versions", func(t *testing.T) {
+	t.Run("restore_custom_config_empty_node_and_surviving_versions", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, _ := newTestNodeStore(t)
@@ -479,15 +482,15 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		if _, err := nodes.SetNodeContent(ctx, custom.ID, cur); err != nil {
 			t.Fatal(err)
 		}
-		if err := nodes.SetDraftAsset(ctx, custom.ID, "reference", ind); err != nil {
+		if err := nodes.SetConfigAsset(ctx, custom.ID, "reference", ind); err != nil {
 			t.Fatal(err)
 		}
-		d, err := nodes.GetNodeDraft(ctx, custom.ID)
+		d, err := nodes.GetNodeConfig(ctx, custom.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		d.Prompt = promptTokens("保留自定义提示词")
-		if _, err := nodes.SaveNodeDraft(ctx, custom.ID, d); err != nil {
+		if _, err := nodes.SaveNodeConfig(ctx, custom.ID, d); err != nil {
 			t.Fatal(err)
 		}
 		empty, err := nodes.CreateNode(ctx, "project", "image")
@@ -517,7 +520,7 @@ func TestDeleteAndRestoreSelectionStatements(t *testing.T) {
 		}
 		rest, err := nodes.GetNode(ctx, custom.ID)
 		if err != nil || len(res.RestoredNodeIDs) != 2 || res.SkippedAssetCount != 2 ||
-			rest.CurrentAssetID != "" || promptText(rest.Draft.Prompt) != "保留自定义提示词" {
+			rest.CurrentAssetID != "" || promptText(rest.Config.Prompt) != "保留自定义提示词" {
 			t.Fatalf("restore custom res=%#v rest=%#v err=%v", res, rest, err)
 		}
 		if _, err := nodes.GetNode(ctx, empty.ID); err != nil {
@@ -615,18 +618,18 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		// 配置中逆序保存 src2 在前、src1 在后，校验签名与 NodeDraft.references 顺序一致
-		draft, err := nodes.GetNodeDraft(ctx, target.ID)
+		// 配置中逆序保存 src2 在前、src1 在后，校验签名与 NodeConfig.references 顺序一致
+		config, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.ProviderID, draft.ModelID, draft.InputMode = pid, "image-01", "reference"
-		draft.Prompt = promptTokens("当前提示词")
-		draft.References = []node.ReferenceSlot{
+		config.ProviderID, config.ModelID, config.InputMode = pid, "image-01", "reference"
+		config.Prompt = promptTokens("当前提示词")
+		config.References = []node.ReferenceSlot{
 			{Kind: "node_reference", SourceNodeID: src2.ID, Role: "reference"},
 			{Kind: "node_reference", SourceNodeID: src1.ID, Role: "reference"},
 		}
-		savedDraft, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+		savedConfig, err := nodes.SaveNodeConfig(ctx, target.ID, config)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -658,7 +661,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			SourceNodeID string `json:"source_node_id"`
 			AssetID      string `json:"asset_id"`
 		}
-		wireSig := func(d node.NodeDraft) string {
+		wireSig := func(d node.NodeConfig) string {
 			slots := []wireSlot{}
 			for _, slot := range d.References {
 				if slot.Kind == "node_reference" {
@@ -668,31 +671,31 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			raw, _ := json.Marshal(slots)
 			return string(raw)
 		}
-		staleSig := wireSig(savedDraft)
+		staleSig := wireSig(savedConfig)
 
-		// 上游 src1 替换素材后，target 的 draft.Revision 未变但有效连线签名已过期
+		// 上游 src1 替换素材后，target 的 config.Revision 未变但有效连线签名已过期
 		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1Updated.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, savedDraft.Revision, staleSig); !errors.Is(err, node.ErrDraftRevisionConflict) {
-			t.Fatalf("stale wire signature err = %v, want ErrDraftRevisionConflict", err)
+		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, savedConfig.Revision, staleSig); !errors.Is(err, node.ErrConfigRevisionConflict) {
+			t.Fatalf("stale wire signature err = %v, want ErrConfigRevisionConflict", err)
 		}
 		// 原子性：版本指针、当前素材与草稿提示词均未被写入
 		gotNode, _ := nodes.GetNode(ctx, target.ID)
-		gotDraft, _ := nodes.GetNodeDraft(ctx, target.ID)
-		if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != v2Out.ID || promptText(gotDraft.Prompt) != "当前提示词" {
-			t.Fatalf("atomic reject violated: node=%#v draft=%#v", gotNode, gotDraft)
+		gotConfig, _ := nodes.GetNodeConfig(ctx, target.ID)
+		if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != v2Out.ID || promptText(gotConfig.Prompt) != "当前提示词" {
+			t.Fatalf("atomic reject violated: node=%#v config=%#v", gotNode, gotConfig)
 		}
 
 		// applyConfig=false 时忽略连线签名，正常切换版本且不改草稿
-		noCfg, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", false, savedDraft.Revision, staleSig)
+		noCfg, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", false, savedConfig.Revision, staleSig)
 		if err != nil || noCfg.AppliedConfig || noCfg.Node.SelectedVersionID != "ver-1" {
 			t.Fatalf("applyConfig=false with stale sig = %#v, err=%v", noCfg, err)
 		}
 
 		// 使用最新连线签名时成功切换版本并应用配置
-		freshSig := wireSig(gotDraft)
-		okRes, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-2", true, gotDraft.Revision, freshSig)
+		freshSig := wireSig(gotConfig)
+		okRes, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-2", true, gotConfig.Revision, freshSig)
 		if err != nil || !okRes.AppliedConfig || okRes.Node.SelectedVersionID != "ver-2" {
 			t.Fatalf("matching wire signature failed = %#v, err=%v", okRes, err)
 		}
@@ -710,10 +713,10 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, noWireNode.ID, "nw-1", 1, nv1.ID, 100)
-		if _, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, `[{"source_node_id":"missing","asset_id":""}]`); !errors.Is(err, node.ErrDraftRevisionConflict) {
-			t.Fatalf("non-empty wire sig on empty node err = %v, want ErrDraftRevisionConflict", err)
+		if _, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, `[{"source_node_id":"missing","asset_id":""}]`); !errors.Is(err, node.ErrConfigRevisionConflict) {
+			t.Fatalf("non-empty wire sig on empty node err = %v, want ErrConfigRevisionConflict", err)
 		}
-		if res, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, "[]"); err != nil || !res.AppliedConfig || promptText(res.ApplyResult.Draft.Prompt) != "无连线版本" {
+		if res, err := nodes.SelectNodeVersionWithConfig(ctx, noWireNode.ID, "nw-1", true, 0, "[]"); err != nil || !res.AppliedConfig || promptText(res.ApplyResult.Config.Prompt) != "无连线版本" {
 			t.Fatalf("empty wire sig [] failed = %#v, err=%v", res, err)
 		}
 	})
@@ -749,16 +752,16 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 
 		// 预期选用版本为 ver-1，但实际已被切到 ver-2 -> 拒绝且不改草稿
-		if _, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
+		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
 			t.Fatalf("changed selected version err = %v, want ErrSelectedVersionChanged", err)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" {
-			t.Fatalf("ApplyVersionConfigToDraft mutated draft after ErrSelectedVersionChanged: %#v", d)
+		if d, _ := nodes.GetNodeConfig(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" {
+			t.Fatalf("ApplyVersionConfig mutated config after ErrSelectedVersionChanged: %#v", d)
 		}
 
 		// 匹配当前选用版本 ver-2 -> 正常写入
-		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-1", 0, "ver-2")
-		if err != nil || promptText(applied.Draft.Prompt) != "版本一配置" || applied.Draft.Revision != 1 {
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "ver-2")
+		if err != nil || promptText(applied.Config.Prompt) != "版本一配置" || applied.Config.Revision != 1 {
 			t.Fatalf("matching expected selected version failed = %#v, err=%v", applied, err)
 		}
 	})
@@ -803,14 +806,14 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		if err := nodes.AddNodeReference(ctx, wireSrc.ID, target.ID); err != nil {
 			t.Fatal(err)
 		}
-		beforeDraft, err := nodes.GetNodeDraft(ctx, target.ID)
+		beforeConfig, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(beforeDraft.References) != 1 {
-			t.Fatalf("expected 1 wire reference, got %#v", beforeDraft.References)
+		if len(beforeConfig.References) != 1 {
+			t.Fatalf("expected 1 wire reference, got %#v", beforeConfig.References)
 		}
-		wireSlotID := beforeDraft.References[0].ID
+		wireSlotID := beforeConfig.References[0].ID
 
 		slot0, slot1 := 0, 1
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
@@ -831,26 +834,26 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 		insertVersion(t, store, target.ID, "ver-shared-blob", 1, outVid.ID, 100)
 
-		applied, err := nodes.ApplyVersionConfigToDraft(ctx, target.ID, "ver-shared-blob", beforeDraft.Revision, "")
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-shared-blob", beforeConfig.Revision, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(applied.Draft.References) != 2 {
-			t.Fatalf("expected 2 references (1 matched wire + 1 independent), got %#v", applied.Draft.References)
+		if len(applied.Config.References) != 2 {
+			t.Fatalf("expected 2 references (1 matched wire + 1 independent), got %#v", applied.Config.References)
 		}
 		// 精确 asset_id 匹配（slot 1 = assetB）必须命中 wireSlotID，不得被排在前面的同 Blob assetA 抢占
-		indepSlot := applied.Draft.References[1]
+		indepSlot := applied.Config.References[1]
 		if indepSlot.Kind != "independent_asset" || indepSlot.AssetID != assetA.ID {
 			t.Fatalf("independent slot = %#v, want assetA (%s)", indepSlot, assetA.ID)
 		}
-		if len(applied.Draft.Prompt) != 3 {
-			t.Fatalf("prompt = %#v", applied.Draft.Prompt)
+		if len(applied.Config.Prompt) != 3 {
+			t.Fatalf("prompt = %#v", applied.Config.Prompt)
 		}
-		if applied.Draft.Prompt[0].SlotID != indepSlot.ID {
-			t.Fatalf("prompt[0] (assetA) SlotID = %q, want independent slot %q (wire was stolen!)", applied.Draft.Prompt[0].SlotID, indepSlot.ID)
+		if applied.Config.Prompt[0].SlotID != indepSlot.ID {
+			t.Fatalf("prompt[0] (assetA) SlotID = %q, want independent slot %q (wire was stolen!)", applied.Config.Prompt[0].SlotID, indepSlot.ID)
 		}
-		if applied.Draft.Prompt[2].SlotID != wireSlotID {
-			t.Fatalf("prompt[2] (assetB) SlotID = %q, want wire slot %q", applied.Draft.Prompt[2].SlotID, wireSlotID)
+		if applied.Config.Prompt[2].SlotID != wireSlotID {
+			t.Fatalf("prompt[2] (assetB) SlotID = %q, want wire slot %q", applied.Config.Prompt[2].SlotID, wireSlotID)
 		}
 	})
 }

@@ -186,7 +186,7 @@ type selectVersionCommand struct {
 	nodeID              string
 	restore             node.NodeContentRestore
 	inverseConfig       *node.NodeConfigPatch
-	expectedAfterConfig *node.NodeDraft
+	expectedAfterConfig *node.NodeConfig
 }
 
 func (selectVersionCommand) kind() string  { return KindSelectVersion }
@@ -579,32 +579,32 @@ func isPromptOnlyConfigPatch(patch node.NodeConfigPatch) bool {
 		patch.References == nil
 }
 
-func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeDraft, error) {
+func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeConfig, error) {
 	// 纯提示词键入由前端 PromptEditor 独立文本历史管理，不污染结构化配置/画布撤销栈
 	if isPromptOnlyConfigPatch(patch) {
 		return service.nodes.UpdateNodeConfig(ctx, nodeID, patch)
 	}
 	afterConfig, transition, err := service.nodes.UpdateNodeConfigWithTransition(ctx, nodeID, patch)
 	if err != nil {
-		return node.NodeDraft{}, err
+		return node.NodeConfig{}, err
 	}
 	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
-func (service *Service) SaveNodeDraft(ctx context.Context, nodeID string, draft node.NodeDraft) (node.NodeDraft, error) {
-	afterConfig, transition, err := service.nodes.SaveNodeDraftWithTransition(ctx, nodeID, draft)
+func (service *Service) SaveNodeConfig(ctx context.Context, nodeID string, config node.NodeConfig) (node.NodeConfig, error) {
+	afterConfig, transition, err := service.nodes.SaveNodeConfigWithTransition(ctx, nodeID, config)
 	if err != nil {
-		return node.NodeDraft{}, err
+		return node.NodeConfig{}, err
 	}
 	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
-func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
+func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeConfig, error) {
 	afterConfig, transition, err := service.nodes.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
 	if err != nil {
-		return node.NodeDraft{}, err
+		return node.NodeConfig{}, err
 	}
 	if cmdID := service.recordNodeConfigTransition(nodeID, transition); cmdID != "" {
 		afterConfig.UndoCommandID = cmdID
@@ -613,17 +613,17 @@ func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, exp
 	return afterConfig, nil
 }
 
-func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
-	afterConfig, transition, err := service.nodes.AddDraftLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
+func (service *Service) AddConfigLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeConfig, error) {
+	afterConfig, transition, err := service.nodes.AddConfigLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
 	if err != nil {
-		return node.NodeDraft{}, err
+		return node.NodeConfig{}, err
 	}
 	service.recordNodeConfigTransition(nodeID, transition)
 	return afterConfig, nil
 }
 
-func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
-	result, transition, err := service.nodes.ApplyVersionConfigToDraftWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+	result, transition, err := service.nodes.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	if err != nil {
 		return node.ApplyVersionConfigResult{}, err
 	}
@@ -634,8 +634,8 @@ func (service *Service) ApplyVersionConfigToDraft(ctx context.Context, nodeID, v
 	return result, nil
 }
 
-func (service *Service) SetDraftAsset(ctx context.Context, nodeID, slot, assetID string) error {
-	transition, err := service.nodes.SetDraftAssetWithTransition(ctx, nodeID, slot, assetID)
+func (service *Service) SetConfigAsset(ctx context.Context, nodeID, slot, assetID string) error {
+	transition, err := service.nodes.SetConfigAssetWithTransition(ctx, nodeID, slot, assetID)
 	if err != nil {
 		return err
 	}
@@ -664,14 +664,14 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 	return after, nil
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
-	result, before, transition, err := service.nodes.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
+	result, before, transition, err := service.nodes.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature)
 	if err != nil {
 		return node.SelectVersionResult{}, err
 	}
 	var (
 		inverseConfig       *node.NodeConfigPatch
-		expectedAfterConfig *node.NodeDraft
+		expectedAfterConfig *node.NodeConfig
 	)
 	if applyConfig && transition != nil {
 		if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
@@ -714,7 +714,7 @@ func (service *Service) recordNodeConfigTransition(nodeID string, transition nod
 	return ""
 }
 
-func buildConfigInversePatch(nodeType string, before, after node.NodeDraft) (node.NodeConfigPatch, bool) {
+func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (node.NodeConfigPatch, bool) {
 	patch := node.NodeConfigPatch{
 		ExpectedNodeType: nodeType,
 	}

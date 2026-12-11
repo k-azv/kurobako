@@ -279,7 +279,7 @@ func TestE2ELoopbackDriversSubmitPollCancelAndRestartRecovery(t *testing.T) {
 		Name: "回环账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: "http://127.0.0.1:1",
 	}))(t)
 	videoNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
-	saveDraft(t, s, videoNode.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消任务", nil)
+	saveConfig(t, s, videoNode.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消任务", nil)
 	videoTask := must(s.nodes.SubmitNodeTask(ctx, videoNode.Node.ID))(t)
 	waitTask(t, s.catalog, videoTask.ID, func(st generation.TaskSummary) bool {
 		return st.Status == generation.TaskStatusQueued && st.RemoteTaskID != ""
@@ -293,7 +293,7 @@ func TestE2ELoopbackDriversSubmitPollCancelAndRestartRecovery(t *testing.T) {
 	}
 
 	imageNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 240, 0))(t)
-	saveDraft(t, s, imageNode.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "重启任务", nil)
+	saveConfig(t, s, imageNode.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "text-to-image", "重启任务", nil)
 	imageTask := must(s.nodes.SubmitNodeTask(ctx, imageNode.Node.ID))(t)
 	running := waitTask(t, s.catalog, imageTask.ID, func(st generation.TaskSummary) bool {
 		return st.Status == generation.TaskStatusQueued && st.RemoteTaskID != ""

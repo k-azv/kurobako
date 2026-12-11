@@ -63,7 +63,7 @@ func newTestNodeStoreWithCatalog(t *testing.T, catalog *generation.Service) (*pl
 	return store, assets, changes, node.New(store, assets, changes, catalog), catalog
 }
 
-type draftPlanFixture struct {
+type configPlanFixture struct {
 	ctx     context.Context
 	store   *platform.Store
 	assets  *asset.Service
@@ -72,18 +72,18 @@ type draftPlanFixture struct {
 	catalog *generation.Service
 }
 
-func newDraftPlanFixture(t *testing.T) *draftPlanFixture {
+func newConfigPlanFixture(t *testing.T) *configPlanFixture {
 	t.Helper()
-	return newDraftPlanFixtureWithCatalog(t, newTestGeneration(t))
+	return newConfigPlanFixtureWithCatalog(t, newTestGeneration(t))
 }
 
-func newDraftPlanFixtureWithCatalog(t *testing.T, catalog *generation.Service) *draftPlanFixture {
+func newConfigPlanFixtureWithCatalog(t *testing.T, catalog *generation.Service) *configPlanFixture {
 	t.Helper()
 	store, assets, changes, nodes, catalog := newTestNodeStoreWithCatalog(t, catalog)
-	return &draftPlanFixture{ctx: context.Background(), store: store, assets: assets, changes: changes, nodes: nodes, catalog: catalog}
+	return &configPlanFixture{ctx: context.Background(), store: store, assets: assets, changes: changes, nodes: nodes, catalog: catalog}
 }
 
-func (f *draftPlanFixture) createNode(t *testing.T, kind string) node.Node {
+func (f *configPlanFixture) createNode(t *testing.T, kind string) node.Node {
 	t.Helper()
 	c, err := f.nodes.CreateNode(f.ctx, "project", kind)
 	if err != nil {
@@ -92,16 +92,16 @@ func (f *draftPlanFixture) createNode(t *testing.T, kind string) node.Node {
 	return c
 }
 
-func (f *draftPlanFixture) importImage(t *testing.T, name string) asset.Asset {
+func (f *configPlanFixture) importImage(t *testing.T, name string) asset.Asset {
 	t.Helper()
 	return importTestImage(t, f.assets, "project", name, 4, 3)
 }
 
-func (f *draftPlanFixture) saveDraftReferences(t *testing.T, nodeID string, refs []node.ReferenceSlot) node.NodeDraft {
+func (f *configPlanFixture) saveConfigReferences(t *testing.T, nodeID string, refs []node.ReferenceSlot) node.NodeConfig {
 	t.Helper()
-	d, _ := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	d, _ := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	d.References = refs
-	s, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, d)
+	s, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, d)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -377,7 +377,7 @@ func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind
 	}
 	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
 	model, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, kind)
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: providerID, ModelID: modelID, InputMode: mode, Prompt: promptTokens(prompt),
 		Params: generation.DefaultParams(model, mode), References: refs,
 	}); err != nil {

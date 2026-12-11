@@ -7,8 +7,8 @@ import { ProviderManagerProvider } from "@/features/providers/ProviderManagerCon
 import type {
   ModelCapabilities,
   NodeConfigPatch,
-  NodeDraft,
-  PlanNodeDraftEditRequest,
+  NodeConfig,
+  PlanNodeConfigEditRequest,
 } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
@@ -135,9 +135,9 @@ describe("reference slot drag reorder & transitions", () => {
 
   function setupReorderEnv(
     nodeID: string,
-    initialDraft: NodeDraft,
+    initialDraft: NodeConfig,
     mode: ReturnType<typeof makeInputMode>,
-    onUpdate?: (draft: NodeDraft, patch: NodeConfigPatch, callIndex: number) => Promise<NodeDraft>,
+    onUpdate?: (draft: NodeConfig, patch: NodeConfigPatch, callIndex: number) => Promise<NodeConfig>,
     hooks?: {
       onGetDraft?: (targetNodeID: string, callIndex: number) => Promise<void>;
       onPlanEdit?: () => Promise<void>;
@@ -215,7 +215,7 @@ describe("reference slot drag reorder & transitions", () => {
         await hooks?.onChangeNodeType?.(target, nextType);
         return makeNode({ id: target, type: nextType });
       }
-      if (method === "Nodes.GetNodeDraft") {
+      if (method === "Nodes.GetNodeConfig") {
         const target = String(args[0]);
         if (target === nodeID) {
           getDraftCalls += 1;
@@ -225,11 +225,11 @@ describe("reference slot drag reorder & transitions", () => {
         return makeDraft({ prompt: "其他节点", input_mode: mode.id, references: [] });
       }
       if (method === "Generation.ListModels") return [model];
-      if (method === "Nodes.PlanNodeDraftEdit") {
+      if (method === "Nodes.PlanNodeConfigEdit") {
         await hooks?.onPlanEdit?.();
         planCalls += 1;
-        const req = args[1] as PlanNodeDraftEditRequest;
-        const nextRefs = [...req.draft.references];
+        const req = args[1] as PlanNodeConfigEditRequest;
+        const nextRefs = [...req.config.references];
         const [moved] = nextRefs.splice(req.from_slot_index ?? 0, 1);
         if (moved) nextRefs.splice(req.to_slot_index ?? 0, 0, moved);
         if (draft.ordered_image_mode) {
@@ -237,12 +237,12 @@ describe("reference slot drag reorder & transitions", () => {
             slot.role = ["first_frame", "last_frame"][idx] ?? "reference";
           });
         }
-        return { ...structuredClone(req.draft), references: nextRefs };
+        return { ...structuredClone(req.config), references: nextRefs };
       }
       if (method === "Nodes.UpdateNodeConfig") {
         updateCalls += 1;
         const patch = args[1] as NodeConfigPatch;
-        const nextDraft: NodeDraft = {
+        const nextDraft: NodeConfig = {
           ...structuredClone(draft),
           revision: draft.revision + 1,
           references: patch.references ? structuredClone(patch.references) : draft.references,

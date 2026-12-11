@@ -331,8 +331,8 @@ func TestCanvasReferencesAndDownstreamCascades(t *testing.T) {
 	if detail, _ := f.nodes.GetNode(f.ctx, mid.Node.ID); len(detail.NodeReferences) != 0 {
 		t.Fatalf("downstream refs after delete = %#v", detail.NodeReferences)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, mid.Node.ID); draft.Revision != 2 || len(draft.References) != 0 {
-		t.Fatalf("downstream draft after batch delete = %#v", draft)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, mid.Node.ID); config.Revision != 2 || len(config.References) != 0 {
+		t.Fatalf("downstream config after batch delete = %#v", config)
 	}
 	wantChg := platform.Change{Resource: platform.NodeResource, ID: mid.Node.ID, Kind: "updated"}
 	if !slices.ContainsFunc(chg.Snapshot(), func(event platform.Change) bool {

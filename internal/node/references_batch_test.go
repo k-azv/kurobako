@@ -20,23 +20,23 @@ func countNodeUpdated(changes *platform.Changes, targetID string) (func() int, f
 	return func() int { return count }, unsubscribe
 }
 
-func requireDraftRevision(t *testing.T, ctx context.Context, nodes *node.Service, nodeID string) int {
+func requireConfigRevision(t *testing.T, ctx context.Context, nodes *node.Service, nodeID string) int {
 	t.Helper()
-	draft, err := nodes.GetNodeDraft(ctx, nodeID)
+	config, err := nodes.GetNodeConfig(ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return draft.Revision
+	return config.Revision
 }
 
-func requireDraftWireSlots(t *testing.T, ctx context.Context, nodes *node.Service, nodeID string) []node.ReferenceSlot {
+func requireConfigWireSlots(t *testing.T, ctx context.Context, nodes *node.Service, nodeID string) []node.ReferenceSlot {
 	t.Helper()
-	draft, err := nodes.GetNodeDraft(ctx, nodeID)
+	config, err := nodes.GetNodeConfig(ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	slots := make([]node.ReferenceSlot, 0, len(draft.References))
-	for _, slot := range draft.References {
+	slots := make([]node.ReferenceSlot, 0, len(config.References))
+	for _, slot := range config.References {
 		if slot.Kind == "node_reference" {
 			slots = append(slots, slot)
 		}
@@ -46,7 +46,7 @@ func requireDraftWireSlots(t *testing.T, ctx context.Context, nodes *node.Servic
 
 func requireWireSourceOrder(t *testing.T, ctx context.Context, nodes *node.Service, nodeID string, want []string) {
 	t.Helper()
-	slots := requireDraftWireSlots(t, ctx, nodes, nodeID)
+	slots := requireConfigWireSlots(t, ctx, nodes, nodeID)
 	if len(slots) != len(want) {
 		t.Fatalf("wire slots = %#v, want %v", slots, want)
 	}
@@ -83,12 +83,12 @@ func TestAddNodeReferencesBatchAssignsRolesInCallerOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	config, err := nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode = "first-last-frame"
-	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+	config.InputMode = "first-last-frame"
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := nodes.CreateNode(ctx, "project", "image")
@@ -98,7 +98,7 @@ func TestAddNodeReferencesBatchAssignsRolesInCallerOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	revisionBefore := requireDraftRevision(t, ctx, nodes, target.ID)
+	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
 	defer unsubscribe()
 
@@ -109,15 +109,15 @@ func TestAddNodeReferencesBatchAssignsRolesInCallerOrder(t *testing.T) {
 	if len(added) != 2 || added[0] != third.ID || added[1] != first.ID {
 		t.Fatalf("added = %v, want %v", added, []string{third.ID, first.ID})
 	}
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
-		t.Fatalf("draft revision = %d, want %d", revision, revisionBefore+1)
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
+		t.Fatalf("config revision = %d, want %d", revision, revisionBefore+1)
 	}
 	if got := notifications(); got != 1 {
 		t.Fatalf("node updated notifications = %d, want 1", got)
 	}
 
 	requireNodeReferenceOrder(t, ctx, nodes, target.ID, []string{second.ID, third.ID, first.ID})
-	slots := requireDraftWireSlots(t, ctx, nodes, target.ID)
+	slots := requireConfigWireSlots(t, ctx, nodes, target.ID)
 	roles := make([]string, len(slots))
 	for index, slot := range slots {
 		roles[index] = slot.Role
@@ -147,7 +147,7 @@ func TestAddNodeReferencesBatchMergesLiveEdgeWithoutSlot(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	revisionBefore := requireDraftRevision(t, ctx, nodes, target.ID)
+	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
 	defer unsubscribe()
 
@@ -158,7 +158,7 @@ func TestAddNodeReferencesBatchMergesLiveEdgeWithoutSlot(t *testing.T) {
 	if len(added) != 0 {
 		t.Fatalf("added = %v, want empty", added)
 	}
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
 		t.Fatalf("duplicate-only batch bumped revision to %d", revision)
 	}
 	if got := notifications(); got != 0 {
@@ -175,7 +175,7 @@ func TestAddNodeReferencesBatchMergesLiveEdgeWithoutSlot(t *testing.T) {
 		t.Fatalf("added on merge = %v, want %v", added, []string{fresh.ID})
 	}
 	requireWireSourceOrder(t, ctx, nodes, target.ID, []string{slotted.ID, edgeOnly.ID, fresh.ID})
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
 		t.Fatalf("merge revision = %d, want %d", revision, revisionBefore+1)
 	}
 }
@@ -189,7 +189,7 @@ func TestAddNodeReferencesBatchRollsBackOnInvalidSource(t *testing.T) {
 	valid, _ := nodes.CreateNode(ctx, "project", "text")
 	otherProject, _ := nodes.CreateNode(ctx, "other-project", "text")
 
-	revisionBefore := requireDraftRevision(t, ctx, nodes, target.ID)
+	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
 	defer unsubscribe()
 
@@ -202,7 +202,7 @@ func TestAddNodeReferencesBatchRollsBackOnInvalidSource(t *testing.T) {
 			t.Fatalf("invalid batch %v accepted", sourceIDs)
 		}
 		requireNodeReferenceOrder(t, ctx, nodes, target.ID, []string{})
-		if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
+		if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
 			t.Fatalf("failed batch bumped revision to %d", revision)
 		}
 	}
@@ -221,7 +221,7 @@ func TestAddNodeReferencesBatchSkipsSelfAndNoOp(t *testing.T) {
 	if err := nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	revisionBefore := requireDraftRevision(t, ctx, nodes, target.ID)
+	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
 	defer unsubscribe()
 
@@ -232,7 +232,7 @@ func TestAddNodeReferencesBatchSkipsSelfAndNoOp(t *testing.T) {
 	if len(added) != 0 {
 		t.Fatalf("added = %v, want empty", added)
 	}
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore {
 		t.Fatalf("no-op revision = %d, want %d", revision, revisionBefore)
 	}
 	if got := notifications(); got != 0 {
@@ -276,9 +276,9 @@ func TestRemoveNodeReferencesBatchRenormalizesRemainingSlots(t *testing.T) {
 	_, _, changes, nodes, _ := newTestNodeStore(t)
 
 	target, _ := nodes.CreateNode(ctx, "project", "video")
-	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode = "first-last-frame"
-	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+	config, _ := nodes.GetNodeConfig(ctx, target.ID)
+	config.InputMode = "first-last-frame"
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := nodes.CreateNode(ctx, "project", "image")
@@ -287,21 +287,21 @@ func TestRemoveNodeReferencesBatchRenormalizesRemainingSlots(t *testing.T) {
 	if _, _, err := nodes.AddNodeReferencesCaptured(ctx, []string{first.ID, second.ID, third.ID}, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	revisionBefore := requireDraftRevision(t, ctx, nodes, target.ID)
+	revisionBefore := requireConfigRevision(t, ctx, nodes, target.ID)
 	notifications, unsubscribe := countNodeUpdated(changes, target.ID)
 	defer unsubscribe()
 
 	if err := nodes.RemoveNodeReferences(ctx, []string{first.ID, second.ID, first.ID}, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
 		t.Fatalf("removal revision = %d, want %d", revision, revisionBefore+1)
 	}
 	if got := notifications(); got != 1 {
 		t.Fatalf("node updated notifications = %d, want 1", got)
 	}
 	requireNodeReferenceOrder(t, ctx, nodes, target.ID, []string{third.ID})
-	slots := requireDraftWireSlots(t, ctx, nodes, target.ID)
+	slots := requireConfigWireSlots(t, ctx, nodes, target.ID)
 	if len(slots) != 1 || slots[0].SourceNodeID != third.ID || slots[0].Role != "first_frame" {
 		t.Fatalf("remaining slots = %#v", slots)
 	}
@@ -310,7 +310,7 @@ func TestRemoveNodeReferencesBatchRenormalizesRemainingSlots(t *testing.T) {
 	if err := nodes.RemoveNodeReferences(ctx, []string{first.ID, second.ID}, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	if revision := requireDraftRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
+	if revision := requireConfigRevision(t, ctx, nodes, target.ID); revision != revisionBefore+1 {
 		t.Fatalf("empty removal bumped revision to %d", revision)
 	}
 	if got := notifications(); got != notificationsBefore {
@@ -327,12 +327,12 @@ func TestAddNodeReferencesBatchResolvesMissingSlotExistingImageSourceType(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := nodes.GetNodeDraft(ctx, target.ID)
+	config, err := nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode = "first-last-frame"
-	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+	config.InputMode = "first-last-frame"
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -353,7 +353,7 @@ func TestAddNodeReferencesBatchResolvesMissingSlotExistingImageSourceType(t *tes
 		t.Fatalf("added = %v, want %v", added, []string{sourceB.ID, sourceC.ID})
 	}
 
-	slots := requireDraftWireSlots(t, ctx, nodes, target.ID)
+	slots := requireConfigWireSlots(t, ctx, nodes, target.ID)
 	wantSources := []string{existingA.ID, sourceB.ID, sourceC.ID}
 	wantRoles := []string{"first_frame", "last_frame", "reference"}
 	if len(slots) != len(wantSources) {

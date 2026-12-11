@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   ApplyVersionConfigResult,
   Node,
-  NodeDraft,
+  NodeConfig,
   NodeVersion,
   SelectVersionResult,
 } from "@/api/client";
@@ -34,7 +34,7 @@ interface HarnessOptions {
   initialDeleteVersions?: NodeVersion[];
   previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
   confirmDraftOverwrite?: (preview: DraftOverwritePreview) => Promise<boolean>;
-  getNodeDraft?: () => NodeDraft;
+  getNodeDraft?: () => NodeConfig;
 }
 
 function createVersionHarness(options: HarnessOptions = {}) {
@@ -623,7 +623,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
     conflictSwitch.state.selectErrors.set(
       "new-version",
-      new Error("node: draft revision conflict"),
+      new Error("node: config revision conflict"),
     );
     await expect(
       switchApply(conflictSwitch, {

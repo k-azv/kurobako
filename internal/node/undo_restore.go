@@ -38,7 +38,7 @@ type TextBodyRestore struct {
 type RestoreVersionAndConfigRequest struct {
 	Content             NodeContentRestore
 	InverseConfig       *NodeConfigPatch
-	ExpectedAfterConfig *NodeDraft
+	ExpectedAfterConfig *NodeConfig
 }
 
 type RestoreVersionAndConfigResult struct {
@@ -165,7 +165,7 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 	return service.GetNode(ctx, nodeID)
 }
 
-func configMatchesAppliedVersionDraft(current nodeConfig, expectedAfter NodeDraft) bool {
+func configMatchesAppliedVersion(current storedNodeConfig, expectedAfter NodeConfig) bool {
 	return current.ProviderID == expectedAfter.ProviderID &&
 		current.ModelID == expectedAfter.ModelID &&
 		current.InputMode == expectedAfter.InputMode &&
@@ -177,7 +177,7 @@ func configMatchesAppliedVersionDraft(current nodeConfig, expectedAfter NodeDraf
 		)
 }
 
-// 在同一节点写锁与单次事务内原子校验并回退版本指针及匹配的联动草稿，避免素材缺失时只提交一半，
+// 在同一节点写锁与单次事务内原子校验并回退版本指针及匹配的联动配置，避免素材缺失时只提交一半，
 // 同时按写入字段值比较支持连续版本切换的链式撤销
 func (service *Service) RestoreNodeVersionAndConfig(
 	ctx context.Context,
@@ -197,11 +197,11 @@ func (service *Service) RestoreNodeVersionAndConfig(
 				return err
 			}
 			if !exists {
-				config = configFromDraft(service.defaultDraft(ctx, current.Type))
+				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, current.Type))
 				revision = 0
 			}
-			if configMatchesAppliedVersionDraft(config, *req.ExpectedAfterConfig) {
-				target := draftTarget{
+			if configMatchesAppliedVersion(config, *req.ExpectedAfterConfig) {
+				target := configTarget{
 					projectID:        current.ProjectID,
 					nodeType:         current.Type,
 					linkedReferences: current.NodeReferences,
@@ -285,7 +285,7 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 			return err
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.Type))
 			revision = 0
 		}
 		role := ref.Role
@@ -373,10 +373,10 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 				return err
 			}
 			if !exists {
-				config = configFromDraft(service.defaultDraft(ctx, prevType))
+				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, prevType))
 				revision = 0
 			}
-			target := draftTarget{projectID: current.ProjectID, nodeType: prevType, linkedReferences: current.NodeReferences}
+			target := configTarget{projectID: current.ProjectID, nodeType: prevType, linkedReferences: current.NodeReferences}
 			restoredConfig, err := service.applyNodeConfigPatch(ctx, target, config, *prevConfig, false)
 			if err != nil {
 				return err

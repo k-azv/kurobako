@@ -1,9 +1,9 @@
 import type {
-  DraftReferenceAdmission,
+  ConfigReferenceAdmission,
   InputMode,
   ModelCapabilities,
   Node,
-  NodeDraft,
+  NodeConfig,
   Parameter,
   ParameterOption,
   PromptToken,
@@ -185,7 +185,7 @@ export function modelKey(model: ModelCapabilities): string {
 }
 
 export function matchesDraftModel(
-  draft: Pick<NodeDraft, "provider_id" | "model_id">,
+  draft: Pick<NodeConfig, "provider_id" | "model_id">,
   providerID: string,
   modelID: string,
 ): boolean {
@@ -222,7 +222,7 @@ export interface ParameterResolution {
 }
 
 export interface DraftReadinessInput {
-  draft: NodeDraft | undefined;
+  draft: NodeConfig | undefined;
   model: ModelCapabilities | undefined;
   mode: InputMode | undefined;
   readOnly: boolean;
@@ -413,7 +413,7 @@ interface ParameterDiagnostics {
 }
 
 function computeParameterDiagnostics(
-  draft: NodeDraft,
+  draft: NodeConfig,
   model: ModelCapabilities,
   mode: InputMode,
 ): ParameterDiagnostics {
@@ -429,7 +429,7 @@ function computeParameterDiagnostics(
   return { states, warnings };
 }
 
-function modelAvailability(draft: NodeDraft): { unavailable: boolean; reason: string } {
+function modelAvailability(draft: NodeConfig): { unavailable: boolean; reason: string } {
   if (!draft.provider_available && draft.provider_id !== "") {
     return { unavailable: true, reason: "原服务商不可用，请重新选择模型" };
   }
@@ -600,7 +600,7 @@ export function totalReservedMedia(reservedKinds: Record<string, number>): numbe
 }
 
 export function referenceKindAdmission(
-  admission: DraftReferenceAdmission | undefined,
+  admission: ConfigReferenceAdmission | undefined,
   kind: ReferenceKind,
   reserved = 0,
   reservedTotalMedia?: number,
@@ -672,7 +672,7 @@ export function referenceKindAdmission(
 }
 
 export function referenceKindRejection(
-  admission: DraftReferenceAdmission | undefined,
+  admission: ConfigReferenceAdmission | undefined,
   kind: string,
   reservedKinds: Record<string, number> = {},
 ): string {
@@ -686,7 +686,7 @@ export function referenceKindRejection(
 }
 
 export function referenceQuotaEntries(
-  admission: DraftReferenceAdmission | undefined,
+  admission: ConfigReferenceAdmission | undefined,
   reservedKinds: Record<string, number> = {},
 ): ReferenceQuotaEntry[] {
   const reservedMedia = totalReservedMedia(reservedKinds);
@@ -698,7 +698,7 @@ export function referenceQuotaEntries(
 }
 
 export function referenceAddBlockReason(
-  admission: DraftReferenceAdmission | undefined,
+  admission: ConfigReferenceAdmission | undefined,
   reservedKinds: Record<string, number> = {},
 ): string {
   if (admission?.ready !== true) return "";
@@ -728,7 +728,7 @@ function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {
 
 export function buildValidationKey(
   nodeID: string,
-  draft: NodeDraft | undefined,
+  draft: NodeConfig | undefined,
   promptValue: readonly PromptToken[],
   sources: Record<string, Node>,
 ): string {
@@ -744,7 +744,7 @@ export function buildValidationKey(
 
 export function collectReferencedAssetKey(
   node: Node | undefined,
-  draft: NodeDraft | undefined,
+  draft: NodeConfig | undefined,
   sources: Record<string, Node>,
 ): string {
   const ids = new Set<string>();
@@ -823,7 +823,7 @@ export function adjustReservedKinds(
 }
 
 export function formatModelDisplay(
-  draft: NodeDraft | undefined,
+  draft: NodeConfig | undefined,
   model: ModelCapabilities | undefined,
 ): { name: string; provider: string } {
   if (!draft || (!draft.model_id && !draft.provider_id)) {

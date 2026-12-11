@@ -1,12 +1,12 @@
-// Package node 管理画布节点实体、节点生成配置（node_config / node_drafts）、节点引用连线、生成版本与任务提交编排
+// Package node 管理画布节点实体、节点生成配置（node_config / node_config_assets）、节点引用连线、生成版本与任务提交编排
 //
 // 术语约定：持久化在 node_config 中的参数与参考槽位称为「节点生成配置（node config）」，
-// 面板中尚未提交的临时变更称为「未提交编辑态」；对外 IPC 结构体 NodeDraft 及历史方法名保持兼容
+// 面板中尚未提交的临时变更称为「未提交编辑态」；对外 IPC 结构体为 NodeConfig
 //
 // 核心不变量：
 //   - 节点存在非终态生成任务时，除 AddNodeReference、AddNodeReferences、RemoveNodeReference、RemoveNodeReferences 与 RenameNode 外的写操作须经 generation.EnsureNodeWritable 互斥校验
 //   - 节点填充内容或产生生成版本后锁定类型（type_locked=1），不可再切换节点类型；仅当撤销无生成版本的首次内容填充时，RestoreNodeContent 可将节点恢复为空并解除类型锁
-//   - 节点生成配置落盘须在同一事务内同步维护 node_drafts 素材占用索引与 node_references 连线表
+//   - 节点生成配置落盘须在同一事务内同步维护 node_config_assets 素材占用索引与 node_references 连线表
 //   - 当前选用的生成版本不可删除
 //
 // 公开业务入口集中在 Service（节点生命周期与命名、内容填充与媒体导入、节点生成配置读取/补丁提交/编辑规划/校验、

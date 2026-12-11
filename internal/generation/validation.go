@@ -32,7 +32,7 @@ type ValidationRequest struct {
 	ForSubmit  bool              `json:"for_submit"`
 }
 
-func (service *Service) ValidateDraft(ctx context.Context, request ValidationRequest) (ValidationResult, error) {
+func (service *Service) ValidateConfig(ctx context.Context, request ValidationRequest) (ValidationResult, error) {
 	result := ValidationResult{Errors: []ValidationIssue{}, Warnings: []ValidationIssue{}}
 	if err := service.ready(); err != nil {
 		return result, err

@@ -28,26 +28,26 @@ func refWire(id, role string, mimeType ...string) node.ReferenceSlot {
 	return slot
 }
 
-func mustPlanEdit(t *testing.T, f *draftPlanFixture, nodeID string, req node.PlanNodeDraftEditRequest) node.NodeDraft {
+func mustPlanEdit(t *testing.T, f *configPlanFixture, nodeID string, req node.PlanNodeConfigEditRequest) node.NodeConfig {
 	t.Helper()
-	planned, err := f.nodes.PlanNodeDraftEdit(f.ctx, nodeID, req)
+	planned, err := f.nodes.PlanNodeConfigEdit(f.ctx, nodeID, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return planned
 }
 
-func mustPlanSwitch(t *testing.T, f *draftPlanFixture, nodeID string, draft node.NodeDraft, modeID string, srcTypes map[string]string) node.NodeDraft {
+func mustPlanSwitch(t *testing.T, f *configPlanFixture, nodeID string, config node.NodeConfig, modeID string, srcTypes map[string]string) node.NodeConfig {
 	t.Helper()
-	return mustPlanEdit(t, f, nodeID, node.PlanNodeDraftEditRequest{
-		Operation: node.DraftEditSwitchInputMode, Draft: draft, SourceTypes: srcTypes, TargetModeID: modeID,
+	return mustPlanEdit(t, f, nodeID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditSwitchInputMode, Config: config, SourceTypes: srcTypes, TargetModeID: modeID,
 	})
 }
 
-func mustPlanModel(t *testing.T, f *draftPlanFixture, nodeID string, draft node.NodeDraft, pid, mid, modeID string, srcTypes map[string]string) node.NodeDraft {
+func mustPlanModel(t *testing.T, f *configPlanFixture, nodeID string, config node.NodeConfig, pid, mid, modeID string, srcTypes map[string]string) node.NodeConfig {
 	t.Helper()
-	return mustPlanEdit(t, f, nodeID, node.PlanNodeDraftEditRequest{
-		Operation: node.DraftEditSwitchModel, Draft: draft, SourceTypes: srcTypes,
+	return mustPlanEdit(t, f, nodeID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditSwitchModel, Config: config, SourceTypes: srcTypes,
 		TargetModeID: modeID, ProviderID: pid, ModelID: mid,
 	})
 }
@@ -78,8 +78,8 @@ func assertPlannedIdentities(t *testing.T, refs []node.ReferenceSlot, want []str
 	}
 }
 
-// newDirtyDraft 构造带脏诊断与参数暂存的未保存草稿，用于只读隔离测试
-func newDirtyDraft(base node.NodeDraft, prompt, mode string, stash map[string]map[string]string, refs []node.ReferenceSlot) node.NodeDraft {
+// newDirtyConfig 构造带脏诊断与参数暂存的未保存草稿，用于只读隔离测试
+func newDirtyConfig(base node.NodeConfig, prompt, mode string, stash map[string]map[string]string, refs []node.ReferenceSlot) node.NodeConfig {
 	base.InputMode, base.Prompt = mode, promptTokens(prompt)
 	base.ProviderName = "输入服务商"
 	base.ProviderAvailable, base.ModelAvailable = true, true
@@ -89,7 +89,7 @@ func newDirtyDraft(base node.NodeDraft, prompt, mode string, stash map[string]ma
 	return base
 }
 
-func withDraft(d node.NodeDraft, fn func(*node.NodeDraft)) node.NodeDraft {
+func withConfig(d node.NodeConfig, fn func(*node.NodeConfig)) node.NodeConfig {
 	fn(&d)
 	return d
 }
@@ -97,20 +97,20 @@ func withDraft(d node.NodeDraft, fn func(*node.NodeDraft)) node.NodeDraft {
 func intPointer(v int) *int { return &v }
 
 func assertPlanReadOnly(
-	t *testing.T, f *draftPlanFixture, nodeID string,
-	buildReq func() node.PlanNodeDraftEditRequest,
-	checkRes func(node.NodeDraft), mutateRes func(node.NodeDraft),
-) node.NodeDraft {
+	t *testing.T, f *configPlanFixture, nodeID string,
+	buildReq func() node.PlanNodeConfigEditRequest,
+	checkRes func(node.NodeConfig), mutateRes func(node.NodeConfig),
+) node.NodeConfig {
 	t.Helper()
 	rowsBefore, _ := f.store.Query(f.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", nodeID)
-	draftBefore, _ := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	configBefore, _ := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	rec := testkit.NewChangeRecorder(t, f.changes)
 	req, expected := buildReq(), buildReq()
 	res := mustPlanEdit(t, f, nodeID, req)
 	rowsAfter, _ := f.store.Query(f.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", nodeID)
-	draftAfter, _ := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	configAfter, _ := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	if !reflect.DeepEqual(req, expected) || len(rec.Snapshot()) != 0 ||
-		!reflect.DeepEqual(rowsAfter, rowsBefore) || !reflect.DeepEqual(draftAfter, draftBefore) {
+		!reflect.DeepEqual(rowsAfter, rowsBefore) || !reflect.DeepEqual(configAfter, configBefore) {
 		t.Fatalf("read-only/immutability violated: changes=%d rows=%v/%v", len(rec.Snapshot()), rowsBefore, rowsAfter)
 	}
 	if checkRes != nil {
@@ -125,21 +125,21 @@ func assertPlanReadOnly(
 	return res
 }
 
-func TestPlanDraftSwitchInputMode(t *testing.T) {
+func TestPlanConfigSwitchInputMode(t *testing.T) {
 	t.Parallel()
 
-	t.Run("effective_draft_without_persistence_and_immutable", func(t *testing.T) {
+	t.Run("effective_config_without_persistence_and_immutable", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
-		saved, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		saved, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		saved.Prompt = promptTokens("已保存草稿")
 		saved.Params["duration"], saved.Params["aspect_ratio"] = "8", "16:9"
 		saved.ParamStash[node.ParamStashKey(saved.ProviderID, saved.ModelID)] = map[string]string{"duration": "10"}
-		saved, _ = f.nodes.SaveNodeDraft(f.ctx, target.ID, saved)
+		saved, _ = f.nodes.SaveNodeConfig(f.ctx, target.ID, saved)
 		img1, img2 := f.importImage(t, "plan-first.png"), f.importImage(t, "plan-second.png")
-		buildReq := func() node.PlanNodeDraftEditRequest {
-			eff := newDirtyDraft(saved, "未保存提示词", saved.InputMode, map[string]map[string]string{
+		buildReq := func() node.PlanNodeConfigEditRequest {
+			eff := newDirtyConfig(saved, "未保存提示词", saved.InputMode, map[string]map[string]string{
 				node.ParamStashKey(saved.ProviderID, saved.ModelID): {"duration": "10"},
 				"provider|other": {"voice_id": "保留"},
 			}, []node.ReferenceSlot{
@@ -147,9 +147,9 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 				refAsset(img2.ID, "reference"),
 			})
 			eff.Params = map[string]string{"duration": "10", "resolution": saved.Params["resolution"], "aspect_ratio": "16:9"}
-			return node.PlanNodeDraftEditRequest{Operation: node.DraftEditSwitchInputMode, Draft: eff, TargetModeID: "first-last-frame"}
+			return node.PlanNodeConfigEditRequest{Operation: node.ConfigEditSwitchInputMode, Config: eff, TargetModeID: "first-last-frame"}
 		}
-		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeDraft) {
+		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeConfig) {
 			if p.InputMode != "first-last-frame" || p.Revision != saved.Revision || p.ExpectedRevision != saved.ExpectedRevision ||
 				promptText(p.Prompt) != "未保存提示词" || p.Params["duration"] != "10" || p.Params["aspect_ratio"] != "16:9" ||
 				p.ParamStash["provider|other"]["voice_id"] != "保留" || !p.ProviderAvailable || !p.ModelAvailable ||
@@ -158,7 +158,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 				t.Fatalf("planned = %#v", p)
 			}
 			assertPlannedRoles(t, p.References, []string{"first_frame", "last_frame"})
-		}, func(p node.NodeDraft) {
+		}, func(p node.NodeConfig) {
 			p.Params["duration"], p.ParamStash["provider|other"]["voice_id"] = "15", "15"
 			p.References[0].Role, p.References[0].Media.Name = "last_frame", "改写.png"
 			p.Errors, p.Warnings = append(p.Errors, "e"), append(p.Warnings, "w")
@@ -167,9 +167,9 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 
 	t.Run("reference_kind_priority", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target, wiredText, unwiredText := f.createNode(t, "video"), f.createNode(t, "text"), f.createNode(t, "text")
-		base := f.saveDraftReferences(t, target.ID, []node.ReferenceSlot{refWire(wiredText.ID, "reference")})
+		base := f.saveConfigReferences(t, target.ID, []node.ReferenceSlot{refWire(wiredText.ID, "reference")})
 		img := f.importImage(t, "priority.png")
 		for _, tc := range []struct {
 			name, wantRole string
@@ -195,7 +195,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 
 	t.Run("preset_remap_and_stable_order", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
 		t1, t2, imgNode := f.createNode(t, "text"), f.createNode(t, "text"), f.createNode(t, "image")
 		i1, i2, i3, i4 := f.importImage(t, "1.png"), f.importImage(t, "2.png"), f.importImage(t, "3.png"), f.importImage(t, "4.png")
@@ -203,7 +203,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 			refAsset(i1.ID, "last_frame"), refWire(t1.ID, "reference"), refAsset(i2.ID, "first_frame"),
 			refWire(imgNode.ID, "reference"), refAsset(i3.ID, "reference"), refWire(t2.ID, "reference"), refAsset(i4.ID, "reference"),
 		}
-		base := f.saveDraftReferences(t, target.ID, refs)
+		base := f.saveConfigReferences(t, target.ID, refs)
 		ids := []string{i1.ID, t1.ID, i2.ID, imgNode.ID, i3.ID, t2.ID, i4.ID}
 		revIDs := []string{i4.ID, t2.ID, i3.ID, imgNode.ID, i2.ID, t1.ID, i1.ID}
 
@@ -230,10 +230,10 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 
 	t.Run("image_modes_ordered_view_and_diagnostics", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		imgTarget, textSrc := f.createNode(t, "image"), f.createNode(t, "text")
 		imgAsset := f.importImage(t, "img-mode.png")
-		imgBase := f.saveDraftReferences(t, imgTarget.ID, []node.ReferenceSlot{refAsset(imgAsset.ID, "reference"), refWire(textSrc.ID, "reference")})
+		imgBase := f.saveConfigReferences(t, imgTarget.ID, []node.ReferenceSlot{refAsset(imgAsset.ID, "reference"), refWire(textSrc.ID, "reference")})
 		p := mustPlanSwitch(t, f, imgTarget.ID, imgBase, "reference", nil)
 		if len(p.Errors) != 0 {
 			t.Fatalf("reference errors = %#v", p.Errors)
@@ -246,7 +246,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 		}
 
 		vidTarget := f.createNode(t, "video")
-		vidBase, _ := f.nodes.GetNodeDraft(f.ctx, vidTarget.ID)
+		vidBase, _ := f.nodes.GetNodeConfig(f.ctx, vidTarget.ID)
 		vidBase.References = []node.ReferenceSlot{refAsset(imgAsset.ID, "reference", "image/png")}
 		fl := mustPlanSwitch(t, f, vidTarget.ID, vidBase, "first-last-frame", nil)
 		if !fl.OrderedImageMode {
@@ -258,7 +258,7 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 		if miss := mustPlanSwitch(t, f, vidTarget.ID, vidBase, "missing-mode", nil); miss.InputMode != "missing-mode" || len(miss.Errors) == 0 {
 			t.Fatalf("missing mode = %#v", miss)
 		}
-		emptyProv := mustPlanSwitch(t, f, vidTarget.ID, node.NodeDraft{
+		emptyProv := mustPlanSwitch(t, f, vidTarget.ID, node.NodeConfig{
 			ProviderAvailable: true, ProviderName: "旧服务商", ModelAvailable: true,
 			Params: map[string]string{}, ParamStash: map[string]map[string]string{},
 			References: []node.ReferenceSlot{refAsset("missing-asset", "reference")},
@@ -268,15 +268,15 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 			!strings.Contains(strings.Join(emptyProv.Errors, "\n"), "尚未选择服务商") || len(emptyProv.Warnings) != 0 {
 			t.Fatalf("empty provider = %#v", emptyProv)
 		}
-		for _, op := range []string{"unsupported", node.DraftEditSwitchInputMode} {
-			if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, "missing", node.PlanNodeDraftEditRequest{Operation: op}); err == nil {
+		for _, op := range []string{"unsupported", node.ConfigEditSwitchInputMode} {
+			if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, "missing", node.PlanNodeConfigEditRequest{Operation: op}); err == nil {
 				t.Fatalf("expected error for missing node op=%s", op)
 			}
 		}
 
-		noCat := newDraftPlanFixtureWithCatalog(t, nil)
+		noCat := newConfigPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
-		if np := mustPlanSwitch(t, noCat, ncTarget.ID, node.NodeDraft{
+		if np := mustPlanSwitch(t, noCat, ncTarget.ID, node.NodeConfig{
 			ProviderID: "p", ProviderName: "old", ProviderAvailable: true, ModelID: "m", ModelAvailable: true, OrderedImageMode: true,
 			Params: map[string]string{}, ParamStash: map[string]map[string]string{}, References: []node.ReferenceSlot{},
 			Errors: []string{"e"}, Warnings: []string{"w"},
@@ -284,19 +284,19 @@ func TestPlanDraftSwitchInputMode(t *testing.T) {
 			t.Fatalf("catalogless plan = %#v", np)
 		}
 		_ = f.catalog.DeleteProvider(f.ctx, vidBase.ProviderID)
-		if rm := mustPlanEdit(t, f, vidTarget.ID, node.PlanNodeDraftEditRequest{Operation: node.DraftEditRefreshView, Draft: fl}); rm.ProviderAvailable ||
+		if rm := mustPlanEdit(t, f, vidTarget.ID, node.PlanNodeConfigEditRequest{Operation: node.ConfigEditRefreshView, Config: fl}); rm.ProviderAvailable ||
 			rm.ModelAvailable || rm.OrderedImageMode || !strings.Contains(strings.Join(rm.Errors, "\n"), "原服务商已被删除或不可用") {
 			t.Fatalf("removed provider = %#v", rm)
 		}
 	})
 }
 
-func TestPlanDraftSwitchModelAndParams(t *testing.T) {
+func TestPlanConfigSwitchModelAndParams(t *testing.T) {
 	t.Parallel()
 
 	t.Run("isolates_dynamic_params_by_provider", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "audio")
 		providers, _ := f.catalog.ListProviders(f.ctx)
 		provA := providers[0]
@@ -309,14 +309,14 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 		mA, _ := f.catalog.ResolveProviderModel(f.ctx, provA.ID, "speech-2.8-turbo", generation.NodeKindAudio)
 		mB, _ := f.catalog.ResolveProviderModel(f.ctx, provB.ID, "speech-2.8-turbo", generation.NodeKindAudio)
 		textSrc := f.createNode(t, "text")
-		draft := node.NodeDraft{
+		config := node.NodeConfig{
 			ProviderID: mA.ProviderID, ProviderName: mA.ProviderName, ProviderAvailable: true,
 			ModelID: mA.ID, ModelAvailable: true, InputMode: "tts", Prompt: promptTokens("保留提示词"),
 			Params: generation.DefaultParams(mA, "tts"), ParamStash: map[string]map[string]string{},
 			References: []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: textSrc.ID, AssetID: "text-asset", Role: "reference"}},
 		}
-		draft.Params["voice_id"], draft.Params["speed"] = "voice-a", "1.5"
-		atB := mustPlanModel(t, f, target.ID, draft, mB.ProviderID, mB.ID, "", nil)
+		config.Params["voice_id"], config.Params["speed"] = "voice-a", "1.5"
+		atB := mustPlanModel(t, f, target.ID, config, mB.ProviderID, mB.ID, "", nil)
 		if atB.ProviderID != mB.ProviderID || atB.Params["voice_id"] != generation.DefaultParams(mB, "tts")["voice_id"] ||
 			atB.Params["speed"] != "1.5" || atB.ParamStash[node.ParamStashKey(mA.ProviderID, mA.ID)]["voice_id"] != "voice-a" {
 			t.Fatalf("atB = %#v", atB)
@@ -332,9 +332,9 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 
 	t.Run("preserves_disabled_params_and_mode_fallbacks", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		base.Prompt = promptTokens("保留提示词")
 		ff := mustPlanModel(t, f, target.ID, base, base.ProviderID, "MiniMax-H3", "first-frame", nil)
 		away := mustPlanModel(t, f, target.ID, ff, base.ProviderID, "MiniMax-Hailuo-02", "", nil)
@@ -365,7 +365,7 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 
 	t.Run("remaps_references_and_reports_diagnostics", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target, vidSrc, txtSrc := f.createNode(t, "video"), f.createNode(t, "video"), f.createNode(t, "text")
 		img := f.importImage(t, "switch-model.png")
 		refs := []node.ReferenceSlot{
@@ -375,7 +375,7 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 			refAsset(img.ID, "reference"), refAsset(img.ID, "reference"),
 		}
 		ids := []string{img.ID, vidSrc.ID, txtSrc.ID, img.ID, img.ID}
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		base.InputMode, base.Prompt, base.References = "omni-reference", promptTokens("保留提示词"), refs
 		srcTypes := map[string]string{txtSrc.ID: "text"}
 
@@ -398,54 +398,54 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 
 	t.Run("resolution_errors_and_no_mutation", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target, textTarget := f.createNode(t, "video"), f.createNode(t, "text")
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		noCat := newDraftPlanFixtureWithCatalog(t, nil)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		noCat := newConfigPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
 
 		for _, tc := range []struct {
 			name     string
-			fx       *draftPlanFixture
+			fx       *configPlanFixture
 			nid      string
 			pid, mid string
 			wantIs   error
 			wantMsg  string
 		}{
-			{"missing_node", f, "missing", draft.ProviderID, "MiniMax-H3", nil, "node: not found: missing"},
+			{"missing_node", f, "missing", config.ProviderID, "MiniMax-H3", nil, "node: not found: missing"},
 			{"missing_provider", f, target.ID, "missing-provider", "MiniMax-H3", generation.ErrProviderNotFound, "所选服务商不可用"},
-			{"missing_model", f, target.ID, draft.ProviderID, "missing-model", generation.ErrModelNotFound, "所选模型不可用"},
-			{"kind_mismatch", f, textTarget.ID, draft.ProviderID, "MiniMax-H3", generation.ErrModelNodeKind, "所选模型与节点类型不匹配"},
+			{"missing_model", f, target.ID, config.ProviderID, "missing-model", generation.ErrModelNotFound, "所选模型不可用"},
+			{"kind_mismatch", f, textTarget.ID, config.ProviderID, "MiniMax-H3", generation.ErrModelNodeKind, "所选模型与节点类型不匹配"},
 			{"catalogless", noCat, ncTarget.ID, "p", "MiniMax-H3", nil, "node: 生成服务不可用"},
 			{"catalogless_missing", noCat, "missing", "p", "MiniMax-H3", nil, "node: not found: missing"},
 		} {
-			_, err := tc.fx.nodes.PlanNodeDraftEdit(tc.fx.ctx, tc.nid, node.PlanNodeDraftEditRequest{
-				Operation: node.DraftEditSwitchModel, Draft: draft, ProviderID: tc.pid, ModelID: tc.mid,
+			_, err := tc.fx.nodes.PlanNodeConfigEdit(tc.fx.ctx, tc.nid, node.PlanNodeConfigEditRequest{
+				Operation: node.ConfigEditSwitchModel, Config: config, ProviderID: tc.pid, ModelID: tc.mid,
 			})
 			if err == nil || (tc.wantIs != nil && !errors.Is(err, tc.wantIs)) || !strings.Contains(err.Error(), tc.wantMsg) {
 				t.Fatalf("%s err = %v", tc.name, err)
 			}
 		}
 
-		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+		saved, _ := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 		img := f.importImage(t, "switch-imm.png")
 		stashKey := node.ParamStashKey(saved.ProviderID, saved.ModelID)
-		buildReq := func() node.PlanNodeDraftEditRequest {
-			d := newDirtyDraft(saved, "未保存", "text-to-video",
+		buildReq := func() node.PlanNodeConfigEditRequest {
+			d := newDirtyConfig(saved, "未保存", "text-to-video",
 				map[string]map[string]string{stashKey: {"duration": "10"}},
 				[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: img.ID, Role: "reference", Media: &asset.MediaPreview{Name: "输入.png", MIMEType: "image/png"}}})
 			d.Params = map[string]string{"duration": "10", "resolution": "768P", "aspect_ratio": "16:9"}
-			return node.PlanNodeDraftEditRequest{
-				Operation: node.DraftEditSwitchModel, Draft: d,
+			return node.PlanNodeConfigEditRequest{
+				Operation: node.ConfigEditSwitchModel, Config: d,
 				SourceTypes: map[string]string{"source": "text"}, TargetModeID: "first-frame",
 				ProviderID: saved.ProviderID, ModelID: "MiniMax-Hailuo-02",
 			}
 		}
-		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeDraft) {
+		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeConfig) {
 			if p.Revision != saved.Revision || p.ModelID != "MiniMax-Hailuo-02" || p.InputMode != "first-frame" {
 				t.Fatalf("planned = %#v", p)
 			}
-		}, func(p node.NodeDraft) {
+		}, func(p node.NodeConfig) {
 			p.Params["duration"], p.ParamStash[stashKey]["duration"] = "15", "15"
 			p.References[0].Role, p.References[0].Media.Name = "last_frame", "改写.png"
 			p.Errors, p.Warnings = append(p.Errors, "x"), append(p.Warnings, "y")
@@ -453,46 +453,46 @@ func TestPlanDraftSwitchModelAndParams(t *testing.T) {
 	})
 }
 
-func TestPlanDraftReferencesAndAdmission(t *testing.T) {
+func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 	t.Parallel()
 
 	t.Run("reorder_references", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
 		th, tm, tt := f.createNode(t, "text"), f.createNode(t, "text"), f.createNode(t, "text")
 		vs, as := f.createNode(t, "video"), f.createNode(t, "audio")
 		img := f.importImage(t, "reorder.png")
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		draft.InputMode = "omni-reference"
-		draft.References = []node.ReferenceSlot{
+		config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		config.InputMode = "omni-reference"
+		config.References = []node.ReferenceSlot{
 			refWire(th.ID, "reference"), refAsset(img.ID, "reference"), refWire(vs.ID, "reference"),
 			refWire(tm.ID, "reference"), refAsset(img.ID, "reference"), refWire(as.ID, "reference"), refWire(tt.ID, "reference"),
 		}
-		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+		saved, _ := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 		roles := []string{"text_head", "image_first", "video_reference", "text_middle", "image_second", "audio_reference", "text_tail"}
-		buildReq := func() node.PlanNodeDraftEditRequest {
+		buildReq := func() node.PlanNodeConfigEditRequest {
 			rd := saved
 			rd.References = append([]node.ReferenceSlot(nil), saved.References...)
 			for i, r := range roles {
 				rd.References[i].Role = r
 			}
-			return node.PlanNodeDraftEditRequest{Operation: node.DraftEditReorderReferences, Draft: rd, FromSlotIndex: intPointer(1), ToSlotIndex: intPointer(5)}
+			return node.PlanNodeConfigEditRequest{Operation: node.ConfigEditReorderReferences, Config: rd, FromSlotIndex: intPointer(1), ToSlotIndex: intPointer(5)}
 		}
-		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeDraft) {
+		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeConfig) {
 			assertPlannedRoles(t, p.References, []string{"text_head", "video_reference", "image_second", "text_middle", "audio_reference", "image_first", "text_tail"})
 			assertPlannedIdentities(t, p.References, []string{th.ID, vs.ID, img.ID, tm.ID, as.ID, img.ID, tt.ID})
-		}, func(p node.NodeDraft) { p.References[0].Role = "rewritten"; p.References[1].Media = nil })
+		}, func(p node.NodeConfig) { p.References[0].Role = "rewritten"; p.References[1].Media = nil })
 
 		img1, img2 := f.importImage(t, "o1.png"), f.importImage(t, "o2.png")
-		flDraft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		flDraft.InputMode = "first-last-frame"
-		flDraft.References = []node.ReferenceSlot{
+		flConfig, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		flConfig.InputMode = "first-last-frame"
+		flConfig.References = []node.ReferenceSlot{
 			refAsset(img1.ID, "first_frame"), refWire(vs.ID, "reference"), refAsset(img2.ID, "last_frame"), refWire(th.ID, "reference"),
 		}
-		flSaved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, flDraft)
-		flPlan := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditReorderReferences, Draft: flSaved, FromSlotIndex: intPointer(0), ToSlotIndex: intPointer(1),
+		flSaved, _ := f.nodes.SaveNodeConfig(f.ctx, target.ID, flConfig)
+		flPlan := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditReorderReferences, Config: flSaved, FromSlotIndex: intPointer(0), ToSlotIndex: intPointer(1),
 		})
 		if !strings.Contains(strings.Join(flPlan.Errors, "\n"), "参考素材 1（视频）不能用作参考") {
 			t.Fatalf("fl reorder = %#v", flPlan.Errors)
@@ -511,8 +511,8 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			{"from_text", intPointer(3), intPointer(0), "参考槽位 3 是文本引用"},
 			{"to_text", intPointer(0), intPointer(3), "参考槽位 3 是文本引用"},
 		} {
-			if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, target.ID, node.PlanNodeDraftEditRequest{
-				Operation: node.DraftEditReorderReferences, Draft: flSaved, FromSlotIndex: tc.from, ToSlotIndex: tc.to,
+			if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
+				Operation: node.ConfigEditReorderReferences, Config: flSaved, FromSlotIndex: tc.from, ToSlotIndex: tc.to,
 			}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("%s err = %v, want %q", tc.name, err, tc.want)
 			}
@@ -521,18 +521,18 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 
 	t.Run("set_and_remove_role", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target, txtSrc, vidSrc := f.createNode(t, "video"), f.createNode(t, "text"), f.createNode(t, "video")
 		img1, img2 := f.importImage(t, "sr1.png"), f.importImage(t, "sr2.png")
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		base.InputMode = "first-last-frame"
 		base.References = []node.ReferenceSlot{
 			refAsset(img1.ID, "first_frame"), refAsset(img1.ID, "last_frame"), refWire(txtSrc.ID, "reference"), refAsset(img2.ID, "reference"),
 		}
-		saved, _ := f.nodes.SaveNodeDraft(f.ctx, target.ID, base)
+		saved, _ := f.nodes.SaveNodeConfig(f.ctx, target.ID, base)
 
-		removed := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditRemoveReference, Draft: saved, SlotIndex: intPointer(0),
+		removed := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditRemoveReference, Config: saved, SlotIndex: intPointer(0),
 		})
 		if !removed.OrderedImageMode {
 			t.Fatalf("remove = %#v", removed)
@@ -543,13 +543,13 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 		omni := saved
 		omni.InputMode = "omni-reference"
 		omni.References = []node.ReferenceSlot{refAsset(img1.ID, "last_frame", "image/png"), refWire(vidSrc.ID, "reference", "video/mp4")}
-		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditSetReferenceRole, Draft: omni, SlotIndex: intPointer(0), Role: "reference",
+		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditSetReferenceRole, Config: omni, SlotIndex: intPointer(0), Role: "reference",
 		}); len(p.Errors) != 0 || p.References[0].Role != "reference" {
 			t.Fatalf("set role ok = %#v", p)
 		}
-		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditSetReferenceRole, Draft: omni, SlotIndex: intPointer(1), Role: "first_frame",
+		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditSetReferenceRole, Config: omni, SlotIndex: intPointer(1), Role: "first_frame",
 		}); !strings.Contains(strings.Join(p.Errors, "\n"), "参考素材 2 不支持用作首帧") {
 			t.Fatalf("set incompatible role = %#v", p.Errors)
 		}
@@ -558,23 +558,23 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			op, role, want string
 			idx            *int
 		}{
-			{node.DraftEditSetReferenceRole, "reference", "缺少参考槽位序号", nil},
-			{node.DraftEditSetReferenceRole, "reference", "参考槽位超出范围", intPointer(2)},
-			{node.DraftEditSetReferenceRole, "  ", "参考用途不能为空", intPointer(0)},
-			{node.DraftEditRemoveReference, "", "缺少参考槽位序号", nil},
-			{node.DraftEditRemoveReference, "", "参考槽位超出范围", intPointer(-1)},
+			{node.ConfigEditSetReferenceRole, "reference", "缺少参考槽位序号", nil},
+			{node.ConfigEditSetReferenceRole, "reference", "参考槽位超出范围", intPointer(2)},
+			{node.ConfigEditSetReferenceRole, "  ", "参考用途不能为空", intPointer(0)},
+			{node.ConfigEditRemoveReference, "", "缺少参考槽位序号", nil},
+			{node.ConfigEditRemoveReference, "", "参考槽位超出范围", intPointer(-1)},
 		} {
-			if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, target.ID, node.PlanNodeDraftEditRequest{
-				Operation: tc.op, Draft: omni, SlotIndex: tc.idx, Role: tc.role,
+			if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
+				Operation: tc.op, Config: omni, SlotIndex: tc.idx, Role: tc.role,
 			}); err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("%s err = %v, want %q", tc.op, err, tc.want)
 			}
 		}
 
 		_ = f.catalog.DeleteProvider(f.ctx, saved.ProviderID)
-		for _, op := range []string{node.DraftEditSetReferenceRole, node.DraftEditRemoveReference} {
-			p := mustPlanEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-				Operation: op, Draft: saved, SlotIndex: intPointer(0), Role: "reference",
+		for _, op := range []string{node.ConfigEditSetReferenceRole, node.ConfigEditRemoveReference} {
+			p := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+				Operation: op, Config: saved, SlotIndex: intPointer(0), Role: "reference",
 			})
 			if p.ProviderAvailable || !strings.Contains(strings.Join(p.Errors, "\n"), "原服务商已被删除或不可用") {
 				t.Fatalf("%s deleted provider = %#v", op, p)
@@ -584,14 +584,14 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 
 	t.Run("refresh_view_and_admission_isolation", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target, txtSrc := f.createNode(t, "video"), f.createNode(t, "text")
 		img1, img2 := f.importImage(t, "rf1.png"), f.importImage(t, "rf2.png")
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		model, _ := f.catalog.ResolveProviderModel(f.ctx, base.ProviderID, base.ModelID, generation.NodeKindVideo)
 
-		buildReq := func() node.PlanNodeDraftEditRequest {
-			d := newDirtyDraft(base, "未保存的提示词", "first-last-frame",
+		buildReq := func() node.PlanNodeConfigEditRequest {
+			d := newDirtyConfig(base, "未保存的提示词", "first-last-frame",
 				map[string]map[string]string{node.ParamStashKey(base.ProviderID, "stale"): {"duration": "8"}},
 				[]node.ReferenceSlot{
 					refAsset(img1.ID, "last_frame", "image/png"),
@@ -600,27 +600,27 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 				})
 			d.Params = generation.DefaultParams(model, d.InputMode)
 			d.ProviderAvailable, d.ProviderName, d.ModelAvailable, d.OrderedImageMode = false, "old", false, false
-			return node.PlanNodeDraftEditRequest{Operation: node.DraftEditRefreshView, Draft: d, SourceTypes: map[string]string{txtSrc.ID: "text"}}
+			return node.PlanNodeConfigEditRequest{Operation: node.ConfigEditRefreshView, Config: d, SourceTypes: map[string]string{txtSrc.ID: "text"}}
 		}
-		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeDraft) {
+		assertPlanReadOnly(t, f, target.ID, buildReq, func(p node.NodeConfig) {
 			if !p.ProviderAvailable || !p.ModelAvailable || !p.OrderedImageMode || len(p.Errors) != 0 ||
 				p.ReferenceAdmission == nil || p.ReferenceAdmission.Kinds["image"].Used != 2 || p.ReferenceAdmission.Kinds["image"].RoleAvailable {
 				t.Fatalf("refresh = %#v", p)
 			}
-		}, func(p node.NodeDraft) {
+		}, func(p node.NodeConfig) {
 			p.References[0].Role, p.Params["duration"] = "changed", "99"
 			p.ReferenceAdmission.Ready = false
-			p.ReferenceAdmission.Kinds["image"] = node.DraftReferenceKindAdmission{}
+			p.ReferenceAdmission.Kinds["image"] = node.ConfigReferenceKindAdmission{}
 		})
 		if replanned := mustPlanEdit(t, f, target.ID, buildReq()); !replanned.ReferenceAdmission.Ready || replanned.ReferenceAdmission.Kinds["image"].Used != 2 {
 			t.Fatalf("replanned = %#v", replanned)
 		}
 
-		noCat := newDraftPlanFixtureWithCatalog(t, nil)
+		noCat := newConfigPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
-		if p := mustPlanEdit(t, noCat, ncTarget.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditRefreshView,
-			Draft: node.NodeDraft{
+		if p := mustPlanEdit(t, noCat, ncTarget.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditRefreshView,
+			Config: node.NodeConfig{
 				Revision: 4, ExpectedRevision: 4, ProviderID: "removed", ProviderAvailable: true,
 				ModelID: "removed", ModelAvailable: true, OrderedImageMode: true, InputMode: "first-last-frame",
 				Params: map[string]string{}, ParamStash: map[string]map[string]string{},
@@ -634,59 +634,59 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 
 	t.Run("assess_admission_and_add_independent_asset", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-		draft.InputMode = "first-last-frame"
-		draft, _ = f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		config.InputMode = "first-last-frame"
+		config, _ = f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 		img1, img2 := f.importImage(t, "a1.png"), f.importImage(t, "a2.png")
 		txtAsset, _ := f.assets.CreateText(f.ctx, "project", "占位")
 
-		oneImg := withDraft(draft, func(d *node.NodeDraft) {
+		oneImg := withConfig(config, func(d *node.NodeConfig) {
 			d.References = []node.ReferenceSlot{refAsset(img1.ID, "first_frame", "image/png")}
 		})
-		occupied := withDraft(draft, func(d *node.NodeDraft) {
+		occupied := withConfig(config, func(d *node.NodeConfig) {
 			d.References = []node.ReferenceSlot{refAsset(txtAsset.ID, "first_frame"), refAsset(txtAsset.ID, "last_frame")}
 		})
 		for _, tc := range []struct {
 			name, kind, wantRole, wantReason string
-			d                                node.NodeDraft
+			d                                node.NodeConfig
 			reserved                         map[string]int
 			wantAllowed                      bool
 		}{
-			{"empty", "image", "first_frame", "", draft, nil, true},
+			{"empty", "image", "first_frame", "", config, nil, true},
 			{"reserved_full", "image", "", "该输入模式最多支持 2 个图片参考", oneImg, map[string]int{"image": 1}, false},
 			{"neg_reserved", "image", "last_frame", "", oneImg, map[string]int{"image": -4}, true},
-			{"audio_reject", "audio", "", "当前输入模式不接受该媒体类型", draft, nil, false},
+			{"audio_reject", "audio", "", "当前输入模式不接受该媒体类型", config, nil, false},
 			{"occupied_roles", "image", "", "没有可用的参考角色", occupied, nil, false},
-			{"empty_provider", "image", "", "节点配置尚未加载", node.NodeDraft{InputMode: "first-last-frame"}, nil, false},
-			{"missing_provider", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ProviderID = "missing-provider" }), nil, false},
-			{"missing_model", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "missing-model" }), nil, false},
-			{"kind_mismatch", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.ModelID = "image-01" }), nil, false},
-			{"unsupported_mode", "image", "", "节点配置尚未加载", withDraft(draft, func(d *node.NodeDraft) { d.InputMode = "missing-mode" }), nil, false},
+			{"empty_provider", "image", "", "节点配置尚未加载", node.NodeConfig{InputMode: "first-last-frame"}, nil, false},
+			{"missing_provider", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ProviderID = "missing-provider" }), nil, false},
+			{"missing_model", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "missing-model" }), nil, false},
+			{"kind_mismatch", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "image-01" }), nil, false},
+			{"unsupported_mode", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.InputMode = "missing-mode" }), nil, false},
 		} {
-			r, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, target.ID, node.AssessDraftReferenceAdmissionRequest{
-				Draft: tc.d, Kind: tc.kind, ReservedPendingKinds: tc.reserved,
+			r, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, target.ID, node.AssessConfigReferenceAdmissionRequest{
+				Config: tc.d, Kind: tc.kind, ReservedPendingKinds: tc.reserved,
 			})
 			if err != nil || r.Allowed != tc.wantAllowed || r.Role != tc.wantRole || r.Reason != tc.wantReason {
 				t.Fatalf("assess %s = %#v, %v", tc.name, r, err)
 			}
 		}
-		if _, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, "missing", node.AssessDraftReferenceAdmissionRequest{Draft: draft, Kind: "image"}); err == nil {
+		if _, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, "missing", node.AssessConfigReferenceAdmissionRequest{Config: config, Kind: "image"}); err == nil {
 			t.Fatal("missing node assess succeeded")
 		}
-		noCat := newDraftPlanFixtureWithCatalog(t, nil)
+		noCat := newConfigPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
-		if r, err := noCat.nodes.AssessDraftReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessDraftReferenceAdmissionRequest{Draft: draft, Kind: "image"}); err != nil || r.Allowed || r.Reason != "节点配置尚未加载" {
+		if r, err := noCat.nodes.AssessConfigReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessConfigReferenceAdmissionRequest{Config: config, Kind: "image"}); err != nil || r.Allowed || r.Reason != "节点配置尚未加载" {
 			t.Fatalf("catalogless assess = %#v, %v", r, err)
 		}
 
-		planAdd := func(d node.NodeDraft, assetID string, reserved map[string]int) (node.NodeDraft, error) {
-			return f.nodes.PlanNodeDraftEdit(f.ctx, target.ID, node.PlanNodeDraftEditRequest{
-				Operation: node.DraftEditAddIndependentAsset, Draft: d, AssetID: assetID, Kind: "image", ReservedPendingKinds: reserved,
+		planAdd := func(d node.NodeConfig, assetID string, reserved map[string]int) (node.NodeConfig, error) {
+			return f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
+				Operation: node.ConfigEditAddIndependentAsset, Config: d, AssetID: assetID, Kind: "image", ReservedPendingKinds: reserved,
 			})
 		}
-		if dup1, err := planAdd(draft, img1.ID, nil); err != nil {
+		if dup1, err := planAdd(config, img1.ID, nil); err != nil {
 			t.Fatal(err)
 		} else {
 			dup2, err := planAdd(dup1, img1.ID, nil)
@@ -696,28 +696,28 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			assertPlannedIdentities(t, dup2.References, []string{img1.ID, img1.ID})
 			assertPlannedRoles(t, dup2.References, []string{"first_frame", "last_frame"})
 		}
-		legacy := draft
+		legacy := config
 		legacy.References = []node.ReferenceSlot{refAsset(img1.ID, "reference", "image/png")}
 		renorm, err := planAdd(legacy, img2.ID, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
 		assertPlannedRoles(t, renorm.References, []string{"first_frame", "last_frame"})
-		buildAddReq := func() node.PlanNodeDraftEditRequest {
-			return node.PlanNodeDraftEditRequest{Operation: node.DraftEditAddIndependentAsset, Draft: oneImg, AssetID: img2.ID, Kind: "image"}
+		buildAddReq := func() node.PlanNodeConfigEditRequest {
+			return node.PlanNodeConfigEditRequest{Operation: node.ConfigEditAddIndependentAsset, Config: oneImg, AssetID: img2.ID, Kind: "image"}
 		}
 		added := assertPlanReadOnly(t, f, target.ID, buildAddReq, nil, nil)
 		assertPlannedIdentities(t, added.References, []string{img1.ID, img2.ID})
 		assertPlannedRoles(t, added.References, []string{"first_frame", "last_frame"})
 
 		otherAsset := importTestImage(t, f.assets, "other-project", "other.png", 3, 3)
-		textMode := draft
+		textMode := config
 		textMode.InputMode = "text-to-video"
-		unloaded := draft
+		unloaded := config
 		unloaded.ProviderID, unloaded.ModelID = "", ""
 		for _, tc := range []struct {
 			name    string
-			d       node.NodeDraft
+			d       node.NodeConfig
 			aid     string
 			res     map[string]int
 			wantSub string
@@ -725,22 +725,22 @@ func TestPlanDraftReferencesAndAdmission(t *testing.T) {
 			{"reserved_limit", oneImg, img2.ID, map[string]int{"image": 1}, "该输入模式最多支持 2 个图片参考"},
 			{"occupied_roles", occupied, img1.ID, nil, "没有可用的参考角色"},
 			{"text_mode", textMode, img1.ID, nil, "当前输入模式不接受该媒体类型"},
-			{"empty_asset", draft, "", nil, "缺少参考素材"},
-			{"missing_asset", draft, "missing-asset", nil, "not found"},
-			{"other_project", draft, otherAsset.ID, nil, "请选择本项目媒体素材"},
-			{"text_asset", draft, txtAsset.ID, nil, "请选择本项目媒体素材"},
+			{"empty_asset", config, "", nil, "缺少参考素材"},
+			{"missing_asset", config, "missing-asset", nil, "not found"},
+			{"other_project", config, otherAsset.ID, nil, "请选择本项目媒体素材"},
+			{"text_asset", config, txtAsset.ID, nil, "请选择本项目媒体素材"},
 			{"unloaded", unloaded, img1.ID, nil, "节点配置尚未加载"},
 		} {
 			if _, err := planAdd(tc.d, tc.aid, tc.res); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
 				t.Fatalf("add %s err = %v, want %q", tc.name, err, tc.wantSub)
 			}
 		}
-		if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, "missing", buildAddReq()); err == nil {
+		if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, "missing", buildAddReq()); err == nil {
 			t.Fatal("missing node add succeeded")
 		}
 		ncAsset := noCat.importImage(t, "nc-add.png")
-		if _, err := noCat.nodes.PlanNodeDraftEdit(noCat.ctx, ncTarget.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditAddIndependentAsset, Draft: node.NodeDraft{InputMode: "first-last-frame"}, AssetID: ncAsset.ID, Kind: "image",
+		if _, err := noCat.nodes.PlanNodeConfigEdit(noCat.ctx, ncTarget.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditAddIndependentAsset, Config: node.NodeConfig{InputMode: "first-last-frame"}, AssetID: ncAsset.ID, Kind: "image",
 		}); err == nil || err.Error() != "node: 节点配置尚未加载" {
 			t.Fatalf("catalogless add err = %v", err)
 		}

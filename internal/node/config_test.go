@@ -15,21 +15,21 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
+func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 	t.Parallel()
 	t.Run("ordered_image_mode", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		ctx := f.ctx
 		target := f.createNode(t, "video")
 		img := f.importImage(t, "ordered-read-view.png")
-		draft, _ := f.nodes.GetNodeDraft(ctx, target.ID)
-		if draft.OrderedImageMode {
+		config, _ := f.nodes.GetNodeConfig(ctx, target.ID)
+		if config.OrderedImageMode {
 			t.Fatalf("default ordered_image_mode = true")
 		}
-		draft.InputMode = "first-last-frame"
-		draft.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: img.ID, Role: "reference"}}
-		saved, err := f.nodes.SaveNodeDraft(ctx, target.ID, draft)
+		config.InputMode = "first-last-frame"
+		config.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: img.ID, Role: "reference"}}
+		saved, err := f.nodes.SaveNodeConfig(ctx, target.ID, config)
 		if err != nil || !saved.OrderedImageMode {
 			t.Fatalf("saved ordered = %#v, err=%v", saved, err)
 		}
@@ -37,16 +37,16 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		if raw := rows.Values[0][0].(string); strings.Contains(raw, "ordered_image_mode") {
 			t.Fatalf("persisted config contains ordered_image_mode: %s", raw)
 		}
-		reloaded, _ := f.nodes.GetNodeDraft(ctx, target.ID)
+		reloaded, _ := f.nodes.GetNodeConfig(ctx, target.ID)
 		if !reloaded.OrderedImageMode {
 			t.Fatalf("reloaded ordered = %#v", reloaded)
 		}
 		reloaded.InputMode = "omni-reference"
-		notOrdered, err := f.nodes.SaveNodeDraft(ctx, target.ID, reloaded)
+		notOrdered, err := f.nodes.SaveNodeConfig(ctx, target.ID, reloaded)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if rel2, err := f.nodes.GetNodeDraft(ctx, target.ID); err != nil || notOrdered.OrderedImageMode || rel2.OrderedImageMode {
+		if rel2, err := f.nodes.GetNodeConfig(ctx, target.ID); err != nil || notOrdered.OrderedImageMode || rel2.OrderedImageMode {
 			t.Fatalf("omni-reference ordered = %#v / %#v, err=%v", notOrdered, rel2, err)
 		}
 
@@ -74,16 +74,16 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, verTarget.ID, "version-1", 1, outID, 100)
-		if av, err := f.nodes.ApplyVersionConfigToDraft(ctx, verTarget.ID, "version-1", 0, ""); err != nil || !av.Draft.OrderedImageMode {
+		if av, err := f.nodes.ApplyVersionConfig(ctx, verTarget.ID, "version-1", 0, ""); err != nil || !av.Config.OrderedImageMode {
 			t.Fatalf("version ordered = %#v, err=%v", av, err)
 		}
 	})
 
 	t.Run("reference_admission", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		ctx := f.ctx
-		assertAdm := func(label string, adm *node.DraftReferenceAdmission, used, limit int, role string) {
+		assertAdm := func(label string, adm *node.ConfigReferenceAdmission, used, limit int, role string) {
 			t.Helper()
 			if adm == nil || !adm.Ready {
 				t.Fatalf("%s admission = %#v", label, adm)
@@ -95,7 +95,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			}
 		}
 		target := f.createNode(t, "video")
-		initial, _ := f.nodes.GetNodeDraft(ctx, target.ID)
+		initial, _ := f.nodes.GetNodeConfig(ctx, target.ID)
 		assertAdm("initial", initial.ReferenceAdmission, 0, 9, "reference")
 		if !initial.ReferenceAdmission.HasMediaLimit || initial.ReferenceAdmission.MediaLimit != 12 || initial.ReferenceAdmission.MediaUsed != 0 {
 			t.Fatalf("initial media admission = %#v", initial.ReferenceAdmission)
@@ -107,7 +107,7 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		img := f.importImage(t, "admission-read-view.png")
 		initial.InputMode, initial.Prompt = "first-last-frame", promptTokens("准入只读视图")
 		initial.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: img.ID, Role: "reference"}}
-		saved, err := f.nodes.SaveNodeDraft(ctx, target.ID, initial)
+		saved, err := f.nodes.SaveNodeConfig(ctx, target.ID, initial)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -119,17 +119,17 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 		if raw := rows.Values[0][0].(string); strings.Contains(raw, "reference_admission") {
 			t.Fatalf("persisted config contains reference_admission: %s", raw)
 		}
-		reloaded, _ := f.nodes.GetNodeDraft(ctx, target.ID)
+		reloaded, _ := f.nodes.GetNodeConfig(ctx, target.ID)
 		assertAdm("reloaded", reloaded.ReferenceAdmission, 1, 2, "last_frame")
 
 		staleTarget := f.createNode(t, "video")
-		sd, _ := f.nodes.GetNodeDraft(ctx, staleTarget.ID)
+		sd, _ := f.nodes.GetNodeConfig(ctx, staleTarget.ID)
 		sd.ProviderID, sd.ProviderName, sd.ModelID = "missing-provider", "", "MiniMax-H3"
-		staleSaved, err := f.nodes.SaveNodeDraft(ctx, staleTarget.ID, sd)
+		staleSaved, err := f.nodes.SaveNodeConfig(ctx, staleTarget.ID, sd)
 		if err != nil {
 			t.Fatal(err)
 		}
-		staleReloaded, _ := f.nodes.GetNodeDraft(ctx, staleTarget.ID)
+		staleReloaded, _ := f.nodes.GetNodeConfig(ctx, staleTarget.ID)
 		if staleSaved.ReferenceAdmission.Ready || len(staleSaved.ReferenceAdmission.Kinds) != 0 ||
 			staleReloaded.ReferenceAdmission.Ready || len(staleReloaded.ReferenceAdmission.Kinds) != 0 {
 			t.Fatalf("stale admission = %#v / %#v", staleSaved.ReferenceAdmission, staleReloaded.ReferenceAdmission)
@@ -160,15 +160,15 @@ func TestNodeDraftReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, vt.ID, "version-admission", 1, outID, 100)
-		av, err := f.nodes.ApplyVersionConfigToDraft(ctx, vt.ID, "version-admission", 0, "")
+		av, err := f.nodes.ApplyVersionConfig(ctx, vt.ID, "version-admission", 0, "")
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertAdm("version", av.Draft.ReferenceAdmission, 0, 2, "first_frame")
+		assertAdm("version", av.Config.ReferenceAdmission, 0, 2, "first_frame")
 	})
 }
 
-func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
+func TestGetNodeConfigConcurrencyAndViewFailure(t *testing.T) {
 	t.Parallel()
 	t.Run("reads_concurrently_during_write_scope", func(t *testing.T) {
 		t.Parallel()
@@ -188,7 +188,7 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 		<-entered
 		res := make(chan error, 1)
 		go func() {
-			_, err := nodes.GetNodeDraft(ctx, video.ID)
+			_, err := nodes.GetNodeConfig(ctx, video.ID)
 			res <- err
 		}()
 		select {
@@ -207,7 +207,7 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 			if writeErr != nil {
 				t.Fatal(writeErr)
 			}
-			t.Fatal("GetNodeDraft blocked while write scope was active")
+			t.Fatal("GetNodeConfig blocked while write scope was active")
 		}
 	})
 
@@ -242,7 +242,7 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 					return
 				}
 			default:
-				d, err := nodes.GetNodeDraft(ctx, dst.ID)
+				d, err := nodes.GetNodeConfig(ctx, dst.ID)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -278,7 +278,7 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SaveNodeDraft(ctx, video.ID, node.NodeDraft{
+		if _, err := nodes.SaveNodeConfig(ctx, video.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video",
 			Prompt: promptTokens("不得落盘"), Params: map[string]string{"duration": "5", "resolution": "768P"},
 		}); err == nil {
@@ -290,12 +290,12 @@ func TestGetNodeDraftConcurrencyAndViewFailure(t *testing.T) {
 	})
 }
 
-func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
+func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 	t.Parallel()
 	t.Run("empty_reference_and_reopen_persistence", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
-		dbPath := filepath.Join(t.TempDir(), "draft.db")
+		dbPath := filepath.Join(t.TempDir(), "config.db")
 		store := testkit.OpenStoreAt(t, dbPath, allNodeMigrations()...)
 		changes := testkit.NewChanges(t)
 		catalog := newTestGeneration(t)
@@ -313,19 +313,19 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		if err := nodes.AddNodeReference(ctx, src.ID, target.ID); err != nil {
 			t.Fatal(err)
 		}
-		d, err := nodes.GetNodeDraft(ctx, target.ID)
+		d, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		d.InputMode, d.References[0].Role = "first-frame", "first_frame"
-		saved, err := nodes.SaveNodeDraft(ctx, target.ID, d)
+		saved, err := nodes.SaveNodeConfig(ctx, target.ID, d)
 		if err != nil || saved.Revision != d.Revision+1 || len(saved.Errors) != 0 ||
 			len(saved.Warnings) != 0 || saved.References[0].Role != "first_frame" {
 			t.Fatalf("empty reference saved = %#v, err=%v", saved, err)
 		}
 		saved.ModelID, saved.InputMode = "MiniMax-Hailuo-02", "text-to-video"
 		saved.Prompt = promptTokens("镜头缓慢推进")
-		if _, err := nodes.SaveNodeDraft(ctx, target.ID, saved); err != nil {
+		if _, err := nodes.SaveNodeConfig(ctx, target.ID, saved); err != nil {
 			t.Fatal(err)
 		}
 		if err := store.Close(); err != nil {
@@ -335,18 +335,18 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		reopened := testkit.OpenStoreAt(t, dbPath)
 		assets = asset.New(reopened, changes, testkit.NewMediaServer(t))
 		nodes = node.New(reopened, assets, changes, catalog)
-		d, err = nodes.GetNodeDraft(ctx, target.ID)
+		d, err = nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil || d.InputMode != "text-to-video" || promptText(d.Prompt) != "镜头缓慢推进" || len(d.References) != 1 {
-			t.Fatalf("reopened draft = %#v, err=%v", d, err)
+			t.Fatalf("reopened config = %#v, err=%v", d, err)
 		}
 		txt, _ := assets.CreateText(ctx, "project", "正文")
 		d.References = append(d.References, node.ReferenceSlot{Kind: "independent_asset", AssetID: txt.ID, Role: "reference"})
-		if _, err := nodes.SaveNodeDraft(ctx, target.ID, d); err == nil {
+		if _, err := nodes.SaveNodeConfig(ctx, target.ID, d); err == nil {
 			t.Fatal("text accepted in text-to-video")
 		}
 	})
 
-	t.Run("independent_media_survives_source_changes_and_text_draft", func(t *testing.T) {
+	t.Run("independent_media_survives_source_changes_and_text_config", func(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		_, assets, _, nodes, _ := newTestNodeStore(t)
@@ -365,13 +365,13 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		if _, err := nodes.SetNodeContent(ctx, src.ID, original.ID); err != nil {
 			t.Fatal(err)
 		}
-		d, err := nodes.GetNodeDraft(ctx, target.ID)
+		d, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		d.InputMode = "first-frame"
 		d.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: original.ID, Role: "first_frame"}}
-		if _, err := nodes.SaveNodeDraft(ctx, target.ID, d); err != nil {
+		if _, err := nodes.SaveNodeConfig(ctx, target.ID, d); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := nodes.SetNodeContent(ctx, src.ID, replacement.ID); err != nil {
@@ -381,12 +381,12 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		d, err = nodes.GetNodeDraft(ctx, target.ID)
+		d, err = nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if d.References[0].AssetID != original.ID || d.References[0].Media == nil {
-			t.Fatalf("independent draft = %#v", d)
+			t.Fatalf("independent config = %#v", d)
 		}
 		if detail, _ := nodes.GetNode(ctx, target.ID); len(detail.NodeReferences) != 0 {
 			t.Fatalf("unexpected wire = %#v", detail.NodeReferences)
@@ -395,7 +395,7 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 			t.Fatalf("expected asset protection error, got %v", err)
 		}
 		d.References = []node.ReferenceSlot{}
-		if _, err := nodes.SaveNodeDraft(ctx, target.ID, d); err != nil {
+		if _, err := nodes.SaveNodeConfig(ctx, target.ID, d); err != nil {
 			t.Fatal(err)
 		}
 		if err := assets.DeleteAsset(ctx, original.ID); err != nil {
@@ -403,15 +403,15 @@ func TestDraftPersistenceIndependentMediaAndText(t *testing.T) {
 		}
 
 		txtNode, _ := nodes.CreateNode(ctx, "project", "text")
-		td, _ := nodes.GetNodeDraft(ctx, txtNode.ID)
+		td, _ := nodes.GetNodeConfig(ctx, txtNode.ID)
 		if td.ModelID != "MiniMax-M3.1-Flash" || td.InputMode != "script" {
-			t.Fatalf("default text draft = %#v", td)
+			t.Fatalf("default text config = %#v", td)
 		}
 		td.Prompt = promptTokens("扩写第三镜")
 		td.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: replacement.ID, Role: "reference"}}
-		ts, err := nodes.SaveNodeDraft(ctx, txtNode.ID, td)
+		ts, err := nodes.SaveNodeConfig(ctx, txtNode.ID, td)
 		if err != nil || !generation.PromptTokensEqual(ts.Prompt, td.Prompt) || len(ts.References) != 1 || len(ts.Warnings) != 0 {
-			t.Fatalf("saved text draft = %#v, err=%v", ts, err)
+			t.Fatalf("saved text config = %#v, err=%v", ts, err)
 		}
 	})
 }
@@ -425,25 +425,25 @@ func hasSubmitErrorCode(issues []generation.ValidationIssue, code string) bool {
 	return false
 }
 
-func TestDraftViewSubmitErrors(t *testing.T) {
+func TestConfigViewSubmitErrors(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "提交诊断账号")
 	model, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	if err != nil {
 		t.Fatal(err)
 	}
 	target := f.createNode(t, "video")
-	draft, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
-	draft.ProviderID, draft.ModelID, draft.InputMode = provider.ID, "MiniMax-H3", "text-to-video"
-	draft.Prompt = promptTokens("")
-	draft.Params = generation.DefaultParams(model, "text-to-video")
-	saved, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "MiniMax-H3", "text-to-video"
+	config.Prompt = promptTokens("")
+	config.Params = generation.DefaultParams(model, "text-to-video")
+	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(saved.Errors) != 0 || !hasSubmitErrorCode(saved.SubmitErrors, "prompt_required") {
-		t.Fatalf("empty prompt draft = %#v", saved)
+		t.Fatalf("empty prompt config = %#v", saved)
 	}
 
 	source := f.createNode(t, "text")
@@ -453,12 +453,12 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	blank, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	blank, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(blank.Errors) != 0 || !hasSubmitErrorCode(blank.SubmitErrors, "prompt_required") {
-		t.Fatalf("blank text draft = %#v", blank)
+		t.Fatalf("blank text config = %#v", blank)
 	}
 	if len(blank.References) != 1 || blank.PromptSlotIssues[blank.References[0].ID] == "" {
 		t.Fatalf("expected PromptSlotIssues for blank text slot, got %#v", blank.PromptSlotIssues)
@@ -467,12 +467,12 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, source.ID, "有效台词"); err != nil {
 		t.Fatal(err)
 	}
-	filled, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	filled, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(filled.Errors) != 0 || len(filled.SubmitErrors) != 0 || len(filled.PromptSlotIssues) != 0 {
-		t.Fatalf("filled text draft = %#v", filled)
+		t.Fatalf("filled text config = %#v", filled)
 	}
 
 	rows, err := f.store.Query(f.ctx, "SELECT config FROM node_config WHERE node_id=?", target.ID)
@@ -484,13 +484,13 @@ func TestDraftViewSubmitErrors(t *testing.T) {
 	}
 }
 
-func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndDraft(t *testing.T) {
+func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndConfig(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "空连线配额账号")
 
 	// 按 internal/node/README.md 契约，空源节点连线在草稿期保留槽位、参考准入占位与角色：
-	// 首尾帧模式下 2 条空图片连线已占满 2/2，视图配额、AssessDraftReferenceAdmission 与 PlanNodeDraftEdit 保持同一口径拒绝新增图片
+	// 首尾帧模式下 2 条空图片连线已占满 2/2，视图配额、AssessConfigReferenceAdmission 与 PlanNodeConfigEdit 保持同一口径拒绝新增图片
 	videoModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	if err != nil {
 		t.Fatal(err)
@@ -504,7 +504,7 @@ func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndDraft(t *testing
 	if err := f.nodes.AddNodeReference(f.ctx, emptyImg2.ID, videoTarget.ID); err != nil {
 		t.Fatal(err)
 	}
-	vd, err := f.nodes.GetNodeDraft(f.ctx, videoTarget.ID)
+	vd, err := f.nodes.GetNodeConfig(f.ctx, videoTarget.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,16 +512,16 @@ func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndDraft(t *testing
 	vd.Params = generation.DefaultParams(videoModel, "first-last-frame")
 	vd.References[0].Role = "first_frame"
 	vd.References[1].Role = "last_frame"
-	vd, err = f.nodes.SaveNodeDraft(f.ctx, videoTarget.ID, vd)
+	vd, err = f.nodes.SaveNodeConfig(f.ctx, videoTarget.ID, vd)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if vd.ReferenceAdmission == nil || vd.ReferenceAdmission.Kinds["image"].Used != 2 || vd.ReferenceAdmission.Kinds["image"].RoleAvailable {
-		t.Fatalf("draft admission image = %#v, want used=2 role_available=false", vd.ReferenceAdmission)
+		t.Fatalf("config admission image = %#v, want used=2 role_available=false", vd.ReferenceAdmission)
 	}
-	admit, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, videoTarget.ID, node.AssessDraftReferenceAdmissionRequest{
-		Draft: vd,
-		Kind:  "image",
+	admit, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, videoTarget.ID, node.AssessConfigReferenceAdmissionRequest{
+		Config: vd,
+		Kind:   "image",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -530,18 +530,18 @@ func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndDraft(t *testing
 		t.Fatalf("expected full empty first/last frame wires to block extra image admission, got %#v", admit)
 	}
 	realImg := f.importImage(t, "blocked-third.png")
-	if _, err := f.nodes.PlanNodeDraftEdit(f.ctx, videoTarget.ID, node.PlanNodeDraftEditRequest{
-		Operation: node.DraftEditAddIndependentAsset,
-		Draft:     vd,
+	if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, videoTarget.ID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditAddIndependentAsset,
+		Config:    vd,
 		AssetID:   realImg.ID,
 		Kind:      "image",
 	}); err == nil {
-		t.Fatalf("expected PlanNodeDraftEdit(add_independent_asset) to reject extra image when empty wires fill 2/2")
+		t.Fatalf("expected PlanNodeConfigEdit(add_independent_asset) to reject extra image when empty wires fill 2/2")
 	}
 	// 但非空文本引用仍被首尾帧模式准入放行，不与图片配额冲突
-	textAdmit, err := f.nodes.AssessDraftReferenceAdmission(f.ctx, videoTarget.ID, node.AssessDraftReferenceAdmissionRequest{
-		Draft: vd,
-		Kind:  "text",
+	textAdmit, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, videoTarget.ID, node.AssessConfigReferenceAdmissionRequest{
+		Config: vd,
+		Kind:   "text",
 	})
 	if err != nil || !textAdmit.Allowed {
 		t.Fatalf("expected text admission allowed alongside full image wires, got %#v, err=%v", textAdmit, err)

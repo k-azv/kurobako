@@ -20,25 +20,25 @@ func assetReady(record asset.Asset) bool {
 	return record.Status == "" || record.Status == asset.StatusReady
 }
 
-func configFromDraft(draft NodeDraft) nodeConfig {
-	references := make([]ReferenceSlot, 0, len(draft.References))
-	for _, slot := range draft.References {
+func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
+	references := make([]ReferenceSlot, 0, len(config.References))
+	for _, slot := range config.References {
 		slot.Media = nil
 		references = append(references, slot)
 	}
-	return nodeConfig{
-		ProviderID: draft.ProviderID,
-		ModelID:    draft.ModelID,
-		InputMode:  draft.InputMode,
-		Prompt:     generation.NormalizePromptTokens(draft.Prompt),
-		Params:     cloneStringMap(draft.Params),
-		ParamStash: cloneStash(draft.ParamStash),
+	return storedNodeConfig{
+		ProviderID: config.ProviderID,
+		ModelID:    config.ModelID,
+		InputMode:  config.InputMode,
+		Prompt:     generation.NormalizePromptTokens(config.Prompt),
+		Params:     cloneStringMap(config.Params),
+		ParamStash: cloneStash(config.ParamStash),
 		References: references,
 	}
 }
 
-func draftFromConfig(config nodeConfig) NodeDraft {
-	return NodeDraft{
+func nodeConfigFromStored(config storedNodeConfig) NodeConfig {
+	return NodeConfig{
 		ProviderID: config.ProviderID,
 		ModelID:    config.ModelID,
 		InputMode:  config.InputMode,
@@ -49,10 +49,10 @@ func draftFromConfig(config nodeConfig) NodeDraft {
 	}
 }
 
-func decodeNodeConfig(raw string) (nodeConfig, error) {
-	config := nodeConfig{}
+func decodeNodeConfig(raw string) (storedNodeConfig, error) {
+	config := storedNodeConfig{}
 	if err := json.Unmarshal([]byte(raw), &config); err != nil {
-		return nodeConfig{}, err
+		return storedNodeConfig{}, err
 	}
 	config.Prompt = generation.NormalizePromptTokens(config.Prompt)
 	config.Params = cloneStringMap(config.Params)
@@ -93,52 +93,52 @@ func cloneReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
 	return clone
 }
 
-func cloneNodeDraft(draft NodeDraft) NodeDraft {
-	clone := draft
-	if draft.ReferenceAdmission != nil {
-		admission := *draft.ReferenceAdmission
-		if draft.ReferenceAdmission.Kinds != nil {
-			admission.Kinds = make(map[string]DraftReferenceKindAdmission, len(draft.ReferenceAdmission.Kinds))
-			for kind, kindAdmission := range draft.ReferenceAdmission.Kinds {
+func cloneNodeConfig(config NodeConfig) NodeConfig {
+	clone := config
+	if config.ReferenceAdmission != nil {
+		admission := *config.ReferenceAdmission
+		if config.ReferenceAdmission.Kinds != nil {
+			admission.Kinds = make(map[string]ConfigReferenceKindAdmission, len(config.ReferenceAdmission.Kinds))
+			for kind, kindAdmission := range config.ReferenceAdmission.Kinds {
 				admission.Kinds[kind] = kindAdmission
 			}
 		}
 		clone.ReferenceAdmission = &admission
 	}
-	clone.Prompt = generation.ClonePromptTokens(draft.Prompt)
-	clone.Params = cloneStringMap(draft.Params)
-	clone.ParamStash = cloneStash(draft.ParamStash)
-	clone.References = cloneReferenceSlots(draft.References)
-	clone.Errors = append([]string(nil), draft.Errors...)
-	clone.Warnings = append([]string(nil), draft.Warnings...)
-	clone.SubmitErrors = append([]generation.ValidationIssue(nil), draft.SubmitErrors...)
-	if len(draft.PromptSlotIssues) > 0 {
-		clone.PromptSlotIssues = cloneStringMap(draft.PromptSlotIssues)
+	clone.Prompt = generation.ClonePromptTokens(config.Prompt)
+	clone.Params = cloneStringMap(config.Params)
+	clone.ParamStash = cloneStash(config.ParamStash)
+	clone.References = cloneReferenceSlots(config.References)
+	clone.Errors = append([]string(nil), config.Errors...)
+	clone.Warnings = append([]string(nil), config.Warnings...)
+	clone.SubmitErrors = append([]generation.ValidationIssue(nil), config.SubmitErrors...)
+	if len(config.PromptSlotIssues) > 0 {
+		clone.PromptSlotIssues = cloneStringMap(config.PromptSlotIssues)
 	} else {
 		clone.PromptSlotIssues = nil
 	}
-	normalizeDraft(&clone)
+	normalizeNodeConfig(&clone)
 	return clone
 }
 
-func normalizeDraft(draft *NodeDraft) {
-	if draft.Prompt == nil {
-		draft.Prompt = []generation.PromptToken{}
+func normalizeNodeConfig(config *NodeConfig) {
+	if config.Prompt == nil {
+		config.Prompt = []generation.PromptToken{}
 	}
-	if draft.Params == nil {
-		draft.Params = map[string]string{}
+	if config.Params == nil {
+		config.Params = map[string]string{}
 	}
-	if draft.ParamStash == nil {
-		draft.ParamStash = map[string]map[string]string{}
+	if config.ParamStash == nil {
+		config.ParamStash = map[string]map[string]string{}
 	}
-	if draft.References == nil {
-		draft.References = []ReferenceSlot{}
+	if config.References == nil {
+		config.References = []ReferenceSlot{}
 	}
-	if draft.Errors == nil {
-		draft.Errors = []string{}
+	if config.Errors == nil {
+		config.Errors = []string{}
 	}
-	if draft.Warnings == nil {
-		draft.Warnings = []string{}
+	if config.Warnings == nil {
+		config.Warnings = []string{}
 	}
 }
 
@@ -242,33 +242,33 @@ func mediaPreviewKind(media *asset.MediaPreview) string {
 	}
 }
 
-// preparePlannedDraft 克隆前端传入的未提交编辑态并清空派生诊断字段，准备重新规划
-func preparePlannedDraft(req PlanNodeDraftEditRequest) NodeDraft {
-	draft := cloneNodeDraft(req.Draft)
-	draft.ProviderAvailable = false
-	draft.ProviderName = ""
-	draft.ModelAvailable = false
-	draft.OrderedImageMode = false
-	draft.ReferenceAdmission = nil
-	draft.Errors = []string{}
-	draft.Warnings = []string{}
-	draft.SubmitErrors = nil
-	draft.PromptSlotIssues = nil
-	return draft
+// preparePlannedConfig 克隆前端传入的未提交编辑态并清空派生诊断字段，准备重新规划
+func preparePlannedConfig(req PlanNodeConfigEditRequest) NodeConfig {
+	config := cloneNodeConfig(req.Config)
+	config.ProviderAvailable = false
+	config.ProviderName = ""
+	config.ModelAvailable = false
+	config.OrderedImageMode = false
+	config.ReferenceAdmission = nil
+	config.Errors = []string{}
+	config.Warnings = []string{}
+	config.SubmitErrors = nil
+	config.PromptSlotIssues = nil
+	return config
 }
 
-func validateDraftSlotIndex(index, length int) error {
+func validateConfigSlotIndex(index, length int) error {
 	if index < 0 || index >= length {
 		return fmt.Errorf("node: 参考槽位超出范围")
 	}
 	return nil
 }
 
-func isDraftTextReference(slot ReferenceSlot, kind string) bool {
+func isConfigTextReference(slot ReferenceSlot, kind string) bool {
 	return slot.Kind == "node_reference" && kind == "text"
 }
 
-func reorderDraftReferences(references []ReferenceSlot, kinds []string, positions []int, from, to int) {
+func reorderConfigReferences(references []ReferenceSlot, kinds []string, positions []int, from, to int) {
 	type resolvedSlot struct {
 		slot ReferenceSlot
 		kind string
@@ -286,14 +286,14 @@ func reorderDraftReferences(references []ReferenceSlot, kinds []string, position
 	}
 }
 
-func selectSwitchModelInputMode(model generation.ModelCapabilities, draft NodeDraft, requested string) string {
+func selectSwitchModelInputMode(model generation.ModelCapabilities, config NodeConfig, requested string) string {
 	if requested != "" {
 		if _, ok := referenceInputMode(model, requested); ok {
 			return requested
 		}
 	}
-	if _, ok := referenceInputMode(model, draft.InputMode); ok {
-		return draft.InputMode
+	if _, ok := referenceInputMode(model, config.InputMode); ok {
+		return config.InputMode
 	}
 	if len(model.Modes) > 0 {
 		return model.Modes[0].ID
@@ -301,12 +301,12 @@ func selectSwitchModelInputMode(model generation.ModelCapabilities, draft NodeDr
 	return ""
 }
 
-func resolveSwitchModelParams(draft NodeDraft, model generation.ModelCapabilities, mode generation.InputMode, modeFound bool, stashed map[string]string) map[string]string {
+func resolveSwitchModelParams(config NodeConfig, model generation.ModelCapabilities, mode generation.InputMode, modeFound bool, stashed map[string]string) map[string]string {
 	params := map[string]string{}
 	for _, parameter := range model.Parameters {
 		override, overridden := mode.ParameterOverrides[parameter.Key]
 		if modeFound && overridden && override.Disabled {
-			if existing, ok := draft.Params[parameter.Key]; ok {
+			if existing, ok := config.Params[parameter.Key]; ok {
 				params[parameter.Key] = existing
 			}
 			continue
@@ -315,13 +315,13 @@ func resolveSwitchModelParams(draft NodeDraft, model generation.ModelCapabilitie
 		if modeFound && overridden && len(override.Options) > 0 {
 			options = override.Options
 		}
-		if stashedValue, ok := stashed[parameter.Key]; ok && validDraftParameterValue(parameter, options, stashedValue) {
+		if stashedValue, ok := stashed[parameter.Key]; ok && validConfigParameterValue(parameter, options, stashedValue) {
 			params[parameter.Key] = stashedValue
 			continue
 		}
-		if inherited, ok := draft.Params[parameter.Key]; ok &&
-			validDraftParameterValue(parameter, options, inherited) &&
-			(!parameter.DynamicOptions || model.ProviderID == draft.ProviderID) {
+		if inherited, ok := config.Params[parameter.Key]; ok &&
+			validConfigParameterValue(parameter, options, inherited) &&
+			(!parameter.DynamicOptions || model.ProviderID == config.ProviderID) {
 			params[parameter.Key] = inherited
 			continue
 		}
@@ -334,7 +334,7 @@ func resolveSwitchModelParams(draft NodeDraft, model generation.ModelCapabilitie
 	return params
 }
 
-func validDraftParameterValue(parameter generation.Parameter, options []generation.ParameterOption, value string) bool {
+func validConfigParameterValue(parameter generation.Parameter, options []generation.ParameterOption, value string) bool {
 	if value == "" {
 		return false
 	}

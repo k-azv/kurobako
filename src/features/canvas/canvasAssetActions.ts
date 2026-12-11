@@ -421,7 +421,7 @@ export function createCanvasAssetActions(
     while (true) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record) throw new Error("目标节点已不存在");
-      const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeDraft);
+      const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
       const plan = await loadSavedPromptDraftPreviewPlan({
         nodeKind: record.node.type,
         draft,
@@ -433,7 +433,7 @@ export function createCanvasAssetActions(
       }
       try {
         const applied = await enqueueEntityWrite(nodeID, async () => {
-          await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeDraft);
+          await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeConfig);
           return api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
         });
         const undoScope =

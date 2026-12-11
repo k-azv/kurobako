@@ -228,22 +228,22 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if len(gotNode.NodeReferences) != 1 || gotNode.NodeReferences[0].SourceNodeID != wireSrc.Node.ID {
 		t.Fatalf("subsequent canvas wire lost after config undo: %#v", gotNode.NodeReferences)
 	}
-	gotDraft, err := f.nodes.GetNodeDraft(f.ctx, target.Node.ID)
+	gotConfig, err := f.nodes.GetNodeConfig(f.ctx, target.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(gotDraft.References) != 1 || gotDraft.References[0].Kind != "node_reference" || gotDraft.References[0].SourceNodeID != wireSrc.Node.ID {
-		t.Fatalf("draft references after config undo = %#v", gotDraft.References)
+	if len(gotConfig.References) != 1 || gotConfig.References[0].Kind != "node_reference" || gotConfig.References[0].SourceNodeID != wireSrc.Node.ID {
+		t.Fatalf("config references after config undo = %#v", gotConfig.References)
 	}
 
 	// 2. 应用版本配置后手动修改提示词，撤销配置保留新提示词但恢复其他参数
 	outAsset := f.importPNG(t, proj.ID, "ver-out.png", 2)
 	f.seedVersion(t, proj.ID, target.Node.ID, "ver-cfg", "task-cfg", 1, outAsset, provider.ID, "image-01", "text", "历史提示词 B")
-	beforeApply, err := f.nodes.GetNodeDraft(f.ctx, target.Node.ID)
+	beforeApply, err := f.nodes.GetNodeConfig(f.ctx, target.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied, err := f.undo.ApplyVersionConfigToDraft(f.ctx, target.Node.ID, "ver-cfg", beforeApply.Revision, "")
+	applied, err := f.undo.ApplyVersionConfig(f.ctx, target.Node.ID, "ver-cfg", beforeApply.Revision, "")
 	if err != nil || applied.UndoCommandID == "" || applied.UndoScope != undo.ScopeConfig {
 		t.Fatalf("apply version config = %#v, err=%v", applied, err)
 	}
@@ -255,7 +255,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID); err != nil || !res.Applied {
 		t.Fatalf("undo apply with edited prompt = %#v, err=%v", res, err)
 	}
-	afterPromptGuard, err := f.nodes.GetNodeDraft(f.ctx, target.Node.ID)
+	afterPromptGuard, err := f.nodes.GetNodeConfig(f.ctx, target.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +302,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 			t.Fatalf("undo model stash chain = %#v, err=%v", res, err)
 		}
 	}
-	restoredH3, err := f.nodes.GetNodeDraft(f.ctx, vidNode.Node.ID)
+	restoredH3, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -336,7 +336,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
 		t.Fatalf("undo change node type = %#v, err=%v", res, err)
 	}
-	restoredVid, err := f.nodes.GetNodeDraft(f.ctx, vidNode.Node.ID)
+	restoredVid, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -375,15 +375,15 @@ func TestUndoRemoveReferenceRecalculatesDedicatedImageRoles(t *testing.T) {
 	if err := f.undo.AddNodeReference(f.ctx, imgSrc.Node.ID, vidTarget.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	curDraft, err := f.nodes.GetNodeDraft(f.ctx, vidTarget.Node.ID)
+	curConfig, err := f.nodes.GetNodeConfig(f.ctx, vidTarget.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	refs := append(curDraft.References, node.ReferenceSlot{
+	refs := append(curConfig.References, node.ReferenceSlot{
 		Kind: "independent_asset", AssetID: tailImg.ID, Role: "last_frame",
 	})
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, vidTarget.Node.ID, node.NodeConfigPatch{
-		ExpectedRevision: intPtr(curDraft.Revision),
+		ExpectedRevision: intPtr(curConfig.Revision),
 		References:       &refs,
 	}); err != nil {
 		t.Fatal(err)
@@ -396,7 +396,7 @@ func TestUndoRemoveReferenceRecalculatesDedicatedImageRoles(t *testing.T) {
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindRemoveReference {
 		t.Fatalf("undo remove ref = %#v, err=%v", res, err)
 	}
-	after, err := f.nodes.GetNodeDraft(f.ctx, vidTarget.Node.ID)
+	after, err := f.nodes.GetNodeConfig(f.ctx, vidTarget.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -446,9 +446,9 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 过期的 expectedDraftRevision 必须返回 ErrDraftRevisionConflict，且版本指针与草稿均不写入
-	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, d0.Revision-1, "[]"); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("stale revision err = %v, want ErrDraftRevisionConflict", err)
+	// 1. 过期的 expectedConfigRevision 必须返回 ErrConfigRevisionConflict，且版本指针与草稿均不写入
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, d0.Revision-1, "[]"); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("stale revision err = %v, want ErrConfigRevisionConflict", err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-3" {
 		t.Fatalf("stale revision mutated selected version: %q", got.SelectedVersionID)
@@ -459,7 +459,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if err != nil || sw1.UndoCommandID == "" || sw1.UndoScope != undo.ScopeCanvas {
 		t.Fatalf("sw1 = %#v, err=%v", sw1, err)
 	}
-	sw2, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, sw1.ApplyResult.Draft.Revision, "[]")
+	sw2, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, sw1.ApplyResult.Config.Revision, "[]")
 	if err != nil || sw2.UndoCommandID == "" || sw2.UndoScope != undo.ScopeCanvas {
 		t.Fatalf("sw2 = %#v, err=%v", sw2, err)
 	}
@@ -480,8 +480,8 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-2" {
 		t.Fatalf("after undo sw2 version = %q, want ver-2", got.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "提示词二" {
-		t.Fatalf("after undo sw2 prompt = %q, want 提示词二", draft.Prompt)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID); promptText(config.Prompt) != "提示词二" {
+		t.Fatalf("after undo sw2 prompt = %q, want 提示词二", config.Prompt)
 	}
 
 	// 精准撤销 sw1 -> 链式回到 ver-3 + 初始草稿（即便 revision 已递增）
@@ -491,16 +491,16 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-3" {
 		t.Fatalf("after undo sw1 version = %q, want ver-3", got.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "初始草稿" || len(draft.References) != 1 || draft.References[0].AssetID != oldIndep.ID {
-		t.Fatalf("after undo sw1 draft = %#v", draft)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID); promptText(config.Prompt) != "初始草稿" || len(config.References) != 1 || config.References[0].AssetID != oldIndep.ID {
+		t.Fatalf("after undo sw1 config = %#v", config)
 	}
 
 	// 3. 组合切换原子性：切换后删除旧草稿里的独立素材 oldIndep，再撤销必须整笔失败且版本指针不半提交回退
-	curDraft, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	curConfig, err := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sw3, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, curDraft.Revision, "[]")
+	sw3, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, curConfig.Revision, "[]")
 	if err != nil {
 		t.Fatal(err)
 	}

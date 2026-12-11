@@ -34,18 +34,18 @@ func requireDistinctSlotIDs(t *testing.T, refs []node.ReferenceSlot, want int) [
 	return ids
 }
 
-func planReferenceEdit(t *testing.T, f *draftPlanFixture, nodeID string, req node.PlanNodeDraftEditRequest) node.NodeDraft {
+func planReferenceEdit(t *testing.T, f *configPlanFixture, nodeID string, req node.PlanNodeConfigEditRequest) node.NodeConfig {
 	t.Helper()
-	planned, err := f.nodes.PlanNodeDraftEdit(f.ctx, nodeID, req)
+	planned, err := f.nodes.PlanNodeConfigEdit(f.ctx, nodeID, req)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return planned
 }
 
-func savePlannedReferences(t *testing.T, f *draftPlanFixture, nodeID string, planned node.NodeDraft) node.NodeDraft {
+func savePlannedReferences(t *testing.T, f *configPlanFixture, nodeID string, planned node.NodeConfig) node.NodeConfig {
 	t.Helper()
-	current, err := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	current, err := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +62,14 @@ func savePlannedReferences(t *testing.T, f *draftPlanFixture, nodeID string, pla
 
 func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode, draft.Prompt = "omni-reference", promptTokens("身份稳定性")
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+	config.InputMode, config.Prompt = "omni-reference", promptTokens("身份稳定性")
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 	shared := f.importImage(t, "shared.png")
@@ -77,19 +77,19 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 
 	// 同一素材以独立素材形式加入两次，再加一条不同素材
 	for _, assetID := range []string{shared.ID, shared.ID, other.ID} {
-		current, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		current, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		planned := planReferenceEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-			Operation: node.DraftEditAddIndependentAsset,
-			Draft:     current,
+		planned := planReferenceEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+			Operation: node.ConfigEditAddIndependentAsset,
+			Config:    current,
 			AssetID:   assetID,
 			Kind:      "image",
 		})
 		savePlannedReferences(t, f, target.ID, planned)
 	}
-	saved, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	saved, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -99,9 +99,9 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 	}
 
 	// 重排：把第三条移到最前，身份随槽位移动而不是跟随位置
-	reordered := planReferenceEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-		Operation:     node.DraftEditReorderReferences,
-		Draft:         saved,
+	reordered := planReferenceEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+		Operation:     node.ConfigEditReorderReferences,
+		Config:        saved,
 		FromSlotIndex: intPointer(2),
 		ToSlotIndex:   intPointer(0),
 	})
@@ -112,9 +112,9 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 	}
 
 	// 角色变更不改变身份
-	roleEdited := planReferenceEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-		Operation: node.DraftEditSetReferenceRole,
-		Draft:     saved,
+	roleEdited := planReferenceEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditSetReferenceRole,
+		Config:    saved,
 		SlotIndex: intPointer(1),
 		Role:      "reference",
 	})
@@ -125,9 +125,9 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 	}
 
 	// 输入模式切换同样保留身份
-	modeSwitched := planReferenceEdit(t, f, target.ID, node.PlanNodeDraftEditRequest{
-		Operation:    node.DraftEditSwitchInputMode,
-		Draft:        saved,
+	modeSwitched := planReferenceEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
+		Operation:    node.ConfigEditSwitchInputMode,
+		Config:       saved,
 		TargetModeID: "first-frame",
 	})
 	saved = savePlannedReferences(t, f, target.ID, modeSwitched)
@@ -139,14 +139,14 @@ func TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits(t *testing.T
 
 func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.InputMode, draft.Prompt = "omni-reference", promptTokens("同一素材两次")
-	draft, err = f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	config.InputMode, config.Prompt = "omni-reference", promptTokens("同一素材两次")
+	config, err = f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 		{Kind: "independent_asset", AssetID: img.ID, Role: "reference"},
 		{Kind: "independent_asset", AssetID: img.ID, Role: "reference"},
 	}
-	revision := draft.Revision
+	revision := config.Revision
 	saved, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
 		ExpectedRevision: &revision,
 		References:       &refs,
@@ -179,13 +179,13 @@ func TestReferencePatchWithoutIDsAllocatesDistinctPersistentIDs(t *testing.T) {
 func TestTypeChangePersistsLiveWireSlotIDs(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
 	source := f.createNode(t, "image")
 	if err := f.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	before, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +194,11 @@ func TestTypeChangePersistsLiveWireSlotIDs(t *testing.T) {
 	if _, err := f.nodes.ChangeNodeType(ctx, target.ID, "audio"); err != nil {
 		t.Fatal(err)
 	}
-	first, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	first, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	second, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,13 +214,13 @@ func TestTypeChangePersistsLiveWireSlotIDs(t *testing.T) {
 func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
 	source := f.createNode(t, "image")
 	if err := f.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	added, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	added, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -237,7 +237,7 @@ func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 	if err := f.nodes.RestoreNodeReference(ctx, removed); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 	if err := f.nodes.AddNodeReference(ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	rewired, err := f.nodes.GetNodeDraft(ctx, target.ID)
+	rewired, err := f.nodes.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,12 +264,12 @@ func TestRemoveAndRestoreReferenceKeepsSlotIdentity(t *testing.T) {
 
 func TestDuplicateReferenceSlotIDRejectedOnConfigWrite(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
 	img1 := f.importImage(t, "dup-id-1.png")
 	img2 := f.importImage(t, "dup-id-2.png")
 
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,14 +278,14 @@ func TestDuplicateReferenceSlotIDRejectedOnConfigWrite(t *testing.T) {
 		{ID: "dup-slot-id", Kind: "independent_asset", AssetID: img2.ID, Role: "reference"},
 	}
 
-	// SaveNodeDraft 必须拒绝重复非空 ReferenceSlot.ID
-	draft.References = dupRefs
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err == nil {
-		t.Fatalf("SaveNodeDraft accepted duplicate ReferenceSlot.ID")
+	// SaveNodeConfig 必须拒绝重复非空 ReferenceSlot.ID
+	config.References = dupRefs
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err == nil {
+		t.Fatalf("SaveNodeConfig accepted duplicate ReferenceSlot.ID")
 	}
 
 	// UpdateNodeConfig 必须拒绝重复非空 ReferenceSlot.ID
-	rev := draft.Revision
+	rev := config.Revision
 	if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
 		ExpectedRevision: &rev,
 		References:       &dupRefs,
@@ -296,20 +296,20 @@ func TestDuplicateReferenceSlotIDRejectedOnConfigWrite(t *testing.T) {
 
 func TestRestoreReferenceAndNodeDeduplicateCollidingSlotIDs(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	target := f.createNode(t, "video")
 	src1 := f.createNode(t, "image")
 	src2 := f.createNode(t, "image")
 	indep := f.importImage(t, "occupied.png")
 
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.References = []node.ReferenceSlot{
+	config.References = []node.ReferenceSlot{
 		{ID: "shared-slot-id", Kind: "independent_asset", AssetID: indep.ID, Role: "reference"},
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -323,7 +323,7 @@ func TestRestoreReferenceAndNodeDeduplicateCollidingSlotIDs(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	afterRefRestore, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	afterRefRestore, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -355,7 +355,7 @@ func TestRestoreReferenceAndNodeDeduplicateCollidingSlotIDs(t *testing.T) {
 	if _, err := f.store.Transaction(f.ctx, restoreStmts); err != nil {
 		t.Fatal(err)
 	}
-	afterNodeRestore, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	afterNodeRestore, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -240,7 +240,7 @@ func TestRefreshAwakensNonBlockingAndRemoteExpiry(t *testing.T) {
 		other := submitReferenceTask(t, f, op.ID, model, input.ID, "占槽")
 		waitForTask(t, f.catalog, other.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 		<-otherReady
-		draftBefore, _ := f.nodes.GetNodeDraft(f.ctx, target.NodeID)
+		configBefore, _ := f.nodes.GetNodeConfig(f.ctx, target.NodeID)
 		mu.Lock()
 		stBefore, dlBefore := statusByID["target-remote"], downloadByID["target-remote"]
 		mu.Unlock()
@@ -270,13 +270,13 @@ func TestRefreshAwakensNonBlockingAndRemoteExpiry(t *testing.T) {
 		stAfter, dlAfter := statusByID["target-remote"], downloadByID["target-remote"]
 		mu.Unlock()
 		failed := waitForTask(t, f.catalog, target.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, target.NodeID)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, target.NodeID)
 		if stAfter != stBefore+1 || dlAfter != dlBefore || ref.Status != generation.TaskStatusFailed ||
 			failed.RemoteTaskID != "target-remote" || countRows(t, f, "generation_task_inputs") != 0 ||
-			d.submitCount.Load() != 2 || !reflect.DeepEqual(draft, draftBefore) {
+			d.submitCount.Load() != 2 || !reflect.DeepEqual(config, configBefore) {
 			t.Fatalf("expired=%#v st=%d->%d", failed, stBefore, stAfter)
 		}
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, target.NodeID, draft); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, target.NodeID, config); err != nil {
 			t.Fatalf("expired task kept lock: %v", err)
 		}
 	})

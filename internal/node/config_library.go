@@ -10,14 +10,14 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func (service *Service) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (NodeDraft, error) {
-	saved, _, err := service.AddDraftLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
+func (service *Service) AddConfigLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (NodeConfig, error) {
+	saved, _, err := service.AddConfigLibraryReferenceWithTransition(ctx, nodeID, expectedRevision, itemID, role)
 	return saved, err
 }
 
-func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeDraft, transition NodeConfigTransition, err error) {
+func (service *Service) AddConfigLibraryReferenceWithTransition(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeConfig, transition NodeConfigTransition, err error) {
 	if service.libraryItems == nil {
-		return NodeDraft{}, NodeConfigTransition{}, fmt.Errorf("node: 资源库服务不可用")
+		return NodeConfig{}, NodeConfigTransition{}, fmt.Errorf("node: 资源库服务不可用")
 	}
 	createdAssetID := ""
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
@@ -26,12 +26,12 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			return err
 		}
 		if expectedRevision != revision {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, record.Type))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 		}
-		beforeSnapshot := draftSnapshotForUndo(config, record.NodeReferences, revision)
+		beforeSnapshot := configSnapshotForUndo(config, record.NodeReferences, revision)
 		if role == "" {
 			role = "reference"
 		}
@@ -42,7 +42,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 		if item.Kind == "text" {
 			return fmt.Errorf("node: 文本素材不能作为配置参考")
 		}
-		if err := service.validateDraftLibraryReference(ctx, record, config, item, role); err != nil {
+		if err := service.validateConfigLibraryReference(ctx, record, config, item, role); err != nil {
 			return err
 		}
 		assetRecord, reuseStatements, created, err := service.assets.ReuseBlobInProjectStatements(ctx, record.ProjectID, item.BlobID, item.Name)
@@ -56,7 +56,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
 		})
 		service.normalizeDedicatedImageRoleOrder(ctx, record, &config, nil)
-		draftStatements, err := nodeConfigStatements(nodeID, config, revision+1)
+		configStatements, err := nodeConfigStatements(nodeID, config, revision+1)
 		if err != nil {
 			return err
 		}
@@ -64,11 +64,11 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 		if created {
 			pendingAssets[assetRecord.ID] = assetRecord
 		}
-		prepared, err := service.completeDraftViewWithAssets(ctx, record, config, revision+1, true, pendingAssets)
+		prepared, err := service.completeConfigViewWithAssets(ctx, record, config, revision+1, true, pendingAssets)
 		if err != nil {
 			return err
 		}
-		statements := append(reuseStatements, draftStatements...)
+		statements := append(reuseStatements, configStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -77,7 +77,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 			ProjectID: record.ProjectID,
 			NodeType:  record.Type,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(config, record.NodeReferences, revision+1),
+			After:     configSnapshotForUndo(config, record.NodeReferences, revision+1),
 		}
 		if created {
 			createdAssetID = assetRecord.ID
@@ -85,7 +85,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 		return nil
 	})
 	if err != nil {
-		return NodeDraft{}, NodeConfigTransition{}, err
+		return NodeConfig{}, NodeConfigTransition{}, err
 	}
 	if createdAssetID != "" {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: createdAssetID, Kind: "created"})
@@ -94,7 +94,7 @@ func (service *Service) AddDraftLibraryReferenceWithTransition(ctx context.Conte
 	return saved, transition, nil
 }
 
-func (service *Service) validateDraftLibraryReference(ctx context.Context, record Node, config nodeConfig, item LibraryItemMedia, role string) error {
+func (service *Service) validateConfigLibraryReference(ctx context.Context, record Node, config storedNodeConfig, item LibraryItemMedia, role string) error {
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return nil
 	}
@@ -115,15 +115,15 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 	if !ok {
 		return fmt.Errorf("node: 所选模型不支持当前输入模式")
 	}
-	roleKnown, kindCompatible := draftRoleCompatible(role, item.Kind, mode, false)
+	roleKnown, kindCompatible := configRoleCompatible(role, item.Kind, mode, false)
 	if !roleKnown {
 		return fmt.Errorf("node: 当前输入模式不支持用途 %s", referenceRoleLabel(role))
 	}
 	if !kindCompatible {
 		return fmt.Errorf("node: %s素材不能作为%s参考", referenceKindLabel(item.Kind), referenceRoleLabel(role))
 	}
-	roleCounts, kindCounts := service.countDraftReferences(ctx, record, config)
-	if exceedsDraftRoleMax(role, roleCounts, mode.RoleRules) {
+	roleCounts, kindCounts := service.countConfigReferences(ctx, record, config)
+	if exceedsConfigRoleMax(role, roleCounts, mode.RoleRules) {
 		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceRoleLabel(role), mode.RoleRules[role].Max)
 	}
 	if referenceRoleExclusive(role, roleCounts, mode.RoleRules) {
@@ -141,11 +141,11 @@ func (service *Service) validateDraftLibraryReference(ctx context.Context, recor
 	return nil
 }
 
-func (service *Service) countDraftReferences(ctx context.Context, record Node, config nodeConfig) (map[string]int, map[string]int) {
-	return countInputsByRoleAndKind(service.draftReferenceInputs(ctx, record, config), "reference")
+func (service *Service) countConfigReferences(ctx context.Context, record Node, config storedNodeConfig) (map[string]int, map[string]int) {
+	return countInputsByRoleAndKind(service.configReferenceInputs(ctx, record, config), "reference")
 }
 
-func (service *Service) draftReferenceInputs(ctx context.Context, record Node, config nodeConfig) []generation.Input {
+func (service *Service) configReferenceInputs(ctx context.Context, record Node, config storedNodeConfig) []generation.Input {
 	inputs := make([]generation.Input, 0, len(config.References)+len(record.NodeReferences))
 	linked := make(map[string]NodeReference, len(record.NodeReferences))
 	for _, reference := range record.NodeReferences {

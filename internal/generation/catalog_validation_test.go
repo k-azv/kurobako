@@ -288,7 +288,7 @@ func TestDiscoverProviderModels(t *testing.T) {
 	}
 }
 
-func TestValidateDraftMatrix(t *testing.T) {
+func TestValidateConfigMatrix(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
@@ -321,7 +321,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 		wantWarn  string
 	}{
 		{"valid h3", h3Req("text-to-video", nil), true, nil, nil, ""},
-		{"draft empty prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ForSubmit, r.Prompt = false, nil }), true, nil, nil, ""},
+		{"config empty prompt", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ForSubmit, r.Prompt = false, nil }), true, nil, nil, ""},
 		{"missing provider", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ProviderID = "" }), false, []string{"provider_required"}, nil, ""},
 		{"missing model", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ModelID = "" }), false, []string{"model_required"}, nil, ""},
 		{"unknown model", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.ModelID = "unknown-model" }), false, []string{"model_unavailable"}, nil, ""},
@@ -335,7 +335,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 		{"empty first frame submit", ff(func(r *generation.ValidationRequest) {
 			r.Inputs = []generation.Input{{Kind: "image", Role: "first_frame", Empty: true}}
 		}), false, []string{"role_required"}, []string{"input_empty"}, ""},
-		{"empty first frame draft", ff(func(r *generation.ValidationRequest) {
+		{"empty first frame config", ff(func(r *generation.ValidationRequest) {
 			r.ForSubmit, r.Inputs = false, []generation.Input{{Kind: "image", Role: "first_frame", Empty: true}}
 		}), true, nil, nil, ""},
 		{"empty inputs ignored", ff(func(r *generation.ValidationRequest) {
@@ -408,7 +408,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 		{"tts invalid speed", mkReq("speech-2.8-turbo", generation.NodeKindAudio, "tts", "朗读这段文字", tts, func(r *generation.ValidationRequest) { r.Params["speed"] = "3" }), false, []string{"parameter_value_invalid"}, nil, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			res, err := service.ValidateDraft(ctx, tc.req)
+			res, err := service.ValidateConfig(ctx, tc.req)
 			noErr(t, err)
 			if res.Valid != tc.wantValid || res.Valid != (len(res.Errors) == 0) {
 				t.Fatalf("valid=%v want %v; res=%#v", res.Valid, tc.wantValid, res)
@@ -430,7 +430,7 @@ func TestValidateDraftMatrix(t *testing.T) {
 	}
 }
 
-func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
+func TestValidateConfigMessagesStayUserFacing(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
@@ -444,7 +444,7 @@ func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
 	}
 	issueMessage := func(req generation.ValidationRequest, code string) string {
 		t.Helper()
-		res, err := service.ValidateDraft(ctx, req)
+		res, err := service.ValidateConfig(ctx, req)
 		noErr(t, err)
 		for _, issue := range res.Errors {
 			if issue.Code == code {
@@ -479,7 +479,7 @@ func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
 	}
 	unknownParams := base("text-to-video")
 	unknownParams.Params["mystery-one"], unknownParams.Params["mystery-two"] = "x", "y"
-	res, err := service.ValidateDraft(ctx, unknownParams)
+	res, err := service.ValidateConfig(ctx, unknownParams)
 	noErr(t, err)
 	count := 0
 	for _, issue := range res.Errors {
@@ -496,13 +496,13 @@ func TestValidateDraftMessagesStayUserFacing(t *testing.T) {
 	}
 }
 
-func TestValidateDraftDeletedProviderAndTextLimits(t *testing.T) {
+func TestValidateConfigDeletedProviderAndTextLimits(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
 	media := mediaProvider(t, service)
 	noErr(t, service.DeleteProvider(ctx, media.ID))
-	if res, err := service.ValidateDraft(ctx, generation.ValidationRequest{
+	if res, err := service.ValidateConfig(ctx, generation.ValidationRequest{
 		ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, InputMode: "text-to-video", Prompt: generation.PromptTokensFromText("x"), ForSubmit: true,
 	}); err != nil || res.Valid || !hasIssue(res.Errors, "provider_unavailable") {
 		t.Fatalf("deleted provider = %#v, %v", res, err)
@@ -517,11 +517,11 @@ func TestValidateDraftDeletedProviderAndTextLimits(t *testing.T) {
 		ProviderID: tp.ID, ModelID: "manual-alpha", NodeKind: generation.NodeKindText,
 		InputMode: "script", Prompt: generation.PromptTokensFromText("编写剧本"), Params: generation.DefaultParams(model, "script"), ForSubmit: true,
 	}
-	if res, err := service.ValidateDraft(ctx, req); err != nil || !res.Valid {
+	if res, err := service.ValidateConfig(ctx, req); err != nil || !res.Valid {
 		t.Fatalf("text validation = %#v, %v", res, err)
 	}
 	req.Inputs = slices.Repeat([]generation.Input{{Kind: "image", Role: "reference"}}, 6)
-	if res, err := service.ValidateDraft(ctx, req); err != nil || !hasIssue(res.Errors, "limit_exceeded") {
+	if res, err := service.ValidateConfig(ctx, req); err != nil || !hasIssue(res.Errors, "limit_exceeded") {
 		t.Fatalf("text image limit = %#v, %v", res, err)
 	}
 }

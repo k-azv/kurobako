@@ -33,7 +33,7 @@ func TestUndoRemoveReferenceRestoresOriginalSlotIdentity(t *testing.T) {
 	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	before, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestUndoRemoveReferenceRestoresOriginalSlotIdentity(t *testing.T) {
 	if err != nil || !res.Applied || res.Kind != undo.KindRemoveReference {
 		t.Fatalf("undo remove reference = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestUndoRemoveReferenceRestoresOriginalSlotIdentity(t *testing.T) {
 	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	rewired, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	rewired, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,12 +112,12 @@ func TestUndoAddPickerNodeReference(t *testing.T) {
 	if len(afterUndo.NodeReferences) != 0 {
 		t.Fatalf("afterUndo node_references = %#v, want empty", afterUndo.NodeReferences)
 	}
-	afterUndoDraft, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	afterUndoConfig, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(afterUndoDraft.References) != 0 {
-		t.Fatalf("afterUndo draft references = %#v, want empty", afterUndoDraft.References)
+	if len(afterUndoConfig.References) != 0 {
+		t.Fatalf("afterUndo config references = %#v, want empty", afterUndoConfig.References)
 	}
 }
 
@@ -137,7 +137,7 @@ func TestUndoDeleteSourceRestoresSlotIdentityOnExistingTarget(t *testing.T) {
 	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	before, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestUndoDeleteSourceRestoresSlotIdentityOnExistingTarget(t *testing.T) {
 	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection {
 		t.Fatalf("undo delete source = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestUndoDeleteTargetRestoresSnapshotSlotIdentity(t *testing.T) {
 	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	before, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestUndoDeleteTargetRestoresSnapshotSlotIdentity(t *testing.T) {
 	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection {
 		t.Fatalf("undo delete target = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +217,7 @@ func TestUndoChangeNodeTypeRestoresOriginalWireSlotIdentity(t *testing.T) {
 	if err := f.undo.AddNodeReference(ctx, src.Node.ID, dst.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	before, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	before, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestUndoChangeNodeTypeRestoresOriginalWireSlotIdentity(t *testing.T) {
 	if _, err := f.undo.ChangeNodeType(ctx, dst.Node.ID, "audio"); err != nil {
 		t.Fatal(err)
 	}
-	changed, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	changed, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -240,7 +240,7 @@ func TestUndoChangeNodeTypeRestoresOriginalWireSlotIdentity(t *testing.T) {
 	if res, err := f.undo.Undo(ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
 		t.Fatalf("undo type change = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, dst.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, dst.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestUndoSwappedIdenticalIndependentSlotsBySlotIdentity(t *testing.T) {
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo swap = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, canvasNode.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, canvasNode.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}

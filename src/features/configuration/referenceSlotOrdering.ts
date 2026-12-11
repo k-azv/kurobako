@@ -1,5 +1,5 @@
 import { arrayMove } from "@dnd-kit/sortable";
-import type { NodeDraft, PlanNodeDraftEditRequest, ReferenceSlot } from "@/api/client";
+import type { NodeConfig, PlanNodeConfigEditRequest, ReferenceSlot } from "@/api/client";
 
 export interface KeyedReferenceSlot {
   id: string;
@@ -76,10 +76,10 @@ function isMatchingTextReference(slot: ReferenceSlot, sourceNodeID: string): boo
 
 // 槽位身份由后端持久化 id 权威提供，规划时按 id 直接定位当前索引
 export function planReferenceSlotEdit(
-  base: NodeDraft,
+  base: NodeConfig,
   command: ReferenceSlotEditCommand,
   context: ReferenceSlotPlanContext,
-): PlanNodeDraftEditRequest | undefined {
+): PlanNodeConfigEditRequest | undefined {
   const entries = keyReferenceSlots(base.references);
   switch (command.kind) {
     case "set_role": {
@@ -88,7 +88,7 @@ export function planReferenceSlotEdit(
       if (slotIndex < 0) return undefined;
       return {
         operation: "set_reference_role",
-        draft: base,
+        config: base,
         source_types: context.sourceTypes,
         slot_index: slotIndex,
         role: command.role,
@@ -100,7 +100,7 @@ export function planReferenceSlotEdit(
       if (slotIndex < 0) return undefined;
       return {
         operation: "remove_reference",
-        draft: base,
+        config: base,
         source_types: context.sourceTypes,
         slot_index: slotIndex,
       };
@@ -112,7 +112,7 @@ export function planReferenceSlotEdit(
       if (slotIndex < 0) return undefined;
       return {
         operation: "remove_reference",
-        draft: base,
+        config: base,
         source_types: context.sourceTypes,
         slot_index: slotIndex,
       };
@@ -127,7 +127,7 @@ export function planReferenceSlotEdit(
       if (!reordered) return undefined;
       return {
         operation: "reorder_references",
-        draft: base,
+        config: base,
         source_types: context.sourceTypes,
         from_slot_index: reordered.fromSlotIndex,
         to_slot_index: reordered.toSlotIndex,

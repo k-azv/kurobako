@@ -332,7 +332,7 @@ def get_node(automation: Automation, node_id: str) -> dict[str, Any]:
 
 
 def get_draft(automation: Automation, node_id: str) -> dict[str, Any]:
-    return mygo_call(automation, "Nodes.GetNodeDraft", node_id)
+    return mygo_call(automation, "Nodes.GetNodeConfig", node_id)
 
 
 def add_node(automation: Automation, kind: str) -> str:
@@ -412,7 +412,7 @@ def connect_nodes(automation: Automation, source_id: str, target_id: str) -> Non
 
 
 def wait_edges_and_refs(automation: Automation, edge_count: int, expected_refs: dict[str, int], *, check_draft: bool = True) -> None:
-    draft_js = "if((await window.mygo.call('Nodes.GetNodeDraft',id)).references.length!==cnt)return false;" if check_draft else ""
+    draft_js = "if((await window.mygo.call('Nodes.GetNodeConfig',id)).references.length!==cnt)return false;" if check_draft else ""
     wait_for(
         automation,
         f"for(const [id,cnt] of Object.entries({json.dumps(expected_refs)})){{"

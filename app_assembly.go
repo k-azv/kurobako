@@ -167,7 +167,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, options.DataDir)
 	nodes := node.New(store, assets, changes, catalog)
-	if err := nodes.ReconcileDraftAssetIndex(ctx); err != nil {
+	if err := nodes.ReconcileConfigAssetIndex(ctx); err != nil {
 		cleanup()
 		return nil, err
 	}

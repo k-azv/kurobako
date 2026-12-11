@@ -31,7 +31,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 	}
 
 	// 空 patch 校验持久化默认配置（缺少提示词应返回提交校验错误且不修改 DB）
-	beforeDraft, err := service.GetNodeDraft(ctx, target.ID)
+	beforeConfig, err := service.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,12 +56,12 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 	if !dryRun.Valid {
 		t.Fatalf("dryRun validation = %#v, want valid", dryRun)
 	}
-	afterDryRun, err := service.GetNodeDraft(ctx, target.ID)
+	afterDryRun, err := service.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterDryRun.Revision != beforeDraft.Revision || !generation.PromptTokensEqual(afterDryRun.Prompt, beforeDraft.Prompt) {
-		t.Fatalf("ValidateNodeConfig mutated stored draft: before=%#v after=%#v", beforeDraft, afterDryRun)
+	if afterDryRun.Revision != beforeConfig.Revision || !generation.PromptTokensEqual(afterDryRun.Prompt, beforeConfig.Prompt) {
+		t.Fatalf("ValidateNodeConfig mutated stored config: before=%#v after=%#v", beforeConfig, afterDryRun)
 	}
 
 	// 直接提交配置（无需 ExpectedRevision 往返），验证参数合并与删除键
@@ -76,7 +76,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if updated.Revision != 1 || promptText(updated.Prompt) != "雪山日出" || updated.Params["aspect_ratio"] != "16:9" {
-		t.Fatalf("updated draft = %#v", updated)
+		t.Fatalf("updated config = %#v", updated)
 	}
 
 	updated2, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
@@ -174,12 +174,12 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	if len(gotNode.NodeReferences) != 1 || gotNode.NodeReferences[0].SourceNodeID != source.ID {
 		t.Fatalf("restored references = %#v", gotNode.NodeReferences)
 	}
-	draft, err := service.GetNodeDraft(ctx, target.ID)
+	config, err := service.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if promptText(draft.Prompt) != "旧提示词" || draft.Params["aspect_ratio"] != "1:1" {
-		t.Fatalf("draft = %#v", draft)
+	if promptText(config.Prompt) != "旧提示词" || config.Params["aspect_ratio"] != "1:1" {
+		t.Fatalf("config = %#v", config)
 	}
 	if _, err := service.RestoreNodeContent(ctx, target.ID, node.NodeContentRestore{
 		AssetID: firstAsset.ID, TypeLocked: true,
@@ -235,12 +235,12 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 		t.Fatal(err)
 	}
 	emptyRefs := []node.ReferenceSlot{}
-	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{References: &emptyRefs}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("missing ExpectedRevision err = %v, want ErrDraftRevisionConflict", err)
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{References: &emptyRefs}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("missing ExpectedRevision err = %v, want ErrConfigRevisionConflict", err)
 	}
 	staleRev := d1.Revision - 1
-	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{ExpectedRevision: &staleRev, References: &emptyRefs}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("stale ExpectedRevision err = %v, want ErrDraftRevisionConflict", err)
+	if _, err := service.UpdateNodeConfig(ctx, n1.ID, node.NodeConfigPatch{ExpectedRevision: &staleRev, References: &emptyRefs}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("stale ExpectedRevision err = %v, want ErrConfigRevisionConflict", err)
 	}
 
 	// 2. 写锁内校验请求的 InputMode 属于当前模型，拒绝已切换模型不支持的旧模式
@@ -313,13 +313,13 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	if err := service.RemoveNodeReference(ctx, imgSrc.ID, wireTarget.ID); err != nil {
 		t.Fatal(err)
 	}
-	curWireDraft, err := service.GetNodeDraft(ctx, wireTarget.ID)
+	curWireConfig, err := service.GetNodeConfig(ctx, wireTarget.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	indepFirst := []node.ReferenceSlot{{Kind: "independent_asset", AssetID: imgAsset.ID, Role: "first_frame"}}
 	if _, err := service.UpdateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
-		ExpectedRevision: &curWireDraft.Revision,
+		ExpectedRevision: &curWireConfig.Revision,
 		References:       &indepFirst,
 	}); err != nil {
 		t.Fatal(err)
@@ -355,25 +355,25 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	initial, err := service.GetNodeDraft(ctx, target.ID)
+	initial, err := service.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	// 1. 首次未落盘配置也必须对照 defaultDraft 的服务商与模型身份
+	// 1. 首次未落盘配置也必须对照 defaultNodeConfig 的服务商与模型身份
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(provider2.ID),
 		ExpectedModelID:    strPtr(initial.ModelID),
 		Prompt:             promptTokensPtr("错服务商写入"),
-	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("mismatched initial ExpectedProviderID err = %v, want ErrDraftRevisionConflict", err)
+	}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("mismatched initial ExpectedProviderID err = %v, want ErrConfigRevisionConflict", err)
 	}
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(initial.ProviderID),
 		ExpectedModelID:    strPtr("MiniMax-Hailuo-02"),
 		Prompt:             promptTokensPtr("错模型写入"),
-	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("mismatched initial ExpectedModelID err = %v, want ErrDraftRevisionConflict", err)
+	}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("mismatched initial ExpectedModelID err = %v, want ErrConfigRevisionConflict", err)
 	}
 
 	// 2. 匹配默认身份的切换成功，随后使用旧模型身份提交参数或模式必须被拒绝
@@ -391,15 +391,15 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 		ExpectedProviderID: strPtr(provider1.ID),
 		ExpectedModelID:    strPtr("MiniMax-H3"),
 		Params:             map[string]string{"resolution": "768P"},
-	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("stale ExpectedModelID err = %v, want ErrDraftRevisionConflict", err)
+	}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("stale ExpectedModelID err = %v, want ErrConfigRevisionConflict", err)
 	}
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(provider2.ID),
 		ExpectedModelID:    strPtr(switched.ModelID),
 		Params:             map[string]string{"resolution": "768P"},
-	}); !errors.Is(err, node.ErrDraftRevisionConflict) {
-		t.Fatalf("stale ExpectedProviderID err = %v, want ErrDraftRevisionConflict", err)
+	}); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		t.Fatalf("stale ExpectedProviderID err = %v, want ErrConfigRevisionConflict", err)
 	}
 
 	// 匹配当前服务商与模型身份时正常落盘

@@ -11,7 +11,7 @@ import {
   Generation,
   type DynamicOptionsResult,
   type ModelCapabilities,
-  type NodeDraft,
+  type NodeConfig,
   type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
@@ -64,7 +64,7 @@ async function renderModelPicker({
   changeModel = () => {},
 }: {
   models: ModelCapabilities[];
-  current?: NodeDraft;
+  current?: NodeConfig;
   onOpenProviders?: () => void;
   changeModel?: (providerID: string, modelID: string) => void;
 }) {

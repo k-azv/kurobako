@@ -46,7 +46,7 @@ const submitErrorMatchers: readonly ErrorMatcher[] = [
   [/execution driver unavailable/i, "所选模型的执行服务不可用"],
   [/provider not found/i, "所选服务商不可用"],
   [/driver conflict/i, "所选模型的执行服务正忙，请稍后重试"],
-  [/draft revision conflict/i, "节点配置已更新，请重新提交"],
+  [/config revision conflict/i, "节点配置已更新，请重新提交"],
   [/asset not ready/i, "素材尚未上传完成，请稍后重试"],
   [/task engine paused for quit/i, "应用正在准备退出，暂时无法提交任务"],
   [/task engine is not started/i, "任务服务尚未就绪，请稍后重试"],
@@ -77,7 +77,7 @@ const remoteErrorMatchers: readonly ErrorMatcher[] = [
 ];
 
 const configurationErrorMatchers: readonly ErrorMatcher[] = [
-  [/draft revision conflict|revision conflict/i, "节点配置已更新，请重新提交"],
+  [/config revision conflict|revision conflict/i, "节点配置已更新，请重新提交"],
   [/node has non-terminal tasks/i, "节点已有未结束的生成任务"],
   [/provider has non-terminal tasks/i, "服务商仍有关联的未结束任务，暂时无法操作"],
   [/provider not found/i, "所选服务商不可用"],
@@ -199,7 +199,7 @@ export function isMissingNode(error: unknown): boolean {
 }
 
 export function isRevisionConflict(message: string): boolean {
-  return /draft revision conflict|revision conflict/i.test(message);
+  return /config revision conflict|revision conflict/i.test(message);
 }
 
 export function isRemovedAttachmentError(error: unknown): boolean {

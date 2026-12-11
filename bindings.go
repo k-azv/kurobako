@@ -262,18 +262,11 @@ func (api nodesAPI) FillEmptyTextNodeFromLibraryItem(ctx context.Context, nodeID
 
 // 节点生成配置与未提交编辑态规划
 
-func (api nodesAPI) GetNodeDraft(ctx context.Context, id string) (node.NodeDraft, error) {
-	return api.service.GetNodeDraft(ctx, id)
+func (api nodesAPI) GetNodeConfig(ctx context.Context, id string) (node.NodeConfig, error) {
+	return api.service.GetNodeConfig(ctx, id)
 }
 
-func (api nodesAPI) SaveNodeDraft(ctx context.Context, id string, draft node.NodeDraft) (node.NodeDraft, error) {
-	if api.undo != nil {
-		return api.undo.SaveNodeDraft(ctx, id, draft)
-	}
-	return api.service.SaveNodeDraft(ctx, id, draft)
-}
-
-func (api nodesAPI) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeDraft, error) {
+func (api nodesAPI) UpdateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (node.NodeConfig, error) {
 	if api.undo != nil {
 		return api.undo.UpdateNodeConfig(ctx, nodeID, patch)
 	}
@@ -284,44 +277,33 @@ func (api nodesAPI) ValidateNodeConfig(ctx context.Context, nodeID string, patch
 	return api.service.ValidateNodeConfig(ctx, nodeID, patch)
 }
 
-func (api nodesAPI) ValidateNodeDraft(ctx context.Context, nodeID string, req node.ValidateNodeDraftRequest) (generation.ValidationResult, error) {
-	return api.service.ValidateNodeDraft(ctx, nodeID, req)
+func (api nodesAPI) PlanNodeConfigEdit(ctx context.Context, nodeID string, req node.PlanNodeConfigEditRequest) (node.NodeConfig, error) {
+	return api.service.PlanNodeConfigEdit(ctx, nodeID, req)
 }
 
-func (api nodesAPI) PlanNodeDraftEdit(ctx context.Context, nodeID string, req node.PlanNodeDraftEditRequest) (node.NodeDraft, error) {
-	return api.service.PlanNodeDraftEdit(ctx, nodeID, req)
+func (api nodesAPI) AssessConfigReferenceAdmission(ctx context.Context, nodeID string, req node.AssessConfigReferenceAdmissionRequest) (node.ConfigReferenceAdmissionResult, error) {
+	return api.service.AssessConfigReferenceAdmission(ctx, nodeID, req)
 }
 
-func (api nodesAPI) AssessDraftReferenceAdmission(ctx context.Context, nodeID string, req node.AssessDraftReferenceAdmissionRequest) (node.DraftReferenceAdmissionResult, error) {
-	return api.service.AssessDraftReferenceAdmission(ctx, nodeID, req)
-}
-
-func (api nodesAPI) SetDraftAsset(ctx context.Context, id, slot, assetID string) error {
+func (api nodesAPI) AddConfigLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeConfig, error) {
 	if api.undo != nil {
-		return api.undo.SetDraftAsset(ctx, id, slot, assetID)
+		return api.undo.AddConfigLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
 	}
-	return api.service.SetDraftAsset(ctx, id, slot, assetID)
+	return api.service.AddConfigLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
 }
 
-func (api nodesAPI) AddDraftLibraryReference(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (node.NodeDraft, error) {
-	if api.undo != nil {
-		return api.undo.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
-	}
-	return api.service.AddDraftLibraryReference(ctx, nodeID, expectedRevision, itemID, role)
-}
-
-func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeDraft, error) {
+func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeConfig, error) {
 	if api.undo != nil {
 		return api.undo.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 	}
 	return api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID)
 }
 
-func (api nodesAPI) ApplyVersionConfigToDraft(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+func (api nodesAPI) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
 	if api.undo != nil {
-		return api.undo.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+		return api.undo.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 	}
-	return api.service.ApplyVersionConfigToDraft(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+	return api.service.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
 }
 
 // 节点引用连线
@@ -367,11 +349,11 @@ func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID str
 	return api.service.SelectNodeVersion(ctx, nodeID, versionID)
 }
 
-func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedDraftRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
+func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
 	if api.undo != nil {
-		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
+		return api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature)
 	}
-	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature)
+	return api.service.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature)
 }
 
 func (api nodesAPI) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]node.NodeVersion, error) {

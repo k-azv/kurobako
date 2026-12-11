@@ -333,7 +333,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
           });
         }
       }
-      if (method === "Nodes.GetNodeDraft") {
+      if (method === "Nodes.GetNodeConfig") {
         return makeDraft({
           provider_id: model.provider_id,
           model_id: model.id,

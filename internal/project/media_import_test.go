@@ -244,7 +244,7 @@ func TestCreateCanvasNodeFromMediaRollsBackWhenLayoutFails(t *testing.T) {
 	}
 }
 
-func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
+func TestCreateCanvasNodeFromSavedPromptCreatesConfig(t *testing.T) {
 	t.Parallel()
 	f := newProjectFixture(t)
 	f.nodes.AttachSavedPrompts(savedPromptAdapter{lib: f.libraries})
@@ -273,16 +273,16 @@ func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
 	}
 	if value.X != 10 || value.Y != 20 || value.ZIndex != 1 || value.Node.Type != "image" ||
 		value.Node.Name != "图片 1" || !value.Node.NameIsAuto || value.Node.CurrentAssetID != "" ||
-		value.Node.Draft == nil || value.Node.Draft.Revision != 1 ||
-		generation.PromptTokensPlainText(value.Node.Draft.Prompt) != "提示词正文" || value.Node.Draft.Params["seed"] != "7" ||
-		len(value.Node.Draft.References) != 2 ||
-		value.Node.Draft.References[0].Role != "first_frame" ||
-		value.Node.Draft.References[1].Role != "last_frame" ||
-		value.Node.Draft.References[0].AssetID != value.Node.Draft.References[1].AssetID ||
-		value.Node.Draft.References[0].Media == nil || value.Node.Draft.References[0].Media.Width != 8 {
+		value.Node.Config == nil || value.Node.Config.Revision != 1 ||
+		generation.PromptTokensPlainText(value.Node.Config.Prompt) != "提示词正文" || value.Node.Config.Params["seed"] != "7" ||
+		len(value.Node.Config.References) != 2 ||
+		value.Node.Config.References[0].Role != "first_frame" ||
+		value.Node.Config.References[1].Role != "last_frame" ||
+		value.Node.Config.References[0].AssetID != value.Node.Config.References[1].AssetID ||
+		value.Node.Config.References[0].Media == nil || value.Node.Config.References[0].Media.Width != 8 {
 		t.Fatalf("saved prompt canvas node = %#v", value)
 	}
-	createdAssetID := value.Node.Draft.References[0].AssetID
+	createdAssetID := value.Node.Config.References[0].AssetID
 	wantChanges := []platform.Change{
 		{Resource: platform.AssetResource, ID: createdAssetID, Kind: "created"},
 		{Resource: platform.ProjectResource, ID: targetProject.ID, Kind: "canvas-updated"},
@@ -291,13 +291,13 @@ func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
 	assertProjectChanges(t, recorder.Snapshot(), wantChanges)
 	if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM project_assets WHERE project_id=?", targetProject.ID) != 1 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", targetProject.ID) != 1 ||
-		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM node_drafts WHERE node_id=?", value.Node.ID) != 2 ||
+		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM node_config_assets WHERE node_id=?", value.Node.ID) != 2 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM canvas_nodes WHERE project_id=?", targetProject.ID) != 1 {
 		t.Fatal("saved prompt rows missing")
 	}
-	draft, err := f.nodes.GetNodeDraft(f.ctx, value.Node.ID)
-	if err != nil || draft.Revision != 1 || len(draft.References) != 2 || draft.References[0].Media == nil {
-		t.Fatalf("persisted draft = %#v, err=%v", draft, err)
+	config, err := f.nodes.GetNodeConfig(f.ctx, value.Node.ID)
+	if err != nil || config.Revision != 1 || len(config.References) != 2 || config.References[0].Media == nil {
+		t.Fatalf("persisted config = %#v, err=%v", config, err)
 	}
 	canvas, err := f.projects.GetCanvas(f.ctx, targetProject.ID)
 	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].X != 10 || canvas.Nodes[0].Y != 20 ||
@@ -308,7 +308,7 @@ func TestCreateCanvasNodeFromSavedPromptCreatesDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assertProjectSummary(t, summary, 1, 1, value.Node.Draft.References[0].Media.MediaURL, "image")
+	assertProjectSummary(t, summary, 1, 1, value.Node.Config.References[0].Media.MediaURL, "image")
 	if files := f.mediaFiles(t); len(files) != 1 {
 		t.Fatalf("managed files = %v", files)
 	}
@@ -430,12 +430,12 @@ func TestCreateCanvasNodeFromSavedPromptRollsBackAttachments(t *testing.T) {
 	})
 	recorder := testkit.NewChangeRecorder(t, f.changes)
 	if _, err := f.projects.CreateCanvasNodeFromSavedPrompt(f.ctx, targetProject.ID, "prompt-rollback", 0, 0); err == nil {
-		t.Fatal("draft config failure did not roll back")
+		t.Fatal("config config failure did not roll back")
 	}
 	if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM project_assets WHERE project_id=?", targetProject.ID) != 0 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM nodes WHERE project_id=?", targetProject.ID) != 0 ||
 		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM canvas_nodes WHERE project_id=?", targetProject.ID) != 0 ||
-		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM node_drafts") != 0 {
+		testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM node_config_assets") != 0 {
 		t.Fatal("rollback left database residue")
 	}
 	if events := recorder.Snapshot(); len(events) != 0 {

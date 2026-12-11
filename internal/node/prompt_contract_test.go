@@ -10,44 +10,44 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func saveStructuredDraft(t *testing.T, f *draftPlanFixture, providerID, nodeID, mode string, prompt []generation.PromptToken) node.NodeDraft {
+func saveStructuredConfig(t *testing.T, f *configPlanFixture, providerID, nodeID, mode string, prompt []generation.PromptToken) node.NodeConfig {
 	t.Helper()
 	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, "image-01", generation.NodeKindImage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.nodes.GetNodeDraft(f.ctx, nodeID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID, draft.ModelID, draft.InputMode = providerID, "image-01", mode
-	draft.Prompt = prompt
-	draft.Params = generation.DefaultParams(model, mode)
-	saved, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, draft)
+	config.ProviderID, config.ModelID, config.InputMode = providerID, "image-01", mode
+	config.Prompt = prompt
+	config.Params = generation.DefaultParams(model, mode)
+	saved, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return saved
 }
 
-func findPromptRefSlot(t *testing.T, draft node.NodeDraft) string {
+func findPromptRefSlot(t *testing.T, config node.NodeConfig) string {
 	t.Helper()
-	if len(draft.References) != 1 || draft.References[0].ID == "" {
-		t.Fatalf("expected one identified reference slot, got %#v", draft.References)
+	if len(config.References) != 1 || config.References[0].ID == "" {
+		t.Fatalf("expected one identified reference slot, got %#v", config.References)
 	}
-	return draft.References[0].ID
+	return config.References[0].ID
 }
 
 func TestNodeConfigStructuredPromptPersistenceAndConditionalReplacement(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "结构化提示词账号")
 	target := f.createNode(t, "image")
 	image := f.importImage(t, "structured.png")
-	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
 		t.Fatal(err)
 	}
-	base, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	base, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,11 +57,11 @@ func TestNodeConfigStructuredPromptPersistenceAndConditionalReplacement(t *testi
 		{Type: generation.PromptTokenTypeText, Text: "镜头 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
 	}
-	saved := saveStructuredDraft(t, f, provider.ID, target.ID, "reference", first)
+	saved := saveStructuredConfig(t, f, provider.ID, target.ID, "reference", first)
 	if !generation.PromptTokensEqual(saved.Prompt, first) {
 		t.Fatalf("saved prompt = %#v", saved.Prompt)
 	}
-	reloaded, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	reloaded, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil || !generation.PromptTokensEqual(reloaded.Prompt, first) {
 		t.Fatalf("reloaded prompt = %#v, err=%v", reloaded.Prompt, err)
 	}
@@ -70,7 +70,7 @@ func TestNodeConfigStructuredPromptPersistenceAndConditionalReplacement(t *testi
 	stale.Revision = reloaded.Revision - 1
 	stale.ExpectedRevision = stale.Revision
 	stale.Prompt = generation.PromptTokensFromText("过期覆盖")
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, stale); !errors.Is(err, node.ErrDraftRevisionConflict) {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, stale); !errors.Is(err, node.ErrConfigRevisionConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
 
@@ -104,33 +104,28 @@ func TestNodeConfigStructuredPromptPersistenceAndConditionalReplacement(t *testi
 
 func TestPromptRefValidationBlocksSubmitButAllowsSave(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "提示词引用校验账号")
 	target := f.createNode(t, "image")
 	image := f.importImage(t, "prompt-ref.png")
-	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
 		t.Fatal(err)
 	}
-	base, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	base, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	slotID := findPromptRefSlot(t, base)
 	prompt := []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
-	draft := saveStructuredDraft(t, f, provider.ID, target.ID, "reference", prompt)
+	config := saveStructuredConfig(t, f, provider.ID, target.ID, "reference", prompt)
 
 	valid, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
 	if err != nil || !valid.Valid {
 		t.Fatalf("valid prompt config = %#v, err=%v", valid, err)
 	}
-	draftResult, err := f.nodes.ValidateNodeDraft(f.ctx, target.ID, node.ValidateNodeDraftRequest{Draft: draft})
-	if err != nil || !draftResult.Valid {
-		t.Fatalf("valid prompt draft = %#v, err=%v", draftResult, err)
-	}
-
 	// 移除槽位后引用失效，但保存仍可继续
 	remaining := []node.ReferenceSlot{}
-	revision := draft.Revision
+	revision := config.Revision
 	removed, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
 		ExpectedRevision: &revision, References: &remaining,
 	})
@@ -144,7 +139,7 @@ func TestPromptRefValidationBlocksSubmitButAllowsSave(t *testing.T) {
 	if err != nil || invalid.Valid || !hasValidationCode(invalid, "prompt_ref_invalid") {
 		t.Fatalf("removed slot validation = %#v, err=%v", invalid, err)
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, removed); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, removed); err != nil {
 		t.Fatalf("invalid refs must stay saveable: %v", err)
 	}
 }
@@ -153,16 +148,16 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 	t.Parallel()
 	t.Run("empty source", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		provider := createValProvider(t, f.catalog, "空源引用账号")
 		target := f.createNode(t, "image")
 		source := f.createNode(t, "image")
 		if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
 			t.Fatal(err)
 		}
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		slotID := findPromptRefSlot(t, base)
-		saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+		saveStructuredConfig(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
 			{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "空源"},
 		})
 		result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
@@ -180,16 +175,16 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 	})
 	t.Run("mode switch", func(t *testing.T) {
 		t.Parallel()
-		f := newDraftPlanFixture(t)
+		f := newConfigPlanFixture(t)
 		provider := createValProvider(t, f.catalog, "切模式引用账号")
 		target := f.createNode(t, "image")
 		image := f.importImage(t, "mode-switch.png")
-		if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+		if err := f.nodes.SetConfigAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
 			t.Fatal(err)
 		}
-		base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+		base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 		slotID := findPromptRefSlot(t, base)
-		saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+		saveStructuredConfig(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
 			{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
 		})
 		switched, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{InputMode: strPtrValue("text-to-image")})
@@ -208,7 +203,7 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 
 func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "撤销复活账号")
 	target := f.createNode(t, "image")
 	source := f.createNode(t, "image")
@@ -219,9 +214,9 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	if err := f.nodes.AddNodeReference(f.ctx, source.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	slotID := findPromptRefSlot(t, base)
-	saveStructuredDraft(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
+	saveStructuredConfig(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
 		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "来源"},
 	})
 
@@ -236,7 +231,7 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	if err := f.nodes.RestoreNodeReference(f.ctx, snapshot); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	restored, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil || len(restored.References) != 1 || restored.References[0].ID != slotID {
 		t.Fatalf("restored slot = %#v, err=%v", restored.References, err)
 	}
@@ -251,20 +246,20 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 
 func TestRestoreNodesStatementsPreservesStructuredPromptRef(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "删除恢复提示词账号")
 	target := f.createNode(t, "image")
 	image := f.importImage(t, "restored-ref.png")
-	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
 		t.Fatal(err)
 	}
-	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	slotID := findPromptRefSlot(t, base)
 	prompt := []generation.PromptToken{
 		{Type: generation.PromptTokenTypeText, Text: "保留 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"},
 	}
-	saveStructuredDraft(t, f, provider.ID, target.ID, "reference", prompt)
+	saveStructuredConfig(t, f, provider.ID, target.ID, "reference", prompt)
 
 	deleted, err := f.nodes.DeleteSelectionStatements(f.ctx, []string{target.ID}, nil)
 	if err != nil {
@@ -280,7 +275,7 @@ func TestRestoreNodesStatementsPreservesStructuredPromptRef(t *testing.T) {
 	if _, err := f.store.Transaction(f.ctx, statements); err != nil {
 		t.Fatal(err)
 	}
-	restored, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	restored, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil || !generation.PromptTokensEqual(restored.Prompt, prompt) {
 		t.Fatalf("restored prompt = %#v, err=%v", restored.Prompt, err)
 	}
@@ -305,13 +300,13 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.nodes.SetDraftAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(f.ctx, target.ID, "reference", image.ID); err != nil {
 		t.Fatal(err)
 	}
-	base, _ := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	base, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	slotID := findPromptRefSlot(t, base)
 	prompt := []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
-	saveStructuredDraft(t, &draftPlanFixture{ctx: f.ctx, nodes: f.nodes, catalog: f.catalog}, provider.ID, target.ID, "reference", prompt)
+	saveStructuredConfig(t, &configPlanFixture{ctx: f.ctx, nodes: f.nodes, catalog: f.catalog}, provider.ID, target.ID, "reference", prompt)
 
 	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 	if err != nil {

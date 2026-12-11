@@ -35,7 +35,7 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 	params := generation.DefaultParams(m, "reference")
 	params["resolution"] = "2K"
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, node.NodeDraft{
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "MiniMax-H3-Image", InputMode: "reference", Prompt: promptTokens("两张参考图"), Params: params,
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in1.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: in2.ID, Role: "reference"}},
 	}); err != nil {
@@ -109,8 +109,8 @@ func TestAsyncSubmitFirstPacketAndStatusPaths(t *testing.T) {
 				if unusedBody.reads.Load() != 0 || unusedBody.closes.Load() != 1 || countRows(t, f, "generation_task_inputs") != 0 {
 					t.Fatalf("unused media reads=%d closes=%d", unusedBody.reads.Load(), unusedBody.closes.Load())
 				}
-				draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
-				if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+				config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
+				if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
 					t.Fatalf("node locked after failed submit: %v", err)
 				}
 			}
@@ -241,7 +241,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	rec, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	wantParams := generation.DefaultParams(m, "text-to-image")
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, rec.ID, node.NodeDraft{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("两个版本"), Params: wantParams}); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, rec.ID, node.NodeConfig{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("两个版本"), Params: wantParams}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -392,12 +392,12 @@ func TestArchiveFailureRollsBackAndRefreshReusesRemoteTask(t *testing.T) {
 	_, _ = f.catalog.RefreshTask(f.ctx, task.ID)
 	fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
 	meta, _ := f.assets.GetAssetMetadata(f.ctx, fin.OutputAssetID)
-	draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+	config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
 	if fin.OutputAssetID == "" || d.submitCount.Load() != 1 || countRows(t, f, "generation_versions") != 1 ||
 		countRows(t, f, "generation_task_inputs") != 0 || meta == nil || len(meta.Inputs) != 1 || meta.Inputs[0].InputAssetID != input.ID {
 		t.Fatalf("refresh archive = %#v meta=%#v", fin, meta)
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
 		t.Fatalf("node remained locked: %v", err)
 	}
 }
@@ -457,8 +457,8 @@ func TestWithdrawAndLimitsLifecycle(t *testing.T) {
 				updatedSecond++
 			}
 		}
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, second.NodeID)
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, second.NodeID, draft); updatedSecond != 1 || err != nil {
+		config, _ := f.nodes.GetNodeConfig(f.ctx, second.NodeID)
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, second.NodeID, config); updatedSecond != 1 || err != nil {
 			t.Fatalf("events=%d saveErr=%v", updatedSecond, err)
 		}
 	})
@@ -557,12 +557,12 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		d.setStatus(generation.RemoteStatusCompleted)
 		failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 		entries, _ := os.ReadDir(f.media.Root())
-		draft, _ := f.nodes.GetNodeDraft(f.ctx, task.NodeID)
+		config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
 		if failed.RemoteTaskID == "" || failed.OutputAssetID != "" || !bytes.Contains([]byte(failed.ErrorMessage), []byte("invalid media")) ||
 			countRows(t, f, "generation_task_inputs") != 0 || countRows(t, f, "generation_versions") != 0 || len(entries) != 1 {
 			t.Fatalf("invalid archive = %#v entries=%d", failed, len(entries))
 		}
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, task.NodeID, draft); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
 			t.Fatalf("node locked: %v", err)
 		}
 	})

@@ -11,7 +11,7 @@ import (
 
 func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 	t.Parallel()
-	f := newDraftPlanFixture(t)
+	f := newConfigPlanFixture(t)
 	ctx := f.ctx
 
 	createFilledImage := func(name string) node.Node {
@@ -36,12 +36,12 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 
 	t.Run("first_last_frame_quota_duplicate_and_text_bypass", func(t *testing.T) {
 		target := f.createNode(t, "video")
-		draft, err := f.nodes.GetNodeDraft(ctx, target.ID)
+		config, err := f.nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.InputMode = "first-last-frame"
-		if _, err := f.nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		config.InputMode = "first-last-frame"
+		if _, err := f.nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 			t.Fatal(err)
 		}
 
@@ -81,32 +81,32 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 		if len(updatedTarget.NodeReferences) != 3 {
 			t.Fatalf("node_references count = %d, want 3", len(updatedTarget.NodeReferences))
 		}
-		updatedDraft, err := f.nodes.GetNodeDraft(ctx, target.ID)
+		updatedConfig, err := f.nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(updatedDraft.References) != 3 {
-			t.Fatalf("draft references = %#v, want 3", updatedDraft.References)
+		if len(updatedConfig.References) != 3 {
+			t.Fatalf("config references = %#v, want 3", updatedConfig.References)
 		}
-		for _, slot := range updatedDraft.References {
+		for _, slot := range updatedConfig.References {
 			if slot.ID == "" || slot.Kind != "node_reference" {
 				t.Fatalf("invalid slot: %#v", slot)
 			}
 		}
-		if updatedDraft.References[0].Role != "first_frame" || updatedDraft.References[1].Role != "last_frame" || updatedDraft.References[2].Role != "reference" {
+		if updatedConfig.References[0].Role != "first_frame" || updatedConfig.References[1].Role != "last_frame" || updatedConfig.References[2].Role != "reference" {
 			t.Fatalf("roles = [%s, %s, %s], want [first_frame, last_frame, reference]",
-				updatedDraft.References[0].Role, updatedDraft.References[1].Role, updatedDraft.References[2].Role)
+				updatedConfig.References[0].Role, updatedConfig.References[1].Role, updatedConfig.References[2].Role)
 		}
 	})
 
 	t.Run("empty_source_and_incompatible_mode_rejected", func(t *testing.T) {
 		target := f.createNode(t, "video")
-		draft, err := f.nodes.GetNodeDraft(ctx, target.ID)
+		config, err := f.nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.InputMode = "text-to-video"
-		if _, err := f.nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+		config.InputMode = "text-to-video"
+		if _, err := f.nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 			t.Fatal(err)
 		}
 
@@ -155,11 +155,11 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 
 	t.Run("omni_total_media_12_limit_enforced_while_text_allowed", func(t *testing.T) {
 		target := f.createNode(t, "video")
-		draft, err := f.nodes.GetNodeDraft(ctx, target.ID)
+		config, err := f.nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
-		draft.InputMode = "omni-reference"
+		config.InputMode = "omni-reference"
 		img := f.importImage(t, "omni-img.png")
 		vid := importTestVideoMP4(t, f.assets, "project", "omni-vid.mp4")
 		refs := make([]node.ReferenceSlot, 0, 12)
@@ -171,8 +171,8 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 			_ = i
 			refs = append(refs, node.ReferenceSlot{Kind: "independent_asset", AssetID: vid.ID, Role: "reference"})
 		}
-		draft.References = refs
-		saved, err := f.nodes.SaveNodeDraft(ctx, target.ID, draft)
+		config.References = refs
+		saved, err := f.nodes.SaveNodeConfig(ctx, target.ID, config)
 		if err != nil {
 			t.Fatal(err)
 		}

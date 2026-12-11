@@ -32,24 +32,24 @@ type NodeConfigPatch struct {
 	ReferenceRestore   *ReferenceRestorePatch       `json:"-"`
 }
 
-func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
+func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, error) {
 	saved, _, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, true)
 	return saved, err
 }
 
-func (service *Service) UpdateNodeConfigWithTransition(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, NodeConfigTransition, error) {
+func (service *Service) UpdateNodeConfigWithTransition(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, NodeConfigTransition, error) {
 	saved, transition, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, true)
 	return saved, transition, err
 }
 
 // 按字段字面值恢复配置，不触发前向模型切换参数推导，供内存撤销栈执行字段级逆操作
-func (service *Service) RestoreNodeConfigFields(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, error) {
+func (service *Service) RestoreNodeConfigFields(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, error) {
 	saved, _, _, err := service.commitNodeConfigPatch(ctx, nodeID, patch, false)
 	return saved, err
 }
 
 // RestoreNodeConfigFieldsChecked 与 RestoreNodeConfigFields 相同，并额外返回本次是否实际写入变更（例如仅恢复提示词但当前提示词已被后续手动修改时返回 applied=false）
-func (service *Service) RestoreNodeConfigFieldsChecked(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeDraft, bool, error) {
+func (service *Service) RestoreNodeConfigFieldsChecked(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, bool, error) {
 	saved, _, applied, err := service.commitNodeConfigPatch(ctx, nodeID, patch, false)
 	return saved, applied, err
 }
@@ -59,14 +59,14 @@ func (service *Service) commitNodeConfigPatch(
 	nodeID string,
 	patch NodeConfigPatch,
 	applyModelRules bool,
-) (NodeDraft, NodeConfigTransition, bool, error) {
+) (NodeConfig, NodeConfigTransition, bool, error) {
 	var (
-		saved      NodeDraft
+		saved      NodeConfig
 		transition NodeConfigTransition
 		applied    bool
 	)
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		target, err := service.loadDraftTarget(ctx, nodeID)
+		target, err := service.loadConfigTarget(ctx, nodeID)
 		if err != nil {
 			return err
 		}
@@ -81,23 +81,23 @@ func (service *Service) commitNodeConfigPatch(
 			return err
 		}
 		if patch.ExpectedRevision != nil && *patch.ExpectedRevision != revision {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
 		// 整表替换参考槽位必须携带规划基线修订号，防止覆盖随后由画布队列提交的连线
 		if applyModelRules && patch.References != nil && patch.ExpectedRevision == nil {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.nodeType))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.nodeType))
 			revision = 0
 		}
 		if patch.ExpectedProviderID != nil && config.ProviderID != *patch.ExpectedProviderID {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
 		if patch.ExpectedModelID != nil && config.ModelID != *patch.ExpectedModelID {
-			return ErrDraftRevisionConflict
+			return ErrConfigRevisionConflict
 		}
-		beforeSnapshot := draftSnapshotForUndo(config, target.linkedReferences, revision)
+		beforeSnapshot := configSnapshotForUndo(config, target.linkedReferences, revision)
 
 		statements, nextConfig, preparedRecord, assetsByID, didChange, err := service.planNodeConfigCommit(
 			ctx, nodeID, target, config, revision, patch, applyModelRules,
@@ -106,14 +106,14 @@ func (service *Service) commitNodeConfigPatch(
 			return err
 		}
 		if !applyModelRules && !didChange {
-			prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, config, revision, exists, assetsByID)
+			prepared, err := service.completeConfigViewWithAssets(ctx, preparedRecord, config, revision, exists, assetsByID)
 			if err != nil {
 				return err
 			}
 			saved = prepared
 			return nil
 		}
-		prepared, err := service.completeDraftViewWithAssets(ctx, preparedRecord, nextConfig, revision+1, true, assetsByID)
+		prepared, err := service.completeConfigViewWithAssets(ctx, preparedRecord, nextConfig, revision+1, true, assetsByID)
 		if err != nil {
 			return err
 		}
@@ -126,7 +126,7 @@ func (service *Service) commitNodeConfigPatch(
 			ProjectID: target.projectID,
 			NodeType:  target.nodeType,
 			Before:    beforeSnapshot,
-			After:     draftSnapshotForUndo(nextConfig, preparedRecord.NodeReferences, revision+1),
+			After:     configSnapshotForUndo(nextConfig, preparedRecord.NodeReferences, revision+1),
 		}
 		return nil
 	})
@@ -134,7 +134,7 @@ func (service *Service) commitNodeConfigPatch(
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
 	if err != nil {
-		return NodeDraft{}, NodeConfigTransition{}, false, err
+		return NodeConfig{}, NodeConfigTransition{}, false, err
 	}
 	return saved, transition, applied, nil
 }
@@ -142,15 +142,15 @@ func (service *Service) commitNodeConfigPatch(
 func (service *Service) planNodeConfigCommit(
 	ctx context.Context,
 	nodeID string,
-	target draftTarget,
-	config nodeConfig,
+	target configTarget,
+	config storedNodeConfig,
 	revision int,
 	patch NodeConfigPatch,
 	applyModelRules bool,
-) ([]sqlite.Statement, nodeConfig, Node, map[string]asset.Asset, bool, error) {
+) ([]sqlite.Statement, storedNodeConfig, Node, map[string]asset.Asset, bool, error) {
 	nextConfig, err := service.applyNodeConfigPatch(ctx, target, config, patch, applyModelRules)
 	if err != nil {
-		return nil, nodeConfig{}, Node{}, nil, false, err
+		return nil, storedNodeConfig{}, Node{}, nil, false, err
 	}
 
 	preparedRecord := Node{
@@ -177,7 +177,7 @@ func (service *Service) planNodeConfigCommit(
 			ctx, nodeID, target.projectID, target.linkedReferences, nextConfig.References,
 		)
 		if err != nil {
-			return nil, nodeConfig{}, Node{}, nil, false, err
+			return nil, storedNodeConfig{}, Node{}, nil, false, err
 		}
 		statements = append(statements, refStatements...)
 		preparedRecord.NodeReferences = nextRefs
@@ -186,7 +186,7 @@ func (service *Service) planNodeConfigCommit(
 	case patch.References != nil:
 		refStatements, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, nextConfig.References)
 		if err != nil {
-			return nil, nodeConfig{}, Node{}, nil, false, err
+			return nil, storedNodeConfig{}, Node{}, nil, false, err
 		}
 		statements = append(statements, refStatements...)
 		preparedRecord.NodeReferences = nextRefs
@@ -198,7 +198,7 @@ func (service *Service) planNodeConfigCommit(
 		refsDiff = true
 	default:
 		if err := service.attachMediaPreviews(ctx, []*Node{&preparedRecord}); err != nil {
-			return nil, nodeConfig{}, Node{}, nil, false, err
+			return nil, storedNodeConfig{}, Node{}, nil, false, err
 		}
 	}
 
@@ -208,7 +208,7 @@ func (service *Service) planNodeConfigCommit(
 	}
 	configStatements, err := nodeConfigStatements(nodeID, nextConfig, revision+1)
 	if err != nil {
-		return nil, nodeConfig{}, Node{}, nil, false, err
+		return nil, storedNodeConfig{}, Node{}, nil, false, err
 	}
 	statements = append(statements, configStatements...)
 	return statements, nextConfig, preparedRecord, assetsByID, true, nil
@@ -224,13 +224,13 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 		if err != nil {
 			return err
 		}
-		target := draftTarget{
+		target := configTarget{
 			projectID:        record.ProjectID,
 			nodeType:         record.Type,
 			linkedReferences: record.NodeReferences,
 		}
 		if !exists {
-			config = configFromDraft(service.defaultDraft(ctx, target.nodeType))
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.nodeType))
 		}
 		candidate, err := service.applyNodeConfigPatch(ctx, target, config, patch, true)
 		if err != nil {
@@ -247,12 +247,11 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 			service.normalizeDedicatedImageRoleOrder(ctx, candidateRecord, &candidate, loadedAssets)
 		}
 
-		draft := draftFromConfig(candidate)
-		model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draft)
+		model, resolved, err := service.resolveConfigModel(ctx, target.nodeType, candidate.ProviderID, candidate.ModelID)
 		if err != nil {
 			return err
 		}
-		mode, modeFound := referenceInputMode(model, draft.InputMode)
+		mode, modeFound := referenceInputMode(model, candidate.InputMode)
 		if !resolved || !modeFound {
 			result = generation.ValidationResult{
 				Valid: false,
@@ -271,13 +270,13 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 		if err != nil {
 			return err
 		}
-		result, err = service.catalog.ValidateDraft(ctx, generation.ValidationRequest{
+		result, err = service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
 			ProviderID: model.ProviderID,
 			ModelID:    model.ID,
 			NodeKind:   target.nodeType,
 			InputMode:  mode.ID,
-			Prompt:     draft.Prompt,
-			Params:     draft.Params,
+			Prompt:     candidate.Prompt,
+			Params:     candidate.Params,
 			Inputs:     inputs,
 			ForSubmit:  true,
 		})
@@ -291,12 +290,12 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 
 func (service *Service) applyNodeConfigPatch(
 	ctx context.Context,
-	target draftTarget,
-	current nodeConfig,
+	target configTarget,
+	current storedNodeConfig,
 	patch NodeConfigPatch,
 	applyModelRules bool,
-) (nodeConfig, error) {
-	next := nodeConfig{
+) (storedNodeConfig, error) {
+	next := storedNodeConfig{
 		ProviderID: current.ProviderID,
 		ModelID:    current.ModelID,
 		InputMode:  current.InputMode,
@@ -319,26 +318,26 @@ func (service *Service) applyNodeConfigPatch(
 			service.catalog != nil && providerID != "" && modelID != "" {
 			model, err := service.catalog.ResolveProviderModel(ctx, providerID, modelID, target.nodeType)
 			if err != nil {
-				return nodeConfig{}, switchModelResolveError(err)
+				return storedNodeConfig{}, switchModelResolveError(err)
 			}
 			requestedMode := ""
 			if patch.InputMode != nil {
 				requestedMode = *patch.InputMode
 			}
-			currentDraft := draftFromConfig(next)
-			inputMode := selectSwitchModelInputMode(model, currentDraft, requestedMode)
+			currentView := nodeConfigFromStored(next)
+			inputMode := selectSwitchModelInputMode(model, currentView, requestedMode)
 			mode, modeFound := referenceInputMode(model, inputMode)
 			next.ParamStash[ParamStashKey(next.ProviderID, next.ModelID)] = cloneStringMap(next.Params)
 			stashed := next.ParamStash[ParamStashKey(model.ProviderID, model.ID)]
-			next.Params = resolveSwitchModelParams(currentDraft, model, mode, modeFound, stashed)
+			next.Params = resolveSwitchModelParams(currentView, model, mode, modeFound, stashed)
 			next.ProviderID = model.ProviderID
 			next.ModelID = model.ID
 			next.InputMode = inputMode
 			if patch.References == nil && modeFound {
 				next.References = mergeLinkedReferencesIntoConfig(next.References, target.linkedReferences)
-				kinds, err := service.resolveDraftReferenceKinds(ctx, next.References, nil, target.linkedReferences)
+				kinds, err := service.resolveConfigReferenceKinds(ctx, next.References, nil, target.linkedReferences)
 				if err != nil {
-					return nodeConfig{}, err
+					return storedNodeConfig{}, err
 				}
 				next.References = remapReferencesForMode(next.References, kinds, mode)
 			}
@@ -348,11 +347,11 @@ func (service *Service) applyNodeConfigPatch(
 				switch {
 				case resolveErr == nil:
 					if model.NodeKind != target.nodeType {
-						return nodeConfig{}, fmt.Errorf("node: 模型与节点类型不兼容")
+						return storedNodeConfig{}, fmt.Errorf("node: 模型与节点类型不兼容")
 					}
 				case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
 				default:
-					return nodeConfig{}, resolveErr
+					return storedNodeConfig{}, resolveErr
 				}
 			}
 			next.ProviderID = providerID
@@ -360,13 +359,13 @@ func (service *Service) applyNodeConfigPatch(
 			if patch.InputMode != nil {
 				if applyModelRules {
 					if err := service.validateInputModeForCurrentModel(ctx, target.nodeType, next, *patch.InputMode); err != nil {
-						return nodeConfig{}, err
+						return storedNodeConfig{}, err
 					}
 				}
 				next.InputMode = *patch.InputMode
 				if applyModelRules && patch.References == nil {
 					if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
-						return nodeConfig{}, err
+						return storedNodeConfig{}, err
 					}
 				}
 			}
@@ -374,13 +373,13 @@ func (service *Service) applyNodeConfigPatch(
 	} else if patch.InputMode != nil {
 		if applyModelRules {
 			if err := service.validateInputModeForCurrentModel(ctx, target.nodeType, next, *patch.InputMode); err != nil {
-				return nodeConfig{}, err
+				return storedNodeConfig{}, err
 			}
 		}
 		next.InputMode = *patch.InputMode
 		if applyModelRules && patch.References == nil {
 			if err := service.remapConfigReferencesForMode(ctx, target, &next); err != nil {
-				return nodeConfig{}, err
+				return storedNodeConfig{}, err
 			}
 		}
 	}
@@ -408,15 +407,15 @@ func (service *Service) applyNodeConfigPatch(
 	}
 	if patch.References != nil {
 		if err := validateUniqueReferenceSlotIDs(*patch.References); err != nil {
-			return nodeConfig{}, err
+			return storedNodeConfig{}, err
 		}
 		next.References = ensureReferenceSlotIDs(cloneReferenceSlots(*patch.References))
 	}
 	return next, nil
 }
 
-func (service *Service) validateInputModeForCurrentModel(ctx context.Context, nodeType string, config nodeConfig, requestedMode string) error {
-	model, resolved, err := service.resolveDraftModel(ctx, nodeType, draftFromConfig(config))
+func (service *Service) validateInputModeForCurrentModel(ctx context.Context, nodeType string, config storedNodeConfig, requestedMode string) error {
+	model, resolved, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
 	if err != nil || !resolved {
 		return err
 	}
@@ -426,8 +425,8 @@ func (service *Service) validateInputModeForCurrentModel(ctx context.Context, no
 	return nil
 }
 
-func (service *Service) remapConfigReferencesForMode(ctx context.Context, target draftTarget, config *nodeConfig) error {
-	model, resolved, err := service.resolveDraftModel(ctx, target.nodeType, draftFromConfig(*config))
+func (service *Service) remapConfigReferencesForMode(ctx context.Context, target configTarget, config *storedNodeConfig) error {
+	model, resolved, err := service.resolveConfigModel(ctx, target.nodeType, config.ProviderID, config.ModelID)
 	if err != nil || !resolved {
 		return err
 	}
@@ -436,7 +435,7 @@ func (service *Service) remapConfigReferencesForMode(ctx context.Context, target
 		return nil
 	}
 	config.References = mergeLinkedReferencesIntoConfig(config.References, target.linkedReferences)
-	kinds, err := service.resolveDraftReferenceKinds(ctx, config.References, nil, target.linkedReferences)
+	kinds, err := service.resolveConfigReferenceKinds(ctx, config.References, nil, target.linkedReferences)
 	if err != nil {
 		return err
 	}
@@ -694,7 +693,7 @@ func (service *Service) prepareReferenceRestoreStatements(
 	return statements, nodeRefs, assetsByID, nil
 }
 
-func nodeConfigEqual(left, right nodeConfig) bool {
+func nodeConfigEqual(left, right storedNodeConfig) bool {
 	if left.ProviderID != right.ProviderID ||
 		left.ModelID != right.ModelID ||
 		left.InputMode != right.InputMode ||

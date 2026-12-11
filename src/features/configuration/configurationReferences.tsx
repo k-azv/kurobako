@@ -36,7 +36,7 @@ import {
   type Asset,
   type AssetItem,
   type Node,
-  type NodeDraft,
+  type NodeConfig,
   type ReferenceSlot,
   type RoleMetadata,
 } from "@/api/client";
@@ -103,7 +103,7 @@ export function isReferenceAdmissionRejectionError(error: unknown): boolean {
 export interface ReferenceUploadContext {
   projectID: string;
   nodeID: string;
-  draft: NodeDraft;
+  draft: NodeConfig;
   sourceTypes: Record<string, string>;
   reservedKinds?: Record<string, number>;
   getReservedKinds?: () => Record<string, number>;
@@ -123,8 +123,8 @@ async function assertReferenceAdmission(
   if (localRejection) {
     throw createReferenceAdmissionRejectionError(localRejection);
   }
-  const assessment = await api.nodes.assessDraftReferenceAdmission(context.nodeID, {
-    draft: context.draft,
+  const assessment = await api.nodes.assessConfigReferenceAdmission(context.nodeID, {
+    config: context.draft,
     source_types: context.sourceTypes,
     kind,
     ...(Object.keys(reservedKinds).length > 0 ? { reserved_pending_kinds: reservedKinds } : {}),
@@ -139,7 +139,7 @@ async function assertReferenceAdmission(
 async function attachUploadedReference(
   context: ReferenceUploadContext,
   uploaded: Asset,
-): Promise<NodeDraft | undefined> {
+): Promise<NodeConfig | undefined> {
   let deleted = false;
   const cleanup = async () => {
     if (deleted) return;
@@ -152,14 +152,14 @@ async function attachUploadedReference(
         await cleanup();
         return undefined;
       }
-      const latest = await api.nodes.getNodeDraft(context.nodeID);
+      const latest = await api.nodes.getNodeConfig(context.nodeID);
       if (!context.isStillWritable()) {
         await cleanup();
         return undefined;
       }
-      const planned = await api.nodes.planNodeDraftEdit(context.nodeID, {
+      const planned = await api.nodes.planNodeConfigEdit(context.nodeID, {
         operation: "add_independent_asset",
-        draft: latest,
+        config: latest,
         source_types: context.sourceTypes,
         asset_id: uploaded.id,
         kind: uploaded.kind,
@@ -182,7 +182,7 @@ async function attachUploadedReference(
 export async function uploadReferenceBrowserFile(
   context: ReferenceUploadContext,
   file: File,
-): Promise<NodeDraft | undefined> {
+): Promise<NodeConfig | undefined> {
   if (!context.isStillWritable()) return undefined;
   const kind = mediaKindFromFile(file);
   if (!kind) {
@@ -225,7 +225,7 @@ export async function uploadReferenceBrowserFile(
 export async function importReferenceLocalPath(
   context: ReferenceUploadContext,
   path: string,
-): Promise<NodeDraft | undefined> {
+): Promise<NodeConfig | undefined> {
   if (!context.isStillWritable()) return undefined;
   const guessedKind = mediaKindFromPath(path);
   if (guessedKind) {
@@ -262,19 +262,19 @@ export interface UseNodeReferenceActionsOptions {
   readOnlyRef: RefObject<boolean>;
   taskLockedRef: RefObject<boolean>;
   submittingValidationRef: RefObject<boolean>;
-  serverDraftRef: RefObject<NodeDraft | undefined>;
+  serverDraftRef: RefObject<NodeConfig | undefined>;
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
-  applyServerDraft: (nextDraft: NodeDraft, allowPromptReset: boolean) => boolean;
+  applyServerDraft: (nextDraft: NodeConfig, allowPromptReset: boolean) => boolean;
   clearValidationIssues: () => void;
   setPendingMutations: Dispatch<SetStateAction<number>>;
   setError: Dispatch<SetStateAction<string>>;
   setNotice: Dispatch<SetStateAction<string>>;
   runConfigMutation: (
-    mutation: (currentNodeID: string) => Promise<NodeDraft>,
+    mutation: (currentNodeID: string) => Promise<NodeConfig>,
     expectedSession: number,
     retryFn?: () => void,
-  ) => Promise<NodeDraft | undefined>;
+  ) => Promise<NodeConfig | undefined>;
   reportMutationError: (cause: unknown, expectedSession: number, retryFn?: () => void) => void;
   clearMutationErrorState: () => void;
 }
@@ -403,7 +403,7 @@ export function useNodeReferenceActions({
             return undefined;
           }
           try {
-            const latest = await api.nodes.getNodeDraft(nodeID);
+            const latest = await api.nodes.getNodeConfig(nodeID);
             if (isReorder && chain.aborted) {
               return undefined;
             }
@@ -412,7 +412,7 @@ export function useNodeReferenceActions({
               sourceTypes,
             });
             if (!request) return undefined;
-            const plannedDraft = await api.nodes.planNodeDraftEdit(nodeID, request);
+            const plannedDraft = await api.nodes.planNodeConfigEdit(nodeID, request);
             if (isReorder && chain.aborted) {
               return undefined;
             }
@@ -502,10 +502,10 @@ export function useNodeReferenceActions({
       );
       if (rejection) throw new Error(rejection);
       const saved = await runConfigMutation(async (targetNodeID) => {
-        const latest = await api.nodes.getNodeDraft(targetNodeID);
-        const planned = await api.nodes.planNodeDraftEdit(targetNodeID, {
+        const latest = await api.nodes.getNodeConfig(targetNodeID);
+        const planned = await api.nodes.planNodeConfigEdit(targetNodeID, {
           operation: "add_independent_asset",
-          draft: latest,
+          config: latest,
           source_types: sourceTypes,
           asset_id: asset.id,
           kind: asset.kind,
@@ -528,7 +528,7 @@ export function useNodeReferenceActions({
       const session = sessionID.current;
       const saved = await runConfigMutation(async (targetNodeID) => {
         await api.nodes.addPickerNodeReference(sourceNodeID, targetNodeID);
-        return api.nodes.getNodeDraft(targetNodeID);
+        return api.nodes.getNodeConfig(targetNodeID);
       }, session);
       if (!saved && isCurrentSession(session)) {
         throw new Error("节点配置已更新，请重试");
@@ -552,9 +552,9 @@ export function useNodeReferenceActions({
       if (rejection) throw new Error(rejection);
       const reservedPending = { ...reservedUploadKindsRef.current };
       await runConfigMutation(async (targetNodeID) => {
-        const latest = await api.nodes.getNodeDraft(targetNodeID);
-        const assessment = await api.nodes.assessDraftReferenceAdmission(targetNodeID, {
-          draft: latest,
+        const latest = await api.nodes.getNodeConfig(targetNodeID);
+        const assessment = await api.nodes.assessConfigReferenceAdmission(targetNodeID, {
+          config: latest,
           source_types: sourceTypes,
           kind: item.kind,
           ...(Object.keys(reservedPending).length > 0
@@ -564,7 +564,7 @@ export function useNodeReferenceActions({
         if (!assessment.allowed || !assessment.role) {
           throw new Error(assessment.reason || "没有可用的参考角色");
         }
-        return api.nodes.addDraftLibraryReference(
+        return api.nodes.addConfigLibraryReference(
           targetNodeID,
           latest.revision,
           item.id,

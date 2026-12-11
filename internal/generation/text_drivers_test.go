@@ -252,14 +252,14 @@ func TestOpenAIChatMiniMaxPresetAndMaxTokens(t *testing.T) {
 	if _, leaked := params["max_tokens"]; leaked {
 		t.Fatalf("EffectiveParams leaked max_tokens: %#v", params)
 	}
-	if v, err := service.ValidateDraft(ctx, ValidationRequest{
+	if v, err := service.ValidateConfig(ctx, ValidationRequest{
 		ProviderID: p.ID, ModelID: model.ID, NodeKind: NodeKindText, InputMode: "script", Prompt: PromptTokensFromText("请直接输出：修订完成"), Params: params, ForSubmit: true,
 	}); err != nil || len(v.Errors) != 0 {
-		t.Fatalf("ValidateDraft = %#v, %v", v, err)
+		t.Fatalf("ValidateConfig = %#v, %v", v, err)
 	}
 	bad := EffectiveParams(model, "script", nil)
 	bad["max_tokens"] = "512"
-	if v, err := service.ValidateDraft(ctx, ValidationRequest{
+	if v, err := service.ValidateConfig(ctx, ValidationRequest{
 		ProviderID: p.ID, ModelID: model.ID, NodeKind: NodeKindText, InputMode: "script", Prompt: PromptTokensFromText("请直接输出：修订完成"), Params: bad, ForSubmit: true,
 	}); err != nil || v.Valid {
 		t.Fatalf("undeclared max_tokens passed: %#v, %v", v, err)

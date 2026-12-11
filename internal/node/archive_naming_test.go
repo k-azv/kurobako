@@ -213,7 +213,7 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,12 +221,12 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID = provider.ID
-	draft.ModelID = "image-01"
-	draft.InputMode = "reference"
-	draft.Params = generation.DefaultParams(model, "reference")
-	draft.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: mechanical.ID, Role: "reference"}}
-	saved, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, draft)
+	config.ProviderID = provider.ID
+	config.ModelID = "image-01"
+	config.InputMode = "reference"
+	config.Params = generation.DefaultParams(model, "reference")
+	config.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: mechanical.ID, Role: "reference"}}
+	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -234,7 +234,7 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 		{Type: generation.PromptTokenTypeText, Text: "使用 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: saved.References[0].ID, FallbackLabel: ""},
 	}
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, target.ID, saved); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, saved); err != nil {
 		t.Fatal(err)
 	}
 	summary, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)

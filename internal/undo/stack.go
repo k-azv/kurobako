@@ -367,7 +367,7 @@ func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID st
 	}, nil
 }
 
-// 供应用草稿提示条按命令标识与所属域原子校验并撤销目标命令；目标已非栈顶时绝不误弹其他编辑
+// 供应用配置提示条按命令标识与所属域原子校验并撤销目标命令；目标已非栈顶时绝不误弹其他编辑
 func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeID, commandID string) (UndoResult, error) {
 	if projectID == "" {
 		return UndoResult{}, fmt.Errorf("undo: project id is required")

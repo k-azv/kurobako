@@ -8,7 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeDraft } from "@/mygo";
+import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
@@ -153,7 +153,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     let heroName = "主角正脸";
     let textBody = "冷雨霓虹街道";
-    let draft: NodeDraft = makeDraft({
+    let draft: NodeConfig = makeDraft({
       input_mode: "first-last-frame",
       prompt: [
         { type: "text", text: "让" },
@@ -217,7 +217,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
           ],
         });
       }
-      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         updates.push(patch);
@@ -393,7 +393,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     let flushFn: (() => void) | null = null;
     const savedPrompts: Array<NodeConfigPatch["prompt"]> = [];
 
-    let draft: NodeDraft = makeDraft({
+    let draft: NodeConfig = makeDraft({
       input_mode: "omni-reference",
       prompt: [
         { type: "ref", slot_id: "slot-unnamed-1", fallback_label: "图片 1" },
@@ -443,7 +443,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     const bus = installMygoMock(async (method, ...args) => {
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
-      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         if (patch.prompt !== undefined) savedPrompts.push(patch.prompt);

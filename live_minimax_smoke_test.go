@@ -179,16 +179,16 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	}))(t)
 
 	expiredNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
-	expiredDraft := saveDraft(t, s, expiredNode.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "text-to-video", "过期任务保留的草稿提示词", nil)
-	paramsJSON := must(json.Marshal(expiredDraft.Params))(t)
+	expiredConfig := saveConfig(t, s, expiredNode.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "text-to-video", "过期任务保留的草稿提示词", nil)
+	paramsJSON := must(json.Marshal(expiredConfig.Params))(t)
 	_ = closeAssembledServices(s)
 
 	seedStore := testkit.OpenStoreAt(t, dbPath)
 	now := time.Now().UnixMilli()
-	promptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText(generation.PromptTokensPlainText(expiredDraft.Prompt))))(t)
+	promptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText(generation.PromptTokensPlainText(expiredConfig.Prompt))))(t)
 	mustExec(t, seedStore, sqlite.Statement{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,progress,error_message,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'',?,?,0)`,
-		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredDraft.InputMode, promptJSON, string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
+		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredConfig.InputMode, promptJSON, string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
 	})
 	_ = seedStore.Close()
 
@@ -197,7 +197,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	mustOK(t, generation.EnsureNodeWritable(ctx, s.store, expiredNode.Node.ID))
 	report := liveMiniMaxSmokeReport{
 		ExpiredStatus: expiredTask.Status, ExpiredErr: expiredTask.ErrorMessage,
-		ExpiredPrompt: generation.PromptTokensPlainText(must(s.nodes.GetNodeDraft(ctx, expiredNode.Node.ID))(t).Prompt),
+		ExpiredPrompt: generation.PromptTokensPlainText(must(s.nodes.GetNodeConfig(ctx, expiredNode.Node.ID))(t).Prompt),
 	}
 
 	voices := must(s.catalog.ListOptions(ctx, mediaProv.ID, "voice_id", true))(t)
@@ -207,7 +207,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	report.Voices = len(voices.Options)
 
 	audioNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "audio", 0, 0))(t)
-	saveDraft(t, s, audioNode.Node.ID, mediaProv.ID, "speech-2.8-turbo", generation.NodeKindAudio, "tts", "你好，测试语音合成", nil,
+	saveConfig(t, s, audioNode.Node.ID, mediaProv.ID, "speech-2.8-turbo", generation.NodeKindAudio, "tts", "你好，测试语音合成", nil,
 		map[string]string{"voice_id": voices.Options[0].Value, "format": "mp3"})
 	ttsTask := smokeSubmitAndWait(t, s, audioNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.TTSAssetID, report.TTSVer = ttsTask.OutputAssetID, must(s.nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)[0].VersionNumber
@@ -215,15 +215,15 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 
 	refAsset := mustImportPNG(t, s, proj.ID, "reference.png", 64, 64, 10)
 	imageNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
-	savedInv := saveDraft(t, s, imageNode.Node.ID, mediaProv.ID, "MiniMax-H3-Image", generation.NodeKindImage, "text-to-image", "参考图生成极简插图", nil,
+	savedInv := saveConfig(t, s, imageNode.Node.ID, mediaProv.ID, "MiniMax-H3-Image", generation.NodeKindImage, "text-to-image", "参考图生成极简插图", nil,
 		map[string]string{"aspect_ratio": "auto", "prompt_optimizer": "false"})
 	invTask := smokeSubmitAndWait(t, s, imageNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusFailed)
 	report.FailedValStatus, report.FailedValReason = invTask.Status, invTask.ErrorMessage
-	if !maps.Equal(must(s.nodes.GetNodeDraft(ctx, imageNode.Node.ID))(t).Params, savedInv.Params) {
-		t.Fatal("failed validation mutated draft params")
+	if !maps.Equal(must(s.nodes.GetNodeConfig(ctx, imageNode.Node.ID))(t).Params, savedInv.Params) {
+		t.Fatal("failed validation mutated config params")
 	}
 
-	saveDraft(t, s, imageNode.Node.ID, mediaProv.ID, "image-01", generation.NodeKindImage, "reference", "参考图生成极简插图",
+	saveConfig(t, s, imageNode.Node.ID, mediaProv.ID, "image-01", generation.NodeKindImage, "reference", "参考图生成极简插图",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refAsset.ID, Role: "reference"}}, map[string]string{"aspect_ratio": "1:1"})
 	imgTask := smokeSubmitAndWait(t, s, imageNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.ImgVer = must(s.nodes.ListNodeVersions(ctx, imageNode.Node.ID))(t)[0].VersionNumber
@@ -234,7 +234,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 
 	lyricsNode := must(s.projects.CreateCanvasNodeWithText(ctx, proj.ID, "[verse]\n星光落在海面", 0, 0))(t)
 	mustOK(t, s.nodes.AddNodeReference(ctx, lyricsNode.Node.ID, audioNode.Node.ID))
-	saveDraft(t, s, audioNode.Node.ID, mediaProv.ID, "music-2.0", generation.NodeKindAudio, "music", "温暖流行短歌", nil)
+	saveConfig(t, s, audioNode.Node.ID, mediaProv.ID, "music-2.0", generation.NodeKindAudio, "music", "温暖流行短歌", nil)
 	if sub, err := s.nodes.SubmitNodeTask(ctx, audioNode.Node.ID); err != nil {
 		report.MusicStatus, report.MusicErr = generation.TaskStatusFailed, err.Error()
 	} else {
@@ -251,7 +251,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 
 	textNode, downNode := must(s.projects.CreateCanvasNodeWithText(ctx, proj.ID, "初稿正文", 0, 0))(t), must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
 	mustOK(t, s.nodes.AddNodeReference(ctx, textNode.Node.ID, downNode.Node.ID))
-	saveDraft(t, s, textNode.Node.ID, textProv.ID, cfg.TextModel, generation.NodeKindText, "script", "请直接输出：修订完成", nil)
+	saveConfig(t, s, textNode.Node.ID, textProv.ID, cfg.TextModel, generation.NodeKindText, "script", "请直接输出：修订完成", nil)
 	smokeSubmitAndWait(t, s, textNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	txtDetail, downDetail := must(s.nodes.GetNode(ctx, textNode.Node.ID))(t), must(s.nodes.GetNode(ctx, downNode.Node.ID))(t)
 	report.Text, report.TextVers = txtDetail.TextBody, len(must(s.nodes.ListNodeVersions(ctx, textNode.Node.ID))(t))
@@ -260,14 +260,14 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	}
 
 	hailuoNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
-	saveDraft(t, s, hailuoNode.Node.ID, mediaProv.ID, "MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "一只小鹿穿过晨雾", nil,
+	saveConfig(t, s, hailuoNode.Node.ID, mediaProv.ID, "MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "一只小鹿穿过晨雾", nil,
 		map[string]string{"resolution": "768P", "duration": "6"})
 	hTask := smokeSubmitAndWait(t, s, hailuoNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded)
 	report.HailuoVer = must(s.nodes.ListNodeVersions(ctx, hailuoNode.Node.ID))(t)[0].VersionNumber
 	assertSmokeExport(t, s, hTask.OutputAssetID, "hailuo.mp4")
 
 	cancelNode := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
-	saveDraft(t, s, cancelNode.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "text-to-video", "镜头缓慢推向远山", nil)
+	saveConfig(t, s, cancelNode.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "text-to-video", "镜头缓慢推向远山", nil)
 	cSub := must(s.nodes.SubmitNodeTask(ctx, cancelNode.Node.ID))(t)
 	testkit.Eventually(t, cfg.TaskTimeout, "cancel remote id", func() bool { return must(s.catalog.GetTask(ctx, cSub.ID))(t).RemoteTaskID != "" })
 	report.CancelStatus = must(s.catalog.CancelTask(ctx, cSub.ID))(t).Status
@@ -277,7 +277,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	}
 	imgSrc, restartVid := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t), must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
 	must(s.nodes.SetNodeContent(ctx, imgSrc.Node.ID, refAsset.ID))(t)
-	saveDraft(t, s, restartVid.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "first-frame", "首帧图片缓慢推进成镜头",
+	saveConfig(t, s, restartVid.Node.ID, mediaProv.ID, "MiniMax-H3-Max", generation.NodeKindVideo, "first-frame", "首帧图片缓慢推进成镜头",
 		[]node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: imgSrc.Node.ID, Role: "first_frame"}})
 	if cfg.V2CreateCount != nil {
 		report.WiringV2Delta = cfg.V2CreateCount() - report.V2BeforeRestart

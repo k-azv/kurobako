@@ -26,7 +26,7 @@ import {
 } from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { type InputMode, type ModelCapabilities, type Node, type NodeDraft } from "@/api/client";
+import { type InputMode, type ModelCapabilities, type Node, type NodeConfig } from "@/api/client";
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
 import {
   modelKey,
@@ -67,7 +67,7 @@ interface ConfigurationModelPickerProps {
   modelReason: string;
   onOpenProviders: () => void;
   models: ModelCapabilities[];
-  draft?: NodeDraft;
+  draft?: NodeConfig;
   providerID?: string;
   modelID?: string;
   changeModel: (providerID: string, modelID: string) => void;

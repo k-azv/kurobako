@@ -15,36 +15,36 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-func TestDraftDefaultsRevisionAndConfigPersistence(t *testing.T) {
+func TestConfigDefaultsRevisionAndConfigPersistence(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, _, _, nodes, _ := newTestNodeStore(t)
 	video, _ := nodes.CreateNode(ctx, "project", "video")
-	draft, _ := nodes.GetNodeDraft(ctx, video.ID)
-	if draft.Revision != 0 || draft.ExpectedRevision != 0 ||
-		draft.ProviderName != "MiniMax 测试账号" || !draft.ProviderAvailable ||
-		draft.ModelID != "MiniMax-H3" || !draft.ModelAvailable || draft.InputMode != "omni-reference" ||
-		draft.Params["duration"] != "5" || draft.Params["resolution"] != "768P" || draft.Params["aspect_ratio"] != "16:9" ||
-		draft.ParamStash == nil || draft.References == nil || len(draft.Errors) != 0 || len(draft.Warnings) != 0 {
-		t.Fatalf("default draft = %#v", draft)
+	config, _ := nodes.GetNodeConfig(ctx, video.ID)
+	if config.Revision != 0 || config.ExpectedRevision != 0 ||
+		config.ProviderName != "MiniMax 测试账号" || !config.ProviderAvailable ||
+		config.ModelID != "MiniMax-H3" || !config.ModelAvailable || config.InputMode != "omni-reference" ||
+		config.Params["duration"] != "5" || config.Params["resolution"] != "768P" || config.Params["aspect_ratio"] != "16:9" ||
+		config.ParamStash == nil || config.References == nil || len(config.Errors) != 0 || len(config.Warnings) != 0 {
+		t.Fatalf("default config = %#v", config)
 	}
 
-	draft.Prompt = promptTokens("第一版镜头")
-	saved, _ := nodes.SaveNodeDraft(ctx, video.ID, draft)
+	config.Prompt = promptTokens("第一版镜头")
+	saved, _ := nodes.SaveNodeConfig(ctx, video.ID, config)
 	if saved.Revision != 1 || saved.ExpectedRevision != 1 || promptText(saved.Prompt) != "第一版镜头" {
 		t.Fatalf("saved = %#v", saved)
 	}
-	stale := draft
+	stale := config
 	stale.Prompt, stale.ExpectedRevision = promptTokens("过期覆盖"), 0
-	if _, err := nodes.SaveNodeDraft(ctx, video.ID, stale); !errors.Is(err, node.ErrDraftRevisionConflict) {
+	if _, err := nodes.SaveNodeConfig(ctx, video.ID, stale); !errors.Is(err, node.ErrConfigRevisionConflict) {
 		t.Fatalf("stale save err = %v", err)
 	}
-	cur, _ := nodes.GetNodeDraft(ctx, video.ID)
+	cur, _ := nodes.GetNodeConfig(ctx, video.ID)
 	key := node.ParamStashKey(cur.ProviderID, cur.ModelID)
 	cur.ParamStash[key] = map[string]string{"voice_id": "stashed-voice"}
 	cur.Prompt = promptTokens("第二版镜头")
-	saved, _ = nodes.SaveNodeDraft(ctx, video.ID, cur)
-	reloaded, _ := nodes.GetNodeDraft(ctx, video.ID)
+	saved, _ = nodes.SaveNodeConfig(ctx, video.ID, cur)
+	reloaded, _ := nodes.GetNodeConfig(ctx, video.ID)
 	if saved.Revision != 2 || reloaded.Revision != 2 || promptText(reloaded.Prompt) != "第二版镜头" ||
 		reloaded.ParamStash[key]["voice_id"] != "stashed-voice" {
 		t.Fatalf("reloaded = %#v", reloaded)
@@ -66,7 +66,7 @@ func TestDraftDefaultsRevisionAndConfigPersistence(t *testing.T) {
 	}
 }
 
-func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
+func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 	t.Parallel()
 	t.Run("deleted_provider_and_wrong_kind", func(t *testing.T) {
 		t.Parallel()
@@ -74,25 +74,25 @@ func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
 		_, _, _, nodes, catalog := newTestNodeStore(t)
 
 		video, _ := nodes.CreateNode(ctx, "project", "video")
-		vd, _ := nodes.GetNodeDraft(ctx, video.ID)
+		vd, _ := nodes.GetNodeConfig(ctx, video.ID)
 		vd.ModelID = "MiniMax-H3-Image"
-		if _, err := nodes.SaveNodeDraft(ctx, video.ID, vd); err == nil {
+		if _, err := nodes.SaveNodeConfig(ctx, video.ID, vd); err == nil {
 			t.Fatal("image model accepted on video node")
 		}
 
 		txt, _ := nodes.CreateNode(ctx, "project", "text")
-		draft, _ := nodes.GetNodeDraft(ctx, txt.ID)
-		draft.Prompt = promptTokens("保留提示词")
-		saved, _ := nodes.SaveNodeDraft(ctx, txt.ID, draft)
+		config, _ := nodes.GetNodeConfig(ctx, txt.ID)
+		config.Prompt = promptTokens("保留提示词")
+		saved, _ := nodes.SaveNodeConfig(ctx, txt.ID, config)
 		_ = catalog.DeleteProvider(ctx, saved.ProviderID)
 
-		unavail, _ := nodes.GetNodeDraft(ctx, txt.ID)
+		unavail, _ := nodes.GetNodeConfig(ctx, txt.ID)
 		if unavail.ProviderAvailable || unavail.ModelAvailable || unavail.ProviderID != saved.ProviderID ||
 			unavail.ModelID != saved.ModelID || len(unavail.Errors) == 0 {
 			t.Fatalf("deleted provider view = %#v", unavail)
 		}
 		unavail.Prompt = promptTokens("仍可保存")
-		if kept, err := nodes.SaveNodeDraft(ctx, txt.ID, unavail); err != nil || kept.ProviderID != saved.ProviderID || kept.Revision != 2 {
+		if kept, err := nodes.SaveNodeConfig(ctx, txt.ID, unavail); err != nil || kept.ProviderID != saved.ProviderID || kept.Revision != 2 {
 			t.Fatalf("saved with deleted provider = %#v, %v", kept, err)
 		}
 	})
@@ -102,12 +102,12 @@ func TestDraftEdgeProviderAndKindValidation(t *testing.T) {
 		ctx := context.Background()
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, generation.New(nil, nil, ""))
 		img, _ := nodes.CreateNode(ctx, "project", "image")
-		d, _ := nodes.GetNodeDraft(ctx, img.ID)
+		d, _ := nodes.GetNodeConfig(ctx, img.ID)
 		if d.Revision != 0 || d.ProviderID != "" || d.ProviderAvailable || !slices.Contains(d.Errors, "尚未选择服务商") {
-			t.Fatalf("unconfigured draft = %#v", d)
+			t.Fatalf("unconfigured config = %#v", d)
 		}
 		d.Prompt = promptTokens("空服务商草稿")
-		if s, err := nodes.SaveNodeDraft(ctx, img.ID, d); err != nil || s.Revision != 1 || promptText(s.Prompt) != "空服务商草稿" {
+		if s, err := nodes.SaveNodeConfig(ctx, img.ID, d); err != nil || s.Revision != 1 || promptText(s.Prompt) != "空服务商草稿" {
 			t.Fatalf("save without provider = %#v, %v", s, err)
 		}
 	})
@@ -123,7 +123,7 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	source, _ := nodes.CreateNode(ctx, "project", "text")
 	target, _ := nodes.CreateNode(ctx, "project", "image")
 	_ = nodes.AddNodeReference(ctx, source.ID, target.ID)
-	d, _ := nodes.GetNodeDraft(ctx, target.ID)
+	d, _ := nodes.GetNodeConfig(ctx, target.ID)
 	if d.Revision != 1 || len(d.References) != 1 || d.References[0].SourceNodeID != source.ID {
 		t.Fatalf("after add ref = %#v", d)
 	}
@@ -132,7 +132,7 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	}
 	_ = nodes.RemoveNodeReference(ctx, source.ID, target.ID)
 	_ = nodes.RemoveNodeReference(ctx, source.ID, target.ID)
-	if d, _ = nodes.GetNodeDraft(ctx, target.ID); d.Revision != 2 || len(d.References) != 0 {
+	if d, _ = nodes.GetNodeConfig(ctx, target.ID); d.Revision != 2 || len(d.References) != 0 {
 		t.Fatalf("after remove ref = %#v", d)
 	}
 	_ = nodes.DeleteNode(ctx, source.ID)
@@ -144,9 +144,9 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 	t2, _ := nodes.CreateNode(ctx, "project", "image")
 	_ = nodes.AddNodeReference(ctx, s2.ID, t2.ID)
 	_ = nodes.DeleteNode(ctx, s2.ID)
-	d2, _ := nodes.GetNodeDraft(ctx, t2.ID)
+	d2, _ := nodes.GetNodeConfig(ctx, t2.ID)
 	if d2.Revision != 2 || len(d2.References) != 0 {
-		t.Fatalf("cascade draft = %#v", d2)
+		t.Fatalf("cascade config = %#v", d2)
 	}
 	type ev struct{ r, id, k string }
 	var gotEv []ev
@@ -164,43 +164,43 @@ func TestReferenceAndTypeMutationsBumpRevisions(t *testing.T) {
 		t.Fatalf("notifications = %#v, want %#v", gotEv, wantEv)
 	}
 
-	// ChangeNodeType resets draft & bumps revision while keeping edges
+	// ChangeNodeType resets config & bumps revision while keeping edges
 	vTarget, _ := nodes.CreateNode(ctx, "project", "video")
 	_ = nodes.AddNodeReference(ctx, t2.ID, vTarget.ID)
-	vd, _ := nodes.GetNodeDraft(ctx, vTarget.ID)
-	img := importTestImage(t, assets, "project", "draft.png", 4, 3)
+	vd, _ := nodes.GetNodeConfig(ctx, vTarget.ID)
+	img := importTestImage(t, assets, "project", "config.png", 4, 3)
 	vd.Prompt = promptTokens("旧视频草稿")
 	vd.Params["duration"] = "10"
 	vd.References = append(vd.References, node.ReferenceSlot{Kind: "independent_asset", AssetID: img.ID, Role: "reference"})
-	if _, err := nodes.SaveNodeDraft(ctx, vTarget.ID, vd); err != nil {
+	if _, err := nodes.SaveNodeConfig(ctx, vTarget.ID, vd); err != nil {
 		t.Fatal(err)
 	}
 	changed, _ := nodes.ChangeNodeType(ctx, vTarget.ID, "audio")
-	reset, _ := nodes.GetNodeDraft(ctx, vTarget.ID)
-	if changed.Type != "audio" || changed.Draft.ModelID != "speech-2.8-turbo" || len(changed.DraftAssets) != 0 ||
+	reset, _ := nodes.GetNodeConfig(ctx, vTarget.ID)
+	if changed.Type != "audio" || changed.Config.ModelID != "speech-2.8-turbo" ||
 		reset.Revision != 3 || reset.InputMode != "tts" || promptText(reset.Prompt) != "" ||
 		reset.Params["voice_id"] != "male-qn-qingse" || len(reset.References) != 1 || reset.References[0].SourceNodeID != t2.ID {
 		t.Fatalf("type change reset = %#v", reset)
 	}
 
-	// SetDraftAsset bumps revision & protects referenced asset from deletion
+	// SetConfigAsset bumps revision & protects referenced asset from deletion
 	slotNode, _ := nodes.CreateNode(ctx, "project", "image")
 	aA := importTestImage(t, assets, "project", "slot-a.png", 6, 2)
 	aB := importTestImage(t, assets, "project", "slot-b.png", 6, 2)
-	_ = nodes.SetDraftAsset(ctx, slotNode.ID, "reference", aA.ID)
-	_ = nodes.SetDraftAsset(ctx, slotNode.ID, "reference", aB.ID)
+	_ = nodes.SetConfigAsset(ctx, slotNode.ID, "reference", aA.ID)
+	_ = nodes.SetConfigAsset(ctx, slotNode.ID, "reference", aB.ID)
 	if del, _ := assets.DeleteProjectAsset(ctx, aA.ID, nil, false); del.Deleted || del.BlockedTier != asset.UsageTierBlocking {
-		t.Fatalf("draft asset deletion = %+v", del)
+		t.Fatalf("config asset deletion = %+v", del)
 	}
-	if err := nodes.SetDraftAsset(ctx, slotNode.ID, "reference", ""); err == nil {
+	if err := nodes.SetConfigAsset(ctx, slotNode.ID, "reference", ""); err == nil {
 		t.Fatal("empty slot asset accepted")
 	}
-	sd, _ := nodes.GetNodeDraft(ctx, slotNode.ID)
+	sd, _ := nodes.GetNodeConfig(ctx, slotNode.ID)
 	if sd.Revision != 2 || len(sd.References) != 2 || sd.References[0].AssetID != aA.ID || sd.References[1].AssetID != aB.ID {
-		t.Fatalf("slot draft = %#v", sd)
+		t.Fatalf("slot config = %#v", sd)
 	}
 	sd.References = sd.References[1:]
-	if _, err := nodes.SaveNodeDraft(ctx, slotNode.ID, sd); err != nil {
+	if _, err := nodes.SaveNodeConfig(ctx, slotNode.ID, sd); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := store.Query(ctx, "SELECT config FROM node_config WHERE node_id=?", slotNode.ID)

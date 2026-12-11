@@ -19,7 +19,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 			RoleRules: map[string]generation.RoleRule{"reference": {Kinds: []string{"image"}}},
 			Limits:    map[string]int{"image": 0},
 		}
-		admission := buildDraftReferenceAdmission(mode, nil)
+		admission := buildConfigReferenceAdmission(mode, nil)
 		img := admission.Kinds["image"]
 		if !admission.Ready || !img.Accepted || !img.HasLimit || img.Limit != 0 {
 			t.Fatalf("zero image admission = %#v", img)
@@ -79,7 +79,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 				RoleRules: map[string]generation.RoleRule{"alpha": tc.ruleAlpha, "beta": tc.ruleBeta},
 				Limits:    map[string]int{"image": 4},
 			}
-			admission := buildDraftReferenceAdmission(mode, []generation.Input{{Kind: "image", Role: tc.usedRole}})
+			admission := buildConfigReferenceAdmission(mode, []generation.Input{{Kind: "image", Role: tc.usedRole}})
 			img := admission.Kinds["image"]
 			if img.RoleAvailable || img.DefaultRole != "" {
 				t.Fatalf("%s image admission = %#v", tc.name, img)
@@ -98,12 +98,12 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 			RoleRules: map[string]generation.RoleRule{"reference": {Kinds: nil, Max: 4}},
 			Limits:    map[string]int{"image": 4},
 		}
-		if canAssignDraftRole("reference", "image", mode, map[string]int{}) {
-			t.Fatal("canAssignDraftRole should reject role rule with empty Kinds")
+		if canAssignConfigRole("reference", "image", mode, map[string]int{}) {
+			t.Fatal("canAssignConfigRole should reject role rule with empty Kinds")
 		}
-		roleKnown, kindOK := draftRoleCompatible("reference", "image", mode, false)
+		roleKnown, kindOK := configRoleCompatible("reference", "image", mode, false)
 		if !roleKnown || !kindOK {
-			t.Fatalf("draftRoleCompatible = (%v, %v), want (true, true)", roleKnown, kindOK)
+			t.Fatalf("configRoleCompatible = (%v, %v), want (true, true)", roleKnown, kindOK)
 		}
 	})
 }

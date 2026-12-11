@@ -23,7 +23,7 @@ import {
   formatApiError,
   type ModelCapabilities,
   type Node,
-  type NodeDraft,
+  type NodeConfig,
   type PromptToken,
   type TaskSummary,
 } from "@/api/client";
@@ -158,7 +158,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const [trackedNodeID, setTrackedNodeID] = useState(nodeID);
   const [node, setNode] = useState<Node>();
-  const [serverDraft, setServerDraft] = useState<NodeDraft>();
+  const [serverDraft, setServerDraft] = useState<NodeConfig>();
   const [promptResetEpoch, setPromptResetEpoch] = useState(0);
   const [models, setModels] = useState<ModelCapabilities[]>(
     () => getCachedModels(anchor.type) ?? [],
@@ -238,7 +238,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const promptWriterRef = useRef<EntityWriterResult<PromptToken[]> | null>(null);
 
   const applyServerDraft = useCallback(
-    (nextDraft: NodeDraft, allowPromptReset: boolean): boolean => {
+    (nextDraft: NodeConfig, allowPromptReset: boolean): boolean => {
       const current = serverDraftRef.current;
       if (current && nextDraft.revision < current.revision) {
         return false;
@@ -349,7 +349,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       const modelsPromise = loadModelsCached(anchor.type, forceModels);
       const [nodeRecord, latestDraft] = await Promise.all([
         api.nodes.getNode(nodeID),
-        api.nodes.getNodeDraft(nodeID),
+        api.nodes.getNodeConfig(nodeID),
       ]);
       if (!isCurrentSession(session)) return;
       const currentDraft = serverDraftRef.current;
@@ -637,10 +637,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const runConfigMutation = useCallback(
     async (
-      mutation: (currentNodeID: string) => Promise<NodeDraft>,
+      mutation: (currentNodeID: string) => Promise<NodeConfig>,
       expectedSession: number,
       retryFn?: () => void,
-    ): Promise<NodeDraft | undefined> => {
+    ): Promise<NodeConfig | undefined> => {
       if (!isCurrentSession(expectedSession) || readOnlyRef.current) return undefined;
       setError("");
       clearMutationErrorState();
@@ -770,7 +770,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     ) => {
       const [modelsResult, draftResult] = await Promise.allSettled([
         reloadModels ? loadModelsCached(targetType) : Promise.resolve(null),
-        reloadDraft ? api.nodes.getNodeDraft(targetNodeID) : Promise.resolve(null),
+        reloadDraft ? api.nodes.getNodeConfig(targetNodeID) : Promise.resolve(null),
       ]);
       if (!isCurrentSession(session)) return;
       let stillReloadModels = false;

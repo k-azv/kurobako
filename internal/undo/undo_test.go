@@ -322,15 +322,15 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	if gotNode.CurrentAssetID != generatedAsset.ID || gotNode.SelectedVersionID != "ver-1" || gotNode.VersionCount != 1 {
 		t.Fatalf("undo clobbered async generation outcome: %#v", gotNode)
 	}
-	gotDraft, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	gotConfig, err := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotDraft.Params["aspect_ratio"] != "1:1" {
-		t.Fatalf("aspect_ratio = %q, want 1:1", gotDraft.Params["aspect_ratio"])
+	if gotConfig.Params["aspect_ratio"] != "1:1" {
+		t.Fatalf("aspect_ratio = %q, want 1:1", gotConfig.Params["aspect_ratio"])
 	}
-	if promptText(gotDraft.Prompt) != "CLI 并发修改提示词" {
-		t.Fatalf("unrelated prompt clobbered: %q", gotDraft.Prompt)
+	if promptText(gotConfig.Prompt) != "CLI 并发修改提示词" {
+		t.Fatalf("unrelated prompt clobbered: %q", gotConfig.Prompt)
 	}
 }
 
@@ -359,16 +359,16 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}
 
 	// 切换至 ver-1 并联动应用其配置
-	draftBeforeSwitch, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	configBeforeSwitch, err := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, draftBeforeSwitch.Revision, "[]")
+	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, configBeforeSwitch.Revision, "[]")
 	if err != nil || !switched.AppliedConfig || switched.Node.SelectedVersionID != "ver-1" {
 		t.Fatalf("switched = %#v, err=%v", switched, err)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "版本一提示词" {
-		t.Fatalf("linked draft prompt = %q", draft.Prompt)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID); promptText(config.Prompt) != "版本一提示词" {
+		t.Fatalf("linked config prompt = %q", config.Prompt)
 	}
 
 	// 一次撤销同时回退版本指针与联动配置，且保留全部生成版本
@@ -383,16 +383,16 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if gotNode.SelectedVersionID != "ver-2" || gotNode.CurrentAssetID != asset2.ID || gotNode.VersionCount != 2 {
 		t.Fatalf("node after undo version switch = %#v", gotNode)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "当前草稿提示词" {
-		t.Fatalf("draft prompt after undo = %q, want 当前草稿提示词", draft.Prompt)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID); promptText(config.Prompt) != "当前草稿提示词" {
+		t.Fatalf("config prompt after undo = %q, want 当前草稿提示词", config.Prompt)
 	}
 
 	// 耦合切换后若用户继续修改提示词，则纯提示词修改不入画布/配置栈且画布撤销降级为仅回退版本内容
-	draftBeforeSecondSwitch, err := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID)
+	configBeforeSecondSwitch, err := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, draftBeforeSecondSwitch.Revision, "[]"); err != nil {
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, configBeforeSecondSwitch.Revision, "[]"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{
@@ -409,8 +409,8 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if gotNode, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); gotNode.SelectedVersionID != "ver-2" {
 		t.Fatalf("selected version after degraded undo = %q, want ver-2", gotNode.SelectedVersionID)
 	}
-	if draft, _ := f.nodes.GetNodeDraft(f.ctx, cn.Node.ID); promptText(draft.Prompt) != "耦合切换后的本地编辑" {
-		t.Fatalf("degraded undo clobbered later prompt edit: %q", draft.Prompt)
+	if config, _ := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID); promptText(config.Prompt) != "耦合切换后的本地编辑" {
+		t.Fatalf("degraded undo clobbered later prompt edit: %q", config.Prompt)
 	}
 }
 

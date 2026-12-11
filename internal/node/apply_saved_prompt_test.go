@@ -52,16 +52,16 @@ func TestApplySavedPromptSharesBlobAndHydrates(t *testing.T) {
 		testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", source.BlobID) != 1 {
 		t.Fatalf("materialized asset = %#v", a)
 	}
-	rows, _ := store.Query(ctx, "SELECT slot,asset_id FROM node_drafts WHERE node_id=? ORDER BY slot", target.ID)
+	rows, _ := store.Query(ctx, "SELECT slot,asset_id FROM node_config_assets WHERE node_id=? ORDER BY slot", target.ID)
 	if len(rows.Values) != 2 || rows.Values[0][0] != "reference:0:first_frame" || rows.Values[1][0] != "reference:1:last_frame" ||
 		rows.Values[0][1] != saved.References[0].AssetID || rows.Values[1][1] != saved.References[1].AssetID {
-		t.Fatalf("stored draft assets = %#v", rows.Values)
+		t.Fatalf("stored config assets = %#v", rows.Values)
 	}
-	if fresh, _ := nodes.GetNodeDraft(ctx, target.ID); !reflect.DeepEqual(saved, fresh) {
+	if fresh, _ := nodes.GetNodeConfig(ctx, target.ID); !reflect.DeepEqual(saved, fresh) {
 		t.Fatalf("returned != persisted: %#v vs %#v", saved, fresh)
 	}
 	if usages, _ := nodes.AssetUsages(ctx, saved.References[0].AssetID); len(usages) != 2 || usages[0].NodeID != target.ID || usages[1].NodeID != target.ID {
-		t.Fatalf("draft asset usages = %#v", usages)
+		t.Fatalf("config asset usages = %#v", usages)
 	}
 }
 
@@ -79,11 +79,11 @@ func TestApplySavedPromptPreservesWiresAndDeduplicates(t *testing.T) {
 	}, errors.New("scope mismatch"))
 	_, _ = nodes.FillEmptyNodeFromLibraryItem(ctx, sourceNode.ID, "wire-source-item")
 	_ = nodes.AddNodeReference(ctx, sourceNode.ID, target.ID)
-	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode = "first-last-frame"
-	draft.References[0].Role = "first_frame"
-	saved, _ := nodes.SaveNodeDraft(ctx, target.ID, draft)
-	withOld, _ := nodes.AddDraftLibraryReference(ctx, target.ID, saved.Revision, "old-independent-item", "last_frame")
+	config, _ := nodes.GetNodeConfig(ctx, target.ID)
+	config.InputMode = "first-last-frame"
+	config.References[0].Role = "first_frame"
+	saved, _ := nodes.SaveNodeConfig(ctx, target.ID, config)
+	withOld, _ := nodes.AddConfigLibraryReference(ctx, target.ID, saved.Revision, "old-independent-item", "last_frame")
 	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 		return node.SavedPromptRecipe{
 			ID: "prompt", Scope: "global", NodeKind: "video", Prompt: asset.ArchivedPromptTokensFromText("带动画参考"), ParamsJSON: `{"duration":"5"}`,
@@ -121,21 +121,21 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		attachTestLibraryItems(nodes, map[string]node.LibraryItemMedia{
 			"existing-item": {ID: "existing-item", Scope: "global", Kind: "image", Name: "现有", BlobID: existing.BlobID},
 		}, errors.New("scope mismatch"))
-		_, _ = nodes.AddDraftLibraryReference(ctx, target.ID, 0, "existing-item", "reference")
+		_, _ = nodes.AddConfigLibraryReference(ctx, target.ID, 0, "existing-item", "reference")
 		nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
 				ID: "prompt", Scope: "global", NodeKind: "image", Prompt: asset.ArchivedPromptTokensFromText("过期"), ParamsJSON: `{}`,
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "不应创建", BlobID: rejected.BlobID}},
 			}, nil
 		}))
-		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt"); !errors.Is(err, node.ErrDraftRevisionConflict) {
+		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt"); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale prompt err = %v", err)
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", rejected.BlobID); got != 0 {
 			t.Fatalf("stale prompt left %d assets", got)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 1 || promptText(d.Prompt) != "" || len(d.References) != 1 {
-			t.Fatalf("draft changed = %#v", d)
+		if d, _ := nodes.GetNodeConfig(ctx, target.ID); d.Revision != 1 || promptText(d.Prompt) != "" || len(d.References) != 1 {
+			t.Fatalf("config changed = %#v", d)
 		}
 	})
 
@@ -157,8 +157,8 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", source.BlobID); got != 0 {
 			t.Fatalf("invalid params left %d assets", got)
 		}
-		if d, _ := nodes.GetNodeDraft(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" || len(d.References) != 0 {
-			t.Fatalf("draft changed = %#v", d)
+		if d, _ := nodes.GetNodeConfig(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" || len(d.References) != 0 {
+			t.Fatalf("config changed = %#v", d)
 		}
 	})
 
@@ -217,12 +217,12 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 	if err := nodes.AddNodeReference(ctx, wireNodeB.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	beforeDraft, err := nodes.GetNodeDraft(ctx, target.ID)
-	if err != nil || len(beforeDraft.References) != 2 {
-		t.Fatalf("beforeDraft = %#v, %v", beforeDraft, err)
+	beforeConfig, err := nodes.GetNodeConfig(ctx, target.ID)
+	if err != nil || len(beforeConfig.References) != 2 {
+		t.Fatalf("beforeConfig = %#v, %v", beforeConfig, err)
 	}
-	wireAID := beforeDraft.References[0].ID
-	wireBID := beforeDraft.References[1].ID
+	wireAID := beforeConfig.References[0].ID
+	wireBID := beforeConfig.References[1].ID
 
 	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 		return node.SavedPromptRecipe{
@@ -244,7 +244,7 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 		}, nil
 	}))
 
-	applied, transition, err := nodes.ApplySavedPromptWithTransition(ctx, target.ID, beforeDraft.Revision, "prompt-remap")
+	applied, transition, err := nodes.ApplySavedPromptWithTransition(ctx, target.ID, beforeConfig.Revision, "prompt-remap")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -321,25 +321,25 @@ func TestCreateNodeFromSavedPromptRemapsSlotsAndDetachedRefBlocksSubmit(t *testi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Draft == nil || len(created.Draft.References) != 2 {
-		t.Fatalf("created.Draft = %#v", created.Draft)
+	if created.Config == nil || len(created.Config.References) != 2 {
+		t.Fatalf("created.Config = %#v", created.Config)
 	}
-	slot0ID := created.Draft.References[0].ID
-	slot1ID := created.Draft.References[1].ID
+	slot0ID := created.Config.References[0].ID
+	slot1ID := created.Config.References[1].ID
 	if slot0ID == "" || slot1ID == "" || slot0ID == slot1ID {
 		t.Fatalf("slot IDs = %q, %q", slot0ID, slot1ID)
 	}
-	if len(created.Draft.Prompt) != 4 ||
-		created.Draft.Prompt[0].SlotID != slot0ID ||
-		created.Draft.Prompt[2].SlotID != slot1ID ||
-		created.Draft.Prompt[3].SlotID == "" ||
-		created.Draft.Prompt[3].SlotID == slot0ID ||
-		created.Draft.Prompt[3].SlotID == slot1ID ||
-		created.Draft.Prompt[3].FallbackLabel != "已移除视频" {
-		t.Fatalf("created.Draft.Prompt = %#v", created.Draft.Prompt)
+	if len(created.Config.Prompt) != 4 ||
+		created.Config.Prompt[0].SlotID != slot0ID ||
+		created.Config.Prompt[2].SlotID != slot1ID ||
+		created.Config.Prompt[3].SlotID == "" ||
+		created.Config.Prompt[3].SlotID == slot0ID ||
+		created.Config.Prompt[3].SlotID == slot1ID ||
+		created.Config.Prompt[3].FallbackLabel != "已移除视频" {
+		t.Fatalf("created.Config.Prompt = %#v", created.Config.Prompt)
 	}
-	if len(created.Draft.SubmitErrors) == 0 {
-		t.Fatalf("expected submit error on created node draft, got %#v", created.Draft)
+	if len(created.Config.SubmitErrors) == 0 {
+		t.Fatalf("expected submit error on created node config, got %#v", created.Config)
 	}
 	if _, err := store.Transaction(ctx, statements); err != nil {
 		t.Fatal(err)

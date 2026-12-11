@@ -11,7 +11,7 @@ import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ReferencePicker, ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import type { AssetItem, CanvasNode, DraftReferenceAdmission, ModelCapabilities } from "@/mygo";
+import type { AssetItem, CanvasNode, ConfigReferenceAdmission, ModelCapabilities } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
 import {
   makeAsset,
@@ -51,8 +51,8 @@ const kindAdm = (overrides: object = {}) => ({
 });
 const fullAdm = (
   overrides: Partial<Record<"image" | "video" | "audio" | "text", object>> = {},
-  extra: Partial<Pick<DraftReferenceAdmission, "media_used" | "has_media_limit" | "media_limit">> = {},
-): DraftReferenceAdmission => ({
+  extra: Partial<Pick<ConfigReferenceAdmission, "media_used" | "has_media_limit" | "media_limit">> = {},
+): ConfigReferenceAdmission => ({
   ready: true,
   ...extra,
   kinds: {
@@ -94,7 +94,7 @@ async function mountPicker({
   nodes?: CanvasNode[];
   projectAssets?: AssetItem[];
   libraryItems?: AssetItem[];
-  admission?: DraftReferenceAdmission;
+  admission?: ConfigReferenceAdmission;
   currentNodeID?: string;
   referencedNodeIDs?: string[];
   callOverride?: (method: string, ...args: unknown[]) => Promise<unknown>;
@@ -726,7 +726,7 @@ describe("reference picker", () => {
             ? textSource
             : makeNode({ id: "node-full", type: "video", name: "视频节点" });
         }
-        if (method === "Nodes.GetNodeDraft") return draft;
+        if (method === "Nodes.GetNodeConfig") return draft;
         if (method === "Generation.ListModels") return [model];
         if (method === "Projects.GetCanvas") {
           return {

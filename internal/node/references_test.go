@@ -62,9 +62,9 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(t *testing.T) {
 	ctx := context.Background()
 	_, _, _, nodes, _ := newTestNodeStore(t)
 	target, _ := nodes.CreateNode(ctx, "project", "video")
-	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode = "first-last-frame"
-	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+	config, _ := nodes.GetNodeConfig(ctx, target.ID)
+	config.InputMode = "first-last-frame"
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 	first, _ := nodes.CreateNode(ctx, "project", "image")
@@ -73,7 +73,7 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(t *testing.T) {
 
 	assertRole := func(sourceID, want string) {
 		t.Helper()
-		cur, err := nodes.GetNodeDraft(ctx, target.ID)
+		cur, err := nodes.GetNodeConfig(ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,25 +103,25 @@ func TestAddNodeReferenceSelectsCompatibleVideoRole(t *testing.T) {
 	assertRole(first.ID, "last_frame")
 	assertRole(third.ID, "reference")
 
-	draft, _ = nodes.GetNodeDraft(ctx, target.ID)
-	for i := range draft.References {
-		draft.References[i].Role = "last_frame"
+	config, _ = nodes.GetNodeConfig(ctx, target.ID)
+	for i := range config.References {
+		config.References[i].Role = "last_frame"
 	}
-	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+	saved, err := nodes.SaveNodeConfig(ctx, target.ID, config)
 	if err != nil || saved.References[0].Role != "first_frame" ||
 		saved.References[1].Role != "last_frame" || saved.References[2].Role != "reference" {
 		t.Fatalf("saved roles = %#v, err=%v", saved.References, err)
 	}
 }
 
-func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
+func TestConfigReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	_, assets, _, nodes, _ := newTestNodeStore(t)
 	target, _ := nodes.CreateNode(ctx, "project", "video")
-	draft, _ := nodes.GetNodeDraft(ctx, target.ID)
-	draft.InputMode, draft.Prompt = "first-last-frame", promptTokens("混排参考")
-	if _, err := nodes.SaveNodeDraft(ctx, target.ID, draft); err != nil {
+	config, _ := nodes.GetNodeConfig(ctx, target.ID)
+	config.InputMode, config.Prompt = "first-last-frame", promptTokens("混排参考")
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, config); err != nil {
 		t.Fatal(err)
 	}
 
@@ -159,17 +159,17 @@ func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 		}
 	}
 
-	draft, _ = nodes.GetNodeDraft(ctx, target.ID)
-	textWire := findWire(draft.References, textSrc.ID)
-	imgWire := findWire(draft.References, imgSrc.ID)
+	config, _ = nodes.GetNodeConfig(ctx, target.ID)
+	textWire := findWire(config.References, textSrc.ID)
+	imgWire := findWire(config.References, imgSrc.ID)
 	textWire.Role, imgWire.Role = "reference", "reference"
-	draft.References = []node.ReferenceSlot{
+	config.References = []node.ReferenceSlot{
 		{Kind: "independent_asset", AssetID: shared.ID, Role: "reference"},
 		textWire,
 		{Kind: "independent_asset", AssetID: shared.ID, Role: "first_frame"},
 		imgWire,
 	}
-	saved, err := nodes.SaveNodeDraft(ctx, target.ID, draft)
+	saved, err := nodes.SaveNodeConfig(ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,9 +180,9 @@ func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 		{"node_reference", imgSrc.ID, shared.ID, "reference"},
 	})
 
-	draft, _ = nodes.GetNodeDraft(ctx, target.ID)
-	draft.References = []node.ReferenceSlot{draft.References[3], draft.References[1], draft.References[2], draft.References[0]}
-	saved, _ = nodes.SaveNodeDraft(ctx, target.ID, draft)
+	config, _ = nodes.GetNodeConfig(ctx, target.ID)
+	config.References = []node.ReferenceSlot{config.References[3], config.References[1], config.References[2], config.References[0]}
+	saved, _ = nodes.SaveNodeConfig(ctx, target.ID, config)
 	assertSlots(saved.References, []expect{
 		{"node_reference", imgSrc.ID, shared.ID, "first_frame"},
 		{"node_reference", textSrc.ID, textSrc.CurrentAssetID, "reference"},
@@ -193,7 +193,7 @@ func TestDraftReferencesKeepDuplicateAssetsAndWireRolesStable(t *testing.T) {
 	if err := nodes.RemoveNodeReference(ctx, imgSrc.ID, target.ID); err != nil {
 		t.Fatal(err)
 	}
-	remaining, _ := nodes.GetNodeDraft(ctx, target.ID)
+	remaining, _ := nodes.GetNodeConfig(ctx, target.ID)
 	assertSlots(remaining.References, []expect{
 		{"node_reference", textSrc.ID, textSrc.CurrentAssetID, "reference"},
 		{"independent_asset", "", shared.ID, "first_frame"},

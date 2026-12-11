@@ -26,22 +26,22 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 		t.Fatal(err)
 	}
 	image := f.importPNG(t, proj.ID, "undo-ref.png", 3)
-	if err := f.nodes.SetDraftAsset(ctx, target.Node.ID, "reference", image.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(ctx, target.Node.ID, "reference", image.ID); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
-	if err != nil || len(draft.References) != 1 || draft.References[0].ID == "" {
-		t.Fatalf("draft slots = %#v, err=%v", draft.References, err)
+	config, err := f.nodes.GetNodeConfig(ctx, target.Node.ID)
+	if err != nil || len(config.References) != 1 || config.References[0].ID == "" {
+		t.Fatalf("config slots = %#v, err=%v", config.References, err)
 	}
-	slotID := draft.References[0].ID
+	slotID := config.References[0].ID
 	model, err := f.catalog.ResolveProviderModel(ctx, provider.ID, "image-01", generation.NodeKindImage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID, draft.ModelID, draft.InputMode = provider.ID, "image-01", "reference"
-	draft.Params = generation.DefaultParams(model, "reference")
-	draft.Prompt = []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
-	saved, err := f.nodes.SaveNodeDraft(ctx, target.Node.ID, draft)
+	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
+	config.Params = generation.DefaultParams(model, "reference")
+	config.Prompt = []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
+	saved, err := f.nodes.SaveNodeConfig(ctx, target.Node.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 	if len(removed.Prompt) != 1 || removed.Prompt[0].SlotID != slotID {
 		t.Fatalf("removal rewrote prompt = %#v", removed.Prompt)
 	}
-	if _, err := f.nodes.SaveNodeDraft(ctx, target.Node.ID, removed); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(ctx, target.Node.ID, removed); err != nil {
 		t.Fatalf("invalid ref must stay saveable: %v", err)
 	}
 	invalid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
@@ -72,7 +72,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo config = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, target.Node.ID)
 	if err != nil || len(restored.References) != 1 || restored.References[0].ID != slotID {
 		t.Fatalf("restored slots = %#v, err=%v", restored.References, err)
 	}
@@ -117,25 +117,25 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 	}
 	beforeImg := f.importPNG(t, proj.ID, "before-ref.png", 3)
 	savedImg := f.importPNG(t, proj.ID, "saved-ref.png", 4)
-	if err := f.nodes.SetDraftAsset(ctx, target.Node.ID, "reference", beforeImg.ID); err != nil {
+	if err := f.nodes.SetConfigAsset(ctx, target.Node.ID, "reference", beforeImg.ID); err != nil {
 		t.Fatal(err)
 	}
-	draft, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
-	if err != nil || len(draft.References) != 1 {
-		t.Fatalf("initial draft = %#v, err=%v", draft, err)
+	config, err := f.nodes.GetNodeConfig(ctx, target.Node.ID)
+	if err != nil || len(config.References) != 1 {
+		t.Fatalf("initial config = %#v, err=%v", config, err)
 	}
-	beforeSlotID := draft.References[0].ID
+	beforeSlotID := config.References[0].ID
 	model, err := f.catalog.ResolveProviderModel(ctx, provider.ID, "image-01", generation.NodeKindImage)
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft.ProviderID, draft.ModelID, draft.InputMode = provider.ID, "image-01", "reference"
-	draft.Params = generation.DefaultParams(model, "reference")
-	draft.Prompt = []generation.PromptToken{
+	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
+	config.Params = generation.DefaultParams(model, "reference")
+	config.Prompt = []generation.PromptToken{
 		{Type: generation.PromptTokenTypeText, Text: "原配置 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: beforeSlotID, FallbackLabel: "原图"},
 	}
-	saved, err := f.nodes.SaveNodeDraft(ctx, target.Node.ID, draft)
+	saved, err := f.nodes.SaveNodeConfig(ctx, target.Node.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,10 +172,10 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 	if err != nil || !res.Applied {
 		t.Fatalf("UndoCommand = %#v, err=%v", res, err)
 	}
-	restored, err := f.nodes.GetNodeDraft(ctx, target.Node.ID)
+	restored, err := f.nodes.GetNodeConfig(ctx, target.Node.ID)
 	if err != nil || len(restored.References) != 1 || restored.References[0].ID != beforeSlotID ||
 		len(restored.Prompt) != 2 || restored.Prompt[1].SlotID != beforeSlotID {
-		t.Fatalf("restored draft = %#v, err=%v", restored, err)
+		t.Fatalf("restored config = %#v, err=%v", restored, err)
 	}
 	valid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
 	if err != nil || !valid.Valid {

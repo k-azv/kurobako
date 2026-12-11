@@ -7,7 +7,7 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
-import type { NodeConfigPatch, NodeDraft, PromptToken } from "@/mygo";
+import type { NodeConfigPatch, NodeConfig, PromptToken } from "@/mygo";
 import {
   promptTokensDisplayText,
   promptTokensFromText,
@@ -276,7 +276,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     const savedPrompts: string[] = [];
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-unmount" });
-      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
@@ -302,14 +302,14 @@ describe("PromptEditor and NodeConfiguration integration", () => {
 
   test("switching nodeID right after compositionend still flushes confirmed IME text to the previous node", async () => {
     const capture = captureViews();
-    const drafts: Record<string, NodeDraft> = {
+    const drafts: Record<string, NodeConfig> = {
       "node-a": makeDraft({ prompt: "节点A" }),
       "node-b": makeDraft({ prompt: "节点B" }),
     };
     const saves: Array<{ nodeID: string; patch: NodeConfigPatch }> = [];
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]) });
-      if (method === "Nodes.GetNodeDraft") return structuredClone(drafts[String(args[0])]!);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(drafts[String(args[0])]!);
       if (method === "Nodes.UpdateNodeConfig") {
         const targetNodeID = String(args[0]);
         const patch = args[1] as NodeConfigPatch;
@@ -362,14 +362,14 @@ describe("PromptEditor and NodeConfiguration integration", () => {
 
   test("configuration flushes dirty prompt edits before validation and generation submission", async () => {
     const capture = captureViews();
-    let draft: NodeDraft = makeDraft({ prompt: "旧提示词" });
+    let draft: NodeConfig = makeDraft({ prompt: "旧提示词" });
     const calls: string[] = [];
     const saveGate = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
 
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-submit" });
-      if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
       if (method === "Generation.ListModels") return [];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;

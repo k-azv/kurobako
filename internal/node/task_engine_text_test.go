@@ -143,12 +143,12 @@ func newTextFixture(t *testing.T, url, protocol, modelID string, preset bool) (*
 	return f, p
 }
 
-func saveTextDraftFor(t *testing.T, f *taskEngineFixture, nodeID, providerID, modelID string) {
+func saveTextConfigFor(t *testing.T, f *taskEngineFixture, nodeID, providerID, modelID string) {
 	t.Helper()
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, generation.NodeKindText)
 	params := generation.DefaultParams(m, "script")
 	params["temperature"] = "0.3"
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, nodeID, node.NodeDraft{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: promptTokens("生成旁白"), Params: params}); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, node.NodeConfig{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: promptTokens("生成旁白"), Params: params}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -229,7 +229,7 @@ func TestTextLoopbackFourProtocolsReviseBodyInPlace(t *testing.T) {
 			srv, reqs := newLoopbackTextServer(t, tc.protocol, "第一版正文", "第二版正文")
 			f, p := newTextFixture(t, srv.URL, tc.protocol, tc.modelID, tc.preset)
 			target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
-			saveTextDraftFor(t, f, target.ID, p.ID, tc.modelID)
+			saveTextConfigFor(t, f, target.ID, p.ID, tc.modelID)
 			upstream, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, upstream.ID, "上游正文")
 			_ = f.nodes.AddNodeReference(f.ctx, upstream.ID, target.ID)
@@ -309,7 +309,7 @@ func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
 			upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "共享原正文")
 			holder, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 			tc.hold(t, f, holder.ID, upd.CurrentAssetID)
-			saveTextDraftFor(t, f, target.ID, p.ID, "copy-on-write")
+			saveTextConfigFor(t, f, target.ID, p.ID, "copy-on-write")
 			task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 			task = waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
 			detail, _ := f.nodes.GetNode(f.ctx, target.ID)
@@ -322,21 +322,21 @@ func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
 		})
 	}
 
-	t.Run("downstream_draft_follows_revisions", func(t *testing.T) {
+	t.Run("downstream_config_follows_revisions", func(t *testing.T) {
 		t.Parallel()
 		srv, _ := newLoopbackTextServer(t, generation.ProtocolOpenAIChat, "空节点正文", "分离后的正文")
 		f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "downstream-follow", false)
 		upstream, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 		downstream, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 		_ = f.nodes.AddNodeReference(f.ctx, upstream.ID, downstream.ID)
-		saveTextDraftFor(t, f, upstream.ID, p.ID, "downstream-follow")
+		saveTextConfigFor(t, f, upstream.ID, p.ID, "downstream-follow")
 		rec := testkit.NewChangeRecorder(t, f.changes)
 		check := func(wantID string) {
 			t.Helper()
 			dn, _ := f.nodes.GetNode(f.ctx, downstream.ID)
-			dd, _ := f.nodes.GetNodeDraft(f.ctx, downstream.ID)
+			dd, _ := f.nodes.GetNodeConfig(f.ctx, downstream.ID)
 			if dn.NodeReferences[0].CurrentAssetID != wantID || dd.References[0].AssetID != wantID {
-				t.Fatalf("downstream refs=%#v draft=%#v want=%s", dn.NodeReferences, dd.References, wantID)
+				t.Fatalf("downstream refs=%#v config=%#v want=%s", dn.NodeReferences, dd.References, wantID)
 			}
 		}
 		runRev := func(note string) generation.TaskSummary {
@@ -398,7 +398,7 @@ func TestTextStreamFailuresAndLocks(t *testing.T) {
 			f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "failure", false)
 			target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 			upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
-			saveTextDraftFor(t, f, target.ID, p.ID, "failure")
+			saveTextConfigFor(t, f, target.ID, p.ID, "failure")
 			task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 			failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 			detail, _ := f.nodes.GetNode(f.ctx, target.ID)
@@ -420,7 +420,7 @@ func TestTextStreamFailuresAndLocks(t *testing.T) {
 		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "锁", Track: generation.TrackText, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat})
 		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 		_, _ = f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "旧正文")
-		saveTextDraftFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
+		saveTextConfigFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
 		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 		<-d.ready
 		if _, err := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "进行中修改"); !errors.Is(err, generation.ErrNodeLocked) {
@@ -457,7 +457,7 @@ func TestTextAbandonPreservesBodyAndRejectsLateChunks(t *testing.T) {
 		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "放弃", Track: generation.TrackText, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat})
 		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 		upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
-		saveTextDraftFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
+		saveTextConfigFor(t, f, target.ID, p.ID, "MiniMax-M3.1-Flash")
 		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 		<-d.ready
 		_, _ = f.catalog.AbandonTask(f.ctx, task.ID)
@@ -488,7 +488,7 @@ func TestTextAbandonPreservesBodyAndRejectsLateChunks(t *testing.T) {
 		f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "abandon-follow", false)
 		target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 		upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
-		saveTextDraftFor(t, f, target.ID, p.ID, "abandon-follow")
+		saveTextConfigFor(t, f, target.ID, p.ID, "abandon-follow")
 		task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 		<-entered
 		if ab, err := f.catalog.AbandonTask(f.ctx, task.ID); err != nil || ab.Status != generation.TaskStatusAbandoned {
@@ -516,7 +516,7 @@ func TestTextLoopbackGuardRejectsNonLoopbackProvider(t *testing.T) {
 	}
 	target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 	upd, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "保留正文")
-	saveTextDraftFor(t, f, target.ID, p.ID, "guard-follow")
+	saveTextConfigFor(t, f, target.ID, p.ID, "guard-follow")
 	task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 	waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 	assertTextPreservedAndUnlocked(t, f, target.ID, upd.CurrentAssetID)

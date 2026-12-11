@@ -142,7 +142,7 @@ function mountCanvasWithUndo(options: {
           if (reloadErr) throw reloadErr;
           return { project, nodes: canvasNodes };
         }
-        case "Nodes.ApplyVersionConfigToDraft": {
+        case "Nodes.ApplyVersionConfig": {
           const applyErr = options.applyError?.();
           if (applyErr) throw applyErr;
           return makeApplyVersionResult(makeDraft({ revision: 6, prompt: "新提示词" }), {

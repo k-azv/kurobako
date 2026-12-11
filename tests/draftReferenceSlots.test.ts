@@ -48,7 +48,7 @@ describe("planReferenceSlotEdit", () => {
       ),
     ).toEqual({
       operation: "reorder_references",
-      draft: base,
+      config: base,
       source_types: { "text-1": "text" },
       from_slot_index: 2,
       to_slot_index: 0,

@@ -30,7 +30,7 @@ func referenceRoleExclusive(role string, counts map[string]int, rules map[string
 	return false
 }
 
-func exceedsDraftRoleMax(role string, roleCounts map[string]int, rules map[string]generation.RoleRule) bool {
+func exceedsConfigRoleMax(role string, roleCounts map[string]int, rules map[string]generation.RoleRule) bool {
 	rule, ok := rules[role]
 	return ok && rule.Max > 0 && roleCounts[role]+1 > rule.Max
 }
@@ -80,7 +80,7 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 			continue
 		}
 		kind := kinds[index]
-		if kind == "" || slot.Role == "" || !canAssignDraftRole(slot.Role, kind, mode, roleCounts) {
+		if kind == "" || slot.Role == "" || !canAssignConfigRole(slot.Role, kind, mode, roleCounts) {
 			continue
 		}
 		assigned[index] = true
@@ -102,7 +102,7 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 				} else if rule.Min > 0 && roleCounts[candidate] < rule.Min {
 					continue
 				}
-				if !canAssignDraftRole(candidate, kinds[index], mode, roleCounts) {
+				if !canAssignConfigRole(candidate, kinds[index], mode, roleCounts) {
 					continue
 				}
 				assigned[index] = true
@@ -121,18 +121,18 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 	return remapped
 }
 
-func canAssignDraftRole(role, kind string, mode generation.InputMode, roleCounts map[string]int) bool {
-	roleKnown, kindCompatible := draftRoleCompatible(role, kind, mode, true)
+func canAssignConfigRole(role, kind string, mode generation.InputMode, roleCounts map[string]int) bool {
+	roleKnown, kindCompatible := configRoleCompatible(role, kind, mode, true)
 	if !roleKnown || !kindCompatible {
 		return false
 	}
-	if exceedsDraftRoleMax(role, roleCounts, mode.RoleRules) {
+	if exceedsConfigRoleMax(role, roleCounts, mode.RoleRules) {
 		return false
 	}
 	return !referenceRoleExclusive(role, roleCounts, mode.RoleRules)
 }
 
-func draftRoleCompatible(role, kind string, mode generation.InputMode, enforceRuleKinds bool) (roleKnown, kindCompatible bool) {
+func configRoleCompatible(role, kind string, mode generation.InputMode, enforceRuleKinds bool) (roleKnown, kindCompatible bool) {
 	kinds, ok := mode.Roles[role]
 	if !ok {
 		return false, false
@@ -170,7 +170,7 @@ func isReferenceMediaKind(kind string) bool {
 	return kind == "image" || kind == "video" || kind == "audio"
 }
 
-func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation.Input) DraftReferenceAdmission {
+func buildConfigReferenceAdmission(mode generation.InputMode, inputs []generation.Input) ConfigReferenceAdmission {
 	acceptedSet := map[string]bool{}
 	for _, kinds := range mode.Roles {
 		for _, kind := range kinds {
@@ -183,9 +183,9 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 		roles = append(roles, role)
 	}
 	slices.Sort(roles)
-	kinds := map[string]DraftReferenceKindAdmission{}
+	kinds := map[string]ConfigReferenceKindAdmission{}
 	for _, kind := range []string{"image", "video", "audio", "text"} {
-		kindAdmission := DraftReferenceKindAdmission{
+		kindAdmission := ConfigReferenceKindAdmission{
 			Accepted: acceptedSet[kind],
 			Used:     kindCounts[kind],
 		}
@@ -195,7 +195,7 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 		}
 		if kindAdmission.Accepted {
 			for _, candidate := range roles {
-				if canAssignDraftRole(candidate, kind, mode, roleCounts) {
+				if canAssignConfigRole(candidate, kind, mode, roleCounts) {
 					kindAdmission.DefaultRole = candidate
 					break
 				}
@@ -204,7 +204,7 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 		}
 		kinds[kind] = kindAdmission
 	}
-	admission := DraftReferenceAdmission{
+	admission := ConfigReferenceAdmission{
 		Ready:     true,
 		Kinds:     kinds,
 		MediaUsed: kindCounts["image"] + kindCounts["video"] + kindCounts["audio"],
@@ -216,23 +216,23 @@ func buildDraftReferenceAdmission(mode generation.InputMode, inputs []generation
 	return admission
 }
 
-func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, reservedKinds map[string]int) DraftReferenceAdmissionResult {
+func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) ConfigReferenceAdmissionResult {
 	if !admission.Ready {
-		return DraftReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	}
 	kindAdmission, ok := admission.Kinds[kind]
 	if !ok || !kindAdmission.Accepted {
 		if kind == "text" {
-			return DraftReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"}
+			return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"}
 		}
-		return DraftReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"}
 	}
 	reservedCount := reservedKinds[kind]
 	if reservedCount < 0 {
 		reservedCount = 0
 	}
 	if kindAdmission.HasLimit && kindAdmission.Used+reservedCount+1 > kindAdmission.Limit {
-		return DraftReferenceAdmissionResult{
+		return ConfigReferenceAdmissionResult{
 			Allowed: false,
 			Reason:  fmt.Sprintf("该输入模式最多支持 %d 个%s参考", kindAdmission.Limit, referenceKindLabel(kind)),
 		}
@@ -245,16 +245,16 @@ func evaluateReferenceAdmission(admission DraftReferenceAdmission, kind string, 
 			}
 		}
 		if admission.MediaUsed+reservedMedia+1 > admission.MediaLimit {
-			return DraftReferenceAdmissionResult{
+			return ConfigReferenceAdmissionResult{
 				Allowed: false,
 				Reason:  fmt.Sprintf("该输入模式最多支持 %d 个参考媒体", admission.MediaLimit),
 			}
 		}
 	}
 	if !kindAdmission.RoleAvailable || kindAdmission.DefaultRole == "" {
-		return DraftReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"}
 	}
-	return DraftReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}
+	return ConfigReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}
 }
 
 func dedicatedImageRoleOrder(mode generation.InputMode) []string {

@@ -869,7 +869,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     globals.mygo = {
       call: async (method: string) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "aud-1", type: "audio" });
-        if (method === "Nodes.GetNodeDraft") return makeDraft();
+        if (method === "Nodes.GetNodeConfig") return makeDraft();
         return [];
       },
       on: () => () => {},

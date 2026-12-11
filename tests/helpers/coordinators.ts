@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { Workspace } from "@/features/workspace/Workspace";
-import type { CanvasNode, NodeDraft, Project, TaskSummary, Viewport } from "@/mygo";
+import type { CanvasNode, NodeConfig, Project, TaskSummary, Viewport } from "@/mygo";
 import { registerCleanup } from "../setup";
 import { render, type RenderedView } from "./dom";
 import { makeDraft, makeProject } from "./factories";
@@ -15,7 +15,7 @@ export interface WorkspaceBackendOptions {
   project?: Project;
   nodes?: CanvasNode[];
   tasks?: TaskSummary[];
-  drafts?: Record<string, NodeDraft>;
+  drafts?: Record<string, NodeConfig>;
   handle?: (method: string, args: unknown[]) => unknown | Promise<unknown>;
 }
 
@@ -52,9 +52,8 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           if (!found) throw new Error(`node not found: ${String(args[0])}`);
           return structuredClone(found);
         }
-        case "Nodes.GetNodeDraft":
+        case "Nodes.GetNodeConfig":
           return structuredClone(drafts[String(args[0])] ?? makeDraft());
-        case "Nodes.ValidateNodeDraft":
         case "Nodes.ValidateNodeConfig":
           return { valid: true, errors: [], warnings: [] };
         case "Undo.Undo":

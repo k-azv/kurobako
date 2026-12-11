@@ -155,27 +155,27 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	defaultN := rf.createNode(t, "image", 0, 0)
 	defCur := rf.setImageContent(t, defaultN.Node.ID)
 	defInd := rf.importPNG(t, rf.projectID, "ind.png", 6, 4).ID
-	_ = rf.nodes.SetDraftAsset(rf.ctx, defaultN.Node.ID, "reference", defInd)
+	_ = rf.nodes.SetConfigAsset(rf.ctx, defaultN.Node.ID, "reference", defInd)
 	defVer := rf.importPNG(t, rf.projectID, "dv.png", 6, 4).ID
 	rf.insertVersion(t, defaultN.Node.ID, "default-version-1", 1, defVer, "")
 
 	promptN := rf.createNode(t, "image", 240, 0)
 	prmCur := rf.setImageContent(t, promptN.Node.ID)
 	prmInd := rf.importPNG(t, rf.projectID, "pi.png", 6, 4).ID
-	_ = rf.nodes.SetDraftAsset(rf.ctx, promptN.Node.ID, "reference", prmInd)
+	_ = rf.nodes.SetConfigAsset(rf.ctx, promptN.Node.ID, "reference", prmInd)
 	prmVer := rf.importPNG(t, rf.projectID, "pv.png", 6, 4).ID
 	rf.insertVersion(t, promptN.Node.ID, "prompt-version-1", 1, prmVer, "")
-	pDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, promptN.Node.ID)
-	pDraft.Prompt = generation.PromptTokensFromText("删除后仍保留的提示词")
-	if _, err := rf.nodes.SaveNodeDraft(rf.ctx, promptN.Node.ID, pDraft); err != nil {
+	pConfig, _ := rf.nodes.GetNodeConfig(rf.ctx, promptN.Node.ID)
+	pConfig.Prompt = generation.PromptTokensFromText("删除后仍保留的提示词")
+	if _, err := rf.nodes.SaveNodeConfig(rf.ctx, promptN.Node.ID, pConfig); err != nil {
 		t.Fatal(err)
 	}
 
 	paramsN := rf.createNode(t, "image", 480, 0)
 	parCur := rf.setImageContent(t, paramsN.Node.ID)
-	parDraft, _ := rf.nodes.GetNodeDraft(rf.ctx, paramsN.Node.ID)
-	parDraft.Params["restore_custom_param"] = "kept"
-	if _, err := rf.nodes.SaveNodeDraft(rf.ctx, paramsN.Node.ID, parDraft); err != nil {
+	parConfig, _ := rf.nodes.GetNodeConfig(rf.ctx, paramsN.Node.ID)
+	parConfig.Params["restore_custom_param"] = "kept"
+	if _, err := rf.nodes.SaveNodeConfig(rf.ctx, paramsN.Node.ID, parConfig); err != nil {
 		t.Fatal(err)
 	}
 
@@ -196,10 +196,10 @@ func TestRestoreCanvasNodesRejectsMediaDeletedAndRestoresMixedBatch(t *testing.T
 	if _, err := rf.nodes.GetNode(rf.ctx, defaultN.Node.ID); err == nil {
 		t.Fatal("fully deleted media node was restored")
 	}
-	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || generation.PromptTokensPlainText(got.Draft.Prompt) != "删除后仍保留的提示词" || len(got.DraftAssets) != 0 {
+	if got, _ := rf.nodes.GetNode(rf.ctx, promptN.Node.ID); got.CurrentAssetID != "" || generation.PromptTokensPlainText(got.Config.Prompt) != "删除后仍保留的提示词" {
 		t.Fatalf("restored prompt = %#v", got)
 	}
-	if got, _ := rf.nodes.GetNode(rf.ctx, paramsN.Node.ID); got.Draft.Params["restore_custom_param"] != "kept" {
+	if got, _ := rf.nodes.GetNode(rf.ctx, paramsN.Node.ID); got.Config.Params["restore_custom_param"] != "kept" {
 		t.Fatalf("restored params = %#v", got)
 	}
 	if canvas, _ := rf.projects.GetCanvas(rf.ctx, rf.projectID); len(canvas.Nodes) != 3 {
@@ -218,12 +218,12 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 		rf.setImageContent(t, src.Node.ID)
 		_ = rf.nodes.AddNodeReference(rf.ctx, src.Node.ID, dst.Node.ID)
 		ind := rf.importPNG(t, rf.projectID, "slot-ind.png", 6, 4).ID
-		_ = rf.nodes.SetDraftAsset(rf.ctx, dst.Node.ID, "reference", ind)
+		_ = rf.nodes.SetConfigAsset(rf.ctx, dst.Node.ID, "reference", ind)
 
 		snap, _ := rf.projects.DeleteCanvasSelection(rf.ctx, rf.projectID, []string{src.Node.ID}, nil)
-		draft, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
-		draft.Prompt = generation.PromptTokensFromText("删除后新增编辑")
-		if _, err := rf.nodes.SaveNodeDraft(rf.ctx, dst.Node.ID, draft); err != nil {
+		config, _ := rf.nodes.GetNodeConfig(rf.ctx, dst.Node.ID)
+		config.Prompt = generation.PromptTokensFromText("删除后新增编辑")
+		if _, err := rf.nodes.SaveNodeConfig(rf.ctx, dst.Node.ID, config); err != nil {
 			t.Fatal(err)
 		}
 
@@ -231,11 +231,11 @@ func TestRestoreCanvasNodesDownstreamMergeOrderAndPartialVersions(t *testing.T) 
 		if err != nil || len(res.RestoredNodeIDs) != 1 || len(res.UpdatedNodeIDs) != 1 {
 			t.Fatalf("restore = %#v, err=%v", res, err)
 		}
-		merged, _ := rf.nodes.GetNodeDraft(rf.ctx, dst.Node.ID)
+		merged, _ := rf.nodes.GetNodeConfig(rf.ctx, dst.Node.ID)
 		if generation.PromptTokensPlainText(merged.Prompt) != "删除后新增编辑" || len(merged.References) != 2 ||
 			merged.References[0].Kind != "node_reference" || merged.References[0].SourceNodeID != src.Node.ID ||
 			merged.References[1].Kind != "independent_asset" || merged.References[1].AssetID != ind {
-			t.Fatalf("merged draft = %#v", merged)
+			t.Fatalf("merged config = %#v", merged)
 		}
 	})
 

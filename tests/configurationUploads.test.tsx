@@ -38,7 +38,7 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string) => {
           calls.push(method);
-          if (method === "Nodes.AssessDraftReferenceAdmission") {
+          if (method === "Nodes.AssessConfigReferenceAdmission") {
             return { allowed: false, reason: REJECTION };
           }
           throw new Error(`Unexpected call: ${method}`);
@@ -64,7 +64,7 @@ describe("configuration reference pending uploads", () => {
     }
     expect(isReferenceAdmissionRejectionError(caught)).toBe(true);
     expect(caught instanceof Error ? caught.message : "").toContain(REJECTION);
-    expect(calls).toEqual(["Nodes.AssessDraftReferenceAdmission"]);
+    expect(calls).toEqual(["Nodes.AssessConfigReferenceAdmission"]);
   });
 
   test("uploads via Go pending lifecycle and commits planned references", async () => {
@@ -83,15 +83,15 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push({ method, args });
-          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
           if (method === "Assets.BeginPendingUpload") {
             return makeAsset({ id: "pending-1", kind: "image", name: "reference.png" });
           }
           if (method === "Assets.ImageUploadURL") {
             return "http://127.0.0.1:4567/upload?token=tok";
           }
-          if (method === "Nodes.GetNodeDraft") return structuredClone(initialDraft);
-          if (method === "Nodes.PlanNodeDraftEdit") return structuredClone(plannedDraft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(initialDraft);
+          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedDraft);
           if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedDraft);
           throw new Error(`Unexpected call: ${method}`);
         },
@@ -125,11 +125,11 @@ describe("configuration reference pending uploads", () => {
     expect(parsed.searchParams.get("asset_id")).toBe("pending-1");
     expect(parsed.searchParams.get("name")).toBe("reference.png");
     expect(calls.map((entry) => entry.method)).toEqual([
-      "Nodes.AssessDraftReferenceAdmission",
+      "Nodes.AssessConfigReferenceAdmission",
       "Assets.BeginPendingUpload",
       "Assets.ImageUploadURL",
-      "Nodes.GetNodeDraft",
-      "Nodes.PlanNodeDraftEdit",
+      "Nodes.GetNodeConfig",
+      "Nodes.PlanNodeConfigEdit",
       "Nodes.UpdateNodeConfig",
     ]);
     expect(calls.at(-1)).toEqual({
@@ -150,7 +150,7 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push({ method, args });
-          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
           if (method === "Assets.BeginPendingUpload") {
             return makeAsset({ id: "pending-fail", kind: "image", name: "broken.png" });
           }
@@ -204,7 +204,7 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string) => {
           calls.push(method);
-          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
           if (method === "Assets.BeginPendingUpload") {
             return makeAsset({ id: "pending-drop", kind: "image", name: "drop.png", status: "pending" });
           }
@@ -220,8 +220,8 @@ describe("configuration reference pending uploads", () => {
               blob_id: "blob-ready",
             });
           }
-          if (method === "Nodes.GetNodeDraft") return structuredClone(initialDraft);
-          if (method === "Nodes.PlanNodeDraftEdit") return structuredClone(plannedDraft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(initialDraft);
+          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedDraft);
           if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedDraft);
           throw new Error(`Unexpected call: ${method}`);
         },
@@ -257,7 +257,7 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push(method);
-          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
           if (method === "Assets.BeginPendingUpload") {
             return makeAsset({ id: "pending-abort", kind: "image", name: "abort.png" });
           }
@@ -268,8 +268,8 @@ describe("configuration reference pending uploads", () => {
             deleted.push(String(args[0]));
             return { deleted: true };
           }
-          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
-          if (method === "Nodes.PlanNodeDraftEdit") return readyDraft(1);
+          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
+          if (method === "Nodes.PlanNodeConfigEdit") return readyDraft(1);
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -308,15 +308,15 @@ describe("configuration reference pending uploads", () => {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           calls.push(method);
-          if (method === "Nodes.AssessDraftReferenceAdmission") return { allowed: true };
+          if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
           if (method === "Assets.BeginPendingUpload") {
             return makeAsset({ id: "pending-late", kind: "image", name: "late.png" });
           }
           if (method === "Assets.ImageUploadURL") {
             return "http://127.0.0.1:4567/upload?token=tok";
           }
-          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
-          if (method === "Nodes.PlanNodeDraftEdit") {
+          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
+          if (method === "Nodes.PlanNodeConfigEdit") {
             writable = false;
             return readyDraft(1);
           }
@@ -362,7 +362,7 @@ describe("configuration reference pending uploads", () => {
           if (method === "Assets.ImportMediaFile") {
             return makeAsset({ id: "imported-video", kind: "video", name: "clip" });
           }
-          if (method === "Nodes.AssessDraftReferenceAdmission") {
+          if (method === "Nodes.AssessConfigReferenceAdmission") {
             return { allowed: false, reason: "当前输入模式不接受该媒体类型" };
           }
           if (method === "Assets.DeleteAsset") {
@@ -447,12 +447,12 @@ describe("configuration reference pending uploads", () => {
     expect(calls).not.toContain("Nodes.UpdateNodeConfig");
   });
 
-  test("passes reservedKinds to local check and AssessDraftReferenceAdmission", async () => {
+  test("passes reservedKinds to local check and AssessConfigReferenceAdmission", async () => {
     const admissionReqs: unknown[] = [];
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
-          if (method === "Nodes.AssessDraftReferenceAdmission") {
+          if (method === "Nodes.AssessConfigReferenceAdmission") {
             admissionReqs.push(args[1]);
             return { allowed: true };
           }
@@ -460,8 +460,8 @@ describe("configuration reference pending uploads", () => {
             return makeAsset({ id: "pending-res", kind: "image", name: "res.png" });
           }
           if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
-          if (method === "Nodes.GetNodeDraft") return readyDraft(1);
-          if (method === "Nodes.PlanNodeDraftEdit") return readyDraft(1);
+          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
+          if (method === "Nodes.PlanNodeConfigEdit") return readyDraft(1);
           if (method === "Nodes.UpdateNodeConfig") return readyDraft(2);
           throw new Error(`Unexpected call: ${method}`);
         },

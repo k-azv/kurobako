@@ -48,12 +48,12 @@ func TestUndoBatchReferencesRemovesOnlyAddedEdges(t *testing.T) {
 	if len(detail.NodeReferences) != 1 || detail.NodeReferences[0].SourceNodeID != existing.Node.ID {
 		t.Fatalf("refs after undo = %#v, want only the existing edge", detail.NodeReferences)
 	}
-	draft, err := f.nodes.GetNodeDraft(f.ctx, target.Node.ID)
+	config, err := f.nodes.GetNodeConfig(f.ctx, target.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	wireSlots := 0
-	for _, slot := range draft.References {
+	for _, slot := range config.References {
 		if slot.Kind == "node_reference" {
 			wireSlots++
 			if slot.SourceNodeID != existing.Node.ID {
@@ -62,7 +62,7 @@ func TestUndoBatchReferencesRemovesOnlyAddedEdges(t *testing.T) {
 		}
 	}
 	if wireSlots != 1 {
-		t.Fatalf("wire slots after undo = %#v", draft.References)
+		t.Fatalf("wire slots after undo = %#v", config.References)
 	}
 }
 

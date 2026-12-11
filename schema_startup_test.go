@@ -69,9 +69,43 @@ func TestStartupSchemaCheckUsesAssemblyMigrations(t *testing.T) {
 			t.Fatalf("rebuilt projects = %#v", projects)
 		}
 	})
+
+	t.Run("schema drift rebuilds renamed config asset index", func(t *testing.T) {
+		t.Parallel()
+		dataDir := t.TempDir()
+		dbPath := filepath.Join(dataDir, "kurobako.db")
+		versions := appMigrationVersions(appMigrations())
+		setupStore := testkit.OpenStoreAt(t, dbPath, appMigrations()...)
+		mustExec(t, setupStore, sqlite.Statement{SQL: "DROP INDEX node_config_assets_asset"})
+		mustExec(t, setupStore, sqlite.Statement{SQL: "ALTER TABLE node_config_assets RENAME TO node_drafts"})
+		mustExec(t, setupStore, sqlite.Statement{SQL: "CREATE INDEX node_drafts_asset ON node_drafts(asset_id)"})
+		_ = setupStore.Close()
+
+		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
+		restarted := openAppServicesAt(t, dataDir, dbPath)
+		for _, name := range []string{"node_config_assets", "node_config_assets_asset"} {
+			if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM sqlite_schema WHERE name=?", name) != 1 {
+				t.Fatalf("rebuilt schema missing %s", name)
+			}
+		}
+		for _, name := range []string{"node_drafts", "node_drafts_asset"} {
+			if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM sqlite_schema WHERE name=?", name) != 0 {
+				t.Fatalf("rebuilt schema retained %s", name)
+			}
+		}
+		rows := must(restarted.store.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version"))(t)
+		got := make([]int64, len(rows.Values))
+		for i, row := range rows.Values {
+			got[i] = row[0].(int64)
+		}
+		if !slices.Equal(got, versions) {
+			t.Fatalf("versions = %v, want %v", got, versions)
+		}
+		mustOK(t, closeAssembledServices(restarted))
+	})
 }
 
-func TestStartupRestoresDraftAssetDeletionProtection(t *testing.T) {
+func TestStartupRestoresConfigAssetDeletionProtection(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	dataDir := t.TempDir()
@@ -80,30 +114,30 @@ func TestStartupRestoresDraftAssetDeletionProtection(t *testing.T) {
 	proj := must(s.projects.CreateProject(ctx, "草稿引用"))(t)
 	target := must(s.nodes.CreateNode(ctx, proj.ID, "image"))(t)
 	source := must(s.nodes.CreateNode(ctx, proj.ID, "text"))(t)
-	first := mustImportPNG(t, s, proj.ID, "draft-first.png", 4, 4, 10)
-	second := mustImportPNG(t, s, proj.ID, "draft-second.png", 4, 4, 20)
-	deleted := mustImportPNG(t, s, proj.ID, "draft-deleted.png", 4, 4, 30)
+	first := mustImportPNG(t, s, proj.ID, "config-first.png", 4, 4, 10)
+	second := mustImportPNG(t, s, proj.ID, "config-second.png", 4, 4, 20)
+	deleted := mustImportPNG(t, s, proj.ID, "config-deleted.png", 4, 4, 30)
 	for _, id := range []string{first.ID, second.ID, deleted.ID} {
-		mustOK(t, s.nodes.SetDraftAsset(ctx, target.ID, "reference", id))
+		mustOK(t, s.nodes.SetConfigAsset(ctx, target.ID, "reference", id))
 	}
 	// 模拟索引漂移：保留有效引用并移除已删引用
 	mustExec(t, s.store, sqlite.Statement{
-		SQL: "DELETE FROM node_drafts WHERE node_id=? AND asset_id IN (?,?)", Args: []any{target.ID, first.ID, deleted.ID},
+		SQL: "DELETE FROM node_config_assets WHERE node_id=? AND asset_id IN (?,?)", Args: []any{target.ID, first.ID, deleted.ID},
 	})
 	if res := must(s.assets.DeleteProjectAsset(ctx, deleted.ID, nil, false))(t); !res.Deleted {
-		t.Fatalf("seed deleted draft asset = %+v", res)
+		t.Fatalf("seed deleted config asset = %+v", res)
 	}
 	mustOK(t, closeAssembledServices(s))
 
 	restarted := openAppServicesAt(t, dataDir, dbPath)
 	if res := must(restarted.assets.DeleteProjectAsset(ctx, first.ID, nil, false))(t); res.Deleted || res.BlockedTier != asset.UsageTierBlocking {
-		t.Fatalf("draft reference deletion after restart = %+v", res)
+		t.Fatalf("config reference deletion after restart = %+v", res)
 	}
 	mustOK(t, restarted.nodes.AddNodeReference(ctx, source.ID, target.ID))
-	draft := must(restarted.nodes.GetNodeDraft(ctx, target.ID))(t)
-	if draft.Revision != 5 || len(draft.References) != 3 || draft.References[0].AssetID != first.ID ||
-		draft.References[1].AssetID != second.ID || draft.References[2].SourceNodeID != source.ID {
-		t.Fatalf("draft after restart = %+v", draft)
+	config := must(restarted.nodes.GetNodeConfig(ctx, target.ID))(t)
+	if config.Revision != 5 || len(config.References) != 3 || config.References[0].AssetID != first.ID ||
+		config.References[1].AssetID != second.ID || config.References[2].SourceNodeID != source.ID {
+		t.Fatalf("config after restart = %+v", config)
 	}
 }
 

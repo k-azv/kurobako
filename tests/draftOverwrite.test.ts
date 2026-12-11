@@ -30,7 +30,7 @@ import {
   makeInputMode,
   makeVersion,
   nodeReferenceSlot as nr,
-  type NodeDraftOverrides,
+  type NodeConfigOverrides,
 } from "./helpers/factories";
 
 const mode = (id: string, parameter_overrides: InputMode["parameter_overrides"] = {}): InputMode =>
@@ -83,7 +83,7 @@ const currentModel = model(
   [mode("first-last-frame"), mode("reference")],
   [param("duration", "10")],
 );
-const owDraft = (overrides: NodeDraftOverrides = {}) =>
+const owDraft = (overrides: NodeConfigOverrides = {}) =>
   makeDraft({
     revision: 7,
     provider_id: defaultModel.provider_id,
@@ -126,7 +126,7 @@ describe("draft overwrite detection & previews", () => {
     params: { duration: "10" },
   };
 
-  const nonEmptyCases: Array<[string, NodeDraftOverrides, boolean]> = [
+  const nonEmptyCases: Array<[string, NodeConfigOverrides, boolean]> = [
     ["pristine default", {}, false],
     ["prompt", { prompt: " 镜头推进 " }, true],
     ["parameters", { params: { duration: "10" } }, true],
@@ -331,7 +331,7 @@ describe("draft overwrite basis freshness guard", () => {
     ).resolves.toBeUndefined();
 
     expect(createDraftPreviewChangedError().message).toBe("当前配置已更新，请重新确认覆盖内容");
-    expect(isDraftPreviewConflict(new Error("node: draft revision conflict"))).toBe(true);
+    expect(isDraftPreviewConflict(new Error("node: config revision conflict"))).toBe(true);
     expect(isDraftPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
     expect(isDraftPreviewConflict(new Error("node: not found"))).toBe(false);
   });

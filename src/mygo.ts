@@ -5,7 +5,7 @@ import { call, event } from "mygo-runtime";
 // ---- Types ----
 
 export interface ApplyVersionConfigResult {
-  draft: NodeDraft;
+  config: NodeConfig;
   skipped_removed_count: number;
   skipped_removed_names: string[];
   skipped_unwired_text_count: number;
@@ -22,8 +22,8 @@ export interface ArchivedPromptToken {
   fallback_label?: string;
 }
 
-export interface AssessDraftReferenceAdmissionRequest {
-  draft: NodeDraft;
+export interface AssessConfigReferenceAdmissionRequest {
+  config: NodeConfig;
   source_types?: Record<string, string>;
   kind: string;
   reserved_pending_kinds?: Record<string, number>;
@@ -120,6 +120,29 @@ export interface Change {
   revision?: number;
 }
 
+export interface ConfigReferenceAdmission {
+  ready: boolean;
+  kinds: Record<string, ConfigReferenceKindAdmission>;
+  media_used?: number;
+  has_media_limit?: boolean;
+  media_limit?: number;
+}
+
+export interface ConfigReferenceAdmissionResult {
+  allowed: boolean;
+  role?: string;
+  reason?: string;
+}
+
+export interface ConfigReferenceKindAdmission {
+  accepted: boolean;
+  used: number;
+  has_limit: boolean;
+  limit: number;
+  role_available: boolean;
+  default_role?: string;
+}
+
 export interface CreateFolderInput {
   scope: string;
   project_id: string;
@@ -160,39 +183,6 @@ export interface DiscoverModelsResult {
   discovered_models: string[];
   supported: boolean;
   notice?: string;
-}
-
-export interface DraftAsset {
-  slot: string;
-  asset_id: string;
-}
-
-export interface DraftReferenceAdmission {
-  ready: boolean;
-  kinds: Record<string, DraftReferenceKindAdmission>;
-  media_used?: number;
-  has_media_limit?: boolean;
-  media_limit?: number;
-}
-
-export interface DraftReferenceAdmissionResult {
-  allowed: boolean;
-  role?: string;
-  reason?: string;
-}
-
-export interface DraftReferenceKindAdmission {
-  accepted: boolean;
-  used: number;
-  has_limit: boolean;
-  limit: number;
-  role_available: boolean;
-  default_role?: string;
-}
-
-export interface DraftSourceFact {
-  type: string;
-  current_asset_id: string;
 }
 
 export interface DynamicOptionsResult {
@@ -271,9 +261,8 @@ export interface ModelCapabilities {
 }
 
 export interface Node {
-  draft?: NodeDraft;
+  config?: NodeConfig;
   node_references: NodeReference[];
-  draft_assets: DraftAsset[];
   id: string;
   project_id: string;
   type: string;
@@ -288,6 +277,29 @@ export interface Node {
   media?: MediaPreview;
 }
 
+export interface NodeConfig {
+  revision: number;
+  expected_revision: number;
+  provider_id: string;
+  provider_name: string;
+  provider_available: boolean;
+  model_id: string;
+  model_available: boolean;
+  ordered_image_mode?: boolean;
+  reference_admission?: ConfigReferenceAdmission;
+  input_mode: string;
+  prompt: PromptToken[];
+  params: Record<string, string>;
+  param_stash: Record<string, Record<string, string>>;
+  references: ReferenceSlot[];
+  errors: string[];
+  warnings: string[];
+  submit_errors?: ValidationIssue[];
+  prompt_slot_issues?: Record<string, string>;
+  undo_command_id?: string;
+  undo_scope?: string;
+}
+
 export interface NodeConfigPatch {
   expected_revision?: number;
   expected_provider_id?: string;
@@ -300,29 +312,6 @@ export interface NodeConfigPatch {
   delete_param_keys?: string[];
   replace_params?: boolean;
   references?: ReferenceSlot[];
-}
-
-export interface NodeDraft {
-  revision: number;
-  expected_revision: number;
-  provider_id: string;
-  provider_name: string;
-  provider_available: boolean;
-  model_id: string;
-  model_available: boolean;
-  ordered_image_mode?: boolean;
-  reference_admission?: DraftReferenceAdmission;
-  input_mode: string;
-  prompt: PromptToken[];
-  params: Record<string, string>;
-  param_stash: Record<string, Record<string, string>>;
-  references: ReferenceSlot[];
-  errors: string[];
-  warnings: string[];
-  submit_errors?: ValidationIssue[];
-  prompt_slot_issues?: Record<string, string>;
-  undo_command_id?: string;
-  undo_scope?: string;
 }
 
 export interface NodeReference {
@@ -397,9 +386,9 @@ export interface PingResult {
   message: string;
 }
 
-export interface PlanNodeDraftEditRequest {
+export interface PlanNodeConfigEditRequest {
   operation: string;
-  draft: NodeDraft;
+  config: NodeConfig;
   source_types?: Record<string, string>;
   target_mode_id?: string;
   provider_id?: string;
@@ -630,11 +619,6 @@ export interface UpdateProviderInput {
   confirm_same_account: boolean;
 }
 
-export interface ValidateNodeDraftRequest {
-  draft: NodeDraft;
-  sources?: Record<string, DraftSourceFact>;
-}
-
 export interface ValidationIssue {
   severity: string;
   code: string;
@@ -657,8 +641,8 @@ export interface Viewport {
 // ---- Services ----
 
 export const Nodes = {
-  addDraftLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeDraft> {
-    return call("Nodes.AddDraftLibraryReference", nodeID, expectedRevision, itemID, role);
+  addConfigLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeConfig> {
+    return call("Nodes.AddConfigLibraryReference", nodeID, expectedRevision, itemID, role);
   },
   addNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddNodeReference", sourceID, targetID);
@@ -669,14 +653,14 @@ export const Nodes = {
   addPickerNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddPickerNodeReference", sourceID, targetID);
   },
-  applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeDraft> {
+  applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeConfig> {
     return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
   },
-  applyVersionConfigToDraft(nodeID: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string): Promise<ApplyVersionConfigResult> {
-    return call("Nodes.ApplyVersionConfigToDraft", nodeID, versionID, expectedRevision, expectedSelectedVersionID);
+  applyVersionConfig(nodeID: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string): Promise<ApplyVersionConfigResult> {
+    return call("Nodes.ApplyVersionConfig", nodeID, versionID, expectedRevision, expectedSelectedVersionID);
   },
-  assessDraftReferenceAdmission(nodeID: string, req: AssessDraftReferenceAdmissionRequest): Promise<DraftReferenceAdmissionResult> {
-    return call("Nodes.AssessDraftReferenceAdmission", nodeID, req);
+  assessConfigReferenceAdmission(nodeID: string, req: AssessConfigReferenceAdmissionRequest): Promise<ConfigReferenceAdmissionResult> {
+    return call("Nodes.AssessConfigReferenceAdmission", nodeID, req);
   },
   changeNodeType(id: string, kind: string): Promise<Node> {
     return call("Nodes.ChangeNodeType", id, kind);
@@ -708,8 +692,8 @@ export const Nodes = {
   getNode(id: string): Promise<Node> {
     return call("Nodes.GetNode", id);
   },
-  getNodeDraft(id: string): Promise<NodeDraft> {
-    return call("Nodes.GetNodeDraft", id);
+  getNodeConfig(id: string): Promise<NodeConfig> {
+    return call("Nodes.GetNodeConfig", id);
   },
   listNodeVersions(nodeID: string): Promise<NodeVersion[]> {
     return call("Nodes.ListNodeVersions", nodeID);
@@ -717,8 +701,8 @@ export const Nodes = {
   listProjectNodeSummaries(projectID: string): Promise<Node[]> {
     return call("Nodes.ListProjectNodeSummaries", projectID);
   },
-  planNodeDraftEdit(nodeID: string, req: PlanNodeDraftEditRequest): Promise<NodeDraft> {
-    return call("Nodes.PlanNodeDraftEdit", nodeID, req);
+  planNodeConfigEdit(nodeID: string, req: PlanNodeConfigEditRequest): Promise<NodeConfig> {
+    return call("Nodes.PlanNodeConfigEdit", nodeID, req);
   },
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummaries", projectIDs);
@@ -738,17 +722,11 @@ export const Nodes = {
   restoreNode(nodeRecord: Node): Promise<void> {
     return call("Nodes.RestoreNode", nodeRecord);
   },
-  saveNodeDraft(id: string, draft: NodeDraft): Promise<NodeDraft> {
-    return call("Nodes.SaveNodeDraft", id, draft);
-  },
   selectNodeVersion(nodeID: string, versionID: string): Promise<Node> {
     return call("Nodes.SelectNodeVersion", nodeID, versionID);
   },
-  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedDraftRevision: number, expectedWireSignature: string): Promise<SelectVersionResult> {
-    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedDraftRevision, expectedWireSignature);
-  },
-  setDraftAsset(id: string, slot: string, assetID: string): Promise<void> {
-    return call("Nodes.SetDraftAsset", id, slot, assetID);
+  selectNodeVersionWithConfig(nodeID: string, versionID: string, applyConfig: boolean, expectedConfigRevision: number, expectedWireSignature: string): Promise<SelectVersionResult> {
+    return call("Nodes.SelectNodeVersionWithConfig", nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature);
   },
   setNodeContent(id: string, assetID: string): Promise<Node> {
     return call("Nodes.SetNodeContent", id, assetID);
@@ -759,7 +737,7 @@ export const Nodes = {
   submitNodeTask(id: string): Promise<TaskSummary> {
     return call("Nodes.SubmitNodeTask", id);
   },
-  updateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<NodeDraft> {
+  updateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<NodeConfig> {
     return call("Nodes.UpdateNodeConfig", nodeID, patch);
   },
   updateTextNodeBody(id: string, body: string): Promise<Node> {
@@ -767,9 +745,6 @@ export const Nodes = {
   },
   validateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<ValidationResult> {
     return call("Nodes.ValidateNodeConfig", nodeID, patch);
-  },
-  validateNodeDraft(nodeID: string, req: ValidateNodeDraftRequest): Promise<ValidationResult> {
-    return call("Nodes.ValidateNodeDraft", nodeID, req);
   },
 } as const;
 

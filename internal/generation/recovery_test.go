@@ -214,9 +214,9 @@ func (s *recoveryStack) getNode(t *testing.T, id string) node.Node {
 	return n
 }
 
-func (s *recoveryStack) getDraft(t *testing.T, id string) node.NodeDraft {
+func (s *recoveryStack) getConfig(t *testing.T, id string) node.NodeConfig {
 	t.Helper()
-	d, err := s.nodes.GetNodeDraft(s.ctx, id)
+	d, err := s.nodes.GetNodeConfig(s.ctx, id)
 	noErr(t, err)
 	return d
 }
@@ -366,7 +366,7 @@ func seedRemoteTask(t *testing.T, stack *recoveryStack) seededRemote {
 	model, err := stack.catalog.ResolveProviderModel(stack.ctx, p.ID, "image-01", generation.NodeKindImage)
 	noErr(t, err)
 	prompt := "重启后接回原成果"
-	_, err = stack.nodes.SaveNodeDraft(stack.ctx, nodeID, node.NodeDraft{
+	_, err = stack.nodes.SaveNodeConfig(stack.ctx, nodeID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: generation.PromptTokensFromText(prompt), Params: generation.DefaultParams(model, "reference"),
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}},
 	})
@@ -496,7 +496,7 @@ func TestStartupRecoveryRemoteOutcomes(t *testing.T) {
 		}
 	})
 
-	t.Run("expired remote fails and unlocks draft", func(t *testing.T) {
+	t.Run("expired remote fails and unlocks config", func(t *testing.T) {
 		t.Parallel()
 		dir := t.TempDir()
 		first := openRecoveryStack(t, dir, true, func(c *generation.Service) error {
@@ -511,12 +511,12 @@ func TestStartupRecoveryRemoteOutcomes(t *testing.T) {
 			return c.RegisterMediaDriver("minimax", "image-01", &recoveryDriver{submitRemote: "remote-expired", getStatus: generation.RemoteStatusNotFound})
 		})
 		failed := waitTaskMatch(t, second.catalog, seeded.task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
-		draft := second.getDraft(t, seeded.nodeID)
+		config := second.getConfig(t, seeded.nodeID)
 		if failed.ErrorMessage != "远端任务已过期或不存在" || failed.RemoteTaskID != "remote-expired" || failed.FinishedAt == 0 ||
-			frozenCount(t, second.store, seeded.task.ID) != 0 || generation.PromptTokensPlainText(draft.Prompt) != seeded.prompt || len(draft.References) != 1 || draft.References[0].AssetID != seeded.inputID {
-			t.Fatalf("expired=%#v draft=%#v", failed, draft)
+			frozenCount(t, second.store, seeded.task.ID) != 0 || generation.PromptTokensPlainText(config.Prompt) != seeded.prompt || len(config.References) != 1 || config.References[0].AssetID != seeded.inputID {
+			t.Fatalf("expired=%#v config=%#v", failed, config)
 		}
-		_, err := second.nodes.SaveNodeDraft(second.ctx, seeded.nodeID, draft)
+		_, err := second.nodes.SaveNodeConfig(second.ctx, seeded.nodeID, config)
 		noErr(t, err)
 		if n := second.getNode(t, seeded.nodeID); n.CurrentAssetID != "" {
 			t.Fatalf("node mutated: %#v", n)
@@ -549,11 +549,11 @@ func TestStartupRecoveryRemoteOutcomes(t *testing.T) {
 				return c.RegisterMediaDriver("minimax", "image-01", &recoveryDriver{submitRemote: "remote-unc", getStatus: tc.getStatus, getErr: tc.getErr})
 			})
 			unc := waitTaskMatch(t, second.catalog, seeded.task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
-			draft := second.getDraft(t, seeded.nodeID)
+			config := second.getConfig(t, seeded.nodeID)
 			if unc.RemoteTaskID != "remote-unc" || frozenCount(t, second.store, seeded.task.ID) != 1 {
 				t.Fatalf("uncertain = %#v", unc)
 			}
-			if _, err := second.nodes.SaveNodeDraft(second.ctx, seeded.nodeID, draft); !errors.Is(err, generation.ErrNodeLocked) {
+			if _, err := second.nodes.SaveNodeConfig(second.ctx, seeded.nodeID, config); !errors.Is(err, generation.ErrNodeLocked) {
 				t.Fatalf("save while uncertain = %v, want ErrNodeLocked", err)
 			}
 		})

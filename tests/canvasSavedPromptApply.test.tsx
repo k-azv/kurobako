@@ -144,7 +144,7 @@ describe("saved prompt draft application", () => {
             applyCalls.push([method, ...args]);
             if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel")
               return method === "Generation.ListModels" ? [model] : model;
-            if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+            if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
             if (method === "Nodes.ApplySavedPrompt") {
               draft = {
                 ...draft,
@@ -214,7 +214,7 @@ describe("saved prompt draft application", () => {
           if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
             return method === "Generation.ListModels" ? [model] : model;
           }
-          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
           if (method === "Nodes.ApplySavedPrompt") {
             return {
               ...structuredClone(draft),
@@ -280,7 +280,7 @@ describe("saved prompt draft application", () => {
           if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
             return method === "Generation.ListModels" ? [model] : model;
           }
-          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
           if (method === "Nodes.ApplySavedPrompt") {
             return {
               ...structuredClone(draft),

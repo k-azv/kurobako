@@ -14,7 +14,7 @@ import {
   formatApiError,
   type AssetItem,
   type CanvasNode,
-  type DraftReferenceAdmission,
+  type ConfigReferenceAdmission,
   type MediaPreview,
   type Node,
 } from "@/api/client";
@@ -125,7 +125,7 @@ export interface ReferencePickerProps {
   projectID: string;
   currentNodeID?: string;
   referencedNodeIDs?: readonly string[];
-  referenceAdmission: DraftReferenceAdmission | undefined;
+  referenceAdmission: ConfigReferenceAdmission | undefined;
   reservedKinds?: Record<string, number>;
   resolveCloseFocus?: () => HTMLElement | true;
   onOpenChange: (open: boolean) => void;

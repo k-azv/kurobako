@@ -29,7 +29,7 @@ func createMiniMaxProvider(t *testing.T, f *taskEngineFixture, name, baseURL, ap
 	return p
 }
 
-func submitDraftAndWait(
+func submitConfigAndWait(
 	t *testing.T, f *taskEngineFixture, projectID, kind, providerID, modelID, mode, prompt string,
 	params map[string]string, refs []node.ReferenceSlot, linkNodeIDs ...string,
 ) (string, generation.TaskSummary) {
@@ -45,10 +45,10 @@ func submitDraftAndWait(
 		}
 		params = generation.DefaultParams(m, mode)
 	}
-	d, _ := f.nodes.GetNodeDraft(f.ctx, c.ID)
+	d, _ := f.nodes.GetNodeConfig(f.ctx, c.ID)
 	d.ProviderID, d.ModelID, d.InputMode, d.Params, d.References = providerID, modelID, mode, params, refs
 	d.Prompt = promptTokens(prompt)
-	if _, err := f.nodes.SaveNodeDraft(f.ctx, c.ID, d); err != nil {
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, d); err != nil {
 		t.Fatal(err)
 	}
 	task, err := f.nodes.SubmitNodeTask(f.ctx, c.ID)
@@ -126,7 +126,7 @@ func TestMiniMaxAll20ModelsResolvedAndSubmittable(t *testing.T) {
 		{generation.NodeKindVideo, "MiniMax-H3", "text-to-video"},
 	} {
 		t.Run("submit/"+rep.id, func(t *testing.T) {
-			if _, done := submitDraftAndWait(t, f, proj.ID, rep.kind, p.ID, rep.id, rep.mode, "代表型号验证", nil, nil); done.Status != generation.TaskStatusSucceeded || done.OutputAssetID == "" {
+			if _, done := submitConfigAndWait(t, f, proj.ID, rep.kind, p.ID, rep.id, rep.mode, "代表型号验证", nil, nil); done.Status != generation.TaskStatusSucceeded || done.OutputAssetID == "" {
 				t.Fatalf("rep %s = %#v", rep.id, done)
 			}
 		})
@@ -141,7 +141,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "图片测试")
 	p := createMiniMaxProvider(t, f, "MiniMax 图片", fake.URL(), "img-key-01")
 
-	_, t2i := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "image-01", "text-to-image", "雨夜街角",
+	_, t2i := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "image-01", "text-to-image", "雨夜街角",
 		paramsWith(t, f, p.ID, "image-01", "image", "text-to-image", "prompt_optimizer", "true", "aigc_watermark", "true"), nil)
 	if a, _ := f.assets.GetAsset(f.ctx, t2i.OutputAssetID); a.Width != 10 || a.Height != 8 {
 		t.Fatalf("t2i asset = %#v", a)
@@ -160,7 +160,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 	}
 	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "补充文字参考")
-	_, refDone := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "image-01", "reference", "海边肖像", nil,
+	_, refDone := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "image-01", "reference", "海边肖像", nil,
 		[]node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: upNode.ID, Role: "reference"}, {Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}},
 		upNode.ID, txtNode.ID)
 	refOut, _ := f.assets.GetAsset(f.ctx, refDone.OutputAssetID)
@@ -171,7 +171,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 
 	fake.SetMediaBytes(testkit.PNG(14, 10), nil, nil)
 	liveImg := importTestImage(t, f.assets, proj.ID, "live-ref.png", 4, 4)
-	_, liveDone := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "image-01-live", "reference", "动漫风格", nil,
+	_, liveDone := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "image-01-live", "reference", "动漫风格", nil,
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: liveImg.ID, Role: "reference"}})
 	if a, _ := f.assets.GetAsset(f.ctx, liveDone.OutputAssetID); a.Width != 14 || a.Height != 10 {
 		t.Fatalf("live asset = %#v", a)
@@ -199,7 +199,7 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "H3图片")
 	p := createMiniMaxProvider(t, f, "MiniMax H3", fake.URL(), "h3-secret")
 
-	_, blocked := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "自动比例拦截",
+	_, blocked := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "自动比例拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "prompt_optimizer", "false", "aspect_ratio", "auto"), nil)
 	if blocked.Status != generation.TaskStatusFailed || fake.Count("/v1/images/") != 0 || !strings.Contains(blocked.ErrorMessage, "自动比例") {
 		t.Fatalf("blocked = %#v", blocked)
@@ -207,7 +207,7 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 
 	fake.SetUseDownloadURL(true)
 	fake.SetMediaBytes(testkit.PNG(16, 9), nil, nil)
-	_, gen := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "雪山晨雾",
+	_, gen := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "雪山晨雾",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "prompt_optimizer", "false", "aspect_ratio", "16:9", "resolution", "2K", "aigc_watermark", "true"), nil)
 	if a, _ := f.assets.GetAsset(f.ctx, gen.OutputAssetID); a.Width != 16 || a.Height != 9 {
 		t.Fatalf("gen asset = %#v", a)
@@ -221,7 +221,7 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 	}{{false, 8, 8}, {true, 7, 11}} {
 		fake.SetUseDownloadURL(tc.useURL)
 		fake.SetMediaBytes(testkit.PNG(tc.w, tc.h), nil, nil)
-		_, edit := submitDraftAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "reference", "多图融合",
+		_, edit := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "reference", "多图融合",
 			paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "reference", "prompt_optimizer", "false", "aspect_ratio", "auto"),
 			[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: img1.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: img2.ID, Role: "reference"}})
 		a, _ := f.assets.GetAsset(f.ctx, edit.OutputAssetID)
@@ -295,7 +295,7 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 		if tc.link {
 			refs, links = []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}}, []string{txtNode.ID}
 		}
-		_, done := submitDraftAndWait(t, f, proj.ID, "audio", p.ID, tc.id, "tts", "欢迎使用",
+		_, done := submitConfigAndWait(t, f, proj.ID, "audio", p.ID, tc.id, "tts", "欢迎使用",
 			paramsWith(t, f, p.ID, tc.id, "audio", "tts", "voice_id", "sys-1", "format", tc.format, "emotion", tc.emotion, "english_normalization", tc.eng),
 			refs, links...)
 		out, _ := f.assets.GetAsset(f.ctx, done.OutputAssetID)
@@ -330,7 +330,7 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 		if withLyrics {
 			refs, links = []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: lyricsNode.ID, Role: "reference"}}, []string{lyricsNode.ID}
 		}
-		_, done := submitDraftAndWait(t, f, proj.ID, "audio", p.ID, id, "music", prompt,
+		_, done := submitConfigAndWait(t, f, proj.ID, "audio", p.ID, id, "music", prompt,
 			paramsWith(t, f, p.ID, id, "audio", "music", "instrumental", inst), refs, links...)
 		return done
 	}
@@ -387,7 +387,7 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 			}
 		}
 	}
-	if _, tts := submitDraftAndWait(t, f, proj.ID, "audio", p.ID, "speech-2.8-turbo", "tts", "语音正常", nil, nil); tts.Status != generation.TaskStatusSucceeded {
+	if _, tts := submitConfigAndWait(t, f, proj.ID, "audio", p.ID, "speech-2.8-turbo", "tts", "语音正常", nil, nil); tts.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("tts after policy = %#v", tts)
 	}
 }
@@ -405,18 +405,18 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "镜头缓慢推进")
 
-	_, t2v := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-2.3", "text-to-video", "雪夜街头",
+	_, t2v := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-2.3", "text-to-video", "雪夜街头",
 		paramsWith(t, f, p.ID, "MiniMax-Hailuo-2.3", "video", "text-to-video", "prompt_optimizer", "true"),
 		[]node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}}, txtNode.ID)
 	if a, _ := f.assets.GetAsset(f.ctx, t2v.OutputAssetID); a.Kind != "video" || a.DurationMS <= 0 {
 		t.Fatalf("t2v asset = %#v", a)
 	}
-	if _, ff := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-2.3-Fast", "first-frame", "海浪", nil,
+	if _, ff := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-2.3-Fast", "first-frame", "海浪", nil,
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}}); ff.OutputAssetID == "" {
 		t.Fatalf("ff = %#v", ff)
 	}
 	fake.SetRetrieveFallback(true)
-	_, fl := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "昼夜交替",
+	_, fl := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "昼夜交替",
 		paramsWith(t, f, p.ID, "MiniMax-Hailuo-02", "video", "first-last-frame", "resolution", "768P"),
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}})
 	fake.SetRetrieveFallback(false)
@@ -425,7 +425,7 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	}
 
 	hitsBefore := fake.Count("/v1/video_generation")
-	if _, b := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "512P拦截",
+	if _, b := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "512P拦截",
 		paramsWith(t, f, p.ID, "MiniMax-Hailuo-02", "video", "first-last-frame", "resolution", "512P"),
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}}); fake.Count("/v1/video_generation") != hitsBefore || !strings.Contains(b.ErrorMessage, "512P") {
 		t.Fatalf("512P block = %#v", b)
@@ -464,11 +464,11 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "胶片质感")
 
-	if _, b1 := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
+	if _, b1 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video", "aspect_ratio", "adaptive"), nil); !strings.Contains(b1.ErrorMessage, "adaptive") {
 		t.Fatalf("b1 = %#v", b1)
 	}
-	if _, b2 := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3-Lite", "omni-reference", "Lite拦截",
+	if _, b2 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3-Lite", "omni-reference", "Lite拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Lite", "video", "omni-reference", "aspect_ratio", "adaptive"),
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"}}); !strings.Contains(b2.ErrorMessage, "MiniMax-H3-Lite") {
 		t.Fatalf("b2 = %#v", b2)
@@ -497,7 +497,7 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 		{false, "MiniMax-H3-Max", "text-to-video", "优化关", paramsWith(t, f, p.ID, "MiniMax-H3-Max", "video", "text-to-video", "prompt_optimizer", "false", "aspect_ratio", "1:1"), nil, nil},
 	} {
 		fake.SetWrapV2Query(sc.wrap)
-		_, done := submitDraftAndWait(t, f, proj.ID, "video", p.ID, sc.model, sc.mode, sc.prompt, sc.params, sc.refs, sc.links...)
+		_, done := submitConfigAndWait(t, f, proj.ID, "video", p.ID, sc.model, sc.mode, sc.prompt, sc.params, sc.refs, sc.links...)
 		if a, _ := f.assets.GetAsset(f.ctx, done.OutputAssetID); a.Kind != "video" || a.DurationMS <= 0 {
 			t.Fatalf("%s/%s asset = %#v", sc.model, sc.mode, a)
 		}
@@ -547,7 +547,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 				mode, refs = "first-frame", []node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "first_frame"}}
 			}
 			n, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
-			if _, err := f.nodes.SaveNodeDraft(f.ctx, n.ID, node.NodeDraft{
+			if _, err := f.nodes.SaveNodeConfig(f.ctx, n.ID, node.NodeConfig{
 				ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: mode, Prompt: promptTokens("取消"),
 				Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", mode), References: refs,
 			}); err != nil {
@@ -560,8 +560,8 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		}
 
 		n1, q1 := submitQueued(true)
-		d1, _ := f.nodes.GetNodeDraft(f.ctx, n1)
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, n1, d1); !errors.Is(err, generation.ErrNodeLocked) {
+		d1, _ := f.nodes.GetNodeConfig(f.ctx, n1)
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, n1, d1); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked save = %v", err)
 		}
 		if del, _ := f.assets.DeleteProjectAsset(f.ctx, refImg.ID, nil, false); del.Deleted || del.BlockedTier != 1 {
@@ -571,7 +571,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			t.Fatalf("cancel1 = %#v, err=%v", c1, err)
 		}
 		d1.References, d1.InputMode = nil, "text-to-video"
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, n1, d1); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, n1, d1); err != nil {
 			t.Fatalf("unlocked save = %v", err)
 		}
 		if err := f.assets.DeleteAsset(f.ctx, refImg.ID); err != nil {
@@ -618,7 +618,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		proj, _ := f.projects.CreateProject(f.ctx, "过期恢复")
 		p := createMiniMaxProvider(t, f, "Recovery", fake.URL(), "recover-secret")
 		v2Node, _ := f.nodes.CreateNode(f.ctx, proj.ID, "video")
-		if _, err := f.nodes.SaveNodeDraft(f.ctx, v2Node.ID, node.NodeDraft{
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, v2Node.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("保留草稿提示词"),
 			Params: paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video"),
 		}); err != nil {
@@ -629,13 +629,13 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			{Status: http.StatusOK, Body: `{"error":{"message":"invalid task_id","code":"invalid_task_id"}}`},
 		} {
 			fake.SetFault("/v2/query/video_generation/", flt)
-			if _, d := submitDraftAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "保留", nil, nil); d.Status != generation.TaskStatusFailed || !strings.Contains(d.ErrorMessage, "7 天") {
+			if _, d := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "保留", nil, nil); d.Status != generation.TaskStatusFailed || !strings.Contains(d.ErrorMessage, "7 天") {
 				t.Fatalf("expiry fault %#v -> %#v", flt, d)
 			}
 		}
 		fake.ClearFault("/v2/query/video_generation/")
-		if gd, _ := f.nodes.GetNodeDraft(f.ctx, v2Node.ID); promptText(gd.Prompt) != "保留草稿提示词" {
-			t.Fatalf("draft lost = %#v", gd)
+		if gd, _ := f.nodes.GetNodeConfig(f.ctx, v2Node.ID); promptText(gd.Prompt) != "保留草稿提示词" {
+			t.Fatalf("config lost = %#v", gd)
 		}
 		v1Task := submitVideoTask(t, f, p.ID, "MiniMax-Hailuo-2.3")
 		v2Task, _ := f.nodes.SubmitNodeTask(f.ctx, v2Node.ID)
@@ -725,7 +725,7 @@ func TestMiniMaxDownloadSecurityAndMIMEMismatch(t *testing.T) {
 		firstAuth.Store("")
 		secondAuth.Store("")
 		scenario.Store(tc.sc)
-		_, done := submitDraftAndWait(t, f, proj.ID, tc.kind, p.ID, tc.model, tc.mode, tc.name, nil, nil)
+		_, done := submitConfigAndWait(t, f, proj.ID, tc.kind, p.ID, tc.model, tc.mode, tc.name, nil, nil)
 		if done.Status != tc.want || (tc.wantErr != "" && !strings.Contains(done.ErrorMessage, tc.wantErr)) {
 			t.Fatalf("%s = %#v", tc.name, done)
 		}
