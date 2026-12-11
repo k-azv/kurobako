@@ -44,7 +44,7 @@
         "omni-reference": "全能参考",
         "tts": "语音合成",
         "music": "音乐生成",
-        "script": "剧本生成"
+        "script": "文本生成"
       },
       "library_labels": {
         "text-to-image": "文生图",

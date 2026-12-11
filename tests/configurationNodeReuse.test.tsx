@@ -205,42 +205,62 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(view.state.doc.textContent).toBe("初始未保存文本");
   });
 
-  test("ConfigurationModeRow renders mode tabs without displaying node name control", async () => {
-    const view = await render(
+  test("ConfigurationModeRow renders mode tabs only when multiple modes exist", async () => {
+    const readiness = {
+      state: "ready" as const,
+      disabled: false,
+      reason: "",
+      modelUnavailable: false,
+      modelReason: "",
+      parameterStates: {},
+      moreParametersSeverity: "none" as const,
+      warnings: [],
+    };
+    const baseModel: ModelCapabilities = {
+      id: "m1",
+      label: "模型",
+      provider_id: "p1",
+      provider_name: "服务商",
+      preset_id: "",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "text-to-image", label: "文生图" })],
+      parameters: [],
+      constraints: [],
+    };
+    const singleModeView = await render(
       <ConfigurationModeRow
-        model={{
-          id: "m1",
-          label: "模型",
-          provider_id: "p1",
-          provider_name: "服务商",
-          preset_id: "",
-          protocol: "",
-          node_kind: "image",
-          supports_cancel: false,
-          modes: [makeInputMode({ id: "text-to-image", label: "文生图" })],
-          parameters: [],
-          constraints: [],
-        }}
+        model={baseModel}
         inputMode="text-to-image"
         hasDraft
         readOnly={false}
-        readiness={{
-          state: "ready",
-          disabled: false,
-          reason: "",
-          modelUnavailable: false,
-          modelReason: "",
-          parameterStates: {},
-          moreParametersSeverity: "none",
-          warnings: [],
-        }}
+        readiness={readiness}
         changeInputMode={() => {}}
         quotaEntries={[{ kind: "image", used: 0, maximum: 16 }]}
       />,
     );
-    expect(view.container.querySelector(".node-name-control")).toBeNull();
-    expect(view.byTestID("configuration-mode-tabs").textContent).toContain("文生图");
-    expect(view.byTestID("quota-chip-image").textContent).toContain("0/16");
+    expect(singleModeView.container.innerHTML).toBe("");
+    await singleModeView.unmount();
+
+    const multiModeView = await render(
+      <ConfigurationModeRow
+        model={{
+          ...baseModel,
+          modes: [...baseModel.modes, makeInputMode({ id: "reference", label: "参考生图" })],
+        }}
+        inputMode="text-to-image"
+        hasDraft
+        readOnly={false}
+        readiness={readiness}
+        changeInputMode={() => {}}
+        quotaEntries={[{ kind: "image", used: 0, maximum: 16 }]}
+      />,
+    );
+    expect(multiModeView.container.querySelector(".node-name-control")).toBeNull();
+    expect(multiModeView.byTestID("configuration-mode-tabs").textContent).toContain("文生图");
+    expect(multiModeView.byTestID("configuration-mode-tabs").textContent).toContain("参考生图");
+    expect(multiModeView.byTestID("quota-chip-image").textContent).toContain("0/16");
   });
 
   test("passes latest expected_revision when replacing references via slot edit or asset picker", async () => {
@@ -530,7 +550,10 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       protocol: "",
       node_kind: "video",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "mode-a", label: "模式 A" })],
+      modes: [
+        makeInputMode({ id: "mode-a", label: "模式 A" }),
+        makeInputMode({ id: "mode-a-alt", label: "模式 A2" }),
+      ],
       parameters: [
         {
           key: "duration",
@@ -553,7 +576,10 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       label: "模型 B",
       provider_id: "prov-b",
       provider_name: "服务商 B",
-      modes: [makeInputMode({ id: "mode-b", label: "模式 B" })],
+      modes: [
+        makeInputMode({ id: "mode-b", label: "模式 B" }),
+        makeInputMode({ id: "mode-b-alt", label: "模式 B2" }),
+      ],
     };
 
     let draft = makeDraft({

@@ -18,6 +18,7 @@ import {
   type Dispatch,
   type DragEvent as ReactDragEvent,
   type ReactElement,
+  type ReactNode,
   type RefObject,
   type SetStateAction,
 } from "react";
@@ -1016,6 +1017,7 @@ export interface ConfigurationReferencesProps {
   changeReferenceRole: (id: string, role: string) => void;
   removeReferenceSlot: (id: string) => void;
   activeSlotValue: ReferenceSlot | undefined;
+  trailing?: ReactNode;
 }
 
 export const ConfigurationReferences = memo(function ConfigurationReferences({
@@ -1045,8 +1047,10 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   changeReferenceRole,
   removeReferenceSlot,
   activeSlotValue,
+  trailing,
 }: ConfigurationReferencesProps): React.JSX.Element {
   const reducedMotion = usePrefersReducedMotion();
+  const hasTrailing = Boolean(trailing);
   const displayNames = useMemo(
     () =>
       resolveReferenceDisplayNames(
@@ -1064,10 +1068,11 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       dragEnd,
       setActiveSlot,
     });
-  return (
+  const slots = (
     <div
       className={cn(
-        "configuration-slots flex min-h-[54px] shrink-0 items-start gap-[9px] overflow-x-auto rounded-lg p-1.5 transition-shadow duration-160 ease-optical",
+        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg p-1.5 transition-shadow duration-160 ease-optical",
+        hasTrailing ? "min-w-0 flex-1" : "shrink-0",
         dropHover && "is-drop-hover ring-1 ring-inset ring-focus-ring",
       )}
       data-testid="configuration-slots"
@@ -1197,6 +1202,20 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
           document.body,
         )}
       </DndContext>
+    </div>
+  );
+
+  if (!hasTrailing) {
+    return slots;
+  }
+
+  return (
+    <div
+      className="configuration-references-row flex min-w-0 shrink-0 items-center gap-2.5"
+      data-testid="configuration-references-row"
+    >
+      {slots}
+      {trailing}
     </div>
   );
 });

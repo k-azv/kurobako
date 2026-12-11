@@ -50,7 +50,11 @@ import { formatConfigurationError } from "./ConfigurationControls";
 import { LinkedReferenceBadge, quotaIcons, quotaLabels } from "./configurationReferences";
 import { measureTextWidth, summarizeTextBody } from "./referenceDisplayName";
 import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
-import type { ConfigurationDockLayout, DraftReadiness } from "./draftFormHelpers";
+import type {
+  ConfigurationDockLayout,
+  DraftReadiness,
+  ReferenceQuotaEntry,
+} from "./draftFormHelpers";
 
 export interface ConfigurationTaskBarProps {
   task: TaskSummary;
@@ -398,6 +402,64 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
   );
 });
 
+interface ConfigurationQuotaProps {
+  entries: ReferenceQuotaEntry[];
+  className?: string;
+}
+
+const ConfigurationQuota = memo(function ConfigurationQuota({
+  entries,
+  className,
+}: ConfigurationQuotaProps): ReactElement | null {
+  if (!entries.length) return null;
+  return (
+    <div
+      className={cn("configuration-quota flex flex-none items-center gap-[9px]", className)}
+      aria-label="参考素材配额"
+      data-testid="configuration-quota"
+    >
+      {entries.map((entry) => {
+        const Icon = quotaIcons[entry.kind];
+        const exceeded = entry.used > entry.maximum;
+        return (
+          <span
+            key={entry.kind}
+            className={cn(
+              "quota-chip inline-flex items-center gap-1 font-mono text-[11px] tabular-nums",
+              exceeded ? "is-exceeded text-status-failed" : "text-ink-muted",
+            )}
+            data-testid={`quota-chip-${entry.kind}`}
+            data-exceeded={exceeded ? "true" : undefined}
+            title={
+              exceeded
+                ? `${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}，已超出上限`
+                : undefined
+            }
+            aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
+          >
+            <Icon
+              size={12}
+              aria-hidden="true"
+              className={exceeded ? "opacity-100" : "opacity-70"}
+            />
+            <span>
+              {entry.used}/{entry.maximum}
+            </span>
+          </span>
+        );
+      })}
+    </div>
+  );
+});
+
+export function inlineConfigurationQuota(
+  model: ModelCapabilities | undefined,
+  quotaEntries: ReferenceQuotaEntry[],
+): ReactNode {
+  if ((model?.modes.length ?? 0) > 1 || !quotaEntries.length) return null;
+  return <ConfigurationQuota entries={quotaEntries} />;
+}
+
 export interface ConfigurationModeRowProps {
   model: ModelCapabilities | undefined;
   inputMode: string | undefined;
@@ -405,7 +467,7 @@ export interface ConfigurationModeRowProps {
   readOnly: boolean;
   readiness: DraftReadiness;
   changeInputMode: (nextModeID: string) => void;
-  quotaEntries: { kind: "image" | "video" | "audio"; used: number; maximum: number }[];
+  quotaEntries: ReferenceQuotaEntry[];
 }
 
 export const ConfigurationModeRow = memo(function ConfigurationModeRow({
@@ -416,7 +478,9 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   readiness,
   changeInputMode,
   quotaEntries,
-}: ConfigurationModeRowProps): ReactElement {
+}: ConfigurationModeRowProps): ReactElement | null {
+  const modes = model?.modes ?? [];
+  if (modes.length <= 1) return null;
   return (
     <div
       className="flex min-w-0 items-center justify-between gap-2.5"
@@ -428,7 +492,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
         aria-label="输入模式"
         data-testid="configuration-mode-tabs"
       >
-        {model?.modes.map((value) => {
+        {modes.map((value) => {
           const active = value.id === inputMode;
           return (
             <button
@@ -452,44 +516,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
           );
         })}
       </div>
-      {quotaEntries.length ? (
-        <div
-          className="configuration-quota ml-auto flex flex-none items-center gap-[9px]"
-          aria-label="参考素材配额"
-          data-testid="configuration-quota"
-        >
-          {quotaEntries.map((entry) => {
-            const Icon = quotaIcons[entry.kind];
-            const exceeded = entry.used > entry.maximum;
-            return (
-              <span
-                key={entry.kind}
-                className={cn(
-                  "quota-chip inline-flex items-center gap-1 font-mono text-[11px] tabular-nums",
-                  exceeded ? "is-exceeded text-status-failed" : "text-ink-muted",
-                )}
-                data-testid={`quota-chip-${entry.kind}`}
-                data-exceeded={exceeded ? "true" : undefined}
-                title={
-                  exceeded
-                    ? `${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}，已超出上限`
-                    : undefined
-                }
-                aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
-              >
-                <Icon
-                  size={12}
-                  aria-hidden="true"
-                  className={exceeded ? "opacity-100" : "opacity-70"}
-                />
-                <span>
-                  {entry.used}/{entry.maximum}
-                </span>
-              </span>
-            );
-          })}
-        </div>
-      ) : null}
+      <ConfigurationQuota entries={quotaEntries} className="ml-auto" />
     </div>
   );
 });

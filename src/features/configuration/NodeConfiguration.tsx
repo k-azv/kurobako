@@ -55,6 +55,7 @@ import {
   ConfigurationTaskFeedback,
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
+  inlineConfigurationQuota,
   useDrawerTransition,
 } from "./configurationPanelView";
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
@@ -1187,6 +1188,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               changeReferenceRole={referenceActions.changeReferenceRole}
               removeReferenceSlot={referenceActions.removeReferenceSlot}
               activeSlotValue={activeSlotValue}
+              trailing={inlineConfigurationQuota(model, quotaEntries)}
             />
 
             <ConfigurationPromptWell>

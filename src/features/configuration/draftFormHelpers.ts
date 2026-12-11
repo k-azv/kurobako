@@ -584,7 +584,7 @@ export interface ReferenceKindAdmission {
   canAdd: boolean;
 }
 
-interface ReferenceQuotaEntry {
+export interface ReferenceQuotaEntry {
   kind: ReferenceMediaKind;
   used: number;
   maximum: number;

@@ -53,7 +53,7 @@ func TestPresetCatalogExportsAndOrdering(t *testing.T) {
 			t.Fatalf("protocol %q invalid", p)
 		}
 	}
-	if validTextProtocol("script") || labelByMode["reference"] != "参考生图" || labelByMode["script"] != "剧本生成" {
+	if validTextProtocol("script") || labelByMode["reference"] != "参考生图" || labelByMode["script"] != "文本生成" {
 		t.Fatalf("unexpected protocol/labels: %#v", labelByMode)
 	}
 }
@@ -67,7 +67,7 @@ func TestValidatePresetCatalogAndManifest(t *testing.T) {
 		{"preset id", func(c *presetCatalog) { c.Preset.ID = "other" }},
 		{"missing catalog label", func(c *presetCatalog) { delete(c.Preset.InputModes.CatalogLabels, "reference") }},
 		{"extra catalog label", func(c *presetCatalog) { c.Preset.InputModes.CatalogLabels["unused"] = "未使用" }},
-		{"library script label", func(c *presetCatalog) { c.Preset.InputModes.LibraryLabels["script"] = "剧本生成" }},
+		{"library script label", func(c *presetCatalog) { c.Preset.InputModes.LibraryLabels["script"] = "文本生成" }},
 		{"protocol order", func(c *presetCatalog) {
 			c.Preset.TextProtocols[0], c.Preset.TextProtocols[1] = c.Preset.TextProtocols[1], c.Preset.TextProtocols[0]
 		}},

@@ -834,4 +834,218 @@ describe("generate readiness surface", () => {
     );
     expect(generateButton().dataset.generateState).toBe("ready");
   });
+
+  test("adapts mode header and compact quota layout across single-mode with quota, single-mode without quota, and multi-mode models", async () => {
+    const mountConfig = async ({
+      nodeID,
+      nodeType,
+      model,
+      draft,
+    }: {
+      nodeID: string;
+      nodeType: "text" | "audio" | "image";
+      model: ModelCapabilities;
+      draft: NodeDraft;
+    }) => {
+      resetConfigurationCaches();
+      const globals = globalThis as Record<string, unknown>;
+      const previousMygo = globals.mygo;
+      globals.mygo = {
+        call: async (method: string) => {
+          if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: nodeType });
+          if (method === "Nodes.GetNodeDraft") return structuredClone(draft);
+          if (method === "Generation.ListModels") return [model];
+          throw new Error(`Unexpected call: ${method}`);
+        },
+        on: () => () => {},
+      };
+      const restore = () => {
+        if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+        else globals.mygo = previousMygo;
+        resetConfigurationCaches();
+      };
+      const view = await render(
+        <ProviderManagerProvider>
+          <NodeConfiguration
+            nodeID={nodeID}
+            projectID="project"
+            anchor={{
+              nodeID,
+              type: nodeType,
+              x: 100,
+              y: 100,
+              width: 240,
+              height: 160,
+              right: 340,
+              bottom: 260,
+              centerX: 220,
+              centerY: 180,
+            }}
+            suspended={false}
+            failureTask={null}
+            enqueue={(work) => work()}
+            close={() => {}}
+            closeCanvasLayer={() => {}}
+          />
+        </ProviderManagerProvider>,
+      );
+      return { view, restore };
+    };
+
+    // 1. 单模式 + 带参考配额（含超配额 .is-exceeded）：隐藏模式行，配额对齐摆放在参考槽位行右侧
+    const textSingleModel: ModelCapabilities = {
+      id: "MiniMax-M3",
+      label: "MiniMax-M3",
+      provider_id: "prov-text",
+      provider_name: "TestLLM",
+      preset_id: "",
+      protocol: "openai_chat",
+      node_kind: "text",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "script", label: "文本生成" })],
+      parameters: [],
+      constraints: [],
+    };
+    const textSession = await mountConfig({
+      nodeID: "node-single-quota",
+      nodeType: "text",
+      model: textSingleModel,
+      draft: makeDraft({
+        provider_id: "prov-text",
+        model_id: "MiniMax-M3",
+        input_mode: "script",
+        reference_admission: {
+          ready: true,
+          kinds: {
+            image: {
+              accepted: true,
+              used: 6,
+              limit: 5,
+              has_limit: true,
+              role_available: false,
+            },
+          },
+        },
+      }),
+    });
+    try {
+      await waitFor(
+        () => Boolean(textSession.view.queryTestID("configuration-references-row")),
+        "single-mode inline quota row rendered",
+      );
+      expect(textSession.view.queryTestID("configuration-mode-tabs")).toBeNull();
+      const row = textSession.view.byTestID("configuration-references-row");
+      const slots = textSession.view.byTestID("configuration-slots");
+      const quota = textSession.view.byTestID("configuration-quota");
+      expect(row.contains(slots)).toBe(true);
+      expect(row.contains(quota)).toBe(true);
+      expect(slots.contains(quota)).toBe(false);
+      expect(
+        textSession.view.container.querySelectorAll('[data-testid="configuration-quota"]'),
+      ).toHaveLength(1);
+      const chip = textSession.view.byTestID("quota-chip-image");
+      expect(chip.textContent).toContain("6/5");
+      expect(chip.classList.contains("is-exceeded")).toBe(true);
+      expect(chip.dataset.exceeded).toBe("true");
+      expect(chip.getAttribute("title")).toContain("已超出上限");
+    } finally {
+      await textSession.view.unmount();
+      textSession.restore();
+    }
+
+    // 2. 单模式 + 无参考配额（通用规则同样适用于音频 TTS 模型）：顶部不渲染模式行，也不渲染配额
+    const ttsSingleModel: ModelCapabilities = {
+      id: "speech-2.8-turbo",
+      label: "speech-2.8-turbo",
+      provider_id: "prov-audio",
+      provider_name: "MiniMax",
+      preset_id: "minimax",
+      protocol: "",
+      node_kind: "audio",
+      supports_cancel: false,
+      modes: [makeInputMode({ id: "tts", label: "语音合成" })],
+      parameters: [],
+      constraints: [],
+    };
+    const audioSession = await mountConfig({
+      nodeID: "node-single-no-quota",
+      nodeType: "audio",
+      model: ttsSingleModel,
+      draft: makeDraft({
+        provider_id: "prov-audio",
+        model_id: "speech-2.8-turbo",
+        input_mode: "tts",
+        reference_admission: { ready: true, kinds: {} },
+      }),
+    });
+    try {
+      await waitFor(
+        () =>
+          audioSession.view
+            .byTestID("configuration-model-trigger")
+            .textContent.includes("speech-2.8-turbo"),
+        "audio model loaded",
+      );
+      expect(audioSession.view.queryTestID("configuration-mode-tabs")).toBeNull();
+      expect(audioSession.view.queryTestID("configuration-quota")).toBeNull();
+      expect(audioSession.view.queryTestID("configuration-references-row")).toBeNull();
+    } finally {
+      await audioSession.view.unmount();
+      audioSession.restore();
+    }
+
+    // 3. 多模式（modes.length > 1）：保持顶部模式行（左侧模式切换 + 右侧配额），参考区不重复渲染配额
+    const multiModeImageModel: ModelCapabilities = {
+      id: "image-01",
+      label: "image-01",
+      provider_id: "prov-img",
+      provider_name: "MiniMax",
+      preset_id: "minimax",
+      protocol: "",
+      node_kind: "image",
+      supports_cancel: false,
+      modes: [
+        makeInputMode({ id: "text-to-image", label: "文生图" }),
+        makeInputMode({ id: "reference", label: "参考生图" }),
+      ],
+      parameters: [],
+      constraints: [],
+    };
+    const multiSession = await mountConfig({
+      nodeID: "node-multi-mode",
+      nodeType: "image",
+      model: multiModeImageModel,
+      draft: makeDraft({
+        provider_id: "prov-img",
+        model_id: "image-01",
+        input_mode: "reference",
+        reference_admission: {
+          ready: true,
+          kinds: {
+            image: {
+              accepted: true,
+              used: 1,
+              limit: 4,
+              has_limit: true,
+              role_available: true,
+            },
+          },
+        },
+      }),
+    });
+    try {
+      await waitFor(
+        () => Boolean(multiSession.view.queryTestID("configuration-mode-tabs")),
+        "multi-mode tabs rendered",
+      );
+      expect(multiSession.view.queryTestID("configuration-references-row")).toBeNull();
+      expect(
+        multiSession.view.container.querySelectorAll('[data-testid="configuration-quota"]'),
+      ).toHaveLength(1);
+      expect(multiSession.view.byTestID("quota-chip-image").textContent).toContain("1/4");
+    } finally {
+      await multiSession.view.unmount();
+      multiSession.restore();
+    }
+  });
 });
