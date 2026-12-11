@@ -43,7 +43,7 @@
 
 ## 已确认的创作与生成约定
 
-以下约定区分节点当前准备执行的生成与已有素材的来源，适用于完整产品。选择依据见 [ADR 0001](adr/0001-separate-node-drafts-from-generated-assets.md)
+以下约定区分节点当前准备执行的生成与已有素材的来源，适用于完整产品。选择依据见 [ADR 0001](adr/0001-separate-node-configs-from-generated-assets.md)
 
 ### 项目、节点与成果
 
@@ -136,7 +136,7 @@
 
 ### 版本、提交与 metadata
 
-节点模块统一维护当前节点内容的素材关联，作为节点展示和下游引用的权威状态。上传、资源库取用及生成版本切换都通过这项关联确定当前节点内容；将上传或资源库中的外部素材设置为已有生成版本节点的当前内容时，该外部素材成为当前节点内容，节点当前不再处于某个生成版本的选用状态，已有历史生成版本继续保留在节点的生成版本列表中供随时切换。生成模块维护成功生成版本及其成果关联，素材管理模块维护底层 `Blob`、本项目素材及其 metadata；相关架构决策见 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md) 与 [ADR 0006](adr/0006-derive-version-draft-restoration-from-asset-metadata.md)
+节点模块统一维护当前节点内容的素材关联，作为节点展示和下游引用的权威状态。上传、资源库取用及生成版本切换都通过这项关联确定当前节点内容；将上传或资源库中的外部素材设置为已有生成版本节点的当前内容时，该外部素材成为当前节点内容，节点当前不再处于某个生成版本的选用状态，已有历史生成版本继续保留在节点的生成版本列表中供随时切换。生成模块维护成功生成版本及其成果关联，素材管理模块维护底层 `Blob`、本项目素材及其 metadata；相关架构决策见 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md) 与 [ADR 0006](adr/0006-derive-version-config-restoration-from-asset-metadata.md)
 
 节点模块维护当前节点配置、引用解析和节点写边界；生成模块在同一写作用域内校验 Provider 与驱动，原子创建任务及冻结输入，并在提交后发布通知和调度；素材模块负责成果文件、`Blob`、逻辑素材与 metadata。媒体成果归档时，生成模块在单次事务内写入 `generation_versions`，节点模块通过拆窄后的媒体与文本成果接入入口只维护节点自身状态，提交后由生成模块发布媒体 `asset/created` 与相应成果通知。任务归档、通知顺序与节点接入契约由 [generation](../internal/generation/README.md#成果归档) 与 [node](../internal/node/README.md#生成版本历史与配置恢复) 维护。成果 metadata 只保存单跳实际输入，生成版本关联节点、任务与成果素材；节点配置、`Asset Metadata` 与 `SavedPrompt` 分别持久化服务商无关的结构化提示词 token：配置 token 绑定参考槽位 `id`，归档与已保存提示词 token 绑定各自容器的 `slot_index`（未随附件保存或缺失时为 `-1` detached）并冻结 `fallback_label`，冻结、保存与应用分别执行显式索引映射，禁止按数组位置猜测；媒体成果在完成事务内按最新节点名称、分配版本号与真实媒体格式命名为 `<清洗后节点名称>-V<版本号>.<扩展名>`。字段、状态与失败分类的精确契约由 [generation](../internal/generation/README.md#任务引擎)、[node](../internal/node/README.md#生成任务与锁) 与 [asset](../internal/asset/README.md#媒体归档) 模块文档维护
 
