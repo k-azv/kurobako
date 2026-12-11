@@ -78,7 +78,7 @@ func assertPlannedIdentities(t *testing.T, refs []node.ReferenceSlot, want []str
 	}
 }
 
-// newDirtyConfig 构造带脏诊断与参数暂存的未保存草稿，用于只读隔离测试
+// newDirtyConfig 构造带脏诊断与参数暂存的未保存配置，用于只读隔离测试
 func newDirtyConfig(base node.NodeConfig, prompt, mode string, stash map[string]map[string]string, refs []node.ReferenceSlot) node.NodeConfig {
 	base.InputMode, base.Prompt = mode, promptTokens(prompt)
 	base.ProviderName = "输入服务商"
@@ -133,7 +133,7 @@ func TestPlanConfigSwitchInputMode(t *testing.T) {
 		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "video")
 		saved, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
-		saved.Prompt = promptTokens("已保存草稿")
+		saved.Prompt = promptTokens("已保存配置")
 		saved.Params["duration"], saved.Params["aspect_ratio"] = "8", "16:9"
 		saved.ParamStash[node.ParamStashKey(saved.ProviderID, saved.ModelID)] = map[string]string{"duration": "10"}
 		saved, _ = f.nodes.SaveNodeConfig(f.ctx, target.ID, saved)

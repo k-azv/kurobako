@@ -592,7 +592,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const commitAggregateReferences = useCallback(
     async (sourceIDs: string[], targetID: string): Promise<void> => {
       await run(async () => {
-        // 先排空 IME 组合与目标节点未提交草稿，避免迟到的草稿保存覆盖刚写入的连线
+        // 先排空 IME 组合与目标节点未提交配置，避免迟到的配置保存覆盖刚写入的连线
         promptEditorFlushRef.current?.();
         textEditorRef.current?.flushPendingComposition();
         await flushEntityWriter(targetID);

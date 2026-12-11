@@ -58,7 +58,7 @@
 
 `BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 由 `NewOutcomeStatementBuilder` 返回的 `OutcomeBuilder` 实现，供 generation 在已持写作用域内调用。媒体成果输入携带 generation 预分配的 `VersionID`；构造器在同一写作用域内读取目标节点当前名称与 `next_version_number`，校验目标节点与输出素材的项目、类型和标识后，返回推进 `next_version_number` 的 `nodes` 更新语句、本次版本号、归档主干名（节点名称中的非法路径字符与控制字符替换为 `-`，去除首尾空白与点，清洗后为空时回退到节点类型前缀）与 `node/updated`，不写 `generation_versions`，也不发布媒体 `asset/created`。文本成果经共享正文接入准备流程返回正文素材语句、`OutputAssetID`、素材通知与 `node/updated`，不创建生成版本或 metadata。构造器只构造语句，不开启事务，也不发布通知
 
-`ListProjectNodeSummaries` 在只读作用域内批量读取节点身份、类型、固定状态、当前媒体展示信息及素材引用，独立素材槽位按节点 ID 批查，连线按已查目标节点 ID 批查后按实际源节点 ID 读取来源信息；`GetNode` 按需补充完整文本正文、媒体信息和配置详情
+`ListProjectNodeSummaries` 在只读作用域内批量读取节点身份、类型、固定状态、版本计数、当前媒体展示信息及节点引用，连线按已查目标节点 ID 批查后按实际源节点 ID 读取来源信息（不再投影独立配置素材，独立素材占用由 `AssetUsages` 直查 `node_config_assets`）；`GetNode` 按需补充完整文本正文、媒体信息和配置详情
 
 `ProjectSummary`、`ProjectSummaries` 与 `ProjectSummariesWithNodeOrder` 返回项目节点数、非文本素材数和封面。候选封面只查询 `nodes` 并按 `rowid` 读取；`ProjectSummariesWithNodeOrder` 再按调用方提供的节点顺序在同媒体类型内重排，图片优先于视频。画布顺序由 [project](../project/README.md#画布节点) 从 `canvas_nodes` 读取并传入；未执行 `CanvasMigrations` 时保持 `nodes` 存储顺序。画布节点都没有可用封面时，按 `ListProjectAssets` 中图片、视频的先后顺序回退到素材预览。未查询到节点或素材时计数与封面均为零值
 

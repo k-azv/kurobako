@@ -38,15 +38,17 @@ func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
 }
 
 func nodeConfigFromStored(config storedNodeConfig) NodeConfig {
-	return NodeConfig{
+	view := NodeConfig{
 		ProviderID: config.ProviderID,
 		ModelID:    config.ModelID,
 		InputMode:  config.InputMode,
 		Prompt:     generation.ClonePromptTokens(config.Prompt),
 		Params:     cloneStringMap(config.Params),
 		ParamStash: cloneStash(config.ParamStash),
-		References: append([]ReferenceSlot(nil), config.References...),
+		References: cloneReferenceSlots(config.References),
 	}
+	normalizeNodeConfig(&view)
+	return view
 }
 
 func decodeNodeConfig(raw string) (storedNodeConfig, error) {

@@ -2,8 +2,10 @@ package node_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -188,5 +190,38 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	empty, _ := nodes.ProjectSummariesWithNodeOrder(ctx, nil, map[string][]string{"project-a": {n3}})
 	if len(empty) != 0 {
 		t.Fatalf("empty summaries = %#v", empty)
+	}
+}
+
+func TestGetNodeSerializesEmptyConfigCollectionsAsArraysAndObjects(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	_, _, _, nodes, _ := newTestNodeStore(t)
+
+	created, err := nodes.CreateNode(ctx, "project-json", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nodes.SaveNodeConfig(ctx, created.ID, node.NodeConfig{
+		Prompt: []generation.PromptToken{{Type: generation.PromptTokenTypeText, Text: "空参考配置"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := nodes.GetNode(ctx, created.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Config == nil {
+		t.Fatalf("expected persisted config on node: %#v", got)
+	}
+	raw, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := string(raw)
+	for _, want := range []string{`"references":[]`, `"errors":[]`, `"warnings":[]`, `"params":{}`, `"param_stash":{}`} {
+		if !strings.Contains(payload, want) {
+			t.Fatalf("GetNode JSON missing %s: %s", want, payload)
+		}
 	}
 }
