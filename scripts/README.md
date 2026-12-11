@@ -21,7 +21,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
 | `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、Select/Hand 工具模式与底部 HUD 布局、聚合输出口批量连线与单步撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步、查看器舞台菜单导出及 `RemoteDesktop` 虚拟指针在只读规格文本上的原生菜单放行与拦截 |
-| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、结构化提示词 `@` 行内引用生命周期、满配额拾取器节点引用、草稿保存失败门禁与窄视口布局 |
+| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、结构化提示词 `@` 行内引用生命周期、满配额拾取器节点引用、配置保存失败门禁与窄视口布局 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、生成信息结构化提示词与归档引用标签 |

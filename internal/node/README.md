@@ -130,7 +130,7 @@ MyGo 以 `nodesAPI` 包装绑定 `Nodes`，暴露命名矩阵、`RenameNode`、`
 
 生成面板中的编辑操作自动保存，焦点位于生成面板非文本输入控件时 Ctrl+Z 按修改顺序恢复配置，使用独立于画布的撤销栈；`input`、`textarea`、`select` 与 `contenteditable` 内的 Ctrl+Z 保留原生文本撤销。节点级保存控制器串行提交最新待确认配置；普通失败后暂停该节点的后台保存，后续提示词、参数与参考编辑合并到失败配置，重试只发送一笔携带当前确认 `revision` 的请求。修订冲突会清空该节点撤销栈、刷新服务端配置并取消失效上传，放弃则恢复确认配置并删除未落盘的独占素材。错误条跨生成面板关闭保留，项目返回、生成与原生退出共用保存门禁。参考素材槽位保存横向顺序与用途。首帧与首尾帧等专职有序图片模式按图片槽位从左到右自动分配角色，不在槽位内显示用途下拉；文本参考槽位保持 `reference`，拖动图片只交换位置并随位置重算首帧与尾帧。添加参考素材窗口提供画布节点、本项目素材、资源库与本地上传四个来源；「画布节点」列出除当前节点外的非空媒体与非空文本节点，点选通过 `AddPickerNodeReference` 原子建立节点引用，其余来源按目标输入类型筛选独立媒体
 
-本地路径与浏览器文件导入先由生成面板依据当前 `reference_admission` 同步预检，并由 `NodeDraftController` 的 `DraftUploadTracker` 登记在途上传预留，`controller.reservedKinds()` 提供按媒体类型的实时预留计数；随后在控制器的串行队列内经 `AssessConfigReferenceAdmission` 按最新配置复检准入，再执行本地导入或浏览器流式上传。归档完成后通过 `PlanNodeConfigEdit(add_independent_asset)` 按后端探测的真实媒体类型完成准入、选角、槽位追加与专职有序图片重规范。入口层负责未移交前的取消与未知类型素材清理，移交 `commitUploadedAsset` 后由控制器独占预留释放与素材所有权。`reset()`、`discard()` 与冲突刷新会退役所有在途预留，使其立即停止计入新配置配额，同时保留登记纪元供仍在后台传输的旧上传判定过期并清理素材；`dispose()` 清空全部预留记录
+本地路径与浏览器文件导入先由生成面板依据当前 `reference_admission` 同步预检，并由 [useNodeReferenceActions](../../src/features/configuration/configurationReferences.tsx) 的 `reservedUploadKinds` 登记在途上传预留，通过 `getReservedKinds` 把按媒体类型的实时预留计数注入预检；随后在 `enqueueEntityWrite` 的节点串行写队列内经 `AssessConfigReferenceAdmission` 按最新配置复检准入，再执行本地导入或浏览器流式上传。归档完成后通过 `PlanNodeConfigEdit(add_independent_asset)` 按后端探测的真实媒体类型完成准入、选角、槽位追加与专职有序图片重规范。入口层负责未绑定前的取消与未知类型素材清理，绑定提交成功后由 `runTrackedUpload` 释放预留，素材随配置引用归项目持有。`resetUploadTracking()` 在切换节点与会话重置时退役全部在途预留，使其立即停止计入新配置配额；会话纪元保证仍在后台传输的旧上传不释放新会话预留，并自行清理其素材
 
 本地路径无法从扩展名推断媒体类型时，入口层先调用 `Assets.importMediaFile` 完成导入探测，再抛出 `"无法识别媒体类型"` 并立即调用 `Assets.deleteAsset` 清理刚导入的素材
 

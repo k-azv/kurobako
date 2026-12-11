@@ -13,7 +13,7 @@ description: 编写、扩展或排查 Kurobako Linux 无头桌面 E2E 测试套�
 
 - **必须进 E2E 的真实桌面契约**：真实 GTK / WebKitGTK 渲染与 DOM 几何、MyGo IPC 序列化、单实例锁与退出落盘屏障、PipeWire 真实音视频播放与 Wavesurfer 解码、Mutter `RemoteDesktop` 可信按键与虚拟指针输入及 `GSettings` `prefers-reduced-motion`、`main.go` 生产驱动注册、跨双进程重启恢复与物理文件清理
 - **真实输入与合成事件选型**：涉及 WebKitGTK 原生右键菜单放行或抑制、真实命中测试与文本选区归属、`:hover` 与 `:focus-visible` 输入模态区分或外部指针收起弹层时，使用 `RemoteDesktopSession` 注入可信输入；常规业务菜单动作、禁用条件、焦点与 `Escape` 顺序及表单拖拽交互继续使用 `dom.py` 合成 DOM 事件，完整边界见 [真实虚拟指针与合成 DOM 事件的验证边界](../../../scripts/README.md#真实虚拟指针与合成-dom-事件的验证边界)
-- **应下沉到 Go / Bun 的内容**：纯状态机迁移、草稿防抖与并发冲突组合、参考配额边界矩阵、菜单禁用态排列组合、目录校验与错误分支枚举
+- **应下沉到 Go / Bun 的内容**：纯状态机迁移、配置防抖与并发冲突组合、参考配额边界矩阵、菜单禁用态排列组合、目录校验与错误分支枚举
 
 ## 2. 套件选址与入口契约
 
