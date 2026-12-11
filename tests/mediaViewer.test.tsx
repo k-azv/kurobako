@@ -2,12 +2,12 @@ import { describe, expect, mock, spyOn, test } from "bun:test";
 import { act, type ComponentProps } from "react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { createAppQueryClient, queryKeys } from "@/api/queries";
-import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import { ConfigOverwriteDialog } from "@/components/shared/ConfigOverwriteDialog";
 import type {
   VersionApplyError,
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
-import type { VersionApplyOutcome } from "@/features/canvas/draftOverwritePreview";
+import type { VersionApplyOutcome } from "@/features/canvas/configOverwritePreview";
 import * as mediaOrigin from "@/lib/mediaOrigin";
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
@@ -198,7 +198,7 @@ describe("MediaViewer version preview, selection, export, and dismiss", () => {
     const onApply = async (id: string) => (requested.push(id), apply.promise);
     const av = await openViewer(
       { metadataOpen: true },
-      { versionSwitchFlow: undefined, onApplyConfigToDraft: onApply },
+      { versionSwitchFlow: undefined, onApplyVersionConfig: onApply },
     );
     await click(av.byTestID("viewer-apply-config"));
     await pressStage(av, "ArrowRight");
@@ -481,7 +481,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
       { metadataOpen: true },
       {
         versionSwitchFlow: undefined,
-        onApplyConfigToDraft: async (id) => (applyCalls.push(id), nextApply()),
+        onApplyVersionConfig: async (id) => (applyCalls.push(id), nextApply()),
         versionApplyFeedback: buildFeedback(),
       },
     );
@@ -523,7 +523,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
         close={() => {}}
         exportMedia={() => {}}
         exportState={{ status: "idle" }}
-        onApplyConfigToDraft={async (id) => (applyCalls.push(id), nextApply())}
+        onApplyVersionConfig={async (id) => (applyCalls.push(id), nextApply())}
         versionApplyFeedback={buildFeedback()}
       />,
     );
@@ -579,7 +579,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
       { versionID: "v2", metadataOpen: true },
       {
         versionSwitchFlow: undefined,
-        onApplyConfigToDraft: async () => ({
+        onApplyVersionConfig: async () => ({
           status: "reload-failed",
           message: "配置已写入，但画布重读失败：连接超时",
         }),
@@ -603,7 +603,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
     expect(otherView.queryTestID("viewer-apply-undo")).toBeNull();
 
     const dlgView = await render(
-      <DraftOverwriteDialog
+      <ConfigOverwriteDialog
         preview={{
           sourceLabel: "版本 V2",
           beforeModel: {
@@ -636,12 +636,12 @@ describe("MetadataPanel catalog and raw JSON", () => {
         onConfirm={() => {}}
       />,
     );
-    const dlgText = dlgView.byTestID("draft-overwrite-dialog").textContent ?? "";
+    const dlgText = dlgView.byTestID("config-overwrite-dialog").textContent ?? "";
     expect(dlgText).toContain("覆盖当前配置？");
     expect(dlgText).toContain("应用版本 V2会改写当前配置");
     expect(dlgText).not.toContain("草稿");
     expect(
-      dlgView.byTestID("draft-overwrite-dialog").querySelector('[aria-label="配置变更摘要"]'),
+      dlgView.byTestID("config-overwrite-dialog").querySelector('[aria-label="配置变更摘要"]'),
     ).not.toBeNull();
   });
 
@@ -662,7 +662,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
       { metadataOpen: true },
       {
         versionSwitchFlow: undefined,
-        onApplyConfigToDraft: () => v1Pending.promise,
+        onApplyVersionConfig: () => v1Pending.promise,
         versionApplyFeedback: sharedFeedback,
       },
     );
@@ -700,7 +700,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
         close={() => {}}
         exportMedia={() => {}}
         exportState={{ status: "idle" }}
-        onApplyConfigToDraft={() => v1Pending.promise}
+        onApplyVersionConfig={() => v1Pending.promise}
         versionApplyFeedback={sharedFeedback}
       />,
     );
@@ -744,7 +744,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
         close={() => {}}
         exportMedia={() => {}}
         exportState={{ status: "idle" }}
-        onApplyConfigToDraft={() => v1Pending.promise}
+        onApplyVersionConfig={() => v1Pending.promise}
         versionApplyFeedback={sharedFeedback}
       />,
     );
@@ -794,7 +794,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
       { metadataOpen: true },
       {
         versionSwitchFlow: undefined,
-        onApplyConfigToDraft: appliedOk,
+        onApplyVersionConfig: appliedOk,
         versionApplyFeedback: promptFeedback,
       },
     );

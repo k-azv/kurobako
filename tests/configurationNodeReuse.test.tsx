@@ -12,7 +12,7 @@ import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeAsset,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeMediaPreview,
   makeNode,
@@ -39,9 +39,9 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   test("reuses one TipTap EditorView across node switches and flushes previous node prompt", async () => {
     resetConfigurationCaches();
     const views = captureEditorViews();
-    const drafts: Record<string, NodeConfig> = {
-      "node-a": makeDraft({ prompt: "节点A初始" }),
-      "node-b": makeDraft({ prompt: "节点B初始" }),
+    const configs: Record<string, NodeConfig> = {
+      "node-a": makeConfig({ prompt: "节点A初始" }),
+      "node-b": makeConfig({ prompt: "节点B初始" }),
     };
     const saves: Array<{ nodeID: string; patch: NodeConfigPatch }> = [];
 
@@ -51,18 +51,18 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(drafts[String(args[0])]!);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(configs[String(args[0])]!);
         if (method === "Nodes.UpdateNodeConfig") {
           const nodeID = String(args[0]);
           const patch = args[1] as NodeConfigPatch;
           saves.push({ nodeID, patch });
           const next = {
-            ...drafts[nodeID]!,
-            revision: drafts[nodeID]!.revision + 1,
-            expected_revision: drafts[nodeID]!.revision + 1,
+            ...configs[nodeID]!,
+            revision: configs[nodeID]!.revision + 1,
+            expected_revision: configs[nodeID]!.revision + 1,
             ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
           };
-          drafts[nodeID] = next;
+          configs[nodeID] = next;
           return structuredClone(next);
         }
         if (method === "Generation.ListModels") return ((listModelsCalls += 1), []);
@@ -125,7 +125,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   test("retains local prompt on save failure and recovers via in-place retry", async () => {
     resetConfigurationCaches();
     const views = captureEditorViews();
-    let draft = makeDraft({ prompt: "初始" });
+    let config = makeConfig({ prompt: "初始" });
     let failNextSave = true;
     const savedPrompts: string[] = [];
     const globals = globalThis as Record<string, unknown>;
@@ -133,7 +133,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "node-retry", type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Generation.ListModels") return [];
         if (method === "Nodes.UpdateNodeConfig") {
           const patch = args[1] as NodeConfigPatch;
@@ -141,13 +141,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
             throw new Error("保存失败");
           }
           savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
-          draft = {
-            ...draft,
-            revision: draft.revision + 1,
-            expected_revision: draft.revision + 1,
-            prompt: patch.prompt ?? draft.prompt,
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: patch.prompt ?? config.prompt,
           };
-          return structuredClone(draft);
+          return structuredClone(config);
         }
         throw new Error(`Unexpected call: ${method}`);
       },
@@ -195,12 +195,12 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       await flushAllEntityWriters().catch(() => {});
     });
 
-    await waitFor(() => Boolean(rendered.queryTestID("retry-draft-save")), "retry button shown");
+    await waitFor(() => Boolean(rendered.queryTestID("retry-config-save")), "retry button shown");
     expect(view.state.doc.textContent).toBe("初始未保存文本");
 
     failNextSave = false;
-    await click(rendered.byTestID("retry-draft-save"));
-    await waitFor(() => !rendered.queryTestID("retry-draft-save"), "retry recovered");
+    await click(rendered.byTestID("retry-config-save"));
+    await waitFor(() => !rendered.queryTestID("retry-config-save"), "retry recovered");
     expect(savedPrompts).toEqual(["初始未保存文本"]);
     expect(view.state.doc.textContent).toBe("初始未保存文本");
   });
@@ -233,7 +233,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       <ConfigurationModeRow
         model={baseModel}
         inputMode="text-to-image"
-        hasDraft
+        hasConfig
         readOnly={false}
         readiness={readiness}
         changeInputMode={() => {}}
@@ -250,7 +250,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           modes: [...baseModel.modes, makeInputMode({ id: "reference", label: "参考生图" })],
         }}
         inputMode="text-to-image"
-        hasDraft
+        hasConfig
         readOnly={false}
         readiness={readiness}
         changeInputMode={() => {}}
@@ -267,7 +267,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     resetConfigurationCaches();
     const refSlot = independentReferenceSlot("asset-1", "reference", makeMediaPreview());
     const addedSlot = independentReferenceSlot("asset-2", "reference", makeMediaPreview());
-    let draft = makeDraft({
+    let config = makeConfig({
       revision: 7,
       expected_revision: 7,
       input_mode: "reference",
@@ -305,7 +305,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "node-ref", type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Nodes.ListProjectNodeSummaries") return [];
         if (method === "Generation.ListModels") return [model];
         if (method === "Assets.ListProjectAssets") {
@@ -315,20 +315,20 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         if (method === "Nodes.PlanNodeConfigEdit") {
           const req = args[1] as { operation: string };
           return structuredClone({
-            ...draft,
+            ...config,
             references: req.operation === "remove_reference" ? [] : [addedSlot],
           });
         }
         if (method === "Nodes.UpdateNodeConfig") {
           const patch = args[1] as NodeConfigPatch;
           patches.push(structuredClone(patch));
-          draft = {
-            ...draft,
-            revision: draft.revision + 1,
-            expected_revision: draft.revision + 1,
-            references: patch.references ?? draft.references,
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            references: patch.references ?? config.references,
           };
-          return structuredClone(draft);
+          return structuredClone(config);
         }
         throw new Error(`Unexpected call: ${method}`);
       },
@@ -388,14 +388,14 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(patches[1]).toEqual({ expected_revision: 8, references: [addedSlot] });
   });
 
-  test("guards draft revision monotonically, lifts deletedSources on restored, and rejects out-of-order loadSources", async () => {
+  test("guards config revision monotonically, lifts deletedSources on restored, and rejects out-of-order loadSources", async () => {
     resetConfigurationCaches();
     let listener: ((change: { resource: string; kind: string; id?: string }) => void) | undefined;
-    const staleDraftGate = Promise.withResolvers<NodeConfig>();
+    const staleConfigGate = Promise.withResolvers<NodeConfig>();
     const slowSourceGate = Promise.withResolvers<ReturnType<typeof makeNode>>();
-    let draftFetches = 0;
+    let configFetches = 0;
     let srcAFetches = 0;
-    let draft = makeDraft({
+    let config = makeConfig({
       revision: 5,
       prompt: "最新修订提示词",
       references: [nodeReferenceSlot("src-a", "asset-a", "reference")],
@@ -429,9 +429,9 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           return structuredClone(sourceNodes[id]!);
         }
         if (method === "Nodes.GetNodeConfig") {
-          draftFetches += 1;
-          if (draftFetches === 2) return staleDraftGate.promise;
-          return structuredClone(draft);
+          configFetches += 1;
+          if (configFetches === 2) return staleConfigGate.promise;
+          return structuredClone(config);
         }
         if (method === "Generation.ListModels") return [];
         throw new Error(`Unexpected call: ${method}`);
@@ -481,13 +481,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     // 触发一次将返回低修订号 (rev 2) 的草稿重读，不应覆写当前 rev 5 的提示词
     await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
     await act(async () =>
-      staleDraftGate.resolve(makeDraft({ revision: 2, prompt: "过期低版本" })),
+      staleConfigGate.resolve(makeConfig({ revision: 2, prompt: "过期低版本" })),
     );
     await flushMicrotasks();
     expect(view.container.querySelector(".ProseMirror")?.textContent).toBe("最新修订提示词");
 
     // 切换引用到 src-b，再让早先的 src-a 慢响应到达：不得覆盖 src-b
-    draft = makeDraft({
+    config = makeConfig({
       revision: 6,
       prompt: "最新修订提示词",
       references: [nodeReferenceSlot("src-b", "asset-b", "reference")],
@@ -504,13 +504,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(view.container.textContent).not.toContain("迟到文本A");
 
     // 恢复指向 src-a，验证重命名事件实时刷新胶囊名称，再验证删除与恢复解除 deletedSources 屏蔽
-    draft = makeDraft({
+    config = makeConfig({
       revision: 7,
       prompt: "最新修订提示词",
       references: [nodeReferenceSlot("src-a", "asset-a", "reference")],
     });
     await act(async () => listener?.({ resource: "node", kind: "updated", id: "node-mono" }));
-    await waitFor(() => view.container.textContent.includes("原始文本A"), "src-a restored to draft");
+    await waitFor(() => view.container.textContent.includes("原始文本A"), "src-a restored to config");
 
     sourceNodes["src-a"] = makeNode({
       id: "src-a",
@@ -582,7 +582,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       ],
     };
 
-    let draft = makeDraft({
+    let config = makeConfig({
       revision: 1,
       provider_id: "prov-a",
       model_id: "model-a",
@@ -596,32 +596,32 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     globals.mygo = {
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "node-mut", type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Generation.ListModels") return [modelA, modelB];
         if (method === "Nodes.UpdateNodeConfig") {
           const patch = args[1] as NodeConfigPatch;
           patches.push(structuredClone(patch));
           if (patch.model_id === "model-b") {
             await modelSwitchGate.promise;
-            draft = {
-              ...draft,
-              revision: draft.revision + 1,
+            config = {
+              ...config,
+              revision: config.revision + 1,
               provider_id: "prov-b",
               model_id: "model-b",
               input_mode: "mode-b",
             };
-            return structuredClone(draft);
+            return structuredClone(config);
           }
           if (patch.params && failParamWrite) {
             throw new Error("参数写入失败");
           }
-          draft = {
-            ...draft,
-            revision: draft.revision + 1,
+          config = {
+            ...config,
+            revision: config.revision + 1,
             ...(patch.input_mode ? { input_mode: patch.input_mode } : {}),
-            ...(patch.params ? { params: { ...draft.params, ...patch.params } } : {}),
+            ...(patch.params ? { params: { ...config.params, ...patch.params } } : {}),
           };
-          return structuredClone(draft);
+          return structuredClone(config);
         }
         throw new Error(`Unexpected call: ${method}`);
       },
@@ -711,7 +711,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       expected_provider_id: "prov-b",
       expected_model_id: "model-b",
     });
-    expect(dock().dataset.draftFailed).toBe("true");
+    expect(dock().dataset.configFailed).toBe("true");
     expect(generateBtn().disabled).toBe(true);
     expect(generateBtn().dataset.generateState).toBe("invalid");
 
@@ -719,13 +719,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     failParamWrite = false;
     await click(view.byTestID("retry-mutation-error"));
     await waitFor(() => !view.queryTestID("configuration-feedback"), "mutation retry recovered");
-    expect(dock().dataset.draftFailed).toBe("false");
+    expect(dock().dataset.configFailed).toBe("false");
     expect(generateBtn().disabled).toBe(false);
   });
 
   test("changeNodeType serializes on entity queue and supports independent partial recovery retry", async () => {
     resetConfigurationCaches();
-    let failDraftFetchOnce = true;
+    let failConfigFetchOnce = true;
     const calls: string[] = [];
     const imageModel: ModelCapabilities = {
       id: "img-m",
@@ -748,11 +748,11 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         calls.push(method);
         if (method === "Nodes.GetNode") return makeNode({ id: "node-type", type: currentType });
         if (method === "Nodes.GetNodeConfig") {
-          if (currentType === "image" && failDraftFetchOnce) {
-            failDraftFetchOnce = false;
+          if (currentType === "image" && failConfigFetchOnce) {
+            failConfigFetchOnce = false;
             throw new Error("草稿读取超时");
           }
-          return makeDraft({
+          return makeConfig({
             revision: currentType === "image" ? 2 : 1,
             provider_id: "p",
             model_id: "img-m",
@@ -825,7 +825,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(view.byTestID("configuration-model-trigger").textContent).toContain("选择模型");
     const callsBeforeRetry = calls.length;
     await click(view.byTestID("retry-mutation-error"));
-    await waitFor(() => !view.queryTestID("configuration-feedback"), "draft recovery completed");
+    await waitFor(() => !view.queryTestID("configuration-feedback"), "config recovery completed");
     expect(calls.slice(callsBeforeRetry)).toEqual(["Nodes.GetNodeConfig"]);
     expect(view.byTestID("configuration-model-trigger").textContent).toContain("图片模型");
   });
@@ -838,7 +838,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     let beginUploads = 0;
     const calls: string[] = [];
 
-    let draft = makeDraft({
+    let config = makeConfig({
       revision: 1,
       prompt: "带图生成",
       input_mode: "ref",
@@ -864,7 +864,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       call: async (method: string) => {
         calls.push(method);
         if (method === "Nodes.GetNode") return makeNode({ id: "node-up", type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Generation.ListModels") return [];
         if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
         if (method === "Assets.BeginPendingUpload") {
@@ -873,11 +873,11 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         }
         if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
         if (method === "Nodes.PlanNodeConfigEdit") {
-          return structuredClone({ ...draft, references: [uploadedSlot] });
+          return structuredClone({ ...config, references: [uploadedSlot] });
         }
         if (method === "Nodes.UpdateNodeConfig") {
-          draft = {
-            ...draft,
+          config = {
+            ...config,
             revision: 2,
             references: [uploadedSlot],
             reference_admission: {
@@ -893,7 +893,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
               },
             },
           };
-          return structuredClone(draft);
+          return structuredClone(config);
         }
         if (method === "Nodes.ValidateNodeConfig") return { valid: true, errors: [], warnings: [] };
         if (method === "Nodes.SubmitNodeTask") return (submitted.resolve(), {});
@@ -987,7 +987,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     const originalFetch = globalThis.fetch;
     const uploadGate = Promise.withResolvers<void>();
     const calls: string[] = [];
-    const draft = makeDraft({
+    const config = makeConfig({
       revision: 1,
       prompt: "带图生成",
       input_mode: "ref",
@@ -1012,7 +1012,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       call: async (method: string) => {
         calls.push(method);
         if (method === "Nodes.GetNode") return makeNode({ id: "node-up-fail", type: "video" });
-        if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+        if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Generation.ListModels") return [];
         if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
         if (method === "Assets.BeginPendingUpload") {

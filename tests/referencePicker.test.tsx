@@ -16,7 +16,7 @@ import { click, render, setInput, waitFor } from "./helpers/dom";
 import {
   makeAsset,
   makeCanvasNode,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeMediaPreview,
   makeNode,
@@ -664,7 +664,7 @@ describe("reference picker", () => {
   test("keeps + enabled at 2/2 full media quota and links canvas text node via AddPickerNodeReference", async () => {
     resetConfigurationCaches();
     const pickerCalls: Array<[string, string]> = [];
-    const draft = makeDraft({
+    const config = makeConfig({
       revision: 3,
       input_mode: "first-last-frame",
       reference_admission: fullAdm({
@@ -726,7 +726,7 @@ describe("reference picker", () => {
             ? textSource
             : makeNode({ id: "node-full", type: "video", name: "视频节点" });
         }
-        if (method === "Nodes.GetNodeConfig") return draft;
+        if (method === "Nodes.GetNodeConfig") return config;
         if (method === "Generation.ListModels") return [model];
         if (method === "Projects.GetCanvas") {
           return {

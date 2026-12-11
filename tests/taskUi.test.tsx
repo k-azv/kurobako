@@ -41,7 +41,7 @@ async function renderList(
     onAction: mock(() => {}),
     onDismissActionError: mock(() => {}),
     onFocusNode: mock(() => {}),
-    onEditDraft: mock(() => {}),
+    onEditConfig: mock(() => {}),
     onOpenProviders: mock(() => {}),
     onDismiss: mock(() => {}),
     onClearFinished: mock(() => {}),
@@ -155,29 +155,29 @@ describe("TaskFeedback", () => {
     expect(errView.queryTestID("task-action-error-dismiss-1")).not.toBeNull();
 
     const apiMsg = "检查服务商的 API Key 与连接信息后重新提交";
-    for (const [errMsg, guide, prov, draft] of [
+    for (const [errMsg, guide, prov, config] of [
       ["参考图数量超出上限", "检查提示词、输入模式与参考素材配额后重新提交", false, true],
       ["服务商 API Key 无效", apiMsg, true, true],
       ["网络连接超时", "检查服务商连接或稍后重新提交", false, true],
       ["服务商 API Key 无效", apiMsg, true, false],
     ] as const) {
       await cleanupDom();
-      const onEditDraft = mock(() => {});
+      const onEditConfig = mock(() => {});
       const onOpenProviders = mock(() => {});
       const view = await render(
         <TaskFailureGuidance
           task={task("1", "failed", { node_id: "node-1", error_message: errMsg })}
-          onEditDraft={draft ? onEditDraft : undefined}
+          onEditConfig={config ? onEditConfig : undefined}
           onOpenProviders={prov ? onOpenProviders : undefined}
         />,
       );
       has(view, "task-failure-guidance-1", guide);
       has(view, "task-failure-details-1", errMsg);
       absent(view, "task-failure-resubmit-1");
-      if (draft) {
-        await click(view.byTestID("task-failure-edit-draft-1"));
-        expect(onEditDraft).toHaveBeenCalledWith("node-1");
-      } else absent(view, "task-failure-edit-draft-1");
+      if (config) {
+        await click(view.byTestID("task-failure-edit-config-1"));
+        expect(onEditConfig).toHaveBeenCalledWith("node-1");
+      } else absent(view, "task-failure-edit-config-1");
       if (prov) {
         await click(view.byTestID("task-failure-providers-1"));
         expect(onOpenProviders).toHaveBeenCalledTimes(1);
@@ -187,7 +187,7 @@ describe("TaskFeedback", () => {
 });
 
 describe("TaskListPopover and NodeThumbnail", () => {
-  test("shows per-task action errors, failed-task draft entry points, and batch clear behavior", async () => {
+  test("shows per-task action errors, failed-task config entry points, and batch clear behavior", async () => {
     const failed = (id: string, created_at: number, error_message: string) =>
       task(id, "failed", { created_at, error_message });
     const view = await renderList(
@@ -208,8 +208,8 @@ describe("TaskListPopover and NodeThumbnail", () => {
     await click(view.byTestID("task-failure-providers-failed"));
     expect(view.onOpenProviders).toHaveBeenCalledTimes(1);
     for (const id of ["failed", "input-failed", "connection-failed"]) {
-      await click(view.byTestID(`task-failure-edit-draft-${id}`));
-      expect(view.onEditDraft).toHaveBeenLastCalledWith(`node-${id}`);
+      await click(view.byTestID(`task-failure-edit-config-${id}`));
+      expect(view.onEditConfig).toHaveBeenLastCalledWith(`node-${id}`);
       absent(view, `task-failure-resubmit-${id}`);
     }
     expect(view.onFocusNode).not.toHaveBeenCalled();
@@ -272,7 +272,7 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(selText(delRow, '[data-testid="task-item-title"]')).toBe("图片节点");
     expect(selText(delRow, '[data-testid="task-item-removed"]')).toBe("节点已移除");
     expect(delRow.querySelector('button[data-testid="task-item-main"]')).toBeNull();
-    absent(ready, "task-failure-edit-draft-deleted-node");
+    absent(ready, "task-failure-edit-config-deleted-node");
     expect(ready.queryTestID("task-action-cancel-active")).not.toBeNull();
     await click(delRow);
     expect(ready.onFocusNode).not.toHaveBeenCalled();
@@ -286,8 +286,8 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(loadRow.querySelector('[data-testid="task-item-removed"]')).toBeNull();
     await click(loadRow.querySelector<HTMLButtonElement>('button[data-testid="task-item-main"]')!);
     expect(loading.onFocusNode).toHaveBeenCalledWith("node-deleted");
-    await click(loading.byTestID("task-failure-edit-draft-deleted-node"));
-    expect(loading.onEditDraft).toHaveBeenCalledWith("node-deleted");
+    await click(loading.byTestID("task-failure-edit-config-deleted-node"));
+    expect(loading.onEditConfig).toHaveBeenCalledWith("node-deleted");
   });
 
   test("formats submission time and falls back to metadata video preview in NodeThumbnail", async () => {

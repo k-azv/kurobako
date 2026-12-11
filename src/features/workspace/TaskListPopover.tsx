@@ -46,7 +46,7 @@ export interface TaskListPopoverProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   canvasReadState: CanvasReadState;
-  onEditDraft: (nodeID: string) => void;
+  onEditConfig: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -64,7 +64,7 @@ export function TaskListPopover({
   onFocusNode,
   nodeProjection,
   canvasReadState,
-  onEditDraft,
+  onEditConfig,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
   const canClearFinished = view.clearableCompletedIDs.length > 0;
@@ -168,7 +168,7 @@ export function TaskListPopover({
           onFocusNode,
           nodeProjection,
           canvasReadState,
-          onEditDraft,
+          onEditConfig,
           onOpenProviders,
         })}
       </PopoverContent>
@@ -186,7 +186,7 @@ interface TaskItemProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   canvasReadState: CanvasReadState;
-  onEditDraft: (nodeID: string) => void;
+  onEditConfig: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -215,7 +215,7 @@ function TaskItem({
   onFocusNode,
   nodeProjection,
   canvasReadState,
-  onEditDraft,
+  onEditConfig,
   onOpenProviders,
 }: TaskItemProps) {
   const actions = taskAllowedActions(task);
@@ -355,7 +355,7 @@ function TaskItem({
         taskActionError={taskActionError}
         onAction={onAction}
         onDismissActionError={onDismissActionError}
-        onEditDraft={nodeRemoved ? undefined : onEditDraft}
+        onEditConfig={nodeRemoved ? undefined : onEditConfig}
         onOpenProviders={onOpenProviders}
       />
 
@@ -439,7 +439,7 @@ interface TaskItemFeedbackProps {
   taskActionError: TaskActionFailure | undefined;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
-  onEditDraft: ((nodeID: string) => void) | undefined;
+  onEditConfig: ((nodeID: string) => void) | undefined;
   onOpenProviders: () => void;
 }
 
@@ -449,7 +449,7 @@ function TaskItemFeedback({
   taskActionError,
   onAction,
   onDismissActionError,
-  onEditDraft,
+  onEditConfig,
   onOpenProviders,
 }: TaskItemFeedbackProps): React.JSX.Element | null {
   if (!taskActionError && task.status !== "failed") return null;
@@ -472,7 +472,7 @@ function TaskItemFeedback({
           <TaskFailureGuidance
             compact
             task={task}
-            onEditDraft={onEditDraft}
+            onEditConfig={onEditConfig}
             onOpenProviders={onOpenProviders}
           />
         </div>
@@ -516,7 +516,7 @@ interface RenderTaskListBodyProps {
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
   canvasReadState: CanvasReadState;
-  onEditDraft: (nodeID: string) => void;
+  onEditConfig: (nodeID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -531,7 +531,7 @@ function renderTaskListBody({
   onFocusNode,
   nodeProjection,
   canvasReadState,
-  onEditDraft,
+  onEditConfig,
   onOpenProviders,
 }: RenderTaskListBodyProps) {
   return (
@@ -562,7 +562,7 @@ function renderTaskListBody({
                   onFocusNode={onFocusNode}
                   nodeProjection={nodeProjection}
                   canvasReadState={canvasReadState}
-                  onEditDraft={onEditDraft}
+                  onEditConfig={onEditConfig}
                   onOpenProviders={onOpenProviders}
                 />
               ))}
@@ -606,7 +606,7 @@ function renderTaskListBody({
                       onFocusNode={onFocusNode}
                       nodeProjection={nodeProjection}
                       canvasReadState={canvasReadState}
-                      onEditDraft={onEditDraft}
+                      onEditConfig={onEditConfig}
                       onOpenProviders={onOpenProviders}
                     />
                   ))}

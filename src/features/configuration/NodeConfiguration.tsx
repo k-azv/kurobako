@@ -65,15 +65,15 @@ import {
   collectReferencedAssetKey,
   collectSourceTypes,
   configurationLayout,
-  evaluateDraftReadiness,
+  evaluateConfigReadiness,
   formatModelDisplay,
-  matchesDraftModel,
+  matchesConfigModel,
   partitionFooterParametersForViewport,
   referenceQuotaEntries,
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
-} from "./draftFormHelpers";
+} from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { usePromptReferences } from "./promptReferences";
 import { ReferencePicker } from "./ReferencePickerPanel";
@@ -99,7 +99,7 @@ export interface NodeConfigurationProps {
 }
 
 interface ValidationIssues {
-  draftKey: string;
+  configKey: string;
   errors: string[];
   warnings: string[];
 }
@@ -107,14 +107,14 @@ interface ValidationIssues {
 interface TypeChangeRecovery {
   nodeType: string;
   reloadModels: boolean;
-  reloadDraft: boolean;
+  reloadConfig: boolean;
 }
 
 const EMPTY_PARAMS: Record<string, string> = {};
 const EMPTY_ROLE_KINDS: Record<string, string[]> = {};
 const EMPTY_ROLES: string[] = [];
 const EMPTY_TASK_ACTIONS: TaskAction[] = [];
-const EMPTY_VALIDATION_ISSUES: ValidationIssues = { draftKey: "", errors: [], warnings: [] };
+const EMPTY_VALIDATION_ISSUES: ValidationIssues = { configKey: "", errors: [], warnings: [] };
 
 function ignoreTaskActionErrorDismiss(): void {}
 
@@ -158,7 +158,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const [trackedNodeID, setTrackedNodeID] = useState(nodeID);
   const [node, setNode] = useState<Node>();
-  const [serverDraft, setServerDraft] = useState<NodeConfig>();
+  const [config, setConfig] = useState<NodeConfig>();
   const [promptResetEpoch, setPromptResetEpoch] = useState(0);
   const [models, setModels] = useState<ModelCapabilities[]>(
     () => getCachedModels(anchor.type) ?? [],
@@ -191,7 +191,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   if (trackedNodeID !== nodeID) {
     setTrackedNodeID(nodeID);
     setNode(undefined);
-    setServerDraft(undefined);
+    setConfig(undefined);
     setPromptResetEpoch(0);
     setModels(getCachedModels(anchor.type) ?? []);
     setSources({});
@@ -225,49 +225,46 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const clearValidationIssues = useCallback(() => {
     setValidationIssues((current) =>
-      current.errors.length || current.warnings.length || current.draftKey
+      current.errors.length || current.warnings.length || current.configKey
         ? EMPTY_VALIDATION_ISSUES
         : current,
     );
   }, []);
 
-  const serverDraftRef = useRef(serverDraft);
-  serverDraftRef.current = serverDraft;
+  const configRef = useRef(config);
+  configRef.current = config;
   const activeNodeIDRef = useRef(nodeID);
   activeNodeIDRef.current = nodeID;
   const promptWriterRef = useRef<EntityWriterResult<PromptToken[]> | null>(null);
 
-  const applyServerDraft = useCallback(
-    (nextDraft: NodeConfig, allowPromptReset: boolean): boolean => {
-      const current = serverDraftRef.current;
-      if (current && nextDraft.revision < current.revision) {
-        return false;
-      }
-      const previousPrompt = current?.prompt;
-      serverDraftRef.current = nextDraft;
-      setServerDraft(nextDraft);
-      if (
-        allowPromptReset &&
-        !promptWriterRef.current?.isDirty &&
-        previousPrompt !== undefined &&
-        !promptTokensEqual(previousPrompt, nextDraft.prompt)
-      ) {
-        setPromptResetEpoch((epoch) => epoch + 1);
-      }
-      return true;
-    },
-    [],
-  );
+  const applyConfig = useCallback((nextConfig: NodeConfig, allowPromptReset: boolean): boolean => {
+    const current = configRef.current;
+    if (current && nextConfig.revision < current.revision) {
+      return false;
+    }
+    const previousPrompt = current?.prompt;
+    configRef.current = nextConfig;
+    setConfig(nextConfig);
+    if (
+      allowPromptReset &&
+      !promptWriterRef.current?.isDirty &&
+      previousPrompt !== undefined &&
+      !promptTokensEqual(previousPrompt, nextConfig.prompt)
+    ) {
+      setPromptResetEpoch((epoch) => epoch + 1);
+    }
+    return true;
+  }, []);
 
   const writePrompt = useCallback(
     async (targetNodeID: string, prompt: PromptToken[]): Promise<PromptToken[]> => {
       const saved = await api.nodes.updateNodeConfig(targetNodeID, { prompt });
       if (active.current && !nodeDeleted.current && activeNodeIDRef.current === targetNodeID) {
-        applyServerDraft(saved, false);
+        applyConfig(saved, false);
       }
       return saved.prompt;
     },
-    [applyServerDraft],
+    [applyConfig],
   );
 
   const formatWriterError = useCallback(
@@ -277,7 +274,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const promptWriter = useEntityWriter({
     entityID: nodeID,
-    serverValue: serverDraft?.prompt ?? EMPTY_PROMPT_TOKENS,
+    serverValue: config?.prompt ?? EMPTY_PROMPT_TOKENS,
     write: writePrompt,
     debounceMs: 300,
     formatError: formatWriterError,
@@ -288,7 +285,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   // 切节点渲染期保留旧编辑器会话可写上下文，待 useLayoutEffect 冲刷完旧 IME 文本后再切换
   const promptSessionRef = useRef({
     nodeID,
-    hasDraft: Boolean(serverDraft),
+    hasConfig: Boolean(config),
     readOnly,
     nodeDeleted: false,
     value: promptWriter.value,
@@ -296,7 +293,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   if (promptSessionRef.current.nodeID === nodeID) {
     promptSessionRef.current = {
       nodeID,
-      hasDraft: Boolean(serverDraft),
+      hasConfig: Boolean(config),
       readOnly,
       nodeDeleted: nodeDeleted.current,
       value: promptWriter.value,
@@ -344,22 +341,22 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [isCurrentSession],
   );
 
-  const loadNodeAndDraft = useCallback(
+  const loadNodeAndConfig = useCallback(
     async (session: number, forceModels: boolean, isRefresh: boolean) => {
       const modelsPromise = loadModelsCached(anchor.type, forceModels);
-      const [nodeRecord, latestDraft] = await Promise.all([
+      const [nodeRecord, latestConfig] = await Promise.all([
         api.nodes.getNode(nodeID),
         api.nodes.getNodeConfig(nodeID),
       ]);
       if (!isCurrentSession(session)) return;
-      const currentDraft = serverDraftRef.current;
-      if (currentDraft && latestDraft.revision < currentDraft.revision) return;
+      const currentConfig = configRef.current;
+      if (currentConfig && latestConfig.revision < currentConfig.revision) return;
       setNode(nodeRecord);
-      applyServerDraft(latestDraft, isRefresh);
+      applyConfig(latestConfig, isRefresh);
       if (!isRefresh) setError("");
       clearValidationIssues();
 
-      const sourceIDs = latestDraft.references
+      const sourceIDs = latestConfig.references
         .filter((slot) => slot.kind === "node_reference")
         .map((slot) => slot.source_node_id);
       void loadSources(sourceIDs, session);
@@ -371,7 +368,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (!isCurrentSession(session)) return;
       setModels(resolvedModels);
     },
-    [anchor.type, applyServerDraft, clearValidationIssues, isCurrentSession, loadSources, nodeID],
+    [anchor.type, applyConfig, clearValidationIssues, isCurrentSession, loadSources, nodeID],
   );
 
   useLayoutEffect(() => {
@@ -385,7 +382,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     resetUploadTrackingRef.current(true);
     promptSessionRef.current = {
       nodeID,
-      hasDraft: Boolean(serverDraftRef.current),
+      hasConfig: Boolean(configRef.current),
       readOnly: readOnlyRef.current,
       nodeDeleted: false,
       value: promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
@@ -399,14 +396,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   useEffect(() => {
     active.current = true;
     const session = sessionID.current;
-    void loadNodeAndDraft(session, false, false).catch((cause) => {
+    void loadNodeAndConfig(session, false, false).catch((cause) => {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
     });
     return () => {
       active.current = false;
     };
-  }, [closeIfMissingNode, isCurrentSession, loadNodeAndDraft]);
+  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig]);
 
   useEffect(() => {
     const flushBeforeUnload = () => {
@@ -476,19 +473,19 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [],
   );
 
-  const effectiveDraft = useMemo(
-    () => (serverDraft ? { ...serverDraft, prompt: promptWriter.value } : undefined),
-    [promptWriter.value, serverDraft],
+  const effectiveConfig = useMemo(
+    () => (config ? { ...config, prompt: promptWriter.value } : undefined),
+    [promptWriter.value, config],
   );
 
   const referenceKey = useMemo(
     () =>
-      (serverDraft?.references ?? [])
+      (config?.references ?? [])
         .filter((slot) => slot.kind === "node_reference")
         .map((slot) => slot.source_node_id)
         .sort()
         .join("|"),
-    [serverDraft?.references],
+    [config?.references],
   );
 
   useEffect(() => {
@@ -499,8 +496,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   }, [isCurrentSession, loadSources, referenceKey]);
 
   const referencedAssetKey = useMemo(
-    () => collectReferencedAssetKey(node, serverDraft, sources),
-    [node, serverDraft, sources],
+    () => collectReferencedAssetKey(node, config, sources),
+    [node, config, sources],
   );
 
   useEffect(() => {
@@ -535,7 +532,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       void enqueueEntityWrite(nodeID, async () => {
         if (!isCurrentSession(session)) return;
         try {
-          await loadNodeAndDraft(session, forceModels, true);
+          await loadNodeAndConfig(session, forceModels, true);
         } catch (cause) {
           if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
           setError(formatConfigurationError(cause));
@@ -546,7 +543,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     closeDeletedNode,
     closeIfMissingNode,
     isCurrentSession,
-    loadNodeAndDraft,
+    loadNodeAndConfig,
     nodeID,
     referenceKey,
     referencedAssetKey,
@@ -554,16 +551,16 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const model = useMemo(
     () =>
-      serverDraft
+      config
         ? models.find((candidate) =>
-            matchesDraftModel(serverDraft, candidate.provider_id, candidate.id),
+            matchesConfigModel(config, candidate.provider_id, candidate.id),
           )
         : undefined,
-    [models, serverDraft],
+    [models, config],
   );
   const mode = useMemo(
-    () => model?.modes.find((candidate) => candidate.id === serverDraft?.input_mode),
-    [model, serverDraft?.input_mode],
+    () => model?.modes.find((candidate) => candidate.id === config?.input_mode),
+    [model, config?.input_mode],
   );
   const layout = configurationLayout(anchor);
   const footerParameters = useMemo(
@@ -573,7 +570,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         : { inlineParams: [], moreGroups: [] },
     [mode, model, viewportWidth],
   );
-  const modelDisplay = useMemo(() => formatModelDisplay(serverDraft, model), [model, serverDraft]);
+  const modelDisplay = useMemo(() => formatModelDisplay(config, model), [model, config]);
 
   const sourceTypes = useMemo(() => collectSourceTypes(node, sources), [node, sources]);
 
@@ -591,8 +588,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
   const roleKinds = mode?.roles ?? EMPTY_ROLE_KINDS;
   const roles = useMemo(() => (mode?.roles ? Object.keys(mode.roles) : EMPTY_ROLES), [mode?.roles]);
-  const orderedImageMode = Boolean(serverDraft?.ordered_image_mode);
-  const referenceAdmission = serverDraft?.reference_admission;
+  const orderedImageMode = Boolean(config?.ordered_image_mode);
+  const referenceAdmission = config?.reference_admission;
 
   const restoreDockFocus = useCallback(() => {
     if (providerFocusFrame.current !== null) cancelAnimationFrame(providerFocusFrame.current);
@@ -650,7 +647,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       try {
         const saved = await enqueueEntityWrite(targetNodeID, () => mutation(targetNodeID));
         if (!isCurrentSession(expectedSession)) return saved;
-        applyServerDraft(saved, false);
+        applyConfig(saved, false);
         clearMutationErrorState();
         return saved;
       } catch (cause) {
@@ -663,7 +660,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       }
     },
     [
-      applyServerDraft,
+      applyConfig,
       clearMutationErrorState,
       clearValidationIssues,
       isCurrentSession,
@@ -675,7 +672,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const editPrompt = useCallback(
     (nextPrompt: PromptToken[]) => {
       const promptSession = promptSessionRef.current;
-      if (!promptSession.hasDraft || promptSession.nodeDeleted || promptSession.readOnly) return;
+      if (!promptSession.hasConfig || promptSession.nodeDeleted || promptSession.readOnly) return;
       if (promptTokensEqual(promptSession.value, nextPrompt)) return;
       promptSession.value = nextPrompt;
       if (active.current && activeNodeIDRef.current === promptSession.nodeID) {
@@ -697,7 +694,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       const nextModel = models.find(
         (candidate) => candidate.provider_id === providerID && candidate.id === modelID,
       );
-      if (!serverDraftRef.current || !nextModel || readOnlyRef.current) return;
+      if (!configRef.current || !nextModel || readOnlyRef.current) return;
       setPendingModelSwitchCount((count) => count + 1);
       void runConfigMutation(
         (targetNodeID) =>
@@ -721,10 +718,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const changeInputMode = useCallback(
     (nextModeID: string) => {
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft || !model || readOnlyRef.current) return;
-      const expectedProviderID = currentDraft.provider_id;
-      const expectedModelID = currentDraft.model_id;
+      const currentConfig = configRef.current;
+      if (!currentConfig || !model || readOnlyRef.current) return;
+      const expectedProviderID = currentConfig.provider_id;
+      const expectedModelID = currentConfig.model_id;
       void runConfigMutation(
         (targetNodeID) =>
           api.nodes.updateNodeConfig(targetNodeID, {
@@ -742,10 +739,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const changeParameter = useCallback(
     (key: string, value: string) => {
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft || readOnlyRef.current) return;
-      const expectedProviderID = currentDraft.provider_id;
-      const expectedModelID = currentDraft.model_id;
+      const currentConfig = configRef.current;
+      if (!currentConfig || readOnlyRef.current) return;
+      const expectedProviderID = currentConfig.provider_id;
+      const expectedModelID = currentConfig.model_id;
       void runConfigMutation(
         (targetNodeID) =>
           api.nodes.updateNodeConfig(targetNodeID, {
@@ -765,16 +762,16 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       targetNodeID: string,
       targetType: string,
       reloadModels: boolean,
-      reloadDraft: boolean,
+      reloadConfig: boolean,
       session: number,
     ) => {
-      const [modelsResult, draftResult] = await Promise.allSettled([
+      const [modelsResult, configResult] = await Promise.allSettled([
         reloadModels ? loadModelsCached(targetType) : Promise.resolve(null),
-        reloadDraft ? api.nodes.getNodeConfig(targetNodeID) : Promise.resolve(null),
+        reloadConfig ? api.nodes.getNodeConfig(targetNodeID) : Promise.resolve(null),
       ]);
       if (!isCurrentSession(session)) return;
       let stillReloadModels = false;
-      let stillReloadDraft = false;
+      let stillReloadConfig = false;
       let failureCause: unknown = null;
       if (reloadModels) {
         if (modelsResult.status === "fulfilled" && modelsResult.value !== null) {
@@ -784,21 +781,21 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           failureCause ??= modelsResult.reason;
         }
       }
-      if (reloadDraft) {
-        if (draftResult.status === "fulfilled" && draftResult.value !== null) {
-          applyServerDraft(draftResult.value, true);
-        } else if (draftResult.status === "rejected") {
-          stillReloadDraft = true;
-          failureCause ??= draftResult.reason;
+      if (reloadConfig) {
+        if (configResult.status === "fulfilled" && configResult.value !== null) {
+          applyConfig(configResult.value, true);
+        } else if (configResult.status === "rejected") {
+          stillReloadConfig = true;
+          failureCause ??= configResult.reason;
         }
       }
-      if (stillReloadModels || stillReloadDraft) {
+      if (stillReloadModels || stillReloadConfig) {
         if (closeIfMissingNode(failureCause)) return;
         const message = formatConfigurationError(failureCause);
         setTypeChangeRecovery({
           nodeType: targetType,
           reloadModels: stillReloadModels,
-          reloadDraft: stillReloadDraft,
+          reloadConfig: stillReloadConfig,
         });
         setError(message);
         setMutationError(message);
@@ -810,7 +807,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       setError("");
       clearMutationErrorState();
     },
-    [applyServerDraft, clearMutationErrorState, closeIfMissingNode, isCurrentSession],
+    [applyConfig, clearMutationErrorState, closeIfMissingNode, isCurrentSession],
   );
 
   const changeNodeType = useCallback(
@@ -836,8 +833,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             if (!isCurrentSession(session)) return;
             setNode(changed);
             setModels([]);
-            serverDraftRef.current = undefined;
-            setServerDraft(undefined);
+            configRef.current = undefined;
+            setConfig(undefined);
             await runTypeSwitchRecovery(nodeID, changed.type, true, true, session);
           });
         } catch (cause) {
@@ -865,11 +862,11 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const retryTypeChangeRecovery = useCallback(() => {
     if (!typeChangeRecovery || readOnlyRef.current) return;
     const session = sessionID.current;
-    const { nodeType, reloadModels, reloadDraft } = typeChangeRecovery;
+    const { nodeType, reloadModels, reloadConfig } = typeChangeRecovery;
     setError("");
     setPendingMutations((count) => count + 1);
     void enqueueEntityWrite(nodeID, () =>
-      runTypeSwitchRecovery(nodeID, nodeType, reloadModels, reloadDraft, session),
+      runTypeSwitchRecovery(nodeID, nodeType, reloadModels, reloadConfig, session),
     )
       .catch((cause) => reportMutationError(cause, session))
       .finally(() => {
@@ -887,10 +884,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     readOnlyRef,
     taskLockedRef,
     submittingValidationRef,
-    serverDraftRef,
+    configRef,
     isTextReference,
     sourceTypes,
-    applyServerDraft,
+    applyConfig,
     clearValidationIssues,
     setPendingMutations,
     setError,
@@ -904,31 +901,31 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   resetPendingReordersRef.current = referenceActions.resetPendingReorders;
   createReorderChainAborterRef.current = referenceActions.createReorderChainAborter;
 
-  const { keyedDraftReferences, textSlots, mediaSlots } = useMemo(
+  const { keyedConfigReferences, textSlots, mediaSlots } = useMemo(
     () =>
-      projectReferenceSlots(serverDraft?.references ?? [], pendingReorders, {
+      projectReferenceSlots(config?.references ?? [], pendingReorders, {
         isTextReference,
         slotKind,
         orderedImageMode,
       }),
-    [isTextReference, orderedImageMode, pendingReorders, serverDraft?.references, slotKind],
+    [isTextReference, orderedImageMode, pendingReorders, config?.references, slotKind],
   );
 
   const projectedSlots = useMemo(
-    () => keyedDraftReferences.map(({ slot }) => slot),
-    [keyedDraftReferences],
+    () => keyedConfigReferences.map(({ slot }) => slot),
+    [keyedConfigReferences],
   );
   const { promptReferences, invalidPromptRefReason, highlightedSlotID, setHighlightedSlotID } =
     usePromptReferences({
       nodeID,
       suspended,
       slots: projectedSlots,
-      prompt: effectiveDraft?.prompt,
+      prompt: effectiveConfig?.prompt,
       sources,
       nameFor: nodeNames.nameFor,
       slotKind,
       mode,
-      promptSlotIssues: effectiveDraft?.prompt_slot_issues,
+      promptSlotIssues: effectiveConfig?.prompt_slot_issues,
       onHighlightReferenceEdge,
     });
 
@@ -941,13 +938,13 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     for (const ref of node?.node_references ?? []) {
       if (ref.source_node_id) ids.add(ref.source_node_id);
     }
-    for (const slot of serverDraft?.references ?? []) {
+    for (const slot of config?.references ?? []) {
       if (slot.kind === "node_reference" && slot.source_node_id) {
         ids.add(slot.source_node_id);
       }
     }
     return [...ids];
-  }, [node?.node_references, serverDraft?.references]);
+  }, [node?.node_references, config?.references]);
 
   const generate = useCallback(async () => {
     if (
@@ -982,10 +979,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (!isCurrentSession(session) || !uploadsSucceeded || mutationErrorRef.current) return;
 
       submittingValidationRef.current = true;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft) {
+      const currentConfig = configRef.current;
+      if (!currentConfig) {
         setValidationIssues({
-          draftKey: buildValidationKey(
+          configKey: buildValidationKey(
             nodeID,
             undefined,
             promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
@@ -997,18 +994,18 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         return;
       }
       const promptValue = promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS;
-      const keyBefore = buildValidationKey(nodeID, currentDraft, promptValue, sources);
+      const keyBefore = buildValidationKey(nodeID, currentConfig, promptValue, sources);
       const result = await api.nodes.validateNodeConfig(nodeID, {});
       if (!isCurrentSession(session)) return;
       const keyAfter = buildValidationKey(
         nodeID,
-        serverDraftRef.current,
+        configRef.current,
         promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
         sources,
       );
       if (keyAfter !== keyBefore) return;
       setValidationIssues({
-        draftKey: keyAfter,
+        configKey: keyAfter,
         errors: result.errors.map((issue) => issue.message),
         warnings: result.warnings.map((issue) => issue.message),
       });
@@ -1050,40 +1047,40 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     () =>
       activeSlot === null
         ? undefined
-        : keyedDraftReferences.find(({ id }) => id === activeSlot)?.slot,
-    [activeSlot, keyedDraftReferences],
+        : keyedConfigReferences.find(({ id }) => id === activeSlot)?.slot,
+    [activeSlot, keyedConfigReferences],
   );
   const taskActions = useMemo(
     () => (activeTask ? taskAllowedActions(activeTask) : EMPTY_TASK_ACTIONS),
     [activeTask],
   );
 
-  const currentValidationKey = buildValidationKey(nodeID, serverDraft, promptWriter.value, sources);
+  const currentValidationKey = buildValidationKey(nodeID, config, promptWriter.value, sources);
   const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
-  const hasDraftFailure = Boolean(promptWriter.error) || Boolean(mutationError);
+  const hasConfigFailure = Boolean(promptWriter.error) || Boolean(mutationError);
   const readiness = useMemo(
     () =>
-      evaluateDraftReadiness({
-        draft: effectiveDraft,
+      evaluateConfigReadiness({
+        config: effectiveConfig,
         model,
         mode,
         readOnly,
         submitting,
         hasPendingWrites,
-        hasDraftFailure,
+        hasConfigFailure,
         textSlotCount: textSlots.length,
         moreParamKeys: footerParameters.moreGroups.flatMap((group) =>
           group.parameters.map((parameter) => parameter.key),
         ),
         validationIssues,
-        currentDraftKey: currentValidationKey,
+        currentConfigKey: currentValidationKey,
         invalidPromptRefReason,
       }),
     [
       currentValidationKey,
-      effectiveDraft,
+      effectiveConfig,
       footerParameters.moreGroups,
-      hasDraftFailure,
+      hasConfigFailure,
       hasPendingWrites,
       invalidPromptRefReason,
       mode,
@@ -1113,7 +1110,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         readOnly={readOnly}
         isDirty={promptWriter.isDirty}
         isSaving={promptWriter.isSaving || hasPendingWrites}
-        hasFailure={hasDraftFailure}
+        hasFailure={hasConfigFailure}
         drawerTransition={drawerTransition}
         layout={layout}
         anchorCenterX={anchor.centerX}
@@ -1153,8 +1150,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
             <ConfigurationModeRow
               model={model}
-              inputMode={serverDraft?.input_mode}
-              hasDraft={Boolean(serverDraft)}
+              inputMode={config?.input_mode}
+              hasConfig={Boolean(config)}
               readOnly={readOnly || pendingModelSwitch}
               readiness={readiness}
               changeInputMode={changeInputMode}
@@ -1207,7 +1204,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 value={promptWriter.value}
                 references={promptReferences}
                 readOnly={readOnly}
-                disabled={!serverDraft}
+                disabled={!config}
                 onChange={editPrompt}
                 onBlur={flushPrompt}
                 onHighlightSlot={setHighlightedSlotID}
@@ -1240,9 +1237,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               node={node}
               changeNodeType={changeNodeType}
               footerParameters={footerParameters}
-              providerID={serverDraft?.provider_id ?? ""}
-              modelID={serverDraft?.model_id ?? ""}
-              params={serverDraft?.params ?? EMPTY_PARAMS}
+              providerID={config?.provider_id ?? ""}
+              modelID={config?.model_id ?? ""}
+              params={config?.params ?? EMPTY_PARAMS}
               model={model}
               mode={mode}
               parameterStates={readiness.parameterStates}

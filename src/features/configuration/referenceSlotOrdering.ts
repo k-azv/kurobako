@@ -140,7 +140,7 @@ function partitionKeyedSlots(
   keyed: KeyedReferenceSlot[],
   isTextReference: (slot: ReferenceSlot) => boolean,
 ): {
-  keyedDraftReferences: KeyedReferenceSlot[];
+  keyedConfigReferences: KeyedReferenceSlot[];
   textSlots: KeyedReferenceSlot[];
   mediaSlots: KeyedReferenceSlot[];
 } {
@@ -153,7 +153,7 @@ function partitionKeyedSlots(
       mediaSlots.push(entry);
     }
   }
-  return { keyedDraftReferences: keyed, textSlots, mediaSlots };
+  return { keyedConfigReferences: keyed, textSlots, mediaSlots };
 }
 
 export function applyOptimisticReorders(
@@ -193,7 +193,7 @@ export function applyOptimisticReorders(
     const nextRole = authoritativeImageRoles[imageIndex] ?? entry.slot.role;
     imageIndex += 1;
     if (entry.slot.role === nextRole) return entry;
-    // 仅在展示投影上浅拷贝 slot.role，绝不修改权威 serverDraft
+    // 仅在展示投影上浅拷贝 slot.role，绝不修改权威 serverConfig
     return {
       ...entry,
       slot: { ...entry.slot, role: nextRole },
@@ -206,7 +206,7 @@ export function projectReferenceSlots(
   pendingReorders: ReadonlyArray<PendingReferenceReorder>,
   options: OptimisticReorderOptions,
 ): {
-  keyedDraftReferences: KeyedReferenceSlot[];
+  keyedConfigReferences: KeyedReferenceSlot[];
   textSlots: KeyedReferenceSlot[];
   serverMediaSlots: KeyedReferenceSlot[];
   mediaSlots: KeyedReferenceSlot[];
@@ -220,7 +220,7 @@ export function projectReferenceSlots(
   );
   if (optimisticKeyedReferences === serverKeyedReferences) {
     return {
-      keyedDraftReferences: authoritative.keyedDraftReferences,
+      keyedConfigReferences: authoritative.keyedConfigReferences,
       textSlots: authoritative.textSlots,
       serverMediaSlots: authoritative.mediaSlots,
       mediaSlots: authoritative.mediaSlots,
@@ -228,7 +228,7 @@ export function projectReferenceSlots(
   }
   const optimistic = partitionKeyedSlots(optimisticKeyedReferences, options.isTextReference);
   return {
-    keyedDraftReferences: optimistic.keyedDraftReferences,
+    keyedConfigReferences: optimistic.keyedConfigReferences,
     textSlots: authoritative.textSlots,
     serverMediaSlots: authoritative.mediaSlots,
     mediaSlots: optimistic.mediaSlots,

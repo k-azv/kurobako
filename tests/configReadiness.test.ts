@@ -1,10 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
   effectiveParameterValue,
-  evaluateDraftReadiness,
+  evaluateConfigReadiness,
   resolveParameterConstraints,
-  type DraftReadinessInput,
-} from "@/features/configuration/draftFormHelpers";
+  type ConfigReadinessInput,
+} from "@/features/configuration/configFormHelpers";
 import type {
   InputMode,
   ModelCapabilities,
@@ -12,9 +12,9 @@ import type {
   ParameterConstraint,
   ValidationIssue,
 } from "@/mygo";
-import { makeDraft, makeInputMode } from "./helpers/factories";
+import { makeConfig, makeInputMode } from "./helpers/factories";
 
-const EMPTY_VALIDATION = { draftKey: "", errors: [], warnings: [] };
+const EMPTY_VALIDATION = { configKey: "", errors: [], warnings: [] };
 
 function makeModel(overrides: Partial<ModelCapabilities> = {}): ModelCapabilities {
   return {
@@ -86,19 +86,19 @@ function constraint(overrides: Partial<ParameterConstraint>): ParameterConstrain
   };
 }
 
-function readiness(overrides: Partial<DraftReadinessInput> = {}) {
-  const { draft: draftOverride, mode: modeOverride, ...rest } = overrides;
-  return evaluateDraftReadiness({
-    draft: "draft" in overrides ? draftOverride : makeDraft({ prompt: "提示词" }),
+function readiness(overrides: Partial<ConfigReadinessInput> = {}) {
+  const { config: configOverride, mode: modeOverride, ...rest } = overrides;
+  return evaluateConfigReadiness({
+    config: "config" in overrides ? configOverride : makeConfig({ prompt: "提示词" }),
     model: makeModel(),
     mode: "mode" in overrides ? modeOverride : makeMode(),
     readOnly: false,
     submitting: false,
-    hasDraftFailure: false,
+    hasConfigFailure: false,
     textSlotCount: 0,
     moreParamKeys: [],
     validationIssues: EMPTY_VALIDATION,
-    currentDraftKey: "draft-key",
+    currentConfigKey: "config-key",
     ...rest,
   });
 }
@@ -120,22 +120,22 @@ describe("generate readiness", () => {
       "任务执行中",
     ]);
     expect(readiness({ readOnly: true, submitting: true }).reason).toBe("正在提交生成");
-    expect(readiness({ readOnly: true, hasDraftFailure: true }).state).toBe("busy");
+    expect(readiness({ readOnly: true, hasConfigFailure: true }).state).toBe("busy");
   });
 
-  test("incomplete while the draft has not loaded", () => {
-    const result = readiness({ draft: undefined });
+  test("incomplete while the config has not loaded", () => {
+    const result = readiness({ config: undefined });
     expect([result.state, result.reason]).toEqual(["incomplete", "节点配置尚未加载"]);
   });
 
-  test("draft save failure is invalid with a recovery instruction", () => {
-    const result = readiness({ hasDraftFailure: true });
+  test("config save failure is invalid with a recovery instruction", () => {
+    const result = readiness({ hasConfigFailure: true });
     expect([result.state, result.reason]).toEqual(["invalid", "配置保存失败，请先重试保存"]);
   });
 
   test("classifies missing and unavailable provider or model", () => {
     const missingProvider = readiness({
-      draft: makeDraft({ prompt: "提示词", provider_id: "", model_id: "" }),
+      config: makeConfig({ prompt: "提示词", provider_id: "", model_id: "" }),
     });
     expect([missingProvider.state, missingProvider.reason]).toEqual([
       "incomplete",
@@ -143,18 +143,18 @@ describe("generate readiness", () => {
     ]);
 
     const deletedProvider = readiness({
-      draft: makeDraft({ prompt: "提示词", provider_available: false }),
+      config: makeConfig({ prompt: "提示词", provider_available: false }),
     });
     expect(deletedProvider.state).toBe("invalid");
     expect(deletedProvider.reason).toBe("原服务商不可用，请重新选择模型");
     expect(deletedProvider.modelUnavailable).toBe(true);
     expect(deletedProvider.modelReason).toBe("原服务商不可用，请重新选择模型");
 
-    const missingModel = readiness({ draft: makeDraft({ prompt: "提示词", model_id: "" }) });
+    const missingModel = readiness({ config: makeConfig({ prompt: "提示词", model_id: "" }) });
     expect([missingModel.state, missingModel.reason]).toEqual(["incomplete", "尚未选择模型"]);
 
     const unavailable = readiness({
-      draft: makeDraft({ prompt: "提示词", model_available: false }),
+      config: makeConfig({ prompt: "提示词", model_available: false }),
     });
     expect([unavailable.state, unavailable.reason]).toEqual([
       "invalid",
@@ -164,30 +164,30 @@ describe("generate readiness", () => {
     expect(unavailable.modelReason).toBe("所选模型不可用，请重新选择模型");
   });
 
-  test("invalid when the loaded model no longer exposes the draft input mode", () => {
+  test("invalid when the loaded model no longer exposes the config input mode", () => {
     const result = readiness({ mode: undefined });
     expect([result.state, result.reason]).toEqual(["invalid", "当前输入模式不可用"]);
   });
 
   test("optimistically clears and restores prompt_required without waiting for a save", () => {
     const errors = [issue("prompt_required", "提交前需要填写提示词或提供文本参考")];
-    const empty = readiness({ draft: makeDraft({ prompt: "", submit_errors: errors }) });
+    const empty = readiness({ config: makeConfig({ prompt: "", submit_errors: errors }) });
     expect([empty.state, empty.reason]).toEqual([
       "incomplete",
       "提交前需要填写提示词或提供文本参考",
     ]);
 
-    const typed = readiness({ draft: makeDraft({ prompt: "刚刚输入", submit_errors: errors }) });
+    const typed = readiness({ config: makeConfig({ prompt: "刚刚输入", submit_errors: errors }) });
     expect(typed.state).toBe("ready");
 
-    const withoutSubmitErrors = readiness({ draft: makeDraft({ prompt: "" }) });
+    const withoutSubmitErrors = readiness({ config: makeConfig({ prompt: "" }) });
     expect(withoutSubmitErrors.state).toBe("incomplete");
   });
 
   test("a connected text reference prevents a false prompt_required lock", () => {
-    expect(readiness({ draft: makeDraft({ prompt: "" }), textSlotCount: 1 }).state).toBe("ready");
+    expect(readiness({ config: makeConfig({ prompt: "" }), textSlotCount: 1 }).state).toBe("ready");
     const authoritative = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "",
         submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
       }),
@@ -198,7 +198,7 @@ describe("generate readiness", () => {
 
   test("blocks generation on an invalid prompt reference", () => {
     const result = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         submit_errors: [
           issue("prompt_ref_invalid", "提示词引用的参考内容为空，请补全来源内容或移除该引用"),
@@ -212,13 +212,13 @@ describe("generate readiness", () => {
   });
 
   test("a structured prompt reference token counts as prompt content", () => {
-    const refOnly = makeDraft({
+    const refOnly = makeConfig({
       prompt: [{ type: "ref", slot_id: "slot-1", fallback_label: "参考" }],
     });
-    expect(readiness({ draft: refOnly }).state).toBe("ready");
+    expect(readiness({ config: refOnly }).state).toBe("ready");
     expect(
       readiness({
-        draft: makeDraft({
+        config: makeConfig({
           prompt: [{ type: "ref", slot_id: "slot-1" }],
           submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
         }),
@@ -231,7 +231,7 @@ describe("generate readiness", () => {
       parameters: [selectParameter("duration", "时长", ["5", "10", "15"], "5")],
     });
     const serverInvalid = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         params: { duration: "10" },
         submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
@@ -245,7 +245,7 @@ describe("generate readiness", () => {
     expect(serverInvalid.parameterStates.duration?.severity).toBe("none");
 
     const unknownFromServer = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         params: { mystery: "1" },
         submit_errors: [issue("parameter_unknown", "包含当前模型不支持的参数")],
@@ -258,7 +258,7 @@ describe("generate readiness", () => {
     ]);
 
     const constraintFromServer = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         params: { duration: "5" },
         submit_errors: [issue("constraint_violation", "后端约束阻断")],
@@ -271,7 +271,7 @@ describe("generate readiness", () => {
     ]);
 
     const unsupportedControl = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { duration: "30" }, submit_errors: [] }),
+      config: makeConfig({ prompt: "提示词", params: { duration: "30" }, submit_errors: [] }),
       model,
     });
     expect(unsupportedControl.state).toBe("ready");
@@ -283,7 +283,7 @@ describe("generate readiness", () => {
       parameters: [selectParameter("duration", "时长", ["5", "10"], "5")],
     });
     const result = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         params: { duration: " 5 " },
         submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
@@ -319,7 +319,7 @@ describe("generate readiness", () => {
     const mode = makeMode();
     const params = { fast_pretreatment: "true", prompt_optimizer: "false" };
     const result = readiness({
-      draft: makeDraft({ prompt: "提示词", params }),
+      config: makeConfig({ prompt: "提示词", params }),
       model,
       mode,
       moreParamKeys: ["fast_pretreatment", "prompt_optimizer"],
@@ -358,7 +358,7 @@ describe("generate readiness", () => {
     const mode = makeMode();
     const duration = model.parameters[0]!;
     const illegal = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         params: { resolution: "2K", duration: "15" },
         submit_errors: [issue("constraint_violation", "2K 分辨率下时长仅支持 5、8、10 秒")],
@@ -379,7 +379,7 @@ describe("generate readiness", () => {
     expect(illegalResolution.options.map((option) => option.value)).toEqual(["5", "8", "10"]);
 
     const legal = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { resolution: "2K", duration: "8" } }),
+      config: makeConfig({ prompt: "提示词", params: { resolution: "2K", duration: "8" } }),
       model,
       mode,
     });
@@ -428,7 +428,7 @@ describe("generate readiness", () => {
 
   test("limit_exceeded submit errors keep the generate button invalid", () => {
     const result = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         submit_errors: [issue("limit_exceeded", "图片参考数量 2 超出上限 1")],
       }),
@@ -436,16 +436,16 @@ describe("generate readiness", () => {
     expect([result.state, result.reason]).toEqual(["invalid", "图片参考数量 2 超出上限 1"]);
   });
 
-  test("ignores late validation results whose draft key no longer matches", () => {
+  test("ignores late validation results whose config key no longer matches", () => {
     const stale = readiness({
-      validationIssues: { draftKey: "old-key", errors: ["迟到的校验错误"], warnings: [] },
-      currentDraftKey: "new-key",
+      validationIssues: { configKey: "old-key", errors: ["迟到的校验错误"], warnings: [] },
+      currentConfigKey: "new-key",
     });
     expect(stale.state).toBe("ready");
 
     const current = readiness({
-      validationIssues: { draftKey: "new-key", errors: ["当前校验错误"], warnings: [] },
-      currentDraftKey: "new-key",
+      validationIssues: { configKey: "new-key", errors: ["当前校验错误"], warnings: [] },
+      currentConfigKey: "new-key",
     });
     expect([current.state, current.reason]).toEqual(["invalid", "当前校验错误"]);
   });
@@ -478,7 +478,7 @@ describe("generate readiness", () => {
       ],
     });
     const result = readiness({
-      draft: makeDraft({ prompt: "提示词", params: { fast: "true", width: "1", height: "1" } }),
+      config: makeConfig({ prompt: "提示词", params: { fast: "true", width: "1", height: "1" } }),
       model,
       moreParamKeys: ["width", "height"],
     });
@@ -486,22 +486,22 @@ describe("generate readiness", () => {
     expect(result.moreParametersSeverity).toBe("warning");
   });
 
-  test("surfaces server draft warnings and validation warnings when model and mode are ready", () => {
+  test("surfaces server config warnings and validation warnings when model and mode are ready", () => {
     const model = makeModel();
     const mode = makeMode();
     const result = readiness({
-      draft: makeDraft({
+      config: makeConfig({
         prompt: "提示词",
         warnings: ["服务端草稿警告"],
       }),
       model,
       mode,
       validationIssues: {
-        draftKey: "draft-key",
+        configKey: "config-key",
         errors: [],
         warnings: ["预校验补充警告"],
       },
-      currentDraftKey: "draft-key",
+      currentConfigKey: "config-key",
     });
     expect(result.state).toBe("ready");
     expect(result.warnings).toEqual(["服务端草稿警告", "预校验补充警告"]);
@@ -560,7 +560,7 @@ describe("generate readiness", () => {
 });
 
 describe("effective parameter values", () => {
-  test("prefers a disabled override default, then a non-empty draft value, then override and parameter defaults", () => {
+  test("prefers a disabled override default, then a non-empty config value, then override and parameter defaults", () => {
     const parameter = selectParameter("resolution", "分辨率", ["768P", "2K"], "768P");
     const model = makeModel({ parameters: [parameter] });
     const disabled = makeMode({

@@ -275,7 +275,7 @@
   transform: translate(calc(-100% - 10px), -50%);
 }
 
-@keyframes draft-apply-ttl-drain {
+@keyframes config-apply-ttl-drain {
   from {
     transform: scaleX(1);
   }
@@ -284,31 +284,31 @@
   }
 }
 
-.draft-apply-notice {
+.config-apply-notice {
   transition:
     opacity 220ms var(--motion-ease-optical),
     transform 220ms var(--motion-ease-optical);
 }
 
-.draft-apply-notice[data-exiting="true"] {
+.config-apply-notice[data-exiting="true"] {
   opacity: 0;
   transform: translateY(4px);
   pointer-events: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .draft-apply-notice {
+  .config-apply-notice {
     transition: none;
   }
 }
 
-.draft-apply-ttl-fill {
-  animation-name: draft-apply-ttl-drain;
+.config-apply-ttl-fill {
+  animation-name: config-apply-ttl-drain;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
 }
 
-:where(:root[data-focus-modality="keyboard"]) .draft-apply-summary:focus {
+:where(:root[data-focus-modality="keyboard"]) .config-apply-summary:focus {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

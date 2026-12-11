@@ -13,7 +13,7 @@ import type {
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeMediaPreview,
   makeNode,
@@ -135,11 +135,11 @@ describe("reference slot drag reorder & transitions", () => {
 
   function setupReorderEnv(
     nodeID: string,
-    initialDraft: NodeConfig,
+    initialConfig: NodeConfig,
     mode: ReturnType<typeof makeInputMode>,
-    onUpdate?: (draft: NodeConfig, patch: NodeConfigPatch, callIndex: number) => Promise<NodeConfig>,
+    onUpdate?: (config: NodeConfig, patch: NodeConfigPatch, callIndex: number) => Promise<NodeConfig>,
     hooks?: {
-      onGetDraft?: (targetNodeID: string, callIndex: number) => Promise<void>;
+      onGetConfig?: (targetNodeID: string, callIndex: number) => Promise<void>;
       onPlanEdit?: () => Promise<void>;
       onChangeNodeType?: (targetNodeID: string, kind: string) => Promise<void>;
       midTransformX?: (slotNumber: number) => number;
@@ -190,15 +190,15 @@ describe("reference slot drag reorder & transitions", () => {
       window.getComputedStyle = origGetComputedStyle;
     });
 
-    let draft = structuredClone(initialDraft);
+    let config = structuredClone(initialConfig);
     let updateCalls = 0;
     let planCalls = 0;
-    let getDraftCalls = 0;
+    let getConfigCalls = 0;
     const model: ModelCapabilities = {
-      id: draft.model_id,
+      id: config.model_id,
       label: "视频模型",
-      provider_id: draft.provider_id,
-      provider_name: draft.provider_name,
+      provider_id: config.provider_id,
+      provider_name: config.provider_name,
       preset_id: "minimax",
       protocol: "",
       node_kind: "video",
@@ -218,11 +218,11 @@ describe("reference slot drag reorder & transitions", () => {
       if (method === "Nodes.GetNodeConfig") {
         const target = String(args[0]);
         if (target === nodeID) {
-          getDraftCalls += 1;
-          await hooks?.onGetDraft?.(target, getDraftCalls);
-          return structuredClone(draft);
+          getConfigCalls += 1;
+          await hooks?.onGetConfig?.(target, getConfigCalls);
+          return structuredClone(config);
         }
-        return makeDraft({ prompt: "其他节点", input_mode: mode.id, references: [] });
+        return makeConfig({ prompt: "其他节点", input_mode: mode.id, references: [] });
       }
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.PlanNodeConfigEdit") {
@@ -232,7 +232,7 @@ describe("reference slot drag reorder & transitions", () => {
         const nextRefs = [...req.config.references];
         const [moved] = nextRefs.splice(req.from_slot_index ?? 0, 1);
         if (moved) nextRefs.splice(req.to_slot_index ?? 0, 0, moved);
-        if (draft.ordered_image_mode) {
+        if (config.ordered_image_mode) {
           nextRefs.forEach((slot, idx) => {
             slot.role = ["first_frame", "last_frame"][idx] ?? "reference";
           });
@@ -242,17 +242,17 @@ describe("reference slot drag reorder & transitions", () => {
       if (method === "Nodes.UpdateNodeConfig") {
         updateCalls += 1;
         const patch = args[1] as NodeConfigPatch;
-        const nextDraft: NodeConfig = {
-          ...structuredClone(draft),
-          revision: draft.revision + 1,
-          references: patch.references ? structuredClone(patch.references) : draft.references,
+        const nextConfig: NodeConfig = {
+          ...structuredClone(config),
+          revision: config.revision + 1,
+          references: patch.references ? structuredClone(patch.references) : config.references,
         };
-        draft = onUpdate ? await onUpdate(nextDraft, patch, updateCalls) : nextDraft;
-        return structuredClone(draft);
+        config = onUpdate ? await onUpdate(nextConfig, patch, updateCalls) : nextConfig;
+        return structuredClone(config);
       }
       return [];
     });
-    return { getCalls: () => ({ updateCalls, planCalls }), getDraft: () => draft };
+    return { getCalls: () => ({ updateCalls, planCalls }), getConfig: () => config };
   }
 
   async function pointerDragSlot(
@@ -366,7 +366,7 @@ describe("reference slot drag reorder & transitions", () => {
   ])("$label", async ({ modeID, ordered, roles, initialRoles, expectedCaptions }) => {
     const pendingWrite = Promise.withResolvers<boolean>();
     const nodeID = `node-reorder-${modeID}`;
-    const initialDraft = makeDraft({
+    const initialConfig = makeConfig({
       prompt: "提示词",
       input_mode: modeID,
       ordered_image_mode: ordered,
@@ -379,13 +379,13 @@ describe("reference slot drag reorder & transitions", () => {
         ),
       ],
     });
-    const slotIDs = initialDraft.references.map((slot) => slot.id);
+    const slotIDs = initialConfig.references.map((slot) => slot.id);
     expect(slotIDs.every(Boolean)).toBe(true);
     const env = setupReorderEnv(
       nodeID,
-      initialDraft,
+      initialConfig,
       makeInputMode({ id: modeID, roles, limits: { image: 4 } }),
-      async (nextDraft) => ((await pendingWrite.promise), nextDraft),
+      async (nextConfig) => ((await pendingWrite.promise), nextConfig),
     );
     registerCleanup(() => pendingWrite.resolve(false));
 
@@ -418,7 +418,7 @@ describe("reference slot drag reorder & transitions", () => {
     expect(slotAssets(view, 2)).toEqual(["img-2", "img-1"]);
     expect(slotCaptions(view, 2)).toEqual(expectedCaptions);
     // 重排后的持久化顺序携带后端槽位 id，而不是前端按素材组合重新猜键
-    expect(env.getDraft().references.map((slot) => slot.id)).toEqual([slotIDs[1], slotIDs[0]]);
+    expect(env.getConfig().references.map((slot) => slot.id)).toEqual([slotIDs[1], slotIDs[0]]);
   });
 
   test("continues displaced sibling FLIP animation from mid-transition position on fast release", async () => {
@@ -427,7 +427,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-sibling-flip";
     setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "omni-reference",
         references: [
@@ -462,7 +462,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-reorder-chain";
     const env = setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "omni-reference",
         references: [
@@ -472,9 +472,9 @@ describe("reference slot drag reorder & transitions", () => {
         ],
       }),
       makeInputMode({ id: "omni-reference", roles: { reference: ["image"] }, limits: { image: 4 } }),
-      async (nextDraft) => {
+      async (nextConfig) => {
         if (failFirst && (await firstGate.promise)) throw new Error("重排写入失败");
-        return nextDraft;
+        return nextConfig;
       },
     );
     registerCleanup(() => firstGate.resolve(false));
@@ -512,7 +512,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-reduced-motion";
     setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "first-last-frame",
         ordered_image_mode: true,
@@ -551,14 +551,14 @@ describe("reference slot drag reorder & transitions", () => {
   });
 
   test.each(["unmount", "switch-node"] as const)(
-    "persists reorder on %s while draft/plan IPC is still in flight",
+    "persists reorder on %s while config/plan IPC is still in flight",
     async (action) => {
       const gate = Promise.withResolvers<void>();
       registerCleanup(() => gate.resolve());
       const nodeID = `node-depart-${action}`;
       const env = setupReorderEnv(
         nodeID,
-        makeDraft({
+        makeConfig({
           prompt: "提示词",
           input_mode: "omni-reference",
           references: [
@@ -569,7 +569,7 @@ describe("reference slot drag reorder & transitions", () => {
         makeInputMode({ id: "omni-reference", roles: { reference: ["image"] }, limits: { image: 4 } }),
         undefined,
         {
-          onGetDraft: async (_target, callIndex) => {
+          onGetConfig: async (_target, callIndex) => {
             if (action === "unmount" && callIndex === 2) await gate.promise;
           },
           onPlanEdit: async () => {
@@ -602,7 +602,7 @@ describe("reference slot drag reorder & transitions", () => {
       gate.resolve();
       await act(async () => flushAllEntityWriters());
       expect(env.getCalls().updateCalls).toBe(1);
-      expect(env.getDraft().references.map((slot) => slot.asset_id)).toEqual(["img-2", "img-1"]);
+      expect(env.getConfig().references.map((slot) => slot.asset_id)).toEqual(["img-2", "img-1"]);
     },
   );
 
@@ -612,7 +612,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-dynamic-reduced";
     setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "omni-reference",
         references: [
@@ -659,7 +659,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-interrupt-drop";
     setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "omni-reference",
         references: [
@@ -697,7 +697,7 @@ describe("reference slot drag reorder & transitions", () => {
     const nodeID = "node-type-switch-unmount";
     const env = setupReorderEnv(
       nodeID,
-      makeDraft({
+      makeConfig({
         prompt: "提示词",
         input_mode: "omni-reference",
         references: [
@@ -745,6 +745,6 @@ describe("reference slot drag reorder & transitions", () => {
     typeGate.resolve();
     await act(async () => flushAllEntityWriters());
     expect(env.getCalls().updateCalls).toBe(0);
-    expect(env.getDraft().references.map((slot) => slot.asset_id)).toEqual(["img-1", "img-2"]);
+    expect(env.getConfig().references.map((slot) => slot.asset_id)).toEqual(["img-1", "img-2"]);
   });
 });

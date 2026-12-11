@@ -5,7 +5,7 @@ import {
   resolveParameterConstraints,
   type FooterParameterGroup,
   type ParameterDiagnosticSeverity,
-} from "@/features/configuration/draftFormHelpers";
+} from "@/features/configuration/configFormHelpers";
 import type {
   InputMode,
   ModelCapabilities,

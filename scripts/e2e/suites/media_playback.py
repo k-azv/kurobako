@@ -380,7 +380,7 @@ def _verify_canvas_playback_and_hud_volume(
         f"const e=document.querySelector('[data-id=\"{video_id}\"] .video-inline-play').getBoundingClientRect();"
         "document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,view:window,button:0,buttons:0,clientX:e.left+e.width/2,clientY:e.top+e.height/2}));return true;"
     )
-    dom.wait_edges_and_refs(automation, 1, {video_id: 1}, check_draft=False)
+    dom.wait_edges_and_refs(automation, 1, {video_id: 1}, check_config=False)
     assert automation.eval(f"return document.querySelector('[data-id=\"{video_id}\"] video').paused;")
 
     for kind, nid in (("video", video_id), ("audio", audio_id)):
@@ -826,7 +826,7 @@ def _run_restart(ctx: SuiteContext, automation: Automation, _window: int, _pid: 
         "vols:players.map(p=>p.volume),mutes:players.map(p=>p.muted)};"
     )
     assert vol["sn"] == "70" and vol["ro"] == "70%" and all(abs(v - 0.49) < 0.01 for v in vol["vols"]) and not any(vol["mutes"]), vol
-    dom.wait_edges_and_refs(automation, 1, {video_id: 1}, check_draft=False)
+    dom.wait_edges_and_refs(automation, 1, {video_id: 1}, check_config=False)
     _wait_image(automation, image_node, 7, 3)
 
     reopened_export = Path(state["media_dir"]) / "reopened-export.png"

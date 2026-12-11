@@ -8,7 +8,7 @@ import type {
   TaskSummary,
 } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import type { DraftPreviewPlan } from "@/lib/draftOverwrite";
+import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
 import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
 
@@ -105,7 +105,7 @@ export interface SavePromptSource {
   nodeKind: string;
 }
 
-export interface DraftApplicationReceipt {
+export interface ConfigApplicationReceipt {
   id?: string;
   nodeID: string;
   versionID?: string;
@@ -132,7 +132,7 @@ export type VersionApplyError =
       versionID?: string;
       versionNumber?: number;
       message: string;
-      pendingReceipt: DraftApplicationReceipt;
+      pendingReceipt: ConfigApplicationReceipt;
     };
 
 export type VersionApplyOutcome =
@@ -156,13 +156,13 @@ export interface ViewerVersionSwitchFlow {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewPlan?: DraftPreviewPlan,
+    previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionSwitchResult>;
-  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
   onRetryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewPlan?: DraftPreviewPlan,
+    previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
 }
@@ -195,7 +195,7 @@ export interface ViewerReceiptActionResult {
 }
 
 export interface ViewerVersionApplyFeedback {
-  activeReceipt: DraftApplicationReceipt | null;
+  activeReceipt: ConfigApplicationReceipt | null;
   undoingReceipt: boolean;
   onUndoReceipt: () => Promise<ViewerReceiptActionResult>;
   versionApplyError: VersionApplyError | null;

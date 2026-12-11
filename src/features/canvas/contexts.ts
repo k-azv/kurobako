@@ -6,7 +6,7 @@ import type {
   VersionDeleteResult,
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
-import type { DraftPreviewPlan } from "@/lib/draftOverwrite";
+import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
 export const TextDocumentContext = createContext<{
@@ -67,15 +67,15 @@ export interface VersionSelectorContextValue {
     nodeID: string,
     version: NodeVersion,
     applyConfig: boolean,
-    previewPlan?: DraftPreviewPlan,
+    previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionSwitchResult>;
-  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
+  onPreviewVersionConfig: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
   onApplyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
   onDeleteVersion: (nodeID: string, versionID: string) => Promise<VersionDeleteResult>;
   onRetryVersionConfig: (
     nodeID: string,
     version: NodeVersion,
-    previewPlan?: DraftPreviewPlan,
+    previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryVersionCanvasReload: (nodeID: string) => Promise<VersionApplyOutcome>;
   onOpenVersionViewer: (

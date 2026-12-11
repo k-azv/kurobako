@@ -4,12 +4,12 @@ import {
   isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
 } from "@/features/configuration/configurationReferences";
-import { makeAsset, makeDraft } from "./helpers/factories";
+import { makeAsset, makeConfig } from "./helpers/factories";
 
 const REJECTION = "该输入模式最多支持 1 个图片参考";
 const originalFetch = globalThis.fetch;
-const readyDraft = (revision = 1) =>
-  makeDraft({
+const readyConfig = (revision = 1) =>
+  makeConfig({
     revision,
     reference_admission: {
       ready: true,
@@ -53,7 +53,7 @@ describe("configuration reference pending uploads", () => {
         {
           nodeID: "node-admission",
           projectID: "project",
-          draft: readyDraft(),
+          config: readyConfig(),
           sourceTypes: {},
           isStillWritable: () => true,
         },
@@ -70,14 +70,14 @@ describe("configuration reference pending uploads", () => {
   test("uploads via Go pending lifecycle and commits planned references", async () => {
     const calls: Array<{ method: string; args: unknown[] }> = [];
     const uploadedURLs: string[] = [];
-    const initialDraft = readyDraft(1);
-    const plannedDraft = makeDraft({
+    const initialConfig = readyConfig(1);
+    const plannedConfig = makeConfig({
       revision: 1,
       references: [
         { id: "slot-pending-1", kind: "independent_asset", source_node_id: "", asset_id: "pending-1", role: "reference" },
       ],
     });
-    const savedDraft = { ...plannedDraft, revision: 2, expected_revision: 2 };
+    const savedConfig = { ...plannedConfig, revision: 2, expected_revision: 2 };
 
     Object.assign(globalThis, {
       mygo: {
@@ -90,9 +90,9 @@ describe("configuration reference pending uploads", () => {
           if (method === "Assets.ImageUploadURL") {
             return "http://127.0.0.1:4567/upload?token=tok";
           }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(initialDraft);
-          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedDraft);
-          if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedDraft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(initialConfig);
+          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedConfig);
+          if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedConfig);
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -111,7 +111,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: initialDraft,
+        config: initialConfig,
         sourceTypes: {},
         isStillWritable: () => true,
       },
@@ -138,7 +138,7 @@ describe("configuration reference pending uploads", () => {
         "node-1",
         {
           expected_revision: 1,
-          references: plannedDraft.references,
+          references: plannedConfig.references,
         },
       ],
     });
@@ -176,7 +176,7 @@ describe("configuration reference pending uploads", () => {
         {
           nodeID: "node-1",
           projectID: "project",
-          draft: readyDraft(),
+          config: readyConfig(),
           sourceTypes: {},
           isStillWritable: () => true,
         },
@@ -191,14 +191,14 @@ describe("configuration reference pending uploads", () => {
 
   test("recovers and binds reference when upload response drops after server committed ready", async () => {
     const calls: string[] = [];
-    const initialDraft = readyDraft(1);
-    const plannedDraft = makeDraft({
+    const initialConfig = readyConfig(1);
+    const plannedConfig = makeConfig({
       revision: 1,
       references: [
         { id: "slot-pending-drop", kind: "independent_asset", source_node_id: "", asset_id: "pending-drop", role: "reference" },
       ],
     });
-    const savedDraft = { ...plannedDraft, revision: 2, expected_revision: 2 };
+    const savedConfig = { ...plannedConfig, revision: 2, expected_revision: 2 };
 
     Object.assign(globalThis, {
       mygo: {
@@ -220,9 +220,9 @@ describe("configuration reference pending uploads", () => {
               blob_id: "blob-ready",
             });
           }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(initialDraft);
-          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedDraft);
-          if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedDraft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(initialConfig);
+          if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedConfig);
+          if (method === "Nodes.UpdateNodeConfig") return structuredClone(savedConfig);
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -236,7 +236,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: initialDraft,
+        config: initialConfig,
         sourceTypes: {},
         isStillWritable: () => true,
       },
@@ -248,7 +248,7 @@ describe("configuration reference pending uploads", () => {
     expect(calls).not.toContain("Assets.FailPendingUpload");
   });
 
-  test("deletes ready upload and aborts without updating draft when session becomes non-writable", async () => {
+  test("deletes ready upload and aborts without updating config when session becomes non-writable", async () => {
     const calls: string[] = [];
     const deleted: string[] = [];
     let writable = true;
@@ -268,8 +268,8 @@ describe("configuration reference pending uploads", () => {
             deleted.push(String(args[0]));
             return { deleted: true };
           }
-          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
-          if (method === "Nodes.PlanNodeConfigEdit") return readyDraft(1);
+          if (method === "Nodes.GetNodeConfig") return readyConfig(1);
+          if (method === "Nodes.PlanNodeConfigEdit") return readyConfig(1);
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -288,7 +288,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: readyDraft(),
+        config: readyConfig(),
         sourceTypes: {},
         isStillWritable: () => writable,
       },
@@ -315,10 +315,10 @@ describe("configuration reference pending uploads", () => {
           if (method === "Assets.ImageUploadURL") {
             return "http://127.0.0.1:4567/upload?token=tok";
           }
-          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
+          if (method === "Nodes.GetNodeConfig") return readyConfig(1);
           if (method === "Nodes.PlanNodeConfigEdit") {
             writable = false;
-            return readyDraft(1);
+            return readyConfig(1);
           }
           if (method === "Assets.DeleteAsset") {
             deleted.push(String(args[0]));
@@ -340,7 +340,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: readyDraft(),
+        config: readyConfig(),
         sourceTypes: {},
         isStillWritable: () => writable,
       },
@@ -380,7 +380,7 @@ describe("configuration reference pending uploads", () => {
         {
           nodeID: "node-1",
           projectID: "project",
-          draft: makeDraft({ reference_admission: { ready: false, kinds: {} } }),
+          config: makeConfig({ reference_admission: { ready: false, kinds: {} } }),
           sourceTypes: {},
           isStillWritable: () => true,
         },
@@ -389,8 +389,8 @@ describe("configuration reference pending uploads", () => {
     ).rejects.toThrow("节点配置尚未加载");
     expect(calls).toEqual([]);
 
-    const rejectionDraft = readyDraft();
-    rejectionDraft.reference_admission!.kinds.video = {
+    const rejectionConfig = readyConfig();
+    rejectionConfig.reference_admission!.kinds.video = {
       accepted: false,
       used: 0,
       has_limit: false,
@@ -402,7 +402,7 @@ describe("configuration reference pending uploads", () => {
         {
           nodeID: "node-1",
           projectID: "project",
-          draft: rejectionDraft,
+          config: rejectionConfig,
           sourceTypes: {},
           isStillWritable: () => true,
         },
@@ -436,7 +436,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: readyDraft(),
+        config: readyConfig(),
         sourceTypes: {},
         isStillWritable: () => writable,
       },
@@ -460,9 +460,9 @@ describe("configuration reference pending uploads", () => {
             return makeAsset({ id: "pending-res", kind: "image", name: "res.png" });
           }
           if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
-          if (method === "Nodes.GetNodeConfig") return readyDraft(1);
-          if (method === "Nodes.PlanNodeConfigEdit") return readyDraft(1);
-          if (method === "Nodes.UpdateNodeConfig") return readyDraft(2);
+          if (method === "Nodes.GetNodeConfig") return readyConfig(1);
+          if (method === "Nodes.PlanNodeConfigEdit") return readyConfig(1);
+          if (method === "Nodes.UpdateNodeConfig") return readyConfig(2);
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -475,7 +475,7 @@ describe("configuration reference pending uploads", () => {
         text: async () => "",
       }) as unknown as Response) as typeof fetch;
 
-    const limitedDraft = makeDraft({
+    const limitedConfig = makeConfig({
       revision: 1,
       reference_admission: {
         ready: true,
@@ -496,7 +496,7 @@ describe("configuration reference pending uploads", () => {
         {
           nodeID: "node-1",
           projectID: "project",
-          draft: limitedDraft,
+          config: limitedConfig,
           sourceTypes: {},
           reservedKinds: { image: 1 },
           isStillWritable: () => true,
@@ -510,7 +510,7 @@ describe("configuration reference pending uploads", () => {
       {
         nodeID: "node-1",
         projectID: "project",
-        draft: readyDraft(1),
+        config: readyConfig(1),
         sourceTypes: {},
         reservedKinds: { image: 1 },
         isStillWritable: () => true,

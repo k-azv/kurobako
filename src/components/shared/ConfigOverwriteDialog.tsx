@@ -6,8 +6,8 @@ import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { cn } from "@/lib/utils";
-import type { DraftPreviewReference, DraftOverwritePreview } from "@/lib/draftOverwrite";
-import type { DraftApplicationReceipt } from "./workspaceContracts";
+import type { ConfigPreviewReference, ConfigOverwritePreview } from "@/lib/configOverwrite";
+import type { ConfigApplicationReceipt } from "./workspaceContracts";
 
 interface VersionApplyReloadActionsProps {
   canUndo: boolean;
@@ -67,8 +67,8 @@ export function VersionApplyReloadActions({
   );
 }
 
-interface DraftApplyNoticeProps {
-  receipt: DraftApplicationReceipt;
+interface ConfigApplyNoticeProps {
+  receipt: ConfigApplicationReceipt;
   ttlMs?: number;
   initialElapsedMs?: number;
   paused?: boolean;
@@ -79,7 +79,7 @@ interface DraftApplyNoticeProps {
   onDismiss: () => void;
 }
 
-export function DraftApplyNotice({
+export function ConfigApplyNotice({
   receipt,
   ttlMs,
   initialElapsedMs = 0,
@@ -89,7 +89,7 @@ export function DraftApplyNotice({
   onPauseChange,
   onUndo,
   onDismiss,
-}: DraftApplyNoticeProps): React.JSX.Element {
+}: ConfigApplyNoticeProps): React.JSX.Element {
   const hoveredRef = useRef(false);
   const focusedRef = useRef(false);
   const pauseChangeRef = useRef(onPauseChange);
@@ -123,8 +123,8 @@ export function DraftApplyNotice({
         render={
           <span
             tabIndex={0}
-            data-testid="draft-apply-summary"
-            className="draft-apply-summary min-w-0 truncate rounded-xs"
+            data-testid="config-apply-summary"
+            className="config-apply-summary min-w-0 truncate rounded-xs"
           />
         }
       >
@@ -147,12 +147,12 @@ export function DraftApplyNotice({
       variant="hud"
       radius="pill"
       className={cn(
-        "draft-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs",
+        "config-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs",
         exiting ? "pointer-events-none" : "pointer-events-auto",
       )}
       role="status"
       aria-live="polite"
-      data-testid="draft-apply-notice"
+      data-testid="config-apply-notice"
       data-exiting={exiting ? "true" : undefined}
       onPointerEnter={() => {
         if (exiting) return;
@@ -187,7 +187,7 @@ export function DraftApplyNotice({
           variant="ghost"
           size="sm"
           className="h-[26px] flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
-          data-testid="undo-draft-apply"
+          data-testid="undo-config-apply"
           aria-label="撤销配置覆盖"
           title="撤销配置覆盖"
           disabled={undoBusy || exiting}
@@ -208,13 +208,13 @@ export function DraftApplyNotice({
       </Button>
       {ttlMs && ttlMs > 0 ? (
         <span
-          className="draft-apply-ttl-track pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 overflow-hidden rounded-micro bg-status-done/16"
+          className="config-apply-ttl-track pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 overflow-hidden rounded-micro bg-status-done/16"
           aria-hidden="true"
-          data-testid="draft-apply-ttl"
+          data-testid="config-apply-ttl"
         >
           <span
             key={receiptKey}
-            className="draft-apply-ttl-fill block h-full w-full origin-left bg-status-done/70"
+            className="config-apply-ttl-fill block h-full w-full origin-left bg-status-done/70"
             style={{
               animationDuration: `${ttlMs}ms`,
               animationDelay:
@@ -228,17 +228,17 @@ export function DraftApplyNotice({
   );
 }
 
-interface DraftOverwriteDialogProps {
-  preview: DraftOverwritePreview;
+interface ConfigOverwriteDialogProps {
+  preview: ConfigOverwritePreview;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-export function DraftOverwriteDialog({
+export function ConfigOverwriteDialog({
   preview,
   onCancel,
   onConfirm,
-}: DraftOverwriteDialogProps): React.JSX.Element {
+}: ConfigOverwriteDialogProps): React.JSX.Element {
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
@@ -248,9 +248,9 @@ export function DraftOverwriteDialog({
       }}
     >
       <DialogContent
-        className="draft-overwrite-dialog grid max-h-[min(640px,calc(100vh-24px))] w-[min(390px,calc(100vw-24px))] gap-3 overflow-auto rounded-lg border border-border-subtle bg-glass-popover p-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting"
+        className="config-overwrite-dialog grid max-h-[min(640px,calc(100vh-24px))] w-[min(390px,calc(100vw-24px))] gap-3 overflow-auto rounded-lg border border-border-subtle bg-glass-popover p-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting"
         viewportClassName="z-[130]"
-        data-testid="draft-overwrite-dialog"
+        data-testid="config-overwrite-dialog"
         initialFocus={cancelRef}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -260,10 +260,10 @@ export function DraftOverwriteDialog({
       >
         <header className="flex items-start justify-between gap-3">
           <div>
-            <DialogTitle className="draft-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
+            <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
               覆盖当前配置？
             </DialogTitle>
-            <DialogDescription className="draft-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
+            <DialogDescription className="config-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
               应用{preview.sourceLabel}会改写当前配置
             </DialogDescription>
           </div>
@@ -276,13 +276,13 @@ export function DraftOverwriteDialog({
             <XIcon size={14} />
           </Button>
         </header>
-        <DraftOverwriteSummary preview={preview} />
+        <ConfigOverwriteSummary preview={preview} />
         <footer className="flex justify-end gap-1.5">
           <Button
             ref={cancelRef}
             variant="secondary"
             className="h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary"
-            data-testid="draft-overwrite-cancel"
+            data-testid="config-overwrite-cancel"
             onClick={onCancel}
           >
             取消
@@ -290,7 +290,7 @@ export function DraftOverwriteDialog({
           <Button
             variant="primary"
             className="h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:transform-none!"
-            data-testid="draft-overwrite-confirm"
+            data-testid="config-overwrite-confirm"
             onClick={onConfirm}
           >
             覆盖并应用
@@ -301,14 +301,14 @@ export function DraftOverwriteDialog({
   );
 }
 
-export function DraftOverwriteSummary({
+export function ConfigOverwriteSummary({
   preview,
 }: {
-  preview: DraftOverwritePreview;
+  preview: ConfigOverwritePreview;
 }): React.JSX.Element {
   return (
-    <section className="draft-overwrite-summary grid min-w-0 gap-2.5" aria-label="配置变更摘要">
-      <p className="draft-overwrite-source m-0 font-mono text-[11px] tabular-nums text-ink-secondary">
+    <section className="config-overwrite-summary grid min-w-0 gap-2.5" aria-label="配置变更摘要">
+      <p className="config-overwrite-source m-0 font-mono text-[11px] tabular-nums text-ink-secondary">
         {preview.sourceLabel}
       </p>
       {preview.modelChanged ? (
@@ -370,7 +370,7 @@ export function DraftOverwriteSummary({
       {preview.skipped.length ? (
         <ReferenceChanges title="跳过输入" items={preview.skipped} showReason />
       ) : null}
-      <p className="draft-overwrite-wires m-0 border-t border-border-subtle pt-2 text-[11px] leading-[1.45] text-ink-secondary">
+      <p className="config-overwrite-wires m-0 border-t border-border-subtle pt-2 text-[11px] leading-[1.45] text-ink-secondary">
         保留当前画布连线
         {preview.preservedWireCount > 0 ? `（${preview.preservedWireCount} 条）` : ""}
       </p>
@@ -384,7 +384,7 @@ function ReferenceChanges({
   showReason = false,
 }: {
   title: string;
-  items: DraftPreviewReference[];
+  items: ConfigPreviewReference[];
   showReason?: boolean;
 }): React.JSX.Element {
   return (
@@ -420,6 +420,6 @@ function promptExcerpt(value: string): string {
   return compact.length > 72 ? `${compact.slice(0, 72)}…` : compact;
 }
 
-function skipText(item: DraftPreviewReference): string {
+function skipText(item: ConfigPreviewReference): string {
   return item.reason === "unwired_text" ? "未连线文本" : "已删除";
 }

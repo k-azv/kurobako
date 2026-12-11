@@ -331,7 +331,7 @@ def get_node(automation: Automation, node_id: str) -> dict[str, Any]:
     return mygo_call(automation, "Nodes.GetNode", node_id)
 
 
-def get_draft(automation: Automation, node_id: str) -> dict[str, Any]:
+def get_config(automation: Automation, node_id: str) -> dict[str, Any]:
     return mygo_call(automation, "Nodes.GetNodeConfig", node_id)
 
 
@@ -411,12 +411,12 @@ def connect_nodes(automation: Automation, source_id: str, target_id: str) -> Non
     )
 
 
-def wait_edges_and_refs(automation: Automation, edge_count: int, expected_refs: dict[str, int], *, check_draft: bool = True) -> None:
-    draft_js = "if((await window.mygo.call('Nodes.GetNodeConfig',id)).references.length!==cnt)return false;" if check_draft else ""
+def wait_edges_and_refs(automation: Automation, edge_count: int, expected_refs: dict[str, int], *, check_config: bool = True) -> None:
+    config_js = "if((await window.mygo.call('Nodes.GetNodeConfig',id)).references.length!==cnt)return false;" if check_config else ""
     wait_for(
         automation,
         f"for(const [id,cnt] of Object.entries({json.dumps(expected_refs)})){{"
-        f"if((await window.mygo.call('Nodes.GetNode',id)).node_references.length!==cnt)return false;{draft_js}}}"
+        f"if((await window.mygo.call('Nodes.GetNode',id)).node_references.length!==cnt)return false;{config_js}}}"
         f"return document.querySelectorAll('.react-flow__edge').length==={edge_count};",
         "edges and references",
     )
@@ -481,8 +481,8 @@ def close_config(automation: Automation) -> None:
 def wait_config_idle(automation: Automation) -> None:
     wait_for(
         automation,
-        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.draftDirty==='false'&&d.dataset.draftSaving==='false';",
-        "configuration draft idle",
+        "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.configDirty==='false'&&d.dataset.configSaving==='false';",
+        "configuration idle",
     )
 
 
@@ -494,13 +494,13 @@ def set_prompt(automation: Automation, value: str) -> None:
     )
 
 
-def draft_prompt_text(draft: dict[str, Any]) -> str:
+def config_prompt_text(config: dict[str, Any]) -> str:
     """拼接结构化草稿提示词中的文本 token；引用 token 由服务商驱动在提交时编译"""
-    return "".join(token.get("text", "") for token in draft.get("prompt") or [] if token.get("type") == "text")
+    return "".join(token.get("text", "") for token in config.get("prompt") or [] if token.get("type") == "text")
 
 
-def draft_prompt_refs(draft: dict[str, Any]) -> list[dict[str, Any]]:
-    return [token for token in draft.get("prompt") or [] if token.get("type") == "ref"]
+def config_prompt_refs(config: dict[str, Any]) -> list[dict[str, Any]]:
+    return [token for token in config.get("prompt") or [] if token.get("type") == "ref"]
 
 
 def prompt_pills(automation: Automation) -> list[dict[str, Any]]:
@@ -595,8 +595,8 @@ def prompt_text(automation: Automation) -> str:
     )
 
 
-def wait_draft(automation: Automation, node_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 10.0) -> dict[str, Any]:
-    return wait_until(lambda: (d := get_draft(automation, node_id)) if predicate(d := get_draft(automation, node_id)) else None, label, timeout=timeout)
+def wait_config(automation: Automation, node_id: str, predicate: Callable[[dict[str, Any]], bool], label: str, *, timeout: float = 10.0) -> dict[str, Any]:
+    return wait_until(lambda: (d := get_config(automation, node_id)) if predicate(d := get_config(automation, node_id)) else None, label, timeout=timeout)
 
 
 def choose_model(automation: Automation, provider_id: str, model_id: str) -> None:
@@ -605,7 +605,7 @@ def choose_model(automation: Automation, provider_id: str, model_id: str) -> Non
     wait_selector(automation, sel, f"model option {model_id}")
     click(automation, sel)
     nid = automation.eval("return document.querySelector('[data-testid=node-configuration-dock]').dataset.nodeId;")
-    wait_draft(automation, nid, lambda d: d.get("provider_id") == provider_id and d.get("model_id") == model_id, f"model {model_id}")
+    wait_config(automation, nid, lambda d: d.get("provider_id") == provider_id and d.get("model_id") == model_id, f"model {model_id}")
 
 
 def open_provider_manager(automation: Automation) -> None:

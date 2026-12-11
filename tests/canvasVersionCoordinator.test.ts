@@ -9,17 +9,17 @@ import type {
 import {
   createCanvasVersionOperations,
   formatVersionApplyNotice,
-  loadVersionDraftPreviewPlan,
-} from "@/features/canvas/draftOverwritePreview";
+  loadVersionConfigPreviewPlan,
+} from "@/features/canvas/configOverwritePreview";
 import type {
-  DraftApplicationReceipt,
+  ConfigApplicationReceipt,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
-import type { DraftOverwritePreview, DraftPreviewPlan } from "@/lib/draftOverwrite";
+import type { ConfigOverwritePreview, ConfigPreviewPlan } from "@/lib/configOverwrite";
 import {
   makeApplyVersionResult,
   makeAsset,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeNode,
   makeVersion,
@@ -32,9 +32,9 @@ interface HarnessOptions {
   initialApplyResult?: ApplyVersionConfigResult;
   initialVersions?: NodeVersion[];
   initialDeleteVersions?: NodeVersion[];
-  previewVersionConfig?: (nodeID: string, versionID: string) => Promise<DraftPreviewPlan>;
-  confirmDraftOverwrite?: (preview: DraftOverwritePreview) => Promise<boolean>;
-  getNodeDraft?: () => NodeConfig;
+  previewVersionConfig?: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
+  confirmConfigOverwrite?: (preview: ConfigOverwritePreview) => Promise<boolean>;
+  getNodeConfig?: () => NodeConfig;
 }
 
 function createVersionHarness(options: HarnessOptions = {}) {
@@ -49,7 +49,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
       nodeID: string;
       versionID: string;
       applyConfig: boolean;
-      expectedDraftRevision: number;
+      expectedConfigRevision: number;
       expectedWireSignature: string;
     }>,
     deletes: [] as Array<{ nodeID: string; versionID: string }>,
@@ -61,17 +61,17 @@ function createVersionHarness(options: HarnessOptions = {}) {
       expectedSelectedVersionID: string;
     }>,
     expectedRevisions: [] as number[],
-    getNodeDraftCalls: [] as string[],
+    getNodeConfigCalls: [] as string[],
     collapsed: [] as string[],
     previews: [] as string[],
-    confirmations: [] as DraftOverwritePreview[],
-    appliedReceipts: [] as DraftApplicationReceipt[],
+    confirmations: [] as ConfigOverwritePreview[],
+    appliedReceipts: [] as ConfigApplicationReceipt[],
     versionApplyErrors: [] as Array<VersionApplyError | null>,
     getNodeCalls: 0,
   };
   const state = {
     node: makeNode({ next_version_number: 3, version_count: 2, ...options.node }),
-    nodeDraftRevision: 9,
+    nodeConfigRevision: 9,
     nodeVersions: options.initialVersions ?? [
       makeVersion({ id: "version" }),
       makeVersion({ id: "other" }),
@@ -89,14 +89,14 @@ function createVersionHarness(options: HarnessOptions = {}) {
     nodeID: string,
     versionID: string,
     applyConfig: boolean,
-    expectedDraftRevision: number,
+    expectedConfigRevision: number,
     expectedWireSignature: string,
   ): Promise<SelectVersionResult> => {
     calls.atomicSelects.push({
       nodeID,
       versionID,
       applyConfig,
-      expectedDraftRevision,
+      expectedConfigRevision,
       expectedWireSignature,
     });
     if (state.selectBarrier) await state.selectBarrier(versionID);
@@ -128,10 +128,10 @@ function createVersionHarness(options: HarnessOptions = {}) {
       return { ...state.node };
     },
     selectNodeVersionWithConfig,
-    flushDraft: async (nodeID) => {
+    flushConfig: async (nodeID) => {
       calls.flushes.push(nodeID);
     },
-    applyVersionConfigToDraft: async (
+    applyVersionConfig: async (
       nodeID,
       versionID,
       expectedRevision,
@@ -147,11 +147,11 @@ function createVersionHarness(options: HarnessOptions = {}) {
       if (state.applyError) throw state.applyError;
       return state.applyResult;
     },
-    getNodeDraft: async (nodeID) => {
-      calls.getNodeDraftCalls.push(nodeID);
+    getNodeConfig: async (nodeID) => {
+      calls.getNodeConfigCalls.push(nodeID);
       return (
-        options.getNodeDraft?.() ??
-        makeDraft({ revision: state.nodeDraftRevision, prompt: "initial" })
+        options.getNodeConfig?.() ??
+        makeConfig({ revision: state.nodeConfigRevision, prompt: "initial" })
       );
     },
     deleteGenerationVersion: async (nodeID, versionID) => {
@@ -179,13 +179,13 @@ function createVersionHarness(options: HarnessOptions = {}) {
       calls.previews.push(`${nodeID}:${versionID}`);
       return options.previewVersionConfig
         ? options.previewVersionConfig(nodeID, versionID)
-        : { basis: { revision: state.nodeDraftRevision, wires: [] }, preview: null, versionNumber: 2 };
+        : { basis: { revision: state.nodeConfigRevision, wires: [] }, preview: null, versionNumber: 2 };
     },
-    confirmDraftOverwrite: async (preview) => {
+    confirmConfigOverwrite: async (preview) => {
       calls.confirmations.push(preview);
-      return options.confirmDraftOverwrite ? options.confirmDraftOverwrite(preview) : true;
+      return options.confirmConfigOverwrite ? options.confirmConfigOverwrite(preview) : true;
     },
-    onDraftApplied: (receipt) => calls.appliedReceipts.push(receipt),
+    onConfigApplied: (receipt) => calls.appliedReceipts.push(receipt),
     onVersionApplyError: (applyError) => calls.versionApplyErrors.push(applyError),
     onClearVersionApplyError: () => calls.versionApplyErrors.push(null),
   });
@@ -213,7 +213,7 @@ const model = {
   inputMode: "text-to-video",
   inputModeLabel: "文生视频",
 };
-const makePreview = (): DraftOverwritePreview => ({
+const makePreview = (): ConfigOverwritePreview => ({
   sourceLabel: "版本 V2",
   beforeModel: model,
   afterModel: model,
@@ -232,14 +232,14 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
   test("formats skipped notices and applies version config directly", async () => {
     expect(
       formatVersionApplyNotice(
-        makeApplyVersionResult(makeDraft(), {
+        makeApplyVersionResult(makeConfig(), {
           skipped_removed_names: ["ignored"],
           skipped_unwired_text_names: ["ignored"],
         }),
       ),
     ).toBe("");
     const skipped = createVersionHarness({
-      initialApplyResult: makeApplyVersionResult(makeDraft({ revision: 2 }), {
+      initialApplyResult: makeApplyVersionResult(makeConfig({ revision: 2 }), {
         skipped_removed_count: 1,
         skipped_removed_names: ["旧图"],
         skipped_unwired_text_count: 2,
@@ -288,7 +288,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     ]);
 
     const noopSkipped = createVersionHarness({
-      initialApplyResult: makeApplyVersionResult(makeDraft({ revision: 2 }), {
+      initialApplyResult: makeApplyVersionResult(makeConfig({ revision: 2 }), {
         skipped_removed_count: 1,
         skipped_removed_names: ["旧图"],
       }),
@@ -353,7 +353,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     ]);
 
     const reloadErr = createVersionHarness({
-      initialApplyResult: makeApplyVersionResult(makeDraft({ revision: 2 }), {
+      initialApplyResult: makeApplyVersionResult(makeConfig({ revision: 2 }), {
         undo_command_id: "cmd-reload-1",
         undo_scope: "config",
       }),
@@ -422,7 +422,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         nodeID: "node",
         versionID: "new-version",
         applyConfig: true,
-        expectedDraftRevision: 9,
+        expectedConfigRevision: 9,
         expectedWireSignature: "[]",
       },
     ]);
@@ -437,7 +437,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       },
     ]);
 
-    const wireDraft = makeDraft({
+    const wireConfig = makeConfig({
       revision: 14,
       prompt: "initial",
       references: [
@@ -458,9 +458,9 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       parameters: [],
       constraints: [],
     };
-    const wirePlan = await loadVersionDraftPreviewPlan({
+    const wirePlan = await loadVersionConfigPreviewPlan({
       nodeKind: "video",
-      draft: wireDraft,
+      config: wireConfig,
       version: newVer,
       repository: {
         listModels: async () => [wireModel],
@@ -481,7 +481,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
     const atomicPlanned = createVersionHarness({
       node: oldNode,
-      getNodeDraft: () => wireDraft,
+      getNodeConfig: () => wireConfig,
     });
     await expect(switchApply(atomicPlanned, wirePlan)).resolves.toEqual({ apply: applied });
     expect(atomicPlanned.calls.atomicSelects).toEqual([
@@ -489,7 +489,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         nodeID: "node",
         versionID: "new-version",
         applyConfig: true,
-        expectedDraftRevision: 14,
+        expectedConfigRevision: 14,
         expectedWireSignature: JSON.stringify([
           { source_node_id: "node-b", asset_id: "asset-b" },
           { source_node_id: "node-a", asset_id: "asset-a" },
@@ -507,9 +507,9 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
   });
 
-  test("retries draft application with expectedSelectedVersionID and single flush, and rejects if selected version changed", async () => {
+  test("retries config application with expectedSelectedVersionID and single flush, and rejects if selected version changed", async () => {
     const har = makeHar({ selected_version_id: "new-version", current_asset_id: "old-asset" });
-    har.state.applyResult = makeApplyVersionResult(makeDraft({ revision: 10 }), {
+    har.state.applyResult = makeApplyVersionResult(makeConfig({ revision: 10 }), {
       undo_command_id: "cmd-retry-1",
       undo_scope: "config",
     });
@@ -520,7 +520,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       }),
     ).resolves.toEqual(applied);
     expect(har.calls.flushes).toEqual(["node"]);
-    expect(har.calls.getNodeDraftCalls).toEqual(["node"]);
+    expect(har.calls.getNodeConfigCalls).toEqual(["node"]);
     expect(har.calls.applyConfigs).toEqual([
       {
         nodeID: "node",
@@ -555,14 +555,14 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const mkPreviewH = (
       confirm: boolean,
       execRev = 4,
-      nextPlan?: () => Promise<DraftPreviewPlan>,
+      nextPlan?: () => Promise<ConfigPreviewPlan>,
       wires = [] as ReturnType<typeof nodeReferenceSlot>[],
     ) =>
       createVersionHarness({
         previewVersionConfig:
           nextPlan ?? (async () => ({ basis: { revision: 4, wires: [] }, preview, versionNumber: 2 })),
-        confirmDraftOverwrite: async () => confirm,
-        getNodeDraft: () => makeDraft({ revision: execRev, prompt: "initial", references: wires }),
+        confirmConfigOverwrite: async () => confirm,
+        getNodeConfig: () => makeConfig({ revision: execRev, prompt: "initial", references: wires }),
       });
 
     const accepted = mkPreviewH(true);
@@ -614,8 +614,8 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
 
     const conflictSwitch = createVersionHarness({
       node: { selected_version_id: "old-version" },
-      getNodeDraft: () =>
-        makeDraft({
+      getNodeConfig: () =>
+        makeConfig({
           revision: 7,
           prompt: "initial",
           references: [nodeReferenceSlot("source", "asset-old")],
@@ -715,7 +715,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const reloadGates = new Map<string, Array<ReturnType<typeof Promise.withResolvers<void>>>>();
     const takeGate = (nodeID: string) => reloadGates.get(nodeID)?.shift();
     const clearedErrors: string[] = [];
-    const appliedReceipts: DraftApplicationReceipt[] = [];
+    const appliedReceipts: ConfigApplicationReceipt[] = [];
     const applyErrors: VersionApplyError[] = [];
     let nextSeq = 0;
     let selectedVersionID = "v0";
@@ -734,8 +734,8 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       onCollapseVersionUI: () => {},
       onNotice: () => {},
       onError: () => {},
-      confirmDraftOverwrite: async () => true,
-      onDraftApplied: (receipt) => appliedReceipts.push(receipt),
+      confirmConfigOverwrite: async () => true,
+      onConfigApplied: (receipt) => appliedReceipts.push(receipt),
       onVersionApplyError: (applyError) => {
         if (applyError) applyErrors.push(applyError);
       },
@@ -745,11 +745,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         preview: null,
         versionNumber: versionID === "v1" ? 1 : 2,
       }),
-      flushDraft: async () => {},
+      flushConfig: async () => {},
       getNode: async (nodeID) => makeNode({ id: nodeID, selected_version_id: selectedVersionID }),
-      getNodeDraft: async () => makeDraft({ revision: 1 }),
-      applyVersionConfigToDraft: async () =>
-        makeApplyVersionResult(makeDraft({ revision: 2 }), {
+      getNodeConfig: async () => makeConfig({ revision: 1 }),
+      applyVersionConfig: async () =>
+        makeApplyVersionResult(makeConfig({ revision: 2 }), {
           undo_command_id: "cmd-seq",
           undo_scope: "config",
         }),
@@ -758,7 +758,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         return {
           node: makeNode({ id: nodeID, selected_version_id: versionID }),
           applied_config: true,
-          apply_result: makeApplyVersionResult(makeDraft({ revision: 3 }), {
+          apply_result: makeApplyVersionResult(makeConfig({ revision: 3 }), {
             undo_command_id: "cmd-switch-seq",
             undo_scope: "config",
           }),
@@ -853,15 +853,15 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       onCollapseVersionUI: () => {},
       onNotice: () => {},
       onError: () => {},
-      confirmDraftOverwrite: async () => true,
-      onDraftApplied: (receipt) => har.calls.appliedReceipts.push(receipt),
+      confirmConfigOverwrite: async () => true,
+      onConfigApplied: (receipt) => har.calls.appliedReceipts.push(receipt),
       previewVersionConfig: async () => {
         har.calls.previews.push("node:v");
         return { basis: { revision: 1, wires: [] }, preview: null, versionNumber: 2 };
       },
-      flushDraft: async () => {},
-      getNodeDraft: async () => makeDraft({ revision: 1 }),
-      applyVersionConfigToDraft: async () => {
+      flushConfig: async () => {},
+      getNodeConfig: async () => makeConfig({ revision: 1 }),
+      applyVersionConfig: async () => {
         har.calls.applyConfigs.push({
           nodeID: "node",
           versionID: "v",

@@ -15,7 +15,7 @@ import {
   type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
-import { makeDraft, makeInputMode } from "./helpers/factories";
+import { makeConfig, makeInputMode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const model = (
@@ -53,7 +53,7 @@ const waitClosed = (
 
 async function renderModelPicker({
   models,
-  current = makeDraft({
+  current = makeConfig({
     revision: 0,
     provider_id: "provider-a",
     provider_name: "",
@@ -90,7 +90,7 @@ async function renderModelPicker({
         modelReason=""
         onOpenProviders={onOpenProviders}
         models={models}
-        draft={current}
+        config={current}
         changeModel={changeModel}
         suspended={suspendedNow}
       />

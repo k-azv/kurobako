@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import type { CanvasNode } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { dispatchPointer, flushMicrotasks, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeDraft, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeConfig, makeProject } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const project = makeProject({ name: "聚合输出口" });
@@ -34,8 +34,8 @@ function canvasNodes(): CanvasNode[] {
 
 function baseHandle(method: string, _args: unknown[]): unknown | undefined {
   if (method === "Nodes.ListNodeVersions") return [];
-  if (method === "Nodes.GetNodeConfig") return makeDraft();
-  if (method === "Nodes.UpdateNodeConfig") return makeDraft();
+  if (method === "Nodes.GetNodeConfig") return makeConfig();
+  if (method === "Nodes.UpdateNodeConfig") return makeConfig();
   return undefined;
 }
 
@@ -284,7 +284,7 @@ describe("canvas aggregate output port", () => {
     expect(view.queryTestID("canvas-multi-selection")).not.toBeNull();
   });
 
-  test("flushes the target draft before writing the batch so the wiring stays the latest commit", async () => {
+  test("flushes the target config before writing the batch so the wiring stays the latest commit", async () => {
     const order: string[] = [];
     let releaseWrite!: () => void;
     const gate = new Promise<void>((resolve) => {
@@ -294,7 +294,7 @@ describe("canvas aggregate output port", () => {
       if (method === "Nodes.UpdateNodeConfig") {
         order.push(method);
         await gate;
-        return makeDraft();
+        return makeConfig();
       }
       if (method === "Nodes.AddNodeReferences") {
         order.push(method);
@@ -346,13 +346,13 @@ describe("canvas aggregate output port", () => {
     releaseWrite();
     await waitFor(
       () => backend.calls.some((call) => call.method === "Nodes.AddNodeReferences"),
-      "batch write after draft flush",
+      "batch write after config flush",
     );
     expect(order).toEqual(["Nodes.UpdateNodeConfig", "Nodes.AddNodeReferences"]);
     expect(selectedNodeIDs()).toEqual(["node-a", "node-b", "node-c"]);
   });
 
-  test("aborts the batch when the target draft flush fails and keeps the pending input", async () => {
+  test("aborts the batch when the target config flush fails and keeps the pending input", async () => {
     const { backend, view } = await mountCanvas(async (method, args) => {
       if (method === "Nodes.UpdateNodeConfig") throw new Error("提示词写入失败");
       return baseHandle(method, args);

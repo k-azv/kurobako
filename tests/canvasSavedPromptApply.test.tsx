@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import { createCanvasAssetActions } from "@/features/canvas/canvasAssetActions";
 import type {
-  DraftApplicationReceipt,
+  ConfigApplicationReceipt,
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
-import type { DraftOverwritePreview } from "@/lib/draftOverwrite";
+import type { ConfigOverwritePreview } from "@/lib/configOverwrite";
 import { archivedPromptTokensFromText, promptTokensFromText } from "@/lib/promptTokens";
 import type { SavedPrompt } from "@/mygo";
-import { makeCanvasNode, makeDraft, makeInputMode, makeNode } from "./helpers/factories";
+import { makeCanvasNode, makeConfig, makeInputMode, makeNode } from "./helpers/factories";
 
 afterEach(() => void Reflect.deleteProperty(globalThis, "mygo"));
 
@@ -34,8 +34,8 @@ const noop = () => {};
 function createActions(opts: {
   flow?: ActionsOpts["flow"];
   records?: ActionsOpts["records"];
-  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
-  onDraftApplied?: (receipt: DraftApplicationReceipt) => void;
+  confirmConfigOverwrite: (preview: ConfigOverwritePreview) => Promise<boolean>;
+  onConfigApplied?: (receipt: ConfigApplicationReceipt) => void;
   onVersionApplyError?: (error: VersionApplyError | null) => void;
   reloadCanvas?: ActionsOpts["reloadCanvas"];
   showNotice?: (text: string) => void;
@@ -51,14 +51,14 @@ function createActions(opts: {
     showNotice: opts.showNotice ?? noop,
     isTaskLocked: () => false,
     setError: noop,
-    confirmDraftOverwrite: opts.confirmDraftOverwrite,
-    onDraftApplied: opts.onDraftApplied ?? noop,
+    confirmConfigOverwrite: opts.confirmConfigOverwrite,
+    onConfigApplied: opts.onConfigApplied ?? noop,
     onVersionApplyError: opts.onVersionApplyError,
   });
   return { actions };
 }
 
-describe("saved prompt draft application", () => {
+describe("saved prompt config application", () => {
   test("creates the node and applies the saved prompt through one backend transaction", async () => {
     const calls: unknown[][] = [];
     Object.assign(globalThis, {
@@ -76,7 +76,7 @@ describe("saved prompt draft application", () => {
       flow: {
         current: { screenToFlowPosition: (pt: { x: number; y: number }) => pt },
       } as ActionsOpts["flow"],
-      confirmDraftOverwrite: async () =>
+      confirmConfigOverwrite: async () =>
         Promise.reject(new Error("新建节点不应请求覆盖确认")),
     });
 
@@ -109,7 +109,7 @@ describe("saved prompt draft application", () => {
         throw new Error("refresh failed");
       },
       showNotice: (text) => notices.push(text),
-      confirmDraftOverwrite: async () => Promise.reject(new Error("不应请求覆盖确认")),
+      confirmConfigOverwrite: async () => Promise.reject(new Error("不应请求覆盖确认")),
     });
 
     await expect(actions.applyLibraryPrompt(savedPrompt, undefined)).resolves.toBe("applied");
@@ -132,11 +132,11 @@ describe("saved prompt draft application", () => {
       constraints: [],
     };
     const runExisting = (accept: boolean) => {
-      let draft = makeDraft({ input_mode: "reference", prompt: "已有草稿" });
+      let config = makeConfig({ input_mode: "reference", prompt: "已有草稿" });
       const [applyCalls, previews, receipts]: [
         unknown[][],
-        DraftOverwritePreview[],
-        DraftApplicationReceipt[],
+        ConfigOverwritePreview[],
+        ConfigApplicationReceipt[],
       ] = [[], [], []];
       Object.assign(globalThis, {
         mygo: {
@@ -144,17 +144,17 @@ describe("saved prompt draft application", () => {
             applyCalls.push([method, ...args]);
             if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel")
               return method === "Generation.ListModels" ? [model] : model;
-            if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+            if (method === "Nodes.GetNodeConfig") return structuredClone(config);
             if (method === "Nodes.ApplySavedPrompt") {
-              draft = {
-                ...draft,
+              config = {
+                ...config,
                 revision: Number(args[1]) + 1,
                 expected_revision: Number(args[1]) + 1,
                 prompt: promptTokensFromText("保存提示词"),
                 undo_command_id: "cmd-prompt-1",
                 undo_scope: "config",
               };
-              return structuredClone(draft);
+              return structuredClone(config);
             }
             throw new Error(`unexpected call ${method}`);
           },
@@ -162,8 +162,8 @@ describe("saved prompt draft application", () => {
       });
       const { actions } = createActions({
         records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
-        confirmDraftOverwrite: async (preview) => (previews.push(preview), accept),
-        onDraftApplied: (receipt) => receipts.push(receipt),
+        confirmConfigOverwrite: async (preview) => (previews.push(preview), accept),
+        onConfigApplied: (receipt) => receipts.push(receipt),
       });
       return { actions, previews, applyCalls, receipts };
     };
@@ -207,17 +207,17 @@ describe("saved prompt draft application", () => {
       parameters: [],
       constraints: [],
     };
-    const draft = makeDraft({ input_mode: "reference", prompt: "已有草稿" });
+    const config = makeConfig({ input_mode: "reference", prompt: "已有草稿" });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
             return method === "Generation.ListModels" ? [model] : model;
           }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(config);
           if (method === "Nodes.ApplySavedPrompt") {
             return {
-              ...structuredClone(draft),
+              ...structuredClone(config),
               revision: Number(args[1]) + 1,
               expected_revision: Number(args[1]) + 1,
               prompt: "保存提示词",
@@ -229,15 +229,15 @@ describe("saved prompt draft application", () => {
         },
       },
     });
-    const receipts: DraftApplicationReceipt[] = [];
+    const receipts: ConfigApplicationReceipt[] = [];
     const errors: Array<VersionApplyError | null> = [];
     const { actions } = createActions({
       records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
       reloadCanvas: async () => {
         throw new Error("画布离线");
       },
-      confirmDraftOverwrite: async () => true,
-      onDraftApplied: (receipt) => receipts.push(receipt),
+      confirmConfigOverwrite: async () => true,
+      onConfigApplied: (receipt) => receipts.push(receipt),
       onVersionApplyError: (applyError) => errors.push(applyError),
     });
 
@@ -273,17 +273,17 @@ describe("saved prompt draft application", () => {
       parameters: [],
       constraints: [],
     };
-    const draft = makeDraft({ input_mode: "reference", prompt: "保存提示词" });
+    const config = makeConfig({ input_mode: "reference", prompt: "保存提示词" });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
           if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
             return method === "Generation.ListModels" ? [model] : model;
           }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(config);
           if (method === "Nodes.ApplySavedPrompt") {
             return {
-              ...structuredClone(draft),
+              ...structuredClone(config),
               revision: Number(args[1]) + 1,
               expected_revision: Number(args[1]) + 1,
             };
@@ -296,11 +296,11 @@ describe("saved prompt draft application", () => {
       throw new Error("unrelated node save failed");
     }).catch(() => {});
 
-    const receipts: DraftApplicationReceipt[] = [];
+    const receipts: ConfigApplicationReceipt[] = [];
     const { actions } = createActions({
       records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
-      confirmDraftOverwrite: async () => true,
-      onDraftApplied: (receipt) => receipts.push(receipt),
+      confirmConfigOverwrite: async () => true,
+      onConfigApplied: (receipt) => receipts.push(receipt),
     });
 
     await expect(actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");

@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReactFlowProvider } from "@xyflow/react";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
-import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import { ConfigOverwriteDialog } from "@/components/shared/ConfigOverwriteDialog";
 import { CanvasToolbar } from "@/features/canvas/CanvasToolbar";
 import { TextDocumentContext } from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
@@ -134,7 +134,7 @@ describe("canvas nodes and focus handoff regressions", () => {
     expect(nodesCss).toContain("translate: none;");
   });
 
-  test("TextEditor, CanvasToolbar, and DraftOverwriteDialog preserve scale/transform overrides", async () => {
+  test("TextEditor, CanvasToolbar, and ConfigOverwriteDialog preserve scale/transform overrides", async () => {
     const toolbarView = await render(
       <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
     );
@@ -159,7 +159,7 @@ describe("canvas nodes and focus handoff regressions", () => {
     await editorView.unmount();
 
     const dialogView = await render(
-      <DraftOverwriteDialog
+      <ConfigOverwriteDialog
         preview={{
           sourceLabel: "版本 V2",
           beforeModel: {
@@ -192,7 +192,7 @@ describe("canvas nodes and focus handoff regressions", () => {
         onConfirm={() => {}}
       />,
     );
-    expect(dialogView.byTestID("draft-overwrite-confirm").className).toContain(
+    expect(dialogView.byTestID("config-overwrite-confirm").className).toContain(
       "hover:not-disabled:transform-none!",
     );
   });

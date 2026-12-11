@@ -1,6 +1,6 @@
 import { act } from "react";
 import { describe, expect, mock, test } from "bun:test";
-import { DraftApplyNotice } from "@/components/shared/DraftOverwriteDialog";
+import { ConfigApplyNotice } from "@/components/shared/ConfigOverwriteDialog";
 import type {
   CanvasOverlaySlotProps,
   SelectedNodeAnchor,
@@ -17,7 +17,7 @@ import { installFakeClock } from "./helpers/fakeTimers";
 import {
   makeApplyVersionResult,
   makeCanvasNode,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeMediaPreview,
   makeNode,
@@ -55,7 +55,7 @@ function mountCanvasWithUndo(options: {
   applySkipped?: Partial<ApplyVersionConfigResult>;
   applyError?: () => Error | null;
   reloadError?: () => Error | null;
-  draftPrompt?: string;
+  configPrompt?: string;
   switchVersionUndo?: { id?: string; scope?: string };
   promptUndo?: { id?: string; scope?: string };
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
@@ -88,11 +88,11 @@ function mountCanvasWithUndo(options: {
     version_number: 2,
     selected: false,
   });
-  const draft = makeDraft({
+  const config = makeConfig({
     revision: 5,
     expected_revision: 5,
     input_mode: "reference",
-    prompt: options.draftPrompt ?? "",
+    prompt: options.configPrompt ?? "",
   });
   const model = {
     id: "model",
@@ -115,7 +115,7 @@ function mountCanvasWithUndo(options: {
   const backend = createWorkspaceBackend({
     project,
     nodes: canvasNodes,
-    drafts: options.extraNodes ? { "node-1": draft, "node-2": draft } : { "node-1": draft },
+    configs: options.extraNodes ? { "node-1": config, "node-2": config } : { "node-1": config },
     handle: async (method, args) => {
       switch (method) {
         case "Generation.ListModels":
@@ -145,7 +145,7 @@ function mountCanvasWithUndo(options: {
         case "Nodes.ApplyVersionConfig": {
           const applyErr = options.applyError?.();
           if (applyErr) throw applyErr;
-          return makeApplyVersionResult(makeDraft({ revision: 6, prompt: "新提示词" }), {
+          return makeApplyVersionResult(makeConfig({ revision: 6, prompt: "新提示词" }), {
             ...options.applySkipped,
             ...(options.applyVersionUndo?.id
               ? { undo_command_id: options.applyVersionUndo.id }
@@ -159,7 +159,7 @@ function mountCanvasWithUndo(options: {
           return {
             node: { ...node, selected_version_id: String(args[1]) },
             applied_config: Boolean(args[2]),
-            apply_result: makeApplyVersionResult(makeDraft({ revision: 6, prompt: "新提示词" })),
+            apply_result: makeApplyVersionResult(makeConfig({ revision: 6, prompt: "新提示词" })),
             ...(options.switchVersionUndo?.id
               ? { undo_command_id: options.switchVersionUndo.id }
               : {}),
@@ -168,7 +168,7 @@ function mountCanvasWithUndo(options: {
               : {}),
           };
         case "Nodes.ApplySavedPrompt":
-          return makeDraft({
+          return makeConfig({
             revision: 6,
             prompt: "新提示词",
             ...(options.promptUndo?.id ? { undo_command_id: options.promptUndo.id } : {}),
@@ -219,7 +219,7 @@ function mountCanvasWithUndo(options: {
             exportMedia={nextSlot.exportViewerMedia}
             exportState={nextSlot.exportState}
             versionSwitchFlow={nextSlot.versionSwitchFlow}
-            onApplyConfigToDraft={
+            onApplyVersionConfig={
               nextSlot.viewer.nodeID && nextSlot.viewer.versionID
                 ? (versionID) => nextSlot.applyVersionConfig(nextSlot.viewer!.nodeID!, versionID)
                 : undefined
@@ -251,13 +251,13 @@ function mountCanvasWithUndo(options: {
   };
 }
 
-describe("DraftApplyNotice", () => {
+describe("ConfigApplyNotice", () => {
   test("renders applied label, countdown bar, skipped tooltip on hover/focus, and wires undo and dismiss actions", async () => {
     const onUndo = mock(() => {});
     const onDismiss = mock(() => {});
     const longSkipped = `已跳过 1 项已删除参考（${"超长参考图片名称".repeat(6)}）`;
     const view = await render(
-      <DraftApplyNotice
+      <ConfigApplyNotice
         receipt={{
           id: "r-1",
           nodeID: "node",
@@ -270,12 +270,12 @@ describe("DraftApplyNotice", () => {
         onDismiss={onDismiss}
       />,
     );
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
-    expect(view.queryTestID("draft-apply-ttl")).not.toBeNull();
-    const undoBtn = view.byTestID("undo-draft-apply");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.queryTestID("config-apply-ttl")).not.toBeNull();
+    const undoBtn = view.byTestID("undo-config-apply");
     expect(undoBtn.getAttribute("aria-label")).toBe("撤销配置覆盖");
 
-    const summary = view.byTestID("draft-apply-summary");
+    const summary = view.byTestID("config-apply-summary");
     await dispatchPointer(summary, "pointerenter");
     await flushMicrotasks(2);
     expect(document.body.textContent).toContain(longSkipped);
@@ -296,18 +296,18 @@ describe("DraftApplyNotice", () => {
     await view.unmount();
 
     const noUndoView = await render(
-      <DraftApplyNotice
+      <ConfigApplyNotice
         receipt={{ nodeID: "node", label: "当前配置已与 V2 一致" }}
         ttlMs={3200}
         onUndo={onUndo}
         onDismiss={onDismiss}
       />,
     );
-    expect(noUndoView.byTestID("draft-apply-notice").textContent).toContain("当前配置已与 V2 一致");
-    expect(noUndoView.queryTestID("undo-draft-apply")).toBeNull();
+    expect(noUndoView.byTestID("config-apply-notice").textContent).toContain("当前配置已与 V2 一致");
+    expect(noUndoView.queryTestID("undo-config-apply")).toBeNull();
   });
 
-  test("undoes applied draft receipts by exact backend command ID and displays result notices", async () => {
+  test("undoes applied config receipts by exact backend command ID and displays result notices", async () => {
     const undoResponses: UndoResult[] = [
       {
         applied: true,
@@ -340,14 +340,14 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "apply version toast");
-    expect(view.byTestID("canvas-bottom-feedback").contains(view.byTestID("draft-apply-notice"))).toBe(
+    await waitFor(() => Boolean(view.queryTestID("config-apply-notice")), "apply version toast");
+    expect(view.byTestID("canvas-bottom-feedback").contains(view.byTestID("config-apply-notice"))).toBe(
       true,
     );
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
     expect(view.queryTestID("canvas-notice")).toBeNull();
-    await click(view.byTestID("undo-draft-apply"));
-    await waitFor(() => !view.queryTestID("draft-apply-notice"), "toast dismissed after undo");
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(() => !view.queryTestID("config-apply-notice"), "toast dismissed after undo");
     await waitFor(
       () => view.queryTestID("canvas-notice")?.textContent?.includes("已撤销本次应用") ?? false,
       "default undo notice",
@@ -373,14 +373,14 @@ describe("DraftApplyNotice", () => {
     ).toEqual([
       { method: "Nodes.SelectNodeVersionWithConfig", args: ["node-1", "ver-2", true, 5, "[]"] },
     ]);
-    await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "switch version toast");
+    await waitFor(() => Boolean(view.queryTestID("config-apply-notice")), "switch version toast");
     const reloadsAfterSwitch = harness.backend.calls.filter(
       (entry) => entry.method === "Projects.GetCanvas",
     ).length;
     expect(reloadsAfterSwitch).toBeGreaterThan(reloadsBeforeStale);
 
-    await click(view.byTestID("undo-draft-apply"));
-    await waitFor(() => !view.queryTestID("draft-apply-notice"), "stale toast dismissed");
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(() => !view.queryTestID("config-apply-notice"), "stale toast dismissed");
     await waitFor(
       () =>
         view.queryTestID("canvas-notice")?.textContent?.includes("已有更新操作，无法撤销本次应用") ??
@@ -394,9 +394,9 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyLibraryPrompt(savedPrompt, "node-1");
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "prompt toast");
-    await click(view.byTestID("undo-draft-apply"));
-    await waitFor(() => !view.queryTestID("draft-apply-notice"), "prompt toast dismissed");
+    await waitFor(() => Boolean(view.queryTestID("config-apply-notice")), "prompt toast");
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(() => !view.queryTestID("config-apply-notice"), "prompt toast dismissed");
     await waitFor(
       () =>
         view.queryTestID("canvas-notice")?.textContent?.includes(
@@ -428,11 +428,11 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "no-op toast");
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("当前配置已与 V2 一致");
-    expect(view.queryTestID("undo-draft-apply")).toBeNull();
+    await waitFor(() => Boolean(view.queryTestID("config-apply-notice")), "no-op toast");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("当前配置已与 V2 一致");
+    expect(view.queryTestID("undo-config-apply")).toBeNull();
     await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!);
-    await waitFor(() => !view.queryTestID("draft-apply-notice"), "no-op toast dismissed");
+    await waitFor(() => !view.queryTestID("config-apply-notice"), "no-op toast dismissed");
     expect(
       harness.backend.calls.filter((entry) => entry.method.startsWith("Undo.")),
     ).toEqual([]);
@@ -443,7 +443,7 @@ describe("DraftApplyNotice", () => {
     const undoA = Promise.withResolvers<UndoResult>();
     const harness = mountCanvasWithUndo({
       applyVersionUndo: { id: "cmd-ver-1", scope: "config" },
-      draftPrompt: "已有提示词",
+      configPrompt: "已有提示词",
       onSelectionAnchorChange: (anchor) => anchors.push(anchor),
       undoHandler: () => undoA.promise,
     });
@@ -462,12 +462,12 @@ describe("DraftApplyNotice", () => {
       applyPromise = harness.getSlot().applyVersionConfig("node-1", "ver-2");
       await Promise.resolve();
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-overwrite-dialog")), "confirm dialog");
-    await click(view.byTestID("draft-overwrite-confirm"));
+    await waitFor(() => Boolean(view.queryTestID("config-overwrite-dialog")), "confirm dialog");
+    await click(view.byTestID("config-overwrite-confirm"));
     await act(async () => {
       await applyPromise;
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-apply-notice")), "receipt shown");
+    await waitFor(() => Boolean(view.queryTestID("config-apply-notice")), "receipt shown");
     await flushMicrotasks(2);
     expect(anchors.some((item) => item?.bottomHudInset === computeCanvasBottomHudInset(42))).toBe(
       true,
@@ -475,31 +475,31 @@ describe("DraftApplyNotice", () => {
 
     // 悬停暂停计时只切换 animationPlayState、不重写 animationDelay，移出恢复剩余时间
     const ttlFill = () =>
-      view.byTestID("draft-apply-ttl").firstElementChild as HTMLElement;
+      view.byTestID("config-apply-ttl").firstElementChild as HTMLElement;
     expect(ttlFill().style.animationDelay).toBe("");
     expect(ttlFill().style.animationPlayState).toBe("running");
 
     await clock.advance(3000);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
-    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
+    await dispatchPointer(view.byTestID("config-apply-notice"), "pointerover");
     expect(ttlFill().style.animationPlayState).toBe("paused");
     expect(ttlFill().style.animationDelay).toBe("");
     await clock.advance(5000);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
-    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerout", {
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
+    await dispatchPointer(view.byTestID("config-apply-notice"), "pointerout", {
       relatedTarget: document.body,
     });
     expect(ttlFill().style.animationPlayState).toBe("running");
     expect(ttlFill().style.animationDelay).toBe("");
     await clock.advance(2500);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
     await clock.advance(550);
-    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
-    expect(view.byTestID("draft-apply-notice").className).toContain("pointer-events-none");
+    expect(view.byTestID("config-apply-notice").dataset.exiting).toBe("true");
+    expect(view.byTestID("config-apply-notice").className).toContain("pointer-events-none");
     // 淡出期间不接受悬停恢复，220ms 淡出完成后卸载
-    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    await dispatchPointer(view.byTestID("config-apply-notice"), "pointerover");
     await clock.advance(250);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
 
     // 键盘聚焦与内部换焦保持暂停，取消覆盖确认框完全静默且不清除既有回执
     let apply2!: Promise<unknown>;
@@ -507,25 +507,25 @@ describe("DraftApplyNotice", () => {
       apply2 = harness.getSlot().applyVersionConfig("node-1", "ver-2");
       await Promise.resolve();
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-overwrite-dialog")), "confirm 2");
-    await click(view.byTestID("draft-overwrite-confirm"));
+    await waitFor(() => Boolean(view.queryTestID("config-overwrite-dialog")), "confirm 2");
+    await click(view.byTestID("config-overwrite-confirm"));
     await act(async () => {
       await apply2;
     });
-    const notice2 = view.byTestID("draft-apply-notice");
-    const undoBtn = view.byTestID("undo-draft-apply");
+    const notice2 = view.byTestID("config-apply-notice");
+    const undoBtn = view.byTestID("undo-config-apply");
     const closeBtn = document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!;
     await act(async () => {
       undoBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     });
     await clock.advance(5500);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
     await act(async () => {
       undoBtn.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: closeBtn }));
       closeBtn.dispatchEvent(new FocusEvent("focusin", { bubbles: true, relatedTarget: undoBtn }));
     });
     await clock.advance(5500);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
 
     // 取消确认框静默且保留旧回执
     let cancelledApply!: Promise<unknown>;
@@ -533,28 +533,28 @@ describe("DraftApplyNotice", () => {
       cancelledApply = harness.getSlot().applyVersionConfig("node-1", "ver-2");
       await Promise.resolve();
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-overwrite-dialog")), "confirm cancel");
-    await click(view.byTestID("draft-overwrite-cancel"));
+    await waitFor(() => Boolean(view.queryTestID("config-overwrite-dialog")), "confirm cancel");
+    await click(view.byTestID("config-overwrite-cancel"));
     await act(async () => {
       await cancelledApply;
     });
     expect(view.queryTestID("canvas-notice")).toBeNull();
     expect(view.queryTestID("version-apply-error")).toBeNull();
-    expect(view.queryTestID("draft-apply-notice")).toBe(notice2);
+    expect(view.queryTestID("config-apply-notice")).toBe(notice2);
 
     // 迟到的旧撤销回调不误清后续替换的新回执，且点击撤销立即清除回执
     await act(async () => {
       closeBtn.dispatchEvent(new FocusEvent("focusout", { bubbles: true, relatedTarget: null }));
     });
     await click(undoBtn);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     let apply3!: Promise<unknown>;
     await act(async () => {
       apply3 = harness.getSlot().applyVersionConfig("node-1", "ver-2");
       await Promise.resolve();
     });
-    await waitFor(() => Boolean(view.queryTestID("draft-overwrite-dialog")), "confirm 3");
-    await click(view.byTestID("draft-overwrite-confirm"));
+    await waitFor(() => Boolean(view.queryTestID("config-overwrite-dialog")), "confirm 3");
+    await click(view.byTestID("config-overwrite-confirm"));
     await act(async () => {
       await apply3;
     });
@@ -565,7 +565,7 @@ describe("DraftApplyNotice", () => {
       state: { project_id: "project", can_undo: false, depth: 0 },
     });
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
   });
 
   test("handles write-failed and reload-failed in independent error slot with guarded retry and viewer handoff", async () => {
@@ -588,7 +588,7 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("version-apply-error").getAttribute("role")).toBe("alert");
     expect(view.byTestID("version-apply-error").textContent).toContain("写入配置失败");
     await act(async () => {
@@ -605,7 +605,7 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("version-apply-error").textContent).toContain("配置已写入，但画布重读失败");
     expect(view.queryTestID("undo-version-apply-reload")).not.toBeNull();
 
@@ -619,7 +619,7 @@ describe("DraftApplyNotice", () => {
     reloadGate.resolve({ project: makeProject(), nodes: [] });
     await flushMicrotasks(2);
     expect(view.queryTestID("version-apply-error")).toBeNull();
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
     await click(document.querySelector<HTMLButtonElement>('[aria-label="关闭应用提示"]')!);
 
     // 重读失败重试期间若错误已被新失败替换或关闭，迟到重读结果不覆盖新错误也不补发旧回执
@@ -634,7 +634,7 @@ describe("DraftApplyNotice", () => {
     expect(view.queryTestID("version-apply-error")).toBeNull();
     staleReloadGate.resolve({ project: makeProject(), nodes: [] });
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.queryTestID("version-apply-error")).toBeNull();
 
     // 重读失败直接撤销
@@ -645,7 +645,7 @@ describe("DraftApplyNotice", () => {
     reloadFailure = null;
     await click(view.byTestID("undo-version-apply-reload"));
     await waitFor(() => !view.queryTestID("version-apply-error"), "reload error undone");
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("canvas-notice").textContent).toContain("已撤销本次应用");
 
     // 大查看器打开时隐藏画布态回执，查看器内 3.2s 行内文案淡出不影响画布侧 6s 回执在关闭后承接剩余 TTL
@@ -673,7 +673,7 @@ describe("DraftApplyNotice", () => {
     await flushMicrotasks(2);
     await click(view.byTestID("viewer-apply-config"));
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已应用配置");
     expect(view.queryTestID("viewer-apply-undo")).not.toBeNull();
     await clock.advance(3300);
@@ -682,19 +682,19 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       harness.getSlot().setViewer(null);
     });
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
-    const handoffFill = view.byTestID("draft-apply-ttl").firstElementChild as HTMLElement;
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
+    const handoffFill = view.byTestID("config-apply-ttl").firstElementChild as HTMLElement;
     expect(handoffFill.style.animationDelay).toBe("-3300ms");
-    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerover");
+    await dispatchPointer(view.byTestID("config-apply-notice"), "pointerover");
     expect(handoffFill.style.animationDelay).toBe("-3300ms");
     expect(handoffFill.style.animationPlayState).toBe("paused");
-    await dispatchPointer(view.byTestID("draft-apply-notice"), "pointerout", {
+    await dispatchPointer(view.byTestID("config-apply-notice"), "pointerout", {
       relatedTarget: document.body,
     });
     await clock.advance(2800);
-    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    expect(view.byTestID("config-apply-notice").dataset.exiting).toBe("true");
     await clock.advance(250);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
   });
 
   test("auto-dismisses no-op receipt at 3200ms and clears active receipt after 300ms node change grace period", async () => {
@@ -712,24 +712,24 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("当前配置已与 V2 一致");
-    expect(view.queryTestID("undo-draft-apply")).toBeNull();
+    expect(view.byTestID("config-apply-notice").textContent).toContain("当前配置已与 V2 一致");
+    expect(view.queryTestID("undo-config-apply")).toBeNull();
     await clock.advance(3100);
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
     await clock.advance(150);
-    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    expect(view.byTestID("config-apply-notice").dataset.exiting).toBe("true");
     await clock.advance(250);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
 
     // 300ms 宽限期内节点变更不误清回执，宽限期后节点配置保存清除回执
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
     await act(async () => {
       harness.backend.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-1" });
     });
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
 
     await clock.advance(350);
     await act(async () => {
@@ -739,11 +739,11 @@ describe("DraftApplyNotice", () => {
         id: "other-node",
       });
     });
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
     await act(async () => {
       harness.backend.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-1" });
     });
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
   });
 
   test("keeps cross-node reload-failed error when another node succeeds and prevents late V1 reload from overwriting V2 receipt", async () => {
@@ -775,12 +775,12 @@ describe("DraftApplyNotice", () => {
     });
     expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
     expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
 
     await click(view.byTestID("retry-version-apply-reload"));
     await flushMicrotasks(2);
     expect(view.queryTestID("version-apply-error")).toBeNull();
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
 
     // V1 先提交但慢重读，V2 后提交且快重读，最终仅保留 V2 回执（V1 迟到完成或迟到失败均不破坏 V2）
     const slowGate = Promise.withResolvers<unknown>();
@@ -804,13 +804,13 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await apply2;
     });
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
 
     slowGate.resolve({ project: makeProject(), nodes: [] });
     await act(async () => {
       await apply1;
     });
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
 
     // 节点 1 慢重读晚于节点 2 提交并失败时，节点 2 合并回执保持可见，同时保留节点 1 的重读/撤销恢复入口；
     // 同一节点（节点 2）上更旧 commitSeq 的 reload-failed 则必须被拦截
@@ -839,7 +839,7 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await apply3;
     });
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
     expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
     expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
     expect(view.queryTestID("undo-version-apply-reload")).not.toBeNull();
@@ -877,7 +877,7 @@ describe("DraftApplyNotice", () => {
     });
     expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
     expect(view.byTestID("version-apply-error").textContent).not.toContain("同节点旧提交重读失败");
-    expect(view.byTestID("draft-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
   });
 
   test("dismisses receipt immediately on undo click even before IPC settles or fails, and skips exit fade under reduced motion", async () => {
@@ -892,14 +892,14 @@ describe("DraftApplyNotice", () => {
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.queryTestID("draft-apply-notice")).not.toBeNull();
+    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
 
     // 点击撤销后立即清除回执（即使后端 IPC 尚未返回），IPC 失败后报错且不保留已失效回执
-    await click(view.byTestID("undo-draft-apply"));
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    await click(view.byTestID("undo-config-apply"));
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     undoGate.reject(new Error("撤销超时"));
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-apply-notice")).toBeNull();
+    expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("canvas-error").textContent).toContain("撤销超时");
 
     // 淡出期若新回执到达直接替换并重新计时
@@ -907,11 +907,11 @@ describe("DraftApplyNotice", () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
     await clock.advance(6050);
-    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBe("true");
+    expect(view.byTestID("config-apply-notice").dataset.exiting).toBe("true");
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
-    expect(view.byTestID("draft-apply-notice").dataset.exiting).toBeUndefined();
+    expect(view.byTestID("config-apply-notice").dataset.exiting).toBeUndefined();
 
     // 减弱动态效果下到期零时长直接卸载
     const origMatchMedia = window.matchMedia;
@@ -930,7 +930,7 @@ describe("DraftApplyNotice", () => {
         await harness.getSlot().applyVersionConfig("node-1", "ver-2");
       });
       await clock.advance(6050);
-      expect(view.queryTestID("draft-apply-notice")).toBeNull();
+      expect(view.queryTestID("config-apply-notice")).toBeNull();
     } finally {
       window.matchMedia = origMatchMedia;
     }

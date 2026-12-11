@@ -183,30 +183,30 @@ def _delete_project_asset(automation: harness.Automation, asset_id: str, *, conf
     dom.close_library(automation)
 
 
-def _handle_draft_overwrite(automation: harness.Automation, source_label: str, label: str, fragments: tuple[str, ...], *, accept: bool) -> None:
+def _handle_config_overwrite(automation: harness.Automation, source_label: str, label: str, fragments: tuple[str, ...], *, accept: bool) -> None:
     harness.wait_for(
         automation,
-        "const d=document.querySelector('[data-testid=draft-overwrite-dialog]'),c=document.querySelector('[data-testid=draft-overwrite-confirm]');"
+        "const d=document.querySelector('[data-testid=config-overwrite-dialog]'),c=document.querySelector('[data-testid=config-overwrite-confirm]');"
         "return Boolean(d)&&d.contains(document.activeElement)&&Boolean(c)&&!c.disabled;",
         label,
         timeout=20.0,
     )
     state = automation.eval(
-        "const d=document.querySelector('[data-testid=draft-overwrite-dialog]');"
-        "return {title:d.querySelector('.draft-overwrite-title')?.textContent?.trim()??'',"
-        "desc:d.querySelector('.draft-overwrite-description')?.textContent?.trim()??'',"
-        "source:d.querySelector('.draft-overwrite-source')?.textContent?.trim()??'',"
-        "summary:d.querySelector('.draft-overwrite-summary')?.textContent??'',"
-        "summaryLabel:d.querySelector('.draft-overwrite-summary')?.getAttribute('aria-label')??'',"
-        "wires:d.querySelector('.draft-overwrite-wires')?.textContent?.trim()??'',"
+        "const d=document.querySelector('[data-testid=config-overwrite-dialog]');"
+        "return {title:d.querySelector('.config-overwrite-title')?.textContent?.trim()??'',"
+        "desc:d.querySelector('.config-overwrite-description')?.textContent?.trim()??'',"
+        "source:d.querySelector('.config-overwrite-source')?.textContent?.trim()??'',"
+        "summary:d.querySelector('.config-overwrite-summary')?.textContent??'',"
+        "summaryLabel:d.querySelector('.config-overwrite-summary')?.getAttribute('aria-label')??'',"
+        "wires:d.querySelector('.config-overwrite-wires')?.textContent?.trim()??'',"
         "active:document.activeElement?.getAttribute('data-testid')??''};"
     )
     assert state["title"] == "覆盖当前配置？" and "会改写当前配置" in state["desc"] and state["summaryLabel"] == "配置变更摘要", state
-    assert state["active"] == "draft-overwrite-cancel" and source_label in state["source"] and "保留当前画布连线" in state["wires"], state
+    assert state["active"] == "config-overwrite-cancel" and source_label in state["source"] and "保留当前画布连线" in state["wires"], state
     for frag in fragments:
         assert frag in state["summary"], (frag, state)
-    dom.click(automation, "[data-testid=draft-overwrite-confirm]" if accept else "[data-testid=draft-overwrite-cancel]")
-    dom.wait_selector(automation, "[data-testid=draft-overwrite-dialog]", f"{label} close", absent=True)
+    dom.click(automation, "[data-testid=config-overwrite-confirm]" if accept else "[data-testid=config-overwrite-cancel]")
+    dom.wait_selector(automation, "[data-testid=config-overwrite-dialog]", f"{label} close", absent=True)
 
 
 def _switch_version(
@@ -241,13 +241,13 @@ def _switch_version(
         harness.wait_for(
             automation,
             "const d=document.querySelector('[data-testid=version-switch-dialog]'),c=document.querySelector('[data-testid=version-switch-confirm]');"
-            "return Boolean(d?.querySelector('.draft-overwrite-summary'))&&Boolean(c)&&!c.disabled&&!document.querySelector('[data-testid=draft-overwrite-dialog]');",
+            "return Boolean(d?.querySelector('.config-overwrite-summary'))&&Boolean(c)&&!c.disabled&&!document.querySelector('[data-testid=config-overwrite-dialog]');",
             f"{label} inline preview",
             timeout=20.0,
         )
         preview = automation.eval(
-            "const s=document.querySelector('[data-testid=version-switch-dialog] .draft-overwrite-summary');"
-            "return {src:s.querySelector('.draft-overwrite-source')?.textContent?.trim()??'',txt:s.textContent??'',wires:s.querySelector('.draft-overwrite-wires')?.textContent?.trim()??''};"
+            "const s=document.querySelector('[data-testid=version-switch-dialog] .config-overwrite-summary');"
+            "return {src:s.querySelector('.config-overwrite-source')?.textContent?.trim()??'',txt:s.textContent??'',wires:s.querySelector('.config-overwrite-wires')?.textContent?.trim()??''};"
         )
         assert f"版本 V{version['version_number']}" in preview["src"] and "当前" in preview["txt"] and "应用后" in preview["txt"] and "保留当前画布连线" in preview["wires"], preview
         for frag in preview_fragments:
@@ -295,10 +295,10 @@ def _verify_audio_drawer_and_preemption(
     _open_config(automation, audio_id)
     dom.choose_model(automation, provider_id, "speech-2.8-turbo")
     dom.set_prompt(automation, "音频版本一")
-    dom.wait_draft(automation, audio_id, lambda d: dom.draft_prompt_text(d) == "音频版本一", "audio v1 prompt")
+    dom.wait_config(automation, audio_id, lambda d: dom.config_prompt_text(d) == "音频版本一", "audio v1 prompt")
     _generate_version(automation, audio_id, 1, "audio v1")
     dom.set_prompt(automation, "音频版本二")
-    dom.wait_draft(automation, audio_id, lambda d: dom.draft_prompt_text(d) == "音频版本二", "audio v2 prompt")
+    dom.wait_config(automation, audio_id, lambda d: dom.config_prompt_text(d) == "音频版本二", "audio v2 prompt")
     audio_versions = _generate_version(automation, audio_id, 2, "audio v2")
     audio_v1, audio_v2 = audio_versions
     assert [v["version_number"] for v in audio_versions] == [1, 2] and audio_v1["output_asset_id"] != audio_v2["output_asset_id"]
@@ -512,9 +512,9 @@ def _verify_image_versions_and_undo(
     _open_config(automation, image_id)
     dom.choose_model(automation, provider_id, "image-01")
     dom.click_text(automation, ".configuration-mode-tabs button", "参考生图")
-    dom.wait_draft(automation, image_id, lambda d: d["input_mode"] == "reference", "image reference mode")
+    dom.wait_config(automation, image_id, lambda d: d["input_mode"] == "reference", "image reference mode")
     dom.set_prompt(automation, "版本一提示词")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本一提示词", "image v1 prompt")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本一提示词", "image v1 prompt")
     dom.close_config(automation)
 
     dom.connect_nodes(automation, text_source, image_id)
@@ -527,10 +527,10 @@ def _verify_image_versions_and_undo(
     dom.wait_selector(automation, f"[data-testid=reference-asset-{ref_asset}]", "project reference asset")
     dom.click(automation, f"[data-testid=reference-asset-{ref_asset}]")
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker close", absent=True)
-    dom.wait_draft(automation, image_id, lambda d: any(r["kind"] == "independent_asset" and r["asset_id"] == ref_asset for r in d["references"]), "image independent ref")
+    dom.wait_config(automation, image_id, lambda d: any(r["kind"] == "independent_asset" and r["asset_id"] == ref_asset for r in d["references"]), "image independent ref")
     dom.insert_prompt_ref(automation, "版本一")
     dom.insert_prompt_ref(automation, "deleted")
-    dom.wait_draft(automation, image_id, lambda d: len(dom.draft_prompt_refs(d)) == 2, "image v1 structured refs")
+    dom.wait_config(automation, image_id, lambda d: len(dom.config_prompt_refs(d)) == 2, "image v1 structured refs")
     image_v1 = _generate_version(automation, image_id, 1, "image v1")[0]
     assert not dom.exists(automation, f"[data-testid=version-trigger-{image_id}]")
 
@@ -556,11 +556,11 @@ def _verify_image_versions_and_undo(
     ctx.capture_visual(automation, "07-viewer-direct-inputs-highlight.png")
     dom.close_viewer(automation)
     _open_config(automation, image_id)
-    ref_slot_id = next(s["id"] for s in dom.get_draft(automation, image_id)["references"] if s.get("asset_id") == ref_asset)
+    ref_slot_id = next(s["id"] for s in dom.get_config(automation, image_id)["references"] if s.get("asset_id") == ref_asset)
     _el_click(automation, f'[data-testid=prompt-ref-pill][data-slot-id="{ref_slot_id}"] [data-testid=prompt-ref-remove]')
-    dom.wait_draft(automation, image_id, lambda d: len(dom.draft_prompt_refs(d)) == 1, "remove asset prompt ref")
+    dom.wait_config(automation, image_id, lambda d: len(dom.config_prompt_refs(d)) == 1, "remove asset prompt ref")
     _el_click(automation, f'[data-slot-asset="{ref_asset}"] .reference-slot-remove')
-    dom.wait_draft(automation, image_id, lambda d: all(r["kind"] != "independent_asset" for r in d["references"]), "remove independent ref")
+    dom.wait_config(automation, image_id, lambda d: all(r["kind"] != "independent_asset" for r in d["references"]), "remove independent ref")
     time.sleep(0.25)
     dom.set_prompt(automation, "版本二提示词")
     if not dom.exists(automation, "[aria-label=提示词优化]"):
@@ -569,73 +569,73 @@ def _verify_image_versions_and_undo(
     dom.click(automation, "[aria-label=提示词优化]")
     if dom.exists(automation, "[data-testid=configuration-more-popover]"):
         dom.click(automation, "[data-testid=configuration-more-trigger]")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "image v2 draft")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "image v2 config")
     image_v1, image_v2 = _generate_version(automation, image_id, 2, "image v2")
     for v in (image_v1, image_v2):
         assert abs(v["media"]["width"] / v["media"]["height"] - 16 / 9) < 0.01, v
     harness.wait_for(automation, f"return document.querySelector('[data-testid=version-trigger-{image_id}]')?.getAttribute('aria-expanded')==='false';", "image version trigger")
 
     dom.close_config(automation)
-    before_node, before_draft = dom.get_node(automation, image_id), dom.get_draft(automation, image_id)
+    before_node, before_config = dom.get_node(automation, image_id), dom.get_config(automation, image_id)
     dom.click(automation, f"[data-testid=version-trigger-{image_id}]")
     dom.wait_selector(automation, f"[data-testid=version-strip-{image_id}]", "image version strip")
     ctx.capture_scene(automation, "01-image-version-strip.png")
     assert dom.get_node(automation, image_id)["selected_version_id"] == before_node["selected_version_id"]
-    assert dom.get_draft(automation, image_id)["prompt"] == before_draft["prompt"]
+    assert dom.get_config(automation, image_id)["prompt"] == before_config["prompt"]
 
     # 分域 Ctrl+Z：画布版本切换与浮舱配置撤销隔离及耦合降级
     _open_config(automation, image_id)
     _ensure_strip(automation, image_id)
     _switch_version(automation, image_id, image_v1, False, "switch v1 without apply")
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "版本二提示词"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词"
     assert dom.exists(automation, f"[data-testid=version-strip-{image_id}]")
     assert automation.eval("return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId;") == image_id
 
     dom.set_prompt(automation, "版本二提示词临时编辑")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本二提示词临时编辑", "temp local edit")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词临时编辑", "temp local edit")
     dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
     time.sleep(0.25)
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "版本二提示词临时编辑"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词临时编辑"
     assert dom.get_node(automation, image_id)["selected_version_id"] == image_v1["id"]
     dom.canvas_key(automation, "z", control=True)
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "canvas undo version switch")
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "版本二提示词临时编辑"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词临时编辑"
 
     v1_req, v2_req = fake.requests_for_prefix("版本一提示词"), fake.requests_for_prefix("版本二提示词")
     assert len(v1_req) == 1 and {i.get("kind") for i in v1_req[0].get("inputs", [])} == {"text", "image"}, v1_req
     assert len(v2_req) == 1 and {i.get("kind") for i in v2_req[0].get("inputs", [])} == {"text"}, v2_req
 
     _switch_version(automation, image_id, image_v1, True, "coupled switch v1", ("版本二提示词临时编辑", "版本一提示词", ref_name, "新增独立素材"))
-    applied = dom.get_draft(automation, image_id)
-    assert dom.draft_prompt_text(applied) == "版本一提示词" and len(dom.draft_prompt_refs(applied)) == 2 and any(r["kind"] == "independent_asset" and r["asset_id"] == ref_asset for r in applied["references"]), applied
+    applied = dom.get_config(automation, image_id)
+    assert dom.config_prompt_text(applied) == "版本一提示词" and len(dom.config_prompt_refs(applied)) == 2 and any(r["kind"] == "independent_asset" and r["asset_id"] == ref_asset for r in applied["references"]), applied
     assert f"{text_source}->{image_id}" in dom.canvas_edges(automation)
     dom.canvas_key(automation, "z", control=True)
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "coupled undo restore v2")
-    restored = dom.get_draft(automation, image_id)
-    assert dom.draft_prompt_text(restored) == "版本二提示词临时编辑" and all(r["kind"] != "independent_asset" for r in restored["references"]), restored
+    restored = dom.get_config(automation, image_id)
+    assert dom.config_prompt_text(restored) == "版本二提示词临时编辑" and all(r["kind"] != "independent_asset" for r in restored["references"]), restored
 
     _switch_version(automation, image_id, image_v1, True, "coupled switch v1 for degrade", ("版本二提示词临时编辑", "版本一提示词", ref_name))
     dom.set_prompt(automation, "版本一提示词后续本地修改")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本一提示词后续本地修改", "later local edit")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本一提示词后续本地修改", "later local edit")
     dom.canvas_key(automation, "z", control=True)
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "degraded undo keeps local edit")
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "版本一提示词后续本地修改"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本一提示词后续本地修改"
 
     _ensure_strip(automation, image_id)
     _el_click(automation, f"[data-testid=version-apply-{image_v2['id']}]")
-    _handle_draft_overwrite(automation, "版本 V2", "reset draft to v2", ("版本一提示词后续本地修改", "版本二提示词"), accept=True)
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本二提示词" and all(r["kind"] != "independent_asset" for r in d["references"]), "draft v2")
+    _handle_config_overwrite(automation, "版本 V2", "reset config to v2", ("版本一提示词后续本地修改", "版本二提示词"), accept=True)
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词" and all(r["kind"] != "independent_asset" for r in d["references"]), "config v2")
     _ensure_strip(automation, image_id)
     v1_apply_id = image_v1["id"]
     assert automation.eval(f"return document.querySelector('[data-testid=version-apply-{v1_apply_id}]')?.title;") == "应用配置"
     _el_click(automation, f"[data-testid=version-apply-{image_v1['id']}]")
-    _handle_draft_overwrite(automation, "版本 V1", "apply v1 from strip", ("版本二提示词", "版本一提示词", ref_name), accept=True)
-    harness.wait_for(automation, "return document.querySelector('[data-testid=draft-apply-notice]')?.textContent.includes('已应用 V1 配置');", "strip apply receipt")
+    _handle_config_overwrite(automation, "版本 V1", "apply v1 from strip", ("版本二提示词", "版本一提示词", ref_name), accept=True)
+    harness.wait_for(automation, "return document.querySelector('[data-testid=config-apply-notice]')?.textContent.includes('已应用 V1 配置');", "strip apply receipt")
     ctx.capture_scene(automation, "06-image-strip-apply-receipt.png")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本一提示词" and len(dom.draft_prompt_refs(d)) == 2 and any(r["asset_id"] == ref_asset for r in d["references"]), "draft v1")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本一提示词" and len(dom.config_prompt_refs(d)) == 2 and any(r["asset_id"] == ref_asset for r in d["references"]), "config v1")
     assert dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"]
     dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本二提示词" and all(r["kind"] != "independent_asset" for r in d["references"]), "dock undo applied config")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词" and all(r["kind"] != "independent_asset" for r in d["references"]), "dock undo applied config")
     assert dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"]
 
     # 单跳 Asset Metadata 面板跳过已删除参考并绑定本次应用的原位撤销
@@ -662,17 +662,17 @@ def _verify_image_versions_and_undo(
 
     with RemoteDesktopSession(env) as rd:
         assert dom.text_of(automation, "[data-testid=viewer-apply-config]") == "应用配置"
-        before_apply_draft = dom.get_draft(automation, image_id)
+        before_apply_config = dom.get_config(automation, image_id)
         rd.click_selector(automation, "[data-testid=viewer-apply-config]")
-        _handle_draft_overwrite(automation, "版本 V1", "viewer apply cancel", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=False)
+        _handle_config_overwrite(automation, "版本 V1", "viewer apply cancel", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=False)
         assert dom.exists(automation, "[aria-label=媒体查看器]") and not dom.exists(automation, "[data-testid=viewer-apply-feedback]")
-        assert dom.get_draft(automation, image_id)["revision"] == before_apply_draft["revision"]
+        assert dom.get_config(automation, image_id)["revision"] == before_apply_config["revision"]
         harness.wait_for(automation, "return !document.querySelector('[data-testid=viewer-apply-config]')?.disabled;", "viewer apply ready")
 
         rd.click_selector(automation, "[data-testid=viewer-apply-config]")
-        _handle_draft_overwrite(automation, "版本 V1", "viewer apply confirm", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        _handle_config_overwrite(automation, "版本 V1", "viewer apply confirm", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
         harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置')&&!!document.querySelector('[data-testid=viewer-apply-undo]');", "viewer apply feedback and undo")
-        assert not dom.exists(automation, "[data-testid=draft-apply-notice]")
+        assert not dom.exists(automation, "[data-testid=config-apply-notice]")
         ctx.capture_scene(automation, "03-viewer-metadata-apply.png")
         harness.wait_for(
             automation,
@@ -686,18 +686,18 @@ def _verify_image_versions_and_undo(
         harness.wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='viewer-apply-undo';", "Tab reaches viewer undo")
         rd.click_selector(automation, "[data-testid=viewer-apply-undo]")
         dom.wait_selector(automation, "[data-testid=viewer-apply-undo]", "viewer undo cleared", absent=True)
-        dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "viewer undo draft apply")
+        dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "viewer undo config apply")
 
         # 3.2s 行内成功文案自动清除不影响关闭查看器后 6s 撤销回执承接，并验证 reload-failed 模态内重读恢复
         rd.click_selector(automation, "[data-testid=viewer-apply-config]")
-        _handle_draft_overwrite(automation, "版本 V1", "viewer apply ttl", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        _handle_config_overwrite(automation, "版本 V1", "viewer apply ttl", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
         harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');", "viewer apply ttl shown")
         dom.wait_selector(automation, "[data-testid=viewer-apply-feedback]", "viewer inline feedback auto-cleared at 3.2s", absent=True, timeout=5.5)
         assert dom.exists(automation, "[data-testid=viewer-apply-undo]")
         dom.close_viewer(automation)
-        harness.wait_for(automation, "const t=document.querySelector('[data-testid=draft-apply-notice]')?.textContent??'';return t.includes('已应用 V1 配置')&&t.includes('已跳过 1 项已删除参考');", "viewer draft apply notice handoff")
-        dom.click(automation, "[data-testid=undo-draft-apply]")
-        dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "draft apply notice cleared", absent=True)
+        harness.wait_for(automation, "const t=document.querySelector('[data-testid=config-apply-notice]')?.textContent??'';return t.includes('已应用 V1 配置')&&t.includes('已跳过 1 项已删除参考');", "viewer config apply notice handoff")
+        dom.click(automation, "[data-testid=undo-config-apply]")
+        dom.wait_selector(automation, "[data-testid=config-apply-notice]", "config apply notice cleared", absent=True)
         harness.wait_for(automation, "return document.querySelector('[data-testid=canvas-notice]')?.textContent.includes('已撤销本次应用');", "undo canvas notice")
 
         _open_viewer_card(automation, image_id)
@@ -710,7 +710,7 @@ def _verify_image_versions_and_undo(
             "if(window.__e2eFailReload?.armed&&p.m==='Projects.GetCanvas'){window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'simulated reload error'}]);return;}}catch{}return orig(msg);};return true;})()"
         )
         rd.click_selector(automation, "[data-testid=viewer-apply-config]")
-        _handle_draft_overwrite(automation, "版本 V1", "viewer reload fail", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
+        _handle_config_overwrite(automation, "版本 V1", "viewer reload fail", ("版本二提示词", "版本一提示词", ref_name, "已删除"), accept=True)
         harness.wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('画布重读失败')&&!!document.querySelector('[data-testid=viewer-retry-reload]')&&!!document.querySelector('[data-testid=viewer-reload-undo]');", "viewer reload-failed controls")
         automation.eval("if(window.__e2eFailReload){window.webkit.messageHandlers.mygo.postMessage=window.__e2eFailReload.orig;delete window.__e2eFailReload;}return true;")
         automation.eval("document.querySelector('[data-testid=viewer-apply-config]').focus({preventScroll:true});return true;")
@@ -719,12 +719,12 @@ def _verify_image_versions_and_undo(
         rd.press_keycode(KEY_ENTER)
         harness.wait_for(automation, "return !document.querySelector('[data-testid=viewer-retry-reload]')&&document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用 V1 配置')&&!!document.querySelector('[data-testid=viewer-apply-undo]');", "viewer retry reload recovered")
     dom.close_viewer(automation)
-    harness.wait_for(automation, "return document.querySelector('[data-testid=draft-apply-notice]')?.textContent.includes('已应用 V1 配置');", "viewer handoff draft apply notice")
+    harness.wait_for(automation, "return document.querySelector('[data-testid=config-apply-notice]')?.textContent.includes('已应用 V1 配置');", "viewer handoff config apply notice")
     _open_config(automation, image_id)
-    reapplied = dom.get_draft(automation, image_id)
-    assert dom.draft_prompt_text(reapplied) == "版本一提示词" and reapplied["params"].get("prompt_optimizer") == "false", reapplied
+    reapplied = dom.get_config(automation, image_id)
+    assert dom.config_prompt_text(reapplied) == "版本一提示词" and reapplied["params"].get("prompt_optimizer") == "false", reapplied
     assert all(s["kind"] != "independent_asset" for s in reapplied["references"]) and any(s.get("source_node_id") == text_source for s in reapplied["references"]), reapplied
-    assert any(t.get("fallback_label") == "deleted-reference" for t in dom.draft_prompt_refs(reapplied)), reapplied
+    assert any(t.get("fallback_label") == "deleted-reference" for t in dom.config_prompt_refs(reapplied)), reapplied
 
     # V1..V5 横向胶片条自动滚到最新、删除至 1 版收起且浮舱保持打开
     _switch_version(automation, image_id, image_v2, False, "switch v2 before deleting v1")
@@ -737,7 +737,7 @@ def _verify_image_versions_and_undo(
 
     for idx, p in ((2, "版本三提示词"), (3, "版本四提示词"), (4, "版本五提示词")):
         dom.set_prompt(automation, p)
-        dom.wait_draft(automation, image_id, lambda d, want=p: dom.draft_prompt_text(d) == want, f"prompt {p}")
+        dom.wait_config(automation, image_id, lambda d, want=p: dom.config_prompt_text(d) == want, f"prompt {p}")
         versions = _generate_version(automation, image_id, idx, f"image v{idx+1}")
     image_v2, image_v3, image_v4, image_v5 = versions
     assert [v["version_number"] for v in versions] == [2, 3, 4, 5] and dom.get_node(automation, image_id)["next_version_number"] == 6
@@ -768,7 +768,7 @@ def _verify_image_versions_and_undo(
         "single version collapses selector",
     )
     assert automation.eval("return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId;") == image_id
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "版本五提示词"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本五提示词"
     dom.close_config(automation)
     return {"text_source": text_source, "image_id": image_id, "image_v5": image_v5}
 
@@ -807,10 +807,10 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     _open_config(automation, image_id)
     dom.choose_model(automation, provider_id, "image-01")
     dom.set_prompt(automation, "图片版本一")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "图片版本一", "menu img v1 prompt")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "图片版本一", "menu img v1 prompt")
     _generate_version(automation, image_id, 1, "menu img v1")
     dom.set_prompt(automation, "图片版本二")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "图片版本二", "menu img v2 prompt")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "图片版本二", "menu img v2 prompt")
     img_v1, img_v2 = _generate_version(automation, image_id, 2, "menu img v2")
     _ensure_strip(automation, image_id)
 
@@ -838,17 +838,17 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     dom.wait_selector(automation, "[data-testid=version-switch-apply-checkbox]", "menu switch dialog")
     dom.click(automation, "[data-testid=version-switch-confirm]")
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == img_v1["id"], "menu switch to v1")
-    assert dom.draft_prompt_text(dom.get_draft(automation, image_id)) == "图片版本二"
+    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "图片版本二"
 
     _open_config(automation, image_id)
     dom.set_prompt(automation, "切换后保留的草稿")
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "切换后保留的草稿", "draft preserved")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "切换后保留的草稿", "config preserved")
     _ensure_strip(automation, image_id)
     _press_shift_f10(automation, f'[data-version-id="{img_v2["id"]}"]')
     _wait_menu(automation)
     dom.click(automation, "[data-testid=version-context-apply]")
-    _handle_draft_overwrite(automation, "版本 V2", "version menu apply overwrite", ("切换后保留的草稿", "图片版本二"), accept=True)
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == "图片版本二", "menu apply draft")
+    _handle_config_overwrite(automation, "版本 V2", "version menu apply overwrite", ("切换后保留的草稿", "图片版本二"), accept=True)
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "图片版本二", "menu apply config")
     assert dom.get_node(automation, image_id)["selected_version_id"] == img_v1["id"]
 
     v1_sel = f'[data-version-id="{img_v1["id"]}"] .version-thumbnail-select'
@@ -899,7 +899,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
 
     _open_config(automation, image_id)
     dom.set_prompt(automation, LOCKED_PROMPT)
-    dom.wait_draft(automation, image_id, lambda d: dom.draft_prompt_text(d) == LOCKED_PROMPT, "locked prompt")
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == LOCKED_PROMPT, "locked prompt")
     dom.click(automation, "[aria-label=生成]")
     assert fake.lock_started.wait(15), "locked generation did not reach provider"
     dom.wait_node_lock(automation, image_id, locked=True)
@@ -926,10 +926,10 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     _open_config(automation, audio_menu_id)
     dom.choose_model(automation, provider_id, "speech-2.8-turbo")
     dom.set_prompt(automation, "菜单音频一")
-    dom.wait_draft(automation, audio_menu_id, lambda d: dom.draft_prompt_text(d) == "菜单音频一", "menu audio v1")
+    dom.wait_config(automation, audio_menu_id, lambda d: dom.config_prompt_text(d) == "菜单音频一", "menu audio v1")
     _generate_version(automation, audio_menu_id, 1, "menu audio v1")
     dom.set_prompt(automation, "菜单音频二")
-    dom.wait_draft(automation, audio_menu_id, lambda d: dom.draft_prompt_text(d) == "菜单音频二", "menu audio v2")
+    dom.wait_config(automation, audio_menu_id, lambda d: dom.config_prompt_text(d) == "菜单音频二", "menu audio v2")
     aud_v1, aud_v2 = _generate_version(automation, audio_menu_id, 2, "menu audio v2")
     dom.close_config(automation)
 
@@ -987,17 +987,17 @@ def _verify_delete_and_undo_recovery(
     )
     img_rec = dom.get_node(automation, image_id)
     assert img_rec["selected_version_id"] == image_v5["id"] and img_rec["current_asset_id"] == image_v5["output_asset_id"]
-    img_draft = dom.get_draft(automation, image_id)
-    assert dom.draft_prompt_text(img_draft) == "版本五提示词" and any(s["kind"] == "node_reference" and s["source_node_id"] == text_source for s in img_draft["references"])
+    img_config = dom.get_config(automation, image_id)
+    assert dom.config_prompt_text(img_config) == "版本五提示词" and any(s["kind"] == "node_reference" and s["source_node_id"] == text_source for s in img_config["references"])
 
     restore_node = dom.add_node_at(automation, "image", 300, 670)
     _open_config(automation, restore_node)
     dom.choose_model(automation, provider_id, "image-01")
     dom.set_prompt(automation, "待恢复节点")
-    dom.wait_draft(automation, restore_node, lambda d: dom.draft_prompt_text(d) == "待恢复节点", "restore node prompt")
+    dom.wait_config(automation, restore_node, lambda d: dom.config_prompt_text(d) == "待恢复节点", "restore node prompt")
     _generate_version(automation, restore_node, 1, "restore node v1")
     dom.click_text(automation, ".configuration-mode-tabs button", "参考生图")
-    dom.wait_draft(automation, restore_node, lambda d: d["input_mode"] == "reference", "restore node ref mode")
+    dom.wait_config(automation, restore_node, lambda d: d["input_mode"] == "reference", "restore node ref mode")
     dom.close_config(automation)
 
     spare_node = dom.add_node_at(automation, "image", 650, 670)
@@ -1008,7 +1008,7 @@ def _verify_delete_and_undo_recovery(
     dom.click(automation, "[data-testid=reference-tab-project]")
     dom.wait_selector(automation, f"[data-testid=reference-asset-{spare_asset}]", "spare project asset")
     dom.click(automation, f"[data-testid=reference-asset-{spare_asset}]")
-    dom.wait_draft(automation, restore_node, lambda d: any(r["kind"] == "independent_asset" and r["asset_id"] == spare_asset for r in d["references"]), "restore node spare ref")
+    dom.wait_config(automation, restore_node, lambda d: any(r["kind"] == "independent_asset" and r["asset_id"] == spare_asset for r in d["references"]), "restore node spare ref")
     dom.close_config(automation)
     _select_box(automation, [restore_node, spare_node])
     harness.wait_for(automation, f"return ['{restore_node}','{spare_node}'].every(id=>document.querySelector('[data-id=\"'+id+'\"]').classList.contains('selected'));", "select restore batch")
@@ -1018,7 +1018,7 @@ def _verify_delete_and_undo_recovery(
     dom.canvas_key(automation, "z", control=True)
     dom.wait_selector(automation, f'[data-id="{restore_node}"]', "best effort restore")
     assert not dom.exists(automation, f'[data-id="{spare_node}"]')
-    assert all(s.get("asset_id") != spare_asset for s in dom.get_draft(automation, restore_node)["references"])
+    assert all(s.get("asset_id") != spare_asset for s in dom.get_config(automation, restore_node)["references"])
     harness.wait_for(automation, "const n=document.querySelector('[data-testid=canvas-notice]')?.textContent??'';return n.includes('已恢复')&&n.includes('跳过');", "best effort notice")
 
     pure_node = dom.add_node_at(automation, "image", 960, 720)
@@ -1077,7 +1077,7 @@ def run(ctx: harness.SuiteContext) -> None:
                 assert [v["version_number"] for v in versions] == [5] and [v["id"] for v in versions] == [state["selected_version"]], versions
                 rec = dom.get_node(automation, state["image"])
                 assert rec["selected_version_id"] == state["selected_version"] and rec["current_asset_id"] == state["current_asset"] and rec["next_version_number"] == 6
-                assert dom.draft_prompt_text(dom.get_draft(automation, state["image"])) == "版本五提示词"
+                assert dom.config_prompt_text(dom.get_config(automation, state["image"])) == "版本五提示词"
                 assert f"{state['text']}->{state['image']}" in dom.canvas_edges(automation)
                 assert any(r["source_node_id"] == state["text"] for r in rec["node_references"])
                 assert dom.exists(automation, f'[data-id="{state["restore_node"]}"]') and not dom.exists(automation, f'[data-id="{state["pure_node"]}"]')
@@ -1114,18 +1114,18 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
         _open_config(automation, img_id)
         dom.choose_model(automation, provider_id, "image-01")
         dom.set_prompt(automation, "短视口版本一")
-        dom.wait_draft(automation, img_id, lambda d: dom.draft_prompt_text(d) == "短视口版本一", "short v1 prompt")
+        dom.wait_config(automation, img_id, lambda d: dom.config_prompt_text(d) == "短视口版本一", "short v1 prompt")
         versions = _generate_version(automation, img_id, 1, "short v1")
         dom.set_prompt(automation, "短视口版本二")
-        dom.wait_draft(automation, img_id, lambda d: dom.draft_prompt_text(d) == "短视口版本二", "short v2 prompt")
+        dom.wait_config(automation, img_id, lambda d: dom.config_prompt_text(d) == "短视口版本二", "short v2 prompt")
         versions = _generate_version(automation, img_id, 2, "short v2")
         dom.set_prompt(automation, "短视口待覆盖配置")
-        dom.wait_draft(automation, img_id, lambda d: dom.draft_prompt_text(d) == "短视口待覆盖配置", "short pending prompt")
+        dom.wait_config(automation, img_id, lambda d: dom.config_prompt_text(d) == "短视口待覆盖配置", "short pending prompt")
 
         _ensure_strip(automation, img_id)
         _el_click(automation, f"[data-testid=version-apply-{versions[0]['id']}]")
-        _handle_draft_overwrite(automation, "版本 V1", "short apply v1", ("短视口待覆盖配置", "短视口版本一"), accept=True)
-        dom.wait_selector(automation, "[data-testid=draft-apply-notice]", "short receipt")
+        _handle_config_overwrite(automation, "版本 V1", "short apply v1", ("短视口待覆盖配置", "短视口版本一"), accept=True)
+        dom.wait_selector(automation, "[data-testid=config-apply-notice]", "short receipt")
 
         automation.eval(
             "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
@@ -1140,10 +1140,10 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
             "await new Promise(requestAnimationFrame);"
             "const dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]'),"
             "bar=r('[data-testid=canvas-view-controls]'),gen=r('[data-testid=configuration-generate]'),"
-            "undo=r('[data-testid=undo-draft-apply]'),errClose=r('[data-testid=dismiss-version-apply-error]');"
+            "undo=r('[data-testid=undo-config-apply]'),errClose=r('[data-testid=dismiss-version-apply-error]');"
             "const hit=(rc,sel)=>Boolean(rc&&document.elementFromPoint(rc.left+rc.width/2,rc.top+rc.height/2)?.closest(sel));"
             "return {vw:innerWidth,vh:innerHeight,dkB:dk.bottom,fbT:fb.top,fbB:fb.bottom,barT:bar.top,barB:bar.bottom,"
-            "genB:gen.bottom,hitGen:hit(gen,'[data-testid=configuration-generate]'),hitUndo:hit(undo,'[data-testid=undo-draft-apply]'),"
+            "genB:gen.bottom,hitGen:hit(gen,'[data-testid=configuration-generate]'),hitUndo:hit(undo,'[data-testid=undo-config-apply]'),"
             "hitErrClose:hit(errClose,'[data-testid=dismiss-version-apply-error]'),hitBar:hit(bar,'[data-testid=canvas-view-controls]')};"
         )
         assert layout["vw"] == 860 and layout["vh"] == 560, layout

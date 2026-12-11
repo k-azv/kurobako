@@ -16,8 +16,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { cn } from "@/lib/utils";
 import { translateLibraryError } from "@/lib/errorMessages";
 import type { NodeVersion } from "@/api/client";
-import { isDraftPreviewConflict, type DraftPreviewPlan } from "@/lib/draftOverwrite";
-import { DraftOverwriteSummary } from "./DraftOverwriteDialog";
+import { isConfigPreviewConflict, type ConfigPreviewPlan } from "@/lib/configOverwrite";
+import { ConfigOverwriteSummary } from "./ConfigOverwriteDialog";
 import { VersionVisual } from "./MediaAssetVisual";
 import { formatPlaybackTime } from "./MediaScrubber";
 import type {
@@ -144,11 +144,14 @@ interface VersionSwitchDialogProps {
   anchorRef: RefObject<HTMLDivElement | null>;
   version: NodeVersion;
   onClose: () => void;
-  onPreviewApply: () => Promise<DraftPreviewPlan>;
-  onConfirm: (applyConfig: boolean, previewPlan?: DraftPreviewPlan) => Promise<VersionSwitchResult>;
+  onPreviewApply: () => Promise<ConfigPreviewPlan>;
+  onConfirm: (
+    applyConfig: boolean,
+    previewPlan?: ConfigPreviewPlan,
+  ) => Promise<VersionSwitchResult>;
   onRetryApply: (
     version: NodeVersion,
-    previewPlan?: DraftPreviewPlan,
+    previewPlan?: ConfigPreviewPlan,
   ) => Promise<VersionApplyOutcome>;
   onRetryCanvasReload: () => Promise<VersionApplyOutcome>;
   onSelectionCommitted?: (version: NodeVersion) => void;
@@ -315,21 +318,21 @@ function useVersionSwitchDialog({
 }
 
 interface VersionPreviewState {
-  plan: DraftPreviewPlan | null;
+  plan: ConfigPreviewPlan | null;
   loading: boolean;
   error: string;
-  load: () => Promise<DraftPreviewPlan | undefined>;
+  load: () => Promise<ConfigPreviewPlan | undefined>;
 }
 
-function useVersionPreview(active: boolean, onPreviewApply: () => Promise<DraftPreviewPlan>) {
-  const [plan, setPlan] = useState<DraftPreviewPlan | null>(null);
+function useVersionPreview(active: boolean, onPreviewApply: () => Promise<ConfigPreviewPlan>) {
+  const [plan, setPlan] = useState<ConfigPreviewPlan | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const request = useRef(0);
   const source = useRef(onPreviewApply);
   source.current = onPreviewApply;
 
-  const load = useCallback(async (): Promise<DraftPreviewPlan | undefined> => {
+  const load = useCallback(async (): Promise<ConfigPreviewPlan | undefined> => {
     const sequence = ++request.current;
     setLoading(true);
     setError("");
@@ -369,7 +372,7 @@ function useVersionPreview(active: boolean, onPreviewApply: () => Promise<DraftP
 
 function useVersionPreviewRetry(
   applyConfig: boolean,
-  loadPreview: () => Promise<DraftPreviewPlan | undefined>,
+  loadPreview: () => Promise<ConfigPreviewPlan | undefined>,
   setPartial: Dispatch<SetStateAction<VersionApplyOutcome | null>>,
   setError: Dispatch<SetStateAction<string>>,
 ) {
@@ -399,7 +402,7 @@ function useVersionPreviewRetry(
   }, [applyConfig]);
   const recoverPreview = useCallback(
     (cause: unknown): boolean => {
-      if (!isDraftPreviewConflict(cause)) return false;
+      if (!isConfigPreviewConflict(cause)) return false;
       setError("当前配置已更新，请重新确认覆盖内容");
       setPreviewRetryRequired(true);
       void refreshPreviewForRetry();
@@ -420,7 +423,7 @@ interface VersionSwitchBodyProps {
   versionNumber: number;
   applyConfig: boolean;
   busy: boolean;
-  previewPlan: DraftPreviewPlan | null;
+  previewPlan: ConfigPreviewPlan | null;
   previewLoading: boolean;
   previewError: string;
   partial: VersionApplyOutcome | null;
@@ -467,7 +470,7 @@ function VersionSwitchBody({
             {previewError}
           </p>
         ) : null}
-        {previewPlan?.preview ? <DraftOverwriteSummary preview={previewPlan.preview} /> : null}
+        {previewPlan?.preview ? <ConfigOverwriteSummary preview={previewPlan.preview} /> : null}
       </>
     );
   }
@@ -494,7 +497,7 @@ function VersionSwitchBody({
           {previewError}
         </p>
       ) : null}
-      {previewPlan?.preview ? <DraftOverwriteSummary preview={previewPlan.preview} /> : null}
+      {previewPlan?.preview ? <ConfigOverwriteSummary preview={previewPlan.preview} /> : null}
     </>
   );
 }

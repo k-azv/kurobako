@@ -52,9 +52,9 @@ import { measureTextWidth, summarizeTextBody } from "./referenceDisplayName";
 import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
 import type {
   ConfigurationDockLayout,
-  DraftReadiness,
+  ConfigReadiness,
   ReferenceQuotaEntry,
-} from "./draftFormHelpers";
+} from "./configFormHelpers";
 
 export interface ConfigurationTaskBarProps {
   task: TaskSummary;
@@ -341,7 +341,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
           variant="secondary"
           size="sm"
           className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
-          data-testid="retry-draft-save"
+          data-testid="retry-config-save"
           onClick={onRetrySave}
         >
           <RotateCcw size={12} aria-hidden="true" />
@@ -463,9 +463,9 @@ export function inlineConfigurationQuota(
 export interface ConfigurationModeRowProps {
   model: ModelCapabilities | undefined;
   inputMode: string | undefined;
-  hasDraft: boolean;
+  hasConfig: boolean;
   readOnly: boolean;
-  readiness: DraftReadiness;
+  readiness: ConfigReadiness;
   changeInputMode: (nextModeID: string) => void;
   quotaEntries: ReferenceQuotaEntry[];
 }
@@ -473,7 +473,7 @@ export interface ConfigurationModeRowProps {
 export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   model,
   inputMode,
-  hasDraft,
+  hasConfig,
   readOnly,
   readiness,
   changeInputMode,
@@ -507,7 +507,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
               aria-pressed={active}
               disabled={readOnly}
               onClick={() => {
-                if (!hasDraft) return;
+                if (!hasConfig) return;
                 changeInputMode(value.id);
               }}
             >
@@ -729,9 +729,9 @@ export function ConfigurationDockShell({
       inert={suspended}
       data-testid="node-configuration-dock"
       data-node-id={nodeID}
-      data-draft-dirty={isDirty}
-      data-draft-saving={isSaving}
-      data-draft-failed={hasFailure}
+      data-config-dirty={isDirty}
+      data-config-saving={isSaving}
+      data-config-failed={hasFailure}
       data-read-only={readOnly ? "true" : "false"}
       data-placement={layout.placement}
       data-audio={audio || undefined}

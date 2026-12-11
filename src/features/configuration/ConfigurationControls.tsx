@@ -49,7 +49,7 @@ import {
   type ParameterDiagnostic,
   type ParameterDiagnosticSeverity,
   type ParameterResolution,
-} from "./draftFormHelpers";
+} from "./configFormHelpers";
 
 interface OptionList {
   providerID: string;

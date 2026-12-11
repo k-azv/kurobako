@@ -8,48 +8,48 @@ export function formatCanvasReloadFailedMessage(detail: string): string {
   return `配置已写入，但画布重读失败：${detail}`;
 }
 
-export function createDraftPreviewChangedError(
+export function createConfigPreviewChangedError(
   message = "当前配置已更新，请重新确认覆盖内容",
 ): Error {
   const error = new Error(message);
-  error.name = "DraftPreviewChangedError";
+  error.name = "ConfigPreviewChangedError";
   return error;
 }
 
-export function isDraftPreviewConflict(error: unknown): boolean {
+export function isConfigPreviewConflict(error: unknown): boolean {
   return (
-    (error instanceof Error && error.name === "DraftPreviewChangedError") ||
+    (error instanceof Error && error.name === "ConfigPreviewChangedError") ||
     isRevisionConflict(rawErrorMessage(error))
   );
 }
 
-export interface DraftSelectionDefaults {
+export interface ConfigSelectionDefaults {
   providerID: string;
   modelID: string;
   inputMode: string;
   params: Record<string, string>;
 }
 
-export interface DraftPreviewAsset {
+export interface ConfigPreviewAsset {
   id: string;
   blobID: string;
   name: string;
   kind: string;
 }
 
-type DraftPreviewSkipReason = "removed" | "unwired_text";
+type ConfigPreviewSkipReason = "removed" | "unwired_text";
 
-export interface DraftPreviewReference {
+export interface ConfigPreviewReference {
   key: string;
   assetID: string;
   blobID: string;
   name: string;
   kind: string;
   role: string;
-  reason?: DraftPreviewSkipReason;
+  reason?: ConfigPreviewSkipReason;
 }
 
-interface DraftPreviewModel {
+interface ConfigPreviewModel {
   providerID: string;
   providerLabel: string;
   modelID: string;
@@ -58,29 +58,29 @@ interface DraftPreviewModel {
   inputModeLabel: string;
 }
 
-export interface DraftOverwritePreview {
+export interface ConfigOverwritePreview {
   sourceLabel: string;
-  beforeModel: DraftPreviewModel;
-  afterModel: DraftPreviewModel;
+  beforeModel: ConfigPreviewModel;
+  afterModel: ConfigPreviewModel;
   modelChanged: boolean;
   promptBefore: string;
   promptAfter: string;
   promptChanged: boolean;
   changedParameterKeys: string[];
   preservedWireCount: number;
-  replaced: DraftPreviewReference[];
-  added: DraftPreviewReference[];
-  skipped: DraftPreviewReference[];
+  replaced: ConfigPreviewReference[];
+  added: ConfigPreviewReference[];
+  skipped: ConfigPreviewReference[];
 }
 
-export interface DraftPreviewBasis {
+export interface ConfigPreviewBasis {
   revision: number;
   wires: string[];
 }
 
-export interface DraftPreviewPlan {
-  basis: DraftPreviewBasis;
-  preview: DraftOverwritePreview | null;
+export interface ConfigPreviewPlan {
+  basis: ConfigPreviewBasis;
+  preview: ConfigOverwritePreview | null;
   versionNumber?: number;
 }
 
@@ -93,28 +93,28 @@ interface PreviewSource {
   params: Record<string, string>;
 }
 
-interface VersionDraftPreviewInput {
-  draft: NodeConfig;
-  defaults: DraftSelectionDefaults | null;
+interface VersionConfigPreviewInput {
+  config: NodeConfig;
+  defaults: ConfigSelectionDefaults | null;
   currentModel?: ModelCapabilities | null;
   incomingModel?: ModelCapabilities | null;
   versionNumber: number;
   metadata: AssetMetadata;
-  assets: Record<string, DraftPreviewAsset>;
+  assets: Record<string, ConfigPreviewAsset>;
 }
 
-interface SavedPromptDraftPreviewInput {
-  draft: NodeConfig;
-  defaults: DraftSelectionDefaults | null;
+interface SavedPromptConfigPreviewInput {
+  config: NodeConfig;
+  defaults: ConfigSelectionDefaults | null;
   currentModel?: ModelCapabilities | null;
   incomingModel?: ModelCapabilities | null;
   prompt: SavedPrompt;
-  assets: Record<string, DraftPreviewAsset>;
+  assets: Record<string, ConfigPreviewAsset>;
 }
 
-export function defaultDraftSelection(
+export function defaultConfigSelection(
   models: readonly ModelCapabilities[],
-): DraftSelectionDefaults | null {
+): ConfigSelectionDefaults | null {
   const model = models[0];
   if (!model) return null;
   const inputMode = model.modes[0]?.id ?? "";
@@ -142,34 +142,37 @@ function defaultParameterValues(
   return params;
 }
 
-export function isDraftNonEmpty(
-  draft: NodeConfig,
-  defaults: DraftSelectionDefaults | null,
+export function isConfigNonEmpty(
+  config: NodeConfig,
+  defaults: ConfigSelectionDefaults | null,
 ): boolean {
-  if (promptTokensDisplayText(draft.prompt).trim() !== "") return true;
-  if (draft.references.some((slot) => slot.kind === "independent_asset")) return true;
+  if (promptTokensDisplayText(config.prompt).trim() !== "") return true;
+  if (config.references.some((slot) => slot.kind === "independent_asset")) return true;
   if (
     defaults &&
-    (draft.provider_id !== defaults.providerID ||
-      draft.model_id !== defaults.modelID ||
-      draft.input_mode !== defaults.inputMode)
+    (config.provider_id !== defaults.providerID ||
+      config.model_id !== defaults.modelID ||
+      config.input_mode !== defaults.inputMode)
   ) {
     return true;
   }
-  return !sameParams(draft.params, defaults?.params ?? {});
+  return !sameParams(config.params, defaults?.params ?? {});
 }
 
-export function draftPreviewBasis(draft: NodeConfig): DraftPreviewBasis {
+export function configPreviewBasis(config: NodeConfig): ConfigPreviewBasis {
   return {
-    revision: draft.revision,
-    wires: draft.references
+    revision: config.revision,
+    wires: config.references
       .filter((slot) => slot.kind === "node_reference")
       .map((slot) => [slot.source_node_id, slot.asset_id, slot.role].join("\u0000"))
       .sort(),
   };
 }
 
-export function sameDraftPreviewBasis(left: DraftPreviewBasis, right: DraftPreviewBasis): boolean {
+export function sameConfigPreviewBasis(
+  left: ConfigPreviewBasis,
+  right: ConfigPreviewBasis,
+): boolean {
   return (
     left.revision === right.revision &&
     left.wires.length === right.wires.length &&
@@ -177,10 +180,10 @@ export function sameDraftPreviewBasis(left: DraftPreviewBasis, right: DraftPrevi
   );
 }
 
-export function computeVersionDraftPreview(
-  input: VersionDraftPreviewInput,
-): DraftOverwritePreview | null {
-  if (!isDraftNonEmpty(input.draft, input.defaults)) return null;
+export function computeVersionConfigPreview(
+  input: VersionConfigPreviewInput,
+): ConfigOverwritePreview | null {
+  if (!isConfigNonEmpty(input.config, input.defaults)) return null;
   const source: PreviewSource = {
     sourceLabel: `版本 V${input.versionNumber}`,
     providerID: input.metadata.provider_id,
@@ -189,14 +192,14 @@ export function computeVersionDraftPreview(
     prompt: archivedPromptTokensDisplayText(input.metadata.prompt, input.metadata.inputs),
     params: parseParamsJSON(input.metadata.params_json),
   };
-  const references = versionReferences(input.draft, input.metadata, input.assets);
-  return buildPreview(input.draft, input.currentModel, input.incomingModel, source, references);
+  const references = versionReferences(input.config, input.metadata, input.assets);
+  return buildPreview(input.config, input.currentModel, input.incomingModel, source, references);
 }
 
-export function computeSavedPromptDraftPreview(
-  input: SavedPromptDraftPreviewInput,
-): DraftOverwritePreview | null {
-  if (!isDraftNonEmpty(input.draft, input.defaults)) return null;
+export function computeSavedPromptConfigPreview(
+  input: SavedPromptConfigPreviewInput,
+): ConfigOverwritePreview | null {
+  if (!isConfigNonEmpty(input.config, input.defaults)) return null;
   const source: PreviewSource = {
     sourceLabel: `提示词「${input.prompt.name}」`,
     providerID: input.prompt.provider_id,
@@ -205,27 +208,27 @@ export function computeSavedPromptDraftPreview(
     prompt: archivedPromptTokensDisplayText(input.prompt.prompt, input.prompt.attachments),
     params: parseParamsJSON(input.prompt.params_json),
   };
-  const references = savedPromptReferences(input.draft, input.prompt, input.assets);
-  return buildPreview(input.draft, input.currentModel, input.incomingModel, source, references);
+  const references = savedPromptReferences(input.config, input.prompt, input.assets);
+  return buildPreview(input.config, input.currentModel, input.incomingModel, source, references);
 }
 
 function buildPreview(
-  draft: NodeConfig,
+  config: NodeConfig,
   currentModel: ModelCapabilities | null | undefined,
   incomingModel: ModelCapabilities | null | undefined,
   source: PreviewSource,
   references: {
     preservedWireCount: number;
-    replaced: DraftPreviewReference[];
-    added: DraftPreviewReference[];
-    skipped: DraftPreviewReference[];
+    replaced: ConfigPreviewReference[];
+    added: ConfigPreviewReference[];
+    skipped: ConfigPreviewReference[];
   },
-): DraftOverwritePreview {
+): ConfigOverwritePreview {
   const beforeModel = previewModel(
     currentModel,
-    draft.provider_id,
-    draft.model_id,
-    draft.input_mode,
+    config.provider_id,
+    config.model_id,
+    config.input_mode,
   );
   const afterModel = previewModel(
     incomingModel,
@@ -241,10 +244,10 @@ function buildPreview(
       beforeModel.providerID !== afterModel.providerID ||
       beforeModel.modelID !== afterModel.modelID ||
       beforeModel.inputMode !== afterModel.inputMode,
-    promptBefore: promptTokensDisplayText(draft.prompt),
+    promptBefore: promptTokensDisplayText(config.prompt),
     promptAfter: source.prompt,
-    promptChanged: promptTokensDisplayText(draft.prompt) !== source.prompt,
-    changedParameterKeys: changedParamKeys(draft.params, source.params),
+    promptChanged: promptTokensDisplayText(config.prompt) !== source.prompt,
+    changedParameterKeys: changedParamKeys(config.params, source.params),
     preservedWireCount: references.preservedWireCount,
     replaced: references.replaced,
     added: references.added,
@@ -257,7 +260,7 @@ function previewModel(
   providerID: string,
   modelID: string,
   inputMode: string,
-): DraftPreviewModel {
+): ConfigPreviewModel {
   const mode = model?.modes.find((candidate) => candidate.id === inputMode);
   return {
     providerID,
@@ -270,12 +273,12 @@ function previewModel(
 }
 
 function versionReferences(
-  draft: NodeConfig,
+  config: NodeConfig,
   metadata: AssetMetadata,
-  assets: Record<string, DraftPreviewAsset>,
+  assets: Record<string, ConfigPreviewAsset>,
 ) {
-  const replaced = independentReferences(draft, assets);
-  const wires = draft.references.filter((slot) => slot.kind === "node_reference");
+  const replaced = independentReferences(config, assets);
+  const wires = config.references.filter((slot) => slot.kind === "node_reference");
   const availableWires = wires
     .filter((slot) => Boolean(slot.asset_id))
     .map((slot) => ({
@@ -285,13 +288,13 @@ function versionReferences(
       used: false,
     }));
 
-  const added: DraftPreviewReference[] = [];
-  const skipped: DraftPreviewReference[] = [];
+  const added: ConfigPreviewReference[] = [];
+  const skipped: ConfigPreviewReference[] = [];
   const inputs = [...metadata.inputs].sort((left, right) => left.slot_index - right.slot_index);
   const mediaInputs: Array<{
     input: AssetMetadata["inputs"][number];
     role: string;
-    asset: DraftPreviewAsset;
+    asset: ConfigPreviewAsset;
     matched: boolean;
   }> = [];
   for (const input of inputs) {
@@ -357,8 +360,8 @@ function versionReferences(
 
 function metadataSkippedReference(
   input: AssetMetadata["inputs"][number],
-  reason: DraftPreviewSkipReason,
-): DraftPreviewReference {
+  reason: ConfigPreviewSkipReason,
+): ConfigPreviewReference {
   return {
     key: `metadata:${input.slot_index}`,
     assetID: input.input_asset_id,
@@ -371,12 +374,12 @@ function metadataSkippedReference(
 }
 
 function savedPromptReferences(
-  draft: NodeConfig,
+  config: NodeConfig,
   prompt: SavedPrompt,
-  assets: Record<string, DraftPreviewAsset>,
+  assets: Record<string, ConfigPreviewAsset>,
 ) {
-  const replaced = independentReferences(draft, assets);
-  const wires = draft.references.filter((slot) => slot.kind === "node_reference");
+  const replaced = independentReferences(config, assets);
+  const wires = config.references.filter((slot) => slot.kind === "node_reference");
   const wireCounts = new Map<string, number>();
   for (const slot of wires) {
     if (!slot.asset_id) continue;
@@ -386,7 +389,7 @@ function savedPromptReferences(
     wireCounts.set(key, (wireCounts.get(key) ?? 0) + 1);
   }
 
-  const added: DraftPreviewReference[] = [];
+  const added: ConfigPreviewReference[] = [];
   const attachments = [...prompt.attachments].sort(
     (left, right) => left.slot_index - right.slot_index,
   );
@@ -410,10 +413,10 @@ function savedPromptReferences(
 }
 
 function independentReferences(
-  draft: NodeConfig,
-  assets: Record<string, DraftPreviewAsset>,
-): DraftPreviewReference[] {
-  return draft.references
+  config: NodeConfig,
+  assets: Record<string, ConfigPreviewAsset>,
+): ConfigPreviewReference[] {
+  return config.references
     .filter((slot) => slot.kind === "independent_asset")
     .map((slot, index) => {
       const asset = assets[slot.asset_id];

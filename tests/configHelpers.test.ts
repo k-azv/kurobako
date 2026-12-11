@@ -7,7 +7,7 @@ import {
   partitionFooterParameters,
   partitionFooterParametersForViewport,
   type SelectedNodeAnchor,
-} from "@/features/configuration/draftFormHelpers";
+} from "@/features/configuration/configFormHelpers";
 import { canvasFeedbackBottom, computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import type { ModelCapabilities, Parameter } from "@/mygo";
 import { makeInputMode } from "./helpers/factories";
@@ -65,7 +65,7 @@ const footerModel = (): ModelCapabilities => ({
 const groupKeys = ({ moreGroups }: ReturnType<typeof partitionFooterParameters>) =>
   moreGroups.map((group) => [group.label, group.parameters.map((value) => value.key)] as const);
 
-describe("draftFormHelpers footer partitioning", () => {
+describe("configFormHelpers footer partitioning", () => {
   const gExpr = ["表达与优化", ["emotion"]] as const;
   const gFmt = ["输出规格", ["format"]] as const;
   const gCom = ["常用参数", ["h1", "h2", "h3", "h4"]] as const;

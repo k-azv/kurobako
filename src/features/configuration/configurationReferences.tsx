@@ -51,7 +51,7 @@ import {
   mediaKindFromPath,
 } from "@/lib/mediaAssets";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
-import { adjustReservedKinds, referenceKindRejection } from "./draftFormHelpers";
+import { adjustReservedKinds, referenceKindRejection } from "./configFormHelpers";
 import {
   isFixedSemanticRole,
   measureTextWidth,
@@ -103,7 +103,7 @@ export function isReferenceAdmissionRejectionError(error: unknown): boolean {
 export interface ReferenceUploadContext {
   projectID: string;
   nodeID: string;
-  draft: NodeConfig;
+  config: NodeConfig;
   sourceTypes: Record<string, string>;
   reservedKinds?: Record<string, number>;
   getReservedKinds?: () => Record<string, number>;
@@ -116,7 +116,7 @@ async function assertReferenceAdmission(
 ): Promise<void> {
   const reservedKinds = context.getReservedKinds?.() ?? context.reservedKinds ?? {};
   const localRejection = referenceKindRejection(
-    context.draft.reference_admission,
+    context.config.reference_admission,
     kind,
     reservedKinds,
   );
@@ -124,7 +124,7 @@ async function assertReferenceAdmission(
     throw createReferenceAdmissionRejectionError(localRejection);
   }
   const assessment = await api.nodes.assessConfigReferenceAdmission(context.nodeID, {
-    config: context.draft,
+    config: context.config,
     source_types: context.sourceTypes,
     kind,
     ...(Object.keys(reservedKinds).length > 0 ? { reserved_pending_kinds: reservedKinds } : {}),
@@ -231,7 +231,7 @@ export async function importReferenceLocalPath(
   if (guessedKind) {
     await assertReferenceAdmission(context, guessedKind);
     if (!context.isStillWritable()) return undefined;
-  } else if (context.draft.reference_admission?.ready !== true) {
+  } else if (context.config.reference_admission?.ready !== true) {
     throw createReferenceAdmissionRejectionError("节点配置尚未加载");
   }
   const imported = await api.assets.importMediaFile(context.projectID, path);
@@ -262,10 +262,10 @@ export interface UseNodeReferenceActionsOptions {
   readOnlyRef: RefObject<boolean>;
   taskLockedRef: RefObject<boolean>;
   submittingValidationRef: RefObject<boolean>;
-  serverDraftRef: RefObject<NodeConfig | undefined>;
+  configRef: RefObject<NodeConfig | undefined>;
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
-  applyServerDraft: (nextDraft: NodeConfig, allowPromptReset: boolean) => boolean;
+  applyConfig: (nextConfig: NodeConfig, allowPromptReset: boolean) => boolean;
   clearValidationIssues: () => void;
   setPendingMutations: Dispatch<SetStateAction<number>>;
   setError: Dispatch<SetStateAction<string>>;
@@ -315,10 +315,10 @@ export function useNodeReferenceActions({
   readOnlyRef,
   taskLockedRef,
   submittingValidationRef,
-  serverDraftRef,
+  configRef,
   isTextReference,
   sourceTypes,
-  applyServerDraft,
+  applyConfig,
   clearValidationIssues,
   setPendingMutations,
   setError,
@@ -379,9 +379,9 @@ export function useNodeReferenceActions({
   const dispatchSlotEdit = useCallback(
     async (command: ReferenceSlotEditCommand) => {
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!isCurrentSession(session) || readOnlyRef.current || !currentDraft) return;
-      if (!planReferenceSlotEdit(currentDraft, command, { isTextReference, sourceTypes: {} })) {
+      const currentConfig = configRef.current;
+      if (!isCurrentSession(session) || readOnlyRef.current || !currentConfig) return;
+      if (!planReferenceSlotEdit(currentConfig, command, { isTextReference, sourceTypes: {} })) {
         return;
       }
       const isReorder = command.kind === "reorder";
@@ -412,19 +412,19 @@ export function useNodeReferenceActions({
               sourceTypes,
             });
             if (!request) return undefined;
-            const plannedDraft = await api.nodes.planNodeConfigEdit(nodeID, request);
+            const plannedConfig = await api.nodes.planNodeConfigEdit(nodeID, request);
             if (isReorder && chain.aborted) {
               return undefined;
             }
             const saved = await api.nodes.updateNodeConfig(nodeID, {
               expected_revision: latest.revision,
-              references: plannedDraft.references,
+              references: plannedConfig.references,
             });
             if (!isCurrentSession(session)) {
               return saved;
             }
-            if (!serverDraftRef.current || saved.revision >= serverDraftRef.current.revision) {
-              applyServerDraft(saved, false);
+            if (!configRef.current || saved.revision >= configRef.current.revision) {
+              applyConfig(saved, false);
               clearMutationErrorState();
               if (seq !== null) {
                 setPendingReorders((current) => removePendingReorder(current, seq));
@@ -457,7 +457,7 @@ export function useNodeReferenceActions({
       }
     },
     [
-      applyServerDraft,
+      applyConfig,
       clearMutationErrorState,
       clearValidationIssues,
       isCurrentSession,
@@ -465,7 +465,7 @@ export function useNodeReferenceActions({
       nodeID,
       readOnlyRef,
       reportMutationError,
-      serverDraftRef,
+      configRef,
       sessionID,
       setError,
       setPendingMutations,
@@ -494,9 +494,9 @@ export function useNodeReferenceActions({
     async (asset: { id: string; kind: string }) => {
       if (readOnlyRef.current) return;
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
+      const currentConfig = configRef.current;
       const rejection = referenceKindRejection(
-        currentDraft?.reference_admission,
+        currentConfig?.reference_admission,
         asset.kind,
         reservedUploadKindsRef.current,
       );
@@ -519,7 +519,7 @@ export function useNodeReferenceActions({
         throw new Error("节点配置已更新，请重试");
       }
     },
-    [isCurrentSession, readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
+    [isCurrentSession, readOnlyRef, runConfigMutation, configRef, sessionID, sourceTypes],
   );
 
   const addCanvasNodeReference = useCallback(
@@ -545,7 +545,7 @@ export function useNodeReferenceActions({
         throw new Error("该资源库条目不能作为参考素材");
       }
       const rejection = referenceKindRejection(
-        serverDraftRef.current?.reference_admission,
+        configRef.current?.reference_admission,
         item.kind,
         reservedUploadKindsRef.current,
       );
@@ -572,7 +572,7 @@ export function useNodeReferenceActions({
         );
       }, session);
     },
-    [readOnlyRef, runConfigMutation, serverDraftRef, sessionID, sourceTypes],
+    [readOnlyRef, runConfigMutation, configRef, sessionID, sourceTypes],
   );
 
   const runTrackedUpload = useCallback(
@@ -618,8 +618,8 @@ export function useNodeReferenceActions({
     async (file: File) => {
       if (readOnlyRef.current) return;
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft) return;
+      const currentConfig = configRef.current;
+      if (!currentConfig) return;
       const reservedKind = mediaKindFromFile(file);
       await runTrackedUpload(session, reservedKind, async () => {
         try {
@@ -627,7 +627,7 @@ export function useNodeReferenceActions({
             {
               projectID,
               nodeID,
-              draft: currentDraft,
+              config: currentConfig,
               sourceTypes,
               getReservedKinds: () =>
                 reservedKind
@@ -641,7 +641,7 @@ export function useNodeReferenceActions({
             file,
           );
           if (!saved || !isCurrentSession(session)) return false;
-          applyServerDraft(saved, false);
+          applyConfig(saved, false);
           setError("");
           clearMutationErrorState();
           return true;
@@ -657,7 +657,7 @@ export function useNodeReferenceActions({
       });
     },
     [
-      applyServerDraft,
+      applyConfig,
       clearMutationErrorState,
       isCurrentSession,
       nodeID,
@@ -665,7 +665,7 @@ export function useNodeReferenceActions({
       readOnlyRef,
       reportMutationError,
       runTrackedUpload,
-      serverDraftRef,
+      configRef,
       sessionID,
       setError,
       setNotice,
@@ -679,8 +679,8 @@ export function useNodeReferenceActions({
     async (path: string) => {
       if (readOnlyRef.current) return;
       const session = sessionID.current;
-      const currentDraft = serverDraftRef.current;
-      if (!currentDraft) return;
+      const currentConfig = configRef.current;
+      if (!currentConfig) return;
       const reservedKind = mediaKindFromPath(path);
       await runTrackedUpload(session, reservedKind, async () => {
         try {
@@ -688,7 +688,7 @@ export function useNodeReferenceActions({
             {
               projectID,
               nodeID,
-              draft: currentDraft,
+              config: currentConfig,
               sourceTypes,
               getReservedKinds: () =>
                 reservedKind
@@ -702,7 +702,7 @@ export function useNodeReferenceActions({
             path,
           );
           if (!saved || !isCurrentSession(session)) return false;
-          applyServerDraft(saved, false);
+          applyConfig(saved, false);
           setError("");
           clearMutationErrorState();
           return true;
@@ -718,7 +718,7 @@ export function useNodeReferenceActions({
       });
     },
     [
-      applyServerDraft,
+      applyConfig,
       clearMutationErrorState,
       isCurrentSession,
       nodeID,
@@ -726,7 +726,7 @@ export function useNodeReferenceActions({
       readOnlyRef,
       reportMutationError,
       runTrackedUpload,
-      serverDraftRef,
+      configRef,
       sessionID,
       setError,
       setNotice,

@@ -76,7 +76,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           exportMedia={slot.exportViewerMedia}
           exportState={slot.exportState}
           versionSwitchFlow={slot.versionSwitchFlow}
-          onApplyConfigToDraft={
+          onApplyVersionConfig={
             slot.viewer.nodeID && slot.viewer.versionID
               ? (versionID) => slot.applyVersionConfig(slot.viewer!.nodeID!, versionID)
               : undefined
@@ -195,7 +195,7 @@ function WorkspaceContent({
 
   const flushCanvas = useCallback(() => canvasRef.current?.flushPending() ?? Promise.resolve(), []);
   const focusCanvasNode = useCallback(
-    (nodeID: string, options?: { openDraft?: boolean }): boolean =>
+    (nodeID: string, options?: { openConfig?: boolean }): boolean =>
       canvasRef.current?.focusNode(nodeID, options) ?? false,
     [],
   );
@@ -354,7 +354,7 @@ function WorkspaceHudRight({
           onFocusNode={tasks.focusTaskNode}
           nodeProjection={nodeProjection}
           canvasReadState={canvasReadState}
-          onEditDraft={tasks.openTaskDraft}
+          onEditConfig={tasks.openTaskConfig}
           onOpenProviders={tasks.openProvidersFromTask}
         />
       </div>
@@ -877,7 +877,7 @@ interface UseWorkspaceTasksOptions {
   projectID: string;
   setTaskListOpen: Dispatch<SetStateAction<boolean>>;
   openProviderManager: (options?: OpenProviderManagerOptions) => void;
-  focusCanvasNode: (nodeID: string, options?: { openDraft?: boolean }) => boolean;
+  focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
 }
 
 interface WorkspaceTasksResult {
@@ -888,7 +888,7 @@ interface WorkspaceTasksResult {
   refreshOnOpen: () => void;
   requestTaskAction: (action: TaskAction, taskID: string) => void;
   focusTaskNode: (nodeID: string) => void;
-  openTaskDraft: (nodeID: string) => void;
+  openTaskConfig: (nodeID: string) => void;
   openProvidersFromTask: () => void;
   dismissTaskActionError: (taskID: string) => void;
   dismissTask: (taskID: string) => void;
@@ -1006,9 +1006,9 @@ function useWorkspaceTasks({
     [focusCanvasNode, setTaskListOpen],
   );
 
-  const openTaskDraft = useCallback(
+  const openTaskConfig = useCallback(
     (nodeID: string) => {
-      if (!focusCanvasNode(nodeID, { openDraft: true })) return;
+      if (!focusCanvasNode(nodeID, { openConfig: true })) return;
       setTaskListOpen(false);
     },
     [focusCanvasNode, setTaskListOpen],
@@ -1078,7 +1078,7 @@ function useWorkspaceTasks({
     refreshOnOpen,
     requestTaskAction,
     focusTaskNode,
-    openTaskDraft,
+    openTaskConfig,
     openProvidersFromTask,
     dismissTaskActionError,
     dismissTask,

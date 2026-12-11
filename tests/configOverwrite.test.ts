@@ -1,19 +1,19 @@
 import { describe, expect, test } from "bun:test";
 import {
-  assertDraftPreviewCurrent,
-  loadVersionDraftPreviewPlan,
-  prepareStableDraft,
-  type DraftPreviewRepository,
-} from "@/features/canvas/draftOverwritePreview";
+  assertConfigPreviewCurrent,
+  loadVersionConfigPreviewPlan,
+  prepareStableConfig,
+  type ConfigPreviewRepository,
+} from "@/features/canvas/configOverwritePreview";
 import {
-  computeSavedPromptDraftPreview,
-  computeVersionDraftPreview,
-  createDraftPreviewChangedError,
-  defaultDraftSelection,
-  isDraftNonEmpty,
-  isDraftPreviewConflict,
-  type DraftPreviewAsset,
-} from "@/lib/draftOverwrite";
+  computeSavedPromptConfigPreview,
+  computeVersionConfigPreview,
+  createConfigPreviewChangedError,
+  defaultConfigSelection,
+  isConfigNonEmpty,
+  isConfigPreviewConflict,
+  type ConfigPreviewAsset,
+} from "@/lib/configOverwrite";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type {
   Asset,
@@ -26,7 +26,7 @@ import type {
 import {
   independentReferenceSlot as ir,
   makeAsset,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeVersion,
   nodeReferenceSlot as nr,
@@ -83,8 +83,8 @@ const currentModel = model(
   [mode("first-last-frame"), mode("reference")],
   [param("duration", "10")],
 );
-const owDraft = (overrides: NodeConfigOverrides = {}) =>
-  makeDraft({
+const owConfig = (overrides: NodeConfigOverrides = {}) =>
+  makeConfig({
     revision: 7,
     provider_id: defaultModel.provider_id,
     provider_name: defaultModel.provider_name,
@@ -97,7 +97,7 @@ const assetMap = (entries: Array<[string, string, string]>) =>
   Object.fromEntries(
     entries.map(([id, blobID, name]) => [
       id,
-      { id, blobID, name, kind: "image" } satisfies DraftPreviewAsset,
+      { id, blobID, name, kind: "image" } satisfies ConfigPreviewAsset,
     ]),
   );
 const metadata = (
@@ -115,9 +115,9 @@ const metadata = (
   inputs,
 });
 
-describe("draft overwrite detection & previews", () => {
-  const defaults = defaultDraftSelection([defaultModel])!;
-  const allDefaults = defaultDraftSelection([defaultModel, currentModel])!;
+describe("config overwrite detection & previews", () => {
+  const defaults = defaultConfigSelection([defaultModel])!;
+  const allDefaults = defaultConfigSelection([defaultModel, currentModel])!;
   const customSel = {
     provider_id: currentModel.provider_id,
     provider_name: currentModel.provider_name,
@@ -134,26 +134,26 @@ describe("draft overwrite detection & previews", () => {
     ["overwritten model", customSel, true],
     ["input mode", { input_mode: "alternate-mode" }, true],
   ];
-  test.each(nonEmptyCases)("isDraftNonEmpty for %s", (_l, overrides, expected) => {
-    expect(isDraftNonEmpty(owDraft(overrides), defaults)).toBe(expected);
+  test.each(nonEmptyCases)("isConfigNonEmpty for %s", (_l, overrides, expected) => {
+    expect(isConfigNonEmpty(owConfig(overrides), defaults)).toBe(expected);
   });
 
-  test("uses mode-scoped defaults and skips empty draft preview", () => {
+  test("uses mode-scoped defaults and skips empty config preview", () => {
     const scoped = model(
       "provider",
       "model",
       [mode("text-to-video", { duration: { disabled: false, options: [], default: "8" } })],
       [param("duration", "5")],
     );
-    expect(defaultDraftSelection([scoped])).toEqual({
+    expect(defaultConfigSelection([scoped])).toEqual({
       providerID: "provider",
       modelID: "model",
       inputMode: "text-to-video",
       params: { duration: "8" },
     });
     expect(
-      computeVersionDraftPreview({
-        draft: owDraft(),
+      computeVersionConfigPreview({
+        config: owConfig(),
         defaults,
         currentModel: defaultModel,
         incomingModel: currentModel,
@@ -174,7 +174,7 @@ describe("draft overwrite detection & previews", () => {
       input_blob_id: string,
       removed = false,
     ) => ({ slot_index, role, kind, name, input_asset_id, input_blob_id, removed });
-    const draft = owDraft({
+    const config = owConfig({
       revision: 12,
       ...customSel,
       input_mode: "reference",
@@ -206,8 +206,8 @@ describe("draft overwrite detection & previews", () => {
       ["asset-new", "blob-new", "新增图"],
       ["asset-old", "blob-old", "旧独立图"],
     ]);
-    const preview = computeVersionDraftPreview({
-      draft,
+    const preview = computeVersionConfigPreview({
+      config,
       defaults: allDefaults,
       currentModel,
       incomingModel: currentModel,
@@ -265,7 +265,7 @@ describe("draft overwrite detection & previews", () => {
       created_at: 0,
       updated_at: 0,
     };
-    const draft = owDraft({
+    const config = owConfig({
       prompt: "当前提示词",
       references: [nr("source-wire", "asset-wire", "first_frame"), ir("asset-old")],
     });
@@ -273,8 +273,8 @@ describe("draft overwrite detection & previews", () => {
       ["asset-wire", "blob-wire", "连线图"],
       ["asset-old", "blob-old", "旧独立图"],
     ]);
-    const preview = computeSavedPromptDraftPreview({
-      draft,
+    const preview = computeSavedPromptConfigPreview({
+      config,
       defaults: allDefaults,
       currentModel,
       incomingModel: currentModel,
@@ -292,8 +292,8 @@ describe("draft overwrite detection & previews", () => {
       ["新增尾帧.png", "last_frame"],
       ["新增视频.mp4", "reference"],
     ]);
-    const plainPreview = computeSavedPromptDraftPreview({
-      draft,
+    const plainPreview = computeSavedPromptConfigPreview({
+      config,
       defaults: allDefaults,
       currentModel,
       incomingModel: currentModel,
@@ -304,41 +304,41 @@ describe("draft overwrite detection & previews", () => {
   });
 });
 
-describe("draft overwrite basis freshness guard", () => {
-  test("rejects when draft revision or wire assets changed since preview", async () => {
+describe("config overwrite basis freshness guard", () => {
+  test("rejects when config revision or wire assets changed since preview", async () => {
     await expect(
-      assertDraftPreviewCurrent(
+      assertConfigPreviewCurrent(
         "node",
         { revision: 3, wires: [] },
-        async () => makeDraft({ revision: 4 }),
-      ).catch((cause) => isDraftPreviewConflict(cause)),
+        async () => makeConfig({ revision: 4 }),
+      ).catch((cause) => isConfigPreviewConflict(cause)),
     ).resolves.toBe(true);
 
     await expect(
-      assertDraftPreviewCurrent(
+      assertConfigPreviewCurrent(
         "node",
         { revision: 4, wires: ["source\u0000asset-a\u0000reference"] },
-        async () => makeDraft({ revision: 4, references: [nr("source", "asset-b")] }),
-      ).catch((cause) => isDraftPreviewConflict(cause)),
+        async () => makeConfig({ revision: 4, references: [nr("source", "asset-b")] }),
+      ).catch((cause) => isConfigPreviewConflict(cause)),
     ).resolves.toBe(true);
 
     await expect(
-      assertDraftPreviewCurrent(
+      assertConfigPreviewCurrent(
         "node",
         { revision: 4, wires: ["source\u0000asset-a\u0000reference"] },
-        async () => makeDraft({ revision: 4, references: [nr("source", "asset-a")] }),
+        async () => makeConfig({ revision: 4, references: [nr("source", "asset-a")] }),
       ),
     ).resolves.toBeUndefined();
 
-    expect(createDraftPreviewChangedError().message).toBe("当前配置已更新，请重新确认覆盖内容");
-    expect(isDraftPreviewConflict(new Error("node: config revision conflict"))).toBe(true);
-    expect(isDraftPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
-    expect(isDraftPreviewConflict(new Error("node: not found"))).toBe(false);
+    expect(createConfigPreviewChangedError().message).toBe("当前配置已更新，请重新确认覆盖内容");
+    expect(isConfigPreviewConflict(new Error("node: config revision conflict"))).toBe(true);
+    expect(isConfigPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
+    expect(isConfigPreviewConflict(new Error("node: not found"))).toBe(false);
   });
 });
 
-describe("draft overwrite preview plan & asset freshness", () => {
-  const liveDraft = makeDraft({
+describe("config overwrite preview plan & asset freshness", () => {
+  const liveConfig = makeConfig({
     revision: 4,
     provider_id: "provider-default",
     model_id: "model-default",
@@ -352,7 +352,7 @@ describe("draft overwrite preview plan & asset freshness", () => {
     version_number: 2,
     output_asset_id: "output",
   });
-  const repo = (getOptionalAsset: () => Promise<Asset>): DraftPreviewRepository => ({
+  const repo = (getOptionalAsset: () => Promise<Asset>): ConfigPreviewRepository => ({
     listModels: async () => [defaultModel, currentModel],
     resolveProviderModel: async () => currentModel,
     getAssetMetadata: async () =>
@@ -374,29 +374,29 @@ describe("draft overwrite preview plan & asset freshness", () => {
     },
   });
 
-  test("flushes then reloads live draft, records basis wires, and handles asset errors", async () => {
+  test("flushes then reloads live config, records basis wires, and handles asset errors", async () => {
     const order: string[] = [];
     await expect(
-      prepareStableDraft(
+      prepareStableConfig(
         "node",
         async () => {
           order.push("flush");
         },
         async () => {
           order.push("load");
-          return liveDraft;
+          return liveConfig;
         },
       ),
-    ).resolves.toEqual(liveDraft);
+    ).resolves.toEqual(liveConfig);
     expect(order).toEqual(["flush", "load"]);
 
-    const draftWithExtra = {
-      ...liveDraft,
-      references: [...liveDraft.references, nr("source-2", "asset-wire-2", "first_frame")],
+    const configWithExtra = {
+      ...liveConfig,
+      references: [...liveConfig.references, nr("source-2", "asset-wire-2", "first_frame")],
     };
-    const plan = await loadVersionDraftPreviewPlan({
+    const plan = await loadVersionConfigPreviewPlan({
       nodeKind: "video",
-      draft: draftWithExtra,
+      config: configWithExtra,
       version,
       repository: repo(async () => makeAsset({ id: "asset-history", blob_id: "blob-history" })),
     });
@@ -409,9 +409,9 @@ describe("draft overwrite preview plan & asset freshness", () => {
       ],
     });
 
-    const pristinePlan = await loadVersionDraftPreviewPlan({
+    const pristinePlan = await loadVersionConfigPreviewPlan({
       nodeKind: "video",
-      draft: owDraft({ revision: 9 }),
+      config: owConfig({ revision: 9 }),
       version,
       repository: repo(async () => makeAsset({ id: "asset-history", blob_id: "blob-history" })),
     });
@@ -419,9 +419,9 @@ describe("draft overwrite preview plan & asset freshness", () => {
     expect(pristinePlan.versionNumber).toBe(2);
 
     const run = (getAsset: () => Promise<Asset>) =>
-      loadVersionDraftPreviewPlan({
+      loadVersionConfigPreviewPlan({
         nodeKind: "video",
-        draft: liveDraft,
+        config: liveConfig,
         version,
         repository: repo(getAsset),
       });

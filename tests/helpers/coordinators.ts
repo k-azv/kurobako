@@ -4,7 +4,7 @@ import { Workspace } from "@/features/workspace/Workspace";
 import type { CanvasNode, NodeConfig, Project, TaskSummary, Viewport } from "@/mygo";
 import { registerCleanup } from "../setup";
 import { render, type RenderedView } from "./dom";
-import { makeDraft, makeProject } from "./factories";
+import { makeConfig, makeProject } from "./factories";
 
 export interface FakeMygoRuntime {
   call: (method: string, ...args: unknown[]) => Promise<unknown>;
@@ -15,7 +15,7 @@ export interface WorkspaceBackendOptions {
   project?: Project;
   nodes?: CanvasNode[];
   tasks?: TaskSummary[];
-  drafts?: Record<string, NodeConfig>;
+  configs?: Record<string, NodeConfig>;
   handle?: (method: string, args: unknown[]) => unknown | Promise<unknown>;
 }
 
@@ -23,7 +23,7 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
   const project = options.project ?? makeProject();
   const nodes = options.nodes ?? [];
   const tasks = options.tasks ?? [];
-  const drafts = options.drafts ?? {};
+  const configs = options.configs ?? {};
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
 
@@ -53,7 +53,7 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           return structuredClone(found);
         }
         case "Nodes.GetNodeConfig":
-          return structuredClone(drafts[String(args[0])] ?? makeDraft());
+          return structuredClone(configs[String(args[0])] ?? makeConfig());
         case "Nodes.ValidateNodeConfig":
           return { valid: true, errors: [], warnings: [] };
         case "Undo.Undo":

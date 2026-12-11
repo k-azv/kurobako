@@ -28,7 +28,7 @@ import {
   referenceMediaKinds,
   totalReservedMedia,
   type ReferenceKindAdmission,
-} from "./draftFormHelpers";
+} from "./configFormHelpers";
 import { summarizeTextBody } from "./referenceDisplayName";
 
 type ReferenceSource = "canvas" | "project" | "library" | "local";

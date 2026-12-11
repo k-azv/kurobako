@@ -80,25 +80,25 @@ export function TaskActionErrorNotice({
 export interface TaskFailureGuidanceProps {
   task: TaskSummary;
   compact?: boolean;
-  onEditDraft?: (nodeID: string) => void;
+  onEditConfig?: (nodeID: string) => void;
   onOpenProviders?: () => void;
 }
 
 const guidanceActionLabels: Record<TaskFailureRecoveryAction, string> = {
-  "edit-draft": "修改配置",
+  "edit-config": "修改配置",
   providers: "打开服务商",
 };
 
 export function TaskFailureGuidance({
   task,
   compact = false,
-  onEditDraft,
+  onEditConfig,
   onOpenProviders,
 }: TaskFailureGuidanceProps): React.JSX.Element | null {
   const guidance = taskFailureGuidance(task);
   if (!guidance) return null;
   const callbacks: Record<TaskFailureRecoveryAction, (() => void) | undefined> = {
-    "edit-draft": onEditDraft ? () => onEditDraft(task.node_id) : undefined,
+    "edit-config": onEditConfig ? () => onEditConfig(task.node_id) : undefined,
     providers: onOpenProviders,
   };
   const availableActions = guidance.actions.filter((action) => callbacks[action]);

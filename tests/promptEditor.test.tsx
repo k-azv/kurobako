@@ -14,7 +14,7 @@ import {
   promptTokensPlainText,
 } from "@/lib/promptTokens";
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
-import { makeDraft, makeNode } from "./helpers/factories";
+import { makeConfig, makeNode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 30)));
@@ -272,16 +272,16 @@ describe("PromptEditor IME composition", () => {
 describe("PromptEditor and NodeConfiguration integration", () => {
   test("unmounting NodeConfiguration right after compositionend still persists the confirmed prompt", async () => {
     const capture = captureViews();
-    let draft = makeDraft({ prompt: "" });
+    let config = makeConfig({ prompt: "" });
     const savedPrompts: string[] = [];
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-unmount" });
-      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
-        draft = { ...draft, revision: draft.revision + 1, prompt: patch.prompt ?? draft.prompt };
-        return structuredClone(draft);
+        config = { ...config, revision: config.revision + 1, prompt: patch.prompt ?? config.prompt };
+        return structuredClone(config);
       }
       return [];
     });
@@ -302,24 +302,24 @@ describe("PromptEditor and NodeConfiguration integration", () => {
 
   test("switching nodeID right after compositionend still flushes confirmed IME text to the previous node", async () => {
     const capture = captureViews();
-    const drafts: Record<string, NodeConfig> = {
-      "node-a": makeDraft({ prompt: "节点A" }),
-      "node-b": makeDraft({ prompt: "节点B" }),
+    const configs: Record<string, NodeConfig> = {
+      "node-a": makeConfig({ prompt: "节点A" }),
+      "node-b": makeConfig({ prompt: "节点B" }),
     };
     const saves: Array<{ nodeID: string; patch: NodeConfigPatch }> = [];
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]) });
-      if (method === "Nodes.GetNodeConfig") return structuredClone(drafts[String(args[0])]!);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(configs[String(args[0])]!);
       if (method === "Nodes.UpdateNodeConfig") {
         const targetNodeID = String(args[0]);
         const patch = args[1] as NodeConfigPatch;
         saves.push({ nodeID: targetNodeID, patch });
-        drafts[targetNodeID] = {
-          ...drafts[targetNodeID]!,
-          revision: drafts[targetNodeID]!.revision + 1,
-          prompt: patch.prompt ?? drafts[targetNodeID]!.prompt,
+        configs[targetNodeID] = {
+          ...configs[targetNodeID]!,
+          revision: configs[targetNodeID]!.revision + 1,
+          prompt: patch.prompt ?? configs[targetNodeID]!.prompt,
         };
-        return structuredClone(drafts[targetNodeID]!);
+        return structuredClone(configs[targetNodeID]!);
       }
       return [];
     });
@@ -362,29 +362,29 @@ describe("PromptEditor and NodeConfiguration integration", () => {
 
   test("configuration flushes dirty prompt edits before validation and generation submission", async () => {
     const capture = captureViews();
-    let draft: NodeConfig = makeDraft({ prompt: "旧提示词" });
+    let config: NodeConfig = makeConfig({ prompt: "旧提示词" });
     const calls: string[] = [];
     const saveGate = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
 
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-submit" });
-      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Generation.ListModels") return [];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         await saveGate.promise;
-        draft = {
-          ...draft,
-          revision: draft.revision + 1,
-          expected_revision: draft.revision + 1,
-          prompt: patch.prompt ?? draft.prompt,
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: patch.prompt ?? config.prompt,
         };
-        calls.push(`saved:${draft.revision}:${promptTokensPlainText(draft.prompt)}`);
-        return structuredClone(draft);
+        calls.push(`saved:${config.revision}:${promptTokensPlainText(config.prompt)}`);
+        return structuredClone(config);
       }
       if (method === "Nodes.ValidateNodeConfig") {
-        calls.push(`validate:${promptTokensPlainText(draft.prompt)}`);
+        calls.push(`validate:${promptTokensPlainText(config.prompt)}`);
         return { valid: true, errors: [], warnings: [] };
       }
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), submitted.resolve(), {});

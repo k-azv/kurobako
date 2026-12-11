@@ -139,7 +139,7 @@ interface MediaViewerProps {
   close: () => void;
   exportMedia: (value: ViewerMedia) => void;
   exportState: MediaExportSnapshot;
-  onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>;
+  onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>;
   versionSwitchFlow?: ViewerVersionSwitchFlow;
   versionApplyFeedback?: ViewerVersionApplyFeedback;
 }
@@ -157,7 +157,7 @@ function MediaViewerContent({
   close,
   exportMedia,
   exportState,
-  onApplyConfigToDraft,
+  onApplyVersionConfig,
   versionSwitchFlow,
   versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
@@ -181,13 +181,13 @@ function MediaViewerContent({
   });
   const metadataState = useMediaViewerMetadata(
     versionState.effectiveValue,
-    onApplyConfigToDraft,
+    onApplyVersionConfig,
     versionApplyFeedback,
   );
   const canApplyConfig = Boolean(
     versionState.effectiveValue.nodeID &&
     versionState.effectiveValue.versionID &&
-    onApplyConfigToDraft,
+    onApplyVersionConfig,
   );
   const showMetadataPanel = Boolean(
     metadataState.metadataOpen &&

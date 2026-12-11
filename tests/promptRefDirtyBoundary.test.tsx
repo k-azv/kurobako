@@ -8,7 +8,7 @@ import { ProviderManagerProvider } from "@/features/providers/ProviderManagerCon
 import { promptTokensPlainText } from "@/lib/promptTokens";
 import type { NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
-import { makeDraft, makeNode, nodeReferenceSlot } from "./helpers/factories";
+import { makeConfig, makeNode, nodeReferenceSlot } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
 function captureEditorViews() {
@@ -34,9 +34,9 @@ describe("source rename keeps downstream prompt clean", () => {
     const previousMygo = globals.mygo;
     let listener: ((change: { resource: string; kind: string; id?: string }) => void) | null = null;
     let sourceRenamed = false;
-    let draftFetches = 0;
+    let configFetches = 0;
     const updates: NodeConfigPatch[] = [];
-    let draft: NodeConfig = makeDraft({
+    let config: NodeConfig = makeConfig({
       prompt: "镜头",
       references: [nodeReferenceSlot("source-node", "asset-text")],
     });
@@ -63,19 +63,19 @@ describe("source rename keeps downstream prompt clean", () => {
           });
         }
         if (method === "Nodes.GetNodeConfig") {
-          draftFetches += 1;
-          return structuredClone(draft);
+          configFetches += 1;
+          return structuredClone(config);
         }
         if (method === "Nodes.UpdateNodeConfig") {
           const patch = args[1] as NodeConfigPatch;
           updates.push(patch);
-          draft = {
-            ...draft,
-            revision: draft.revision + 1,
-            expected_revision: draft.revision + 1,
-            prompt: patch.prompt ?? draft.prompt,
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: patch.prompt ?? config.prompt,
           };
-          return structuredClone(draft);
+          return structuredClone(config);
         }
         if (method === "Generation.ListModels") return [];
         return [];
@@ -129,19 +129,19 @@ describe("source rename keeps downstream prompt clean", () => {
     });
     await act(async () => flushAllEntityWriters());
     await waitFor(() => updates.length === 1, "prompt saved");
-    expect(promptTokensPlainText(draft.prompt)).toBe("镜头推进");
-    const fetchedBeforeRename = draftFetches;
-    expect(view.byTestID("node-configuration-dock").dataset.draftDirty).toBe("false");
+    expect(promptTokensPlainText(config.prompt)).toBe("镜头推进");
+    const fetchedBeforeRename = configFetches;
+    expect(view.byTestID("node-configuration-dock").dataset.configDirty).toBe("false");
 
     sourceRenamed = true;
     await act(async () => listener?.({ resource: "node", kind: "updated", id: "source-node" }));
-    await waitFor(() => draftFetches > fetchedBeforeRename, "draft refreshed after rename");
+    await waitFor(() => configFetches > fetchedBeforeRename, "config refreshed after rename");
     await waitFor(
       () => view.container.querySelector(".ProseMirror")?.textContent === "镜头推进",
       "prompt preserved after rename",
     );
     expect(updates).toHaveLength(1);
-    expect(view.byTestID("node-configuration-dock").dataset.draftDirty).toBe("false");
-    expect(promptTokensPlainText(draft.prompt)).toBe("镜头推进");
+    expect(view.byTestID("node-configuration-dock").dataset.configDirty).toBe("false");
+    expect(promptTokensPlainText(config.prompt)).toBe("镜头推进");
   });
 });

@@ -21,11 +21,11 @@ from e2e.dom import (
     context_menu,
     create_project,
     double_click,
-    draft_prompt_text,
+    config_prompt_text,
     drag_node,
     exists,
     flush_pending,
-    get_draft,
+    get_config,
     get_node,
     import_node_media,
     install_native_responses,
@@ -44,7 +44,7 @@ from e2e.dom import (
     set_prompt,
     set_select,
     wait_config_idle,
-    wait_draft,
+    wait_config,
     wait_node_lock,
     wait_selector,
     wait_task,
@@ -91,7 +91,7 @@ def _upload_for_uri(fake: FakeProviderServer, uri: str) -> dict[str, Any]:
 
 def _set_prompt_and_wait(automation: Automation, node_id: str, prompt: str) -> None:
     set_prompt(automation, prompt)
-    wait_draft(automation, node_id, lambda d: draft_prompt_text(d) == prompt, f"draft prompt {prompt}")
+    wait_config(automation, node_id, lambda d: config_prompt_text(d) == prompt, f"config prompt {prompt}")
 
 
 def _submit_task(automation: Automation, project_id: str, node_id: str, label: str) -> dict[str, Any]:
@@ -193,8 +193,8 @@ def _export_viewer(automation: Automation, target: Path, expected: bytes) -> Non
 def _assert_downstream_follow(automation: Automation, source_id: str, downstream_id: str, asset_id: str) -> None:
     refs = [r for r in get_node(automation, downstream_id)["node_references"] if r["source_node_id"] == source_id]
     assert len(refs) == 1 and refs[0]["current_asset_id"] == asset_id, refs
-    draft_refs = [r for r in get_draft(automation, downstream_id)["references"] if r["kind"] == "node_reference" and r["source_node_id"] == source_id]
-    assert len(draft_refs) == 1 and draft_refs[0]["asset_id"] == asset_id, draft_refs
+    config_refs = [r for r in get_config(automation, downstream_id)["references"] if r["kind"] == "node_reference" and r["source_node_id"] == source_id]
+    assert len(config_refs) == 1 and config_refs[0]["asset_id"] == asset_id, config_refs
 
 
 # --- 阶段校验块 ---
@@ -308,7 +308,7 @@ def _flow_images(automation: Automation, fake: FakeProviderServer, providers: di
     v1 = _generate_version(automation, nid, 1, "image v1")[0]
 
     click_text(automation, ".configuration-mode-tabs button", "参考生图")
-    wait_draft(automation, nid, lambda d: d.get("input_mode") == "reference", "image reference mode")
+    wait_config(automation, nid, lambda d: d.get("input_mode") == "reference", "image reference mode")
     click(automation, "[aria-label=添加参考素材]")
     wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker")
     click(automation, f"[data-testid=reference-asset-{nodes['image_ref1_asset']}]")
@@ -335,16 +335,16 @@ def _flow_images(automation: Automation, fake: FakeProviderServer, providers: di
     click(automation, "[data-testid=viewer-apply-config]")
     wait_for(
         automation,
-        "return !!document.querySelector('[data-testid=draft-overwrite-confirm]') || "
+        "return !!document.querySelector('[data-testid=config-overwrite-confirm]') || "
         "!!document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');",
         "metadata apply or overwrite confirm",
     )
-    if exists(automation, "[data-testid=draft-overwrite-confirm]"):
-        click(automation, "[data-testid=draft-overwrite-confirm]")
+    if exists(automation, "[data-testid=config-overwrite-confirm]"):
+        click(automation, "[data-testid=config-overwrite-confirm]")
     wait_for(automation, "return document.querySelector('[data-testid=viewer-apply-feedback]')?.textContent.includes('已应用配置');", "metadata apply")
     close_viewer(automation)
     open_config(automation, nid)
-    wait_draft(automation, nid, lambda d: draft_prompt_text(d) == "图片文生图 V1" and d.get("model_id") == "image-01", "metadata restored draft")
+    wait_config(automation, nid, lambda d: config_prompt_text(d) == "图片文生图 V1" and d.get("model_id") == "image-01", "metadata restored config")
     _switch_version(automation, nid, v3)
     close_config(automation)
     _export_node(automation, nid, artifacts / "image-v3.png", fake.image_outputs["H3 参考 V3"])
@@ -373,7 +373,7 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
         "const opt=[...document.querySelectorAll('.configuration-dynamic-options [role=option]')].find(el=>el.textContent.includes('e2e-voice-1'));"
         "if(!opt)throw new Error('missing e2e-voice-1');opt.click();return true;"
     )
-    wait_draft(automation, tts, lambda d: d.get("params", {}).get("voice_id") == "e2e-voice-1", "voice selected")
+    wait_config(automation, tts, lambda d: d.get("params", {}).get("voice_id") == "e2e-voice-1", "voice selected")
     _set_prompt_and_wait(automation, tts, "语音合成 V1")
     _generate_version(automation, tts, 1, "TTS v1")
     assert json.loads(fake.latest_request(fake.audio_requests, "语音合成 V1")["raw"])["voice_setting"]["voice_id"] == "e2e-voice-1"
@@ -394,7 +394,7 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     wait_selector(automation, "[data-testid=configuration-dynamic-voice_id]", "music hides voice", absent=True)
     close_config(automation)
     connect_nodes(automation, nodes["lyrics_text"], music)
-    wait_draft(automation, music, lambda d: any(s["kind"] == "node_reference" and s["source_node_id"] == nodes["lyrics_text"] for s in d["references"]), "music lyrics ref")
+    wait_config(automation, music, lambda d: any(s["kind"] == "node_reference" and s["source_node_id"] == nodes["lyrics_text"] for s in d["references"]), "music lyrics ref")
     open_config(automation, music)
     _set_prompt_and_wait(automation, music, "音乐第一版")
     music_v1 = _generate_version(automation, music, 1, "music v1")[0]
@@ -419,8 +419,8 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     assert "2013" in failed["error_message"] and "权限" in failed["error_message"], failed
     wait_for(automation, f"return document.querySelector('[data-testid=task-failure-guidance-{failed['id']}]')?.textContent.includes('权限');", "music 2013 feedback")
     wait_node_lock(automation, music, locked=False)
-    draft_after_err = get_draft(automation, music)
-    assert draft_prompt_text(draft_after_err) == "音乐权限错误" and draft_after_err["model_id"] == "music-2.0" and len(draft_after_err["references"]) >= 1
+    config_after_err = get_config(automation, music)
+    assert config_prompt_text(config_after_err) == "音乐权限错误" and config_after_err["model_id"] == "music-2.0" and len(config_after_err["references"]) >= 1
     choose_model(automation, providers["media_cn"]["id"], "speech-2.8-turbo")
     _set_prompt_and_wait(automation, music, "权限恢复 TTS")
     assert _generate_version(automation, music, 3, "TTS fallback")[-1]["version_number"] == 3
@@ -439,7 +439,7 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     v1 = _generate_version(automation, vid, 1, "video v1")[0]
 
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
-    wait_draft(automation, vid, lambda d: d.get("input_mode") == "text-to-video", "preserved video mode")
+    wait_config(automation, vid, lambda d: d.get("input_mode") == "text-to-video", "preserved video mode")
     select_option(automation, "[aria-label=分辨率]", "480P")
     select_option(automation, "[aria-label=时长]", "5 秒")
     _set_prompt_and_wait(automation, vid, "文生视频 V2")
@@ -474,7 +474,7 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     creates_before = fake.v2_create_count()
     connect_nodes(automation, nodes["image_ref1"], motion)
     open_config(automation, motion)
-    wait_draft(automation, motion, lambda d: any(s.get("role") == "first_frame" for s in d["references"]), "first frame ref")
+    wait_config(automation, motion, lambda d: any(s.get("role") == "first_frame" for s in d["references"]), "first frame ref")
     flush_pending(automation)
     time.sleep(0.25)
     assert fake.v2_create_count() == creates_before
@@ -490,7 +490,7 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     close_config(automation)
     connect_nodes(automation, nodes["image_ref2"], motion)
     open_config(automation, motion)
-    wait_draft(automation, motion, lambda d: d.get("input_mode") == "first-last-frame" and any(s.get("role") == "last_frame" for s in d["references"]), "last frame ref")
+    wait_config(automation, motion, lambda d: d.get("input_mode") == "first-last-frame" and any(s.get("role") == "last_frame" for s in d["references"]), "last frame ref")
     _set_prompt_and_wait(automation, motion, "首尾帧驱动 V2")
     _generate_version(automation, motion, 2, "video first-last")
     c2 = fake.latest_request(fake.v2_requests, "首尾帧驱动 V2")["payload"]["content"]
@@ -501,7 +501,7 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     connect_nodes(automation, nodes["tts_audio"], motion)
     connect_nodes(automation, vid, motion)
     open_config(automation, motion)
-    wait_draft(automation, motion, lambda d: d.get("input_mode") == "omni-reference" and len(d["references"]) >= 4, "omni refs")
+    wait_config(automation, motion, lambda d: d.get("input_mode") == "omni-reference" and len(d["references"]) >= 4, "omni refs")
     _set_prompt_and_wait(automation, motion, "全能参考 V3")
     with fake.lock:
         up_omni = len(fake.uploads)
@@ -530,7 +530,7 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
 
     connect_nodes(automation, tid, down)
     connect_nodes(automation, nodes["image_ref1"], tid)
-    wait_draft(automation, tid, lambda d: any(s["kind"] == "node_reference" and s["source_node_id"] == nodes["image_ref1"] for s in d["references"]), "text image ref")
+    wait_config(automation, tid, lambda d: any(s["kind"] == "node_reference" and s["source_node_id"] == nodes["image_ref1"] for s in d["references"]), "text image ref")
 
     open_config(automation, down)
     choose_model(automation, providers["media_cn"]["id"], "image-01")
@@ -751,7 +751,7 @@ def _queue_restart_v2(automation: Automation, fake: FakeProviderServer, provider
     close_config(automation)
     connect_nodes(automation, nodes["image_ref1"], nid)
     open_config(automation, nid)
-    wait_draft(automation, nid, lambda d: d.get("input_mode") == "first-frame" and any(s.get("role") == "first_frame" for s in d["references"]), f"{prompt} ref")
+    wait_config(automation, nid, lambda d: d.get("input_mode") == "first-frame" and any(s.get("role") == "first_frame" for s in d["references"]), f"{prompt} ref")
     flush_pending(automation)
     task = _submit_task(automation, nodes["project"], nid, prompt)
     task = _wait_task_id(automation, task["id"], lambda t: t["status"] in ("queued", "running") and bool(t["remote_task_id"]), f"{prompt} queued")
@@ -803,16 +803,16 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     versions = wait_until(lambda: v if len(v := _node_versions(automation, ra["node"])) == 1 and v[0].get("media", {}).get("media_url") else None, "recovered video version", timeout=60.0)
     rec_node = get_node(automation, ra["node"])
     assert rec_node["selected_version_id"] == versions[0]["id"] and rec_node["current_asset_id"] == versions[0]["output_asset_id"]
-    assert draft_prompt_text(get_draft(automation, ra["node"])) == "重启接回"
+    assert config_prompt_text(get_config(automation, ra["node"])) == "重启接回"
     meta = _asset_metadata(automation, rec_node["current_asset_id"])
-    assert meta and meta["model_id"] == "MiniMax-H3-Max" and draft_prompt_text(meta) == "重启接回" and meta["input_mode"] == "first-frame", meta
+    assert meta and meta["model_id"] == "MiniMax-H3-Max" and config_prompt_text(meta) == "重启接回" and meta["input_mode"] == "first-frame", meta
     assert len(meta["inputs"]) == 1 and meta["inputs"][0]["role"] == "first_frame" and meta["inputs"][0]["input_asset_id"] == state["ref1_asset"] and not meta["inputs"][0]["removed"], meta
     wait_for(automation, f"const v=document.querySelector('[data-id=\"{ra['node']}\"] video');return Boolean(v)&&v.readyState>=1;", "recovered video ready")
 
     # AC-13b：远端 404 过期转失败解锁、保留原草稿提示词并可重提成功
     exp_node = get_node(automation, rb["node"])
     assert exp_node["current_asset_id"] == "" and exp_node["version_count"] == 0
-    assert draft_prompt_text(get_draft(automation, rb["node"])) == "重启过期"
+    assert config_prompt_text(get_config(automation, rb["node"])) == "重启过期"
     assert "不存在" in exp["error_message"] or "过期" in exp["error_message"], exp
     open_config(automation, rb["node"])
     wait_for(automation, f"const f=document.querySelector('[data-testid=task-failure-guidance-{rb['task']}]');return Boolean(f)&&(f.textContent.includes('不存在')||f.textContent.includes('过期'));", "expired feedback")

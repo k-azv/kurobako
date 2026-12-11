@@ -256,9 +256,9 @@ test("error predicates match exact prefixes, conflict phrasing, and attachment r
     expect(isMissingNode(err(no))).toBe(false);
   for (const raw of ["node: not found", null]) expect(isMissingNode(raw)).toBe(false);
   const rev =
-    "config revision conflict|REVISION CONFLICT|Draft Revision Conflict|node: revision conflict: revision 4";
+    "config revision conflict|REVISION CONFLICT|Config Revision Conflict|node: revision conflict: revision 4";
   for (const ok of rev.split("|")) expect(isRevisionConflict(ok)).toBe(true);
-  for (const no of ["draft conflict", ""]) expect(isRevisionConflict(no)).toBe(false);
+  for (const no of ["config conflict", ""]) expect(isRevisionConflict(no)).toBe(false);
   const att = "attachment was removed|ATTACHMENT WAS REMOVED|部分附件已移除|参考素材不可用";
   for (const ok of att.split("|")) expect(isRemovedAttachmentError(err(ok))).toBe(true);
   for (const val of [err("attachment missing"), err("已 移 除"), "attachment was removed", null])

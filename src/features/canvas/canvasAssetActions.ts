@@ -14,7 +14,7 @@ import type { NodeKind } from "@/components/nodeKinds";
 import type { MediaExportController } from "@/components/shared/mediaExport";
 import type {
   ApplyPromptOutcome,
-  DraftApplicationReceipt,
+  ConfigApplicationReceipt,
   SaveToLibrarySource,
   VersionApplyError,
   ViewerMedia,
@@ -22,9 +22,9 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import {
   formatCanvasReloadFailedMessage,
-  isDraftPreviewConflict,
-  type DraftOverwritePreview,
-} from "@/lib/draftOverwrite";
+  isConfigPreviewConflict,
+  type ConfigOverwritePreview,
+} from "@/lib/configOverwrite";
 import { isMissingNode, rawErrorMessage, translateLibraryError } from "@/lib/errorMessages";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
@@ -53,10 +53,10 @@ import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import type { CanvasTextSaver } from "./canvasStore";
 import {
-  assertDraftPreviewCurrent,
-  loadSavedPromptDraftPreviewPlan,
-  prepareStableDraft,
-} from "./draftOverwritePreview";
+  assertConfigPreviewCurrent,
+  loadSavedPromptConfigPreviewPlan,
+  prepareStableConfig,
+} from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
   createCanvasNodeFromProjectAsset,
@@ -174,8 +174,8 @@ export interface CreateCanvasAssetActionsInput {
   showNotice: (text: string) => void;
   isTaskLocked: (nodeID: string) => boolean;
   setError: Dispatch<SetStateAction<string>>;
-  confirmDraftOverwrite: (preview: DraftOverwritePreview) => Promise<boolean>;
-  onDraftApplied: (receipt: DraftApplicationReceipt) => void;
+  confirmConfigOverwrite: (preview: ConfigOverwritePreview) => Promise<boolean>;
+  onConfigApplied: (receipt: ConfigApplicationReceipt) => void;
   onVersionApplyError?: (error: VersionApplyError) => void;
   onClearVersionApplyError?: (nodeID: string) => void;
   allocateCommitSeq?: () => number;
@@ -228,8 +228,8 @@ export function createCanvasAssetActions(
     showNotice,
     isTaskLocked,
     setError,
-    confirmDraftOverwrite,
-    onDraftApplied,
+    confirmConfigOverwrite,
+    onConfigApplied,
     onVersionApplyError,
     onClearVersionApplyError,
     allocateCommitSeq,
@@ -421,19 +421,19 @@ export function createCanvasAssetActions(
     while (true) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record) throw new Error("目标节点已不存在");
-      const draft = await prepareStableDraft(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
-      const plan = await loadSavedPromptDraftPreviewPlan({
+      const config = await prepareStableConfig(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
+      const plan = await loadSavedPromptConfigPreviewPlan({
         nodeKind: record.node.type,
-        draft,
+        config,
         prompt,
       });
       if (plan.preview) {
-        const confirmed = await confirmDraftOverwrite(plan.preview);
+        const confirmed = await confirmConfigOverwrite(plan.preview);
         if (!confirmed) return "cancelled";
       }
       try {
         const applied = await enqueueEntityWrite(nodeID, async () => {
-          await assertDraftPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeConfig);
+          await assertConfigPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeConfig);
           return api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
         });
         const undoScope =
@@ -442,7 +442,7 @@ export function createCanvasAssetActions(
             : undefined;
         const undoCommandID = applied.undo_command_id || undefined;
         const commitSeq = allocateCommitSeq?.() ?? ++localCommitSeq;
-        const receipt: DraftApplicationReceipt = {
+        const receipt: ConfigApplicationReceipt = {
           nodeID,
           commitSeq,
           label: undoCommandID
@@ -464,10 +464,10 @@ export function createCanvasAssetActions(
           return "applied";
         }
         onClearVersionApplyError?.(nodeID);
-        onDraftApplied(receipt);
+        onConfigApplied(receipt);
         return "applied";
       } catch (cause) {
-        if (isDraftPreviewConflict(cause)) continue;
+        if (isConfigPreviewConflict(cause)) continue;
         throw cause;
       }
     }

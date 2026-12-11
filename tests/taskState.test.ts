@@ -140,14 +140,14 @@ describe("taskState", () => {
         actions,
       } as ReturnType<typeof taskFailureGuidance>);
     checkGuide("参考图数量超出上限", "input", "检查提示词、输入模式与参考素材配额后重新提交", [
-      "edit-draft",
+      "edit-config",
     ]);
     checkGuide("服务商 API Key 无效", "credential", "检查服务商的 API Key 与连接信息后重新提交", [
       "providers",
-      "edit-draft",
+      "edit-config",
     ]);
-    checkGuide("连接服务商超时", "connection", "检查服务商连接或稍后重新提交", ["edit-draft"]);
-    checkGuide("生成未完成", "unknown", "检查当前配置后重新提交", ["edit-draft"]);
+    checkGuide("连接服务商超时", "connection", "检查服务商连接或稍后重新提交", ["edit-config"]);
+    checkGuide("生成未完成", "unknown", "检查当前配置后重新提交", ["edit-config"]);
     expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 
     const retryErr: TaskActionFailure = { action: "cancel", message: "动作失败" };

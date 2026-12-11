@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, formatApiError } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
-import { DraftApplyNotice, DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import {
+  ConfigApplyNotice,
+  ConfigOverwriteDialog,
+} from "@/components/shared/ConfigOverwriteDialog";
 import type {
-  DraftApplicationReceipt,
+  ConfigApplicationReceipt,
   VersionApplyError,
   ViewerReceiptActionResult,
 } from "@/components/shared/workspaceContracts";
@@ -11,8 +14,8 @@ import type { SerialQueue } from "@/lib/asyncQueue";
 import {
   APPLY_FEEDBACK_SHORT_TTL_MS,
   formatCanvasReloadFailedMessage,
-  type DraftOverwritePreview,
-} from "@/lib/draftOverwrite";
+  type ConfigOverwritePreview,
+} from "@/lib/configOverwrite";
 import { errorMessage, isMissingUndoAssetError } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
@@ -28,8 +31,8 @@ function prefersReducedMotion(): boolean {
   );
 }
 
-interface ActiveDraftReceipt {
-  receipt: DraftApplicationReceipt & { id: string };
+interface ActiveConfigReceipt {
+  receipt: ConfigApplicationReceipt & { id: string };
   ttlMs: number;
   remainingMs: number;
   startedAt: number | null;
@@ -37,8 +40,8 @@ interface ActiveDraftReceipt {
   exiting: boolean;
 }
 
-interface DraftOverwriteFeedbackState {
-  receiptState: ActiveDraftReceipt | null;
+interface ConfigOverwriteFeedbackState {
+  receiptState: ActiveConfigReceipt | null;
   receiptPaused: boolean;
   undoingReceiptID: string | null;
   versionApplyError: VersionApplyError | null;
@@ -46,7 +49,7 @@ interface DraftOverwriteFeedbackState {
   undoingErrorID: string | null;
 }
 
-const INITIAL_FEEDBACK_STATE: DraftOverwriteFeedbackState = {
+const INITIAL_FEEDBACK_STATE: ConfigOverwriteFeedbackState = {
   receiptState: null,
   receiptPaused: false,
   undoingReceiptID: null,
@@ -55,17 +58,17 @@ const INITIAL_FEEDBACK_STATE: DraftOverwriteFeedbackState = {
   undoingErrorID: null,
 };
 
-export interface DraftOverwriteUiState {
-  confirmDraftOverwrite: (next: DraftOverwritePreview) => Promise<boolean>;
+export interface ConfigOverwriteUiState {
+  confirmConfigOverwrite: (next: ConfigOverwritePreview) => Promise<boolean>;
   allocateCommitSeq: () => number;
-  onDraftApplied: (next: DraftApplicationReceipt) => void;
+  onConfigApplied: (next: ConfigApplicationReceipt) => void;
   onVersionApplyError: (next: VersionApplyError) => void;
   clearNodeVersionApplyError: (nodeID: string) => void;
   discardNodeFeedback: (nodeID: string) => void;
   overlay: ReactNode;
-  draftApplyNotice: ReactNode;
+  configApplyNotice: ReactNode;
   hasActiveReceipt: boolean;
-  activeReceipt: DraftApplicationReceipt | null;
+  activeReceipt: ConfigApplicationReceipt | null;
   undoingReceipt: boolean;
   undoActiveReceipt: () => Promise<ViewerReceiptActionResult>;
   versionApplyError: VersionApplyError | null;
@@ -80,18 +83,18 @@ export interface DraftOverwriteUiState {
   dismissVersionApplyError: (errorID?: string) => void;
 }
 
-export function useDraftOverwriteUi(options: {
+export function useConfigOverwriteUi(options: {
   projectID: string;
   queue: SerialQueue;
   hasOpenViewer: boolean;
   reloadCanvas: (changedNodeID?: string) => Promise<void>;
   showNotice: (message: string) => void;
   setError: (message: string) => void;
-}): DraftOverwriteUiState {
+}): ConfigOverwriteUiState {
   const { projectID, queue, hasOpenViewer, reloadCanvas, showNotice, setError } = options;
-  const [preview, setPreview] = useState<DraftOverwritePreview | null>(null);
-  const stateRef = useRef<DraftOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
-  const [ui, setUi] = useState<DraftOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
+  const [preview, setPreview] = useState<ConfigOverwritePreview | null>(null);
+  const stateRef = useRef<ConfigOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
+  const [ui, setUi] = useState<ConfigOverwriteFeedbackState>(INITIAL_FEEDBACK_STATE);
 
   const resolver = useRef<((accepted: boolean) => void) | null>(null);
   const receiptSeqRef = useRef(0);
@@ -106,7 +109,7 @@ export function useDraftOverwriteUi(options: {
   } | null>(null);
 
   const updateState = useCallback(
-    (updater: (current: DraftOverwriteFeedbackState) => DraftOverwriteFeedbackState) => {
+    (updater: (current: ConfigOverwriteFeedbackState) => ConfigOverwriteFeedbackState) => {
       const next = updater(stateRef.current);
       if (next === stateRef.current) return next;
       stateRef.current = next;
@@ -129,7 +132,7 @@ export function useDraftOverwriteUi(options: {
     resolve?.(accepted);
   }, []);
 
-  const confirmDraftOverwrite = useCallback((next: DraftOverwritePreview) => {
+  const confirmConfigOverwrite = useCallback((next: ConfigOverwritePreview) => {
     resolver.current?.(false);
     setPreview(next);
     return new Promise<boolean>((resolve) => {
@@ -249,8 +252,8 @@ export function useDraftOverwriteUi(options: {
     return () => window.clearTimeout(timer);
   }, [activeReceiptID, isReceiptExiting, updateState]);
 
-  const onDraftApplied = useCallback(
-    (next: DraftApplicationReceipt) => {
+  const onConfigApplied = useCallback(
+    (next: ConfigApplicationReceipt) => {
       if (next.commitSeq !== undefined) {
         const prevNodeSeq = maxCommitSeqByNodeRef.current.get(next.nodeID) ?? 0;
         if (next.commitSeq > prevNodeSeq) {
@@ -335,7 +338,7 @@ export function useDraftOverwriteUi(options: {
 
   const executeReceiptUndo = useCallback(
     async (
-      targetReceipt: DraftApplicationReceipt,
+      targetReceipt: ConfigApplicationReceipt,
       source: { kind: "receipt" | "error"; id: string },
     ): Promise<ViewerReceiptActionResult> => {
       const { nodeID, undoCommandID } = targetReceipt;
@@ -451,7 +454,7 @@ export function useDraftOverwriteUi(options: {
             ? { ...current, versionApplyError: null }
             : current,
         );
-        onDraftApplied(target.pendingReceipt);
+        onConfigApplied(target.pendingReceipt);
         return { ok: true, message: target.pendingReceipt.label };
       } catch (cause) {
         if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
@@ -468,7 +471,7 @@ export function useDraftOverwriteUi(options: {
         );
       }
     },
-    [onDraftApplied, reloadCanvas, updateState],
+    [onConfigApplied, reloadCanvas, updateState],
   );
 
   const discardNodeFeedback = useCallback(
@@ -519,15 +522,15 @@ export function useDraftOverwriteUi(options: {
   }
 
   const overlay = preview ? (
-    <DraftOverwriteDialog
+    <ConfigOverwriteDialog
       preview={preview}
       onCancel={() => settle(false)}
       onConfirm={() => settle(true)}
     />
   ) : null;
 
-  const draftApplyNotice = activeReceipt ? (
-    <DraftApplyNotice
+  const configApplyNotice = activeReceipt ? (
+    <ConfigApplyNotice
       key={activeReceipt.receipt.id}
       receipt={activeReceipt.receipt}
       ttlMs={activeReceipt.ttlMs}
@@ -548,14 +551,14 @@ export function useDraftOverwriteUi(options: {
   ) : null;
 
   return {
-    confirmDraftOverwrite,
+    confirmConfigOverwrite,
     allocateCommitSeq,
-    onDraftApplied,
+    onConfigApplied,
     onVersionApplyError,
     clearNodeVersionApplyError,
     discardNodeFeedback,
     overlay,
-    draftApplyNotice,
+    configApplyNotice,
     hasActiveReceipt: Boolean(activeReceipt),
     activeReceipt: activeReceipt?.receipt ?? null,
     undoingReceipt: Boolean(activeReceipt && ui.undoingReceiptID === activeReceipt.receipt.id),

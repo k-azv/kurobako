@@ -5,10 +5,10 @@ import {
   planReferenceSlotEdit,
 } from "@/features/configuration/referenceSlotOrdering";
 import type { ReferenceSlot } from "@/mygo";
-import { independentReferenceSlot, makeDraft, makeMediaPreview, nodeReferenceSlot } from "./helpers/factories";
+import { independentReferenceSlot, makeConfig, makeMediaPreview, nodeReferenceSlot } from "./helpers/factories";
 
 const sd = (references: ReferenceSlot[]) =>
-  makeDraft({
+  makeConfig({
     provider_id: "minimax",
     provider_name: "MiniMax",
     model_id: "MiniMax-H3",
@@ -103,7 +103,7 @@ describe("planReferenceSlotEdit", () => {
     ).toBeUndefined();
   });
 
-  test("resolves indices against the latest draft after a concurrent reorder", () => {
+  test("resolves indices against the latest config after a concurrent reorder", () => {
     const latest = sd([
       sl("slot-b", "img-b"),
       sl("slot-a", "img-a"),

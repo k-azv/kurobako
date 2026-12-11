@@ -43,7 +43,7 @@ export interface TaskActionFailure {
 }
 
 type TaskFailureGuidanceKind = "input" | "credential" | "connection" | "unknown";
-export type TaskFailureRecoveryAction = "edit-draft" | "providers";
+export type TaskFailureRecoveryAction = "edit-config" | "providers";
 
 export interface TaskFailureGuidance {
   kind: TaskFailureGuidanceKind;
@@ -207,27 +207,27 @@ export function taskFailureGuidance(
     return {
       kind: "credential",
       message: "检查服务商的 API Key 与连接信息后重新提交",
-      actions: ["providers", "edit-draft"],
+      actions: ["providers", "edit-config"],
     };
   }
   if (inputFailurePattern.test(message)) {
     return {
       kind: "input",
       message: "检查提示词、输入模式与参考素材配额后重新提交",
-      actions: ["edit-draft"],
+      actions: ["edit-config"],
     };
   }
   if (connectionFailurePattern.test(message)) {
     return {
       kind: "connection",
       message: "检查服务商连接或稍后重新提交",
-      actions: ["edit-draft"],
+      actions: ["edit-config"],
     };
   }
   return {
     kind: "unknown",
     message: "检查当前配置后重新提交",
-    actions: ["edit-draft"],
+    actions: ["edit-config"],
   };
 }
 

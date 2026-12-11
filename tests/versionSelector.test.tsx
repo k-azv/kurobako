@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { createStore, type StoreApi } from "zustand/vanilla";
-import { DraftOverwriteDialog } from "@/components/shared/DraftOverwriteDialog";
+import { ConfigOverwriteDialog } from "@/components/shared/ConfigOverwriteDialog";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import {
   PlaybackSuspensionContext,
@@ -15,13 +15,13 @@ import { resetConfigurationCaches } from "@/features/configuration/Configuration
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
-  createDraftPreviewChangedError,
-  type DraftOverwritePreview,
-  type DraftPreviewPlan,
-} from "@/lib/draftOverwrite";
+  createConfigPreviewChangedError,
+  type ConfigOverwritePreview,
+  type ConfigPreviewPlan,
+} from "@/lib/configOverwrite";
 import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
-import { makeDraft, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
+import { makeConfig, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
 import { installFakeClock } from "./helpers/fakeTimers";
 import { registerCleanup } from "./setup";
 
@@ -41,7 +41,7 @@ const audio = makeMediaPreview({
 });
 const ver = (id: string, num: number) =>
   makeVersion({ id, version_number: num, media: num === 2 ? audio : undefined });
-const diffPlan = (revision = 9): DraftPreviewPlan => ({
+const diffPlan = (revision = 9): ConfigPreviewPlan => ({
   basis: { revision, wires: [] },
   versionNumber: 2,
   preview: {
@@ -104,9 +104,9 @@ interface Props {
   expandedStore?: StoreApi<ExpandedVersionStoreState>;
   onApply?: (id: string) => Promise<ApplyRes>;
   onDelete?: (id: string) => Promise<{ remaining: NodeVersion[]; collapsed: boolean }>;
-  onSwitch?: (id: string, applyConfig: boolean, plan?: DraftPreviewPlan) => Promise<SwitchRes>;
-  onPreview?: (id: string) => Promise<DraftPreviewPlan>;
-  onRetryApply?: (id: string, plan?: DraftPreviewPlan) => Promise<ApplyRes>;
+  onSwitch?: (id: string, applyConfig: boolean, plan?: ConfigPreviewPlan) => Promise<SwitchRes>;
+  onPreview?: (id: string) => Promise<ConfigPreviewPlan>;
+  onRetryApply?: (id: string, plan?: ConfigPreviewPlan) => Promise<ApplyRes>;
 }
 
 const noop = () => {};
@@ -492,7 +492,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
 
   test("restores thumbnail apply button focus after cancelling overwrite dialog despite disabled state", async () => {
     function DialogHarness() {
-      const [overwritePreview, setOverwritePreview] = useState<DraftOverwritePreview | null>(null);
+      const [overwritePreview, setOverwritePreview] = useState<ConfigOverwritePreview | null>(null);
       const [resolveConfirm, setResolveConfirm] = useState<((accepted: boolean) => void) | null>(
         null,
       );
@@ -511,7 +511,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
             }}
           />
           {overwritePreview ? (
-            <DraftOverwriteDialog
+            <ConfigOverwriteDialog
               preview={overwritePreview}
               onCancel={() => {
                 setOverwritePreview(null);
@@ -541,23 +541,23 @@ describe("version selector deletion, feedback, and switch preview", () => {
       applyBtn.blur();
     });
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-overwrite-dialog")).not.toBeNull();
+    expect(view.queryTestID("config-overwrite-dialog")).not.toBeNull();
     expect(applyBtn.disabled).toBe(true);
 
-    await tap(view, "draft-overwrite-cancel");
+    await tap(view, "config-overwrite-cancel");
     await flushMicrotasks(2);
-    expect(view.queryTestID("draft-overwrite-dialog")).toBeNull();
+    expect(view.queryTestID("config-overwrite-dialog")).toBeNull();
     expect(applyBtn.disabled).toBe(false);
     expect(applyBtn.dataset.applyState).toBe("idle");
     expect(document.activeElement).toBe(applyBtn);
   });
 
-  test("shows inline draft diff before confirming and omits diff block when draft is empty", async () => {
+  test("shows inline config diff before confirming and omits diff block when config is empty", async () => {
     const versions = [ver("v1", 1), ver("v2", 2)];
     const calls: Array<{
       versionID: string;
       applyConfig: boolean;
-      previewPlan?: DraftPreviewPlan;
+      previewPlan?: ConfigPreviewPlan;
     }> = [];
     const view = await mount(versions, {
       onPreview: async () => diffPlan(),
@@ -589,14 +589,14 @@ describe("version selector deletion, feedback, and switch preview", () => {
 
   test("refreshes preview on revision conflict and handles partial retry gates", async () => {
     const versions = [ver("v1", 1), ver("v2", 2)];
-    const switchCalls: Array<{ versionID: string; previewPlan?: DraftPreviewPlan }> = [];
+    const switchCalls: Array<{ versionID: string; previewPlan?: ConfigPreviewPlan }> = [];
     let previewCalls = 0;
     const committed: string[] = [];
     const viewR = await mount(versions, {
       onPreview: async () => diffPlan(++previewCalls),
       onSwitch: async (versionID, _apply, previewPlan) => {
         switchCalls.push({ versionID, previewPlan });
-        if (switchCalls.length === 1) throw createDraftPreviewChangedError();
+        if (switchCalls.length === 1) throw createConfigPreviewChangedError();
         committed.push(versionID);
         return { apply: null };
       },
@@ -616,7 +616,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     await viewR.unmount();
 
     previewCalls = 0;
-    const retryPlans: Array<DraftPreviewPlan | undefined> = [];
+    const retryPlans: Array<ConfigPreviewPlan | undefined> = [];
     const viewP = await mount(versions, {
       onPreview: async () =>
         ++previewCalls === 2
@@ -869,7 +869,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     globals.mygo = {
       call: async (method: string) => {
         if (method === "Nodes.GetNode") return makeNode({ id: "aud-1", type: "audio" });
-        if (method === "Nodes.GetNodeConfig") return makeDraft();
+        if (method === "Nodes.GetNodeConfig") return makeConfig();
         return [];
       },
       on: () => () => {},

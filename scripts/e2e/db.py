@@ -66,19 +66,19 @@ def read_project_viewport(db_path: Path, project_id: str, *, deadline: float | N
     return (float(r["viewport_x"]), float(r["viewport_y"]), float(r["viewport_zoom"]))
 
 
-def set_draft_save_failure(db_path: Path, enabled: bool) -> None:
+def set_config_save_failure(db_path: Path, enabled: bool) -> None:
     """在 node_config 表安装或切换保存失败触发器，验证 Nodes.UpdateNodeConfig 门禁"""
     with sqlite3.connect(db_path, timeout=5) as conn:
         conn.execute("CREATE TABLE IF NOT EXISTS e2e_save_failure(id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL)")
         conn.execute("INSERT INTO e2e_save_failure(id,enabled) VALUES(1,?) ON CONFLICT(id) DO UPDATE SET enabled=excluded.enabled", (1 if enabled else 0,))
         conn.execute(
             "CREATE TRIGGER IF NOT EXISTS e2e_node_config_save_failure BEFORE INSERT ON node_config "
-            "WHEN (SELECT enabled FROM e2e_save_failure WHERE id=1)=1 BEGIN SELECT RAISE(ABORT, 'e2e draft save failure'); END"
+            "WHEN (SELECT enabled FROM e2e_save_failure WHERE id=1)=1 BEGIN SELECT RAISE(ABORT, 'e2e config save failure'); END"
         )
         conn.commit()
 
 
-def clear_draft_save_failure(db_path: Path) -> None:
+def clear_config_save_failure(db_path: Path) -> None:
     with sqlite3.connect(db_path, timeout=5) as conn:
         conn.execute("DROP TRIGGER IF EXISTS e2e_node_config_save_failure")
         conn.execute("DROP TABLE IF EXISTS e2e_save_failure")
@@ -86,12 +86,12 @@ def clear_draft_save_failure(db_path: Path) -> None:
 
 
 @contextmanager
-def draft_save_failure(db_path: Path):
-    set_draft_save_failure(db_path, True)
+def config_save_failure(db_path: Path):
+    set_config_save_failure(db_path, True)
     try:
         yield
     finally:
-        clear_draft_save_failure(db_path)
+        clear_config_save_failure(db_path)
 
 
 @contextmanager

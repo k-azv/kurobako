@@ -184,15 +184,15 @@ export function modelKey(model: ModelCapabilities): string {
   return `${model.provider_id}\u0000${model.id}`;
 }
 
-export function matchesDraftModel(
-  draft: Pick<NodeConfig, "provider_id" | "model_id">,
+export function matchesConfigModel(
+  config: Pick<NodeConfig, "provider_id" | "model_id">,
   providerID: string,
   modelID: string,
 ): boolean {
-  return draft.provider_id === providerID && draft.model_id === modelID;
+  return config.provider_id === providerID && config.model_id === modelID;
 }
 
-// ---- Draft Readiness & Parameter Constraints ----
+// ---- Config Readiness & Parameter Constraints ----
 
 type GenerateButtonState = "ready" | "busy" | "incomplete" | "invalid";
 
@@ -203,7 +203,7 @@ export interface ParameterDiagnostic {
   message?: string;
 }
 
-export interface DraftReadiness {
+export interface ConfigReadiness {
   state: GenerateButtonState;
   disabled: boolean;
   reason: string;
@@ -221,18 +221,18 @@ export interface ParameterResolution {
   hint: string;
 }
 
-export interface DraftReadinessInput {
-  draft: NodeConfig | undefined;
+export interface ConfigReadinessInput {
+  config: NodeConfig | undefined;
   model: ModelCapabilities | undefined;
   mode: InputMode | undefined;
   readOnly: boolean;
   submitting: boolean;
   hasPendingWrites?: boolean;
-  hasDraftFailure: boolean;
+  hasConfigFailure: boolean;
   textSlotCount: number;
   moreParamKeys: readonly string[];
-  validationIssues: { draftKey: string; errors: string[]; warnings: string[] };
-  currentDraftKey: string;
+  validationIssues: { configKey: string; errors: string[]; warnings: string[] };
+  currentConfigKey: string;
   invalidPromptRefReason?: string;
 }
 
@@ -306,7 +306,7 @@ export function resolveParameterConstraints(
   let warningMessage = "";
   let hint = "";
 
-  // 与 Go ValidateDraft 的约束循环一致：warning 级约束只提示，不裁剪选项也不禁用控件
+  // 与 Go ValidateConfig 的约束循环一致：warning 级约束只提示，不裁剪选项也不禁用控件
   for (const constraint of model.constraints) {
     if (constraint.target_param !== parameter.key) continue;
     const whenValue = effectiveParameterValue(model, mode, params, constraint.when_param);
@@ -345,7 +345,7 @@ export function resolveParameterConstraints(
 
   let valueInvalid = false;
   if (!modeDisabled) {
-    // 与 Go ValidateDraft 一致：仅跳过空白值，非空值按原样匹配选项与布尔值
+    // 与 Go ValidateConfig 一致：仅跳过空白值，非空值按原样匹配选项与布尔值
     const rawValue = params[parameter.key] ?? "";
     if (rawValue.trim() !== "") {
       if (parameter.kind === "toggle") {
@@ -413,14 +413,14 @@ interface ParameterDiagnostics {
 }
 
 function computeParameterDiagnostics(
-  draft: NodeConfig,
+  config: NodeConfig,
   model: ModelCapabilities,
   mode: InputMode,
 ): ParameterDiagnostics {
   const states: Record<string, ParameterDiagnostic> = {};
   const warnings: string[] = [];
   for (const parameter of model.parameters) {
-    const resolution = resolveParameterConstraints(model, mode, parameter, draft.params);
+    const resolution = resolveParameterConstraints(model, mode, parameter, config.params);
     states[parameter.key] = resolution.diagnostic;
     if (resolution.diagnostic.severity === "warning") {
       warnings.push(resolution.diagnostic.message ?? "");
@@ -429,41 +429,41 @@ function computeParameterDiagnostics(
   return { states, warnings };
 }
 
-function modelAvailability(draft: NodeConfig): { unavailable: boolean; reason: string } {
-  if (!draft.provider_available && draft.provider_id !== "") {
+function modelAvailability(config: NodeConfig): { unavailable: boolean; reason: string } {
+  if (!config.provider_available && config.provider_id !== "") {
     return { unavailable: true, reason: "原服务商不可用，请重新选择模型" };
   }
-  if (!draft.model_available && draft.model_id !== "") {
+  if (!config.model_available && config.model_id !== "") {
     return { unavailable: true, reason: "所选模型不可用，请重新选择模型" };
   }
   return { unavailable: false, reason: "" };
 }
 
-export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadiness {
+export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigReadiness {
   const {
-    draft,
+    config,
     model,
     mode,
     readOnly,
     submitting,
     hasPendingWrites = false,
-    hasDraftFailure,
+    hasConfigFailure,
     textSlotCount,
     moreParamKeys,
     validationIssues,
-    currentDraftKey,
+    currentConfigKey,
     invalidPromptRefReason = "",
   } = input;
 
   const diagnostics =
-    draft && model && mode ? computeParameterDiagnostics(draft, model, mode) : undefined;
+    config && model && mode ? computeParameterDiagnostics(config, model, mode) : undefined;
   const parameterStates = diagnostics?.states ?? {};
-  const availability = draft ? modelAvailability(draft) : { unavailable: false, reason: "" };
+  const availability = config ? modelAvailability(config) : { unavailable: false, reason: "" };
   const activeValidationWarnings =
-    validationIssues.draftKey === currentDraftKey ? validationIssues.warnings : [];
+    validationIssues.configKey === currentConfigKey ? validationIssues.warnings : [];
   const warnings = dedupe(
     [
-      ...(draft?.warnings ?? []),
+      ...(config?.warnings ?? []),
       ...(diagnostics?.warnings ?? []),
       ...activeValidationWarnings,
     ].filter((message) => message !== ""),
@@ -480,30 +480,30 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
   } else if (hasPendingWrites) {
     state = "busy";
     reason = "正在同步节点配置";
-  } else if (!draft) {
+  } else if (!config) {
     state = "incomplete";
     reason = "节点配置尚未加载";
-  } else if (hasDraftFailure) {
+  } else if (hasConfigFailure) {
     state = "invalid";
     reason = "配置保存失败，请先重试保存";
   } else {
-    if (draft.provider_id === "") incompleteReasons.push("尚未选择服务商");
-    else if (!draft.provider_available) invalidReasons.push("原服务商不可用，请重新选择模型");
-    if (draft.model_id === "") incompleteReasons.push("尚未选择模型");
-    else if (!draft.model_available) invalidReasons.push("所选模型不可用，请重新选择模型");
+    if (config.provider_id === "") incompleteReasons.push("尚未选择服务商");
+    else if (!config.provider_available) invalidReasons.push("原服务商不可用，请重新选择模型");
+    if (config.model_id === "") incompleteReasons.push("尚未选择模型");
+    else if (!config.model_available) invalidReasons.push("所选模型不可用，请重新选择模型");
     if (model && !mode) invalidReasons.push("当前输入模式不可用");
 
-    const promptEmpty = !promptTokensHaveContent(draft.prompt);
+    const promptEmpty = !promptTokensHaveContent(config.prompt);
     let submitErrors: ValidationIssue[];
-    if (draft.submit_errors !== undefined) {
-      submitErrors = applyPromptOverride(draft.submit_errors, promptEmpty, textSlotCount);
-    } else if (draft.provider_available && draft.model_available) {
+    if (config.submit_errors !== undefined) {
+      submitErrors = applyPromptOverride(config.submit_errors, promptEmpty, textSlotCount);
+    } else if (config.provider_available && config.model_available) {
       submitErrors = applyPromptOverride([], promptEmpty, textSlotCount);
     } else {
       submitErrors = [];
     }
-    if (draft.errors?.length) {
-      invalidReasons.push(...draft.errors);
+    if (config.errors?.length) {
+      invalidReasons.push(...config.errors);
     }
 
     for (const issue of submitErrors) {
@@ -516,7 +516,7 @@ export function evaluateDraftReadiness(input: DraftReadinessInput): DraftReadine
       invalidReasons.push(invalidPromptRefReason);
     }
 
-    if (validationIssues.draftKey === currentDraftKey && validationIssues.errors.length > 0) {
+    if (validationIssues.configKey === currentConfigKey && validationIssues.errors.length > 0) {
       invalidReasons.push(...validationIssues.errors);
     }
 
@@ -728,7 +728,7 @@ function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {
 
 export function buildValidationKey(
   nodeID: string,
-  draft: NodeConfig | undefined,
+  config: NodeConfig | undefined,
   promptValue: readonly PromptToken[],
   sources: Record<string, Node>,
 ): string {
@@ -739,17 +739,17 @@ export function buildValidationKey(
     )
     .sort()
     .join("|");
-  return [nodeID, draft?.revision ?? 0, JSON.stringify(promptValue), sourceSummary].join("\u0000");
+  return [nodeID, config?.revision ?? 0, JSON.stringify(promptValue), sourceSummary].join("\u0000");
 }
 
 export function collectReferencedAssetKey(
   node: Node | undefined,
-  draft: NodeConfig | undefined,
+  config: NodeConfig | undefined,
   sources: Record<string, Node>,
 ): string {
   const ids = new Set<string>();
   if (node?.current_asset_id) ids.add(node.current_asset_id);
-  for (const slot of draft?.references ?? []) {
+  for (const slot of config?.references ?? []) {
     if (slot.asset_id) ids.add(slot.asset_id);
   }
   for (const source of Object.values(sources)) {
@@ -823,17 +823,17 @@ export function adjustReservedKinds(
 }
 
 export function formatModelDisplay(
-  draft: NodeConfig | undefined,
+  config: NodeConfig | undefined,
   model: ModelCapabilities | undefined,
 ): { name: string; provider: string } {
-  if (!draft || (!draft.model_id && !draft.provider_id)) {
+  if (!config || (!config.model_id && !config.provider_id)) {
     return { name: "选择模型", provider: "" };
   }
-  if (!draft.provider_available) {
-    return { name: draft.model_id || "选择模型", provider: "服务商不可用" };
+  if (!config.provider_available) {
+    return { name: config.model_id || "选择模型", provider: "服务商不可用" };
   }
-  if (!model || !draft.model_available) {
-    return { name: draft.model_id || "选择模型", provider: "模型不可用" };
+  if (!model || !config.model_available) {
+    return { name: config.model_id || "选择模型", provider: "模型不可用" };
   }
   return { name: model.label, provider: model.provider_name };
 }

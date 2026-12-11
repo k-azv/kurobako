@@ -4,7 +4,7 @@ import { describe, expect, test } from "bun:test";
 import type { CanvasNode, Project, TaskSummary, Viewport } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, setInput, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeDraft, makeProject, makeTaskSummary } from "./helpers/factories";
+import { makeCanvasNode, makeConfig, makeProject, makeTaskSummary } from "./helpers/factories";
 
 function captureEditorViews() {
   const proto = EditorView.prototype as unknown as {
@@ -330,13 +330,13 @@ describe("Workspace task DOM integration", () => {
       finished_at: err ? 2 : 0,
     });
 
-  test("failed-task draft entry opens the node without submitting until generate is clicked", async () => {
+  test("failed-task config entry opens the node without submitting until generate is clicked", async () => {
     const failure = domTask("failed-task", "node-1", "failed", "服务商 API Key 无效");
     const backend = createWorkspaceBackend({
       project,
       nodes: [node],
       tasks: [failure],
-      drafts: { "node-1": makeDraft({ revision: 3, prompt: "上次失败的提示词" }) },
+      configs: { "node-1": makeConfig({ revision: 3, prompt: "上次失败的提示词" }) },
       handle: async (method) =>
         method === "Nodes.SubmitNodeTask"
           ? structuredClone({ ...failure, status: "queued" })
@@ -348,7 +348,7 @@ describe("Workspace task DOM integration", () => {
     await click(view.byTestID("task-list-trigger"));
     await waitID(view, "task-list-popover", "popover");
     expect(view.queryTestID("task-failure-resubmit-failed-task")).toBeNull();
-    await click(view.byTestID("task-failure-edit-draft-failed-task"));
+    await click(view.byTestID("task-failure-edit-config-failed-task"));
     await waitFor(
       () => view.queryTestID("node-configuration-dock")?.getAttribute("data-node-id") === "node-1",
       "dock",
@@ -408,7 +408,7 @@ describe("Workspace task DOM integration", () => {
     );
     expect(missingRow().textContent).toContain("节点已移除");
     expect(locate("missing")).toBeNull();
-    expect(view.queryTestID("task-failure-edit-draft-missing")).toBeNull();
+    expect(view.queryTestID("task-failure-edit-config-missing")).toBeNull();
 
     await click(locate("live")!);
     await waitFor(() => !view.queryTestID("task-list-popover"), "task list close");

@@ -76,19 +76,19 @@ import {
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface } from "./canvasSurface";
 import type { ExpandedVersionStoreState, VersionSelectorContextValue } from "./contexts";
-import { createCanvasVersionOperations } from "./draftOverwritePreview";
+import { createCanvasVersionOperations } from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
-import { useDraftOverwriteUi } from "./useDraftOverwriteUi";
+import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 
 export type { SelectedNodeAnchor };
 
 export interface CanvasHandle {
-  focusNode: (nodeID: string, options?: { openDraft?: boolean }) => boolean;
+  focusNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
   flushPending: () => Promise<void>;
 }
 
@@ -603,7 +603,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [reloadCanvas, run],
   );
 
-  const draftOverwriteUi = useDraftOverwriteUi({
+  const configOverwriteUi = useConfigOverwriteUi({
     projectID,
     queue,
     hasOpenViewer: Boolean(viewer),
@@ -611,7 +611,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     showNotice,
     setError,
   });
-  discardNodeFeedbackRef.current = draftOverwriteUi.discardNodeFeedback;
+  discardNodeFeedbackRef.current = configOverwriteUi.discardNodeFeedback;
 
   const versionOps = useMemo(
     () =>
@@ -624,18 +624,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         },
         onNotice: showNotice,
         onError: setError,
-        confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
-        onDraftApplied: draftOverwriteUi.onDraftApplied,
-        onVersionApplyError: draftOverwriteUi.onVersionApplyError,
-        onClearVersionApplyError: draftOverwriteUi.clearNodeVersionApplyError,
-        allocateCommitSeq: draftOverwriteUi.allocateCommitSeq,
+        confirmConfigOverwrite: configOverwriteUi.confirmConfigOverwrite,
+        onConfigApplied: configOverwriteUi.onConfigApplied,
+        onVersionApplyError: configOverwriteUi.onVersionApplyError,
+        onClearVersionApplyError: configOverwriteUi.clearNodeVersionApplyError,
+        allocateCommitSeq: configOverwriteUi.allocateCommitSeq,
       }),
     [
-      draftOverwriteUi.allocateCommitSeq,
-      draftOverwriteUi.clearNodeVersionApplyError,
-      draftOverwriteUi.confirmDraftOverwrite,
-      draftOverwriteUi.onDraftApplied,
-      draftOverwriteUi.onVersionApplyError,
+      configOverwriteUi.allocateCommitSeq,
+      configOverwriteUi.clearNodeVersionApplyError,
+      configOverwriteUi.confirmConfigOverwrite,
+      configOverwriteUi.onConfigApplied,
+      configOverwriteUi.onVersionApplyError,
       isTaskLocked,
       reloadCanvas,
       setExpandedVersionNodeID,
@@ -759,7 +759,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         if (!instance || !node) return false;
         const width = node.measured?.width ?? node.width ?? 224;
         const height = node.measured?.height ?? node.height ?? 126;
-        if (options?.openDraft) {
+        if (options?.openConfig) {
           openConfigurationNode(nodeID);
         } else {
           setConfigurationNode((current) => (current === nodeID ? current : null));
@@ -835,11 +835,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     showNotice,
     isTaskLocked,
     setError,
-    confirmDraftOverwrite: draftOverwriteUi.confirmDraftOverwrite,
-    onDraftApplied: draftOverwriteUi.onDraftApplied,
-    onVersionApplyError: draftOverwriteUi.onVersionApplyError,
-    onClearVersionApplyError: draftOverwriteUi.clearNodeVersionApplyError,
-    allocateCommitSeq: draftOverwriteUi.allocateCommitSeq,
+    confirmConfigOverwrite: configOverwriteUi.confirmConfigOverwrite,
+    onConfigApplied: configOverwriteUi.onConfigApplied,
+    onVersionApplyError: configOverwriteUi.onVersionApplyError,
+    onClearVersionApplyError: configOverwriteUi.clearNodeVersionApplyError,
+    allocateCommitSeq: configOverwriteUi.allocateCommitSeq,
   });
 
   const nodeActions = createCanvasNodeActions({
@@ -1011,8 +1011,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(() => {
     scheduleAnchor();
   }, [
-    draftOverwriteUi.hasActiveReceipt,
-    draftOverwriteUi.versionApplyError,
+    configOverwriteUi.hasActiveReceipt,
+    configOverwriteUi.versionApplyError,
     error,
     hasBottomViewer,
     hasDetachedPromptError,
@@ -1038,19 +1038,19 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const viewerNodeID = effectiveViewer?.nodeID;
   const viewerApplyFeedback: CanvasOverlaySlotProps["versionApplyFeedback"] = {
     activeReceipt:
-      viewerNodeID && draftOverwriteUi.activeReceipt?.nodeID === viewerNodeID
-        ? draftOverwriteUi.activeReceipt
+      viewerNodeID && configOverwriteUi.activeReceipt?.nodeID === viewerNodeID
+        ? configOverwriteUi.activeReceipt
         : null,
-    undoingReceipt: draftOverwriteUi.undoingReceipt,
-    onUndoReceipt: draftOverwriteUi.undoActiveReceipt,
+    undoingReceipt: configOverwriteUi.undoingReceipt,
+    onUndoReceipt: configOverwriteUi.undoActiveReceipt,
     versionApplyError:
-      viewerNodeID && draftOverwriteUi.versionApplyError?.nodeID === viewerNodeID
-        ? draftOverwriteUi.versionApplyError
+      viewerNodeID && configOverwriteUi.versionApplyError?.nodeID === viewerNodeID
+        ? configOverwriteUi.versionApplyError
         : null,
-    reloadingError: draftOverwriteUi.reloadingVersionApplyError,
-    undoingError: draftOverwriteUi.undoingVersionApplyError,
-    onRetryReload: draftOverwriteUi.retryVersionApplyReload,
-    onUndoError: draftOverwriteUi.undoVersionApplyError,
+    reloadingError: configOverwriteUi.reloadingVersionApplyError,
+    undoingError: configOverwriteUi.undoingVersionApplyError,
+    onRetryReload: configOverwriteUi.retryVersionApplyReload,
+    onUndoError: configOverwriteUi.undoVersionApplyError,
   };
 
   const overlaySlot: CanvasOverlaySlotProps = {
@@ -1160,14 +1160,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       aggregateDragRef={aggregateDragRef}
       aggregateCommit={commitAggregateReferences}
       onOnboardingNodeCreated={setOnboardingFocusNodeID}
-      draftOverwriteOverlay={draftOverwriteUi.overlay}
-      draftApplyNotice={draftOverwriteUi.draftApplyNotice}
-      versionApplyError={draftOverwriteUi.versionApplyError}
-      reloadingVersionApplyError={draftOverwriteUi.reloadingVersionApplyError}
-      undoingVersionApplyError={draftOverwriteUi.undoingVersionApplyError}
-      onRetryVersionApplyReload={draftOverwriteUi.retryVersionApplyReload}
-      onUndoVersionApplyError={draftOverwriteUi.undoVersionApplyError}
-      onDismissVersionApplyError={draftOverwriteUi.dismissVersionApplyError}
+      configOverwriteOverlay={configOverwriteUi.overlay}
+      configApplyNotice={configOverwriteUi.configApplyNotice}
+      versionApplyError={configOverwriteUi.versionApplyError}
+      reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
+      undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
+      onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
+      onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
+      onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
     >
       {children}
     </CanvasSurface>

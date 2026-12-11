@@ -98,7 +98,7 @@ export type NodeConfigOverrides = Omit<Partial<NodeConfig>, "prompt"> & {
   prompt?: string | PromptToken[];
 };
 
-export function makeDraft(overrides: NodeConfigOverrides = {}): NodeConfig {
+export function makeConfig(overrides: NodeConfigOverrides = {}): NodeConfig {
   const { prompt, ...rest } = overrides;
   const revision = overrides.revision ?? 1;
   return {
@@ -242,11 +242,11 @@ export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
 }
 
 export function makeApplyVersionResult(
-  draftValue: NodeConfig = makeDraft({ revision: 2, prompt: "version prompt" }),
+  configValue: NodeConfig = makeConfig({ revision: 2, prompt: "version prompt" }),
   overrides: Partial<ApplyVersionConfigResult> = {},
 ): ApplyVersionConfigResult {
   return {
-    config: draftValue,
+    config: configValue,
     skipped_removed_count: 0,
     skipped_removed_names: [],
     skipped_unwired_text_count: 0,

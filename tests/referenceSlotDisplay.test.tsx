@@ -11,7 +11,7 @@ import { ProviderManagerProvider } from "@/features/providers/ProviderManagerCon
 import type { ModelCapabilities } from "@/mygo";
 import {
   independentReferenceSlot,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeMediaPreview,
   makeNode,
@@ -278,7 +278,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
     expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe(longName);
   });
 
-  test("syncs media reference slot caption and text capsule live on source node rename without writing downstream draft", async () => {
+  test("syncs media reference slot caption and text capsule live on source node rename without writing downstream config", async () => {
     const targetID = "target-video-rename-sync";
     const imageSourceID = "source-img-rename";
     const textSourceID = "source-text-rename";
@@ -334,7 +334,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
         }
       }
       if (method === "Nodes.GetNodeConfig") {
-        return makeDraft({
+        return makeConfig({
           provider_id: model.provider_id,
           model_id: model.id,
           input_mode: "omni-reference",

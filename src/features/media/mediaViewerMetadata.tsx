@@ -29,17 +29,17 @@ import {
   type ProviderSummary,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
-import { VersionApplyReloadActions } from "@/components/shared/DraftOverwriteDialog";
+import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type {
-  DraftApplicationReceipt,
+  ConfigApplicationReceipt,
   VersionApplyError,
   VersionApplyOutcome,
   ViewerMedia,
   ViewerReceiptActionResult,
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
-import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/draftOverwrite";
+import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
 import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
 import { inputModeLabel } from "@/lib/presetCatalog";
 import {
@@ -293,7 +293,7 @@ interface MetadataPanelApplyControl {
   feedback: string;
   failed: boolean;
   onApply: () => void;
-  activeReceipt?: DraftApplicationReceipt | null;
+  activeReceipt?: ConfigApplicationReceipt | null;
   undoingReceipt?: boolean;
   onUndoReceipt?: () => void;
   reloadError?: ViewerReloadError | null;
@@ -812,7 +812,7 @@ interface ViewerMetadataState {
   applyFeedback: string;
   applyFailed: boolean;
   applyConfig: () => Promise<void>;
-  activeReceipt: DraftApplicationReceipt | null;
+  activeReceipt: ConfigApplicationReceipt | null;
   undoingReceipt: boolean;
   undoReceipt: () => Promise<void>;
   reloadError: ViewerReloadError | null;
@@ -824,7 +824,7 @@ interface ViewerMetadataState {
 
 export function useMediaViewerMetadata(
   value: ViewerMedia,
-  onApplyConfigToDraft?: (versionID: string) => Promise<VersionApplyOutcome>,
+  onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>,
   versionApplyFeedback?: ViewerVersionApplyFeedback,
 ): ViewerMetadataState {
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
@@ -909,14 +909,14 @@ export function useMediaViewerMetadata(
   }, [clearFeedbackTimer, versionKey]);
 
   const applyConfig = async () => {
-    if (!value.versionID || !onApplyConfigToDraft || applyingConfig) return;
+    if (!value.versionID || !onApplyVersionConfig || applyingConfig) return;
     const epoch = versionEpochRef.current;
     clearFeedbackTimer();
     setApplyingConfig(true);
     setApplyFeedback("");
     setApplyFailed(false);
     try {
-      const outcome = await onApplyConfigToDraft(value.versionID);
+      const outcome = await onApplyVersionConfig(value.versionID);
       if (epoch !== versionEpochRef.current) return;
       if (outcome.status === "cancelled") {
         setApplyFeedback("");

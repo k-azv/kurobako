@@ -30,10 +30,10 @@ import { type InputMode, type ModelCapabilities, type Node, type NodeConfig } fr
 import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
 import {
   modelKey,
-  type DraftReadiness,
+  type ConfigReadiness,
   type FooterParameterPartition,
   type ParameterDiagnostic,
-} from "./draftFormHelpers";
+} from "./configFormHelpers";
 
 const nodeTypes = [
   { value: "text", label: "文本" },
@@ -67,7 +67,7 @@ interface ConfigurationModelPickerProps {
   modelReason: string;
   onOpenProviders: () => void;
   models: ModelCapabilities[];
-  draft?: NodeConfig;
+  config?: NodeConfig;
   providerID?: string;
   modelID?: string;
   changeModel: (providerID: string, modelID: string) => void;
@@ -192,7 +192,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   modelReason,
   onOpenProviders,
   models,
-  draft,
+  config,
   providerID,
   modelID,
   changeModel,
@@ -204,8 +204,8 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
     if (readOnly || suspended) setModelPopoverOpen(false);
   }, [readOnly, setModelPopoverOpen, suspended]);
 
-  const currentProviderID = providerID ?? draft?.provider_id ?? "";
-  const currentModelID = modelID ?? draft?.model_id ?? "";
+  const currentProviderID = providerID ?? config?.provider_id ?? "";
+  const currentModelID = modelID ?? config?.model_id ?? "";
   const options = useMemo(
     () =>
       models.map((model) => ({
@@ -357,7 +357,7 @@ export interface ConfigurationFooterProps {
   model: ModelCapabilities | undefined;
   mode: InputMode | undefined;
   parameterStates: Record<string, ParameterDiagnostic>;
-  readiness: DraftReadiness;
+  readiness: ConfigReadiness;
   readinessStatusID: string;
   changeParameter: (key: string, value: string) => void;
   generate: () => Promise<void>;
@@ -366,7 +366,7 @@ export interface ConfigurationFooterProps {
 
 interface GenerateControlProps {
   flushLeft?: boolean;
-  readiness: DraftReadiness;
+  readiness: ConfigReadiness;
   readinessStatusID: string;
   submitting: boolean;
   generate: () => Promise<void>;

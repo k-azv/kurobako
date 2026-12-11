@@ -30,7 +30,7 @@ import { XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import type { CanvasNode, Position } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { VersionApplyReloadActions } from "@/components/shared/DraftOverwriteDialog";
+import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
@@ -267,8 +267,8 @@ export interface CanvasSurfaceProps
   aggregateDragRef: RefObject<boolean>;
   aggregateCommit: (sourceIDs: string[], targetID: string) => Promise<void>;
   onOnboardingNodeCreated: (nodeID: string) => void;
-  draftOverwriteOverlay: ReactNode;
-  draftApplyNotice: ReactNode;
+  configOverwriteOverlay: ReactNode;
+  configApplyNotice: ReactNode;
   versionApplyError: VersionApplyError | null;
   reloadingVersionApplyError: boolean;
   undoingVersionApplyError: boolean;
@@ -520,8 +520,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     discardDetachedPromptSaves,
     canvasReadState,
     onOnboardingNodeCreated,
-    draftOverwriteOverlay,
-    draftApplyNotice,
+    configOverwriteOverlay,
+    configApplyNotice,
     versionApplyError,
     reloadingVersionApplyError,
     undoingVersionApplyError,
@@ -703,7 +703,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     ) : null}
                   </AnimatePresence>
 
-                  {draftOverwriteOverlay}
+                  {configOverwriteOverlay}
 
                   <div
                     className="pointer-events-none absolute inset-x-0 z-[80] flex flex-col items-center gap-2 px-6"
@@ -813,7 +813,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       </Surface>
                     ) : null}
 
-                    {!hasOpenViewer ? draftApplyNotice : null}
+                    {!hasOpenViewer ? configApplyNotice : null}
 
                     {!hasOpenViewer ? (
                       <MediaExportFeedback state={exportState} placement="canvas" />

@@ -12,7 +12,7 @@ import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeConfig } from "
 import { render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
-  makeDraft,
+  makeConfig,
   makeMediaPreview,
   makeNode,
   nodeReferenceSlot,
@@ -153,7 +153,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     let heroName = "主角正脸";
     let textBody = "冷雨霓虹街道";
-    let draft: NodeConfig = makeDraft({
+    let config: NodeConfig = makeConfig({
       input_mode: "first-last-frame",
       prompt: [
         { type: "text", text: "让" },
@@ -217,15 +217,15 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
           ],
         });
       }
-      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         updates.push(patch);
-        const nextMode = patch.input_mode ?? draft.input_mode;
-        draft = {
-          ...draft,
-          revision: draft.revision + 1,
-          expected_revision: draft.revision + 1,
+        const nextMode = patch.input_mode ?? config.input_mode;
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
           input_mode: nextMode,
           ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
           ...(patch.references !== undefined ? { references: patch.references } : {}),
@@ -236,7 +236,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
                 }
               : undefined,
         };
-        return structuredClone(draft);
+        return structuredClone(config);
       }
       return [];
     });
@@ -313,7 +313,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
       "inline pill synced renamed source",
     );
     expect(updates).toHaveLength(0);
-    expect(view.byTestID("node-configuration-dock").dataset.draftDirty).toBe("false");
+    expect(view.byTestID("node-configuration-dock").dataset.configDirty).toBe("false");
 
     // 3. Switch to text-to-video mode -> media ref pill turns red invalid & submit blocked
     const textOnlyTab = Array.from(
@@ -364,11 +364,11 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     expect(view.byTestID("configuration-feedback").textContent).toContain("参考内容为空");
 
     // 5. Remove hero slot from references -> hero pill stays in red invalid state with last valid name snapshot ("主角新名")
-    draft = {
-      ...draft,
-      revision: draft.revision + 1,
-      expected_revision: draft.revision + 1,
-      references: draft.references.filter((slot) => slot.id !== "slot-first"),
+    config = {
+      ...config,
+      revision: config.revision + 1,
+      expected_revision: config.revision + 1,
+      references: config.references.filter((slot) => slot.id !== "slot-first"),
     };
     await act(async () => {
       bus.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-video" });
@@ -393,7 +393,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     let flushFn: (() => void) | null = null;
     const savedPrompts: Array<NodeConfigPatch["prompt"]> = [];
 
-    let draft: NodeConfig = makeDraft({
+    let config: NodeConfig = makeConfig({
       input_mode: "omni-reference",
       prompt: [
         { type: "ref", slot_id: "slot-unnamed-1", fallback_label: "图片 1" },
@@ -443,17 +443,17 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     const bus = installMygoMock(async (method, ...args) => {
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
-      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         if (patch.prompt !== undefined) savedPrompts.push(patch.prompt);
-        draft = {
-          ...draft,
-          revision: draft.revision + 1,
-          expected_revision: draft.revision + 1,
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
           ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
         };
-        return structuredClone(draft);
+        return structuredClone(config);
       }
       return [];
     });
@@ -492,11 +492,11 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     ).toContain("古风建筑");
 
     // Reorder slots: move slot-unnamed-2 before slot-unnamed-1, move slot-named to front
-    draft = {
-      ...draft,
-      revision: draft.revision + 1,
-      expected_revision: draft.revision + 1,
-      references: [draft.references[2]!, draft.references[1]!, draft.references[0]!],
+    config = {
+      ...config,
+      revision: config.revision + 1,
+      expected_revision: config.revision + 1,
+      references: [config.references[2]!, config.references[1]!, config.references[0]!],
     };
     await act(async () => {
       bus.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-reorder" });

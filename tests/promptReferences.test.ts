@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { InputMode, ModelCapabilities, Node, PromptToken, ReferenceSlot } from "@/api/client";
-import { evaluateDraftReadiness } from "@/features/configuration/draftFormHelpers";
+import { evaluateConfigReadiness } from "@/features/configuration/configFormHelpers";
 import {
   buildPromptReferences,
   filterPromptReferences,
@@ -10,7 +10,7 @@ import {
 import { archivedPromptTokensDisplayText, resolveArchivedPromptRef } from "@/lib/promptTokens";
 import {
   independentReferenceSlot,
-  makeDraft,
+  makeConfig,
   makeMediaPreview,
   makeNode,
   nodeReferenceSlot,
@@ -310,18 +310,18 @@ describe("promptReferences model", () => {
     const reason = firstInvalidPromptRefReason([missingToken], refs.bySlotID);
     expect(reason).not.toBe("");
     const model = makeVideoModel([mode]);
-    const draft = makeDraft({ input_mode: mode.id, prompt: [missingToken] });
-    const readiness = evaluateDraftReadiness({
-      draft,
+    const config = makeConfig({ input_mode: mode.id, prompt: [missingToken] });
+    const readiness = evaluateConfigReadiness({
+      config,
       model,
       mode,
       readOnly: false,
       submitting: false,
-      hasDraftFailure: false,
+      hasConfigFailure: false,
       textSlotCount: 0,
       moreParamKeys: [],
-      validationIssues: { draftKey: "k", errors: [], warnings: [] },
-      currentDraftKey: "k",
+      validationIssues: { configKey: "k", errors: [], warnings: [] },
+      currentConfigKey: "k",
       invalidPromptRefReason: reason,
     });
     expect(readiness.state).toBe("invalid");

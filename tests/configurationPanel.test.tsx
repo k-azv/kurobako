@@ -35,7 +35,7 @@ import {
 import { click, pressKey, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
-  makeDraft,
+  makeConfig,
   makeInputMode,
   makeNode,
   makeTaskSummary,
@@ -366,7 +366,7 @@ describe("configuration task bar & failure guidance", () => {
     const nodeID = "node-failed-task";
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
-      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "失败后重试" });
+      if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "失败后重试" });
       if (method === "Generation.ListModels") return [];
       if (method === "Nodes.ValidateNodeConfig") return (calls.push("validate"), { valid: true, errors: [], warnings: [] });
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
@@ -433,7 +433,7 @@ describe("generate readiness surface", () => {
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
       if (method === "Nodes.GetNodeConfig") {
-        return makeDraft({
+        return makeConfig({
           prompt: "",
           submit_errors: [{ severity: "error", code: "prompt_required", message: "提交前需要填写提示词或提供文本参考", field: "prompt" }],
         });
@@ -495,7 +495,7 @@ describe("generate readiness surface", () => {
       [...feedback.container.querySelectorAll("p")].map((element) => element.textContent),
     ).toEqual(["生成失败", "草稿写入失败"]);
     expect(feedback.byTestID("configuration-feedback").getAttribute("role")).toBe("alert");
-    await click(feedback.byTestID("retry-draft-save"));
+    await click(feedback.byTestID("retry-config-save"));
     expect(onRetrySave).toHaveBeenCalledTimes(1);
     await feedback.unmount();
 
@@ -660,7 +660,7 @@ describe("generate readiness surface", () => {
     };
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
-      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "提示词" });
+      if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "提示词" });
       if (method === "Generation.ListModels") return [model];
       return [];
     });
@@ -696,7 +696,7 @@ describe("generate readiness surface", () => {
   test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-undo-err", type: "image" });
-      if (method === "Nodes.GetNodeConfig") return makeDraft({ prompt: "提示词" });
+      if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "提示词" });
       return [];
     });
 
@@ -726,22 +726,22 @@ describe("generate readiness surface", () => {
       preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
       modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
     };
-    let draft: NodeConfig = makeDraft({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
+    let config: NodeConfig = makeConfig({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
     let failParamUpdate = true;
     installMockMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
-      if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         if (patch.params && failParamUpdate) throw new Error("参数写入失败");
-        draft = {
-          ...draft,
-          revision: draft.revision + 1,
-          prompt: patch.prompt ?? draft.prompt,
-          params: patch.params ? { ...draft.params, ...patch.params } : draft.params,
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          prompt: patch.prompt ?? config.prompt,
+          params: patch.params ? { ...config.params, ...patch.params } : config.params,
         };
-        return structuredClone(draft);
+        return structuredClone(config);
       }
       return [];
     });
@@ -801,7 +801,7 @@ describe("generate readiness surface", () => {
     expect(generateButton().dataset.generateState).toBe("invalid");
 
     await setPromptContent("编辑后的新提示词");
-    expect(promptTokensPlainText(draft.prompt)).toBe("编辑后的新提示词");
+    expect(promptTokensPlainText(config.prompt)).toBe("编辑后的新提示词");
     expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
     expect(view.queryTestID("retry-mutation-error")).not.toBeNull();
     expect(view.queryTestID("clear-mutation-error")).not.toBeNull();
@@ -816,8 +816,8 @@ describe("generate readiness surface", () => {
       "recovered after retry",
     );
     expect(generateButton().dataset.generateState).toBe("ready");
-    expect(draft.params.aspect_ratio).toBe("1:1");
-    expect(promptTokensPlainText(draft.prompt)).toBe("编辑后的新提示词");
+    expect(config.params.aspect_ratio).toBe("1:1");
+    expect(promptTokensPlainText(config.prompt)).toBe("编辑后的新提示词");
 
     // 再次失败并编辑提示词后，点击清除也可解除锁定
     failParamUpdate = true;
@@ -840,12 +840,12 @@ describe("generate readiness surface", () => {
       nodeID,
       nodeType,
       model,
-      draft,
+      config,
     }: {
       nodeID: string;
       nodeType: "text" | "audio" | "image";
       model: ModelCapabilities;
-      draft: NodeConfig;
+      config: NodeConfig;
     }) => {
       resetConfigurationCaches();
       const globals = globalThis as Record<string, unknown>;
@@ -853,7 +853,7 @@ describe("generate readiness surface", () => {
       globals.mygo = {
         call: async (method: string) => {
           if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: nodeType });
-          if (method === "Nodes.GetNodeConfig") return structuredClone(draft);
+          if (method === "Nodes.GetNodeConfig") return structuredClone(config);
           if (method === "Generation.ListModels") return [model];
           throw new Error(`Unexpected call: ${method}`);
         },
@@ -910,7 +910,7 @@ describe("generate readiness surface", () => {
       nodeID: "node-single-quota",
       nodeType: "text",
       model: textSingleModel,
-      draft: makeDraft({
+      config: makeConfig({
         provider_id: "prov-text",
         model_id: "MiniMax-M3",
         input_mode: "script",
@@ -971,7 +971,7 @@ describe("generate readiness surface", () => {
       nodeID: "node-single-no-quota",
       nodeType: "audio",
       model: ttsSingleModel,
-      draft: makeDraft({
+      config: makeConfig({
         provider_id: "prov-audio",
         model_id: "speech-2.8-turbo",
         input_mode: "tts",
@@ -1015,7 +1015,7 @@ describe("generate readiness surface", () => {
       nodeID: "node-multi-mode",
       nodeType: "image",
       model: multiModeImageModel,
-      draft: makeDraft({
+      config: makeConfig({
         provider_id: "prov-img",
         model_id: "image-01",
         input_mode: "reference",

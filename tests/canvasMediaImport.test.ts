@@ -88,8 +88,8 @@ function createActions(
     showNotice: overrides.showNotice ?? noop,
     isTaskLocked: overrides.isTaskLocked ?? (() => false),
     setError: noop,
-    confirmDraftOverwrite: async () => true,
-    onDraftApplied: noop,
+    confirmConfigOverwrite: async () => true,
+    onConfigApplied: noop,
   });
   return { actions, reloads };
 }

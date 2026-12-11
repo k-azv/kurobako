@@ -3,7 +3,7 @@ import {
   referenceAddBlockReason,
   referenceKindAdmission,
   referenceQuotaEntries,
-} from "@/features/configuration/draftFormHelpers";
+} from "@/features/configuration/configFormHelpers";
 import {
   canvasNodeReferenceChoices,
   filterReferenceChoices,

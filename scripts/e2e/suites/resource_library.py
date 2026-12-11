@@ -20,11 +20,11 @@ from e2e.dom import (
     context_menu,
     create_project,
     double_click,
-    draft_prompt_text,
+    config_prompt_text,
     drag_node,
     exists,
     flush_pending,
-    get_draft,
+    get_config,
     get_node,
     import_node_media,
     install_native_responses,
@@ -41,7 +41,7 @@ from e2e.dom import (
     replace_editor_text,
     set_input,
     set_prompt,
-    wait_draft,
+    wait_config,
     wait_selector,
 )
 from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for, wait_until
@@ -500,7 +500,7 @@ def _verify_library_folders_and_cross_items(
     output_asset_id = import_node_media(automation, output_node, image_path)
     video_node = add_node(automation, "image")
     video_asset_id = import_node_media(automation, video_node, alive_path)
-    model_id = get_draft(automation, output_node)["model_id"]
+    model_id = get_config(automation, output_node)["model_id"]
     _record_metadata(automation, project_a, output_asset_id, [(alive_asset, "存活参考.png"), (removed_asset, "已移除参考.png")], provider_id, model_id, "跨项目复用镜头提示词")
     wait_until(lambda: get_node(automation, output_node)["media"].get("has_metadata") is True, "output metadata recorded")
 
@@ -724,7 +724,7 @@ def _verify_cross_project_b(
     ref_target = add_node(automation, "image")
     open_config(automation, ref_target)
     click_text(automation, ".configuration-mode-tabs button", "参考生图")
-    wait_draft(automation, ref_target, lambda d: d.get("input_mode") == "reference", "reference mode")
+    wait_config(automation, ref_target, lambda d: d.get("input_mode") == "reference", "reference mode")
     click(automation, "[aria-label=添加参考素材]")
     wait_selector(automation, "[data-testid=reference-picker-dialog]", "reference picker")
     click(automation, "[data-testid=reference-tab-library]")
@@ -737,7 +737,7 @@ def _verify_cross_project_b(
         "merged reference library excludes project A and text",
     )
     click(automation, f"[data-testid=reference-library-item-{global_item['id']}]")
-    wait_draft(automation, ref_target, lambda d: any(s["kind"] == "independent_asset" for s in d["references"]), "library reference applied")
+    wait_config(automation, ref_target, lambda d: any(s["kind"] == "independent_asset" for s in d["references"]), "library reference applied")
     close_config(automation)
 
     # SavedPrompt 无选中自动建节点 + 有选中非空草稿覆盖取消保留/确认覆盖 + 原服务商删除提示重选
@@ -750,12 +750,12 @@ def _verify_cross_project_b(
     click(automation, f"[data-testid=library-prompt-apply-{saved_prompt['id']}]")
     wait_for(automation, f"return !document.querySelector('[data-testid=library-modal]') && document.querySelectorAll('.react-flow__node').length==={len(before_auto) + 1};", "auto node created")
     auto_node = next(n for n in node_ids(automation) if n not in before_auto)
-    wait_draft(automation, auto_node, lambda d: draft_prompt_text(d) == "跨项目复用镜头提示词", "auto node prompt")
+    wait_config(automation, auto_node, lambda d: config_prompt_text(d) == "跨项目复用镜头提示词", "auto node prompt")
 
     prompt_target = add_node(automation, "image")
     open_config(automation, prompt_target)
     set_prompt(automation, "保留的本地草稿")
-    wait_draft(automation, prompt_target, lambda d: draft_prompt_text(d) == "保留的本地草稿", "local draft")
+    wait_config(automation, prompt_target, lambda d: config_prompt_text(d) == "保留的本地草稿", "local config")
     _open_tab(automation, "global")
     click(automation, "[data-testid=library-folder-all]")
     click(automation, "[data-testid=library-item-filter-prompts]")
@@ -767,19 +767,19 @@ def _verify_cross_project_b(
 
     # 取消覆盖保留原草稿与资源库
     click(automation, f"[data-testid=library-prompt-apply-{saved_prompt['id']}]")
-    wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='draft-overwrite-cancel';", "overwrite preview dialog")
-    click(automation, "[data-testid=draft-overwrite-cancel]")
-    wait_selector(automation, "[data-testid=draft-overwrite-dialog]", "overwrite close", absent=True)
-    assert exists(automation, "[data-testid=library-modal]") and draft_prompt_text(get_draft(automation, prompt_target)) == "保留的本地草稿"
+    wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='config-overwrite-cancel';", "overwrite preview dialog")
+    click(automation, "[data-testid=config-overwrite-cancel]")
+    wait_selector(automation, "[data-testid=config-overwrite-dialog]", "overwrite close", absent=True)
+    assert exists(automation, "[data-testid=library-modal]") and config_prompt_text(get_config(automation, prompt_target)) == "保留的本地草稿"
 
     # 确认覆盖应用，提示原服务商已删并重新选型
     wait_for(automation, f"return !document.querySelector('[data-testid=library-prompt-apply-{saved_prompt['id']}]')?.disabled;", "apply enabled")
     click(automation, f"[data-testid=library-prompt-apply-{saved_prompt['id']}]")
-    wait_selector(automation, "[data-testid=draft-overwrite-confirm]", "overwrite confirm")
-    click(automation, "[data-testid=draft-overwrite-confirm]")
+    wait_selector(automation, "[data-testid=config-overwrite-confirm]", "overwrite confirm")
+    click(automation, "[data-testid=config-overwrite-confirm]")
     wait_selector(automation, "[data-testid=library-modal]", "library closes on apply", absent=True)
-    wait_draft(automation, prompt_target, lambda d: draft_prompt_text(d) == "跨项目复用镜头提示词", "prompt overwritten")
-    applied = get_draft(automation, prompt_target)
+    wait_config(automation, prompt_target, lambda d: config_prompt_text(d) == "跨项目复用镜头提示词", "prompt overwritten")
+    applied = get_config(automation, prompt_target)
     assert applied["provider_id"] == provider_primary and applied["provider_available"] is False and len(applied["references"]) == 1, applied
     wait_for(
         automation,
@@ -792,7 +792,7 @@ def _verify_cross_project_b(
     opt_sel = f"[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]"
     wait_selector(automation, opt_sel, "second provider model")
     click(automation, opt_sel)
-    wait_draft(automation, prompt_target, lambda d: d.get("provider_id") == second_provider["id"] and draft_prompt_text(d) == "跨项目复用镜头提示词" and len(d["references"]) == 1, "reselected provider preserves draft")
+    wait_config(automation, prompt_target, lambda d: d.get("provider_id") == second_provider["id"] and config_prompt_text(d) == "跨项目复用镜头提示词" and len(d["references"]) == 1, "reselected provider preserves config")
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after reselect")
     close_config(automation)
     return {"prompt_target": prompt_target, "second_provider_id": second_provider["id"]}
@@ -862,8 +862,8 @@ def _first_phase(automation: Automation, _window: int, pid: int, temp_path: Path
 
 def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[str, Any], _temp: Path, _env: dict[str, str]) -> None:
     open_project(automation, state["project_b"])
-    draft = get_draft(automation, state["prompt_target"])
-    assert draft_prompt_text(draft) == "跨项目复用镜头提示词" and draft["provider_id"] == state["second_provider_id"] and len(draft["references"]) == 1, draft
+    config = get_config(automation, state["prompt_target"])
+    assert config_prompt_text(config) == "跨项目复用镜头提示词" and config["provider_id"] == state["second_provider_id"] and len(config["references"]) == 1, config
 
     global_snap = _library_snapshot(automation, "global")
     assert any(i["id"] == state["global_item_id"] for i in global_snap["asset_items"])

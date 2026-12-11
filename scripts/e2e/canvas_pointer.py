@@ -562,11 +562,11 @@ def _wait_target_edges(
     )
 
 
-def _draft_wire_sources(automation: Automation, target: str) -> list[str]:
-    draft = dom.get_draft(automation, target)
+def _config_wire_sources(automation: Automation, target: str) -> list[str]:
+    config = dom.get_config(automation, target)
     return [
         slot["source_node_id"]
-        for slot in draft["references"]
+        for slot in config["references"]
         if slot["kind"] == "node_reference"
     ]
 
@@ -751,7 +751,7 @@ def verify_aggregate_batch_wiring(
             "&&!!document.querySelector('[data-testid=canvas-aggregate-port]');",
             "selection survives batch wiring",
         )
-        assert _draft_wire_sources(automation, target) == [middle, left, right], _draft_wire_sources(automation, target)
+        assert _config_wire_sources(automation, target) == [middle, left, right], _config_wire_sources(automation, target)
 
         # 全部成员已连满时净增为 0，不磁吸且松手零写入
         start = _port_center(automation)
@@ -771,7 +771,7 @@ def verify_aggregate_batch_wiring(
         _ensure_keyboard_focus(automation, rd)
         dom.canvas_key(automation, "z", control=True)
         _wait_target_edges(automation, target, baseline, 1, "one-step aggregate undo")
-        assert _draft_wire_sources(automation, target) == [middle], _draft_wire_sources(automation, target)
+        assert _config_wire_sources(automation, target) == [middle], _config_wire_sources(automation, target)
         state = _aggregate_state(automation)
         assert state["selected"] == 3 and state["frame"] and state["port"], state
 
@@ -807,12 +807,12 @@ def verify_aggregate_batch_wiring(
         finally:
             rd.pointer_up()
         _wait_target_edges(automation, target, baseline + 2, 3, "aggregate batch write after prompt edit")
-        assert dom.draft_prompt_text(dom.get_draft(automation, target)) == edited_prompt
+        assert dom.config_prompt_text(dom.get_config(automation, target)) == edited_prompt
 
         _ensure_keyboard_focus(automation, rd)
         dom.canvas_key(automation, "z", control=True)
         _wait_target_edges(automation, target, baseline, 1, "first Ctrl+Z undoes only newly wired edges")
-        assert dom.draft_prompt_text(dom.get_draft(automation, target)) == edited_prompt
+        assert dom.config_prompt_text(dom.get_config(automation, target)) == edited_prompt
         state = _aggregate_state(automation)
         assert state["selected"] == 3 and state["frame"] and state["port"], state
 
@@ -955,12 +955,12 @@ def verify_multi_selection_boundaries(
         outside_x, outside_y = card_point(outside)
         rd.drag_pointer(automation, (start["x"], start["y"]), (outside_x, outside_y))
         dom.wait_edges_and_refs(
-            automation, before_edges + 1, {outside: outside_refs_before + 1}, check_draft=False
+            automation, before_edges + 1, {outside: outside_refs_before + 1}, check_config=False
         )
         assert selected_count() == 2 and frame_visible()
         dom.canvas_key(automation, "z", control=True)
         dom.wait_edges_and_refs(
-            automation, before_edges, {outside: outside_refs_before}, check_draft=False
+            automation, before_edges, {outside: outside_refs_before}, check_config=False
         )
         assert selected_count() == 2 and frame_visible()
 

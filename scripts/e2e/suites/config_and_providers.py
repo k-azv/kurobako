@@ -175,7 +175,7 @@ def _release_drag_and_probe(automation: Automation, count: int, tx: float, ty: f
     )
 
 
-def _assert_draft_roundtrip(actual: dict[str, Any], expected: dict[str, Any]) -> None:
+def _assert_config_roundtrip(actual: dict[str, Any], expected: dict[str, Any]) -> None:
     assert actual["prompt"] == expected["prompt"], (actual["prompt"], expected["prompt"])
     for field in ("id", "kind", "source_node_id", "asset_id", "role"):
         assert [s.get(field) for s in actual["references"]] == [s.get(field) for s in expected["references"]], field
@@ -430,11 +430,11 @@ def _verify_voice_discovery_and_fallback(automation: Automation, stub: fake_prov
     dom.press_key(automation, "[aria-label=搜索音色]", "ArrowDown")
     wait_for(automation, "return !!document.querySelector('[aria-label=搜索音色]')?.getAttribute('aria-activedescendant');", "voice active")
     dom.press_key(automation, "[aria-label=搜索音色]", "Enter")
-    dom.wait_draft(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice selected")
+    dom.wait_config(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice selected")
 
     dom.choose_model(automation, vp2["id"], "speech-2.8-turbo")
     dom.choose_model(automation, vp1["id"], "speech-2.8-turbo")
-    dom.wait_draft(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice stash restore")
+    dom.wait_config(automation, audio, lambda d: d["params"].get("voice_id") == "stub-voice-alice", "voice stash restore")
 
     stub.stop()
     dom.click(automation, "[data-testid=configuration-dynamic-voice_id]")
@@ -468,7 +468,7 @@ def _verify_config_dock_and_references(
     dom.wait_edges_and_refs(automation, 1, {video: 1})
     dom.open_config(automation, video)
     dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
+    dom.wait_config(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
 
     # 居中锚定与 <588px 窄底栏收缩
     geom = automation.eval(
@@ -496,7 +496,7 @@ def _verify_config_dock_and_references(
 
     # 模式切换与文本连线混排、更新、断开与撤销
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni mode")
+    dom.wait_config(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni mode")
     wait_for(automation, "return document.querySelectorAll('.configuration-quota .quota-chip').length===3;", "quota chips")
 
     dom.connect_nodes(automation, text, video)
@@ -515,49 +515,49 @@ def _verify_config_dock_and_references(
 
     # 提示词历史撤销/重做不切换输入模式
     dom.set_prompt(automation, "模式历史基准")
-    dom.wait_draft(automation, video, lambda d: dom.draft_prompt_text(d) == "模式历史基准", "prompt base")
+    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准", "prompt base")
     time.sleep(0.65)
     dom.append_prompt(automation, "追加一")
-    dom.wait_draft(automation, video, lambda d: dom.draft_prompt_text(d) == "模式历史基准追加一", "prompt append")
+    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准追加一", "prompt append")
     dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "z", control=True, focus=True)
-    dom.wait_draft(automation, video, lambda d: dom.draft_prompt_text(d) == "模式历史基准", "prompt undo")
+    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准", "prompt undo")
     dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "y", control=True, focus=True)
-    dom.wait_draft(automation, video, lambda d: dom.draft_prompt_text(d) == "模式历史基准追加一", "prompt redo")
+    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准追加一", "prompt redo")
     assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == "全能参考"
 
     # 模型切换暂存与恢复
     dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
+    dom.wait_config(automation, video, lambda d: d.get("input_mode") == "text-to-video", "t2v mode")
     dom.select_option(automation, "[aria-label=时长]", "15 秒")
-    dom.wait_draft(automation, video, lambda d: d["params"].get("duration") == "15", "stash 15s")
+    dom.wait_config(automation, video, lambda d: d["params"].get("duration") == "15", "stash 15s")
     dom.select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-Hailuo-02")
-    dom.wait_draft(automation, video, lambda d: d.get("model_id") == "MiniMax-Hailuo-02", "switch hailuo-02")
+    dom.wait_config(automation, video, lambda d: d.get("model_id") == "MiniMax-Hailuo-02", "switch hailuo-02")
     dom.select_option(automation, "[data-testid=configuration-model-trigger]", "MiniMax-H3")
-    dom.wait_draft(automation, video, lambda d: d.get("model_id") == "MiniMax-H3" and d["params"].get("duration") == "15", "restore h3 15s")
+    dom.wait_config(automation, video, lambda d: d.get("model_id") == "MiniMax-H3" and d["params"].get("duration") == "15", "restore h3 15s")
 
     # 本项目素材重复挂载 + File/uri-list 拖入 + @dnd-kit 拖拽排序
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni for 4 sources")
+    dom.wait_config(automation, video, lambda d: d.get("input_mode") == "omni-reference", "omni for 4 sources")
     for _ in range(2):
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-project]")
         dom.wait_selector(automation, f"[data-testid=reference-asset-{source_asset}]", "project asset")
         _choose_picker_asset(automation, source_asset)
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 3, "project refs")
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 3, "project refs")
 
     dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
     _open_reference_picker(automation)
     dom.click(automation, "[data-testid=reference-tab-local]")
     dom.click(automation, ".reference-local-upload")
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "local close", absent=True)
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 4, "local ref")
-    rep_asset = dom.get_draft(automation, video)["references"][3]["asset_id"]
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 4, "local ref")
+    rep_asset = dom.get_config(automation, video)["references"][3]["asset_id"]
 
     drop_png = media_fixtures.write_png(temp_path / "dropped-ref.png", 5, 2, (92, 145, 91))
     dom.dispatch_file_event(automation, drop_png, ".configuration-slots")
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 5, "file drop ref")
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 5, "file drop ref")
 
-    before_order = [s["asset_id"] for s in dom.get_draft(automation, video)["references"]]
+    before_order = [s["asset_id"] for s in dom.get_config(automation, video)["references"]]
     image_name = dom.get_node(automation, image)["name"]
     dom.wait_config_idle(automation)
     expected_after_first = before_order[1:] + [before_order[0]]
@@ -586,7 +586,7 @@ def _verify_config_dock_and_references(
     finally:
         dom.release_mygo_interceptor(automation, "__e2eHoldOmniReorder")
     dom.wait_selector(automation, ".reference-slot-drag-overlay", "omni overlay unmount", absent=True)
-    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_second, "dnd reorder 1->5 then 5->2")
+    dom.wait_config(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_second, "dnd reorder 1->5 then 5->2")
     dom.wait_config_idle(automation)
     ctx.capture_scene(automation, "kurobako-scene-reference-omni-settled.png")
 
@@ -604,7 +604,7 @@ def _verify_config_dock_and_references(
     finally:
         dom.release_mygo_interceptor(automation, "__e2eHoldFastFlip")
     dom.wait_selector(automation, ".reference-slot-drag-overlay", "fast flip overlay unmount", absent=True)
-    dom.wait_draft(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_flip, "fast flip 1->4")
+    dom.wait_config(automation, video, lambda d: [s["asset_id"] for s in d["references"]] == expected_after_flip, "fast flip 1->4")
     dom.wait_config_idle(automation)
 
     # 生成面板内 prompt well 拦截 uri-list，slots 接收 uri-list
@@ -619,21 +619,21 @@ def _verify_config_dock_and_references(
         f"Object.defineProperties(ev,{{clientX:{{value:b.left+b.width/2}},clientY:{{value:b.top+b.height/2}},dataTransfer:{{value:{{types:['text/uri-list'],files:[],items:[],dropEffect:'copy',getData:k=>k==='text/uri-list'?{json.dumps(replacement.resolve().as_uri())}:''}}}}}});"
         "t.dispatchEvent(ev);return true;"
     )
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 6, "uri drop ref")
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 6, "uri drop ref")
     dom.close_config(automation)
 
     # 首尾帧 @dnd-kit 拖拽交换槽位角色跟随 + 配额超限拒绝主路径
     quota_v = dom.add_node_at(automation, "video", 300, 520)
     dom.open_config(automation, quota_v)
     dom.click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
-    dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-frame", "first-frame mode")
+    dom.wait_config(automation, quota_v, lambda d: d.get("input_mode") == "first-frame", "first-frame mode")
     # 仍可添加图片时，不兼容的视频候选保持可聚焦并保留拒绝原因
     _assert_blocked_candidate(automation, "project", video_asset["id"], "当前输入模式不接受该媒体类型")
     _open_reference_picker(automation)
     dom.click(automation, "[data-testid=reference-tab-canvas]")
     dom.wait_selector(automation, f"[data-testid=reference-asset-{source_asset}]", "ff asset")
     _select_reference_with_keyboard(automation, env, source_asset)
-    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 1, "ff added by keyboard")
+    dom.wait_config(automation, quota_v, lambda d: len(d["references"]) == 1, "ff added by keyboard")
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "ff picker close", absent=True)
     _assert_add_open(automation)
     close_focus = automation.eval(
@@ -643,13 +643,13 @@ def _verify_config_dock_and_references(
     assert close_focus["inDock"] and not close_focus["body"], close_focus
 
     dom.click_text(automation, ".configuration-mode-tabs button", "首尾帧图生视频")
-    dom.wait_draft(automation, quota_v, lambda d: d.get("input_mode") == "first-last-frame", "flf mode")
+    dom.wait_config(automation, quota_v, lambda d: d.get("input_mode") == "first-last-frame", "flf mode")
     _open_reference_picker(automation)
     dom.click(automation, "[data-testid=reference-tab-project]")
     dom.wait_selector(automation, f"[data-testid=reference-asset-{rep_asset}]", "flf 2nd asset")
     _choose_picker_asset(automation, rep_asset)
-    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 2, "flf 2 refs")
-    before_flf = dom.get_draft(automation, quota_v)["references"]
+    dom.wait_config(automation, quota_v, lambda d: len(d["references"]) == 2, "flf 2 refs")
+    before_flf = dom.get_config(automation, quota_v)["references"]
     dom.wait_config_idle(automation)
     dom.install_mygo_interceptor(automation, "__e2eHoldFlfReorder", "Nodes.UpdateNodeConfig")
     try:
@@ -664,7 +664,7 @@ def _verify_config_dock_and_references(
     finally:
         dom.release_mygo_interceptor(automation, "__e2eHoldFlfReorder")
     dom.wait_selector(automation, ".reference-slot-drag-overlay", "flf overlay unmount", absent=True)
-    dom.wait_draft(
+    dom.wait_config(
         automation,
         quota_v,
         lambda d: d["references"][0]["role"] == "first_frame"
@@ -690,8 +690,8 @@ def _verify_config_dock_and_references(
     ctx.capture_visual(automation, "03-picker-4-tabs-full-quota.png")
     dom.click(automation, f'[data-testid=reference-picker-dialog] [data-node-id="{text}"]')
     dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "full quota picker close", absent=True)
-    dom.wait_draft(automation, quota_v, lambda d: len(d["references"]) == 3, "full quota text node ref")
-    dom.wait_edges_and_refs(automation, 3, {quota_v: 2}, check_draft=False)
+    dom.wait_config(automation, quota_v, lambda d: len(d["references"]) == 3, "full quota text node ref")
+    dom.wait_edges_and_refs(automation, 3, {quota_v: 2}, check_config=False)
     assert f"{text}->{quota_v}" in dom.canvas_edges(automation), dom.canvas_edges(automation)
     dom.close_config(automation)
     dom.node_context(automation, quota_v, "node-context-delete")
@@ -701,7 +701,7 @@ def _verify_config_dock_and_references(
     over_v = dom.add_node_at(automation, "video", 300, 180)
     dom.open_config(automation, over_v)
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, over_v, lambda d: d.get("input_mode") == "omni-reference", "over-quota omni")
+    dom.wait_config(automation, over_v, lambda d: d.get("input_mode") == "omni-reference", "over-quota omni")
     automation.eval(
         f"for(let i=0;i<9;i++){{const d=await window.mygo.call('Nodes.GetNodeConfig',{json.dumps(over_v)});"
         f"const p=await window.mygo.call('Nodes.PlanNodeConfigEdit',{json.dumps(over_v)},{{operation:'add_independent_asset',config:d,source_types:{{}},asset_id:{json.dumps(source_asset)},kind:'image'}});"
@@ -721,7 +721,7 @@ def _verify_config_dock_and_references(
     dom.import_node_media(automation, scene_v, scene_mp4)
     dom.open_config(automation, scene_v, click_fraction=(0.82, 0.18))
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, scene_v, lambda d: d.get("input_mode") == "omni-reference", "scene omni")
+    dom.wait_config(automation, scene_v, lambda d: d.get("input_mode") == "omni-reference", "scene omni")
     _open_reference_picker(automation)
     dom.click(automation, "[data-testid=reference-tab-canvas]")
     _choose_picker_asset(automation, source_asset)
@@ -734,8 +734,8 @@ def _verify_config_dock_and_references(
     # Nodes.SubmitNodeTask 非回环/无执行驱动显式失败主路径
     dom.open_config(automation, video)
     dom.connect_nodes(automation, text, video)
-    dom.wait_edges_and_refs(automation, 2, {video: 2}, check_draft=False)
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 7, "submit text ref")
+    dom.wait_edges_and_refs(automation, 2, {video: 2}, check_config=False)
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 7, "submit text ref")
     dom.install_mygo_interceptor(automation, "__e2eSubmit")
     try:
         dom.click(automation, "[aria-label=生成]")
@@ -752,8 +752,8 @@ def _verify_config_dock_and_references(
     assert "Nodes.ValidateNodeConfig" in observed["calls"] and "Nodes.SubmitNodeTask" in observed["calls"], observed
     assert observed["calls"].index("Nodes.ValidateNodeConfig") < observed["calls"].index("Nodes.SubmitNodeTask"), observed
     dom.click(automation, "[aria-label=断开文本引用]")
-    dom.wait_edges_and_refs(automation, 1, {video: 1}, check_draft=False)
-    dom.wait_draft(automation, video, lambda d: len(d["references"]) == 6, "cleanup text ref")
+    dom.wait_edges_and_refs(automation, 1, {video: 1}, check_config=False)
+    dom.wait_config(automation, video, lambda d: len(d["references"]) == 6, "cleanup text ref")
     dom.close_config(automation)
 
     # 1280x860 下验证长文本模型底栏不溢出
@@ -793,15 +793,15 @@ def _verify_prompt_reference_lifecycle(
     dom.open_config(automation, target)
     dom.choose_model(automation, media_provider_id, "MiniMax-H3")
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, target, lambda d: d.get("input_mode") == "omni-reference", "lifecycle omni")
+    dom.wait_config(automation, target, lambda d: d.get("input_mode") == "omni-reference", "lifecycle omni")
     for _ in range(2):
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-project]")
         dom.wait_selector(automation, f"[data-testid=reference-asset-{hero_asset}]", "lifecycle hero asset")
         _choose_picker_asset(automation, hero_asset)
-    dom.wait_draft(automation, target, lambda d: len(d["references"]) == 4, "lifecycle references")
+    dom.wait_config(automation, target, lambda d: len(d["references"]) == 4, "lifecycle references")
     dom.set_prompt(automation, "让")
-    dom.wait_draft(automation, target, lambda d: dom.draft_prompt_text(d) == "让", "lifecycle prompt")
+    dom.wait_config(automation, target, lambda d: dom.config_prompt_text(d) == "让", "lifecycle prompt")
     assert dom.count(automation, ".configuration-slots [data-slot-asset]") == 3
     assert dom.count(automation, ".configuration-text-pill") == 1
     assert automation.eval("return document.querySelector('[data-testid=reference-slot-add]').disabled===false;")
@@ -821,7 +821,7 @@ def _verify_prompt_reference_lifecycle(
     wait_for(automation, "return document.querySelectorAll('[data-testid=prompt-mention-item]').length===1;", "mention filtered to text ref")
     dom.prompt_editor_key(automation, "Enter")
     dom.wait_selector(automation, "[data-testid=prompt-mention-menu]", "mention menu close", absent=True)
-    text_slot_id = next(s["id"] for s in dom.get_draft(automation, target)["references"] if s.get("source_node_id") == script)
+    text_slot_id = next(s["id"] for s in dom.get_config(automation, target)["references"] if s.get("source_node_id") == script)
     assert dom.prompt_pills(automation) == [{"slotID": text_slot_id, "label": "分镜脚本", "valid": True}], dom.prompt_pills(automation)
     # 组合输入期间不打开候选菜单且不丢 token，组合结束结算后落盘
     automation.eval(
@@ -834,25 +834,25 @@ def _verify_prompt_reference_lifecycle(
         "const ed=document.querySelector('[data-testid=configuration-prompt-input]')?.editor;"
         "ed.view.dom.dispatchEvent(new CompositionEvent('compositionend',{bubbles:true,data:'@中文'}));return true;"
     )
-    dom.wait_draft(automation, target, lambda d: "@中文" in dom.draft_prompt_text(d), "composition prompt persisted")
+    dom.wait_config(automation, target, lambda d: "@中文" in dom.config_prompt_text(d), "composition prompt persisted")
     time.sleep(0.6)  # allow-sleep: ProseMirror 忽略 compositionend 后 500ms 内的首个 keydown（Safari/WebKit 语义）
     # Backspace 原子删除整块引用标签，不残留 slot_id
     dom.caret_after_last_prompt_ref(automation)
     dom.prompt_editor_key(automation, "Backspace")
     wait_for(automation, "return document.querySelectorAll('[data-testid=prompt-ref-pill]').length===0;", "prompt ref atomic delete")
-    dom.wait_draft(automation, target, lambda d: not dom.draft_prompt_refs(d) and dom.draft_prompt_text(d) == "让@中文", "atomic delete persisted")
+    dom.wait_config(automation, target, lambda d: not dom.config_prompt_refs(d) and dom.config_prompt_text(d) == "让@中文", "atomic delete persisted")
     dom.insert_prompt_ref(automation, "分镜")
     dom.insert_prompt_ref(automation, "主角设定")
-    dom.wait_draft(automation, target, lambda d: len(dom.draft_prompt_refs(d)) == 2, "reinserted prompt refs")
+    dom.wait_config(automation, target, lambda d: len(dom.config_prompt_refs(d)) == 2, "reinserted prompt refs")
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "lifecycle ready")
     # 真实指针拖拽重排只调整槽位顺序，不改写具名行内引用字面与 slot_id
     pills_before = dom.prompt_pills(automation)
-    media_before = [s["id"] for s in dom.get_draft(automation, target)["references"] if s["id"] != text_slot_id]
+    media_before = [s["id"] for s in dom.get_config(automation, target)["references"] if s["id"] != text_slot_id]
     held = _drag_slot_hold(automation, 1, 3)
     frame = _release_drag_and_probe(automation, 3, held["tx"], held["ty"])
     assert not frame["hasOverlay"] or frame["overlayPointerEvents"] == "none", frame
     expected_media = [media_before[1], media_before[2], media_before[0]]
-    dom.wait_draft(automation, target, lambda d: [s["id"] for s in d["references"] if s["id"] != text_slot_id] == expected_media, "lifecycle reorder keeps slot identity")
+    dom.wait_config(automation, target, lambda d: [s["id"] for s in d["references"] if s["id"] != text_slot_id] == expected_media, "lifecycle reorder keeps slot identity")
     dom.wait_selector(automation, ".reference-slot-drag-overlay", "lifecycle overlay unmount", absent=True)
     assert dom.prompt_pills(automation) == pills_before, (pills_before, dom.prompt_pills(automation))
     # 断开文本引用：原标签保留快照并转红，提交被拦截；撤销恢复原 slot_id 后标签复活
@@ -862,9 +862,9 @@ def _verify_prompt_reference_lifecycle(
     assert "移除或断开" in dom.text_of(automation, "[data-testid=configuration-feedback]")
     ctx.capture_visual(automation, "05-invalid-ref-state.png")
     dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
-    dom.wait_edges_and_refs(automation, 3, {target: 2}, check_draft=False)
+    dom.wait_edges_and_refs(automation, 3, {target: 2}, check_config=False)
     wait_for(automation, f"return document.querySelector('[data-testid=prompt-ref-pill][data-slot-id=\"{text_slot_id}\"]')?.dataset.valid==='true';", "undo revives prompt ref")
-    dom.wait_draft(automation, target, lambda d: len(d["references"]) == 4, "undo restores text slot")
+    dom.wait_config(automation, target, lambda d: len(d["references"]) == 4, "undo restores text slot")
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "undo restores ready")
     dom.close_config(automation)
     return target
@@ -874,10 +874,10 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
     gate = dom.add_node(automation, "video")
     dom.open_config(automation, gate)
     dom.click_text(automation, ".configuration-mode-tabs button", "全能参考")
-    dom.wait_draft(automation, gate, lambda d: d.get("input_mode") == "omni-reference", "gate omni")
+    dom.wait_config(automation, gate, lambda d: d.get("input_mode") == "omni-reference", "gate omni")
     dom.wait_config_idle(automation)
 
-    db.set_draft_save_failure(db_path, True)
+    db.set_config_save_failure(db_path, True)
     try:
         dom.set_prompt(automation, "失败暂停期间提示词")
         wait_for(
@@ -927,28 +927,28 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
 
         dom.click(automation, "[data-testid=back-to-projects]")
         time.sleep(0.3)
-        assert dom.exists(automation, "[data-testid=workspace]"), "failed draft must block returning to projects"
+        assert dom.exists(automation, "[data-testid=workspace]"), "failed config must block returning to projects"
         automation.menu("文件", "退出 Kurobako")
         time.sleep(0.5)
-        assert automation.eval("return 1+1;") == 2, "failed draft must block quitting"
+        assert automation.eval("return 1+1;") == 2, "failed config must block quitting"
 
-        db.set_draft_save_failure(db_path, False)
-        dom.click(automation, "[data-testid=retry-draft-save]")
-        dom.wait_selector(automation, "[data-testid=retry-draft-save]", "retry clears save error", absent=True)
-        dom.wait_draft(automation, gate, lambda d: dom.draft_prompt_text(d) == "失败暂停期间提示词", "retry persists draft")
+        db.set_config_save_failure(db_path, False)
+        dom.click(automation, "[data-testid=retry-config-save]")
+        dom.wait_selector(automation, "[data-testid=retry-config-save]", "retry clears save error", absent=True)
+        dom.wait_config(automation, gate, lambda d: dom.config_prompt_text(d) == "失败暂停期间提示词", "retry persists config")
         dom.click(automation, "[data-testid=retry-save]")
         dom.wait_for_saved(automation)
         _open_reference_picker(automation)
         dom.click(automation, "[data-testid=reference-tab-local]")
         dom.click(automation, ".reference-local-upload")
-        dom.wait_draft(automation, gate, lambda d: dom.draft_prompt_text(d) == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
+        dom.wait_config(automation, gate, lambda d: dom.config_prompt_text(d) == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
         wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
         dom.close_config(automation)
 
         # Esc 卸载配置面板时仍保留失败草稿，等待卸载重试落盘结算后再验证两道保存门禁与恢复
         dom.open_config(automation, gate)
         dom.wait_config_idle(automation)
-        db.set_draft_save_failure(db_path, True)
+        db.set_config_save_failure(db_path, True)
         dom.set_prompt(automation, "卸载门禁期间提示词")
         wait_for(
             automation,
@@ -961,7 +961,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             wait_for(
                 automation,
                 "return (window.__e2eHoldUnmountWrite?.heldCalls?.length??0)>=1;",
-                "unmount draft retry initiated",
+                "unmount config retry initiated",
             )
             observed_unmount = dom.release_mygo_interceptor(automation, "__e2eHoldUnmountWrite")
         finally:
@@ -974,26 +974,26 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             automation,
             "const s=document.querySelector('[data-testid=save-status]');const b=document.querySelector('[data-testid=back-to-projects]');"
             "return s?.dataset.state==='error'&&b?.disabled===false;",
-            "detached failed draft blocks back-to-projects",
+            "detached failed config blocks back-to-projects",
         )
-        assert dom.exists(automation, "[data-testid=workspace]"), "detached failed draft must block returning to projects"
+        assert dom.exists(automation, "[data-testid=workspace]"), "detached failed config must block returning to projects"
         automation.menu("文件", "退出 Kurobako")
         time.sleep(0.5)
-        assert automation.eval("return 1+1;") == 2, "detached failed draft must block quitting"
+        assert automation.eval("return 1+1;") == 2, "detached failed config must block quitting"
 
-        db.set_draft_save_failure(db_path, False)
+        db.set_config_save_failure(db_path, False)
         dom.click(automation, "[data-testid=retry-detached-prompt-save]")
         dom.wait_selector(automation, "[data-testid=retry-detached-prompt-save]", "detached retry clears error", absent=True)
         dom.click(automation, "[data-testid=retry-save]")
         dom.wait_for_saved(automation)
         dom.open_config(automation, gate)
         dom.wait_config_idle(automation)
-        dom.wait_draft(automation, gate, lambda d: dom.draft_prompt_text(d) == "卸载门禁期间提示词", "reopened draft retains prompt")
+        dom.wait_config(automation, gate, lambda d: dom.config_prompt_text(d) == "卸载门禁期间提示词", "reopened config retains prompt")
         assert dom.prompt_text(automation) == "卸载门禁期间提示词"
-        assert not dom.exists(automation, "[data-testid=retry-draft-save]")
+        assert not dom.exists(automation, "[data-testid=retry-config-save]")
         dom.close_config(automation)
     finally:
-        db.clear_draft_save_failure(db_path)
+        db.clear_config_save_failure(db_path)
 
     dom.node_context(automation, gate, "node-context-delete")
     dom.wait_selector(automation, f'[data-id="{gate}"]', "gate cleanup", absent=True)
@@ -1003,14 +1003,14 @@ def _verify_generate_readiness(automation: Automation) -> None:
     node = dom.add_node(automation, "video")
     dom.open_config(automation, node)
     dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    dom.wait_draft(automation, node, lambda d: d.get("input_mode") == "text-to-video", "readiness t2v")
+    dom.wait_config(automation, node, lambda d: d.get("input_mode") == "text-to-video", "readiness t2v")
     dom.wait_config_idle(automation)
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===true&&g?.dataset.generateState==='incomplete';", "empty prompt incomplete")
     assert not dom.exists(automation, "[data-testid=configuration-feedback]")
 
     dom.select_option(automation, "[aria-label=时长]", "15 秒")
     dom.select_option(automation, "[aria-label=分辨率]", "2K")
-    dom.wait_draft(
+    dom.wait_config(
         automation,
         node,
         lambda d: d["params"].get("duration") == "15" and d["params"].get("resolution") == "2K",
@@ -1022,11 +1022,11 @@ def _verify_generate_readiness(automation: Automation) -> None:
 
     dom.select_option(automation, "[aria-label=时长]", "10 秒")
     dom.set_prompt(automation, "就绪态提示词")
-    dom.wait_draft(
+    dom.wait_config(
         automation,
         node,
-        lambda d: dom.draft_prompt_text(d) == "就绪态提示词" and d["params"].get("duration") == "10",
-        "readiness ready draft",
+        lambda d: dom.config_prompt_text(d) == "就绪态提示词" and d["params"].get("duration") == "10",
+        "readiness ready config",
     )
     dom.wait_config_idle(automation)
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready")
@@ -1059,7 +1059,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
     # IME 组合输入结束在 flush 时落盘并跨重启一致
     dom.open_config(automation, video)
     dom.wait_config_idle(automation)
-    expected = dom.get_draft(automation, video)
+    expected = dom.get_config(automation, video)
     tokens = expected["prompt"]
     if tokens and tokens[-1].get("type") == "text":
         tokens[-1]["text"] = tokens[-1].get("text", "") + "退出前确认"
@@ -1073,19 +1073,19 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
         f"await window.kurobakoFlushPending();return (await window.mygo.call('Nodes.GetNodeConfig',{json.dumps(video)})).prompt;"
     )
     assert saved_prompt == expected["prompt"], (saved_prompt, expected["prompt"])
-    prompt_expected = dom.get_draft(automation, prompt_node)
+    prompt_expected = dom.get_config(automation, prompt_node)
     automation.menu("文件", "退出 Kurobako")
     return {"project": project, "video": video, "expected": expected, "prompt_node": prompt_node, "prompt_expected": prompt_expected}
 
 
 def _run_restart(ctx: SuiteContext, automation: Automation, _w: int, _p: int, state: dict[str, Any], _tp: Path, _env: dict[str, str]) -> None:
     dom.open_project(automation, state["project"])
-    actual = dom.get_draft(automation, state["video"])
+    actual = dom.get_config(automation, state["video"])
     expected = state["expected"]
     for field in ("model_id", "input_mode", "params"):
         assert actual[field] == expected[field], (field, actual[field], expected[field])
-    _assert_draft_roundtrip(actual, expected)
-    _assert_draft_roundtrip(dom.get_draft(automation, state["prompt_node"]), state["prompt_expected"])
+    _assert_config_roundtrip(actual, expected)
+    _assert_config_roundtrip(dom.get_config(automation, state["prompt_node"]), state["prompt_expected"])
     ctx.capture_screenshot(automation)
     automation.menu("文件", "退出 Kurobako")
 
