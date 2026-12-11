@@ -649,7 +649,7 @@ def _verify_viewer_and_stage_menu(
     automation.eval(
         f"const inp=await window.mygo.call('Assets.GetAsset',{json.dumps(v2_asset)});"
         f"await window.mygo.call('Assets.RecordAssetMetadata',{{asset_id:{json.dumps(image_asset)},project_id:{json.dumps(project)},"
-        f"provider_id:{json.dumps(provider_id)},model_id:'image-01',input_mode:'reference',prompt:'雨夜街道推进镜头',"
+        f"provider_id:{json.dumps(provider_id)},model_id:'image-01',input_mode:'reference',prompt:[{{type:'text',text:'雨夜街道推进镜头'}}],"
         "params_json:'{\"aspect_ratio\":\"16:9\",\"prompt_optimizer\":\"true\"}',created_at:0,"
         f"inputs:[{{slot_index:0,role:'reference',kind:'image',name:'输入.png',input_asset_id:{json.dumps(v2_asset)},input_blob_id:inp.blob_id,removed:false}}]}});return true;"
     )

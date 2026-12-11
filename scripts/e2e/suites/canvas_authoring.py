@@ -559,13 +559,27 @@ def _verify_connections(automation: Automation, source: str, middle: str, target
     connect_nodes(automation, middle, target)
     wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
 
+    source_name = get_node(automation, source)["name"]
+    assert source_name, "source node name must not be empty"
     for body in ("第一版剧本", "第二版剧本"):
         open_text_editor(automation, source)
         replace_editor_text(automation, body)
         flush_pending(automation)
         close_text_editor(automation)
         open_config(automation, middle)
-        wait_for(automation, f"return document.querySelector('.configuration-text-pill')?.textContent.includes({json.dumps(body)});", f"pill {body}")
+        wait_for(
+            automation,
+            f"return [...document.querySelectorAll('.configuration-text-pill span')].some(s=>s.textContent==={json.dumps(source_name)});",
+            f"pill name {source_name}",
+        )
+        assert body not in (automation.eval("return document.querySelector('.configuration-text-pill')?.textContent??'';") or "")
+        wait_for(
+            automation,
+            f"const p=document.querySelector('.configuration-text-pill');p?.dispatchEvent(new MouseEvent('mouseleave'));p?.dispatchEvent(new MouseEvent('mouseenter'));"
+            f"const t=document.querySelector('.ui-tooltip-popup');return (t?.textContent??'').includes({json.dumps(body)});",
+            f"pill tooltip {body}",
+        )
+        automation.eval("document.querySelector('.configuration-text-pill')?.dispatchEvent(new MouseEvent('mouseleave'));return true;")
         if body == "第一版剧本":
             close_config(automation)
 
@@ -573,7 +587,18 @@ def _verify_connections(automation: Automation, source: str, middle: str, target
     wait_edges_and_refs(automation, 1, {middle: 0, target: 1})
     automation.eval("document.querySelector('[data-testid=node-configuration-dock]').dispatchEvent(new KeyboardEvent('keydown',{key:'z',ctrlKey:true,bubbles:true,cancelable:true}));return true;")
     wait_edges_and_refs(automation, 2, {middle: 1, target: 1})
-    wait_for(automation, "return document.querySelector('.configuration-text-pill')?.textContent.includes('第二版剧本');", "restored pill")
+    wait_for(
+        automation,
+        f"return [...document.querySelectorAll('.configuration-text-pill span')].some(s=>s.textContent==={json.dumps(source_name)});",
+        "restored pill name",
+    )
+    wait_for(
+        automation,
+        "const p=document.querySelector('.configuration-text-pill');p?.dispatchEvent(new MouseEvent('mouseleave'));p?.dispatchEvent(new MouseEvent('mouseenter'));"
+        "const t=document.querySelector('.ui-tooltip-popup');return (t?.textContent??'').includes('第二版剧本');",
+        "restored pill tooltip",
+    )
+    automation.eval("document.querySelector('.configuration-text-pill')?.dispatchEvent(new MouseEvent('mouseleave'));return true;")
     click(automation, ".configuration-text-pill button")
     wait_edges_and_refs(automation, 1, {middle: 0, target: 1})
     connect_nodes(automation, source, middle)
