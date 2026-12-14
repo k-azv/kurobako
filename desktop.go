@@ -14,8 +14,10 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/i18n"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/locales"
 	"github.com/rs/zerolog/log"
 )
 
@@ -59,16 +61,25 @@ func (a *desktop) configure(services *appServices) {
 		_ = a.shutdown(context.Background())
 	})
 	mygo.App.OnActivate(func(bool) { a.show() })
+	mygo.App.OnLocaleChanged(func(string) { a.refreshLocaleMenus() })
 	mygo.App.WhenReady(a.ready)
 }
 
-func (a *desktop) ready() {
+func appMessages() locales.Messages {
+	return locales.In(i18n.Locale())
+}
+
+func (a *desktop) applyMenu() {
+	mygo.App.SetMenu(mygo.NewMenu(appMenuItems(appMessages(), a)))
+}
+
+func appMenuItems(msgs locales.Messages, a *desktop) []*mygo.MenuItem {
 	items := []*mygo.MenuItem{
 		{Role: mygo.RoleAppMenu},
-		{Label: "文件", Submenu: []*mygo.MenuItem{
-			{Label: "显示窗口", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+		{Label: msgs.ShellMenuFile(), Submenu: []*mygo.MenuItem{
+			{Label: msgs.ShellMenuShowWindow(), Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
 			mygo.Separator(),
-			{Label: "退出 Kurobako", Accelerator: "CmdOrCtrl+" + "Q", Click: func(*mygo.MenuItem, *mygo.Window) {
+			{Label: msgs.ShellQuitApp(), Accelerator: "CmdOrCtrl+" + "Q", Click: func(*mygo.MenuItem, *mygo.Window) {
 				mygo.App.Quit()
 			}},
 		}},
@@ -81,7 +92,26 @@ func (a *desktop) ready() {
 		&mygo.MenuItem{Role: mygo.RoleViewMenu},
 		&mygo.MenuItem{Role: mygo.RoleWindowMenu},
 	)
-	mygo.App.SetMenu(mygo.NewMenu(items))
+	return items
+}
+
+func trayMenuItems(msgs locales.Messages, a *desktop) []*mygo.MenuItem {
+	return []*mygo.MenuItem{
+		{Label: msgs.ShellTrayShowApp(), Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
+		mygo.Separator(),
+		{Label: msgs.ShellQuitApp(), Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
+	}
+}
+
+func (a *desktop) refreshLocaleMenus() {
+	a.applyMenu()
+	if a.tray != nil {
+		a.tray.SetMenu(mygo.NewMenu(trayMenuItems(appMessages(), a)))
+	}
+}
+
+func (a *desktop) ready() {
+	a.applyMenu()
 
 	windowOptions := mygo.WindowOptions{
 		Title:           "Kurobako",
@@ -130,11 +160,7 @@ func (a *desktop) ready() {
 		ID:      "main",
 		Icon:    appIcon,
 		ToolTip: "Kurobako",
-		Menu: mygo.NewMenu([]*mygo.MenuItem{
-			{Label: "显示 Kurobako", Click: func(*mygo.MenuItem, *mygo.Window) { a.show() }},
-			mygo.Separator(),
-			{Label: "退出 Kurobako", Click: func(*mygo.MenuItem, *mygo.Window) { mygo.App.Quit() }},
-		}),
+		Menu:    mygo.NewMenu(trayMenuItems(appMessages(), a)),
 	})
 	if err != nil {
 		log.Warn().Err(err).Msg("create tray")
@@ -332,17 +358,24 @@ func (a *desktop) confirmQuitPrompt(activeCount int) (bool, error) {
 	return a.defaultConfirmQuit(activeCount)
 }
 
-func quitConfirmationText(activeCount int) (title string, message string) {
-	return "确认退出 Kurobako", fmt.Sprintf(
-		"当前仍有 %d 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回",
-		activeCount,
-	)
+type quitConfirmationSpec struct {
+	Title   string
+	Message string
+	Buttons []string
+}
+
+func quitConfirmation(msgs locales.Messages, activeCount int) quitConfirmationSpec {
+	return quitConfirmationSpec{
+		Title:   msgs.ShellQuitConfirmTitle(),
+		Message: msgs.ShellQuitConfirmMessage(activeCount),
+		Buttons: []string{msgs.ShellQuitConfirmCancel(), msgs.ShellQuitConfirmQuit()},
+	}
 }
 
 func (a *desktop) defaultConfirmQuit(activeCount int) (bool, error) {
-	title, message := quitConfirmationText(activeCount)
+	spec := quitConfirmation(appMessages(), activeCount)
 	if os.Getenv("MYGO_AUTOMATION") != "" && a.window != nil && !a.window.IsDestroyed() {
-		if confirmed, ok := a.automationConfirmQuit(title, message, activeCount); ok {
+		if confirmed, ok := a.automationConfirmQuit(spec, activeCount); ok {
 			return confirmed, nil
 		}
 	}
@@ -353,10 +386,10 @@ func (a *desktop) defaultConfirmQuit(activeCount int) (bool, error) {
 	result, err := mygo.Dialog.Message(mygo.MessageOptions{
 		Parent:             parent,
 		Type:               mygo.MessageQuestion,
-		Title:              title,
-		Message:            title,
-		Detail:             message,
-		Buttons:            []string{"取消", "确认退出"},
+		Title:              spec.Title,
+		Message:            spec.Title,
+		Detail:             spec.Message,
+		Buttons:            spec.Buttons,
 		DefaultButton:      0,
 		CancelButton:       0,
 		DestructiveButtons: []int{1},
@@ -367,10 +400,10 @@ func (a *desktop) defaultConfirmQuit(activeCount int) (bool, error) {
 	return result.Button == 1, nil
 }
 
-func (a *desktop) automationConfirmQuit(title, message string, activeCount int) (bool, bool) {
+func (a *desktop) automationConfirmQuit(spec quitConfirmationSpec, activeCount int) (bool, bool) {
 	payload, err := json.Marshal(map[string]any{
-		"title": title, "message": message,
-		"buttons": []string{"取消", "确认退出"}, "count": activeCount,
+		"title": spec.Title, "message": spec.Message,
+		"buttons": spec.Buttons, "count": activeCount,
 	})
 	if err != nil {
 		return false, false

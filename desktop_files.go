@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/k-azv/kurobako/locales"
 )
 
 type desktopFiles struct {
@@ -72,7 +73,7 @@ func (files *desktopFiles) ChooseMedia(ctx context.Context) (string, error) {
 }
 
 func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string, error) {
-	title, filters := mediaDialogSpec(kind)
+	title, filters := mediaDialogSpec(appMessages(), kind)
 	paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
 		Parent:  files.window,
 		Title:   title,
@@ -95,11 +96,7 @@ func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName s
 	if suggestedName == "" || suggestedName == "." {
 		suggestedName = "image.png"
 	}
-	path, err := mygo.Dialog.Save(mygo.SaveDialogOptions{
-		Parent:      files.window,
-		Title:       "另存媒体",
-		DefaultPath: suggestedName,
-	})
+	path, err := mygo.Dialog.Save(saveDialogSpec(appMessages(), files.window, suggestedName))
 	if err != nil {
 		return "", err
 	}
@@ -109,31 +106,39 @@ func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName s
 	return path, nil
 }
 
-func mediaDialogSpec(kind string) (string, []mygo.FileFilter) {
-	if kind == "image" {
-		return "选择图片", imageDialogFilters()
+func saveDialogSpec(msgs locales.Messages, parent *mygo.Window, defaultPath string) mygo.SaveDialogOptions {
+	return mygo.SaveDialogOptions{
+		Parent:      parent,
+		Title:       msgs.ShellFileDialogSaveMedia(),
+		DefaultPath: defaultPath,
 	}
-	return "选择媒体", mediaDialogFilters()
 }
 
-func imageDialogFilters() []mygo.FileFilter {
+func mediaDialogSpec(msgs locales.Messages, kind string) (string, []mygo.FileFilter) {
+	if kind == "image" {
+		return msgs.ShellFileDialogChooseImage(), imageDialogFilters(msgs)
+	}
+	return msgs.ShellFileDialogChooseMedia(), mediaDialogFilters(msgs)
+}
+
+func imageDialogFilters(msgs locales.Messages) []mygo.FileFilter {
 	return []mygo.FileFilter{
 		{
-			Name:       "图片",
+			Name:       msgs.ShellFileFilterImages(),
 			Extensions: []string{"png", "jpg", "jpeg", "gif"},
 			MIMETypes:  []string{"image/png", "image/jpeg", "image/gif"},
 		},
 		{
-			Name:       "所有文件",
+			Name:       msgs.ShellFileFilterAllFiles(),
 			Extensions: []string{"*"},
 		},
 	}
 }
 
-func mediaDialogFilters() []mygo.FileFilter {
+func mediaDialogFilters(msgs locales.Messages) []mygo.FileFilter {
 	return []mygo.FileFilter{
 		{
-			Name:       "媒体文件",
+			Name:       msgs.ShellFileFilterMedia(),
 			Extensions: []string{"png", "jpg", "jpeg", "gif", "mp4", "webm", "wav", "mp3", "ogg", "flac"},
 			MIMETypes: []string{
 				"image/png", "image/jpeg", "image/gif",
@@ -142,22 +147,22 @@ func mediaDialogFilters() []mygo.FileFilter {
 			},
 		},
 		{
-			Name:       "图片",
+			Name:       msgs.ShellFileFilterImages(),
 			Extensions: []string{"png", "jpg", "jpeg", "gif"},
 			MIMETypes:  []string{"image/png", "image/jpeg", "image/gif"},
 		},
 		{
-			Name:       "视频",
+			Name:       msgs.ShellFileFilterVideos(),
 			Extensions: []string{"mp4", "webm"},
 			MIMETypes:  []string{"video/mp4", "video/webm"},
 		},
 		{
-			Name:       "音频",
+			Name:       msgs.ShellFileFilterAudio(),
 			Extensions: []string{"wav", "mp3", "ogg", "flac"},
 			MIMETypes:  []string{"audio/wav", "audio/mpeg", "audio/ogg", "audio/flac"},
 		},
 		{
-			Name:       "所有文件",
+			Name:       msgs.ShellFileFilterAllFiles(),
 			Extensions: []string{"*"},
 		},
 	}

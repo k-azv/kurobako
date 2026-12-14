@@ -15,6 +15,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
+	_ "github.com/k-azv/kurobako/locales"
 	"github.com/rs/zerolog/log"
 )
 
