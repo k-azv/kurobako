@@ -1,0 +1,73 @@
+{
+  "@@locale": "en",
+  "shellMenuFile": "File",
+  "@shellMenuFile": {
+    "description": "Top-level File menu label in the native application menu bar."
+  },
+  "shellMenuShowWindow": "Show Window",
+  "@shellMenuShowWindow": {
+    "description": "File menu item that shows and focuses the main Kurobako window."
+  },
+  "shellTrayShowApp": "Show Kurobako",
+  "@shellTrayShowApp": {
+    "description": "System tray menu item that shows and focuses the main Kurobako window."
+  },
+  "shellQuitApp": "Quit Kurobako",
+  "@shellQuitApp": {
+    "description": "Menu item label to quit Kurobako, shared by the File menu and the system tray menu."
+  },
+  "shellQuitConfirmTitle": "Quit Kurobako?",
+  "@shellQuitConfirmTitle": {
+    "description": "Title and primary heading of the quit confirmation dialog when tasks are still in progress."
+  },
+  "shellQuitConfirmMessage": "{count, plural, one {There is # task still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.} other {There are # tasks still in progress. Quitting will interrupt unsent locally queued tasks, while tasks already sent remotely will resume on the next launch.}}",
+  "@shellQuitConfirmMessage": {
+    "description": "Detail message in the quit confirmation dialog (and E2E quit confirmation hook) explaining the impact of quitting while generation tasks are active.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "shellQuitConfirmCancel": "Cancel",
+  "@shellQuitConfirmCancel": {
+    "description": "Cancel button label in the quit confirmation dialog."
+  },
+  "shellQuitConfirmQuit": "Quit",
+  "@shellQuitConfirmQuit": {
+    "description": "Destructive confirmation button label in the quit confirmation dialog that proceeds with quitting Kurobako."
+  },
+  "shellFileDialogChooseImage": "Choose Image",
+  "@shellFileDialogChooseImage": {
+    "description": "Title of the native open-file dialog when selecting an image."
+  },
+  "shellFileDialogChooseMedia": "Choose Media",
+  "@shellFileDialogChooseMedia": {
+    "description": "Title of the native open-file dialog when selecting an image, video, or audio file."
+  },
+  "shellFileDialogSaveMedia": "Save Media",
+  "@shellFileDialogSaveMedia": {
+    "description": "Title of the native save-file dialog when exporting media."
+  },
+  "shellFileFilterMedia": "Media Files",
+  "@shellFileFilterMedia": {
+    "description": "File type filter label covering all supported image, video, and audio formats."
+  },
+  "shellFileFilterImages": "Images",
+  "@shellFileFilterImages": {
+    "description": "File type filter label for supported image formats."
+  },
+  "shellFileFilterVideos": "Videos",
+  "@shellFileFilterVideos": {
+    "description": "File type filter label for supported video formats."
+  },
+  "shellFileFilterAudio": "Audio",
+  "@shellFileFilterAudio": {
+    "description": "File type filter label for supported audio formats."
+  },
+  "shellFileFilterAllFiles": "All Files",
+  "@shellFileFilterAllFiles": {
+    "description": "File type filter label matching any file extension."
+  }
+}

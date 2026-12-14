@@ -1,0 +1,19 @@
+{
+  "@@locale": "zh-Hans",
+  "shellMenuFile": "文件",
+  "shellMenuShowWindow": "显示窗口",
+  "shellTrayShowApp": "显示 Kurobako",
+  "shellQuitApp": "退出 Kurobako",
+  "shellQuitConfirmTitle": "确认退出 Kurobako",
+  "shellQuitConfirmMessage": "{count, plural, other {当前仍有 # 个进行中的任务，退出后将中断本地未发出的排队任务，已发往远端的任务会在下次启动时继续接回}}",
+  "shellQuitConfirmCancel": "取消",
+  "shellQuitConfirmQuit": "确认退出",
+  "shellFileDialogChooseImage": "选择图片",
+  "shellFileDialogChooseMedia": "选择媒体",
+  "shellFileDialogSaveMedia": "另存媒体",
+  "shellFileFilterMedia": "媒体文件",
+  "shellFileFilterImages": "图片",
+  "shellFileFilterVideos": "视频",
+  "shellFileFilterAudio": "音频",
+  "shellFileFilterAllFiles": "所有文件"
+}
