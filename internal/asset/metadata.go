@@ -44,7 +44,7 @@ func (service *Service) PreparedAssetMetadataStatements(ctx context.Context, out
 func (service *Service) recordAssetMetadataStatements(ctx context.Context, metadata AssetMetadata, output *Asset) ([]sqlite.Statement, error) {
 	if metadata.AssetID == "" {
 		if output == nil {
-			return nil, fmt.Errorf("asset: metadata asset id is required")
+			return nil, platform.NewAppError("asset_id_required", nil)
 		}
 		metadata.AssetID = output.ID
 	}
@@ -54,7 +54,7 @@ func (service *Service) recordAssetMetadataStatements(ctx context.Context, metad
 			return nil, err
 		}
 		if len(rows.Values) == 0 {
-			return nil, fmt.Errorf("asset: not found: %s", metadata.AssetID)
+			return nil, fmt.Errorf("%w: %s", ErrAssetNotFound, metadata.AssetID)
 		}
 		projectID, ok := rows.Values[0][0].(string)
 		if !ok {
@@ -84,7 +84,7 @@ func (service *Service) recordAssetMetadataStatements(ctx context.Context, metad
 		metadata.ParamsJSON = "{}"
 	}
 	if !json.Valid([]byte(metadata.ParamsJSON)) {
-		return nil, fmt.Errorf("asset: params_json is not valid JSON")
+		return nil, platform.NewAppError("invalid_params_json", nil)
 	}
 	promptJSON, err := EncodeArchivedPromptTokens(metadata.Prompt)
 	if err != nil {
@@ -148,7 +148,7 @@ func (service *Service) recordAssetMetadataStatements(ctx context.Context, metad
 				return nil, fmt.Errorf("asset: metadata input blob does not match asset")
 			}
 		default:
-			return nil, fmt.Errorf("asset: invalid metadata input kind %q", input.Kind)
+			return nil, platform.NewAppError("invalid_media_kind", nil)
 		}
 		removed := 0
 		if input.Removed {
@@ -192,7 +192,7 @@ func (service *Service) GetAssetMetadata(ctx context.Context, assetID string) (*
 		return nil, err
 	}
 	if len(rows.Values) == 0 {
-		return nil, fmt.Errorf("asset: not found: %s", assetID)
+		return nil, fmt.Errorf("%w: %s", ErrAssetNotFound, assetID)
 	}
 	rows, err = service.store.Query(ctx, `SELECT
 		asset_id,project_id,provider_id,model_id,input_mode,prompt,params_json,created_at

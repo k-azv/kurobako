@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func MediaUploadHandler(service *Service) http.Handler {
 			if errors.Is(err, ErrUploadInProgress) {
 				status = http.StatusConflict
 			}
-			http.Error(response, err.Error(), status)
+			http.Error(response, platform.EncodeAppError(err), status)
 			return
 		}
 		response.Header().Set("Content-Type", "application/json")
@@ -118,7 +119,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		return Blob{}, "", nil, fmt.Errorf("asset: write media: %w", err)
 	}
 	if size == 0 {
-		return Blob{}, "", nil, invalidMediaf("media is empty")
+		return Blob{}, "", nil, invalidMediaError("media_empty", nil, nil)
 	}
 	if _, err = temporary.Seek(0, io.SeekStart); err != nil {
 		return Blob{}, "", nil, fmt.Errorf("asset: inspect media: %w", err)
@@ -136,7 +137,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		var supported bool
 		detectedMIME, extension, supported = imageFormat(format)
 		if !supported {
-			return Blob{}, "", nil, invalidMediaf("unsupported image format %q", format)
+			return Blob{}, "", nil, invalidMediaError("unsupported_image_format", nil, nil)
 		}
 		if _, err = temporary.Seek(0, io.SeekStart); err != nil {
 			return Blob{}, "", nil, fmt.Errorf("asset: rewind media: %w", err)
@@ -145,7 +146,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 			if ctx.Err() != nil {
 				return Blob{}, "", nil, ctx.Err()
 			}
-			return Blob{}, "", nil, invalidMediaWrap("decode image", decodeErr)
+			return Blob{}, "", nil, invalidMediaError("media_decode_failed", nil, decodeErr)
 		}
 		width, height = config.Width, config.Height
 	} else {
@@ -153,7 +154,7 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 			return Blob{}, "", nil, ctx.Err()
 		}
 		if requiredKind == "image" || strings.HasPrefix(declared, "image/") || format != "" {
-			return Blob{}, "", nil, invalidMediaWrap("decode image header", configErr)
+			return Blob{}, "", nil, invalidMediaError("media_decode_failed", nil, configErr)
 		}
 		var probed probedMedia
 		probed, err = probeMedia(ctx, temporaryPath, fileName)
@@ -165,10 +166,10 @@ func (service *Service) archiveBlobForPending(ctx context.Context, fileName, dec
 		}
 	}
 	if requiredKind != "" && kind != requiredKind {
-		return Blob{}, "", nil, invalidMediaf("expected %s, detected %s", requiredKind, kind)
+		return Blob{}, "", nil, invalidMediaError("media_type_mismatch", nil, nil)
 	}
 	if declared != "" && declared != detectedMIME {
-		return Blob{}, "", nil, invalidMediaf("declared MIME type %q does not match %q", declaredMIME, detectedMIME)
+		return Blob{}, "", nil, invalidMediaError("media_type_mismatch", nil, nil)
 	}
 	if err = temporary.Sync(); err != nil {
 		return Blob{}, "", nil, fmt.Errorf("asset: sync media: %w", err)
@@ -231,13 +232,13 @@ const (
 
 func validateImageDimensions(width, height int) error {
 	if width <= 0 || height <= 0 {
-		return invalidMediaf("invalid image dimensions %dx%d", width, height)
+		return invalidMediaError("invalid_image_dimensions", nil, nil)
 	}
 	if width > maxImageDimension || height > maxImageDimension {
-		return invalidMediaf("image dimensions exceed %d pixels per side", maxImageDimension)
+		return invalidMediaError("image_dimensions_exceed_side", map[string]string{"maxSide": strconv.Itoa(maxImageDimension)}, nil)
 	}
 	if int64(width) > maxImagePixels/int64(height) {
-		return invalidMediaf("image dimensions exceed %d total pixels", maxImagePixels)
+		return invalidMediaError("image_dimensions_exceed_pixels", map[string]string{"maxPixels": strconv.FormatInt(maxImagePixels, 10)}, nil)
 	}
 	return nil
 }

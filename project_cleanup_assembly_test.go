@@ -246,8 +246,10 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	globalItemBlob, gInBlob := must(s.assets.GetBlob(ctx, globalItem.BlobID))(t), must(s.assets.GetBlob(ctx, gIn.BlobID))(t)
 	assertCleanupFile(t, s, globalItemBlob.RelativePath, true)
 	assertCleanupFile(t, s, gInBlob.RelativePath, true)
-	if _, err := s.assets.ImportImageFile(ctx, srcProj.ID, testkit.WritePNG(t, "", "rej.png", 2, 2)); err == nil || !strings.Contains(err.Error(), "project not found") {
+	if _, err := s.assets.ImportImageFile(ctx, srcProj.ID, testkit.WritePNG(t, "", "rej.png", 2, 2)); err == nil {
 		t.Fatalf("write to deleted project = %v", err)
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "project_not_found" {
+		t.Fatalf("write to deleted project code = %v", err)
 	}
 
 	placed := must(s.projects.CreateCanvasNodeFromLibraryItem(ctx, tgtProj.ID, globalItem.ID, 300, 100))(t)

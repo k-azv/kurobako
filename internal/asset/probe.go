@@ -64,7 +64,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	}
 	seconds, parseErr := strconv.ParseFloat(result.Format.Duration, 64)
 	if parseErr != nil || seconds <= 0 {
-		return media, invalidMediaf("invalid duration")
+		return media, invalidMediaError("invalid_media_duration", nil, nil)
 	}
 	media.duration = int64(seconds * 1000)
 	streamIndex := -1
@@ -95,7 +95,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		}
 	}
 	if streamIndex < 0 || media.kind == "" {
-		return media, invalidMediaf("container has no playable audio or video stream")
+		return media, invalidMediaError("media_no_playable_stream", nil, nil)
 	}
 	webmCompatible := func() bool {
 		found := false
@@ -122,7 +122,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	switch {
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "mp4"):
 		if !isMP4MajorBrand(result.Format.Tags.MajorBrand) {
-			return media, invalidMediaf("unsupported MP4 brand %q", result.Format.Tags.MajorBrand)
+			return media, invalidMediaError("unsupported_media_format", nil, nil)
 		}
 		media.mimeType, media.extension = "video/mp4", ".mp4"
 	case media.kind == "video" && strings.Contains(result.Format.FormatName, "webm"):
@@ -131,7 +131,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 			return media, docTypeErr
 		}
 		if !strings.EqualFold(filepath.Ext(fileName), ".webm") || !webmCompatible() || !hasDocType {
-			return media, invalidMediaf("incompatible WebM container")
+			return media, invalidMediaError("unsupported_media_format", nil, nil)
 		}
 		media.mimeType, media.extension = "video/webm", ".webm"
 	case media.kind == "audio" && result.Format.FormatName == "wav":
@@ -143,7 +143,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 	case media.kind == "audio" && result.Format.FormatName == "flac":
 		media.mimeType, media.extension = "audio/flac", ".flac"
 	default:
-		return media, invalidMediaf("unsupported media container")
+		return media, invalidMediaError("unsupported_media_format", nil, nil)
 	}
 	// A valid container can describe streams whose payload is missing or corrupt.
 	command := exec.CommandContext(ctx, "ffmpeg", "-v", "error", "-xerror", "-err_detect", "explode", "-i", path, "-map", "0:"+strconv.Itoa(streamIndex), "-t", "0.1", "-progress", "pipe:1", "-f", "null", "-")
@@ -188,7 +188,7 @@ func probeMedia(ctx context.Context, path, fileName string) (media probedMedia, 
 		return media, fmt.Errorf("asset: ffmpeg progress output is invalid")
 	}
 	if sawNumeric && sawEnd {
-		return media, invalidMediaf("media contains no decodable frames")
+		return media, invalidMediaError("media_decode_failed", nil, nil)
 	}
 	return media, fmt.Errorf("asset: ffmpeg progress output is incomplete")
 }
@@ -202,7 +202,7 @@ func classifyMediaToolFailure(ctx context.Context, operation string, err error, 
 		return fmt.Errorf("asset: %s: %w", operation, err)
 	}
 	if errors.As(err, &exitErr) && isInvalidMediaDiagnostic(diagnostics) {
-		return invalidMediaWrap(operation, errors.Join(err, errors.New(strings.TrimSpace(diagnostics))))
+		return invalidMediaError("media_decode_failed", nil, errors.Join(err, errors.New(strings.TrimSpace(diagnostics))))
 	}
 	return fmt.Errorf("asset: %s: %w: %s", operation, err, strings.TrimSpace(diagnostics))
 }

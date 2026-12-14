@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	ErrUploadNotPending        = errors.New("asset: upload is not pending")
-	ErrUploadInProgress        = errors.New("asset: upload is already in progress")
-	ErrAssetNotRemovableUpload = errors.New("asset: only pending or failed uploads can be cleaned up")
+	ErrUploadNotPending        = platform.NewAppError("upload_not_pending", nil)
+	ErrUploadInProgress        = platform.NewAppError("upload_in_progress", nil)
+	ErrAssetNotRemovableUpload = platform.NewAppError("upload_not_removable", nil)
 )
 
 type pendingUploadState struct {
@@ -224,7 +224,7 @@ func cleanPendingName(name string) string {
 
 func (service *Service) BeginPendingUpload(ctx context.Context, projectID, kind, name string) (Asset, error) {
 	if !validPendingMediaKind(kind) {
-		return Asset{}, fmt.Errorf("asset: invalid pending media kind %q", kind)
+		return Asset{}, platform.NewAppError("invalid_media_kind", nil)
 	}
 	cleanedName := cleanPendingName(name)
 	assetID := rand.Text()
@@ -271,7 +271,7 @@ func (service *Service) BeginPendingUpload(ctx context.Context, projectID, kind,
 
 func (service *Service) CompletePendingUpload(ctx context.Context, assetID, fileName, declaredMIME string, source io.Reader) (Asset, error) {
 	if assetID == "" {
-		return Asset{}, fmt.Errorf("asset: asset id is required")
+		return Asset{}, platform.NewAppError("asset_id_required", nil)
 	}
 	pending, err := service.GetAsset(ctx, assetID)
 	if err != nil {
@@ -393,7 +393,7 @@ func (service *Service) markPendingFailedBestEffort(ctx context.Context, assetID
 
 func (service *Service) FailPendingUpload(ctx context.Context, assetID string) (Asset, error) {
 	if assetID == "" {
-		return Asset{}, fmt.Errorf("asset: asset id is required")
+		return Asset{}, platform.NewAppError("asset_id_required", nil)
 	}
 	var updated Asset
 	changed := false
@@ -434,7 +434,7 @@ func (service *Service) FailPendingUpload(ctx context.Context, assetID string) (
 
 func (service *Service) CleanupFailedUpload(ctx context.Context, assetID string) error {
 	if assetID == "" {
-		return fmt.Errorf("asset: asset id is required")
+		return platform.NewAppError("asset_id_required", nil)
 	}
 	deleted := false
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {

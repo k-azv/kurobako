@@ -10,7 +10,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-var ErrAssetNotFound = errors.New("asset: not found")
+var ErrAssetNotFound = platform.NewAppError("asset_not_found", nil)
 
 const (
 	StatusPending = "pending"
@@ -78,14 +78,13 @@ const (
 	UsageTierDetachable = 2
 )
 
-var ErrInvalidMedia = errors.New("asset: invalid media")
+var ErrInvalidMedia = platform.NewAppError("invalid_media", nil)
 
-func invalidMediaf(format string, args ...any) error {
-	return fmt.Errorf("%w: %s", ErrInvalidMedia, fmt.Sprintf(format, args...))
-}
-
-func invalidMediaWrap(operation string, err error) error {
-	return fmt.Errorf("%w: %s: %w", ErrInvalidMedia, operation, err)
+func invalidMediaError(code string, params map[string]string, cause error) error {
+	if cause == nil {
+		return platform.WrapAppError(code, params, ErrInvalidMedia)
+	}
+	return platform.WrapAppError(code, params, errors.Join(ErrInvalidMedia, cause))
 }
 
 type AssetUsage struct {
@@ -109,6 +108,10 @@ type InUseError struct{ Usages []AssetUsage }
 
 func (operationErr *InUseError) Error() string {
 	return fmt.Sprintf("asset: in use: %+v", operationErr.Usages)
+}
+
+func (operationErr *InUseError) Unwrap() error {
+	return platform.NewAppError("asset_in_use", nil)
 }
 
 type Service struct {
@@ -141,7 +144,7 @@ func (service *Service) RegisterProjectChecker(checker ProjectChecker) {
 
 func (service *Service) ensureProjectExists(ctx context.Context, projectID string) error {
 	if projectID == "" {
-		return fmt.Errorf("asset: project id is required")
+		return platform.NewAppError("project_id_required", nil)
 	}
 	service.mu.RLock()
 	checkers := append([]ProjectChecker(nil), service.projectCheckers...)
@@ -152,7 +155,7 @@ func (service *Service) ensureProjectExists(ctx context.Context, projectID strin
 			return err
 		}
 		if !exists {
-			return fmt.Errorf("asset: project not found: %s", projectID)
+			return platform.NewAppError("project_not_found", nil)
 		}
 	}
 	return nil
