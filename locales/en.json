@@ -4754,5 +4754,1135 @@
   "pickerSwitchToLocal": "Switch to Local Upload",
   "@pickerSwitchToLocal": {
     "description": "Button label in the filter empty state to switch to the local upload tab."
+  },
+  "libraryDialogTitle": "Library",
+  "@libraryDialogTitle": {
+    "description": "Visually hidden dialog title for the Library modal."
+  },
+  "libraryCloseAriaLabel": "Close library",
+  "@libraryCloseAriaLabel": {
+    "description": "Accessible label and tooltip for closing the Library modal."
+  },
+  "libraryScopeTabsAriaLabel": "Library scope",
+  "@libraryScopeTabsAriaLabel": {
+    "description": "Accessible label for the top-level tabs switching between Project Library, Global Library, and Project Assets."
+  },
+  "libraryScopeProject": "Project Library",
+  "@libraryScopeProject": {
+    "description": "Tab and scope switch label for the current project's Library."
+  },
+  "libraryScopeGlobal": "Global Library",
+  "@libraryScopeGlobal": {
+    "description": "Tab and scope switch label for the cross-project Global Library."
+  },
+  "libraryScopeProjectAssets": "Project Assets",
+  "@libraryScopeProjectAssets": {
+    "description": "Tab label for browsing all generated or imported media assets in the current project."
+  },
+  "libraryAssetKindFilterAriaLabel": "Asset types",
+  "@libraryAssetKindFilterAriaLabel": {
+    "description": "Accessible label for the media kind filter chips in the Project Assets tab."
+  },
+  "libraryItemTypeFilterAriaLabel": "Library item types",
+  "@libraryItemTypeFilterAriaLabel": {
+    "description": "Accessible label for the item type filter chips in the Library browser."
+  },
+  "libraryFilterAll": "All",
+  "@libraryFilterAll": {
+    "description": "Filter chip label showing all asset types or all library items."
+  },
+  "libraryFilterAssets": "Assets",
+  "@libraryFilterAssets": {
+    "description": "Filter chip label showing only asset items in the Library browser."
+  },
+  "libraryFilterPrompts": "Prompts",
+  "@libraryFilterPrompts": {
+    "description": "Filter chip label showing only saved prompts in the Library browser."
+  },
+  "libraryItemCount": "{count, plural, one {# item} other {# items}}",
+  "@libraryItemCount": {
+    "description": "Compact item count label shown in Library headers, folder cards, and the empty folder creation placeholder.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      }
+    }
+  },
+  "libraryLoading": "Loading library...",
+  "@libraryLoading": {
+    "description": "Loading state heading while fetching the Library snapshot."
+  },
+  "libraryLoadingProjectAssets": "Loading project assets...",
+  "@libraryLoadingProjectAssets": {
+    "description": "Loading state heading while fetching Project Assets."
+  },
+  "libraryProjectAssetsEmptyTitle": "No project assets of this type",
+  "@libraryProjectAssetsEmptyTitle": {
+    "description": "Empty state heading when no Project Assets match the active filter."
+  },
+  "libraryProjectAssetsEmptyHint": "Local media imported or dropped onto the canvas appears here",
+  "@libraryProjectAssetsEmptyHint": {
+    "description": "Helper hint below the Project Assets empty state heading."
+  },
+  "libraryEmptyFolder": "This folder is empty",
+  "@libraryEmptyFolder": {
+    "description": "Empty state heading when the current Library folder contains no matching items."
+  },
+  "libraryEmptyPrompts": "No saved prompts in this folder",
+  "@libraryEmptyPrompts": {
+    "description": "Empty state heading when the Prompts filter is active and no saved prompts exist in the current folder."
+  },
+  "libraryEmptyAssets": "No asset items in this folder",
+  "@libraryEmptyAssets": {
+    "description": "Empty state heading when the Assets filter is active and no asset items exist in the current folder."
+  },
+  "libraryEmptyHint": "Create a folder, import media, or save from the canvas",
+  "@libraryEmptyHint": {
+    "description": "Helper hint below the Library browser empty state heading."
+  },
+  "libraryNavUp": "Parent folder",
+  "@libraryNavUp": {
+    "description": "Accessible label and tooltip for navigating up to the parent folder in the Library browser."
+  },
+  "libraryBreadcrumbsAriaLabel": "Current path",
+  "@libraryBreadcrumbsAriaLabel": {
+    "description": "Accessible label for the folder breadcrumb navigation bar."
+  },
+  "libraryAllItems": "All Items",
+  "@libraryAllItems": {
+    "description": "Sidebar item and breadcrumb label showing all items across every folder."
+  },
+  "libraryRootFolder": "Root",
+  "@libraryRootFolder": {
+    "description": "Label for the root folder in breadcrumbs, sidebar tree, folder selector, move dialog, and save destination notices."
+  },
+  "libraryActionNewFolder": "New Folder",
+  "@libraryActionNewFolder": {
+    "description": "Action chip, menu item, and toggle label to create a new folder."
+  },
+  "libraryActionNewSubfolder": "New Subfolder",
+  "@libraryActionNewSubfolder": {
+    "description": "Context menu item label to create a subfolder inside a tree folder."
+  },
+  "libraryActionImportMedia": "Import Media",
+  "@libraryActionImportMedia": {
+    "description": "Action chip and context menu item label to import a local media file into the Library."
+  },
+  "libraryActionPasteHere": "Paste Here",
+  "@libraryActionPasteHere": {
+    "description": "Action chip and context menu item label to move the cut Library item into the current folder."
+  },
+  "libraryNewFolderPlaceholder": "New folder",
+  "@libraryNewFolderPlaceholder": {
+    "description": "Input placeholder for the inline new folder card."
+  },
+  "libraryNewFolderAriaLabel": "New folder name",
+  "@libraryNewFolderAriaLabel": {
+    "description": "Accessible label for the inline new folder name input."
+  },
+  "libraryNewFolderInParentPlaceholder": "New folder in \"{parent}\"",
+  "@libraryNewFolderInParentPlaceholder": {
+    "description": "Input placeholder when creating a folder inside a named parent folder in FolderSelect.",
+    "placeholders": {
+      "parent": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryNewFolderInRootPlaceholder": "New folder in Root",
+  "@libraryNewFolderInRootPlaceholder": {
+    "description": "Input placeholder when creating a folder at Root in FolderSelect."
+  },
+  "libraryConfirmNewFolderAriaLabel": "Confirm new folder",
+  "@libraryConfirmNewFolderAriaLabel": {
+    "description": "Accessible label for confirming inline folder creation in FolderSelect."
+  },
+  "libraryCancelNewFolderAriaLabel": "Cancel new folder",
+  "@libraryCancelNewFolderAriaLabel": {
+    "description": "Accessible label for canceling inline folder creation in FolderSelect."
+  },
+  "libraryTreeProjectAriaLabel": "Project library folder tree",
+  "@libraryTreeProjectAriaLabel": {
+    "description": "Accessible label for the folder tree sidebar in Project Library."
+  },
+  "libraryTreeGlobalAriaLabel": "Global library folder tree",
+  "@libraryTreeGlobalAriaLabel": {
+    "description": "Accessible label for the folder tree sidebar in Global Library."
+  },
+  "libraryFolderCollapseAriaLabel": "Collapse {name}",
+  "@libraryFolderCollapseAriaLabel": {
+    "description": "Accessible label for collapsing an expanded folder row in the tree sidebar.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryFolderExpandAriaLabel": "Expand {name}",
+  "@libraryFolderExpandAriaLabel": {
+    "description": "Accessible label for expanding a collapsed folder row in the tree sidebar.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryRenameFolderAriaLabel": "Rename folder {name}",
+  "@libraryRenameFolderAriaLabel": {
+    "description": "Accessible label for the inline folder rename input in the tree sidebar and grid.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryFolderActionsAriaLabel": "Folder actions for {name}",
+  "@libraryFolderActionsAriaLabel": {
+    "description": "Accessible label for a folder's action menu trigger.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryFolderCardAriaLabel": "Folder {name}",
+  "@libraryFolderCardAriaLabel": {
+    "description": "Accessible label for a folder card in the Library grid.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Characters"
+      }
+    }
+  },
+  "libraryActionMoveTo": "Move to...",
+  "@libraryActionMoveTo": {
+    "description": "Menu item label to move a folder, asset item, or saved prompt to another folder."
+  },
+  "libraryActionDeleteEmptyFolder": "Delete Empty Folder",
+  "@libraryActionDeleteEmptyFolder": {
+    "description": "Danger menu item label to delete an empty folder."
+  },
+  "libraryConfirmDelete": "Confirm Delete",
+  "@libraryConfirmDelete": {
+    "description": "Second-click confirmation menu item label and delete dialog button label."
+  },
+  "libraryMoveFolderTitle": "Move Folder",
+  "@libraryMoveFolderTitle": {
+    "description": "Title of the FolderMoveDialog when moving a folder."
+  },
+  "libraryMoveToFolderTitle": "Move to Folder",
+  "@libraryMoveToFolderTitle": {
+    "description": "Title of the FolderMoveDialog when moving an asset item or saved prompt."
+  },
+  "libraryMoveDialogDescription": "Choose a destination for \"{name}\"",
+  "@libraryMoveDialogDescription": {
+    "description": "Description in the FolderMoveDialog naming the item or folder being moved.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hero shot"
+      }
+    }
+  },
+  "libraryMoveDialogCloseAriaLabel": "Close move dialog",
+  "@libraryMoveDialogCloseAriaLabel": {
+    "description": "Accessible label for closing the FolderMoveDialog."
+  },
+  "libraryMoveTargetListAriaLabel": "Destination folders",
+  "@libraryMoveTargetListAriaLabel": {
+    "description": "Accessible label for the folder listbox inside FolderMoveDialog."
+  },
+  "libraryMoveCurrentBadge": "Current",
+  "@libraryMoveCurrentBadge": {
+    "description": "Badge indicating the current parent folder inside FolderMoveDialog."
+  },
+  "libraryMoveConfirm": "Confirm Move",
+  "@libraryMoveConfirm": {
+    "description": "Primary confirmation button label in FolderMoveDialog."
+  },
+  "librarySaveScopeAriaLabel": "Save scope",
+  "@librarySaveScopeAriaLabel": {
+    "description": "Accessible label for the Project Library / Global Library scope switch in save dialogs."
+  },
+  "libraryFieldFolder": "Folder",
+  "@libraryFieldFolder": {
+    "description": "Default field label for the FolderSelect control."
+  },
+  "librarySaveDestination": "{scope} · {folder}",
+  "@librarySaveDestination": {
+    "description": "Formatted save destination notice string combining scope and folder breadcrumb path.",
+    "placeholders": {
+      "scope": {
+        "type": "String",
+        "example": "Project Library"
+      },
+      "folder": {
+        "type": "String",
+        "example": "Root"
+      }
+    }
+  },
+  "libraryActionCut": "Cut",
+  "@libraryActionCut": {
+    "description": "Menu item label to cut a Library item or saved prompt for pasting into another folder."
+  },
+  "libraryActionPreview": "Preview",
+  "@libraryActionPreview": {
+    "description": "Menu item label to preview a media asset or media library item."
+  },
+  "libraryActionViewText": "View Text",
+  "@libraryActionViewText": {
+    "description": "Menu item label to view a text library item."
+  },
+  "libraryActionViewDetails": "View Details",
+  "@libraryActionViewDetails": {
+    "description": "Menu item label to open the saved prompt details dialog."
+  },
+  "libraryActionAddToCanvas": "Add to Canvas",
+  "@libraryActionAddToCanvas": {
+    "description": "Button, menu item, and tooltip label to add an asset or library item to the canvas."
+  },
+  "libraryActionSaveToLibrary": "Save to Library",
+  "@libraryActionSaveToLibrary": {
+    "description": "Button, menu item, tooltip, and dialog title for saving a project asset or text node to the Library."
+  },
+  "libraryActionDeleteAsset": "Delete Asset",
+  "@libraryActionDeleteAsset": {
+    "description": "Menu item and tooltip label to delete a project asset."
+  },
+  "libraryActionApply": "Apply",
+  "@libraryActionApply": {
+    "description": "Fallback primary button label for applying a saved prompt."
+  },
+  "libraryActionApplyToSelected": "Apply to Selected",
+  "@libraryActionApplyToSelected": {
+    "description": "Primary action label on a saved prompt card or menu when it can be applied to the currently selected canvas node."
+  },
+  "libraryActionCreateKindNode": "New {kind} Node",
+  "@libraryActionCreateKindNode": {
+    "description": "Primary action label on a saved prompt card or menu when applying creates a new node of the prompt's kind.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "Image"
+      }
+    }
+  },
+  "libraryTextExcerptKind": "Script snippet",
+  "@libraryTextExcerptKind": {
+    "description": "Compact kind label displayed on text library item cards."
+  },
+  "libraryEmptyExcerpt": "No content",
+  "@libraryEmptyExcerpt": {
+    "description": "Fallback excerpt text when a text item or saved prompt body is empty."
+  },
+  "libraryItemCardAriaLabel": "Library item {name}",
+  "@libraryItemCardAriaLabel": {
+    "description": "Accessible label for a library asset item card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Forest backdrop"
+      }
+    }
+  },
+  "libraryAddItemToCanvasAriaLabel": "Add {name} to canvas",
+  "@libraryAddItemToCanvasAriaLabel": {
+    "description": "Accessible label for the quick add-to-canvas button on a library item card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Forest backdrop"
+      }
+    }
+  },
+  "libraryItemActionsAriaLabel": "Item actions for {name}",
+  "@libraryItemActionsAriaLabel": {
+    "description": "Accessible label for the action menu trigger on a library item card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Forest backdrop"
+      }
+    }
+  },
+  "libraryRenameItemAriaLabel": "Rename item {name}",
+  "@libraryRenameItemAriaLabel": {
+    "description": "Accessible label for the inline rename input on a library item card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Forest backdrop"
+      }
+    }
+  },
+  "librarySavedPromptCardAriaLabel": "Saved prompt {name}",
+  "@librarySavedPromptCardAriaLabel": {
+    "description": "Accessible label for a saved prompt card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cinematic lighting"
+      }
+    }
+  },
+  "libraryPromptActionsAriaLabel": "Prompt actions for {name}",
+  "@libraryPromptActionsAriaLabel": {
+    "description": "Accessible label for the action menu trigger on a saved prompt card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cinematic lighting"
+      }
+    }
+  },
+  "libraryRenamePromptAriaLabel": "Rename prompt {name}",
+  "@libraryRenamePromptAriaLabel": {
+    "description": "Accessible label for the inline rename input on a saved prompt card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cinematic lighting"
+      }
+    }
+  },
+  "libraryProjectAssetCardAriaLabel": "Asset {name}",
+  "@libraryProjectAssetCardAriaLabel": {
+    "description": "Accessible label for a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "libraryPreviewAssetAriaLabel": "Preview asset {name}",
+  "@libraryPreviewAssetAriaLabel": {
+    "description": "Accessible label for the preview button on a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "libraryPreviewAssetTitle": "Preview asset",
+  "@libraryPreviewAssetTitle": {
+    "description": "Tooltip title for the preview button on a project asset card."
+  },
+  "libraryAddAssetToCanvasAriaLabel": "Add {name} to canvas",
+  "@libraryAddAssetToCanvasAriaLabel": {
+    "description": "Accessible label for the add-to-canvas button on a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "librarySaveAssetAriaLabel": "Save {name} to library",
+  "@librarySaveAssetAriaLabel": {
+    "description": "Accessible label for the save-to-library button on a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "libraryAssetActionsAriaLabel": "Asset actions for {name}",
+  "@libraryAssetActionsAriaLabel": {
+    "description": "Accessible label for the action menu trigger on a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "libraryDeleteAssetAriaLabel": "Delete asset {name}",
+  "@libraryDeleteAssetAriaLabel": {
+    "description": "Accessible label for the delete button on a project asset card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1-V1.png"
+      }
+    }
+  },
+  "libraryAssetStatusUploading": "Uploading; cannot add to canvas yet",
+  "@libraryAssetStatusUploading": {
+    "description": "Status hint and tooltip on a project asset card while upload is pending."
+  },
+  "libraryAssetStatusUploadFailed": "Upload failed; cannot add to canvas",
+  "@libraryAssetStatusUploadFailed": {
+    "description": "Status hint and tooltip on a project asset card when upload failed."
+  },
+  "libraryAssetStatusNotReady": "Asset not ready; cannot add to canvas yet",
+  "@libraryAssetStatusNotReady": {
+    "description": "Status hint and tooltip on a project asset card when asset status is not ready."
+  },
+  "libraryErrorAssetBusy": "This asset is currently being processed. Please try again shortly",
+  "@libraryErrorAssetBusy": {
+    "description": "Error message when dropping a project asset that already has an in-flight add or delete operation."
+  },
+  "libraryErrorDropOutsideCanvas": "Drop the item onto the canvas",
+  "@libraryErrorDropOutsideCanvas": {
+    "description": "Error message when dragging a Library item outside the modal without dropping over the canvas pane."
+  },
+  "libraryUsageDetachTitle": "Deleting will detach history references",
+  "@libraryUsageDetachTitle": {
+    "description": "Title of the tier-2 asset usage dialog when deletion only affects archived generation history references."
+  },
+  "libraryUsageBlockedTitle": "Cannot delete asset in use",
+  "@libraryUsageBlockedTitle": {
+    "description": "Title of the tier-1 asset usage dialog when deletion is blocked by active references."
+  },
+  "libraryUsageDetachDescription": "{name} is still referenced in the generation history of the outputs below. Confirming deletes the asset and detaches those history references while keeping the outputs and recipes",
+  "@libraryUsageDetachDescription": {
+    "description": "Description in the tier-2 asset usage dialog explaining that outputs and recipes are preserved when detaching history references.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "character_ref.png"
+      }
+    }
+  },
+  "libraryUsageBlockedDescription": "{name} is still directly referenced in the locations below. Remove those references before deleting",
+  "@libraryUsageBlockedDescription": {
+    "description": "Description in the tier-1 asset usage dialog listing direct active references that block deletion.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "character_ref.png"
+      }
+    }
+  },
+  "libraryUsageScopeExpandedNotice": "Affected outputs have changed. Review the updated list below before confirming",
+  "@libraryUsageScopeExpandedNotice": {
+    "description": "Warning banner when additional affected outputs were discovered during tier-2 detach confirmation."
+  },
+  "libraryUsageConfirmDetach": "Detach References & Delete",
+  "@libraryUsageConfirmDetach": {
+    "description": "Primary destructive confirmation button label in the tier-2 asset usage dialog."
+  },
+  "libraryUsageAcknowledge": "Got It",
+  "@libraryUsageAcknowledge": {
+    "description": "Primary dismiss button label in the tier-1 asset usage blocked dialog."
+  },
+  "libraryUsageLocateNodeTitle": "Focus node on canvas",
+  "@libraryUsageLocateNodeTitle": {
+    "description": "Tooltip title on a locatable usage entry to focus its node on the canvas."
+  },
+  "libraryUsageLocateNodeAriaLabel": "Focus {name}",
+  "@libraryUsageLocateNodeAriaLabel": {
+    "description": "Accessible label for clicking a usage entry to focus its node on the canvas.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1"
+      }
+    }
+  },
+  "libraryUsageHistoryRefFallback": "History reference",
+  "@libraryUsageHistoryRefFallback": {
+    "description": "Fallback slot location label when a tier-2 usage location string does not match the slot pattern."
+  },
+  "libraryUsageSlotRole": "Slot {slot} · {role}",
+  "@libraryUsageSlotRole": {
+    "description": "Slot index and role label for a tier-2 historical generation reference entry.",
+    "placeholders": {
+      "slot": {
+        "type": "int",
+        "example": "1"
+      },
+      "role": {
+        "type": "String",
+        "example": "First Frame"
+      }
+    }
+  },
+  "libraryUsageKindNodeContent": "Current node content",
+  "@libraryUsageKindNodeContent": {
+    "description": "Usage kind label when an asset is currently displayed as a node's content."
+  },
+  "libraryUsageKindNodeConfig": "Node config reference",
+  "@libraryUsageKindNodeConfig": {
+    "description": "Usage kind label when an asset is mounted in a node's current config."
+  },
+  "libraryUsageKindTaskInput": "Generation task input",
+  "@libraryUsageKindTaskInput": {
+    "description": "Usage kind label when an asset is used by an active generation task."
+  },
+  "libraryUsageKindVersionOutput": "Generation version output",
+  "@libraryUsageKindVersionOutput": {
+    "description": "Usage kind label when an asset is the output of a node generation version."
+  },
+  "libraryUsageKindFallback": "Asset reference",
+  "@libraryUsageKindFallback": {
+    "description": "Fallback usage kind label for unrecognized usage kinds."
+  },
+  "libraryUsageUnknownNode": "Node {nodeId}",
+  "@libraryUsageUnknownNode": {
+    "description": "Fallback node title in asset usage details when the node is no longer on the canvas.",
+    "placeholders": {
+      "nodeId": {
+        "type": "String",
+        "example": "node_123"
+      }
+    }
+  },
+  "libraryUsageDetailNode": "{usageKind} · {nodeKind}",
+  "@libraryUsageDetailNode": {
+    "description": "Usage detail line combining usage kind and canvas node type.",
+    "placeholders": {
+      "usageKind": {
+        "type": "String",
+        "example": "Current node content"
+      },
+      "nodeKind": {
+        "type": "String",
+        "example": "Image Node"
+      }
+    }
+  },
+  "libraryUsageDetailMissingNode": "{usageKind} · Node no longer on canvas",
+  "@libraryUsageDetailMissingNode": {
+    "description": "Usage detail line when a referenced node ID is no longer present on the canvas.",
+    "placeholders": {
+      "usageKind": {
+        "type": "String",
+        "example": "Generation task input"
+      }
+    }
+  },
+  "libraryScriptTextFallback": "Script Text",
+  "@libraryScriptTextFallback": {
+    "description": "Fallback dialog title when previewing an unnamed text library item."
+  },
+  "libraryTextPreviewDescription": "Library text item",
+  "@libraryTextPreviewDescription": {
+    "description": "Subtitle in the text library item preview dialog."
+  },
+  "libraryActionCopyText": "Copy Text",
+  "@libraryActionCopyText": {
+    "description": "Button label to copy the body of a text library item."
+  },
+  "libraryActionCopy": "Copy",
+  "@libraryActionCopy": {
+    "description": "Compact button label to copy prompt text in the Saved Prompt detail dialog."
+  },
+  "libraryActionCopied": "Copied",
+  "@libraryActionCopied": {
+    "description": "Confirmation state label shown briefly after copying text or prompt content."
+  },
+  "libraryTextPreviewCloseAriaLabel": "Close text preview",
+  "@libraryTextPreviewCloseAriaLabel": {
+    "description": "Accessible label for closing the text library item preview dialog."
+  },
+  "libraryEmptyScriptText": "Empty script text",
+  "@libraryEmptyScriptText": {
+    "description": "Empty state placeholder inside the text library item preview dialog."
+  },
+  "libraryProviderUnrecorded": "Provider not recorded",
+  "@libraryProviderUnrecorded": {
+    "description": "Status chip text in Saved Prompt details when no provider ID was recorded."
+  },
+  "libraryProviderLoading": "Loading provider...",
+  "@libraryProviderLoading": {
+    "description": "Status chip text in Saved Prompt details while resolving provider info."
+  },
+  "libraryProviderLoadFailed": "Failed to load provider",
+  "@libraryProviderLoadFailed": {
+    "description": "Status chip text in Saved Prompt details when fetching providers fails."
+  },
+  "libraryProviderRemoved": "Original provider removed (reselect after applying)",
+  "@libraryProviderRemoved": {
+    "description": "Warning chip text in Saved Prompt details when the original provider no longer exists."
+  },
+  "librarySavedPromptFallback": "Saved Prompt",
+  "@librarySavedPromptFallback": {
+    "description": "Fallback dialog title when an opened Saved Prompt has no name."
+  },
+  "libraryPromptDetailDescription": "Reuse this prompt, its parameters, and reference images across projects",
+  "@libraryPromptDetailDescription": {
+    "description": "Subtitle in the Saved Prompt detail dialog."
+  },
+  "libraryPromptDetailCloseAriaLabel": "Close prompt details",
+  "@libraryPromptDetailCloseAriaLabel": {
+    "description": "Accessible label for closing the Saved Prompt detail dialog."
+  },
+  "libraryModelUnrecorded": "Model not recorded",
+  "@libraryModelUnrecorded": {
+    "description": "Chip fallback label when a prompt or metadata record has no model_id."
+  },
+  "librarySectionPrompt": "Prompt",
+  "@librarySectionPrompt": {
+    "description": "Section heading for the prompt text in Saved Prompt details."
+  },
+  "librarySectionParameters": "Parameters",
+  "@librarySectionParameters": {
+    "description": "Section heading for parameters in Saved Prompt details."
+  },
+  "libraryDefaultParameters": "Default parameters",
+  "@libraryDefaultParameters": {
+    "description": "Empty state label when a Saved Prompt uses default parameters."
+  },
+  "librarySectionReferenceImages": "Reference Images",
+  "@librarySectionReferenceImages": {
+    "description": "Section heading for reference image attachments in Save Prompt and Saved Prompt detail dialogs."
+  },
+  "libraryAttachmentFallbackName": "Reference image",
+  "@libraryAttachmentFallbackName": {
+    "description": "Fallback name for an unnamed reference image attachment."
+  },
+  "libraryNoReferenceImages": "No reference image attachments",
+  "@libraryNoReferenceImages": {
+    "description": "Empty state label when a Saved Prompt has no reference image attachments."
+  },
+  "libraryDeleteEmptyFolderTitle": "Delete Empty Folder",
+  "@libraryDeleteEmptyFolderTitle": {
+    "description": "Title of the delete confirmation dialog when deleting an empty folder."
+  },
+  "libraryDeleteConfirmDescription": "Delete \"{name}\"? This action cannot be undone",
+  "@libraryDeleteConfirmDescription": {
+    "description": "Confirmation message in the Library delete dialog.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot"
+      }
+    }
+  },
+  "libraryDeleteCloseAriaLabel": "Close delete confirmation",
+  "@libraryDeleteCloseAriaLabel": {
+    "description": "Accessible label for closing the Library delete confirmation dialog."
+  },
+  "libraryErrorNoMetadataToSave": "This output has no generation metadata to save",
+  "@libraryErrorNoMetadataToSave": {
+    "description": "Error message when attempting to save a prompt from an output with no asset metadata."
+  },
+  "librarySavePromptTitle": "Save Prompt",
+  "@librarySavePromptTitle": {
+    "description": "Dialog title and primary submit button label for saving a prompt to the Library."
+  },
+  "librarySavePromptDescription": "Save the prompt, parameters, and selected direct reference images",
+  "@librarySavePromptDescription": {
+    "description": "Subtitle in the Save Prompt dialog."
+  },
+  "librarySavePromptCloseAriaLabel": "Close save prompt dialog",
+  "@librarySavePromptCloseAriaLabel": {
+    "description": "Accessible label for closing the Save Prompt dialog."
+  },
+  "librarySavePromptLoadingMetadata": "Loading generation metadata...",
+  "@librarySavePromptLoadingMetadata": {
+    "description": "Loading state text while fetching asset metadata in the Save Prompt dialog."
+  },
+  "libraryFieldName": "Name",
+  "@libraryFieldName": {
+    "description": "Field label for the item or prompt name input in save dialogs."
+  },
+  "librarySavePromptRecipePreviewAriaLabel": "Recipe preview",
+  "@librarySavePromptRecipePreviewAriaLabel": {
+    "description": "Accessible label for the recipe preview section in the Save Prompt dialog."
+  },
+  "librarySuggestedPromptNameWithModel": "{model} Prompt",
+  "@librarySuggestedPromptNameWithModel": {
+    "description": "Suggested Saved Prompt name when the prompt text is empty but a model ID is present.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "image-01"
+      }
+    }
+  },
+  "libraryUnnamedPrompt": "Untitled Prompt",
+  "@libraryUnnamedPrompt": {
+    "description": "Fallback suggested name when saving a prompt with neither prompt text nor model ID."
+  },
+  "librarySelectedImagesCount": "{count} selected",
+  "@librarySelectedImagesCount": {
+    "description": "Counter label showing how many reference images are checked in the Save Prompt dialog.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "libraryHistoricalRefImageFallback": "Historical reference image",
+  "@libraryHistoricalRefImageFallback": {
+    "description": "Fallback name for a removed historical reference image in the Save Prompt dialog."
+  },
+  "libraryAttachmentRemovedMeta": "{role} · Removed (unavailable)",
+  "@libraryAttachmentRemovedMeta": {
+    "description": "Subtitle for a removed reference image in the Save Prompt dialog.",
+    "placeholders": {
+      "role": {
+        "type": "String",
+        "example": "Reference"
+      }
+    }
+  },
+  "librarySavePromptNoRefImages": "This output has no direct reference images",
+  "@librarySavePromptNoRefImages": {
+    "description": "Empty state text when the output has no direct reference images to attach."
+  },
+  "librarySavePromptNonImageNote": "Only selected reference images are saved; video, audio, and text references are excluded",
+  "@librarySavePromptNonImageNote": {
+    "description": "Helper note shown when the output also had non-image inputs that cannot be saved with a Saved Prompt."
+  },
+  "librarySaveTextDescription": "Save as an independent script text item",
+  "@librarySaveTextDescription": {
+    "description": "Subtitle in the Save to Library dialog when saving a text node body."
+  },
+  "librarySaveMediaDescription": "Save as an independent media item",
+  "@librarySaveMediaDescription": {
+    "description": "Subtitle in the Save to Library dialog when saving a project asset."
+  },
+  "librarySaveToLibraryCloseAriaLabel": "Close save to library dialog",
+  "@librarySaveToLibraryCloseAriaLabel": {
+    "description": "Accessible label for closing the Save to Library dialog."
+  },
+  "viewerStageMenuAriaLabel": "Media viewer menu",
+  "@viewerStageMenuAriaLabel": {
+    "description": "Accessible label for the context menu opened on the media viewer stage."
+  },
+  "viewerActionSaveAs": "Save As",
+  "@viewerActionSaveAs": {
+    "description": "Button, tooltip, and menu item label to export media from the media viewer."
+  },
+  "viewerActionSaving": "Saving",
+  "@viewerActionSaving": {
+    "description": "Tooltip label on the export button while media export is in progress."
+  },
+  "viewerActionSavingMenu": "Saving...",
+  "@viewerActionSavingMenu": {
+    "description": "Disabled menu item label while media export is in progress."
+  },
+  "viewerActionShowMetadata": "Show Asset Metadata",
+  "@viewerActionShowMetadata": {
+    "description": "Context menu item label to expand the Asset Metadata panel."
+  },
+  "viewerActionHideMetadata": "Hide Asset Metadata",
+  "@viewerActionHideMetadata": {
+    "description": "Context menu item label to collapse the Asset Metadata panel."
+  },
+  "viewerMediaPlaybackFailed": "Media playback failed",
+  "@viewerMediaPlaybackFailed": {
+    "description": "Base failure message passed to media playback error formatting in the media viewer."
+  },
+  "viewerDialogAriaLabel": "Media viewer",
+  "@viewerDialogAriaLabel": {
+    "description": "Accessible label for the MediaViewer dialog."
+  },
+  "viewerMediaFallbackName": "Media Asset",
+  "@viewerMediaFallbackName": {
+    "description": "Fallback title and footer display name when the viewed media has no name."
+  },
+  "viewerMetadataLabel": "Asset Metadata",
+  "@viewerMetadataLabel": {
+    "description": "Accessible label and tooltip for toggling or labelling the Asset Metadata panel."
+  },
+  "viewerVersionNavAriaLabel": "Version quick preview",
+  "@viewerVersionNavAriaLabel": {
+    "description": "Accessible label for the Version Quick Preview navigation bar in the viewer footer."
+  },
+  "viewerVersionPrevious": "Previous version",
+  "@viewerVersionPrevious": {
+    "description": "Accessible label and tooltip for stepping to the previous generation version."
+  },
+  "viewerVersionNext": "Next version",
+  "@viewerVersionNext": {
+    "description": "Accessible label and tooltip for stepping to the next generation version."
+  },
+  "viewerVersionHistoryFallback": "History version",
+  "@viewerVersionHistoryFallback": {
+    "description": "Fallback label in the version indicator when no matching preview version is found."
+  },
+  "viewerVersionTotal": "{count, plural, one { / # version} other { / # versions}}",
+  "@viewerVersionTotal": {
+    "description": "Version count suffix displayed next to the current version badge in Version Quick Preview.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "viewerVersionSelectedBadge": "Selected",
+  "@viewerVersionSelectedBadge": {
+    "description": "Compact badge indicating that the previewed version is the node's Selected Version."
+  },
+  "viewerUseThisVersion": "Select This Version",
+  "@viewerUseThisVersion": {
+    "description": "Primary footer button label to switch the node's Selected Version to the currently previewed version."
+  },
+  "viewerStageAriaLabel": "Media viewer stage",
+  "@viewerStageAriaLabel": {
+    "description": "Accessible label for the media viewer stage container."
+  },
+  "viewerImageLoadFailed": "Failed to load image",
+  "@viewerImageLoadFailed": {
+    "description": "Error alert displayed when an image fails to load in the media viewer."
+  },
+  "viewerVideoPlayAriaLabel": "Play video",
+  "@viewerVideoPlayAriaLabel": {
+    "description": "Accessible label for the video play button in the media viewer."
+  },
+  "viewerVideoPauseAriaLabel": "Pause video",
+  "@viewerVideoPauseAriaLabel": {
+    "description": "Accessible label for the video pause button in the media viewer."
+  },
+  "viewerVideoScrubberLabel": "Video progress",
+  "@viewerVideoScrubberLabel": {
+    "description": "Accessible label for the video scrubber slider in the media viewer."
+  },
+  "viewerAudioPlayAriaLabel": "Play audio",
+  "@viewerAudioPlayAriaLabel": {
+    "description": "Accessible label for the audio play button in the media viewer."
+  },
+  "viewerAudioPauseAriaLabel": "Pause audio",
+  "@viewerAudioPauseAriaLabel": {
+    "description": "Accessible label for the audio pause button in the media viewer."
+  },
+  "viewerAudioScrubberLabel": "Audio progress",
+  "@viewerAudioScrubberLabel": {
+    "description": "Accessible label for the audio scrubber slider in the media viewer."
+  },
+  "viewerWaveformInitFailedWithReason": "Failed to initialize waveform: {reason}",
+  "@viewerWaveformInitFailedWithReason": {
+    "description": "Error alert displayed when audio waveform origin initialization fails with a reason.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Network error"
+      }
+    }
+  },
+  "viewerWaveformInitFailed": "Failed to initialize waveform",
+  "@viewerWaveformInitFailed": {
+    "description": "Fallback error message when initializing audio waveform origin throws without a message."
+  },
+  "viewerWaveformRetry": "Retry",
+  "@viewerWaveformRetry": {
+    "description": "Button label to retry initializing the audio waveform."
+  },
+  "viewerSpecsFrameRate": "{fps} fps",
+  "@viewerSpecsFrameRate": {
+    "description": "Formatted frame rate segment in the media viewer specs bar.",
+    "placeholders": {
+      "fps": {
+        "type": "String",
+        "example": "24"
+      }
+    }
+  },
+  "viewerMetaInputModeUnrecorded": "Input mode not recorded",
+  "@viewerMetaInputModeUnrecorded": {
+    "description": "Fallback value in Asset Metadata when input_mode is missing."
+  },
+  "viewerMetaProviderUnrecorded": "Provider not recorded",
+  "@viewerMetaProviderUnrecorded": {
+    "description": "Fallback value in Asset Metadata when provider_id is missing."
+  },
+  "viewerMetaModelUnresolved": "Model name unavailable",
+  "@viewerMetaModelUnresolved": {
+    "description": "Fallback value in Asset Metadata when a model_id exists without a provider_id to resolve it."
+  },
+  "viewerMetaModelUnrecorded": "Model not recorded",
+  "@viewerMetaModelUnrecorded": {
+    "description": "Fallback value in Asset Metadata when model_id is missing."
+  },
+  "viewerMetaCatalogLookupFailed": "Catalog lookup failed",
+  "@viewerMetaCatalogLookupFailed": {
+    "description": "Fallback provider and model value in Asset Metadata when querying the catalog fails."
+  },
+  "viewerMetaCatalogErrorNotice": "Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved",
+  "@viewerMetaCatalogErrorNotice": {
+    "description": "Degradation notice in Asset Metadata when provider or model catalog queries fail."
+  },
+  "viewerMetaProviderLoading": "Loading providers...",
+  "@viewerMetaProviderLoading": {
+    "description": "Loading placeholder for the provider fact card in Asset Metadata."
+  },
+  "viewerMetaModelLoading": "Loading models...",
+  "@viewerMetaModelLoading": {
+    "description": "Loading placeholder for the model fact card in Asset Metadata."
+  },
+  "viewerMetaProviderDeleted": "Deleted provider",
+  "@viewerMetaProviderDeleted": {
+    "description": "Provider fact card value when the original provider has been deleted."
+  },
+  "viewerMetaModelUnavailableWithProvider": "Model unavailable",
+  "@viewerMetaModelUnavailableWithProvider": {
+    "description": "Model fact card value when the original provider was deleted."
+  },
+  "viewerMetaProviderDeletedNotice": "Provider deleted: model name unavailable, raw IDs preserved",
+  "@viewerMetaProviderDeletedNotice": {
+    "description": "Degradation notice in Asset Metadata when the original provider no longer exists."
+  },
+  "viewerMetaModelRetired": "Model unlisted",
+  "@viewerMetaModelRetired": {
+    "description": "Model fact card value when the model ID is no longer present in the current catalog."
+  },
+  "viewerMetaModelRetiredNotice": "Model unlisted: not found in the current catalog, raw IDs preserved",
+  "@viewerMetaModelRetiredNotice": {
+    "description": "Degradation notice in Asset Metadata when the model is missing from the current catalog."
+  },
+  "viewerMetaDurationSeconds": "{value}s",
+  "@viewerMetaDurationSeconds": {
+    "description": "Formatted numeric duration parameter value with seconds unit in Asset Metadata.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "5"
+      }
+    }
+  },
+  "viewerMetaParamsParseError": "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy",
+  "@viewerMetaParamsParseError": {
+    "description": "Error alert shown in Asset Metadata when params_json cannot be parsed as a JSON object."
+  },
+  "viewerMetaApplyConfig": "Apply Config",
+  "@viewerMetaApplyConfig": {
+    "description": "Button label in Asset Metadata to apply the version's generation config to the node."
+  },
+  "viewerMetaSectionPrompt": "Prompt",
+  "@viewerMetaSectionPrompt": {
+    "description": "Section heading for the archived prompt in Asset Metadata."
+  },
+  "viewerMetaCopyPromptAriaLabel": "Copy prompt",
+  "@viewerMetaCopyPromptAriaLabel": {
+    "description": "Accessible label for copying the archived prompt text in Asset Metadata."
+  },
+  "viewerMetaCopy": "Copy",
+  "@viewerMetaCopy": {
+    "description": "Compact button label to copy the prompt in Asset Metadata."
+  },
+  "viewerMetaCopied": "Copied",
+  "@viewerMetaCopied": {
+    "description": "Confirmation button label after copying prompt or raw JSON in Asset Metadata."
+  },
+  "viewerMetaCopyFailed": "Copy failed",
+  "@viewerMetaCopyFailed": {
+    "description": "Error alert shown when copying prompt or raw JSON to the clipboard fails."
+  },
+  "viewerMetaSectionParameters": "Parameters",
+  "@viewerMetaSectionParameters": {
+    "description": "Section heading for the generation parameters table in Asset Metadata."
+  },
+  "viewerMetaSectionDirectInputs": "Direct Inputs",
+  "@viewerMetaSectionDirectInputs": {
+    "description": "Section heading for direct input slots in Asset Metadata."
+  },
+  "viewerMetaFactModel": "Model",
+  "@viewerMetaFactModel": {
+    "description": "Fact card label for the generation model in Asset Metadata."
+  },
+  "viewerMetaFactProvider": "Provider",
+  "@viewerMetaFactProvider": {
+    "description": "Fact card label for the provider in Asset Metadata."
+  },
+  "viewerMetaFactInputMode": "Input Mode",
+  "@viewerMetaFactInputMode": {
+    "description": "Fact card label for the input mode in Asset Metadata."
+  },
+  "viewerMetaParametersCaption": "Generation parameters",
+  "@viewerMetaParametersCaption": {
+    "description": "Screen-reader table caption for the parameters table in Asset Metadata."
+  },
+  "viewerMetaParamColName": "Parameter",
+  "@viewerMetaParamColName": {
+    "description": "Column header for parameter name in the Asset Metadata parameters table."
+  },
+  "viewerMetaParamColValue": "Value",
+  "@viewerMetaParamColValue": {
+    "description": "Column header for parameter value in the Asset Metadata parameters table."
+  },
+  "viewerMetaNoParameters": "No parameters recorded",
+  "@viewerMetaNoParameters": {
+    "description": "Empty state text when no generation parameters were recorded."
+  },
+  "viewerMetaRawInfoSummary": "Raw Info / JSON",
+  "@viewerMetaRawInfoSummary": {
+    "description": "Collapsible summary toggle label for raw provider/model/mode IDs and raw parameter JSON."
+  },
+  "viewerMetaRawProviderId": "Provider ID",
+  "@viewerMetaRawProviderId": {
+    "description": "Label for the raw provider_id field inside Raw Info / JSON."
+  },
+  "viewerMetaRawModelId": "Model ID",
+  "@viewerMetaRawModelId": {
+    "description": "Label for the raw model_id field inside Raw Info / JSON."
+  },
+  "viewerMetaRawInputModeId": "Input Mode ID",
+  "@viewerMetaRawInputModeId": {
+    "description": "Label for the raw input_mode field inside Raw Info / JSON."
+  },
+  "viewerMetaRawParamsJsonAriaLabel": "Raw parameter JSON",
+  "@viewerMetaRawParamsJsonAriaLabel": {
+    "description": "Accessible label for the scrollable raw parameter JSON code region."
+  },
+  "viewerMetaCopyRawJson": "Copy Raw JSON",
+  "@viewerMetaCopyRawJson": {
+    "description": "Button label to copy the raw params_json string in Asset Metadata."
+  },
+  "viewerMetaLoadFailed": "Failed to load asset metadata",
+  "@viewerMetaLoadFailed": {
+    "description": "Fallback error message when fetching asset metadata or input previews throws a non-Error value."
+  },
+  "viewerMetaNoPrompt": "No prompt recorded",
+  "@viewerMetaNoPrompt": {
+    "description": "Empty state text when the asset metadata has no prompt text or reference tokens."
+  },
+  "viewerMetaInvalidPromptRefTitle": "The input for this reference was removed or not recorded",
+  "@viewerMetaInvalidPromptRefTitle": {
+    "description": "Tooltip on an invalid archived prompt reference badge in Asset Metadata."
+  },
+  "viewerMetaInputSlotMeta": "{kind} · {role} · Slot {slot}",
+  "@viewerMetaInputSlotMeta": {
+    "description": "Metadata line for a direct input row in Asset Metadata.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "Image"
+      },
+      "role": {
+        "type": "String",
+        "example": "First Frame"
+      },
+      "slot": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "viewerMetaInputRemovedBadge": "Removed (unavailable)",
+  "@viewerMetaInputRemovedBadge": {
+    "description": "Status badge on a direct input row when the referenced asset was removed."
+  },
+  "viewerMetaNoDirectInputs": "No direct inputs recorded",
+  "@viewerMetaNoDirectInputs": {
+    "description": "Empty state text when no direct input references were recorded."
+  },
+  "viewerMetaApplySuccess": "Config applied",
+  "@viewerMetaApplySuccess": {
+    "description": "Fallback status feedback when applying version config succeeds without a custom message."
+  },
+  "viewerMetaApplyFailed": "Failed to apply config",
+  "@viewerMetaApplyFailed": {
+    "description": "Fallback error feedback when applying version config fails."
+  },
+  "viewerMetaCanvasReloaded": "Canvas reloaded",
+  "@viewerMetaCanvasReloaded": {
+    "description": "Fallback status feedback after retrying canvas reload from the Asset Metadata panel."
   }
 }

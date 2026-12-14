@@ -5559,6 +5559,1320 @@ export interface Messages {
    * `Switch to Local Upload`
    */
   pickerSwitchToLocal(): string;
+  /**
+   * Visually hidden dialog title for the Library modal.
+   *
+   * `Library`
+   */
+  libraryDialogTitle(): string;
+  /**
+   * Accessible label and tooltip for closing the Library modal.
+   *
+   * `Close library`
+   */
+  libraryCloseAriaLabel(): string;
+  /**
+   * Accessible label for the top-level tabs switching between Project Library, Global Library, and Project Assets.
+   *
+   * `Library scope`
+   */
+  libraryScopeTabsAriaLabel(): string;
+  /**
+   * Tab and scope switch label for the current project's Library.
+   *
+   * `Project Library`
+   */
+  libraryScopeProject(): string;
+  /**
+   * Tab and scope switch label for the cross-project Global Library.
+   *
+   * `Global Library`
+   */
+  libraryScopeGlobal(): string;
+  /**
+   * Tab label for browsing all generated or imported media assets in the current project.
+   *
+   * `Project Assets`
+   */
+  libraryScopeProjectAssets(): string;
+  /**
+   * Accessible label for the media kind filter chips in the Project Assets tab.
+   *
+   * `Asset types`
+   */
+  libraryAssetKindFilterAriaLabel(): string;
+  /**
+   * Accessible label for the item type filter chips in the Library browser.
+   *
+   * `Library item types`
+   */
+  libraryItemTypeFilterAriaLabel(): string;
+  /**
+   * Filter chip label showing all asset types or all library items.
+   *
+   * `All`
+   */
+  libraryFilterAll(): string;
+  /**
+   * Filter chip label showing only asset items in the Library browser.
+   *
+   * `Assets`
+   */
+  libraryFilterAssets(): string;
+  /**
+   * Filter chip label showing only saved prompts in the Library browser.
+   *
+   * `Prompts`
+   */
+  libraryFilterPrompts(): string;
+  /**
+   * Compact item count label shown in Library headers, folder cards, and the empty folder creation placeholder.
+   *
+   * `{count, plural, one {# item} other {# items}}`
+   */
+  libraryItemCount(count: number): string;
+  /**
+   * Loading state heading while fetching the Library snapshot.
+   *
+   * `Loading library...`
+   */
+  libraryLoading(): string;
+  /**
+   * Loading state heading while fetching Project Assets.
+   *
+   * `Loading project assets...`
+   */
+  libraryLoadingProjectAssets(): string;
+  /**
+   * Empty state heading when no Project Assets match the active filter.
+   *
+   * `No project assets of this type`
+   */
+  libraryProjectAssetsEmptyTitle(): string;
+  /**
+   * Helper hint below the Project Assets empty state heading.
+   *
+   * `Local media imported or dropped onto the canvas appears here`
+   */
+  libraryProjectAssetsEmptyHint(): string;
+  /**
+   * Empty state heading when the current Library folder contains no matching items.
+   *
+   * `This folder is empty`
+   */
+  libraryEmptyFolder(): string;
+  /**
+   * Empty state heading when the Prompts filter is active and no saved prompts exist in the current folder.
+   *
+   * `No saved prompts in this folder`
+   */
+  libraryEmptyPrompts(): string;
+  /**
+   * Empty state heading when the Assets filter is active and no asset items exist in the current folder.
+   *
+   * `No asset items in this folder`
+   */
+  libraryEmptyAssets(): string;
+  /**
+   * Helper hint below the Library browser empty state heading.
+   *
+   * `Create a folder, import media, or save from the canvas`
+   */
+  libraryEmptyHint(): string;
+  /**
+   * Accessible label and tooltip for navigating up to the parent folder in the Library browser.
+   *
+   * `Parent folder`
+   */
+  libraryNavUp(): string;
+  /**
+   * Accessible label for the folder breadcrumb navigation bar.
+   *
+   * `Current path`
+   */
+  libraryBreadcrumbsAriaLabel(): string;
+  /**
+   * Sidebar item and breadcrumb label showing all items across every folder.
+   *
+   * `All Items`
+   */
+  libraryAllItems(): string;
+  /**
+   * Label for the root folder in breadcrumbs, sidebar tree, folder selector, move dialog, and save destination notices.
+   *
+   * `Root`
+   */
+  libraryRootFolder(): string;
+  /**
+   * Action chip, menu item, and toggle label to create a new folder.
+   *
+   * `New Folder`
+   */
+  libraryActionNewFolder(): string;
+  /**
+   * Context menu item label to create a subfolder inside a tree folder.
+   *
+   * `New Subfolder`
+   */
+  libraryActionNewSubfolder(): string;
+  /**
+   * Action chip and context menu item label to import a local media file into the Library.
+   *
+   * `Import Media`
+   */
+  libraryActionImportMedia(): string;
+  /**
+   * Action chip and context menu item label to move the cut Library item into the current folder.
+   *
+   * `Paste Here`
+   */
+  libraryActionPasteHere(): string;
+  /**
+   * Input placeholder for the inline new folder card.
+   *
+   * `New folder`
+   */
+  libraryNewFolderPlaceholder(): string;
+  /**
+   * Accessible label for the inline new folder name input.
+   *
+   * `New folder name`
+   */
+  libraryNewFolderAriaLabel(): string;
+  /**
+   * Input placeholder when creating a folder inside a named parent folder in FolderSelect.
+   *
+   * `New folder in "{parent}"`
+   */
+  libraryNewFolderInParentPlaceholder(parent: string): string;
+  /**
+   * Input placeholder when creating a folder at Root in FolderSelect.
+   *
+   * `New folder in Root`
+   */
+  libraryNewFolderInRootPlaceholder(): string;
+  /**
+   * Accessible label for confirming inline folder creation in FolderSelect.
+   *
+   * `Confirm new folder`
+   */
+  libraryConfirmNewFolderAriaLabel(): string;
+  /**
+   * Accessible label for canceling inline folder creation in FolderSelect.
+   *
+   * `Cancel new folder`
+   */
+  libraryCancelNewFolderAriaLabel(): string;
+  /**
+   * Accessible label for the folder tree sidebar in Project Library.
+   *
+   * `Project library folder tree`
+   */
+  libraryTreeProjectAriaLabel(): string;
+  /**
+   * Accessible label for the folder tree sidebar in Global Library.
+   *
+   * `Global library folder tree`
+   */
+  libraryTreeGlobalAriaLabel(): string;
+  /**
+   * Accessible label for collapsing an expanded folder row in the tree sidebar.
+   *
+   * `Collapse {name}`
+   */
+  libraryFolderCollapseAriaLabel(name: string): string;
+  /**
+   * Accessible label for expanding a collapsed folder row in the tree sidebar.
+   *
+   * `Expand {name}`
+   */
+  libraryFolderExpandAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline folder rename input in the tree sidebar and grid.
+   *
+   * `Rename folder {name}`
+   */
+  libraryRenameFolderAriaLabel(name: string): string;
+  /**
+   * Accessible label for a folder's action menu trigger.
+   *
+   * `Folder actions for {name}`
+   */
+  libraryFolderActionsAriaLabel(name: string): string;
+  /**
+   * Accessible label for a folder card in the Library grid.
+   *
+   * `Folder {name}`
+   */
+  libraryFolderCardAriaLabel(name: string): string;
+  /**
+   * Menu item label to move a folder, asset item, or saved prompt to another folder.
+   *
+   * `Move to...`
+   */
+  libraryActionMoveTo(): string;
+  /**
+   * Danger menu item label to delete an empty folder.
+   *
+   * `Delete Empty Folder`
+   */
+  libraryActionDeleteEmptyFolder(): string;
+  /**
+   * Second-click confirmation menu item label and delete dialog button label.
+   *
+   * `Confirm Delete`
+   */
+  libraryConfirmDelete(): string;
+  /**
+   * Title of the FolderMoveDialog when moving a folder.
+   *
+   * `Move Folder`
+   */
+  libraryMoveFolderTitle(): string;
+  /**
+   * Title of the FolderMoveDialog when moving an asset item or saved prompt.
+   *
+   * `Move to Folder`
+   */
+  libraryMoveToFolderTitle(): string;
+  /**
+   * Description in the FolderMoveDialog naming the item or folder being moved.
+   *
+   * `Choose a destination for "{name}"`
+   */
+  libraryMoveDialogDescription(name: string): string;
+  /**
+   * Accessible label for closing the FolderMoveDialog.
+   *
+   * `Close move dialog`
+   */
+  libraryMoveDialogCloseAriaLabel(): string;
+  /**
+   * Accessible label for the folder listbox inside FolderMoveDialog.
+   *
+   * `Destination folders`
+   */
+  libraryMoveTargetListAriaLabel(): string;
+  /**
+   * Badge indicating the current parent folder inside FolderMoveDialog.
+   *
+   * `Current`
+   */
+  libraryMoveCurrentBadge(): string;
+  /**
+   * Primary confirmation button label in FolderMoveDialog.
+   *
+   * `Confirm Move`
+   */
+  libraryMoveConfirm(): string;
+  /**
+   * Accessible label for the Project Library / Global Library scope switch in save dialogs.
+   *
+   * `Save scope`
+   */
+  librarySaveScopeAriaLabel(): string;
+  /**
+   * Default field label for the FolderSelect control.
+   *
+   * `Folder`
+   */
+  libraryFieldFolder(): string;
+  /**
+   * Formatted save destination notice string combining scope and folder breadcrumb path.
+   *
+   * `{scope} · {folder}`
+   */
+  librarySaveDestination(scope: string, folder: string): string;
+  /**
+   * Menu item label to cut a Library item or saved prompt for pasting into another folder.
+   *
+   * `Cut`
+   */
+  libraryActionCut(): string;
+  /**
+   * Menu item label to preview a media asset or media library item.
+   *
+   * `Preview`
+   */
+  libraryActionPreview(): string;
+  /**
+   * Menu item label to view a text library item.
+   *
+   * `View Text`
+   */
+  libraryActionViewText(): string;
+  /**
+   * Menu item label to open the saved prompt details dialog.
+   *
+   * `View Details`
+   */
+  libraryActionViewDetails(): string;
+  /**
+   * Button, menu item, and tooltip label to add an asset or library item to the canvas.
+   *
+   * `Add to Canvas`
+   */
+  libraryActionAddToCanvas(): string;
+  /**
+   * Button, menu item, tooltip, and dialog title for saving a project asset or text node to the Library.
+   *
+   * `Save to Library`
+   */
+  libraryActionSaveToLibrary(): string;
+  /**
+   * Menu item and tooltip label to delete a project asset.
+   *
+   * `Delete Asset`
+   */
+  libraryActionDeleteAsset(): string;
+  /**
+   * Fallback primary button label for applying a saved prompt.
+   *
+   * `Apply`
+   */
+  libraryActionApply(): string;
+  /**
+   * Primary action label on a saved prompt card or menu when it can be applied to the currently selected canvas node.
+   *
+   * `Apply to Selected`
+   */
+  libraryActionApplyToSelected(): string;
+  /**
+   * Primary action label on a saved prompt card or menu when applying creates a new node of the prompt's kind.
+   *
+   * `New {kind} Node`
+   */
+  libraryActionCreateKindNode(kind: string): string;
+  /**
+   * Compact kind label displayed on text library item cards.
+   *
+   * `Script snippet`
+   */
+  libraryTextExcerptKind(): string;
+  /**
+   * Fallback excerpt text when a text item or saved prompt body is empty.
+   *
+   * `No content`
+   */
+  libraryEmptyExcerpt(): string;
+  /**
+   * Accessible label for a library asset item card.
+   *
+   * `Library item {name}`
+   */
+  libraryItemCardAriaLabel(name: string): string;
+  /**
+   * Accessible label for the quick add-to-canvas button on a library item card.
+   *
+   * `Add {name} to canvas`
+   */
+  libraryAddItemToCanvasAriaLabel(name: string): string;
+  /**
+   * Accessible label for the action menu trigger on a library item card.
+   *
+   * `Item actions for {name}`
+   */
+  libraryItemActionsAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline rename input on a library item card.
+   *
+   * `Rename item {name}`
+   */
+  libraryRenameItemAriaLabel(name: string): string;
+  /**
+   * Accessible label for a saved prompt card.
+   *
+   * `Saved prompt {name}`
+   */
+  librarySavedPromptCardAriaLabel(name: string): string;
+  /**
+   * Accessible label for the action menu trigger on a saved prompt card.
+   *
+   * `Prompt actions for {name}`
+   */
+  libraryPromptActionsAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline rename input on a saved prompt card.
+   *
+   * `Rename prompt {name}`
+   */
+  libraryRenamePromptAriaLabel(name: string): string;
+  /**
+   * Accessible label for a project asset card.
+   *
+   * `Asset {name}`
+   */
+  libraryProjectAssetCardAriaLabel(name: string): string;
+  /**
+   * Accessible label for the preview button on a project asset card.
+   *
+   * `Preview asset {name}`
+   */
+  libraryPreviewAssetAriaLabel(name: string): string;
+  /**
+   * Tooltip title for the preview button on a project asset card.
+   *
+   * `Preview asset`
+   */
+  libraryPreviewAssetTitle(): string;
+  /**
+   * Accessible label for the add-to-canvas button on a project asset card.
+   *
+   * `Add {name} to canvas`
+   */
+  libraryAddAssetToCanvasAriaLabel(name: string): string;
+  /**
+   * Accessible label for the save-to-library button on a project asset card.
+   *
+   * `Save {name} to library`
+   */
+  librarySaveAssetAriaLabel(name: string): string;
+  /**
+   * Accessible label for the action menu trigger on a project asset card.
+   *
+   * `Asset actions for {name}`
+   */
+  libraryAssetActionsAriaLabel(name: string): string;
+  /**
+   * Accessible label for the delete button on a project asset card.
+   *
+   * `Delete asset {name}`
+   */
+  libraryDeleteAssetAriaLabel(name: string): string;
+  /**
+   * Status hint and tooltip on a project asset card while upload is pending.
+   *
+   * `Uploading; cannot add to canvas yet`
+   */
+  libraryAssetStatusUploading(): string;
+  /**
+   * Status hint and tooltip on a project asset card when upload failed.
+   *
+   * `Upload failed; cannot add to canvas`
+   */
+  libraryAssetStatusUploadFailed(): string;
+  /**
+   * Status hint and tooltip on a project asset card when asset status is not ready.
+   *
+   * `Asset not ready; cannot add to canvas yet`
+   */
+  libraryAssetStatusNotReady(): string;
+  /**
+   * Error message when dropping a project asset that already has an in-flight add or delete operation.
+   *
+   * `This asset is currently being processed. Please try again shortly`
+   */
+  libraryErrorAssetBusy(): string;
+  /**
+   * Error message when dragging a Library item outside the modal without dropping over the canvas pane.
+   *
+   * `Drop the item onto the canvas`
+   */
+  libraryErrorDropOutsideCanvas(): string;
+  /**
+   * Title of the tier-2 asset usage dialog when deletion only affects archived generation history references.
+   *
+   * `Deleting will detach history references`
+   */
+  libraryUsageDetachTitle(): string;
+  /**
+   * Title of the tier-1 asset usage dialog when deletion is blocked by active references.
+   *
+   * `Cannot delete asset in use`
+   */
+  libraryUsageBlockedTitle(): string;
+  /**
+   * Description in the tier-2 asset usage dialog explaining that outputs and recipes are preserved when detaching history references.
+   *
+   * `{name} is still referenced in the generation history of the outputs below. Confirming deletes the asset and detaches those history references while keeping the outputs and recipes`
+   */
+  libraryUsageDetachDescription(name: string): string;
+  /**
+   * Description in the tier-1 asset usage dialog listing direct active references that block deletion.
+   *
+   * `{name} is still directly referenced in the locations below. Remove those references before deleting`
+   */
+  libraryUsageBlockedDescription(name: string): string;
+  /**
+   * Warning banner when additional affected outputs were discovered during tier-2 detach confirmation.
+   *
+   * `Affected outputs have changed. Review the updated list below before confirming`
+   */
+  libraryUsageScopeExpandedNotice(): string;
+  /**
+   * Primary destructive confirmation button label in the tier-2 asset usage dialog.
+   *
+   * `Detach References & Delete`
+   */
+  libraryUsageConfirmDetach(): string;
+  /**
+   * Primary dismiss button label in the tier-1 asset usage blocked dialog.
+   *
+   * `Got It`
+   */
+  libraryUsageAcknowledge(): string;
+  /**
+   * Tooltip title on a locatable usage entry to focus its node on the canvas.
+   *
+   * `Focus node on canvas`
+   */
+  libraryUsageLocateNodeTitle(): string;
+  /**
+   * Accessible label for clicking a usage entry to focus its node on the canvas.
+   *
+   * `Focus {name}`
+   */
+  libraryUsageLocateNodeAriaLabel(name: string): string;
+  /**
+   * Fallback slot location label when a tier-2 usage location string does not match the slot pattern.
+   *
+   * `History reference`
+   */
+  libraryUsageHistoryRefFallback(): string;
+  /**
+   * Slot index and role label for a tier-2 historical generation reference entry.
+   *
+   * `Slot {slot} · {role}`
+   */
+  libraryUsageSlotRole(slot: number, role: string): string;
+  /**
+   * Usage kind label when an asset is currently displayed as a node's content.
+   *
+   * `Current node content`
+   */
+  libraryUsageKindNodeContent(): string;
+  /**
+   * Usage kind label when an asset is mounted in a node's current config.
+   *
+   * `Node config reference`
+   */
+  libraryUsageKindNodeConfig(): string;
+  /**
+   * Usage kind label when an asset is used by an active generation task.
+   *
+   * `Generation task input`
+   */
+  libraryUsageKindTaskInput(): string;
+  /**
+   * Usage kind label when an asset is the output of a node generation version.
+   *
+   * `Generation version output`
+   */
+  libraryUsageKindVersionOutput(): string;
+  /**
+   * Fallback usage kind label for unrecognized usage kinds.
+   *
+   * `Asset reference`
+   */
+  libraryUsageKindFallback(): string;
+  /**
+   * Fallback node title in asset usage details when the node is no longer on the canvas.
+   *
+   * `Node {nodeId}`
+   */
+  libraryUsageUnknownNode(nodeId: string): string;
+  /**
+   * Usage detail line combining usage kind and canvas node type.
+   *
+   * `{usageKind} · {nodeKind}`
+   */
+  libraryUsageDetailNode(usageKind: string, nodeKind: string): string;
+  /**
+   * Usage detail line when a referenced node ID is no longer present on the canvas.
+   *
+   * `{usageKind} · Node no longer on canvas`
+   */
+  libraryUsageDetailMissingNode(usageKind: string): string;
+  /**
+   * Fallback dialog title when previewing an unnamed text library item.
+   *
+   * `Script Text`
+   */
+  libraryScriptTextFallback(): string;
+  /**
+   * Subtitle in the text library item preview dialog.
+   *
+   * `Library text item`
+   */
+  libraryTextPreviewDescription(): string;
+  /**
+   * Button label to copy the body of a text library item.
+   *
+   * `Copy Text`
+   */
+  libraryActionCopyText(): string;
+  /**
+   * Compact button label to copy prompt text in the Saved Prompt detail dialog.
+   *
+   * `Copy`
+   */
+  libraryActionCopy(): string;
+  /**
+   * Confirmation state label shown briefly after copying text or prompt content.
+   *
+   * `Copied`
+   */
+  libraryActionCopied(): string;
+  /**
+   * Accessible label for closing the text library item preview dialog.
+   *
+   * `Close text preview`
+   */
+  libraryTextPreviewCloseAriaLabel(): string;
+  /**
+   * Empty state placeholder inside the text library item preview dialog.
+   *
+   * `Empty script text`
+   */
+  libraryEmptyScriptText(): string;
+  /**
+   * Status chip text in Saved Prompt details when no provider ID was recorded.
+   *
+   * `Provider not recorded`
+   */
+  libraryProviderUnrecorded(): string;
+  /**
+   * Status chip text in Saved Prompt details while resolving provider info.
+   *
+   * `Loading provider...`
+   */
+  libraryProviderLoading(): string;
+  /**
+   * Status chip text in Saved Prompt details when fetching providers fails.
+   *
+   * `Failed to load provider`
+   */
+  libraryProviderLoadFailed(): string;
+  /**
+   * Warning chip text in Saved Prompt details when the original provider no longer exists.
+   *
+   * `Original provider removed (reselect after applying)`
+   */
+  libraryProviderRemoved(): string;
+  /**
+   * Fallback dialog title when an opened Saved Prompt has no name.
+   *
+   * `Saved Prompt`
+   */
+  librarySavedPromptFallback(): string;
+  /**
+   * Subtitle in the Saved Prompt detail dialog.
+   *
+   * `Reuse this prompt, its parameters, and reference images across projects`
+   */
+  libraryPromptDetailDescription(): string;
+  /**
+   * Accessible label for closing the Saved Prompt detail dialog.
+   *
+   * `Close prompt details`
+   */
+  libraryPromptDetailCloseAriaLabel(): string;
+  /**
+   * Chip fallback label when a prompt or metadata record has no model_id.
+   *
+   * `Model not recorded`
+   */
+  libraryModelUnrecorded(): string;
+  /**
+   * Section heading for the prompt text in Saved Prompt details.
+   *
+   * `Prompt`
+   */
+  librarySectionPrompt(): string;
+  /**
+   * Section heading for parameters in Saved Prompt details.
+   *
+   * `Parameters`
+   */
+  librarySectionParameters(): string;
+  /**
+   * Empty state label when a Saved Prompt uses default parameters.
+   *
+   * `Default parameters`
+   */
+  libraryDefaultParameters(): string;
+  /**
+   * Section heading for reference image attachments in Save Prompt and Saved Prompt detail dialogs.
+   *
+   * `Reference Images`
+   */
+  librarySectionReferenceImages(): string;
+  /**
+   * Fallback name for an unnamed reference image attachment.
+   *
+   * `Reference image`
+   */
+  libraryAttachmentFallbackName(): string;
+  /**
+   * Empty state label when a Saved Prompt has no reference image attachments.
+   *
+   * `No reference image attachments`
+   */
+  libraryNoReferenceImages(): string;
+  /**
+   * Title of the delete confirmation dialog when deleting an empty folder.
+   *
+   * `Delete Empty Folder`
+   */
+  libraryDeleteEmptyFolderTitle(): string;
+  /**
+   * Confirmation message in the Library delete dialog.
+   *
+   * `Delete "{name}"? This action cannot be undone`
+   */
+  libraryDeleteConfirmDescription(name: string): string;
+  /**
+   * Accessible label for closing the Library delete confirmation dialog.
+   *
+   * `Close delete confirmation`
+   */
+  libraryDeleteCloseAriaLabel(): string;
+  /**
+   * Error message when attempting to save a prompt from an output with no asset metadata.
+   *
+   * `This output has no generation metadata to save`
+   */
+  libraryErrorNoMetadataToSave(): string;
+  /**
+   * Dialog title and primary submit button label for saving a prompt to the Library.
+   *
+   * `Save Prompt`
+   */
+  librarySavePromptTitle(): string;
+  /**
+   * Subtitle in the Save Prompt dialog.
+   *
+   * `Save the prompt, parameters, and selected direct reference images`
+   */
+  librarySavePromptDescription(): string;
+  /**
+   * Accessible label for closing the Save Prompt dialog.
+   *
+   * `Close save prompt dialog`
+   */
+  librarySavePromptCloseAriaLabel(): string;
+  /**
+   * Loading state text while fetching asset metadata in the Save Prompt dialog.
+   *
+   * `Loading generation metadata...`
+   */
+  librarySavePromptLoadingMetadata(): string;
+  /**
+   * Field label for the item or prompt name input in save dialogs.
+   *
+   * `Name`
+   */
+  libraryFieldName(): string;
+  /**
+   * Accessible label for the recipe preview section in the Save Prompt dialog.
+   *
+   * `Recipe preview`
+   */
+  librarySavePromptRecipePreviewAriaLabel(): string;
+  /**
+   * Suggested Saved Prompt name when the prompt text is empty but a model ID is present.
+   *
+   * `{model} Prompt`
+   */
+  librarySuggestedPromptNameWithModel(model: string): string;
+  /**
+   * Fallback suggested name when saving a prompt with neither prompt text nor model ID.
+   *
+   * `Untitled Prompt`
+   */
+  libraryUnnamedPrompt(): string;
+  /**
+   * Counter label showing how many reference images are checked in the Save Prompt dialog.
+   *
+   * `{count} selected`
+   */
+  librarySelectedImagesCount(count: number): string;
+  /**
+   * Fallback name for a removed historical reference image in the Save Prompt dialog.
+   *
+   * `Historical reference image`
+   */
+  libraryHistoricalRefImageFallback(): string;
+  /**
+   * Subtitle for a removed reference image in the Save Prompt dialog.
+   *
+   * `{role} · Removed (unavailable)`
+   */
+  libraryAttachmentRemovedMeta(role: string): string;
+  /**
+   * Empty state text when the output has no direct reference images to attach.
+   *
+   * `This output has no direct reference images`
+   */
+  librarySavePromptNoRefImages(): string;
+  /**
+   * Helper note shown when the output also had non-image inputs that cannot be saved with a Saved Prompt.
+   *
+   * `Only selected reference images are saved; video, audio, and text references are excluded`
+   */
+  librarySavePromptNonImageNote(): string;
+  /**
+   * Subtitle in the Save to Library dialog when saving a text node body.
+   *
+   * `Save as an independent script text item`
+   */
+  librarySaveTextDescription(): string;
+  /**
+   * Subtitle in the Save to Library dialog when saving a project asset.
+   *
+   * `Save as an independent media item`
+   */
+  librarySaveMediaDescription(): string;
+  /**
+   * Accessible label for closing the Save to Library dialog.
+   *
+   * `Close save to library dialog`
+   */
+  librarySaveToLibraryCloseAriaLabel(): string;
+  /**
+   * Accessible label for the context menu opened on the media viewer stage.
+   *
+   * `Media viewer menu`
+   */
+  viewerStageMenuAriaLabel(): string;
+  /**
+   * Button, tooltip, and menu item label to export media from the media viewer.
+   *
+   * `Save As`
+   */
+  viewerActionSaveAs(): string;
+  /**
+   * Tooltip label on the export button while media export is in progress.
+   *
+   * `Saving`
+   */
+  viewerActionSaving(): string;
+  /**
+   * Disabled menu item label while media export is in progress.
+   *
+   * `Saving...`
+   */
+  viewerActionSavingMenu(): string;
+  /**
+   * Context menu item label to expand the Asset Metadata panel.
+   *
+   * `Show Asset Metadata`
+   */
+  viewerActionShowMetadata(): string;
+  /**
+   * Context menu item label to collapse the Asset Metadata panel.
+   *
+   * `Hide Asset Metadata`
+   */
+  viewerActionHideMetadata(): string;
+  /**
+   * Base failure message passed to media playback error formatting in the media viewer.
+   *
+   * `Media playback failed`
+   */
+  viewerMediaPlaybackFailed(): string;
+  /**
+   * Accessible label for the MediaViewer dialog.
+   *
+   * `Media viewer`
+   */
+  viewerDialogAriaLabel(): string;
+  /**
+   * Fallback title and footer display name when the viewed media has no name.
+   *
+   * `Media Asset`
+   */
+  viewerMediaFallbackName(): string;
+  /**
+   * Accessible label and tooltip for toggling or labelling the Asset Metadata panel.
+   *
+   * `Asset Metadata`
+   */
+  viewerMetadataLabel(): string;
+  /**
+   * Accessible label for the Version Quick Preview navigation bar in the viewer footer.
+   *
+   * `Version quick preview`
+   */
+  viewerVersionNavAriaLabel(): string;
+  /**
+   * Accessible label and tooltip for stepping to the previous generation version.
+   *
+   * `Previous version`
+   */
+  viewerVersionPrevious(): string;
+  /**
+   * Accessible label and tooltip for stepping to the next generation version.
+   *
+   * `Next version`
+   */
+  viewerVersionNext(): string;
+  /**
+   * Fallback label in the version indicator when no matching preview version is found.
+   *
+   * `History version`
+   */
+  viewerVersionHistoryFallback(): string;
+  /**
+   * Version count suffix displayed next to the current version badge in Version Quick Preview.
+   *
+   * `{count, plural, one { / # version} other { / # versions}}`
+   */
+  viewerVersionTotal(count: number): string;
+  /**
+   * Compact badge indicating that the previewed version is the node's Selected Version.
+   *
+   * `Selected`
+   */
+  viewerVersionSelectedBadge(): string;
+  /**
+   * Primary footer button label to switch the node's Selected Version to the currently previewed version.
+   *
+   * `Select This Version`
+   */
+  viewerUseThisVersion(): string;
+  /**
+   * Accessible label for the media viewer stage container.
+   *
+   * `Media viewer stage`
+   */
+  viewerStageAriaLabel(): string;
+  /**
+   * Error alert displayed when an image fails to load in the media viewer.
+   *
+   * `Failed to load image`
+   */
+  viewerImageLoadFailed(): string;
+  /**
+   * Accessible label for the video play button in the media viewer.
+   *
+   * `Play video`
+   */
+  viewerVideoPlayAriaLabel(): string;
+  /**
+   * Accessible label for the video pause button in the media viewer.
+   *
+   * `Pause video`
+   */
+  viewerVideoPauseAriaLabel(): string;
+  /**
+   * Accessible label for the video scrubber slider in the media viewer.
+   *
+   * `Video progress`
+   */
+  viewerVideoScrubberLabel(): string;
+  /**
+   * Accessible label for the audio play button in the media viewer.
+   *
+   * `Play audio`
+   */
+  viewerAudioPlayAriaLabel(): string;
+  /**
+   * Accessible label for the audio pause button in the media viewer.
+   *
+   * `Pause audio`
+   */
+  viewerAudioPauseAriaLabel(): string;
+  /**
+   * Accessible label for the audio scrubber slider in the media viewer.
+   *
+   * `Audio progress`
+   */
+  viewerAudioScrubberLabel(): string;
+  /**
+   * Error alert displayed when audio waveform origin initialization fails with a reason.
+   *
+   * `Failed to initialize waveform: {reason}`
+   */
+  viewerWaveformInitFailedWithReason(reason: string): string;
+  /**
+   * Fallback error message when initializing audio waveform origin throws without a message.
+   *
+   * `Failed to initialize waveform`
+   */
+  viewerWaveformInitFailed(): string;
+  /**
+   * Button label to retry initializing the audio waveform.
+   *
+   * `Retry`
+   */
+  viewerWaveformRetry(): string;
+  /**
+   * Formatted frame rate segment in the media viewer specs bar.
+   *
+   * `{fps} fps`
+   */
+  viewerSpecsFrameRate(fps: string): string;
+  /**
+   * Fallback value in Asset Metadata when input_mode is missing.
+   *
+   * `Input mode not recorded`
+   */
+  viewerMetaInputModeUnrecorded(): string;
+  /**
+   * Fallback value in Asset Metadata when provider_id is missing.
+   *
+   * `Provider not recorded`
+   */
+  viewerMetaProviderUnrecorded(): string;
+  /**
+   * Fallback value in Asset Metadata when a model_id exists without a provider_id to resolve it.
+   *
+   * `Model name unavailable`
+   */
+  viewerMetaModelUnresolved(): string;
+  /**
+   * Fallback value in Asset Metadata when model_id is missing.
+   *
+   * `Model not recorded`
+   */
+  viewerMetaModelUnrecorded(): string;
+  /**
+   * Fallback provider and model value in Asset Metadata when querying the catalog fails.
+   *
+   * `Catalog lookup failed`
+   */
+  viewerMetaCatalogLookupFailed(): string;
+  /**
+   * Degradation notice in Asset Metadata when provider or model catalog queries fail.
+   *
+   * `Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved`
+   */
+  viewerMetaCatalogErrorNotice(): string;
+  /**
+   * Loading placeholder for the provider fact card in Asset Metadata.
+   *
+   * `Loading providers...`
+   */
+  viewerMetaProviderLoading(): string;
+  /**
+   * Loading placeholder for the model fact card in Asset Metadata.
+   *
+   * `Loading models...`
+   */
+  viewerMetaModelLoading(): string;
+  /**
+   * Provider fact card value when the original provider has been deleted.
+   *
+   * `Deleted provider`
+   */
+  viewerMetaProviderDeleted(): string;
+  /**
+   * Model fact card value when the original provider was deleted.
+   *
+   * `Model unavailable`
+   */
+  viewerMetaModelUnavailableWithProvider(): string;
+  /**
+   * Degradation notice in Asset Metadata when the original provider no longer exists.
+   *
+   * `Provider deleted: model name unavailable, raw IDs preserved`
+   */
+  viewerMetaProviderDeletedNotice(): string;
+  /**
+   * Model fact card value when the model ID is no longer present in the current catalog.
+   *
+   * `Model unlisted`
+   */
+  viewerMetaModelRetired(): string;
+  /**
+   * Degradation notice in Asset Metadata when the model is missing from the current catalog.
+   *
+   * `Model unlisted: not found in the current catalog, raw IDs preserved`
+   */
+  viewerMetaModelRetiredNotice(): string;
+  /**
+   * Formatted numeric duration parameter value with seconds unit in Asset Metadata.
+   *
+   * `{value}s`
+   */
+  viewerMetaDurationSeconds(value: string): string;
+  /**
+   * Error alert shown in Asset Metadata when params_json cannot be parsed as a JSON object.
+   *
+   * `Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy`
+   */
+  viewerMetaParamsParseError(): string;
+  /**
+   * Button label in Asset Metadata to apply the version's generation config to the node.
+   *
+   * `Apply Config`
+   */
+  viewerMetaApplyConfig(): string;
+  /**
+   * Section heading for the archived prompt in Asset Metadata.
+   *
+   * `Prompt`
+   */
+  viewerMetaSectionPrompt(): string;
+  /**
+   * Accessible label for copying the archived prompt text in Asset Metadata.
+   *
+   * `Copy prompt`
+   */
+  viewerMetaCopyPromptAriaLabel(): string;
+  /**
+   * Compact button label to copy the prompt in Asset Metadata.
+   *
+   * `Copy`
+   */
+  viewerMetaCopy(): string;
+  /**
+   * Confirmation button label after copying prompt or raw JSON in Asset Metadata.
+   *
+   * `Copied`
+   */
+  viewerMetaCopied(): string;
+  /**
+   * Error alert shown when copying prompt or raw JSON to the clipboard fails.
+   *
+   * `Copy failed`
+   */
+  viewerMetaCopyFailed(): string;
+  /**
+   * Section heading for the generation parameters table in Asset Metadata.
+   *
+   * `Parameters`
+   */
+  viewerMetaSectionParameters(): string;
+  /**
+   * Section heading for direct input slots in Asset Metadata.
+   *
+   * `Direct Inputs`
+   */
+  viewerMetaSectionDirectInputs(): string;
+  /**
+   * Fact card label for the generation model in Asset Metadata.
+   *
+   * `Model`
+   */
+  viewerMetaFactModel(): string;
+  /**
+   * Fact card label for the provider in Asset Metadata.
+   *
+   * `Provider`
+   */
+  viewerMetaFactProvider(): string;
+  /**
+   * Fact card label for the input mode in Asset Metadata.
+   *
+   * `Input Mode`
+   */
+  viewerMetaFactInputMode(): string;
+  /**
+   * Screen-reader table caption for the parameters table in Asset Metadata.
+   *
+   * `Generation parameters`
+   */
+  viewerMetaParametersCaption(): string;
+  /**
+   * Column header for parameter name in the Asset Metadata parameters table.
+   *
+   * `Parameter`
+   */
+  viewerMetaParamColName(): string;
+  /**
+   * Column header for parameter value in the Asset Metadata parameters table.
+   *
+   * `Value`
+   */
+  viewerMetaParamColValue(): string;
+  /**
+   * Empty state text when no generation parameters were recorded.
+   *
+   * `No parameters recorded`
+   */
+  viewerMetaNoParameters(): string;
+  /**
+   * Collapsible summary toggle label for raw provider/model/mode IDs and raw parameter JSON.
+   *
+   * `Raw Info / JSON`
+   */
+  viewerMetaRawInfoSummary(): string;
+  /**
+   * Label for the raw provider_id field inside Raw Info / JSON.
+   *
+   * `Provider ID`
+   */
+  viewerMetaRawProviderId(): string;
+  /**
+   * Label for the raw model_id field inside Raw Info / JSON.
+   *
+   * `Model ID`
+   */
+  viewerMetaRawModelId(): string;
+  /**
+   * Label for the raw input_mode field inside Raw Info / JSON.
+   *
+   * `Input Mode ID`
+   */
+  viewerMetaRawInputModeId(): string;
+  /**
+   * Accessible label for the scrollable raw parameter JSON code region.
+   *
+   * `Raw parameter JSON`
+   */
+  viewerMetaRawParamsJsonAriaLabel(): string;
+  /**
+   * Button label to copy the raw params_json string in Asset Metadata.
+   *
+   * `Copy Raw JSON`
+   */
+  viewerMetaCopyRawJson(): string;
+  /**
+   * Fallback error message when fetching asset metadata or input previews throws a non-Error value.
+   *
+   * `Failed to load asset metadata`
+   */
+  viewerMetaLoadFailed(): string;
+  /**
+   * Empty state text when the asset metadata has no prompt text or reference tokens.
+   *
+   * `No prompt recorded`
+   */
+  viewerMetaNoPrompt(): string;
+  /**
+   * Tooltip on an invalid archived prompt reference badge in Asset Metadata.
+   *
+   * `The input for this reference was removed or not recorded`
+   */
+  viewerMetaInvalidPromptRefTitle(): string;
+  /**
+   * Metadata line for a direct input row in Asset Metadata.
+   *
+   * `{kind} · {role} · Slot {slot}`
+   */
+  viewerMetaInputSlotMeta(kind: string, role: string, slot: number): string;
+  /**
+   * Status badge on a direct input row when the referenced asset was removed.
+   *
+   * `Removed (unavailable)`
+   */
+  viewerMetaInputRemovedBadge(): string;
+  /**
+   * Empty state text when no direct input references were recorded.
+   *
+   * `No direct inputs recorded`
+   */
+  viewerMetaNoDirectInputs(): string;
+  /**
+   * Fallback status feedback when applying version config succeeds without a custom message.
+   *
+   * `Config applied`
+   */
+  viewerMetaApplySuccess(): string;
+  /**
+   * Fallback error feedback when applying version config fails.
+   *
+   * `Failed to apply config`
+   */
+  viewerMetaApplyFailed(): string;
+  /**
+   * Fallback status feedback after retrying canvas reload from the Asset Metadata panel.
+   *
+   * `Canvas reloaded`
+   */
+  viewerMetaCanvasReloaded(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -6495,6 +7809,225 @@ const catalog = createCatalog<Messages>({
     "pickerClearFilter": [],
     "pickerNoAddableMediaTitle": [],
     "pickerSwitchToLocal": [],
+    "libraryDialogTitle": [],
+    "libraryCloseAriaLabel": [],
+    "libraryScopeTabsAriaLabel": [],
+    "libraryScopeProject": [],
+    "libraryScopeGlobal": [],
+    "libraryScopeProjectAssets": [],
+    "libraryAssetKindFilterAriaLabel": [],
+    "libraryItemTypeFilterAriaLabel": [],
+    "libraryFilterAll": [],
+    "libraryFilterAssets": [],
+    "libraryFilterPrompts": [],
+    "libraryItemCount": ["count"],
+    "libraryLoading": [],
+    "libraryLoadingProjectAssets": [],
+    "libraryProjectAssetsEmptyTitle": [],
+    "libraryProjectAssetsEmptyHint": [],
+    "libraryEmptyFolder": [],
+    "libraryEmptyPrompts": [],
+    "libraryEmptyAssets": [],
+    "libraryEmptyHint": [],
+    "libraryNavUp": [],
+    "libraryBreadcrumbsAriaLabel": [],
+    "libraryAllItems": [],
+    "libraryRootFolder": [],
+    "libraryActionNewFolder": [],
+    "libraryActionNewSubfolder": [],
+    "libraryActionImportMedia": [],
+    "libraryActionPasteHere": [],
+    "libraryNewFolderPlaceholder": [],
+    "libraryNewFolderAriaLabel": [],
+    "libraryNewFolderInParentPlaceholder": ["parent"],
+    "libraryNewFolderInRootPlaceholder": [],
+    "libraryConfirmNewFolderAriaLabel": [],
+    "libraryCancelNewFolderAriaLabel": [],
+    "libraryTreeProjectAriaLabel": [],
+    "libraryTreeGlobalAriaLabel": [],
+    "libraryFolderCollapseAriaLabel": ["name"],
+    "libraryFolderExpandAriaLabel": ["name"],
+    "libraryRenameFolderAriaLabel": ["name"],
+    "libraryFolderActionsAriaLabel": ["name"],
+    "libraryFolderCardAriaLabel": ["name"],
+    "libraryActionMoveTo": [],
+    "libraryActionDeleteEmptyFolder": [],
+    "libraryConfirmDelete": [],
+    "libraryMoveFolderTitle": [],
+    "libraryMoveToFolderTitle": [],
+    "libraryMoveDialogDescription": ["name"],
+    "libraryMoveDialogCloseAriaLabel": [],
+    "libraryMoveTargetListAriaLabel": [],
+    "libraryMoveCurrentBadge": [],
+    "libraryMoveConfirm": [],
+    "librarySaveScopeAriaLabel": [],
+    "libraryFieldFolder": [],
+    "librarySaveDestination": ["scope", "folder"],
+    "libraryActionCut": [],
+    "libraryActionPreview": [],
+    "libraryActionViewText": [],
+    "libraryActionViewDetails": [],
+    "libraryActionAddToCanvas": [],
+    "libraryActionSaveToLibrary": [],
+    "libraryActionDeleteAsset": [],
+    "libraryActionApply": [],
+    "libraryActionApplyToSelected": [],
+    "libraryActionCreateKindNode": ["kind"],
+    "libraryTextExcerptKind": [],
+    "libraryEmptyExcerpt": [],
+    "libraryItemCardAriaLabel": ["name"],
+    "libraryAddItemToCanvasAriaLabel": ["name"],
+    "libraryItemActionsAriaLabel": ["name"],
+    "libraryRenameItemAriaLabel": ["name"],
+    "librarySavedPromptCardAriaLabel": ["name"],
+    "libraryPromptActionsAriaLabel": ["name"],
+    "libraryRenamePromptAriaLabel": ["name"],
+    "libraryProjectAssetCardAriaLabel": ["name"],
+    "libraryPreviewAssetAriaLabel": ["name"],
+    "libraryPreviewAssetTitle": [],
+    "libraryAddAssetToCanvasAriaLabel": ["name"],
+    "librarySaveAssetAriaLabel": ["name"],
+    "libraryAssetActionsAriaLabel": ["name"],
+    "libraryDeleteAssetAriaLabel": ["name"],
+    "libraryAssetStatusUploading": [],
+    "libraryAssetStatusUploadFailed": [],
+    "libraryAssetStatusNotReady": [],
+    "libraryErrorAssetBusy": [],
+    "libraryErrorDropOutsideCanvas": [],
+    "libraryUsageDetachTitle": [],
+    "libraryUsageBlockedTitle": [],
+    "libraryUsageDetachDescription": ["name"],
+    "libraryUsageBlockedDescription": ["name"],
+    "libraryUsageScopeExpandedNotice": [],
+    "libraryUsageConfirmDetach": [],
+    "libraryUsageAcknowledge": [],
+    "libraryUsageLocateNodeTitle": [],
+    "libraryUsageLocateNodeAriaLabel": ["name"],
+    "libraryUsageHistoryRefFallback": [],
+    "libraryUsageSlotRole": ["slot", "role"],
+    "libraryUsageKindNodeContent": [],
+    "libraryUsageKindNodeConfig": [],
+    "libraryUsageKindTaskInput": [],
+    "libraryUsageKindVersionOutput": [],
+    "libraryUsageKindFallback": [],
+    "libraryUsageUnknownNode": ["nodeId"],
+    "libraryUsageDetailNode": ["usageKind", "nodeKind"],
+    "libraryUsageDetailMissingNode": ["usageKind"],
+    "libraryScriptTextFallback": [],
+    "libraryTextPreviewDescription": [],
+    "libraryActionCopyText": [],
+    "libraryActionCopy": [],
+    "libraryActionCopied": [],
+    "libraryTextPreviewCloseAriaLabel": [],
+    "libraryEmptyScriptText": [],
+    "libraryProviderUnrecorded": [],
+    "libraryProviderLoading": [],
+    "libraryProviderLoadFailed": [],
+    "libraryProviderRemoved": [],
+    "librarySavedPromptFallback": [],
+    "libraryPromptDetailDescription": [],
+    "libraryPromptDetailCloseAriaLabel": [],
+    "libraryModelUnrecorded": [],
+    "librarySectionPrompt": [],
+    "librarySectionParameters": [],
+    "libraryDefaultParameters": [],
+    "librarySectionReferenceImages": [],
+    "libraryAttachmentFallbackName": [],
+    "libraryNoReferenceImages": [],
+    "libraryDeleteEmptyFolderTitle": [],
+    "libraryDeleteConfirmDescription": ["name"],
+    "libraryDeleteCloseAriaLabel": [],
+    "libraryErrorNoMetadataToSave": [],
+    "librarySavePromptTitle": [],
+    "librarySavePromptDescription": [],
+    "librarySavePromptCloseAriaLabel": [],
+    "librarySavePromptLoadingMetadata": [],
+    "libraryFieldName": [],
+    "librarySavePromptRecipePreviewAriaLabel": [],
+    "librarySuggestedPromptNameWithModel": ["model"],
+    "libraryUnnamedPrompt": [],
+    "librarySelectedImagesCount": ["count"],
+    "libraryHistoricalRefImageFallback": [],
+    "libraryAttachmentRemovedMeta": ["role"],
+    "librarySavePromptNoRefImages": [],
+    "librarySavePromptNonImageNote": [],
+    "librarySaveTextDescription": [],
+    "librarySaveMediaDescription": [],
+    "librarySaveToLibraryCloseAriaLabel": [],
+    "viewerStageMenuAriaLabel": [],
+    "viewerActionSaveAs": [],
+    "viewerActionSaving": [],
+    "viewerActionSavingMenu": [],
+    "viewerActionShowMetadata": [],
+    "viewerActionHideMetadata": [],
+    "viewerMediaPlaybackFailed": [],
+    "viewerDialogAriaLabel": [],
+    "viewerMediaFallbackName": [],
+    "viewerMetadataLabel": [],
+    "viewerVersionNavAriaLabel": [],
+    "viewerVersionPrevious": [],
+    "viewerVersionNext": [],
+    "viewerVersionHistoryFallback": [],
+    "viewerVersionTotal": ["count"],
+    "viewerVersionSelectedBadge": [],
+    "viewerUseThisVersion": [],
+    "viewerStageAriaLabel": [],
+    "viewerImageLoadFailed": [],
+    "viewerVideoPlayAriaLabel": [],
+    "viewerVideoPauseAriaLabel": [],
+    "viewerVideoScrubberLabel": [],
+    "viewerAudioPlayAriaLabel": [],
+    "viewerAudioPauseAriaLabel": [],
+    "viewerAudioScrubberLabel": [],
+    "viewerWaveformInitFailedWithReason": ["reason"],
+    "viewerWaveformInitFailed": [],
+    "viewerWaveformRetry": [],
+    "viewerSpecsFrameRate": ["fps"],
+    "viewerMetaInputModeUnrecorded": [],
+    "viewerMetaProviderUnrecorded": [],
+    "viewerMetaModelUnresolved": [],
+    "viewerMetaModelUnrecorded": [],
+    "viewerMetaCatalogLookupFailed": [],
+    "viewerMetaCatalogErrorNotice": [],
+    "viewerMetaProviderLoading": [],
+    "viewerMetaModelLoading": [],
+    "viewerMetaProviderDeleted": [],
+    "viewerMetaModelUnavailableWithProvider": [],
+    "viewerMetaProviderDeletedNotice": [],
+    "viewerMetaModelRetired": [],
+    "viewerMetaModelRetiredNotice": [],
+    "viewerMetaDurationSeconds": ["value"],
+    "viewerMetaParamsParseError": [],
+    "viewerMetaApplyConfig": [],
+    "viewerMetaSectionPrompt": [],
+    "viewerMetaCopyPromptAriaLabel": [],
+    "viewerMetaCopy": [],
+    "viewerMetaCopied": [],
+    "viewerMetaCopyFailed": [],
+    "viewerMetaSectionParameters": [],
+    "viewerMetaSectionDirectInputs": [],
+    "viewerMetaFactModel": [],
+    "viewerMetaFactProvider": [],
+    "viewerMetaFactInputMode": [],
+    "viewerMetaParametersCaption": [],
+    "viewerMetaParamColName": [],
+    "viewerMetaParamColValue": [],
+    "viewerMetaNoParameters": [],
+    "viewerMetaRawInfoSummary": [],
+    "viewerMetaRawProviderId": [],
+    "viewerMetaRawModelId": [],
+    "viewerMetaRawInputModeId": [],
+    "viewerMetaRawParamsJsonAriaLabel": [],
+    "viewerMetaCopyRawJson": [],
+    "viewerMetaLoadFailed": [],
+    "viewerMetaNoPrompt": [],
+    "viewerMetaInvalidPromptRefTitle": [],
+    "viewerMetaInputSlotMeta": ["kind", "role", "slot"],
+    "viewerMetaInputRemovedBadge": [],
+    "viewerMetaNoDirectInputs": [],
+    "viewerMetaApplySuccess": [],
+    "viewerMetaApplyFailed": [],
+    "viewerMetaCanvasReloaded": [],
   },
   messages: {
     "en": {
@@ -7424,6 +8957,225 @@ const catalog = createCatalog<Messages>({
       "pickerClearFilter": "Clear filter",
       "pickerNoAddableMediaTitle": "No media types can be added right now",
       "pickerSwitchToLocal": "Switch to Local Upload",
+      "libraryDialogTitle": "Library",
+      "libraryCloseAriaLabel": "Close library",
+      "libraryScopeTabsAriaLabel": "Library scope",
+      "libraryScopeProject": "Project Library",
+      "libraryScopeGlobal": "Global Library",
+      "libraryScopeProjectAssets": "Project Assets",
+      "libraryAssetKindFilterAriaLabel": "Asset types",
+      "libraryItemTypeFilterAriaLabel": "Library item types",
+      "libraryFilterAll": "All",
+      "libraryFilterAssets": "Assets",
+      "libraryFilterPrompts": "Prompts",
+      "libraryItemCount": "{count, plural, one {# item} other {# items}}",
+      "libraryLoading": "Loading library...",
+      "libraryLoadingProjectAssets": "Loading project assets...",
+      "libraryProjectAssetsEmptyTitle": "No project assets of this type",
+      "libraryProjectAssetsEmptyHint": "Local media imported or dropped onto the canvas appears here",
+      "libraryEmptyFolder": "This folder is empty",
+      "libraryEmptyPrompts": "No saved prompts in this folder",
+      "libraryEmptyAssets": "No asset items in this folder",
+      "libraryEmptyHint": "Create a folder, import media, or save from the canvas",
+      "libraryNavUp": "Parent folder",
+      "libraryBreadcrumbsAriaLabel": "Current path",
+      "libraryAllItems": "All Items",
+      "libraryRootFolder": "Root",
+      "libraryActionNewFolder": "New Folder",
+      "libraryActionNewSubfolder": "New Subfolder",
+      "libraryActionImportMedia": "Import Media",
+      "libraryActionPasteHere": "Paste Here",
+      "libraryNewFolderPlaceholder": "New folder",
+      "libraryNewFolderAriaLabel": "New folder name",
+      "libraryNewFolderInParentPlaceholder": "New folder in \"{parent}\"",
+      "libraryNewFolderInRootPlaceholder": "New folder in Root",
+      "libraryConfirmNewFolderAriaLabel": "Confirm new folder",
+      "libraryCancelNewFolderAriaLabel": "Cancel new folder",
+      "libraryTreeProjectAriaLabel": "Project library folder tree",
+      "libraryTreeGlobalAriaLabel": "Global library folder tree",
+      "libraryFolderCollapseAriaLabel": "Collapse {name}",
+      "libraryFolderExpandAriaLabel": "Expand {name}",
+      "libraryRenameFolderAriaLabel": "Rename folder {name}",
+      "libraryFolderActionsAriaLabel": "Folder actions for {name}",
+      "libraryFolderCardAriaLabel": "Folder {name}",
+      "libraryActionMoveTo": "Move to...",
+      "libraryActionDeleteEmptyFolder": "Delete Empty Folder",
+      "libraryConfirmDelete": "Confirm Delete",
+      "libraryMoveFolderTitle": "Move Folder",
+      "libraryMoveToFolderTitle": "Move to Folder",
+      "libraryMoveDialogDescription": "Choose a destination for \"{name}\"",
+      "libraryMoveDialogCloseAriaLabel": "Close move dialog",
+      "libraryMoveTargetListAriaLabel": "Destination folders",
+      "libraryMoveCurrentBadge": "Current",
+      "libraryMoveConfirm": "Confirm Move",
+      "librarySaveScopeAriaLabel": "Save scope",
+      "libraryFieldFolder": "Folder",
+      "librarySaveDestination": "{scope} · {folder}",
+      "libraryActionCut": "Cut",
+      "libraryActionPreview": "Preview",
+      "libraryActionViewText": "View Text",
+      "libraryActionViewDetails": "View Details",
+      "libraryActionAddToCanvas": "Add to Canvas",
+      "libraryActionSaveToLibrary": "Save to Library",
+      "libraryActionDeleteAsset": "Delete Asset",
+      "libraryActionApply": "Apply",
+      "libraryActionApplyToSelected": "Apply to Selected",
+      "libraryActionCreateKindNode": "New {kind} Node",
+      "libraryTextExcerptKind": "Script snippet",
+      "libraryEmptyExcerpt": "No content",
+      "libraryItemCardAriaLabel": "Library item {name}",
+      "libraryAddItemToCanvasAriaLabel": "Add {name} to canvas",
+      "libraryItemActionsAriaLabel": "Item actions for {name}",
+      "libraryRenameItemAriaLabel": "Rename item {name}",
+      "librarySavedPromptCardAriaLabel": "Saved prompt {name}",
+      "libraryPromptActionsAriaLabel": "Prompt actions for {name}",
+      "libraryRenamePromptAriaLabel": "Rename prompt {name}",
+      "libraryProjectAssetCardAriaLabel": "Asset {name}",
+      "libraryPreviewAssetAriaLabel": "Preview asset {name}",
+      "libraryPreviewAssetTitle": "Preview asset",
+      "libraryAddAssetToCanvasAriaLabel": "Add {name} to canvas",
+      "librarySaveAssetAriaLabel": "Save {name} to library",
+      "libraryAssetActionsAriaLabel": "Asset actions for {name}",
+      "libraryDeleteAssetAriaLabel": "Delete asset {name}",
+      "libraryAssetStatusUploading": "Uploading; cannot add to canvas yet",
+      "libraryAssetStatusUploadFailed": "Upload failed; cannot add to canvas",
+      "libraryAssetStatusNotReady": "Asset not ready; cannot add to canvas yet",
+      "libraryErrorAssetBusy": "This asset is currently being processed. Please try again shortly",
+      "libraryErrorDropOutsideCanvas": "Drop the item onto the canvas",
+      "libraryUsageDetachTitle": "Deleting will detach history references",
+      "libraryUsageBlockedTitle": "Cannot delete asset in use",
+      "libraryUsageDetachDescription": "{name} is still referenced in the generation history of the outputs below. Confirming deletes the asset and detaches those history references while keeping the outputs and recipes",
+      "libraryUsageBlockedDescription": "{name} is still directly referenced in the locations below. Remove those references before deleting",
+      "libraryUsageScopeExpandedNotice": "Affected outputs have changed. Review the updated list below before confirming",
+      "libraryUsageConfirmDetach": "Detach References & Delete",
+      "libraryUsageAcknowledge": "Got It",
+      "libraryUsageLocateNodeTitle": "Focus node on canvas",
+      "libraryUsageLocateNodeAriaLabel": "Focus {name}",
+      "libraryUsageHistoryRefFallback": "History reference",
+      "libraryUsageSlotRole": "Slot {slot} · {role}",
+      "libraryUsageKindNodeContent": "Current node content",
+      "libraryUsageKindNodeConfig": "Node config reference",
+      "libraryUsageKindTaskInput": "Generation task input",
+      "libraryUsageKindVersionOutput": "Generation version output",
+      "libraryUsageKindFallback": "Asset reference",
+      "libraryUsageUnknownNode": "Node {nodeId}",
+      "libraryUsageDetailNode": "{usageKind} · {nodeKind}",
+      "libraryUsageDetailMissingNode": "{usageKind} · Node no longer on canvas",
+      "libraryScriptTextFallback": "Script Text",
+      "libraryTextPreviewDescription": "Library text item",
+      "libraryActionCopyText": "Copy Text",
+      "libraryActionCopy": "Copy",
+      "libraryActionCopied": "Copied",
+      "libraryTextPreviewCloseAriaLabel": "Close text preview",
+      "libraryEmptyScriptText": "Empty script text",
+      "libraryProviderUnrecorded": "Provider not recorded",
+      "libraryProviderLoading": "Loading provider...",
+      "libraryProviderLoadFailed": "Failed to load provider",
+      "libraryProviderRemoved": "Original provider removed (reselect after applying)",
+      "librarySavedPromptFallback": "Saved Prompt",
+      "libraryPromptDetailDescription": "Reuse this prompt, its parameters, and reference images across projects",
+      "libraryPromptDetailCloseAriaLabel": "Close prompt details",
+      "libraryModelUnrecorded": "Model not recorded",
+      "librarySectionPrompt": "Prompt",
+      "librarySectionParameters": "Parameters",
+      "libraryDefaultParameters": "Default parameters",
+      "librarySectionReferenceImages": "Reference Images",
+      "libraryAttachmentFallbackName": "Reference image",
+      "libraryNoReferenceImages": "No reference image attachments",
+      "libraryDeleteEmptyFolderTitle": "Delete Empty Folder",
+      "libraryDeleteConfirmDescription": "Delete \"{name}\"? This action cannot be undone",
+      "libraryDeleteCloseAriaLabel": "Close delete confirmation",
+      "libraryErrorNoMetadataToSave": "This output has no generation metadata to save",
+      "librarySavePromptTitle": "Save Prompt",
+      "librarySavePromptDescription": "Save the prompt, parameters, and selected direct reference images",
+      "librarySavePromptCloseAriaLabel": "Close save prompt dialog",
+      "librarySavePromptLoadingMetadata": "Loading generation metadata...",
+      "libraryFieldName": "Name",
+      "librarySavePromptRecipePreviewAriaLabel": "Recipe preview",
+      "librarySuggestedPromptNameWithModel": "{model} Prompt",
+      "libraryUnnamedPrompt": "Untitled Prompt",
+      "librarySelectedImagesCount": "{count} selected",
+      "libraryHistoricalRefImageFallback": "Historical reference image",
+      "libraryAttachmentRemovedMeta": "{role} · Removed (unavailable)",
+      "librarySavePromptNoRefImages": "This output has no direct reference images",
+      "librarySavePromptNonImageNote": "Only selected reference images are saved; video, audio, and text references are excluded",
+      "librarySaveTextDescription": "Save as an independent script text item",
+      "librarySaveMediaDescription": "Save as an independent media item",
+      "librarySaveToLibraryCloseAriaLabel": "Close save to library dialog",
+      "viewerStageMenuAriaLabel": "Media viewer menu",
+      "viewerActionSaveAs": "Save As",
+      "viewerActionSaving": "Saving",
+      "viewerActionSavingMenu": "Saving...",
+      "viewerActionShowMetadata": "Show Asset Metadata",
+      "viewerActionHideMetadata": "Hide Asset Metadata",
+      "viewerMediaPlaybackFailed": "Media playback failed",
+      "viewerDialogAriaLabel": "Media viewer",
+      "viewerMediaFallbackName": "Media Asset",
+      "viewerMetadataLabel": "Asset Metadata",
+      "viewerVersionNavAriaLabel": "Version quick preview",
+      "viewerVersionPrevious": "Previous version",
+      "viewerVersionNext": "Next version",
+      "viewerVersionHistoryFallback": "History version",
+      "viewerVersionTotal": "{count, plural, one { / # version} other { / # versions}}",
+      "viewerVersionSelectedBadge": "Selected",
+      "viewerUseThisVersion": "Select This Version",
+      "viewerStageAriaLabel": "Media viewer stage",
+      "viewerImageLoadFailed": "Failed to load image",
+      "viewerVideoPlayAriaLabel": "Play video",
+      "viewerVideoPauseAriaLabel": "Pause video",
+      "viewerVideoScrubberLabel": "Video progress",
+      "viewerAudioPlayAriaLabel": "Play audio",
+      "viewerAudioPauseAriaLabel": "Pause audio",
+      "viewerAudioScrubberLabel": "Audio progress",
+      "viewerWaveformInitFailedWithReason": "Failed to initialize waveform: {reason}",
+      "viewerWaveformInitFailed": "Failed to initialize waveform",
+      "viewerWaveformRetry": "Retry",
+      "viewerSpecsFrameRate": "{fps} fps",
+      "viewerMetaInputModeUnrecorded": "Input mode not recorded",
+      "viewerMetaProviderUnrecorded": "Provider not recorded",
+      "viewerMetaModelUnresolved": "Model name unavailable",
+      "viewerMetaModelUnrecorded": "Model not recorded",
+      "viewerMetaCatalogLookupFailed": "Catalog lookup failed",
+      "viewerMetaCatalogErrorNotice": "Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved",
+      "viewerMetaProviderLoading": "Loading providers...",
+      "viewerMetaModelLoading": "Loading models...",
+      "viewerMetaProviderDeleted": "Deleted provider",
+      "viewerMetaModelUnavailableWithProvider": "Model unavailable",
+      "viewerMetaProviderDeletedNotice": "Provider deleted: model name unavailable, raw IDs preserved",
+      "viewerMetaModelRetired": "Model unlisted",
+      "viewerMetaModelRetiredNotice": "Model unlisted: not found in the current catalog, raw IDs preserved",
+      "viewerMetaDurationSeconds": "{value}s",
+      "viewerMetaParamsParseError": "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy",
+      "viewerMetaApplyConfig": "Apply Config",
+      "viewerMetaSectionPrompt": "Prompt",
+      "viewerMetaCopyPromptAriaLabel": "Copy prompt",
+      "viewerMetaCopy": "Copy",
+      "viewerMetaCopied": "Copied",
+      "viewerMetaCopyFailed": "Copy failed",
+      "viewerMetaSectionParameters": "Parameters",
+      "viewerMetaSectionDirectInputs": "Direct Inputs",
+      "viewerMetaFactModel": "Model",
+      "viewerMetaFactProvider": "Provider",
+      "viewerMetaFactInputMode": "Input Mode",
+      "viewerMetaParametersCaption": "Generation parameters",
+      "viewerMetaParamColName": "Parameter",
+      "viewerMetaParamColValue": "Value",
+      "viewerMetaNoParameters": "No parameters recorded",
+      "viewerMetaRawInfoSummary": "Raw Info / JSON",
+      "viewerMetaRawProviderId": "Provider ID",
+      "viewerMetaRawModelId": "Model ID",
+      "viewerMetaRawInputModeId": "Input Mode ID",
+      "viewerMetaRawParamsJsonAriaLabel": "Raw parameter JSON",
+      "viewerMetaCopyRawJson": "Copy Raw JSON",
+      "viewerMetaLoadFailed": "Failed to load asset metadata",
+      "viewerMetaNoPrompt": "No prompt recorded",
+      "viewerMetaInvalidPromptRefTitle": "The input for this reference was removed or not recorded",
+      "viewerMetaInputSlotMeta": "{kind} · {role} · Slot {slot}",
+      "viewerMetaInputRemovedBadge": "Removed (unavailable)",
+      "viewerMetaNoDirectInputs": "No direct inputs recorded",
+      "viewerMetaApplySuccess": "Config applied",
+      "viewerMetaApplyFailed": "Failed to apply config",
+      "viewerMetaCanvasReloaded": "Canvas reloaded",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -8352,6 +10104,225 @@ const catalog = createCatalog<Messages>({
       "pickerClearFilter": "清空筛选",
       "pickerNoAddableMediaTitle": "当前没有可加入的媒体类型",
       "pickerSwitchToLocal": "切换本地上传",
+      "libraryDialogTitle": "资源库",
+      "libraryCloseAriaLabel": "关闭资源库",
+      "libraryScopeTabsAriaLabel": "资源库范围",
+      "libraryScopeProject": "项目资源库",
+      "libraryScopeGlobal": "全局资源库",
+      "libraryScopeProjectAssets": "本项目素材",
+      "libraryAssetKindFilterAriaLabel": "素材类型",
+      "libraryItemTypeFilterAriaLabel": "资源库条目类型",
+      "libraryFilterAll": "全部",
+      "libraryFilterAssets": "素材",
+      "libraryFilterPrompts": "提示词",
+      "libraryItemCount": "{count, plural, other {# 项}}",
+      "libraryLoading": "正在读取资源库",
+      "libraryLoadingProjectAssets": "正在读取本项目素材",
+      "libraryProjectAssetsEmptyTitle": "当前类型暂无本项目素材",
+      "libraryProjectAssetsEmptyHint": "从画布导入或拖入本地媒体后会显示在这里",
+      "libraryEmptyFolder": "当前目录暂无内容",
+      "libraryEmptyPrompts": "当前目录暂无已保存提示词",
+      "libraryEmptyAssets": "当前目录暂无素材条目",
+      "libraryEmptyHint": "可新建目录、导入媒体或从画布保存内容",
+      "libraryNavUp": "返回上级目录",
+      "libraryBreadcrumbsAriaLabel": "当前路径",
+      "libraryAllItems": "全部内容",
+      "libraryRootFolder": "根目录",
+      "libraryActionNewFolder": "新建文件夹",
+      "libraryActionNewSubfolder": "新建子文件夹",
+      "libraryActionImportMedia": "导入媒体",
+      "libraryActionPasteHere": "粘贴到此目录",
+      "libraryNewFolderPlaceholder": "新建文件夹",
+      "libraryNewFolderAriaLabel": "新建文件夹名称",
+      "libraryNewFolderInParentPlaceholder": "在「{parent}」中新建文件夹",
+      "libraryNewFolderInRootPlaceholder": "在根目录新建文件夹",
+      "libraryConfirmNewFolderAriaLabel": "确认新建文件夹",
+      "libraryCancelNewFolderAriaLabel": "取消新建文件夹",
+      "libraryTreeProjectAriaLabel": "项目资源库文件树",
+      "libraryTreeGlobalAriaLabel": "全局资源库文件树",
+      "libraryFolderCollapseAriaLabel": "收起 {name}",
+      "libraryFolderExpandAriaLabel": "展开 {name}",
+      "libraryRenameFolderAriaLabel": "重命名文件夹 {name}",
+      "libraryFolderActionsAriaLabel": "文件夹操作 {name}",
+      "libraryFolderCardAriaLabel": "文件夹 {name}",
+      "libraryActionMoveTo": "移动到…",
+      "libraryActionDeleteEmptyFolder": "删除空目录",
+      "libraryConfirmDelete": "确认删除",
+      "libraryMoveFolderTitle": "移动文件夹",
+      "libraryMoveToFolderTitle": "移动到文件夹",
+      "libraryMoveDialogDescription": "为「{name}」选择目标位置",
+      "libraryMoveDialogCloseAriaLabel": "关闭移动窗口",
+      "libraryMoveTargetListAriaLabel": "目标文件夹",
+      "libraryMoveCurrentBadge": "当前位置",
+      "libraryMoveConfirm": "确认移动",
+      "librarySaveScopeAriaLabel": "保存范围",
+      "libraryFieldFolder": "文件夹",
+      "librarySaveDestination": "{scope} · {folder}",
+      "libraryActionCut": "剪切",
+      "libraryActionPreview": "预览",
+      "libraryActionViewText": "查看文本",
+      "libraryActionViewDetails": "查看详情",
+      "libraryActionAddToCanvas": "添加到画布",
+      "libraryActionSaveToLibrary": "保存到资源库",
+      "libraryActionDeleteAsset": "删除素材",
+      "libraryActionApply": "应用",
+      "libraryActionApplyToSelected": "应用到选中节点",
+      "libraryActionCreateKindNode": "新建{kind}节点",
+      "libraryTextExcerptKind": "剧本片段",
+      "libraryEmptyExcerpt": "空内容",
+      "libraryItemCardAriaLabel": "资源库条目 {name}",
+      "libraryAddItemToCanvasAriaLabel": "添加到画布 {name}",
+      "libraryItemActionsAriaLabel": "条目操作 {name}",
+      "libraryRenameItemAriaLabel": "重命名条目 {name}",
+      "librarySavedPromptCardAriaLabel": "已保存提示词 {name}",
+      "libraryPromptActionsAriaLabel": "提示词操作 {name}",
+      "libraryRenamePromptAriaLabel": "重命名提示词 {name}",
+      "libraryProjectAssetCardAriaLabel": "素材 {name}",
+      "libraryPreviewAssetAriaLabel": "预览素材 {name}",
+      "libraryPreviewAssetTitle": "预览素材",
+      "libraryAddAssetToCanvasAriaLabel": "将 {name} 添加到画布",
+      "librarySaveAssetAriaLabel": "将 {name} 保存到资源库",
+      "libraryAssetActionsAriaLabel": "素材操作 {name}",
+      "libraryDeleteAssetAriaLabel": "删除素材 {name}",
+      "libraryAssetStatusUploading": "上传中，暂不可添加到画布",
+      "libraryAssetStatusUploadFailed": "上传失败，暂不可添加到画布",
+      "libraryAssetStatusNotReady": "素材尚未就绪，暂不可添加到画布",
+      "libraryErrorAssetBusy": "该素材正在处理中，请稍后再试",
+      "libraryErrorDropOutsideCanvas": "请将条目拖到画布内",
+      "libraryUsageDetachTitle": "删除将解除历史生成参考",
+      "libraryUsageBlockedTitle": "无法删除正在使用的素材",
+      "libraryUsageDetachDescription": "{name} 仍被以下成果的历史生成记录引用。确认后仅解除历史参考关联并删除素材，成果与配方保留",
+      "libraryUsageBlockedDescription": "{name} 仍被以下位置直接引用，必须先解除这些引用",
+      "libraryUsageScopeExpandedNotice": "删除影响范围已变化，请核对最新成果清单后再次确认",
+      "libraryUsageConfirmDetach": "解除历史参考关联并彻底删除",
+      "libraryUsageAcknowledge": "知道了",
+      "libraryUsageLocateNodeTitle": "定位到画布节点",
+      "libraryUsageLocateNodeAriaLabel": "定位到{name}",
+      "libraryUsageHistoryRefFallback": "历史生成参考",
+      "libraryUsageSlotRole": "槽位 {slot} · {role}",
+      "libraryUsageKindNodeContent": "当前节点内容",
+      "libraryUsageKindNodeConfig": "节点当前配置参考",
+      "libraryUsageKindTaskInput": "生成任务输入",
+      "libraryUsageKindVersionOutput": "生成版本成果",
+      "libraryUsageKindFallback": "素材引用",
+      "libraryUsageUnknownNode": "节点 {nodeId}",
+      "libraryUsageDetailNode": "{usageKind} · {nodeKind}",
+      "libraryUsageDetailMissingNode": "{usageKind} · 该节点已不在当前画布",
+      "libraryScriptTextFallback": "剧本文本",
+      "libraryTextPreviewDescription": "资源库文本条目",
+      "libraryActionCopyText": "复制正文",
+      "libraryActionCopy": "复制",
+      "libraryActionCopied": "已复制",
+      "libraryTextPreviewCloseAriaLabel": "关闭文本预览",
+      "libraryEmptyScriptText": "空剧本文本",
+      "libraryProviderUnrecorded": "未记录服务商",
+      "libraryProviderLoading": "读取服务商中…",
+      "libraryProviderLoadFailed": "服务商读取失败",
+      "libraryProviderRemoved": "原服务商已移除（应用后需重新选型）",
+      "librarySavedPromptFallback": "已保存提示词",
+      "libraryPromptDetailDescription": "可跨项目恢复提示词、参数与参考图片",
+      "libraryPromptDetailCloseAriaLabel": "关闭提示词详情",
+      "libraryModelUnrecorded": "未记录模型",
+      "librarySectionPrompt": "提示词",
+      "librarySectionParameters": "参数",
+      "libraryDefaultParameters": "默认参数",
+      "librarySectionReferenceImages": "参考图片",
+      "libraryAttachmentFallbackName": "参考图片",
+      "libraryNoReferenceImages": "没有参考图片附件",
+      "libraryDeleteEmptyFolderTitle": "删除空文件夹",
+      "libraryDeleteConfirmDescription": "确认删除「{name}」吗？此操作无法撤销",
+      "libraryDeleteCloseAriaLabel": "关闭删除确认",
+      "libraryErrorNoMetadataToSave": "该成果没有可保存的生成信息",
+      "librarySavePromptTitle": "保存提示词",
+      "librarySavePromptDescription": "保存提示词、参数与勾选的直接参考图片",
+      "librarySavePromptCloseAriaLabel": "关闭保存提示词窗口",
+      "librarySavePromptLoadingMetadata": "正在读取生成信息",
+      "libraryFieldName": "名称",
+      "librarySavePromptRecipePreviewAriaLabel": "配方预览",
+      "librarySuggestedPromptNameWithModel": "{model} 提示词",
+      "libraryUnnamedPrompt": "未命名提示词",
+      "librarySelectedImagesCount": "{count} 张已选",
+      "libraryHistoricalRefImageFallback": "历史参考图片",
+      "libraryAttachmentRemovedMeta": "{role} · 已移除（不可用）",
+      "librarySavePromptNoRefImages": "该成果没有直接参考图片",
+      "librarySavePromptNonImageNote": "仅保存勾选的参考图片，视频、音频与文本参考不随提示词保存",
+      "librarySaveTextDescription": "保存为独立的剧本文本条目",
+      "librarySaveMediaDescription": "保存为独立媒体条目",
+      "librarySaveToLibraryCloseAriaLabel": "关闭保存资源库窗口",
+      "viewerStageMenuAriaLabel": "媒体查看器菜单",
+      "viewerActionSaveAs": "另存为",
+      "viewerActionSaving": "正在保存",
+      "viewerActionSavingMenu": "正在保存…",
+      "viewerActionShowMetadata": "显示生成信息",
+      "viewerActionHideMetadata": "隐藏生成信息",
+      "viewerMediaPlaybackFailed": "媒体播放失败",
+      "viewerDialogAriaLabel": "媒体查看器",
+      "viewerMediaFallbackName": "媒体素材",
+      "viewerMetadataLabel": "生成信息",
+      "viewerVersionNavAriaLabel": "生成版本浏览",
+      "viewerVersionPrevious": "上一版",
+      "viewerVersionNext": "下一版",
+      "viewerVersionHistoryFallback": "历史版本",
+      "viewerVersionTotal": "{count, plural, other { / 共 # 版}}",
+      "viewerVersionSelectedBadge": "当前选用",
+      "viewerUseThisVersion": "选用此版本",
+      "viewerStageAriaLabel": "媒体查看器舞台",
+      "viewerImageLoadFailed": "图片加载失败",
+      "viewerVideoPlayAriaLabel": "播放视频",
+      "viewerVideoPauseAriaLabel": "暂停视频",
+      "viewerVideoScrubberLabel": "视频进度",
+      "viewerAudioPlayAriaLabel": "播放音频",
+      "viewerAudioPauseAriaLabel": "暂停音频",
+      "viewerAudioScrubberLabel": "音频进度",
+      "viewerWaveformInitFailedWithReason": "波形初始化失败：{reason}",
+      "viewerWaveformInitFailed": "波形初始化失败",
+      "viewerWaveformRetry": "点击重试",
+      "viewerSpecsFrameRate": "{fps} fps",
+      "viewerMetaInputModeUnrecorded": "未记录输入模式",
+      "viewerMetaProviderUnrecorded": "未记录服务商",
+      "viewerMetaModelUnresolved": "无法解析模型名称",
+      "viewerMetaModelUnrecorded": "未记录模型",
+      "viewerMetaCatalogLookupFailed": "目录查询失败",
+      "viewerMetaCatalogErrorNotice": "服务商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留",
+      "viewerMetaProviderLoading": "读取服务商目录中…",
+      "viewerMetaModelLoading": "读取模型目录中…",
+      "viewerMetaProviderDeleted": "已删除服务商",
+      "viewerMetaModelUnavailableWithProvider": "模型随之不可用",
+      "viewerMetaProviderDeletedNotice": "已删除服务商：暂时无法解析模型名称，原始标识已保留",
+      "viewerMetaModelRetired": "模型已下架",
+      "viewerMetaModelRetiredNotice": "模型已下架：当前模型目录中没有该模型，原始标识已保留",
+      "viewerMetaDurationSeconds": "{value} 秒",
+      "viewerMetaParamsParseError": "参数 JSON 无法解析，可展开原始信息查看和复制",
+      "viewerMetaApplyConfig": "应用配置",
+      "viewerMetaSectionPrompt": "提示词",
+      "viewerMetaCopyPromptAriaLabel": "复制提示词",
+      "viewerMetaCopy": "复制",
+      "viewerMetaCopied": "已复制",
+      "viewerMetaCopyFailed": "复制失败",
+      "viewerMetaSectionParameters": "参数",
+      "viewerMetaSectionDirectInputs": "直接输入",
+      "viewerMetaFactModel": "模型",
+      "viewerMetaFactProvider": "服务商",
+      "viewerMetaFactInputMode": "输入模式",
+      "viewerMetaParametersCaption": "生成参数",
+      "viewerMetaParamColName": "参数",
+      "viewerMetaParamColValue": "取值",
+      "viewerMetaNoParameters": "未记录参数",
+      "viewerMetaRawInfoSummary": "原始信息 / JSON",
+      "viewerMetaRawProviderId": "服务商 ID",
+      "viewerMetaRawModelId": "模型 ID",
+      "viewerMetaRawInputModeId": "输入模式 ID",
+      "viewerMetaRawParamsJsonAriaLabel": "原始参数 JSON",
+      "viewerMetaCopyRawJson": "复制原始 JSON",
+      "viewerMetaLoadFailed": "生成信息读取失败",
+      "viewerMetaNoPrompt": "未记录提示词",
+      "viewerMetaInvalidPromptRefTitle": "该引用对应的输入已移除或未随记录保留",
+      "viewerMetaInputSlotMeta": "{kind} · {role} · 槽位 {slot}",
+      "viewerMetaInputRemovedBadge": "已移除（不可用）",
+      "viewerMetaNoDirectInputs": "未记录直接输入",
+      "viewerMetaApplySuccess": "已应用配置",
+      "viewerMetaApplyFailed": "应用配置失败",
+      "viewerMetaCanvasReloaded": "已重新读取画布",
     },
   },
 });

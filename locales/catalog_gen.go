@@ -14291,3 +14291,3353 @@ func PickerSwitchToLocal() string { return In(i18n.Locale()).PickerSwitchToLocal
 func (msgs Messages) PickerSwitchToLocal() string {
 	return Catalog.Format(msgs.locale, "pickerSwitchToLocal", nil)
 }
+
+// LibraryDialogTitle says "Library"
+// in the language the app shows.
+//
+// Visually hidden dialog title for the Library modal.
+func LibraryDialogTitle() string { return In(i18n.Locale()).LibraryDialogTitle() }
+
+// LibraryDialogTitle says "Library"
+// in the language of msgs.
+//
+// Visually hidden dialog title for the Library modal.
+func (msgs Messages) LibraryDialogTitle() string {
+	return Catalog.Format(msgs.locale, "libraryDialogTitle", nil)
+}
+
+// LibraryCloseAriaLabel says "Close library"
+// in the language the app shows.
+//
+// Accessible label and tooltip for closing the Library modal.
+func LibraryCloseAriaLabel() string { return In(i18n.Locale()).LibraryCloseAriaLabel() }
+
+// LibraryCloseAriaLabel says "Close library"
+// in the language of msgs.
+//
+// Accessible label and tooltip for closing the Library modal.
+func (msgs Messages) LibraryCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryCloseAriaLabel", nil)
+}
+
+// LibraryScopeTabsAriaLabel says "Library scope"
+// in the language the app shows.
+//
+// Accessible label for the top-level tabs switching between Project
+// Library, Global Library, and Project Assets.
+func LibraryScopeTabsAriaLabel() string { return In(i18n.Locale()).LibraryScopeTabsAriaLabel() }
+
+// LibraryScopeTabsAriaLabel says "Library scope"
+// in the language of msgs.
+//
+// Accessible label for the top-level tabs switching between Project
+// Library, Global Library, and Project Assets.
+func (msgs Messages) LibraryScopeTabsAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryScopeTabsAriaLabel", nil)
+}
+
+// LibraryScopeProject says "Project Library"
+// in the language the app shows.
+//
+// Tab and scope switch label for the current project's Library.
+func LibraryScopeProject() string { return In(i18n.Locale()).LibraryScopeProject() }
+
+// LibraryScopeProject says "Project Library"
+// in the language of msgs.
+//
+// Tab and scope switch label for the current project's Library.
+func (msgs Messages) LibraryScopeProject() string {
+	return Catalog.Format(msgs.locale, "libraryScopeProject", nil)
+}
+
+// LibraryScopeGlobal says "Global Library"
+// in the language the app shows.
+//
+// Tab and scope switch label for the cross-project Global Library.
+func LibraryScopeGlobal() string { return In(i18n.Locale()).LibraryScopeGlobal() }
+
+// LibraryScopeGlobal says "Global Library"
+// in the language of msgs.
+//
+// Tab and scope switch label for the cross-project Global Library.
+func (msgs Messages) LibraryScopeGlobal() string {
+	return Catalog.Format(msgs.locale, "libraryScopeGlobal", nil)
+}
+
+// LibraryScopeProjectAssets says "Project Assets"
+// in the language the app shows.
+//
+// Tab label for browsing all generated or imported media assets in the
+// current project.
+func LibraryScopeProjectAssets() string { return In(i18n.Locale()).LibraryScopeProjectAssets() }
+
+// LibraryScopeProjectAssets says "Project Assets"
+// in the language of msgs.
+//
+// Tab label for browsing all generated or imported media assets in the
+// current project.
+func (msgs Messages) LibraryScopeProjectAssets() string {
+	return Catalog.Format(msgs.locale, "libraryScopeProjectAssets", nil)
+}
+
+// LibraryAssetKindFilterAriaLabel says "Asset types"
+// in the language the app shows.
+//
+// Accessible label for the media kind filter chips in the Project Assets
+// tab.
+func LibraryAssetKindFilterAriaLabel() string {
+	return In(i18n.Locale()).LibraryAssetKindFilterAriaLabel()
+}
+
+// LibraryAssetKindFilterAriaLabel says "Asset types"
+// in the language of msgs.
+//
+// Accessible label for the media kind filter chips in the Project Assets
+// tab.
+func (msgs Messages) LibraryAssetKindFilterAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryAssetKindFilterAriaLabel", nil)
+}
+
+// LibraryItemTypeFilterAriaLabel says "Library item types"
+// in the language the app shows.
+//
+// Accessible label for the item type filter chips in the Library browser.
+func LibraryItemTypeFilterAriaLabel() string {
+	return In(i18n.Locale()).LibraryItemTypeFilterAriaLabel()
+}
+
+// LibraryItemTypeFilterAriaLabel says "Library item types"
+// in the language of msgs.
+//
+// Accessible label for the item type filter chips in the Library browser.
+func (msgs Messages) LibraryItemTypeFilterAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryItemTypeFilterAriaLabel", nil)
+}
+
+// LibraryFilterAll says "All"
+// in the language the app shows.
+//
+// Filter chip label showing all asset types or all library items.
+func LibraryFilterAll() string { return In(i18n.Locale()).LibraryFilterAll() }
+
+// LibraryFilterAll says "All"
+// in the language of msgs.
+//
+// Filter chip label showing all asset types or all library items.
+func (msgs Messages) LibraryFilterAll() string {
+	return Catalog.Format(msgs.locale, "libraryFilterAll", nil)
+}
+
+// LibraryFilterAssets says "Assets"
+// in the language the app shows.
+//
+// Filter chip label showing only asset items in the Library browser.
+func LibraryFilterAssets() string { return In(i18n.Locale()).LibraryFilterAssets() }
+
+// LibraryFilterAssets says "Assets"
+// in the language of msgs.
+//
+// Filter chip label showing only asset items in the Library browser.
+func (msgs Messages) LibraryFilterAssets() string {
+	return Catalog.Format(msgs.locale, "libraryFilterAssets", nil)
+}
+
+// LibraryFilterPrompts says "Prompts"
+// in the language the app shows.
+//
+// Filter chip label showing only saved prompts in the Library browser.
+func LibraryFilterPrompts() string { return In(i18n.Locale()).LibraryFilterPrompts() }
+
+// LibraryFilterPrompts says "Prompts"
+// in the language of msgs.
+//
+// Filter chip label showing only saved prompts in the Library browser.
+func (msgs Messages) LibraryFilterPrompts() string {
+	return Catalog.Format(msgs.locale, "libraryFilterPrompts", nil)
+}
+
+// LibraryItemCount says "{count, plural, one {# item} other {# items}}"
+// in the language the app shows.
+//
+// Compact item count label shown in Library headers, folder cards, and the
+// empty folder creation placeholder.
+func LibraryItemCount(count int) string { return In(i18n.Locale()).LibraryItemCount(count) }
+
+// LibraryItemCount says "{count, plural, one {# item} other {# items}}"
+// in the language of msgs.
+//
+// Compact item count label shown in Library headers, folder cards, and the
+// empty folder creation placeholder.
+func (msgs Messages) LibraryItemCount(count int) string {
+	return Catalog.Format(msgs.locale, "libraryItemCount", map[string]any{"count": count})
+}
+
+// LibraryLoading says "Loading library..."
+// in the language the app shows.
+//
+// Loading state heading while fetching the Library snapshot.
+func LibraryLoading() string { return In(i18n.Locale()).LibraryLoading() }
+
+// LibraryLoading says "Loading library..."
+// in the language of msgs.
+//
+// Loading state heading while fetching the Library snapshot.
+func (msgs Messages) LibraryLoading() string {
+	return Catalog.Format(msgs.locale, "libraryLoading", nil)
+}
+
+// LibraryLoadingProjectAssets says "Loading project assets..."
+// in the language the app shows.
+//
+// Loading state heading while fetching Project Assets.
+func LibraryLoadingProjectAssets() string { return In(i18n.Locale()).LibraryLoadingProjectAssets() }
+
+// LibraryLoadingProjectAssets says "Loading project assets..."
+// in the language of msgs.
+//
+// Loading state heading while fetching Project Assets.
+func (msgs Messages) LibraryLoadingProjectAssets() string {
+	return Catalog.Format(msgs.locale, "libraryLoadingProjectAssets", nil)
+}
+
+// LibraryProjectAssetsEmptyTitle says "No project assets of this type"
+// in the language the app shows.
+//
+// Empty state heading when no Project Assets match the active filter.
+func LibraryProjectAssetsEmptyTitle() string {
+	return In(i18n.Locale()).LibraryProjectAssetsEmptyTitle()
+}
+
+// LibraryProjectAssetsEmptyTitle says "No project assets of this type"
+// in the language of msgs.
+//
+// Empty state heading when no Project Assets match the active filter.
+func (msgs Messages) LibraryProjectAssetsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "libraryProjectAssetsEmptyTitle", nil)
+}
+
+// LibraryProjectAssetsEmptyHint says "Local media imported or dropped onto the canvas appears here"
+// in the language the app shows.
+//
+// Helper hint below the Project Assets empty state heading.
+func LibraryProjectAssetsEmptyHint() string { return In(i18n.Locale()).LibraryProjectAssetsEmptyHint() }
+
+// LibraryProjectAssetsEmptyHint says "Local media imported or dropped onto the canvas appears here"
+// in the language of msgs.
+//
+// Helper hint below the Project Assets empty state heading.
+func (msgs Messages) LibraryProjectAssetsEmptyHint() string {
+	return Catalog.Format(msgs.locale, "libraryProjectAssetsEmptyHint", nil)
+}
+
+// LibraryEmptyFolder says "This folder is empty"
+// in the language the app shows.
+//
+// Empty state heading when the current Library folder contains no matching
+// items.
+func LibraryEmptyFolder() string { return In(i18n.Locale()).LibraryEmptyFolder() }
+
+// LibraryEmptyFolder says "This folder is empty"
+// in the language of msgs.
+//
+// Empty state heading when the current Library folder contains no matching
+// items.
+func (msgs Messages) LibraryEmptyFolder() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyFolder", nil)
+}
+
+// LibraryEmptyPrompts says "No saved prompts in this folder"
+// in the language the app shows.
+//
+// Empty state heading when the Prompts filter is active and no saved
+// prompts exist in the current folder.
+func LibraryEmptyPrompts() string { return In(i18n.Locale()).LibraryEmptyPrompts() }
+
+// LibraryEmptyPrompts says "No saved prompts in this folder"
+// in the language of msgs.
+//
+// Empty state heading when the Prompts filter is active and no saved
+// prompts exist in the current folder.
+func (msgs Messages) LibraryEmptyPrompts() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyPrompts", nil)
+}
+
+// LibraryEmptyAssets says "No asset items in this folder"
+// in the language the app shows.
+//
+// Empty state heading when the Assets filter is active and no asset items
+// exist in the current folder.
+func LibraryEmptyAssets() string { return In(i18n.Locale()).LibraryEmptyAssets() }
+
+// LibraryEmptyAssets says "No asset items in this folder"
+// in the language of msgs.
+//
+// Empty state heading when the Assets filter is active and no asset items
+// exist in the current folder.
+func (msgs Messages) LibraryEmptyAssets() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyAssets", nil)
+}
+
+// LibraryEmptyHint says "Create a folder, import media, or save from the canvas"
+// in the language the app shows.
+//
+// Helper hint below the Library browser empty state heading.
+func LibraryEmptyHint() string { return In(i18n.Locale()).LibraryEmptyHint() }
+
+// LibraryEmptyHint says "Create a folder, import media, or save from the canvas"
+// in the language of msgs.
+//
+// Helper hint below the Library browser empty state heading.
+func (msgs Messages) LibraryEmptyHint() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyHint", nil)
+}
+
+// LibraryNavUp says "Parent folder"
+// in the language the app shows.
+//
+// Accessible label and tooltip for navigating up to the parent folder in
+// the Library browser.
+func LibraryNavUp() string { return In(i18n.Locale()).LibraryNavUp() }
+
+// LibraryNavUp says "Parent folder"
+// in the language of msgs.
+//
+// Accessible label and tooltip for navigating up to the parent folder in
+// the Library browser.
+func (msgs Messages) LibraryNavUp() string {
+	return Catalog.Format(msgs.locale, "libraryNavUp", nil)
+}
+
+// LibraryBreadcrumbsAriaLabel says "Current path"
+// in the language the app shows.
+//
+// Accessible label for the folder breadcrumb navigation bar.
+func LibraryBreadcrumbsAriaLabel() string { return In(i18n.Locale()).LibraryBreadcrumbsAriaLabel() }
+
+// LibraryBreadcrumbsAriaLabel says "Current path"
+// in the language of msgs.
+//
+// Accessible label for the folder breadcrumb navigation bar.
+func (msgs Messages) LibraryBreadcrumbsAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryBreadcrumbsAriaLabel", nil)
+}
+
+// LibraryAllItems says "All Items"
+// in the language the app shows.
+//
+// Sidebar item and breadcrumb label showing all items across every folder.
+func LibraryAllItems() string { return In(i18n.Locale()).LibraryAllItems() }
+
+// LibraryAllItems says "All Items"
+// in the language of msgs.
+//
+// Sidebar item and breadcrumb label showing all items across every folder.
+func (msgs Messages) LibraryAllItems() string {
+	return Catalog.Format(msgs.locale, "libraryAllItems", nil)
+}
+
+// LibraryRootFolder says "Root"
+// in the language the app shows.
+//
+// Label for the root folder in breadcrumbs, sidebar tree, folder selector,
+// move dialog, and save destination notices.
+func LibraryRootFolder() string { return In(i18n.Locale()).LibraryRootFolder() }
+
+// LibraryRootFolder says "Root"
+// in the language of msgs.
+//
+// Label for the root folder in breadcrumbs, sidebar tree, folder selector,
+// move dialog, and save destination notices.
+func (msgs Messages) LibraryRootFolder() string {
+	return Catalog.Format(msgs.locale, "libraryRootFolder", nil)
+}
+
+// LibraryActionNewFolder says "New Folder"
+// in the language the app shows.
+//
+// Action chip, menu item, and toggle label to create a new folder.
+func LibraryActionNewFolder() string { return In(i18n.Locale()).LibraryActionNewFolder() }
+
+// LibraryActionNewFolder says "New Folder"
+// in the language of msgs.
+//
+// Action chip, menu item, and toggle label to create a new folder.
+func (msgs Messages) LibraryActionNewFolder() string {
+	return Catalog.Format(msgs.locale, "libraryActionNewFolder", nil)
+}
+
+// LibraryActionNewSubfolder says "New Subfolder"
+// in the language the app shows.
+//
+// Context menu item label to create a subfolder inside a tree folder.
+func LibraryActionNewSubfolder() string { return In(i18n.Locale()).LibraryActionNewSubfolder() }
+
+// LibraryActionNewSubfolder says "New Subfolder"
+// in the language of msgs.
+//
+// Context menu item label to create a subfolder inside a tree folder.
+func (msgs Messages) LibraryActionNewSubfolder() string {
+	return Catalog.Format(msgs.locale, "libraryActionNewSubfolder", nil)
+}
+
+// LibraryActionImportMedia says "Import Media"
+// in the language the app shows.
+//
+// Action chip and context menu item label to import a local media file into
+// the Library.
+func LibraryActionImportMedia() string { return In(i18n.Locale()).LibraryActionImportMedia() }
+
+// LibraryActionImportMedia says "Import Media"
+// in the language of msgs.
+//
+// Action chip and context menu item label to import a local media file into
+// the Library.
+func (msgs Messages) LibraryActionImportMedia() string {
+	return Catalog.Format(msgs.locale, "libraryActionImportMedia", nil)
+}
+
+// LibraryActionPasteHere says "Paste Here"
+// in the language the app shows.
+//
+// Action chip and context menu item label to move the cut Library item into
+// the current folder.
+func LibraryActionPasteHere() string { return In(i18n.Locale()).LibraryActionPasteHere() }
+
+// LibraryActionPasteHere says "Paste Here"
+// in the language of msgs.
+//
+// Action chip and context menu item label to move the cut Library item into
+// the current folder.
+func (msgs Messages) LibraryActionPasteHere() string {
+	return Catalog.Format(msgs.locale, "libraryActionPasteHere", nil)
+}
+
+// LibraryNewFolderPlaceholder says "New folder"
+// in the language the app shows.
+//
+// Input placeholder for the inline new folder card.
+func LibraryNewFolderPlaceholder() string { return In(i18n.Locale()).LibraryNewFolderPlaceholder() }
+
+// LibraryNewFolderPlaceholder says "New folder"
+// in the language of msgs.
+//
+// Input placeholder for the inline new folder card.
+func (msgs Messages) LibraryNewFolderPlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryNewFolderPlaceholder", nil)
+}
+
+// LibraryNewFolderAriaLabel says "New folder name"
+// in the language the app shows.
+//
+// Accessible label for the inline new folder name input.
+func LibraryNewFolderAriaLabel() string { return In(i18n.Locale()).LibraryNewFolderAriaLabel() }
+
+// LibraryNewFolderAriaLabel says "New folder name"
+// in the language of msgs.
+//
+// Accessible label for the inline new folder name input.
+func (msgs Messages) LibraryNewFolderAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryNewFolderAriaLabel", nil)
+}
+
+// LibraryNewFolderInParentPlaceholder says "New folder in \"{parent}\""
+// in the language the app shows.
+//
+// Input placeholder when creating a folder inside a named parent folder in
+// FolderSelect.
+func LibraryNewFolderInParentPlaceholder(parent string) string {
+	return In(i18n.Locale()).LibraryNewFolderInParentPlaceholder(parent)
+}
+
+// LibraryNewFolderInParentPlaceholder says "New folder in \"{parent}\""
+// in the language of msgs.
+//
+// Input placeholder when creating a folder inside a named parent folder in
+// FolderSelect.
+func (msgs Messages) LibraryNewFolderInParentPlaceholder(parent string) string {
+	return Catalog.Format(msgs.locale, "libraryNewFolderInParentPlaceholder", map[string]any{"parent": parent})
+}
+
+// LibraryNewFolderInRootPlaceholder says "New folder in Root"
+// in the language the app shows.
+//
+// Input placeholder when creating a folder at Root in FolderSelect.
+func LibraryNewFolderInRootPlaceholder() string {
+	return In(i18n.Locale()).LibraryNewFolderInRootPlaceholder()
+}
+
+// LibraryNewFolderInRootPlaceholder says "New folder in Root"
+// in the language of msgs.
+//
+// Input placeholder when creating a folder at Root in FolderSelect.
+func (msgs Messages) LibraryNewFolderInRootPlaceholder() string {
+	return Catalog.Format(msgs.locale, "libraryNewFolderInRootPlaceholder", nil)
+}
+
+// LibraryConfirmNewFolderAriaLabel says "Confirm new folder"
+// in the language the app shows.
+//
+// Accessible label for confirming inline folder creation in FolderSelect.
+func LibraryConfirmNewFolderAriaLabel() string {
+	return In(i18n.Locale()).LibraryConfirmNewFolderAriaLabel()
+}
+
+// LibraryConfirmNewFolderAriaLabel says "Confirm new folder"
+// in the language of msgs.
+//
+// Accessible label for confirming inline folder creation in FolderSelect.
+func (msgs Messages) LibraryConfirmNewFolderAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryConfirmNewFolderAriaLabel", nil)
+}
+
+// LibraryCancelNewFolderAriaLabel says "Cancel new folder"
+// in the language the app shows.
+//
+// Accessible label for canceling inline folder creation in FolderSelect.
+func LibraryCancelNewFolderAriaLabel() string {
+	return In(i18n.Locale()).LibraryCancelNewFolderAriaLabel()
+}
+
+// LibraryCancelNewFolderAriaLabel says "Cancel new folder"
+// in the language of msgs.
+//
+// Accessible label for canceling inline folder creation in FolderSelect.
+func (msgs Messages) LibraryCancelNewFolderAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryCancelNewFolderAriaLabel", nil)
+}
+
+// LibraryTreeProjectAriaLabel says "Project library folder tree"
+// in the language the app shows.
+//
+// Accessible label for the folder tree sidebar in Project Library.
+func LibraryTreeProjectAriaLabel() string { return In(i18n.Locale()).LibraryTreeProjectAriaLabel() }
+
+// LibraryTreeProjectAriaLabel says "Project library folder tree"
+// in the language of msgs.
+//
+// Accessible label for the folder tree sidebar in Project Library.
+func (msgs Messages) LibraryTreeProjectAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryTreeProjectAriaLabel", nil)
+}
+
+// LibraryTreeGlobalAriaLabel says "Global library folder tree"
+// in the language the app shows.
+//
+// Accessible label for the folder tree sidebar in Global Library.
+func LibraryTreeGlobalAriaLabel() string { return In(i18n.Locale()).LibraryTreeGlobalAriaLabel() }
+
+// LibraryTreeGlobalAriaLabel says "Global library folder tree"
+// in the language of msgs.
+//
+// Accessible label for the folder tree sidebar in Global Library.
+func (msgs Messages) LibraryTreeGlobalAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryTreeGlobalAriaLabel", nil)
+}
+
+// LibraryFolderCollapseAriaLabel says "Collapse {name}"
+// in the language the app shows.
+//
+// Accessible label for collapsing an expanded folder row in the tree
+// sidebar.
+func LibraryFolderCollapseAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryFolderCollapseAriaLabel(name)
+}
+
+// LibraryFolderCollapseAriaLabel says "Collapse {name}"
+// in the language of msgs.
+//
+// Accessible label for collapsing an expanded folder row in the tree
+// sidebar.
+func (msgs Messages) LibraryFolderCollapseAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryFolderCollapseAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryFolderExpandAriaLabel says "Expand {name}"
+// in the language the app shows.
+//
+// Accessible label for expanding a collapsed folder row in the tree
+// sidebar.
+func LibraryFolderExpandAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryFolderExpandAriaLabel(name)
+}
+
+// LibraryFolderExpandAriaLabel says "Expand {name}"
+// in the language of msgs.
+//
+// Accessible label for expanding a collapsed folder row in the tree
+// sidebar.
+func (msgs Messages) LibraryFolderExpandAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryFolderExpandAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryRenameFolderAriaLabel says "Rename folder {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline folder rename input in the tree sidebar
+// and grid.
+func LibraryRenameFolderAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryRenameFolderAriaLabel(name)
+}
+
+// LibraryRenameFolderAriaLabel says "Rename folder {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline folder rename input in the tree sidebar
+// and grid.
+func (msgs Messages) LibraryRenameFolderAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryRenameFolderAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryFolderActionsAriaLabel says "Folder actions for {name}"
+// in the language the app shows.
+//
+// Accessible label for a folder's action menu trigger.
+func LibraryFolderActionsAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryFolderActionsAriaLabel(name)
+}
+
+// LibraryFolderActionsAriaLabel says "Folder actions for {name}"
+// in the language of msgs.
+//
+// Accessible label for a folder's action menu trigger.
+func (msgs Messages) LibraryFolderActionsAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryFolderActionsAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryFolderCardAriaLabel says "Folder {name}"
+// in the language the app shows.
+//
+// Accessible label for a folder card in the Library grid.
+func LibraryFolderCardAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryFolderCardAriaLabel(name)
+}
+
+// LibraryFolderCardAriaLabel says "Folder {name}"
+// in the language of msgs.
+//
+// Accessible label for a folder card in the Library grid.
+func (msgs Messages) LibraryFolderCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryFolderCardAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryActionMoveTo says "Move to..."
+// in the language the app shows.
+//
+// Menu item label to move a folder, asset item, or saved prompt to another
+// folder.
+func LibraryActionMoveTo() string { return In(i18n.Locale()).LibraryActionMoveTo() }
+
+// LibraryActionMoveTo says "Move to..."
+// in the language of msgs.
+//
+// Menu item label to move a folder, asset item, or saved prompt to another
+// folder.
+func (msgs Messages) LibraryActionMoveTo() string {
+	return Catalog.Format(msgs.locale, "libraryActionMoveTo", nil)
+}
+
+// LibraryActionDeleteEmptyFolder says "Delete Empty Folder"
+// in the language the app shows.
+//
+// Danger menu item label to delete an empty folder.
+func LibraryActionDeleteEmptyFolder() string {
+	return In(i18n.Locale()).LibraryActionDeleteEmptyFolder()
+}
+
+// LibraryActionDeleteEmptyFolder says "Delete Empty Folder"
+// in the language of msgs.
+//
+// Danger menu item label to delete an empty folder.
+func (msgs Messages) LibraryActionDeleteEmptyFolder() string {
+	return Catalog.Format(msgs.locale, "libraryActionDeleteEmptyFolder", nil)
+}
+
+// LibraryConfirmDelete says "Confirm Delete"
+// in the language the app shows.
+//
+// Second-click confirmation menu item label and delete dialog button label.
+func LibraryConfirmDelete() string { return In(i18n.Locale()).LibraryConfirmDelete() }
+
+// LibraryConfirmDelete says "Confirm Delete"
+// in the language of msgs.
+//
+// Second-click confirmation menu item label and delete dialog button label.
+func (msgs Messages) LibraryConfirmDelete() string {
+	return Catalog.Format(msgs.locale, "libraryConfirmDelete", nil)
+}
+
+// LibraryMoveFolderTitle says "Move Folder"
+// in the language the app shows.
+//
+// Title of the FolderMoveDialog when moving a folder.
+func LibraryMoveFolderTitle() string { return In(i18n.Locale()).LibraryMoveFolderTitle() }
+
+// LibraryMoveFolderTitle says "Move Folder"
+// in the language of msgs.
+//
+// Title of the FolderMoveDialog when moving a folder.
+func (msgs Messages) LibraryMoveFolderTitle() string {
+	return Catalog.Format(msgs.locale, "libraryMoveFolderTitle", nil)
+}
+
+// LibraryMoveToFolderTitle says "Move to Folder"
+// in the language the app shows.
+//
+// Title of the FolderMoveDialog when moving an asset item or saved prompt.
+func LibraryMoveToFolderTitle() string { return In(i18n.Locale()).LibraryMoveToFolderTitle() }
+
+// LibraryMoveToFolderTitle says "Move to Folder"
+// in the language of msgs.
+//
+// Title of the FolderMoveDialog when moving an asset item or saved prompt.
+func (msgs Messages) LibraryMoveToFolderTitle() string {
+	return Catalog.Format(msgs.locale, "libraryMoveToFolderTitle", nil)
+}
+
+// LibraryMoveDialogDescription says "Choose a destination for \"{name}\""
+// in the language the app shows.
+//
+// Description in the FolderMoveDialog naming the item or folder being
+// moved.
+func LibraryMoveDialogDescription(name string) string {
+	return In(i18n.Locale()).LibraryMoveDialogDescription(name)
+}
+
+// LibraryMoveDialogDescription says "Choose a destination for \"{name}\""
+// in the language of msgs.
+//
+// Description in the FolderMoveDialog naming the item or folder being
+// moved.
+func (msgs Messages) LibraryMoveDialogDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryMoveDialogDescription", map[string]any{"name": name})
+}
+
+// LibraryMoveDialogCloseAriaLabel says "Close move dialog"
+// in the language the app shows.
+//
+// Accessible label for closing the FolderMoveDialog.
+func LibraryMoveDialogCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryMoveDialogCloseAriaLabel()
+}
+
+// LibraryMoveDialogCloseAriaLabel says "Close move dialog"
+// in the language of msgs.
+//
+// Accessible label for closing the FolderMoveDialog.
+func (msgs Messages) LibraryMoveDialogCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryMoveDialogCloseAriaLabel", nil)
+}
+
+// LibraryMoveTargetListAriaLabel says "Destination folders"
+// in the language the app shows.
+//
+// Accessible label for the folder listbox inside FolderMoveDialog.
+func LibraryMoveTargetListAriaLabel() string {
+	return In(i18n.Locale()).LibraryMoveTargetListAriaLabel()
+}
+
+// LibraryMoveTargetListAriaLabel says "Destination folders"
+// in the language of msgs.
+//
+// Accessible label for the folder listbox inside FolderMoveDialog.
+func (msgs Messages) LibraryMoveTargetListAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryMoveTargetListAriaLabel", nil)
+}
+
+// LibraryMoveCurrentBadge says "Current"
+// in the language the app shows.
+//
+// Badge indicating the current parent folder inside FolderMoveDialog.
+func LibraryMoveCurrentBadge() string { return In(i18n.Locale()).LibraryMoveCurrentBadge() }
+
+// LibraryMoveCurrentBadge says "Current"
+// in the language of msgs.
+//
+// Badge indicating the current parent folder inside FolderMoveDialog.
+func (msgs Messages) LibraryMoveCurrentBadge() string {
+	return Catalog.Format(msgs.locale, "libraryMoveCurrentBadge", nil)
+}
+
+// LibraryMoveConfirm says "Confirm Move"
+// in the language the app shows.
+//
+// Primary confirmation button label in FolderMoveDialog.
+func LibraryMoveConfirm() string { return In(i18n.Locale()).LibraryMoveConfirm() }
+
+// LibraryMoveConfirm says "Confirm Move"
+// in the language of msgs.
+//
+// Primary confirmation button label in FolderMoveDialog.
+func (msgs Messages) LibraryMoveConfirm() string {
+	return Catalog.Format(msgs.locale, "libraryMoveConfirm", nil)
+}
+
+// LibrarySaveScopeAriaLabel says "Save scope"
+// in the language the app shows.
+//
+// Accessible label for the Project Library / Global Library scope switch in
+// save dialogs.
+func LibrarySaveScopeAriaLabel() string { return In(i18n.Locale()).LibrarySaveScopeAriaLabel() }
+
+// LibrarySaveScopeAriaLabel says "Save scope"
+// in the language of msgs.
+//
+// Accessible label for the Project Library / Global Library scope switch in
+// save dialogs.
+func (msgs Messages) LibrarySaveScopeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "librarySaveScopeAriaLabel", nil)
+}
+
+// LibraryFieldFolder says "Folder"
+// in the language the app shows.
+//
+// Default field label for the FolderSelect control.
+func LibraryFieldFolder() string { return In(i18n.Locale()).LibraryFieldFolder() }
+
+// LibraryFieldFolder says "Folder"
+// in the language of msgs.
+//
+// Default field label for the FolderSelect control.
+func (msgs Messages) LibraryFieldFolder() string {
+	return Catalog.Format(msgs.locale, "libraryFieldFolder", nil)
+}
+
+// LibrarySaveDestination says "{scope} · {folder}"
+// in the language the app shows.
+//
+// Formatted save destination notice string combining scope and folder
+// breadcrumb path.
+func LibrarySaveDestination(scope string, folder string) string {
+	return In(i18n.Locale()).LibrarySaveDestination(scope, folder)
+}
+
+// LibrarySaveDestination says "{scope} · {folder}"
+// in the language of msgs.
+//
+// Formatted save destination notice string combining scope and folder
+// breadcrumb path.
+func (msgs Messages) LibrarySaveDestination(scope string, folder string) string {
+	return Catalog.Format(msgs.locale, "librarySaveDestination", map[string]any{"scope": scope, "folder": folder})
+}
+
+// LibraryActionCut says "Cut"
+// in the language the app shows.
+//
+// Menu item label to cut a Library item or saved prompt for pasting into
+// another folder.
+func LibraryActionCut() string { return In(i18n.Locale()).LibraryActionCut() }
+
+// LibraryActionCut says "Cut"
+// in the language of msgs.
+//
+// Menu item label to cut a Library item or saved prompt for pasting into
+// another folder.
+func (msgs Messages) LibraryActionCut() string {
+	return Catalog.Format(msgs.locale, "libraryActionCut", nil)
+}
+
+// LibraryActionPreview says "Preview"
+// in the language the app shows.
+//
+// Menu item label to preview a media asset or media library item.
+func LibraryActionPreview() string { return In(i18n.Locale()).LibraryActionPreview() }
+
+// LibraryActionPreview says "Preview"
+// in the language of msgs.
+//
+// Menu item label to preview a media asset or media library item.
+func (msgs Messages) LibraryActionPreview() string {
+	return Catalog.Format(msgs.locale, "libraryActionPreview", nil)
+}
+
+// LibraryActionViewText says "View Text"
+// in the language the app shows.
+//
+// Menu item label to view a text library item.
+func LibraryActionViewText() string { return In(i18n.Locale()).LibraryActionViewText() }
+
+// LibraryActionViewText says "View Text"
+// in the language of msgs.
+//
+// Menu item label to view a text library item.
+func (msgs Messages) LibraryActionViewText() string {
+	return Catalog.Format(msgs.locale, "libraryActionViewText", nil)
+}
+
+// LibraryActionViewDetails says "View Details"
+// in the language the app shows.
+//
+// Menu item label to open the saved prompt details dialog.
+func LibraryActionViewDetails() string { return In(i18n.Locale()).LibraryActionViewDetails() }
+
+// LibraryActionViewDetails says "View Details"
+// in the language of msgs.
+//
+// Menu item label to open the saved prompt details dialog.
+func (msgs Messages) LibraryActionViewDetails() string {
+	return Catalog.Format(msgs.locale, "libraryActionViewDetails", nil)
+}
+
+// LibraryActionAddToCanvas says "Add to Canvas"
+// in the language the app shows.
+//
+// Button, menu item, and tooltip label to add an asset or library item to
+// the canvas.
+func LibraryActionAddToCanvas() string { return In(i18n.Locale()).LibraryActionAddToCanvas() }
+
+// LibraryActionAddToCanvas says "Add to Canvas"
+// in the language of msgs.
+//
+// Button, menu item, and tooltip label to add an asset or library item to
+// the canvas.
+func (msgs Messages) LibraryActionAddToCanvas() string {
+	return Catalog.Format(msgs.locale, "libraryActionAddToCanvas", nil)
+}
+
+// LibraryActionSaveToLibrary says "Save to Library"
+// in the language the app shows.
+//
+// Button, menu item, tooltip, and dialog title for saving a project asset
+// or text node to the Library.
+func LibraryActionSaveToLibrary() string { return In(i18n.Locale()).LibraryActionSaveToLibrary() }
+
+// LibraryActionSaveToLibrary says "Save to Library"
+// in the language of msgs.
+//
+// Button, menu item, tooltip, and dialog title for saving a project asset
+// or text node to the Library.
+func (msgs Messages) LibraryActionSaveToLibrary() string {
+	return Catalog.Format(msgs.locale, "libraryActionSaveToLibrary", nil)
+}
+
+// LibraryActionDeleteAsset says "Delete Asset"
+// in the language the app shows.
+//
+// Menu item and tooltip label to delete a project asset.
+func LibraryActionDeleteAsset() string { return In(i18n.Locale()).LibraryActionDeleteAsset() }
+
+// LibraryActionDeleteAsset says "Delete Asset"
+// in the language of msgs.
+//
+// Menu item and tooltip label to delete a project asset.
+func (msgs Messages) LibraryActionDeleteAsset() string {
+	return Catalog.Format(msgs.locale, "libraryActionDeleteAsset", nil)
+}
+
+// LibraryActionApply says "Apply"
+// in the language the app shows.
+//
+// Fallback primary button label for applying a saved prompt.
+func LibraryActionApply() string { return In(i18n.Locale()).LibraryActionApply() }
+
+// LibraryActionApply says "Apply"
+// in the language of msgs.
+//
+// Fallback primary button label for applying a saved prompt.
+func (msgs Messages) LibraryActionApply() string {
+	return Catalog.Format(msgs.locale, "libraryActionApply", nil)
+}
+
+// LibraryActionApplyToSelected says "Apply to Selected"
+// in the language the app shows.
+//
+// Primary action label on a saved prompt card or menu when it can be
+// applied to the currently selected canvas node.
+func LibraryActionApplyToSelected() string { return In(i18n.Locale()).LibraryActionApplyToSelected() }
+
+// LibraryActionApplyToSelected says "Apply to Selected"
+// in the language of msgs.
+//
+// Primary action label on a saved prompt card or menu when it can be
+// applied to the currently selected canvas node.
+func (msgs Messages) LibraryActionApplyToSelected() string {
+	return Catalog.Format(msgs.locale, "libraryActionApplyToSelected", nil)
+}
+
+// LibraryActionCreateKindNode says "New {kind} Node"
+// in the language the app shows.
+//
+// Primary action label on a saved prompt card or menu when applying creates
+// a new node of the prompt's kind.
+func LibraryActionCreateKindNode(kind string) string {
+	return In(i18n.Locale()).LibraryActionCreateKindNode(kind)
+}
+
+// LibraryActionCreateKindNode says "New {kind} Node"
+// in the language of msgs.
+//
+// Primary action label on a saved prompt card or menu when applying creates
+// a new node of the prompt's kind.
+func (msgs Messages) LibraryActionCreateKindNode(kind string) string {
+	return Catalog.Format(msgs.locale, "libraryActionCreateKindNode", map[string]any{"kind": kind})
+}
+
+// LibraryTextExcerptKind says "Script snippet"
+// in the language the app shows.
+//
+// Compact kind label displayed on text library item cards.
+func LibraryTextExcerptKind() string { return In(i18n.Locale()).LibraryTextExcerptKind() }
+
+// LibraryTextExcerptKind says "Script snippet"
+// in the language of msgs.
+//
+// Compact kind label displayed on text library item cards.
+func (msgs Messages) LibraryTextExcerptKind() string {
+	return Catalog.Format(msgs.locale, "libraryTextExcerptKind", nil)
+}
+
+// LibraryEmptyExcerpt says "No content"
+// in the language the app shows.
+//
+// Fallback excerpt text when a text item or saved prompt body is empty.
+func LibraryEmptyExcerpt() string { return In(i18n.Locale()).LibraryEmptyExcerpt() }
+
+// LibraryEmptyExcerpt says "No content"
+// in the language of msgs.
+//
+// Fallback excerpt text when a text item or saved prompt body is empty.
+func (msgs Messages) LibraryEmptyExcerpt() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyExcerpt", nil)
+}
+
+// LibraryItemCardAriaLabel says "Library item {name}"
+// in the language the app shows.
+//
+// Accessible label for a library asset item card.
+func LibraryItemCardAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryItemCardAriaLabel(name)
+}
+
+// LibraryItemCardAriaLabel says "Library item {name}"
+// in the language of msgs.
+//
+// Accessible label for a library asset item card.
+func (msgs Messages) LibraryItemCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryItemCardAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryAddItemToCanvasAriaLabel says "Add {name} to canvas"
+// in the language the app shows.
+//
+// Accessible label for the quick add-to-canvas button on a library item
+// card.
+func LibraryAddItemToCanvasAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryAddItemToCanvasAriaLabel(name)
+}
+
+// LibraryAddItemToCanvasAriaLabel says "Add {name} to canvas"
+// in the language of msgs.
+//
+// Accessible label for the quick add-to-canvas button on a library item
+// card.
+func (msgs Messages) LibraryAddItemToCanvasAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryAddItemToCanvasAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryItemActionsAriaLabel says "Item actions for {name}"
+// in the language the app shows.
+//
+// Accessible label for the action menu trigger on a library item card.
+func LibraryItemActionsAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryItemActionsAriaLabel(name)
+}
+
+// LibraryItemActionsAriaLabel says "Item actions for {name}"
+// in the language of msgs.
+//
+// Accessible label for the action menu trigger on a library item card.
+func (msgs Messages) LibraryItemActionsAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryItemActionsAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryRenameItemAriaLabel says "Rename item {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline rename input on a library item card.
+func LibraryRenameItemAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryRenameItemAriaLabel(name)
+}
+
+// LibraryRenameItemAriaLabel says "Rename item {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline rename input on a library item card.
+func (msgs Messages) LibraryRenameItemAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryRenameItemAriaLabel", map[string]any{"name": name})
+}
+
+// LibrarySavedPromptCardAriaLabel says "Saved prompt {name}"
+// in the language the app shows.
+//
+// Accessible label for a saved prompt card.
+func LibrarySavedPromptCardAriaLabel(name string) string {
+	return In(i18n.Locale()).LibrarySavedPromptCardAriaLabel(name)
+}
+
+// LibrarySavedPromptCardAriaLabel says "Saved prompt {name}"
+// in the language of msgs.
+//
+// Accessible label for a saved prompt card.
+func (msgs Messages) LibrarySavedPromptCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "librarySavedPromptCardAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryPromptActionsAriaLabel says "Prompt actions for {name}"
+// in the language the app shows.
+//
+// Accessible label for the action menu trigger on a saved prompt card.
+func LibraryPromptActionsAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryPromptActionsAriaLabel(name)
+}
+
+// LibraryPromptActionsAriaLabel says "Prompt actions for {name}"
+// in the language of msgs.
+//
+// Accessible label for the action menu trigger on a saved prompt card.
+func (msgs Messages) LibraryPromptActionsAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryPromptActionsAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryRenamePromptAriaLabel says "Rename prompt {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline rename input on a saved prompt card.
+func LibraryRenamePromptAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryRenamePromptAriaLabel(name)
+}
+
+// LibraryRenamePromptAriaLabel says "Rename prompt {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline rename input on a saved prompt card.
+func (msgs Messages) LibraryRenamePromptAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryRenamePromptAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryProjectAssetCardAriaLabel says "Asset {name}"
+// in the language the app shows.
+//
+// Accessible label for a project asset card.
+func LibraryProjectAssetCardAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryProjectAssetCardAriaLabel(name)
+}
+
+// LibraryProjectAssetCardAriaLabel says "Asset {name}"
+// in the language of msgs.
+//
+// Accessible label for a project asset card.
+func (msgs Messages) LibraryProjectAssetCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryProjectAssetCardAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryPreviewAssetAriaLabel says "Preview asset {name}"
+// in the language the app shows.
+//
+// Accessible label for the preview button on a project asset card.
+func LibraryPreviewAssetAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryPreviewAssetAriaLabel(name)
+}
+
+// LibraryPreviewAssetAriaLabel says "Preview asset {name}"
+// in the language of msgs.
+//
+// Accessible label for the preview button on a project asset card.
+func (msgs Messages) LibraryPreviewAssetAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryPreviewAssetAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryPreviewAssetTitle says "Preview asset"
+// in the language the app shows.
+//
+// Tooltip title for the preview button on a project asset card.
+func LibraryPreviewAssetTitle() string { return In(i18n.Locale()).LibraryPreviewAssetTitle() }
+
+// LibraryPreviewAssetTitle says "Preview asset"
+// in the language of msgs.
+//
+// Tooltip title for the preview button on a project asset card.
+func (msgs Messages) LibraryPreviewAssetTitle() string {
+	return Catalog.Format(msgs.locale, "libraryPreviewAssetTitle", nil)
+}
+
+// LibraryAddAssetToCanvasAriaLabel says "Add {name} to canvas"
+// in the language the app shows.
+//
+// Accessible label for the add-to-canvas button on a project asset card.
+func LibraryAddAssetToCanvasAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryAddAssetToCanvasAriaLabel(name)
+}
+
+// LibraryAddAssetToCanvasAriaLabel says "Add {name} to canvas"
+// in the language of msgs.
+//
+// Accessible label for the add-to-canvas button on a project asset card.
+func (msgs Messages) LibraryAddAssetToCanvasAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryAddAssetToCanvasAriaLabel", map[string]any{"name": name})
+}
+
+// LibrarySaveAssetAriaLabel says "Save {name} to library"
+// in the language the app shows.
+//
+// Accessible label for the save-to-library button on a project asset card.
+func LibrarySaveAssetAriaLabel(name string) string {
+	return In(i18n.Locale()).LibrarySaveAssetAriaLabel(name)
+}
+
+// LibrarySaveAssetAriaLabel says "Save {name} to library"
+// in the language of msgs.
+//
+// Accessible label for the save-to-library button on a project asset card.
+func (msgs Messages) LibrarySaveAssetAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "librarySaveAssetAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryAssetActionsAriaLabel says "Asset actions for {name}"
+// in the language the app shows.
+//
+// Accessible label for the action menu trigger on a project asset card.
+func LibraryAssetActionsAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryAssetActionsAriaLabel(name)
+}
+
+// LibraryAssetActionsAriaLabel says "Asset actions for {name}"
+// in the language of msgs.
+//
+// Accessible label for the action menu trigger on a project asset card.
+func (msgs Messages) LibraryAssetActionsAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryAssetActionsAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryDeleteAssetAriaLabel says "Delete asset {name}"
+// in the language the app shows.
+//
+// Accessible label for the delete button on a project asset card.
+func LibraryDeleteAssetAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryDeleteAssetAriaLabel(name)
+}
+
+// LibraryDeleteAssetAriaLabel says "Delete asset {name}"
+// in the language of msgs.
+//
+// Accessible label for the delete button on a project asset card.
+func (msgs Messages) LibraryDeleteAssetAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDeleteAssetAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryAssetStatusUploading says "Uploading; cannot add to canvas yet"
+// in the language the app shows.
+//
+// Status hint and tooltip on a project asset card while upload is pending.
+func LibraryAssetStatusUploading() string { return In(i18n.Locale()).LibraryAssetStatusUploading() }
+
+// LibraryAssetStatusUploading says "Uploading; cannot add to canvas yet"
+// in the language of msgs.
+//
+// Status hint and tooltip on a project asset card while upload is pending.
+func (msgs Messages) LibraryAssetStatusUploading() string {
+	return Catalog.Format(msgs.locale, "libraryAssetStatusUploading", nil)
+}
+
+// LibraryAssetStatusUploadFailed says "Upload failed; cannot add to canvas"
+// in the language the app shows.
+//
+// Status hint and tooltip on a project asset card when upload failed.
+func LibraryAssetStatusUploadFailed() string {
+	return In(i18n.Locale()).LibraryAssetStatusUploadFailed()
+}
+
+// LibraryAssetStatusUploadFailed says "Upload failed; cannot add to canvas"
+// in the language of msgs.
+//
+// Status hint and tooltip on a project asset card when upload failed.
+func (msgs Messages) LibraryAssetStatusUploadFailed() string {
+	return Catalog.Format(msgs.locale, "libraryAssetStatusUploadFailed", nil)
+}
+
+// LibraryAssetStatusNotReady says "Asset not ready; cannot add to canvas yet"
+// in the language the app shows.
+//
+// Status hint and tooltip on a project asset card when asset status is not
+// ready.
+func LibraryAssetStatusNotReady() string { return In(i18n.Locale()).LibraryAssetStatusNotReady() }
+
+// LibraryAssetStatusNotReady says "Asset not ready; cannot add to canvas yet"
+// in the language of msgs.
+//
+// Status hint and tooltip on a project asset card when asset status is not
+// ready.
+func (msgs Messages) LibraryAssetStatusNotReady() string {
+	return Catalog.Format(msgs.locale, "libraryAssetStatusNotReady", nil)
+}
+
+// LibraryErrorAssetBusy says "This asset is currently being processed. Please try again shortly"
+// in the language the app shows.
+//
+// Error message when dropping a project asset that already has an in-flight
+// add or delete operation.
+func LibraryErrorAssetBusy() string { return In(i18n.Locale()).LibraryErrorAssetBusy() }
+
+// LibraryErrorAssetBusy says "This asset is currently being processed. Please try again shortly"
+// in the language of msgs.
+//
+// Error message when dropping a project asset that already has an in-flight
+// add or delete operation.
+func (msgs Messages) LibraryErrorAssetBusy() string {
+	return Catalog.Format(msgs.locale, "libraryErrorAssetBusy", nil)
+}
+
+// LibraryErrorDropOutsideCanvas says "Drop the item onto the canvas"
+// in the language the app shows.
+//
+// Error message when dragging a Library item outside the modal without
+// dropping over the canvas pane.
+func LibraryErrorDropOutsideCanvas() string { return In(i18n.Locale()).LibraryErrorDropOutsideCanvas() }
+
+// LibraryErrorDropOutsideCanvas says "Drop the item onto the canvas"
+// in the language of msgs.
+//
+// Error message when dragging a Library item outside the modal without
+// dropping over the canvas pane.
+func (msgs Messages) LibraryErrorDropOutsideCanvas() string {
+	return Catalog.Format(msgs.locale, "libraryErrorDropOutsideCanvas", nil)
+}
+
+// LibraryUsageDetachTitle says "Deleting will detach history references"
+// in the language the app shows.
+//
+// Title of the tier-2 asset usage dialog when deletion only affects
+// archived generation history references.
+func LibraryUsageDetachTitle() string { return In(i18n.Locale()).LibraryUsageDetachTitle() }
+
+// LibraryUsageDetachTitle says "Deleting will detach history references"
+// in the language of msgs.
+//
+// Title of the tier-2 asset usage dialog when deletion only affects
+// archived generation history references.
+func (msgs Messages) LibraryUsageDetachTitle() string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachTitle", nil)
+}
+
+// LibraryUsageBlockedTitle says "Cannot delete asset in use"
+// in the language the app shows.
+//
+// Title of the tier-1 asset usage dialog when deletion is blocked by active
+// references.
+func LibraryUsageBlockedTitle() string { return In(i18n.Locale()).LibraryUsageBlockedTitle() }
+
+// LibraryUsageBlockedTitle says "Cannot delete asset in use"
+// in the language of msgs.
+//
+// Title of the tier-1 asset usage dialog when deletion is blocked by active
+// references.
+func (msgs Messages) LibraryUsageBlockedTitle() string {
+	return Catalog.Format(msgs.locale, "libraryUsageBlockedTitle", nil)
+}
+
+// LibraryUsageDetachDescription says "{name} is still referenced in the generation history of the outputs below. Confirming deletes the asset and detaches …"
+// in the language the app shows.
+//
+// Description in the tier-2 asset usage dialog explaining that outputs and
+// recipes are preserved when detaching history references.
+func LibraryUsageDetachDescription(name string) string {
+	return In(i18n.Locale()).LibraryUsageDetachDescription(name)
+}
+
+// LibraryUsageDetachDescription says "{name} is still referenced in the generation history of the outputs below. Confirming deletes the asset and detaches …"
+// in the language of msgs.
+//
+// Description in the tier-2 asset usage dialog explaining that outputs and
+// recipes are preserved when detaching history references.
+func (msgs Messages) LibraryUsageDetachDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetachDescription", map[string]any{"name": name})
+}
+
+// LibraryUsageBlockedDescription says "{name} is still directly referenced in the locations below. Remove those references before deleting"
+// in the language the app shows.
+//
+// Description in the tier-1 asset usage dialog listing direct active
+// references that block deletion.
+func LibraryUsageBlockedDescription(name string) string {
+	return In(i18n.Locale()).LibraryUsageBlockedDescription(name)
+}
+
+// LibraryUsageBlockedDescription says "{name} is still directly referenced in the locations below. Remove those references before deleting"
+// in the language of msgs.
+//
+// Description in the tier-1 asset usage dialog listing direct active
+// references that block deletion.
+func (msgs Messages) LibraryUsageBlockedDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageBlockedDescription", map[string]any{"name": name})
+}
+
+// LibraryUsageScopeExpandedNotice says "Affected outputs have changed. Review the updated list below before confirming"
+// in the language the app shows.
+//
+// Warning banner when additional affected outputs were discovered during
+// tier-2 detach confirmation.
+func LibraryUsageScopeExpandedNotice() string {
+	return In(i18n.Locale()).LibraryUsageScopeExpandedNotice()
+}
+
+// LibraryUsageScopeExpandedNotice says "Affected outputs have changed. Review the updated list below before confirming"
+// in the language of msgs.
+//
+// Warning banner when additional affected outputs were discovered during
+// tier-2 detach confirmation.
+func (msgs Messages) LibraryUsageScopeExpandedNotice() string {
+	return Catalog.Format(msgs.locale, "libraryUsageScopeExpandedNotice", nil)
+}
+
+// LibraryUsageConfirmDetach says "Detach References & Delete"
+// in the language the app shows.
+//
+// Primary destructive confirmation button label in the tier-2 asset usage
+// dialog.
+func LibraryUsageConfirmDetach() string { return In(i18n.Locale()).LibraryUsageConfirmDetach() }
+
+// LibraryUsageConfirmDetach says "Detach References & Delete"
+// in the language of msgs.
+//
+// Primary destructive confirmation button label in the tier-2 asset usage
+// dialog.
+func (msgs Messages) LibraryUsageConfirmDetach() string {
+	return Catalog.Format(msgs.locale, "libraryUsageConfirmDetach", nil)
+}
+
+// LibraryUsageAcknowledge says "Got It"
+// in the language the app shows.
+//
+// Primary dismiss button label in the tier-1 asset usage blocked dialog.
+func LibraryUsageAcknowledge() string { return In(i18n.Locale()).LibraryUsageAcknowledge() }
+
+// LibraryUsageAcknowledge says "Got It"
+// in the language of msgs.
+//
+// Primary dismiss button label in the tier-1 asset usage blocked dialog.
+func (msgs Messages) LibraryUsageAcknowledge() string {
+	return Catalog.Format(msgs.locale, "libraryUsageAcknowledge", nil)
+}
+
+// LibraryUsageLocateNodeTitle says "Focus node on canvas"
+// in the language the app shows.
+//
+// Tooltip title on a locatable usage entry to focus its node on the canvas.
+func LibraryUsageLocateNodeTitle() string { return In(i18n.Locale()).LibraryUsageLocateNodeTitle() }
+
+// LibraryUsageLocateNodeTitle says "Focus node on canvas"
+// in the language of msgs.
+//
+// Tooltip title on a locatable usage entry to focus its node on the canvas.
+func (msgs Messages) LibraryUsageLocateNodeTitle() string {
+	return Catalog.Format(msgs.locale, "libraryUsageLocateNodeTitle", nil)
+}
+
+// LibraryUsageLocateNodeAriaLabel says "Focus {name}"
+// in the language the app shows.
+//
+// Accessible label for clicking a usage entry to focus its node on the
+// canvas.
+func LibraryUsageLocateNodeAriaLabel(name string) string {
+	return In(i18n.Locale()).LibraryUsageLocateNodeAriaLabel(name)
+}
+
+// LibraryUsageLocateNodeAriaLabel says "Focus {name}"
+// in the language of msgs.
+//
+// Accessible label for clicking a usage entry to focus its node on the
+// canvas.
+func (msgs Messages) LibraryUsageLocateNodeAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageLocateNodeAriaLabel", map[string]any{"name": name})
+}
+
+// LibraryUsageHistoryRefFallback says "History reference"
+// in the language the app shows.
+//
+// Fallback slot location label when a tier-2 usage location string does not
+// match the slot pattern.
+func LibraryUsageHistoryRefFallback() string {
+	return In(i18n.Locale()).LibraryUsageHistoryRefFallback()
+}
+
+// LibraryUsageHistoryRefFallback says "History reference"
+// in the language of msgs.
+//
+// Fallback slot location label when a tier-2 usage location string does not
+// match the slot pattern.
+func (msgs Messages) LibraryUsageHistoryRefFallback() string {
+	return Catalog.Format(msgs.locale, "libraryUsageHistoryRefFallback", nil)
+}
+
+// LibraryUsageSlotRole says "Slot {slot} · {role}"
+// in the language the app shows.
+//
+// Slot index and role label for a tier-2 historical generation reference
+// entry.
+func LibraryUsageSlotRole(slot int, role string) string {
+	return In(i18n.Locale()).LibraryUsageSlotRole(slot, role)
+}
+
+// LibraryUsageSlotRole says "Slot {slot} · {role}"
+// in the language of msgs.
+//
+// Slot index and role label for a tier-2 historical generation reference
+// entry.
+func (msgs Messages) LibraryUsageSlotRole(slot int, role string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageSlotRole", map[string]any{"slot": slot, "role": role})
+}
+
+// LibraryUsageKindNodeContent says "Current node content"
+// in the language the app shows.
+//
+// Usage kind label when an asset is currently displayed as a node's
+// content.
+func LibraryUsageKindNodeContent() string { return In(i18n.Locale()).LibraryUsageKindNodeContent() }
+
+// LibraryUsageKindNodeContent says "Current node content"
+// in the language of msgs.
+//
+// Usage kind label when an asset is currently displayed as a node's
+// content.
+func (msgs Messages) LibraryUsageKindNodeContent() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindNodeContent", nil)
+}
+
+// LibraryUsageKindNodeConfig says "Node config reference"
+// in the language the app shows.
+//
+// Usage kind label when an asset is mounted in a node's current config.
+func LibraryUsageKindNodeConfig() string { return In(i18n.Locale()).LibraryUsageKindNodeConfig() }
+
+// LibraryUsageKindNodeConfig says "Node config reference"
+// in the language of msgs.
+//
+// Usage kind label when an asset is mounted in a node's current config.
+func (msgs Messages) LibraryUsageKindNodeConfig() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindNodeConfig", nil)
+}
+
+// LibraryUsageKindTaskInput says "Generation task input"
+// in the language the app shows.
+//
+// Usage kind label when an asset is used by an active generation task.
+func LibraryUsageKindTaskInput() string { return In(i18n.Locale()).LibraryUsageKindTaskInput() }
+
+// LibraryUsageKindTaskInput says "Generation task input"
+// in the language of msgs.
+//
+// Usage kind label when an asset is used by an active generation task.
+func (msgs Messages) LibraryUsageKindTaskInput() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindTaskInput", nil)
+}
+
+// LibraryUsageKindVersionOutput says "Generation version output"
+// in the language the app shows.
+//
+// Usage kind label when an asset is the output of a node generation
+// version.
+func LibraryUsageKindVersionOutput() string { return In(i18n.Locale()).LibraryUsageKindVersionOutput() }
+
+// LibraryUsageKindVersionOutput says "Generation version output"
+// in the language of msgs.
+//
+// Usage kind label when an asset is the output of a node generation
+// version.
+func (msgs Messages) LibraryUsageKindVersionOutput() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindVersionOutput", nil)
+}
+
+// LibraryUsageKindFallback says "Asset reference"
+// in the language the app shows.
+//
+// Fallback usage kind label for unrecognized usage kinds.
+func LibraryUsageKindFallback() string { return In(i18n.Locale()).LibraryUsageKindFallback() }
+
+// LibraryUsageKindFallback says "Asset reference"
+// in the language of msgs.
+//
+// Fallback usage kind label for unrecognized usage kinds.
+func (msgs Messages) LibraryUsageKindFallback() string {
+	return Catalog.Format(msgs.locale, "libraryUsageKindFallback", nil)
+}
+
+// LibraryUsageUnknownNode says "Node {nodeId}"
+// in the language the app shows.
+//
+// Fallback node title in asset usage details when the node is no longer on
+// the canvas.
+func LibraryUsageUnknownNode(nodeId string) string {
+	return In(i18n.Locale()).LibraryUsageUnknownNode(nodeId)
+}
+
+// LibraryUsageUnknownNode says "Node {nodeId}"
+// in the language of msgs.
+//
+// Fallback node title in asset usage details when the node is no longer on
+// the canvas.
+func (msgs Messages) LibraryUsageUnknownNode(nodeId string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageUnknownNode", map[string]any{"nodeId": nodeId})
+}
+
+// LibraryUsageDetailNode says "{usageKind} · {nodeKind}"
+// in the language the app shows.
+//
+// Usage detail line combining usage kind and canvas node type.
+func LibraryUsageDetailNode(usageKind string, nodeKind string) string {
+	return In(i18n.Locale()).LibraryUsageDetailNode(usageKind, nodeKind)
+}
+
+// LibraryUsageDetailNode says "{usageKind} · {nodeKind}"
+// in the language of msgs.
+//
+// Usage detail line combining usage kind and canvas node type.
+func (msgs Messages) LibraryUsageDetailNode(usageKind string, nodeKind string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetailNode", map[string]any{"usageKind": usageKind, "nodeKind": nodeKind})
+}
+
+// LibraryUsageDetailMissingNode says "{usageKind} · Node no longer on canvas"
+// in the language the app shows.
+//
+// Usage detail line when a referenced node ID is no longer present on the
+// canvas.
+func LibraryUsageDetailMissingNode(usageKind string) string {
+	return In(i18n.Locale()).LibraryUsageDetailMissingNode(usageKind)
+}
+
+// LibraryUsageDetailMissingNode says "{usageKind} · Node no longer on canvas"
+// in the language of msgs.
+//
+// Usage detail line when a referenced node ID is no longer present on the
+// canvas.
+func (msgs Messages) LibraryUsageDetailMissingNode(usageKind string) string {
+	return Catalog.Format(msgs.locale, "libraryUsageDetailMissingNode", map[string]any{"usageKind": usageKind})
+}
+
+// LibraryScriptTextFallback says "Script Text"
+// in the language the app shows.
+//
+// Fallback dialog title when previewing an unnamed text library item.
+func LibraryScriptTextFallback() string { return In(i18n.Locale()).LibraryScriptTextFallback() }
+
+// LibraryScriptTextFallback says "Script Text"
+// in the language of msgs.
+//
+// Fallback dialog title when previewing an unnamed text library item.
+func (msgs Messages) LibraryScriptTextFallback() string {
+	return Catalog.Format(msgs.locale, "libraryScriptTextFallback", nil)
+}
+
+// LibraryTextPreviewDescription says "Library text item"
+// in the language the app shows.
+//
+// Subtitle in the text library item preview dialog.
+func LibraryTextPreviewDescription() string { return In(i18n.Locale()).LibraryTextPreviewDescription() }
+
+// LibraryTextPreviewDescription says "Library text item"
+// in the language of msgs.
+//
+// Subtitle in the text library item preview dialog.
+func (msgs Messages) LibraryTextPreviewDescription() string {
+	return Catalog.Format(msgs.locale, "libraryTextPreviewDescription", nil)
+}
+
+// LibraryActionCopyText says "Copy Text"
+// in the language the app shows.
+//
+// Button label to copy the body of a text library item.
+func LibraryActionCopyText() string { return In(i18n.Locale()).LibraryActionCopyText() }
+
+// LibraryActionCopyText says "Copy Text"
+// in the language of msgs.
+//
+// Button label to copy the body of a text library item.
+func (msgs Messages) LibraryActionCopyText() string {
+	return Catalog.Format(msgs.locale, "libraryActionCopyText", nil)
+}
+
+// LibraryActionCopy says "Copy"
+// in the language the app shows.
+//
+// Compact button label to copy prompt text in the Saved Prompt detail
+// dialog.
+func LibraryActionCopy() string { return In(i18n.Locale()).LibraryActionCopy() }
+
+// LibraryActionCopy says "Copy"
+// in the language of msgs.
+//
+// Compact button label to copy prompt text in the Saved Prompt detail
+// dialog.
+func (msgs Messages) LibraryActionCopy() string {
+	return Catalog.Format(msgs.locale, "libraryActionCopy", nil)
+}
+
+// LibraryActionCopied says "Copied"
+// in the language the app shows.
+//
+// Confirmation state label shown briefly after copying text or prompt
+// content.
+func LibraryActionCopied() string { return In(i18n.Locale()).LibraryActionCopied() }
+
+// LibraryActionCopied says "Copied"
+// in the language of msgs.
+//
+// Confirmation state label shown briefly after copying text or prompt
+// content.
+func (msgs Messages) LibraryActionCopied() string {
+	return Catalog.Format(msgs.locale, "libraryActionCopied", nil)
+}
+
+// LibraryTextPreviewCloseAriaLabel says "Close text preview"
+// in the language the app shows.
+//
+// Accessible label for closing the text library item preview dialog.
+func LibraryTextPreviewCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryTextPreviewCloseAriaLabel()
+}
+
+// LibraryTextPreviewCloseAriaLabel says "Close text preview"
+// in the language of msgs.
+//
+// Accessible label for closing the text library item preview dialog.
+func (msgs Messages) LibraryTextPreviewCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryTextPreviewCloseAriaLabel", nil)
+}
+
+// LibraryEmptyScriptText says "Empty script text"
+// in the language the app shows.
+//
+// Empty state placeholder inside the text library item preview dialog.
+func LibraryEmptyScriptText() string { return In(i18n.Locale()).LibraryEmptyScriptText() }
+
+// LibraryEmptyScriptText says "Empty script text"
+// in the language of msgs.
+//
+// Empty state placeholder inside the text library item preview dialog.
+func (msgs Messages) LibraryEmptyScriptText() string {
+	return Catalog.Format(msgs.locale, "libraryEmptyScriptText", nil)
+}
+
+// LibraryProviderUnrecorded says "Provider not recorded"
+// in the language the app shows.
+//
+// Status chip text in Saved Prompt details when no provider ID was
+// recorded.
+func LibraryProviderUnrecorded() string { return In(i18n.Locale()).LibraryProviderUnrecorded() }
+
+// LibraryProviderUnrecorded says "Provider not recorded"
+// in the language of msgs.
+//
+// Status chip text in Saved Prompt details when no provider ID was
+// recorded.
+func (msgs Messages) LibraryProviderUnrecorded() string {
+	return Catalog.Format(msgs.locale, "libraryProviderUnrecorded", nil)
+}
+
+// LibraryProviderLoading says "Loading provider..."
+// in the language the app shows.
+//
+// Status chip text in Saved Prompt details while resolving provider info.
+func LibraryProviderLoading() string { return In(i18n.Locale()).LibraryProviderLoading() }
+
+// LibraryProviderLoading says "Loading provider..."
+// in the language of msgs.
+//
+// Status chip text in Saved Prompt details while resolving provider info.
+func (msgs Messages) LibraryProviderLoading() string {
+	return Catalog.Format(msgs.locale, "libraryProviderLoading", nil)
+}
+
+// LibraryProviderLoadFailed says "Failed to load provider"
+// in the language the app shows.
+//
+// Status chip text in Saved Prompt details when fetching providers fails.
+func LibraryProviderLoadFailed() string { return In(i18n.Locale()).LibraryProviderLoadFailed() }
+
+// LibraryProviderLoadFailed says "Failed to load provider"
+// in the language of msgs.
+//
+// Status chip text in Saved Prompt details when fetching providers fails.
+func (msgs Messages) LibraryProviderLoadFailed() string {
+	return Catalog.Format(msgs.locale, "libraryProviderLoadFailed", nil)
+}
+
+// LibraryProviderRemoved says "Original provider removed (reselect after applying)"
+// in the language the app shows.
+//
+// Warning chip text in Saved Prompt details when the original provider no
+// longer exists.
+func LibraryProviderRemoved() string { return In(i18n.Locale()).LibraryProviderRemoved() }
+
+// LibraryProviderRemoved says "Original provider removed (reselect after applying)"
+// in the language of msgs.
+//
+// Warning chip text in Saved Prompt details when the original provider no
+// longer exists.
+func (msgs Messages) LibraryProviderRemoved() string {
+	return Catalog.Format(msgs.locale, "libraryProviderRemoved", nil)
+}
+
+// LibrarySavedPromptFallback says "Saved Prompt"
+// in the language the app shows.
+//
+// Fallback dialog title when an opened Saved Prompt has no name.
+func LibrarySavedPromptFallback() string { return In(i18n.Locale()).LibrarySavedPromptFallback() }
+
+// LibrarySavedPromptFallback says "Saved Prompt"
+// in the language of msgs.
+//
+// Fallback dialog title when an opened Saved Prompt has no name.
+func (msgs Messages) LibrarySavedPromptFallback() string {
+	return Catalog.Format(msgs.locale, "librarySavedPromptFallback", nil)
+}
+
+// LibraryPromptDetailDescription says "Reuse this prompt, its parameters, and reference images across projects"
+// in the language the app shows.
+//
+// Subtitle in the Saved Prompt detail dialog.
+func LibraryPromptDetailDescription() string {
+	return In(i18n.Locale()).LibraryPromptDetailDescription()
+}
+
+// LibraryPromptDetailDescription says "Reuse this prompt, its parameters, and reference images across projects"
+// in the language of msgs.
+//
+// Subtitle in the Saved Prompt detail dialog.
+func (msgs Messages) LibraryPromptDetailDescription() string {
+	return Catalog.Format(msgs.locale, "libraryPromptDetailDescription", nil)
+}
+
+// LibraryPromptDetailCloseAriaLabel says "Close prompt details"
+// in the language the app shows.
+//
+// Accessible label for closing the Saved Prompt detail dialog.
+func LibraryPromptDetailCloseAriaLabel() string {
+	return In(i18n.Locale()).LibraryPromptDetailCloseAriaLabel()
+}
+
+// LibraryPromptDetailCloseAriaLabel says "Close prompt details"
+// in the language of msgs.
+//
+// Accessible label for closing the Saved Prompt detail dialog.
+func (msgs Messages) LibraryPromptDetailCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryPromptDetailCloseAriaLabel", nil)
+}
+
+// LibraryModelUnrecorded says "Model not recorded"
+// in the language the app shows.
+//
+// Chip fallback label when a prompt or metadata record has no model_id.
+func LibraryModelUnrecorded() string { return In(i18n.Locale()).LibraryModelUnrecorded() }
+
+// LibraryModelUnrecorded says "Model not recorded"
+// in the language of msgs.
+//
+// Chip fallback label when a prompt or metadata record has no model_id.
+func (msgs Messages) LibraryModelUnrecorded() string {
+	return Catalog.Format(msgs.locale, "libraryModelUnrecorded", nil)
+}
+
+// LibrarySectionPrompt says "Prompt"
+// in the language the app shows.
+//
+// Section heading for the prompt text in Saved Prompt details.
+func LibrarySectionPrompt() string { return In(i18n.Locale()).LibrarySectionPrompt() }
+
+// LibrarySectionPrompt says "Prompt"
+// in the language of msgs.
+//
+// Section heading for the prompt text in Saved Prompt details.
+func (msgs Messages) LibrarySectionPrompt() string {
+	return Catalog.Format(msgs.locale, "librarySectionPrompt", nil)
+}
+
+// LibrarySectionParameters says "Parameters"
+// in the language the app shows.
+//
+// Section heading for parameters in Saved Prompt details.
+func LibrarySectionParameters() string { return In(i18n.Locale()).LibrarySectionParameters() }
+
+// LibrarySectionParameters says "Parameters"
+// in the language of msgs.
+//
+// Section heading for parameters in Saved Prompt details.
+func (msgs Messages) LibrarySectionParameters() string {
+	return Catalog.Format(msgs.locale, "librarySectionParameters", nil)
+}
+
+// LibraryDefaultParameters says "Default parameters"
+// in the language the app shows.
+//
+// Empty state label when a Saved Prompt uses default parameters.
+func LibraryDefaultParameters() string { return In(i18n.Locale()).LibraryDefaultParameters() }
+
+// LibraryDefaultParameters says "Default parameters"
+// in the language of msgs.
+//
+// Empty state label when a Saved Prompt uses default parameters.
+func (msgs Messages) LibraryDefaultParameters() string {
+	return Catalog.Format(msgs.locale, "libraryDefaultParameters", nil)
+}
+
+// LibrarySectionReferenceImages says "Reference Images"
+// in the language the app shows.
+//
+// Section heading for reference image attachments in Save Prompt and Saved
+// Prompt detail dialogs.
+func LibrarySectionReferenceImages() string { return In(i18n.Locale()).LibrarySectionReferenceImages() }
+
+// LibrarySectionReferenceImages says "Reference Images"
+// in the language of msgs.
+//
+// Section heading for reference image attachments in Save Prompt and Saved
+// Prompt detail dialogs.
+func (msgs Messages) LibrarySectionReferenceImages() string {
+	return Catalog.Format(msgs.locale, "librarySectionReferenceImages", nil)
+}
+
+// LibraryAttachmentFallbackName says "Reference image"
+// in the language the app shows.
+//
+// Fallback name for an unnamed reference image attachment.
+func LibraryAttachmentFallbackName() string { return In(i18n.Locale()).LibraryAttachmentFallbackName() }
+
+// LibraryAttachmentFallbackName says "Reference image"
+// in the language of msgs.
+//
+// Fallback name for an unnamed reference image attachment.
+func (msgs Messages) LibraryAttachmentFallbackName() string {
+	return Catalog.Format(msgs.locale, "libraryAttachmentFallbackName", nil)
+}
+
+// LibraryNoReferenceImages says "No reference image attachments"
+// in the language the app shows.
+//
+// Empty state label when a Saved Prompt has no reference image attachments.
+func LibraryNoReferenceImages() string { return In(i18n.Locale()).LibraryNoReferenceImages() }
+
+// LibraryNoReferenceImages says "No reference image attachments"
+// in the language of msgs.
+//
+// Empty state label when a Saved Prompt has no reference image attachments.
+func (msgs Messages) LibraryNoReferenceImages() string {
+	return Catalog.Format(msgs.locale, "libraryNoReferenceImages", nil)
+}
+
+// LibraryDeleteEmptyFolderTitle says "Delete Empty Folder"
+// in the language the app shows.
+//
+// Title of the delete confirmation dialog when deleting an empty folder.
+func LibraryDeleteEmptyFolderTitle() string { return In(i18n.Locale()).LibraryDeleteEmptyFolderTitle() }
+
+// LibraryDeleteEmptyFolderTitle says "Delete Empty Folder"
+// in the language of msgs.
+//
+// Title of the delete confirmation dialog when deleting an empty folder.
+func (msgs Messages) LibraryDeleteEmptyFolderTitle() string {
+	return Catalog.Format(msgs.locale, "libraryDeleteEmptyFolderTitle", nil)
+}
+
+// LibraryDeleteConfirmDescription says "Delete \"{name}\"? This action cannot be undone"
+// in the language the app shows.
+//
+// Confirmation message in the Library delete dialog.
+func LibraryDeleteConfirmDescription(name string) string {
+	return In(i18n.Locale()).LibraryDeleteConfirmDescription(name)
+}
+
+// LibraryDeleteConfirmDescription says "Delete \"{name}\"? This action cannot be undone"
+// in the language of msgs.
+//
+// Confirmation message in the Library delete dialog.
+func (msgs Messages) LibraryDeleteConfirmDescription(name string) string {
+	return Catalog.Format(msgs.locale, "libraryDeleteConfirmDescription", map[string]any{"name": name})
+}
+
+// LibraryDeleteCloseAriaLabel says "Close delete confirmation"
+// in the language the app shows.
+//
+// Accessible label for closing the Library delete confirmation dialog.
+func LibraryDeleteCloseAriaLabel() string { return In(i18n.Locale()).LibraryDeleteCloseAriaLabel() }
+
+// LibraryDeleteCloseAriaLabel says "Close delete confirmation"
+// in the language of msgs.
+//
+// Accessible label for closing the Library delete confirmation dialog.
+func (msgs Messages) LibraryDeleteCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "libraryDeleteCloseAriaLabel", nil)
+}
+
+// LibraryErrorNoMetadataToSave says "This output has no generation metadata to save"
+// in the language the app shows.
+//
+// Error message when attempting to save a prompt from an output with no
+// asset metadata.
+func LibraryErrorNoMetadataToSave() string { return In(i18n.Locale()).LibraryErrorNoMetadataToSave() }
+
+// LibraryErrorNoMetadataToSave says "This output has no generation metadata to save"
+// in the language of msgs.
+//
+// Error message when attempting to save a prompt from an output with no
+// asset metadata.
+func (msgs Messages) LibraryErrorNoMetadataToSave() string {
+	return Catalog.Format(msgs.locale, "libraryErrorNoMetadataToSave", nil)
+}
+
+// LibrarySavePromptTitle says "Save Prompt"
+// in the language the app shows.
+//
+// Dialog title and primary submit button label for saving a prompt to the
+// Library.
+func LibrarySavePromptTitle() string { return In(i18n.Locale()).LibrarySavePromptTitle() }
+
+// LibrarySavePromptTitle says "Save Prompt"
+// in the language of msgs.
+//
+// Dialog title and primary submit button label for saving a prompt to the
+// Library.
+func (msgs Messages) LibrarySavePromptTitle() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptTitle", nil)
+}
+
+// LibrarySavePromptDescription says "Save the prompt, parameters, and selected direct reference images"
+// in the language the app shows.
+//
+// Subtitle in the Save Prompt dialog.
+func LibrarySavePromptDescription() string { return In(i18n.Locale()).LibrarySavePromptDescription() }
+
+// LibrarySavePromptDescription says "Save the prompt, parameters, and selected direct reference images"
+// in the language of msgs.
+//
+// Subtitle in the Save Prompt dialog.
+func (msgs Messages) LibrarySavePromptDescription() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptDescription", nil)
+}
+
+// LibrarySavePromptCloseAriaLabel says "Close save prompt dialog"
+// in the language the app shows.
+//
+// Accessible label for closing the Save Prompt dialog.
+func LibrarySavePromptCloseAriaLabel() string {
+	return In(i18n.Locale()).LibrarySavePromptCloseAriaLabel()
+}
+
+// LibrarySavePromptCloseAriaLabel says "Close save prompt dialog"
+// in the language of msgs.
+//
+// Accessible label for closing the Save Prompt dialog.
+func (msgs Messages) LibrarySavePromptCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptCloseAriaLabel", nil)
+}
+
+// LibrarySavePromptLoadingMetadata says "Loading generation metadata..."
+// in the language the app shows.
+//
+// Loading state text while fetching asset metadata in the Save Prompt
+// dialog.
+func LibrarySavePromptLoadingMetadata() string {
+	return In(i18n.Locale()).LibrarySavePromptLoadingMetadata()
+}
+
+// LibrarySavePromptLoadingMetadata says "Loading generation metadata..."
+// in the language of msgs.
+//
+// Loading state text while fetching asset metadata in the Save Prompt
+// dialog.
+func (msgs Messages) LibrarySavePromptLoadingMetadata() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptLoadingMetadata", nil)
+}
+
+// LibraryFieldName says "Name"
+// in the language the app shows.
+//
+// Field label for the item or prompt name input in save dialogs.
+func LibraryFieldName() string { return In(i18n.Locale()).LibraryFieldName() }
+
+// LibraryFieldName says "Name"
+// in the language of msgs.
+//
+// Field label for the item or prompt name input in save dialogs.
+func (msgs Messages) LibraryFieldName() string {
+	return Catalog.Format(msgs.locale, "libraryFieldName", nil)
+}
+
+// LibrarySavePromptRecipePreviewAriaLabel says "Recipe preview"
+// in the language the app shows.
+//
+// Accessible label for the recipe preview section in the Save Prompt
+// dialog.
+func LibrarySavePromptRecipePreviewAriaLabel() string {
+	return In(i18n.Locale()).LibrarySavePromptRecipePreviewAriaLabel()
+}
+
+// LibrarySavePromptRecipePreviewAriaLabel says "Recipe preview"
+// in the language of msgs.
+//
+// Accessible label for the recipe preview section in the Save Prompt
+// dialog.
+func (msgs Messages) LibrarySavePromptRecipePreviewAriaLabel() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptRecipePreviewAriaLabel", nil)
+}
+
+// LibrarySuggestedPromptNameWithModel says "{model} Prompt"
+// in the language the app shows.
+//
+// Suggested Saved Prompt name when the prompt text is empty but a model ID
+// is present.
+func LibrarySuggestedPromptNameWithModel(model string) string {
+	return In(i18n.Locale()).LibrarySuggestedPromptNameWithModel(model)
+}
+
+// LibrarySuggestedPromptNameWithModel says "{model} Prompt"
+// in the language of msgs.
+//
+// Suggested Saved Prompt name when the prompt text is empty but a model ID
+// is present.
+func (msgs Messages) LibrarySuggestedPromptNameWithModel(model string) string {
+	return Catalog.Format(msgs.locale, "librarySuggestedPromptNameWithModel", map[string]any{"model": model})
+}
+
+// LibraryUnnamedPrompt says "Untitled Prompt"
+// in the language the app shows.
+//
+// Fallback suggested name when saving a prompt with neither prompt text nor
+// model ID.
+func LibraryUnnamedPrompt() string { return In(i18n.Locale()).LibraryUnnamedPrompt() }
+
+// LibraryUnnamedPrompt says "Untitled Prompt"
+// in the language of msgs.
+//
+// Fallback suggested name when saving a prompt with neither prompt text nor
+// model ID.
+func (msgs Messages) LibraryUnnamedPrompt() string {
+	return Catalog.Format(msgs.locale, "libraryUnnamedPrompt", nil)
+}
+
+// LibrarySelectedImagesCount says "{count} selected"
+// in the language the app shows.
+//
+// Counter label showing how many reference images are checked in the Save
+// Prompt dialog.
+func LibrarySelectedImagesCount(count int) string {
+	return In(i18n.Locale()).LibrarySelectedImagesCount(count)
+}
+
+// LibrarySelectedImagesCount says "{count} selected"
+// in the language of msgs.
+//
+// Counter label showing how many reference images are checked in the Save
+// Prompt dialog.
+func (msgs Messages) LibrarySelectedImagesCount(count int) string {
+	return Catalog.Format(msgs.locale, "librarySelectedImagesCount", map[string]any{"count": count})
+}
+
+// LibraryHistoricalRefImageFallback says "Historical reference image"
+// in the language the app shows.
+//
+// Fallback name for a removed historical reference image in the Save Prompt
+// dialog.
+func LibraryHistoricalRefImageFallback() string {
+	return In(i18n.Locale()).LibraryHistoricalRefImageFallback()
+}
+
+// LibraryHistoricalRefImageFallback says "Historical reference image"
+// in the language of msgs.
+//
+// Fallback name for a removed historical reference image in the Save Prompt
+// dialog.
+func (msgs Messages) LibraryHistoricalRefImageFallback() string {
+	return Catalog.Format(msgs.locale, "libraryHistoricalRefImageFallback", nil)
+}
+
+// LibraryAttachmentRemovedMeta says "{role} · Removed (unavailable)"
+// in the language the app shows.
+//
+// Subtitle for a removed reference image in the Save Prompt dialog.
+func LibraryAttachmentRemovedMeta(role string) string {
+	return In(i18n.Locale()).LibraryAttachmentRemovedMeta(role)
+}
+
+// LibraryAttachmentRemovedMeta says "{role} · Removed (unavailable)"
+// in the language of msgs.
+//
+// Subtitle for a removed reference image in the Save Prompt dialog.
+func (msgs Messages) LibraryAttachmentRemovedMeta(role string) string {
+	return Catalog.Format(msgs.locale, "libraryAttachmentRemovedMeta", map[string]any{"role": role})
+}
+
+// LibrarySavePromptNoRefImages says "This output has no direct reference images"
+// in the language the app shows.
+//
+// Empty state text when the output has no direct reference images to
+// attach.
+func LibrarySavePromptNoRefImages() string { return In(i18n.Locale()).LibrarySavePromptNoRefImages() }
+
+// LibrarySavePromptNoRefImages says "This output has no direct reference images"
+// in the language of msgs.
+//
+// Empty state text when the output has no direct reference images to
+// attach.
+func (msgs Messages) LibrarySavePromptNoRefImages() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptNoRefImages", nil)
+}
+
+// LibrarySavePromptNonImageNote says "Only selected reference images are saved; video, audio, and text references are excluded"
+// in the language the app shows.
+//
+// Helper note shown when the output also had non-image inputs that cannot
+// be saved with a Saved Prompt.
+func LibrarySavePromptNonImageNote() string { return In(i18n.Locale()).LibrarySavePromptNonImageNote() }
+
+// LibrarySavePromptNonImageNote says "Only selected reference images are saved; video, audio, and text references are excluded"
+// in the language of msgs.
+//
+// Helper note shown when the output also had non-image inputs that cannot
+// be saved with a Saved Prompt.
+func (msgs Messages) LibrarySavePromptNonImageNote() string {
+	return Catalog.Format(msgs.locale, "librarySavePromptNonImageNote", nil)
+}
+
+// LibrarySaveTextDescription says "Save as an independent script text item"
+// in the language the app shows.
+//
+// Subtitle in the Save to Library dialog when saving a text node body.
+func LibrarySaveTextDescription() string { return In(i18n.Locale()).LibrarySaveTextDescription() }
+
+// LibrarySaveTextDescription says "Save as an independent script text item"
+// in the language of msgs.
+//
+// Subtitle in the Save to Library dialog when saving a text node body.
+func (msgs Messages) LibrarySaveTextDescription() string {
+	return Catalog.Format(msgs.locale, "librarySaveTextDescription", nil)
+}
+
+// LibrarySaveMediaDescription says "Save as an independent media item"
+// in the language the app shows.
+//
+// Subtitle in the Save to Library dialog when saving a project asset.
+func LibrarySaveMediaDescription() string { return In(i18n.Locale()).LibrarySaveMediaDescription() }
+
+// LibrarySaveMediaDescription says "Save as an independent media item"
+// in the language of msgs.
+//
+// Subtitle in the Save to Library dialog when saving a project asset.
+func (msgs Messages) LibrarySaveMediaDescription() string {
+	return Catalog.Format(msgs.locale, "librarySaveMediaDescription", nil)
+}
+
+// LibrarySaveToLibraryCloseAriaLabel says "Close save to library dialog"
+// in the language the app shows.
+//
+// Accessible label for closing the Save to Library dialog.
+func LibrarySaveToLibraryCloseAriaLabel() string {
+	return In(i18n.Locale()).LibrarySaveToLibraryCloseAriaLabel()
+}
+
+// LibrarySaveToLibraryCloseAriaLabel says "Close save to library dialog"
+// in the language of msgs.
+//
+// Accessible label for closing the Save to Library dialog.
+func (msgs Messages) LibrarySaveToLibraryCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "librarySaveToLibraryCloseAriaLabel", nil)
+}
+
+// ViewerStageMenuAriaLabel says "Media viewer menu"
+// in the language the app shows.
+//
+// Accessible label for the context menu opened on the media viewer stage.
+func ViewerStageMenuAriaLabel() string { return In(i18n.Locale()).ViewerStageMenuAriaLabel() }
+
+// ViewerStageMenuAriaLabel says "Media viewer menu"
+// in the language of msgs.
+//
+// Accessible label for the context menu opened on the media viewer stage.
+func (msgs Messages) ViewerStageMenuAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerStageMenuAriaLabel", nil)
+}
+
+// ViewerActionSaveAs says "Save As"
+// in the language the app shows.
+//
+// Button, tooltip, and menu item label to export media from the media
+// viewer.
+func ViewerActionSaveAs() string { return In(i18n.Locale()).ViewerActionSaveAs() }
+
+// ViewerActionSaveAs says "Save As"
+// in the language of msgs.
+//
+// Button, tooltip, and menu item label to export media from the media
+// viewer.
+func (msgs Messages) ViewerActionSaveAs() string {
+	return Catalog.Format(msgs.locale, "viewerActionSaveAs", nil)
+}
+
+// ViewerActionSaving says "Saving"
+// in the language the app shows.
+//
+// Tooltip label on the export button while media export is in progress.
+func ViewerActionSaving() string { return In(i18n.Locale()).ViewerActionSaving() }
+
+// ViewerActionSaving says "Saving"
+// in the language of msgs.
+//
+// Tooltip label on the export button while media export is in progress.
+func (msgs Messages) ViewerActionSaving() string {
+	return Catalog.Format(msgs.locale, "viewerActionSaving", nil)
+}
+
+// ViewerActionSavingMenu says "Saving..."
+// in the language the app shows.
+//
+// Disabled menu item label while media export is in progress.
+func ViewerActionSavingMenu() string { return In(i18n.Locale()).ViewerActionSavingMenu() }
+
+// ViewerActionSavingMenu says "Saving..."
+// in the language of msgs.
+//
+// Disabled menu item label while media export is in progress.
+func (msgs Messages) ViewerActionSavingMenu() string {
+	return Catalog.Format(msgs.locale, "viewerActionSavingMenu", nil)
+}
+
+// ViewerActionShowMetadata says "Show Asset Metadata"
+// in the language the app shows.
+//
+// Context menu item label to expand the Asset Metadata panel.
+func ViewerActionShowMetadata() string { return In(i18n.Locale()).ViewerActionShowMetadata() }
+
+// ViewerActionShowMetadata says "Show Asset Metadata"
+// in the language of msgs.
+//
+// Context menu item label to expand the Asset Metadata panel.
+func (msgs Messages) ViewerActionShowMetadata() string {
+	return Catalog.Format(msgs.locale, "viewerActionShowMetadata", nil)
+}
+
+// ViewerActionHideMetadata says "Hide Asset Metadata"
+// in the language the app shows.
+//
+// Context menu item label to collapse the Asset Metadata panel.
+func ViewerActionHideMetadata() string { return In(i18n.Locale()).ViewerActionHideMetadata() }
+
+// ViewerActionHideMetadata says "Hide Asset Metadata"
+// in the language of msgs.
+//
+// Context menu item label to collapse the Asset Metadata panel.
+func (msgs Messages) ViewerActionHideMetadata() string {
+	return Catalog.Format(msgs.locale, "viewerActionHideMetadata", nil)
+}
+
+// ViewerMediaPlaybackFailed says "Media playback failed"
+// in the language the app shows.
+//
+// Base failure message passed to media playback error formatting in the
+// media viewer.
+func ViewerMediaPlaybackFailed() string { return In(i18n.Locale()).ViewerMediaPlaybackFailed() }
+
+// ViewerMediaPlaybackFailed says "Media playback failed"
+// in the language of msgs.
+//
+// Base failure message passed to media playback error formatting in the
+// media viewer.
+func (msgs Messages) ViewerMediaPlaybackFailed() string {
+	return Catalog.Format(msgs.locale, "viewerMediaPlaybackFailed", nil)
+}
+
+// ViewerDialogAriaLabel says "Media viewer"
+// in the language the app shows.
+//
+// Accessible label for the MediaViewer dialog.
+func ViewerDialogAriaLabel() string { return In(i18n.Locale()).ViewerDialogAriaLabel() }
+
+// ViewerDialogAriaLabel says "Media viewer"
+// in the language of msgs.
+//
+// Accessible label for the MediaViewer dialog.
+func (msgs Messages) ViewerDialogAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerDialogAriaLabel", nil)
+}
+
+// ViewerMediaFallbackName says "Media Asset"
+// in the language the app shows.
+//
+// Fallback title and footer display name when the viewed media has no name.
+func ViewerMediaFallbackName() string { return In(i18n.Locale()).ViewerMediaFallbackName() }
+
+// ViewerMediaFallbackName says "Media Asset"
+// in the language of msgs.
+//
+// Fallback title and footer display name when the viewed media has no name.
+func (msgs Messages) ViewerMediaFallbackName() string {
+	return Catalog.Format(msgs.locale, "viewerMediaFallbackName", nil)
+}
+
+// ViewerMetadataLabel says "Asset Metadata"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling or labelling the Asset Metadata
+// panel.
+func ViewerMetadataLabel() string { return In(i18n.Locale()).ViewerMetadataLabel() }
+
+// ViewerMetadataLabel says "Asset Metadata"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling or labelling the Asset Metadata
+// panel.
+func (msgs Messages) ViewerMetadataLabel() string {
+	return Catalog.Format(msgs.locale, "viewerMetadataLabel", nil)
+}
+
+// ViewerVersionNavAriaLabel says "Version quick preview"
+// in the language the app shows.
+//
+// Accessible label for the Version Quick Preview navigation bar in the
+// viewer footer.
+func ViewerVersionNavAriaLabel() string { return In(i18n.Locale()).ViewerVersionNavAriaLabel() }
+
+// ViewerVersionNavAriaLabel says "Version quick preview"
+// in the language of msgs.
+//
+// Accessible label for the Version Quick Preview navigation bar in the
+// viewer footer.
+func (msgs Messages) ViewerVersionNavAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerVersionNavAriaLabel", nil)
+}
+
+// ViewerVersionPrevious says "Previous version"
+// in the language the app shows.
+//
+// Accessible label and tooltip for stepping to the previous generation
+// version.
+func ViewerVersionPrevious() string { return In(i18n.Locale()).ViewerVersionPrevious() }
+
+// ViewerVersionPrevious says "Previous version"
+// in the language of msgs.
+//
+// Accessible label and tooltip for stepping to the previous generation
+// version.
+func (msgs Messages) ViewerVersionPrevious() string {
+	return Catalog.Format(msgs.locale, "viewerVersionPrevious", nil)
+}
+
+// ViewerVersionNext says "Next version"
+// in the language the app shows.
+//
+// Accessible label and tooltip for stepping to the next generation version.
+func ViewerVersionNext() string { return In(i18n.Locale()).ViewerVersionNext() }
+
+// ViewerVersionNext says "Next version"
+// in the language of msgs.
+//
+// Accessible label and tooltip for stepping to the next generation version.
+func (msgs Messages) ViewerVersionNext() string {
+	return Catalog.Format(msgs.locale, "viewerVersionNext", nil)
+}
+
+// ViewerVersionHistoryFallback says "History version"
+// in the language the app shows.
+//
+// Fallback label in the version indicator when no matching preview version
+// is found.
+func ViewerVersionHistoryFallback() string { return In(i18n.Locale()).ViewerVersionHistoryFallback() }
+
+// ViewerVersionHistoryFallback says "History version"
+// in the language of msgs.
+//
+// Fallback label in the version indicator when no matching preview version
+// is found.
+func (msgs Messages) ViewerVersionHistoryFallback() string {
+	return Catalog.Format(msgs.locale, "viewerVersionHistoryFallback", nil)
+}
+
+// ViewerVersionTotal says "{count, plural, one { / # version} other { / # versions}}"
+// in the language the app shows.
+//
+// Version count suffix displayed next to the current version badge in
+// Version Quick Preview.
+func ViewerVersionTotal(count int) string { return In(i18n.Locale()).ViewerVersionTotal(count) }
+
+// ViewerVersionTotal says "{count, plural, one { / # version} other { / # versions}}"
+// in the language of msgs.
+//
+// Version count suffix displayed next to the current version badge in
+// Version Quick Preview.
+func (msgs Messages) ViewerVersionTotal(count int) string {
+	return Catalog.Format(msgs.locale, "viewerVersionTotal", map[string]any{"count": count})
+}
+
+// ViewerVersionSelectedBadge says "Selected"
+// in the language the app shows.
+//
+// Compact badge indicating that the previewed version is the node's
+// Selected Version.
+func ViewerVersionSelectedBadge() string { return In(i18n.Locale()).ViewerVersionSelectedBadge() }
+
+// ViewerVersionSelectedBadge says "Selected"
+// in the language of msgs.
+//
+// Compact badge indicating that the previewed version is the node's
+// Selected Version.
+func (msgs Messages) ViewerVersionSelectedBadge() string {
+	return Catalog.Format(msgs.locale, "viewerVersionSelectedBadge", nil)
+}
+
+// ViewerUseThisVersion says "Select This Version"
+// in the language the app shows.
+//
+// Primary footer button label to switch the node's Selected Version to the
+// currently previewed version.
+func ViewerUseThisVersion() string { return In(i18n.Locale()).ViewerUseThisVersion() }
+
+// ViewerUseThisVersion says "Select This Version"
+// in the language of msgs.
+//
+// Primary footer button label to switch the node's Selected Version to the
+// currently previewed version.
+func (msgs Messages) ViewerUseThisVersion() string {
+	return Catalog.Format(msgs.locale, "viewerUseThisVersion", nil)
+}
+
+// ViewerStageAriaLabel says "Media viewer stage"
+// in the language the app shows.
+//
+// Accessible label for the media viewer stage container.
+func ViewerStageAriaLabel() string { return In(i18n.Locale()).ViewerStageAriaLabel() }
+
+// ViewerStageAriaLabel says "Media viewer stage"
+// in the language of msgs.
+//
+// Accessible label for the media viewer stage container.
+func (msgs Messages) ViewerStageAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerStageAriaLabel", nil)
+}
+
+// ViewerImageLoadFailed says "Failed to load image"
+// in the language the app shows.
+//
+// Error alert displayed when an image fails to load in the media viewer.
+func ViewerImageLoadFailed() string { return In(i18n.Locale()).ViewerImageLoadFailed() }
+
+// ViewerImageLoadFailed says "Failed to load image"
+// in the language of msgs.
+//
+// Error alert displayed when an image fails to load in the media viewer.
+func (msgs Messages) ViewerImageLoadFailed() string {
+	return Catalog.Format(msgs.locale, "viewerImageLoadFailed", nil)
+}
+
+// ViewerVideoPlayAriaLabel says "Play video"
+// in the language the app shows.
+//
+// Accessible label for the video play button in the media viewer.
+func ViewerVideoPlayAriaLabel() string { return In(i18n.Locale()).ViewerVideoPlayAriaLabel() }
+
+// ViewerVideoPlayAriaLabel says "Play video"
+// in the language of msgs.
+//
+// Accessible label for the video play button in the media viewer.
+func (msgs Messages) ViewerVideoPlayAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerVideoPlayAriaLabel", nil)
+}
+
+// ViewerVideoPauseAriaLabel says "Pause video"
+// in the language the app shows.
+//
+// Accessible label for the video pause button in the media viewer.
+func ViewerVideoPauseAriaLabel() string { return In(i18n.Locale()).ViewerVideoPauseAriaLabel() }
+
+// ViewerVideoPauseAriaLabel says "Pause video"
+// in the language of msgs.
+//
+// Accessible label for the video pause button in the media viewer.
+func (msgs Messages) ViewerVideoPauseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerVideoPauseAriaLabel", nil)
+}
+
+// ViewerVideoScrubberLabel says "Video progress"
+// in the language the app shows.
+//
+// Accessible label for the video scrubber slider in the media viewer.
+func ViewerVideoScrubberLabel() string { return In(i18n.Locale()).ViewerVideoScrubberLabel() }
+
+// ViewerVideoScrubberLabel says "Video progress"
+// in the language of msgs.
+//
+// Accessible label for the video scrubber slider in the media viewer.
+func (msgs Messages) ViewerVideoScrubberLabel() string {
+	return Catalog.Format(msgs.locale, "viewerVideoScrubberLabel", nil)
+}
+
+// ViewerAudioPlayAriaLabel says "Play audio"
+// in the language the app shows.
+//
+// Accessible label for the audio play button in the media viewer.
+func ViewerAudioPlayAriaLabel() string { return In(i18n.Locale()).ViewerAudioPlayAriaLabel() }
+
+// ViewerAudioPlayAriaLabel says "Play audio"
+// in the language of msgs.
+//
+// Accessible label for the audio play button in the media viewer.
+func (msgs Messages) ViewerAudioPlayAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerAudioPlayAriaLabel", nil)
+}
+
+// ViewerAudioPauseAriaLabel says "Pause audio"
+// in the language the app shows.
+//
+// Accessible label for the audio pause button in the media viewer.
+func ViewerAudioPauseAriaLabel() string { return In(i18n.Locale()).ViewerAudioPauseAriaLabel() }
+
+// ViewerAudioPauseAriaLabel says "Pause audio"
+// in the language of msgs.
+//
+// Accessible label for the audio pause button in the media viewer.
+func (msgs Messages) ViewerAudioPauseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerAudioPauseAriaLabel", nil)
+}
+
+// ViewerAudioScrubberLabel says "Audio progress"
+// in the language the app shows.
+//
+// Accessible label for the audio scrubber slider in the media viewer.
+func ViewerAudioScrubberLabel() string { return In(i18n.Locale()).ViewerAudioScrubberLabel() }
+
+// ViewerAudioScrubberLabel says "Audio progress"
+// in the language of msgs.
+//
+// Accessible label for the audio scrubber slider in the media viewer.
+func (msgs Messages) ViewerAudioScrubberLabel() string {
+	return Catalog.Format(msgs.locale, "viewerAudioScrubberLabel", nil)
+}
+
+// ViewerWaveformInitFailedWithReason says "Failed to initialize waveform: {reason}"
+// in the language the app shows.
+//
+// Error alert displayed when audio waveform origin initialization fails
+// with a reason.
+func ViewerWaveformInitFailedWithReason(reason string) string {
+	return In(i18n.Locale()).ViewerWaveformInitFailedWithReason(reason)
+}
+
+// ViewerWaveformInitFailedWithReason says "Failed to initialize waveform: {reason}"
+// in the language of msgs.
+//
+// Error alert displayed when audio waveform origin initialization fails
+// with a reason.
+func (msgs Messages) ViewerWaveformInitFailedWithReason(reason string) string {
+	return Catalog.Format(msgs.locale, "viewerWaveformInitFailedWithReason", map[string]any{"reason": reason})
+}
+
+// ViewerWaveformInitFailed says "Failed to initialize waveform"
+// in the language the app shows.
+//
+// Fallback error message when initializing audio waveform origin throws
+// without a message.
+func ViewerWaveformInitFailed() string { return In(i18n.Locale()).ViewerWaveformInitFailed() }
+
+// ViewerWaveformInitFailed says "Failed to initialize waveform"
+// in the language of msgs.
+//
+// Fallback error message when initializing audio waveform origin throws
+// without a message.
+func (msgs Messages) ViewerWaveformInitFailed() string {
+	return Catalog.Format(msgs.locale, "viewerWaveformInitFailed", nil)
+}
+
+// ViewerWaveformRetry says "Retry"
+// in the language the app shows.
+//
+// Button label to retry initializing the audio waveform.
+func ViewerWaveformRetry() string { return In(i18n.Locale()).ViewerWaveformRetry() }
+
+// ViewerWaveformRetry says "Retry"
+// in the language of msgs.
+//
+// Button label to retry initializing the audio waveform.
+func (msgs Messages) ViewerWaveformRetry() string {
+	return Catalog.Format(msgs.locale, "viewerWaveformRetry", nil)
+}
+
+// ViewerSpecsFrameRate says "{fps} fps"
+// in the language the app shows.
+//
+// Formatted frame rate segment in the media viewer specs bar.
+func ViewerSpecsFrameRate(fps string) string { return In(i18n.Locale()).ViewerSpecsFrameRate(fps) }
+
+// ViewerSpecsFrameRate says "{fps} fps"
+// in the language of msgs.
+//
+// Formatted frame rate segment in the media viewer specs bar.
+func (msgs Messages) ViewerSpecsFrameRate(fps string) string {
+	return Catalog.Format(msgs.locale, "viewerSpecsFrameRate", map[string]any{"fps": fps})
+}
+
+// ViewerMetaInputModeUnrecorded says "Input mode not recorded"
+// in the language the app shows.
+//
+// Fallback value in Asset Metadata when input_mode is missing.
+func ViewerMetaInputModeUnrecorded() string { return In(i18n.Locale()).ViewerMetaInputModeUnrecorded() }
+
+// ViewerMetaInputModeUnrecorded says "Input mode not recorded"
+// in the language of msgs.
+//
+// Fallback value in Asset Metadata when input_mode is missing.
+func (msgs Messages) ViewerMetaInputModeUnrecorded() string {
+	return Catalog.Format(msgs.locale, "viewerMetaInputModeUnrecorded", nil)
+}
+
+// ViewerMetaProviderUnrecorded says "Provider not recorded"
+// in the language the app shows.
+//
+// Fallback value in Asset Metadata when provider_id is missing.
+func ViewerMetaProviderUnrecorded() string { return In(i18n.Locale()).ViewerMetaProviderUnrecorded() }
+
+// ViewerMetaProviderUnrecorded says "Provider not recorded"
+// in the language of msgs.
+//
+// Fallback value in Asset Metadata when provider_id is missing.
+func (msgs Messages) ViewerMetaProviderUnrecorded() string {
+	return Catalog.Format(msgs.locale, "viewerMetaProviderUnrecorded", nil)
+}
+
+// ViewerMetaModelUnresolved says "Model name unavailable"
+// in the language the app shows.
+//
+// Fallback value in Asset Metadata when a model_id exists without a
+// provider_id to resolve it.
+func ViewerMetaModelUnresolved() string { return In(i18n.Locale()).ViewerMetaModelUnresolved() }
+
+// ViewerMetaModelUnresolved says "Model name unavailable"
+// in the language of msgs.
+//
+// Fallback value in Asset Metadata when a model_id exists without a
+// provider_id to resolve it.
+func (msgs Messages) ViewerMetaModelUnresolved() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelUnresolved", nil)
+}
+
+// ViewerMetaModelUnrecorded says "Model not recorded"
+// in the language the app shows.
+//
+// Fallback value in Asset Metadata when model_id is missing.
+func ViewerMetaModelUnrecorded() string { return In(i18n.Locale()).ViewerMetaModelUnrecorded() }
+
+// ViewerMetaModelUnrecorded says "Model not recorded"
+// in the language of msgs.
+//
+// Fallback value in Asset Metadata when model_id is missing.
+func (msgs Messages) ViewerMetaModelUnrecorded() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelUnrecorded", nil)
+}
+
+// ViewerMetaCatalogLookupFailed says "Catalog lookup failed"
+// in the language the app shows.
+//
+// Fallback provider and model value in Asset Metadata when querying the
+// catalog fails.
+func ViewerMetaCatalogLookupFailed() string { return In(i18n.Locale()).ViewerMetaCatalogLookupFailed() }
+
+// ViewerMetaCatalogLookupFailed says "Catalog lookup failed"
+// in the language of msgs.
+//
+// Fallback provider and model value in Asset Metadata when querying the
+// catalog fails.
+func (msgs Messages) ViewerMetaCatalogLookupFailed() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCatalogLookupFailed", nil)
+}
+
+// ViewerMetaCatalogErrorNotice says "Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved"
+// in the language the app shows.
+//
+// Degradation notice in Asset Metadata when provider or model catalog
+// queries fail.
+func ViewerMetaCatalogErrorNotice() string { return In(i18n.Locale()).ViewerMetaCatalogErrorNotice() }
+
+// ViewerMetaCatalogErrorNotice says "Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved"
+// in the language of msgs.
+//
+// Degradation notice in Asset Metadata when provider or model catalog
+// queries fail.
+func (msgs Messages) ViewerMetaCatalogErrorNotice() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCatalogErrorNotice", nil)
+}
+
+// ViewerMetaProviderLoading says "Loading providers..."
+// in the language the app shows.
+//
+// Loading placeholder for the provider fact card in Asset Metadata.
+func ViewerMetaProviderLoading() string { return In(i18n.Locale()).ViewerMetaProviderLoading() }
+
+// ViewerMetaProviderLoading says "Loading providers..."
+// in the language of msgs.
+//
+// Loading placeholder for the provider fact card in Asset Metadata.
+func (msgs Messages) ViewerMetaProviderLoading() string {
+	return Catalog.Format(msgs.locale, "viewerMetaProviderLoading", nil)
+}
+
+// ViewerMetaModelLoading says "Loading models..."
+// in the language the app shows.
+//
+// Loading placeholder for the model fact card in Asset Metadata.
+func ViewerMetaModelLoading() string { return In(i18n.Locale()).ViewerMetaModelLoading() }
+
+// ViewerMetaModelLoading says "Loading models..."
+// in the language of msgs.
+//
+// Loading placeholder for the model fact card in Asset Metadata.
+func (msgs Messages) ViewerMetaModelLoading() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelLoading", nil)
+}
+
+// ViewerMetaProviderDeleted says "Deleted provider"
+// in the language the app shows.
+//
+// Provider fact card value when the original provider has been deleted.
+func ViewerMetaProviderDeleted() string { return In(i18n.Locale()).ViewerMetaProviderDeleted() }
+
+// ViewerMetaProviderDeleted says "Deleted provider"
+// in the language of msgs.
+//
+// Provider fact card value when the original provider has been deleted.
+func (msgs Messages) ViewerMetaProviderDeleted() string {
+	return Catalog.Format(msgs.locale, "viewerMetaProviderDeleted", nil)
+}
+
+// ViewerMetaModelUnavailableWithProvider says "Model unavailable"
+// in the language the app shows.
+//
+// Model fact card value when the original provider was deleted.
+func ViewerMetaModelUnavailableWithProvider() string {
+	return In(i18n.Locale()).ViewerMetaModelUnavailableWithProvider()
+}
+
+// ViewerMetaModelUnavailableWithProvider says "Model unavailable"
+// in the language of msgs.
+//
+// Model fact card value when the original provider was deleted.
+func (msgs Messages) ViewerMetaModelUnavailableWithProvider() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelUnavailableWithProvider", nil)
+}
+
+// ViewerMetaProviderDeletedNotice says "Provider deleted: model name unavailable, raw IDs preserved"
+// in the language the app shows.
+//
+// Degradation notice in Asset Metadata when the original provider no longer
+// exists.
+func ViewerMetaProviderDeletedNotice() string {
+	return In(i18n.Locale()).ViewerMetaProviderDeletedNotice()
+}
+
+// ViewerMetaProviderDeletedNotice says "Provider deleted: model name unavailable, raw IDs preserved"
+// in the language of msgs.
+//
+// Degradation notice in Asset Metadata when the original provider no longer
+// exists.
+func (msgs Messages) ViewerMetaProviderDeletedNotice() string {
+	return Catalog.Format(msgs.locale, "viewerMetaProviderDeletedNotice", nil)
+}
+
+// ViewerMetaModelRetired says "Model unlisted"
+// in the language the app shows.
+//
+// Model fact card value when the model ID is no longer present in the
+// current catalog.
+func ViewerMetaModelRetired() string { return In(i18n.Locale()).ViewerMetaModelRetired() }
+
+// ViewerMetaModelRetired says "Model unlisted"
+// in the language of msgs.
+//
+// Model fact card value when the model ID is no longer present in the
+// current catalog.
+func (msgs Messages) ViewerMetaModelRetired() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelRetired", nil)
+}
+
+// ViewerMetaModelRetiredNotice says "Model unlisted: not found in the current catalog, raw IDs preserved"
+// in the language the app shows.
+//
+// Degradation notice in Asset Metadata when the model is missing from the
+// current catalog.
+func ViewerMetaModelRetiredNotice() string { return In(i18n.Locale()).ViewerMetaModelRetiredNotice() }
+
+// ViewerMetaModelRetiredNotice says "Model unlisted: not found in the current catalog, raw IDs preserved"
+// in the language of msgs.
+//
+// Degradation notice in Asset Metadata when the model is missing from the
+// current catalog.
+func (msgs Messages) ViewerMetaModelRetiredNotice() string {
+	return Catalog.Format(msgs.locale, "viewerMetaModelRetiredNotice", nil)
+}
+
+// ViewerMetaDurationSeconds says "{value}s"
+// in the language the app shows.
+//
+// Formatted numeric duration parameter value with seconds unit in Asset
+// Metadata.
+func ViewerMetaDurationSeconds(value string) string {
+	return In(i18n.Locale()).ViewerMetaDurationSeconds(value)
+}
+
+// ViewerMetaDurationSeconds says "{value}s"
+// in the language of msgs.
+//
+// Formatted numeric duration parameter value with seconds unit in Asset
+// Metadata.
+func (msgs Messages) ViewerMetaDurationSeconds(value string) string {
+	return Catalog.Format(msgs.locale, "viewerMetaDurationSeconds", map[string]any{"value": value})
+}
+
+// ViewerMetaParamsParseError says "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy"
+// in the language the app shows.
+//
+// Error alert shown in Asset Metadata when params_json cannot be parsed as
+// a JSON object.
+func ViewerMetaParamsParseError() string { return In(i18n.Locale()).ViewerMetaParamsParseError() }
+
+// ViewerMetaParamsParseError says "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy"
+// in the language of msgs.
+//
+// Error alert shown in Asset Metadata when params_json cannot be parsed as
+// a JSON object.
+func (msgs Messages) ViewerMetaParamsParseError() string {
+	return Catalog.Format(msgs.locale, "viewerMetaParamsParseError", nil)
+}
+
+// ViewerMetaApplyConfig says "Apply Config"
+// in the language the app shows.
+//
+// Button label in Asset Metadata to apply the version's generation config
+// to the node.
+func ViewerMetaApplyConfig() string { return In(i18n.Locale()).ViewerMetaApplyConfig() }
+
+// ViewerMetaApplyConfig says "Apply Config"
+// in the language of msgs.
+//
+// Button label in Asset Metadata to apply the version's generation config
+// to the node.
+func (msgs Messages) ViewerMetaApplyConfig() string {
+	return Catalog.Format(msgs.locale, "viewerMetaApplyConfig", nil)
+}
+
+// ViewerMetaSectionPrompt says "Prompt"
+// in the language the app shows.
+//
+// Section heading for the archived prompt in Asset Metadata.
+func ViewerMetaSectionPrompt() string { return In(i18n.Locale()).ViewerMetaSectionPrompt() }
+
+// ViewerMetaSectionPrompt says "Prompt"
+// in the language of msgs.
+//
+// Section heading for the archived prompt in Asset Metadata.
+func (msgs Messages) ViewerMetaSectionPrompt() string {
+	return Catalog.Format(msgs.locale, "viewerMetaSectionPrompt", nil)
+}
+
+// ViewerMetaCopyPromptAriaLabel says "Copy prompt"
+// in the language the app shows.
+//
+// Accessible label for copying the archived prompt text in Asset Metadata.
+func ViewerMetaCopyPromptAriaLabel() string { return In(i18n.Locale()).ViewerMetaCopyPromptAriaLabel() }
+
+// ViewerMetaCopyPromptAriaLabel says "Copy prompt"
+// in the language of msgs.
+//
+// Accessible label for copying the archived prompt text in Asset Metadata.
+func (msgs Messages) ViewerMetaCopyPromptAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCopyPromptAriaLabel", nil)
+}
+
+// ViewerMetaCopy says "Copy"
+// in the language the app shows.
+//
+// Compact button label to copy the prompt in Asset Metadata.
+func ViewerMetaCopy() string { return In(i18n.Locale()).ViewerMetaCopy() }
+
+// ViewerMetaCopy says "Copy"
+// in the language of msgs.
+//
+// Compact button label to copy the prompt in Asset Metadata.
+func (msgs Messages) ViewerMetaCopy() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCopy", nil)
+}
+
+// ViewerMetaCopied says "Copied"
+// in the language the app shows.
+//
+// Confirmation button label after copying prompt or raw JSON in Asset
+// Metadata.
+func ViewerMetaCopied() string { return In(i18n.Locale()).ViewerMetaCopied() }
+
+// ViewerMetaCopied says "Copied"
+// in the language of msgs.
+//
+// Confirmation button label after copying prompt or raw JSON in Asset
+// Metadata.
+func (msgs Messages) ViewerMetaCopied() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCopied", nil)
+}
+
+// ViewerMetaCopyFailed says "Copy failed"
+// in the language the app shows.
+//
+// Error alert shown when copying prompt or raw JSON to the clipboard fails.
+func ViewerMetaCopyFailed() string { return In(i18n.Locale()).ViewerMetaCopyFailed() }
+
+// ViewerMetaCopyFailed says "Copy failed"
+// in the language of msgs.
+//
+// Error alert shown when copying prompt or raw JSON to the clipboard fails.
+func (msgs Messages) ViewerMetaCopyFailed() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCopyFailed", nil)
+}
+
+// ViewerMetaSectionParameters says "Parameters"
+// in the language the app shows.
+//
+// Section heading for the generation parameters table in Asset Metadata.
+func ViewerMetaSectionParameters() string { return In(i18n.Locale()).ViewerMetaSectionParameters() }
+
+// ViewerMetaSectionParameters says "Parameters"
+// in the language of msgs.
+//
+// Section heading for the generation parameters table in Asset Metadata.
+func (msgs Messages) ViewerMetaSectionParameters() string {
+	return Catalog.Format(msgs.locale, "viewerMetaSectionParameters", nil)
+}
+
+// ViewerMetaSectionDirectInputs says "Direct Inputs"
+// in the language the app shows.
+//
+// Section heading for direct input slots in Asset Metadata.
+func ViewerMetaSectionDirectInputs() string { return In(i18n.Locale()).ViewerMetaSectionDirectInputs() }
+
+// ViewerMetaSectionDirectInputs says "Direct Inputs"
+// in the language of msgs.
+//
+// Section heading for direct input slots in Asset Metadata.
+func (msgs Messages) ViewerMetaSectionDirectInputs() string {
+	return Catalog.Format(msgs.locale, "viewerMetaSectionDirectInputs", nil)
+}
+
+// ViewerMetaFactModel says "Model"
+// in the language the app shows.
+//
+// Fact card label for the generation model in Asset Metadata.
+func ViewerMetaFactModel() string { return In(i18n.Locale()).ViewerMetaFactModel() }
+
+// ViewerMetaFactModel says "Model"
+// in the language of msgs.
+//
+// Fact card label for the generation model in Asset Metadata.
+func (msgs Messages) ViewerMetaFactModel() string {
+	return Catalog.Format(msgs.locale, "viewerMetaFactModel", nil)
+}
+
+// ViewerMetaFactProvider says "Provider"
+// in the language the app shows.
+//
+// Fact card label for the provider in Asset Metadata.
+func ViewerMetaFactProvider() string { return In(i18n.Locale()).ViewerMetaFactProvider() }
+
+// ViewerMetaFactProvider says "Provider"
+// in the language of msgs.
+//
+// Fact card label for the provider in Asset Metadata.
+func (msgs Messages) ViewerMetaFactProvider() string {
+	return Catalog.Format(msgs.locale, "viewerMetaFactProvider", nil)
+}
+
+// ViewerMetaFactInputMode says "Input Mode"
+// in the language the app shows.
+//
+// Fact card label for the input mode in Asset Metadata.
+func ViewerMetaFactInputMode() string { return In(i18n.Locale()).ViewerMetaFactInputMode() }
+
+// ViewerMetaFactInputMode says "Input Mode"
+// in the language of msgs.
+//
+// Fact card label for the input mode in Asset Metadata.
+func (msgs Messages) ViewerMetaFactInputMode() string {
+	return Catalog.Format(msgs.locale, "viewerMetaFactInputMode", nil)
+}
+
+// ViewerMetaParametersCaption says "Generation parameters"
+// in the language the app shows.
+//
+// Screen-reader table caption for the parameters table in Asset Metadata.
+func ViewerMetaParametersCaption() string { return In(i18n.Locale()).ViewerMetaParametersCaption() }
+
+// ViewerMetaParametersCaption says "Generation parameters"
+// in the language of msgs.
+//
+// Screen-reader table caption for the parameters table in Asset Metadata.
+func (msgs Messages) ViewerMetaParametersCaption() string {
+	return Catalog.Format(msgs.locale, "viewerMetaParametersCaption", nil)
+}
+
+// ViewerMetaParamColName says "Parameter"
+// in the language the app shows.
+//
+// Column header for parameter name in the Asset Metadata parameters table.
+func ViewerMetaParamColName() string { return In(i18n.Locale()).ViewerMetaParamColName() }
+
+// ViewerMetaParamColName says "Parameter"
+// in the language of msgs.
+//
+// Column header for parameter name in the Asset Metadata parameters table.
+func (msgs Messages) ViewerMetaParamColName() string {
+	return Catalog.Format(msgs.locale, "viewerMetaParamColName", nil)
+}
+
+// ViewerMetaParamColValue says "Value"
+// in the language the app shows.
+//
+// Column header for parameter value in the Asset Metadata parameters table.
+func ViewerMetaParamColValue() string { return In(i18n.Locale()).ViewerMetaParamColValue() }
+
+// ViewerMetaParamColValue says "Value"
+// in the language of msgs.
+//
+// Column header for parameter value in the Asset Metadata parameters table.
+func (msgs Messages) ViewerMetaParamColValue() string {
+	return Catalog.Format(msgs.locale, "viewerMetaParamColValue", nil)
+}
+
+// ViewerMetaNoParameters says "No parameters recorded"
+// in the language the app shows.
+//
+// Empty state text when no generation parameters were recorded.
+func ViewerMetaNoParameters() string { return In(i18n.Locale()).ViewerMetaNoParameters() }
+
+// ViewerMetaNoParameters says "No parameters recorded"
+// in the language of msgs.
+//
+// Empty state text when no generation parameters were recorded.
+func (msgs Messages) ViewerMetaNoParameters() string {
+	return Catalog.Format(msgs.locale, "viewerMetaNoParameters", nil)
+}
+
+// ViewerMetaRawInfoSummary says "Raw Info / JSON"
+// in the language the app shows.
+//
+// Collapsible summary toggle label for raw provider/model/mode IDs and raw
+// parameter JSON.
+func ViewerMetaRawInfoSummary() string { return In(i18n.Locale()).ViewerMetaRawInfoSummary() }
+
+// ViewerMetaRawInfoSummary says "Raw Info / JSON"
+// in the language of msgs.
+//
+// Collapsible summary toggle label for raw provider/model/mode IDs and raw
+// parameter JSON.
+func (msgs Messages) ViewerMetaRawInfoSummary() string {
+	return Catalog.Format(msgs.locale, "viewerMetaRawInfoSummary", nil)
+}
+
+// ViewerMetaRawProviderId says "Provider ID"
+// in the language the app shows.
+//
+// Label for the raw provider_id field inside Raw Info / JSON.
+func ViewerMetaRawProviderId() string { return In(i18n.Locale()).ViewerMetaRawProviderId() }
+
+// ViewerMetaRawProviderId says "Provider ID"
+// in the language of msgs.
+//
+// Label for the raw provider_id field inside Raw Info / JSON.
+func (msgs Messages) ViewerMetaRawProviderId() string {
+	return Catalog.Format(msgs.locale, "viewerMetaRawProviderId", nil)
+}
+
+// ViewerMetaRawModelId says "Model ID"
+// in the language the app shows.
+//
+// Label for the raw model_id field inside Raw Info / JSON.
+func ViewerMetaRawModelId() string { return In(i18n.Locale()).ViewerMetaRawModelId() }
+
+// ViewerMetaRawModelId says "Model ID"
+// in the language of msgs.
+//
+// Label for the raw model_id field inside Raw Info / JSON.
+func (msgs Messages) ViewerMetaRawModelId() string {
+	return Catalog.Format(msgs.locale, "viewerMetaRawModelId", nil)
+}
+
+// ViewerMetaRawInputModeId says "Input Mode ID"
+// in the language the app shows.
+//
+// Label for the raw input_mode field inside Raw Info / JSON.
+func ViewerMetaRawInputModeId() string { return In(i18n.Locale()).ViewerMetaRawInputModeId() }
+
+// ViewerMetaRawInputModeId says "Input Mode ID"
+// in the language of msgs.
+//
+// Label for the raw input_mode field inside Raw Info / JSON.
+func (msgs Messages) ViewerMetaRawInputModeId() string {
+	return Catalog.Format(msgs.locale, "viewerMetaRawInputModeId", nil)
+}
+
+// ViewerMetaRawParamsJsonAriaLabel says "Raw parameter JSON"
+// in the language the app shows.
+//
+// Accessible label for the scrollable raw parameter JSON code region.
+func ViewerMetaRawParamsJsonAriaLabel() string {
+	return In(i18n.Locale()).ViewerMetaRawParamsJsonAriaLabel()
+}
+
+// ViewerMetaRawParamsJsonAriaLabel says "Raw parameter JSON"
+// in the language of msgs.
+//
+// Accessible label for the scrollable raw parameter JSON code region.
+func (msgs Messages) ViewerMetaRawParamsJsonAriaLabel() string {
+	return Catalog.Format(msgs.locale, "viewerMetaRawParamsJsonAriaLabel", nil)
+}
+
+// ViewerMetaCopyRawJson says "Copy Raw JSON"
+// in the language the app shows.
+//
+// Button label to copy the raw params_json string in Asset Metadata.
+func ViewerMetaCopyRawJson() string { return In(i18n.Locale()).ViewerMetaCopyRawJson() }
+
+// ViewerMetaCopyRawJson says "Copy Raw JSON"
+// in the language of msgs.
+//
+// Button label to copy the raw params_json string in Asset Metadata.
+func (msgs Messages) ViewerMetaCopyRawJson() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCopyRawJson", nil)
+}
+
+// ViewerMetaLoadFailed says "Failed to load asset metadata"
+// in the language the app shows.
+//
+// Fallback error message when fetching asset metadata or input previews
+// throws a non-Error value.
+func ViewerMetaLoadFailed() string { return In(i18n.Locale()).ViewerMetaLoadFailed() }
+
+// ViewerMetaLoadFailed says "Failed to load asset metadata"
+// in the language of msgs.
+//
+// Fallback error message when fetching asset metadata or input previews
+// throws a non-Error value.
+func (msgs Messages) ViewerMetaLoadFailed() string {
+	return Catalog.Format(msgs.locale, "viewerMetaLoadFailed", nil)
+}
+
+// ViewerMetaNoPrompt says "No prompt recorded"
+// in the language the app shows.
+//
+// Empty state text when the asset metadata has no prompt text or reference
+// tokens.
+func ViewerMetaNoPrompt() string { return In(i18n.Locale()).ViewerMetaNoPrompt() }
+
+// ViewerMetaNoPrompt says "No prompt recorded"
+// in the language of msgs.
+//
+// Empty state text when the asset metadata has no prompt text or reference
+// tokens.
+func (msgs Messages) ViewerMetaNoPrompt() string {
+	return Catalog.Format(msgs.locale, "viewerMetaNoPrompt", nil)
+}
+
+// ViewerMetaInvalidPromptRefTitle says "The input for this reference was removed or not recorded"
+// in the language the app shows.
+//
+// Tooltip on an invalid archived prompt reference badge in Asset Metadata.
+func ViewerMetaInvalidPromptRefTitle() string {
+	return In(i18n.Locale()).ViewerMetaInvalidPromptRefTitle()
+}
+
+// ViewerMetaInvalidPromptRefTitle says "The input for this reference was removed or not recorded"
+// in the language of msgs.
+//
+// Tooltip on an invalid archived prompt reference badge in Asset Metadata.
+func (msgs Messages) ViewerMetaInvalidPromptRefTitle() string {
+	return Catalog.Format(msgs.locale, "viewerMetaInvalidPromptRefTitle", nil)
+}
+
+// ViewerMetaInputSlotMeta says "{kind} · {role} · Slot {slot}"
+// in the language the app shows.
+//
+// Metadata line for a direct input row in Asset Metadata.
+func ViewerMetaInputSlotMeta(kind string, role string, slot int) string {
+	return In(i18n.Locale()).ViewerMetaInputSlotMeta(kind, role, slot)
+}
+
+// ViewerMetaInputSlotMeta says "{kind} · {role} · Slot {slot}"
+// in the language of msgs.
+//
+// Metadata line for a direct input row in Asset Metadata.
+func (msgs Messages) ViewerMetaInputSlotMeta(kind string, role string, slot int) string {
+	return Catalog.Format(msgs.locale, "viewerMetaInputSlotMeta", map[string]any{"kind": kind, "role": role, "slot": slot})
+}
+
+// ViewerMetaInputRemovedBadge says "Removed (unavailable)"
+// in the language the app shows.
+//
+// Status badge on a direct input row when the referenced asset was removed.
+func ViewerMetaInputRemovedBadge() string { return In(i18n.Locale()).ViewerMetaInputRemovedBadge() }
+
+// ViewerMetaInputRemovedBadge says "Removed (unavailable)"
+// in the language of msgs.
+//
+// Status badge on a direct input row when the referenced asset was removed.
+func (msgs Messages) ViewerMetaInputRemovedBadge() string {
+	return Catalog.Format(msgs.locale, "viewerMetaInputRemovedBadge", nil)
+}
+
+// ViewerMetaNoDirectInputs says "No direct inputs recorded"
+// in the language the app shows.
+//
+// Empty state text when no direct input references were recorded.
+func ViewerMetaNoDirectInputs() string { return In(i18n.Locale()).ViewerMetaNoDirectInputs() }
+
+// ViewerMetaNoDirectInputs says "No direct inputs recorded"
+// in the language of msgs.
+//
+// Empty state text when no direct input references were recorded.
+func (msgs Messages) ViewerMetaNoDirectInputs() string {
+	return Catalog.Format(msgs.locale, "viewerMetaNoDirectInputs", nil)
+}
+
+// ViewerMetaApplySuccess says "Config applied"
+// in the language the app shows.
+//
+// Fallback status feedback when applying version config succeeds without a
+// custom message.
+func ViewerMetaApplySuccess() string { return In(i18n.Locale()).ViewerMetaApplySuccess() }
+
+// ViewerMetaApplySuccess says "Config applied"
+// in the language of msgs.
+//
+// Fallback status feedback when applying version config succeeds without a
+// custom message.
+func (msgs Messages) ViewerMetaApplySuccess() string {
+	return Catalog.Format(msgs.locale, "viewerMetaApplySuccess", nil)
+}
+
+// ViewerMetaApplyFailed says "Failed to apply config"
+// in the language the app shows.
+//
+// Fallback error feedback when applying version config fails.
+func ViewerMetaApplyFailed() string { return In(i18n.Locale()).ViewerMetaApplyFailed() }
+
+// ViewerMetaApplyFailed says "Failed to apply config"
+// in the language of msgs.
+//
+// Fallback error feedback when applying version config fails.
+func (msgs Messages) ViewerMetaApplyFailed() string {
+	return Catalog.Format(msgs.locale, "viewerMetaApplyFailed", nil)
+}
+
+// ViewerMetaCanvasReloaded says "Canvas reloaded"
+// in the language the app shows.
+//
+// Fallback status feedback after retrying canvas reload from the Asset
+// Metadata panel.
+func ViewerMetaCanvasReloaded() string { return In(i18n.Locale()).ViewerMetaCanvasReloaded() }
+
+// ViewerMetaCanvasReloaded says "Canvas reloaded"
+// in the language of msgs.
+//
+// Fallback status feedback after retrying canvas reload from the Asset
+// Metadata panel.
+func (msgs Messages) ViewerMetaCanvasReloaded() string {
+	return Catalog.Format(msgs.locale, "viewerMetaCanvasReloaded", nil)
+}
