@@ -406,7 +406,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const rejectTaskLockedContentChange = useCallback(
     (nodeID: string) => {
       if (!isTaskLocked(nodeID)) return false;
-      setError(taskLockedContentMessage);
+      setError(taskLockedContentMessage());
       return true;
     },
     [isTaskLocked],
@@ -545,14 +545,14 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         result = await api.undo.undo(projectID);
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
-          showNotice(activeMessages().errRestoreMediaDeleted());
+          showNotice(activeMessages().canvasUndoAssetDeleted());
           return false;
         }
         throw cause;
       }
       const notice = undoNoticeMessage(result.notice_code, result.notice_params);
       if (!result.applied) {
-        showNotice(notice || "没有可撤销的操作");
+        showNotice(notice || activeMessages().canvasNothingToUndo());
         return false;
       }
       await reloadCanvas();
@@ -575,7 +575,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           result = await api.undo.undoNodeConfig(projectID, targetNodeID);
         } catch (cause) {
           if (isMissingUndoAssetError(cause)) {
-            showNotice(activeMessages().errRestoreMediaDeleted());
+            showNotice(activeMessages().canvasUndoAssetDeleted());
             return false;
           }
           throw cause;

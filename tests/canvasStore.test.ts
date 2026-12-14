@@ -11,6 +11,9 @@ import { effectiveCanvasToolMode } from "@/features/canvas/canvasToolMode";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { makeCanvasNode, makeProject, makeTaskSummary } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 function makeCanvasSnapshot(
   projectID: string,
   nodes: Canvas["nodes"],

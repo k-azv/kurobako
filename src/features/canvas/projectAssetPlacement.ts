@@ -1,5 +1,6 @@
 import type { Edge, ReactFlowInstance, XYPosition } from "@xyflow/react";
 import type { Asset } from "@/api/client";
+import { activeMessages } from "@/lib/i18n";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ProjectAssetCommit } from "@/components/shared/workspaceContracts";
 import { isMediaKind } from "@/lib/mediaAssets";
@@ -191,7 +192,7 @@ export async function createCanvasNodeFromProjectAsset(
   nodeOffset: CanvasPoint,
   dependencies: ProjectAssetPlacementDependencies,
 ): Promise<ProjectAssetPlacementResult> {
-  if (!isMediaKind(asset.kind)) throw new Error("该素材不能放入画布");
+  if (!isMediaKind(asset.kind)) throw new Error(activeMessages().canvasAssetCannotPlace());
   const position = dependencies.screenToFlowPosition(screenPoint);
   const created = await dependencies.createCanvasNodeFromAsset(
     asset.id,

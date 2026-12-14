@@ -11,6 +11,9 @@ import type { AssetItem, ImportNodeMediaResult, Node } from "@/mygo";
 import { flushMicrotasks } from "./helpers/dom";
 import { makeCanvasNode } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {

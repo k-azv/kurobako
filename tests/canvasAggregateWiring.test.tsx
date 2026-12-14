@@ -6,6 +6,9 @@ import { dispatchPointer, flushMicrotasks, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeConfig, makeProject } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const project = makeProject({ name: "聚合输出口" });
 
 type Rect = { left: number; top: number; width: number; height: number };

@@ -31,6 +31,7 @@ import {
   type ConfigPreviewPlan,
 } from "@/lib/configOverwrite";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { activeLocale, activeMessages } from "@/lib/i18n";
 
 export type { VersionApplyOutcome };
 
@@ -121,7 +122,7 @@ export async function loadVersionConfigPreviewPlan({
     repository.listModels(nodeKind),
     repository.getAssetMetadata(version.output_asset_id),
   ]);
-  if (!metadata) throw new Error("生成版本缺少素材元数据");
+  if (!metadata) throw new Error(activeMessages().canvasVersionMissingMetadata());
   const currentModel = findModel(models, config.provider_id, config.model_id);
   const incomingModel = await resolveIncomingModel(
     repository,
@@ -275,34 +276,45 @@ export interface CanvasVersionOperationsDeps {
   deleteGenerationVersion?: (nodeID: string, versionID: string) => Promise<NodeVersion[]>;
 }
 
-const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
-
 export function formatVersionApplyNotice(result: ApplyVersionConfigResult): string {
+  const messages = activeMessages();
   const skipped: string[] = [];
   if (result.skipped_removed_count > 0) {
     skipped.push(
-      `${result.skipped_removed_count} 项已删除参考${versionSkipNames(
+      canvasSkippedEntry(
+        messages.canvasVersionApplySkippedRemoved(result.skipped_removed_count),
         result.skipped_removed_names,
-      )}`,
+      ),
     );
   }
   if (result.skipped_unwired_text_count > 0) {
     skipped.push(
-      `${result.skipped_unwired_text_count} 项未连线文本输入${versionSkipNames(
+      canvasSkippedEntry(
+        messages.canvasVersionApplySkippedUnwiredText(result.skipped_unwired_text_count),
         result.skipped_unwired_text_names,
-      )}`,
+      ),
     );
   }
-  return skipped.length ? `已跳过 ${skipped.join("、")}` : "";
+  if (!skipped.length) return "";
+  const localeTag = activeLocale();
+  const details = new Intl.ListFormat(localeTag, {
+    type: "conjunction",
+    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
+  }).format(skipped);
+  return messages.canvasVersionApplySkipped(details);
 }
 
-function versionSkipNames(names: string[]): string {
-  return names.length ? `（${names.join("、")}）` : "";
+function canvasSkippedEntry(summary: string, names: string[]): string {
+  if (!names.length) return summary;
+  const separator = activeLocale().toLowerCase().startsWith("zh") ? "、" : ", ";
+  return activeMessages().canvasVersionApplySkippedWithNames(summary, names.join(separator));
 }
 
 function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
   const detail = result ? formatVersionApplyNotice(result) : "";
-  return detail ? `已应用配置；${detail}` : "已应用配置";
+  return detail
+    ? activeMessages().canvasConfigAppliedWithDetail(detail)
+    : activeMessages().canvasConfigApplied();
 }
 
 function toUndoScope(value?: string): ConfigApplicationReceipt["undoScope"] {
@@ -313,10 +325,15 @@ function formatVersionReceiptBaseLabel(
   versionNumber: number | undefined,
   hasUndo: boolean,
 ): string {
+  const messages = activeMessages();
   if (hasUndo) {
-    return versionNumber !== undefined ? `已应用 V${versionNumber} 配置` : "已应用生成版本配置";
+    return versionNumber !== undefined
+      ? messages.canvasReceiptAppliedVersion(versionNumber)
+      : messages.canvasReceiptAppliedVersionFallback();
   }
-  return versionNumber !== undefined ? `当前配置已与 V${versionNumber} 一致` : "当前配置已一致";
+  return versionNumber !== undefined
+    ? messages.canvasReceiptMatchedVersion(versionNumber)
+    : messages.canvasReceiptMatchedVersionFallback();
 }
 
 function buildVersionConfigReceipt(options: {
@@ -334,7 +351,9 @@ function buildVersionConfigReceipt(options: {
   const undoCommandID = source?.undo_command_id || undefined;
   const skippedSummary = applyResult ? formatVersionApplyNotice(applyResult) : "";
   const baseLabel = formatVersionReceiptBaseLabel(versionNumber, Boolean(undoCommandID));
-  const label = skippedSummary ? `${baseLabel}（${skippedSummary}）` : baseLabel;
+  const label = skippedSummary
+    ? activeMessages().canvasReceiptWithSkipped(baseLabel, skippedSummary)
+    : baseLabel;
   return {
     nodeID,
     ...(versionID ? { versionID } : {}),
@@ -347,7 +366,7 @@ function buildVersionConfigReceipt(options: {
 }
 
 function defaultFormatError(cause: unknown): string {
-  return translateLibraryError(cause, "媒体操作失败，请重试");
+  return translateLibraryError(cause, activeMessages().canvasMediaOperationFailed());
 }
 
 async function previewNodeVersionConfig(
@@ -359,7 +378,7 @@ async function previewNodeVersionConfig(
     api.nodes.listNodeVersions(nodeID),
   ]);
   const version = versions.find((candidate) => candidate.id === versionID);
-  if (!version) throw new Error("该生成版本已不存在，请刷新后重试");
+  if (!version) throw new Error(activeMessages().canvasVersionNotFoundRetry());
   const config = await prepareStableConfig(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
   return loadVersionConfigPreviewPlan({
     nodeKind: node.type,
@@ -457,7 +476,7 @@ export function createCanvasVersionOperations(
 
   const canSwitchVersion = async (nodeID: string, version: NodeVersion): Promise<boolean> => {
     if (deps.isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
+      throw new Error(activeMessages().canvasTaskLockedModify());
     }
     const before = await getNode(nodeID);
     return before.selected_version_id !== version.id;
@@ -500,7 +519,7 @@ export function createCanvasVersionOperations(
           previewChanged: true,
           outcome: {
             status: "preview-changed",
-            message: "当前配置已更新，请重新确认覆盖内容",
+            message: activeMessages().sharedConfigPreviewChanged(),
           },
         };
       }
@@ -519,7 +538,7 @@ export function createCanvasVersionOperations(
 
     async applyVersionConfig(nodeID, versionID): Promise<VersionApplyOutcome> {
       if (deps.isTaskLocked(nodeID)) {
-        throw new Error(taskLockedContentMessage);
+        throw new Error(activeMessages().canvasTaskLockedModify());
       }
       if (inFlightApplyNodes.has(nodeID)) {
         return { status: "cancelled", message: "" };
@@ -531,7 +550,7 @@ export function createCanvasVersionOperations(
           try {
             plan = await previewConfig(nodeID, versionID);
           } catch (cause) {
-            const message = `无法生成配置差异预览：${formatError(cause)}`;
+            const message = activeMessages().canvasConfigPreviewFailed(formatError(cause));
             deps.onVersionApplyError?.({ kind: "write-failed", nodeID, versionID, message });
             return {
               status: "write-failed",
@@ -542,7 +561,10 @@ export function createCanvasVersionOperations(
           if (plan.preview) {
             const confirmed = await deps.confirmConfigOverwrite(plan.preview);
             if (!confirmed) {
-              return { status: "cancelled", message: "已取消应用配置" };
+              return {
+                status: "cancelled",
+                message: activeMessages().canvasConfigApplyCancelled(),
+              };
             }
           }
           const application = await applyConfiguration(nodeID, versionID, plan.basis);
@@ -610,7 +632,7 @@ export function createCanvasVersionOperations(
         return {
           apply: {
             status: "reload-failed",
-            message: `版本已选用，但画布重读失败：${formatError(cause)}`,
+            message: activeMessages().canvasVersionSelectedReloadFailed(formatError(cause)),
           },
         };
       }
@@ -680,7 +702,7 @@ export function createCanvasVersionOperations(
 
     async retryVersionConfig(nodeID, version, previewPlan): Promise<VersionApplyOutcome> {
       if (deps.isTaskLocked(nodeID)) {
-        return { status: "write-failed", message: taskLockedContentMessage };
+        return { status: "write-failed", message: activeMessages().canvasTaskLockedModify() };
       }
       let current: Node;
       try {
@@ -691,7 +713,7 @@ export function createCanvasVersionOperations(
       if (current.selected_version_id !== version.id) {
         return {
           status: "write-failed",
-          message: "当前选用版本已变化，无法继续应用该版本配置",
+          message: activeMessages().canvasSelectedVersionChanged(),
         };
       }
       const application = await applyConfiguration(
@@ -739,18 +761,18 @@ export function createCanvasVersionOperations(
         ) {
           deps.onConfigApplied(pending);
         }
-        return { status: "applied", message: "已重新读取画布" };
+        return { status: "applied", message: activeMessages().canvasReloadedNotice() };
       } catch (cause) {
         return {
           status: "reload-failed",
-          message: `画布重读失败：${formatError(cause)}`,
+          message: activeMessages().canvasReloadFailed(formatError(cause)),
         };
       }
     },
 
     async deleteGenerationVersion(nodeID, versionID): Promise<VersionDeleteResult> {
       if (deps.isTaskLocked(nodeID)) {
-        throw new Error(taskLockedContentMessage);
+        throw new Error(activeMessages().canvasTaskLockedModify());
       }
       let node: Node;
       try {
@@ -759,7 +781,7 @@ export function createCanvasVersionOperations(
         throw new Error(formatError(cause));
       }
       if (node.selected_version_id === versionID) {
-        throw new Error("当前选用的生成版本不能删除");
+        throw new Error(activeMessages().canvasCannotDeleteSelectedVersion());
       }
       let versions: NodeVersion[];
       try {
@@ -768,7 +790,7 @@ export function createCanvasVersionOperations(
         throw new Error(formatError(cause));
       }
       if (!versions.some((version) => version.id === versionID)) {
-        throw new Error("该生成版本已不存在，请刷新后重试");
+        throw new Error(activeMessages().canvasVersionNotFoundRetry());
       }
       let remaining: NodeVersion[];
       try {

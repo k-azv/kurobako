@@ -28,6 +28,7 @@ import {
 import type { RefObject } from "react";
 import type { SerialQueue } from "@/lib/asyncQueue";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { activeMessages } from "@/lib/i18n";
 import type { CanvasToolMode } from "./canvasToolMode";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 
@@ -829,8 +830,6 @@ export interface CanvasTextSaver {
 }
 
 const TEXT_SAVE_DEBOUNCE_MS = 400;
-const TEXT_TASK_LOCKED_SAVE_MESSAGE =
-  "节点存在未结束的生成任务，正文尚未保存，请等待任务结束后重试";
 
 export function createTextSaver(options: {
   queue: SerialQueue;
@@ -880,7 +879,7 @@ export function createTextSaver(options: {
         return;
       }
       if (isTaskLocked(nodeID)) {
-        lastErrorMessage = TEXT_TASK_LOCKED_SAVE_MESSAGE;
+        lastErrorMessage = activeMessages().canvasTextTaskLockedSave();
         onError(lastErrorMessage);
         throw new Error(lastErrorMessage);
       }
@@ -899,7 +898,10 @@ export function createTextSaver(options: {
           onRevisionChange(nodeID);
         }, false)
         .catch((cause) => {
-          lastErrorMessage = translateLibraryError(cause, "媒体操作失败，请重试");
+          lastErrorMessage = translateLibraryError(
+            cause,
+            activeMessages().canvasMediaOperationFailed(),
+          );
           onError(lastErrorMessage);
           throw cause;
         });
@@ -1030,7 +1032,7 @@ export function createPositionSaver(options: {
             if (pendingPositions.get(position.id) === position)
               pendingPositions.delete(position.id);
           }
-          onError(translateLibraryError(cause, "媒体操作失败，请重试"));
+          onError(translateLibraryError(cause, activeMessages().canvasMediaOperationFailed()));
           throw cause;
         }
         const clearedIDs: string[] = [];

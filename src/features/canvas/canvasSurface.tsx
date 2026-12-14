@@ -36,6 +36,7 @@ import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
 import type { CanvasReadState, VersionApplyError } from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import type { TextEditingSession } from "./canvasAssetActions";
 import { connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
@@ -532,6 +533,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     setConfigurationNode,
     setExpandedVersionNodeID,
   } = context;
+  const { messages } = useLocale();
 
   const [panning, setPanning] = useState(false);
   const multiSelectionMembers = useMemo(() => {
@@ -734,7 +736,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         {error ? <span>{error}</span> : null}
                         {positionError ? (
                           <>
-                            <span>节点位置保存失败：{positionError}</span>
+                            <span>{messages.canvasPositionSaveFailed(positionError)}</span>
                             <span className="ml-2 inline-flex items-center gap-1.5">
                               <Button
                                 variant="secondary"
@@ -743,14 +745,16 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                                 data-testid="retry-position-save"
                                 onClick={() => void retryFailedPositions().catch(() => {})}
                               >
-                                重试保存位置
+                                {messages.canvasRetrySavePosition()}
                               </Button>
                             </span>
                           </>
                         ) : null}
                         {detachedPromptError ? (
                           <>
-                            <span>提示词尚未保存：{detachedPromptError}</span>
+                            <span>
+                              {messages.canvasDetachedPromptSaveFailed(detachedPromptError)}
+                            </span>
                             <span className="ml-2 inline-flex items-center gap-1.5">
                               <Button
                                 variant="secondary"
@@ -759,7 +763,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                                 data-testid="retry-detached-prompt-save"
                                 onClick={() => void retryDetachedPromptSaves().catch(() => {})}
                               >
-                                重试保存提示词
+                                {messages.canvasRetrySavePrompt()}
                               </Button>
                               <Button
                                 variant="secondary"
@@ -768,7 +772,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                                 data-testid="discard-detached-prompt-save"
                                 onClick={discardDetachedPromptSaves}
                               >
-                                放弃未保存提示词
+                                {messages.canvasDiscardUnsavedPrompt()}
                               </Button>
                             </span>
                           </>
@@ -805,7 +809,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                           variant="icon"
                           className="size-[22px] flex-none p-0 text-status-failed/80 hover:bg-status-failed-soft hover:text-status-failed"
                           data-testid="dismiss-version-apply-error"
-                          aria-label="关闭应用错误"
+                          aria-label={messages.canvasDismissApplyErrorAriaLabel()}
                           onClick={() => onDismissVersionApplyError(versionApplyError.id)}
                         >
                           <XIcon size={10} />

@@ -20,6 +20,7 @@ import type {
   ViewerMedia,
   ViewerVersionOpen,
 } from "@/components/shared/workspaceContracts";
+import { mediaKindLabel } from "@/lib/catalogLabels";
 import {
   formatCanvasReloadFailedMessage,
   isConfigPreviewConflict,
@@ -41,6 +42,7 @@ import {
   uploadEmptyNodeMedia,
   uploadNodeMedia,
 } from "@/lib/mediaAssets";
+import { activeMessages } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
 import {
@@ -69,11 +71,12 @@ import {
 } from "./projectAssetPlacement";
 import type { TextEditorSourceRect } from "./TextEditor";
 
-const taskLockedDeleteMessage = "节点存在未结束的生成任务，暂时无法删除";
-export const taskLockedContentMessage = "节点存在未结束的生成任务，暂时无法修改内容";
+export function taskLockedContentMessage(): string {
+  return activeMessages().canvasTaskLockedModify();
+}
 
 export function errorMessage(error: unknown): string {
-  return translateLibraryError(error, "媒体操作失败，请重试");
+  return translateLibraryError(error, activeMessages().canvasMediaOperationFailed());
 }
 
 export { isMissingUndoAssetError };
@@ -231,7 +234,7 @@ export function createCanvasAssetActions(
       try {
         await reloadCanvas();
       } catch (cause) {
-        showNotice(`节点已创建，但画布刷新失败：${errorMessage(cause)}`);
+        showNotice(activeMessages().canvasCreateNodeReloadFailed(errorMessage(cause)));
       }
       return value.node.id;
     }).catch(() => null);
@@ -250,7 +253,7 @@ export function createCanvasAssetActions(
       onCommitted: (nodeID) => onCommitted?.(nodeID),
     });
     if (placed.refreshError) {
-      showNotice(`素材已添加到画布，但画布刷新失败：${errorMessage(placed.refreshError)}`);
+      showNotice(activeMessages().canvasAddAssetReloadFailed(errorMessage(placed.refreshError)));
     }
   };
 
@@ -260,31 +263,31 @@ export function createCanvasAssetActions(
     point: { x: number; y: number },
   ) => {
     if (nodeID && isTaskLocked(nodeID)) {
-      setError(taskLockedContentMessage);
-      throw new Error(taskLockedContentMessage);
+      setError(taskLockedContentMessage());
+      throw new Error(taskLockedContentMessage());
     }
     if (!isNodeKind(item.kind)) {
-      throw new Error("该条目不能放入画布");
+      throw new Error(activeMessages().canvasItemCannotPlace());
     }
     if (nodeID) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record || record.node.type !== item.kind) {
-        throw new Error("请拖入兼容类型的节点");
+        throw new Error(activeMessages().canvasDropCompatibleNode());
       }
       if (record.node.current_asset_id) {
-        throw new Error("目标节点已有内容，请拖入空节点或空白画布");
+        throw new Error(activeMessages().canvasDropEmptyNodeOrCanvas());
       }
       await run(async () => {
         if (item.kind === "text") {
           await api.nodes.fillEmptyTextNodeFromLibraryItem(nodeID, item.id);
         } else {
-          if (!item.blob_id) throw new Error("媒体条目缺少可用文件");
+          if (!item.blob_id) throw new Error(activeMessages().canvasMediaItemMissingFile());
           await api.nodes.fillEmptyNodeFromLibraryItem(nodeID, item.id);
         }
         try {
           await reloadCanvas(nodeID);
         } catch (cause) {
-          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
+          showNotice(activeMessages().canvasBindAssetReloadFailed(errorMessage(cause)));
         }
       });
       return;
@@ -309,7 +312,7 @@ export function createCanvasAssetActions(
       try {
         await reloadCanvas(created.node.id);
       } catch (cause) {
-        showNotice(`资源库条目已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+        showNotice(activeMessages().canvasAddLibraryItemReloadFailed(errorMessage(cause)));
       }
     });
   };
@@ -325,7 +328,7 @@ export function createCanvasAssetActions(
 
   const replaceMedia = async (nodeID: string, source: LocalMediaSource) => {
     if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage());
     }
     await replaceNodeMedia(nodeID, source);
     await reloadCanvas(nodeID);
@@ -348,14 +351,14 @@ export function createCanvasAssetActions(
     try {
       await reloadCanvas(createdID);
     } catch (cause) {
-      showNotice(`媒体已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+      showNotice(activeMessages().canvasAddMediaReloadFailed(errorMessage(cause)));
     }
     return createdID;
   };
 
   const fillEmptyMedia = async (nodeID: string, source: LocalMediaSource) => {
     if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage());
     }
     await fillEmptyNodeWithMedia(nodeID, source);
     await reloadCanvas(nodeID);
@@ -368,19 +371,19 @@ export function createCanvasAssetActions(
     onCommitted?: ProjectAssetCommit,
   ) => {
     if (nodeID && isTaskLocked(nodeID)) {
-      setError(taskLockedContentMessage);
-      throw new Error(taskLockedContentMessage);
+      setError(taskLockedContentMessage());
+      throw new Error(taskLockedContentMessage());
     }
     if (!isNodeKind(asset.kind)) {
-      throw new Error("该素材不能放入画布");
+      throw new Error(activeMessages().canvasAssetCannotPlace());
     }
     if (nodeID) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record || record.node.type !== asset.kind) {
-        throw new Error("请拖入兼容类型的节点");
+        throw new Error(activeMessages().canvasDropCompatibleNode());
       }
       if (record.node.current_asset_id) {
-        throw new Error("请拖入兼容类型的空节点");
+        throw new Error(activeMessages().canvasDropCompatibleEmptyNode());
       }
       await run(async () => {
         await api.nodes.fillEmptyNodeFromAsset(nodeID, asset.id);
@@ -388,7 +391,7 @@ export function createCanvasAssetActions(
         try {
           await reloadCanvas(nodeID);
         } catch (cause) {
-          showNotice(`素材已绑定，但画布刷新失败：${errorMessage(cause)}`);
+          showNotice(activeMessages().canvasBindAssetReloadFailed(errorMessage(cause)));
         }
       }, false);
       return;
@@ -401,11 +404,11 @@ export function createCanvasAssetActions(
     prompt: SavedPrompt,
   ): Promise<ApplyPromptOutcome> => {
     if (isTaskLocked(nodeID)) {
-      throw new Error(taskLockedContentMessage);
+      throw new Error(taskLockedContentMessage());
     }
     while (true) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
-      if (!record) throw new Error("目标节点已不存在");
+      if (!record) throw new Error(activeMessages().canvasTargetNodeMissing());
       const config = await prepareStableConfig(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
       const plan = await loadSavedPromptConfigPreviewPlan({
         nodeKind: record.node.type,
@@ -431,8 +434,8 @@ export function createCanvasAssetActions(
           nodeID,
           commitSeq,
           label: undoCommandID
-            ? `已应用提示词「${prompt.name}」`
-            : `提示词「${prompt.name}」配置已是最新`,
+            ? activeMessages().canvasAppliedPromptNotice(prompt.name)
+            : activeMessages().canvasPromptAlreadyUpToDate(prompt.name),
           ...(undoScope ? { undoScope } : {}),
           ...(undoCommandID ? { undoCommandID } : {}),
         };
@@ -465,12 +468,12 @@ export function createCanvasAssetActions(
   ): Promise<ApplyPromptOutcome> => {
     if (nodeID) {
       if (isTaskLocked(nodeID)) {
-        setError(taskLockedContentMessage);
-        throw new Error(taskLockedContentMessage);
+        setError(taskLockedContentMessage());
+        throw new Error(taskLockedContentMessage());
       }
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record || record.node.type !== prompt.node_kind) {
-        throw new Error("请拖入兼容类型的节点");
+        throw new Error(activeMessages().canvasDropCompatibleNode());
       }
       return run(() => applyPromptToNode(nodeID, prompt));
     }
@@ -485,7 +488,7 @@ export function createCanvasAssetActions(
       try {
         await reloadCanvas(created.node.id);
       } catch (cause) {
-        showNotice(`提示词节点已添加到画布，但画布刷新失败：${errorMessage(cause)}`);
+        showNotice(activeMessages().canvasAddPromptNodeReloadFailed(errorMessage(cause)));
       }
       return "applied" as const;
     });
@@ -652,7 +655,7 @@ export function createCanvasNodeActions(
     const focusFallback = canvas.current;
     const record = records.current.find((value) => value.node.id === nodeID);
     if (!record?.node.media || !record.node.current_asset_id) {
-      exportCoordinator.fail("媒体内容尚未就绪");
+      exportCoordinator.fail(activeMessages().sharedMediaExportNotReady());
       return;
     }
     void exportCoordinator.start({
@@ -734,25 +737,31 @@ export function createCanvasNodeActions(
     void (async () => {
       try {
         const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
-        if (!record) throw new Error("节点已删除");
+        if (!record) throw new Error(activeMessages().canvasNodeDeleted());
         if (record.type === "text") {
           await textSaver.flushTextAndWait(nodeID);
           const latest = await api.nodes.getNode(nodeID);
           setSaveLibrarySource({
             kind: "text",
             nodeID,
-            name: latest.name || latest.text_body.trim().slice(0, 24) || "剧本文本",
+            name:
+              latest.name ||
+              latest.text_body.trim().slice(0, 24) ||
+              activeMessages().canvasFallbackScriptTextName(),
             body: latest.text_body,
           });
           return;
         }
         if (!record.current_asset_id || !record.media) {
-          throw new Error("媒体内容尚未就绪");
+          throw new Error(activeMessages().sharedMediaExportNotReady());
         }
         setSaveLibrarySource({
           kind: "asset",
           assetID: record.current_asset_id,
-          name: record.name || record.media.name || `${record.type} 素材`,
+          name:
+            record.name ||
+            record.media.name ||
+            activeMessages().canvasFallbackMediaAssetName(mediaKindLabel(record.type)),
         });
       } catch (cause) {
         setError(errorMessage(cause));
@@ -767,7 +776,7 @@ export function createCanvasNodeActions(
   const openSavePrompt = (nodeID: string) => {
     const record = records.current.find((candidate) => candidate.node.id === nodeID)?.node;
     if (!record?.current_asset_id || !record.media?.has_metadata) {
-      setError("该节点没有可保存的生成信息");
+      setError(activeMessages().canvasNoGenerationInfoToSave());
       return;
     }
     setSavePromptSource({
@@ -823,7 +832,7 @@ export function createCanvasNodeActions(
   const deleteNodes = (ids: string[], selectedEdges: readonly SelectionMenuEdge[] = []) => {
     if (!ids.length && !selectedEdges.length) return;
     if (hasTaskLockedNode(ids, taskViewRef.current.lockedNodeIDs)) {
-      setError(taskLockedDeleteMessage);
+      setError(activeMessages().canvasTaskLockedDelete());
       return;
     }
     void run(async () => {
@@ -991,16 +1000,16 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     const targetID = nodeElement?.dataset.id;
     if (!targetID) return { nodeID: undefined, blocked: false };
     if (isTaskLocked(targetID)) {
-      setError(taskLockedContentMessage);
+      setError(taskLockedContentMessage());
       return { nodeID: undefined, blocked: true };
     }
     const targetRecord = records.current.find((value) => value.node.id === targetID);
     if (!targetRecord || targetRecord.node.type !== kind) {
-      setError("请拖入兼容类型的节点");
+      setError(activeMessages().canvasDropCompatibleNode());
       return { nodeID: undefined, blocked: true };
     }
     if (targetRecord.node.current_asset_id) {
-      setError("请拖入兼容类型的空节点");
+      setError(activeMessages().canvasDropCompatibleEmptyNode());
       return { nodeID: undefined, blocked: true };
     }
     return { nodeID: targetID, blocked: false };
@@ -1035,7 +1044,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     if (dropped.kind === "file") {
       const kind = mediaKindFromFile(dropped.file);
       if (!kind) {
-        setError("无法识别媒体类型");
+        setError(activeMessages().canvasUnrecognizedMediaType());
         return;
       }
       bindMediaDropTarget(event.target, kind, { kind: "file", file: dropped.file }, point);
@@ -1057,7 +1066,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     );
     if (selectedMedia) {
       if (isTaskLocked(selectedMedia.node.id)) {
-        throw new Error(taskLockedContentMessage);
+        throw new Error(taskLockedContentMessage());
       }
       await replaceMedia(selectedMedia.node.id, source);
       return;
@@ -1074,14 +1083,14 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
         const path = firstMediaPath(await api.mediaFiles.readClipboardMedia());
         if (!path) return;
         const kind = mediaKindFromPath(path);
-        if (!kind) throw new Error("无法识别媒体类型");
+        if (!kind) throw new Error(activeMessages().canvasUnrecognizedMediaType());
         await pasteMedia(kind, { kind: "path", path });
       });
       return;
     }
     const kind = mediaKindFromFile(file);
     if (!kind) {
-      setError("无法识别媒体类型");
+      setError(activeMessages().canvasUnrecognizedMediaType());
       return;
     }
     event.preventDefault();
@@ -1103,7 +1112,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
     if (!path) return;
     const kind = mediaKindFromPath(path);
     if (!kind) {
-      setError("无法识别媒体类型");
+      setError(activeMessages().canvasUnrecognizedMediaType());
       return;
     }
     if (!claimDesktopFileDrop(event)) return;

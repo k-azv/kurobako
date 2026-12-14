@@ -16,6 +16,7 @@ import {
   type Edge,
 } from "@xyflow/react";
 import { Link } from "@/components/ui/icons";
+import { useLocale } from "@/lib/i18n";
 import { orderAggregateSourceIDs, type AggregateSource } from "./aggregateSources";
 import type { CanvasToolMode } from "./canvasToolMode";
 import {
@@ -79,6 +80,7 @@ function handleCenter(handle: HTMLElement): { clientX: number; clientY: number }
 }
 
 export function AggregateWire(props: AggregateWireProps): ReactElement | null {
+  const { messages } = useLocale();
   const viewport = useViewport();
   const store = useStoreApi();
   const flow = useReactFlow<CanvasFlowNode>();
@@ -306,7 +308,7 @@ export function AggregateWire(props: AggregateWireProps): ReactElement | null {
         tabIndex={-1}
         className={`canvas-aggregate-port${dragging ? " is-dragging" : ""}`}
         data-testid="canvas-aggregate-port"
-        aria-label={`聚合输出口，已选 ${props.members.length} 个节点`}
+        aria-label={messages.canvasAggregatePortAriaLabel(props.members.length)}
         style={{ left: portLeft, top: portTop }}
         onPointerDown={startDrag}
         onLostPointerCapture={(event) => {

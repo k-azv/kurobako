@@ -391,17 +391,18 @@ export function useConfigOverwriteUi(options: {
           return { ok: true, message };
         }
         const message =
-          undoNoticeMessage(result.notice_code, result.notice_params) || "已撤销本次应用";
+          undoNoticeMessage(result.notice_code, result.notice_params) ||
+          activeMessages().canvasUndoOverwriteApplied();
         showNotice(message);
         return { ok: true, message };
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
           clearMatchingTarget(source);
-          const message = activeMessages().errRestoreMediaDeleted();
+          const message = activeMessages().canvasUndoAssetDeleted();
           showNotice(message);
           return { ok: true, message };
         }
-        const message = formatApiError(cause, "library", "撤销应用失败");
+        const message = formatApiError(cause, "library", activeMessages().canvasUndoApplyFailed());
         setError(message);
         return { ok: false, message };
       } finally {
