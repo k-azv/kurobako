@@ -52,9 +52,9 @@
 
 `RegisterMediaDriver`/`RegisterTextDriver` 在 `Start` 前注册，拒绝空实现、重复键与启动后注册。媒体节点按冻结 `provider_id` 读 Provider，用 `preset_id`/`model_id` 选驱动；文本节点用有效协议，媒体轨道上的文本任务用 `openai_chat`。`Start` 固定注册表，先做文本专项恢复与通用恢复扫描，再启动唯一调度循环；`Close` 停止派发、取消 worker context 并等待退出，未注册型号返回 `ErrDriverUnavailable`
 
-文本驱动 `StreamText` 组装请求并解析 SSE（[text_drivers.go](text_drivers.go)、[text_sse.go](text_sse.go)）；四协议都要求完成信号，EOF 提前返回不可重试 `stream_truncated`，无法解析的引用返回不可重试 `prompt_ref_invalid`。非 `2xx` 与 JSON 错误提取服务端消息，脱敏 `APIKey` 后返回 `TaskError`，`429`/`5xx` 可重试；读超时落 `failed` 并保留原正文
+文本驱动 `StreamText` 组装请求并解析 SSE（[text_drivers.go](text_drivers.go)、[text_sse.go](text_sse.go)）；四协议都要求完成信号，EOF 提前返回不可重试 `stream_truncated`，无法解析的引用返回不可重试 `prompt_ref_slot_missing`、`prompt_ref_input_missing` 或 `prompt_ref_unsupported_protocol`。非 `2xx` 与 JSON 错误提取服务端消息，脱敏 `APIKey` 后以 `TaskError` 的稳定错误码与 `params` 返回（`text_http_error(_detail)`、`text_api_error(_detail)`、`text_stream_error(_detail)`），`429`/`5xx` 可重试；读超时落 `failed` 并保留原正文
 
-驱动调用按 `provider_id` 构造连接，已发请求持有连接快照。`TaskSummary` 暴露任务、状态、远端标识、取消能力、进度、脱敏错误与产出；`GetTask` 读单任务，`ListProjectTasks` 按创建时间倒序，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且可取消任务，`RefreshTask` 唤醒轮询任务重查，`AbandonTask` 先落本地终态再取消 worker
+驱动调用按 `provider_id` 构造连接，已发请求持有连接快照。`TaskError` 只携带稳定 `Code`、可选 `Params` 与 `Retryable`，驱动与引擎不写本地化文案；`TaskSummary` 暴露任务、状态、远端标识、取消能力、进度、结构化失败原因 `error_code` 与 `error_params` 及产出，错误文案由前端按当前界面语言渲染。`GetTask` 读单任务，`ListProjectTasks` 按创建时间倒序，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且可取消任务，`RefreshTask` 唤醒轮询任务重查，`AbandonTask` 先落本地终态再取消 worker
 
 状态机：`local_queued` → `submitting`；异步接受后进入 `queued`/`running`；完成先落 `downloading_archiving`；不确定落 `uncertain`；终态为 `succeeded`、`failed`、`cancelled`、`abandoned`。终态同事务删除冻结行；非终态把 `finished_at` 置 `0`，终态统一时间戳。每个任务同时只允许一个 worker，调度器按全局与 Provider 上限派发；`RefreshTask` 在归档、控制命令排队或无空闲槽位时返回 `ErrTaskBusy`；撤回与派发在 `Store.WithWrite` 竞争
 
@@ -71,15 +71,15 @@
 - **注册一致性**：注册前与 `MiniMaxMediaModelIDs()` 精确 1:1 校验，缺项、多余或重复项返回错误且不注册；成功后按规格表顺序注册，冲突返回 `ErrDriverConflict`
 - **同步与异步边界**：图片、TTS 与音乐在 `Submit` 内直接返回媒体或文件标识（`SubmitModeSyncMedia`）；V1 Hailuo 与 V2 H3 返回远端任务标识（`SubmitModeAsyncMedia`），由引擎轮询并在完成后 `Download`。V1 不支持取消；V2 `Cancel` 先确认远端仍为 `queued` 才发删除请求
 - **素材与鉴权**：驱动绝不发送本地回环 URL；参考素材编码为 data URI 或上传为 `mm_file://{file_id}`，MIME 按文件头嗅探；请求经过 `platform.NewHTTPClient`，仅同源接口带 Bearer，跨源下载与重定向不带认证头并脱敏 `APIKey`；响应超限返回 `response_too_large`
-- **错误分类**：兼容 V1 `base_resp` 与 V2 `OaiError`；上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络、超时、5xx 与暂态错误返回 `Retryable: true` 进入 `uncertain`；404 或 `invalid task_id` 映射 `RemoteStatusNotFound`，无法解析的引用返回不可重试 `prompt_ref_invalid`
+- **错误分类**：兼容 V1 `base_resp` 与 V2 `OaiError`；上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络、超时、5xx 与暂态错误返回 `Retryable: true` 进入 `uncertain`；404 或 `invalid task_id` 映射 `RemoteStatusNotFound`，无法解析的引用返回不可重试 `prompt_ref_unsupported_model`；已知错误码只记录稳定 `Code`，临时故障、请求参数无效、远端拒绝请求与远端业务错误可携带脱敏上游 `detail` 参数
 
 ## 启动恢复与退出协作
 
 应用在迁移与孤立归档清理后调用 `Start`。`Start` 固定注册表，依次执行文本专项恢复与通用恢复扫描，两阶段各有独立写事务且仅在有语句时开启；无匹配或无可写语句时保持原状且不通知。第一阶段失败不进入第二阶段；第二阶段回滚不撤销第一阶段已提交状态与通知；任一阶段失败中止启动
 
-文本专项恢复扫描文本节点、`local_queued`/`running` 且无远端标识的任务，以单事务落 `failed`、写 `文本生成因应用重启中断，已保留原正文`、更新时间戳并清理冻结输入；节点正文、产出与进度保留，提交后按序发布 `task/updated` 与 `node/updated`
+文本专项恢复扫描文本节点、`local_queued`/`running` 且无远端标识的任务，以单事务落 `failed`、写 `text_interrupted_on_restart`、更新时间戳并清理冻结输入；节点正文、产出与进度保留，提交后按序发布 `task/updated` 与 `node/updated`
 
-通用扫描取统一时间戳后处理剩余未终结任务；无待写语句时不开事务、不通知，但把有远端标识任务入恢复队列。各状态处理如下，提交后终态先 `task/updated` 后 `node/updated`，非终态只发 `task/updated`
+通用扫描取统一时间戳后处理剩余未终结任务；无待写语句时不开事务、不通知，但把有远端标识任务入恢复队列。无远端标识任务分别记 `local_queued_interrupted`、`text_stream_interrupted`、`sync_archive_interrupted`、`submit_interrupted_uncertain`；各状态处理如下，提交后终态先 `task/updated` 后 `node/updated`，非终态只发 `task/updated`
 
 | 重启前状态 | 有无 `remote_task_id` | 启动处理 |
 | --- | --- | --- |
@@ -99,11 +99,11 @@
 
 媒体归档先在写锁外 `PrepareMedia` 写入受管文件并探测 `Sync`；generation 在写锁内重读 `downloading_archiving` 任务、构造 metadata、预分配 `VersionID`，调用构造器读取最新节点名称并分配本次版本号，按 `<清洗后节点名称>-V<版本号>.<扩展名>` 命名归档素材（素材名与版本行同源使用本次版本号，扩展名来自归档后识别的实际媒体格式，后续节点改名不回改历史素材名），再单事务提交素材、metadata 输入、`generation_versions`、`nodes`、任务成功与冻结输入删除。版本行由 generation 插入，节点只更新当前素材、选用版本、类型固定与 `next_version_number`；失败回滚并由 `Release` 清理，成功后 `Commit()` 并依次发布 `node/updated`、`asset/created`、`task/updated`
 
-文本归档在流结束后重读 `running` 任务，空素材用 `CreateTextStatements`，非空用 `EditTextStatements`；正文、节点更新、任务成功与冻结输入同事务提交，不写版本或 metadata，提交后发布素材、`node/updated`、`task/updated`。归档前重读任务，状态不符时丢弃文件；`ErrInvalidMedia` 与不可重试 `TaskError` 落 `failed`，其他有远端标识错误落 `uncertain`，无标识失败落 `failed`；正文 `TrimSpace` 为空时以 `empty_output` 落 `failed`
+文本归档在流结束后重读 `running` 任务，空素材用 `CreateTextStatements`，非空用 `EditTextStatements`；正文、节点更新、任务成功与冻结输入同事务提交，不写版本或 metadata，提交后发布素材、`node/updated`、`task/updated`。归档前重读任务，状态不符时丢弃文件；`ErrInvalidMedia` 与不可重试 `TaskError` 落 `failed`，其他有远端标识错误落 `uncertain`，无标识失败落 `failed`；正文 `TrimSpace` 为空时以 `empty_text_output` 落 `failed`
 
 ## 任务表与项目删除
 
-`Migrations()` 版本 3 创建 `generation_tasks`、`generation_versions`、`generation_task_inputs`；冻结输入以 `(task_id, slot_index)` 为主键并在任务删除时级联。版本 3 同时创建任务、冻结输入、节点未终结任务与版本任务索引。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 删除前查询，`DeleteProjectStatements` 先删版本再删任务
+`Migrations()` 版本 9 创建 `generation_tasks`、`generation_versions`、`generation_task_inputs`；`generation_tasks` 以 `error_code` 与 `error_params`（JSON 对象，默认 `{}`）存储结构化失败原因，旧版本 schema 在启动时按整库重建策略替换。冻结输入以 `(task_id, slot_index)` 为主键并在任务删除时级联。版本 9 同时创建任务、冻结输入、节点未终结任务与版本任务索引。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 删除前查询，`DeleteProjectStatements` 先删版本再删任务
 
 [versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`GetNodeVersionRow` 限定节点，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
 
