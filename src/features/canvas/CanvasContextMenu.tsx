@@ -36,6 +36,7 @@ import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { visibleCanvasCenter } from "./projectAssetPlacement";
@@ -65,10 +66,17 @@ export function collectSelectionMenuTargets(
 }
 
 export function selectionMenuDeleteLabel(targets: SelectionMenuTargets): string {
-  const counts = [];
-  if (targets.nodeIDs.length) counts.push(`${targets.nodeIDs.length} 个节点`);
-  if (targets.edges.length) counts.push(`${targets.edges.length} 条连线`);
-  return `删除 ${counts.join("、")}`;
+  const messages = activeMessages();
+  const counts: string[] = [];
+  if (targets.nodeIDs.length)
+    counts.push(messages.canvasSelectionNodeCount(targets.nodeIDs.length));
+  if (targets.edges.length) counts.push(messages.canvasSelectionEdgeCount(targets.edges.length));
+  const localeTag = activeLocale();
+  const items = new Intl.ListFormat(localeTag, {
+    type: "conjunction",
+    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
+  }).format(counts);
+  return messages.canvasMenuDeleteSelection(items);
 }
 
 type CanvasMenuBase = {
@@ -516,6 +524,7 @@ export function CanvasContextMenu({
   onDeleteSelection,
   onDisconnect,
 }: CanvasContextMenuProps): ReactElement | null {
+  const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
     returnFocus: menu.returnFocus,
@@ -610,7 +619,9 @@ export function CanvasContextMenu({
         disabled={taskLocked}
         onClick={() => runAction(false, () => onDeleteNodes(menu.selectedIDs))}
       >
-        {deleting ? `删除 ${menu.selectedIDs.length} 个节点` : "删除节点"}
+        {deleting
+          ? messages.canvasMenuDeleteNodes(menu.selectedIDs.length)
+          : messages.canvasMenuDeleteNode()}
       </MenuItem>
     </CanvasMenuSurface>
   );
@@ -633,6 +644,7 @@ function CanvasMenuSurface({
   onOpenChange,
   children,
 }: CanvasMenuSurfaceProps): ReactElement {
+  const { messages } = useLocale();
   return (
     <ContextMenu
       open={open}
@@ -644,7 +656,7 @@ function CanvasMenuSurface({
       finalFocus={finalFocus}
       className="min-w-[188px]"
       testID={testID}
-      ariaLabel="画布菜单"
+      ariaLabel={messages.canvasMenuAriaLabel()}
     >
       {children}
     </ContextMenu>
@@ -670,7 +682,7 @@ function renameMenuItem(
       icon={<Pencil size={15} />}
       onClick={() => runAction(true, () => onRename(nodeID))}
     >
-      重命名
+      {activeMessages().sharedActionRename()}
     </MenuItem>
   );
 }
@@ -706,6 +718,7 @@ function renderNodeMenuItems({
   onExport,
   exportBusy,
 }: RenderNodeMenuItemsOptions): ReactNode {
+  const messages = activeMessages();
   if (node.type === "text") {
     return (
       <>
@@ -714,7 +727,7 @@ function renderNodeMenuItems({
           icon={<Pencil size={15} />}
           onClick={() => runAction(true, () => onEditText(node.id))}
         >
-          编辑正文
+          {messages.canvasMenuEditText()}
         </MenuItem>
         {renameMenuItem(node.id, runAction, onRename)}
         <MenuSeparator />
@@ -723,7 +736,7 @@ function renderNodeMenuItems({
           icon={<Library size={15} />}
           onClick={() => runAction(true, () => onSaveLibrary(node.id))}
         >
-          保存到资源库
+          {messages.canvasMenuSaveToLibrary()}
         </MenuItem>
       </>
     );
@@ -736,7 +749,7 @@ function renderNodeMenuItems({
           icon={<MediaIcon size={15} />}
           onClick={() => runAction(true, () => onPreview(node.id))}
         >
-          预览
+          {messages.canvasMenuPreview()}
         </MenuItem>
         {node.media?.has_metadata ? (
           <MenuItem
@@ -744,7 +757,7 @@ function renderNodeMenuItems({
             icon={<Info size={15} />}
             onClick={() => runAction(true, () => onMetadata(node.id))}
           >
-            生成信息
+            {messages.canvasMenuGenerationInfo()}
           </MenuItem>
         ) : null}
         <MenuSeparator />
@@ -755,7 +768,7 @@ function renderNodeMenuItems({
           disabled={taskLocked}
           onClick={() => runAction(true, () => onReplace(node.id))}
         >
-          替换本地媒体
+          {messages.canvasMenuReplaceLocalMedia()}
         </MenuItem>
         <MenuSeparator />
         {node.media?.has_metadata ? (
@@ -764,7 +777,7 @@ function renderNodeMenuItems({
             icon={<FileText size={15} />}
             onClick={() => runAction(true, () => onSavePrompt(node.id))}
           >
-            保存提示词
+            {messages.canvasMenuSavePrompt()}
           </MenuItem>
         ) : null}
         <MenuItem
@@ -772,7 +785,7 @@ function renderNodeMenuItems({
           icon={<Library size={15} />}
           onClick={() => runAction(true, () => onSaveLibrary(node.id))}
         >
-          保存到资源库
+          {messages.canvasMenuSaveToLibrary()}
         </MenuItem>
         <MenuItem
           testID="node-context-export"
@@ -780,7 +793,7 @@ function renderNodeMenuItems({
           disabled={exportBusy}
           onClick={() => runAction(true, () => onExport(node.id))}
         >
-          {exportBusy ? "正在保存…" : "另存为"}
+          {exportBusy ? messages.canvasMenuExporting() : messages.canvasMenuExport()}
         </MenuItem>
       </>
     );
@@ -793,7 +806,7 @@ function renderNodeMenuItems({
         disabled={taskLocked}
         onClick={() => runAction(true, () => onReplace(node.id))}
       >
-        导入本地媒体
+        {messages.canvasImportLocalMedia()}
       </MenuItem>
       {renameMenuItem(node.id, runAction, onRename)}
     </>
@@ -819,6 +832,7 @@ function renderPaneMenu({
   onImportLocal,
   onFitView,
 }: RenderPaneMenuProps) {
+  const messages = activeMessages();
   return (
     <CanvasMenuSurface
       {...closeProps}
@@ -826,7 +840,7 @@ function renderPaneMenu({
       testID="canvas-context-menu"
       finalFocus={focusReturn.finalFocus}
     >
-      <MenuSection>添加节点</MenuSection>
+      <MenuSection>{messages.canvasAddNode()}</MenuSection>
       {nodeKinds.map(({ kind, label, Icon }) => (
         <MenuItem
           key={kind}
@@ -843,7 +857,7 @@ function renderPaneMenu({
         icon={<Upload size={15} />}
         onClick={() => runAction(true, onImportLocal)}
       >
-        导入本地媒体
+        {messages.canvasImportLocalMedia()}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
@@ -851,7 +865,7 @@ function renderPaneMenu({
         icon={<Scan size={15} />}
         onClick={() => runAction(false, onFitView)}
       >
-        适应画布
+        {messages.canvasFitView()}
       </MenuItem>
     </CanvasMenuSurface>
   );
@@ -872,6 +886,7 @@ function renderCanvasEdgeMenu({
   runAction,
   onDisconnect,
 }: RenderCanvasEdgeMenuProps) {
+  const messages = activeMessages();
   return (
     <CanvasMenuSurface
       {...closeProps}
@@ -884,7 +899,7 @@ function renderCanvasEdgeMenu({
         icon={<Unplug size={15} />}
         onClick={() => runAction(false, () => onDisconnect(menu.source, menu.target))}
       >
-        断开连线
+        {messages.canvasMenuDisconnectLink()}
       </MenuItem>
     </CanvasMenuSurface>
   );

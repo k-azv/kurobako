@@ -7,6 +7,9 @@ import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeProject } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const project = makeProject({ name: "空画布" });
 
 function createEmptyCanvasBackend(

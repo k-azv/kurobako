@@ -7,6 +7,9 @@ import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, dispatchPointer, flushMicrotasks, pressKey, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const project = makeProject({ name: "多选边界" });
 
 function canvasNodes(): CanvasNode[] {

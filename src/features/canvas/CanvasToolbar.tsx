@@ -5,6 +5,7 @@ import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/compone
 import { Surface } from "@/components/ui/surface";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
 import { focusConnectedElement } from "@/lib/focus";
+import { useLocale } from "@/lib/i18n";
 
 interface CanvasNodeCreateMenuProps {
   triggerClassName: string;
@@ -21,6 +22,7 @@ function CanvasNodeCreateMenu({
   handoffsFocusOnCreate = false,
   onAdd,
 }: CanvasNodeCreateMenuProps): React.JSX.Element {
+  const { messages } = useLocale();
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const pickedRef = useRef(false);
@@ -37,8 +39,8 @@ function CanvasNodeCreateMenu({
         type="button"
         className={triggerClassName}
         data-testid={triggerTestID}
-        aria-label="添加节点"
-        title="添加节点"
+        aria-label={messages.canvasAddNode()}
+        title={messages.canvasAddNode()}
       >
         {triggerContent}
       </PopoverTrigger>
@@ -50,7 +52,7 @@ function CanvasNodeCreateMenu({
         finalFocus={() => !(handoffsFocusOnCreate && pickedRef.current)}
       >
         <PopoverTitle className="block px-[9px] pt-1.5 pb-[7px] text-[11px] font-semibold text-ink-muted">
-          新建节点
+          {messages.canvasNewNodeHeading()}
         </PopoverTitle>
         <div className="grid gap-0.5">
           {nodeKinds.map(({ kind, label, Icon }) => (
@@ -96,6 +98,7 @@ export function CanvasToolbar({
   onImport: () => void;
   onOpenLibrary: () => void;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <Surface
       variant="hud"
@@ -117,8 +120,8 @@ export function CanvasToolbar({
         size="md"
         className="hover:bg-interactive-hover"
         data-testid="toolbar-library"
-        aria-label="资源库"
-        title="资源库"
+        aria-label={messages.canvasToolbarLibrary()}
+        title={messages.canvasToolbarLibrary()}
         onClick={onOpenLibrary}
       >
         <Library size={16} />
@@ -129,8 +132,8 @@ export function CanvasToolbar({
         size="md"
         className="hover:bg-interactive-hover"
         data-testid="toolbar-import"
-        aria-label="导入本地媒体"
-        title="导入本地媒体"
+        aria-label={messages.canvasImportLocalMedia()}
+        title={messages.canvasImportLocalMedia()}
         onClick={onImport}
       >
         <Upload size={16} />
@@ -145,6 +148,7 @@ interface EmptyCanvasGuideProps {
 }
 
 export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <Surface
       as="section"
@@ -152,14 +156,14 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
       radius="pill"
       className="pointer-events-none absolute top-1/2 left-1/2 z-20 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1 p-[5px]"
       data-testid="empty-canvas-guide"
-      aria-label="空画布起步"
+      aria-label={messages.canvasEmptyGuideAriaLabel()}
     >
       <CanvasNodeCreateMenu
         triggerClassName="pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-pill border-0 bg-interactive-active px-[13px] text-[11.5px] font-semibold text-ink-primary transition-[background,color] duration-[160ms] ease-optical hover:bg-interactive-strong"
         triggerContent={
           <>
             <Plus size={15} />
-            <span>添加节点</span>
+            <span>{messages.canvasAddNode()}</span>
           </>
         }
         triggerTestID="empty-canvas-add"
@@ -176,7 +180,7 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
         }}
       >
         <Upload size={15} />
-        <span>导入本地媒体</span>
+        <span>{messages.canvasImportLocalMedia()}</span>
       </Button>
     </Surface>
   );

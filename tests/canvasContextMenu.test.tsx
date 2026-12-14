@@ -10,6 +10,9 @@ import type { CanvasNode } from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeNode } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const mkEdge = (id: string, source: string, target: string, selected = true): Edge => ({
   id,
   source,

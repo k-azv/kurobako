@@ -3,6 +3,7 @@ import { Panel, useReactFlow, useStore, type ReactFlowState } from "@xyflow/reac
 import { Divider } from "@/components/ui/divider";
 import { Hand, Minus, MousePointer2, Plus, Scan } from "@/components/ui/icons";
 import type { Viewport } from "@/api/client";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
@@ -33,6 +34,7 @@ const toolBtnActiveClass = "bg-ink-primary text-ink-inverse";
 export const CanvasViewControls = memo(function CanvasViewControls({
   onRegisterViewportSync,
 }: CanvasViewControlsProps): ReactElement {
+  const { messages } = useLocale();
   const zoomPercent = useStore(selectZoomPercent);
   const toolMode = useCanvasStore(selectToolMode);
   const { fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
@@ -54,7 +56,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
       <div
         className="flex items-center gap-0.5"
         role="group"
-        aria-label="画布工具模式"
+        aria-label={messages.canvasToolModeGroupAriaLabel()}
         data-tool-mode={toolMode}
       >
         <button
@@ -65,8 +67,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           type="button"
           data-testid="canvas-tool-select"
           aria-pressed={toolMode === "select"}
-          aria-label="选择工具 (V)"
-          title="选择 (V)"
+          aria-label={messages.canvasToolSelectAriaLabel()}
+          title={messages.canvasToolSelectTitle()}
           onClick={() => setToolMode("select")}
         >
           <MousePointer2 size={15} />
@@ -79,8 +81,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           type="button"
           data-testid="canvas-tool-hand"
           aria-pressed={toolMode === "hand"}
-          aria-label="抓手工具 (H)"
-          title="抓手 (H)"
+          aria-label={messages.canvasToolHandAriaLabel()}
+          title={messages.canvasToolHandTitle()}
           onClick={() => setToolMode("hand")}
         >
           <Hand size={15} />
@@ -94,8 +96,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         type="button"
         data-testid="zoom-out"
         onClick={() => void zoomOut({ duration: 160 })}
-        aria-label="缩小"
-        title="缩小"
+        aria-label={messages.canvasZoomOut()}
+        title={messages.canvasZoomOut()}
       >
         <Minus size={15} />
       </button>
@@ -104,8 +106,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         type="button"
         data-testid="zoom-level"
         onClick={() => void zoomTo(1, { duration: 160 })}
-        aria-label="重置为 100%"
-        title="重置为 100%"
+        aria-label={messages.canvasZoomReset()}
+        title={messages.canvasZoomReset()}
       >
         {zoomPercent}%
       </button>
@@ -114,8 +116,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         type="button"
         data-testid="zoom-in"
         onClick={() => void zoomIn({ duration: 160 })}
-        aria-label="放大"
-        title="放大"
+        aria-label={messages.canvasZoomIn()}
+        title={messages.canvasZoomIn()}
       >
         <Plus size={15} />
       </button>
@@ -127,8 +129,8 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         type="button"
         data-testid="zoom-fit"
         onClick={() => void fitView({ padding: 0.2, duration: 220 })}
-        aria-label="适应画布"
-        title="适应画布"
+        aria-label={messages.canvasFitView()}
+        title={messages.canvasFitView()}
       >
         <Scan size={15} />
       </button>

@@ -6,6 +6,9 @@ import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, dispatchPointer, pressKey, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const project = makeProject({ name: "画布工具模式" });
 const nodeRecord = makeCanvasNode({ node: { id: "node-1", name: "镜头 1", type: "image" } });
 const flowNode = {
