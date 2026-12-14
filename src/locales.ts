@@ -1347,6 +1347,780 @@ export interface Messages {
    * `{prefix} {sequence}`
    */
   nodeDefaultNumberedName(prefix: string, sequence: number): string;
+  /**
+   * Persisted task error when an in-progress text generation task is reconciled after app restart
+   *
+   * `Text generation was interrupted when the app restarted; the existing text was kept`
+   */
+  taskErrTextInterruptedOnRestart(): string;
+  /**
+   * Persisted task error when a local_queued task is interrupted on app exit or restart
+   *
+   * `The locally queued task was interrupted when the app closed or restarted`
+   */
+  taskErrLocalQueuedInterrupted(): string;
+  /**
+   * Persisted task error when a running text task without a remote ID is interrupted on restart
+   *
+   * `The text generation stream was interrupted when the app restarted`
+   */
+  taskErrTextStreamInterrupted(): string;
+  /**
+   * Persisted task error when a synchronous downloading_archiving task is interrupted on restart
+   *
+   * `Media archiving did not finish before the app restarted`
+   */
+  taskErrSyncArchiveInterrupted(): string;
+  /**
+   * Persisted task status note when a submitting task without a remote ID is interrupted on restart
+   *
+   * `Submission was interrupted when the app closed; the remote status needs confirmation`
+   */
+  taskErrSubmitInterruptedUncertain(): string;
+  /**
+   * Persisted task error when waiting for remote cancellation confirmation exceeds the deadline
+   *
+   * `Timed out waiting for remote cancellation confirmation`
+   */
+  taskErrCancelTimeout(): string;
+  /**
+   * Persisted task error when an async submission succeeds without returning a remote task ID
+   *
+   * `The provider accepted the request without returning a task ID`
+   */
+  taskErrRemoteTaskIdMissing(): string;
+  /**
+   * Persisted task error when an async submission returns an unknown state without a task ID
+   *
+   * `The remote submission outcome could not be confirmed`
+   */
+  taskErrRemoteSubmitUnconfirmed(): string;
+  /**
+   * Fallback persisted task error when a remote task reports failed without a specific error payload
+   *
+   * `Remote generation task failed`
+   */
+  taskErrRemoteTaskFailed(): string;
+  /**
+   * Fallback persisted task error when a remote task reports not_found without a specific error payload
+   *
+   * `The remote task has expired or no longer exists`
+   */
+  taskErrRemoteTaskNotFound(): string;
+  /**
+   * Persisted task error when MiniMax reports a task ID as missing or past its 7-day retention window
+   *
+   * `The remote task does not exist or has passed the 7-day retention period`
+   */
+  taskErrTaskExpiredOrNotFound(): string;
+  /**
+   * Persisted task error when polling returns an unrecognized remote task status
+   *
+   * `The remote task status could not be confirmed`
+   */
+  taskErrRemoteStatusUnconfirmed(): string;
+  /**
+   * Persisted task error when the remote provider reports the task as canceled
+   *
+   * `The remote task was canceled`
+   */
+  taskErrRemoteCancelled(): string;
+  /**
+   * Persisted task error when a cancellation DELETE finds the remote task already ended and deleted
+   *
+   * `The remote task ended and was cleared just as cancellation ran`
+   */
+  taskErrRemoteDeleted(): string;
+  /**
+   * Persisted task error when downloading fails because the remote task ended in an incomplete non-retryable state
+   *
+   * `The remote task did not complete generation`
+   */
+  taskErrRemoteTaskIncomplete(): string;
+  /**
+   * Persisted task error when download is attempted before the remote task finishes
+   *
+   * `The remote task is still in progress; try again later`
+   */
+  taskErrRemoteTaskPending(): string;
+  /**
+   * Persisted task error when a driver returns an unsupported SubmitMode
+   *
+   * `The provider returned an unrecognized submission mode`
+   */
+  taskErrUnknownSubmitMode(): string;
+  /**
+   * Persisted task error when no registered driver matches the task provider and model
+   *
+   * `The execution driver is unavailable`
+   */
+  taskErrDriverUnavailable(): string;
+  /**
+   * Persisted task error when the task provider no longer exists during execution or recovery
+   *
+   * `The provider is no longer available`
+   */
+  taskErrProviderUnavailable(): string;
+  /**
+   * Persisted task error when archiving the generated media rejects the file as corrupted or unsupported
+   *
+   * `The generated media file is invalid or unsupported`
+   */
+  taskErrInvalidOutputMedia(): string;
+  /**
+   * Generic persisted task error fallback when an unclassified backend error occurs
+   *
+   * `Generation request failed`
+   */
+  taskErrRequestFailed(): string;
+  /**
+   * Frontend fallback message when a persisted task has an unrecognized error code
+   *
+   * `Generation failed with an unknown error`
+   */
+  taskErrUnknown(): string;
+  /**
+   * Persisted task error when a text stream completes with empty text
+   *
+   * `The provider returned no text content`
+   */
+  taskErrEmptyTextOutput(): string;
+  /**
+   * Persisted task error when a media task completes without readable media data
+   *
+   * `The provider returned no readable media content`
+   */
+  taskErrEmptyMediaOutput(): string;
+  /**
+   * Persisted task error when a speech or music task returns empty audio output
+   *
+   * `The provider returned no audio content`
+   */
+  taskErrEmptyAudioOutput(): string;
+  /**
+   * Persisted task error when an image generation task returns no image data or URL
+   *
+   * `The provider returned no image result`
+   */
+  taskErrEmptyImageOutput(): string;
+  /**
+   * Persisted task error when the download step yields no media stream
+   *
+   * `The provider returned no downloadable media content`
+   */
+  taskErrDownloadEmpty(): string;
+  /**
+   * Persisted task error when a media download is attempted with an empty URL
+   *
+   * `The download URL is empty`
+   */
+  taskErrDownloadUrlEmpty(): string;
+  /**
+   * Persisted task error when a completed MiniMax v1 video task lacks a file_id
+   *
+   * `The remote task completed without a file ID`
+   */
+  taskErrRemoteOutputFileIdMissing(): string;
+  /**
+   * Persisted task error when a completed MiniMax v2 video task lacks a download URL
+   *
+   * `The remote task completed without a video download URL`
+   */
+  taskErrRemoteOutputUrlMissing(): string;
+  /**
+   * Persisted task error when a media download URL responds with JSON rather than binary media
+   *
+   * `The download endpoint returned JSON instead of a media file`
+   */
+  taskErrDownloadJsonError(): string;
+  /**
+   * Persisted task error when an upstream HTTP response body exceeds the allowed byte limit
+   *
+   * `The remote response exceeded the size limit`
+   */
+  taskErrResponseTooLarge(): string;
+  /**
+   * Persisted task error when a remote JSON, base64, or hex response payload cannot be decoded
+   *
+   * `Failed to parse the remote response`
+   */
+  taskErrInvalidResponse(): string;
+  /**
+   * Persisted task error when polling a remote async task returns malformed JSON
+   *
+   * `Failed to parse the remote task status`
+   */
+  taskErrInvalidTaskStatusResponse(): string;
+  /**
+   * Persisted task error when a remote cancellation response returns malformed JSON
+   *
+   * `Failed to parse the remote cancellation response`
+   */
+  taskErrInvalidCancelResponse(): string;
+  /**
+   * Persisted task error when uploading a reference file returns malformed JSON or an invalid file_id
+   *
+   * `The file upload response was invalid or missing a file ID`
+   */
+  taskErrUploadResponseInvalid(): string;
+  /**
+   * Persisted task error when constructing the multipart upload body for a reference file fails
+   *
+   * `Failed to prepare the file upload request`
+   */
+  taskErrUploadPrepareFailed(): string;
+  /**
+   * Persisted task error when outbound security policy blocks a non-loopback network request
+   *
+   * `Non-loopback network request was blocked`
+   */
+  taskErrLoopbackBlocked(): string;
+  /**
+   * Persisted task error when the generation request context is canceled
+   *
+   * `Request was canceled`
+   */
+  taskErrCanceled(): string;
+  /**
+   * Persisted task error when a remote generation or stream request times out
+   *
+   * `Remote request timed out`
+   */
+  taskErrRequestTimeout(): string;
+  /**
+   * Persisted task error when a network transport failure prevents reaching the provider
+   *
+   * `Failed to connect to the generation service`
+   */
+  taskErrTransportError(): string;
+  /**
+   * Persisted task error when rechecking remote task status during download fails
+   *
+   * `Failed to recheck the remote task status; try again later`
+   */
+  taskErrRemoteStatusRecheckFailed(): string;
+  /**
+   * Persisted task error when the provider rejects credentials with HTTP 401 or auth business codes
+   *
+   * `Authentication failed or API key is invalid`
+   */
+  taskErrAuthFailed(): string;
+  /**
+   * Persisted task error when the MiniMax API key type does not match the account subscription plan (code 2057)
+   *
+   * `Credential type does not match your subscription plan`
+   */
+  taskErrCredentialPlanMismatch(): string;
+  /**
+   * Persisted task error when the provider account lacks balance or quota
+   *
+   * `Insufficient account balance or quota`
+   */
+  taskErrInsufficientBalance(): string;
+  /**
+   * Persisted task error when MiniMax reports invalid voice or audio sample parameters (code 20132)
+   *
+   * `Audio sample or voice parameter is invalid`
+   */
+  taskErrInvalidVoiceParam(): string;
+  /**
+   * Persisted task error when the requested voice ID is missing or unauthorized
+   *
+   * `The selected voice does not exist or is unavailable for this account or model`
+   */
+  taskErrVoiceUnavailable(): string;
+  /**
+   * Persisted task error when the provider blocks input or output due to content safety policies
+   *
+   * `Input or output content was rejected by safety moderation`
+   */
+  taskErrContentSafetyRejected(): string;
+  /**
+   * Persisted task error when the provider denies access to the requested model or feature
+   *
+   * `The model is unavailable or your account or plan lacks permission`
+   */
+  taskErrPermissionDenied(): string;
+  /**
+   * Persisted task error when MiniMax denies access to a music model while TTS continues to work
+   *
+   * `This account lacks permission for this music model (possibly due to the post-2026-08-20 policy); TTS remains unaffected`
+   */
+  taskErrMusicPermissionDenied(): string;
+  /**
+   * Persisted task error when the provider throttles requests due to concurrency or rate limits
+   *
+   * `Too many requests or rate limit exceeded; try again later`
+   */
+  taskErrRateLimited(): string;
+  /**
+   * Persisted task error when the provider returns an HTTP 5xx server error
+   *
+   * `Remote server error (HTTP {status})`
+   */
+  taskErrRemoteServerError(status: string): string;
+  /**
+   * Persisted task error when the provider reports a temporary service error without upstream detail
+   *
+   * `The generation service is temporarily unavailable; try again later`
+   */
+  taskErrTransientError(): string;
+  /**
+   * Persisted task error when the provider reports a temporary service error with a business code and no detail
+   *
+   * `The generation service is temporarily unavailable ({code}); try again later`
+   */
+  taskErrTransientErrorCode(code: string): string;
+  /**
+   * Persisted task error when the provider reports a temporary service error with sanitized upstream detail
+   *
+   * `The generation service is temporarily unavailable: {detail}`
+   */
+  taskErrTransientErrorDetail(detail: string): string;
+  /**
+   * Persisted task error when the provider reports a temporary service error with both business code and sanitized upstream detail
+   *
+   * `The generation service is temporarily unavailable ({code}): {detail}`
+   */
+  taskErrTransientErrorCodeDetail(code: string, detail: string): string;
+  /**
+   * Persisted task error when the provider reports invalid request parameters without upstream detail
+   *
+   * `Invalid request parameters`
+   */
+  taskErrInvalidRequest(): string;
+  /**
+   * Persisted task error when the provider reports invalid request parameters with a business code and no detail
+   *
+   * `Invalid request parameters ({code})`
+   */
+  taskErrInvalidRequestCode(code: string): string;
+  /**
+   * Persisted task error when the provider reports invalid request parameters with sanitized upstream detail
+   *
+   * `Invalid request parameters: {detail}`
+   */
+  taskErrInvalidRequestDetail(detail: string): string;
+  /**
+   * Persisted task error when the provider reports invalid request parameters with both business code and sanitized upstream detail
+   *
+   * `Invalid request parameters ({code}): {detail}`
+   */
+  taskErrInvalidRequestCodeDetail(code: string, detail: string): string;
+  /**
+   * Persisted task error when the remote server returns an HTTP 4xx rejection without upstream detail
+   *
+   * `The remote server rejected the request (HTTP {status})`
+   */
+  taskErrRemoteRejectedRequest(status: string): string;
+  /**
+   * Persisted task error when the remote server returns an HTTP 4xx rejection with sanitized upstream detail
+   *
+   * `The remote server rejected the request (HTTP {status}): {detail}`
+   */
+  taskErrRemoteRejectedRequestDetail(status: string, detail: string): string;
+  /**
+   * Persisted task error for an unmapped upstream business error without code or detail
+   *
+   * `Remote business error`
+   */
+  taskErrRemoteBusinessError(): string;
+  /**
+   * Persisted task error for an unmapped upstream business error with a business code
+   *
+   * `Remote business error ({code})`
+   */
+  taskErrRemoteBusinessErrorCode(code: string): string;
+  /**
+   * Persisted task error for an unmapped upstream business error with sanitized upstream detail
+   *
+   * `Remote business error: {detail}`
+   */
+  taskErrRemoteBusinessErrorDetail(detail: string): string;
+  /**
+   * Persisted task error for an unmapped upstream business error with both business code and sanitized upstream detail
+   *
+   * `Remote business error ({code}): {detail}`
+   */
+  taskErrRemoteBusinessErrorCodeDetail(code: string, detail: string): string;
+  /**
+   * Persisted task error when a text stream HTTP request fails without an upstream error message
+   *
+   * `Text stream request failed (HTTP {status})`
+   */
+  taskErrTextHttpError(status: string): string;
+  /**
+   * Persisted task error when a text stream HTTP request fails with a sanitized upstream error message
+   *
+   * `Text stream request failed (HTTP {status}): {detail}`
+   */
+  taskErrTextHttpErrorDetail(status: string, detail: string): string;
+  /**
+   * Persisted task error when a text stream endpoint returns a JSON error response without a detail message
+   *
+   * `The provider returned a JSON error response`
+   */
+  taskErrTextApiError(): string;
+  /**
+   * Persisted task error when a text stream endpoint returns a JSON error response with a sanitized message
+   *
+   * `The provider returned an error: {detail}`
+   */
+  taskErrTextApiErrorDetail(detail: string): string;
+  /**
+   * Persisted task error when an SSE stream emits an error event without a detail message
+   *
+   * `The provider returned a stream error`
+   */
+  taskErrTextStreamError(): string;
+  /**
+   * Persisted task error when an OpenAI Responses stream ends in failed or incomplete status without a message
+   *
+   * `OpenAI Responses stream did not complete`
+   */
+  taskErrTextStreamIncomplete(): string;
+  /**
+   * Persisted task error when an SSE stream emits an error event with a sanitized upstream message
+   *
+   * `Provider stream error: {detail}`
+   */
+  taskErrTextStreamErrorDetail(detail: string): string;
+  /**
+   * Persisted task error when GetTask is called on a text protocol driver
+   *
+   * `Text protocol drivers do not support task status queries`
+   */
+  taskErrUnsupportedTextGetTask(): string;
+  /**
+   * Persisted task error when Download is called on a text protocol driver
+   *
+   * `Text protocol drivers do not support file downloads`
+   */
+  taskErrUnsupportedTextDownload(): string;
+  /**
+   * Persisted task error when Cancel is called on a text protocol driver
+   *
+   * `Text protocol drivers do not support task cancellation`
+   */
+  taskErrUnsupportedTextCancel(): string;
+  /**
+   * Persisted task error when GetTask is called on a synchronous media driver
+   *
+   * `Synchronous generation models do not support remote status queries`
+   */
+  taskErrUnsupportedSyncGetTask(): string;
+  /**
+   * Persisted task error when Download is called on a synchronous media driver
+   *
+   * `Synchronous generation models do not support a separate download stage`
+   */
+  taskErrUnsupportedSyncDownload(): string;
+  /**
+   * Persisted task error when StreamText is called on a media driver
+   *
+   * `Media drivers do not support text streaming`
+   */
+  taskErrUnsupportedMediaTextStream(): string;
+  /**
+   * Persisted task error when the provider uses an unrecognized text protocol
+   *
+   * `Unknown text protocol`
+   */
+  taskErrUnknownTextProtocol(): string;
+  /**
+   * Persisted task error when StreamText is invoked with a nil emit callback
+   *
+   * `Text stream is missing an output receiver`
+   */
+  taskErrTextStreamSinkMissing(): string;
+  /**
+   * Persisted task error when marshaling the outbound text generation JSON payload fails
+   *
+   * `Failed to encode the text generation request`
+   */
+  taskErrTextRequestEncodeFailed(): string;
+  /**
+   * Persisted task error when constructing the HTTP request for text streaming fails
+   *
+   * `Failed to construct the text generation request`
+   */
+  taskErrTextRequestBuildFailed(): string;
+  /**
+   * Persisted task error when a text generation task has neither text nor image inputs
+   *
+   * `Both text and image inputs are empty`
+   */
+  taskErrEmptyInput(): string;
+  /**
+   * Persisted task error when the temperature parameter is not a valid finite number
+   *
+   * `Invalid temperature parameter`
+   */
+  taskErrInvalidTemperature(): string;
+  /**
+   * Persisted task error when the text provider has no configured endpoint URL
+   *
+   * `Text service URL is not configured`
+   */
+  taskErrTextBaseUrlMissing(): string;
+  /**
+   * Persisted task error when a Google Gemini task is missing a model ID
+   *
+   * `Gemini model ID cannot be empty`
+   */
+  taskErrGeminiModelIdEmpty(): string;
+  /**
+   * Persisted task error when an SSE text stream closes before emitting its completion event
+   *
+   * `Text stream ended before the completion signal`
+   */
+  taskErrStreamTruncated(): string;
+  /**
+   * Persisted task error when an SSE text stream event contains malformed JSON
+   *
+   * `The provider returned an invalid stream event`
+   */
+  taskErrStreamProtocol(): string;
+  /**
+   * Persisted task error when an OpenAI-compatible text stream stops with finish_reason content_filter
+   *
+   * `Output was stopped by the model's content filter`
+   */
+  taskErrContentFiltered(): string;
+  /**
+   * Persisted task error when a Gemini text stream terminates with a blocked safety finishReason
+   *
+   * `Gemini returned no text due to content safety policies`
+   */
+  taskErrContentBlocked(): string;
+  /**
+   * Persisted task error when creating an outbound MiniMax HTTP request fails
+   *
+   * `Failed to construct the remote request`
+   */
+  taskErrRemoteRequestBuildFailed(): string;
+  /**
+   * Persisted task error when encoding an outbound MiniMax JSON payload fails
+   *
+   * `Failed to serialize the request parameters`
+   */
+  taskErrRequestPayloadEncodeFailed(): string;
+  /**
+   * Persisted task error when the MiniMax provider has no configured base URL
+   *
+   * `MiniMax service URL is not configured`
+   */
+  taskErrMinimaxBaseUrlMissing(): string;
+  /**
+   * Persisted task error when polling or cancelling a remote async task without a remote task ID
+   *
+   * `Remote task ID is missing`
+   */
+  taskErrRemoteTaskIdRequired(): string;
+  /**
+   * Persisted task error when a frozen reference image or media input cannot be opened or read
+   *
+   * `Failed to read the reference input`
+   */
+  taskErrInputUnreadable(): string;
+  /**
+   * Persisted task error when a frozen reference media blob contains zero bytes
+   *
+   * `Reference media content is empty`
+   */
+  taskErrInputEmpty(): string;
+  /**
+   * Persisted task error when a reference media input exceeds the driver size limit in MiB
+   *
+   * `Reference media exceeds the {maxMiB} MiB limit`
+   */
+  taskErrInputTooLarge(maxMiB: number): string;
+  /**
+   * Persisted task error when a reference media input has an unsupported format or mismatched MIME type
+   *
+   * `Reference media format is unsupported or does not match the input type`
+   */
+  taskErrInputFormatUnsupported(): string;
+  /**
+   * Persisted task error when a frozen prompt reference token has no slot index
+   *
+   * `A prompt reference is missing its frozen slot; remove and reinsert it`
+   */
+  taskErrPromptRefSlotMissing(): string;
+  /**
+   * Persisted task error when a prompt reference points to a missing frozen input slot
+   *
+   * `The frozen input referenced at slot {slotIndex} does not exist`
+   */
+  taskErrPromptRefInputMissing(slotIndex: string): string;
+  /**
+   * Persisted task error when a prompt reference targets an input kind unsupported by the text protocol
+   *
+   * `The reference type used in the prompt is not supported by the current protocol`
+   */
+  taskErrPromptRefUnsupportedProtocol(): string;
+  /**
+   * Persisted task error when a prompt reference targets an input kind unsupported by the selected model
+   *
+   * `The reference type used in the prompt is not supported by the current model`
+   */
+  taskErrPromptRefUnsupportedModel(): string;
+  /**
+   * Persisted task error when the video duration parameter cannot be parsed as a positive integer
+   *
+   * `Invalid video duration parameter`
+   */
+  taskErrInvalidVideoDuration(): string;
+  /**
+   * Persisted task error when submitting a TTS task with empty text
+   *
+   * `Speech synthesis text is missing`
+   */
+  taskErrTtsTextMissing(): string;
+  /**
+   * Persisted task error when submitting a TTS task without a voice_id
+   *
+   * `Select a synthesis voice`
+   */
+  taskErrTtsVoiceMissing(): string;
+  /**
+   * Persisted task error when the TTS speed parameter is not a positive number
+   *
+   * `Invalid speech speed parameter`
+   */
+  taskErrInvalidSpeechSpeed(): string;
+  /**
+   * Persisted task error when the music sample_rate parameter is not a positive integer
+   *
+   * `Invalid sample rate parameter`
+   */
+  taskErrInvalidSampleRate(): string;
+  /**
+   * Persisted task error when the music bitrate parameter is not a positive integer
+   *
+   * `Invalid bitrate parameter`
+   */
+  taskErrInvalidBitrate(): string;
+  /**
+   * Persisted task error when instrumental mode is enabled on a legacy music model
+   *
+   * `This model does not support instrumental mode; switch to music-2.6 / music-3.0 or turn off instrumental`
+   */
+  taskErrMusicInstrumentalUnsupported(): string;
+  /**
+   * Persisted task error when a legacy music model is submitted without lyrics from a connected text node
+   *
+   * `This model requires lyrics from a connected text node, or switch to music-2.6 / music-3.0 for automatic lyrics`
+   */
+  taskErrMusicLyricsRequiredForModel(): string;
+  /**
+   * Persisted task error when instrumental music generation is submitted without a style prompt
+   *
+   * `Enter an instrumental style prompt`
+   */
+  taskErrMusicInstrumentalPromptMissing(): string;
+  /**
+   * Persisted task error when vocal music generation has neither a style prompt nor connected lyrics
+   *
+   * `Enter a music style prompt or provide lyrics from a connected text node`
+   */
+  taskErrMusicPromptOrLyricsMissing(): string;
+  /**
+   * Persisted task error when an image generation task is submitted with an empty prompt
+   *
+   * `Image generation prompt is missing`
+   */
+  taskErrImagePromptMissing(): string;
+  /**
+   * Persisted task error when an image model receives more reference images than supported
+   *
+   * `{max, plural, one {This model supports at most # reference image} other {This model supports at most # reference images}}`
+   */
+  taskErrModelMaxReferenceImages(max: number): string;
+  /**
+   * Persisted task error when MiniMax-H3-Image is submitted with auto aspect ratio and prompt optimization disabled
+   *
+   * `Select a specific aspect ratio instead of Auto when prompt optimization is turned off`
+   */
+  taskErrImageAspectRatioRequiredWithoutOptimizer(): string;
+  /**
+   * Persisted task error when first-last-frame input mode is submitted on an unsupported MiniMax v1 video model
+   *
+   * `This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02`
+   */
+  taskErrVideoFirstLastFrameUnsupported(): string;
+  /**
+   * Persisted task error when first-last-frame video generation selects 512P resolution
+   *
+   * `First-and-last-frame video generation does not support 512P resolution`
+   */
+  taskErrVideoFirstLastFrame512pUnsupported(): string;
+  /**
+   * Persisted task error when more than the allowed number of first-frame images are attached
+   *
+   * `{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images are supported}}`
+   */
+  taskErrVideoFirstFrameLimitExceeded(max: number): string;
+  /**
+   * Persisted task error when more than the allowed number of last-frame images are attached
+   *
+   * `{max, plural, one {At most # last-frame reference image is supported} other {At most # last-frame reference images are supported}}`
+   */
+  taskErrVideoLastFrameLimitExceeded(max: number): string;
+  /**
+   * Persisted task error when first-frame input mode is submitted without a first-frame image
+   *
+   * `First-frame image-to-video requires a first-frame image`
+   */
+  taskErrVideoFirstFrameMissing(): string;
+  /**
+   * Persisted task error when first-last-frame input mode is submitted without both first-frame and last-frame images
+   *
+   * `First-and-last-frame image-to-video requires both first-frame and last-frame images`
+   */
+  taskErrVideoFirstLastFrameMissing(): string;
+  /**
+   * Persisted task error when a video generation task requires a prompt or media input and none is provided
+   *
+   * `Video generation prompt is missing`
+   */
+  taskErrVideoPromptMissing(): string;
+  /**
+   * Persisted task error when Adaptive aspect ratio is chosen in text-to-video or media-free omni-reference mode
+   *
+   * `Select a specific aspect ratio instead of Adaptive for text-to-video or text-only reference mode`
+   */
+  taskErrVideoAdaptiveRatioRequiresMedia(): string;
+  /**
+   * Persisted task error when MiniMax-H3-Lite omni-reference mode uses the Adaptive aspect ratio
+   *
+   * `MiniMax-H3-Lite does not support the Adaptive aspect ratio in omni-reference mode; select a specific aspect ratio`
+   */
+  taskErrVideoH3LiteOmniAdaptiveUnsupported(): string;
+  /**
+   * Persisted task error when omni-reference mode exceeds the reference image limit
+   *
+   * `{max, plural, one {Omni-reference mode supports at most # reference image} other {Omni-reference mode supports at most # reference images}}`
+   */
+  taskErrOmniMaxReferenceImages(max: number): string;
+  /**
+   * Persisted task error when omni-reference mode exceeds the reference video limit
+   *
+   * `{max, plural, one {Omni-reference mode supports at most # reference video} other {Omni-reference mode supports at most # reference videos}}`
+   */
+  taskErrOmniMaxReferenceVideos(max: number): string;
+  /**
+   * Persisted task error when omni-reference mode exceeds the reference audio limit
+   *
+   * `{max, plural, one {Omni-reference mode supports at most # reference audio clip} other {Omni-reference mode supports at most # reference audio clips}}`
+   */
+  taskErrOmniMaxReferenceAudios(max: number): string;
+  /**
+   * Persisted task error when omni-reference mode exceeds the total reference media limit
+   *
+   * `{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode supports at most # reference media items in total}}`
+   */
+  taskErrOmniMaxReferenceMedia(max: number): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -1581,6 +2355,135 @@ const catalog = createCatalog<Messages>({
     "nodeDefaultPrefixAudio": [],
     "nodeDefaultPrefixFallback": [],
     "nodeDefaultNumberedName": ["prefix", "sequence"],
+    "taskErrTextInterruptedOnRestart": [],
+    "taskErrLocalQueuedInterrupted": [],
+    "taskErrTextStreamInterrupted": [],
+    "taskErrSyncArchiveInterrupted": [],
+    "taskErrSubmitInterruptedUncertain": [],
+    "taskErrCancelTimeout": [],
+    "taskErrRemoteTaskIdMissing": [],
+    "taskErrRemoteSubmitUnconfirmed": [],
+    "taskErrRemoteTaskFailed": [],
+    "taskErrRemoteTaskNotFound": [],
+    "taskErrTaskExpiredOrNotFound": [],
+    "taskErrRemoteStatusUnconfirmed": [],
+    "taskErrRemoteCancelled": [],
+    "taskErrRemoteDeleted": [],
+    "taskErrRemoteTaskIncomplete": [],
+    "taskErrRemoteTaskPending": [],
+    "taskErrUnknownSubmitMode": [],
+    "taskErrDriverUnavailable": [],
+    "taskErrProviderUnavailable": [],
+    "taskErrInvalidOutputMedia": [],
+    "taskErrRequestFailed": [],
+    "taskErrUnknown": [],
+    "taskErrEmptyTextOutput": [],
+    "taskErrEmptyMediaOutput": [],
+    "taskErrEmptyAudioOutput": [],
+    "taskErrEmptyImageOutput": [],
+    "taskErrDownloadEmpty": [],
+    "taskErrDownloadUrlEmpty": [],
+    "taskErrRemoteOutputFileIdMissing": [],
+    "taskErrRemoteOutputUrlMissing": [],
+    "taskErrDownloadJsonError": [],
+    "taskErrResponseTooLarge": [],
+    "taskErrInvalidResponse": [],
+    "taskErrInvalidTaskStatusResponse": [],
+    "taskErrInvalidCancelResponse": [],
+    "taskErrUploadResponseInvalid": [],
+    "taskErrUploadPrepareFailed": [],
+    "taskErrLoopbackBlocked": [],
+    "taskErrCanceled": [],
+    "taskErrRequestTimeout": [],
+    "taskErrTransportError": [],
+    "taskErrRemoteStatusRecheckFailed": [],
+    "taskErrAuthFailed": [],
+    "taskErrCredentialPlanMismatch": [],
+    "taskErrInsufficientBalance": [],
+    "taskErrInvalidVoiceParam": [],
+    "taskErrVoiceUnavailable": [],
+    "taskErrContentSafetyRejected": [],
+    "taskErrPermissionDenied": [],
+    "taskErrMusicPermissionDenied": [],
+    "taskErrRateLimited": [],
+    "taskErrRemoteServerError": ["status"],
+    "taskErrTransientError": [],
+    "taskErrTransientErrorCode": ["code"],
+    "taskErrTransientErrorDetail": ["detail"],
+    "taskErrTransientErrorCodeDetail": ["code", "detail"],
+    "taskErrInvalidRequest": [],
+    "taskErrInvalidRequestCode": ["code"],
+    "taskErrInvalidRequestDetail": ["detail"],
+    "taskErrInvalidRequestCodeDetail": ["code", "detail"],
+    "taskErrRemoteRejectedRequest": ["status"],
+    "taskErrRemoteRejectedRequestDetail": ["status", "detail"],
+    "taskErrRemoteBusinessError": [],
+    "taskErrRemoteBusinessErrorCode": ["code"],
+    "taskErrRemoteBusinessErrorDetail": ["detail"],
+    "taskErrRemoteBusinessErrorCodeDetail": ["code", "detail"],
+    "taskErrTextHttpError": ["status"],
+    "taskErrTextHttpErrorDetail": ["status", "detail"],
+    "taskErrTextApiError": [],
+    "taskErrTextApiErrorDetail": ["detail"],
+    "taskErrTextStreamError": [],
+    "taskErrTextStreamIncomplete": [],
+    "taskErrTextStreamErrorDetail": ["detail"],
+    "taskErrUnsupportedTextGetTask": [],
+    "taskErrUnsupportedTextDownload": [],
+    "taskErrUnsupportedTextCancel": [],
+    "taskErrUnsupportedSyncGetTask": [],
+    "taskErrUnsupportedSyncDownload": [],
+    "taskErrUnsupportedMediaTextStream": [],
+    "taskErrUnknownTextProtocol": [],
+    "taskErrTextStreamSinkMissing": [],
+    "taskErrTextRequestEncodeFailed": [],
+    "taskErrTextRequestBuildFailed": [],
+    "taskErrEmptyInput": [],
+    "taskErrInvalidTemperature": [],
+    "taskErrTextBaseUrlMissing": [],
+    "taskErrGeminiModelIdEmpty": [],
+    "taskErrStreamTruncated": [],
+    "taskErrStreamProtocol": [],
+    "taskErrContentFiltered": [],
+    "taskErrContentBlocked": [],
+    "taskErrRemoteRequestBuildFailed": [],
+    "taskErrRequestPayloadEncodeFailed": [],
+    "taskErrMinimaxBaseUrlMissing": [],
+    "taskErrRemoteTaskIdRequired": [],
+    "taskErrInputUnreadable": [],
+    "taskErrInputEmpty": [],
+    "taskErrInputTooLarge": ["maxMiB"],
+    "taskErrInputFormatUnsupported": [],
+    "taskErrPromptRefSlotMissing": [],
+    "taskErrPromptRefInputMissing": ["slotIndex"],
+    "taskErrPromptRefUnsupportedProtocol": [],
+    "taskErrPromptRefUnsupportedModel": [],
+    "taskErrInvalidVideoDuration": [],
+    "taskErrTtsTextMissing": [],
+    "taskErrTtsVoiceMissing": [],
+    "taskErrInvalidSpeechSpeed": [],
+    "taskErrInvalidSampleRate": [],
+    "taskErrInvalidBitrate": [],
+    "taskErrMusicInstrumentalUnsupported": [],
+    "taskErrMusicLyricsRequiredForModel": [],
+    "taskErrMusicInstrumentalPromptMissing": [],
+    "taskErrMusicPromptOrLyricsMissing": [],
+    "taskErrImagePromptMissing": [],
+    "taskErrModelMaxReferenceImages": ["max"],
+    "taskErrImageAspectRatioRequiredWithoutOptimizer": [],
+    "taskErrVideoFirstLastFrameUnsupported": [],
+    "taskErrVideoFirstLastFrame512pUnsupported": [],
+    "taskErrVideoFirstFrameLimitExceeded": ["max"],
+    "taskErrVideoLastFrameLimitExceeded": ["max"],
+    "taskErrVideoFirstFrameMissing": [],
+    "taskErrVideoFirstLastFrameMissing": [],
+    "taskErrVideoPromptMissing": [],
+    "taskErrVideoAdaptiveRatioRequiresMedia": [],
+    "taskErrVideoH3LiteOmniAdaptiveUnsupported": [],
+    "taskErrOmniMaxReferenceImages": ["max"],
+    "taskErrOmniMaxReferenceVideos": ["max"],
+    "taskErrOmniMaxReferenceAudios": ["max"],
+    "taskErrOmniMaxReferenceMedia": ["max"],
   },
   messages: {
     "en": {
@@ -1808,6 +2711,135 @@ const catalog = createCatalog<Messages>({
       "nodeDefaultPrefixAudio": "Audio",
       "nodeDefaultPrefixFallback": "Node",
       "nodeDefaultNumberedName": "{prefix} {sequence}",
+      "taskErrTextInterruptedOnRestart": "Text generation was interrupted when the app restarted; the existing text was kept",
+      "taskErrLocalQueuedInterrupted": "The locally queued task was interrupted when the app closed or restarted",
+      "taskErrTextStreamInterrupted": "The text generation stream was interrupted when the app restarted",
+      "taskErrSyncArchiveInterrupted": "Media archiving did not finish before the app restarted",
+      "taskErrSubmitInterruptedUncertain": "Submission was interrupted when the app closed; the remote status needs confirmation",
+      "taskErrCancelTimeout": "Timed out waiting for remote cancellation confirmation",
+      "taskErrRemoteTaskIdMissing": "The provider accepted the request without returning a task ID",
+      "taskErrRemoteSubmitUnconfirmed": "The remote submission outcome could not be confirmed",
+      "taskErrRemoteTaskFailed": "Remote generation task failed",
+      "taskErrRemoteTaskNotFound": "The remote task has expired or no longer exists",
+      "taskErrTaskExpiredOrNotFound": "The remote task does not exist or has passed the 7-day retention period",
+      "taskErrRemoteStatusUnconfirmed": "The remote task status could not be confirmed",
+      "taskErrRemoteCancelled": "The remote task was canceled",
+      "taskErrRemoteDeleted": "The remote task ended and was cleared just as cancellation ran",
+      "taskErrRemoteTaskIncomplete": "The remote task did not complete generation",
+      "taskErrRemoteTaskPending": "The remote task is still in progress; try again later",
+      "taskErrUnknownSubmitMode": "The provider returned an unrecognized submission mode",
+      "taskErrDriverUnavailable": "The execution driver is unavailable",
+      "taskErrProviderUnavailable": "The provider is no longer available",
+      "taskErrInvalidOutputMedia": "The generated media file is invalid or unsupported",
+      "taskErrRequestFailed": "Generation request failed",
+      "taskErrUnknown": "Generation failed with an unknown error",
+      "taskErrEmptyTextOutput": "The provider returned no text content",
+      "taskErrEmptyMediaOutput": "The provider returned no readable media content",
+      "taskErrEmptyAudioOutput": "The provider returned no audio content",
+      "taskErrEmptyImageOutput": "The provider returned no image result",
+      "taskErrDownloadEmpty": "The provider returned no downloadable media content",
+      "taskErrDownloadUrlEmpty": "The download URL is empty",
+      "taskErrRemoteOutputFileIdMissing": "The remote task completed without a file ID",
+      "taskErrRemoteOutputUrlMissing": "The remote task completed without a video download URL",
+      "taskErrDownloadJsonError": "The download endpoint returned JSON instead of a media file",
+      "taskErrResponseTooLarge": "The remote response exceeded the size limit",
+      "taskErrInvalidResponse": "Failed to parse the remote response",
+      "taskErrInvalidTaskStatusResponse": "Failed to parse the remote task status",
+      "taskErrInvalidCancelResponse": "Failed to parse the remote cancellation response",
+      "taskErrUploadResponseInvalid": "The file upload response was invalid or missing a file ID",
+      "taskErrUploadPrepareFailed": "Failed to prepare the file upload request",
+      "taskErrLoopbackBlocked": "Non-loopback network request was blocked",
+      "taskErrCanceled": "Request was canceled",
+      "taskErrRequestTimeout": "Remote request timed out",
+      "taskErrTransportError": "Failed to connect to the generation service",
+      "taskErrRemoteStatusRecheckFailed": "Failed to recheck the remote task status; try again later",
+      "taskErrAuthFailed": "Authentication failed or API key is invalid",
+      "taskErrCredentialPlanMismatch": "Credential type does not match your subscription plan",
+      "taskErrInsufficientBalance": "Insufficient account balance or quota",
+      "taskErrInvalidVoiceParam": "Audio sample or voice parameter is invalid",
+      "taskErrVoiceUnavailable": "The selected voice does not exist or is unavailable for this account or model",
+      "taskErrContentSafetyRejected": "Input or output content was rejected by safety moderation",
+      "taskErrPermissionDenied": "The model is unavailable or your account or plan lacks permission",
+      "taskErrMusicPermissionDenied": "This account lacks permission for this music model (possibly due to the post-2026-08-20 policy); TTS remains unaffected",
+      "taskErrRateLimited": "Too many requests or rate limit exceeded; try again later",
+      "taskErrRemoteServerError": "Remote server error (HTTP {status})",
+      "taskErrTransientError": "The generation service is temporarily unavailable; try again later",
+      "taskErrTransientErrorCode": "The generation service is temporarily unavailable ({code}); try again later",
+      "taskErrTransientErrorDetail": "The generation service is temporarily unavailable: {detail}",
+      "taskErrTransientErrorCodeDetail": "The generation service is temporarily unavailable ({code}): {detail}",
+      "taskErrInvalidRequest": "Invalid request parameters",
+      "taskErrInvalidRequestCode": "Invalid request parameters ({code})",
+      "taskErrInvalidRequestDetail": "Invalid request parameters: {detail}",
+      "taskErrInvalidRequestCodeDetail": "Invalid request parameters ({code}): {detail}",
+      "taskErrRemoteRejectedRequest": "The remote server rejected the request (HTTP {status})",
+      "taskErrRemoteRejectedRequestDetail": "The remote server rejected the request (HTTP {status}): {detail}",
+      "taskErrRemoteBusinessError": "Remote business error",
+      "taskErrRemoteBusinessErrorCode": "Remote business error ({code})",
+      "taskErrRemoteBusinessErrorDetail": "Remote business error: {detail}",
+      "taskErrRemoteBusinessErrorCodeDetail": "Remote business error ({code}): {detail}",
+      "taskErrTextHttpError": "Text stream request failed (HTTP {status})",
+      "taskErrTextHttpErrorDetail": "Text stream request failed (HTTP {status}): {detail}",
+      "taskErrTextApiError": "The provider returned a JSON error response",
+      "taskErrTextApiErrorDetail": "The provider returned an error: {detail}",
+      "taskErrTextStreamError": "The provider returned a stream error",
+      "taskErrTextStreamIncomplete": "OpenAI Responses stream did not complete",
+      "taskErrTextStreamErrorDetail": "Provider stream error: {detail}",
+      "taskErrUnsupportedTextGetTask": "Text protocol drivers do not support task status queries",
+      "taskErrUnsupportedTextDownload": "Text protocol drivers do not support file downloads",
+      "taskErrUnsupportedTextCancel": "Text protocol drivers do not support task cancellation",
+      "taskErrUnsupportedSyncGetTask": "Synchronous generation models do not support remote status queries",
+      "taskErrUnsupportedSyncDownload": "Synchronous generation models do not support a separate download stage",
+      "taskErrUnsupportedMediaTextStream": "Media drivers do not support text streaming",
+      "taskErrUnknownTextProtocol": "Unknown text protocol",
+      "taskErrTextStreamSinkMissing": "Text stream is missing an output receiver",
+      "taskErrTextRequestEncodeFailed": "Failed to encode the text generation request",
+      "taskErrTextRequestBuildFailed": "Failed to construct the text generation request",
+      "taskErrEmptyInput": "Both text and image inputs are empty",
+      "taskErrInvalidTemperature": "Invalid temperature parameter",
+      "taskErrTextBaseUrlMissing": "Text service URL is not configured",
+      "taskErrGeminiModelIdEmpty": "Gemini model ID cannot be empty",
+      "taskErrStreamTruncated": "Text stream ended before the completion signal",
+      "taskErrStreamProtocol": "The provider returned an invalid stream event",
+      "taskErrContentFiltered": "Output was stopped by the model's content filter",
+      "taskErrContentBlocked": "Gemini returned no text due to content safety policies",
+      "taskErrRemoteRequestBuildFailed": "Failed to construct the remote request",
+      "taskErrRequestPayloadEncodeFailed": "Failed to serialize the request parameters",
+      "taskErrMinimaxBaseUrlMissing": "MiniMax service URL is not configured",
+      "taskErrRemoteTaskIdRequired": "Remote task ID is missing",
+      "taskErrInputUnreadable": "Failed to read the reference input",
+      "taskErrInputEmpty": "Reference media content is empty",
+      "taskErrInputTooLarge": "Reference media exceeds the {maxMiB} MiB limit",
+      "taskErrInputFormatUnsupported": "Reference media format is unsupported or does not match the input type",
+      "taskErrPromptRefSlotMissing": "A prompt reference is missing its frozen slot; remove and reinsert it",
+      "taskErrPromptRefInputMissing": "The frozen input referenced at slot {slotIndex} does not exist",
+      "taskErrPromptRefUnsupportedProtocol": "The reference type used in the prompt is not supported by the current protocol",
+      "taskErrPromptRefUnsupportedModel": "The reference type used in the prompt is not supported by the current model",
+      "taskErrInvalidVideoDuration": "Invalid video duration parameter",
+      "taskErrTtsTextMissing": "Speech synthesis text is missing",
+      "taskErrTtsVoiceMissing": "Select a synthesis voice",
+      "taskErrInvalidSpeechSpeed": "Invalid speech speed parameter",
+      "taskErrInvalidSampleRate": "Invalid sample rate parameter",
+      "taskErrInvalidBitrate": "Invalid bitrate parameter",
+      "taskErrMusicInstrumentalUnsupported": "This model does not support instrumental mode; switch to music-2.6 / music-3.0 or turn off instrumental",
+      "taskErrMusicLyricsRequiredForModel": "This model requires lyrics from a connected text node, or switch to music-2.6 / music-3.0 for automatic lyrics",
+      "taskErrMusicInstrumentalPromptMissing": "Enter an instrumental style prompt",
+      "taskErrMusicPromptOrLyricsMissing": "Enter a music style prompt or provide lyrics from a connected text node",
+      "taskErrImagePromptMissing": "Image generation prompt is missing",
+      "taskErrModelMaxReferenceImages": "{max, plural, one {This model supports at most # reference image} other {This model supports at most # reference images}}",
+      "taskErrImageAspectRatioRequiredWithoutOptimizer": "Select a specific aspect ratio instead of Auto when prompt optimization is turned off",
+      "taskErrVideoFirstLastFrameUnsupported": "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02",
+      "taskErrVideoFirstLastFrame512pUnsupported": "First-and-last-frame video generation does not support 512P resolution",
+      "taskErrVideoFirstFrameLimitExceeded": "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images are supported}}",
+      "taskErrVideoLastFrameLimitExceeded": "{max, plural, one {At most # last-frame reference image is supported} other {At most # last-frame reference images are supported}}",
+      "taskErrVideoFirstFrameMissing": "First-frame image-to-video requires a first-frame image",
+      "taskErrVideoFirstLastFrameMissing": "First-and-last-frame image-to-video requires both first-frame and last-frame images",
+      "taskErrVideoPromptMissing": "Video generation prompt is missing",
+      "taskErrVideoAdaptiveRatioRequiresMedia": "Select a specific aspect ratio instead of Adaptive for text-to-video or text-only reference mode",
+      "taskErrVideoH3LiteOmniAdaptiveUnsupported": "MiniMax-H3-Lite does not support the Adaptive aspect ratio in omni-reference mode; select a specific aspect ratio",
+      "taskErrOmniMaxReferenceImages": "{max, plural, one {Omni-reference mode supports at most # reference image} other {Omni-reference mode supports at most # reference images}}",
+      "taskErrOmniMaxReferenceVideos": "{max, plural, one {Omni-reference mode supports at most # reference video} other {Omni-reference mode supports at most # reference videos}}",
+      "taskErrOmniMaxReferenceAudios": "{max, plural, one {Omni-reference mode supports at most # reference audio clip} other {Omni-reference mode supports at most # reference audio clips}}",
+      "taskErrOmniMaxReferenceMedia": "{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode supports at most # reference media items in total}}",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -2034,6 +3066,135 @@ const catalog = createCatalog<Messages>({
       "nodeDefaultPrefixAudio": "音频",
       "nodeDefaultPrefixFallback": "节点",
       "nodeDefaultNumberedName": "{prefix} {sequence}",
+      "taskErrTextInterruptedOnRestart": "文本生成因应用重启中断，已保留原正文",
+      "taskErrLocalQueuedInterrupted": "应用退出或重启，本地排队任务已中断",
+      "taskErrTextStreamInterrupted": "应用重启，文本生成流已中断",
+      "taskErrSyncArchiveInterrupted": "应用重启，同步媒体归档未完成",
+      "taskErrSubmitInterruptedUncertain": "提交期间应用中断，远端状态待确认",
+      "taskErrCancelTimeout": "等待远端取消确认超时",
+      "taskErrRemoteTaskIdMissing": "远端受理结果缺少任务标识",
+      "taskErrRemoteSubmitUnconfirmed": "远端提交结果未确认",
+      "taskErrRemoteTaskFailed": "远端生成任务失败",
+      "taskErrRemoteTaskNotFound": "远端任务已过期或不存在",
+      "taskErrTaskExpiredOrNotFound": "远端任务不存在或已超过 7 天保留期",
+      "taskErrRemoteStatusUnconfirmed": "远端状态未确认",
+      "taskErrRemoteCancelled": "远端任务已取消",
+      "taskErrRemoteDeleted": "远端任务在取消瞬间已结束并被清理",
+      "taskErrRemoteTaskIncomplete": "远端任务未能完成生成",
+      "taskErrRemoteTaskPending": "远端任务尚未完成，请稍后重试",
+      "taskErrUnknownSubmitMode": "服务商返回未知提交模式",
+      "taskErrDriverUnavailable": "执行驱动不可用",
+      "taskErrProviderUnavailable": "服务商已不可用",
+      "taskErrInvalidOutputMedia": "生成的媒体文件无效或格式不受支持",
+      "taskErrRequestFailed": "生成服务请求失败",
+      "taskErrUnknown": "生成失败，发生未知错误",
+      "taskErrEmptyTextOutput": "服务商未返回文本内容",
+      "taskErrEmptyMediaOutput": "服务商未返回可读取的媒体内容",
+      "taskErrEmptyAudioOutput": "服务商未返回音频内容",
+      "taskErrEmptyImageOutput": "服务商未返回图片结果",
+      "taskErrDownloadEmpty": "服务商未返回可下载的媒体内容",
+      "taskErrDownloadUrlEmpty": "下载地址为空",
+      "taskErrRemoteOutputFileIdMissing": "远端任务已完成但缺少文件标识",
+      "taskErrRemoteOutputUrlMissing": "远端任务已完成但缺少视频下载地址",
+      "taskErrDownloadJsonError": "下载接口返回 JSON 内容而非媒体文件",
+      "taskErrResponseTooLarge": "远端响应超出大小上限",
+      "taskErrInvalidResponse": "解析远端响应失败",
+      "taskErrInvalidTaskStatusResponse": "解析远端任务状态失败",
+      "taskErrInvalidCancelResponse": "解析远端取消响应失败",
+      "taskErrUploadResponseInvalid": "文件上传响应无效或缺少文件标识",
+      "taskErrUploadPrepareFailed": "准备上传文件请求失败",
+      "taskErrLoopbackBlocked": "非回环网络请求已被拦截",
+      "taskErrCanceled": "请求已取消",
+      "taskErrRequestTimeout": "远端请求超时",
+      "taskErrTransportError": "连接生成服务失败",
+      "taskErrRemoteStatusRecheckFailed": "重查远端任务状态失败，请稍后重试",
+      "taskErrAuthFailed": "鉴权失败或 API Key 无效",
+      "taskErrCredentialPlanMismatch": "凭据类型与订阅套餐不匹配",
+      "taskErrInsufficientBalance": "账号余额或额度不足",
+      "taskErrInvalidVoiceParam": "音频样本或音色参数无效",
+      "taskErrVoiceUnavailable": "所选音色不存在或当前账号/模型无权使用",
+      "taskErrContentSafetyRejected": "输入或输出内容未通过安全审核",
+      "taskErrPermissionDenied": "模型不可用或当前账号/套餐无权限",
+      "taskErrMusicPermissionDenied": "当前账号无该音乐模型使用权限（或受 2026-08-20 后政策限制），不影响语音合成（TTS）使用",
+      "taskErrRateLimited": "请求过于频繁或超出并发/速率限制，请稍后重试",
+      "taskErrRemoteServerError": "远端服务错误（HTTP {status}）",
+      "taskErrTransientError": "生成服务暂时不可用，请稍后重试",
+      "taskErrTransientErrorCode": "生成服务暂时不可用（{code}），请稍后重试",
+      "taskErrTransientErrorDetail": "生成服务暂时不可用：{detail}",
+      "taskErrTransientErrorCodeDetail": "生成服务暂时不可用（{code}）：{detail}",
+      "taskErrInvalidRequest": "请求参数无效",
+      "taskErrInvalidRequestCode": "请求参数无效（{code}）",
+      "taskErrInvalidRequestDetail": "请求参数无效：{detail}",
+      "taskErrInvalidRequestCodeDetail": "请求参数无效（{code}）：{detail}",
+      "taskErrRemoteRejectedRequest": "远端拒绝请求（HTTP {status}）",
+      "taskErrRemoteRejectedRequestDetail": "远端拒绝请求（HTTP {status}）：{detail}",
+      "taskErrRemoteBusinessError": "远端业务错误",
+      "taskErrRemoteBusinessErrorCode": "远端业务错误（{code}）",
+      "taskErrRemoteBusinessErrorDetail": "远端业务错误：{detail}",
+      "taskErrRemoteBusinessErrorCodeDetail": "远端业务错误（{code}）：{detail}",
+      "taskErrTextHttpError": "文本流请求失败（HTTP {status}）",
+      "taskErrTextHttpErrorDetail": "文本流请求失败（HTTP {status}）：{detail}",
+      "taskErrTextApiError": "服务端返回 JSON 错误响应",
+      "taskErrTextApiErrorDetail": "服务端返回错误：{detail}",
+      "taskErrTextStreamError": "服务商返回流错误",
+      "taskErrTextStreamIncomplete": "OpenAI Responses 流未完成",
+      "taskErrTextStreamErrorDetail": "服务商流错误：{detail}",
+      "taskErrUnsupportedTextGetTask": "文本协议驱动不支持任务查询",
+      "taskErrUnsupportedTextDownload": "文本协议驱动不支持文件下载",
+      "taskErrUnsupportedTextCancel": "文本协议驱动不支持任务取消",
+      "taskErrUnsupportedSyncGetTask": "同步生成模型不支持远端状态查询",
+      "taskErrUnsupportedSyncDownload": "同步生成模型不支持独立下载阶段",
+      "taskErrUnsupportedMediaTextStream": "媒体驱动不支持文本流式输出",
+      "taskErrUnknownTextProtocol": "未知文本协议",
+      "taskErrTextStreamSinkMissing": "文本流缺少输出接收器",
+      "taskErrTextRequestEncodeFailed": "无法编码文本请求",
+      "taskErrTextRequestBuildFailed": "无法构造文本请求",
+      "taskErrEmptyInput": "文本与图片输入均为空",
+      "taskErrInvalidTemperature": "temperature 参数无效",
+      "taskErrTextBaseUrlMissing": "未配置文本服务地址",
+      "taskErrGeminiModelIdEmpty": "Gemini 模型标识不能为空",
+      "taskErrStreamTruncated": "文本流在完成信号前中断",
+      "taskErrStreamProtocol": "服务商返回无效的流事件",
+      "taskErrContentFiltered": "模型因内容过滤中断输出",
+      "taskErrContentBlocked": "Gemini 因内容安全策略未返回文本",
+      "taskErrRemoteRequestBuildFailed": "构造远端请求失败",
+      "taskErrRequestPayloadEncodeFailed": "序列化请求参数失败",
+      "taskErrMinimaxBaseUrlMissing": "未配置 MiniMax 服务地址",
+      "taskErrRemoteTaskIdRequired": "缺少远端任务标识",
+      "taskErrInputUnreadable": "无法读取参考输入",
+      "taskErrInputEmpty": "参考媒体内容为空",
+      "taskErrInputTooLarge": "参考媒体大小超过 {maxMiB} MiB 上限",
+      "taskErrInputFormatUnsupported": "参考媒体格式不受支持或与输入类型不匹配",
+      "taskErrPromptRefSlotMissing": "提示词引用缺少冻结槽位，请移除后重新插入",
+      "taskErrPromptRefInputMissing": "提示词引用的冻结输入 {slotIndex} 不存在",
+      "taskErrPromptRefUnsupportedProtocol": "提示词引用的参考类型不受当前协议支持",
+      "taskErrPromptRefUnsupportedModel": "提示词引用的参考类型不受当前模型支持",
+      "taskErrInvalidVideoDuration": "视频时长参数无效",
+      "taskErrTtsTextMissing": "缺少语音合成文本",
+      "taskErrTtsVoiceMissing": "请选择合成音色",
+      "taskErrInvalidSpeechSpeed": "语速参数无效",
+      "taskErrInvalidSampleRate": "采样率参数无效",
+      "taskErrInvalidBitrate": "比特率参数无效",
+      "taskErrMusicInstrumentalUnsupported": "当前型号不支持纯音乐模式，请切换至 music-2.6 / music-3.0 或关闭纯音乐",
+      "taskErrMusicLyricsRequiredForModel": "当前型号生成歌曲需通过文本节点连线提供歌词，或切换至 music-2.6 / music-3.0 自动生成歌词",
+      "taskErrMusicInstrumentalPromptMissing": "请填写纯音乐风格提示词",
+      "taskErrMusicPromptOrLyricsMissing": "请填写音乐风格提示词或通过文本节点连线提供歌词",
+      "taskErrImagePromptMissing": "缺少图片生成提示词",
+      "taskErrModelMaxReferenceImages": "{max, plural, other {当前型号最多支持 # 张参考图片}}",
+      "taskErrImageAspectRatioRequiredWithoutOptimizer": "关闭提示词优化时需选择具体宽高比，不能使用自动比例",
+      "taskErrVideoFirstLastFrameUnsupported": "当前型号不支持首尾帧图生视频，请切换至 MiniMax-Hailuo-02",
+      "taskErrVideoFirstLastFrame512pUnsupported": "首尾帧图生视频不支持 512P 分辨率",
+      "taskErrVideoFirstFrameLimitExceeded": "{max, plural, other {首帧参考图片最多支持 # 张}}",
+      "taskErrVideoLastFrameLimitExceeded": "{max, plural, other {尾帧参考图片最多支持 # 张}}",
+      "taskErrVideoFirstFrameMissing": "首帧图生视频缺少首帧图片",
+      "taskErrVideoFirstLastFrameMissing": "首尾帧图生视频需要同时提供首帧与尾帧图片",
+      "taskErrVideoPromptMissing": "缺少视频生成提示词",
+      "taskErrVideoAdaptiveRatioRequiresMedia": "文生视频或纯文本参考模式下需选择具体宽高比，不能使用自适应比例",
+      "taskErrVideoH3LiteOmniAdaptiveUnsupported": "MiniMax-H3-Lite 全能参考模式不支持自适应宽高比，请选择具体宽高比",
+      "taskErrOmniMaxReferenceImages": "{max, plural, other {全能参考模式最多支持 # 张参考图片}}",
+      "taskErrOmniMaxReferenceVideos": "{max, plural, other {全能参考模式最多支持 # 个参考视频}}",
+      "taskErrOmniMaxReferenceAudios": "{max, plural, other {全能参考模式最多支持 # 个参考音频}}",
+      "taskErrOmniMaxReferenceMedia": "{max, plural, other {全能参考模式参考媒体总数不能超过 # 个}}",
     },
   },
 });

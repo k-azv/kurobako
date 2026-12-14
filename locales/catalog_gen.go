@@ -3381,3 +3381,2123 @@ func NodeDefaultNumberedName(prefix string, sequence int) string {
 func (msgs Messages) NodeDefaultNumberedName(prefix string, sequence int) string {
 	return Catalog.Format(msgs.locale, "nodeDefaultNumberedName", map[string]any{"prefix": prefix, "sequence": sequence})
 }
+
+// TaskErrTextInterruptedOnRestart says "Text generation was interrupted when the app restarted; the existing text was kept"
+// in the language the app shows.
+//
+// Persisted task error when an in-progress text generation task is
+// reconciled after app restart
+func TaskErrTextInterruptedOnRestart() string {
+	return In(i18n.Locale()).TaskErrTextInterruptedOnRestart()
+}
+
+// TaskErrTextInterruptedOnRestart says "Text generation was interrupted when the app restarted; the existing text was kept"
+// in the language of msgs.
+//
+// Persisted task error when an in-progress text generation task is
+// reconciled after app restart
+func (msgs Messages) TaskErrTextInterruptedOnRestart() string {
+	return Catalog.Format(msgs.locale, "taskErrTextInterruptedOnRestart", nil)
+}
+
+// TaskErrLocalQueuedInterrupted says "The locally queued task was interrupted when the app closed or restarted"
+// in the language the app shows.
+//
+// Persisted task error when a local_queued task is interrupted on app exit
+// or restart
+func TaskErrLocalQueuedInterrupted() string { return In(i18n.Locale()).TaskErrLocalQueuedInterrupted() }
+
+// TaskErrLocalQueuedInterrupted says "The locally queued task was interrupted when the app closed or restarted"
+// in the language of msgs.
+//
+// Persisted task error when a local_queued task is interrupted on app exit
+// or restart
+func (msgs Messages) TaskErrLocalQueuedInterrupted() string {
+	return Catalog.Format(msgs.locale, "taskErrLocalQueuedInterrupted", nil)
+}
+
+// TaskErrTextStreamInterrupted says "The text generation stream was interrupted when the app restarted"
+// in the language the app shows.
+//
+// Persisted task error when a running text task without a remote ID is
+// interrupted on restart
+func TaskErrTextStreamInterrupted() string { return In(i18n.Locale()).TaskErrTextStreamInterrupted() }
+
+// TaskErrTextStreamInterrupted says "The text generation stream was interrupted when the app restarted"
+// in the language of msgs.
+//
+// Persisted task error when a running text task without a remote ID is
+// interrupted on restart
+func (msgs Messages) TaskErrTextStreamInterrupted() string {
+	return Catalog.Format(msgs.locale, "taskErrTextStreamInterrupted", nil)
+}
+
+// TaskErrSyncArchiveInterrupted says "Media archiving did not finish before the app restarted"
+// in the language the app shows.
+//
+// Persisted task error when a synchronous downloading_archiving task is
+// interrupted on restart
+func TaskErrSyncArchiveInterrupted() string { return In(i18n.Locale()).TaskErrSyncArchiveInterrupted() }
+
+// TaskErrSyncArchiveInterrupted says "Media archiving did not finish before the app restarted"
+// in the language of msgs.
+//
+// Persisted task error when a synchronous downloading_archiving task is
+// interrupted on restart
+func (msgs Messages) TaskErrSyncArchiveInterrupted() string {
+	return Catalog.Format(msgs.locale, "taskErrSyncArchiveInterrupted", nil)
+}
+
+// TaskErrSubmitInterruptedUncertain says "Submission was interrupted when the app closed; the remote status needs confirmation"
+// in the language the app shows.
+//
+// Persisted task status note when a submitting task without a remote ID is
+// interrupted on restart
+func TaskErrSubmitInterruptedUncertain() string {
+	return In(i18n.Locale()).TaskErrSubmitInterruptedUncertain()
+}
+
+// TaskErrSubmitInterruptedUncertain says "Submission was interrupted when the app closed; the remote status needs confirmation"
+// in the language of msgs.
+//
+// Persisted task status note when a submitting task without a remote ID is
+// interrupted on restart
+func (msgs Messages) TaskErrSubmitInterruptedUncertain() string {
+	return Catalog.Format(msgs.locale, "taskErrSubmitInterruptedUncertain", nil)
+}
+
+// TaskErrCancelTimeout says "Timed out waiting for remote cancellation confirmation"
+// in the language the app shows.
+//
+// Persisted task error when waiting for remote cancellation confirmation
+// exceeds the deadline
+func TaskErrCancelTimeout() string { return In(i18n.Locale()).TaskErrCancelTimeout() }
+
+// TaskErrCancelTimeout says "Timed out waiting for remote cancellation confirmation"
+// in the language of msgs.
+//
+// Persisted task error when waiting for remote cancellation confirmation
+// exceeds the deadline
+func (msgs Messages) TaskErrCancelTimeout() string {
+	return Catalog.Format(msgs.locale, "taskErrCancelTimeout", nil)
+}
+
+// TaskErrRemoteTaskIdMissing says "The provider accepted the request without returning a task ID"
+// in the language the app shows.
+//
+// Persisted task error when an async submission succeeds without returning
+// a remote task ID
+func TaskErrRemoteTaskIdMissing() string { return In(i18n.Locale()).TaskErrRemoteTaskIdMissing() }
+
+// TaskErrRemoteTaskIdMissing says "The provider accepted the request without returning a task ID"
+// in the language of msgs.
+//
+// Persisted task error when an async submission succeeds without returning
+// a remote task ID
+func (msgs Messages) TaskErrRemoteTaskIdMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskIdMissing", nil)
+}
+
+// TaskErrRemoteSubmitUnconfirmed says "The remote submission outcome could not be confirmed"
+// in the language the app shows.
+//
+// Persisted task error when an async submission returns an unknown state
+// without a task ID
+func TaskErrRemoteSubmitUnconfirmed() string {
+	return In(i18n.Locale()).TaskErrRemoteSubmitUnconfirmed()
+}
+
+// TaskErrRemoteSubmitUnconfirmed says "The remote submission outcome could not be confirmed"
+// in the language of msgs.
+//
+// Persisted task error when an async submission returns an unknown state
+// without a task ID
+func (msgs Messages) TaskErrRemoteSubmitUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteSubmitUnconfirmed", nil)
+}
+
+// TaskErrRemoteTaskFailed says "Remote generation task failed"
+// in the language the app shows.
+//
+// Fallback persisted task error when a remote task reports failed without a
+// specific error payload
+func TaskErrRemoteTaskFailed() string { return In(i18n.Locale()).TaskErrRemoteTaskFailed() }
+
+// TaskErrRemoteTaskFailed says "Remote generation task failed"
+// in the language of msgs.
+//
+// Fallback persisted task error when a remote task reports failed without a
+// specific error payload
+func (msgs Messages) TaskErrRemoteTaskFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskFailed", nil)
+}
+
+// TaskErrRemoteTaskNotFound says "The remote task has expired or no longer exists"
+// in the language the app shows.
+//
+// Fallback persisted task error when a remote task reports not_found
+// without a specific error payload
+func TaskErrRemoteTaskNotFound() string { return In(i18n.Locale()).TaskErrRemoteTaskNotFound() }
+
+// TaskErrRemoteTaskNotFound says "The remote task has expired or no longer exists"
+// in the language of msgs.
+//
+// Fallback persisted task error when a remote task reports not_found
+// without a specific error payload
+func (msgs Messages) TaskErrRemoteTaskNotFound() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskNotFound", nil)
+}
+
+// TaskErrTaskExpiredOrNotFound says "The remote task does not exist or has passed the 7-day retention period"
+// in the language the app shows.
+//
+// Persisted task error when MiniMax reports a task ID as missing or past
+// its 7-day retention window
+func TaskErrTaskExpiredOrNotFound() string { return In(i18n.Locale()).TaskErrTaskExpiredOrNotFound() }
+
+// TaskErrTaskExpiredOrNotFound says "The remote task does not exist or has passed the 7-day retention period"
+// in the language of msgs.
+//
+// Persisted task error when MiniMax reports a task ID as missing or past
+// its 7-day retention window
+func (msgs Messages) TaskErrTaskExpiredOrNotFound() string {
+	return Catalog.Format(msgs.locale, "taskErrTaskExpiredOrNotFound", nil)
+}
+
+// TaskErrRemoteStatusUnconfirmed says "The remote task status could not be confirmed"
+// in the language the app shows.
+//
+// Persisted task error when polling returns an unrecognized remote task
+// status
+func TaskErrRemoteStatusUnconfirmed() string {
+	return In(i18n.Locale()).TaskErrRemoteStatusUnconfirmed()
+}
+
+// TaskErrRemoteStatusUnconfirmed says "The remote task status could not be confirmed"
+// in the language of msgs.
+//
+// Persisted task error when polling returns an unrecognized remote task
+// status
+func (msgs Messages) TaskErrRemoteStatusUnconfirmed() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteStatusUnconfirmed", nil)
+}
+
+// TaskErrRemoteCancelled says "The remote task was canceled"
+// in the language the app shows.
+//
+// Persisted task error when the remote provider reports the task as
+// canceled
+func TaskErrRemoteCancelled() string { return In(i18n.Locale()).TaskErrRemoteCancelled() }
+
+// TaskErrRemoteCancelled says "The remote task was canceled"
+// in the language of msgs.
+//
+// Persisted task error when the remote provider reports the task as
+// canceled
+func (msgs Messages) TaskErrRemoteCancelled() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteCancelled", nil)
+}
+
+// TaskErrRemoteDeleted says "The remote task ended and was cleared just as cancellation ran"
+// in the language the app shows.
+//
+// Persisted task error when a cancellation DELETE finds the remote task
+// already ended and deleted
+func TaskErrRemoteDeleted() string { return In(i18n.Locale()).TaskErrRemoteDeleted() }
+
+// TaskErrRemoteDeleted says "The remote task ended and was cleared just as cancellation ran"
+// in the language of msgs.
+//
+// Persisted task error when a cancellation DELETE finds the remote task
+// already ended and deleted
+func (msgs Messages) TaskErrRemoteDeleted() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteDeleted", nil)
+}
+
+// TaskErrRemoteTaskIncomplete says "The remote task did not complete generation"
+// in the language the app shows.
+//
+// Persisted task error when downloading fails because the remote task ended
+// in an incomplete non-retryable state
+func TaskErrRemoteTaskIncomplete() string { return In(i18n.Locale()).TaskErrRemoteTaskIncomplete() }
+
+// TaskErrRemoteTaskIncomplete says "The remote task did not complete generation"
+// in the language of msgs.
+//
+// Persisted task error when downloading fails because the remote task ended
+// in an incomplete non-retryable state
+func (msgs Messages) TaskErrRemoteTaskIncomplete() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskIncomplete", nil)
+}
+
+// TaskErrRemoteTaskPending says "The remote task is still in progress; try again later"
+// in the language the app shows.
+//
+// Persisted task error when download is attempted before the remote task
+// finishes
+func TaskErrRemoteTaskPending() string { return In(i18n.Locale()).TaskErrRemoteTaskPending() }
+
+// TaskErrRemoteTaskPending says "The remote task is still in progress; try again later"
+// in the language of msgs.
+//
+// Persisted task error when download is attempted before the remote task
+// finishes
+func (msgs Messages) TaskErrRemoteTaskPending() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskPending", nil)
+}
+
+// TaskErrUnknownSubmitMode says "The provider returned an unrecognized submission mode"
+// in the language the app shows.
+//
+// Persisted task error when a driver returns an unsupported SubmitMode
+func TaskErrUnknownSubmitMode() string { return In(i18n.Locale()).TaskErrUnknownSubmitMode() }
+
+// TaskErrUnknownSubmitMode says "The provider returned an unrecognized submission mode"
+// in the language of msgs.
+//
+// Persisted task error when a driver returns an unsupported SubmitMode
+func (msgs Messages) TaskErrUnknownSubmitMode() string {
+	return Catalog.Format(msgs.locale, "taskErrUnknownSubmitMode", nil)
+}
+
+// TaskErrDriverUnavailable says "The execution driver is unavailable"
+// in the language the app shows.
+//
+// Persisted task error when no registered driver matches the task provider
+// and model
+func TaskErrDriverUnavailable() string { return In(i18n.Locale()).TaskErrDriverUnavailable() }
+
+// TaskErrDriverUnavailable says "The execution driver is unavailable"
+// in the language of msgs.
+//
+// Persisted task error when no registered driver matches the task provider
+// and model
+func (msgs Messages) TaskErrDriverUnavailable() string {
+	return Catalog.Format(msgs.locale, "taskErrDriverUnavailable", nil)
+}
+
+// TaskErrProviderUnavailable says "The provider is no longer available"
+// in the language the app shows.
+//
+// Persisted task error when the task provider no longer exists during
+// execution or recovery
+func TaskErrProviderUnavailable() string { return In(i18n.Locale()).TaskErrProviderUnavailable() }
+
+// TaskErrProviderUnavailable says "The provider is no longer available"
+// in the language of msgs.
+//
+// Persisted task error when the task provider no longer exists during
+// execution or recovery
+func (msgs Messages) TaskErrProviderUnavailable() string {
+	return Catalog.Format(msgs.locale, "taskErrProviderUnavailable", nil)
+}
+
+// TaskErrInvalidOutputMedia says "The generated media file is invalid or unsupported"
+// in the language the app shows.
+//
+// Persisted task error when archiving the generated media rejects the file
+// as corrupted or unsupported
+func TaskErrInvalidOutputMedia() string { return In(i18n.Locale()).TaskErrInvalidOutputMedia() }
+
+// TaskErrInvalidOutputMedia says "The generated media file is invalid or unsupported"
+// in the language of msgs.
+//
+// Persisted task error when archiving the generated media rejects the file
+// as corrupted or unsupported
+func (msgs Messages) TaskErrInvalidOutputMedia() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidOutputMedia", nil)
+}
+
+// TaskErrRequestFailed says "Generation request failed"
+// in the language the app shows.
+//
+// Generic persisted task error fallback when an unclassified backend error
+// occurs
+func TaskErrRequestFailed() string { return In(i18n.Locale()).TaskErrRequestFailed() }
+
+// TaskErrRequestFailed says "Generation request failed"
+// in the language of msgs.
+//
+// Generic persisted task error fallback when an unclassified backend error
+// occurs
+func (msgs Messages) TaskErrRequestFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrRequestFailed", nil)
+}
+
+// TaskErrUnknown says "Generation failed with an unknown error"
+// in the language the app shows.
+//
+// Frontend fallback message when a persisted task has an unrecognized error
+// code
+func TaskErrUnknown() string { return In(i18n.Locale()).TaskErrUnknown() }
+
+// TaskErrUnknown says "Generation failed with an unknown error"
+// in the language of msgs.
+//
+// Frontend fallback message when a persisted task has an unrecognized error
+// code
+func (msgs Messages) TaskErrUnknown() string {
+	return Catalog.Format(msgs.locale, "taskErrUnknown", nil)
+}
+
+// TaskErrEmptyTextOutput says "The provider returned no text content"
+// in the language the app shows.
+//
+// Persisted task error when a text stream completes with empty text
+func TaskErrEmptyTextOutput() string { return In(i18n.Locale()).TaskErrEmptyTextOutput() }
+
+// TaskErrEmptyTextOutput says "The provider returned no text content"
+// in the language of msgs.
+//
+// Persisted task error when a text stream completes with empty text
+func (msgs Messages) TaskErrEmptyTextOutput() string {
+	return Catalog.Format(msgs.locale, "taskErrEmptyTextOutput", nil)
+}
+
+// TaskErrEmptyMediaOutput says "The provider returned no readable media content"
+// in the language the app shows.
+//
+// Persisted task error when a media task completes without readable media
+// data
+func TaskErrEmptyMediaOutput() string { return In(i18n.Locale()).TaskErrEmptyMediaOutput() }
+
+// TaskErrEmptyMediaOutput says "The provider returned no readable media content"
+// in the language of msgs.
+//
+// Persisted task error when a media task completes without readable media
+// data
+func (msgs Messages) TaskErrEmptyMediaOutput() string {
+	return Catalog.Format(msgs.locale, "taskErrEmptyMediaOutput", nil)
+}
+
+// TaskErrEmptyAudioOutput says "The provider returned no audio content"
+// in the language the app shows.
+//
+// Persisted task error when a speech or music task returns empty audio
+// output
+func TaskErrEmptyAudioOutput() string { return In(i18n.Locale()).TaskErrEmptyAudioOutput() }
+
+// TaskErrEmptyAudioOutput says "The provider returned no audio content"
+// in the language of msgs.
+//
+// Persisted task error when a speech or music task returns empty audio
+// output
+func (msgs Messages) TaskErrEmptyAudioOutput() string {
+	return Catalog.Format(msgs.locale, "taskErrEmptyAudioOutput", nil)
+}
+
+// TaskErrEmptyImageOutput says "The provider returned no image result"
+// in the language the app shows.
+//
+// Persisted task error when an image generation task returns no image data
+// or URL
+func TaskErrEmptyImageOutput() string { return In(i18n.Locale()).TaskErrEmptyImageOutput() }
+
+// TaskErrEmptyImageOutput says "The provider returned no image result"
+// in the language of msgs.
+//
+// Persisted task error when an image generation task returns no image data
+// or URL
+func (msgs Messages) TaskErrEmptyImageOutput() string {
+	return Catalog.Format(msgs.locale, "taskErrEmptyImageOutput", nil)
+}
+
+// TaskErrDownloadEmpty says "The provider returned no downloadable media content"
+// in the language the app shows.
+//
+// Persisted task error when the download step yields no media stream
+func TaskErrDownloadEmpty() string { return In(i18n.Locale()).TaskErrDownloadEmpty() }
+
+// TaskErrDownloadEmpty says "The provider returned no downloadable media content"
+// in the language of msgs.
+//
+// Persisted task error when the download step yields no media stream
+func (msgs Messages) TaskErrDownloadEmpty() string {
+	return Catalog.Format(msgs.locale, "taskErrDownloadEmpty", nil)
+}
+
+// TaskErrDownloadUrlEmpty says "The download URL is empty"
+// in the language the app shows.
+//
+// Persisted task error when a media download is attempted with an empty URL
+func TaskErrDownloadUrlEmpty() string { return In(i18n.Locale()).TaskErrDownloadUrlEmpty() }
+
+// TaskErrDownloadUrlEmpty says "The download URL is empty"
+// in the language of msgs.
+//
+// Persisted task error when a media download is attempted with an empty URL
+func (msgs Messages) TaskErrDownloadUrlEmpty() string {
+	return Catalog.Format(msgs.locale, "taskErrDownloadUrlEmpty", nil)
+}
+
+// TaskErrRemoteOutputFileIdMissing says "The remote task completed without a file ID"
+// in the language the app shows.
+//
+// Persisted task error when a completed MiniMax v1 video task lacks a
+// file_id
+func TaskErrRemoteOutputFileIdMissing() string {
+	return In(i18n.Locale()).TaskErrRemoteOutputFileIdMissing()
+}
+
+// TaskErrRemoteOutputFileIdMissing says "The remote task completed without a file ID"
+// in the language of msgs.
+//
+// Persisted task error when a completed MiniMax v1 video task lacks a
+// file_id
+func (msgs Messages) TaskErrRemoteOutputFileIdMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteOutputFileIdMissing", nil)
+}
+
+// TaskErrRemoteOutputUrlMissing says "The remote task completed without a video download URL"
+// in the language the app shows.
+//
+// Persisted task error when a completed MiniMax v2 video task lacks a
+// download URL
+func TaskErrRemoteOutputUrlMissing() string { return In(i18n.Locale()).TaskErrRemoteOutputUrlMissing() }
+
+// TaskErrRemoteOutputUrlMissing says "The remote task completed without a video download URL"
+// in the language of msgs.
+//
+// Persisted task error when a completed MiniMax v2 video task lacks a
+// download URL
+func (msgs Messages) TaskErrRemoteOutputUrlMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteOutputUrlMissing", nil)
+}
+
+// TaskErrDownloadJsonError says "The download endpoint returned JSON instead of a media file"
+// in the language the app shows.
+//
+// Persisted task error when a media download URL responds with JSON rather
+// than binary media
+func TaskErrDownloadJsonError() string { return In(i18n.Locale()).TaskErrDownloadJsonError() }
+
+// TaskErrDownloadJsonError says "The download endpoint returned JSON instead of a media file"
+// in the language of msgs.
+//
+// Persisted task error when a media download URL responds with JSON rather
+// than binary media
+func (msgs Messages) TaskErrDownloadJsonError() string {
+	return Catalog.Format(msgs.locale, "taskErrDownloadJsonError", nil)
+}
+
+// TaskErrResponseTooLarge says "The remote response exceeded the size limit"
+// in the language the app shows.
+//
+// Persisted task error when an upstream HTTP response body exceeds the
+// allowed byte limit
+func TaskErrResponseTooLarge() string { return In(i18n.Locale()).TaskErrResponseTooLarge() }
+
+// TaskErrResponseTooLarge says "The remote response exceeded the size limit"
+// in the language of msgs.
+//
+// Persisted task error when an upstream HTTP response body exceeds the
+// allowed byte limit
+func (msgs Messages) TaskErrResponseTooLarge() string {
+	return Catalog.Format(msgs.locale, "taskErrResponseTooLarge", nil)
+}
+
+// TaskErrInvalidResponse says "Failed to parse the remote response"
+// in the language the app shows.
+//
+// Persisted task error when a remote JSON, base64, or hex response payload
+// cannot be decoded
+func TaskErrInvalidResponse() string { return In(i18n.Locale()).TaskErrInvalidResponse() }
+
+// TaskErrInvalidResponse says "Failed to parse the remote response"
+// in the language of msgs.
+//
+// Persisted task error when a remote JSON, base64, or hex response payload
+// cannot be decoded
+func (msgs Messages) TaskErrInvalidResponse() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidResponse", nil)
+}
+
+// TaskErrInvalidTaskStatusResponse says "Failed to parse the remote task status"
+// in the language the app shows.
+//
+// Persisted task error when polling a remote async task returns malformed
+// JSON
+func TaskErrInvalidTaskStatusResponse() string {
+	return In(i18n.Locale()).TaskErrInvalidTaskStatusResponse()
+}
+
+// TaskErrInvalidTaskStatusResponse says "Failed to parse the remote task status"
+// in the language of msgs.
+//
+// Persisted task error when polling a remote async task returns malformed
+// JSON
+func (msgs Messages) TaskErrInvalidTaskStatusResponse() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidTaskStatusResponse", nil)
+}
+
+// TaskErrInvalidCancelResponse says "Failed to parse the remote cancellation response"
+// in the language the app shows.
+//
+// Persisted task error when a remote cancellation response returns
+// malformed JSON
+func TaskErrInvalidCancelResponse() string { return In(i18n.Locale()).TaskErrInvalidCancelResponse() }
+
+// TaskErrInvalidCancelResponse says "Failed to parse the remote cancellation response"
+// in the language of msgs.
+//
+// Persisted task error when a remote cancellation response returns
+// malformed JSON
+func (msgs Messages) TaskErrInvalidCancelResponse() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidCancelResponse", nil)
+}
+
+// TaskErrUploadResponseInvalid says "The file upload response was invalid or missing a file ID"
+// in the language the app shows.
+//
+// Persisted task error when uploading a reference file returns malformed
+// JSON or an invalid file_id
+func TaskErrUploadResponseInvalid() string { return In(i18n.Locale()).TaskErrUploadResponseInvalid() }
+
+// TaskErrUploadResponseInvalid says "The file upload response was invalid or missing a file ID"
+// in the language of msgs.
+//
+// Persisted task error when uploading a reference file returns malformed
+// JSON or an invalid file_id
+func (msgs Messages) TaskErrUploadResponseInvalid() string {
+	return Catalog.Format(msgs.locale, "taskErrUploadResponseInvalid", nil)
+}
+
+// TaskErrUploadPrepareFailed says "Failed to prepare the file upload request"
+// in the language the app shows.
+//
+// Persisted task error when constructing the multipart upload body for a
+// reference file fails
+func TaskErrUploadPrepareFailed() string { return In(i18n.Locale()).TaskErrUploadPrepareFailed() }
+
+// TaskErrUploadPrepareFailed says "Failed to prepare the file upload request"
+// in the language of msgs.
+//
+// Persisted task error when constructing the multipart upload body for a
+// reference file fails
+func (msgs Messages) TaskErrUploadPrepareFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrUploadPrepareFailed", nil)
+}
+
+// TaskErrLoopbackBlocked says "Non-loopback network request was blocked"
+// in the language the app shows.
+//
+// Persisted task error when outbound security policy blocks a non-loopback
+// network request
+func TaskErrLoopbackBlocked() string { return In(i18n.Locale()).TaskErrLoopbackBlocked() }
+
+// TaskErrLoopbackBlocked says "Non-loopback network request was blocked"
+// in the language of msgs.
+//
+// Persisted task error when outbound security policy blocks a non-loopback
+// network request
+func (msgs Messages) TaskErrLoopbackBlocked() string {
+	return Catalog.Format(msgs.locale, "taskErrLoopbackBlocked", nil)
+}
+
+// TaskErrCanceled says "Request was canceled"
+// in the language the app shows.
+//
+// Persisted task error when the generation request context is canceled
+func TaskErrCanceled() string { return In(i18n.Locale()).TaskErrCanceled() }
+
+// TaskErrCanceled says "Request was canceled"
+// in the language of msgs.
+//
+// Persisted task error when the generation request context is canceled
+func (msgs Messages) TaskErrCanceled() string {
+	return Catalog.Format(msgs.locale, "taskErrCanceled", nil)
+}
+
+// TaskErrRequestTimeout says "Remote request timed out"
+// in the language the app shows.
+//
+// Persisted task error when a remote generation or stream request times out
+func TaskErrRequestTimeout() string { return In(i18n.Locale()).TaskErrRequestTimeout() }
+
+// TaskErrRequestTimeout says "Remote request timed out"
+// in the language of msgs.
+//
+// Persisted task error when a remote generation or stream request times out
+func (msgs Messages) TaskErrRequestTimeout() string {
+	return Catalog.Format(msgs.locale, "taskErrRequestTimeout", nil)
+}
+
+// TaskErrTransportError says "Failed to connect to the generation service"
+// in the language the app shows.
+//
+// Persisted task error when a network transport failure prevents reaching
+// the provider
+func TaskErrTransportError() string { return In(i18n.Locale()).TaskErrTransportError() }
+
+// TaskErrTransportError says "Failed to connect to the generation service"
+// in the language of msgs.
+//
+// Persisted task error when a network transport failure prevents reaching
+// the provider
+func (msgs Messages) TaskErrTransportError() string {
+	return Catalog.Format(msgs.locale, "taskErrTransportError", nil)
+}
+
+// TaskErrRemoteStatusRecheckFailed says "Failed to recheck the remote task status; try again later"
+// in the language the app shows.
+//
+// Persisted task error when rechecking remote task status during download
+// fails
+func TaskErrRemoteStatusRecheckFailed() string {
+	return In(i18n.Locale()).TaskErrRemoteStatusRecheckFailed()
+}
+
+// TaskErrRemoteStatusRecheckFailed says "Failed to recheck the remote task status; try again later"
+// in the language of msgs.
+//
+// Persisted task error when rechecking remote task status during download
+// fails
+func (msgs Messages) TaskErrRemoteStatusRecheckFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteStatusRecheckFailed", nil)
+}
+
+// TaskErrAuthFailed says "Authentication failed or API key is invalid"
+// in the language the app shows.
+//
+// Persisted task error when the provider rejects credentials with HTTP 401
+// or auth business codes
+func TaskErrAuthFailed() string { return In(i18n.Locale()).TaskErrAuthFailed() }
+
+// TaskErrAuthFailed says "Authentication failed or API key is invalid"
+// in the language of msgs.
+//
+// Persisted task error when the provider rejects credentials with HTTP 401
+// or auth business codes
+func (msgs Messages) TaskErrAuthFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrAuthFailed", nil)
+}
+
+// TaskErrCredentialPlanMismatch says "Credential type does not match your subscription plan"
+// in the language the app shows.
+//
+// Persisted task error when the MiniMax API key type does not match the
+// account subscription plan (code 2057)
+func TaskErrCredentialPlanMismatch() string { return In(i18n.Locale()).TaskErrCredentialPlanMismatch() }
+
+// TaskErrCredentialPlanMismatch says "Credential type does not match your subscription plan"
+// in the language of msgs.
+//
+// Persisted task error when the MiniMax API key type does not match the
+// account subscription plan (code 2057)
+func (msgs Messages) TaskErrCredentialPlanMismatch() string {
+	return Catalog.Format(msgs.locale, "taskErrCredentialPlanMismatch", nil)
+}
+
+// TaskErrInsufficientBalance says "Insufficient account balance or quota"
+// in the language the app shows.
+//
+// Persisted task error when the provider account lacks balance or quota
+func TaskErrInsufficientBalance() string { return In(i18n.Locale()).TaskErrInsufficientBalance() }
+
+// TaskErrInsufficientBalance says "Insufficient account balance or quota"
+// in the language of msgs.
+//
+// Persisted task error when the provider account lacks balance or quota
+func (msgs Messages) TaskErrInsufficientBalance() string {
+	return Catalog.Format(msgs.locale, "taskErrInsufficientBalance", nil)
+}
+
+// TaskErrInvalidVoiceParam says "Audio sample or voice parameter is invalid"
+// in the language the app shows.
+//
+// Persisted task error when MiniMax reports invalid voice or audio sample
+// parameters (code 20132)
+func TaskErrInvalidVoiceParam() string { return In(i18n.Locale()).TaskErrInvalidVoiceParam() }
+
+// TaskErrInvalidVoiceParam says "Audio sample or voice parameter is invalid"
+// in the language of msgs.
+//
+// Persisted task error when MiniMax reports invalid voice or audio sample
+// parameters (code 20132)
+func (msgs Messages) TaskErrInvalidVoiceParam() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidVoiceParam", nil)
+}
+
+// TaskErrVoiceUnavailable says "The selected voice does not exist or is unavailable for this account or model"
+// in the language the app shows.
+//
+// Persisted task error when the requested voice ID is missing or
+// unauthorized
+func TaskErrVoiceUnavailable() string { return In(i18n.Locale()).TaskErrVoiceUnavailable() }
+
+// TaskErrVoiceUnavailable says "The selected voice does not exist or is unavailable for this account or model"
+// in the language of msgs.
+//
+// Persisted task error when the requested voice ID is missing or
+// unauthorized
+func (msgs Messages) TaskErrVoiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "taskErrVoiceUnavailable", nil)
+}
+
+// TaskErrContentSafetyRejected says "Input or output content was rejected by safety moderation"
+// in the language the app shows.
+//
+// Persisted task error when the provider blocks input or output due to
+// content safety policies
+func TaskErrContentSafetyRejected() string { return In(i18n.Locale()).TaskErrContentSafetyRejected() }
+
+// TaskErrContentSafetyRejected says "Input or output content was rejected by safety moderation"
+// in the language of msgs.
+//
+// Persisted task error when the provider blocks input or output due to
+// content safety policies
+func (msgs Messages) TaskErrContentSafetyRejected() string {
+	return Catalog.Format(msgs.locale, "taskErrContentSafetyRejected", nil)
+}
+
+// TaskErrPermissionDenied says "The model is unavailable or your account or plan lacks permission"
+// in the language the app shows.
+//
+// Persisted task error when the provider denies access to the requested
+// model or feature
+func TaskErrPermissionDenied() string { return In(i18n.Locale()).TaskErrPermissionDenied() }
+
+// TaskErrPermissionDenied says "The model is unavailable or your account or plan lacks permission"
+// in the language of msgs.
+//
+// Persisted task error when the provider denies access to the requested
+// model or feature
+func (msgs Messages) TaskErrPermissionDenied() string {
+	return Catalog.Format(msgs.locale, "taskErrPermissionDenied", nil)
+}
+
+// TaskErrMusicPermissionDenied says "This account lacks permission for this music model (possibly due to the post-2026-08-20 policy); TTS remains unaffected"
+// in the language the app shows.
+//
+// Persisted task error when MiniMax denies access to a music model while
+// TTS continues to work
+func TaskErrMusicPermissionDenied() string { return In(i18n.Locale()).TaskErrMusicPermissionDenied() }
+
+// TaskErrMusicPermissionDenied says "This account lacks permission for this music model (possibly due to the post-2026-08-20 policy); TTS remains unaffected"
+// in the language of msgs.
+//
+// Persisted task error when MiniMax denies access to a music model while
+// TTS continues to work
+func (msgs Messages) TaskErrMusicPermissionDenied() string {
+	return Catalog.Format(msgs.locale, "taskErrMusicPermissionDenied", nil)
+}
+
+// TaskErrRateLimited says "Too many requests or rate limit exceeded; try again later"
+// in the language the app shows.
+//
+// Persisted task error when the provider throttles requests due to
+// concurrency or rate limits
+func TaskErrRateLimited() string { return In(i18n.Locale()).TaskErrRateLimited() }
+
+// TaskErrRateLimited says "Too many requests or rate limit exceeded; try again later"
+// in the language of msgs.
+//
+// Persisted task error when the provider throttles requests due to
+// concurrency or rate limits
+func (msgs Messages) TaskErrRateLimited() string {
+	return Catalog.Format(msgs.locale, "taskErrRateLimited", nil)
+}
+
+// TaskErrRemoteServerError says "Remote server error (HTTP {status})"
+// in the language the app shows.
+//
+// Persisted task error when the provider returns an HTTP 5xx server error
+func TaskErrRemoteServerError(status string) string {
+	return In(i18n.Locale()).TaskErrRemoteServerError(status)
+}
+
+// TaskErrRemoteServerError says "Remote server error (HTTP {status})"
+// in the language of msgs.
+//
+// Persisted task error when the provider returns an HTTP 5xx server error
+func (msgs Messages) TaskErrRemoteServerError(status string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteServerError", map[string]any{"status": status})
+}
+
+// TaskErrTransientError says "The generation service is temporarily unavailable; try again later"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports a temporary service error
+// without upstream detail
+func TaskErrTransientError() string { return In(i18n.Locale()).TaskErrTransientError() }
+
+// TaskErrTransientError says "The generation service is temporarily unavailable; try again later"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports a temporary service error
+// without upstream detail
+func (msgs Messages) TaskErrTransientError() string {
+	return Catalog.Format(msgs.locale, "taskErrTransientError", nil)
+}
+
+// TaskErrTransientErrorCode says "The generation service is temporarily unavailable ({code}); try again later"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports a temporary service error
+// with a business code and no detail
+func TaskErrTransientErrorCode(code string) string {
+	return In(i18n.Locale()).TaskErrTransientErrorCode(code)
+}
+
+// TaskErrTransientErrorCode says "The generation service is temporarily unavailable ({code}); try again later"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports a temporary service error
+// with a business code and no detail
+func (msgs Messages) TaskErrTransientErrorCode(code string) string {
+	return Catalog.Format(msgs.locale, "taskErrTransientErrorCode", map[string]any{"code": code})
+}
+
+// TaskErrTransientErrorDetail says "The generation service is temporarily unavailable: {detail}"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports a temporary service error
+// with sanitized upstream detail
+func TaskErrTransientErrorDetail(detail string) string {
+	return In(i18n.Locale()).TaskErrTransientErrorDetail(detail)
+}
+
+// TaskErrTransientErrorDetail says "The generation service is temporarily unavailable: {detail}"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports a temporary service error
+// with sanitized upstream detail
+func (msgs Messages) TaskErrTransientErrorDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrTransientErrorDetail", map[string]any{"detail": detail})
+}
+
+// TaskErrTransientErrorCodeDetail says "The generation service is temporarily unavailable ({code}): {detail}"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports a temporary service error
+// with both business code and sanitized upstream detail
+func TaskErrTransientErrorCodeDetail(code string, detail string) string {
+	return In(i18n.Locale()).TaskErrTransientErrorCodeDetail(code, detail)
+}
+
+// TaskErrTransientErrorCodeDetail says "The generation service is temporarily unavailable ({code}): {detail}"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports a temporary service error
+// with both business code and sanitized upstream detail
+func (msgs Messages) TaskErrTransientErrorCodeDetail(code string, detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrTransientErrorCodeDetail", map[string]any{"code": code, "detail": detail})
+}
+
+// TaskErrInvalidRequest says "Invalid request parameters"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports invalid request parameters
+// without upstream detail
+func TaskErrInvalidRequest() string { return In(i18n.Locale()).TaskErrInvalidRequest() }
+
+// TaskErrInvalidRequest says "Invalid request parameters"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports invalid request parameters
+// without upstream detail
+func (msgs Messages) TaskErrInvalidRequest() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidRequest", nil)
+}
+
+// TaskErrInvalidRequestCode says "Invalid request parameters ({code})"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with a business code and no detail
+func TaskErrInvalidRequestCode(code string) string {
+	return In(i18n.Locale()).TaskErrInvalidRequestCode(code)
+}
+
+// TaskErrInvalidRequestCode says "Invalid request parameters ({code})"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with a business code and no detail
+func (msgs Messages) TaskErrInvalidRequestCode(code string) string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidRequestCode", map[string]any{"code": code})
+}
+
+// TaskErrInvalidRequestDetail says "Invalid request parameters: {detail}"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with sanitized upstream detail
+func TaskErrInvalidRequestDetail(detail string) string {
+	return In(i18n.Locale()).TaskErrInvalidRequestDetail(detail)
+}
+
+// TaskErrInvalidRequestDetail says "Invalid request parameters: {detail}"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with sanitized upstream detail
+func (msgs Messages) TaskErrInvalidRequestDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidRequestDetail", map[string]any{"detail": detail})
+}
+
+// TaskErrInvalidRequestCodeDetail says "Invalid request parameters ({code}): {detail}"
+// in the language the app shows.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with both business code and sanitized upstream detail
+func TaskErrInvalidRequestCodeDetail(code string, detail string) string {
+	return In(i18n.Locale()).TaskErrInvalidRequestCodeDetail(code, detail)
+}
+
+// TaskErrInvalidRequestCodeDetail says "Invalid request parameters ({code}): {detail}"
+// in the language of msgs.
+//
+// Persisted task error when the provider reports invalid request parameters
+// with both business code and sanitized upstream detail
+func (msgs Messages) TaskErrInvalidRequestCodeDetail(code string, detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidRequestCodeDetail", map[string]any{"code": code, "detail": detail})
+}
+
+// TaskErrRemoteRejectedRequest says "The remote server rejected the request (HTTP {status})"
+// in the language the app shows.
+//
+// Persisted task error when the remote server returns an HTTP 4xx rejection
+// without upstream detail
+func TaskErrRemoteRejectedRequest(status string) string {
+	return In(i18n.Locale()).TaskErrRemoteRejectedRequest(status)
+}
+
+// TaskErrRemoteRejectedRequest says "The remote server rejected the request (HTTP {status})"
+// in the language of msgs.
+//
+// Persisted task error when the remote server returns an HTTP 4xx rejection
+// without upstream detail
+func (msgs Messages) TaskErrRemoteRejectedRequest(status string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteRejectedRequest", map[string]any{"status": status})
+}
+
+// TaskErrRemoteRejectedRequestDetail says "The remote server rejected the request (HTTP {status}): {detail}"
+// in the language the app shows.
+//
+// Persisted task error when the remote server returns an HTTP 4xx rejection
+// with sanitized upstream detail
+func TaskErrRemoteRejectedRequestDetail(status string, detail string) string {
+	return In(i18n.Locale()).TaskErrRemoteRejectedRequestDetail(status, detail)
+}
+
+// TaskErrRemoteRejectedRequestDetail says "The remote server rejected the request (HTTP {status}): {detail}"
+// in the language of msgs.
+//
+// Persisted task error when the remote server returns an HTTP 4xx rejection
+// with sanitized upstream detail
+func (msgs Messages) TaskErrRemoteRejectedRequestDetail(status string, detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteRejectedRequestDetail", map[string]any{"status": status, "detail": detail})
+}
+
+// TaskErrRemoteBusinessError says "Remote business error"
+// in the language the app shows.
+//
+// Persisted task error for an unmapped upstream business error without code
+// or detail
+func TaskErrRemoteBusinessError() string { return In(i18n.Locale()).TaskErrRemoteBusinessError() }
+
+// TaskErrRemoteBusinessError says "Remote business error"
+// in the language of msgs.
+//
+// Persisted task error for an unmapped upstream business error without code
+// or detail
+func (msgs Messages) TaskErrRemoteBusinessError() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteBusinessError", nil)
+}
+
+// TaskErrRemoteBusinessErrorCode says "Remote business error ({code})"
+// in the language the app shows.
+//
+// Persisted task error for an unmapped upstream business error with a
+// business code
+func TaskErrRemoteBusinessErrorCode(code string) string {
+	return In(i18n.Locale()).TaskErrRemoteBusinessErrorCode(code)
+}
+
+// TaskErrRemoteBusinessErrorCode says "Remote business error ({code})"
+// in the language of msgs.
+//
+// Persisted task error for an unmapped upstream business error with a
+// business code
+func (msgs Messages) TaskErrRemoteBusinessErrorCode(code string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteBusinessErrorCode", map[string]any{"code": code})
+}
+
+// TaskErrRemoteBusinessErrorDetail says "Remote business error: {detail}"
+// in the language the app shows.
+//
+// Persisted task error for an unmapped upstream business error with
+// sanitized upstream detail
+func TaskErrRemoteBusinessErrorDetail(detail string) string {
+	return In(i18n.Locale()).TaskErrRemoteBusinessErrorDetail(detail)
+}
+
+// TaskErrRemoteBusinessErrorDetail says "Remote business error: {detail}"
+// in the language of msgs.
+//
+// Persisted task error for an unmapped upstream business error with
+// sanitized upstream detail
+func (msgs Messages) TaskErrRemoteBusinessErrorDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteBusinessErrorDetail", map[string]any{"detail": detail})
+}
+
+// TaskErrRemoteBusinessErrorCodeDetail says "Remote business error ({code}): {detail}"
+// in the language the app shows.
+//
+// Persisted task error for an unmapped upstream business error with both
+// business code and sanitized upstream detail
+func TaskErrRemoteBusinessErrorCodeDetail(code string, detail string) string {
+	return In(i18n.Locale()).TaskErrRemoteBusinessErrorCodeDetail(code, detail)
+}
+
+// TaskErrRemoteBusinessErrorCodeDetail says "Remote business error ({code}): {detail}"
+// in the language of msgs.
+//
+// Persisted task error for an unmapped upstream business error with both
+// business code and sanitized upstream detail
+func (msgs Messages) TaskErrRemoteBusinessErrorCodeDetail(code string, detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteBusinessErrorCodeDetail", map[string]any{"code": code, "detail": detail})
+}
+
+// TaskErrTextHttpError says "Text stream request failed (HTTP {status})"
+// in the language the app shows.
+//
+// Persisted task error when a text stream HTTP request fails without an
+// upstream error message
+func TaskErrTextHttpError(status string) string {
+	return In(i18n.Locale()).TaskErrTextHttpError(status)
+}
+
+// TaskErrTextHttpError says "Text stream request failed (HTTP {status})"
+// in the language of msgs.
+//
+// Persisted task error when a text stream HTTP request fails without an
+// upstream error message
+func (msgs Messages) TaskErrTextHttpError(status string) string {
+	return Catalog.Format(msgs.locale, "taskErrTextHttpError", map[string]any{"status": status})
+}
+
+// TaskErrTextHttpErrorDetail says "Text stream request failed (HTTP {status}): {detail}"
+// in the language the app shows.
+//
+// Persisted task error when a text stream HTTP request fails with a
+// sanitized upstream error message
+func TaskErrTextHttpErrorDetail(status string, detail string) string {
+	return In(i18n.Locale()).TaskErrTextHttpErrorDetail(status, detail)
+}
+
+// TaskErrTextHttpErrorDetail says "Text stream request failed (HTTP {status}): {detail}"
+// in the language of msgs.
+//
+// Persisted task error when a text stream HTTP request fails with a
+// sanitized upstream error message
+func (msgs Messages) TaskErrTextHttpErrorDetail(status string, detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrTextHttpErrorDetail", map[string]any{"status": status, "detail": detail})
+}
+
+// TaskErrTextApiError says "The provider returned a JSON error response"
+// in the language the app shows.
+//
+// Persisted task error when a text stream endpoint returns a JSON error
+// response without a detail message
+func TaskErrTextApiError() string { return In(i18n.Locale()).TaskErrTextApiError() }
+
+// TaskErrTextApiError says "The provider returned a JSON error response"
+// in the language of msgs.
+//
+// Persisted task error when a text stream endpoint returns a JSON error
+// response without a detail message
+func (msgs Messages) TaskErrTextApiError() string {
+	return Catalog.Format(msgs.locale, "taskErrTextApiError", nil)
+}
+
+// TaskErrTextApiErrorDetail says "The provider returned an error: {detail}"
+// in the language the app shows.
+//
+// Persisted task error when a text stream endpoint returns a JSON error
+// response with a sanitized message
+func TaskErrTextApiErrorDetail(detail string) string {
+	return In(i18n.Locale()).TaskErrTextApiErrorDetail(detail)
+}
+
+// TaskErrTextApiErrorDetail says "The provider returned an error: {detail}"
+// in the language of msgs.
+//
+// Persisted task error when a text stream endpoint returns a JSON error
+// response with a sanitized message
+func (msgs Messages) TaskErrTextApiErrorDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrTextApiErrorDetail", map[string]any{"detail": detail})
+}
+
+// TaskErrTextStreamError says "The provider returned a stream error"
+// in the language the app shows.
+//
+// Persisted task error when an SSE stream emits an error event without a
+// detail message
+func TaskErrTextStreamError() string { return In(i18n.Locale()).TaskErrTextStreamError() }
+
+// TaskErrTextStreamError says "The provider returned a stream error"
+// in the language of msgs.
+//
+// Persisted task error when an SSE stream emits an error event without a
+// detail message
+func (msgs Messages) TaskErrTextStreamError() string {
+	return Catalog.Format(msgs.locale, "taskErrTextStreamError", nil)
+}
+
+// TaskErrTextStreamIncomplete says "OpenAI Responses stream did not complete"
+// in the language the app shows.
+//
+// Persisted task error when an OpenAI Responses stream ends in failed or
+// incomplete status without a message
+func TaskErrTextStreamIncomplete() string { return In(i18n.Locale()).TaskErrTextStreamIncomplete() }
+
+// TaskErrTextStreamIncomplete says "OpenAI Responses stream did not complete"
+// in the language of msgs.
+//
+// Persisted task error when an OpenAI Responses stream ends in failed or
+// incomplete status without a message
+func (msgs Messages) TaskErrTextStreamIncomplete() string {
+	return Catalog.Format(msgs.locale, "taskErrTextStreamIncomplete", nil)
+}
+
+// TaskErrTextStreamErrorDetail says "Provider stream error: {detail}"
+// in the language the app shows.
+//
+// Persisted task error when an SSE stream emits an error event with a
+// sanitized upstream message
+func TaskErrTextStreamErrorDetail(detail string) string {
+	return In(i18n.Locale()).TaskErrTextStreamErrorDetail(detail)
+}
+
+// TaskErrTextStreamErrorDetail says "Provider stream error: {detail}"
+// in the language of msgs.
+//
+// Persisted task error when an SSE stream emits an error event with a
+// sanitized upstream message
+func (msgs Messages) TaskErrTextStreamErrorDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "taskErrTextStreamErrorDetail", map[string]any{"detail": detail})
+}
+
+// TaskErrUnsupportedTextGetTask says "Text protocol drivers do not support task status queries"
+// in the language the app shows.
+//
+// Persisted task error when GetTask is called on a text protocol driver
+func TaskErrUnsupportedTextGetTask() string { return In(i18n.Locale()).TaskErrUnsupportedTextGetTask() }
+
+// TaskErrUnsupportedTextGetTask says "Text protocol drivers do not support task status queries"
+// in the language of msgs.
+//
+// Persisted task error when GetTask is called on a text protocol driver
+func (msgs Messages) TaskErrUnsupportedTextGetTask() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextGetTask", nil)
+}
+
+// TaskErrUnsupportedTextDownload says "Text protocol drivers do not support file downloads"
+// in the language the app shows.
+//
+// Persisted task error when Download is called on a text protocol driver
+func TaskErrUnsupportedTextDownload() string {
+	return In(i18n.Locale()).TaskErrUnsupportedTextDownload()
+}
+
+// TaskErrUnsupportedTextDownload says "Text protocol drivers do not support file downloads"
+// in the language of msgs.
+//
+// Persisted task error when Download is called on a text protocol driver
+func (msgs Messages) TaskErrUnsupportedTextDownload() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextDownload", nil)
+}
+
+// TaskErrUnsupportedTextCancel says "Text protocol drivers do not support task cancellation"
+// in the language the app shows.
+//
+// Persisted task error when Cancel is called on a text protocol driver
+func TaskErrUnsupportedTextCancel() string { return In(i18n.Locale()).TaskErrUnsupportedTextCancel() }
+
+// TaskErrUnsupportedTextCancel says "Text protocol drivers do not support task cancellation"
+// in the language of msgs.
+//
+// Persisted task error when Cancel is called on a text protocol driver
+func (msgs Messages) TaskErrUnsupportedTextCancel() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextCancel", nil)
+}
+
+// TaskErrUnsupportedSyncGetTask says "Synchronous generation models do not support remote status queries"
+// in the language the app shows.
+//
+// Persisted task error when GetTask is called on a synchronous media driver
+func TaskErrUnsupportedSyncGetTask() string { return In(i18n.Locale()).TaskErrUnsupportedSyncGetTask() }
+
+// TaskErrUnsupportedSyncGetTask says "Synchronous generation models do not support remote status queries"
+// in the language of msgs.
+//
+// Persisted task error when GetTask is called on a synchronous media driver
+func (msgs Messages) TaskErrUnsupportedSyncGetTask() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedSyncGetTask", nil)
+}
+
+// TaskErrUnsupportedSyncDownload says "Synchronous generation models do not support a separate download stage"
+// in the language the app shows.
+//
+// Persisted task error when Download is called on a synchronous media
+// driver
+func TaskErrUnsupportedSyncDownload() string {
+	return In(i18n.Locale()).TaskErrUnsupportedSyncDownload()
+}
+
+// TaskErrUnsupportedSyncDownload says "Synchronous generation models do not support a separate download stage"
+// in the language of msgs.
+//
+// Persisted task error when Download is called on a synchronous media
+// driver
+func (msgs Messages) TaskErrUnsupportedSyncDownload() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedSyncDownload", nil)
+}
+
+// TaskErrUnsupportedMediaTextStream says "Media drivers do not support text streaming"
+// in the language the app shows.
+//
+// Persisted task error when StreamText is called on a media driver
+func TaskErrUnsupportedMediaTextStream() string {
+	return In(i18n.Locale()).TaskErrUnsupportedMediaTextStream()
+}
+
+// TaskErrUnsupportedMediaTextStream says "Media drivers do not support text streaming"
+// in the language of msgs.
+//
+// Persisted task error when StreamText is called on a media driver
+func (msgs Messages) TaskErrUnsupportedMediaTextStream() string {
+	return Catalog.Format(msgs.locale, "taskErrUnsupportedMediaTextStream", nil)
+}
+
+// TaskErrUnknownTextProtocol says "Unknown text protocol"
+// in the language the app shows.
+//
+// Persisted task error when the provider uses an unrecognized text protocol
+func TaskErrUnknownTextProtocol() string { return In(i18n.Locale()).TaskErrUnknownTextProtocol() }
+
+// TaskErrUnknownTextProtocol says "Unknown text protocol"
+// in the language of msgs.
+//
+// Persisted task error when the provider uses an unrecognized text protocol
+func (msgs Messages) TaskErrUnknownTextProtocol() string {
+	return Catalog.Format(msgs.locale, "taskErrUnknownTextProtocol", nil)
+}
+
+// TaskErrTextStreamSinkMissing says "Text stream is missing an output receiver"
+// in the language the app shows.
+//
+// Persisted task error when StreamText is invoked with a nil emit callback
+func TaskErrTextStreamSinkMissing() string { return In(i18n.Locale()).TaskErrTextStreamSinkMissing() }
+
+// TaskErrTextStreamSinkMissing says "Text stream is missing an output receiver"
+// in the language of msgs.
+//
+// Persisted task error when StreamText is invoked with a nil emit callback
+func (msgs Messages) TaskErrTextStreamSinkMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrTextStreamSinkMissing", nil)
+}
+
+// TaskErrTextRequestEncodeFailed says "Failed to encode the text generation request"
+// in the language the app shows.
+//
+// Persisted task error when marshaling the outbound text generation JSON
+// payload fails
+func TaskErrTextRequestEncodeFailed() string {
+	return In(i18n.Locale()).TaskErrTextRequestEncodeFailed()
+}
+
+// TaskErrTextRequestEncodeFailed says "Failed to encode the text generation request"
+// in the language of msgs.
+//
+// Persisted task error when marshaling the outbound text generation JSON
+// payload fails
+func (msgs Messages) TaskErrTextRequestEncodeFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrTextRequestEncodeFailed", nil)
+}
+
+// TaskErrTextRequestBuildFailed says "Failed to construct the text generation request"
+// in the language the app shows.
+//
+// Persisted task error when constructing the HTTP request for text
+// streaming fails
+func TaskErrTextRequestBuildFailed() string { return In(i18n.Locale()).TaskErrTextRequestBuildFailed() }
+
+// TaskErrTextRequestBuildFailed says "Failed to construct the text generation request"
+// in the language of msgs.
+//
+// Persisted task error when constructing the HTTP request for text
+// streaming fails
+func (msgs Messages) TaskErrTextRequestBuildFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrTextRequestBuildFailed", nil)
+}
+
+// TaskErrEmptyInput says "Both text and image inputs are empty"
+// in the language the app shows.
+//
+// Persisted task error when a text generation task has neither text nor
+// image inputs
+func TaskErrEmptyInput() string { return In(i18n.Locale()).TaskErrEmptyInput() }
+
+// TaskErrEmptyInput says "Both text and image inputs are empty"
+// in the language of msgs.
+//
+// Persisted task error when a text generation task has neither text nor
+// image inputs
+func (msgs Messages) TaskErrEmptyInput() string {
+	return Catalog.Format(msgs.locale, "taskErrEmptyInput", nil)
+}
+
+// TaskErrInvalidTemperature says "Invalid temperature parameter"
+// in the language the app shows.
+//
+// Persisted task error when the temperature parameter is not a valid finite
+// number
+func TaskErrInvalidTemperature() string { return In(i18n.Locale()).TaskErrInvalidTemperature() }
+
+// TaskErrInvalidTemperature says "Invalid temperature parameter"
+// in the language of msgs.
+//
+// Persisted task error when the temperature parameter is not a valid finite
+// number
+func (msgs Messages) TaskErrInvalidTemperature() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidTemperature", nil)
+}
+
+// TaskErrTextBaseUrlMissing says "Text service URL is not configured"
+// in the language the app shows.
+//
+// Persisted task error when the text provider has no configured endpoint
+// URL
+func TaskErrTextBaseUrlMissing() string { return In(i18n.Locale()).TaskErrTextBaseUrlMissing() }
+
+// TaskErrTextBaseUrlMissing says "Text service URL is not configured"
+// in the language of msgs.
+//
+// Persisted task error when the text provider has no configured endpoint
+// URL
+func (msgs Messages) TaskErrTextBaseUrlMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrTextBaseUrlMissing", nil)
+}
+
+// TaskErrGeminiModelIdEmpty says "Gemini model ID cannot be empty"
+// in the language the app shows.
+//
+// Persisted task error when a Google Gemini task is missing a model ID
+func TaskErrGeminiModelIdEmpty() string { return In(i18n.Locale()).TaskErrGeminiModelIdEmpty() }
+
+// TaskErrGeminiModelIdEmpty says "Gemini model ID cannot be empty"
+// in the language of msgs.
+//
+// Persisted task error when a Google Gemini task is missing a model ID
+func (msgs Messages) TaskErrGeminiModelIdEmpty() string {
+	return Catalog.Format(msgs.locale, "taskErrGeminiModelIdEmpty", nil)
+}
+
+// TaskErrStreamTruncated says "Text stream ended before the completion signal"
+// in the language the app shows.
+//
+// Persisted task error when an SSE text stream closes before emitting its
+// completion event
+func TaskErrStreamTruncated() string { return In(i18n.Locale()).TaskErrStreamTruncated() }
+
+// TaskErrStreamTruncated says "Text stream ended before the completion signal"
+// in the language of msgs.
+//
+// Persisted task error when an SSE text stream closes before emitting its
+// completion event
+func (msgs Messages) TaskErrStreamTruncated() string {
+	return Catalog.Format(msgs.locale, "taskErrStreamTruncated", nil)
+}
+
+// TaskErrStreamProtocol says "The provider returned an invalid stream event"
+// in the language the app shows.
+//
+// Persisted task error when an SSE text stream event contains malformed
+// JSON
+func TaskErrStreamProtocol() string { return In(i18n.Locale()).TaskErrStreamProtocol() }
+
+// TaskErrStreamProtocol says "The provider returned an invalid stream event"
+// in the language of msgs.
+//
+// Persisted task error when an SSE text stream event contains malformed
+// JSON
+func (msgs Messages) TaskErrStreamProtocol() string {
+	return Catalog.Format(msgs.locale, "taskErrStreamProtocol", nil)
+}
+
+// TaskErrContentFiltered says "Output was stopped by the model's content filter"
+// in the language the app shows.
+//
+// Persisted task error when an OpenAI-compatible text stream stops with
+// finish_reason content_filter
+func TaskErrContentFiltered() string { return In(i18n.Locale()).TaskErrContentFiltered() }
+
+// TaskErrContentFiltered says "Output was stopped by the model's content filter"
+// in the language of msgs.
+//
+// Persisted task error when an OpenAI-compatible text stream stops with
+// finish_reason content_filter
+func (msgs Messages) TaskErrContentFiltered() string {
+	return Catalog.Format(msgs.locale, "taskErrContentFiltered", nil)
+}
+
+// TaskErrContentBlocked says "Gemini returned no text due to content safety policies"
+// in the language the app shows.
+//
+// Persisted task error when a Gemini text stream terminates with a blocked
+// safety finishReason
+func TaskErrContentBlocked() string { return In(i18n.Locale()).TaskErrContentBlocked() }
+
+// TaskErrContentBlocked says "Gemini returned no text due to content safety policies"
+// in the language of msgs.
+//
+// Persisted task error when a Gemini text stream terminates with a blocked
+// safety finishReason
+func (msgs Messages) TaskErrContentBlocked() string {
+	return Catalog.Format(msgs.locale, "taskErrContentBlocked", nil)
+}
+
+// TaskErrRemoteRequestBuildFailed says "Failed to construct the remote request"
+// in the language the app shows.
+//
+// Persisted task error when creating an outbound MiniMax HTTP request fails
+func TaskErrRemoteRequestBuildFailed() string {
+	return In(i18n.Locale()).TaskErrRemoteRequestBuildFailed()
+}
+
+// TaskErrRemoteRequestBuildFailed says "Failed to construct the remote request"
+// in the language of msgs.
+//
+// Persisted task error when creating an outbound MiniMax HTTP request fails
+func (msgs Messages) TaskErrRemoteRequestBuildFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteRequestBuildFailed", nil)
+}
+
+// TaskErrRequestPayloadEncodeFailed says "Failed to serialize the request parameters"
+// in the language the app shows.
+//
+// Persisted task error when encoding an outbound MiniMax JSON payload fails
+func TaskErrRequestPayloadEncodeFailed() string {
+	return In(i18n.Locale()).TaskErrRequestPayloadEncodeFailed()
+}
+
+// TaskErrRequestPayloadEncodeFailed says "Failed to serialize the request parameters"
+// in the language of msgs.
+//
+// Persisted task error when encoding an outbound MiniMax JSON payload fails
+func (msgs Messages) TaskErrRequestPayloadEncodeFailed() string {
+	return Catalog.Format(msgs.locale, "taskErrRequestPayloadEncodeFailed", nil)
+}
+
+// TaskErrMinimaxBaseUrlMissing says "MiniMax service URL is not configured"
+// in the language the app shows.
+//
+// Persisted task error when the MiniMax provider has no configured base URL
+func TaskErrMinimaxBaseUrlMissing() string { return In(i18n.Locale()).TaskErrMinimaxBaseUrlMissing() }
+
+// TaskErrMinimaxBaseUrlMissing says "MiniMax service URL is not configured"
+// in the language of msgs.
+//
+// Persisted task error when the MiniMax provider has no configured base URL
+func (msgs Messages) TaskErrMinimaxBaseUrlMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrMinimaxBaseUrlMissing", nil)
+}
+
+// TaskErrRemoteTaskIdRequired says "Remote task ID is missing"
+// in the language the app shows.
+//
+// Persisted task error when polling or cancelling a remote async task
+// without a remote task ID
+func TaskErrRemoteTaskIdRequired() string { return In(i18n.Locale()).TaskErrRemoteTaskIdRequired() }
+
+// TaskErrRemoteTaskIdRequired says "Remote task ID is missing"
+// in the language of msgs.
+//
+// Persisted task error when polling or cancelling a remote async task
+// without a remote task ID
+func (msgs Messages) TaskErrRemoteTaskIdRequired() string {
+	return Catalog.Format(msgs.locale, "taskErrRemoteTaskIdRequired", nil)
+}
+
+// TaskErrInputUnreadable says "Failed to read the reference input"
+// in the language the app shows.
+//
+// Persisted task error when a frozen reference image or media input cannot
+// be opened or read
+func TaskErrInputUnreadable() string { return In(i18n.Locale()).TaskErrInputUnreadable() }
+
+// TaskErrInputUnreadable says "Failed to read the reference input"
+// in the language of msgs.
+//
+// Persisted task error when a frozen reference image or media input cannot
+// be opened or read
+func (msgs Messages) TaskErrInputUnreadable() string {
+	return Catalog.Format(msgs.locale, "taskErrInputUnreadable", nil)
+}
+
+// TaskErrInputEmpty says "Reference media content is empty"
+// in the language the app shows.
+//
+// Persisted task error when a frozen reference media blob contains zero
+// bytes
+func TaskErrInputEmpty() string { return In(i18n.Locale()).TaskErrInputEmpty() }
+
+// TaskErrInputEmpty says "Reference media content is empty"
+// in the language of msgs.
+//
+// Persisted task error when a frozen reference media blob contains zero
+// bytes
+func (msgs Messages) TaskErrInputEmpty() string {
+	return Catalog.Format(msgs.locale, "taskErrInputEmpty", nil)
+}
+
+// TaskErrInputTooLarge says "Reference media exceeds the {maxMiB} MiB limit"
+// in the language the app shows.
+//
+// Persisted task error when a reference media input exceeds the driver size
+// limit in MiB
+func TaskErrInputTooLarge(maxMiB int) string { return In(i18n.Locale()).TaskErrInputTooLarge(maxMiB) }
+
+// TaskErrInputTooLarge says "Reference media exceeds the {maxMiB} MiB limit"
+// in the language of msgs.
+//
+// Persisted task error when a reference media input exceeds the driver size
+// limit in MiB
+func (msgs Messages) TaskErrInputTooLarge(maxMiB int) string {
+	return Catalog.Format(msgs.locale, "taskErrInputTooLarge", map[string]any{"maxMiB": maxMiB})
+}
+
+// TaskErrInputFormatUnsupported says "Reference media format is unsupported or does not match the input type"
+// in the language the app shows.
+//
+// Persisted task error when a reference media input has an unsupported
+// format or mismatched MIME type
+func TaskErrInputFormatUnsupported() string { return In(i18n.Locale()).TaskErrInputFormatUnsupported() }
+
+// TaskErrInputFormatUnsupported says "Reference media format is unsupported or does not match the input type"
+// in the language of msgs.
+//
+// Persisted task error when a reference media input has an unsupported
+// format or mismatched MIME type
+func (msgs Messages) TaskErrInputFormatUnsupported() string {
+	return Catalog.Format(msgs.locale, "taskErrInputFormatUnsupported", nil)
+}
+
+// TaskErrPromptRefSlotMissing says "A prompt reference is missing its frozen slot; remove and reinsert it"
+// in the language the app shows.
+//
+// Persisted task error when a frozen prompt reference token has no slot
+// index
+func TaskErrPromptRefSlotMissing() string { return In(i18n.Locale()).TaskErrPromptRefSlotMissing() }
+
+// TaskErrPromptRefSlotMissing says "A prompt reference is missing its frozen slot; remove and reinsert it"
+// in the language of msgs.
+//
+// Persisted task error when a frozen prompt reference token has no slot
+// index
+func (msgs Messages) TaskErrPromptRefSlotMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrPromptRefSlotMissing", nil)
+}
+
+// TaskErrPromptRefInputMissing says "The frozen input referenced at slot {slotIndex} does not exist"
+// in the language the app shows.
+//
+// Persisted task error when a prompt reference points to a missing frozen
+// input slot
+func TaskErrPromptRefInputMissing(slotIndex string) string {
+	return In(i18n.Locale()).TaskErrPromptRefInputMissing(slotIndex)
+}
+
+// TaskErrPromptRefInputMissing says "The frozen input referenced at slot {slotIndex} does not exist"
+// in the language of msgs.
+//
+// Persisted task error when a prompt reference points to a missing frozen
+// input slot
+func (msgs Messages) TaskErrPromptRefInputMissing(slotIndex string) string {
+	return Catalog.Format(msgs.locale, "taskErrPromptRefInputMissing", map[string]any{"slotIndex": slotIndex})
+}
+
+// TaskErrPromptRefUnsupportedProtocol says "The reference type used in the prompt is not supported by the current protocol"
+// in the language the app shows.
+//
+// Persisted task error when a prompt reference targets an input kind
+// unsupported by the text protocol
+func TaskErrPromptRefUnsupportedProtocol() string {
+	return In(i18n.Locale()).TaskErrPromptRefUnsupportedProtocol()
+}
+
+// TaskErrPromptRefUnsupportedProtocol says "The reference type used in the prompt is not supported by the current protocol"
+// in the language of msgs.
+//
+// Persisted task error when a prompt reference targets an input kind
+// unsupported by the text protocol
+func (msgs Messages) TaskErrPromptRefUnsupportedProtocol() string {
+	return Catalog.Format(msgs.locale, "taskErrPromptRefUnsupportedProtocol", nil)
+}
+
+// TaskErrPromptRefUnsupportedModel says "The reference type used in the prompt is not supported by the current model"
+// in the language the app shows.
+//
+// Persisted task error when a prompt reference targets an input kind
+// unsupported by the selected model
+func TaskErrPromptRefUnsupportedModel() string {
+	return In(i18n.Locale()).TaskErrPromptRefUnsupportedModel()
+}
+
+// TaskErrPromptRefUnsupportedModel says "The reference type used in the prompt is not supported by the current model"
+// in the language of msgs.
+//
+// Persisted task error when a prompt reference targets an input kind
+// unsupported by the selected model
+func (msgs Messages) TaskErrPromptRefUnsupportedModel() string {
+	return Catalog.Format(msgs.locale, "taskErrPromptRefUnsupportedModel", nil)
+}
+
+// TaskErrInvalidVideoDuration says "Invalid video duration parameter"
+// in the language the app shows.
+//
+// Persisted task error when the video duration parameter cannot be parsed
+// as a positive integer
+func TaskErrInvalidVideoDuration() string { return In(i18n.Locale()).TaskErrInvalidVideoDuration() }
+
+// TaskErrInvalidVideoDuration says "Invalid video duration parameter"
+// in the language of msgs.
+//
+// Persisted task error when the video duration parameter cannot be parsed
+// as a positive integer
+func (msgs Messages) TaskErrInvalidVideoDuration() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidVideoDuration", nil)
+}
+
+// TaskErrTtsTextMissing says "Speech synthesis text is missing"
+// in the language the app shows.
+//
+// Persisted task error when submitting a TTS task with empty text
+func TaskErrTtsTextMissing() string { return In(i18n.Locale()).TaskErrTtsTextMissing() }
+
+// TaskErrTtsTextMissing says "Speech synthesis text is missing"
+// in the language of msgs.
+//
+// Persisted task error when submitting a TTS task with empty text
+func (msgs Messages) TaskErrTtsTextMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrTtsTextMissing", nil)
+}
+
+// TaskErrTtsVoiceMissing says "Select a synthesis voice"
+// in the language the app shows.
+//
+// Persisted task error when submitting a TTS task without a voice_id
+func TaskErrTtsVoiceMissing() string { return In(i18n.Locale()).TaskErrTtsVoiceMissing() }
+
+// TaskErrTtsVoiceMissing says "Select a synthesis voice"
+// in the language of msgs.
+//
+// Persisted task error when submitting a TTS task without a voice_id
+func (msgs Messages) TaskErrTtsVoiceMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrTtsVoiceMissing", nil)
+}
+
+// TaskErrInvalidSpeechSpeed says "Invalid speech speed parameter"
+// in the language the app shows.
+//
+// Persisted task error when the TTS speed parameter is not a positive
+// number
+func TaskErrInvalidSpeechSpeed() string { return In(i18n.Locale()).TaskErrInvalidSpeechSpeed() }
+
+// TaskErrInvalidSpeechSpeed says "Invalid speech speed parameter"
+// in the language of msgs.
+//
+// Persisted task error when the TTS speed parameter is not a positive
+// number
+func (msgs Messages) TaskErrInvalidSpeechSpeed() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidSpeechSpeed", nil)
+}
+
+// TaskErrInvalidSampleRate says "Invalid sample rate parameter"
+// in the language the app shows.
+//
+// Persisted task error when the music sample_rate parameter is not a
+// positive integer
+func TaskErrInvalidSampleRate() string { return In(i18n.Locale()).TaskErrInvalidSampleRate() }
+
+// TaskErrInvalidSampleRate says "Invalid sample rate parameter"
+// in the language of msgs.
+//
+// Persisted task error when the music sample_rate parameter is not a
+// positive integer
+func (msgs Messages) TaskErrInvalidSampleRate() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidSampleRate", nil)
+}
+
+// TaskErrInvalidBitrate says "Invalid bitrate parameter"
+// in the language the app shows.
+//
+// Persisted task error when the music bitrate parameter is not a positive
+// integer
+func TaskErrInvalidBitrate() string { return In(i18n.Locale()).TaskErrInvalidBitrate() }
+
+// TaskErrInvalidBitrate says "Invalid bitrate parameter"
+// in the language of msgs.
+//
+// Persisted task error when the music bitrate parameter is not a positive
+// integer
+func (msgs Messages) TaskErrInvalidBitrate() string {
+	return Catalog.Format(msgs.locale, "taskErrInvalidBitrate", nil)
+}
+
+// TaskErrMusicInstrumentalUnsupported says "This model does not support instrumental mode; switch to music-2.6 / music-3.0 or turn off instrumental"
+// in the language the app shows.
+//
+// Persisted task error when instrumental mode is enabled on a legacy music
+// model
+func TaskErrMusicInstrumentalUnsupported() string {
+	return In(i18n.Locale()).TaskErrMusicInstrumentalUnsupported()
+}
+
+// TaskErrMusicInstrumentalUnsupported says "This model does not support instrumental mode; switch to music-2.6 / music-3.0 or turn off instrumental"
+// in the language of msgs.
+//
+// Persisted task error when instrumental mode is enabled on a legacy music
+// model
+func (msgs Messages) TaskErrMusicInstrumentalUnsupported() string {
+	return Catalog.Format(msgs.locale, "taskErrMusicInstrumentalUnsupported", nil)
+}
+
+// TaskErrMusicLyricsRequiredForModel says "This model requires lyrics from a connected text node, or switch to music-2.6 / music-3.0 for automatic lyrics"
+// in the language the app shows.
+//
+// Persisted task error when a legacy music model is submitted without
+// lyrics from a connected text node
+func TaskErrMusicLyricsRequiredForModel() string {
+	return In(i18n.Locale()).TaskErrMusicLyricsRequiredForModel()
+}
+
+// TaskErrMusicLyricsRequiredForModel says "This model requires lyrics from a connected text node, or switch to music-2.6 / music-3.0 for automatic lyrics"
+// in the language of msgs.
+//
+// Persisted task error when a legacy music model is submitted without
+// lyrics from a connected text node
+func (msgs Messages) TaskErrMusicLyricsRequiredForModel() string {
+	return Catalog.Format(msgs.locale, "taskErrMusicLyricsRequiredForModel", nil)
+}
+
+// TaskErrMusicInstrumentalPromptMissing says "Enter an instrumental style prompt"
+// in the language the app shows.
+//
+// Persisted task error when instrumental music generation is submitted
+// without a style prompt
+func TaskErrMusicInstrumentalPromptMissing() string {
+	return In(i18n.Locale()).TaskErrMusicInstrumentalPromptMissing()
+}
+
+// TaskErrMusicInstrumentalPromptMissing says "Enter an instrumental style prompt"
+// in the language of msgs.
+//
+// Persisted task error when instrumental music generation is submitted
+// without a style prompt
+func (msgs Messages) TaskErrMusicInstrumentalPromptMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrMusicInstrumentalPromptMissing", nil)
+}
+
+// TaskErrMusicPromptOrLyricsMissing says "Enter a music style prompt or provide lyrics from a connected text node"
+// in the language the app shows.
+//
+// Persisted task error when vocal music generation has neither a style
+// prompt nor connected lyrics
+func TaskErrMusicPromptOrLyricsMissing() string {
+	return In(i18n.Locale()).TaskErrMusicPromptOrLyricsMissing()
+}
+
+// TaskErrMusicPromptOrLyricsMissing says "Enter a music style prompt or provide lyrics from a connected text node"
+// in the language of msgs.
+//
+// Persisted task error when vocal music generation has neither a style
+// prompt nor connected lyrics
+func (msgs Messages) TaskErrMusicPromptOrLyricsMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrMusicPromptOrLyricsMissing", nil)
+}
+
+// TaskErrImagePromptMissing says "Image generation prompt is missing"
+// in the language the app shows.
+//
+// Persisted task error when an image generation task is submitted with an
+// empty prompt
+func TaskErrImagePromptMissing() string { return In(i18n.Locale()).TaskErrImagePromptMissing() }
+
+// TaskErrImagePromptMissing says "Image generation prompt is missing"
+// in the language of msgs.
+//
+// Persisted task error when an image generation task is submitted with an
+// empty prompt
+func (msgs Messages) TaskErrImagePromptMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrImagePromptMissing", nil)
+}
+
+// TaskErrModelMaxReferenceImages says "{max, plural, one {This model supports at most # reference image} other {This model supports at most # reference imag…"
+// in the language the app shows.
+//
+// Persisted task error when an image model receives more reference images
+// than supported
+func TaskErrModelMaxReferenceImages(max int) string {
+	return In(i18n.Locale()).TaskErrModelMaxReferenceImages(max)
+}
+
+// TaskErrModelMaxReferenceImages says "{max, plural, one {This model supports at most # reference image} other {This model supports at most # reference imag…"
+// in the language of msgs.
+//
+// Persisted task error when an image model receives more reference images
+// than supported
+func (msgs Messages) TaskErrModelMaxReferenceImages(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrModelMaxReferenceImages", map[string]any{"max": max})
+}
+
+// TaskErrImageAspectRatioRequiredWithoutOptimizer says "Select a specific aspect ratio instead of Auto when prompt optimization is turned off"
+// in the language the app shows.
+//
+// Persisted task error when MiniMax-H3-Image is submitted with auto aspect
+// ratio and prompt optimization disabled
+func TaskErrImageAspectRatioRequiredWithoutOptimizer() string {
+	return In(i18n.Locale()).TaskErrImageAspectRatioRequiredWithoutOptimizer()
+}
+
+// TaskErrImageAspectRatioRequiredWithoutOptimizer says "Select a specific aspect ratio instead of Auto when prompt optimization is turned off"
+// in the language of msgs.
+//
+// Persisted task error when MiniMax-H3-Image is submitted with auto aspect
+// ratio and prompt optimization disabled
+func (msgs Messages) TaskErrImageAspectRatioRequiredWithoutOptimizer() string {
+	return Catalog.Format(msgs.locale, "taskErrImageAspectRatioRequiredWithoutOptimizer", nil)
+}
+
+// TaskErrVideoFirstLastFrameUnsupported says "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02"
+// in the language the app shows.
+//
+// Persisted task error when first-last-frame input mode is submitted on an
+// unsupported MiniMax v1 video model
+func TaskErrVideoFirstLastFrameUnsupported() string {
+	return In(i18n.Locale()).TaskErrVideoFirstLastFrameUnsupported()
+}
+
+// TaskErrVideoFirstLastFrameUnsupported says "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02"
+// in the language of msgs.
+//
+// Persisted task error when first-last-frame input mode is submitted on an
+// unsupported MiniMax v1 video model
+func (msgs Messages) TaskErrVideoFirstLastFrameUnsupported() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoFirstLastFrameUnsupported", nil)
+}
+
+// TaskErrVideoFirstLastFrame512pUnsupported says "First-and-last-frame video generation does not support 512P resolution"
+// in the language the app shows.
+//
+// Persisted task error when first-last-frame video generation selects 512P
+// resolution
+func TaskErrVideoFirstLastFrame512pUnsupported() string {
+	return In(i18n.Locale()).TaskErrVideoFirstLastFrame512pUnsupported()
+}
+
+// TaskErrVideoFirstLastFrame512pUnsupported says "First-and-last-frame video generation does not support 512P resolution"
+// in the language of msgs.
+//
+// Persisted task error when first-last-frame video generation selects 512P
+// resolution
+func (msgs Messages) TaskErrVideoFirstLastFrame512pUnsupported() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoFirstLastFrame512pUnsupported", nil)
+}
+
+// TaskErrVideoFirstFrameLimitExceeded says "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images …"
+// in the language the app shows.
+//
+// Persisted task error when more than the allowed number of first-frame
+// images are attached
+func TaskErrVideoFirstFrameLimitExceeded(max int) string {
+	return In(i18n.Locale()).TaskErrVideoFirstFrameLimitExceeded(max)
+}
+
+// TaskErrVideoFirstFrameLimitExceeded says "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images …"
+// in the language of msgs.
+//
+// Persisted task error when more than the allowed number of first-frame
+// images are attached
+func (msgs Messages) TaskErrVideoFirstFrameLimitExceeded(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrVideoFirstFrameLimitExceeded", map[string]any{"max": max})
+}
+
+// TaskErrVideoLastFrameLimitExceeded says "{max, plural, one {At most # last-frame reference image is supported} other {At most # last-frame reference images ar…"
+// in the language the app shows.
+//
+// Persisted task error when more than the allowed number of last-frame
+// images are attached
+func TaskErrVideoLastFrameLimitExceeded(max int) string {
+	return In(i18n.Locale()).TaskErrVideoLastFrameLimitExceeded(max)
+}
+
+// TaskErrVideoLastFrameLimitExceeded says "{max, plural, one {At most # last-frame reference image is supported} other {At most # last-frame reference images ar…"
+// in the language of msgs.
+//
+// Persisted task error when more than the allowed number of last-frame
+// images are attached
+func (msgs Messages) TaskErrVideoLastFrameLimitExceeded(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrVideoLastFrameLimitExceeded", map[string]any{"max": max})
+}
+
+// TaskErrVideoFirstFrameMissing says "First-frame image-to-video requires a first-frame image"
+// in the language the app shows.
+//
+// Persisted task error when first-frame input mode is submitted without a
+// first-frame image
+func TaskErrVideoFirstFrameMissing() string { return In(i18n.Locale()).TaskErrVideoFirstFrameMissing() }
+
+// TaskErrVideoFirstFrameMissing says "First-frame image-to-video requires a first-frame image"
+// in the language of msgs.
+//
+// Persisted task error when first-frame input mode is submitted without a
+// first-frame image
+func (msgs Messages) TaskErrVideoFirstFrameMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoFirstFrameMissing", nil)
+}
+
+// TaskErrVideoFirstLastFrameMissing says "First-and-last-frame image-to-video requires both first-frame and last-frame images"
+// in the language the app shows.
+//
+// Persisted task error when first-last-frame input mode is submitted
+// without both first-frame and last-frame images
+func TaskErrVideoFirstLastFrameMissing() string {
+	return In(i18n.Locale()).TaskErrVideoFirstLastFrameMissing()
+}
+
+// TaskErrVideoFirstLastFrameMissing says "First-and-last-frame image-to-video requires both first-frame and last-frame images"
+// in the language of msgs.
+//
+// Persisted task error when first-last-frame input mode is submitted
+// without both first-frame and last-frame images
+func (msgs Messages) TaskErrVideoFirstLastFrameMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoFirstLastFrameMissing", nil)
+}
+
+// TaskErrVideoPromptMissing says "Video generation prompt is missing"
+// in the language the app shows.
+//
+// Persisted task error when a video generation task requires a prompt or
+// media input and none is provided
+func TaskErrVideoPromptMissing() string { return In(i18n.Locale()).TaskErrVideoPromptMissing() }
+
+// TaskErrVideoPromptMissing says "Video generation prompt is missing"
+// in the language of msgs.
+//
+// Persisted task error when a video generation task requires a prompt or
+// media input and none is provided
+func (msgs Messages) TaskErrVideoPromptMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoPromptMissing", nil)
+}
+
+// TaskErrVideoAdaptiveRatioRequiresMedia says "Select a specific aspect ratio instead of Adaptive for text-to-video or text-only reference mode"
+// in the language the app shows.
+//
+// Persisted task error when Adaptive aspect ratio is chosen in
+// text-to-video or media-free omni-reference mode
+func TaskErrVideoAdaptiveRatioRequiresMedia() string {
+	return In(i18n.Locale()).TaskErrVideoAdaptiveRatioRequiresMedia()
+}
+
+// TaskErrVideoAdaptiveRatioRequiresMedia says "Select a specific aspect ratio instead of Adaptive for text-to-video or text-only reference mode"
+// in the language of msgs.
+//
+// Persisted task error when Adaptive aspect ratio is chosen in
+// text-to-video or media-free omni-reference mode
+func (msgs Messages) TaskErrVideoAdaptiveRatioRequiresMedia() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoAdaptiveRatioRequiresMedia", nil)
+}
+
+// TaskErrVideoH3LiteOmniAdaptiveUnsupported says "MiniMax-H3-Lite does not support the Adaptive aspect ratio in omni-reference mode; select a specific aspect ratio"
+// in the language the app shows.
+//
+// Persisted task error when MiniMax-H3-Lite omni-reference mode uses the
+// Adaptive aspect ratio
+func TaskErrVideoH3LiteOmniAdaptiveUnsupported() string {
+	return In(i18n.Locale()).TaskErrVideoH3LiteOmniAdaptiveUnsupported()
+}
+
+// TaskErrVideoH3LiteOmniAdaptiveUnsupported says "MiniMax-H3-Lite does not support the Adaptive aspect ratio in omni-reference mode; select a specific aspect ratio"
+// in the language of msgs.
+//
+// Persisted task error when MiniMax-H3-Lite omni-reference mode uses the
+// Adaptive aspect ratio
+func (msgs Messages) TaskErrVideoH3LiteOmniAdaptiveUnsupported() string {
+	return Catalog.Format(msgs.locale, "taskErrVideoH3LiteOmniAdaptiveUnsupported", nil)
+}
+
+// TaskErrOmniMaxReferenceImages says "{max, plural, one {Omni-reference mode supports at most # reference image} other {Omni-reference mode supports at mos…"
+// in the language the app shows.
+//
+// Persisted task error when omni-reference mode exceeds the reference image
+// limit
+func TaskErrOmniMaxReferenceImages(max int) string {
+	return In(i18n.Locale()).TaskErrOmniMaxReferenceImages(max)
+}
+
+// TaskErrOmniMaxReferenceImages says "{max, plural, one {Omni-reference mode supports at most # reference image} other {Omni-reference mode supports at mos…"
+// in the language of msgs.
+//
+// Persisted task error when omni-reference mode exceeds the reference image
+// limit
+func (msgs Messages) TaskErrOmniMaxReferenceImages(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceImages", map[string]any{"max": max})
+}
+
+// TaskErrOmniMaxReferenceVideos says "{max, plural, one {Omni-reference mode supports at most # reference video} other {Omni-reference mode supports at mos…"
+// in the language the app shows.
+//
+// Persisted task error when omni-reference mode exceeds the reference video
+// limit
+func TaskErrOmniMaxReferenceVideos(max int) string {
+	return In(i18n.Locale()).TaskErrOmniMaxReferenceVideos(max)
+}
+
+// TaskErrOmniMaxReferenceVideos says "{max, plural, one {Omni-reference mode supports at most # reference video} other {Omni-reference mode supports at mos…"
+// in the language of msgs.
+//
+// Persisted task error when omni-reference mode exceeds the reference video
+// limit
+func (msgs Messages) TaskErrOmniMaxReferenceVideos(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceVideos", map[string]any{"max": max})
+}
+
+// TaskErrOmniMaxReferenceAudios says "{max, plural, one {Omni-reference mode supports at most # reference audio clip} other {Omni-reference mode supports a…"
+// in the language the app shows.
+//
+// Persisted task error when omni-reference mode exceeds the reference audio
+// limit
+func TaskErrOmniMaxReferenceAudios(max int) string {
+	return In(i18n.Locale()).TaskErrOmniMaxReferenceAudios(max)
+}
+
+// TaskErrOmniMaxReferenceAudios says "{max, plural, one {Omni-reference mode supports at most # reference audio clip} other {Omni-reference mode supports a…"
+// in the language of msgs.
+//
+// Persisted task error when omni-reference mode exceeds the reference audio
+// limit
+func (msgs Messages) TaskErrOmniMaxReferenceAudios(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceAudios", map[string]any{"max": max})
+}
+
+// TaskErrOmniMaxReferenceMedia says "{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode s…"
+// in the language the app shows.
+//
+// Persisted task error when omni-reference mode exceeds the total reference
+// media limit
+func TaskErrOmniMaxReferenceMedia(max int) string {
+	return In(i18n.Locale()).TaskErrOmniMaxReferenceMedia(max)
+}
+
+// TaskErrOmniMaxReferenceMedia says "{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode s…"
+// in the language of msgs.
+//
+// Persisted task error when omni-reference mode exceeds the total reference
+// media limit
+func (msgs Messages) TaskErrOmniMaxReferenceMedia(max int) string {
+	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceMedia", map[string]any{"max": max})
+}
