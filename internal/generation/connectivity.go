@@ -17,9 +17,8 @@ import (
 const maxResponseBytes = 4 << 20
 
 type PingResult struct {
-	OK                 bool   `json:"ok"`
-	DiscoverySupported bool   `json:"discovery_supported"`
-	Message            string `json:"message"`
+	OK                 bool `json:"ok"`
+	DiscoverySupported bool `json:"discovery_supported"`
 }
 
 type miniMaxBaseResp struct {
@@ -91,15 +90,11 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 	}
 	switch {
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
-		return PingResult{
-			OK:                 true,
-			DiscoverySupported: false,
-			Message:            "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
-		}, nil
+		return PingResult{OK: true, DiscoverySupported: false}, nil
 	case status < 200 || status >= 300:
 		return PingResult{}, remoteStatusError("ping", status)
 	}
-	return PingResult{OK: true, DiscoverySupported: true, Message: "连通性测试成功"}, nil
+	return PingResult{OK: true, DiscoverySupported: true}, nil
 }
 
 func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingResult, error) {
@@ -121,7 +116,7 @@ func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingR
 	if err := checkMiniMaxBusinessResponse(response); err != nil {
 		return PingResult{}, err
 	}
-	return PingResult{OK: true, Message: "连通性测试成功"}, nil
+	return PingResult{OK: true}, nil
 }
 
 func checkMiniMaxBusinessResponse(response []byte) error {
@@ -172,7 +167,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 			Models:           providerModelIDs(provider),
 			DiscoveredModels: append([]string{}, provider.DiscoveredModels...),
 			Supported:        false,
-			Notice:           "媒体官方预设不支持模型发现，使用固定官方模型",
+			ReasonCode:       "media_preset_unsupported",
 		}, nil
 	}
 	fingerprint := providerFingerprint(provider)
@@ -186,7 +181,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 	}
 	switch {
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
-		return unsupportedDiscovery(provider, "该协议端点不支持模型列表，可直接手动填写模型标识"), nil
+		return unsupportedDiscovery(provider, "endpoint_unsupported"), nil
 	case status < 200 || status >= 300:
 		return DiscoverModelsResult{}, remoteStatusError("discover_models", status)
 	}
@@ -195,7 +190,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 		return DiscoverModelsResult{}, err
 	}
 	if len(discovered) == 0 {
-		return unsupportedDiscovery(provider, "该协议未返回模型列表，可直接手动填写模型标识"), nil
+		return unsupportedDiscovery(provider, "empty_list"), nil
 	}
 	if err := ctx.Err(); err != nil {
 		return DiscoverModelsResult{}, err
@@ -242,12 +237,12 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 	return result, nil
 }
 
-func unsupportedDiscovery(provider Provider, notice string) DiscoverModelsResult {
+func unsupportedDiscovery(provider Provider, reasonCode string) DiscoverModelsResult {
 	return DiscoverModelsResult{
 		Models:           providerModelIDs(provider),
 		DiscoveredModels: append([]string{}, provider.DiscoveredModels...),
 		Supported:        false,
-		Notice:           notice,
+		ReasonCode:       reasonCode,
 	}
 }
 

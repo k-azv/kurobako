@@ -258,7 +258,7 @@ func TestDiscoverProviderModels(t *testing.T) {
 		})
 	}
 	media := mediaProvider(t, service)
-	if r, err := service.DiscoverProviderModels(ctx, media.ID); err != nil || r.Supported || !slices.Contains(r.Models, "MiniMax-H3") {
+	if r, err := service.DiscoverProviderModels(ctx, media.ID); err != nil || r.Supported || r.ReasonCode != "media_preset_unsupported" || !slices.Contains(r.Models, "MiniMax-H3") {
 		t.Fatalf("media discovery = %#v, %v", r, err)
 	}
 	ext := textProvider(t, service, "外网", "", generation.ProtocolOpenAIChat, "https://example.com")

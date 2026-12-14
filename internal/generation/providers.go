@@ -102,7 +102,7 @@ type DiscoverModelsResult struct {
 	Models           []string `json:"models"`
 	DiscoveredModels []string `json:"discovered_models"`
 	Supported        bool     `json:"supported"`
-	Notice           string   `json:"notice,omitempty"`
+	ReasonCode       string   `json:"reason_code,omitempty"`
 }
 
 var (

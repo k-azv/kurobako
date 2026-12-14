@@ -30,7 +30,7 @@ func TestPingProviderMediaAndTextProtocols(t *testing.T) {
 		p := mustCreateProvider(t, service, generation.CreateProviderInput{
 			Name: "连通性账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: fake.URL(), APIKey: "voice-ping-key",
 		})
-		if res, err := service.PingProvider(ctx, p.ID); err != nil || !res.OK || res.DiscoverySupported || res.Message != "连通性测试成功" {
+		if res, err := service.PingProvider(ctx, p.ID); err != nil || !res.OK || res.DiscoverySupported {
 			t.Fatalf("media ping = %#v, %v", res, err)
 		}
 		if res, err := service.PingProviderInput(ctx, generation.PingProviderInput{
@@ -71,7 +71,7 @@ func TestPingProviderMediaAndTextProtocols(t *testing.T) {
 			res, err := newTestService(t, nil, t.TempDir()).PingProviderInput(ctx, generation.PingProviderInput{
 				Track: generation.TrackText, PresetID: tc.presetID, SiteID: tc.siteID, Protocol: tc.protocol, BaseURL: srv.URL, APIKey: key,
 			})
-			if err != nil || !res.OK || !res.DiscoverySupported || res.Message != "连通性测试成功" {
+			if err != nil || !res.OK || !res.DiscoverySupported {
 				t.Fatalf("ping = %#v, %v", res, err)
 			}
 		})
@@ -181,7 +181,7 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 				Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "key",
 			})
 			if wantCode == "" {
-				if err != nil || !res.OK || res.DiscoverySupported || res.Message != "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识" {
+				if err != nil || !res.OK || res.DiscoverySupported {
 					t.Fatalf("fallback = %#v, err=%v", res, err)
 				}
 				return
