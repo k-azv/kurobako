@@ -24,7 +24,6 @@ import { cn } from "@/lib/utils";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
-import { parseAppError } from "@/lib/errorMessages";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import {
@@ -482,9 +481,7 @@ function copyViewport(viewport: Viewport): Viewport {
 }
 
 function formatSaveError(error: unknown): string {
-  const fallback = activeMessages().workspaceSaveFailedRetry();
-  if (parseAppError(error)) return formatApiError(error, "general", fallback);
-  return error instanceof Error ? error.message : fallback;
+  return formatApiError(error, "general", activeMessages().workspaceSaveFailedRetry());
 }
 
 interface WorkspaceSaveUI {

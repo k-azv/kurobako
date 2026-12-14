@@ -566,4 +566,34 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     expect(view.byTestID("retry-save").textContent).toBe("重试");
     await expect(window.kurobakoFlushPending!()).rejects.toThrow("项目仍有未保存的变更");
   });
+
+  test("hides raw unknown save errors and updates the retry title on locale switch", async () => {
+    setLocaleForTest("en");
+    const project = makeProject({ name: "Canvas" });
+    const backend = createWorkspaceBackend({
+      project,
+      handle: async (method) => {
+        if (method === "Projects.RenameProject") throw new Error("disk exploded raw detail");
+        if (method === "Projects.GetProject") return structuredClone(project);
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+    const nameInput = view.byTestID<HTMLInputElement>("project-name");
+    await setInput(nameInput, "New Name");
+    await act(async () => nameInput.blur());
+    await waitFor(
+      () => view.byTestID("save-status").getAttribute("data-state") === "error",
+      "save failure",
+    );
+    const saveStatus = view.byTestID("save-status");
+    const title = () => saveStatus.querySelector("span")?.getAttribute("title") ?? null;
+    expect(title()).toBe("Failed to save. Please try again");
+    expect(saveStatus.textContent).not.toContain("disk exploded raw detail");
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(title()).toBe("保存失败，请重试");
+    expect(saveStatus.textContent).not.toContain("disk exploded raw detail");
+  });
 });

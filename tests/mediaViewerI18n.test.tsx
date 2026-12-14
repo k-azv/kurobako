@@ -836,4 +836,35 @@ describe("media viewer and metadata bilingual rendering", () => {
       metadataSpy.mockRestore();
     }
   });
+
+  test("metadata load failures localize fallback and hide raw unknown errors across locales", async () => {
+    setLocaleForTest("en");
+    const metadataSpy = spyOn(Assets, "getAssetMetadata").mockRejectedValue(
+      new Error("database exploded raw detail"),
+    );
+    try {
+      const view = await render(
+        viewerElement(
+          {
+            metadataOpen: true,
+            kind: "image",
+            media: makeMediaPreview({ name: "Shot.png", media_url: "/versions/shot.png" }),
+            versions: undefined,
+            versionID: "v1",
+            selectedVersionID: "v1",
+          },
+          { versionSwitchFlow: undefined },
+        ),
+      );
+      await flushMicrotasks(3);
+      const panelText = () => view.byTestID("viewer-metadata-panel").textContent ?? "";
+      expect(panelText()).toContain("Failed to load asset metadata");
+      expect(panelText()).not.toContain("database exploded raw detail");
+      await switchLocale("zh-Hans");
+      expect(panelText()).toContain("生成信息读取失败");
+      expect(panelText()).not.toContain("database exploded raw detail");
+    } finally {
+      metadataSpy.mockRestore();
+    }
+  });
 });

@@ -41,7 +41,6 @@ import type {
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
-import { parseAppError } from "@/lib/errorMessages";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   libraryInputModeLabel,
@@ -704,12 +703,7 @@ function RawFact({ label, value }: { label: string; value: string }) {
 }
 
 function metadataMessage(error: unknown) {
-  if (parseAppError(error)) {
-    return formatApiError(error, "library", activeMessages().viewerMetaLoadFailed());
-  }
-  return error instanceof Error && error.message
-    ? error.message
-    : activeMessages().viewerMetaLoadFailed();
+  return formatApiError(error, "library", activeMessages().viewerMetaLoadFailed());
 }
 
 function MetadataPromptView({
