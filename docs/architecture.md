@@ -284,7 +284,7 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v8`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/驱动/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/驱动/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案
 
 关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出屏障：暂停新提交与派发、宽限在途 `submitting` 落盘远端标识、排空前端与工作区保存。非系统结束保存失败则恢复调度并重显窗口；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁，持久化任务中间态留待恢复（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动恢复与退出协作)）
 
