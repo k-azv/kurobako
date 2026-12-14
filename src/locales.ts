@@ -99,6 +99,1056 @@ export interface Messages {
    * `All Files`
    */
   shellFileFilterAllFiles(): string;
+  /**
+   * Generic fallback error message for unclassified technical failures.
+   *
+   * `Operation failed. Please try again`
+   */
+  errInternalError(): string;
+  /**
+   * Fallback error message for the library domain.
+   *
+   * `Library operation failed`
+   */
+  errLibraryOperationFailed(): string;
+  /**
+   * Fallback error message for generation task actions.
+   *
+   * `Task operation failed. Please try again`
+   */
+  errTaskOperationFailed(): string;
+  /**
+   * Fallback error message when submitting a generation task fails.
+   *
+   * `Failed to submit generation task. Please try again`
+   */
+  errSubmitFailed(): string;
+  /**
+   * Fallback error message for node generation config operations.
+   *
+   * `Generation config operation failed`
+   */
+  errConfigurationOperationFailed(): string;
+  /**
+   * Fallback error message for provider management operations.
+   *
+   * `Provider operation failed`
+   */
+  errProviderOperationFailed(): string;
+  /**
+   * Fallback error message for media operations on canvas.
+   *
+   * `Media operation failed. Please try again`
+   */
+  errMediaOperationFailed(): string;
+  /**
+   * Fallback error message when loading text node content fails.
+   *
+   * `Failed to read text content`
+   */
+  errReadTextFailed(): string;
+  /**
+   * Validation error when a project identifier is missing.
+   *
+   * `Project ID is required`
+   */
+  errProjectIdRequired(): string;
+  /**
+   * Validation error when a project, folder, or library item name is blank.
+   *
+   * `Name cannot be empty`
+   */
+  errNameRequired(): string;
+  /**
+   * Error when the target project does not exist.
+   *
+   * `Project not found`
+   */
+  errProjectNotFound(): string;
+  /**
+   * Error when deleting a project that still has non-terminal generation tasks.
+   *
+   * `Project still has unfinished generation tasks`
+   */
+  errProjectHasActiveTasks(): string;
+  /**
+   * Error when canvas viewport coordinates or zoom are invalid.
+   *
+   * `Invalid viewport settings`
+   */
+  errInvalidViewport(): string;
+  /**
+   * Error when node placement coordinates on the canvas are invalid.
+   *
+   * `Invalid canvas position`
+   */
+  errInvalidCanvasPosition(): string;
+  /**
+   * Error when a node belongs to a different project.
+   *
+   * `Node does not belong to the current project`
+   */
+  errNodeWrongProject(): string;
+  /**
+   * Error when an operation expects the node to be placed on the canvas.
+   *
+   * `Node is not on the canvas`
+   */
+  errNodeNotOnCanvas(): string;
+  /**
+   * Error when creating a text node from the library without an underlying asset.
+   *
+   * `Text node is missing its linked asset`
+   */
+  errLibraryTextNodeMissingAsset(): string;
+  /**
+   * Warning error after project deletion commits when managed blob cleanup partially fails.
+   *
+   * `Project deleted, but some files could not be cleaned up`
+   */
+  errProjectReclaimFailed(): string;
+  /**
+   * Validation error when a node identifier is missing.
+   *
+   * `Node ID is required`
+   */
+  errNodeIdRequired(): string;
+  /**
+   * Error when the target node does not exist.
+   *
+   * `Node not found`
+   */
+  errNodeNotFound(): string;
+  /**
+   * Error when restoring a node whose ID already exists.
+   *
+   * `Node already exists`
+   */
+  errNodeAlreadyExists(): string;
+  /**
+   * Error when trying to fill an empty node that already contains content.
+   *
+   * `Target node already has content`
+   */
+  errNodeNotEmpty(): string;
+  /**
+   * Error when referencing or using an asset whose upload has not finished.
+   *
+   * `Asset upload is not complete. Please try again later`
+   */
+  errAssetNotReady(): string;
+  /**
+   * Optimistic concurrency error when node config revision is stale.
+   *
+   * `Node config was updated. Please submit again`
+   */
+  errConfigRevisionConflict(): string;
+  /**
+   * Error summary when generation task submission fails config validation.
+   *
+   * `Generation config validation failed`
+   */
+  errConfigValidationFailed(): string;
+  /**
+   * Error when an undo target node was modified after the recorded action.
+   *
+   * `Node state has changed and cannot be undone`
+   */
+  errUndoTargetChanged(): string;
+  /**
+   * Error when a node's type changed before undoing a config edit.
+   *
+   * `Node type has changed and cannot be undone`
+   */
+  errUndoTargetTypeChanged(): string;
+  /**
+   * Error when a node's content changed before undoing a content restore.
+   *
+   * `Node content has been updated and cannot be undone`
+   */
+  errUndoTargetContentChanged(): string;
+  /**
+   * Error when a text node's body changed before undoing a text edit.
+   *
+   * `Text content has been updated and cannot be undone`
+   */
+  errUndoTargetTextChanged(): string;
+  /**
+   * Error when the requested generation version does not exist.
+   *
+   * `Generation version not found`
+   */
+  errVersionNotFound(): string;
+  /**
+   * Error when attempting to delete the node's selected version.
+   *
+   * `Cannot delete the currently selected generation version`
+   */
+  errCannotDeleteSelectedVersion(): string;
+  /**
+   * Error when the node's selected version changed before applying its config.
+   *
+   * `Selected version has changed. Please try again`
+   */
+  errSelectedVersionChanged(): string;
+  /**
+   * Error when a generation version's output asset kind does not match the node.
+   *
+   * `Generation version output is incompatible with this node type`
+   */
+  errVersionOutputIncompatible(): string;
+  /**
+   * Error when undoing node deletion fails because its backing asset was deleted.
+   *
+   * `Asset was deleted and cannot be undone`
+   */
+  errRestoreMediaDeleted(): string;
+  /**
+   * Error when modifying or deleting a node locked by non-terminal generation tasks.
+   *
+   * `Node has unfinished generation tasks`
+   */
+  errNodeLocked(): string;
+  /**
+   * Error when the chosen model does not support the node's media type.
+   *
+   * `Selected model does not match this node type`
+   */
+  errModelNodeKindMismatch(): string;
+  /**
+   * Error when the chosen model does not support the active input mode.
+   *
+   * `Selected model does not support the current input mode`
+   */
+  errInputModeUnsupported(): string;
+  /**
+   * Error when the configured provider is missing and user must re-select.
+   *
+   * `Original provider was removed or is unavailable. Please select another`
+   */
+  errProviderUnavailableReselect(): string;
+  /**
+   * Error when the configured model is missing or unavailable and user must re-select.
+   *
+   * `Selected model is unavailable. Please select another`
+   */
+  errModelUnavailableReselect(): string;
+  /**
+   * Error when adding a library text asset as a node config reference.
+   *
+   * `Text assets cannot be used as config references`
+   */
+  errTextAssetCannotBeConfigReference(): string;
+  /**
+   * Error when restoring a saved prompt attachment that points to a text asset.
+   *
+   * `Text assets cannot be used as saved prompt attachments`
+   */
+  errTextAssetCannotBePromptAttachment(): string;
+  /**
+   * Error when the active input mode does not support the requested reference role.
+   *
+   * `{role, select, first_frame {This input mode does not support first frame references} last_frame {This input mode does not support last frame references} reference {This input mode does not support general references} other {This input mode does not support {role} references}}`
+   */
+  errReferenceRoleUnsupported(role: string): string;
+  /**
+   * Error when an asset media kind is incompatible with a reference slot role.
+   *
+   * `{kind, select, image {Image} video {Video} audio {Audio} text {Text} other {{kind}}} assets cannot be used as {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} references`
+   */
+  errReferenceKindRoleIncompatible(kind: string, role: string): string;
+  /**
+   * Error when adding a reference exceeds the per-role limit.
+   *
+   * `{max, plural, one {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} reference reached} other {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} references reached}}`
+   */
+  errReferenceRoleLimitExceeded(max: number, role: string): string;
+  /**
+   * Error when a reference role conflicts exclusively with existing reference roles.
+   *
+   * `{role, select, first_frame {First frame} last_frame {Last frame} reference {General} other {{role}}} references cannot be combined with existing reference roles`
+   */
+  errReferenceRoleExclusive(role: string): string;
+  /**
+   * Error when adding a reference exceeds the per-kind limit for the input mode.
+   *
+   * `{max, plural, one {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {text} other {{kind}}} reference} other {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {text} other {{kind}}} references}}`
+   */
+  errReferenceKindLimitExceeded(max: number, kind: string): string;
+  /**
+   * Error when adding a media reference exceeds the total media limit for the input mode.
+   *
+   * `{max, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # media references}}`
+   */
+  errReferenceMediaLimitExceeded(max: number): string;
+  /**
+   * Error when a text node reference is rejected by the active input mode.
+   *
+   * `This input mode does not accept text references`
+   */
+  errReferenceTextNotAccepted(): string;
+  /**
+   * Error when a media kind is rejected by the active input mode.
+   *
+   * `This input mode does not accept this media type`
+   */
+  errReferenceMediaKindNotAccepted(): string;
+  /**
+   * Error when no reference slot role can be assigned for the input.
+   *
+   * `No available reference role`
+   */
+  errNoAvailableReferenceRole(): string;
+  /**
+   * Error when attempting to create a node reference from a node to itself.
+   *
+   * `Cannot reference the node itself`
+   */
+  errCannotReferenceSelf(): string;
+  /**
+   * Error when attempting to link nodes across different projects.
+   *
+   * `Cannot reference a node from another project`
+   */
+  errCannotReferenceCrossProject(): string;
+  /**
+   * Error when the selected source node is already connected to the target node.
+   *
+   * `This canvas node is already referenced`
+   */
+  errNodeAlreadyReferenced(): string;
+  /**
+   * Error when a node reference relationship is structurally invalid.
+   *
+   * `Incompatible node reference`
+   */
+  errIncompatibleNodeReference(): string;
+  /**
+   * Error when picking an empty text node as a reference source.
+   *
+   * `Source text node is empty and cannot be referenced`
+   */
+  errSourceTextEmpty(): string;
+  /**
+   * Error when picking an empty media node as a reference source.
+   *
+   * `Source node has no content and cannot be referenced`
+   */
+  errSourceNodeEmpty(): string;
+  /**
+   * Error when the source node's asset cannot be resolved.
+   *
+   * `Source node asset is unavailable and cannot be referenced`
+   */
+  errSourceNodeAssetUnavailable(): string;
+  /**
+   * Error when an operation requires node config before it has loaded.
+   *
+   * `Node config is not loaded yet`
+   */
+  errNodeConfigNotLoaded(): string;
+  /**
+   * Error when attempting to reorder a text node reference slot.
+   *
+   * `Text references cannot be reordered`
+   */
+  errTextReferenceCannotReorder(): string;
+  /**
+   * Validation error when updating a reference slot with an empty role.
+   *
+   * `Reference role cannot be empty`
+   */
+  errReferenceRoleRequired(): string;
+  /**
+   * Validation error when adding an independent reference without an asset ID.
+   *
+   * `Reference asset is required`
+   */
+  errReferenceAssetRequired(): string;
+  /**
+   * Validation error when a slot index parameter is missing.
+   *
+   * `Reference slot index is required`
+   */
+  errReferenceSlotIndexRequired(): string;
+  /**
+   * Validation error when a reference slot index exceeds bounds.
+   *
+   * `Reference slot is out of range`
+   */
+  errReferenceSlotOutOfRange(): string;
+  /**
+   * Validation error when node config contains duplicate reference slot IDs.
+   *
+   * `Duplicate reference slot ID`
+   */
+  errDuplicateReferenceSlotId(): string;
+  /**
+   * Error when a reference asset is a text asset or belongs to another project.
+   *
+   * `Please select a media asset from the current project`
+   */
+  errProjectMediaAssetRequired(): string;
+  /**
+   * Error when a reference slot has an unrecognized kind.
+   *
+   * `Unknown reference asset type`
+   */
+  errUnknownReferenceSlotKind(): string;
+  /**
+   * Validation error when an independent asset slot carries a source node ID.
+   *
+   * `Independent assets cannot reference a node`
+   */
+  errIndependentAssetInvalid(): string;
+  /**
+   * Error when saved prompt, version, or metadata params JSON is malformed.
+   *
+   * `Parameters must be a valid JSON object`
+   */
+  errInvalidParamsJson(): string;
+  /**
+   * Error when applying config from a version whose asset lacks metadata.
+   *
+   * `Generation version is missing asset metadata`
+   */
+  errVersionMissingMetadata(): string;
+  /**
+   * Error when version asset metadata belongs to another project.
+   *
+   * `Generation version metadata does not belong to the current project`
+   */
+  errVersionMetadataWrongProject(): string;
+  /**
+   * Error when a saved prompt attachment kind does not match its backing asset.
+   *
+   * `Saved prompt attachment type is incompatible with the asset`
+   */
+  errSavedPromptAttachmentIncompatible(): string;
+  /**
+   * Error when applying a saved prompt to a node of a different type.
+   *
+   * `Saved prompt is incompatible with this node type`
+   */
+  errSavedPromptNodeKindMismatch(): string;
+  /**
+   * Error when the saved prompt service is not attached.
+   *
+   * `Saved prompt service is unavailable`
+   */
+  errSavedPromptServiceUnavailable(): string;
+  /**
+   * Validation error when saving a prompt without a source node ID.
+   *
+   * `Source node is required`
+   */
+  errSourceNodeIdRequired(): string;
+  /**
+   * Error when the source node for saving a prompt no longer exists.
+   *
+   * `Source node not found`
+   */
+  errSourceNodeNotFound(): string;
+  /**
+   * Error when the source node type does not match the asset or saved prompt.
+   *
+   * `Source node type does not match`
+   */
+  errSourceNodeKindMismatch(): string;
+  /**
+   * Error when the node's current output changed while saving a prompt.
+   *
+   * `Node output has changed. Reopen Save Prompt to continue`
+   */
+  errSourceNodeContentChanged(): string;
+  /**
+   * Error when attempting a text-only fill or restore on a non-text node.
+   *
+   * `Only text nodes can be filled with text`
+   */
+  errTextNodeRequired(): string;
+  /**
+   * Error when imported or restored content kind does not match the node.
+   *
+   * `Content type is incompatible with this node`
+   */
+  errNodeContentIncompatible(): string;
+  /**
+   * Error when creating or filling a node with an incompatible asset type.
+   *
+   * `Asset type is incompatible with this node`
+   */
+  errNodeAssetKindIncompatible(): string;
+  /**
+   * Error when attempting to change the type of a node whose type is locked.
+   *
+   * `Node type is locked`
+   */
+  errNodeTypeLocked(): string;
+  /**
+   * Error when an unrecognized node type is specified.
+   *
+   * `Invalid node type`
+   */
+  errInvalidNodeType(): string;
+  /**
+   * Error when a prompt reference token could not be frozen into an outbound input.
+   *
+   * `Prompt reference was not frozen for submission`
+   */
+  errPromptRefNotFrozen(): string;
+  /**
+   * Error when the generation service is not available.
+   *
+   * `Generation service is unavailable. Please try again later`
+   */
+  errGenerationServiceUnavailable(): string;
+  /**
+   * Error when the library item service is not attached or available.
+   *
+   * `Library service is unavailable. Please try again later`
+   */
+  errLibraryServiceUnavailable(): string;
+  /**
+   * Validation error when an asset identifier is missing.
+   *
+   * `Asset ID is required`
+   */
+  errAssetIdRequired(): string;
+  /**
+   * Error when the requested asset does not exist.
+   *
+   * `Asset not found or has been deleted`
+   */
+  errAssetNotFound(): string;
+  /**
+   * Error when the underlying managed media blob is missing.
+   *
+   * `Media blob not found`
+   */
+  errBlobNotFound(): string;
+  /**
+   * Error when a concurrent upload targets the same pending asset.
+   *
+   * `Upload is already in progress`
+   */
+  errUploadInProgress(): string;
+  /**
+   * Error when completing an upload that is no longer pending.
+   *
+   * `Upload is not in a pending state`
+   */
+  errUploadNotPending(): string;
+  /**
+   * Error when trying to clean up an asset whose upload already succeeded.
+   *
+   * `Only pending or failed uploads can be cleaned up`
+   */
+  errUploadNotRemovable(): string;
+  /**
+   * Error when deleting an asset that is still referenced.
+   *
+   * `Asset is currently in use and cannot be deleted`
+   */
+  errAssetInUse(): string;
+  /**
+   * Generic error for invalid uploaded or imported media.
+   *
+   * `Invalid media file`
+   */
+  errInvalidMedia(): string;
+  /**
+   * Error when an uploaded or imported media file has zero bytes.
+   *
+   * `Media file is empty`
+   */
+  errMediaEmpty(): string;
+  /**
+   * Error when an image format is not supported.
+   *
+   * `Unsupported image format`
+   */
+  errUnsupportedImageFormat(): string;
+  /**
+   * Error when a media container, brand, or codec is not supported.
+   *
+   * `Unsupported media format`
+   */
+  errUnsupportedMediaFormat(): string;
+  /**
+   * Error when an invalid media kind is provided.
+   *
+   * `Invalid media type`
+   */
+  errInvalidMediaKind(): string;
+  /**
+   * Error when an image, video, or audio file cannot be decoded.
+   *
+   * `Media file could not be decoded`
+   */
+  errMediaDecodeFailed(): string;
+  /**
+   * Error when a media container has no valid audio or video stream.
+   *
+   * `Media file contains no playable audio or video stream`
+   */
+  errMediaNoPlayableStream(): string;
+  /**
+   * Error when declared MIME type or expected kind does not match detected content.
+   *
+   * `Media type does not match its content`
+   */
+  errMediaTypeMismatch(): string;
+  /**
+   * Error when image width or height is non-positive.
+   *
+   * `Invalid image dimensions`
+   */
+  errInvalidImageDimensions(): string;
+  /**
+   * Error when image width or height exceeds the per-side pixel limit.
+   *
+   * `{maxSide, plural, one {Image width or height cannot exceed # pixel} other {Image width or height cannot exceed # pixels}}`
+   */
+  errImageDimensionsExceedSide(maxSide: number): string;
+  /**
+   * Error when total image pixel count exceeds the limit.
+   *
+   * `{maxPixels, plural, one {Total image pixels cannot exceed # pixel} other {Total image pixels cannot exceed # pixels}}`
+   */
+  errImageDimensionsExceedPixels(maxPixels: number): string;
+  /**
+   * Error when a video or audio file has missing or non-positive duration.
+   *
+   * `Invalid media duration`
+   */
+  errInvalidMediaDuration(): string;
+  /**
+   * Error when exporting an asset that has no managed media file.
+   *
+   * `Source asset has no managed file`
+   */
+  errExportSourceMissing(): string;
+  /**
+   * Validation error when exporting a media file without a target path.
+   *
+   * `Export destination path is required`
+   */
+  errExportPathRequired(): string;
+  /**
+   * Error when the export destination points to the internal managed file.
+   *
+   * `Cannot overwrite the managed media file`
+   */
+  errExportTargetInvalid(): string;
+  /**
+   * Error when writing or verifying an exported media file fails.
+   *
+   * `Failed to export media file`
+   */
+  errExportFailed(): string;
+  /**
+   * Error when deleting a non-empty library folder.
+   *
+   * `Folder is not empty. Move or delete its contents first`
+   */
+  errFolderNotEmpty(): string;
+  /**
+   * Error when moving a library folder creates a hierarchy cycle.
+   *
+   * `Cannot move a folder into itself or a subfolder`
+   */
+  errFolderCycle(): string;
+  /**
+   * Error when the target library folder does not exist.
+   *
+   * `Target folder not found or has been deleted`
+   */
+  errFolderNotFound(): string;
+  /**
+   * Error when a library item or folder belongs to a different scope or project.
+   *
+   * `Target folder does not belong to the current library scope`
+   */
+  errLibraryScopeMismatch(): string;
+  /**
+   * Error when an unrecognized library scope is provided.
+   *
+   * `Invalid library scope`
+   */
+  errInvalidLibraryScope(): string;
+  /**
+   * Error when the requested library asset item does not exist.
+   *
+   * `Library item not found or has been deleted`
+   */
+  errLibraryItemNotFound(): string;
+  /**
+   * Error when the requested saved prompt does not exist.
+   *
+   * `Saved prompt not found or has been deleted`
+   */
+  errSavedPromptNotFound(): string;
+  /**
+   * Error when saving a prompt from an asset without generation metadata.
+   *
+   * `This output has no generation info to save`
+   */
+  errAssetNoMetadata(): string;
+  /**
+   * Error when selected saved-prompt attachment assets were deleted before saving.
+   *
+   * `Some selected reference images were removed. The list has been refreshed; please review and confirm`
+   */
+  errAttachmentRemoved(): string;
+  /**
+   * Error when an item with the same name already exists in the target location.
+   *
+   * `An item with the same name already exists at the destination`
+   */
+  errAlreadyExists(): string;
+  /**
+   * Error when a non-media library item is used where media is required.
+   *
+   * `Non-media items cannot be reused here`
+   */
+  errLibraryNonMediaItem(): string;
+  /**
+   * Error when a non-text library item is used where text is required.
+   *
+   * `Non-text items cannot be reused here`
+   */
+  errLibraryNonTextItem(): string;
+  /**
+   * Error when saving a media asset to the library without a backing blob.
+   *
+   * `Asset has no available media file`
+   */
+  errLibraryAssetMissingBlob(): string;
+  /**
+   * Error when the asset service is unavailable.
+   *
+   * `Asset service is temporarily unavailable. Please try again later`
+   */
+  errAssetServiceUnavailable(): string;
+  /**
+   * Error when creating or renaming a provider with a duplicate name.
+   *
+   * `Provider name already exists`
+   */
+  errProviderNameConflict(): string;
+  /**
+   * Error when the target provider does not exist or is unavailable.
+   *
+   * `Provider not found or unavailable`
+   */
+  errProviderNotFound(): string;
+  /**
+   * Generic error when a provider is locked by non-terminal generation tasks.
+   *
+   * `Provider has unfinished tasks and cannot be modified`
+   */
+  errProviderLocked(): string;
+  /**
+   * Error when editing provider endpoint settings while non-terminal tasks exist.
+   *
+   * `Cannot change provider site, protocol, or connection settings while tasks are in progress`
+   */
+  errProviderLockedUpdate(): string;
+  /**
+   * Error when deleting a provider while non-terminal tasks exist.
+   *
+   * `Cannot delete provider while tasks are in progress`
+   */
+  errProviderLockedDelete(): string;
+  /**
+   * Error when rotating a provider API key with active tasks without same-account confirmation.
+   *
+   * `Confirm that the new API key belongs to the same account while tasks are in progress`
+   */
+  errProviderKeyConfirmationRequired(): string;
+  /**
+   * Error when provider config changed concurrently during model discovery or option refresh.
+   *
+   * `Provider config has changed. Please try again`
+   */
+  errProviderConfigChanged(): string;
+  /**
+   * Error when requesting dynamic parameter options for an unsupported provider or parameter.
+   *
+   * `Dynamic options are not supported for this model or parameter`
+   */
+  errProviderDynamicOptionsUnsupported(): string;
+  /**
+   * Generic error for invalid provider configuration.
+   *
+   * `Invalid provider config`
+   */
+  errProviderConfigInvalid(): string;
+  /**
+   * Validation error when both KeepAPIKey and ClearAPIKey are set.
+   *
+   * `Cannot keep and clear the API key at the same time`
+   */
+  errProviderKeyKeepAndClear(): string;
+  /**
+   * Validation error when provider display name is blank.
+   *
+   * `Provider name cannot be empty`
+   */
+  errProviderNameRequired(): string;
+  /**
+   * Validation error when a media provider does not select an official preset.
+   *
+   * `Media providers must use an official preset`
+   */
+  errProviderMediaPresetRequired(): string;
+  /**
+   * Validation error when a media preset specifies a text protocol.
+   *
+   * `Media presets do not take a text protocol`
+   */
+  errProviderMediaPresetNoProtocol(): string;
+  /**
+   * Validation error when the selected preset service site is invalid.
+   *
+   * `Select a valid service site`
+   */
+  errProviderInvalidSite(): string;
+  /**
+   * Validation error when manual models are supplied for a media preset.
+   *
+   * `Media presets do not accept manual models`
+   */
+  errProviderMediaPresetNoManualModels(): string;
+  /**
+   * Validation error when an unknown official preset ID is provided.
+   *
+   * `Select a valid official preset`
+   */
+  errProviderInvalidPreset(): string;
+  /**
+   * Validation error when a custom provider sets a preset site ID.
+   *
+   * `Custom providers do not use a preset site`
+   */
+  errProviderCustomNoSite(): string;
+  /**
+   * Validation error when an invalid text protocol is specified.
+   *
+   * `Select a valid protocol`
+   */
+  errProviderInvalidProtocol(): string;
+  /**
+   * Validation error when an invalid provider track type is specified.
+   *
+   * `Select a valid provider type`
+   */
+  errProviderInvalidTrack(): string;
+  /**
+   * Validation error when a custom text provider has no Base URL.
+   *
+   * `Custom text providers require a Base URL`
+   */
+  errProviderBaseUrlRequired(): string;
+  /**
+   * Validation error when Base URL fails URL parsing.
+   *
+   * `Invalid Base URL`
+   */
+  errProviderBaseUrlInvalid(): string;
+  /**
+   * Validation error when Base URL embeds username or password.
+   *
+   * `Base URL cannot contain user info`
+   */
+  errProviderBaseUrlHasUserinfo(): string;
+  /**
+   * Validation error when Base URL scheme is neither http nor https.
+   *
+   * `Base URL must use http or https`
+   */
+  errProviderBaseUrlScheme(): string;
+  /**
+   * Validation error when Base URL has no hostname.
+   *
+   * `Base URL is missing a host`
+   */
+  errProviderBaseUrlMissingHost(): string;
+  /**
+   * Validation error when Base URL includes a query string or URL fragment.
+   *
+   * `Base URL cannot contain query parameters or fragments`
+   */
+  errProviderBaseUrlHasQueryOrFragment(): string;
+  /**
+   * Error when testing connectivity with ReuseStoredAPIKey without a saved provider ID.
+   *
+   * `Select a saved provider before reusing its API key`
+   */
+  errProviderReuseKeyRequiresSaved(): string;
+  /**
+   * Error when testing connectivity or fetching options without an endpoint URL.
+   *
+   * `Configure a service site or Base URL first`
+   */
+  errProviderEndpointMissing(): string;
+  /**
+   * Error when a generation task is locked by an in-flight engine operation.
+   *
+   * `Task is currently busy. Please try again later`
+   */
+  errTaskBusy(): string;
+  /**
+   * Error when a task action conflicts with the task's current state.
+   *
+   * `Task status has changed`
+   */
+  errTaskStateConflict(): string;
+  /**
+   * Error when cancelling a task that is already terminal or non-cancellable.
+   *
+   * `Task cannot be cancelled at this stage`
+   */
+  errTaskCannotCancel(): string;
+  /**
+   * Error when the requested generation task does not exist.
+   *
+   * `Task record not found or has been deleted`
+   */
+  errTaskNotFound(): string;
+  /**
+   * Error when refreshing a task that has no remote task ID.
+   *
+   * `Task has not synced to the remote service yet and cannot be refreshed`
+   */
+  errTaskNoRemoteId(): string;
+  /**
+   * Error when submitting or controlling tasks while the engine is paused for quit.
+   *
+   * `App is preparing to quit; task operations are unavailable right now`
+   */
+  errTaskEnginePaused(): string;
+  /**
+   * Error when the generation task engine has not started yet.
+   *
+   * `Task service is not ready yet. Please try again later`
+   */
+  errTaskEngineNotStarted(): string;
+  /**
+   * Error when no execution driver is registered for the selected model.
+   *
+   * `Execution service for the selected model is unavailable`
+   */
+  errExecutionDriverUnavailable(): string;
+  /**
+   * Error when the execution driver encounters a registration or concurrency conflict.
+   *
+   * `Execution service for the selected model is busy. Please try again later`
+   */
+  errExecutionDriverBusy(): string;
+  /**
+   * Error when the selected model cannot be found under the provider.
+   *
+   * `Selected model is unavailable`
+   */
+  errModelNotFound(): string;
+  /**
+   * Error when refreshing MiniMax voice options returns an empty list.
+   *
+   * `No voices returned by the provider`
+   */
+  errVoiceListEmpty(): string;
+  /**
+   * Error when an outbound request is blocked by loopback-only network restriction.
+   *
+   * `Only local loopback server addresses are allowed`
+   */
+  errRemoteLoopbackOnly(): string;
+  /**
+   * Error when a provider connectivity or discovery request times out.
+   *
+   * `Request timed out. Check your network or server address`
+   */
+  errRemoteTimeout(): string;
+  /**
+   * Error when a transport-level connection to the provider endpoint fails.
+   *
+   * `Unable to connect to the server address`
+   */
+  errRemoteConnectionFailed(): string;
+  /**
+   * Error when a provider request is cancelled before completion.
+   *
+   * `Request was cancelled`
+   */
+  errRemoteCanceled(): string;
+  /**
+   * Error when constructing an HTTP request fails due to an invalid target URL.
+   *
+   * `Invalid request URL`
+   */
+  errRemoteInvalidUrl(): string;
+  /**
+   * Error when provider returns HTTP 401 or an auth failure business code.
+   *
+   * `Authentication failed. Check your API Key`
+   */
+  errRemoteAuthFailed(): string;
+  /**
+   * Error when provider returns HTTP 402 or an insufficient balance business code.
+   *
+   * `Insufficient account balance or quota`
+   */
+  errRemoteInsufficientBalance(): string;
+  /**
+   * Error when provider returns HTTP 403 or a permission-denied business code.
+   *
+   * `Current account does not have permission to access this service`
+   */
+  errRemotePermissionDenied(): string;
+  /**
+   * Error when provider returns HTTP 429 or a rate-limit business code.
+   *
+   * `Too many requests. Please try again later`
+   */
+  errRemoteRateLimited(): string;
+  /**
+   * Error when provider returns a 5xx server error.
+   *
+   * `Remote service is temporarily unavailable. Please try again later`
+   */
+  errRemoteServiceUnavailable(): string;
+  /**
+   * Error when provider response JSON cannot be parsed.
+   *
+   * `Remote service returned malformed data. Check the server address and protocol`
+   */
+  errRemoteInvalidResponse(): string;
+  /**
+   * Error when a remote provider request fails with an unhandled HTTP status.
+   *
+   * `{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discovery failed. Check the server address and config} fetch_voices {Failed to fetch voice list. Check the server address and config} other {Remote request failed. Check the server address and config}}`
+   */
+  errRemoteRequestFailed(action: string): string;
+  /**
+   * Fallback error for unhandled remote business error codes during connectivity checks.
+   *
+   * `Remote service returned an unexpected error. Please try again later`
+   */
+  errRemoteBusinessError(): string;
+  /**
+   * Validation error when calling UndoCommand without a command ID.
+   *
+   * `Undo command ID is required`
+   */
+  errUndoCommandIdRequired(): string;
+  /**
+   * Validation error when calling UndoCommand with an unrecognized scope.
+   *
+   * `Invalid undo scope`
+   */
+  errUndoInvalidScope(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -125,6 +1175,181 @@ const catalog = createCatalog<Messages>({
     "shellFileFilterVideos": [],
     "shellFileFilterAudio": [],
     "shellFileFilterAllFiles": [],
+    "errInternalError": [],
+    "errLibraryOperationFailed": [],
+    "errTaskOperationFailed": [],
+    "errSubmitFailed": [],
+    "errConfigurationOperationFailed": [],
+    "errProviderOperationFailed": [],
+    "errMediaOperationFailed": [],
+    "errReadTextFailed": [],
+    "errProjectIdRequired": [],
+    "errNameRequired": [],
+    "errProjectNotFound": [],
+    "errProjectHasActiveTasks": [],
+    "errInvalidViewport": [],
+    "errInvalidCanvasPosition": [],
+    "errNodeWrongProject": [],
+    "errNodeNotOnCanvas": [],
+    "errLibraryTextNodeMissingAsset": [],
+    "errProjectReclaimFailed": [],
+    "errNodeIdRequired": [],
+    "errNodeNotFound": [],
+    "errNodeAlreadyExists": [],
+    "errNodeNotEmpty": [],
+    "errAssetNotReady": [],
+    "errConfigRevisionConflict": [],
+    "errConfigValidationFailed": [],
+    "errUndoTargetChanged": [],
+    "errUndoTargetTypeChanged": [],
+    "errUndoTargetContentChanged": [],
+    "errUndoTargetTextChanged": [],
+    "errVersionNotFound": [],
+    "errCannotDeleteSelectedVersion": [],
+    "errSelectedVersionChanged": [],
+    "errVersionOutputIncompatible": [],
+    "errRestoreMediaDeleted": [],
+    "errNodeLocked": [],
+    "errModelNodeKindMismatch": [],
+    "errInputModeUnsupported": [],
+    "errProviderUnavailableReselect": [],
+    "errModelUnavailableReselect": [],
+    "errTextAssetCannotBeConfigReference": [],
+    "errTextAssetCannotBePromptAttachment": [],
+    "errReferenceRoleUnsupported": ["role"],
+    "errReferenceKindRoleIncompatible": ["kind", "role"],
+    "errReferenceRoleLimitExceeded": ["max", "role"],
+    "errReferenceRoleExclusive": ["role"],
+    "errReferenceKindLimitExceeded": ["max", "kind"],
+    "errReferenceMediaLimitExceeded": ["max"],
+    "errReferenceTextNotAccepted": [],
+    "errReferenceMediaKindNotAccepted": [],
+    "errNoAvailableReferenceRole": [],
+    "errCannotReferenceSelf": [],
+    "errCannotReferenceCrossProject": [],
+    "errNodeAlreadyReferenced": [],
+    "errIncompatibleNodeReference": [],
+    "errSourceTextEmpty": [],
+    "errSourceNodeEmpty": [],
+    "errSourceNodeAssetUnavailable": [],
+    "errNodeConfigNotLoaded": [],
+    "errTextReferenceCannotReorder": [],
+    "errReferenceRoleRequired": [],
+    "errReferenceAssetRequired": [],
+    "errReferenceSlotIndexRequired": [],
+    "errReferenceSlotOutOfRange": [],
+    "errDuplicateReferenceSlotId": [],
+    "errProjectMediaAssetRequired": [],
+    "errUnknownReferenceSlotKind": [],
+    "errIndependentAssetInvalid": [],
+    "errInvalidParamsJson": [],
+    "errVersionMissingMetadata": [],
+    "errVersionMetadataWrongProject": [],
+    "errSavedPromptAttachmentIncompatible": [],
+    "errSavedPromptNodeKindMismatch": [],
+    "errSavedPromptServiceUnavailable": [],
+    "errSourceNodeIdRequired": [],
+    "errSourceNodeNotFound": [],
+    "errSourceNodeKindMismatch": [],
+    "errSourceNodeContentChanged": [],
+    "errTextNodeRequired": [],
+    "errNodeContentIncompatible": [],
+    "errNodeAssetKindIncompatible": [],
+    "errNodeTypeLocked": [],
+    "errInvalidNodeType": [],
+    "errPromptRefNotFrozen": [],
+    "errGenerationServiceUnavailable": [],
+    "errLibraryServiceUnavailable": [],
+    "errAssetIdRequired": [],
+    "errAssetNotFound": [],
+    "errBlobNotFound": [],
+    "errUploadInProgress": [],
+    "errUploadNotPending": [],
+    "errUploadNotRemovable": [],
+    "errAssetInUse": [],
+    "errInvalidMedia": [],
+    "errMediaEmpty": [],
+    "errUnsupportedImageFormat": [],
+    "errUnsupportedMediaFormat": [],
+    "errInvalidMediaKind": [],
+    "errMediaDecodeFailed": [],
+    "errMediaNoPlayableStream": [],
+    "errMediaTypeMismatch": [],
+    "errInvalidImageDimensions": [],
+    "errImageDimensionsExceedSide": ["maxSide"],
+    "errImageDimensionsExceedPixels": ["maxPixels"],
+    "errInvalidMediaDuration": [],
+    "errExportSourceMissing": [],
+    "errExportPathRequired": [],
+    "errExportTargetInvalid": [],
+    "errExportFailed": [],
+    "errFolderNotEmpty": [],
+    "errFolderCycle": [],
+    "errFolderNotFound": [],
+    "errLibraryScopeMismatch": [],
+    "errInvalidLibraryScope": [],
+    "errLibraryItemNotFound": [],
+    "errSavedPromptNotFound": [],
+    "errAssetNoMetadata": [],
+    "errAttachmentRemoved": [],
+    "errAlreadyExists": [],
+    "errLibraryNonMediaItem": [],
+    "errLibraryNonTextItem": [],
+    "errLibraryAssetMissingBlob": [],
+    "errAssetServiceUnavailable": [],
+    "errProviderNameConflict": [],
+    "errProviderNotFound": [],
+    "errProviderLocked": [],
+    "errProviderLockedUpdate": [],
+    "errProviderLockedDelete": [],
+    "errProviderKeyConfirmationRequired": [],
+    "errProviderConfigChanged": [],
+    "errProviderDynamicOptionsUnsupported": [],
+    "errProviderConfigInvalid": [],
+    "errProviderKeyKeepAndClear": [],
+    "errProviderNameRequired": [],
+    "errProviderMediaPresetRequired": [],
+    "errProviderMediaPresetNoProtocol": [],
+    "errProviderInvalidSite": [],
+    "errProviderMediaPresetNoManualModels": [],
+    "errProviderInvalidPreset": [],
+    "errProviderCustomNoSite": [],
+    "errProviderInvalidProtocol": [],
+    "errProviderInvalidTrack": [],
+    "errProviderBaseUrlRequired": [],
+    "errProviderBaseUrlInvalid": [],
+    "errProviderBaseUrlHasUserinfo": [],
+    "errProviderBaseUrlScheme": [],
+    "errProviderBaseUrlMissingHost": [],
+    "errProviderBaseUrlHasQueryOrFragment": [],
+    "errProviderReuseKeyRequiresSaved": [],
+    "errProviderEndpointMissing": [],
+    "errTaskBusy": [],
+    "errTaskStateConflict": [],
+    "errTaskCannotCancel": [],
+    "errTaskNotFound": [],
+    "errTaskNoRemoteId": [],
+    "errTaskEnginePaused": [],
+    "errTaskEngineNotStarted": [],
+    "errExecutionDriverUnavailable": [],
+    "errExecutionDriverBusy": [],
+    "errModelNotFound": [],
+    "errVoiceListEmpty": [],
+    "errRemoteLoopbackOnly": [],
+    "errRemoteTimeout": [],
+    "errRemoteConnectionFailed": [],
+    "errRemoteCanceled": [],
+    "errRemoteInvalidUrl": [],
+    "errRemoteAuthFailed": [],
+    "errRemoteInsufficientBalance": [],
+    "errRemotePermissionDenied": [],
+    "errRemoteRateLimited": [],
+    "errRemoteServiceUnavailable": [],
+    "errRemoteInvalidResponse": [],
+    "errRemoteRequestFailed": ["action"],
+    "errRemoteBusinessError": [],
+    "errUndoCommandIdRequired": [],
+    "errUndoInvalidScope": [],
   },
   messages: {
     "en": {
@@ -144,6 +1369,181 @@ const catalog = createCatalog<Messages>({
       "shellFileFilterVideos": "Videos",
       "shellFileFilterAudio": "Audio",
       "shellFileFilterAllFiles": "All Files",
+      "errInternalError": "Operation failed. Please try again",
+      "errLibraryOperationFailed": "Library operation failed",
+      "errTaskOperationFailed": "Task operation failed. Please try again",
+      "errSubmitFailed": "Failed to submit generation task. Please try again",
+      "errConfigurationOperationFailed": "Generation config operation failed",
+      "errProviderOperationFailed": "Provider operation failed",
+      "errMediaOperationFailed": "Media operation failed. Please try again",
+      "errReadTextFailed": "Failed to read text content",
+      "errProjectIdRequired": "Project ID is required",
+      "errNameRequired": "Name cannot be empty",
+      "errProjectNotFound": "Project not found",
+      "errProjectHasActiveTasks": "Project still has unfinished generation tasks",
+      "errInvalidViewport": "Invalid viewport settings",
+      "errInvalidCanvasPosition": "Invalid canvas position",
+      "errNodeWrongProject": "Node does not belong to the current project",
+      "errNodeNotOnCanvas": "Node is not on the canvas",
+      "errLibraryTextNodeMissingAsset": "Text node is missing its linked asset",
+      "errProjectReclaimFailed": "Project deleted, but some files could not be cleaned up",
+      "errNodeIdRequired": "Node ID is required",
+      "errNodeNotFound": "Node not found",
+      "errNodeAlreadyExists": "Node already exists",
+      "errNodeNotEmpty": "Target node already has content",
+      "errAssetNotReady": "Asset upload is not complete. Please try again later",
+      "errConfigRevisionConflict": "Node config was updated. Please submit again",
+      "errConfigValidationFailed": "Generation config validation failed",
+      "errUndoTargetChanged": "Node state has changed and cannot be undone",
+      "errUndoTargetTypeChanged": "Node type has changed and cannot be undone",
+      "errUndoTargetContentChanged": "Node content has been updated and cannot be undone",
+      "errUndoTargetTextChanged": "Text content has been updated and cannot be undone",
+      "errVersionNotFound": "Generation version not found",
+      "errCannotDeleteSelectedVersion": "Cannot delete the currently selected generation version",
+      "errSelectedVersionChanged": "Selected version has changed. Please try again",
+      "errVersionOutputIncompatible": "Generation version output is incompatible with this node type",
+      "errRestoreMediaDeleted": "Asset was deleted and cannot be undone",
+      "errNodeLocked": "Node has unfinished generation tasks",
+      "errModelNodeKindMismatch": "Selected model does not match this node type",
+      "errInputModeUnsupported": "Selected model does not support the current input mode",
+      "errProviderUnavailableReselect": "Original provider was removed or is unavailable. Please select another",
+      "errModelUnavailableReselect": "Selected model is unavailable. Please select another",
+      "errTextAssetCannotBeConfigReference": "Text assets cannot be used as config references",
+      "errTextAssetCannotBePromptAttachment": "Text assets cannot be used as saved prompt attachments",
+      "errReferenceRoleUnsupported": "{role, select, first_frame {This input mode does not support first frame references} last_frame {This input mode does not support last frame references} reference {This input mode does not support general references} other {This input mode does not support {role} references}}",
+      "errReferenceKindRoleIncompatible": "{kind, select, image {Image} video {Video} audio {Audio} text {Text} other {{kind}}} assets cannot be used as {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} references",
+      "errReferenceRoleLimitExceeded": "{max, plural, one {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} reference reached} other {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} other {{role}}} references reached}}",
+      "errReferenceRoleExclusive": "{role, select, first_frame {First frame} last_frame {Last frame} reference {General} other {{role}}} references cannot be combined with existing reference roles",
+      "errReferenceKindLimitExceeded": "{max, plural, one {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {text} other {{kind}}} reference} other {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {text} other {{kind}}} references}}",
+      "errReferenceMediaLimitExceeded": "{max, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # media references}}",
+      "errReferenceTextNotAccepted": "This input mode does not accept text references",
+      "errReferenceMediaKindNotAccepted": "This input mode does not accept this media type",
+      "errNoAvailableReferenceRole": "No available reference role",
+      "errCannotReferenceSelf": "Cannot reference the node itself",
+      "errCannotReferenceCrossProject": "Cannot reference a node from another project",
+      "errNodeAlreadyReferenced": "This canvas node is already referenced",
+      "errIncompatibleNodeReference": "Incompatible node reference",
+      "errSourceTextEmpty": "Source text node is empty and cannot be referenced",
+      "errSourceNodeEmpty": "Source node has no content and cannot be referenced",
+      "errSourceNodeAssetUnavailable": "Source node asset is unavailable and cannot be referenced",
+      "errNodeConfigNotLoaded": "Node config is not loaded yet",
+      "errTextReferenceCannotReorder": "Text references cannot be reordered",
+      "errReferenceRoleRequired": "Reference role cannot be empty",
+      "errReferenceAssetRequired": "Reference asset is required",
+      "errReferenceSlotIndexRequired": "Reference slot index is required",
+      "errReferenceSlotOutOfRange": "Reference slot is out of range",
+      "errDuplicateReferenceSlotId": "Duplicate reference slot ID",
+      "errProjectMediaAssetRequired": "Please select a media asset from the current project",
+      "errUnknownReferenceSlotKind": "Unknown reference asset type",
+      "errIndependentAssetInvalid": "Independent assets cannot reference a node",
+      "errInvalidParamsJson": "Parameters must be a valid JSON object",
+      "errVersionMissingMetadata": "Generation version is missing asset metadata",
+      "errVersionMetadataWrongProject": "Generation version metadata does not belong to the current project",
+      "errSavedPromptAttachmentIncompatible": "Saved prompt attachment type is incompatible with the asset",
+      "errSavedPromptNodeKindMismatch": "Saved prompt is incompatible with this node type",
+      "errSavedPromptServiceUnavailable": "Saved prompt service is unavailable",
+      "errSourceNodeIdRequired": "Source node is required",
+      "errSourceNodeNotFound": "Source node not found",
+      "errSourceNodeKindMismatch": "Source node type does not match",
+      "errSourceNodeContentChanged": "Node output has changed. Reopen Save Prompt to continue",
+      "errTextNodeRequired": "Only text nodes can be filled with text",
+      "errNodeContentIncompatible": "Content type is incompatible with this node",
+      "errNodeAssetKindIncompatible": "Asset type is incompatible with this node",
+      "errNodeTypeLocked": "Node type is locked",
+      "errInvalidNodeType": "Invalid node type",
+      "errPromptRefNotFrozen": "Prompt reference was not frozen for submission",
+      "errGenerationServiceUnavailable": "Generation service is unavailable. Please try again later",
+      "errLibraryServiceUnavailable": "Library service is unavailable. Please try again later",
+      "errAssetIdRequired": "Asset ID is required",
+      "errAssetNotFound": "Asset not found or has been deleted",
+      "errBlobNotFound": "Media blob not found",
+      "errUploadInProgress": "Upload is already in progress",
+      "errUploadNotPending": "Upload is not in a pending state",
+      "errUploadNotRemovable": "Only pending or failed uploads can be cleaned up",
+      "errAssetInUse": "Asset is currently in use and cannot be deleted",
+      "errInvalidMedia": "Invalid media file",
+      "errMediaEmpty": "Media file is empty",
+      "errUnsupportedImageFormat": "Unsupported image format",
+      "errUnsupportedMediaFormat": "Unsupported media format",
+      "errInvalidMediaKind": "Invalid media type",
+      "errMediaDecodeFailed": "Media file could not be decoded",
+      "errMediaNoPlayableStream": "Media file contains no playable audio or video stream",
+      "errMediaTypeMismatch": "Media type does not match its content",
+      "errInvalidImageDimensions": "Invalid image dimensions",
+      "errImageDimensionsExceedSide": "{maxSide, plural, one {Image width or height cannot exceed # pixel} other {Image width or height cannot exceed # pixels}}",
+      "errImageDimensionsExceedPixels": "{maxPixels, plural, one {Total image pixels cannot exceed # pixel} other {Total image pixels cannot exceed # pixels}}",
+      "errInvalidMediaDuration": "Invalid media duration",
+      "errExportSourceMissing": "Source asset has no managed file",
+      "errExportPathRequired": "Export destination path is required",
+      "errExportTargetInvalid": "Cannot overwrite the managed media file",
+      "errExportFailed": "Failed to export media file",
+      "errFolderNotEmpty": "Folder is not empty. Move or delete its contents first",
+      "errFolderCycle": "Cannot move a folder into itself or a subfolder",
+      "errFolderNotFound": "Target folder not found or has been deleted",
+      "errLibraryScopeMismatch": "Target folder does not belong to the current library scope",
+      "errInvalidLibraryScope": "Invalid library scope",
+      "errLibraryItemNotFound": "Library item not found or has been deleted",
+      "errSavedPromptNotFound": "Saved prompt not found or has been deleted",
+      "errAssetNoMetadata": "This output has no generation info to save",
+      "errAttachmentRemoved": "Some selected reference images were removed. The list has been refreshed; please review and confirm",
+      "errAlreadyExists": "An item with the same name already exists at the destination",
+      "errLibraryNonMediaItem": "Non-media items cannot be reused here",
+      "errLibraryNonTextItem": "Non-text items cannot be reused here",
+      "errLibraryAssetMissingBlob": "Asset has no available media file",
+      "errAssetServiceUnavailable": "Asset service is temporarily unavailable. Please try again later",
+      "errProviderNameConflict": "Provider name already exists",
+      "errProviderNotFound": "Provider not found or unavailable",
+      "errProviderLocked": "Provider has unfinished tasks and cannot be modified",
+      "errProviderLockedUpdate": "Cannot change provider site, protocol, or connection settings while tasks are in progress",
+      "errProviderLockedDelete": "Cannot delete provider while tasks are in progress",
+      "errProviderKeyConfirmationRequired": "Confirm that the new API key belongs to the same account while tasks are in progress",
+      "errProviderConfigChanged": "Provider config has changed. Please try again",
+      "errProviderDynamicOptionsUnsupported": "Dynamic options are not supported for this model or parameter",
+      "errProviderConfigInvalid": "Invalid provider config",
+      "errProviderKeyKeepAndClear": "Cannot keep and clear the API key at the same time",
+      "errProviderNameRequired": "Provider name cannot be empty",
+      "errProviderMediaPresetRequired": "Media providers must use an official preset",
+      "errProviderMediaPresetNoProtocol": "Media presets do not take a text protocol",
+      "errProviderInvalidSite": "Select a valid service site",
+      "errProviderMediaPresetNoManualModels": "Media presets do not accept manual models",
+      "errProviderInvalidPreset": "Select a valid official preset",
+      "errProviderCustomNoSite": "Custom providers do not use a preset site",
+      "errProviderInvalidProtocol": "Select a valid protocol",
+      "errProviderInvalidTrack": "Select a valid provider type",
+      "errProviderBaseUrlRequired": "Custom text providers require a Base URL",
+      "errProviderBaseUrlInvalid": "Invalid Base URL",
+      "errProviderBaseUrlHasUserinfo": "Base URL cannot contain user info",
+      "errProviderBaseUrlScheme": "Base URL must use http or https",
+      "errProviderBaseUrlMissingHost": "Base URL is missing a host",
+      "errProviderBaseUrlHasQueryOrFragment": "Base URL cannot contain query parameters or fragments",
+      "errProviderReuseKeyRequiresSaved": "Select a saved provider before reusing its API key",
+      "errProviderEndpointMissing": "Configure a service site or Base URL first",
+      "errTaskBusy": "Task is currently busy. Please try again later",
+      "errTaskStateConflict": "Task status has changed",
+      "errTaskCannotCancel": "Task cannot be cancelled at this stage",
+      "errTaskNotFound": "Task record not found or has been deleted",
+      "errTaskNoRemoteId": "Task has not synced to the remote service yet and cannot be refreshed",
+      "errTaskEnginePaused": "App is preparing to quit; task operations are unavailable right now",
+      "errTaskEngineNotStarted": "Task service is not ready yet. Please try again later",
+      "errExecutionDriverUnavailable": "Execution service for the selected model is unavailable",
+      "errExecutionDriverBusy": "Execution service for the selected model is busy. Please try again later",
+      "errModelNotFound": "Selected model is unavailable",
+      "errVoiceListEmpty": "No voices returned by the provider",
+      "errRemoteLoopbackOnly": "Only local loopback server addresses are allowed",
+      "errRemoteTimeout": "Request timed out. Check your network or server address",
+      "errRemoteConnectionFailed": "Unable to connect to the server address",
+      "errRemoteCanceled": "Request was cancelled",
+      "errRemoteInvalidUrl": "Invalid request URL",
+      "errRemoteAuthFailed": "Authentication failed. Check your API Key",
+      "errRemoteInsufficientBalance": "Insufficient account balance or quota",
+      "errRemotePermissionDenied": "Current account does not have permission to access this service",
+      "errRemoteRateLimited": "Too many requests. Please try again later",
+      "errRemoteServiceUnavailable": "Remote service is temporarily unavailable. Please try again later",
+      "errRemoteInvalidResponse": "Remote service returned malformed data. Check the server address and protocol",
+      "errRemoteRequestFailed": "{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discovery failed. Check the server address and config} fetch_voices {Failed to fetch voice list. Check the server address and config} other {Remote request failed. Check the server address and config}}",
+      "errRemoteBusinessError": "Remote service returned an unexpected error. Please try again later",
+      "errUndoCommandIdRequired": "Undo command ID is required",
+      "errUndoInvalidScope": "Invalid undo scope",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -162,6 +1562,181 @@ const catalog = createCatalog<Messages>({
       "shellFileFilterVideos": "视频",
       "shellFileFilterAudio": "音频",
       "shellFileFilterAllFiles": "所有文件",
+      "errInternalError": "操作失败，请重试",
+      "errLibraryOperationFailed": "资源库操作失败",
+      "errTaskOperationFailed": "任务操作失败，请重试",
+      "errSubmitFailed": "生成任务提交失败，请重试",
+      "errConfigurationOperationFailed": "生成配置操作失败",
+      "errProviderOperationFailed": "服务商操作失败",
+      "errMediaOperationFailed": "媒体操作失败，请重试",
+      "errReadTextFailed": "读取正文失败",
+      "errProjectIdRequired": "缺少项目标识",
+      "errNameRequired": "名称不能为空",
+      "errProjectNotFound": "项目不存在",
+      "errProjectHasActiveTasks": "项目仍有关联的未终结任务",
+      "errInvalidViewport": "视口参数无效",
+      "errInvalidCanvasPosition": "画布位置无效",
+      "errNodeWrongProject": "节点不属于当前项目",
+      "errNodeNotOnCanvas": "节点不在画布上",
+      "errLibraryTextNodeMissingAsset": "文本节点缺少关联素材",
+      "errProjectReclaimFailed": "项目已删除，但部分文件未清理完成",
+      "errNodeIdRequired": "缺少节点标识",
+      "errNodeNotFound": "节点已不存在",
+      "errNodeAlreadyExists": "节点已存在",
+      "errNodeNotEmpty": "目标节点已有内容",
+      "errAssetNotReady": "素材尚未上传完成，请稍后重试",
+      "errConfigRevisionConflict": "节点配置已更新，请重新提交",
+      "errConfigValidationFailed": "生成配置校验未通过",
+      "errUndoTargetChanged": "节点当前状态已变更，无法撤销",
+      "errUndoTargetTypeChanged": "节点类型已变更，无法撤销",
+      "errUndoTargetContentChanged": "节点当前内容已更新，无法撤销",
+      "errUndoTargetTextChanged": "文本内容已更新，无法撤销",
+      "errVersionNotFound": "生成版本不存在",
+      "errCannotDeleteSelectedVersion": "当前选用的生成版本不能删除",
+      "errSelectedVersionChanged": "节点选中版本已变化，请重试",
+      "errVersionOutputIncompatible": "生成版本输出与节点类型不兼容",
+      "errRestoreMediaDeleted": "素材已删除，无法撤销",
+      "errNodeLocked": "节点存在未结束的生成任务",
+      "errModelNodeKindMismatch": "所选模型与节点类型不匹配",
+      "errInputModeUnsupported": "所选模型不支持当前输入模式",
+      "errProviderUnavailableReselect": "原服务商已被删除或不可用，请重新选型",
+      "errModelUnavailableReselect": "所选模型不可用，请重新选型",
+      "errTextAssetCannotBeConfigReference": "文本素材不能作为配置参考",
+      "errTextAssetCannotBePromptAttachment": "文本素材不能作为已保存提示词附件",
+      "errReferenceRoleUnsupported": "{role, select, first_frame {当前输入模式不支持首帧参考} last_frame {当前输入模式不支持尾帧参考} reference {当前输入模式不支持通用参考} other {当前输入模式不支持 {role} 参考}}",
+      "errReferenceKindRoleIncompatible": "{kind, select, image {图片} video {视频} audio {音频} text {文本} other {{kind}}}素材不能作为{role, select, first_frame {首帧} last_frame {尾帧} reference {通用} other {{role}}}参考",
+      "errReferenceRoleLimitExceeded": "{max, plural, other {{role, select, first_frame {首帧} last_frame {尾帧} reference {通用} other {{role}}}参考数量已达上限 #}}",
+      "errReferenceRoleExclusive": "{role, select, first_frame {首帧} last_frame {尾帧} reference {通用} other {{role}}}参考与已有参考用途互斥",
+      "errReferenceKindLimitExceeded": "{max, plural, other {该输入模式最多支持 # 个{kind, select, image {图片} video {视频} audio {音频} text {文本} other {{kind}}}参考}}",
+      "errReferenceMediaLimitExceeded": "{max, plural, other {该输入模式最多支持 # 个参考媒体}}",
+      "errReferenceTextNotAccepted": "当前输入模式不接受文本参考",
+      "errReferenceMediaKindNotAccepted": "当前输入模式不接受该媒体类型",
+      "errNoAvailableReferenceRole": "没有可用的参考角色",
+      "errCannotReferenceSelf": "不能引用当前节点自身",
+      "errCannotReferenceCrossProject": "不能跨项目引用节点",
+      "errNodeAlreadyReferenced": "该画布节点已引用",
+      "errIncompatibleNodeReference": "节点引用不兼容",
+      "errSourceTextEmpty": "源文本节点内容为空，无法引用",
+      "errSourceNodeEmpty": "源节点内容为空，无法引用",
+      "errSourceNodeAssetUnavailable": "源节点素材不可用，无法引用",
+      "errNodeConfigNotLoaded": "节点配置尚未加载",
+      "errTextReferenceCannotReorder": "文本引用不能参与重排",
+      "errReferenceRoleRequired": "参考用途不能为空",
+      "errReferenceAssetRequired": "缺少参考素材",
+      "errReferenceSlotIndexRequired": "缺少参考槽位序号",
+      "errReferenceSlotOutOfRange": "参考槽位超出范围",
+      "errDuplicateReferenceSlotId": "参考槽位 ID 重复",
+      "errProjectMediaAssetRequired": "请选择本项目媒体素材",
+      "errUnknownReferenceSlotKind": "未知参考素材类型",
+      "errIndependentAssetInvalid": "独立素材不能关联来源节点",
+      "errInvalidParamsJson": "参数必须是有效的 JSON 对象",
+      "errVersionMissingMetadata": "生成版本缺少素材元数据",
+      "errVersionMetadataWrongProject": "生成版本的素材元数据不属于当前项目",
+      "errSavedPromptAttachmentIncompatible": "已保存提示词附件类型与素材不兼容",
+      "errSavedPromptNodeKindMismatch": "已保存提示词与节点类型不兼容",
+      "errSavedPromptServiceUnavailable": "已保存提示词服务不可用",
+      "errSourceNodeIdRequired": "缺少来源节点",
+      "errSourceNodeNotFound": "来源节点不存在",
+      "errSourceNodeKindMismatch": "来源节点类型不匹配",
+      "errSourceNodeContentChanged": "节点当前成果已变化，请重新打开保存提示词",
+      "errTextNodeRequired": "只能填充文本节点",
+      "errNodeContentIncompatible": "内容类型与节点不兼容",
+      "errNodeAssetKindIncompatible": "素材类型与节点不兼容",
+      "errNodeTypeLocked": "节点类型已锁定",
+      "errInvalidNodeType": "无效的节点类型",
+      "errPromptRefNotFrozen": "提示词引用的参考未冻结为出站输入",
+      "errGenerationServiceUnavailable": "生成服务不可用，请稍后重试",
+      "errLibraryServiceUnavailable": "资源库服务不可用，请稍后重试",
+      "errAssetIdRequired": "缺少素材标识",
+      "errAssetNotFound": "素材不存在或已被删除",
+      "errBlobNotFound": "媒体 Blob 不存在",
+      "errUploadInProgress": "上传已在进行中",
+      "errUploadNotPending": "上传不处于待上传状态",
+      "errUploadNotRemovable": "仅待上传或失败记录可清理",
+      "errAssetInUse": "素材正在被使用，无法删除",
+      "errInvalidMedia": "无效的媒体文件",
+      "errMediaEmpty": "媒体文件为空",
+      "errUnsupportedImageFormat": "不支持的图片格式",
+      "errUnsupportedMediaFormat": "不支持的媒体格式",
+      "errInvalidMediaKind": "无效的媒体类型",
+      "errMediaDecodeFailed": "媒体文件无法解码",
+      "errMediaNoPlayableStream": "媒体文件不包含可播放的音视频流",
+      "errMediaTypeMismatch": "声明的媒体类型与文件内容不匹配",
+      "errInvalidImageDimensions": "图片尺寸无效",
+      "errImageDimensionsExceedSide": "{maxSide, plural, other {图片单边尺寸不能超过 # 像素}}",
+      "errImageDimensionsExceedPixels": "{maxPixels, plural, other {图片总像素不能超过 # 像素}}",
+      "errInvalidMediaDuration": "媒体时长无效",
+      "errExportSourceMissing": "源素材缺少受管媒体文件",
+      "errExportPathRequired": "导出目标路径不能为空",
+      "errExportTargetInvalid": "导出目标无效，不能覆盖受管媒体文件",
+      "errExportFailed": "媒体导出失败",
+      "errFolderNotEmpty": "该文件夹不为空，请先移出或删除其中的内容",
+      "errFolderCycle": "不能将文件夹移动到自身或其子目录下",
+      "errFolderNotFound": "目标文件夹不存在或已被删除",
+      "errLibraryScopeMismatch": "目标文件夹不属于当前资源库范围",
+      "errInvalidLibraryScope": "无效的资源库范围",
+      "errLibraryItemNotFound": "该资源库条目不存在或已被删除",
+      "errSavedPromptNotFound": "该已保存提示词不存在或已被删除",
+      "errAssetNoMetadata": "该成果没有可保存的生成信息",
+      "errAttachmentRemoved": "部分勾选的参考图片已被移除，列表已刷新，请重新确认",
+      "errAlreadyExists": "目标位置已存在同名内容",
+      "errLibraryNonMediaItem": "非媒体条目不能复用",
+      "errLibraryNonTextItem": "非文本条目不能复用",
+      "errLibraryAssetMissingBlob": "素材缺少可用的媒体文件",
+      "errAssetServiceUnavailable": "素材服务暂不可用，请稍后重试",
+      "errProviderNameConflict": "服务商名称已存在",
+      "errProviderNotFound": "服务商不存在或不可用",
+      "errProviderLocked": "服务商仍有关联的未终结任务，暂时无法操作",
+      "errProviderLockedUpdate": "存在未终结任务时不能修改服务商站点、协议或连接配置",
+      "errProviderLockedDelete": "存在未终结任务时不能删除服务商",
+      "errProviderKeyConfirmationRequired": "存在未终结任务时轮换密钥需要确认仍为同一账号",
+      "errProviderConfigChanged": "服务商配置已变更，请重试",
+      "errProviderDynamicOptionsUnsupported": "当前模型不支持动态选项",
+      "errProviderConfigInvalid": "服务商配置无效",
+      "errProviderKeyKeepAndClear": "不能同时保留并清除密钥",
+      "errProviderNameRequired": "服务商名称不能为空",
+      "errProviderMediaPresetRequired": "媒体服务商只能使用官方预设",
+      "errProviderMediaPresetNoProtocol": "媒体官方预设不声明文本协议",
+      "errProviderInvalidSite": "请选择有效的服务站点",
+      "errProviderMediaPresetNoManualModels": "媒体官方预设不接受手动模型",
+      "errProviderInvalidPreset": "请选择有效的官方预设",
+      "errProviderCustomNoSite": "自定义服务商不使用预设站点",
+      "errProviderInvalidProtocol": "请选择有效的协议",
+      "errProviderInvalidTrack": "请选择有效的服务商类型",
+      "errProviderBaseUrlRequired": "自定义文本服务商必须填写 Base URL",
+      "errProviderBaseUrlInvalid": "Base URL 无效",
+      "errProviderBaseUrlHasUserinfo": "Base URL 不能包含用户信息",
+      "errProviderBaseUrlScheme": "Base URL 只允许 http 或 https",
+      "errProviderBaseUrlMissingHost": "Base URL 缺少主机名",
+      "errProviderBaseUrlHasQueryOrFragment": "Base URL 不能包含查询参数或片段",
+      "errProviderReuseKeyRequiresSaved": "请先选择已保存的服务商再复用密钥",
+      "errProviderEndpointMissing": "未配置服务站点或 Base URL",
+      "errTaskBusy": "任务正在处理中，请稍后再试",
+      "errTaskStateConflict": "任务状态已更新",
+      "errTaskCannotCancel": "当前阶段无法取消任务",
+      "errTaskNotFound": "任务记录不存在或已被删除",
+      "errTaskNoRemoteId": "任务尚未同步到远端，暂时无法重新查询",
+      "errTaskEnginePaused": "应用正在准备退出，暂时无法操作任务",
+      "errTaskEngineNotStarted": "任务服务尚未就绪，请稍后重试",
+      "errExecutionDriverUnavailable": "所选模型的执行服务不可用",
+      "errExecutionDriverBusy": "所选模型的执行服务正忙，请稍后重试",
+      "errModelNotFound": "所选模型不可用",
+      "errVoiceListEmpty": "音色列表为空",
+      "errRemoteLoopbackOnly": "当前仅允许访问本机回环服务地址",
+      "errRemoteTimeout": "请求超时，请检查网络或服务地址",
+      "errRemoteConnectionFailed": "无法连接到服务地址",
+      "errRemoteCanceled": "请求已取消",
+      "errRemoteInvalidUrl": "请求地址无效",
+      "errRemoteAuthFailed": "鉴权失败，请检查 API Key",
+      "errRemoteInsufficientBalance": "账号余额或额度不足",
+      "errRemotePermissionDenied": "当前账号无权限访问该服务",
+      "errRemoteRateLimited": "请求过于频繁，请稍后重试",
+      "errRemoteServiceUnavailable": "远端服务暂时不可用，请稍后重试",
+      "errRemoteInvalidResponse": "远端返回数据格式异常，请检查服务地址与协议",
+      "errRemoteRequestFailed": "{action, select, ping {连通性测试失败，请检查服务地址与配置} discover_models {模型发现失败，请检查服务地址与配置} fetch_voices {音色列表请求失败，请检查服务地址与配置} other {远端请求失败，请检查服务地址与配置}}",
+      "errRemoteBusinessError": "远端服务返回异常，请稍后重试",
+      "errUndoCommandIdRequired": "缺少撤销命令标识",
+      "errUndoInvalidScope": "无效的撤销范围",
     },
   },
 });

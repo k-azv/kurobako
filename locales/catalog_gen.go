@@ -273,3 +273,2585 @@ func ShellFileFilterAllFiles() string { return In(i18n.Locale()).ShellFileFilter
 func (msgs Messages) ShellFileFilterAllFiles() string {
 	return Catalog.Format(msgs.locale, "shellFileFilterAllFiles", nil)
 }
+
+// ErrInternalError says "Operation failed. Please try again"
+// in the language the app shows.
+//
+// Generic fallback error message for unclassified technical failures.
+func ErrInternalError() string { return In(i18n.Locale()).ErrInternalError() }
+
+// ErrInternalError says "Operation failed. Please try again"
+// in the language of msgs.
+//
+// Generic fallback error message for unclassified technical failures.
+func (msgs Messages) ErrInternalError() string {
+	return Catalog.Format(msgs.locale, "errInternalError", nil)
+}
+
+// ErrLibraryOperationFailed says "Library operation failed"
+// in the language the app shows.
+//
+// Fallback error message for the library domain.
+func ErrLibraryOperationFailed() string { return In(i18n.Locale()).ErrLibraryOperationFailed() }
+
+// ErrLibraryOperationFailed says "Library operation failed"
+// in the language of msgs.
+//
+// Fallback error message for the library domain.
+func (msgs Messages) ErrLibraryOperationFailed() string {
+	return Catalog.Format(msgs.locale, "errLibraryOperationFailed", nil)
+}
+
+// ErrTaskOperationFailed says "Task operation failed. Please try again"
+// in the language the app shows.
+//
+// Fallback error message for generation task actions.
+func ErrTaskOperationFailed() string { return In(i18n.Locale()).ErrTaskOperationFailed() }
+
+// ErrTaskOperationFailed says "Task operation failed. Please try again"
+// in the language of msgs.
+//
+// Fallback error message for generation task actions.
+func (msgs Messages) ErrTaskOperationFailed() string {
+	return Catalog.Format(msgs.locale, "errTaskOperationFailed", nil)
+}
+
+// ErrSubmitFailed says "Failed to submit generation task. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when submitting a generation task fails.
+func ErrSubmitFailed() string { return In(i18n.Locale()).ErrSubmitFailed() }
+
+// ErrSubmitFailed says "Failed to submit generation task. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when submitting a generation task fails.
+func (msgs Messages) ErrSubmitFailed() string {
+	return Catalog.Format(msgs.locale, "errSubmitFailed", nil)
+}
+
+// ErrConfigurationOperationFailed says "Generation config operation failed"
+// in the language the app shows.
+//
+// Fallback error message for node generation config operations.
+func ErrConfigurationOperationFailed() string {
+	return In(i18n.Locale()).ErrConfigurationOperationFailed()
+}
+
+// ErrConfigurationOperationFailed says "Generation config operation failed"
+// in the language of msgs.
+//
+// Fallback error message for node generation config operations.
+func (msgs Messages) ErrConfigurationOperationFailed() string {
+	return Catalog.Format(msgs.locale, "errConfigurationOperationFailed", nil)
+}
+
+// ErrProviderOperationFailed says "Provider operation failed"
+// in the language the app shows.
+//
+// Fallback error message for provider management operations.
+func ErrProviderOperationFailed() string { return In(i18n.Locale()).ErrProviderOperationFailed() }
+
+// ErrProviderOperationFailed says "Provider operation failed"
+// in the language of msgs.
+//
+// Fallback error message for provider management operations.
+func (msgs Messages) ErrProviderOperationFailed() string {
+	return Catalog.Format(msgs.locale, "errProviderOperationFailed", nil)
+}
+
+// ErrMediaOperationFailed says "Media operation failed. Please try again"
+// in the language the app shows.
+//
+// Fallback error message for media operations on canvas.
+func ErrMediaOperationFailed() string { return In(i18n.Locale()).ErrMediaOperationFailed() }
+
+// ErrMediaOperationFailed says "Media operation failed. Please try again"
+// in the language of msgs.
+//
+// Fallback error message for media operations on canvas.
+func (msgs Messages) ErrMediaOperationFailed() string {
+	return Catalog.Format(msgs.locale, "errMediaOperationFailed", nil)
+}
+
+// ErrReadTextFailed says "Failed to read text content"
+// in the language the app shows.
+//
+// Fallback error message when loading text node content fails.
+func ErrReadTextFailed() string { return In(i18n.Locale()).ErrReadTextFailed() }
+
+// ErrReadTextFailed says "Failed to read text content"
+// in the language of msgs.
+//
+// Fallback error message when loading text node content fails.
+func (msgs Messages) ErrReadTextFailed() string {
+	return Catalog.Format(msgs.locale, "errReadTextFailed", nil)
+}
+
+// ErrProjectIdRequired says "Project ID is required"
+// in the language the app shows.
+//
+// Validation error when a project identifier is missing.
+func ErrProjectIdRequired() string { return In(i18n.Locale()).ErrProjectIdRequired() }
+
+// ErrProjectIdRequired says "Project ID is required"
+// in the language of msgs.
+//
+// Validation error when a project identifier is missing.
+func (msgs Messages) ErrProjectIdRequired() string {
+	return Catalog.Format(msgs.locale, "errProjectIdRequired", nil)
+}
+
+// ErrNameRequired says "Name cannot be empty"
+// in the language the app shows.
+//
+// Validation error when a project, folder, or library item name is blank.
+func ErrNameRequired() string { return In(i18n.Locale()).ErrNameRequired() }
+
+// ErrNameRequired says "Name cannot be empty"
+// in the language of msgs.
+//
+// Validation error when a project, folder, or library item name is blank.
+func (msgs Messages) ErrNameRequired() string {
+	return Catalog.Format(msgs.locale, "errNameRequired", nil)
+}
+
+// ErrProjectNotFound says "Project not found"
+// in the language the app shows.
+//
+// Error when the target project does not exist.
+func ErrProjectNotFound() string { return In(i18n.Locale()).ErrProjectNotFound() }
+
+// ErrProjectNotFound says "Project not found"
+// in the language of msgs.
+//
+// Error when the target project does not exist.
+func (msgs Messages) ErrProjectNotFound() string {
+	return Catalog.Format(msgs.locale, "errProjectNotFound", nil)
+}
+
+// ErrProjectHasActiveTasks says "Project still has unfinished generation tasks"
+// in the language the app shows.
+//
+// Error when deleting a project that still has non-terminal generation
+// tasks.
+func ErrProjectHasActiveTasks() string { return In(i18n.Locale()).ErrProjectHasActiveTasks() }
+
+// ErrProjectHasActiveTasks says "Project still has unfinished generation tasks"
+// in the language of msgs.
+//
+// Error when deleting a project that still has non-terminal generation
+// tasks.
+func (msgs Messages) ErrProjectHasActiveTasks() string {
+	return Catalog.Format(msgs.locale, "errProjectHasActiveTasks", nil)
+}
+
+// ErrInvalidViewport says "Invalid viewport settings"
+// in the language the app shows.
+//
+// Error when canvas viewport coordinates or zoom are invalid.
+func ErrInvalidViewport() string { return In(i18n.Locale()).ErrInvalidViewport() }
+
+// ErrInvalidViewport says "Invalid viewport settings"
+// in the language of msgs.
+//
+// Error when canvas viewport coordinates or zoom are invalid.
+func (msgs Messages) ErrInvalidViewport() string {
+	return Catalog.Format(msgs.locale, "errInvalidViewport", nil)
+}
+
+// ErrInvalidCanvasPosition says "Invalid canvas position"
+// in the language the app shows.
+//
+// Error when node placement coordinates on the canvas are invalid.
+func ErrInvalidCanvasPosition() string { return In(i18n.Locale()).ErrInvalidCanvasPosition() }
+
+// ErrInvalidCanvasPosition says "Invalid canvas position"
+// in the language of msgs.
+//
+// Error when node placement coordinates on the canvas are invalid.
+func (msgs Messages) ErrInvalidCanvasPosition() string {
+	return Catalog.Format(msgs.locale, "errInvalidCanvasPosition", nil)
+}
+
+// ErrNodeWrongProject says "Node does not belong to the current project"
+// in the language the app shows.
+//
+// Error when a node belongs to a different project.
+func ErrNodeWrongProject() string { return In(i18n.Locale()).ErrNodeWrongProject() }
+
+// ErrNodeWrongProject says "Node does not belong to the current project"
+// in the language of msgs.
+//
+// Error when a node belongs to a different project.
+func (msgs Messages) ErrNodeWrongProject() string {
+	return Catalog.Format(msgs.locale, "errNodeWrongProject", nil)
+}
+
+// ErrNodeNotOnCanvas says "Node is not on the canvas"
+// in the language the app shows.
+//
+// Error when an operation expects the node to be placed on the canvas.
+func ErrNodeNotOnCanvas() string { return In(i18n.Locale()).ErrNodeNotOnCanvas() }
+
+// ErrNodeNotOnCanvas says "Node is not on the canvas"
+// in the language of msgs.
+//
+// Error when an operation expects the node to be placed on the canvas.
+func (msgs Messages) ErrNodeNotOnCanvas() string {
+	return Catalog.Format(msgs.locale, "errNodeNotOnCanvas", nil)
+}
+
+// ErrLibraryTextNodeMissingAsset says "Text node is missing its linked asset"
+// in the language the app shows.
+//
+// Error when creating a text node from the library without an underlying
+// asset.
+func ErrLibraryTextNodeMissingAsset() string {
+	return In(i18n.Locale()).ErrLibraryTextNodeMissingAsset()
+}
+
+// ErrLibraryTextNodeMissingAsset says "Text node is missing its linked asset"
+// in the language of msgs.
+//
+// Error when creating a text node from the library without an underlying
+// asset.
+func (msgs Messages) ErrLibraryTextNodeMissingAsset() string {
+	return Catalog.Format(msgs.locale, "errLibraryTextNodeMissingAsset", nil)
+}
+
+// ErrProjectReclaimFailed says "Project deleted, but some files could not be cleaned up"
+// in the language the app shows.
+//
+// Warning error after project deletion commits when managed blob cleanup
+// partially fails.
+func ErrProjectReclaimFailed() string { return In(i18n.Locale()).ErrProjectReclaimFailed() }
+
+// ErrProjectReclaimFailed says "Project deleted, but some files could not be cleaned up"
+// in the language of msgs.
+//
+// Warning error after project deletion commits when managed blob cleanup
+// partially fails.
+func (msgs Messages) ErrProjectReclaimFailed() string {
+	return Catalog.Format(msgs.locale, "errProjectReclaimFailed", nil)
+}
+
+// ErrNodeIdRequired says "Node ID is required"
+// in the language the app shows.
+//
+// Validation error when a node identifier is missing.
+func ErrNodeIdRequired() string { return In(i18n.Locale()).ErrNodeIdRequired() }
+
+// ErrNodeIdRequired says "Node ID is required"
+// in the language of msgs.
+//
+// Validation error when a node identifier is missing.
+func (msgs Messages) ErrNodeIdRequired() string {
+	return Catalog.Format(msgs.locale, "errNodeIdRequired", nil)
+}
+
+// ErrNodeNotFound says "Node not found"
+// in the language the app shows.
+//
+// Error when the target node does not exist.
+func ErrNodeNotFound() string { return In(i18n.Locale()).ErrNodeNotFound() }
+
+// ErrNodeNotFound says "Node not found"
+// in the language of msgs.
+//
+// Error when the target node does not exist.
+func (msgs Messages) ErrNodeNotFound() string {
+	return Catalog.Format(msgs.locale, "errNodeNotFound", nil)
+}
+
+// ErrNodeAlreadyExists says "Node already exists"
+// in the language the app shows.
+//
+// Error when restoring a node whose ID already exists.
+func ErrNodeAlreadyExists() string { return In(i18n.Locale()).ErrNodeAlreadyExists() }
+
+// ErrNodeAlreadyExists says "Node already exists"
+// in the language of msgs.
+//
+// Error when restoring a node whose ID already exists.
+func (msgs Messages) ErrNodeAlreadyExists() string {
+	return Catalog.Format(msgs.locale, "errNodeAlreadyExists", nil)
+}
+
+// ErrNodeNotEmpty says "Target node already has content"
+// in the language the app shows.
+//
+// Error when trying to fill an empty node that already contains content.
+func ErrNodeNotEmpty() string { return In(i18n.Locale()).ErrNodeNotEmpty() }
+
+// ErrNodeNotEmpty says "Target node already has content"
+// in the language of msgs.
+//
+// Error when trying to fill an empty node that already contains content.
+func (msgs Messages) ErrNodeNotEmpty() string {
+	return Catalog.Format(msgs.locale, "errNodeNotEmpty", nil)
+}
+
+// ErrAssetNotReady says "Asset upload is not complete. Please try again later"
+// in the language the app shows.
+//
+// Error when referencing or using an asset whose upload has not finished.
+func ErrAssetNotReady() string { return In(i18n.Locale()).ErrAssetNotReady() }
+
+// ErrAssetNotReady says "Asset upload is not complete. Please try again later"
+// in the language of msgs.
+//
+// Error when referencing or using an asset whose upload has not finished.
+func (msgs Messages) ErrAssetNotReady() string {
+	return Catalog.Format(msgs.locale, "errAssetNotReady", nil)
+}
+
+// ErrConfigRevisionConflict says "Node config was updated. Please submit again"
+// in the language the app shows.
+//
+// Optimistic concurrency error when node config revision is stale.
+func ErrConfigRevisionConflict() string { return In(i18n.Locale()).ErrConfigRevisionConflict() }
+
+// ErrConfigRevisionConflict says "Node config was updated. Please submit again"
+// in the language of msgs.
+//
+// Optimistic concurrency error when node config revision is stale.
+func (msgs Messages) ErrConfigRevisionConflict() string {
+	return Catalog.Format(msgs.locale, "errConfigRevisionConflict", nil)
+}
+
+// ErrConfigValidationFailed says "Generation config validation failed"
+// in the language the app shows.
+//
+// Error summary when generation task submission fails config validation.
+func ErrConfigValidationFailed() string { return In(i18n.Locale()).ErrConfigValidationFailed() }
+
+// ErrConfigValidationFailed says "Generation config validation failed"
+// in the language of msgs.
+//
+// Error summary when generation task submission fails config validation.
+func (msgs Messages) ErrConfigValidationFailed() string {
+	return Catalog.Format(msgs.locale, "errConfigValidationFailed", nil)
+}
+
+// ErrUndoTargetChanged says "Node state has changed and cannot be undone"
+// in the language the app shows.
+//
+// Error when an undo target node was modified after the recorded action.
+func ErrUndoTargetChanged() string { return In(i18n.Locale()).ErrUndoTargetChanged() }
+
+// ErrUndoTargetChanged says "Node state has changed and cannot be undone"
+// in the language of msgs.
+//
+// Error when an undo target node was modified after the recorded action.
+func (msgs Messages) ErrUndoTargetChanged() string {
+	return Catalog.Format(msgs.locale, "errUndoTargetChanged", nil)
+}
+
+// ErrUndoTargetTypeChanged says "Node type has changed and cannot be undone"
+// in the language the app shows.
+//
+// Error when a node's type changed before undoing a config edit.
+func ErrUndoTargetTypeChanged() string { return In(i18n.Locale()).ErrUndoTargetTypeChanged() }
+
+// ErrUndoTargetTypeChanged says "Node type has changed and cannot be undone"
+// in the language of msgs.
+//
+// Error when a node's type changed before undoing a config edit.
+func (msgs Messages) ErrUndoTargetTypeChanged() string {
+	return Catalog.Format(msgs.locale, "errUndoTargetTypeChanged", nil)
+}
+
+// ErrUndoTargetContentChanged says "Node content has been updated and cannot be undone"
+// in the language the app shows.
+//
+// Error when a node's content changed before undoing a content restore.
+func ErrUndoTargetContentChanged() string { return In(i18n.Locale()).ErrUndoTargetContentChanged() }
+
+// ErrUndoTargetContentChanged says "Node content has been updated and cannot be undone"
+// in the language of msgs.
+//
+// Error when a node's content changed before undoing a content restore.
+func (msgs Messages) ErrUndoTargetContentChanged() string {
+	return Catalog.Format(msgs.locale, "errUndoTargetContentChanged", nil)
+}
+
+// ErrUndoTargetTextChanged says "Text content has been updated and cannot be undone"
+// in the language the app shows.
+//
+// Error when a text node's body changed before undoing a text edit.
+func ErrUndoTargetTextChanged() string { return In(i18n.Locale()).ErrUndoTargetTextChanged() }
+
+// ErrUndoTargetTextChanged says "Text content has been updated and cannot be undone"
+// in the language of msgs.
+//
+// Error when a text node's body changed before undoing a text edit.
+func (msgs Messages) ErrUndoTargetTextChanged() string {
+	return Catalog.Format(msgs.locale, "errUndoTargetTextChanged", nil)
+}
+
+// ErrVersionNotFound says "Generation version not found"
+// in the language the app shows.
+//
+// Error when the requested generation version does not exist.
+func ErrVersionNotFound() string { return In(i18n.Locale()).ErrVersionNotFound() }
+
+// ErrVersionNotFound says "Generation version not found"
+// in the language of msgs.
+//
+// Error when the requested generation version does not exist.
+func (msgs Messages) ErrVersionNotFound() string {
+	return Catalog.Format(msgs.locale, "errVersionNotFound", nil)
+}
+
+// ErrCannotDeleteSelectedVersion says "Cannot delete the currently selected generation version"
+// in the language the app shows.
+//
+// Error when attempting to delete the node's selected version.
+func ErrCannotDeleteSelectedVersion() string {
+	return In(i18n.Locale()).ErrCannotDeleteSelectedVersion()
+}
+
+// ErrCannotDeleteSelectedVersion says "Cannot delete the currently selected generation version"
+// in the language of msgs.
+//
+// Error when attempting to delete the node's selected version.
+func (msgs Messages) ErrCannotDeleteSelectedVersion() string {
+	return Catalog.Format(msgs.locale, "errCannotDeleteSelectedVersion", nil)
+}
+
+// ErrSelectedVersionChanged says "Selected version has changed. Please try again"
+// in the language the app shows.
+//
+// Error when the node's selected version changed before applying its
+// config.
+func ErrSelectedVersionChanged() string { return In(i18n.Locale()).ErrSelectedVersionChanged() }
+
+// ErrSelectedVersionChanged says "Selected version has changed. Please try again"
+// in the language of msgs.
+//
+// Error when the node's selected version changed before applying its
+// config.
+func (msgs Messages) ErrSelectedVersionChanged() string {
+	return Catalog.Format(msgs.locale, "errSelectedVersionChanged", nil)
+}
+
+// ErrVersionOutputIncompatible says "Generation version output is incompatible with this node type"
+// in the language the app shows.
+//
+// Error when a generation version's output asset kind does not match the
+// node.
+func ErrVersionOutputIncompatible() string { return In(i18n.Locale()).ErrVersionOutputIncompatible() }
+
+// ErrVersionOutputIncompatible says "Generation version output is incompatible with this node type"
+// in the language of msgs.
+//
+// Error when a generation version's output asset kind does not match the
+// node.
+func (msgs Messages) ErrVersionOutputIncompatible() string {
+	return Catalog.Format(msgs.locale, "errVersionOutputIncompatible", nil)
+}
+
+// ErrRestoreMediaDeleted says "Asset was deleted and cannot be undone"
+// in the language the app shows.
+//
+// Error when undoing node deletion fails because its backing asset was
+// deleted.
+func ErrRestoreMediaDeleted() string { return In(i18n.Locale()).ErrRestoreMediaDeleted() }
+
+// ErrRestoreMediaDeleted says "Asset was deleted and cannot be undone"
+// in the language of msgs.
+//
+// Error when undoing node deletion fails because its backing asset was
+// deleted.
+func (msgs Messages) ErrRestoreMediaDeleted() string {
+	return Catalog.Format(msgs.locale, "errRestoreMediaDeleted", nil)
+}
+
+// ErrNodeLocked says "Node has unfinished generation tasks"
+// in the language the app shows.
+//
+// Error when modifying or deleting a node locked by non-terminal generation
+// tasks.
+func ErrNodeLocked() string { return In(i18n.Locale()).ErrNodeLocked() }
+
+// ErrNodeLocked says "Node has unfinished generation tasks"
+// in the language of msgs.
+//
+// Error when modifying or deleting a node locked by non-terminal generation
+// tasks.
+func (msgs Messages) ErrNodeLocked() string {
+	return Catalog.Format(msgs.locale, "errNodeLocked", nil)
+}
+
+// ErrModelNodeKindMismatch says "Selected model does not match this node type"
+// in the language the app shows.
+//
+// Error when the chosen model does not support the node's media type.
+func ErrModelNodeKindMismatch() string { return In(i18n.Locale()).ErrModelNodeKindMismatch() }
+
+// ErrModelNodeKindMismatch says "Selected model does not match this node type"
+// in the language of msgs.
+//
+// Error when the chosen model does not support the node's media type.
+func (msgs Messages) ErrModelNodeKindMismatch() string {
+	return Catalog.Format(msgs.locale, "errModelNodeKindMismatch", nil)
+}
+
+// ErrInputModeUnsupported says "Selected model does not support the current input mode"
+// in the language the app shows.
+//
+// Error when the chosen model does not support the active input mode.
+func ErrInputModeUnsupported() string { return In(i18n.Locale()).ErrInputModeUnsupported() }
+
+// ErrInputModeUnsupported says "Selected model does not support the current input mode"
+// in the language of msgs.
+//
+// Error when the chosen model does not support the active input mode.
+func (msgs Messages) ErrInputModeUnsupported() string {
+	return Catalog.Format(msgs.locale, "errInputModeUnsupported", nil)
+}
+
+// ErrProviderUnavailableReselect says "Original provider was removed or is unavailable. Please select another"
+// in the language the app shows.
+//
+// Error when the configured provider is missing and user must re-select.
+func ErrProviderUnavailableReselect() string {
+	return In(i18n.Locale()).ErrProviderUnavailableReselect()
+}
+
+// ErrProviderUnavailableReselect says "Original provider was removed or is unavailable. Please select another"
+// in the language of msgs.
+//
+// Error when the configured provider is missing and user must re-select.
+func (msgs Messages) ErrProviderUnavailableReselect() string {
+	return Catalog.Format(msgs.locale, "errProviderUnavailableReselect", nil)
+}
+
+// ErrModelUnavailableReselect says "Selected model is unavailable. Please select another"
+// in the language the app shows.
+//
+// Error when the configured model is missing or unavailable and user must
+// re-select.
+func ErrModelUnavailableReselect() string { return In(i18n.Locale()).ErrModelUnavailableReselect() }
+
+// ErrModelUnavailableReselect says "Selected model is unavailable. Please select another"
+// in the language of msgs.
+//
+// Error when the configured model is missing or unavailable and user must
+// re-select.
+func (msgs Messages) ErrModelUnavailableReselect() string {
+	return Catalog.Format(msgs.locale, "errModelUnavailableReselect", nil)
+}
+
+// ErrTextAssetCannotBeConfigReference says "Text assets cannot be used as config references"
+// in the language the app shows.
+//
+// Error when adding a library text asset as a node config reference.
+func ErrTextAssetCannotBeConfigReference() string {
+	return In(i18n.Locale()).ErrTextAssetCannotBeConfigReference()
+}
+
+// ErrTextAssetCannotBeConfigReference says "Text assets cannot be used as config references"
+// in the language of msgs.
+//
+// Error when adding a library text asset as a node config reference.
+func (msgs Messages) ErrTextAssetCannotBeConfigReference() string {
+	return Catalog.Format(msgs.locale, "errTextAssetCannotBeConfigReference", nil)
+}
+
+// ErrTextAssetCannotBePromptAttachment says "Text assets cannot be used as saved prompt attachments"
+// in the language the app shows.
+//
+// Error when restoring a saved prompt attachment that points to a text
+// asset.
+func ErrTextAssetCannotBePromptAttachment() string {
+	return In(i18n.Locale()).ErrTextAssetCannotBePromptAttachment()
+}
+
+// ErrTextAssetCannotBePromptAttachment says "Text assets cannot be used as saved prompt attachments"
+// in the language of msgs.
+//
+// Error when restoring a saved prompt attachment that points to a text
+// asset.
+func (msgs Messages) ErrTextAssetCannotBePromptAttachment() string {
+	return Catalog.Format(msgs.locale, "errTextAssetCannotBePromptAttachment", nil)
+}
+
+// ErrReferenceRoleUnsupported says "{role, select, first_frame {This input mode does not support first frame references} last_frame {This input mode does…"
+// in the language the app shows.
+//
+// Error when the active input mode does not support the requested reference
+// role.
+func ErrReferenceRoleUnsupported(role string) string {
+	return In(i18n.Locale()).ErrReferenceRoleUnsupported(role)
+}
+
+// ErrReferenceRoleUnsupported says "{role, select, first_frame {This input mode does not support first frame references} last_frame {This input mode does…"
+// in the language of msgs.
+//
+// Error when the active input mode does not support the requested reference
+// role.
+func (msgs Messages) ErrReferenceRoleUnsupported(role string) string {
+	return Catalog.Format(msgs.locale, "errReferenceRoleUnsupported", map[string]any{"role": role})
+}
+
+// ErrReferenceKindRoleIncompatible says "{kind, select, image {Image} video {Video} audio {Audio} text {Text} other {{kind}}} assets cannot be used as {role, …"
+// in the language the app shows.
+//
+// Error when an asset media kind is incompatible with a reference slot
+// role.
+func ErrReferenceKindRoleIncompatible(kind string, role string) string {
+	return In(i18n.Locale()).ErrReferenceKindRoleIncompatible(kind, role)
+}
+
+// ErrReferenceKindRoleIncompatible says "{kind, select, image {Image} video {Video} audio {Audio} text {Text} other {{kind}}} assets cannot be used as {role, …"
+// in the language of msgs.
+//
+// Error when an asset media kind is incompatible with a reference slot
+// role.
+func (msgs Messages) ErrReferenceKindRoleIncompatible(kind string, role string) string {
+	return Catalog.Format(msgs.locale, "errReferenceKindRoleIncompatible", map[string]any{"kind": kind, "role": role})
+}
+
+// ErrReferenceRoleLimitExceeded says "{max, plural, one {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} oth…"
+// in the language the app shows.
+//
+// Error when adding a reference exceeds the per-role limit.
+func ErrReferenceRoleLimitExceeded(max int, role string) string {
+	return In(i18n.Locale()).ErrReferenceRoleLimitExceeded(max, role)
+}
+
+// ErrReferenceRoleLimitExceeded says "{max, plural, one {Maximum # {role, select, first_frame {first frame} last_frame {last frame} reference {general} oth…"
+// in the language of msgs.
+//
+// Error when adding a reference exceeds the per-role limit.
+func (msgs Messages) ErrReferenceRoleLimitExceeded(max int, role string) string {
+	return Catalog.Format(msgs.locale, "errReferenceRoleLimitExceeded", map[string]any{"max": max, "role": role})
+}
+
+// ErrReferenceRoleExclusive says "{role, select, first_frame {First frame} last_frame {Last frame} reference {General} other {{role}}} references canno…"
+// in the language the app shows.
+//
+// Error when a reference role conflicts exclusively with existing reference
+// roles.
+func ErrReferenceRoleExclusive(role string) string {
+	return In(i18n.Locale()).ErrReferenceRoleExclusive(role)
+}
+
+// ErrReferenceRoleExclusive says "{role, select, first_frame {First frame} last_frame {Last frame} reference {General} other {{role}}} references canno…"
+// in the language of msgs.
+//
+// Error when a reference role conflicts exclusively with existing reference
+// roles.
+func (msgs Messages) ErrReferenceRoleExclusive(role string) string {
+	return Catalog.Format(msgs.locale, "errReferenceRoleExclusive", map[string]any{"role": role})
+}
+
+// ErrReferenceKindLimitExceeded says "{max, plural, one {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {…"
+// in the language the app shows.
+//
+// Error when adding a reference exceeds the per-kind limit for the input
+// mode.
+func ErrReferenceKindLimitExceeded(max int, kind string) string {
+	return In(i18n.Locale()).ErrReferenceKindLimitExceeded(max, kind)
+}
+
+// ErrReferenceKindLimitExceeded says "{max, plural, one {This input mode supports at most # {kind, select, image {image} video {video} audio {audio} text {…"
+// in the language of msgs.
+//
+// Error when adding a reference exceeds the per-kind limit for the input
+// mode.
+func (msgs Messages) ErrReferenceKindLimitExceeded(max int, kind string) string {
+	return Catalog.Format(msgs.locale, "errReferenceKindLimitExceeded", map[string]any{"max": max, "kind": kind})
+}
+
+// ErrReferenceMediaLimitExceeded says "{max, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # medi…"
+// in the language the app shows.
+//
+// Error when adding a media reference exceeds the total media limit for the
+// input mode.
+func ErrReferenceMediaLimitExceeded(max int) string {
+	return In(i18n.Locale()).ErrReferenceMediaLimitExceeded(max)
+}
+
+// ErrReferenceMediaLimitExceeded says "{max, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # medi…"
+// in the language of msgs.
+//
+// Error when adding a media reference exceeds the total media limit for the
+// input mode.
+func (msgs Messages) ErrReferenceMediaLimitExceeded(max int) string {
+	return Catalog.Format(msgs.locale, "errReferenceMediaLimitExceeded", map[string]any{"max": max})
+}
+
+// ErrReferenceTextNotAccepted says "This input mode does not accept text references"
+// in the language the app shows.
+//
+// Error when a text node reference is rejected by the active input mode.
+func ErrReferenceTextNotAccepted() string { return In(i18n.Locale()).ErrReferenceTextNotAccepted() }
+
+// ErrReferenceTextNotAccepted says "This input mode does not accept text references"
+// in the language of msgs.
+//
+// Error when a text node reference is rejected by the active input mode.
+func (msgs Messages) ErrReferenceTextNotAccepted() string {
+	return Catalog.Format(msgs.locale, "errReferenceTextNotAccepted", nil)
+}
+
+// ErrReferenceMediaKindNotAccepted says "This input mode does not accept this media type"
+// in the language the app shows.
+//
+// Error when a media kind is rejected by the active input mode.
+func ErrReferenceMediaKindNotAccepted() string {
+	return In(i18n.Locale()).ErrReferenceMediaKindNotAccepted()
+}
+
+// ErrReferenceMediaKindNotAccepted says "This input mode does not accept this media type"
+// in the language of msgs.
+//
+// Error when a media kind is rejected by the active input mode.
+func (msgs Messages) ErrReferenceMediaKindNotAccepted() string {
+	return Catalog.Format(msgs.locale, "errReferenceMediaKindNotAccepted", nil)
+}
+
+// ErrNoAvailableReferenceRole says "No available reference role"
+// in the language the app shows.
+//
+// Error when no reference slot role can be assigned for the input.
+func ErrNoAvailableReferenceRole() string { return In(i18n.Locale()).ErrNoAvailableReferenceRole() }
+
+// ErrNoAvailableReferenceRole says "No available reference role"
+// in the language of msgs.
+//
+// Error when no reference slot role can be assigned for the input.
+func (msgs Messages) ErrNoAvailableReferenceRole() string {
+	return Catalog.Format(msgs.locale, "errNoAvailableReferenceRole", nil)
+}
+
+// ErrCannotReferenceSelf says "Cannot reference the node itself"
+// in the language the app shows.
+//
+// Error when attempting to create a node reference from a node to itself.
+func ErrCannotReferenceSelf() string { return In(i18n.Locale()).ErrCannotReferenceSelf() }
+
+// ErrCannotReferenceSelf says "Cannot reference the node itself"
+// in the language of msgs.
+//
+// Error when attempting to create a node reference from a node to itself.
+func (msgs Messages) ErrCannotReferenceSelf() string {
+	return Catalog.Format(msgs.locale, "errCannotReferenceSelf", nil)
+}
+
+// ErrCannotReferenceCrossProject says "Cannot reference a node from another project"
+// in the language the app shows.
+//
+// Error when attempting to link nodes across different projects.
+func ErrCannotReferenceCrossProject() string {
+	return In(i18n.Locale()).ErrCannotReferenceCrossProject()
+}
+
+// ErrCannotReferenceCrossProject says "Cannot reference a node from another project"
+// in the language of msgs.
+//
+// Error when attempting to link nodes across different projects.
+func (msgs Messages) ErrCannotReferenceCrossProject() string {
+	return Catalog.Format(msgs.locale, "errCannotReferenceCrossProject", nil)
+}
+
+// ErrNodeAlreadyReferenced says "This canvas node is already referenced"
+// in the language the app shows.
+//
+// Error when the selected source node is already connected to the target
+// node.
+func ErrNodeAlreadyReferenced() string { return In(i18n.Locale()).ErrNodeAlreadyReferenced() }
+
+// ErrNodeAlreadyReferenced says "This canvas node is already referenced"
+// in the language of msgs.
+//
+// Error when the selected source node is already connected to the target
+// node.
+func (msgs Messages) ErrNodeAlreadyReferenced() string {
+	return Catalog.Format(msgs.locale, "errNodeAlreadyReferenced", nil)
+}
+
+// ErrIncompatibleNodeReference says "Incompatible node reference"
+// in the language the app shows.
+//
+// Error when a node reference relationship is structurally invalid.
+func ErrIncompatibleNodeReference() string { return In(i18n.Locale()).ErrIncompatibleNodeReference() }
+
+// ErrIncompatibleNodeReference says "Incompatible node reference"
+// in the language of msgs.
+//
+// Error when a node reference relationship is structurally invalid.
+func (msgs Messages) ErrIncompatibleNodeReference() string {
+	return Catalog.Format(msgs.locale, "errIncompatibleNodeReference", nil)
+}
+
+// ErrSourceTextEmpty says "Source text node is empty and cannot be referenced"
+// in the language the app shows.
+//
+// Error when picking an empty text node as a reference source.
+func ErrSourceTextEmpty() string { return In(i18n.Locale()).ErrSourceTextEmpty() }
+
+// ErrSourceTextEmpty says "Source text node is empty and cannot be referenced"
+// in the language of msgs.
+//
+// Error when picking an empty text node as a reference source.
+func (msgs Messages) ErrSourceTextEmpty() string {
+	return Catalog.Format(msgs.locale, "errSourceTextEmpty", nil)
+}
+
+// ErrSourceNodeEmpty says "Source node has no content and cannot be referenced"
+// in the language the app shows.
+//
+// Error when picking an empty media node as a reference source.
+func ErrSourceNodeEmpty() string { return In(i18n.Locale()).ErrSourceNodeEmpty() }
+
+// ErrSourceNodeEmpty says "Source node has no content and cannot be referenced"
+// in the language of msgs.
+//
+// Error when picking an empty media node as a reference source.
+func (msgs Messages) ErrSourceNodeEmpty() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeEmpty", nil)
+}
+
+// ErrSourceNodeAssetUnavailable says "Source node asset is unavailable and cannot be referenced"
+// in the language the app shows.
+//
+// Error when the source node's asset cannot be resolved.
+func ErrSourceNodeAssetUnavailable() string { return In(i18n.Locale()).ErrSourceNodeAssetUnavailable() }
+
+// ErrSourceNodeAssetUnavailable says "Source node asset is unavailable and cannot be referenced"
+// in the language of msgs.
+//
+// Error when the source node's asset cannot be resolved.
+func (msgs Messages) ErrSourceNodeAssetUnavailable() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeAssetUnavailable", nil)
+}
+
+// ErrNodeConfigNotLoaded says "Node config is not loaded yet"
+// in the language the app shows.
+//
+// Error when an operation requires node config before it has loaded.
+func ErrNodeConfigNotLoaded() string { return In(i18n.Locale()).ErrNodeConfigNotLoaded() }
+
+// ErrNodeConfigNotLoaded says "Node config is not loaded yet"
+// in the language of msgs.
+//
+// Error when an operation requires node config before it has loaded.
+func (msgs Messages) ErrNodeConfigNotLoaded() string {
+	return Catalog.Format(msgs.locale, "errNodeConfigNotLoaded", nil)
+}
+
+// ErrTextReferenceCannotReorder says "Text references cannot be reordered"
+// in the language the app shows.
+//
+// Error when attempting to reorder a text node reference slot.
+func ErrTextReferenceCannotReorder() string { return In(i18n.Locale()).ErrTextReferenceCannotReorder() }
+
+// ErrTextReferenceCannotReorder says "Text references cannot be reordered"
+// in the language of msgs.
+//
+// Error when attempting to reorder a text node reference slot.
+func (msgs Messages) ErrTextReferenceCannotReorder() string {
+	return Catalog.Format(msgs.locale, "errTextReferenceCannotReorder", nil)
+}
+
+// ErrReferenceRoleRequired says "Reference role cannot be empty"
+// in the language the app shows.
+//
+// Validation error when updating a reference slot with an empty role.
+func ErrReferenceRoleRequired() string { return In(i18n.Locale()).ErrReferenceRoleRequired() }
+
+// ErrReferenceRoleRequired says "Reference role cannot be empty"
+// in the language of msgs.
+//
+// Validation error when updating a reference slot with an empty role.
+func (msgs Messages) ErrReferenceRoleRequired() string {
+	return Catalog.Format(msgs.locale, "errReferenceRoleRequired", nil)
+}
+
+// ErrReferenceAssetRequired says "Reference asset is required"
+// in the language the app shows.
+//
+// Validation error when adding an independent reference without an asset
+// ID.
+func ErrReferenceAssetRequired() string { return In(i18n.Locale()).ErrReferenceAssetRequired() }
+
+// ErrReferenceAssetRequired says "Reference asset is required"
+// in the language of msgs.
+//
+// Validation error when adding an independent reference without an asset
+// ID.
+func (msgs Messages) ErrReferenceAssetRequired() string {
+	return Catalog.Format(msgs.locale, "errReferenceAssetRequired", nil)
+}
+
+// ErrReferenceSlotIndexRequired says "Reference slot index is required"
+// in the language the app shows.
+//
+// Validation error when a slot index parameter is missing.
+func ErrReferenceSlotIndexRequired() string { return In(i18n.Locale()).ErrReferenceSlotIndexRequired() }
+
+// ErrReferenceSlotIndexRequired says "Reference slot index is required"
+// in the language of msgs.
+//
+// Validation error when a slot index parameter is missing.
+func (msgs Messages) ErrReferenceSlotIndexRequired() string {
+	return Catalog.Format(msgs.locale, "errReferenceSlotIndexRequired", nil)
+}
+
+// ErrReferenceSlotOutOfRange says "Reference slot is out of range"
+// in the language the app shows.
+//
+// Validation error when a reference slot index exceeds bounds.
+func ErrReferenceSlotOutOfRange() string { return In(i18n.Locale()).ErrReferenceSlotOutOfRange() }
+
+// ErrReferenceSlotOutOfRange says "Reference slot is out of range"
+// in the language of msgs.
+//
+// Validation error when a reference slot index exceeds bounds.
+func (msgs Messages) ErrReferenceSlotOutOfRange() string {
+	return Catalog.Format(msgs.locale, "errReferenceSlotOutOfRange", nil)
+}
+
+// ErrDuplicateReferenceSlotId says "Duplicate reference slot ID"
+// in the language the app shows.
+//
+// Validation error when node config contains duplicate reference slot IDs.
+func ErrDuplicateReferenceSlotId() string { return In(i18n.Locale()).ErrDuplicateReferenceSlotId() }
+
+// ErrDuplicateReferenceSlotId says "Duplicate reference slot ID"
+// in the language of msgs.
+//
+// Validation error when node config contains duplicate reference slot IDs.
+func (msgs Messages) ErrDuplicateReferenceSlotId() string {
+	return Catalog.Format(msgs.locale, "errDuplicateReferenceSlotId", nil)
+}
+
+// ErrProjectMediaAssetRequired says "Please select a media asset from the current project"
+// in the language the app shows.
+//
+// Error when a reference asset is a text asset or belongs to another
+// project.
+func ErrProjectMediaAssetRequired() string { return In(i18n.Locale()).ErrProjectMediaAssetRequired() }
+
+// ErrProjectMediaAssetRequired says "Please select a media asset from the current project"
+// in the language of msgs.
+//
+// Error when a reference asset is a text asset or belongs to another
+// project.
+func (msgs Messages) ErrProjectMediaAssetRequired() string {
+	return Catalog.Format(msgs.locale, "errProjectMediaAssetRequired", nil)
+}
+
+// ErrUnknownReferenceSlotKind says "Unknown reference asset type"
+// in the language the app shows.
+//
+// Error when a reference slot has an unrecognized kind.
+func ErrUnknownReferenceSlotKind() string { return In(i18n.Locale()).ErrUnknownReferenceSlotKind() }
+
+// ErrUnknownReferenceSlotKind says "Unknown reference asset type"
+// in the language of msgs.
+//
+// Error when a reference slot has an unrecognized kind.
+func (msgs Messages) ErrUnknownReferenceSlotKind() string {
+	return Catalog.Format(msgs.locale, "errUnknownReferenceSlotKind", nil)
+}
+
+// ErrIndependentAssetInvalid says "Independent assets cannot reference a node"
+// in the language the app shows.
+//
+// Validation error when an independent asset slot carries a source node ID.
+func ErrIndependentAssetInvalid() string { return In(i18n.Locale()).ErrIndependentAssetInvalid() }
+
+// ErrIndependentAssetInvalid says "Independent assets cannot reference a node"
+// in the language of msgs.
+//
+// Validation error when an independent asset slot carries a source node ID.
+func (msgs Messages) ErrIndependentAssetInvalid() string {
+	return Catalog.Format(msgs.locale, "errIndependentAssetInvalid", nil)
+}
+
+// ErrInvalidParamsJson says "Parameters must be a valid JSON object"
+// in the language the app shows.
+//
+// Error when saved prompt, version, or metadata params JSON is malformed.
+func ErrInvalidParamsJson() string { return In(i18n.Locale()).ErrInvalidParamsJson() }
+
+// ErrInvalidParamsJson says "Parameters must be a valid JSON object"
+// in the language of msgs.
+//
+// Error when saved prompt, version, or metadata params JSON is malformed.
+func (msgs Messages) ErrInvalidParamsJson() string {
+	return Catalog.Format(msgs.locale, "errInvalidParamsJson", nil)
+}
+
+// ErrVersionMissingMetadata says "Generation version is missing asset metadata"
+// in the language the app shows.
+//
+// Error when applying config from a version whose asset lacks metadata.
+func ErrVersionMissingMetadata() string { return In(i18n.Locale()).ErrVersionMissingMetadata() }
+
+// ErrVersionMissingMetadata says "Generation version is missing asset metadata"
+// in the language of msgs.
+//
+// Error when applying config from a version whose asset lacks metadata.
+func (msgs Messages) ErrVersionMissingMetadata() string {
+	return Catalog.Format(msgs.locale, "errVersionMissingMetadata", nil)
+}
+
+// ErrVersionMetadataWrongProject says "Generation version metadata does not belong to the current project"
+// in the language the app shows.
+//
+// Error when version asset metadata belongs to another project.
+func ErrVersionMetadataWrongProject() string {
+	return In(i18n.Locale()).ErrVersionMetadataWrongProject()
+}
+
+// ErrVersionMetadataWrongProject says "Generation version metadata does not belong to the current project"
+// in the language of msgs.
+//
+// Error when version asset metadata belongs to another project.
+func (msgs Messages) ErrVersionMetadataWrongProject() string {
+	return Catalog.Format(msgs.locale, "errVersionMetadataWrongProject", nil)
+}
+
+// ErrSavedPromptAttachmentIncompatible says "Saved prompt attachment type is incompatible with the asset"
+// in the language the app shows.
+//
+// Error when a saved prompt attachment kind does not match its backing
+// asset.
+func ErrSavedPromptAttachmentIncompatible() string {
+	return In(i18n.Locale()).ErrSavedPromptAttachmentIncompatible()
+}
+
+// ErrSavedPromptAttachmentIncompatible says "Saved prompt attachment type is incompatible with the asset"
+// in the language of msgs.
+//
+// Error when a saved prompt attachment kind does not match its backing
+// asset.
+func (msgs Messages) ErrSavedPromptAttachmentIncompatible() string {
+	return Catalog.Format(msgs.locale, "errSavedPromptAttachmentIncompatible", nil)
+}
+
+// ErrSavedPromptNodeKindMismatch says "Saved prompt is incompatible with this node type"
+// in the language the app shows.
+//
+// Error when applying a saved prompt to a node of a different type.
+func ErrSavedPromptNodeKindMismatch() string {
+	return In(i18n.Locale()).ErrSavedPromptNodeKindMismatch()
+}
+
+// ErrSavedPromptNodeKindMismatch says "Saved prompt is incompatible with this node type"
+// in the language of msgs.
+//
+// Error when applying a saved prompt to a node of a different type.
+func (msgs Messages) ErrSavedPromptNodeKindMismatch() string {
+	return Catalog.Format(msgs.locale, "errSavedPromptNodeKindMismatch", nil)
+}
+
+// ErrSavedPromptServiceUnavailable says "Saved prompt service is unavailable"
+// in the language the app shows.
+//
+// Error when the saved prompt service is not attached.
+func ErrSavedPromptServiceUnavailable() string {
+	return In(i18n.Locale()).ErrSavedPromptServiceUnavailable()
+}
+
+// ErrSavedPromptServiceUnavailable says "Saved prompt service is unavailable"
+// in the language of msgs.
+//
+// Error when the saved prompt service is not attached.
+func (msgs Messages) ErrSavedPromptServiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "errSavedPromptServiceUnavailable", nil)
+}
+
+// ErrSourceNodeIdRequired says "Source node is required"
+// in the language the app shows.
+//
+// Validation error when saving a prompt without a source node ID.
+func ErrSourceNodeIdRequired() string { return In(i18n.Locale()).ErrSourceNodeIdRequired() }
+
+// ErrSourceNodeIdRequired says "Source node is required"
+// in the language of msgs.
+//
+// Validation error when saving a prompt without a source node ID.
+func (msgs Messages) ErrSourceNodeIdRequired() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeIdRequired", nil)
+}
+
+// ErrSourceNodeNotFound says "Source node not found"
+// in the language the app shows.
+//
+// Error when the source node for saving a prompt no longer exists.
+func ErrSourceNodeNotFound() string { return In(i18n.Locale()).ErrSourceNodeNotFound() }
+
+// ErrSourceNodeNotFound says "Source node not found"
+// in the language of msgs.
+//
+// Error when the source node for saving a prompt no longer exists.
+func (msgs Messages) ErrSourceNodeNotFound() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeNotFound", nil)
+}
+
+// ErrSourceNodeKindMismatch says "Source node type does not match"
+// in the language the app shows.
+//
+// Error when the source node type does not match the asset or saved prompt.
+func ErrSourceNodeKindMismatch() string { return In(i18n.Locale()).ErrSourceNodeKindMismatch() }
+
+// ErrSourceNodeKindMismatch says "Source node type does not match"
+// in the language of msgs.
+//
+// Error when the source node type does not match the asset or saved prompt.
+func (msgs Messages) ErrSourceNodeKindMismatch() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeKindMismatch", nil)
+}
+
+// ErrSourceNodeContentChanged says "Node output has changed. Reopen Save Prompt to continue"
+// in the language the app shows.
+//
+// Error when the node's current output changed while saving a prompt.
+func ErrSourceNodeContentChanged() string { return In(i18n.Locale()).ErrSourceNodeContentChanged() }
+
+// ErrSourceNodeContentChanged says "Node output has changed. Reopen Save Prompt to continue"
+// in the language of msgs.
+//
+// Error when the node's current output changed while saving a prompt.
+func (msgs Messages) ErrSourceNodeContentChanged() string {
+	return Catalog.Format(msgs.locale, "errSourceNodeContentChanged", nil)
+}
+
+// ErrTextNodeRequired says "Only text nodes can be filled with text"
+// in the language the app shows.
+//
+// Error when attempting a text-only fill or restore on a non-text node.
+func ErrTextNodeRequired() string { return In(i18n.Locale()).ErrTextNodeRequired() }
+
+// ErrTextNodeRequired says "Only text nodes can be filled with text"
+// in the language of msgs.
+//
+// Error when attempting a text-only fill or restore on a non-text node.
+func (msgs Messages) ErrTextNodeRequired() string {
+	return Catalog.Format(msgs.locale, "errTextNodeRequired", nil)
+}
+
+// ErrNodeContentIncompatible says "Content type is incompatible with this node"
+// in the language the app shows.
+//
+// Error when imported or restored content kind does not match the node.
+func ErrNodeContentIncompatible() string { return In(i18n.Locale()).ErrNodeContentIncompatible() }
+
+// ErrNodeContentIncompatible says "Content type is incompatible with this node"
+// in the language of msgs.
+//
+// Error when imported or restored content kind does not match the node.
+func (msgs Messages) ErrNodeContentIncompatible() string {
+	return Catalog.Format(msgs.locale, "errNodeContentIncompatible", nil)
+}
+
+// ErrNodeAssetKindIncompatible says "Asset type is incompatible with this node"
+// in the language the app shows.
+//
+// Error when creating or filling a node with an incompatible asset type.
+func ErrNodeAssetKindIncompatible() string { return In(i18n.Locale()).ErrNodeAssetKindIncompatible() }
+
+// ErrNodeAssetKindIncompatible says "Asset type is incompatible with this node"
+// in the language of msgs.
+//
+// Error when creating or filling a node with an incompatible asset type.
+func (msgs Messages) ErrNodeAssetKindIncompatible() string {
+	return Catalog.Format(msgs.locale, "errNodeAssetKindIncompatible", nil)
+}
+
+// ErrNodeTypeLocked says "Node type is locked"
+// in the language the app shows.
+//
+// Error when attempting to change the type of a node whose type is locked.
+func ErrNodeTypeLocked() string { return In(i18n.Locale()).ErrNodeTypeLocked() }
+
+// ErrNodeTypeLocked says "Node type is locked"
+// in the language of msgs.
+//
+// Error when attempting to change the type of a node whose type is locked.
+func (msgs Messages) ErrNodeTypeLocked() string {
+	return Catalog.Format(msgs.locale, "errNodeTypeLocked", nil)
+}
+
+// ErrInvalidNodeType says "Invalid node type"
+// in the language the app shows.
+//
+// Error when an unrecognized node type is specified.
+func ErrInvalidNodeType() string { return In(i18n.Locale()).ErrInvalidNodeType() }
+
+// ErrInvalidNodeType says "Invalid node type"
+// in the language of msgs.
+//
+// Error when an unrecognized node type is specified.
+func (msgs Messages) ErrInvalidNodeType() string {
+	return Catalog.Format(msgs.locale, "errInvalidNodeType", nil)
+}
+
+// ErrPromptRefNotFrozen says "Prompt reference was not frozen for submission"
+// in the language the app shows.
+//
+// Error when a prompt reference token could not be frozen into an outbound
+// input.
+func ErrPromptRefNotFrozen() string { return In(i18n.Locale()).ErrPromptRefNotFrozen() }
+
+// ErrPromptRefNotFrozen says "Prompt reference was not frozen for submission"
+// in the language of msgs.
+//
+// Error when a prompt reference token could not be frozen into an outbound
+// input.
+func (msgs Messages) ErrPromptRefNotFrozen() string {
+	return Catalog.Format(msgs.locale, "errPromptRefNotFrozen", nil)
+}
+
+// ErrGenerationServiceUnavailable says "Generation service is unavailable. Please try again later"
+// in the language the app shows.
+//
+// Error when the generation service is not available.
+func ErrGenerationServiceUnavailable() string {
+	return In(i18n.Locale()).ErrGenerationServiceUnavailable()
+}
+
+// ErrGenerationServiceUnavailable says "Generation service is unavailable. Please try again later"
+// in the language of msgs.
+//
+// Error when the generation service is not available.
+func (msgs Messages) ErrGenerationServiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "errGenerationServiceUnavailable", nil)
+}
+
+// ErrLibraryServiceUnavailable says "Library service is unavailable. Please try again later"
+// in the language the app shows.
+//
+// Error when the library item service is not attached or available.
+func ErrLibraryServiceUnavailable() string { return In(i18n.Locale()).ErrLibraryServiceUnavailable() }
+
+// ErrLibraryServiceUnavailable says "Library service is unavailable. Please try again later"
+// in the language of msgs.
+//
+// Error when the library item service is not attached or available.
+func (msgs Messages) ErrLibraryServiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "errLibraryServiceUnavailable", nil)
+}
+
+// ErrAssetIdRequired says "Asset ID is required"
+// in the language the app shows.
+//
+// Validation error when an asset identifier is missing.
+func ErrAssetIdRequired() string { return In(i18n.Locale()).ErrAssetIdRequired() }
+
+// ErrAssetIdRequired says "Asset ID is required"
+// in the language of msgs.
+//
+// Validation error when an asset identifier is missing.
+func (msgs Messages) ErrAssetIdRequired() string {
+	return Catalog.Format(msgs.locale, "errAssetIdRequired", nil)
+}
+
+// ErrAssetNotFound says "Asset not found or has been deleted"
+// in the language the app shows.
+//
+// Error when the requested asset does not exist.
+func ErrAssetNotFound() string { return In(i18n.Locale()).ErrAssetNotFound() }
+
+// ErrAssetNotFound says "Asset not found or has been deleted"
+// in the language of msgs.
+//
+// Error when the requested asset does not exist.
+func (msgs Messages) ErrAssetNotFound() string {
+	return Catalog.Format(msgs.locale, "errAssetNotFound", nil)
+}
+
+// ErrBlobNotFound says "Media blob not found"
+// in the language the app shows.
+//
+// Error when the underlying managed media blob is missing.
+func ErrBlobNotFound() string { return In(i18n.Locale()).ErrBlobNotFound() }
+
+// ErrBlobNotFound says "Media blob not found"
+// in the language of msgs.
+//
+// Error when the underlying managed media blob is missing.
+func (msgs Messages) ErrBlobNotFound() string {
+	return Catalog.Format(msgs.locale, "errBlobNotFound", nil)
+}
+
+// ErrUploadInProgress says "Upload is already in progress"
+// in the language the app shows.
+//
+// Error when a concurrent upload targets the same pending asset.
+func ErrUploadInProgress() string { return In(i18n.Locale()).ErrUploadInProgress() }
+
+// ErrUploadInProgress says "Upload is already in progress"
+// in the language of msgs.
+//
+// Error when a concurrent upload targets the same pending asset.
+func (msgs Messages) ErrUploadInProgress() string {
+	return Catalog.Format(msgs.locale, "errUploadInProgress", nil)
+}
+
+// ErrUploadNotPending says "Upload is not in a pending state"
+// in the language the app shows.
+//
+// Error when completing an upload that is no longer pending.
+func ErrUploadNotPending() string { return In(i18n.Locale()).ErrUploadNotPending() }
+
+// ErrUploadNotPending says "Upload is not in a pending state"
+// in the language of msgs.
+//
+// Error when completing an upload that is no longer pending.
+func (msgs Messages) ErrUploadNotPending() string {
+	return Catalog.Format(msgs.locale, "errUploadNotPending", nil)
+}
+
+// ErrUploadNotRemovable says "Only pending or failed uploads can be cleaned up"
+// in the language the app shows.
+//
+// Error when trying to clean up an asset whose upload already succeeded.
+func ErrUploadNotRemovable() string { return In(i18n.Locale()).ErrUploadNotRemovable() }
+
+// ErrUploadNotRemovable says "Only pending or failed uploads can be cleaned up"
+// in the language of msgs.
+//
+// Error when trying to clean up an asset whose upload already succeeded.
+func (msgs Messages) ErrUploadNotRemovable() string {
+	return Catalog.Format(msgs.locale, "errUploadNotRemovable", nil)
+}
+
+// ErrAssetInUse says "Asset is currently in use and cannot be deleted"
+// in the language the app shows.
+//
+// Error when deleting an asset that is still referenced.
+func ErrAssetInUse() string { return In(i18n.Locale()).ErrAssetInUse() }
+
+// ErrAssetInUse says "Asset is currently in use and cannot be deleted"
+// in the language of msgs.
+//
+// Error when deleting an asset that is still referenced.
+func (msgs Messages) ErrAssetInUse() string {
+	return Catalog.Format(msgs.locale, "errAssetInUse", nil)
+}
+
+// ErrInvalidMedia says "Invalid media file"
+// in the language the app shows.
+//
+// Generic error for invalid uploaded or imported media.
+func ErrInvalidMedia() string { return In(i18n.Locale()).ErrInvalidMedia() }
+
+// ErrInvalidMedia says "Invalid media file"
+// in the language of msgs.
+//
+// Generic error for invalid uploaded or imported media.
+func (msgs Messages) ErrInvalidMedia() string {
+	return Catalog.Format(msgs.locale, "errInvalidMedia", nil)
+}
+
+// ErrMediaEmpty says "Media file is empty"
+// in the language the app shows.
+//
+// Error when an uploaded or imported media file has zero bytes.
+func ErrMediaEmpty() string { return In(i18n.Locale()).ErrMediaEmpty() }
+
+// ErrMediaEmpty says "Media file is empty"
+// in the language of msgs.
+//
+// Error when an uploaded or imported media file has zero bytes.
+func (msgs Messages) ErrMediaEmpty() string {
+	return Catalog.Format(msgs.locale, "errMediaEmpty", nil)
+}
+
+// ErrUnsupportedImageFormat says "Unsupported image format"
+// in the language the app shows.
+//
+// Error when an image format is not supported.
+func ErrUnsupportedImageFormat() string { return In(i18n.Locale()).ErrUnsupportedImageFormat() }
+
+// ErrUnsupportedImageFormat says "Unsupported image format"
+// in the language of msgs.
+//
+// Error when an image format is not supported.
+func (msgs Messages) ErrUnsupportedImageFormat() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedImageFormat", nil)
+}
+
+// ErrUnsupportedMediaFormat says "Unsupported media format"
+// in the language the app shows.
+//
+// Error when a media container, brand, or codec is not supported.
+func ErrUnsupportedMediaFormat() string { return In(i18n.Locale()).ErrUnsupportedMediaFormat() }
+
+// ErrUnsupportedMediaFormat says "Unsupported media format"
+// in the language of msgs.
+//
+// Error when a media container, brand, or codec is not supported.
+func (msgs Messages) ErrUnsupportedMediaFormat() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedMediaFormat", nil)
+}
+
+// ErrInvalidMediaKind says "Invalid media type"
+// in the language the app shows.
+//
+// Error when an invalid media kind is provided.
+func ErrInvalidMediaKind() string { return In(i18n.Locale()).ErrInvalidMediaKind() }
+
+// ErrInvalidMediaKind says "Invalid media type"
+// in the language of msgs.
+//
+// Error when an invalid media kind is provided.
+func (msgs Messages) ErrInvalidMediaKind() string {
+	return Catalog.Format(msgs.locale, "errInvalidMediaKind", nil)
+}
+
+// ErrMediaDecodeFailed says "Media file could not be decoded"
+// in the language the app shows.
+//
+// Error when an image, video, or audio file cannot be decoded.
+func ErrMediaDecodeFailed() string { return In(i18n.Locale()).ErrMediaDecodeFailed() }
+
+// ErrMediaDecodeFailed says "Media file could not be decoded"
+// in the language of msgs.
+//
+// Error when an image, video, or audio file cannot be decoded.
+func (msgs Messages) ErrMediaDecodeFailed() string {
+	return Catalog.Format(msgs.locale, "errMediaDecodeFailed", nil)
+}
+
+// ErrMediaNoPlayableStream says "Media file contains no playable audio or video stream"
+// in the language the app shows.
+//
+// Error when a media container has no valid audio or video stream.
+func ErrMediaNoPlayableStream() string { return In(i18n.Locale()).ErrMediaNoPlayableStream() }
+
+// ErrMediaNoPlayableStream says "Media file contains no playable audio or video stream"
+// in the language of msgs.
+//
+// Error when a media container has no valid audio or video stream.
+func (msgs Messages) ErrMediaNoPlayableStream() string {
+	return Catalog.Format(msgs.locale, "errMediaNoPlayableStream", nil)
+}
+
+// ErrMediaTypeMismatch says "Media type does not match its content"
+// in the language the app shows.
+//
+// Error when declared MIME type or expected kind does not match detected
+// content.
+func ErrMediaTypeMismatch() string { return In(i18n.Locale()).ErrMediaTypeMismatch() }
+
+// ErrMediaTypeMismatch says "Media type does not match its content"
+// in the language of msgs.
+//
+// Error when declared MIME type or expected kind does not match detected
+// content.
+func (msgs Messages) ErrMediaTypeMismatch() string {
+	return Catalog.Format(msgs.locale, "errMediaTypeMismatch", nil)
+}
+
+// ErrInvalidImageDimensions says "Invalid image dimensions"
+// in the language the app shows.
+//
+// Error when image width or height is non-positive.
+func ErrInvalidImageDimensions() string { return In(i18n.Locale()).ErrInvalidImageDimensions() }
+
+// ErrInvalidImageDimensions says "Invalid image dimensions"
+// in the language of msgs.
+//
+// Error when image width or height is non-positive.
+func (msgs Messages) ErrInvalidImageDimensions() string {
+	return Catalog.Format(msgs.locale, "errInvalidImageDimensions", nil)
+}
+
+// ErrImageDimensionsExceedSide says "{maxSide, plural, one {Image width or height cannot exceed # pixel} other {Image width or height cannot exceed # pixe…"
+// in the language the app shows.
+//
+// Error when image width or height exceeds the per-side pixel limit.
+func ErrImageDimensionsExceedSide(maxSide int) string {
+	return In(i18n.Locale()).ErrImageDimensionsExceedSide(maxSide)
+}
+
+// ErrImageDimensionsExceedSide says "{maxSide, plural, one {Image width or height cannot exceed # pixel} other {Image width or height cannot exceed # pixe…"
+// in the language of msgs.
+//
+// Error when image width or height exceeds the per-side pixel limit.
+func (msgs Messages) ErrImageDimensionsExceedSide(maxSide int) string {
+	return Catalog.Format(msgs.locale, "errImageDimensionsExceedSide", map[string]any{"maxSide": maxSide})
+}
+
+// ErrImageDimensionsExceedPixels says "{maxPixels, plural, one {Total image pixels cannot exceed # pixel} other {Total image pixels cannot exceed # pixels}}"
+// in the language the app shows.
+//
+// Error when total image pixel count exceeds the limit.
+func ErrImageDimensionsExceedPixels(maxPixels int) string {
+	return In(i18n.Locale()).ErrImageDimensionsExceedPixels(maxPixels)
+}
+
+// ErrImageDimensionsExceedPixels says "{maxPixels, plural, one {Total image pixels cannot exceed # pixel} other {Total image pixels cannot exceed # pixels}}"
+// in the language of msgs.
+//
+// Error when total image pixel count exceeds the limit.
+func (msgs Messages) ErrImageDimensionsExceedPixels(maxPixels int) string {
+	return Catalog.Format(msgs.locale, "errImageDimensionsExceedPixels", map[string]any{"maxPixels": maxPixels})
+}
+
+// ErrInvalidMediaDuration says "Invalid media duration"
+// in the language the app shows.
+//
+// Error when a video or audio file has missing or non-positive duration.
+func ErrInvalidMediaDuration() string { return In(i18n.Locale()).ErrInvalidMediaDuration() }
+
+// ErrInvalidMediaDuration says "Invalid media duration"
+// in the language of msgs.
+//
+// Error when a video or audio file has missing or non-positive duration.
+func (msgs Messages) ErrInvalidMediaDuration() string {
+	return Catalog.Format(msgs.locale, "errInvalidMediaDuration", nil)
+}
+
+// ErrExportSourceMissing says "Source asset has no managed file"
+// in the language the app shows.
+//
+// Error when exporting an asset that has no managed media file.
+func ErrExportSourceMissing() string { return In(i18n.Locale()).ErrExportSourceMissing() }
+
+// ErrExportSourceMissing says "Source asset has no managed file"
+// in the language of msgs.
+//
+// Error when exporting an asset that has no managed media file.
+func (msgs Messages) ErrExportSourceMissing() string {
+	return Catalog.Format(msgs.locale, "errExportSourceMissing", nil)
+}
+
+// ErrExportPathRequired says "Export destination path is required"
+// in the language the app shows.
+//
+// Validation error when exporting a media file without a target path.
+func ErrExportPathRequired() string { return In(i18n.Locale()).ErrExportPathRequired() }
+
+// ErrExportPathRequired says "Export destination path is required"
+// in the language of msgs.
+//
+// Validation error when exporting a media file without a target path.
+func (msgs Messages) ErrExportPathRequired() string {
+	return Catalog.Format(msgs.locale, "errExportPathRequired", nil)
+}
+
+// ErrExportTargetInvalid says "Cannot overwrite the managed media file"
+// in the language the app shows.
+//
+// Error when the export destination points to the internal managed file.
+func ErrExportTargetInvalid() string { return In(i18n.Locale()).ErrExportTargetInvalid() }
+
+// ErrExportTargetInvalid says "Cannot overwrite the managed media file"
+// in the language of msgs.
+//
+// Error when the export destination points to the internal managed file.
+func (msgs Messages) ErrExportTargetInvalid() string {
+	return Catalog.Format(msgs.locale, "errExportTargetInvalid", nil)
+}
+
+// ErrExportFailed says "Failed to export media file"
+// in the language the app shows.
+//
+// Error when writing or verifying an exported media file fails.
+func ErrExportFailed() string { return In(i18n.Locale()).ErrExportFailed() }
+
+// ErrExportFailed says "Failed to export media file"
+// in the language of msgs.
+//
+// Error when writing or verifying an exported media file fails.
+func (msgs Messages) ErrExportFailed() string {
+	return Catalog.Format(msgs.locale, "errExportFailed", nil)
+}
+
+// ErrFolderNotEmpty says "Folder is not empty. Move or delete its contents first"
+// in the language the app shows.
+//
+// Error when deleting a non-empty library folder.
+func ErrFolderNotEmpty() string { return In(i18n.Locale()).ErrFolderNotEmpty() }
+
+// ErrFolderNotEmpty says "Folder is not empty. Move or delete its contents first"
+// in the language of msgs.
+//
+// Error when deleting a non-empty library folder.
+func (msgs Messages) ErrFolderNotEmpty() string {
+	return Catalog.Format(msgs.locale, "errFolderNotEmpty", nil)
+}
+
+// ErrFolderCycle says "Cannot move a folder into itself or a subfolder"
+// in the language the app shows.
+//
+// Error when moving a library folder creates a hierarchy cycle.
+func ErrFolderCycle() string { return In(i18n.Locale()).ErrFolderCycle() }
+
+// ErrFolderCycle says "Cannot move a folder into itself or a subfolder"
+// in the language of msgs.
+//
+// Error when moving a library folder creates a hierarchy cycle.
+func (msgs Messages) ErrFolderCycle() string {
+	return Catalog.Format(msgs.locale, "errFolderCycle", nil)
+}
+
+// ErrFolderNotFound says "Target folder not found or has been deleted"
+// in the language the app shows.
+//
+// Error when the target library folder does not exist.
+func ErrFolderNotFound() string { return In(i18n.Locale()).ErrFolderNotFound() }
+
+// ErrFolderNotFound says "Target folder not found or has been deleted"
+// in the language of msgs.
+//
+// Error when the target library folder does not exist.
+func (msgs Messages) ErrFolderNotFound() string {
+	return Catalog.Format(msgs.locale, "errFolderNotFound", nil)
+}
+
+// ErrLibraryScopeMismatch says "Target folder does not belong to the current library scope"
+// in the language the app shows.
+//
+// Error when a library item or folder belongs to a different scope or
+// project.
+func ErrLibraryScopeMismatch() string { return In(i18n.Locale()).ErrLibraryScopeMismatch() }
+
+// ErrLibraryScopeMismatch says "Target folder does not belong to the current library scope"
+// in the language of msgs.
+//
+// Error when a library item or folder belongs to a different scope or
+// project.
+func (msgs Messages) ErrLibraryScopeMismatch() string {
+	return Catalog.Format(msgs.locale, "errLibraryScopeMismatch", nil)
+}
+
+// ErrInvalidLibraryScope says "Invalid library scope"
+// in the language the app shows.
+//
+// Error when an unrecognized library scope is provided.
+func ErrInvalidLibraryScope() string { return In(i18n.Locale()).ErrInvalidLibraryScope() }
+
+// ErrInvalidLibraryScope says "Invalid library scope"
+// in the language of msgs.
+//
+// Error when an unrecognized library scope is provided.
+func (msgs Messages) ErrInvalidLibraryScope() string {
+	return Catalog.Format(msgs.locale, "errInvalidLibraryScope", nil)
+}
+
+// ErrLibraryItemNotFound says "Library item not found or has been deleted"
+// in the language the app shows.
+//
+// Error when the requested library asset item does not exist.
+func ErrLibraryItemNotFound() string { return In(i18n.Locale()).ErrLibraryItemNotFound() }
+
+// ErrLibraryItemNotFound says "Library item not found or has been deleted"
+// in the language of msgs.
+//
+// Error when the requested library asset item does not exist.
+func (msgs Messages) ErrLibraryItemNotFound() string {
+	return Catalog.Format(msgs.locale, "errLibraryItemNotFound", nil)
+}
+
+// ErrSavedPromptNotFound says "Saved prompt not found or has been deleted"
+// in the language the app shows.
+//
+// Error when the requested saved prompt does not exist.
+func ErrSavedPromptNotFound() string { return In(i18n.Locale()).ErrSavedPromptNotFound() }
+
+// ErrSavedPromptNotFound says "Saved prompt not found or has been deleted"
+// in the language of msgs.
+//
+// Error when the requested saved prompt does not exist.
+func (msgs Messages) ErrSavedPromptNotFound() string {
+	return Catalog.Format(msgs.locale, "errSavedPromptNotFound", nil)
+}
+
+// ErrAssetNoMetadata says "This output has no generation info to save"
+// in the language the app shows.
+//
+// Error when saving a prompt from an asset without generation metadata.
+func ErrAssetNoMetadata() string { return In(i18n.Locale()).ErrAssetNoMetadata() }
+
+// ErrAssetNoMetadata says "This output has no generation info to save"
+// in the language of msgs.
+//
+// Error when saving a prompt from an asset without generation metadata.
+func (msgs Messages) ErrAssetNoMetadata() string {
+	return Catalog.Format(msgs.locale, "errAssetNoMetadata", nil)
+}
+
+// ErrAttachmentRemoved says "Some selected reference images were removed. The list has been refreshed; please review and confirm"
+// in the language the app shows.
+//
+// Error when selected saved-prompt attachment assets were deleted before
+// saving.
+func ErrAttachmentRemoved() string { return In(i18n.Locale()).ErrAttachmentRemoved() }
+
+// ErrAttachmentRemoved says "Some selected reference images were removed. The list has been refreshed; please review and confirm"
+// in the language of msgs.
+//
+// Error when selected saved-prompt attachment assets were deleted before
+// saving.
+func (msgs Messages) ErrAttachmentRemoved() string {
+	return Catalog.Format(msgs.locale, "errAttachmentRemoved", nil)
+}
+
+// ErrAlreadyExists says "An item with the same name already exists at the destination"
+// in the language the app shows.
+//
+// Error when an item with the same name already exists in the target
+// location.
+func ErrAlreadyExists() string { return In(i18n.Locale()).ErrAlreadyExists() }
+
+// ErrAlreadyExists says "An item with the same name already exists at the destination"
+// in the language of msgs.
+//
+// Error when an item with the same name already exists in the target
+// location.
+func (msgs Messages) ErrAlreadyExists() string {
+	return Catalog.Format(msgs.locale, "errAlreadyExists", nil)
+}
+
+// ErrLibraryNonMediaItem says "Non-media items cannot be reused here"
+// in the language the app shows.
+//
+// Error when a non-media library item is used where media is required.
+func ErrLibraryNonMediaItem() string { return In(i18n.Locale()).ErrLibraryNonMediaItem() }
+
+// ErrLibraryNonMediaItem says "Non-media items cannot be reused here"
+// in the language of msgs.
+//
+// Error when a non-media library item is used where media is required.
+func (msgs Messages) ErrLibraryNonMediaItem() string {
+	return Catalog.Format(msgs.locale, "errLibraryNonMediaItem", nil)
+}
+
+// ErrLibraryNonTextItem says "Non-text items cannot be reused here"
+// in the language the app shows.
+//
+// Error when a non-text library item is used where text is required.
+func ErrLibraryNonTextItem() string { return In(i18n.Locale()).ErrLibraryNonTextItem() }
+
+// ErrLibraryNonTextItem says "Non-text items cannot be reused here"
+// in the language of msgs.
+//
+// Error when a non-text library item is used where text is required.
+func (msgs Messages) ErrLibraryNonTextItem() string {
+	return Catalog.Format(msgs.locale, "errLibraryNonTextItem", nil)
+}
+
+// ErrLibraryAssetMissingBlob says "Asset has no available media file"
+// in the language the app shows.
+//
+// Error when saving a media asset to the library without a backing blob.
+func ErrLibraryAssetMissingBlob() string { return In(i18n.Locale()).ErrLibraryAssetMissingBlob() }
+
+// ErrLibraryAssetMissingBlob says "Asset has no available media file"
+// in the language of msgs.
+//
+// Error when saving a media asset to the library without a backing blob.
+func (msgs Messages) ErrLibraryAssetMissingBlob() string {
+	return Catalog.Format(msgs.locale, "errLibraryAssetMissingBlob", nil)
+}
+
+// ErrAssetServiceUnavailable says "Asset service is temporarily unavailable. Please try again later"
+// in the language the app shows.
+//
+// Error when the asset service is unavailable.
+func ErrAssetServiceUnavailable() string { return In(i18n.Locale()).ErrAssetServiceUnavailable() }
+
+// ErrAssetServiceUnavailable says "Asset service is temporarily unavailable. Please try again later"
+// in the language of msgs.
+//
+// Error when the asset service is unavailable.
+func (msgs Messages) ErrAssetServiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "errAssetServiceUnavailable", nil)
+}
+
+// ErrProviderNameConflict says "Provider name already exists"
+// in the language the app shows.
+//
+// Error when creating or renaming a provider with a duplicate name.
+func ErrProviderNameConflict() string { return In(i18n.Locale()).ErrProviderNameConflict() }
+
+// ErrProviderNameConflict says "Provider name already exists"
+// in the language of msgs.
+//
+// Error when creating or renaming a provider with a duplicate name.
+func (msgs Messages) ErrProviderNameConflict() string {
+	return Catalog.Format(msgs.locale, "errProviderNameConflict", nil)
+}
+
+// ErrProviderNotFound says "Provider not found or unavailable"
+// in the language the app shows.
+//
+// Error when the target provider does not exist or is unavailable.
+func ErrProviderNotFound() string { return In(i18n.Locale()).ErrProviderNotFound() }
+
+// ErrProviderNotFound says "Provider not found or unavailable"
+// in the language of msgs.
+//
+// Error when the target provider does not exist or is unavailable.
+func (msgs Messages) ErrProviderNotFound() string {
+	return Catalog.Format(msgs.locale, "errProviderNotFound", nil)
+}
+
+// ErrProviderLocked says "Provider has unfinished tasks and cannot be modified"
+// in the language the app shows.
+//
+// Generic error when a provider is locked by non-terminal generation tasks.
+func ErrProviderLocked() string { return In(i18n.Locale()).ErrProviderLocked() }
+
+// ErrProviderLocked says "Provider has unfinished tasks and cannot be modified"
+// in the language of msgs.
+//
+// Generic error when a provider is locked by non-terminal generation tasks.
+func (msgs Messages) ErrProviderLocked() string {
+	return Catalog.Format(msgs.locale, "errProviderLocked", nil)
+}
+
+// ErrProviderLockedUpdate says "Cannot change provider site, protocol, or connection settings while tasks are in progress"
+// in the language the app shows.
+//
+// Error when editing provider endpoint settings while non-terminal tasks
+// exist.
+func ErrProviderLockedUpdate() string { return In(i18n.Locale()).ErrProviderLockedUpdate() }
+
+// ErrProviderLockedUpdate says "Cannot change provider site, protocol, or connection settings while tasks are in progress"
+// in the language of msgs.
+//
+// Error when editing provider endpoint settings while non-terminal tasks
+// exist.
+func (msgs Messages) ErrProviderLockedUpdate() string {
+	return Catalog.Format(msgs.locale, "errProviderLockedUpdate", nil)
+}
+
+// ErrProviderLockedDelete says "Cannot delete provider while tasks are in progress"
+// in the language the app shows.
+//
+// Error when deleting a provider while non-terminal tasks exist.
+func ErrProviderLockedDelete() string { return In(i18n.Locale()).ErrProviderLockedDelete() }
+
+// ErrProviderLockedDelete says "Cannot delete provider while tasks are in progress"
+// in the language of msgs.
+//
+// Error when deleting a provider while non-terminal tasks exist.
+func (msgs Messages) ErrProviderLockedDelete() string {
+	return Catalog.Format(msgs.locale, "errProviderLockedDelete", nil)
+}
+
+// ErrProviderKeyConfirmationRequired says "Confirm that the new API key belongs to the same account while tasks are in progress"
+// in the language the app shows.
+//
+// Error when rotating a provider API key with active tasks without
+// same-account confirmation.
+func ErrProviderKeyConfirmationRequired() string {
+	return In(i18n.Locale()).ErrProviderKeyConfirmationRequired()
+}
+
+// ErrProviderKeyConfirmationRequired says "Confirm that the new API key belongs to the same account while tasks are in progress"
+// in the language of msgs.
+//
+// Error when rotating a provider API key with active tasks without
+// same-account confirmation.
+func (msgs Messages) ErrProviderKeyConfirmationRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderKeyConfirmationRequired", nil)
+}
+
+// ErrProviderConfigChanged says "Provider config has changed. Please try again"
+// in the language the app shows.
+//
+// Error when provider config changed concurrently during model discovery or
+// option refresh.
+func ErrProviderConfigChanged() string { return In(i18n.Locale()).ErrProviderConfigChanged() }
+
+// ErrProviderConfigChanged says "Provider config has changed. Please try again"
+// in the language of msgs.
+//
+// Error when provider config changed concurrently during model discovery or
+// option refresh.
+func (msgs Messages) ErrProviderConfigChanged() string {
+	return Catalog.Format(msgs.locale, "errProviderConfigChanged", nil)
+}
+
+// ErrProviderDynamicOptionsUnsupported says "Dynamic options are not supported for this model or parameter"
+// in the language the app shows.
+//
+// Error when requesting dynamic parameter options for an unsupported
+// provider or parameter.
+func ErrProviderDynamicOptionsUnsupported() string {
+	return In(i18n.Locale()).ErrProviderDynamicOptionsUnsupported()
+}
+
+// ErrProviderDynamicOptionsUnsupported says "Dynamic options are not supported for this model or parameter"
+// in the language of msgs.
+//
+// Error when requesting dynamic parameter options for an unsupported
+// provider or parameter.
+func (msgs Messages) ErrProviderDynamicOptionsUnsupported() string {
+	return Catalog.Format(msgs.locale, "errProviderDynamicOptionsUnsupported", nil)
+}
+
+// ErrProviderConfigInvalid says "Invalid provider config"
+// in the language the app shows.
+//
+// Generic error for invalid provider configuration.
+func ErrProviderConfigInvalid() string { return In(i18n.Locale()).ErrProviderConfigInvalid() }
+
+// ErrProviderConfigInvalid says "Invalid provider config"
+// in the language of msgs.
+//
+// Generic error for invalid provider configuration.
+func (msgs Messages) ErrProviderConfigInvalid() string {
+	return Catalog.Format(msgs.locale, "errProviderConfigInvalid", nil)
+}
+
+// ErrProviderKeyKeepAndClear says "Cannot keep and clear the API key at the same time"
+// in the language the app shows.
+//
+// Validation error when both KeepAPIKey and ClearAPIKey are set.
+func ErrProviderKeyKeepAndClear() string { return In(i18n.Locale()).ErrProviderKeyKeepAndClear() }
+
+// ErrProviderKeyKeepAndClear says "Cannot keep and clear the API key at the same time"
+// in the language of msgs.
+//
+// Validation error when both KeepAPIKey and ClearAPIKey are set.
+func (msgs Messages) ErrProviderKeyKeepAndClear() string {
+	return Catalog.Format(msgs.locale, "errProviderKeyKeepAndClear", nil)
+}
+
+// ErrProviderNameRequired says "Provider name cannot be empty"
+// in the language the app shows.
+//
+// Validation error when provider display name is blank.
+func ErrProviderNameRequired() string { return In(i18n.Locale()).ErrProviderNameRequired() }
+
+// ErrProviderNameRequired says "Provider name cannot be empty"
+// in the language of msgs.
+//
+// Validation error when provider display name is blank.
+func (msgs Messages) ErrProviderNameRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderNameRequired", nil)
+}
+
+// ErrProviderMediaPresetRequired says "Media providers must use an official preset"
+// in the language the app shows.
+//
+// Validation error when a media provider does not select an official
+// preset.
+func ErrProviderMediaPresetRequired() string {
+	return In(i18n.Locale()).ErrProviderMediaPresetRequired()
+}
+
+// ErrProviderMediaPresetRequired says "Media providers must use an official preset"
+// in the language of msgs.
+//
+// Validation error when a media provider does not select an official
+// preset.
+func (msgs Messages) ErrProviderMediaPresetRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderMediaPresetRequired", nil)
+}
+
+// ErrProviderMediaPresetNoProtocol says "Media presets do not take a text protocol"
+// in the language the app shows.
+//
+// Validation error when a media preset specifies a text protocol.
+func ErrProviderMediaPresetNoProtocol() string {
+	return In(i18n.Locale()).ErrProviderMediaPresetNoProtocol()
+}
+
+// ErrProviderMediaPresetNoProtocol says "Media presets do not take a text protocol"
+// in the language of msgs.
+//
+// Validation error when a media preset specifies a text protocol.
+func (msgs Messages) ErrProviderMediaPresetNoProtocol() string {
+	return Catalog.Format(msgs.locale, "errProviderMediaPresetNoProtocol", nil)
+}
+
+// ErrProviderInvalidSite says "Select a valid service site"
+// in the language the app shows.
+//
+// Validation error when the selected preset service site is invalid.
+func ErrProviderInvalidSite() string { return In(i18n.Locale()).ErrProviderInvalidSite() }
+
+// ErrProviderInvalidSite says "Select a valid service site"
+// in the language of msgs.
+//
+// Validation error when the selected preset service site is invalid.
+func (msgs Messages) ErrProviderInvalidSite() string {
+	return Catalog.Format(msgs.locale, "errProviderInvalidSite", nil)
+}
+
+// ErrProviderMediaPresetNoManualModels says "Media presets do not accept manual models"
+// in the language the app shows.
+//
+// Validation error when manual models are supplied for a media preset.
+func ErrProviderMediaPresetNoManualModels() string {
+	return In(i18n.Locale()).ErrProviderMediaPresetNoManualModels()
+}
+
+// ErrProviderMediaPresetNoManualModels says "Media presets do not accept manual models"
+// in the language of msgs.
+//
+// Validation error when manual models are supplied for a media preset.
+func (msgs Messages) ErrProviderMediaPresetNoManualModels() string {
+	return Catalog.Format(msgs.locale, "errProviderMediaPresetNoManualModels", nil)
+}
+
+// ErrProviderInvalidPreset says "Select a valid official preset"
+// in the language the app shows.
+//
+// Validation error when an unknown official preset ID is provided.
+func ErrProviderInvalidPreset() string { return In(i18n.Locale()).ErrProviderInvalidPreset() }
+
+// ErrProviderInvalidPreset says "Select a valid official preset"
+// in the language of msgs.
+//
+// Validation error when an unknown official preset ID is provided.
+func (msgs Messages) ErrProviderInvalidPreset() string {
+	return Catalog.Format(msgs.locale, "errProviderInvalidPreset", nil)
+}
+
+// ErrProviderCustomNoSite says "Custom providers do not use a preset site"
+// in the language the app shows.
+//
+// Validation error when a custom provider sets a preset site ID.
+func ErrProviderCustomNoSite() string { return In(i18n.Locale()).ErrProviderCustomNoSite() }
+
+// ErrProviderCustomNoSite says "Custom providers do not use a preset site"
+// in the language of msgs.
+//
+// Validation error when a custom provider sets a preset site ID.
+func (msgs Messages) ErrProviderCustomNoSite() string {
+	return Catalog.Format(msgs.locale, "errProviderCustomNoSite", nil)
+}
+
+// ErrProviderInvalidProtocol says "Select a valid protocol"
+// in the language the app shows.
+//
+// Validation error when an invalid text protocol is specified.
+func ErrProviderInvalidProtocol() string { return In(i18n.Locale()).ErrProviderInvalidProtocol() }
+
+// ErrProviderInvalidProtocol says "Select a valid protocol"
+// in the language of msgs.
+//
+// Validation error when an invalid text protocol is specified.
+func (msgs Messages) ErrProviderInvalidProtocol() string {
+	return Catalog.Format(msgs.locale, "errProviderInvalidProtocol", nil)
+}
+
+// ErrProviderInvalidTrack says "Select a valid provider type"
+// in the language the app shows.
+//
+// Validation error when an invalid provider track type is specified.
+func ErrProviderInvalidTrack() string { return In(i18n.Locale()).ErrProviderInvalidTrack() }
+
+// ErrProviderInvalidTrack says "Select a valid provider type"
+// in the language of msgs.
+//
+// Validation error when an invalid provider track type is specified.
+func (msgs Messages) ErrProviderInvalidTrack() string {
+	return Catalog.Format(msgs.locale, "errProviderInvalidTrack", nil)
+}
+
+// ErrProviderBaseUrlRequired says "Custom text providers require a Base URL"
+// in the language the app shows.
+//
+// Validation error when a custom text provider has no Base URL.
+func ErrProviderBaseUrlRequired() string { return In(i18n.Locale()).ErrProviderBaseUrlRequired() }
+
+// ErrProviderBaseUrlRequired says "Custom text providers require a Base URL"
+// in the language of msgs.
+//
+// Validation error when a custom text provider has no Base URL.
+func (msgs Messages) ErrProviderBaseUrlRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlRequired", nil)
+}
+
+// ErrProviderBaseUrlInvalid says "Invalid Base URL"
+// in the language the app shows.
+//
+// Validation error when Base URL fails URL parsing.
+func ErrProviderBaseUrlInvalid() string { return In(i18n.Locale()).ErrProviderBaseUrlInvalid() }
+
+// ErrProviderBaseUrlInvalid says "Invalid Base URL"
+// in the language of msgs.
+//
+// Validation error when Base URL fails URL parsing.
+func (msgs Messages) ErrProviderBaseUrlInvalid() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlInvalid", nil)
+}
+
+// ErrProviderBaseUrlHasUserinfo says "Base URL cannot contain user info"
+// in the language the app shows.
+//
+// Validation error when Base URL embeds username or password.
+func ErrProviderBaseUrlHasUserinfo() string { return In(i18n.Locale()).ErrProviderBaseUrlHasUserinfo() }
+
+// ErrProviderBaseUrlHasUserinfo says "Base URL cannot contain user info"
+// in the language of msgs.
+//
+// Validation error when Base URL embeds username or password.
+func (msgs Messages) ErrProviderBaseUrlHasUserinfo() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlHasUserinfo", nil)
+}
+
+// ErrProviderBaseUrlScheme says "Base URL must use http or https"
+// in the language the app shows.
+//
+// Validation error when Base URL scheme is neither http nor https.
+func ErrProviderBaseUrlScheme() string { return In(i18n.Locale()).ErrProviderBaseUrlScheme() }
+
+// ErrProviderBaseUrlScheme says "Base URL must use http or https"
+// in the language of msgs.
+//
+// Validation error when Base URL scheme is neither http nor https.
+func (msgs Messages) ErrProviderBaseUrlScheme() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlScheme", nil)
+}
+
+// ErrProviderBaseUrlMissingHost says "Base URL is missing a host"
+// in the language the app shows.
+//
+// Validation error when Base URL has no hostname.
+func ErrProviderBaseUrlMissingHost() string { return In(i18n.Locale()).ErrProviderBaseUrlMissingHost() }
+
+// ErrProviderBaseUrlMissingHost says "Base URL is missing a host"
+// in the language of msgs.
+//
+// Validation error when Base URL has no hostname.
+func (msgs Messages) ErrProviderBaseUrlMissingHost() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlMissingHost", nil)
+}
+
+// ErrProviderBaseUrlHasQueryOrFragment says "Base URL cannot contain query parameters or fragments"
+// in the language the app shows.
+//
+// Validation error when Base URL includes a query string or URL fragment.
+func ErrProviderBaseUrlHasQueryOrFragment() string {
+	return In(i18n.Locale()).ErrProviderBaseUrlHasQueryOrFragment()
+}
+
+// ErrProviderBaseUrlHasQueryOrFragment says "Base URL cannot contain query parameters or fragments"
+// in the language of msgs.
+//
+// Validation error when Base URL includes a query string or URL fragment.
+func (msgs Messages) ErrProviderBaseUrlHasQueryOrFragment() string {
+	return Catalog.Format(msgs.locale, "errProviderBaseUrlHasQueryOrFragment", nil)
+}
+
+// ErrProviderReuseKeyRequiresSaved says "Select a saved provider before reusing its API key"
+// in the language the app shows.
+//
+// Error when testing connectivity with ReuseStoredAPIKey without a saved
+// provider ID.
+func ErrProviderReuseKeyRequiresSaved() string {
+	return In(i18n.Locale()).ErrProviderReuseKeyRequiresSaved()
+}
+
+// ErrProviderReuseKeyRequiresSaved says "Select a saved provider before reusing its API key"
+// in the language of msgs.
+//
+// Error when testing connectivity with ReuseStoredAPIKey without a saved
+// provider ID.
+func (msgs Messages) ErrProviderReuseKeyRequiresSaved() string {
+	return Catalog.Format(msgs.locale, "errProviderReuseKeyRequiresSaved", nil)
+}
+
+// ErrProviderEndpointMissing says "Configure a service site or Base URL first"
+// in the language the app shows.
+//
+// Error when testing connectivity or fetching options without an endpoint
+// URL.
+func ErrProviderEndpointMissing() string { return In(i18n.Locale()).ErrProviderEndpointMissing() }
+
+// ErrProviderEndpointMissing says "Configure a service site or Base URL first"
+// in the language of msgs.
+//
+// Error when testing connectivity or fetching options without an endpoint
+// URL.
+func (msgs Messages) ErrProviderEndpointMissing() string {
+	return Catalog.Format(msgs.locale, "errProviderEndpointMissing", nil)
+}
+
+// ErrTaskBusy says "Task is currently busy. Please try again later"
+// in the language the app shows.
+//
+// Error when a generation task is locked by an in-flight engine operation.
+func ErrTaskBusy() string { return In(i18n.Locale()).ErrTaskBusy() }
+
+// ErrTaskBusy says "Task is currently busy. Please try again later"
+// in the language of msgs.
+//
+// Error when a generation task is locked by an in-flight engine operation.
+func (msgs Messages) ErrTaskBusy() string {
+	return Catalog.Format(msgs.locale, "errTaskBusy", nil)
+}
+
+// ErrTaskStateConflict says "Task status has changed"
+// in the language the app shows.
+//
+// Error when a task action conflicts with the task's current state.
+func ErrTaskStateConflict() string { return In(i18n.Locale()).ErrTaskStateConflict() }
+
+// ErrTaskStateConflict says "Task status has changed"
+// in the language of msgs.
+//
+// Error when a task action conflicts with the task's current state.
+func (msgs Messages) ErrTaskStateConflict() string {
+	return Catalog.Format(msgs.locale, "errTaskStateConflict", nil)
+}
+
+// ErrTaskCannotCancel says "Task cannot be cancelled at this stage"
+// in the language the app shows.
+//
+// Error when cancelling a task that is already terminal or non-cancellable.
+func ErrTaskCannotCancel() string { return In(i18n.Locale()).ErrTaskCannotCancel() }
+
+// ErrTaskCannotCancel says "Task cannot be cancelled at this stage"
+// in the language of msgs.
+//
+// Error when cancelling a task that is already terminal or non-cancellable.
+func (msgs Messages) ErrTaskCannotCancel() string {
+	return Catalog.Format(msgs.locale, "errTaskCannotCancel", nil)
+}
+
+// ErrTaskNotFound says "Task record not found or has been deleted"
+// in the language the app shows.
+//
+// Error when the requested generation task does not exist.
+func ErrTaskNotFound() string { return In(i18n.Locale()).ErrTaskNotFound() }
+
+// ErrTaskNotFound says "Task record not found or has been deleted"
+// in the language of msgs.
+//
+// Error when the requested generation task does not exist.
+func (msgs Messages) ErrTaskNotFound() string {
+	return Catalog.Format(msgs.locale, "errTaskNotFound", nil)
+}
+
+// ErrTaskNoRemoteId says "Task has not synced to the remote service yet and cannot be refreshed"
+// in the language the app shows.
+//
+// Error when refreshing a task that has no remote task ID.
+func ErrTaskNoRemoteId() string { return In(i18n.Locale()).ErrTaskNoRemoteId() }
+
+// ErrTaskNoRemoteId says "Task has not synced to the remote service yet and cannot be refreshed"
+// in the language of msgs.
+//
+// Error when refreshing a task that has no remote task ID.
+func (msgs Messages) ErrTaskNoRemoteId() string {
+	return Catalog.Format(msgs.locale, "errTaskNoRemoteId", nil)
+}
+
+// ErrTaskEnginePaused says "App is preparing to quit; task operations are unavailable right now"
+// in the language the app shows.
+//
+// Error when submitting or controlling tasks while the engine is paused for
+// quit.
+func ErrTaskEnginePaused() string { return In(i18n.Locale()).ErrTaskEnginePaused() }
+
+// ErrTaskEnginePaused says "App is preparing to quit; task operations are unavailable right now"
+// in the language of msgs.
+//
+// Error when submitting or controlling tasks while the engine is paused for
+// quit.
+func (msgs Messages) ErrTaskEnginePaused() string {
+	return Catalog.Format(msgs.locale, "errTaskEnginePaused", nil)
+}
+
+// ErrTaskEngineNotStarted says "Task service is not ready yet. Please try again later"
+// in the language the app shows.
+//
+// Error when the generation task engine has not started yet.
+func ErrTaskEngineNotStarted() string { return In(i18n.Locale()).ErrTaskEngineNotStarted() }
+
+// ErrTaskEngineNotStarted says "Task service is not ready yet. Please try again later"
+// in the language of msgs.
+//
+// Error when the generation task engine has not started yet.
+func (msgs Messages) ErrTaskEngineNotStarted() string {
+	return Catalog.Format(msgs.locale, "errTaskEngineNotStarted", nil)
+}
+
+// ErrExecutionDriverUnavailable says "Execution service for the selected model is unavailable"
+// in the language the app shows.
+//
+// Error when no execution driver is registered for the selected model.
+func ErrExecutionDriverUnavailable() string { return In(i18n.Locale()).ErrExecutionDriverUnavailable() }
+
+// ErrExecutionDriverUnavailable says "Execution service for the selected model is unavailable"
+// in the language of msgs.
+//
+// Error when no execution driver is registered for the selected model.
+func (msgs Messages) ErrExecutionDriverUnavailable() string {
+	return Catalog.Format(msgs.locale, "errExecutionDriverUnavailable", nil)
+}
+
+// ErrExecutionDriverBusy says "Execution service for the selected model is busy. Please try again later"
+// in the language the app shows.
+//
+// Error when the execution driver encounters a registration or concurrency
+// conflict.
+func ErrExecutionDriverBusy() string { return In(i18n.Locale()).ErrExecutionDriverBusy() }
+
+// ErrExecutionDriverBusy says "Execution service for the selected model is busy. Please try again later"
+// in the language of msgs.
+//
+// Error when the execution driver encounters a registration or concurrency
+// conflict.
+func (msgs Messages) ErrExecutionDriverBusy() string {
+	return Catalog.Format(msgs.locale, "errExecutionDriverBusy", nil)
+}
+
+// ErrModelNotFound says "Selected model is unavailable"
+// in the language the app shows.
+//
+// Error when the selected model cannot be found under the provider.
+func ErrModelNotFound() string { return In(i18n.Locale()).ErrModelNotFound() }
+
+// ErrModelNotFound says "Selected model is unavailable"
+// in the language of msgs.
+//
+// Error when the selected model cannot be found under the provider.
+func (msgs Messages) ErrModelNotFound() string {
+	return Catalog.Format(msgs.locale, "errModelNotFound", nil)
+}
+
+// ErrVoiceListEmpty says "No voices returned by the provider"
+// in the language the app shows.
+//
+// Error when refreshing MiniMax voice options returns an empty list.
+func ErrVoiceListEmpty() string { return In(i18n.Locale()).ErrVoiceListEmpty() }
+
+// ErrVoiceListEmpty says "No voices returned by the provider"
+// in the language of msgs.
+//
+// Error when refreshing MiniMax voice options returns an empty list.
+func (msgs Messages) ErrVoiceListEmpty() string {
+	return Catalog.Format(msgs.locale, "errVoiceListEmpty", nil)
+}
+
+// ErrRemoteLoopbackOnly says "Only local loopback server addresses are allowed"
+// in the language the app shows.
+//
+// Error when an outbound request is blocked by loopback-only network
+// restriction.
+func ErrRemoteLoopbackOnly() string { return In(i18n.Locale()).ErrRemoteLoopbackOnly() }
+
+// ErrRemoteLoopbackOnly says "Only local loopback server addresses are allowed"
+// in the language of msgs.
+//
+// Error when an outbound request is blocked by loopback-only network
+// restriction.
+func (msgs Messages) ErrRemoteLoopbackOnly() string {
+	return Catalog.Format(msgs.locale, "errRemoteLoopbackOnly", nil)
+}
+
+// ErrRemoteTimeout says "Request timed out. Check your network or server address"
+// in the language the app shows.
+//
+// Error when a provider connectivity or discovery request times out.
+func ErrRemoteTimeout() string { return In(i18n.Locale()).ErrRemoteTimeout() }
+
+// ErrRemoteTimeout says "Request timed out. Check your network or server address"
+// in the language of msgs.
+//
+// Error when a provider connectivity or discovery request times out.
+func (msgs Messages) ErrRemoteTimeout() string {
+	return Catalog.Format(msgs.locale, "errRemoteTimeout", nil)
+}
+
+// ErrRemoteConnectionFailed says "Unable to connect to the server address"
+// in the language the app shows.
+//
+// Error when a transport-level connection to the provider endpoint fails.
+func ErrRemoteConnectionFailed() string { return In(i18n.Locale()).ErrRemoteConnectionFailed() }
+
+// ErrRemoteConnectionFailed says "Unable to connect to the server address"
+// in the language of msgs.
+//
+// Error when a transport-level connection to the provider endpoint fails.
+func (msgs Messages) ErrRemoteConnectionFailed() string {
+	return Catalog.Format(msgs.locale, "errRemoteConnectionFailed", nil)
+}
+
+// ErrRemoteCanceled says "Request was cancelled"
+// in the language the app shows.
+//
+// Error when a provider request is cancelled before completion.
+func ErrRemoteCanceled() string { return In(i18n.Locale()).ErrRemoteCanceled() }
+
+// ErrRemoteCanceled says "Request was cancelled"
+// in the language of msgs.
+//
+// Error when a provider request is cancelled before completion.
+func (msgs Messages) ErrRemoteCanceled() string {
+	return Catalog.Format(msgs.locale, "errRemoteCanceled", nil)
+}
+
+// ErrRemoteInvalidUrl says "Invalid request URL"
+// in the language the app shows.
+//
+// Error when constructing an HTTP request fails due to an invalid target
+// URL.
+func ErrRemoteInvalidUrl() string { return In(i18n.Locale()).ErrRemoteInvalidUrl() }
+
+// ErrRemoteInvalidUrl says "Invalid request URL"
+// in the language of msgs.
+//
+// Error when constructing an HTTP request fails due to an invalid target
+// URL.
+func (msgs Messages) ErrRemoteInvalidUrl() string {
+	return Catalog.Format(msgs.locale, "errRemoteInvalidUrl", nil)
+}
+
+// ErrRemoteAuthFailed says "Authentication failed. Check your API Key"
+// in the language the app shows.
+//
+// Error when provider returns HTTP 401 or an auth failure business code.
+func ErrRemoteAuthFailed() string { return In(i18n.Locale()).ErrRemoteAuthFailed() }
+
+// ErrRemoteAuthFailed says "Authentication failed. Check your API Key"
+// in the language of msgs.
+//
+// Error when provider returns HTTP 401 or an auth failure business code.
+func (msgs Messages) ErrRemoteAuthFailed() string {
+	return Catalog.Format(msgs.locale, "errRemoteAuthFailed", nil)
+}
+
+// ErrRemoteInsufficientBalance says "Insufficient account balance or quota"
+// in the language the app shows.
+//
+// Error when provider returns HTTP 402 or an insufficient balance business
+// code.
+func ErrRemoteInsufficientBalance() string { return In(i18n.Locale()).ErrRemoteInsufficientBalance() }
+
+// ErrRemoteInsufficientBalance says "Insufficient account balance or quota"
+// in the language of msgs.
+//
+// Error when provider returns HTTP 402 or an insufficient balance business
+// code.
+func (msgs Messages) ErrRemoteInsufficientBalance() string {
+	return Catalog.Format(msgs.locale, "errRemoteInsufficientBalance", nil)
+}
+
+// ErrRemotePermissionDenied says "Current account does not have permission to access this service"
+// in the language the app shows.
+//
+// Error when provider returns HTTP 403 or a permission-denied business
+// code.
+func ErrRemotePermissionDenied() string { return In(i18n.Locale()).ErrRemotePermissionDenied() }
+
+// ErrRemotePermissionDenied says "Current account does not have permission to access this service"
+// in the language of msgs.
+//
+// Error when provider returns HTTP 403 or a permission-denied business
+// code.
+func (msgs Messages) ErrRemotePermissionDenied() string {
+	return Catalog.Format(msgs.locale, "errRemotePermissionDenied", nil)
+}
+
+// ErrRemoteRateLimited says "Too many requests. Please try again later"
+// in the language the app shows.
+//
+// Error when provider returns HTTP 429 or a rate-limit business code.
+func ErrRemoteRateLimited() string { return In(i18n.Locale()).ErrRemoteRateLimited() }
+
+// ErrRemoteRateLimited says "Too many requests. Please try again later"
+// in the language of msgs.
+//
+// Error when provider returns HTTP 429 or a rate-limit business code.
+func (msgs Messages) ErrRemoteRateLimited() string {
+	return Catalog.Format(msgs.locale, "errRemoteRateLimited", nil)
+}
+
+// ErrRemoteServiceUnavailable says "Remote service is temporarily unavailable. Please try again later"
+// in the language the app shows.
+//
+// Error when provider returns a 5xx server error.
+func ErrRemoteServiceUnavailable() string { return In(i18n.Locale()).ErrRemoteServiceUnavailable() }
+
+// ErrRemoteServiceUnavailable says "Remote service is temporarily unavailable. Please try again later"
+// in the language of msgs.
+//
+// Error when provider returns a 5xx server error.
+func (msgs Messages) ErrRemoteServiceUnavailable() string {
+	return Catalog.Format(msgs.locale, "errRemoteServiceUnavailable", nil)
+}
+
+// ErrRemoteInvalidResponse says "Remote service returned malformed data. Check the server address and protocol"
+// in the language the app shows.
+//
+// Error when provider response JSON cannot be parsed.
+func ErrRemoteInvalidResponse() string { return In(i18n.Locale()).ErrRemoteInvalidResponse() }
+
+// ErrRemoteInvalidResponse says "Remote service returned malformed data. Check the server address and protocol"
+// in the language of msgs.
+//
+// Error when provider response JSON cannot be parsed.
+func (msgs Messages) ErrRemoteInvalidResponse() string {
+	return Catalog.Format(msgs.locale, "errRemoteInvalidResponse", nil)
+}
+
+// ErrRemoteRequestFailed says "{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discover…"
+// in the language the app shows.
+//
+// Error when a remote provider request fails with an unhandled HTTP status.
+func ErrRemoteRequestFailed(action string) string {
+	return In(i18n.Locale()).ErrRemoteRequestFailed(action)
+}
+
+// ErrRemoteRequestFailed says "{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discover…"
+// in the language of msgs.
+//
+// Error when a remote provider request fails with an unhandled HTTP status.
+func (msgs Messages) ErrRemoteRequestFailed(action string) string {
+	return Catalog.Format(msgs.locale, "errRemoteRequestFailed", map[string]any{"action": action})
+}
+
+// ErrRemoteBusinessError says "Remote service returned an unexpected error. Please try again later"
+// in the language the app shows.
+//
+// Fallback error for unhandled remote business error codes during
+// connectivity checks.
+func ErrRemoteBusinessError() string { return In(i18n.Locale()).ErrRemoteBusinessError() }
+
+// ErrRemoteBusinessError says "Remote service returned an unexpected error. Please try again later"
+// in the language of msgs.
+//
+// Fallback error for unhandled remote business error codes during
+// connectivity checks.
+func (msgs Messages) ErrRemoteBusinessError() string {
+	return Catalog.Format(msgs.locale, "errRemoteBusinessError", nil)
+}
+
+// ErrUndoCommandIdRequired says "Undo command ID is required"
+// in the language the app shows.
+//
+// Validation error when calling UndoCommand without a command ID.
+func ErrUndoCommandIdRequired() string { return In(i18n.Locale()).ErrUndoCommandIdRequired() }
+
+// ErrUndoCommandIdRequired says "Undo command ID is required"
+// in the language of msgs.
+//
+// Validation error when calling UndoCommand without a command ID.
+func (msgs Messages) ErrUndoCommandIdRequired() string {
+	return Catalog.Format(msgs.locale, "errUndoCommandIdRequired", nil)
+}
+
+// ErrUndoInvalidScope says "Invalid undo scope"
+// in the language the app shows.
+//
+// Validation error when calling UndoCommand with an unrecognized scope.
+func ErrUndoInvalidScope() string { return In(i18n.Locale()).ErrUndoInvalidScope() }
+
+// ErrUndoInvalidScope says "Invalid undo scope"
+// in the language of msgs.
+//
+// Validation error when calling UndoCommand with an unrecognized scope.
+func (msgs Messages) ErrUndoInvalidScope() string {
+	return Catalog.Format(msgs.locale, "errUndoInvalidScope", nil)
+}

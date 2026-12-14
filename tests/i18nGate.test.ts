@@ -30,7 +30,7 @@ function withCatalogProject(run: (rootDir: string) => void): void {
 describe("check:i18n catalog gate", () => {
   test("accepts the bilingual catalogs with zero warnings", () => {
     withCatalogProject((rootDir) => {
-      expect(checkI18n(rootDir)).toContain("16 messages in en, zh-Hans");
+      expect(checkI18n(rootDir)).toContain("191 messages in en, zh-Hans");
     });
   });
 
