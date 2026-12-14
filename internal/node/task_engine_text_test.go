@@ -378,7 +378,7 @@ func TestTextStreamFailuresAndLocks(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"message":"服务端拒绝"}}`)
 		}},
-		{"http_500", "text_http_error_detail", map[string]string{"status": "500", "detail": "服务端故障"}, func(w http.ResponseWriter, _ *http.Request) {
+		{"http_500", "remote_server_error", map[string]string{"status": "500"}, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"error":{"message":"服务端故障"}}`)

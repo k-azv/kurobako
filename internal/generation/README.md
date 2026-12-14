@@ -52,7 +52,7 @@
 
 `RegisterMediaDriver`/`RegisterTextDriver` 在 `Start` 前注册，拒绝空实现、重复键与启动后注册。媒体节点按冻结 `provider_id` 读 Provider，用 `preset_id`/`model_id` 选驱动；文本节点用有效协议，媒体轨道上的文本任务用 `openai_chat`。`Start` 固定注册表，先做文本专项恢复与通用恢复扫描，再启动唯一调度循环；`Close` 停止派发、取消 worker context 并等待退出，未注册型号返回 `ErrDriverUnavailable`
 
-文本驱动 `StreamText` 组装请求并解析 SSE（[text_drivers.go](text_drivers.go)、[text_sse.go](text_sse.go)）；四协议都要求完成信号，EOF 提前返回不可重试 `stream_truncated`，无法解析的引用返回不可重试 `prompt_ref_slot_missing`、`prompt_ref_input_missing` 或 `prompt_ref_unsupported_protocol`。非 `2xx` 与 JSON 错误提取服务端消息，脱敏 `APIKey` 后以 `TaskError` 的稳定错误码与 `params` 返回（`text_http_error(_detail)`、`text_api_error(_detail)`、`text_stream_error(_detail)`），`429`/`5xx` 可重试；读超时落 `failed` 并保留原正文
+文本驱动 `StreamText` 组装请求并解析 SSE（[text_drivers.go](text_drivers.go)、[text_sse.go](text_sse.go)）；四协议都要求完成信号，EOF 提前返回不可重试 `stream_truncated`，无法解析的引用返回不可重试 `prompt_ref_slot_missing`、`prompt_ref_input_missing` 或 `prompt_ref_unsupported_protocol`。非 `2xx` 先按已知状态码归类为稳定错误码（`401` `auth_failed`、`402` `insufficient_balance`、`403` `permission_denied`、`408` `request_timeout`、`429` `rate_limited`、`5xx` `remote_server_error`）且不携带 `detail`；其余 `4xx` 仅 `400`/`422` 提取脱敏 `APIKey` 后的服务端消息返回 `text_http_error(_detail)`（其他状态仅带 `status`），JSON 错误提取脱敏消息返回 `text_api_error(_detail)`，SSE 流错误返回 `text_stream_error(_detail)`，`408`/`429`/`5xx` 可重试；读超时落 `failed` 并保留原正文
 
 驱动出站提示词编译语法（MiniMax 固定首尾帧词与 `<Picture N>`/`<Video N>`/`<Audio N>`，以及多模态文本的 `图片 N`）属于外部协议载荷，不随界面语言本地化，`en` 与 `zh-Hans` 界面语言下发往远端的编译载荷逐字节一致
 
@@ -73,7 +73,7 @@
 - **注册一致性**：注册前与 `MiniMaxMediaModelIDs()` 精确 1:1 校验，缺项、多余或重复项返回错误且不注册；成功后按规格表顺序注册，冲突返回 `ErrDriverConflict`
 - **同步与异步边界**：图片、TTS 与音乐在 `Submit` 内直接返回媒体或文件标识（`SubmitModeSyncMedia`）；V1 Hailuo 与 V2 H3 返回远端任务标识（`SubmitModeAsyncMedia`），由引擎轮询并在完成后 `Download`。V1 不支持取消；V2 `Cancel` 先确认远端仍为 `queued` 才发删除请求
 - **素材与鉴权**：驱动绝不发送本地回环 URL；参考素材编码为 data URI 或上传为 `mm_file://{file_id}`，MIME 按文件头嗅探；请求经过 `platform.NewHTTPClient`，仅同源接口带 Bearer，跨源下载与重定向不带认证头并脱敏 `APIKey`；响应超限返回 `response_too_large`
-- **错误分类**：兼容 V1 `base_resp` 与 V2 `OaiError`；上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络、超时、5xx 与暂态错误返回 `Retryable: true` 进入 `uncertain`；404 或 `invalid task_id` 映射 `RemoteStatusNotFound`，无法解析的引用返回不可重试 `prompt_ref_unsupported_model`；已知错误码只记录稳定 `Code`，临时故障、请求参数无效、远端拒绝请求与远端业务错误可携带脱敏上游 `detail` 参数
+- **错误分类**：兼容 V1 `base_resp` 与 V2 `OaiError`；上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络、超时、5xx 与暂态错误返回 `Retryable: true` 进入 `uncertain`；`408` 映射 `request_timeout`，404 或 `invalid task_id` 映射 `RemoteStatusNotFound`，无法解析的引用返回不可重试 `prompt_ref_unsupported_model`；已知错误码只记录稳定 `Code`，`401`/`402`/`403`/`422`/`429`/`5xx` 与 `400` 以外的 `4xx` 不携带 `detail`，仅临时故障、请求参数无效（含 `400` 请求参数被拒）与远端业务错误可携带脱敏上游 `detail` 参数
 
 ## 启动恢复与退出协作
 

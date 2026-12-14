@@ -372,19 +372,23 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 	const key = "sk-redact-1834430230"
 
 	for _, tc := range []struct {
-		name, body, wantCode, wantDetail string
-		status                           int
-		retryable                        bool
+		name, body, wantCode string
+		wantParams           map[string]string
+		status               int
+		retryable            bool
 	}{
-		{"400", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusBadRequest, false},
-		{"401", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusUnauthorized, false},
-		{"403", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusForbidden, false},
-		{"404", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusNotFound, false},
-		{"422", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusUnprocessableEntity, false},
-		{"429", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusTooManyRequests, true},
-		{"500", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusInternalServerError, true},
-		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, "text_api_error_detail", "business [REDACTED]", http.StatusOK, false},
-		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "text_api_error_detail", "business [REDACTED]", http.StatusOK, false},
+		{"400", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", map[string]string{"status": "400", "detail": "rejected [REDACTED]"}, http.StatusBadRequest, false},
+		{"400 bare", `{}`, "text_http_error", map[string]string{"status": "400"}, http.StatusBadRequest, false},
+		{"401", `{"error":{"message":"rejected ` + key + `"}}`, "auth_failed", nil, http.StatusUnauthorized, false},
+		{"402", `{"error":{"message":"rejected ` + key + `"}}`, "insufficient_balance", nil, http.StatusPaymentRequired, false},
+		{"403", `{"error":{"message":"rejected ` + key + `"}}`, "permission_denied", nil, http.StatusForbidden, false},
+		{"404", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error", map[string]string{"status": "404"}, http.StatusNotFound, false},
+		{"408", `{"error":{"message":"rejected ` + key + `"}}`, "request_timeout", nil, http.StatusRequestTimeout, true},
+		{"422", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", map[string]string{"status": "422", "detail": "rejected [REDACTED]"}, http.StatusUnprocessableEntity, false},
+		{"429", `{"error":{"message":"rejected ` + key + `"}}`, "rate_limited", nil, http.StatusTooManyRequests, true},
+		{"500", `{"error":{"message":"rejected ` + key + `"}}`, "remote_server_error", map[string]string{"status": "500"}, http.StatusInternalServerError, true},
+		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, "text_api_error_detail", map[string]string{"detail": "business [REDACTED]"}, http.StatusOK, false},
+		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "text_api_error_detail", map[string]string{"detail": "business [REDACTED]"}, http.StatusOK, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -395,11 +399,8 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 			)
 			var taskErr *TaskError
 			if !errors.As(err, &taskErr) || taskErr.Code != tc.wantCode || taskErr.Retryable != tc.retryable ||
-				taskErr.Params["detail"] != tc.wantDetail || strings.Contains(fmt.Sprint(taskErr.Params), key) {
-				t.Fatalf("err = %#v, want code=%s detail=%q", err, tc.wantCode, tc.wantDetail)
-			}
-			if tc.status != http.StatusOK && taskErr.Params["status"] != fmt.Sprint(tc.status) {
-				t.Fatalf("status param = %q, want %d", taskErr.Params["status"], tc.status)
+				!maps.Equal(taskErr.Params, tc.wantParams) || strings.Contains(fmt.Sprint(taskErr.Params), key) {
+				t.Fatalf("err = %#v, want code=%s params=%v", err, tc.wantCode, tc.wantParams)
 			}
 		})
 	}

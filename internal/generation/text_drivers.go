@@ -435,19 +435,32 @@ func responseIsJSON(contentType string) bool {
 }
 
 func readTextHTTPError(response *http.Response, apiKey string) error {
-	body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	detail := sanitizeTextError(textErrorMessage(body), apiKey)
-	params := map[string]string{"status": strconv.Itoa(response.StatusCode)}
-	code := "text_http_error"
-	if detail != "" {
-		code = "text_http_error_detail"
-		params["detail"] = detail
+	status := response.StatusCode
+	switch status {
+	case http.StatusUnauthorized:
+		return &TaskError{Code: "auth_failed", Retryable: false}
+	case http.StatusPaymentRequired:
+		return &TaskError{Code: "insufficient_balance", Retryable: false}
+	case http.StatusForbidden:
+		return &TaskError{Code: "permission_denied", Retryable: false}
+	case http.StatusRequestTimeout:
+		return &TaskError{Code: "request_timeout", Retryable: true}
+	case http.StatusTooManyRequests:
+		return &TaskError{Code: "rate_limited", Retryable: true}
 	}
-	return &TaskError{
-		Code:      code,
-		Params:    params,
-		Retryable: response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500,
+	params := map[string]string{"status": strconv.Itoa(status)}
+	if status >= http.StatusInternalServerError {
+		return &TaskError{Code: "remote_server_error", Params: params, Retryable: true}
 	}
+	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
+		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+		detail := sanitizeTextError(textErrorMessage(body), apiKey)
+		if detail != "" {
+			params["detail"] = detail
+			return &TaskError{Code: "text_http_error_detail", Params: params, Retryable: false}
+		}
+	}
+	return &TaskError{Code: "text_http_error", Params: params, Retryable: false}
 }
 
 func readTextBusinessError(response *http.Response, apiKey string) error {

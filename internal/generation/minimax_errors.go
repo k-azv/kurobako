@@ -219,6 +219,11 @@ func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bi
 		return newMiniMaxPermissionError(scope)
 	case httpStatus == http.StatusTooManyRequests:
 		return newMiniMaxRateLimitError(stage)
+	case httpStatus == http.StatusRequestTimeout:
+		return &TaskError{
+			Code:      "request_timeout",
+			Retryable: stage != miniMaxStagePreSubmit,
+		}
 	case httpStatus >= 500:
 		retryable := stage != miniMaxStagePreSubmit
 		return &TaskError{
@@ -228,12 +233,11 @@ func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bi
 		}
 	case httpStatus >= 400 && httpStatus < 500:
 		params := map[string]string{"status": strconv.Itoa(httpStatus)}
-		code := "remote_rejected_request"
-		if safeDetail != "" {
-			code = "remote_rejected_request_detail"
+		if httpStatus == http.StatusBadRequest && safeDetail != "" {
 			params["detail"] = safeDetail
+			return &TaskError{Code: "remote_rejected_request_detail", Params: params, Retryable: false}
 		}
-		return &TaskError{Code: code, Params: params, Retryable: false}
+		return &TaskError{Code: "remote_rejected_request", Params: params, Retryable: false}
 	default:
 		return miniMaxDetailTaskError("remote_business_error", codeStr, safeDetail, false)
 	}
