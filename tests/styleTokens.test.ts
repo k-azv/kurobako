@@ -537,8 +537,8 @@ export function UiPrimitive(): React.JSX.Element {
     expect(inspectArchSource(okUiPrimitive, "src/components/ui/primitive.tsx")).toEqual([]);
   });
 
-  test("[src-root-budget] restricts src/ root files to main.tsx, App.tsx, and mygo.ts", () => {
-    for (const file of ["src/main.tsx", "src/App.tsx", "src/mygo.ts"]) {
+  test("[src-root-budget] restricts src/ root files to main.tsx, App.tsx, mygo.ts, and locales.ts", () => {
+    for (const file of ["src/main.tsx", "src/App.tsx", "src/mygo.ts", "src/locales.ts"]) {
       expect(inspectArchSource("export const ok = true;", file)).toEqual([]);
     }
     expect(inspectArchSource("export const ok = true;", "src/features/canvas/helper.ts")).toEqual(
@@ -548,11 +548,55 @@ export function UiPrimitive(): React.JSX.Element {
     const violations = inspectArchSource("export const ok = true;", "src/helper.ts");
     expect(violations).toHaveLength(1);
     expect(violations[0]).toContain("[src-root-budget]");
-    expect(violations[0]).toContain("src/main.tsx、src/App.tsx、src/mygo.ts");
+    expect(violations[0]).toContain("src/main.tsx、src/App.tsx、src/mygo.ts、src/locales.ts");
     expect(violations[0]).toContain("src/features/");
     expect(violations[0]).toContain("src/components/");
     expect(violations[0]).toContain("src/api/");
     expect(violations[0]).toContain("src/lib/");
+  });
+
+  test("[mygo-only-in-api] allows locale symbols only in src/lib/i18n.ts and keeps locales values behind it", () => {
+    const i18nOk = `
+import { direction, isMyGo, locale, onLocaleChange } from "mygo-runtime";
+import { messagesIn, type Messages } from "@/locales";
+export type { Messages } from "@/locales";
+export const probe = (): unknown => [isMyGo(), locale(), direction(), onLocaleChange, messagesIn];
+`;
+    expect(inspectArchSource(i18nOk, "src/lib/i18n.ts")).toEqual([]);
+
+    const i18nBadSymbol = `import { runtime } from "mygo-runtime"; export const r = runtime;`;
+    expect(
+      inspectArchSource(i18nBadSymbol, "src/lib/i18n.ts").some(
+        (msg) => msg.includes("[mygo-only-in-api]") && msg.includes("runtime"),
+      ),
+    ).toBe(true);
+
+    const otherRuntime = `import { locale } from "mygo-runtime"; export const tag = locale;`;
+    expect(
+      inspectArchSource(otherRuntime, "src/features/canvas/Bad.ts").some(
+        (msg) => msg.includes("[mygo-only-in-api]") && msg.includes("locale"),
+      ),
+    ).toBe(true);
+
+    const runtimeLocales = `import { messagesIn } from "@/locales"; export const m = messagesIn;`;
+    expect(
+      inspectArchSource(runtimeLocales, "src/features/canvas/Bad.ts").some((msg) =>
+        msg.includes("[locales-boundary]"),
+      ),
+    ).toBe(true);
+
+    const typeOnlyLocales = `import type { Messages } from "@/locales"; export type M = Messages;`;
+    expect(inspectArchSource(typeOnlyLocales, "src/features/canvas/Bad.ts")).toEqual([]);
+
+    const reexportLocales = `export { messagesIn } from "@/locales";`;
+    expect(
+      inspectArchSource(reexportLocales, "src/lib/other.ts").some((msg) =>
+        msg.includes("[locales-boundary]"),
+      ),
+    ).toBe(true);
+
+    const typeReexportLocales = `export type { Messages } from "@/locales";`;
+    expect(inspectArchSource(typeReexportLocales, "src/lib/other.ts")).toEqual([]);
   });
 
   test("[no-ui-emoji] blocks emoji in JSX text, string literals, and template literals", () => {

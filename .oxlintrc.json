@@ -4,7 +4,7 @@
   "categories": {
     "correctness": "error"
   },
-  "ignorePatterns": ["src/mygo.ts"],
+  "ignorePatterns": ["src/mygo.ts", "src/locales.ts"],
   "rules": {
     "id-length": ["error", { "min": 2, "properties": "never" }],
     "id-match": [

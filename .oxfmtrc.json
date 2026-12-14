@@ -1,5 +1,5 @@
 {
-  "ignorePatterns": ["src/mygo.ts"],
+  "ignorePatterns": ["src/mygo.ts", "src/locales.ts"],
   "printWidth": 100,
   "tabWidth": 2,
   "semi": true,
