@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -27,8 +28,15 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
+var testLocale atomic.Value
+
 func TestMain(m *testing.M) {
 	platform.SetLoopbackGuard(true)
+	testLocale.Store("en")
+	i18n.SetLocaleFunc(func() string {
+		tag, _ := testLocale.Load().(string)
+		return tag
+	})
 	os.Exit(m.Run())
 }
 

@@ -272,7 +272,7 @@ func TestCreateCanvasNodeFromSavedPromptCreatesConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if value.X != 10 || value.Y != 20 || value.ZIndex != 1 || value.Node.Type != "image" ||
-		value.Node.Name != "图片 1" || !value.Node.NameIsAuto || value.Node.CurrentAssetID != "" ||
+		value.Node.Name != "Image 1" || !value.Node.NameIsAuto || value.Node.CurrentAssetID != "" ||
 		value.Node.Config == nil || value.Node.Config.Revision != 1 ||
 		generation.PromptTokensPlainText(value.Node.Config.Prompt) != "提示词正文" || value.Node.Config.Params["seed"] != "7" ||
 		len(value.Node.Config.References) != 2 ||

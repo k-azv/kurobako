@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/locales"
 )
 
 var generatedMediaName = regexp.MustCompile(`(?i)^media-\d+$`)
@@ -40,15 +41,15 @@ func archiveAssetStem(name, kind string) string {
 func nodeKindNamePrefix(kind string) string {
 	switch kind {
 	case "text":
-		return "文本"
+		return locales.NodeDefaultPrefixText()
 	case "image":
-		return "图片"
+		return locales.NodeDefaultPrefixImage()
 	case "video":
-		return "视频"
+		return locales.NodeDefaultPrefixVideo()
 	case "audio":
-		return "音频"
+		return locales.NodeDefaultPrefixAudio()
 	default:
-		return "节点"
+		return locales.NodeDefaultPrefixFallback()
 	}
 }
 
@@ -74,7 +75,7 @@ func (service *Service) allocateAutomaticNodeName(
 	if preferredName == "" {
 		prefix := nodeKindNamePrefix(kind)
 		for sequence := 1; ; sequence++ {
-			candidate := fmt.Sprintf("%s %d", prefix, sequence)
+			candidate := locales.NodeDefaultNumberedName(prefix, sequence)
 			if !used[candidate] {
 				return candidate, nil
 			}
@@ -84,7 +85,7 @@ func (service *Service) allocateAutomaticNodeName(
 		return preferredName, nil
 	}
 	for sequence := 2; ; sequence++ {
-		candidate := fmt.Sprintf("%s %d", preferredName, sequence)
+		candidate := locales.NodeDefaultNumberedName(preferredName, sequence)
 		if !used[candidate] {
 			return candidate, nil
 		}

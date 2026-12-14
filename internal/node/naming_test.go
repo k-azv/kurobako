@@ -21,7 +21,7 @@ func TestNodeNamesUseKindDefaultsAndRespectManualEdits(t *testing.T) {
 	txt, _ := nodes.CreateNode(ctx, "naming", "text")
 	img1, _ := nodes.CreateNode(ctx, "naming", "image")
 	img2, _ := nodes.CreateNode(ctx, "naming", "image")
-	if txt.Name != "文本 1" || !txt.NameIsAuto || img1.Name != "图片 1" || img2.Name != "图片 2" {
+	if txt.Name != "Text 1" || !txt.NameIsAuto || img1.Name != "Image 1" || img2.Name != "Image 2" {
 		t.Fatalf("defaults: txt=%#v img1=%q img2=%q", txt, img1.Name, img2.Name)
 	}
 	renamed, _ := nodes.RenameNode(ctx, img2.ID, "  雨夜街道  ")
@@ -32,7 +32,7 @@ func TestNodeNamesUseKindDefaultsAndRespectManualEdits(t *testing.T) {
 	autoVid, _ := nodes.CreateNode(ctx, "naming", "image")
 	autoVid, _ = nodes.ChangeNodeType(ctx, autoVid.ID, "video")
 	fallback, _ := nodes.RenameNode(ctx, autoVid.ID, "   ")
-	if autoVid.Name != "视频 1" || !autoVid.NameIsAuto || fallback.Name != "视频 1" || !fallback.NameIsAuto {
+	if autoVid.Name != "Video 1" || !autoVid.NameIsAuto || fallback.Name != "Video 1" || !fallback.NameIsAuto {
 		t.Fatalf("auto/fallback = %#v / %#v", autoVid, fallback)
 	}
 	if _, err := nodes.RenameNode(ctx, "missing-node", "不存在"); err == nil {
@@ -87,8 +87,8 @@ func TestRenameNodeIgnoresTaskLockAndConcurrentCreationIsUnique(t *testing.T) {
 		set[n] = true
 	}
 	for i := 1; i <= count; i++ {
-		if !set[fmt.Sprintf("图片 %d", i)] {
-			t.Fatalf("missing 图片 %d in %v", i, got)
+		if !set[fmt.Sprintf("Image %d", i)] {
+			t.Fatalf("missing Image %d in %v", i, got)
 		}
 	}
 }
@@ -114,7 +114,7 @@ func TestEmptyNodeFillUsesAssetAndLibraryNamingRules(t *testing.T) {
 	clip := importTestImage(t, assets, "naming", "kurobako-clipboard-123.png", 4, 3)
 	clipNode, _ := nodes.CreateNode(ctx, "naming", "image")
 	clipNode, _ = nodes.FillEmptyNodeFromAsset(ctx, clipNode.ID, clip.ID)
-	if genNode.Name != "图片 1" || clipNode.Name != "图片 2" {
+	if genNode.Name != "Image 1" || clipNode.Name != "Image 2" {
 		t.Fatalf("generated=%q clip=%q", genNode.Name, clipNode.Name)
 	}
 
@@ -158,7 +158,7 @@ func TestNamingPreservedAcrossTextFillRestoreAndVersionSwitch(t *testing.T) {
 	t1, _ := nodes.CreateNode(ctx, "project", "text")
 	t2, _ := nodes.CreateNode(ctx, "project", "text")
 	_, _ = nodes.RenameNode(ctx, t1.ID, "场景提纲")
-	if filled, _ := nodes.FillEmptyTextNode(ctx, t2.ID, "第一场正文"); filled.Name != "文本 2" || !filled.NameIsAuto {
+	if filled, _ := nodes.FillEmptyTextNode(ctx, t2.ID, "第一场正文"); filled.Name != "Text 2" || !filled.NameIsAuto {
 		t.Fatalf("fill empty text kept wrong name = %#v", filled)
 	}
 

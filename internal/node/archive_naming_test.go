@@ -74,7 +74,7 @@ func TestSyncArchiveSanitizesNodeNameIntoValidStem(t *testing.T) {
 		want     string
 	}{
 		{name: "illegal_characters_and_edge_dots", nodeName: "..主角/设定:正脸..", want: "主角-设定-正脸-V1.png"},
-		{name: "empty_after_trim_falls_back_to_kind", nodeName: "..", want: "图片-V1.png"},
+		{name: "empty_after_trim_falls_back_to_kind", nodeName: "..", want: "Image-V1.png"},
 		{name: "control_and_angle_characters", nodeName: "镜\t头<1>", want: "镜-头-1--V1.png"},
 	} {
 		testCase := testCase
@@ -188,7 +188,7 @@ func TestSyncArchiveKeepsIndependentAssetAndMetadataInputNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if archived.Name != "图片 1-V1.png" {
+	if archived.Name != "Image 1-V1.png" {
 		t.Fatalf("archived name = %q", archived.Name)
 	}
 	metadata, err := f.assets.GetAssetMetadata(f.ctx, finished.OutputAssetID)
@@ -252,7 +252,7 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	if len(metadata.Inputs) != 1 || metadata.Inputs[0].Name != "media-123.png" {
 		t.Fatalf("FrozenInput.Name = %#v, want media-123.png", metadata.Inputs)
 	}
-	if len(metadata.Prompt) != 2 || metadata.Prompt[1].FallbackLabel != "图片 1" {
-		t.Fatalf("archived prompt = %#v, want FallbackLabel '图片 1'", metadata.Prompt)
+	if len(metadata.Prompt) != 2 || metadata.Prompt[1].FallbackLabel != "Image 1" {
+		t.Fatalf("archived prompt = %#v, want FallbackLabel 'Image 1'", metadata.Prompt)
 	}
 }

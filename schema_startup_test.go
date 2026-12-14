@@ -174,7 +174,7 @@ func TestNodeNameV7StartupRebuildAndPreserve(t *testing.T) {
 
 	proj := must(s.projects.CreateProject(ctx, "v7 节点名称"))(t)
 	created := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 12, 34))(t)
-	if created.Node.Name != "图片 1" {
+	if created.Node.Name == "" || !created.Node.NameIsAuto {
 		t.Fatalf("v7 automatic name = %#v", created.Node)
 	}
 	if renamed := must(s.nodes.RenameNode(ctx, created.Node.ID, "重启保留镜头"))(t); renamed.Name != "重启保留镜头" || renamed.NameIsAuto {

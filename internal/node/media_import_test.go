@@ -410,7 +410,7 @@ func TestPrepareNodeFromSavedPromptStatementsDeduplicatesAttachments(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	if created.Type != "image" || created.Name != "图片 1" || !created.NameIsAuto || created.ProjectID != "target-project" {
+	if created.Type != "image" || created.Name != "Image 1" || !created.NameIsAuto || created.ProjectID != "target-project" {
 		t.Fatalf("created = %#v", created)
 	}
 	if created.Config == nil || created.Config.Revision != 1 || promptText(created.Config.Prompt) != "复用提示词" ||

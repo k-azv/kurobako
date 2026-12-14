@@ -78,7 +78,7 @@ func TestCanvasNamingEntrypointsAndDeletionUndo(t *testing.T) {
 	_ = f.assets.RecordAssetMetadata(f.ctx, asset.AssetMetadata{
 		AssetID: generated.ID, ProjectID: proj.ID, ModelID: "image-model", InputMode: "text-to-image", Inputs: []asset.AssetMetadataInput{},
 	})
-	if genNode, err := f.projects.CreateCanvasNodeFromAsset(f.ctx, proj.ID, generated.ID, 50, 60); err != nil || genNode.Node.Name != "图片 1" {
+	if genNode, err := f.projects.CreateCanvasNodeFromAsset(f.ctx, proj.ID, generated.ID, 50, 60); err != nil || genNode.Node.Name != "Image 1" {
 		t.Fatalf("generated node = %#v, err=%v", genNode, err)
 	}
 
@@ -105,13 +105,13 @@ func TestCanvasNamingEntrypointsAndDeletionUndo(t *testing.T) {
 		orig, _ := fx.projects.CreateCanvasNode(fx.ctx, p.ID, "image", 10, 20)
 		s, _ := fx.projects.DeleteCanvasSelection(fx.ctx, p.ID, []string{orig.Node.ID}, nil)
 		rep, _ := fx.projects.CreateCanvasNode(fx.ctx, p.ID, "image", 30, 40)
-		if rep.Node.Name != "图片 1" {
+		if rep.Node.Name != "Image 1" {
 			t.Fatalf("reused auto name = %#v", rep.Node)
 		}
 		if _, err := fx.projects.RestoreCanvasNodes(fx.ctx, p.ID, s); err != nil {
 			t.Fatal(err)
 		}
-		if got, _ := fx.nodes.GetNode(fx.ctx, orig.Node.ID); got.Name != "图片 1" || !got.NameIsAuto {
+		if got, _ := fx.nodes.GetNode(fx.ctx, orig.Node.ID); got.Name != "Image 1" || !got.NameIsAuto {
 			t.Fatalf("restored duplicate auto name = %#v", got)
 		}
 	})

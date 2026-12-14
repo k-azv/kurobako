@@ -10,6 +10,7 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/locales"
 )
 
 func (service *Service) resolveNodeReferenceAsset(ctx context.Context, assetIDs ...string) (asset.Asset, bool, error) {
@@ -188,7 +189,8 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 			label := nodeNameWithoutExtension(filepath.Base(assetRecord.Name))
 			if isMechanicalMediaStem(label) {
 				kindFallbackCount[assetRecord.Kind]++
-				label = fmt.Sprintf("%s %d", nodeKindNamePrefix(assetRecord.Kind), kindFallbackCount[assetRecord.Kind])
+				label = locales.NodeDefaultNumberedName(
+					nodeKindNamePrefix(assetRecord.Kind), kindFallbackCount[assetRecord.Kind])
 			}
 			slots = append(slots, resolvedSlot{
 				slotID: slot.ID, role: role, kind: assetRecord.Kind,
