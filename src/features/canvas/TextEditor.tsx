@@ -241,10 +241,8 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   useEffect(() => {
     if (!editor) return;
     editor.view.dom.setAttribute("aria-label", messages.editorTextboxAriaLabel());
-    const placeholder = messages.editorPlaceholder();
-    for (const element of editor.view.dom.querySelectorAll<HTMLElement>("[data-placeholder]")) {
-      element.setAttribute("data-placeholder", placeholder);
-    }
+    // 空文档占位符由 Placeholder 装饰函数按当前语言重算，刷新视图即可替换而不改文档
+    editor.view.updateState(editor.state);
   }, [editor, messages]);
 
   if (!editor) return null;

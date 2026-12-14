@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act, createRef } from "react";
 import { TextEditor, textEditorMotion, type TextEditorHandle } from "@/features/canvas/TextEditor";
+import { setLocaleForTest } from "@/lib/i18n";
 import { composeIME, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { registerCleanup } from "./setup";
 
@@ -177,6 +178,41 @@ describe("TextEditor format toolbar", () => {
     expect(ed.events).toEqual([]);
     await act(async () => void blur(ed.dom));
     expect(ed.events).toEqual(["change:正文**补充**", "flush"]);
+  });
+  test("localizes toolbar, placeholder, and aria labels on live locale switch without rebuilding the editor", async () => {
+    const ed = await renderTextEditor("");
+    expect(ed.dom.getAttribute("aria-label")).toBe("文本正文");
+    expect(ed.dom.querySelector("[data-placeholder]")?.getAttribute("data-placeholder")).toBe(
+      "编写剧本正文",
+    );
+    ed.updateStates.length = 0;
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(ed.dom.getAttribute("aria-label")).toBe("Text body");
+    expect(ed.dom.querySelector("[data-placeholder]")?.getAttribute("data-placeholder")).toBe(
+      "Write script content...",
+    );
+    expect(ed.events).toEqual([]);
+    const labels = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="text-editor-format"] button'),
+    ).map((button) => button.getAttribute("aria-label"));
+    expect(labels).toEqual(["Bold", "Italic", "Heading", "Quote", "Bulleted list", "Numbered list"]);
+    expect(
+      Array.from(document.querySelectorAll<HTMLElement>('[data-testid="text-editor-format"] [role="group"]')).map(
+        (group) => group.getAttribute("aria-label"),
+      ),
+    ).toEqual(["Inline formatting", "Block formatting"]);
+    expect(document.querySelector('[data-testid="close-text-editor"]')?.textContent).toBe("Done");
+
+    await act(async () => ed.insert("草稿"));
+    ed.updateStates.length = 0;
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(ed.dom.getAttribute("aria-label")).toBe("文本正文");
+    expect(ed.view.state.doc.textContent).toBe("草稿");
+    expect(document.querySelector('[data-testid="close-text-editor"]')?.textContent).toBe("完成");
   });
 });
 
