@@ -1,5 +1,6 @@
 import type { Node, ReferenceSlot, RoleMetadata } from "@/api/client";
 import { mediaKindLabel } from "@/lib/catalogLabels";
+import { activeMessages } from "@/lib/i18n";
 import { isUnnamedDefaultAssetStem, stripFileExtension } from "@/lib/promptTokens";
 
 export { stripFileExtension };
@@ -15,6 +16,22 @@ export interface ReferenceDisplayNameOptions {
   sources?: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
+}
+
+function defaultMediaPrefix(kind: string): string {
+  const messages = activeMessages();
+  switch (kind) {
+    case "text":
+      return messages.nodeDefaultPrefixText();
+    case "image":
+      return messages.nodeDefaultPrefixImage();
+    case "video":
+      return messages.nodeDefaultPrefixVideo();
+    case "audio":
+      return messages.nodeDefaultPrefixAudio();
+    default:
+      return messages.nodeDefaultPrefixFallback();
+  }
 }
 
 export function summarizeTextBody(value?: string, maxChars = 60): string {
@@ -40,7 +57,8 @@ export function resolveReferenceDisplayNames(
       if (liveName) return liveName;
       if (kind === "text") {
         return (
-          summarizeTextBody(options.sources?.[slot.source_node_id]?.text_body, 24) || "文本节点"
+          summarizeTextBody(options.sources?.[slot.source_node_id]?.text_body, 24) ||
+          activeMessages().panelUnnamedTextNode()
         );
       }
       const mediaStem = stripFileExtension(slot.media?.name ?? "");
@@ -52,7 +70,7 @@ export function resolveReferenceDisplayNames(
     if (!isUnnamedDefaultAssetStem(stem)) return stem;
     const nextOrdinal = (defaultCounts[kind] ?? 0) + 1;
     defaultCounts[kind] = nextOrdinal;
-    return `${mediaKindLabel(kind)} ${nextOrdinal}`;
+    return activeMessages().nodeDefaultNumberedName(defaultMediaPrefix(kind), nextOrdinal);
   });
 }
 

@@ -8,6 +8,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { setLocaleForTest } from "@/lib/i18n";
 import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
 import {
@@ -565,5 +566,176 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
       { type: "ref", slot_id: "slot-named", fallback_label: "古风建筑" },
       { type: "text", text: "@" },
     ]);
+  });
+  test("runtime locale switch updates unnamed mechanical labels and invalid ref fallbacks without overwriting uncommitted input or writing config", async () => {
+    const views = captureViews();
+    const model = videoModelWithModes();
+    const updates: NodeConfigPatch[] = [];
+    let config: NodeConfig = makeConfig({
+      input_mode: "omni-reference",
+      prompt: [
+        { type: "ref", slot_id: "slot-clip-1", fallback_label: "图片 1" },
+        { type: "text", text: " " },
+        { type: "ref", slot_id: "slot-clip-2", fallback_label: "图片 2" },
+        { type: "text", text: " " },
+        { type: "ref", slot_id: "slot-named", fallback_label: "古风建筑" },
+        { type: "text", text: " " },
+        { type: "ref", slot_id: "slot-gone", fallback_label: "" },
+      ],
+      references: [
+        {
+          ...independentReferenceSlot(
+            "asset-clip-1",
+            "reference",
+            makeMediaPreview({
+              media_url: "/c1.png",
+              mime_type: "image/png",
+              name: "kurobako-clipboard-1.png",
+            }),
+          ),
+          id: "slot-clip-1",
+        },
+        {
+          ...independentReferenceSlot(
+            "asset-clip-2",
+            "reference",
+            makeMediaPreview({
+              media_url: "/c2.png",
+              mime_type: "image/png",
+              name: "media-222.webp",
+            }),
+          ),
+          id: "slot-clip-2",
+        },
+        {
+          ...independentReferenceSlot(
+            "asset-named",
+            "reference",
+            makeMediaPreview({
+              media_url: "/arch.png",
+              mime_type: "image/png",
+              name: "建筑.png",
+            }),
+          ),
+          id: "slot-named",
+        },
+      ],
+    });
+
+    installMygoMock(async (method, ...args) => {
+      if (method === "Generation.ListModels") return [model];
+      if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        updates.push(patch);
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
+        };
+        return structuredClone(config);
+      }
+      return [];
+    });
+
+    const view = await render(
+      <TooltipProvider>
+        <ProviderManagerProvider>
+          <NodeConfiguration
+            nodeID="node-locale"
+            projectID="project"
+            anchor={anchorFor("node-locale")}
+            suspended={false}
+            failureTask={null}
+            enqueue={(work) => work()}
+            close={() => {}}
+            closeCanvasLayer={() => {}}
+          />
+        </ProviderManagerProvider>
+      </TooltipProvider>,
+    );
+
+    await waitFor(
+      () => view.container.querySelectorAll('[data-testid="prompt-ref-pill"]').length === 4,
+      "4 inline ref pills rendered",
+    );
+    const promptInput = view.byTestID("configuration-prompt-input");
+    const pill = (slotID: string) =>
+      view.container.querySelector<HTMLElement>(
+        `[data-testid="prompt-ref-pill"][data-slot-id="${slotID}"]`,
+      );
+    const pillText = (slotID: string) => pill(slotID)?.textContent ?? "";
+    const caption = (number: number) =>
+      view.byTestID(`reference-slot-${number}-caption`).textContent;
+    expect(caption(1)).toBe("图片 1");
+    expect(caption(2)).toBe("图片 2");
+    expect(caption(3)).toBe("建筑");
+    expect(pillText("slot-clip-1")).toContain("图片 1");
+    expect(pillText("slot-clip-2")).toContain("图片 2");
+    expect(pillText("slot-named")).toContain("建筑");
+    expect(pillText("slot-gone")).toContain("参考");
+    expect(pill("slot-gone")?.dataset.valid).toBe("false");
+    expect(promptInput.getAttribute("aria-label")).toBe("提示词");
+    expect(view.queryTestID("reference-slot-add")?.getAttribute("aria-label")).toBe("添加参考素材");
+    expect(view.byTestID("configuration-generate").getAttribute("aria-label")).toBe("生成");
+    expect(view.container.querySelector('[aria-label="节点类型"]')).not.toBeNull();
+
+    const editorView = [...views][0]!;
+    await act(async () => {
+      editorView.dispatch(
+        editorView.state.tr.insertText("未提交输入", editorView.state.doc.content.size - 1),
+      );
+    });
+    expect(updates).toHaveLength(0);
+    const uncommittedText = editorView.state.doc.textContent;
+    expect(uncommittedText).toContain("未提交输入");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(updates).toHaveLength(0);
+    expect(editorView.state.doc.textContent).toBe(uncommittedText);
+    expect(view.container.querySelector(".ProseMirror")?.textContent).toContain("未提交输入");
+    expect(caption(1)).toContain("1");
+    expect(caption(1)).not.toContain("图片");
+    expect(caption(2)).toContain("2");
+    expect(caption(2)).not.toContain("图片");
+    expect(caption(3)).toBe("建筑");
+    expect(pillText("slot-clip-1")).toContain("Image 1");
+    expect(pillText("slot-clip-2")).toContain("Image 2");
+    expect(pillText("slot-named")).toContain("建筑");
+    expect(pillText("slot-gone")).toContain("Reference");
+    expect(pill("slot-gone")?.dataset.valid).toBe("false");
+    expect(promptInput.getAttribute("aria-label")).toBe("Prompt");
+    expect(view.queryTestID("reference-slot-add")?.getAttribute("aria-label")).toBe("Add reference");
+    expect(view.queryTestID("reference-slot-remove-1")?.getAttribute("aria-label")).toBe(
+      "Remove reference 1",
+    );
+    expect(view.byTestID("configuration-generate").getAttribute("aria-label")).toBe("Generate");
+    expect(view.container.querySelector('[aria-label="Node type"]')).not.toBeNull();
+    expect(view.byTestID("configuration-model-trigger").getAttribute("aria-label")).toBe(
+      "Model 视频模型 · 服务商",
+    );
+
+    await act(async () => {
+      await flushAllEntityWriters();
+    });
+    expect(updates).toHaveLength(1);
+    expect(updates[0]?.prompt?.at(-1)).toEqual({ type: "text", text: "未提交输入" });
+    expect(
+      updates[0]?.prompt
+        ?.filter((token) => token.type === "ref")
+        .map((token) => token.fallback_label),
+    ).toEqual(["图片 1", "图片 2", "古风建筑", ""]);
+
+    const missingPill = pill("slot-gone")!;
+    await act(async () => missingPill.focus());
+    await settle();
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).toContain(
+      "Referenced input was removed or disconnected",
+    );
+    expect(updates).toHaveLength(1);
   });
 });

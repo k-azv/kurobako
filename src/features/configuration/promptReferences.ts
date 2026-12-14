@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from
 import type { InputMode, Node, PromptToken, ReferenceSlot, ValidationIssue } from "@/api/client";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { mediaKindLabel, roleLabel as catalogRoleLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { isMediaKind } from "@/lib/mediaAssets";
 import {
   promptRefDisconnectedReason,
@@ -72,6 +73,7 @@ export function buildPromptReferences(
   options: BuildPromptReferencesOptions,
 ): PromptReferenceCatalog {
   const { mode, sources, slotKind, promptSlotIssues } = options;
+  const messages = activeMessages();
   const displayNames = resolveReferenceDisplayNames(slots, options);
 
   const kinds = slots.map((slot) => slotKind(slot));
@@ -85,11 +87,16 @@ export function buildPromptReferences(
     const displayName = displayNames[index] || kindLabel;
     const fixedRole = isFixedSemanticRole(slot.role, mode?.role_meta);
     const roleLabel = catalogRoleLabel(slot.role);
-    const sourceTypeLabel = slot.kind === "node_reference" ? "画布节点" : "独立素材";
+    const sourceTypeLabel =
+      slot.kind === "node_reference"
+        ? messages.panelRefSourceCanvasNode()
+        : messages.panelRefSourceIndependent();
     const fileName = slot.media?.name?.trim() ?? "";
     const textBodySummary =
       kind === "text" ? summarizeTextBody(sources?.[slot.source_node_id]?.text_body, 120) : "";
-    const positionLabel = isMediaKind(kind) ? `槽位 ${++mediaOrdinal}` : `文本 ${++textOrdinal}`;
+    const positionLabel = isMediaKind(kind)
+      ? messages.panelRefPositionSlot(++mediaOrdinal)
+      : messages.panelRefPositionText(++textOrdinal);
 
     let valid = true;
     let invalidReason = "";
@@ -195,7 +202,7 @@ export function resolvePromptRefState(
   const fallback =
     (slotID ? lastValidLabels?.get(slotID) : undefined) ||
     token.fallback_label ||
-    catalogRoleLabel("reference");
+    activeMessages().sharedPromptRefFallback();
   if (!slotID) {
     return { valid: false, label: fallback, reason: promptRefMissingSlotIdReason() };
   }
@@ -277,6 +284,7 @@ export function usePromptReferences({
   promptSlotIssues,
   onHighlightReferenceEdge,
 }: UsePromptReferencesOptions): UsePromptReferencesResult {
+  const { locale } = useLocale();
   const [highlightedSlotID, setHighlightedSlotID] = useState<string | null>(null);
 
   useEffect(() => {
@@ -285,12 +293,12 @@ export function usePromptReferences({
 
   const promptReferences = useMemo(
     () => buildPromptReferences(slots, { sources, nameFor, slotKind, mode, promptSlotIssues }),
-    [mode, nameFor, promptSlotIssues, slotKind, slots, sources],
+    [locale, mode, nameFor, promptSlotIssues, slotKind, slots, sources],
   );
 
   const invalidPromptRefReason = useMemo(
     () => (prompt ? firstInvalidPromptRefReason(prompt, promptReferences.bySlotID) : ""),
-    [prompt, promptReferences.bySlotID],
+    [locale, prompt, promptReferences.bySlotID],
   );
 
   useEffect(() => {

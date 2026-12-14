@@ -86,6 +86,58 @@ describe("referenceDisplayName", () => {
     ]);
   });
 
+  test("localizes unnamed mechanical asset ordinals on live locale switch while preserving named files and node names", () => {
+    const slots = [
+      independentReferenceSlot("img-named", "reference", makeMediaPreview({ name: "角色立绘.png", mime_type: "image/png" })),
+      independentReferenceSlot("img-clip", "reference", makeMediaPreview({ name: "kurobako-clipboard-1710000000.png", mime_type: "image/png" })),
+      independentReferenceSlot("vid-media", "reference", makeMediaPreview({ name: "media-12345.mp4", mime_type: "video/mp4" })),
+      independentReferenceSlot("img-clip-2", "reference", makeMediaPreview({ name: "kurobako-clipboard-2.png", mime_type: "image/png" })),
+      nodeReferenceSlot("node-named", "asset-node", "reference", makeMediaPreview({ name: "media-1.png", mime_type: "image/png" })),
+      nodeReferenceSlot("node-text", "", "reference"),
+    ];
+    const sources = {
+      "node-named": makeNode({ id: "node-named", type: "image", name: "自定义节点" }),
+      "node-text": makeNode({ id: "node-text", type: "text", name: "   ", text_body: "   " }),
+    };
+    const resolve = () =>
+      resolveReferenceDisplayNames(slots, {
+        sources,
+        slotKind: (slot) => {
+          if (slot.source_node_id === "node-text") return "text";
+          const mime = slot.media?.mime_type ?? "";
+          if (mime.startsWith("video/")) return "video";
+          if (mime.startsWith("audio/")) return "audio";
+          return "image";
+        },
+      });
+    expect(resolve()).toEqual([
+      "角色立绘",
+      "图片 1",
+      "视频 1",
+      "图片 2",
+      "自定义节点",
+      "文本节点",
+    ]);
+    setLocaleForTest("en");
+    expect(resolve()).toEqual([
+      "角色立绘",
+      "Image 1",
+      "Video 1",
+      "Image 2",
+      "自定义节点",
+      "Text node",
+    ]);
+    setLocaleForTest("zh-Hans");
+    expect(resolve()).toEqual([
+      "角色立绘",
+      "图片 1",
+      "视频 1",
+      "图片 2",
+      "自定义节点",
+      "文本节点",
+    ]);
+  });
+
   test("reads fixed semantic role authority and resolves localized role labels", () => {
     const roleMeta = {
       first_frame: { fixed: true },

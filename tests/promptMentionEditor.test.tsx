@@ -6,6 +6,7 @@ import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PromptEditor } from "@/features/configuration/PromptEditor";
 import { buildPromptReferences } from "@/features/configuration/promptReferences";
+import { setLocaleForTest } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML } from "@/lib/promptTokens";
 import { render, waitFor } from "./helpers/dom";
 import {
@@ -615,5 +616,140 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       { type: "text", text: "甲" },
       { type: "ref", slot_id: "slot-hero", fallback_label: "主角正脸" },
     ]);
+  });
+});
+
+describe("PromptEditor English mention menu and fallback labels", () => {
+  test("renders localized @ mention candidates, empty states, and invalid fallback pills", async () => {
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    const views = captureViews();
+    const slots: ReferenceSlot[] = [
+      {
+        ...independentReferenceSlot(
+          "asset-clip",
+          "reference",
+          makeMediaPreview({
+            media_url: "/c1.png",
+            mime_type: "image/png",
+            name: "kurobako-clipboard-1.png",
+          }),
+        ),
+        id: "slot-clip",
+      },
+      {
+        ...independentReferenceSlot(
+          "asset-named",
+          "reference",
+          makeMediaPreview({
+            media_url: "/a.png",
+            mime_type: "image/png",
+            name: "古风建筑.png",
+          }),
+        ),
+        id: "slot-named",
+      },
+    ];
+    const refs = buildPromptReferences(slots, {
+      sources: {},
+      slotKind: () => "image",
+      mode: omniMode(),
+    });
+    const view = await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-en"
+          resetKey="node-en:0"
+          value={[]}
+          references={refs}
+          readOnly={false}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    registerCleanup(settle);
+    await waitFor(() => views.size === 1, "editor mounted");
+    const editorView = [...views][0]!;
+    await act(async () => {
+      editorView.dispatch(editorView.state.tr.insertText("@", 1));
+    });
+    await waitFor(
+      () => document.querySelector('[data-testid="prompt-mention-menu"]') !== null,
+      "mention menu opened",
+    );
+    const menu = document.querySelector<HTMLElement>('[data-testid="prompt-mention-menu"]')!;
+    expect(menu.getAttribute("aria-label")).toBe("Insert attached reference");
+    const items = Array.from(
+      document.querySelectorAll<HTMLElement>('[data-testid="prompt-mention-item"]'),
+    );
+    expect(items).toHaveLength(2);
+    expect(items[0]?.textContent).toContain("Image 1");
+    expect(items[0]?.textContent).toContain("Independent asset");
+    expect(items[0]?.textContent).toContain("Image");
+    expect(items[1]?.textContent).toContain("古风建筑");
+    await act(async () => {
+      editorView.dispatch(
+        editorView.state.tr.insertText("zzz", editorView.state.doc.content.size - 1),
+      );
+    });
+    await waitFor(
+      () =>
+        document
+          .querySelector('[data-testid="prompt-mention-menu"]')
+          ?.textContent?.includes("No matching references") ?? false,
+      "mention menu no matches",
+    );
+    await view.unmount();
+
+    const second = await render(
+      <TooltipProvider>
+        <PromptEditor
+          nodeID="node-en-empty"
+          resetKey="node-en-empty:0"
+          value={[]}
+          readOnly={false}
+          disabled={false}
+          onChange={() => {}}
+        />
+      </TooltipProvider>,
+    );
+    await waitFor(() => views.size === 2, "second editor mounted");
+    const secondInput = second.byTestID("configuration-prompt-input");
+    expect(secondInput.getAttribute("aria-label")).toBe("Prompt");
+    expect(
+      secondInput.querySelector("[data-placeholder]")?.getAttribute("data-placeholder"),
+    ).toBe("Describe what to generate, type @ to reference");
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(secondInput.getAttribute("aria-label")).toBe("提示词");
+    expect(
+      secondInput.querySelector("[data-placeholder]")?.getAttribute("data-placeholder"),
+    ).toBe("描述希望生成的内容，输入 @ 引用已挂载参考");
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    const secondView = [...views][1]!;
+    await act(async () => {
+      secondView.dispatch(secondView.state.tr.insertText("@", 1));
+    });
+    await waitFor(
+      () =>
+        document
+          .querySelector('[data-testid="prompt-mention-menu"]')
+          ?.textContent?.includes("No references attached yet; link a node or click +") ?? false,
+      "mention menu empty state",
+    );
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(
+      document.querySelector('[data-testid="prompt-mention-menu"]')?.getAttribute("aria-label"),
+    ).toBe("引用已挂载参考");
+    expect(
+      document.querySelector('[data-testid="prompt-mention-menu"]')?.textContent,
+    ).toContain("暂无已挂载参考，可拖线或点击 + 添加");
   });
 });

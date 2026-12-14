@@ -33,6 +33,7 @@ import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { CircleAlert, XIcon } from "@/components/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ImeComposition } from "@/lib/imeComposition";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { cn } from "@/lib/utils";
 import {
@@ -61,6 +62,7 @@ const PromptRefContext = createContext<PromptRefContextValue>({
 });
 
 function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
+  const { messages } = useLocale();
   const ctx = useContext(PromptRefContext);
   const slotID = String(node.attrs.slotId ?? "");
   const fallbackLabel = String(node.attrs.fallbackLabel ?? "");
@@ -153,7 +155,7 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
           type="button"
           className="ml-0.5 grid size-3.5 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-current opacity-70 transition-opacity hover:bg-interactive-strong hover:opacity-100"
           data-testid="prompt-ref-remove"
-          aria-label={`移除引用 ${resolved.label}`}
+          aria-label={messages.panelRemovePromptRefAriaLabel(resolved.label)}
           tabIndex={-1}
           onMouseDown={(event) => {
             event.preventDefault();
@@ -785,12 +787,13 @@ function PromptMentionMenu({
   onHoverIndex,
   onSelect,
 }: PromptMentionMenuProps): ReactElement {
+  const { messages } = useLocale();
   return (
     <div
       className="prompt-mention-menu fixed z-90 flex max-h-[256px] w-[280px] flex-col gap-0.5 overflow-y-auto rounded-md bg-glass-menu p-1.5 shadow-floating-composer ring-1 ring-inset ring-rim-focused"
       style={{ left, top }}
       role="listbox"
-      aria-label="引用已挂载参考"
+      aria-label={messages.panelMentionMenuAriaLabel()}
       data-testid="prompt-mention-menu"
       onMouseDown={(event) => {
         event.preventDefault();
@@ -799,7 +802,7 @@ function PromptMentionMenu({
     >
       {items.length === 0 ? (
         <div className="px-2 py-2.5 text-center text-xs text-ink-muted">
-          {hasAnyReferences ? "没有匹配的参考" : "暂无已挂载参考，可拖线或点击 + 添加"}
+          {hasAnyReferences ? messages.panelMentionNoMatches() : messages.panelMentionEmpty()}
         </div>
       ) : (
         items.map((item, index) => {
@@ -861,6 +864,7 @@ function usePromptEditableSync(
   disabled: boolean,
   closeMention: () => void,
 ) {
+  const { messages } = useLocale();
   useEffect(() => {
     if (!editor) return;
     const nextEditable = !readOnly && !disabled;
@@ -873,7 +877,10 @@ function usePromptEditableSync(
     const root = editor.view.dom;
     root.setAttribute("aria-readonly", String(readOnly || disabled));
     root.setAttribute("aria-disabled", String(disabled));
-  }, [closeMention, disabled, editor, readOnly]);
+    root.setAttribute("aria-label", messages.panelPromptInputAriaLabel());
+    // 空文档占位符由 Placeholder 装饰函数按当前语言重算，刷新视图即可替换而不改文档
+    editor.view.updateState(editor.state);
+  }, [closeMention, disabled, editor, messages, readOnly]);
 }
 
 interface UsePromptNodeSwitchOptions {
@@ -1093,7 +1100,7 @@ function usePromptEditorInstance({
           underline: false,
         }),
         PromptRefNode,
-        Placeholder.configure({ placeholder: "描述希望生成的内容，输入 @ 引用已挂载参考" }),
+        Placeholder.configure({ placeholder: () => activeMessages().panelPromptPlaceholder() }),
       ],
       editorProps: {
         attributes: {
@@ -1101,7 +1108,7 @@ function usePromptEditorInstance({
             "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.65] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false][aria-disabled=false]]:cursor-text [&[contenteditable=false]]:select-text",
           "data-testid": "configuration-prompt-input",
           role: "textbox",
-          "aria-label": "提示词",
+          "aria-label": activeMessages().panelPromptInputAriaLabel(),
           "aria-multiline": "true",
           "aria-readonly": String(readOnly || disabled),
           "aria-disabled": String(disabled),
