@@ -8,6 +8,9 @@ import { projectViewerMedia, projectViewerVersions } from "@/features/canvas/Can
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { flushMicrotasks, pressKey, render } from "./helpers/dom";
 import { makeMediaPreview, makeVersion } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const preview = (versionNumber: number, name = `版本 ${versionNumber}`) =>
   makeMediaPreview({

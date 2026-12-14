@@ -57,7 +57,14 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { isConnectedFocusable } from "@/lib/focus";
-import { formatBytes, formatDuration, type MediaKind } from "@/lib/mediaAssets";
+import {
+  formatByteSize,
+  formatDimensions,
+  formatDuration,
+  formatFrameRate,
+} from "@/lib/formatters";
+import { useLocale } from "@/lib/i18n";
+import type { MediaKind } from "@/lib/mediaAssets";
 import { ensureMediaOrigin } from "@/lib/mediaOrigin";
 import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 
@@ -90,6 +97,7 @@ export function MediaViewerStageMenu({
   onExport,
   onToggleMetadata,
 }: MediaViewerStageMenuProps): ReactElement {
+  const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
     returnFocus: menu.returnFocus,
@@ -111,7 +119,7 @@ export function MediaViewerStageMenu({
       sideOffset={6}
       finalFocus={focusReturn.finalFocus}
       testID="viewer-stage-menu"
-      ariaLabel="媒体查看器菜单"
+      ariaLabel={messages.viewerStageMenuAriaLabel()}
     >
       <MenuItem
         testID="viewer-stage-export"
@@ -119,7 +127,7 @@ export function MediaViewerStageMenu({
         disabled={exportBusy}
         onClick={() => runAction(onExport)}
       >
-        {exportBusy ? "正在保存…" : "另存为"}
+        {exportBusy ? messages.viewerActionSavingMenu() : messages.viewerActionSaveAs()}
       </MenuItem>
       {metadataAvailable ? (
         <MenuItem
@@ -127,7 +135,7 @@ export function MediaViewerStageMenu({
           icon={<Info size={15} />}
           onClick={() => runAction(onToggleMetadata)}
         >
-          {metadataOpen ? "隐藏生成信息" : "显示生成信息"}
+          {metadataOpen ? messages.viewerActionHideMetadata() : messages.viewerActionShowMetadata()}
         </MenuItem>
       ) : null}
     </ContextMenu>
@@ -161,6 +169,7 @@ function MediaViewerContent({
   versionSwitchFlow,
   versionApplyFeedback,
 }: MediaViewerProps): React.JSX.Element {
+  const { messages } = useLocale();
   const versionState = useViewerVersionState(value);
   const [pendingSelection, setPendingSelection] = useState<NodeVersion | null>(null);
   const selectionAnchor = useRef<HTMLDivElement>(null);
@@ -177,7 +186,7 @@ function MediaViewerContent({
     target: element,
     mediaURL: media.media_url,
     durationMs: media.duration_ms,
-    failureMessage: "媒体播放失败",
+    failureMessage: messages.viewerMediaPlaybackFailed(),
   });
   const metadataState = useMediaViewerMetadata(
     versionState.effectiveValue,
@@ -229,11 +238,13 @@ function MediaViewerContent({
       <DialogContent
         className="media-viewer flex! max-h-[calc(100vh-48px)]! w-[min(820px,calc(100vw-48px))]! flex-col overflow-hidden! rounded-xl! border-border-subtle! bg-glass-popover! p-0! text-ink-primary! shadow-floating-composer! max-[760px]:max-h-[calc(100vh-24px)]! max-[760px]:w-[calc(100vw-24px)]!"
         data-testid="media-viewer"
-        aria-label="媒体查看器"
+        aria-label={messages.viewerDialogAriaLabel()}
         finalFocus={restoreViewerFocus}
         onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
       >
-        <DialogTitle className="sr-only">{media.name || "媒体素材"}</DialogTitle>
+        <DialogTitle className="sr-only">
+          {media.name || messages.viewerMediaFallbackName()}
+        </DialogTitle>
         <MediaViewerStage
           kind={value.kind}
           onMenuChange={setStageMenu}
@@ -252,8 +263,8 @@ function MediaViewerContent({
                   className={VIEWER_STAGE_TOOL_BUTTON_CLASS}
                   data-media-focus="outer"
                   type="button"
-                  aria-label="另存为"
-                  title={exportBusy ? "正在保存" : "另存为"}
+                  aria-label={messages.viewerActionSaveAs()}
+                  title={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
                   aria-busy={exportBusy}
                   disabled={exportBusy}
                   onClick={exportCurrent}
@@ -269,8 +280,8 @@ function MediaViewerContent({
                     className={VIEWER_STAGE_TOOL_BUTTON_CLASS}
                     data-media-focus="outer"
                     type="button"
-                    aria-label="生成信息"
-                    title="生成信息"
+                    aria-label={messages.viewerMetadataLabel()}
+                    title={messages.viewerMetadataLabel()}
                     aria-pressed={metadataState.metadataOpen}
                     data-testid="viewer-metadata-toggle"
                     onClick={toggleMetadata}
@@ -495,6 +506,7 @@ function ViewerFooter({
   onExport,
   onClose,
 }: ViewerFooterProps) {
+  const { messages } = useLocale();
   const stepButtonClass =
     "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-rest p-0 text-ink-secondary hover:bg-interactive-active hover:text-ink-primary disabled:cursor-default disabled:opacity-35";
   const actionButtonClass =
@@ -507,7 +519,7 @@ function ViewerFooter({
     >
       <div className="flex min-w-0 flex-col gap-[3px]">
         <div className="cursor-text truncate text-[13.5px] font-semibold text-ink-primary select-text [overflow-wrap:anywhere]">
-          {media.name || "媒体素材"}
+          {media.name || messages.viewerMediaFallbackName()}
         </div>
         <div
           className="cursor-text font-mono text-[11px] text-ink-secondary tabular-nums select-text [overflow-wrap:anywhere]"
@@ -516,13 +528,17 @@ function ViewerFooter({
           {viewerSpecs(kind, media)}
         </div>
         {versions.length ? (
-          <div className="mt-0.5 flex items-center gap-1.5" role="group" aria-label="生成版本浏览">
+          <div
+            className="mt-0.5 flex items-center gap-1.5"
+            role="group"
+            aria-label={messages.viewerVersionNavAriaLabel()}
+          >
             <button
               type="button"
               className={stepButtonClass}
               data-testid="viewer-version-previous"
-              aria-label="上一版"
-              title="上一版"
+              aria-label={messages.viewerVersionPrevious()}
+              title={messages.viewerVersionPrevious()}
               disabled={!previousVersion}
               onClick={() => onNavigate(-1)}
             >
@@ -535,9 +551,11 @@ function ViewerFooter({
               aria-live="polite"
             >
               <b className="font-semibold text-ink-primary">
-                {previewVersion ? `V${previewVersion.version_number}` : "历史版本"}
+                {previewVersion
+                  ? messages.sharedVersionBadge(previewVersion.version_number)
+                  : messages.viewerVersionHistoryFallback()}
               </b>
-              <span> / 共 {versions.length} 版</span>
+              <span>{messages.viewerVersionTotal(versions.length)}</span>
               {previewVersion?.id === selectedVersionID ? (
                 <Chip
                   size="xs"
@@ -545,7 +563,7 @@ function ViewerFooter({
                   className="ml-1.5 h-auto! bg-interactive-active! px-1.5! py-px! font-sans text-[11px]! leading-tight text-ink-primary! ring-0"
                   data-testid="viewer-version-selected"
                 >
-                  当前选用
+                  {messages.viewerVersionSelectedBadge()}
                 </Chip>
               ) : null}
             </span>
@@ -553,8 +571,8 @@ function ViewerFooter({
               type="button"
               className={stepButtonClass}
               data-testid="viewer-version-next"
-              aria-label="下一版"
-              title="下一版"
+              aria-label={messages.viewerVersionNext()}
+              title={messages.viewerVersionNext()}
               disabled={!nextVersion}
               onClick={() => onNavigate(1)}
             >
@@ -576,7 +594,7 @@ function ViewerFooter({
                 onClick={onSelectVersion}
               >
                 <Check size={14} />
-                <span>选用此版本</span>
+                <span>{messages.viewerUseThisVersion()}</span>
               </Button>
             ) : null}
           </div>
@@ -586,8 +604,8 @@ function ViewerFooter({
             <button
               className={actionButtonClass}
               type="button"
-              aria-label="生成信息"
-              title="生成信息"
+              aria-label={messages.viewerMetadataLabel()}
+              title={messages.viewerMetadataLabel()}
               aria-pressed={metadataOpen}
               data-testid="viewer-metadata-toggle"
               onClick={onToggleMetadata}
@@ -599,8 +617,8 @@ function ViewerFooter({
             <button
               className={actionButtonClass}
               type="button"
-              aria-label="另存为"
-              title={exportBusy ? "正在保存" : "另存为"}
+              aria-label={messages.viewerActionSaveAs()}
+              title={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
               aria-busy={exportBusy}
               disabled={exportBusy}
               onClick={onExport}
@@ -611,8 +629,8 @@ function ViewerFooter({
           <button
             className={actionButtonClass}
             type="button"
-            aria-label="关闭"
-            title="关闭"
+            aria-label={messages.sharedActionClose()}
+            title={messages.sharedActionClose()}
             onClick={onClose}
           >
             <XIcon size={18} />
@@ -642,6 +660,7 @@ function MediaViewerStage({
   element,
   tools,
 }: MediaViewerStageProps): React.JSX.Element {
+  const { messages } = useLocale();
   const stage = useRef<HTMLDivElement>(null);
   const origin = useAudioWaveformOrigin(kind);
 
@@ -685,7 +704,7 @@ function MediaViewerStage({
       className="relative flex h-[min(56vh,440px)] min-h-[240px] flex-[0_1_auto] items-center justify-center overflow-hidden rounded-t-xl bg-canvas"
       data-media-focus="inset-overlay"
       role="group"
-      aria-label="媒体查看器舞台"
+      aria-label={messages.viewerStageAriaLabel()}
       aria-keyshortcuts="Shift+F10"
       data-testid="media-viewer-stage"
       tabIndex={0}
@@ -696,16 +715,16 @@ function MediaViewerStage({
         <img
           className="h-full w-full max-w-none object-contain"
           src={media.media_url}
-          alt={media.name || "图片素材"}
+          alt={media.name || messages.sharedMediaImageAltFallback()}
           decoding="async"
-          onError={() => playback.setError("图片加载失败")}
+          onError={() => playback.setError(messages.viewerImageLoadFailed())}
         />
       ) : null}
       {kind === "video" ? (
         <video
           ref={setMediaElement}
           className="h-full w-full max-w-none bg-canvas object-contain"
-          aria-label={media.name || "视频素材"}
+          aria-label={media.name || messages.sharedMediaVideoAltFallback()}
           playsInline
           preload="metadata"
           {...playback.handlers}
@@ -731,7 +750,11 @@ function MediaViewerStage({
             className="grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse"
             data-media-focus="outer"
             type="button"
-            aria-label={playback.paused ? "播放视频" : "暂停视频"}
+            aria-label={
+              playback.paused
+                ? messages.viewerVideoPlayAriaLabel()
+                : messages.viewerVideoPauseAriaLabel()
+            }
             data-testid="viewer-video-play"
             onClick={playback.toggle}
           >
@@ -743,7 +766,7 @@ function MediaViewerStage({
           </button>
           <MediaScrubber
             testID="viewer-video-scrubber"
-            label="视频进度"
+            label={messages.viewerVideoScrubberLabel()}
             value={playback.position}
             max={playback.duration}
             showTime
@@ -773,17 +796,22 @@ interface ViewerAudioProps {
 }
 
 function ViewerAudio({ setMediaElement, playback, origin, element, media }: ViewerAudioProps) {
+  const { messages } = useLocale();
   let waveformContent: ReactElement;
   if (origin.ready && element) {
     waveformContent = <ViewerWaveform element={element} media={media} />;
-  } else if (origin.error) {
+  } else if (origin.error !== null) {
     waveformContent = (
       <div
         className="flex items-center gap-2 text-xs text-status-failed"
         role="alert"
         data-testid="viewer-waveform-error"
       >
-        <span>{`波形初始化失败：${origin.error}`}</span>
+        <span>
+          {origin.error
+            ? messages.viewerWaveformInitFailedWithReason(origin.error)
+            : messages.viewerWaveformInitFailed()}
+        </span>
         <Button
           variant="secondary"
           size="sm"
@@ -796,7 +824,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
             origin.retry();
           }}
         >
-          点击重试
+          {messages.viewerWaveformRetry()}
         </Button>
       </div>
     );
@@ -831,7 +859,11 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
         data-media-focus="outer"
         data-viewer-control="true"
         type="button"
-        aria-label={playback.paused ? "播放音频" : "暂停音频"}
+        aria-label={
+          playback.paused
+            ? messages.viewerAudioPlayAriaLabel()
+            : messages.viewerAudioPauseAriaLabel()
+        }
         data-testid="viewer-audio-play"
         onClick={playback.toggle}
       >
@@ -873,7 +905,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
       >
         <MediaScrubber
           testID="viewer-audio-scrubber"
-          label="音频进度"
+          label={messages.viewerAudioScrubberLabel()}
           value={playback.position}
           max={playback.duration}
           showTime
@@ -923,21 +955,14 @@ function ViewerWaveform({ element, media }: { element: HTMLMediaElement; media: 
 }
 
 function viewerSpecs(kind: MediaKind, media: MediaPreview): string {
-  const fps = formatFrameRate(media.fps);
   return [
-    media.width > 0 && media.height > 0 ? `${media.width}×${media.height}` : "",
-    kind === "video" ? fps : "",
+    formatDimensions(media.width, media.height),
+    kind === "video" ? formatFrameRate(media.fps) : "",
     kind !== "image" && media.duration_ms > 0 ? formatDuration(media.duration_ms) : "",
-    formatBytes(media.size_bytes),
+    formatByteSize(media.size_bytes),
   ]
     .filter(Boolean)
     .join(" · ");
-}
-
-function formatFrameRate(fps: number): string {
-  if (!Number.isFinite(fps) || fps <= 0) return "";
-  const rounded = Math.round(fps * 100) / 100;
-  return `${Number.isInteger(rounded) ? rounded : rounded.toFixed(2)} fps`;
 }
 
 function cssColorToken(name: string): string {
@@ -950,35 +975,35 @@ function isMediaViewerStageControlTarget(target: EventTarget | null): boolean {
 
 interface AudioWaveformOriginState {
   readonly ready: boolean;
-  readonly error: string;
+  readonly error: string | null;
   readonly retry: () => void;
 }
 
 function useAudioWaveformOrigin(kind: MediaKind): AudioWaveformOriginState {
   const [ready, setReady] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
   useEffect(() => {
     if (kind !== "audio") {
       setReady(false);
-      setError("");
+      setError(null);
       return;
     }
     let active = true;
     setReady(false);
-    setError("");
+    setError(null);
     void ensureMediaOrigin()
       .then(() => {
         if (active) {
           setReady(true);
-          setError("");
+          setError(null);
         }
       })
       .catch((cause) => {
         if (active) {
           setReady(false);
-          setError(cause instanceof Error && cause.message ? cause.message : "波形初始化失败");
+          setError(cause instanceof Error && cause.message ? cause.message : "");
         }
       });
     return () => {

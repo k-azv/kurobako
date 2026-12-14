@@ -5,6 +5,9 @@ import {
   type ViewerStageMenuState,
 } from "@/features/media/MediaViewer";
 import { cleanupDom, click, flushMicrotasks, pressKey, render } from "./helpers/dom";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function Harness({
   metadataAvailable = true,

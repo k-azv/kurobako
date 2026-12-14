@@ -21,6 +21,7 @@ import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
 import {
   api,
+  formatApiError,
   type AssetMetadata,
   type InputMode,
   type MediaPreview,
@@ -40,6 +41,8 @@ import type {
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
+import { parseAppError } from "@/lib/errorMessages";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   libraryInputModeLabel,
   mediaKindLabel,
@@ -126,13 +129,16 @@ function resolveGenerationInfo(
       notice: "",
     };
   }
+  const messages = activeMessages();
   const inputMode = metadata.input_mode
     ? libraryInputModeLabel(metadata.input_mode)
-    : "未记录输入模式";
+    : messages.viewerMetaInputModeUnrecorded();
   if (!metadata.provider_id) {
     return {
-      provider: "未记录服务商",
-      model: metadata.model_id ? "无法解析模型名称" : "未记录模型",
+      provider: messages.viewerMetaProviderUnrecorded(),
+      model: metadata.model_id
+        ? messages.viewerMetaModelUnresolved()
+        : messages.viewerMetaModelUnrecorded(),
       inputMode,
       modelCapabilities: null,
       notice: "",
@@ -140,17 +146,17 @@ function resolveGenerationInfo(
   }
   if (catalog.status === "error") {
     return {
-      provider: "目录查询失败",
-      model: "目录查询失败",
+      provider: messages.viewerMetaCatalogLookupFailed(),
+      model: messages.viewerMetaCatalogLookupFailed(),
       inputMode,
       modelCapabilities: null,
-      notice: "服务商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留",
+      notice: messages.viewerMetaCatalogErrorNotice(),
     };
   }
   if (catalog.status !== "ready") {
     return {
-      provider: "读取服务商目录中…",
-      model: "读取模型目录中…",
+      provider: messages.viewerMetaProviderLoading(),
+      model: messages.viewerMetaModelLoading(),
       inputMode,
       modelCapabilities: null,
       notice: "",
@@ -160,17 +166,17 @@ function resolveGenerationInfo(
   const provider = catalog.providers.find((value) => value.id === metadata.provider_id);
   if (!provider) {
     return {
-      provider: "已删除服务商",
-      model: "模型随之不可用",
+      provider: messages.viewerMetaProviderDeleted(),
+      model: messages.viewerMetaModelUnavailableWithProvider(),
       inputMode,
       modelCapabilities: null,
-      notice: "已删除服务商：暂时无法解析模型名称，原始标识已保留",
+      notice: messages.viewerMetaProviderDeletedNotice(),
     };
   }
   if (!metadata.model_id) {
     return {
       provider: provider.name,
-      model: "未记录模型",
+      model: messages.viewerMetaModelUnrecorded(),
       inputMode,
       modelCapabilities: null,
       notice: "",
@@ -183,10 +189,10 @@ function resolveGenerationInfo(
   if (!model) {
     return {
       provider: provider.name,
-      model: "模型已下架",
+      model: messages.viewerMetaModelRetired(),
       inputMode,
       modelCapabilities: null,
-      notice: "模型已下架：当前模型目录中没有该模型，原始标识已保留",
+      notice: messages.viewerMetaModelRetiredNotice(),
     };
   }
   return {
@@ -258,6 +264,9 @@ function mergeParameterDefinitions(parameters: Parameter[], mode: InputMode | un
 }
 
 function readableParameterValue(parameter: Parameter, rawValue: string) {
+  if (parameter.key === "duration" && /^\d+$/.test(rawValue)) {
+    return activeMessages().viewerMetaDurationSeconds(rawValue);
+  }
   const option = parameter.options.find((candidate) => candidate.value === rawValue);
   return parameterOptionLabel(parameter, option ?? { value: rawValue });
 }
@@ -266,13 +275,13 @@ function parseParams(value: string): ParsedParams {
   try {
     const parsed: unknown = JSON.parse(value || "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new Error("参数 JSON 不是对象");
+      return { ok: false, message: activeMessages().viewerMetaParamsParseError() };
     }
     return { ok: true, values: parsed as Record<string, unknown> };
   } catch {
     return {
       ok: false,
-      message: "参数 JSON 无法解析，可展开原始信息查看和复制",
+      message: activeMessages().viewerMetaParamsParseError(),
     };
   }
 }
@@ -325,11 +334,15 @@ function MetadataPanelContent({
   kind,
   applyControl,
 }: MetadataPanelProps): React.JSX.Element {
+  const { messages, locale } = useLocale();
   const catalog = useGenerationCatalog(metadata, kind);
-  const generation = useMemo(() => resolveGenerationInfo(metadata, catalog), [catalog, metadata]);
+  const generation = useMemo(
+    () => resolveGenerationInfo(metadata, catalog),
+    [catalog, locale, metadata],
+  );
   const parameters = useMemo(
     () => resolveParameterRows(metadata, generation.modelCapabilities),
-    [generation.modelCapabilities, metadata],
+    [generation.modelCapabilities, locale, metadata],
   );
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
@@ -378,7 +391,7 @@ function MetadataPanelContent({
       className="mx-3.5 mb-0.5 grid max-h-[min(34vh,310px)] flex-[0_1_auto] gap-3 overflow-y-auto bg-glass-panel px-3.5 pt-[13px] pb-3.5 shadow-card-sm [scrollbar-width:thin]"
       style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
       data-testid="viewer-metadata-panel"
-      aria-label="生成信息"
+      aria-label={messages.viewerMetadataLabel()}
     >
       {applyControl ? (
         <div className="flex flex-wrap items-center gap-2.5">
@@ -392,7 +405,7 @@ function MetadataPanelContent({
             onClick={applyControl.onApply}
           >
             {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
-            <span>应用配置</span>
+            <span>{messages.viewerMetaApplyConfig()}</span>
           </Button>
           {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
             <Button
@@ -401,8 +414,8 @@ function MetadataPanelContent({
               size="sm"
               className="h-7! flex-none gap-1! bg-status-done-soft! px-2.5! text-[11px]! font-semibold! text-status-done! shadow-none! ring-0! hover:not-disabled:bg-status-done/22! hover:not-disabled:text-status-done!"
               data-testid="viewer-apply-undo"
-              aria-label="撤销配置覆盖"
-              title="撤销配置覆盖"
+              aria-label={messages.sharedConfigUndoOverwrite()}
+              title={messages.sharedConfigUndoOverwrite()}
               disabled={
                 applyControl.disabled ||
                 applyControl.applying ||
@@ -416,7 +429,7 @@ function MetadataPanelContent({
               ) : (
                 <RotateCcw size={12} aria-hidden="true" />
               )}
-              <span>撤销</span>
+              <span>{messages.sharedActionUndo()}</span>
             </Button>
           ) : null}
           {reloadError && applyControl.onRetryReload ? (
@@ -451,7 +464,9 @@ function MetadataPanelContent({
           <GenerationFacts generation={generation} />
           <div className="grid gap-1.5">
             <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">提示词</span>
+              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                {messages.viewerMetaSectionPrompt()}
+              </span>
               {archivedPromptTokensHaveContent(metadata.prompt) ? (
                 <div className="flex items-center gap-1.5">
                   <Button
@@ -460,15 +475,19 @@ function MetadataPanelContent({
                     size="sm"
                     className="h-[22px]! gap-1! bg-interactive-rest! px-2! font-sans text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-hover! hover:text-ink-primary!"
                     data-testid="viewer-copy-prompt"
-                    aria-label="复制提示词"
+                    aria-label={messages.viewerMetaCopyPromptAriaLabel()}
                     onClick={() => void copyPrompt()}
                   >
                     {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
-                    <span>{promptCopyState === "copied" ? "已复制" : "复制"}</span>
+                    <span>
+                      {promptCopyState === "copied"
+                        ? messages.viewerMetaCopied()
+                        : messages.viewerMetaCopy()}
+                    </span>
                   </Button>
                   {promptCopyState === "failed" ? (
                     <span className="text-[11px] text-status-failed" role="alert">
-                      复制失败
+                      {messages.viewerMetaCopyFailed()}
                     </span>
                   ) : null}
                 </div>
@@ -477,7 +496,9 @@ function MetadataPanelContent({
             <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
           </div>
           <div className="grid gap-1.5">
-            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">参数</span>
+            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+              {messages.viewerMetaSectionParameters()}
+            </span>
             {parameters.ok ? (
               renderParameterTable(parameters.rows)
             ) : (
@@ -492,7 +513,9 @@ function MetadataPanelContent({
           </div>
           <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
           <div className="grid gap-1.5">
-            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">直接输入</span>
+            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+              {messages.viewerMetaSectionDirectInputs()}
+            </span>
             {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
           </div>
         </>
@@ -507,19 +530,28 @@ function MetadataPanelContent({
 }
 
 function GenerationFacts({ generation }: { generation: GenerationInfo }) {
+  const { messages } = useLocale();
   return (
     <>
       <div
         className="grid grid-cols-3 gap-2 max-[680px]:grid-cols-1"
         data-testid="viewer-metadata-facts"
       >
-        <MetadataFact label="模型" value={generation.model} testID="viewer-metadata-model" />
         <MetadataFact
-          label="服务商"
+          label={messages.viewerMetaFactModel()}
+          value={generation.model}
+          testID="viewer-metadata-model"
+        />
+        <MetadataFact
+          label={messages.viewerMetaFactProvider()}
           value={generation.provider}
           testID="viewer-metadata-provider"
         />
-        <MetadataFact label="输入模式" value={generation.inputMode} testID="viewer-metadata-mode" />
+        <MetadataFact
+          label={messages.viewerMetaFactInputMode()}
+          value={generation.inputMode}
+          testID="viewer-metadata-mode"
+        />
       </div>
       {generation.notice ? (
         <p
@@ -534,37 +566,39 @@ function GenerationFacts({ generation }: { generation: GenerationInfo }) {
 }
 
 function MetadataFact({ label, value, testID }: { label: string; value: string; testID?: string }) {
+  const { messages } = useLocale();
   return (
     <div
       className="grid min-w-0 gap-[3px] rounded-sm bg-interactive-subtle px-[9px] py-2"
       data-testid={testID}
     >
       <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">{label}</span>
-      <strong className="truncate text-[11px] font-semibold text-ink-primary">
-        {value || "未记录"}
+      <strong className="text-[11px] leading-[1.4] font-semibold text-ink-primary [overflow-wrap:anywhere]">
+        {value || messages.sharedConfigUnrecorded()}
       </strong>
     </div>
   );
 }
 
 function renderParameterTable(rows: ParameterSpecificationRow[]) {
+  const messages = activeMessages();
   return rows.length ? (
     <div className="overflow-x-auto rounded-sm bg-input/65">
       <table className="w-full border-collapse text-left text-[11px] tabular-nums">
-        <caption className="sr-only">生成参数</caption>
+        <caption className="sr-only">{messages.viewerMetaParametersCaption()}</caption>
         <thead>
           <tr>
             <th
               className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
               scope="col"
             >
-              参数
+              {messages.viewerMetaParamColName()}
             </th>
             <th
               className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
               scope="col"
             >
-              取值
+              {messages.viewerMetaParamColValue()}
             </th>
           </tr>
         </thead>
@@ -594,7 +628,9 @@ function renderParameterTable(rows: ParameterSpecificationRow[]) {
       </table>
     </div>
   ) : (
-    <p className="m-0 text-[11px] text-ink-muted select-text">未记录参数</p>
+    <p className="m-0 text-[11px] text-ink-muted select-text">
+      {messages.viewerMetaNoParameters()}
+    </p>
   );
 }
 
@@ -607,23 +643,24 @@ function RawGenerationInfo({
   copyState: "idle" | "copied" | "failed";
   copy: () => Promise<void>;
 }) {
+  const { messages } = useLocale();
   return (
     <details
       className="group grid gap-2 border-t border-border-subtle pt-[9px]"
       data-testid="viewer-raw-info"
     >
       <summary className="w-fit cursor-pointer font-mono text-[11px] tracking-[0.04em] text-ink-muted group-open:text-ink-secondary">
-        原始信息 / JSON
+        {messages.viewerMetaRawInfoSummary()}
       </summary>
       <dl className="m-0 grid grid-cols-3 gap-[7px] max-[680px]:grid-cols-1">
-        <RawFact label="服务商 ID" value={metadata.provider_id} />
-        <RawFact label="模型 ID" value={metadata.model_id} />
-        <RawFact label="输入模式 ID" value={metadata.input_mode} />
+        <RawFact label={messages.viewerMetaRawProviderId()} value={metadata.provider_id} />
+        <RawFact label={messages.viewerMetaRawModelId()} value={metadata.model_id} />
+        <RawFact label={messages.viewerMetaRawInputModeId()} value={metadata.input_mode} />
       </dl>
       <pre
         className="m-0 max-h-[140px] overflow-auto rounded-sm bg-input/70 px-2.5 py-[9px] font-mono text-[11px] leading-normal text-ink-secondary select-text"
         role="region"
-        aria-label="原始参数 JSON"
+        aria-label={messages.viewerMetaRawParamsJsonAriaLabel()}
         tabIndex={0}
       >
         <code>{prettyParams(metadata.params_json)}</code>
@@ -638,11 +675,15 @@ function RawGenerationInfo({
           onClick={() => void copy()}
         >
           {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
-          <span>{copyState === "copied" ? "已复制" : "复制原始 JSON"}</span>
+          <span>
+            {copyState === "copied"
+              ? messages.viewerMetaCopied()
+              : messages.viewerMetaCopyRawJson()}
+          </span>
         </Button>
         {copyState === "failed" ? (
           <span className="text-[11px] text-status-failed" role="alert">
-            复制失败
+            {messages.viewerMetaCopyFailed()}
           </span>
         ) : null}
       </div>
@@ -651,18 +692,24 @@ function RawGenerationInfo({
 }
 
 function RawFact({ label, value }: { label: string; value: string }) {
+  const { messages } = useLocale();
   return (
     <div className="grid min-w-0 gap-0.5 rounded-xs bg-interactive-subtle px-2 py-[7px]">
       <dt className="font-mono text-[11px] text-ink-muted">{label}</dt>
       <dd className="m-0 font-mono text-[11px] text-ink-secondary [overflow-wrap:anywhere]">
-        {value || "未记录"}
+        {value || messages.sharedConfigUnrecorded()}
       </dd>
     </div>
   );
 }
 
 function metadataMessage(error: unknown) {
-  return error instanceof Error ? error.message : "生成信息读取失败";
+  if (parseAppError(error)) {
+    return formatApiError(error, "library", activeMessages().viewerMetaLoadFailed());
+  }
+  return error instanceof Error && error.message
+    ? error.message
+    : activeMessages().viewerMetaLoadFailed();
 }
 
 function MetadataPromptView({
@@ -672,6 +719,7 @@ function MetadataPromptView({
   metadata: AssetMetadata;
   onHighlightSlot: (slotIndex: number | null) => void;
 }) {
+  const { messages } = useLocale();
   const inputsBySlotIndex = useMemo(
     () => new Map(metadata.inputs.map((input) => [input.slot_index, input])),
     [metadata.inputs],
@@ -682,7 +730,7 @@ function MetadataPromptView({
         className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text"
         data-testid="viewer-metadata-prompt"
       >
-        未记录提示词
+        {messages.viewerMetaNoPrompt()}
       </p>
     );
   }
@@ -700,10 +748,10 @@ function MetadataPromptView({
           return (
             <span
               key={index}
-              className="mx-0.5 inline-flex max-w-full items-center rounded-xs border border-status-failed/30 bg-status-failed-soft px-1.5 py-px align-baseline font-medium text-status-failed"
+              className="mx-0.5 inline-flex max-w-full items-center rounded-xs border border-status-failed/30 bg-status-failed-soft px-1.5 py-px align-baseline font-medium text-status-failed [overflow-wrap:anywhere]"
               data-testid="viewer-prompt-ref-invalid"
               data-invalid="true"
-              title="该引用对应的输入已移除或未随记录保留"
+              title={messages.viewerMetaInvalidPromptRefTitle()}
             >
               @{resolved.label}
             </span>
@@ -714,7 +762,7 @@ function MetadataPromptView({
           <span
             key={index}
             tabIndex={0}
-            className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-border-subtle bg-interactive-rest px-1.5 py-px align-baseline font-medium text-ink-primary transition-colors hover:border-border-emphasis hover:bg-interactive-hover focus-visible:border-border-emphasis focus-visible:bg-interactive-hover focus-visible:outline-none"
+            className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-border-subtle bg-interactive-rest px-1.5 py-px align-baseline font-medium text-ink-primary transition-colors hover:border-border-emphasis hover:bg-interactive-hover focus-visible:border-border-emphasis focus-visible:bg-interactive-hover focus-visible:outline-none [overflow-wrap:anywhere]"
             data-testid={`viewer-prompt-ref-${slotIndex}`}
             onMouseEnter={() => onHighlightSlot(slotIndex)}
             onMouseLeave={() => onHighlightSlot(null)}
@@ -734,6 +782,7 @@ function renderMetadataInputs(
   previews: Record<string, MediaPreview>,
   highlightedSlotIndex: number | null,
 ) {
+  const messages = activeMessages();
   const rowBase =
     "flex min-w-0 items-center gap-[9px] rounded-sm bg-interactive-subtle px-2 py-1.5 transition-colors";
   const visualBase =
@@ -746,6 +795,11 @@ function renderMetadataInputs(
         const highlightClass = highlighted
           ? "bg-interactive-hover ring-1 ring-border-emphasis"
           : "";
+        const slotMeta = messages.viewerMetaInputSlotMeta(
+          mediaKindLabel(input.kind),
+          roleLabel(input.role),
+          input.slot_index + 1,
+        );
         return input.removed ? (
           <div
             key={input.slot_index}
@@ -758,13 +812,13 @@ function renderMetadataInputs(
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
               <strong className="truncate text-[11px] font-semibold text-ink-primary">
-                {input.name || "未命名输入"}
+                {input.name || messages.sharedConfigUnnamedInput()}
               </strong>
-              <small className="font-mono text-[11px] text-ink-muted">
-                {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位 {input.slot_index + 1}
-              </small>
+              <small className="font-mono text-[11px] text-ink-muted">{slotMeta}</small>
             </span>
-            <em className="flex-none text-[11px] text-ink-muted not-italic">已移除（不可用）</em>
+            <em className="flex-none text-[11px] text-ink-muted not-italic">
+              {messages.viewerMetaInputRemovedBadge()}
+            </em>
           </div>
         ) : (
           <div
@@ -786,18 +840,18 @@ function renderMetadataInputs(
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
               <strong className="truncate text-[11px] font-semibold text-ink-primary">
-                {input.name || "未命名输入"}
+                {input.name || messages.sharedConfigUnnamedInput()}
               </strong>
-              <small className="font-mono text-[11px] text-ink-muted">
-                {mediaKindLabel(input.kind)} · {roleLabel(input.role)} · 槽位 {input.slot_index + 1}
-              </small>
+              <small className="font-mono text-[11px] text-ink-muted">{slotMeta}</small>
             </span>
           </div>
         );
       })}
     </div>
   ) : (
-    <p className="m-0 text-[11px] text-ink-muted select-text">未记录直接输入</p>
+    <p className="m-0 text-[11px] text-ink-muted select-text">
+      {messages.viewerMetaNoDirectInputs()}
+    </p>
   );
 }
 
@@ -821,15 +875,45 @@ interface ViewerMetadataState {
   undoReloadError: () => Promise<void>;
 }
 
+type ViewerApplyFeedbackFallback = "applied" | "failed" | "reloaded";
+
+interface ViewerApplyFeedbackState {
+  readonly failed: boolean;
+  readonly message: string;
+  readonly fallback: ViewerApplyFeedbackFallback | null;
+}
+
+type ViewerMessages = ReturnType<typeof activeMessages>;
+
+function viewerApplyFeedbackText(
+  state: ViewerApplyFeedbackState | null,
+  messages: ViewerMessages,
+): string {
+  if (!state) return "";
+  if (state.message) return state.message;
+  switch (state.fallback) {
+    case "applied":
+      return messages.viewerMetaApplySuccess();
+    case "failed":
+      return messages.viewerMetaApplyFailed();
+    case "reloaded":
+      return messages.viewerMetaCanvasReloaded();
+    default:
+      return "";
+  }
+}
+
 export function useMediaViewerMetadata(
   value: ViewerMedia,
   onApplyVersionConfig?: (versionID: string) => Promise<VersionApplyOutcome>,
   versionApplyFeedback?: ViewerVersionApplyFeedback,
 ): ViewerMetadataState {
+  const { messages } = useLocale();
   const [metadataOpen, setMetadataOpen] = useState(Boolean(value.metadataOpen));
   const [applyingConfig, setApplyingConfig] = useState(false);
-  const [applyFeedback, setApplyFeedback] = useState("");
-  const [applyFailed, setApplyFailed] = useState(false);
+  const [applyFeedbackState, setApplyFeedbackState] = useState<ViewerApplyFeedbackState | null>(
+    null,
+  );
   const versionEpochRef = useRef(0);
   const feedbackTimerRef = useRef<number | null>(null);
 
@@ -887,8 +971,7 @@ export function useMediaViewerMetadata(
       feedbackTimerRef.current = window.setTimeout(() => {
         feedbackTimerRef.current = null;
         if (versionEpochRef.current !== epoch) return;
-        setApplyFeedback("");
-        setApplyFailed(false);
+        setApplyFeedbackState(null);
       }, APPLY_FEEDBACK_SHORT_TTL_MS);
     },
     [clearFeedbackTimer],
@@ -899,8 +982,7 @@ export function useMediaViewerMetadata(
   useEffect(() => {
     versionEpochRef.current += 1;
     clearFeedbackTimer();
-    setApplyFeedback("");
-    setApplyFailed(false);
+    setApplyFeedbackState(null);
     return () => {
       versionEpochRef.current += 1;
       clearFeedbackTimer();
@@ -912,28 +994,36 @@ export function useMediaViewerMetadata(
     const epoch = versionEpochRef.current;
     clearFeedbackTimer();
     setApplyingConfig(true);
-    setApplyFeedback("");
-    setApplyFailed(false);
+    setApplyFeedbackState(null);
     try {
       const outcome = await onApplyVersionConfig(value.versionID);
       if (epoch !== versionEpochRef.current) return;
       if (outcome.status === "cancelled") {
-        setApplyFeedback("");
-        setApplyFailed(false);
+        setApplyFeedbackState(null);
         return;
       }
       if (outcome.status === "applied") {
-        setApplyFailed(false);
-        setApplyFeedback(outcome.message || "已应用配置");
+        setApplyFeedbackState({
+          failed: false,
+          message: outcome.message,
+          fallback: outcome.message ? null : "applied",
+        });
         scheduleFeedbackClear(epoch);
         return;
       }
-      setApplyFailed(true);
-      setApplyFeedback(outcome.message || "应用配置失败");
+      setApplyFeedbackState({
+        failed: true,
+        message: outcome.message,
+        fallback: outcome.message ? null : "failed",
+      });
     } catch (cause) {
       if (epoch !== versionEpochRef.current) return;
-      setApplyFailed(true);
-      setApplyFeedback(cause instanceof Error ? cause.message : "应用配置失败");
+      const message = cause instanceof Error && cause.message ? cause.message : "";
+      setApplyFeedbackState({
+        failed: true,
+        message,
+        fallback: message ? null : "failed",
+      });
     } finally {
       setApplyingConfig(false);
     }
@@ -941,22 +1031,21 @@ export function useMediaViewerMetadata(
 
   const runFeedbackAction = async (
     action: () => Promise<ViewerReceiptActionResult>,
-    fallbackSuccess = "",
+    fallback: ViewerApplyFeedbackFallback | null = null,
   ) => {
     const epoch = versionEpochRef.current;
     clearFeedbackTimer();
     const result = await action();
     if (epoch !== versionEpochRef.current) return;
-    const message = result.message || (result.ok ? fallbackSuccess : "");
-    if (!message) return;
+    const message = result.message;
+    const resolvedFallback = !message && result.ok ? fallback : null;
+    if (!message && !resolvedFallback) return;
     if (result.ok) {
-      setApplyFailed(false);
-      setApplyFeedback(message);
+      setApplyFeedbackState({ failed: false, message, fallback: resolvedFallback });
       scheduleFeedbackClear(epoch);
       return;
     }
-    setApplyFailed(true);
-    setApplyFeedback(message);
+    setApplyFeedbackState({ failed: true, message, fallback: null });
   };
 
   const undoReceipt = async () => {
@@ -980,10 +1069,7 @@ export function useMediaViewerMetadata(
     ) {
       return;
     }
-    await runFeedbackAction(
-      () => versionApplyFeedback.onRetryReload(reloadError),
-      "已重新读取画布",
-    );
+    await runFeedbackAction(() => versionApplyFeedback.onRetryReload(reloadError), "reloaded");
   };
 
   const undoReloadError = async () => {
@@ -1013,8 +1099,8 @@ export function useMediaViewerMetadata(
       previewAssetIDs.length > 0 ? (previewsQuery.data ?? EMPTY_PREVIEWS) : EMPTY_PREVIEWS,
     metadataError,
     applyingConfig,
-    applyFeedback,
-    applyFailed,
+    applyFeedback: viewerApplyFeedbackText(applyFeedbackState, messages),
+    applyFailed: applyFeedbackState?.failed ?? false,
     applyConfig,
     activeReceipt: matchingReceipt,
     undoingReceipt: Boolean(versionApplyFeedback?.undoingReceipt),
