@@ -3,11 +3,9 @@ package undo
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
@@ -19,8 +17,7 @@ type moveNodesCommand struct {
 	previous  []project.Position
 }
 
-func (moveNodesCommand) kind() string  { return KindMoveNodes }
-func (moveNodesCommand) label() string { return "移动节点" }
+func (moveNodesCommand) kind() string { return KindMoveNodes }
 func (cmd moveNodesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if err := service.projects.UpdateNodePositions(ctx, cmd.projectID, cmd.previous); err != nil {
 		return undoOutcome{}, err
@@ -33,15 +30,14 @@ type createNodeCommand struct {
 	nodeID    string
 }
 
-func (createNodeCommand) kind() string  { return KindCreateNode }
-func (createNodeCommand) label() string { return "创建节点" }
+func (createNodeCommand) kind() string { return KindCreateNode }
 func (cmd createNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	deleted, err := service.projects.DeleteCreatedCanvasNode(ctx, cmd.projectID, cmd.nodeID)
 	if err != nil {
 		return undoOutcome{}, err
 	}
 	if !deleted {
-		return undoOutcome{applied: false, notice: "节点已有生成成果，已跳过撤销创建"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeCreateSkippedHasOutputs}, nil
 	}
 	return undoOutcome{applied: true}, nil
 }
@@ -51,34 +47,30 @@ type deleteSelectionCommand struct {
 	snapshot  project.RestoreCanvasSnapshot
 }
 
-func (deleteSelectionCommand) kind() string  { return KindDeleteSelection }
-func (deleteSelectionCommand) label() string { return "删除画布元素" }
+func (deleteSelectionCommand) kind() string { return KindDeleteSelection }
 func (cmd deleteSelectionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	result, err := service.projects.RestoreCanvasNodes(ctx, cmd.projectID, cmd.snapshot)
 	if err != nil {
 		return undoOutcome{}, err
 	}
-	return undoOutcome{applied: true, notice: formatRestoreSkipNotice(result)}, nil
+	return restoreNodesOutcome(result), nil
 }
 
-func formatRestoreSkipNotice(result node.RestoreNodesResult) string {
-	skipped := make([]string, 0, 4)
-	if result.SkippedNodeCount > 0 {
-		skipped = append(skipped, fmt.Sprintf("%d 个节点", result.SkippedNodeCount))
+func restoreNodesOutcome(result node.RestoreNodesResult) undoOutcome {
+	if result.SkippedNodeCount == 0 && result.SkippedAssetCount == 0 &&
+		result.SkippedVersionCount == 0 && result.SkippedReferenceCount == 0 {
+		return undoOutcome{applied: true}
 	}
-	if result.SkippedAssetCount > 0 {
-		skipped = append(skipped, fmt.Sprintf("%d 个素材", result.SkippedAssetCount))
+	return undoOutcome{
+		applied:    true,
+		noticeCode: NoticeRestoredWithSkipped,
+		noticeParams: &UndoNoticeParams{
+			SkippedNodes:    result.SkippedNodeCount,
+			SkippedAssets:   result.SkippedAssetCount,
+			SkippedVersions: result.SkippedVersionCount,
+			SkippedEdges:    result.SkippedReferenceCount,
+		},
 	}
-	if result.SkippedVersionCount > 0 {
-		skipped = append(skipped, fmt.Sprintf("%d 个版本", result.SkippedVersionCount))
-	}
-	if result.SkippedReferenceCount > 0 {
-		skipped = append(skipped, fmt.Sprintf("%d 条失效连线", result.SkippedReferenceCount))
-	}
-	if len(skipped) == 0 {
-		return ""
-	}
-	return "已恢复，跳过 " + strings.Join(skipped, "、")
 }
 
 type addReferenceCommand struct {
@@ -86,8 +78,7 @@ type addReferenceCommand struct {
 	targetID string
 }
 
-func (addReferenceCommand) kind() string  { return KindAddReference }
-func (addReferenceCommand) label() string { return "添加连线" }
+func (addReferenceCommand) kind() string { return KindAddReference }
 func (cmd addReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if err := service.nodes.RemoveNodeReference(ctx, cmd.sourceID, cmd.targetID); err != nil {
 		return undoOutcome{}, err
@@ -100,8 +91,7 @@ type addReferencesCommand struct {
 	targetID  string
 }
 
-func (addReferencesCommand) kind() string  { return KindAddReferences }
-func (addReferencesCommand) label() string { return "添加连线" }
+func (addReferencesCommand) kind() string { return KindAddReferences }
 func (cmd addReferencesCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if err := service.nodes.RemoveNodeReferences(ctx, cmd.sourceIDs, cmd.targetID); err != nil {
 		return undoOutcome{}, err
@@ -113,8 +103,7 @@ type removeReferenceCommand struct {
 	ref node.DeletedReferenceSnapshot
 }
 
-func (removeReferenceCommand) kind() string  { return KindRemoveReference }
-func (removeReferenceCommand) label() string { return "移除连线" }
+func (removeReferenceCommand) kind() string { return KindRemoveReference }
 func (cmd removeReferenceCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if err := service.nodes.RestoreNodeReference(ctx, cmd.ref); err != nil {
 		return undoOutcome{}, err
@@ -127,12 +116,11 @@ type nodeContentCommand struct {
 	restore node.NodeContentRestore
 }
 
-func (nodeContentCommand) kind() string  { return KindNodeContent }
-func (nodeContentCommand) label() string { return "替换节点内容" }
+func (nodeContentCommand) kind() string { return KindNodeContent }
 func (cmd nodeContentCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	_, err := service.nodes.RestoreNodeContent(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, notice: "节点当前内容已更新，已跳过本次撤销"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeContentChangedSkipped}, nil
 	}
 	if err != nil {
 		return undoOutcome{}, err
@@ -145,12 +133,11 @@ type textBodyCommand struct {
 	restore node.TextBodyRestore
 }
 
-func (textBodyCommand) kind() string  { return KindTextBody }
-func (textBodyCommand) label() string { return "编辑文本内容" }
+func (textBodyCommand) kind() string { return KindTextBody }
 func (cmd textBodyCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	_, err := service.nodes.RestoreTextNodeBody(ctx, cmd.nodeID, cmd.restore)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, notice: "文本内容已更新，已跳过本次撤销"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeTextChangedSkipped}, nil
 	}
 	if err != nil {
 		return undoOutcome{}, err
@@ -163,21 +150,20 @@ type editConfigCommand struct {
 	patch  node.NodeConfigPatch
 }
 
-func (editConfigCommand) kind() string  { return KindEditConfig }
-func (editConfigCommand) label() string { return "编辑节点配置" }
+func (editConfigCommand) kind() string { return KindEditConfig }
 func (cmd editConfigCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	_, applied, err := service.nodes.RestoreNodeConfigFieldsChecked(ctx, cmd.nodeID, cmd.patch)
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, notice: "节点类型已变更，已跳过本次配置撤销"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeNodeTypeChangedSkipped}, nil
 	}
 	if err != nil {
 		return undoOutcome{}, err
 	}
 	if !applied {
 		if cmd.patch.ExpectedPrompt != nil {
-			return undoOutcome{applied: false, notice: "提示词已被后续编辑，已跳过恢复"}, nil
+			return undoOutcome{applied: false, noticeCode: NoticePromptEditedSkipped}, nil
 		}
-		return undoOutcome{applied: false, notice: "配置已与目标一致或已被后续编辑，已跳过恢复"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeConfigUnchangedOrEditedSkipped}, nil
 	}
 	return undoOutcome{applied: true}, nil
 }
@@ -189,8 +175,7 @@ type selectVersionCommand struct {
 	expectedAfterConfig *node.NodeConfig
 }
 
-func (selectVersionCommand) kind() string  { return KindSelectVersion }
-func (selectVersionCommand) label() string { return "切换版本" }
+func (selectVersionCommand) kind() string { return KindSelectVersion }
 func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	result, err := service.nodes.RestoreNodeVersionAndConfig(ctx, cmd.nodeID, node.RestoreVersionAndConfigRequest{
 		Content:             cmd.restore,
@@ -198,13 +183,13 @@ func (cmd selectVersionCommand) undo(ctx context.Context, service *Service) (und
 		ExpectedAfterConfig: cmd.expectedAfterConfig,
 	})
 	if errors.Is(err, node.ErrUndoTargetChanged) {
-		return undoOutcome{applied: false, notice: "节点当前内容已更新，已跳过本次版本撤销"}, nil
+		return undoOutcome{applied: false, noticeCode: NoticeVersionContentChangedSkipped}, nil
 	}
 	if err != nil {
 		return undoOutcome{}, err
 	}
 	if result.ConfigSkipped {
-		return undoOutcome{applied: true, notice: "当前配置已被后续编辑，仅恢复节点版本"}, nil
+		return undoOutcome{applied: true, noticeCode: NoticeVersionRestoredConfigSkipped}, nil
 	}
 	return undoOutcome{applied: true}, nil
 }
@@ -215,8 +200,7 @@ type renameNodeCommand struct {
 	prevNameIsAuto bool
 }
 
-func (renameNodeCommand) kind() string  { return KindRenameNode }
-func (renameNodeCommand) label() string { return "重命名节点" }
+func (renameNodeCommand) kind() string { return KindRenameNode }
 func (cmd renameNodeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if _, err := service.nodes.RestoreNodeName(ctx, cmd.nodeID, cmd.prevName, cmd.prevNameIsAuto); err != nil {
 		return undoOutcome{}, err
@@ -232,8 +216,7 @@ type changeNodeTypeCommand struct {
 	inverseConfig  *node.NodeConfigPatch
 }
 
-func (changeNodeTypeCommand) kind() string  { return KindChangeNodeType }
-func (changeNodeTypeCommand) label() string { return "切换节点类型" }
+func (changeNodeTypeCommand) kind() string { return KindChangeNodeType }
 func (cmd changeNodeTypeCommand) undo(ctx context.Context, service *Service) (undoOutcome, error) {
 	if _, err := service.nodes.RestoreNodeType(
 		ctx, cmd.nodeID, cmd.prevType, cmd.prevName, cmd.prevNameIsAuto, cmd.inverseConfig,

@@ -126,7 +126,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 	f.seedVersion(t, proj.ID, imgNode.Node.ID, "ver-1", "task-v1", 1, genV1, provider.ID, "image-01", "text", "p1")
 
 	res, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || res.Applied || res.Notice == "" {
+	if err != nil || res.Applied || res.NoticeCode != undo.NoticeContentChangedSkipped {
 		t.Fatalf("undo replace after async generation = %#v, err=%v", res, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, imgNode.Node.ID); got.CurrentAssetID != genV1.ID || got.SelectedVersionID != "ver-1" {
@@ -135,7 +135,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 
 	// 2. 此时栈顶回到创建节点命令，因节点已有生成版本，撤销创建必须跳过且保留节点与版本
 	resCreate, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || resCreate.Applied || resCreate.Notice == "" {
+	if err != nil || resCreate.Applied || resCreate.NoticeCode != undo.NoticeCreateSkippedHasOutputs {
 		t.Fatalf("undo create with generation history = %#v, err=%v", resCreate, err)
 	}
 	if got, err := f.nodes.GetNode(f.ctx, imgNode.Node.ID); err != nil || got.VersionCount != 1 {
@@ -151,7 +151,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 	}
 	f.seedVersion(t, proj.ID, imgNode.Node.ID, "ver-3", "task-v3", 3, genV3, provider.ID, "image-01", "text", "p3")
 	resVer, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || resVer.Applied || resVer.Notice == "" {
+	if err != nil || resVer.Applied || resVer.NoticeCode != undo.NoticeVersionContentChangedSkipped {
 		t.Fatalf("undo select version after newer generation = %#v, err=%v", resVer, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, imgNode.Node.ID); got.SelectedVersionID != "ver-3" || got.CurrentAssetID != genV3.ID {
@@ -170,7 +170,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 		t.Fatal(err)
 	}
 	resTxt, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || resTxt.Applied || resTxt.Notice == "" {
+	if err != nil || resTxt.Applied || resTxt.NoticeCode != undo.NoticeTextChangedSkipped {
 		t.Fatalf("undo text after async update = %#v, err=%v", resTxt, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, txtNode.Node.ID); got.TextBody != "异步生成正文 C" {
@@ -466,7 +466,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 
 	// 若尝试用 sw1 的旧命令 ID 撤销（已被 sw2 压在下方），必须拒绝且不误弹 sw2
 	staleRes, err := f.undo.UndoCommand(f.ctx, proj.ID, sw1.UndoScope, cn.Node.ID, sw1.UndoCommandID)
-	if err != nil || staleRes.Applied || staleRes.Notice == "" {
+	if err != nil || staleRes.Applied || staleRes.NoticeCode != undo.NoticeSupersededByNewerEdit {
 		t.Fatalf("stale UndoCommand = %#v, err=%v", staleRes, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-1" {

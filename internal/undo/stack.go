@@ -35,32 +35,52 @@ const (
 	KindChangeNodeType  = "change_node_type"
 )
 
+const (
+	NoticeAlreadyUndoneOrExpired         = "already_undone_or_expired"
+	NoticeSupersededByNewerEdit          = "superseded_by_newer_edit"
+	NoticeCreateSkippedHasOutputs        = "create_skipped_has_outputs"
+	NoticeContentChangedSkipped          = "content_changed_skipped"
+	NoticeTextChangedSkipped             = "text_changed_skipped"
+	NoticeNodeTypeChangedSkipped         = "node_type_changed_skipped"
+	NoticePromptEditedSkipped            = "prompt_edited_skipped"
+	NoticeConfigUnchangedOrEditedSkipped = "config_unchanged_or_edited_skipped"
+	NoticeVersionContentChangedSkipped   = "version_content_changed_skipped"
+	NoticeVersionRestoredConfigSkipped   = "version_restored_config_skipped"
+	NoticeRestoredWithSkipped            = "restored_with_skipped"
+)
+
 type StackState struct {
 	ProjectID string `json:"project_id"`
 	CanUndo   bool   `json:"can_undo"`
 	Depth     int    `json:"depth"`
 	NextKind  string `json:"next_kind,omitempty"`
-	NextLabel string `json:"next_label,omitempty"`
+}
+
+type UndoNoticeParams struct {
+	SkippedNodes    int `json:"skipped_nodes,omitempty"`
+	SkippedAssets   int `json:"skipped_assets,omitempty"`
+	SkippedVersions int `json:"skipped_versions,omitempty"`
+	SkippedEdges    int `json:"skipped_edges,omitempty"`
 }
 
 type UndoResult struct {
-	Applied   bool       `json:"applied"`
-	Kind      string     `json:"kind,omitempty"`
-	Label     string     `json:"label,omitempty"`
-	Notice    string     `json:"notice,omitempty"`
-	CommandID string     `json:"command_id,omitempty"`
-	Scope     string     `json:"scope,omitempty"`
-	State     StackState `json:"state"`
+	Applied      bool              `json:"applied"`
+	Kind         string            `json:"kind,omitempty"`
+	NoticeCode   string            `json:"notice_code,omitempty"`
+	NoticeParams *UndoNoticeParams `json:"notice_params,omitempty"`
+	CommandID    string            `json:"command_id,omitempty"`
+	Scope        string            `json:"scope,omitempty"`
+	State        StackState        `json:"state"`
 }
 
 type undoOutcome struct {
-	applied bool
-	notice  string
+	applied      bool
+	noticeCode   string
+	noticeParams *UndoNoticeParams
 }
 
 type command interface {
 	kind() string
-	label() string
 	undo(ctx context.Context, service *Service) (undoOutcome, error)
 }
 
@@ -214,7 +234,6 @@ func (service *Service) stateLocked(projectID string) StackState {
 	state.CanUndo = true
 	state.Depth = len(stack.entries)
 	state.NextKind = top.cmd.kind()
-	state.NextLabel = top.cmd.label()
 	return state
 }
 
@@ -232,7 +251,6 @@ func (service *Service) nodeConfigStateLocked(projectID, nodeID string) StackSta
 	state.CanUndo = true
 	state.Depth = len(entries)
 	state.NextKind = top.cmd.kind()
-	state.NextLabel = top.cmd.label()
 	return state
 }
 
@@ -298,13 +316,13 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 	state := service.stateLocked(projectID)
 	service.mu.Unlock()
 	return UndoResult{
-		Applied:   outcome.applied,
-		Kind:      entry.cmd.kind(),
-		Label:     entry.cmd.label(),
-		Notice:    outcome.notice,
-		CommandID: entry.id,
-		Scope:     ScopeCanvas,
-		State:     state,
+		Applied:      outcome.applied,
+		Kind:         entry.cmd.kind(),
+		NoticeCode:   outcome.noticeCode,
+		NoticeParams: outcome.noticeParams,
+		CommandID:    entry.id,
+		Scope:        ScopeCanvas,
+		State:        state,
 	}, nil
 }
 
@@ -356,13 +374,13 @@ func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID st
 	state := service.nodeConfigStateLocked(projectID, nodeID)
 	service.mu.Unlock()
 	return UndoResult{
-		Applied:   outcome.applied,
-		Kind:      entry.cmd.kind(),
-		Label:     entry.cmd.label(),
-		Notice:    outcome.notice,
-		CommandID: entry.id,
-		Scope:     ScopeConfig,
-		State:     state,
+		Applied:      outcome.applied,
+		Kind:         entry.cmd.kind(),
+		NoticeCode:   outcome.noticeCode,
+		NoticeParams: outcome.noticeParams,
+		CommandID:    entry.id,
+		Scope:        ScopeConfig,
+		State:        state,
 	}, nil
 }
 
@@ -383,10 +401,10 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeI
 	stack := service.stackFor(projectID, false)
 	if stack == nil {
 		return UndoResult{
-			Applied: false,
-			Scope:   scope,
-			Notice:  "该操作已撤销或已失效",
-			State:   StackState{ProjectID: projectID},
+			Applied:    false,
+			Scope:      scope,
+			NoticeCode: NoticeAlreadyUndoneOrExpired,
+			State:      StackState{ProjectID: projectID},
 		}, nil
 	}
 
@@ -404,7 +422,9 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeI
 	if service.stacks[projectID] != stack {
 		state := stateLocked()
 		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: scope, Notice: "该操作已撤销或已失效", State: state}, nil
+		return UndoResult{
+			Applied: false, Scope: scope, NoticeCode: NoticeAlreadyUndoneOrExpired, State: state,
+		}, nil
 	}
 
 	var entries []stackEntry
@@ -418,20 +438,24 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeI
 	if len(entries) == 0 {
 		state := stateLocked()
 		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: scope, Notice: "该操作已撤销或已失效", State: state}, nil
+		return UndoResult{
+			Applied: false, Scope: scope, NoticeCode: NoticeAlreadyUndoneOrExpired, State: state,
+		}, nil
 	}
 	topIndex := len(entries) - 1
 	if entries[topIndex].id != commandID {
-		notice := "该操作已撤销或已失效"
+		noticeCode := NoticeAlreadyUndoneOrExpired
 		for index := range topIndex {
 			if entries[index].id == commandID {
-				notice = "已有更新操作，无法撤销本次应用"
+				noticeCode = NoticeSupersededByNewerEdit
 				break
 			}
 		}
 		state := stateLocked()
 		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: scope, Notice: notice, State: state}, nil
+		return UndoResult{
+			Applied: false, Scope: scope, NoticeCode: noticeCode, State: state,
+		}, nil
 	}
 
 	entry := entries[topIndex]
@@ -463,13 +487,13 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeI
 	state := stateLocked()
 	service.mu.Unlock()
 	return UndoResult{
-		Applied:   outcome.applied,
-		Kind:      entry.cmd.kind(),
-		Label:     entry.cmd.label(),
-		Notice:    outcome.notice,
-		CommandID: entry.id,
-		Scope:     scope,
-		State:     state,
+		Applied:      outcome.applied,
+		Kind:         entry.cmd.kind(),
+		NoticeCode:   outcome.noticeCode,
+		NoticeParams: outcome.noticeParams,
+		CommandID:    entry.id,
+		Scope:        scope,
+		State:        state,
 	}, nil
 }
 

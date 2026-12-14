@@ -566,7 +566,6 @@ export interface StackState {
   can_undo: boolean;
   depth: number;
   next_kind?: string;
-  next_label?: string;
 }
 
 export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
@@ -589,11 +588,18 @@ export interface TaskSummary {
   finished_at: number;
 }
 
+export interface UndoNoticeParams {
+  skipped_nodes?: number;
+  skipped_assets?: number;
+  skipped_versions?: number;
+  skipped_edges?: number;
+}
+
 export interface UndoResult {
   applied: boolean;
   kind?: string;
-  label?: string;
-  notice?: string;
+  notice_code?: string;
+  notice_params?: UndoNoticeParams;
   command_id?: string;
   scope?: string;
   state: StackState;

@@ -405,6 +405,8 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindSelectVersion {
 		t.Fatalf("degraded undo select version = %#v, err=%v", res, err)
+	} else if res.NoticeCode != undo.NoticeVersionRestoredConfigSkipped || res.NoticeParams != nil {
+		t.Fatalf("degraded undo notice = %q %#v, want version_restored_config_skipped", res.NoticeCode, res.NoticeParams)
 	}
 	if gotNode, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); gotNode.SelectedVersionID != "ver-2" {
 		t.Fatalf("selected version after degraded undo = %q, want ver-2", gotNode.SelectedVersionID)
@@ -617,8 +619,9 @@ func TestUndoDeleteSelectionReportsSkipNoticeWhenPeerDeleted(t *testing.T) {
 	if err != nil || !res.Applied || res.Kind != undo.KindDeleteSelection {
 		t.Fatalf("undo delete = %#v, err=%v", res, err)
 	}
-	if res.Notice != "已恢复，跳过 1 条失效连线" {
-		t.Fatalf("notice = %q, want 已恢复，跳过 1 条失效连线", res.Notice)
+	if res.NoticeCode != undo.NoticeRestoredWithSkipped || res.NoticeParams == nil ||
+		*res.NoticeParams != (undo.UndoNoticeParams{SkippedEdges: 1}) {
+		t.Fatalf("notice = %q %#v, want restored_with_skipped edges=1", res.NoticeCode, res.NoticeParams)
 	}
 }
 
