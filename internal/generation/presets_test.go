@@ -30,7 +30,7 @@ func TestPresetCatalogExportsAndOrdering(t *testing.T) {
 	}
 
 	var mediaIDs, textIDs []string
-	labelByMode := map[string]string{}
+	modeIDs := map[string]bool{}
 	for _, model := range minimaxPresetModels() {
 		if model.Kind == NodeKindText {
 			textIDs = append(textIDs, model.ID)
@@ -38,12 +38,12 @@ func TestPresetCatalogExportsAndOrdering(t *testing.T) {
 			mediaIDs = append(mediaIDs, model.ID)
 		}
 		for _, mode := range model.Modes {
-			labelByMode[mode.ID] = mode.Label
+			modeIDs[mode.ID] = true
 		}
 	}
 	wantSites := []presetSite{
-		{ID: "cn", Label: "中国大陆", BaseURL: "https://api.minimaxi.com"},
-		{ID: "intl", Label: "国际站", BaseURL: "https://api.minimax.io"},
+		{ID: "cn", BaseURL: "https://api.minimaxi.com"},
+		{ID: "intl", BaseURL: "https://api.minimax.io"},
 	}
 	if !slices.Equal(mediaIDs, wantMiniMaxMediaModelIDs) || !slices.Equal(textIDs, []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}) || !slices.Equal(minimaxSites, wantSites) {
 		t.Fatalf("models/sites mismatch: media=%v text=%v sites=%#v", mediaIDs, textIDs, minimaxSites)
@@ -53,8 +53,8 @@ func TestPresetCatalogExportsAndOrdering(t *testing.T) {
 			t.Fatalf("protocol %q invalid", p)
 		}
 	}
-	if validTextProtocol("script") || labelByMode["reference"] != "参考生图" || labelByMode["script"] != "文本生成" {
-		t.Fatalf("unexpected protocol/labels: %#v", labelByMode)
+	if validTextProtocol("script") || !modeIDs["reference"] || !modeIDs["script"] || !modeIDs["text-to-video"] {
+		t.Fatalf("unexpected protocol/modes: %#v", modeIDs)
 	}
 }
 
@@ -65,9 +65,8 @@ func TestValidatePresetCatalogAndManifest(t *testing.T) {
 		mutate func(*presetCatalog)
 	}{
 		{"preset id", func(c *presetCatalog) { c.Preset.ID = "other" }},
-		{"missing catalog label", func(c *presetCatalog) { delete(c.Preset.InputModes.CatalogLabels, "reference") }},
-		{"extra catalog label", func(c *presetCatalog) { c.Preset.InputModes.CatalogLabels["unused"] = "未使用" }},
-		{"library script label", func(c *presetCatalog) { c.Preset.InputModes.LibraryLabels["script"] = "文本生成" }},
+		{"empty site id", func(c *presetCatalog) { c.Preset.Sites[0].ID = " " }},
+		{"invalid site base url", func(c *presetCatalog) { c.Preset.Sites[0].BaseURL = "ftp://example.com" }},
 		{"protocol order", func(c *presetCatalog) {
 			c.Preset.TextProtocols[0], c.Preset.TextProtocols[1] = c.Preset.TextProtocols[1], c.Preset.TextProtocols[0]
 		}},

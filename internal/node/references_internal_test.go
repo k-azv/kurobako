@@ -26,7 +26,8 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 		}
 		for _, reserved := range []int{0, -3} {
 			res := evaluateReferenceAdmission(admission, "image", map[string]int{"image": reserved})
-			if res.Allowed || res.Reason != "该输入模式最多支持 0 个图片参考" {
+			if res.Allowed || res.ReasonCode != "kind_limit_reached" ||
+				res.ReasonParams["limit"] != "0" || res.ReasonParams["kind"] != "image" {
 				t.Fatalf("reserved=%d result = %#v", reserved, res)
 			}
 		}
@@ -84,7 +85,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 			if img.RoleAvailable || img.DefaultRole != "" {
 				t.Fatalf("%s image admission = %#v", tc.name, img)
 			}
-			if res := evaluateReferenceAdmission(admission, "image", nil); res.Allowed || res.Reason != "没有可用的参考角色" {
+			if res := evaluateReferenceAdmission(admission, "image", nil); res.Allowed || res.ReasonCode != "no_available_role" || len(res.ReasonParams) != 0 {
 				t.Fatalf("%s result = %#v", tc.name, res)
 			}
 		}

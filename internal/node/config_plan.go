@@ -46,9 +46,10 @@ type AssessConfigReferenceAdmissionRequest struct {
 }
 
 type ConfigReferenceAdmissionResult struct {
-	Allowed bool   `json:"allowed"`
-	Role    string `json:"role,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	Allowed      bool              `json:"allowed"`
+	Role         string            `json:"role,omitempty"`
+	ReasonCode   string            `json:"reason_code,omitempty"`
+	ReasonParams map[string]string `json:"reason_params,omitempty"`
 }
 
 type plannedEditContext struct {
@@ -139,7 +140,7 @@ func (service *Service) assessConfigAdmissionDecision(
 	kind string,
 	reservedKinds map[string]int,
 ) (ConfigReferenceAdmissionResult, *platform.AppError, []string, generation.InputMode, error) {
-	notLoaded := ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
+	notLoaded := ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonNotLoaded}
 	model, resolved, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
 	if err != nil {
 		return ConfigReferenceAdmissionResult{}, nil, nil, generation.InputMode{}, err

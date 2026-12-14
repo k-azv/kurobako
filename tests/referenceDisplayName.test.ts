@@ -1,18 +1,27 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
-  resolveRoleLabel,
   stripFileExtension,
   summarizeTextBody,
   truncateMiddleToWidth,
 } from "@/features/configuration/referenceDisplayName";
+import { roleLabel } from "@/lib/catalogLabels";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   independentReferenceSlot,
   makeMediaPreview,
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 describe("referenceDisplayName", () => {
   test("strips file extensions while preserving multi-dot stems and dotfiles", () => {
@@ -77,18 +86,19 @@ describe("referenceDisplayName", () => {
     ]);
   });
 
-  test("reads fixed semantic role authority and labels from backend role_meta", () => {
+  test("reads fixed semantic role authority and resolves localized role labels", () => {
     const roleMeta = {
-      first_frame: { label: "首帧", fixed: true },
-      end_keyframe: { label: "结束关键帧", fixed: true },
-      reference: { label: "参考", fixed: false },
+      first_frame: { fixed: true },
+      end_keyframe: { fixed: true },
+      reference: { fixed: false },
     };
     expect(isFixedSemanticRole("first_frame", roleMeta)).toBe(true);
     expect(isFixedSemanticRole("end_keyframe", roleMeta)).toBe(true);
     expect(isFixedSemanticRole("reference", roleMeta)).toBe(false);
     expect(isFixedSemanticRole("first_frame", {})).toBe(false);
-    expect(resolveRoleLabel("end_keyframe", roleMeta)).toBe("结束关键帧");
-    expect(resolveRoleLabel("reference", roleMeta)).toBe("参考");
+    expect(roleLabel("first_frame")).toBe("首帧");
+    expect(roleLabel("end_keyframe")).toBe("当前用途");
+    expect(roleLabel("reference")).toBe("参考");
   });
 
   test("truncates long strings in the middle based on measured width while preserving head and tail", () => {

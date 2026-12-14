@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import {
   defaultSite,
   defaultTextProtocol,
-  inputModeLabel,
   normalizeSiteID,
   presetID,
   presetName,
@@ -17,8 +16,8 @@ describe("preset catalog", () => {
     expect(presetID).toBe("minimax");
     expect(presetName).toBe("MiniMax");
     expect(sites).toEqual([
-      { id: "cn", label: "中国大陆", baseURL: "https://api.minimaxi.com" },
-      { id: "intl", label: "国际站", baseURL: "https://api.minimax.io" },
+      { id: "cn", baseURL: "https://api.minimaxi.com" },
+      { id: "intl", baseURL: "https://api.minimax.io" },
     ]);
     expect(defaultSite).toBe("cn");
     expect(siteBaseURL("cn")).toBe("https://api.minimaxi.com");
@@ -39,27 +38,5 @@ describe("preset catalog", () => {
     expect(defaultTextProtocol).toBe("openai_chat");
     for (const protocol of protocols) expect(protocolLabel(protocol.value)).toBe(protocol.label);
     expect(protocolLabel("custom-protocol")).toBe("custom-protocol");
-  });
-});
-
-describe("inputModeLabel", () => {
-  test.each([
-    ["text-to-image", "文生图"],
-    ["image-reference", "图片参考"],
-    ["text-to-video", "文生视频"],
-    ["first-frame", "首帧图生视频"],
-    ["first-last-frame", "首尾帧图生视频"],
-    ["omni-reference", "全能参考"],
-    ["tts", "语音合成"],
-    ["text-to-speech", "语音合成"],
-    ["music", "音乐生成"],
-    ["text", "文本生成"],
-    ["reference", "参考生成"],
-    ["script", "script"],
-    ["", "默认模式"],
-    ["   ", "默认模式"],
-    [" custom-mode ", "custom-mode"],
-  ] as const)("%s -> %s", (mode, expected) => {
-    expect(inputModeLabel(mode)).toBe(expected);
   });
 });

@@ -8,6 +8,9 @@ import type { ProviderSummary } from "@/mygo";
 import { click, composeIME, flushMicrotasks, pressKey, render, setInput } from "./helpers/dom";
 import { makeProvider } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const provA = makeProvider({
   id: "provider-a",
@@ -415,7 +418,7 @@ test("reopen protects connection and delete controls while refreshing lock state
             },
             provB,
           ];
-          return { discovered_models: ["remote-model-1"], notice: "" };
+          return { discovered_models: ["remote-model-1"], supported: true };
         }
         if (method === "Generation.DeleteProvider") {
           providers = [provA];

@@ -14,12 +14,20 @@ type presetModel struct {
 	Constraints    []ParameterConstraint
 }
 
-// 参数分组用于「更多参数」弹层按用途分节展示，仅对进阶参数声明
+// 参数分组使用稳定键，由前端映射为当前界面语言的分组标题
 const (
-	parameterGroupExpression           = "表达与优化"
-	parameterGroupGenerateOptimization = "生成优化"
-	parameterGroupOutputSpec           = "输出规格"
-	parameterGroupGeneration           = "生成参数"
+	ParameterGroupExpression           = "expression"
+	ParameterGroupGenerateOptimization = "generate_optimization"
+	ParameterGroupOutputSpec           = "output_spec"
+	ParameterGroupGeneration           = "generation"
+)
+
+// 参数约束使用稳定码与可选参数，由前端渲染本地化提示
+const (
+	ConstraintCodeDuration2K                        = "duration_2k"
+	ConstraintCodeDuration1080P                     = "duration_1080p"
+	ConstraintCodeFastPretreatmentRequiresOptimizer = "fast_pretreatment_requires_optimizer"
+	ConstraintCodeUnsupportedCombination            = "unsupported_combination"
 )
 
 const (
@@ -177,7 +185,7 @@ func videoV2Model(id string) presetModel {
 			WhenValues:    []string{"2K"},
 			TargetParam:   "duration",
 			AllowedValues: []string{"5", "8", "10"},
-			Message:       "2K 分辨率下时长仅支持 5、8、10 秒",
+			Code:          ConstraintCodeDuration2K,
 			Severity:      "error",
 		})
 	}
@@ -188,11 +196,11 @@ func videoV2Model(id string) presetModel {
 		SupportsCancel: true,
 		Modes:          videoV2Modes(),
 		Parameters: []Parameter{
-			selectParameter("duration", "时长", []string{"5", "8", "10", "15"}, "5", false),
-			selectParameter("resolution", "分辨率", resolutions, "768P", false),
-			aspectRatioParameter("宽高比", []string{"adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
-			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
-			groupedParameter(toggleParameter("fast_pretreatment", "快速预处理", "false", true), parameterGroupGenerateOptimization),
+			selectParameter("duration", []string{"5", "8", "10", "15"}, "5", false),
+			selectParameter("resolution", resolutions, "768P", false),
+			aspectRatioParameter([]string{"adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
+			groupedParameter(toggleParameter("prompt_optimizer", "false", true), ParameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("fast_pretreatment", "false", true), ParameterGroupGenerateOptimization),
 		},
 		Constraints: constraints,
 	}
@@ -210,10 +218,10 @@ func videoV1Model(id string, resolutions []string, firstLastFrame bool) presetMo
 		SupportsCancel: false,
 		Modes:          modes,
 		Parameters: []Parameter{
-			selectParameter("duration", "时长", []string{"6", "10"}, "6", false),
-			selectParameter("resolution", "分辨率", resolutions, "768P", false),
-			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
-			groupedParameter(toggleParameter("fast_pretreatment", "快速预处理", "false", true), parameterGroupGenerateOptimization),
+			selectParameter("duration", []string{"6", "10"}, "6", false),
+			selectParameter("resolution", resolutions, "768P", false),
+			groupedParameter(toggleParameter("prompt_optimizer", "false", true), ParameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("fast_pretreatment", "false", true), ParameterGroupGenerateOptimization),
 		},
 		Constraints: []ParameterConstraint{
 			{
@@ -221,7 +229,7 @@ func videoV1Model(id string, resolutions []string, firstLastFrame bool) presetMo
 				WhenValues:    []string{"1080P"},
 				TargetParam:   "duration",
 				AllowedValues: []string{"6"},
-				Message:       "1080P 分辨率下时长仅支持 6 秒",
+				Code:          ConstraintCodeDuration1080P,
 				Severity:      "error",
 			},
 			fastPretreatmentWarning(),
@@ -240,10 +248,10 @@ func imageH3Model(id string) presetModel {
 			}, map[string]int{"image": 16}, nil),
 		},
 		Parameters: []Parameter{
-			aspectRatioParameter("宽高比", []string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
-			selectParameter("resolution", "分辨率", []string{"1K", "2K", "4K"}, "2K", false),
-			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
-			groupedParameter(toggleParameter("aigc_watermark", "AIGC 水印", "false", true), parameterGroupOutputSpec),
+			aspectRatioParameter([]string{"auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"}, "16:9"),
+			selectParameter("resolution", []string{"1K", "2K", "4K"}, "2K", false),
+			groupedParameter(toggleParameter("prompt_optimizer", "false", true), ParameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("aigc_watermark", "false", true), ParameterGroupOutputSpec),
 		},
 	}
 }
@@ -259,9 +267,9 @@ func image01Model(id string) presetModel {
 			}, map[string]int{"image": 1}, nil),
 		},
 		Parameters: []Parameter{
-			aspectRatioParameter("宽高比", []string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"}, "16:9"),
-			groupedParameter(toggleParameter("prompt_optimizer", "提示词优化", "false", true), parameterGroupGenerateOptimization),
-			groupedParameter(toggleParameter("aigc_watermark", "AIGC 水印", "false", true), parameterGroupOutputSpec),
+			aspectRatioParameter([]string{"16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"}, "16:9"),
+			groupedParameter(toggleParameter("prompt_optimizer", "false", true), ParameterGroupGenerateOptimization),
+			groupedParameter(toggleParameter("aigc_watermark", "false", true), ParameterGroupOutputSpec),
 		},
 	}
 }
@@ -274,11 +282,11 @@ func ttsModel(id string) presetModel {
 			inputMode("tts", textRoles(), nil, map[string]int{}, nil),
 		},
 		Parameters: []Parameter{
-			dynamicParameter("voice_id", "音色", "male-qn-qingse"),
-			selectParameter("speed", "语速", []string{"0.5", "0.75", "1", "1.25", "1.5", "2"}, "1", false),
-			groupedParameter(selectParameter("emotion", "情感", []string{"auto", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"}, "auto", true), parameterGroupExpression),
-			groupedParameter(selectParameter("format", "格式", []string{"mp3", "wav", "flac"}, "mp3", true), parameterGroupOutputSpec),
-			groupedParameter(toggleParameter("english_normalization", "英文规范化", "false", true), parameterGroupExpression),
+			dynamicParameter("voice_id", "male-qn-qingse"),
+			selectParameter("speed", []string{"0.5", "0.75", "1", "1.25", "1.5", "2"}, "1", false),
+			groupedParameter(selectParameter("emotion", []string{"auto", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"}, "auto", true), ParameterGroupExpression),
+			groupedParameter(selectParameter("format", []string{"mp3", "wav", "flac"}, "mp3", true), ParameterGroupOutputSpec),
+			groupedParameter(toggleParameter("english_normalization", "false", true), ParameterGroupExpression),
 		},
 	}
 }
@@ -291,10 +299,10 @@ func musicModel(id string) presetModel {
 			inputMode("music", textRoles(), nil, map[string]int{}, nil),
 		},
 		Parameters: []Parameter{
-			toggleParameter("instrumental", "纯音乐", "false", false),
-			groupedParameter(selectParameter("format", "格式", []string{"mp3", "wav"}, "mp3", true), parameterGroupOutputSpec),
-			groupedParameter(selectParameter("sample_rate", "采样率", []string{"44100", "32000", "24000", "16000"}, "44100", true), parameterGroupOutputSpec),
-			groupedParameter(selectParameter("bitrate", "比特率", []string{"256000", "128000", "64000", "32000"}, "256000", true), parameterGroupOutputSpec),
+			toggleParameter("instrumental", "false", false),
+			groupedParameter(selectParameter("format", []string{"mp3", "wav"}, "mp3", true), ParameterGroupOutputSpec),
+			groupedParameter(selectParameter("sample_rate", []string{"44100", "32000", "24000", "16000"}, "44100", true), ParameterGroupOutputSpec),
+			groupedParameter(selectParameter("bitrate", []string{"256000", "128000", "64000", "32000"}, "256000", true), ParameterGroupOutputSpec),
 		},
 	}
 }
@@ -307,7 +315,7 @@ func textPresetModel(id string) presetModel {
 			inputMode("script", textImageRoles(), nil, map[string]int{"image": 5}, nil),
 		},
 		Parameters: []Parameter{
-			groupedParameter(selectParameter("temperature", "温度", []string{"0.3", "0.7", "1.0"}, "0.7", true), parameterGroupGeneration),
+			groupedParameter(selectParameter("temperature", []string{"0.3", "0.7", "1.0"}, "0.7", true), ParameterGroupGeneration),
 		},
 	}
 }
@@ -316,7 +324,7 @@ func videoV2Modes() []InputMode {
 	aspectOverride := map[string]ParameterOverride{
 		"aspect_ratio": {
 			Disabled: true,
-			Options:  []ParameterOption{{Value: "adaptive", Label: "自适应"}},
+			Options:  []ParameterOption{{Value: "adaptive"}},
 			Default:  "adaptive",
 		},
 	}
@@ -364,7 +372,7 @@ func fastPretreatmentWarning() ParameterConstraint {
 		WhenValues:    []string{"true"},
 		TargetParam:   "prompt_optimizer",
 		AllowedValues: []string{"true"},
-		Message:       "快速预处理仅在提示词优化开启时生效",
+		Code:          ConstraintCodeFastPretreatmentRequiresOptimizer,
 		Severity:      "warning",
 	}
 }
@@ -385,16 +393,7 @@ func cloneOverrides(overrides map[string]ParameterOverride) map[string]Parameter
 }
 
 func roleMetadata(role string) RoleMetadata {
-	switch role {
-	case "first_frame":
-		return RoleMetadata{Label: "首帧", Fixed: true}
-	case "last_frame":
-		return RoleMetadata{Label: "尾帧", Fixed: true}
-	case "reference":
-		return RoleMetadata{Label: "参考", Fixed: false}
-	default:
-		return RoleMetadata{Label: roleLabel(role), Fixed: false}
-	}
+	return RoleMetadata{Fixed: role == "first_frame" || role == "last_frame"}
 }
 
 func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, limits map[string]int, overrides map[string]ParameterOverride) InputMode {
@@ -416,7 +415,6 @@ func inputMode(id string, roles map[string][]string, rules map[string]RoleRule, 
 	}
 	return InputMode{
 		ID:                 id,
-		Label:              catalogInputModeLabel(id),
 		Roles:              roles,
 		RoleRules:          rules,
 		RoleMeta:           roleMeta,
@@ -445,10 +443,9 @@ func omniRoles() map[string][]string {
 	return map[string][]string{"reference": {"text", "image", "video", "audio"}}
 }
 
-func selectParameter(key, label string, values []string, defaultValue string, advanced bool) Parameter {
+func selectParameter(key string, values []string, defaultValue string, advanced bool) Parameter {
 	return Parameter{
 		Key:      key,
-		Label:    label,
 		Kind:     "select",
 		Options:  valueOptions(values),
 		Default:  defaultValue,
@@ -456,22 +453,20 @@ func selectParameter(key, label string, values []string, defaultValue string, ad
 	}
 }
 
-func aspectRatioParameter(label string, values []string, defaultValue string) Parameter {
+func aspectRatioParameter(values []string, defaultValue string) Parameter {
 	return Parameter{
 		Key:     "aspect_ratio",
-		Label:   label,
 		Kind:    "select",
 		Options: valueOptions(values),
 		Default: defaultValue,
 	}
 }
 
-func toggleParameter(key, label, defaultValue string, advanced bool) Parameter {
+func toggleParameter(key, defaultValue string, advanced bool) Parameter {
 	return Parameter{
 		Key:      key,
-		Label:    label,
 		Kind:     "toggle",
-		Options:  []ParameterOption{{Value: "true", Label: "开启"}, {Value: "false", Label: "关闭"}},
+		Options:  []ParameterOption{{Value: "true"}, {Value: "false"}},
 		Default:  defaultValue,
 		Advanced: advanced,
 	}
@@ -482,10 +477,9 @@ func groupedParameter(parameter Parameter, group string) Parameter {
 	return parameter
 }
 
-func dynamicParameter(key, label, defaultValue string) Parameter {
+func dynamicParameter(key, defaultValue string) Parameter {
 	return Parameter{
 		Key:            key,
-		Label:          label,
 		Kind:           "dynamic_option",
 		Options:        []ParameterOption{},
 		Default:        defaultValue,
@@ -496,18 +490,7 @@ func dynamicParameter(key, label, defaultValue string) Parameter {
 func valueOptions(values []string) []ParameterOption {
 	options := make([]ParameterOption, 0, len(values))
 	for _, value := range values {
-		options = append(options, ParameterOption{Value: value, Label: optionLabel(value)})
+		options = append(options, ParameterOption{Value: value})
 	}
 	return options
-}
-
-func optionLabel(value string) string {
-	switch value {
-	case "adaptive":
-		return "自适应"
-	case "auto":
-		return "自动"
-	default:
-		return value
-	}
 }

@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import type { InputMode, Node, PromptToken, ReferenceSlot, ValidationIssue } from "@/api/client";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
-import { isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
+import { mediaKindLabel, roleLabel as catalogRoleLabel } from "@/lib/catalogLabels";
+import { isMediaKind } from "@/lib/mediaAssets";
+import {
+  promptRefDisconnectedReason,
+  promptRefEmptyReason,
+  promptRefMissingSlotIdReason,
+  promptRefUnavailableInModeReason,
+  renderValidationIssue,
+} from "@/lib/validationMessages";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
-  resolveRoleLabel,
   summarizeTextBody,
   type ReferenceDisplayNameOptions,
 } from "./referenceDisplayName";
@@ -42,13 +49,8 @@ export interface PromptRefResolvedState {
 
 export interface BuildPromptReferencesOptions extends ReferenceDisplayNameOptions {
   mode?: InputMode;
-  promptSlotIssues?: Record<string, string>;
+  promptSlotIssues?: Record<string, ValidationIssue>;
 }
-
-const MISSING_SLOT_REASON = "该参考已被移除或断开，请删除此引用或重新挂载";
-const EMPTY_SLOT_REASON = "提示词引用的参考内容为空，请补全来源内容或移除该引用";
-const INCOMPATIBLE_MODE_REASON = "提示词引用的参考在当前输入模式下不可用，请移除或重新选择";
-const MISSING_SLOT_ID_REASON = "提示词引用缺少参考槽位，请移除后重新插入";
 
 function isSlotEmpty(slot: ReferenceSlot, kind: string, sources?: Record<string, Node>): boolean {
   if (slot.kind === "node_reference") {
@@ -82,7 +84,7 @@ export function buildPromptReferences(
     const kindLabel = mediaKindLabel(kind);
     const displayName = displayNames[index] || kindLabel;
     const fixedRole = isFixedSemanticRole(slot.role, mode?.role_meta);
-    const roleLabel = resolveRoleLabel(slot.role, mode?.role_meta);
+    const roleLabel = catalogRoleLabel(slot.role);
     const sourceTypeLabel = slot.kind === "node_reference" ? "画布节点" : "独立素材";
     const fileName = slot.media?.name?.trim() ?? "";
     const textBodySummary =
@@ -93,10 +95,10 @@ export function buildPromptReferences(
     let invalidReason = "";
     if (emptyFlags[index]) {
       valid = false;
-      invalidReason = EMPTY_SLOT_REASON;
+      invalidReason = promptRefEmptyReason();
     } else if (slot.id && promptSlotIssues?.[slot.id]) {
       valid = false;
-      invalidReason = promptSlotIssues[slot.id]!;
+      invalidReason = renderValidationIssue(promptSlotIssues[slot.id]!);
     }
 
     return {
@@ -191,19 +193,21 @@ export function resolvePromptRefState(
 ): PromptRefResolvedState {
   const slotID = token.slot_id ?? "";
   const fallback =
-    (slotID ? lastValidLabels?.get(slotID) : undefined) || token.fallback_label || "参考";
+    (slotID ? lastValidLabels?.get(slotID) : undefined) ||
+    token.fallback_label ||
+    catalogRoleLabel("reference");
   if (!slotID) {
-    return { valid: false, label: fallback, reason: MISSING_SLOT_ID_REASON };
+    return { valid: false, label: fallback, reason: promptRefMissingSlotIdReason() };
   }
   const item = bySlotID.get(slotID);
   if (!item) {
-    return { valid: false, label: fallback, reason: MISSING_SLOT_REASON };
+    return { valid: false, label: fallback, reason: promptRefDisconnectedReason() };
   }
   if (!item.valid) {
     return {
       valid: false,
       label: item.displayName || fallback,
-      reason: item.invalidReason || INCOMPATIBLE_MODE_REASON,
+      reason: item.invalidReason || promptRefUnavailableInModeReason(),
       item,
     };
   }
@@ -250,7 +254,7 @@ export interface UsePromptReferencesOptions {
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
   mode?: InputMode;
-  promptSlotIssues?: Record<string, string>;
+  promptSlotIssues?: Record<string, ValidationIssue>;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
 }
 

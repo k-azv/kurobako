@@ -11,6 +11,9 @@ import {
 } from "@/features/configuration/ReferencePickerPanel";
 import type { ConfigReferenceAdmission, MediaPreview } from "@/mygo";
 import { makeCanvasNode, makeMediaPreview } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const ka = (
   accepted: boolean,

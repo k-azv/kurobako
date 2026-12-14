@@ -67,8 +67,7 @@ func TestValidateNodeConfigReportsUnavailableModelOrMode(t *testing.T) {
 			res, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
 			if err != nil || res.Valid || len(res.Errors) != 1 ||
 				res.Errors[0].Code != "model_or_mode_unavailable" ||
-				res.Errors[0].Field != "model_id" ||
-				res.Errors[0].Message != "请选择可用的服务商与模型" || len(res.Warnings) != 0 {
+				res.Errors[0].Field != "model_id" || len(res.Errors[0].Params) != 0 || len(res.Warnings) != 0 {
 				t.Fatalf("unavailable validation = %#v, err=%v", res, err)
 			}
 		})
@@ -180,7 +179,8 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 			t.Fatalf("submit err = %v", err)
 		} else {
 			appErr := appErrorCode(t, err)
-			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "role_required") {
+			if appErr.Code != "config_validation_failed" ||
+				!hasAppErrorIssueWith(appErr, "role_required", map[string]string{"min": "1", "role": "first_frame"}) {
 				t.Fatalf("submit err = %v", err)
 			}
 		}

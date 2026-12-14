@@ -20,6 +20,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
   resetConfigurationCaches();

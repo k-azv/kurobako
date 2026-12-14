@@ -28,6 +28,9 @@ import {
 } from "./helpers/dom";
 import { makeInputMode, makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
 import { installFakeClock } from "./helpers/fakeTimers";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const preview = (name: string) =>
   makeMediaPreview({
@@ -59,9 +62,8 @@ const meta = (overrides: Partial<AssetMetadata> = {}): AssetMetadata => ({
   ...overrides,
 });
 const opt = (value: string, label = value) => ({ value, label });
-const param = (key: string, label: string, kind: string, ...options: ReturnType<typeof opt>[]) => ({
+const param = (key: string, _label: string, kind: string, ...options: ReturnType<typeof opt>[]) => ({
   key,
-  label,
   kind,
   options,
   default: options[0]?.value ?? "",
@@ -81,7 +83,6 @@ const catalogModel = (): ModelCapabilities => ({
   modes: [
     makeInputMode({
       id: "reference",
-      label: "参考生视频",
       parameter_overrides: { aspect_ratio: arOverride },
     }),
   ],

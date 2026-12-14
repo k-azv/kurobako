@@ -18,6 +18,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 25)));
 
@@ -52,16 +55,15 @@ const anchorFor = (nodeID: string) => ({
 function videoModelWithModes(): ModelCapabilities {
   const firstLast: InputMode = {
     id: "first-last-frame",
-    label: "首尾帧",
     roles: {
       first_frame: ["image"],
       last_frame: ["image"],
       reference: ["text"],
     },
     role_meta: {
-      first_frame: { label: "首帧", fixed: true },
-      last_frame: { label: "尾帧", fixed: true },
-      reference: { label: "参考", fixed: false },
+      first_frame: { fixed: true },
+      last_frame: { fixed: true },
+      reference: { fixed: false },
     },
     role_rules: {
       first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
@@ -73,12 +75,11 @@ function videoModelWithModes(): ModelCapabilities {
   };
   const omni: InputMode = {
     id: "omni-reference",
-    label: "全能参考",
     roles: {
       reference: ["image", "video", "audio", "text"],
     },
     role_meta: {
-      reference: { label: "参考", fixed: false },
+      reference: { fixed: false },
     },
     role_rules: {},
     limits: { image: 9, video: 3, audio: 3 },
@@ -87,12 +88,11 @@ function videoModelWithModes(): ModelCapabilities {
   };
   const textOnly: InputMode = {
     id: "text-to-video",
-    label: "文生视频",
     roles: {
       reference: ["text"],
     },
     role_meta: {
-      reference: { label: "参考", fixed: false },
+      reference: { fixed: false },
     },
     role_rules: {},
     limits: {},
@@ -232,7 +232,12 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
           prompt_slot_issues:
             nextMode === "text-to-video"
               ? {
-                  "slot-first": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+                  "slot-first": {
+                    severity: "error",
+                    code: "prompt_ref_invalid",
+                    field: "prompt",
+                    params: { reason: "unavailable_in_mode" },
+                  },
                 }
               : undefined,
         };
@@ -337,7 +342,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     // 4. Switch back to first-last-frame -> pill revives valid; then make text source empty -> red invalid & blocked
     const firstLastTab = Array.from(
       view.byTestID("configuration-mode-tabs").querySelectorAll("button"),
-    ).find((button) => button.textContent === "首尾帧")!;
+    ).find((button) => button.textContent === "首尾帧图生视频")!;
     await act(async () => {
       firstLastTab.click();
     });

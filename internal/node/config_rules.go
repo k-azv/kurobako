@@ -95,6 +95,25 @@ func cloneReferenceSlots(references []ReferenceSlot) []ReferenceSlot {
 	return clone
 }
 
+func cloneValidationIssues(issues []generation.ValidationIssue) []generation.ValidationIssue {
+	if issues == nil {
+		return nil
+	}
+	clone := make([]generation.ValidationIssue, len(issues))
+	for index, issue := range issues {
+		clone[index] = cloneValidationIssue(issue)
+	}
+	return clone
+}
+
+func cloneValidationIssue(issue generation.ValidationIssue) generation.ValidationIssue {
+	issue.Params = cloneStringMap(issue.Params)
+	if len(issue.Params) == 0 {
+		issue.Params = nil
+	}
+	return issue
+}
+
 func cloneNodeConfig(config NodeConfig) NodeConfig {
 	clone := config
 	if config.ReferenceAdmission != nil {
@@ -111,11 +130,14 @@ func cloneNodeConfig(config NodeConfig) NodeConfig {
 	clone.Params = cloneStringMap(config.Params)
 	clone.ParamStash = cloneStash(config.ParamStash)
 	clone.References = cloneReferenceSlots(config.References)
-	clone.Errors = append([]string(nil), config.Errors...)
-	clone.Warnings = append([]string(nil), config.Warnings...)
-	clone.SubmitErrors = append([]generation.ValidationIssue(nil), config.SubmitErrors...)
+	clone.Errors = cloneValidationIssues(config.Errors)
+	clone.Warnings = cloneValidationIssues(config.Warnings)
+	clone.SubmitErrors = cloneValidationIssues(config.SubmitErrors)
 	if len(config.PromptSlotIssues) > 0 {
-		clone.PromptSlotIssues = cloneStringMap(config.PromptSlotIssues)
+		clone.PromptSlotIssues = make(map[string]generation.ValidationIssue, len(config.PromptSlotIssues))
+		for slotID, issue := range config.PromptSlotIssues {
+			clone.PromptSlotIssues[slotID] = cloneValidationIssue(issue)
+		}
 	} else {
 		clone.PromptSlotIssues = nil
 	}
@@ -137,10 +159,10 @@ func normalizeNodeConfig(config *NodeConfig) {
 		config.References = []ReferenceSlot{}
 	}
 	if config.Errors == nil {
-		config.Errors = []string{}
+		config.Errors = []generation.ValidationIssue{}
 	}
 	if config.Warnings == nil {
-		config.Warnings = []string{}
+		config.Warnings = []generation.ValidationIssue{}
 	}
 }
 
@@ -252,8 +274,8 @@ func preparePlannedConfig(req PlanNodeConfigEditRequest) NodeConfig {
 	config.ModelAvailable = false
 	config.OrderedImageMode = false
 	config.ReferenceAdmission = nil
-	config.Errors = []string{}
-	config.Warnings = []string{}
+	config.Errors = []generation.ValidationIssue{}
+	config.Warnings = []generation.ValidationIssue{}
 	config.SubmitErrors = nil
 	config.PromptSlotIssues = nil
 	return config

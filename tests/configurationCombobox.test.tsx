@@ -17,6 +17,9 @@ import {
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { makeConfig, makeInputMode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const model = (
   provider_id: string,
@@ -204,7 +207,6 @@ describe("configuration comboboxes", () => {
   test("voice combobox filters, announces status, selects by keyboard and preserves refresh fallback", async () => {
     const voice: Parameter = {
       key: "voice_id",
-      label: "音色",
       kind: "dynamic_option",
       default: "voice-a",
       options: [],

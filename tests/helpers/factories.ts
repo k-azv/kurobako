@@ -217,11 +217,8 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
   };
 }
 
-function defaultRoleMetadata(role: string): { label: string; fixed: boolean } {
-  if (role === "first_frame") return { label: "首帧", fixed: true };
-  if (role === "last_frame") return { label: "尾帧", fixed: true };
-  if (role === "reference") return { label: "参考", fixed: false };
-  return { label: role, fixed: false };
+function defaultRoleMetadata(role: string): { fixed: boolean } {
+  return { fixed: role === "first_frame" || role === "last_frame" };
 }
 
 export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
@@ -231,7 +228,6 @@ export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
   );
   return {
     id: "generate",
-    label: "生成",
     roles,
     role_rules: {},
     role_meta: overrides.role_meta ?? defaultRoleMeta,

@@ -1,7 +1,6 @@
 package node
 
 import (
-	"fmt"
 	"slices"
 	"sort"
 	"strconv"
@@ -223,18 +222,27 @@ func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string,
 	return result
 }
 
+const (
+	admissionReasonNotLoaded         = "not_loaded"
+	admissionReasonTextNotAccepted   = "text_not_accepted"
+	admissionReasonMediaNotAccepted  = "media_not_accepted"
+	admissionReasonKindLimitReached  = "kind_limit_reached"
+	admissionReasonMediaLimitReached = "media_limit_reached"
+	admissionReasonNoAvailableRole   = "no_available_role"
+)
+
 func evaluateReferenceAdmissionResult(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) (ConfigReferenceAdmissionResult, *platform.AppError) {
 	if !admission.Ready {
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"},
+		return ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonNotLoaded},
 			platform.NewAppError("node_config_not_loaded", nil)
 	}
 	kindAdmission, ok := admission.Kinds[kind]
 	if !ok || !kindAdmission.Accepted {
 		if kind == "text" {
-			return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"},
+			return ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonTextNotAccepted},
 				platform.NewAppError("reference_text_not_accepted", nil)
 		}
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"},
+		return ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonMediaNotAccepted},
 			platform.NewAppError("reference_media_kind_not_accepted", nil)
 	}
 	reservedCount := reservedKinds[kind]
@@ -243,8 +251,9 @@ func evaluateReferenceAdmissionResult(admission ConfigReferenceAdmission, kind s
 	}
 	if kindAdmission.HasLimit && kindAdmission.Used+reservedCount+1 > kindAdmission.Limit {
 		return ConfigReferenceAdmissionResult{
-			Allowed: false,
-			Reason:  fmt.Sprintf("该输入模式最多支持 %d 个%s参考", kindAdmission.Limit, referenceKindLabel(kind)),
+			Allowed:      false,
+			ReasonCode:   admissionReasonKindLimitReached,
+			ReasonParams: map[string]string{"limit": strconv.Itoa(kindAdmission.Limit), "kind": kind},
 		}, platform.NewAppError("reference_kind_limit_exceeded", map[string]string{
 			"max": strconv.Itoa(kindAdmission.Limit), "kind": kind,
 		})
@@ -258,15 +267,16 @@ func evaluateReferenceAdmissionResult(admission ConfigReferenceAdmission, kind s
 		}
 		if admission.MediaUsed+reservedMedia+1 > admission.MediaLimit {
 			return ConfigReferenceAdmissionResult{
-				Allowed: false,
-				Reason:  fmt.Sprintf("该输入模式最多支持 %d 个参考媒体", admission.MediaLimit),
+				Allowed:      false,
+				ReasonCode:   admissionReasonMediaLimitReached,
+				ReasonParams: map[string]string{"limit": strconv.Itoa(admission.MediaLimit)},
 			}, platform.NewAppError("reference_media_limit_exceeded", map[string]string{
 				"max": strconv.Itoa(admission.MediaLimit),
 			})
 		}
 	}
 	if !kindAdmission.RoleAvailable || kindAdmission.DefaultRole == "" {
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"},
+		return ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonNoAvailableRole},
 			platform.NewAppError("no_available_reference_role", nil)
 	}
 	return ConfigReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}, nil
@@ -297,32 +307,4 @@ func dedicatedImageRoleOrder(mode generation.InputMode) []string {
 	}
 	sort.Strings(extras)
 	return append(ordered, extras...)
-}
-
-func referenceKindLabel(kind string) string {
-	switch kind {
-	case "image":
-		return "图片"
-	case "video":
-		return "视频"
-	case "audio":
-		return "音频"
-	case "text":
-		return "文本"
-	default:
-		return kind
-	}
-}
-
-func referenceRoleLabel(role string) string {
-	switch role {
-	case "first_frame":
-		return "首帧"
-	case "last_frame":
-		return "尾帧"
-	case "reference":
-		return "参考"
-	default:
-		return role
-	}
 }

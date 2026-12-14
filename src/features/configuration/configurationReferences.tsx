@@ -50,13 +50,14 @@ import {
   mediaKindFromFile,
   mediaKindFromPath,
 } from "@/lib/mediaAssets";
+import { roleLabel } from "@/lib/catalogLabels";
+import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./configFormHelpers";
 import {
   isFixedSemanticRole,
   measureTextWidth,
   resolveReferenceDisplayNames,
-  resolveRoleLabel,
   truncateMiddleToWidth,
 } from "./referenceDisplayName";
 import type {
@@ -130,9 +131,7 @@ async function assertReferenceAdmission(
     ...(Object.keys(reservedKinds).length > 0 ? { reserved_pending_kinds: reservedKinds } : {}),
   });
   if (!assessment.allowed) {
-    throw createReferenceAdmissionRejectionError(
-      assessment.reason || "当前输入模式不接受该媒体类型",
-    );
+    throw createReferenceAdmissionRejectionError(renderReferenceAdmissionReason(assessment));
   }
 }
 
@@ -232,7 +231,9 @@ export async function importReferenceLocalPath(
     await assertReferenceAdmission(context, guessedKind);
     if (!context.isStillWritable()) return undefined;
   } else if (context.config.reference_admission?.ready !== true) {
-    throw createReferenceAdmissionRejectionError("节点配置尚未加载");
+    throw createReferenceAdmissionRejectionError(
+      renderReferenceAdmissionReason({ reason_code: "not_loaded" }),
+    );
   }
   const imported = await api.assets.importMediaFile(context.projectID, path);
   if (!context.isStillWritable()) {
@@ -562,7 +563,7 @@ export function useNodeReferenceActions({
             : {}),
         });
         if (!assessment.allowed || !assessment.role) {
-          throw new Error(assessment.reason || "没有可用的参考角色");
+          throw new Error(renderReferenceAdmissionReason(assessment));
         }
         return api.nodes.addConfigLibraryReference(
           targetNodeID,
@@ -648,7 +649,11 @@ export function useNodeReferenceActions({
         } catch (cause) {
           if (!isCurrentSession(session)) return false;
           if (isReferenceAdmissionRejectionError(cause)) {
-            setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
+            setNotice(
+              cause instanceof Error
+                ? cause.message
+                : renderReferenceAdmissionReason({ reason_code: "media_not_accepted" }),
+            );
             return true;
           }
           reportMutationError(cause, session);
@@ -709,7 +714,11 @@ export function useNodeReferenceActions({
         } catch (cause) {
           if (!isCurrentSession(session)) return false;
           if (isReferenceAdmissionRejectionError(cause)) {
-            setNotice(cause instanceof Error ? cause.message : "当前输入模式不接受该媒体类型");
+            setNotice(
+              cause instanceof Error
+                ? cause.message
+                : renderReferenceAdmissionReason({ reason_code: "media_not_accepted" }),
+            );
             return true;
           }
           reportMutationError(cause, session);
@@ -864,7 +873,7 @@ export function SortableReferenceSlot({
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
   const fixedRole = isFixedSemanticRole(slot.role, roleMeta);
   const captionLayout = fixedRole
-    ? { text: resolveRoleLabel(slot.role, roleMeta), truncated: false }
+    ? { text: roleLabel(slot.role), truncated: false }
     : truncateMiddleToWidth(displayName, captionWidth, (value) =>
         measureTextWidth(value, captionRef.current),
       );
@@ -925,7 +934,7 @@ export function SortableReferenceSlot({
             suspended={suspended}
             items={compatibleRoles.map((role) => ({
               value: role,
-              label: resolveRoleLabel(role, roleMeta),
+              label: roleLabel(role),
             }))}
             value={slot.role}
             disabled={readOnly}
@@ -939,14 +948,12 @@ export function SortableReferenceSlot({
               aria-label={`参考素材 ${number} 用途`}
               onPointerDown={(event) => event.stopPropagation()}
             >
-              <SelectValue>
-                {(value) => resolveRoleLabel(String(value ?? ""), roleMeta)}
-              </SelectValue>
+              <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
             </SelectTrigger>
             <SelectContent finalFocus={!suspended}>
               {compatibleRoles.map((role) => (
                 <SelectItem key={role} value={role}>
-                  {resolveRoleLabel(role, roleMeta)}
+                  {roleLabel(role)}
                 </SelectItem>
               ))}
             </SelectContent>

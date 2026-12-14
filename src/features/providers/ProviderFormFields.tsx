@@ -11,6 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { siteLabel } from "@/lib/catalogLabels";
 import { cn } from "@/lib/utils";
 import { formatApiError, type ProviderSummary } from "@/api/client";
 import {
@@ -124,7 +125,7 @@ function ProviderSiteSwitch({
             disabled={disabled}
             onClick={() => onChange(site.id)}
           >
-            {site.label}
+            {siteLabel(site.id)}
           </button>
         ))}
       </div>

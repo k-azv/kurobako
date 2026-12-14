@@ -291,8 +291,9 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	refreshed, err := service.ListOptions(ctx, p.ID, "voice_id", true)
 	noErr(t, err)
 	if builtin.FromCache || builtin.CachedAt != 0 || !slices.Contains(optionValuesOf(builtin), "male-qn-qingse") ||
+		builtin.Options[0].Label != "" ||
 		refreshed.FromCache || refreshed.CachedAt == 0 || !slices.Equal(optionValuesOf(refreshed), []string{"system-a", "system-b", "clone-c", "design-d"}) ||
-		refreshed.Options[0].Label != "系统音色 A" {
+		refreshed.Options[0].Value != "system-a" || refreshed.Options[0].Label != "系统音色 A" {
 		t.Fatalf("builtin=%#v refreshed=%#v", builtin, refreshed)
 	}
 	cachePath := filepath.Join(dir, "provider_options.json")

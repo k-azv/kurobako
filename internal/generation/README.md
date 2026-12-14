@@ -18,9 +18,9 @@
 
 ## 官方预设静态目录
 
-[preset_catalog.json](preset_catalog.json) 是预设公开标识与展示事实的单一来源（ID、名称、站点、协议默认值与输入模式标签），不含能力规则、参数、约束与驱动逻辑。[presets.go](presets.go) 用 `//go:embed` 在 `init` 校验：ID 等于 `PresetMiniMax`，协议顺序与 `Protocol*` 一致，标签覆盖全部输入模式，失败阻止启动
+[preset_catalog.json](preset_catalog.json) 是预设公开标识的单一来源（ID、名称、站点 ID 与 Base URL、协议 ID 与产品名、默认站点与默认协议），不含客户端展示文案、能力规则、参数、约束与驱动逻辑。[presets.go](presets.go) 用 `//go:embed` 在 `init` 校验：ID 等于 `PresetMiniMax`，站点 ID 非空且 Base URL 合法，默认站点已列出，协议顺序与 `Protocol*` 一致且带非空产品名，失败阻止启动
 
-`PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是公开键；媒体模型按首次出现去重，`TextProtocols()` 返回克隆切片。前端 [presetCatalog.ts](../../src/lib/presetCatalog.ts) 构建期导入 JSON；资源库与能力目录使用各自的中文标签
+`PresetMiniMax`、`MiniMaxMediaModelIDs()` 与 `TextProtocols()` 是公开键；媒体模型按首次出现去重，`TextProtocols()` 返回克隆切片。前端 [presetCatalog.ts](../../src/lib/presetCatalog.ts) 构建期导入 JSON 读取站点与协议结构；站点、输入模式、角色、媒体类型、参数与约束的本地化标签由 [catalogLabels.ts](../../src/lib/catalogLabels.ts) 按当前界面语言渲染
 
 ## 双轨能力目录
 
@@ -32,19 +32,19 @@
 
 `PingProvider`/`PingProviderInput` 使用 `platform.NewHTTPClient`；回环守卫下非 loopback 与重定向返回 `platform.ErrLoopbackOnly`，跨主机或协议重定向移除认证头与 Cookie。`ReuseStoredAPIKey == false` 时完全使用输入；`== true` 时轨道、预设、站点、协议与 `BaseURL` 用输入值，仅 `APIKey` 为空时补已保存凭据并要求 `ProviderID`
 
-媒体 Ping 校验 `base_resp`，文本 Ping 的 `404`/`405`/`501` 视为发现不支持并提示手填模型。远端错误统一为中文：`401` 鉴权、`402` 余额、`403` 权限、`429` 限流、`5xx` 暂不可用、其他 `4xx` 检查地址；传输错误区分回环、超时、取消与网络错误并保留 `errors.Is` 契约，MiniMax 业务错误复用 [minimax_errors.go](minimax_errors.go)
+媒体 Ping 校验 `base_resp`，文本 Ping 的 `404`/`405`/`501` 视为发现不支持（`DiscoverySupported = false`）并提示手填模型。`PingResult` 仅返回 `OK` 与 `DiscoverySupported`，`DiscoverModelsResult` 以 `ReasonCode`（`media_preset_unsupported`、`endpoint_unsupported`、`empty_list`）表达受限原因，展示文案由前端按当前界面语言派生。远端错误统一映射为结构化 `AppError` code：`401` 鉴权、`402` 余额、`403` 权限、`429` 限流、`5xx` 暂不可用、其他 `4xx` 检查地址；传输错误区分回环、超时、取消与网络错误并保留 `errors.Is` 契约，MiniMax 业务错误复用 [minimax_errors.go](minimax_errors.go)
 
-`DiscoverProviderModels` 在锁外请求；`404`/`405`/`501` 或空列表返回 `Supported = false` 与 `Notice` 且不改手动模型；成功返回去重与合并结果。回写前重新加锁比较指纹，服务商删除或指纹变化时拒绝写入；媒体预设直接返回固定模型
+`DiscoverProviderModels` 在锁外请求；`404`/`405`/`501` 或空列表返回 `Supported = false` 与稳定 `ReasonCode` 且不改手动模型；成功返回去重与合并结果。回写前重新加锁比较指纹，服务商删除或指纹变化时拒绝写入；媒体预设直接返回固定模型
 
 ## 动态选项
 
-`ListOptions` 当前支持 MiniMax `voice_id`。缓存按 `(provider_id, param_key)` 存于 `provider_options.json`（`0600`），记录指纹、选项与时间；指纹匹配时返回缓存，否则返回内置音色表。`refresh == true` 调用 `POST {base}/v1/get_voice`，`2xx` 后校验 `base_resp`，合并三类音色并按 `voice_id` 去重；远端失败且有有效缓存时返回缓存、`FromCache = true` 与 `RefreshError`，无缓存报错。连接或凭据变化及删除服务商时，在 `providers.json` 落盘成功后清缓存
+`ListOptions` 当前支持 MiniMax `voice_id`。缓存按 `(provider_id, param_key)` 存于 `provider_options.json`（`0600`），记录指纹、选项与时间；指纹匹配时返回缓存，否则返回内置音色表（仅稳定 `Value`，标签由前端按 `catalogVoice*` 映射）。`refresh == true` 调用 `POST {base}/v1/get_voice`，`2xx` 后校验 `base_resp`，合并三类音色并按 `voice_id` 去重，远端音色名仅作为动态选项 `Label` 透传；远端失败且有有效缓存时返回缓存、`FromCache = true` 与 `RefreshError`，无缓存报错。连接或凭据变化及删除服务商时，在 `providers.json` 落盘成功后清缓存
 
 ## 分级校验
 
-`ValidateConfig` 是面向 [node](../node/README.md#生成任务与锁) 的服务层分级校验，返回 `ValidationResult`；`Errors` 阻断提交，`Warnings` 仅提示。覆盖服务商/模型可用性、节点类型、输入模式、参考类型与角色兼容、互斥、角色与媒体上限、必填角色与提示词、参数取值与 `ParameterConstraint`
+`ValidateConfig` 是面向 [node](../node/README.md#生成任务与锁) 的服务层分级校验，返回 `ValidationResult`；`Errors` 阻断提交，`Warnings` 仅提示。问题以 `ValidationIssue{Severity, Code, Field, Params}` 返回，不携带展示文案；覆盖服务商/模型可用性、节点类型、输入模式、参考类型与角色兼容、互斥、角色与媒体上限、必填角色与提示词、参数取值与 `ParameterConstraint`。`ParameterConstraint` 以稳定 `Code` 与可选 `Params` 声明规则，违反时直接以该 `Code` 产出问题；参数不可用、角色引用与限制等问题在 `Params` 中携带稳定标识（如 `slot`、`role`、`kind`、`param`、`count`、`limit`）
 
-`Prompt` 为 `[]PromptToken`；引用 token 仅在 `Inputs` 含同一 `slot_id`、输入非空且被当前模式接受时有效，否则 `prompt_ref_invalid`；失效引用不阻断保存与重载，但阻断提交。配置校验按槽位检查，提交校验跳过 `Input.Empty` 空白连线。`Disabled` 参数不参与取值校验，非空 `Default` 优先作为跨参数规则生效值；`toggle` 只接受 `true`/`false`，`dynamic_option` 接受非空值，`ForSubmit` 为假时跳过必填检查
+`Prompt` 为 `[]PromptToken`；引用 token 仅在 `Inputs` 含同一 `slot_id`、输入非空且被当前模式接受时有效，否则返回 `prompt_ref_invalid`（`Params.reason` 区分 `missing_slot_id`、`empty`、`missing_slot`、`unavailable_in_mode`）；`PromptRefSlotIssues` 返回按 `slot_id` 索引的同类结构化问题映射。失效引用不阻断保存与重载，但阻断提交。配置校验按槽位检查，提交校验跳过 `Input.Empty` 空白连线。`Disabled` 参数不参与取值校验，非空 `Default` 优先作为跨参数规则生效值；`toggle` 只接受 `true`/`false`，`dynamic_option` 接受非空值，`ForSubmit` 为假时跳过必填检查
 
 ## 任务引擎
 

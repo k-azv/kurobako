@@ -19,6 +19,9 @@ import {
 } from "./helpers/factories";
 import { render, waitFor } from "./helpers/dom";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
   resetConfigurationCaches();
@@ -75,16 +78,16 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
           slot={nodeReferenceSlot(
             "source-1",
             "asset-1",
-            "custom_anchor",
+            "first_frame",
             makeMediaPreview({ name: "ignored-file.png" }),
           )}
           kind="image"
           displayName="主角设定_正脸"
           suspended={false}
           readOnly={false}
-          roles={["custom_anchor"]}
-          roleKinds={{ custom_anchor: ["image"] }}
-          roleMeta={{ custom_anchor: { label: "关键首帧", fixed: true } }}
+          roles={["first_frame"]}
+          roleKinds={{ first_frame: ["image"] }}
+          roleMeta={{ first_frame: { fixed: true } }}
           orderedImageMode={true}
           onRoleChange={() => {}}
           onRemove={() => {}}
@@ -93,7 +96,7 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
     );
 
     const slotEl = view.byTestID("reference-slot-1");
-    expect(view.byTestID("reference-slot-1-caption").textContent).toBe("关键首帧");
+    expect(view.byTestID("reference-slot-1-caption").textContent).toBe("首帧");
     expect(slotEl.getAttribute("title")).toBeNull();
 
     // Hover shows ONLY full source name (no role prefix, no source-kind badge, no ordinal)
@@ -125,7 +128,7 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
           readOnly={false}
           roles={["reference"]}
           roleKinds={{ reference: ["image"] }}
-          roleMeta={{ reference: { label: "参考", fixed: false } }}
+          roleMeta={{ reference: { fixed: false } }}
           orderedImageMode={false}
           onRoleChange={() => {}}
           onRemove={() => {}}
@@ -158,7 +161,7 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
           readOnly={false}
           roles={["reference"]}
           roleKinds={{ reference: ["image"] }}
-          roleMeta={{ reference: { label: "参考", fixed: false } }}
+          roleMeta={{ reference: { fixed: false } }}
           orderedImageMode={false}
           onRoleChange={() => {}}
           onRemove={() => {}}
@@ -298,9 +301,8 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
       modes: [
         makeInputMode({
           id: "omni-reference",
-          label: "全能参考",
           roles: { reference: ["text", "image", "video", "audio"] },
-          role_meta: { reference: { label: "参考", fixed: false } },
+          role_meta: { reference: { fixed: false } },
           limits: { image: 10, video: 5, audio: 5 },
         }),
       ],

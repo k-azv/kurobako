@@ -31,14 +31,14 @@ const (
 
 var nodeKinds = []string{NodeKindText, NodeKindImage, NodeKindVideo, NodeKindAudio}
 
+// ParameterOption 仅以 Value 作为稳定选项标识；Label 只为远端动态选项（如服务商音色名）保留
 type ParameterOption struct {
 	Value string `json:"value"`
-	Label string `json:"label"`
+	Label string `json:"label,omitempty"`
 }
 
 type Parameter struct {
 	Key            string            `json:"key"`
-	Label          string            `json:"label"`
 	Kind           string            `json:"kind"`
 	Options        []ParameterOption `json:"options"`
 	Default        string            `json:"default"`
@@ -55,8 +55,7 @@ type RoleRule struct {
 }
 
 type RoleMetadata struct {
-	Label string `json:"label"`
-	Fixed bool   `json:"fixed"`
+	Fixed bool `json:"fixed"`
 }
 
 type ParameterOverride struct {
@@ -66,18 +65,18 @@ type ParameterOverride struct {
 }
 
 type ParameterConstraint struct {
-	WhenParam     string   `json:"when_param"`
-	WhenValues    []string `json:"when_values"`
-	TargetParam   string   `json:"target_param"`
-	AllowedValues []string `json:"allowed_values"`
-	Disabled      bool     `json:"disabled"`
-	Message       string   `json:"message"`
-	Severity      string   `json:"severity"`
+	WhenParam     string            `json:"when_param"`
+	WhenValues    []string          `json:"when_values"`
+	TargetParam   string            `json:"target_param"`
+	AllowedValues []string          `json:"allowed_values"`
+	Disabled      bool              `json:"disabled"`
+	Code          string            `json:"code"`
+	Params        map[string]string `json:"params,omitempty"`
+	Severity      string            `json:"severity"`
 }
 
 type InputMode struct {
 	ID                 string                       `json:"id"`
-	Label              string                       `json:"label"`
 	Roles              map[string][]string          `json:"roles"`
 	RoleRules          map[string]RoleRule          `json:"role_rules"`
 	RoleMeta           map[string]RoleMetadata      `json:"role_meta"`

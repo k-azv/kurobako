@@ -19,6 +19,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function captureEditorViews() {
   const views = new Set<EditorView>();
@@ -225,7 +228,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       protocol: "",
       node_kind: "image",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "text-to-image", label: "文生图" })],
+      modes: [makeInputMode({ id: "text-to-image", })],
       parameters: [],
       constraints: [],
     };
@@ -247,7 +250,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       <ConfigurationModeRow
         model={{
           ...baseModel,
-          modes: [...baseModel.modes, makeInputMode({ id: "reference", label: "参考生图" })],
+          modes: [...baseModel.modes, makeInputMode({ id: "reference", })],
         }}
         inputMode="text-to-image"
         hasConfig
@@ -295,7 +298,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       protocol: "",
       node_kind: "video",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
       parameters: [],
       constraints: [],
     };
@@ -551,13 +554,12 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       node_kind: "video",
       supports_cancel: false,
       modes: [
-        makeInputMode({ id: "mode-a", label: "模式 A" }),
-        makeInputMode({ id: "mode-a-alt", label: "模式 A2" }),
+        makeInputMode({ id: "mode-a", }),
+        makeInputMode({ id: "mode-a-alt", }),
       ],
       parameters: [
         {
           key: "duration",
-          label: "时长",
           kind: "select",
           default: "5",
           options: [
@@ -577,8 +579,8 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       provider_id: "prov-b",
       provider_name: "服务商 B",
       modes: [
-        makeInputMode({ id: "mode-b", label: "模式 B" }),
-        makeInputMode({ id: "mode-b-alt", label: "模式 B2" }),
+        makeInputMode({ id: "mode-b", }),
+        makeInputMode({ id: "mode-b-alt", }),
       ],
     };
 
@@ -679,7 +681,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     expect(modeBtn().disabled).toBe(true);
 
     await act(async () => modelSwitchGate.resolve());
-    await waitFor(() => modeBtn().textContent === "模式 B" && !modeBtn().disabled, "model switched");
+    await waitFor(() => modeBtn().textContent === "mode-b" && !modeBtn().disabled, "model switched");
 
     // 切换输入模式携带 expected_provider_id / expected_model_id
     await click(modeBtn());
@@ -736,7 +738,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       protocol: "",
       node_kind: "image",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "t2i", label: "文生图" })],
+      modes: [makeInputMode({ id: "t2i", })],
       parameters: [],
       constraints: [],
     };

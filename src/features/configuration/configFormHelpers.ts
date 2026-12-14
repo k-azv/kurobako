@@ -11,13 +11,15 @@ import type {
   ValidationIssue,
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
+import { constraintMessage } from "@/lib/catalogLabels";
 import { promptTokensHaveContent } from "@/lib/promptTokens";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import { renderReferenceAdmissionReason, renderValidationIssue } from "@/lib/validationMessages";
 
 export type { SelectedNodeAnchor };
 
 export interface FooterParameterGroup {
-  label: string;
+  key: string;
   parameters: Parameter[];
 }
 
@@ -30,7 +32,7 @@ export interface FooterParameterPartition {
 export const footerBaseWidth = 640;
 const footerCompactMaxViewportWidth = 760;
 
-const footerCommonGroupLabel = "常用参数";
+const footerCommonGroupKey = "common";
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
@@ -42,21 +44,6 @@ export interface ConfigurationDockLayout {
   width: number;
   maxHeight: number;
   placement: "above" | "below" | "viewport";
-}
-
-function formatMediaKindLabel(kind: string): string {
-  switch (kind) {
-    case "image":
-      return "图片";
-    case "video":
-      return "视频";
-    case "audio":
-      return "音频";
-    case "text":
-      return "文本";
-    default:
-      return "媒体";
-  }
 }
 
 export function partitionFooterParameters(
@@ -153,15 +140,15 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
 
 function groupMoreParameters(common: Parameter[], advanced: Parameter[]): FooterParameterGroup[] {
   const groups: FooterParameterGroup[] = [];
-  const push = (label: string, parameters: Parameter[]) => {
+  const push = (key: string, parameters: Parameter[]) => {
     if (!parameters.length) return;
-    const existing = groups.find((group) => group.label === label);
+    const existing = groups.find((group) => group.key === key);
     if (existing) existing.parameters.push(...parameters);
-    else groups.push({ label, parameters: [...parameters] });
+    else groups.push({ key, parameters: [...parameters] });
   };
-  push(footerCommonGroupLabel, common);
+  push(footerCommonGroupKey, common);
   for (const parameter of advanced) {
-    push(parameter.group?.trim() || footerCommonGroupLabel, [parameter]);
+    push(parameter.group?.trim() || footerCommonGroupKey, [parameter]);
   }
   return groups;
 }
@@ -231,7 +218,7 @@ export interface ConfigReadinessInput {
   hasConfigFailure: boolean;
   textSlotCount: number;
   moreParamKeys: readonly string[];
-  validationIssues: { configKey: string; errors: string[]; warnings: string[] };
+  validationIssues: { configKey: string; errors: ValidationIssue[]; warnings: ValidationIssue[] };
   currentConfigKey: string;
   invalidPromptRefReason?: string;
 }
@@ -243,20 +230,8 @@ const incompleteCodes = new Set([
   "prompt_required",
 ]);
 
-const issueFallbacks: Record<string, string> = {
-  provider_required: "尚未选择服务商",
-  model_required: "尚未选择模型",
-  role_required: "提交前需要补齐必填参考素材",
-  prompt_required: "提交前需要填写提示词或提供文本参考",
-  provider_unavailable: "原服务商不可用，请重新选择模型",
-  model_unavailable: "所选模型不可用，请重新选择模型",
-  input_mode_invalid: "当前输入模式不可用",
-  model_or_mode_unavailable: "当前输入模式不可用",
-  prompt_ref_invalid: "提示词引用的参考已失效，请移除或重新选择",
-};
-
 function issueText(issue: ValidationIssue): string {
-  return issue.message.trim() || issueFallbacks[issue.code] || "当前配置无法提交";
+  return renderValidationIssue(issue);
 }
 
 function parameterByKey(model: ModelCapabilities, key: string): Parameter | undefined {
@@ -311,7 +286,7 @@ export function resolveParameterConstraints(
     if (constraint.target_param !== parameter.key) continue;
     const whenValue = effectiveParameterValue(model, mode, params, constraint.when_param);
     if (!constraint.when_values.includes(whenValue)) continue;
-    const message = constraint.message.trim() || "参数组合不受当前模型支持";
+    const message = constraintMessage(constraint.code);
     if (constraint.severity === "warning") {
       hint ||= message;
       if (
@@ -365,7 +340,15 @@ export function resolveParameterConstraints(
       severity: "invalid",
       message:
         violationMessage ||
-        (valueInvalid ? `${parameter.label}当前设置不受当前模型支持` : "参数组合不受当前模型支持"),
+        (valueInvalid
+          ? renderValidationIssue({
+              code: "parameter_value_invalid",
+              params: {
+                param: parameter.key,
+                kind: parameter.kind === "toggle" ? "toggle" : "select",
+              },
+            })
+          : constraintMessage(undefined)),
     };
   } else if (warningMessage) {
     diagnostic = { severity: "warning", message: warningMessage };
@@ -397,7 +380,6 @@ function applyPromptOverride(
     {
       severity: "error",
       code: "prompt_required",
-      message: issueFallbacks.prompt_required ?? "提交前需要填写提示词或提供文本参考",
       field: "prompt",
     },
   ];
@@ -431,10 +413,10 @@ function computeParameterDiagnostics(
 
 function modelAvailability(config: NodeConfig): { unavailable: boolean; reason: string } {
   if (!config.provider_available && config.provider_id !== "") {
-    return { unavailable: true, reason: "原服务商不可用，请重新选择模型" };
+    return { unavailable: true, reason: renderValidationIssue({ code: "provider_unavailable" }) };
   }
   if (!config.model_available && config.model_id !== "") {
-    return { unavailable: true, reason: "所选模型不可用，请重新选择模型" };
+    return { unavailable: true, reason: renderValidationIssue({ code: "model_unavailable" }) };
   }
   return { unavailable: false, reason: "" };
 }
@@ -463,9 +445,9 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
     validationIssues.configKey === currentConfigKey ? validationIssues.warnings : [];
   const warnings = dedupe(
     [
-      ...(config?.warnings ?? []),
+      ...(config?.warnings ?? []).map(renderValidationIssue),
       ...(diagnostics?.warnings ?? []),
-      ...activeValidationWarnings,
+      ...activeValidationWarnings.map(renderValidationIssue),
     ].filter((message) => message !== ""),
   );
 
@@ -482,16 +464,31 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
     reason = "正在同步节点配置";
   } else if (!config) {
     state = "incomplete";
-    reason = "节点配置尚未加载";
+    reason = renderReferenceAdmissionReason({ reason_code: "not_loaded" });
   } else if (hasConfigFailure) {
     state = "invalid";
     reason = "配置保存失败，请先重试保存";
   } else {
-    if (config.provider_id === "") incompleteReasons.push("尚未选择服务商");
-    else if (!config.provider_available) invalidReasons.push("原服务商不可用，请重新选择模型");
-    if (config.model_id === "") incompleteReasons.push("尚未选择模型");
-    else if (!config.model_available) invalidReasons.push("所选模型不可用，请重新选择模型");
-    if (model && !mode) invalidReasons.push("当前输入模式不可用");
+    if (config.provider_id === "")
+      incompleteReasons.push(
+        issueText({ severity: "error", code: "provider_required", field: "provider_id" }),
+      );
+    else if (!config.provider_available)
+      invalidReasons.push(
+        issueText({ severity: "error", code: "provider_unavailable", field: "provider_id" }),
+      );
+    if (config.model_id === "")
+      incompleteReasons.push(
+        issueText({ severity: "error", code: "model_required", field: "model_id" }),
+      );
+    else if (!config.model_available)
+      invalidReasons.push(
+        issueText({ severity: "error", code: "model_unavailable", field: "model_id" }),
+      );
+    if (model && !mode)
+      invalidReasons.push(
+        issueText({ severity: "error", code: "input_mode_invalid", field: "input_mode" }),
+      );
 
     const promptEmpty = !promptTokensHaveContent(config.prompt);
     let submitErrors: ValidationIssue[];
@@ -503,7 +500,7 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
       submitErrors = [];
     }
     if (config.errors?.length) {
-      invalidReasons.push(...config.errors);
+      invalidReasons.push(...config.errors.map(renderValidationIssue));
     }
 
     for (const issue of submitErrors) {
@@ -517,7 +514,7 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
     }
 
     if (validationIssues.configKey === currentConfigKey && validationIssues.errors.length > 0) {
-      invalidReasons.push(...validationIssues.errors);
+      invalidReasons.push(...validationIssues.errors.map(renderValidationIssue));
     }
 
     const uniqueInvalid = dedupe(invalidReasons.filter((message) => message !== ""));
@@ -635,19 +632,27 @@ export function referenceKindAdmission(
   let rejection = "";
   if (!ready) {
     status = "not-ready";
-    rejection = "节点配置尚未加载";
+    rejection = renderReferenceAdmissionReason({ reason_code: "not_loaded" });
   } else if (!accepted) {
     status = "unsupported";
-    rejection = kind === "text" ? "当前输入模式不接受文本参考" : "当前输入模式不接受该媒体类型";
+    rejection = renderReferenceAdmissionReason({
+      reason_code: kind === "text" ? "text_not_accepted" : "media_not_accepted",
+    });
   } else if (hasLimit && used + reservedCount + 1 > limit) {
     status = "full";
-    rejection = `该输入模式最多支持 ${limit} 个${formatMediaKindLabel(kind)}参考`;
+    rejection = renderReferenceAdmissionReason({
+      reason_code: "kind_limit_reached",
+      reason_params: { limit: String(limit), kind },
+    });
   } else if (totalMediaFull) {
     status = "full";
-    rejection = `该输入模式最多支持 ${totalMediaLimit} 个参考媒体`;
+    rejection = renderReferenceAdmissionReason({
+      reason_code: "media_limit_reached",
+      reason_params: { limit: String(totalMediaLimit) },
+    });
   } else if (!roleAvailable) {
     status = "no-role";
-    rejection = "没有可用的参考角色";
+    rejection = renderReferenceAdmissionReason({ reason_code: "no_available_role" });
   } else if (hasLimit || hasTotalMediaLimit) {
     status = "limited";
   } else {
@@ -676,7 +681,9 @@ export function referenceKindRejection(
   kind: string,
   reservedKinds: Record<string, number> = {},
 ): string {
-  if (!isReferenceMediaKind(kind) && kind !== "text") return "当前输入模式不接受该媒体类型";
+  if (!isReferenceMediaKind(kind) && kind !== "text") {
+    return renderReferenceAdmissionReason({ reason_code: "media_not_accepted" });
+  }
   return referenceKindAdmission(
     admission,
     kind,
@@ -711,15 +718,18 @@ export function referenceAddBlockReason(
     admission.has_media_limit === true &&
     (admission.media_used ?? 0) + reservedMedia >= (admission.media_limit ?? 0)
   ) {
-    return `该输入模式最多支持 ${admission.media_limit} 个参考媒体`;
+    return renderReferenceAdmissionReason({
+      reason_code: "media_limit_reached",
+      reason_params: { limit: String(admission.media_limit) },
+    });
   }
   if (accepted.every((state) => state.status === "full")) {
-    return "当前输入模式的参考配额已满";
+    return renderReferenceAdmissionReason({ reason_code: "quota_full" });
   }
   if (accepted.every((state) => state.status === "no-role")) {
-    return "没有可用的参考角色";
+    return renderReferenceAdmissionReason({ reason_code: "no_available_role" });
   }
-  return "当前输入模式暂无可继续添加的参考配额";
+  return renderReferenceAdmissionReason({ reason_code: "no_remaining_quota" });
 }
 
 function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {

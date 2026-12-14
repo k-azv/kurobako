@@ -1,4 +1,5 @@
 import type { AssetMetadata, ModelCapabilities, NodeConfig, SavedPrompt } from "@/api/client";
+import { catalogModeLabel } from "@/lib/catalogLabels";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
 import { archivedPromptTokensDisplayText, promptTokensDisplayText } from "@/lib/promptTokens";
 
@@ -261,14 +262,13 @@ function previewModel(
   modelID: string,
   inputMode: string,
 ): ConfigPreviewModel {
-  const mode = model?.modes.find((candidate) => candidate.id === inputMode);
   return {
     providerID,
     providerLabel: model?.provider_name || providerID || "未记录",
     modelID,
     modelLabel: model?.label || modelID || "未记录",
     inputMode,
-    inputModeLabel: mode?.label || inputMode || "未记录",
+    inputModeLabel: inputMode ? catalogModeLabel(inputMode) : "未记录",
   };
 }
 

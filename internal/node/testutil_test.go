@@ -49,9 +49,56 @@ func appErrorCode(t *testing.T, err error) *platform.AppError {
 	return appErr
 }
 
+func hasConfigIssue(issues []generation.ValidationIssue, code string) bool {
+	for _, issue := range issues {
+		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func hasConfigIssueWithParams(issues []generation.ValidationIssue, code string, want map[string]string) bool {
+	for _, issue := range issues {
+		if issue.Code != code || len(issue.Params) != len(want) {
+			continue
+		}
+		matched := true
+		for key, value := range want {
+			if issue.Params[key] != value {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return true
+		}
+	}
+	return false
+}
+
 func hasAppErrorIssue(appErr *platform.AppError, code string) bool {
 	for _, issue := range appErr.Issues {
 		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAppErrorIssueWith(appErr *platform.AppError, code string, want map[string]string) bool {
+	for _, issue := range appErr.Issues {
+		if issue.Code != code || len(issue.Params) != len(want) {
+			continue
+		}
+		matched := true
+		for key, value := range want {
+			if issue.Params[key] != value {
+				matched = false
+				break
+			}
+		}
+		if matched {
 			return true
 		}
 	}

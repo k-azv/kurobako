@@ -5,6 +5,9 @@ import {
   uploadReferenceBrowserFile,
 } from "@/features/configuration/configurationReferences";
 import { makeAsset, makeConfig } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const REJECTION = "该输入模式最多支持 1 个图片参考";
 const originalFetch = globalThis.fetch;
@@ -39,7 +42,11 @@ describe("configuration reference pending uploads", () => {
         call: async (method: string) => {
           calls.push(method);
           if (method === "Nodes.AssessConfigReferenceAdmission") {
-            return { allowed: false, reason: REJECTION };
+            return {
+              allowed: false,
+              reason_code: "kind_limit_reached",
+              reason_params: { limit: "1", kind: "image" },
+            };
           }
           throw new Error(`Unexpected call: ${method}`);
         },
@@ -363,7 +370,7 @@ describe("configuration reference pending uploads", () => {
             return makeAsset({ id: "imported-video", kind: "video", name: "clip" });
           }
           if (method === "Nodes.AssessConfigReferenceAdmission") {
-            return { allowed: false, reason: "当前输入模式不接受该媒体类型" };
+            return { allowed: false, reason_code: "media_not_accepted" };
           }
           if (method === "Assets.DeleteAsset") {
             deleted.push(String(args[0]));

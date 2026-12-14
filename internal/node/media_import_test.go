@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -529,7 +528,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 			t.Fatal(err)
 		}
 		if created.Config == nil || created.Config.ProviderAvailable || created.Config.ModelAvailable ||
-			!strings.Contains(strings.Join(created.Config.Errors, "\n"), "原服务商已被删除或不可用") {
+			!hasConfigIssue(created.Config.Errors, "provider_unavailable") {
 			t.Fatalf("diagnostics = %#v", created.Config)
 		}
 	})

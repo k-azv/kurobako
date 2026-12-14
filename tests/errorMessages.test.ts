@@ -362,6 +362,35 @@ describe("structured AppError decoding and bilingual rendering", () => {
     );
   });
 
+  test("renders config_validation_failed issue payloads in en and zh-Hans", () => {
+    const validation = appError("config_validation_failed", undefined, [
+      {
+        code: "prompt_ref_invalid",
+        field: "prompt",
+        params: { reason: "empty" },
+      },
+      {
+        code: "parameter_value_invalid",
+        field: "params.duration",
+        params: { param: "duration", kind: "select" },
+      },
+    ]);
+    setLocaleForTest("en");
+    expect(formatApiError(validation, "submit")).toBe(
+      "Referenced content is empty; fill the source or remove this reference; Duration setting is not supported by this model",
+    );
+    expect(formatApiError(appError("config_validation_failed"), "submit")).toBe(
+      "Generation config validation failed",
+    );
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError(validation, "configuration")).toBe(
+      "提示词引用的参考内容为空，请补全来源内容或移除该引用；时长当前设置不受当前模型支持",
+    );
+    expect(formatApiError(appError("config_validation_failed"), "configuration")).toBe(
+      "生成配置校验未通过",
+    );
+  });
+
   test("technical and unknown errors collapse to localized domain fallbacks without leaking payloads", () => {
     setLocaleForTest("en");
     const raw = new Error('SQLITE_BUSY: {"secret":"stack"}');

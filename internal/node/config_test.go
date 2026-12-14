@@ -460,8 +460,12 @@ func TestConfigViewSubmitErrors(t *testing.T) {
 	if len(blank.Errors) != 0 || !hasSubmitErrorCode(blank.SubmitErrors, "prompt_required") {
 		t.Fatalf("blank text config = %#v", blank)
 	}
-	if len(blank.References) != 1 || blank.PromptSlotIssues[blank.References[0].ID] == "" {
-		t.Fatalf("expected PromptSlotIssues for blank text slot, got %#v", blank.PromptSlotIssues)
+	if len(blank.References) != 1 {
+		t.Fatalf("expected one reference slot, got %#v", blank.References)
+	}
+	if issue, ok := blank.PromptSlotIssues[blank.References[0].ID]; !ok ||
+		issue.Code != "prompt_ref_invalid" || issue.Params["reason"] != "empty" {
+		t.Fatalf("expected structured PromptSlotIssues for blank text slot, got %#v", blank.PromptSlotIssues)
 	}
 
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, source.ID, "有效台词"); err != nil {

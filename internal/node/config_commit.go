@@ -258,7 +258,6 @@ func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, p
 				Errors: []generation.ValidationIssue{{
 					Severity: "error",
 					Code:     "model_or_mode_unavailable",
-					Message:  "请选择可用的服务商与模型",
 					Field:    "model_id",
 				}},
 				Warnings: []generation.ValidationIssue{},

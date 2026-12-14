@@ -15,16 +15,18 @@ import {
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function makeOmniMode(): InputMode {
   return {
     id: "omni-reference",
-    label: "全能参考",
     roles: {
       reference: ["image", "video", "audio", "text"],
     },
     role_meta: {
-      reference: { label: "参考", fixed: false },
+      reference: { fixed: false },
     },
     role_rules: {},
     limits: { image: 2, video: 1, audio: 1 },
@@ -36,16 +38,15 @@ function makeOmniMode(): InputMode {
 function makeFirstLastMode(): InputMode {
   return {
     id: "first-last-frame",
-    label: "首尾帧",
     roles: {
       first_frame: ["image"],
       last_frame: ["image"],
       reference: ["text"],
     },
     role_meta: {
-      first_frame: { label: "首帧", fixed: true },
-      last_frame: { label: "尾帧", fixed: true },
-      reference: { label: "参考", fixed: false },
+      first_frame: { fixed: true },
+      last_frame: { fixed: true },
+      reference: { fixed: false },
     },
     role_rules: {
       first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
@@ -287,8 +288,18 @@ describe("promptReferences model", () => {
       slotKind: slotKindFrom(sources),
       mode,
       promptSlotIssues: {
-        "slot-img-1": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
-        "slot-vid-1": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+        "slot-img-1": {
+          severity: "error",
+          code: "prompt_ref_invalid",
+          field: "prompt",
+          params: { reason: "unavailable_in_mode" },
+        },
+        "slot-vid-1": {
+          severity: "error",
+          code: "prompt_ref_invalid",
+          field: "prompt",
+          params: { reason: "unavailable_in_mode" },
+        },
       },
     });
 

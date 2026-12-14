@@ -1,4 +1,5 @@
-import { activeMessages } from "@/lib/i18n";
+import { activeLocale, activeMessages } from "@/lib/i18n";
+import { renderValidationIssue } from "@/lib/validationMessages";
 
 type ActiveMessages = ReturnType<typeof activeMessages>;
 type ZeroArgMessageKey = {
@@ -443,6 +444,14 @@ function renderAppErrorPayload(
   payload: AppErrorPayload,
   messages: ActiveMessages,
 ): string | undefined {
+  if (payload.code === "config_validation_failed") {
+    const issues = payload.issues ?? [];
+    if (issues.length > 0) {
+      const separator = activeLocale().toLowerCase().startsWith("zh") ? "；" : "; ";
+      return issues.map(renderValidationIssue).join(separator);
+    }
+    return messages.errConfigValidationFailed();
+  }
   const parameterized = PARAMETERIZED_ERROR_RENDERERS[payload.code];
   if (parameterized) return parameterized(messages, payload.params ?? {});
   const key = SIMPLE_ERROR_MESSAGE_KEYS[payload.code];

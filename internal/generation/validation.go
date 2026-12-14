@@ -2,17 +2,24 @@ package generation
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 )
 
+const (
+	promptRefReasonMissingSlotID     = "missing_slot_id"
+	promptRefReasonEmpty             = "empty"
+	promptRefReasonMissingSlot       = "missing_slot"
+	promptRefReasonUnavailableInMode = "unavailable_in_mode"
+)
+
 type ValidationIssue struct {
-	Severity string `json:"severity"`
-	Code     string `json:"code"`
-	Message  string `json:"message"`
-	Field    string `json:"field"`
+	Severity string            `json:"severity"`
+	Code     string            `json:"code"`
+	Field    string            `json:"field"`
+	Params   map[string]string `json:"params,omitempty"`
 }
 
 type ValidationResult struct {
@@ -37,11 +44,11 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 	if err := service.ready(); err != nil {
 		return result, err
 	}
-	addError := func(code, field, message string) {
-		result.Errors = append(result.Errors, ValidationIssue{Severity: "error", Code: code, Message: message, Field: field})
+	addError := func(code, field string, params map[string]string) {
+		result.Errors = append(result.Errors, ValidationIssue{Severity: "error", Code: code, Field: field, Params: params})
 	}
-	addWarning := func(code, field, message string) {
-		result.Warnings = append(result.Warnings, ValidationIssue{Severity: "warning", Code: code, Message: message, Field: field})
+	addWarning := func(code, field string, params map[string]string) {
+		result.Warnings = append(result.Warnings, ValidationIssue{Severity: "warning", Code: code, Field: field, Params: params})
 	}
 	finish := func() (ValidationResult, error) {
 		result.Valid = len(result.Errors) == 0
@@ -49,34 +56,34 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 	}
 
 	if request.ProviderID == "" {
-		addError("provider_required", "provider_id", "尚未选择服务商")
+		addError("provider_required", "provider_id", nil)
 		return finish()
 	}
 	provider, ok := service.providerCopy(request.ProviderID)
 	if !ok {
-		addError("provider_unavailable", "provider_id", "原服务商已被删除或不可用")
+		addError("provider_unavailable", "provider_id", nil)
 		return finish()
 	}
 	if request.ModelID == "" {
-		addError("model_required", "model_id", "尚未选择模型")
+		addError("model_required", "model_id", nil)
 		return finish()
 	}
 	model, found := resolveWithinProvider(service, provider, request.ModelID)
 	if !found {
-		addError("model_unavailable", "model_id", "所选模型在当前服务商下不可用")
+		addError("model_unavailable", "model_id", nil)
 		return finish()
 	}
 	if request.NodeKind == "" {
-		addError("node_kind_required", "node_kind", "缺少节点类型")
+		addError("node_kind_required", "node_kind", nil)
 		return finish()
 	}
 	if model.NodeKind != request.NodeKind {
-		addError("node_kind_mismatch", "model_id", "所选模型与节点类型不匹配")
+		addError("node_kind_mismatch", "model_id", nil)
 		return finish()
 	}
 	mode, modeFound := findMode(model, request.InputMode)
 	if !modeFound {
-		addError("input_mode_invalid", "input_mode", "所选模型不支持该输入模式")
+		addError("input_mode_invalid", "input_mode", nil)
 		return finish()
 	}
 
@@ -88,17 +95,20 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 		if request.ForSubmit && input.Empty {
 			continue
 		}
+		slotParam := strconv.Itoa(index + 1)
 		allowed, roleKnown := mode.Roles[input.Role]
 		if !roleKnown {
 			if knownRole(input.Role) {
-				addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 不支持用作%s", index+1, roleLabel(input.Role)))
+				addError("input_role_invalid", "references", map[string]string{"slot": slotParam, "role": input.Role})
 			} else {
-				addError("input_role_invalid", "references", fmt.Sprintf("参考素材 %d 的用途不受当前输入模式支持", index+1))
+				addError("input_role_invalid", "references", map[string]string{"slot": slotParam})
 			}
 			continue
 		}
 		if !slices.Contains(allowed, input.Kind) {
-			addError("input_kind_incompatible", "references", fmt.Sprintf("参考素材 %d（%s）不能用作%s", index+1, inputKindLabel(input.Kind), roleLabel(input.Role)))
+			addError("input_kind_incompatible", "references", map[string]string{
+				"slot": slotParam, "kind": input.Kind, "role": input.Role,
+			})
 			continue
 		}
 		roleCounts[input.Role]++
@@ -115,15 +125,17 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 		if token.Type != PromptTokenTypeRef {
 			continue
 		}
-		if message := promptRefIssue(token, request.Inputs, acceptedSlots); message != "" {
-			addError("prompt_ref_invalid", "prompt", message)
+		if issue, invalid := promptRefIssue(token, request.Inputs, acceptedSlots); invalid {
+			addError(issue.Code, issue.Field, issue.Params)
 		}
 	}
 	roleRuleKeys := slices.Sorted(maps.Keys(mode.RoleRules))
 	for _, role := range roleRuleKeys {
 		rule := mode.RoleRules[role]
 		if rule.Max > 0 && roleCounts[role] > rule.Max {
-			addError("role_max_exceeded", "references", fmt.Sprintf("%s参考数量 %d 超出上限 %d", roleLabel(role), roleCounts[role], rule.Max))
+			addError("role_max_exceeded", "references", map[string]string{
+				"role": role, "count": strconv.Itoa(roleCounts[role]), "max": strconv.Itoa(rule.Max),
+			})
 		}
 	}
 	reportedExclusive := map[string]bool{}
@@ -136,28 +148,34 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 			}
 			if roleCounts[role] > 0 && roleCounts[other] > 0 {
 				reportedExclusive[key] = true
-				addError("role_exclusive", "references", fmt.Sprintf("%s与%s不能同时使用", roleLabel(role), roleLabel(other)))
+				addError("role_exclusive", "references", map[string]string{"roleA": role, "roleB": other})
 			}
 		}
 	}
 	for _, kind := range slices.Sorted(maps.Keys(mode.Limits)) {
 		limit := mode.Limits[kind]
 		if kindCounts[kind] > limit {
-			addError("limit_exceeded", "references", fmt.Sprintf("%s参考数量 %d 超出上限 %d", inputKindLabel(kind), kindCounts[kind], limit))
+			addError("limit_exceeded", "references", map[string]string{
+				"kind": kind, "count": strconv.Itoa(kindCounts[kind]), "limit": strconv.Itoa(limit),
+			})
 		}
 	}
 	if mode.MaxTotalMedia > 0 && mediaTotal > mode.MaxTotalMedia {
-		addError("limit_exceeded", "references", fmt.Sprintf("参考媒体总数 %d 超出上限 %d", mediaTotal, mode.MaxTotalMedia))
+		addError("limit_exceeded", "references", map[string]string{
+			"count": strconv.Itoa(mediaTotal), "limit": strconv.Itoa(mode.MaxTotalMedia),
+		})
 	}
 	if request.ForSubmit {
 		for _, role := range roleRuleKeys {
 			rule := mode.RoleRules[role]
 			if rule.Min > 0 && roleCounts[role] < rule.Min {
-				addError("role_required", "references", fmt.Sprintf("提交前需要至少 %d 个%s参考", rule.Min, roleLabel(role)))
+				addError("role_required", "references", map[string]string{
+					"min": strconv.Itoa(rule.Min), "role": role,
+				})
 			}
 		}
 		if !PromptTokensHaveContent(request.Prompt, acceptedSlots) && !hasText {
-			addError("prompt_required", "prompt", "提交前需要填写提示词或提供文本参考")
+			addError("prompt_required", "prompt", nil)
 		}
 	}
 
@@ -173,13 +191,17 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 		switch parameter.Kind {
 		case "toggle":
 			if value != "true" && value != "false" {
-				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s只支持开启或关闭", parameter.Label))
+				addError("parameter_value_invalid", "params."+parameter.Key, map[string]string{
+					"param": parameter.Key, "kind": parameter.Kind,
+				})
 			}
 		case "dynamic_option":
 			// 动态选项列表仅作辅助提示，任意非空值均放行
 		default:
 			if !slices.ContainsFunc(options, func(option ParameterOption) bool { return option.Value == value }) {
-				addError("parameter_value_invalid", "params."+parameter.Key, fmt.Sprintf("%s当前设置不受当前模型支持", parameter.Label))
+				addError("parameter_value_invalid", "params."+parameter.Key, map[string]string{
+					"param": parameter.Key, "kind": parameter.Kind,
+				})
 			}
 		}
 	}
@@ -190,7 +212,7 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 			continue
 		}
 		if _, ok := parameterByKey(model, key); !ok && !unknownReported {
-			addError("parameter_unknown", "params."+key, "包含当前模型不支持的参数")
+			addError("parameter_unknown", "params."+key, nil)
 			unknownReported = true
 		}
 	}
@@ -200,16 +222,17 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 		if !slices.Contains(constraint.WhenValues, whenValue) {
 			continue
 		}
-		message := constraint.Message
-		if message == "" {
-			message = "参数组合不受当前模型支持"
+		code := constraint.Code
+		if code == "" {
+			code = ConstraintCodeUnsupportedCombination
+		}
+		field := "params." + constraint.TargetParam
+		emit := addError
+		if constraint.Severity == "warning" {
+			emit = addWarning
 		}
 		if constraint.Disabled {
-			if constraint.Severity == "warning" {
-				addWarning("constraint_violation", "params."+constraint.TargetParam, message)
-			} else {
-				addError("constraint_violation", "params."+constraint.TargetParam, message)
-			}
+			emit(code, field, cloneParams(constraint.Params))
 			continue
 		}
 		if len(constraint.AllowedValues) > 0 {
@@ -218,35 +241,47 @@ func (service *Service) ValidateConfig(ctx context.Context, request ValidationRe
 				continue
 			}
 		}
-		if constraint.Severity == "warning" {
-			addWarning("constraint_violation", "params."+constraint.TargetParam, message)
-		} else {
-			addError("constraint_violation", "params."+constraint.TargetParam, message)
-		}
+		emit(code, field, cloneParams(constraint.Params))
 	}
 	return finish()
 }
 
-// PromptRefSlotIssues 返回存在空来源或模式/配额冲突的槽位诊断文案，与 acceptedPromptRefSlots 共享同一规则源
-func PromptRefSlotIssues(inputs []Input, mode InputMode) map[string]string {
+func cloneParams(params map[string]string) map[string]string {
+	if len(params) == 0 {
+		return nil
+	}
+	return maps.Clone(params)
+}
+
+// PromptRefSlotIssues 返回存在空来源或模式/配额冲突的槽位诊断，与 acceptedPromptRefSlots 共享同一规则源
+func PromptRefSlotIssues(inputs []Input, mode InputMode) map[string]ValidationIssue {
 	accepted := acceptedPromptRefSlots(inputs, mode)
-	issues := map[string]string{}
+	issues := map[string]ValidationIssue{}
 	for _, input := range inputs {
 		if input.SlotID == "" {
 			continue
 		}
 		if input.Empty {
-			issues[input.SlotID] = "提示词引用的参考内容为空，请补全来源内容或移除该引用"
+			issues[input.SlotID] = promptRefSlotIssue(promptRefReasonEmpty)
 			continue
 		}
 		if !accepted[input.SlotID] {
-			issues[input.SlotID] = "提示词引用的参考在当前输入模式下不可用，请移除或重新选择"
+			issues[input.SlotID] = promptRefSlotIssue(promptRefReasonUnavailableInMode)
 		}
 	}
 	if len(issues) == 0 {
 		return nil
 	}
 	return issues
+}
+
+func promptRefSlotIssue(reason string) ValidationIssue {
+	return ValidationIssue{
+		Severity: "error",
+		Code:     "prompt_ref_invalid",
+		Field:    "prompt",
+		Params:   map[string]string{"reason": reason},
+	}
 }
 
 // acceptedPromptRefSlots 返回会被提交冻结实际发送的槽位；空来源与当前模式拒绝的输入不在其中
@@ -308,9 +343,9 @@ func promptRoleExclusive(role string, roleCounts map[string]int, rules map[strin
 	return false
 }
 
-func promptRefIssue(token PromptToken, inputs []Input, acceptedSlots map[string]bool) string {
+func promptRefIssue(token PromptToken, inputs []Input, acceptedSlots map[string]bool) (ValidationIssue, bool) {
 	if token.SlotID == "" {
-		return "提示词引用缺少参考槽位，请移除后重新插入"
+		return promptRefSlotIssue(promptRefReasonMissingSlotID), true
 	}
 	matched := false
 	for _, input := range inputs {
@@ -319,16 +354,16 @@ func promptRefIssue(token PromptToken, inputs []Input, acceptedSlots map[string]
 		}
 		matched = true
 		if input.Empty {
-			return "提示词引用的参考内容为空，请补全来源内容或移除该引用"
+			return promptRefSlotIssue(promptRefReasonEmpty), true
 		}
 	}
 	if !matched {
-		return "提示词引用的参考已被移除，请移除该引用后重新选择"
+		return promptRefSlotIssue(promptRefReasonMissingSlot), true
 	}
 	if !acceptedSlots[token.SlotID] {
-		return "提示词引用的参考在当前输入模式下不可用，请移除或重新选择"
+		return promptRefSlotIssue(promptRefReasonUnavailableInMode), true
 	}
-	return ""
+	return ValidationIssue{}, false
 }
 
 func resolveWithinProvider(service *Service, provider Provider, modelID string) (ModelCapabilities, bool) {
@@ -373,34 +408,6 @@ func effectiveParamValue(model ModelCapabilities, mode InputMode, params map[str
 	return parameter.Default
 }
 
-func inputKindLabel(kind string) string {
-	switch kind {
-	case NodeKindImage:
-		return "图片"
-	case NodeKindVideo:
-		return "视频"
-	case NodeKindAudio:
-		return "音频"
-	case NodeKindText:
-		return "文本"
-	default:
-		return "该类型素材"
-	}
-}
-
 func knownRole(role string) bool {
 	return role == "first_frame" || role == "last_frame" || role == "reference"
-}
-
-func roleLabel(role string) string {
-	switch role {
-	case "first_frame":
-		return "首帧"
-	case "last_frame":
-		return "尾帧"
-	case "reference":
-		return "参考"
-	default:
-		return "当前用途"
-	}
 }

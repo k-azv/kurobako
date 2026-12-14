@@ -22,6 +22,9 @@ import {
   makeNode,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const pv = (name: string) =>
   makeMediaPreview({ name, media_url: `/assets/${name}`, has_metadata: false });
@@ -709,7 +712,6 @@ describe("reference picker", () => {
       modes: [
         makeInputMode({
           id: "first-last-frame",
-          label: "首尾帧",
           roles: { first_frame: ["image"], last_frame: ["image"], reference: ["text"] },
           limits: { image: 2 },
         }),

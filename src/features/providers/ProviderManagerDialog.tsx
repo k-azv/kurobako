@@ -17,6 +17,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { InputWell } from "@/components/ui/input-well";
 import { cn } from "@/lib/utils";
 import { api, type ProviderSummary } from "@/api/client";
+import { providerDiscoveryMessage, providerPingMessage } from "@/lib/catalogLabels";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { defaultTextProtocol, normalizeSiteID, presetID, protocolLabel } from "@/lib/presetCatalog";
 import {
@@ -613,9 +614,9 @@ function useProviderEditor(open: boolean) {
         reuse_stored_api_key: willReuseStoredKey,
       });
       if (result.ok) {
-        setNotice(result.message || "连接成功");
+        setNotice(providerPingMessage(result, form.track));
       } else {
-        setActionError(result.message || "连接失败");
+        setActionError(providerPingMessage(result, form.track));
       }
     } catch (cause) {
       setActionError(providerErrorMessage(cause));
@@ -647,7 +648,7 @@ function useProviderEditor(open: boolean) {
       const latest = latestList.find((value) => value.id === targetID);
       if (editingIDRef.current === targetID) {
         if (latest) setEditing(latest);
-        setNotice(result.notice || `已拉取 ${result.discovered_models.length} 个模型`);
+        setNotice(providerDiscoveryMessage(result));
       }
     } catch (cause) {
       if (editingIDRef.current === targetID) {

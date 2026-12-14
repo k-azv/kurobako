@@ -127,7 +127,7 @@ describe("saved prompt config application", () => {
       protocol: "",
       node_kind: "video",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
       parameters: [],
       constraints: [],
     };
@@ -203,7 +203,7 @@ describe("saved prompt config application", () => {
       protocol: "",
       node_kind: "video",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
       parameters: [],
       constraints: [],
     };
@@ -269,7 +269,7 @@ describe("saved prompt config application", () => {
       protocol: "",
       node_kind: "video",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", label: "参考", roles: { reference: ["image"] } })],
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
       parameters: [],
       constraints: [],
     };

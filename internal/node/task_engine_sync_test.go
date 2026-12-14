@@ -10,7 +10,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -116,7 +115,8 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 			t.Fatalf("empty ref err = %v", err)
 		} else {
 			appErr := appErrorCode(t, err)
-			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "role_required") {
+			if appErr.Code != "config_validation_failed" ||
+				!hasAppErrorIssueWith(appErr, "role_required", map[string]string{"min": "1", "role": "reference"}) {
 				t.Fatalf("empty ref err = %v", err)
 			}
 		}
@@ -136,7 +136,7 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		params := generation.DefaultParams(m, "text-to-video")
 		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
 		saved, _ := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头推进"), Params: params})
-		if !strings.Contains(strings.Join(saved.Warnings, "\n"), "快速预处理仅在提示词优化开启时生效") {
+		if !hasConfigIssueWithParams(saved.Warnings, generation.ConstraintCodeFastPretreatmentRequiresOptimizer, nil) {
 			t.Fatalf("warnings = %#v", saved.Warnings)
 		}
 		s, _ := f.nodes.SubmitNodeTask(f.ctx, c.ID)

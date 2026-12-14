@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import {
   effectiveParameterValue,
   evaluateConfigReadiness,
@@ -12,7 +12,16 @@ import type {
   ParameterConstraint,
   ValidationIssue,
 } from "@/mygo";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { makeConfig, makeInputMode } from "./helpers/factories";
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 const EMPTY_VALIDATION = { configKey: "", errors: [], warnings: [] };
 
@@ -34,43 +43,38 @@ function makeModel(overrides: Partial<ModelCapabilities> = {}): ModelCapabilitie
 }
 
 function makeMode(overrides: Partial<InputMode> = {}): InputMode {
-  return makeInputMode({ id: "generate", label: "生成", ...overrides });
+  return makeInputMode({ id: "generate", ...overrides });
 }
 
 function selectParameter(
   key: string,
-  label: string,
+  _label: string,
   options: string[],
   def: string,
 ): Parameter {
   return {
     key,
-    label,
     kind: "select",
-    options: options.map((value) => ({ value, label: value })),
+    options: options.map((value) => ({ value })),
     default: def,
     advanced: false,
     dynamic_options: false,
   };
 }
 
-function toggleParameter(key: string, label: string, def: string): Parameter {
+function toggleParameter(key: string, _label: string, def: string): Parameter {
   return {
     key,
-    label,
     kind: "toggle",
-    options: [
-      { value: "true", label: "开启" },
-      { value: "false", label: "关闭" },
-    ],
+    options: [{ value: "true" }, { value: "false" }],
     default: def,
     advanced: true,
     dynamic_options: false,
   };
 }
 
-function issue(code: string, message: string): ValidationIssue {
-  return { severity: "error", code, message, field: "" };
+function issue(code: string, params?: Record<string, string>): ValidationIssue {
+  return { severity: "error", code, field: "", ...(params ? { params } : {}) };
 }
 
 function constraint(overrides: Partial<ParameterConstraint>): ParameterConstraint {
@@ -80,7 +84,7 @@ function constraint(overrides: Partial<ParameterConstraint>): ParameterConstrain
     target_param: "",
     allowed_values: [],
     disabled: false,
-    message: "",
+    code: "",
     severity: "error",
     ...overrides,
   };
@@ -158,19 +162,19 @@ describe("generate readiness", () => {
     });
     expect([unavailable.state, unavailable.reason]).toEqual([
       "invalid",
-      "所选模型不可用，请重新选择模型",
+      "所选模型在当前服务商下不可用",
     ]);
     expect(unavailable.modelUnavailable).toBe(true);
-    expect(unavailable.modelReason).toBe("所选模型不可用，请重新选择模型");
+    expect(unavailable.modelReason).toBe("所选模型在当前服务商下不可用");
   });
 
   test("invalid when the loaded model no longer exposes the config input mode", () => {
     const result = readiness({ mode: undefined });
-    expect([result.state, result.reason]).toEqual(["invalid", "当前输入模式不可用"]);
+    expect([result.state, result.reason]).toEqual(["invalid", "所选模型不支持该输入模式"]);
   });
 
   test("optimistically clears and restores prompt_required without waiting for a save", () => {
-    const errors = [issue("prompt_required", "提交前需要填写提示词或提供文本参考")];
+    const errors = [issue("prompt_required")];
     const empty = readiness({ config: makeConfig({ prompt: "", submit_errors: errors }) });
     expect([empty.state, empty.reason]).toEqual([
       "incomplete",
@@ -189,7 +193,7 @@ describe("generate readiness", () => {
     const authoritative = readiness({
       config: makeConfig({
         prompt: "",
-        submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
+        submit_errors: [issue("prompt_required")],
       }),
       textSlotCount: 1,
     });
@@ -201,7 +205,7 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         submit_errors: [
-          issue("prompt_ref_invalid", "提示词引用的参考内容为空，请补全来源内容或移除该引用"),
+          issue("prompt_ref_invalid", { reason: "empty" }),
         ],
       }),
     });
@@ -220,7 +224,7 @@ describe("generate readiness", () => {
       readiness({
         config: makeConfig({
           prompt: [{ type: "ref", slot_id: "slot-1" }],
-          submit_errors: [issue("prompt_required", "提交前需要填写提示词或提供文本参考")],
+          submit_errors: [issue("prompt_required")],
         }),
       }).state,
     ).toBe("ready");
@@ -234,7 +238,7 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         params: { duration: "10" },
-        submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
+        submit_errors: [issue("parameter_value_invalid", { param: "duration", kind: "select" })],
       }),
       model,
     });
@@ -248,7 +252,7 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         params: { mystery: "1" },
-        submit_errors: [issue("parameter_unknown", "包含当前模型不支持的参数")],
+        submit_errors: [issue("parameter_unknown")],
       }),
       model,
     });
@@ -261,13 +265,13 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         params: { duration: "5" },
-        submit_errors: [issue("constraint_violation", "后端约束阻断")],
+        submit_errors: [issue("duration_2k")],
       }),
       model,
     });
     expect([constraintFromServer.state, constraintFromServer.reason]).toEqual([
       "invalid",
-      "后端约束阻断",
+      "2K 分辨率下时长仅支持 5、8、10 秒",
     ]);
 
     const unsupportedControl = readiness({
@@ -286,7 +290,7 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         params: { duration: " 5 " },
-        submit_errors: [issue("parameter_value_invalid", "时长当前设置不受当前模型支持")],
+        submit_errors: [issue("parameter_value_invalid", { param: "duration", kind: "select" })],
       }),
       model,
     });
@@ -311,7 +315,7 @@ describe("generate readiness", () => {
           when_values: ["true"],
           target_param: "prompt_optimizer",
           allowed_values: ["true"],
-          message: "快速预处理仅在提示词优化开启时生效",
+          code: "fast_pretreatment_requires_optimizer",
           severity: "warning",
         }),
       ],
@@ -351,7 +355,7 @@ describe("generate readiness", () => {
           when_values: ["2K"],
           target_param: "duration",
           allowed_values: ["5", "8", "10"],
-          message: "2K 分辨率下时长仅支持 5、8、10 秒",
+          code: "duration_2k",
         }),
       ],
     });
@@ -361,7 +365,7 @@ describe("generate readiness", () => {
       config: makeConfig({
         prompt: "提示词",
         params: { resolution: "2K", duration: "15" },
-        submit_errors: [issue("constraint_violation", "2K 分辨率下时长仅支持 5、8、10 秒")],
+        submit_errors: [issue("duration_2k")],
       }),
       model,
       mode,
@@ -405,14 +409,14 @@ describe("generate readiness", () => {
           when_values: ["2K"],
           target_param: "duration",
           allowed_values: ["5"],
-          message: "2K 分辨率下不支持该时长",
+          code: "duration_2k",
         }),
         constraint({
           when_param: "resolution",
           when_values: ["2K"],
           target_param: "duration",
           allowed_values: ["8"],
-          message: "该参数组合不可用",
+          code: "duration_1080p",
         }),
       ],
     });
@@ -430,7 +434,7 @@ describe("generate readiness", () => {
     const result = readiness({
       config: makeConfig({
         prompt: "提示词",
-        submit_errors: [issue("limit_exceeded", "图片参考数量 2 超出上限 1")],
+        submit_errors: [issue("limit_exceeded", { kind: "image", count: "2", limit: "1" })],
       }),
     });
     expect([result.state, result.reason]).toEqual(["invalid", "图片参考数量 2 超出上限 1"]);
@@ -438,16 +442,16 @@ describe("generate readiness", () => {
 
   test("ignores late validation results whose config key no longer matches", () => {
     const stale = readiness({
-      validationIssues: { configKey: "old-key", errors: ["迟到的校验错误"], warnings: [] },
+      validationIssues: { configKey: "old-key", errors: [issue("provider_required")], warnings: [] },
       currentConfigKey: "new-key",
     });
     expect(stale.state).toBe("ready");
 
     const current = readiness({
-      validationIssues: { configKey: "new-key", errors: ["当前校验错误"], warnings: [] },
+      validationIssues: { configKey: "new-key", errors: [issue("model_required")], warnings: [] },
       currentConfigKey: "new-key",
     });
-    expect([current.state, current.reason]).toEqual(["invalid", "当前校验错误"]);
+    expect([current.state, current.reason]).toEqual(["invalid", "尚未选择模型"]);
   });
 
   test("deduplicates warning messages", () => {
@@ -464,7 +468,7 @@ describe("generate readiness", () => {
           when_values: ["true"],
           target_param: "width",
           allowed_values: ["2"],
-          message,
+          code: "unsupported_combination",
           severity: "warning",
         }),
         constraint({
@@ -472,7 +476,7 @@ describe("generate readiness", () => {
           when_values: ["true"],
           target_param: "height",
           allowed_values: ["2"],
-          message,
+          code: "unsupported_combination",
           severity: "warning",
         }),
       ],
@@ -492,19 +496,22 @@ describe("generate readiness", () => {
     const result = readiness({
       config: makeConfig({
         prompt: "提示词",
-        warnings: ["服务端草稿警告"],
+        warnings: [{ severity: "warning", code: "duration_2k", field: "" }],
       }),
       model,
       mode,
       validationIssues: {
         configKey: "config-key",
         errors: [],
-        warnings: ["预校验补充警告"],
+        warnings: [{ severity: "warning", code: "duration_1080p", field: "" }],
       },
       currentConfigKey: "config-key",
     });
     expect(result.state).toBe("ready");
-    expect(result.warnings).toEqual(["服务端草稿警告", "预校验补充警告"]);
+    expect(result.warnings).toEqual([
+      "2K 分辨率下时长仅支持 5、8、10 秒",
+      "1080P 分辨率下时长仅支持 6 秒",
+    ]);
   });
 
   test("aligns resolveParameterConstraints when matched constraint has disabled=false and empty allowed_values", () => {
@@ -520,7 +527,7 @@ describe("generate readiness", () => {
           target_param: "duration",
           allowed_values: [],
           disabled: false,
-          message: "2K 下该参数组合受限",
+          code: "duration_2k",
           severity: "error",
         }),
         constraint({
@@ -529,7 +536,7 @@ describe("generate readiness", () => {
           target_param: "duration",
           allowed_values: [],
           disabled: false,
-          message: "768P 下该参数提示注意",
+          code: "duration_1080p",
           severity: "warning",
         }),
       ],
@@ -543,7 +550,7 @@ describe("generate readiness", () => {
     expect(errRes.options).toEqual([]);
     expect(errRes.diagnostic).toEqual({
       severity: "invalid",
-      message: "2K 下该参数组合受限",
+      message: "2K 分辨率下时长仅支持 5、8、10 秒",
     });
 
     const warnRes = resolveParameterConstraints(model, mode, model.parameters[1]!, {
@@ -554,7 +561,7 @@ describe("generate readiness", () => {
     expect(warnRes.options.map((option) => option.value)).toEqual(["5", "10"]);
     expect(warnRes.diagnostic).toEqual({
       severity: "warning",
-      message: "768P 下该参数提示注意",
+      message: "1080P 分辨率下时长仅支持 6 秒",
     });
   });
 });

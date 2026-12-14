@@ -103,7 +103,7 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, generation.New(nil, nil, ""))
 		img, _ := nodes.CreateNode(ctx, "project", "image")
 		d, _ := nodes.GetNodeConfig(ctx, img.ID)
-		if d.Revision != 0 || d.ProviderID != "" || d.ProviderAvailable || !slices.Contains(d.Errors, "尚未选择服务商") {
+		if d.Revision != 0 || d.ProviderID != "" || d.ProviderAvailable || !hasConfigIssue(d.Errors, "provider_required") {
 			t.Fatalf("unconfigured config = %#v", d)
 		}
 		d.Prompt = promptTokens("空服务商草稿")

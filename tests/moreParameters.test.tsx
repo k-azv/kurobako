@@ -13,14 +13,13 @@ import type {
   ParameterConstraint,
 } from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
+import { useZhLocale } from "./helpers/zhLocale";
 
-const boolOpts = [
-  { value: "true", label: "开启" },
-  { value: "false", label: "关闭" },
-];
-const toggle = (key: string, label: string, def: string, group: string): Parameter => ({
+useZhLocale();
+
+const boolOpts = [{ value: "true" }, { value: "false" }];
+const toggle = (key: string, _label: string, def: string, group: string): Parameter => ({
   key,
-  label,
   kind: "toggle",
   default: def,
   options: boolOpts,
@@ -28,35 +27,29 @@ const toggle = (key: string, label: string, def: string, group: string): Paramet
   group,
   dynamic_options: false,
 });
-const prompt = toggle("prompt_optimizer", "提示词优化", "false", "表达与优化");
-const normalization = toggle("english_normalization", "英文规范化", "true", "表达与优化");
+const prompt = toggle("prompt_optimizer", "提示词优化", "false", "expression");
+const normalization = toggle("english_normalization", "英文规范化", "true", "expression");
 const modeParam: Parameter = {
   key: "mode",
-  label: "模式",
   kind: "select",
   default: "tts",
-  options: [{ value: "tts", label: "语音合成" }],
+  options: [{ value: "tts" }],
   advanced: true,
-  group: "表达与优化",
+  group: "expression",
   dynamic_options: false,
 };
 const format: Parameter = {
   key: "format",
-  label: "格式",
   kind: "select",
   default: "mp3",
-  options: [
-    { value: "mp3", label: "MP3" },
-    { value: "wav", label: "WAV" },
-  ],
+  options: [{ value: "mp3" }, { value: "wav" }],
   advanced: true,
-  group: "输出规格",
+  group: "output_spec",
   dynamic_options: false,
 };
 
 const inputMode: InputMode = {
   id: "tts",
-  label: "语音合成",
   roles: {},
   role_rules: {},
   role_meta: {},
@@ -138,8 +131,8 @@ async function renderMore(groups: FooterParameterGroup[], constraints: Parameter
 describe("more parameters", () => {
   test("render grouped rows with a darkroom switch", async () => {
     const view = await renderMore([
-      { label: "表达与优化", parameters: [prompt, normalization] },
-      { label: "输出规格", parameters: [format] },
+      { key: "expression", parameters: [prompt, normalization] },
+      { key: "output_spec", parameters: [format] },
     ]);
     const panel = view.panel();
     expect(
@@ -162,20 +155,20 @@ describe("more parameters", () => {
     const formatRow = panel.querySelector('[data-parameter-key="format"]')!;
     expect(formatRow.querySelector('[data-testid="configuration-more-label-format"]')?.textContent).toBe("格式");
     const combobox = formatRow.querySelector<HTMLButtonElement>('[role="combobox"]')!;
-    expect(combobox.textContent).toBe("MP3");
+    expect(combobox.textContent).toBe("mp3");
     await click(combobox);
     await flushMicrotasks();
     await click(
       [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-        (item) => item.textContent === "WAV",
+        (item) => item.textContent === "wav",
       )!,
     );
     await flushMicrotasks();
-    expect(formatRow.querySelector('[role="combobox"]')?.textContent).toBe("WAV");
+    expect(formatRow.querySelector('[role="combobox"]')?.textContent).toBe("wav");
   });
 
   test("omit group titles for a single group and honor parameter constraints", async () => {
-    const single = await renderMore([{ label: "生成优化", parameters: [prompt] }]);
+    const single = await renderMore([{ key: "generate_optimization", parameters: [prompt] }]);
     expect(
       single.panel().querySelectorAll('[data-testid="configuration-more-group"]'),
     ).toHaveLength(1);
@@ -186,7 +179,7 @@ describe("more parameters", () => {
     await single.unmount();
 
     const constrained = await renderMore(
-      [{ label: "输出规格", parameters: [prompt] }],
+      [{ key: "output_spec", parameters: [prompt] }],
       [
         {
           when_param: "mode",
@@ -194,7 +187,7 @@ describe("more parameters", () => {
           target_param: "prompt_optimizer",
           allowed_values: [],
           disabled: true,
-          message: "当前模式下不可调整",
+          code: "unsupported_combination",
           severity: "error",
         },
       ],
@@ -202,6 +195,6 @@ describe("more parameters", () => {
     expect([
       constrained.switchFor("prompt_optimizer").disabled,
       constrained.switchFor("prompt_optimizer").title,
-    ]).toEqual([true, "当前模式下不可调整"]);
+    ]).toEqual([true, "参数组合不受当前模型支持"]);
   });
 });

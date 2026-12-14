@@ -42,6 +42,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
   resetConfigurationCaches();
@@ -89,7 +92,6 @@ describe("configuration options & dynamic voice labels", () => {
   test("voice labels survive model switches and catalogue reloads, with a placeholder for a cold provider", async () => {
     const voice: Parameter = {
       key: "voice_id",
-      label: "音色",
       kind: "dynamic_option",
       default: "voice-b",
       options: [],
@@ -186,7 +188,7 @@ describe("configuration reference origins & entry", () => {
         readOnly={false}
         roles={["reference"]}
         roleKinds={{}}
-        roleMeta={{ reference: { label: "参考", fixed: false } }}
+        roleMeta={{ reference: { fixed: false } }}
         orderedImageMode={false}
         onRoleChange={() => {}}
         onRemove={() => {}}
@@ -405,7 +407,6 @@ describe("generate readiness surface", () => {
     resetConfigurationCaches();
     const fast: Parameter = {
       key: "fast_pretreatment",
-      label: "快速预处理",
       kind: "toggle",
       default: "true",
       options: [
@@ -418,7 +419,6 @@ describe("generate readiness surface", () => {
     const promptOptimizer: Parameter = {
       ...fast,
       key: "prompt_optimizer",
-      label: "提示词优化",
       default: "false",
     };
     const model: ModelCapabilities = {
@@ -427,7 +427,7 @@ describe("generate readiness surface", () => {
       modes: [makeInputMode()], parameters: [fast, promptOptimizer],
       constraints: [{
         when_param: "fast_pretreatment", when_values: ["true"], target_param: "prompt_optimizer",
-        allowed_values: ["true"], disabled: false, message: "快速预处理仅在提示词优化开启时生效", severity: "warning",
+        allowed_values: ["true"], disabled: false, code: "fast_pretreatment_requires_optimizer", severity: "warning",
       }],
     };
     const nodeID = "node-readiness";
@@ -436,7 +436,7 @@ describe("generate readiness surface", () => {
       if (method === "Nodes.GetNodeConfig") {
         return makeConfig({
           prompt: "",
-          submit_errors: [{ severity: "error", code: "prompt_required", message: "提交前需要填写提示词或提供文本参考", field: "prompt" }],
+          submit_errors: [{ severity: "error", code: "prompt_required", field: "prompt" }],
         });
       }
       if (method === "Generation.ListModels") return [model];
@@ -515,13 +515,13 @@ describe("generate readiness surface", () => {
 
   test("selecting a valid option to replace an out-of-constraint fallback keeps the chosen value", async () => {
     const duration: Parameter = {
-      key: "duration", label: "时长", kind: "select", default: "5",
-      options: [{ value: "5", label: "5" }, { value: "8", label: "8" }, { value: "10", label: "10" }, { value: "15", label: "15" }],
+      key: "duration", kind: "select", default: "5",
+      options: [{ value: "5" }, { value: "8" }, { value: "10" }, { value: "15" }],
       advanced: false, dynamic_options: false,
     };
     const resolution: Parameter = {
-      key: "resolution", label: "分辨率", kind: "select", default: "768P",
-      options: [{ value: "768P", label: "768P" }, { value: "2K", label: "2K" }],
+      key: "resolution", kind: "select", default: "768P",
+      options: [{ value: "768P" }, { value: "2K" }],
       advanced: false, dynamic_options: false,
     };
     const mode = makeInputMode();
@@ -531,7 +531,7 @@ describe("generate readiness surface", () => {
       modes: [mode], parameters: [duration, resolution],
       constraints: [{
         when_param: "resolution", when_values: ["2K"], target_param: "duration",
-        allowed_values: ["5", "8", "10"], disabled: false, message: "2K 分辨率不支持 15 秒时长", severity: "error",
+        allowed_values: ["5", "8", "10"], disabled: false, code: "duration_2k", severity: "error",
       }],
     };
     const recorded: string[] = [];
@@ -651,8 +651,8 @@ describe("generate readiness surface", () => {
     });
 
     const ratioParam: Parameter = {
-      key: "aspect_ratio", label: "画幅", kind: "select", default: "16:9",
-      options: [{ value: "16:9", label: "16:9" }], advanced: false, dynamic_options: false,
+      key: "aspect_ratio", kind: "select", default: "16:9",
+      options: [{ value: "16:9" }], advanced: false, dynamic_options: false,
     };
     const model: ModelCapabilities = {
       id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
@@ -669,7 +669,7 @@ describe("generate readiness surface", () => {
     const view = await renderDock("node-resize");
 
     await waitFor(
-      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')),
+      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')),
       "inline param at wide viewport",
     );
     expect(view.queryTestID("configuration-more-trigger")).toBeNull();
@@ -682,14 +682,14 @@ describe("generate readiness surface", () => {
       () => Boolean(view.queryTestID("configuration-more-trigger")),
       "more trigger at compact viewport",
     );
-    expect(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')).toBeNull();
+    expect(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')).toBeNull();
 
     await act(async () => {
       window.innerWidth = 900;
       window.dispatchEvent(new Event("resize"));
     });
     await waitFor(
-      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="画幅"]')),
+      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')),
       "inline param restored on widen",
     );
   });
@@ -718,8 +718,8 @@ describe("generate readiness surface", () => {
     resetConfigurationCaches();
     const nodeID = "node-mutation-prompt";
     const ratioParam: Parameter = {
-      key: "aspect_ratio", label: "画幅", kind: "select", default: "16:9",
-      options: [{ value: "16:9", label: "16:9" }, { value: "1:1", label: "1:1" }],
+      key: "aspect_ratio", kind: "select", default: "16:9",
+      options: [{ value: "16:9" }, { value: "1:1" }],
       advanced: false, dynamic_options: false,
     };
     const model: ModelCapabilities = {
@@ -753,7 +753,7 @@ describe("generate readiness surface", () => {
     await waitFor(() => !generateButton().disabled, "initial generate ready");
 
     const selectRatio = async (label: string) => {
-      const trigger = view.container.querySelector<HTMLElement>('[aria-label="画幅"]')!;
+      const trigger = view.container.querySelector<HTMLElement>('[aria-label="宽高比"]')!;
       await act(async () => {
         trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
@@ -903,7 +903,7 @@ describe("generate readiness surface", () => {
       protocol: "openai_chat",
       node_kind: "text",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "script", label: "文本生成" })],
+      modes: [makeInputMode({ id: "script", })],
       parameters: [],
       constraints: [],
     };
@@ -964,7 +964,7 @@ describe("generate readiness surface", () => {
       protocol: "",
       node_kind: "audio",
       supports_cancel: false,
-      modes: [makeInputMode({ id: "tts", label: "语音合成" })],
+      modes: [makeInputMode({ id: "tts", })],
       parameters: [],
       constraints: [],
     };
@@ -1006,8 +1006,8 @@ describe("generate readiness surface", () => {
       node_kind: "image",
       supports_cancel: false,
       modes: [
-        makeInputMode({ id: "text-to-image", label: "文生图" }),
-        makeInputMode({ id: "reference", label: "参考生图" }),
+        makeInputMode({ id: "text-to-image", }),
+        makeInputMode({ id: "reference", }),
       ],
       parameters: [],
       constraints: [],

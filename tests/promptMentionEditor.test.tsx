@@ -15,6 +15,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 25)));
 
@@ -36,16 +39,15 @@ function captureViews() {
 function firstLastMode(): InputMode {
   return {
     id: "first-last-frame",
-    label: "首尾帧",
     roles: {
       first_frame: ["image"],
       last_frame: ["image"],
       reference: ["text"],
     },
     role_meta: {
-      first_frame: { label: "首帧", fixed: true },
-      last_frame: { label: "尾帧", fixed: true },
-      reference: { label: "参考", fixed: false },
+      first_frame: { fixed: true },
+      last_frame: { fixed: true },
+      reference: { fixed: false },
     },
     role_rules: {
       first_frame: { kinds: ["image"], min: 1, max: 1, exclusive_with: [] },
@@ -60,12 +62,11 @@ function firstLastMode(): InputMode {
 function omniMode(): InputMode {
   return {
     id: "omni-reference",
-    label: "全能参考",
     roles: {
       reference: ["image", "video", "audio", "text"],
     },
     role_meta: {
-      reference: { label: "参考", fixed: false },
+      reference: { fixed: false },
     },
     role_rules: {},
     limits: { image: 9, video: 3, audio: 3 },

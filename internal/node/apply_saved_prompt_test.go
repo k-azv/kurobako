@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -184,7 +183,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		if err != nil || applied.ProviderAvailable || applied.ModelAvailable ||
 			promptText(applied.Prompt) != "保留的提示词" || applied.Params["resolution"] != "1K" ||
 			len(applied.References) != 1 || applied.References[0].Media == nil ||
-			!strings.Contains(strings.Join(applied.Errors, "\n"), "原服务商已被删除或不可用") {
+			!hasConfigIssue(applied.Errors, "provider_unavailable") {
 			t.Fatalf("deleted provider applied = %#v, err=%v", applied, err)
 		}
 	})

@@ -180,14 +180,14 @@ func (service *Service) fetchVoiceOptions(ctx context.Context, provider Provider
 
 func builtinVoiceOptions() []ParameterOption {
 	values := []ParameterOption{
-		{Value: "male-qn-qingse", Label: "青涩青年音色"},
-		{Value: "female-shaonv", Label: "少女音色"},
-		{Value: "female-yujie", Label: "御姐音色"},
-		{Value: "male-qn-jingying", Label: "精英青年音色"},
-		{Value: "presenter_male", Label: "男性主持人"},
-		{Value: "presenter_female", Label: "女性主持人"},
-		{Value: "audiobook_male_1", Label: "有声书男声 1"},
-		{Value: "audiobook_female_1", Label: "有声书女声 1"},
+		{Value: "male-qn-qingse"},
+		{Value: "female-shaonv"},
+		{Value: "female-yujie"},
+		{Value: "male-qn-jingying"},
+		{Value: "presenter_male"},
+		{Value: "presenter_female"},
+		{Value: "audiobook_male_1"},
+		{Value: "audiobook_female_1"},
 	}
 	return append([]ParameterOption(nil), values...)
 }

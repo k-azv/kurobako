@@ -3,7 +3,6 @@ package node_test
 import (
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -86,7 +85,8 @@ func newDirtyConfig(base node.NodeConfig, prompt, mode string, stash map[string]
 	base.ProviderAvailable, base.ModelAvailable = true, true
 	base.ParamStash = stash
 	base.References = refs
-	base.Errors, base.Warnings = []string{"输入错误"}, []string{"输入警告"}
+	base.Errors = []generation.ValidationIssue{{Severity: "error", Code: "input_error", Field: "x"}}
+	base.Warnings = []generation.ValidationIssue{{Severity: "warning", Code: "input_warning", Field: "x"}}
 	return base
 }
 
@@ -162,7 +162,8 @@ func TestPlanConfigSwitchInputMode(t *testing.T) {
 		}, func(p node.NodeConfig) {
 			p.Params["duration"], p.ParamStash["provider|other"]["voice_id"] = "15", "15"
 			p.References[0].Role, p.References[0].Media.Name = "last_frame", "改写.png"
-			p.Errors, p.Warnings = append(p.Errors, "e"), append(p.Warnings, "w")
+			p.Errors = append(p.Errors, generation.ValidationIssue{Severity: "error", Code: "plan_error", Field: "x"})
+			p.Warnings = append(p.Warnings, generation.ValidationIssue{Severity: "warning", Code: "plan_warning", Field: "x"})
 		})
 	})
 
@@ -263,10 +264,11 @@ func TestPlanConfigSwitchInputMode(t *testing.T) {
 			ProviderAvailable: true, ProviderName: "旧服务商", ModelAvailable: true,
 			Params: map[string]string{}, ParamStash: map[string]map[string]string{},
 			References: []node.ReferenceSlot{refAsset("missing-asset", "reference")},
-			Errors:     []string{"旧错误"}, Warnings: []string{"旧警告"},
+			Errors:     []generation.ValidationIssue{{Severity: "error", Code: "old_error", Field: "x"}},
+			Warnings:   []generation.ValidationIssue{{Severity: "warning", Code: "old_warning", Field: "x"}},
 		}, "first-last-frame", nil)
 		if emptyProv.ProviderAvailable || emptyProv.ProviderName != "" || emptyProv.ModelAvailable ||
-			!strings.Contains(strings.Join(emptyProv.Errors, "\n"), "尚未选择服务商") || len(emptyProv.Warnings) != 0 {
+			!hasConfigIssue(emptyProv.Errors, "provider_required") || len(emptyProv.Warnings) != 0 {
 			t.Fatalf("empty provider = %#v", emptyProv)
 		}
 		for _, op := range []string{"unsupported", node.ConfigEditSwitchInputMode} {
@@ -280,13 +282,14 @@ func TestPlanConfigSwitchInputMode(t *testing.T) {
 		if np := mustPlanSwitch(t, noCat, ncTarget.ID, node.NodeConfig{
 			ProviderID: "p", ProviderName: "old", ProviderAvailable: true, ModelID: "m", ModelAvailable: true, OrderedImageMode: true,
 			Params: map[string]string{}, ParamStash: map[string]map[string]string{}, References: []node.ReferenceSlot{},
-			Errors: []string{"e"}, Warnings: []string{"w"},
+			Errors:   []generation.ValidationIssue{{Severity: "error", Code: "e", Field: "x"}},
+			Warnings: []generation.ValidationIssue{{Severity: "warning", Code: "w", Field: "x"}},
 		}, "first-frame", nil); np.ProviderAvailable || np.ModelAvailable || np.OrderedImageMode || len(np.Errors) != 0 || len(np.Warnings) != 0 {
 			t.Fatalf("catalogless plan = %#v", np)
 		}
 		_ = f.catalog.DeleteProvider(f.ctx, vidBase.ProviderID)
 		if rm := mustPlanEdit(t, f, vidTarget.ID, node.PlanNodeConfigEditRequest{Operation: node.ConfigEditRefreshView, Config: fl}); rm.ProviderAvailable ||
-			rm.ModelAvailable || rm.OrderedImageMode || !strings.Contains(strings.Join(rm.Errors, "\n"), "原服务商已被删除或不可用") {
+			rm.ModelAvailable || rm.OrderedImageMode || !hasConfigIssue(rm.Errors, "provider_unavailable") {
 			t.Fatalf("removed provider = %#v", rm)
 		}
 	})
@@ -386,13 +389,15 @@ func TestPlanConfigSwitchModelAndParams(t *testing.T) {
 		}
 		assertPlannedRoles(t, h23.References, []string{"first_frame", "reference", "reference", "reference", "reference"})
 		assertPlannedIdentities(t, h23.References, ids)
-		if errs := strings.Join(h23.Errors, "\n"); !strings.Contains(errs, "参考素材 2（视频）不能用作参考") || !strings.Contains(errs, "参考素材 4（图片）不能用作参考") {
+		if !hasConfigIssueWithParams(h23.Errors, "input_kind_incompatible", map[string]string{"slot": "2", "kind": "video", "role": "reference"}) ||
+			!hasConfigIssueWithParams(h23.Errors, "input_kind_incompatible", map[string]string{"slot": "4", "kind": "image", "role": "reference"}) {
 			t.Fatalf("Hailuo-2.3 diagnostics = %#v", h23.Errors)
 		}
 
 		fl := mustPlanModel(t, f, target.ID, h23, base.ProviderID, "MiniMax-H3", "first-last-frame", srcTypes)
 		assertPlannedRoles(t, fl.References, []string{"first_frame", "reference", "reference", "last_frame", "reference"})
-		if errs := strings.Join(fl.Errors, "\n"); !strings.Contains(errs, "参考素材 2（视频）不能用作参考") || !strings.Contains(errs, "参考素材 5（图片）不能用作参考") {
+		if !hasConfigIssueWithParams(fl.Errors, "input_kind_incompatible", map[string]string{"slot": "2", "kind": "video", "role": "reference"}) ||
+			!hasConfigIssueWithParams(fl.Errors, "input_kind_incompatible", map[string]string{"slot": "5", "kind": "image", "role": "reference"}) {
 			t.Fatalf("H3 fl diagnostics = %#v", fl.Errors)
 		}
 	})
@@ -452,7 +457,8 @@ func TestPlanConfigSwitchModelAndParams(t *testing.T) {
 		}, func(p node.NodeConfig) {
 			p.Params["duration"], p.ParamStash[stashKey]["duration"] = "15", "15"
 			p.References[0].Role, p.References[0].Media.Name = "last_frame", "改写.png"
-			p.Errors, p.Warnings = append(p.Errors, "x"), append(p.Warnings, "y")
+			p.Errors = append(p.Errors, generation.ValidationIssue{Severity: "error", Code: "plan_error", Field: "x"})
+			p.Warnings = append(p.Warnings, generation.ValidationIssue{Severity: "warning", Code: "plan_warning", Field: "x"})
 		})
 	})
 }
@@ -498,7 +504,7 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		flPlan := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
 			Operation: node.ConfigEditReorderReferences, Config: flSaved, FromSlotIndex: intPointer(0), ToSlotIndex: intPointer(1),
 		})
-		if !strings.Contains(strings.Join(flPlan.Errors, "\n"), "参考素材 1（视频）不能用作参考") {
+		if !hasConfigIssueWithParams(flPlan.Errors, "input_kind_incompatible", map[string]string{"slot": "1", "kind": "video", "role": "reference"}) {
 			t.Fatalf("fl reorder = %#v", flPlan.Errors)
 		}
 		assertPlannedRoles(t, flPlan.References, []string{"reference", "first_frame", "last_frame", "reference"})
@@ -555,7 +561,7 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		}
 		if p := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
 			Operation: node.ConfigEditSetReferenceRole, Config: omni, SlotIndex: intPointer(1), Role: "first_frame",
-		}); !strings.Contains(strings.Join(p.Errors, "\n"), "参考素材 2 不支持用作首帧") {
+		}); !hasConfigIssueWithParams(p.Errors, "input_role_invalid", map[string]string{"slot": "2", "role": "first_frame"}) {
 			t.Fatalf("set incompatible role = %#v", p.Errors)
 		}
 
@@ -582,7 +588,7 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 			p := mustPlanEdit(t, f, target.ID, node.PlanNodeConfigEditRequest{
 				Operation: op, Config: saved, SlotIndex: intPointer(0), Role: "reference",
 			})
-			if p.ProviderAvailable || !strings.Contains(strings.Join(p.Errors, "\n"), "原服务商已被删除或不可用") {
+			if p.ProviderAvailable || !hasConfigIssue(p.Errors, "provider_unavailable") {
 				t.Fatalf("%s deleted provider = %#v", op, p)
 			}
 		}
@@ -631,7 +637,8 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 				ModelID: "removed", ModelAvailable: true, OrderedImageMode: true, InputMode: "first-last-frame",
 				Params: map[string]string{}, ParamStash: map[string]map[string]string{},
 				References: []node.ReferenceSlot{refAsset("u", "first_frame", "image/png")},
-				Errors:     []string{"e"}, Warnings: []string{"w"},
+				Errors:     []generation.ValidationIssue{{Severity: "error", Code: "e", Field: "x"}},
+				Warnings:   []generation.ValidationIssue{{Severity: "warning", Code: "w", Field: "x"}},
 			},
 		}); p.ProviderAvailable || p.ModelAvailable || p.OrderedImageMode || p.ReferenceAdmission != nil || len(p.Errors) != 0 {
 			t.Fatalf("catalogless refresh = %#v", p)
@@ -655,27 +662,34 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 			d.References = []node.ReferenceSlot{refAsset(txtAsset.ID, "first_frame"), refAsset(txtAsset.ID, "last_frame")}
 		})
 		for _, tc := range []struct {
-			name, kind, wantRole, wantReason string
-			d                                node.NodeConfig
-			reserved                         map[string]int
-			wantAllowed                      bool
+			name, kind, wantRole, wantCode, wantLimit, wantKind string
+			d                                                   node.NodeConfig
+			reserved                                            map[string]int
+			wantAllowed                                         bool
 		}{
-			{"empty", "image", "first_frame", "", config, nil, true},
-			{"reserved_full", "image", "", "该输入模式最多支持 2 个图片参考", oneImg, map[string]int{"image": 1}, false},
-			{"neg_reserved", "image", "last_frame", "", oneImg, map[string]int{"image": -4}, true},
-			{"audio_reject", "audio", "", "当前输入模式不接受该媒体类型", config, nil, false},
-			{"occupied_roles", "image", "", "没有可用的参考角色", occupied, nil, false},
-			{"empty_provider", "image", "", "节点配置尚未加载", node.NodeConfig{InputMode: "first-last-frame"}, nil, false},
-			{"missing_provider", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ProviderID = "missing-provider" }), nil, false},
-			{"missing_model", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "missing-model" }), nil, false},
-			{"kind_mismatch", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "image-01" }), nil, false},
-			{"unsupported_mode", "image", "", "节点配置尚未加载", withConfig(config, func(d *node.NodeConfig) { d.InputMode = "missing-mode" }), nil, false},
+			{"empty", "image", "first_frame", "", "", "", config, nil, true},
+			{"reserved_full", "image", "", "kind_limit_reached", "2", "image", oneImg, map[string]int{"image": 1}, false},
+			{"neg_reserved", "image", "last_frame", "", "", "", oneImg, map[string]int{"image": -4}, true},
+			{"audio_reject", "audio", "", "media_not_accepted", "", "", config, nil, false},
+			{"occupied_roles", "image", "", "no_available_role", "", "", occupied, nil, false},
+			{"empty_provider", "image", "", "not_loaded", "", "", node.NodeConfig{InputMode: "first-last-frame"}, nil, false},
+			{"missing_provider", "image", "", "not_loaded", "", "", withConfig(config, func(d *node.NodeConfig) { d.ProviderID = "missing-provider" }), nil, false},
+			{"missing_model", "image", "", "not_loaded", "", "", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "missing-model" }), nil, false},
+			{"kind_mismatch", "image", "", "not_loaded", "", "", withConfig(config, func(d *node.NodeConfig) { d.ModelID = "image-01" }), nil, false},
+			{"unsupported_mode", "image", "", "not_loaded", "", "", withConfig(config, func(d *node.NodeConfig) { d.InputMode = "missing-mode" }), nil, false},
 		} {
 			r, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, target.ID, node.AssessConfigReferenceAdmissionRequest{
 				Config: tc.d, Kind: tc.kind, ReservedPendingKinds: tc.reserved,
 			})
-			if err != nil || r.Allowed != tc.wantAllowed || r.Role != tc.wantRole || r.Reason != tc.wantReason {
+			if err != nil || r.Allowed != tc.wantAllowed || r.Role != tc.wantRole || r.ReasonCode != tc.wantCode {
 				t.Fatalf("assess %s = %#v, %v", tc.name, r, err)
+			}
+			if tc.wantCode == "kind_limit_reached" &&
+				(r.ReasonParams["limit"] != tc.wantLimit || r.ReasonParams["kind"] != tc.wantKind) {
+				t.Fatalf("assess %s params = %#v", tc.name, r.ReasonParams)
+			}
+			if tc.wantCode != "kind_limit_reached" && len(r.ReasonParams) != 0 {
+				t.Fatalf("assess %s unexpected params = %#v", tc.name, r.ReasonParams)
 			}
 		}
 		if _, err := f.nodes.AssessConfigReferenceAdmission(f.ctx, "missing", node.AssessConfigReferenceAdmissionRequest{Config: config, Kind: "image"}); err == nil {
@@ -683,7 +697,7 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		}
 		noCat := newConfigPlanFixtureWithCatalog(t, nil)
 		ncTarget := noCat.createNode(t, "video")
-		if r, err := noCat.nodes.AssessConfigReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessConfigReferenceAdmissionRequest{Config: config, Kind: "image"}); err != nil || r.Allowed || r.Reason != "节点配置尚未加载" {
+		if r, err := noCat.nodes.AssessConfigReferenceAdmission(noCat.ctx, ncTarget.ID, node.AssessConfigReferenceAdmissionRequest{Config: config, Kind: "image"}); err != nil || r.Allowed || r.ReasonCode != "not_loaded" || len(r.ReasonParams) != 0 {
 			t.Fatalf("catalogless assess = %#v, %v", r, err)
 		}
 

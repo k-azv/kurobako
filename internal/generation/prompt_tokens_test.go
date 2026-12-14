@@ -2,7 +2,6 @@ package generation_test
 
 import (
 	"context"
-	"slices"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -81,24 +80,25 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 	image := func(slotID string, empty bool) generation.Input {
 		return generation.Input{Kind: "image", Role: "reference", SlotID: slotID, Empty: empty}
 	}
-	issueMessages := func(res generation.ValidationResult, code string) []string {
-		messages := []string{}
-		for _, issue := range res.Errors {
-			if issue.Code == code {
-				messages = append(messages, issue.Message)
-			}
-		}
-		return messages
-	}
-	requireInvalid := func(t *testing.T, res generation.ValidationResult) {
+	requireInvalid := func(t *testing.T, res generation.ValidationResult, wantReason string) {
 		t.Helper()
-		if res.Valid || len(issueMessages(res, "prompt_ref_invalid")) == 0 {
-			t.Fatalf("expected prompt_ref_invalid, got %#v", res)
+		if res.Valid {
+			t.Fatalf("expected invalid result, got %#v", res)
 		}
+		found := false
 		for _, issue := range res.Errors {
-			if issue.Code == "prompt_ref_invalid" && (issue.Field != "prompt" || issue.Severity != "error" || issue.Message == "") {
+			if issue.Code != "prompt_ref_invalid" {
+				continue
+			}
+			if issue.Field != "prompt" || issue.Severity != "error" || issue.Params["reason"] == "" {
 				t.Fatalf("malformed prompt issue: %#v", issue)
 			}
+			if issue.Params["reason"] == wantReason {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("expected prompt_ref_invalid reason %q, got %#v", wantReason, res.Errors)
 		}
 	}
 
@@ -113,28 +113,28 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "missing_slot_id")
 	})
 	t.Run("unknown slot id", func(t *testing.T) {
 		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "missing_slot")
 	})
 	t.Run("empty input", func(t *testing.T) {
 		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", true)}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "empty")
 	})
 	t.Run("mode incompatible role", func(t *testing.T) {
 		res, err := service.ValidateConfig(ctx, req("first-frame", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}))
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "unavailable_in_mode")
 	})
 	t.Run("over kind limit", func(t *testing.T) {
 		inputs := make([]generation.Input, 11)
@@ -145,7 +145,7 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "unavailable_in_mode")
 	})
 	t.Run("over total media limit", func(t *testing.T) {
 		inputs := make([]generation.Input, 0, 13)
@@ -160,7 +160,7 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "unavailable_in_mode")
 	})
 	t.Run("over role max", func(t *testing.T) {
 		inputs := []generation.Input{
@@ -171,15 +171,17 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "unavailable_in_mode")
 	})
 	t.Run("valid ref satisfies prompt requirement", func(t *testing.T) {
 		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}))
 		if err != nil || !res.Valid {
 			t.Fatalf("valid ref alone = %#v, %v", res, err)
 		}
-		if slices.Contains(issueMessages(res, "prompt_required"), "提交前需要填写提示词或提供文本参考") {
-			t.Fatalf("valid ref must satisfy prompt requirement: %#v", res.Errors)
+		for _, issue := range res.Errors {
+			if issue.Code == "prompt_required" {
+				t.Fatalf("valid ref must satisfy prompt requirement: %#v", res.Errors)
+			}
 		}
 	})
 	t.Run("invalid ref still reports prompt_ref_invalid", func(t *testing.T) {
@@ -187,7 +189,7 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "missing_slot")
 	})
 	t.Run("config mode also flags invalid refs", func(t *testing.T) {
 		request := req("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)})
@@ -196,6 +198,6 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		requireInvalid(t, res)
+		requireInvalid(t, res, "missing_slot")
 	})
 }

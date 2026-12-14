@@ -1,5 +1,5 @@
 import type { Node, ReferenceSlot, RoleMetadata } from "@/api/client";
-import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import { mediaKindLabel } from "@/lib/catalogLabels";
 import { isUnnamedDefaultAssetStem, stripFileExtension } from "@/lib/promptTokens";
 
 export { stripFileExtension };
@@ -61,10 +61,6 @@ export function isFixedSemanticRole(
   roleMeta?: Record<string, RoleMetadata>,
 ): boolean {
   return roleMeta?.[role]?.fixed === true;
-}
-
-export function resolveRoleLabel(role: string, roleMeta?: Record<string, RoleMetadata>): string {
-  return roleMeta?.[role]?.label?.trim() || roleLabel(role);
 }
 
 export function truncateMiddleToWidth(

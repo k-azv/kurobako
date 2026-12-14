@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
 	"strings"
 
@@ -84,7 +85,9 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if !result.Valid {
 			issues := make([]platform.ErrorIssue, 0, len(result.Errors))
 			for _, issue := range result.Errors {
-				issues = append(issues, platform.ErrorIssue{Code: issue.Code, Field: issue.Field})
+				issues = append(issues, platform.ErrorIssue{
+					Code: issue.Code, Field: issue.Field, Params: maps.Clone(issue.Params),
+				})
 			}
 			return platform.NewValidationAppError(issues)
 		}

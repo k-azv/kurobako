@@ -131,7 +131,8 @@ export interface ConfigReferenceAdmission {
 export interface ConfigReferenceAdmissionResult {
   allowed: boolean;
   role?: string;
-  reason?: string;
+  reason_code?: string;
+  reason_params?: Record<string, string>;
 }
 
 export interface ConfigReferenceKindAdmission {
@@ -182,7 +183,7 @@ export interface DiscoverModelsResult {
   models: string[];
   discovered_models: string[];
   supported: boolean;
-  notice?: string;
+  reason_code?: string;
 }
 
 export interface DynamicOptionsResult {
@@ -217,7 +218,6 @@ export interface ImportNodeMediaResult {
 
 export interface InputMode {
   id: string;
-  label: string;
   roles: Record<string, string[]>;
   role_rules: Record<string, RoleRule>;
   role_meta: Record<string, RoleMetadata>;
@@ -292,10 +292,10 @@ export interface NodeConfig {
   params: Record<string, string>;
   param_stash: Record<string, Record<string, string>>;
   references: ReferenceSlot[];
-  errors: string[];
-  warnings: string[];
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
   submit_errors?: ValidationIssue[];
-  prompt_slot_issues?: Record<string, string>;
+  prompt_slot_issues?: Record<string, ValidationIssue>;
   undo_command_id?: string;
   undo_scope?: string;
 }
@@ -335,7 +335,6 @@ export interface NodeVersion {
 
 export interface Parameter {
   key: string;
-  label: string;
   kind: string;
   options: ParameterOption[];
   default: string;
@@ -350,13 +349,15 @@ export interface ParameterConstraint {
   target_param: string;
   allowed_values: string[];
   disabled: boolean;
-  message: string;
+  code: string;
+  params?: Record<string, string>;
   severity: string;
 }
 
+/** ParameterOption 仅以 Value 作为稳定选项标识；Label 只为远端动态选项（如服务商音色名）保留 */
 export interface ParameterOption {
   value: string;
-  label: string;
+  label?: string;
 }
 
 export interface ParameterOverride {
@@ -383,7 +384,6 @@ export interface PingProviderInput {
 export interface PingResult {
   ok: boolean;
   discovery_supported: boolean;
-  message: string;
 }
 
 export interface PlanNodeConfigEditRequest {
@@ -488,7 +488,6 @@ export interface RestoreNodesResult {
 }
 
 export interface RoleMetadata {
-  label: string;
   fixed: boolean;
 }
 
@@ -629,8 +628,8 @@ export interface UpdateProviderInput {
 export interface ValidationIssue {
   severity: string;
   code: string;
-  message: string;
   field: string;
+  params?: Record<string, string>;
 }
 
 export interface ValidationResult {

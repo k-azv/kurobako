@@ -26,6 +26,7 @@ import {
   type NodeConfig,
   type PromptToken,
   type TaskSummary,
+  type ValidationIssue,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import {
@@ -100,8 +101,8 @@ export interface NodeConfigurationProps {
 
 interface ValidationIssues {
   configKey: string;
-  errors: string[];
-  warnings: string[];
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
 }
 
 interface TypeChangeRecovery {
@@ -988,7 +989,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
             sources,
           ),
-          errors: ["请选择可用的服务商与模型"],
+          errors: [{ severity: "error", code: "model_or_mode_unavailable", field: "model_id" }],
           warnings: [],
         });
         return;
@@ -1006,8 +1007,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (keyAfter !== keyBefore) return;
       setValidationIssues({
         configKey: keyAfter,
-        errors: result.errors.map((issue) => issue.message),
-        warnings: result.warnings.map((issue) => issue.message),
+        errors: result.errors,
+        warnings: result.warnings,
       });
       if (!result.valid) return;
       await api.nodes.submitNodeTask(nodeID);

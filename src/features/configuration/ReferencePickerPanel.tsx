@@ -20,7 +20,9 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { assetPreview, isMediaKind, mediaKindLabel } from "@/lib/mediaAssets";
+import { mediaKindLabel } from "@/lib/catalogLabels";
+import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
+import { assetPreview, isMediaKind } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
 import {
   referenceAddBlockReason,
@@ -332,7 +334,8 @@ function ReferencePickerPanelContent({
   });
 
   const rejectionForKind = (kind: string) =>
-    kindByValue.get(kind)?.rejection ?? "当前输入模式不接受该媒体类型";
+    kindByValue.get(kind)?.rejection ??
+    renderReferenceAdmissionReason({ reason_code: "media_not_accepted" });
   const canSwitchLocal = addableKinds.length > 0;
   const clearFilters = () => {
     setQuery("");
@@ -556,13 +559,19 @@ function renderLocalUploadContent({
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
   if (!ready) {
-    return <PickerEmpty icon={<Upload size={22} />} title="节点配置尚未加载" detail="请稍后重试" />;
+    return (
+      <PickerEmpty
+        icon={<Upload size={22} />}
+        title={renderReferenceAdmissionReason({ reason_code: "not_loaded" })}
+        detail="请稍后重试"
+      />
+    );
   }
   if (!accepted.length) {
     return (
       <PickerEmpty
         icon={<Upload size={22} />}
-        title="当前输入模式不支持媒体参考"
+        title={renderReferenceAdmissionReason({ reason_code: "media_not_accepted" })}
         detail="请切换输入模式后重试"
       />
     );
@@ -571,7 +580,7 @@ function renderLocalUploadContent({
     return (
       <PickerEmpty
         icon={<Upload size={22} />}
-        title={addBlockReason || "当前输入模式的参考配额已满"}
+        title={addBlockReason || renderReferenceAdmissionReason({ reason_code: "quota_full" })}
         detail="请先移除已有参考或切换输入模式"
       />
     );
@@ -726,8 +735,9 @@ function ReferenceSearch({
 function supportedMediaText(kinds: readonly ReferenceKindAdmission[]): string {
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
-  if (!accepted.length) return "当前输入模式不支持媒体参考";
-  if (!addable.length) return "当前输入模式的参考配额已满";
+  if (!accepted.length)
+    return renderReferenceAdmissionReason({ reason_code: "media_not_accepted" });
+  if (!addable.length) return renderReferenceAdmissionReason({ reason_code: "quota_full" });
   const labels = addable.map((kind) => mediaKindLabel(kind.kind));
   if (addable.length < accepted.length) return `仍可添加${labels.join("、")}`;
   if (labels.length === 1) return `支持${labels[0]}`;

@@ -28,9 +28,8 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { isRemovedAttachmentError } from "@/lib/errorMessages";
-import { inputModeLabel } from "@/lib/presetCatalog";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
@@ -382,7 +381,7 @@ function SavePromptDialogContent({
                       {metadata.model_id || "未记录模型"}
                     </Chip>
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
-                      {inputModeLabel(metadata.input_mode)}
+                      {libraryInputModeLabel(metadata.input_mode)}
                     </Chip>
                   </div>
                   <p

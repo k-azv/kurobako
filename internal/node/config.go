@@ -209,8 +209,8 @@ func (service *Service) defaultNodeConfig(ctx context.Context, kind string) Node
 		Params:     map[string]string{},
 		ParamStash: map[string]map[string]string{},
 		References: []ReferenceSlot{},
-		Errors:     []string{},
-		Warnings:   []string{},
+		Errors:     []generation.ValidationIssue{},
+		Warnings:   []generation.ValidationIssue{},
 	}
 	if service.catalog == nil {
 		return view
@@ -235,6 +235,8 @@ func (service *Service) defaultNodeConfig(ctx context.Context, kind string) Node
 func (service *Service) populateConfigDiagnostics(ctx context.Context, nodeType string, view *NodeConfig, inputs []generation.Input) error {
 	view.OrderedImageMode = false
 	view.ReferenceAdmission = nil
+	view.Errors = []generation.ValidationIssue{}
+	view.Warnings = []generation.ValidationIssue{}
 	view.SubmitErrors = nil
 	view.PromptSlotIssues = nil
 	if service.catalog == nil {
@@ -284,12 +286,8 @@ func (service *Service) populateConfigDiagnostics(ctx context.Context, nodeType 
 	if err != nil {
 		return err
 	}
-	for _, issue := range result.Errors {
-		view.Errors = append(view.Errors, issue.Message)
-	}
-	for _, issue := range result.Warnings {
-		view.Warnings = append(view.Warnings, issue.Message)
-	}
+	view.Errors = append(view.Errors, result.Errors...)
+	view.Warnings = append(view.Warnings, result.Warnings...)
 	submitResult, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
 		ProviderID: view.ProviderID,
 		ModelID:    view.ModelID,

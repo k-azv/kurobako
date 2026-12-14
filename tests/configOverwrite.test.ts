@@ -36,18 +36,13 @@ import {
 const mode = (id: string, parameter_overrides: InputMode["parameter_overrides"] = {}): InputMode =>
   makeInputMode({
     id,
-    label: id,
     roles: { reference: ["text", "image", "video", "audio"] },
     parameter_overrides,
   });
 const param = (key: string, def: string): Parameter => ({
   key,
-  label: key,
   kind: "select",
-  options: [
-    { value: def, label: def },
-    { value: "alternate", label: "alternate" },
-  ],
+  options: [{ value: def }, { value: "alternate" }],
   default: def,
   advanced: false,
   dynamic_options: false,

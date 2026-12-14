@@ -40,8 +40,13 @@ import type {
   ViewerVersionApplyFeedback,
 } from "@/components/shared/workspaceContracts";
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
-import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
-import { inputModeLabel } from "@/lib/presetCatalog";
+import {
+  libraryInputModeLabel,
+  mediaKindLabel,
+  parameterLabel,
+  parameterOptionLabel,
+  roleLabel,
+} from "@/lib/catalogLabels";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
@@ -121,7 +126,9 @@ function resolveGenerationInfo(
       notice: "",
     };
   }
-  const inputMode = metadata.input_mode ? inputModeLabel(metadata.input_mode) : "未记录输入模式";
+  const inputMode = metadata.input_mode
+    ? libraryInputModeLabel(metadata.input_mode)
+    : "未记录输入模式";
   if (!metadata.provider_id) {
     return {
       provider: "未记录服务商",
@@ -217,7 +224,7 @@ function resolveParameterRows(
     const rawValue = parameterValueText(parsed.values[definition.key]);
     rows.push({
       key: definition.key,
-      label: definition.label || definition.key,
+      label: parameterLabel(definition.key),
       value: readableParameterValue(definition, rawValue),
       rawValue,
     });
@@ -252,15 +259,7 @@ function mergeParameterDefinitions(parameters: Parameter[], mode: InputMode | un
 
 function readableParameterValue(parameter: Parameter, rawValue: string) {
   const option = parameter.options.find((candidate) => candidate.value === rawValue);
-  let readable = option?.label || rawValue;
-  if (
-    parameter.key === "duration" &&
-    /^\d+(?:\.\d+)?$/.test(rawValue) &&
-    !readable.includes("秒")
-  ) {
-    readable = `${readable} 秒`;
-  }
-  return readable;
+  return parameterOptionLabel(parameter, option ?? { value: rawValue });
 }
 
 function parseParams(value: string): ParsedParams {

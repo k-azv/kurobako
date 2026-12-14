@@ -4,27 +4,24 @@ export type SiteID = string;
 
 export type PresetSite = {
   id: SiteID;
-  label: string;
   baseURL: string;
 };
 
 const catalog = rawCatalog.preset;
-const libraryLabels: Record<string, string> = catalog.input_modes.library_labels;
 
 const knownSites: PresetSite[] = catalog.sites.map((site) => {
   const id = site.id.trim();
   if (!id) {
-    throw new Error("预设目录包含空站点标识");
+    throw new Error("preset catalog contains an empty site id");
   }
   return {
     id,
-    label: site.label,
     baseURL: site.base_url,
   };
 });
 const fallbackSite = knownSites[0];
 if (!fallbackSite) {
-  throw new Error("预设目录缺少站点");
+  throw new Error("preset catalog has no sites");
 }
 
 export const presetID = catalog.id;
@@ -48,10 +45,4 @@ export function siteBaseURL(siteID: string): string {
 
 export function protocolLabel(value: string): string {
   return protocols.find((protocol) => protocol.value === value)?.label ?? value;
-}
-
-export function inputModeLabel(mode: string): string {
-  const normalized = mode.trim();
-  if (!normalized) return catalog.input_modes.default_library_label;
-  return libraryLabels[normalized] ?? normalized;
 }

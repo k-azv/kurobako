@@ -16,6 +16,9 @@ import {
 import { flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { makeConfig, makeNode } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const settle = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 30)));
 const compEvent = (type: string) => new CompositionEvent(type, { bubbles: true });

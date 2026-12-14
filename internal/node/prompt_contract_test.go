@@ -2,7 +2,6 @@ package node_test
 
 import (
 	"errors"
-	"strings"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -165,15 +164,16 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 			t.Fatalf("empty source validation = %#v, err=%v", result, err)
 		}
 		for _, issue := range result.Errors {
-			if issue.Code == "prompt_ref_invalid" && !strings.Contains(issue.Message, "内容为空") {
-				t.Fatalf("empty source message = %q", issue.Message)
+			if issue.Code == "prompt_ref_invalid" && issue.Params["reason"] != "empty" {
+				t.Fatalf("empty source issue = %#v", issue)
 			}
 		}
 		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil {
 			t.Fatalf("empty source submit err = %v", err)
 		} else {
 			appErr := appErrorCode(t, err)
-			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "prompt_ref_invalid") {
+			if appErr.Code != "config_validation_failed" ||
+				!hasAppErrorIssueWith(appErr, "prompt_ref_invalid", map[string]string{"reason": "empty"}) {
 				t.Fatalf("empty source submit err = %v", err)
 			}
 		}

@@ -145,34 +145,6 @@ export function clipboardMediaFileName(file: File): string {
   return `kurobako-clipboard-${Date.now()}${extension}`;
 }
 
-export function roleLabel(role: string): string {
-  switch (role) {
-    case "first_frame":
-      return "首帧";
-    case "last_frame":
-      return "尾帧";
-    case "reference":
-      return "参考";
-    default:
-      return role;
-  }
-}
-
-export function mediaKindLabel(kind: string): string {
-  switch (kind) {
-    case "image":
-      return "图片";
-    case "video":
-      return "视频";
-    case "audio":
-      return "音频";
-    case "text":
-      return "文本";
-    default:
-      return "媒体";
-  }
-}
-
 export function mediaElementErrorMessage(error: MediaError | null, fallback: string): string {
   switch (error?.code) {
     case MediaError.MEDIA_ERR_ABORTED:

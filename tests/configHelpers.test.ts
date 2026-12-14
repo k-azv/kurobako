@@ -12,10 +12,9 @@ import { canvasFeedbackBottom, computeCanvasBottomHudInset } from "@/lib/canvasH
 import type { ModelCapabilities, Parameter } from "@/mygo";
 import { makeInputMode } from "./helpers/factories";
 
-const opt = (value: string) => [{ value, label: value }];
+const opt = (value: string) => [{ value }];
 const param = (key: string, def: string, extra?: Partial<Parameter>): Parameter => ({
   key,
-  label: key,
   kind: "select",
   options: [opt(def)[0]!, opt("alternate")[0]!],
   default: def,
@@ -35,15 +34,11 @@ const footerModel = (): ModelCapabilities => ({
   modes: [
     makeInputMode({
       id: "text-to-video",
-      label: "text-to-video",
       roles: { reference: ["text", "image", "video", "audio"] },
       parameter_overrides: {
         h2: {
           disabled: false,
-          options: [
-            { value: "x", label: "选项 X" },
-            { value: "y", label: "选项 Y" },
-          ],
+          options: [{ value: "x" }, { value: "y" }],
           default: "y",
         },
         h3: { disabled: false, options: [], default: "z" },
@@ -54,21 +49,21 @@ const footerModel = (): ModelCapabilities => ({
   parameters: [
     param("h1", "a", { options: opt("a") }),
     param("h2", "c", { options: opt("c") }),
-    param("emotion", "calm", { options: opt("calm"), advanced: true, group: "表达与优化" }),
+    param("emotion", "calm", { options: opt("calm"), advanced: true, group: "expression" }),
     param("h3", "d", { options: opt("d") }),
     param("h4", "f", { options: opt("f") }),
-    param("format", "mp3", { options: opt("mp3"), advanced: true, group: "输出规格" }),
+    param("format", "mp3", { options: opt("mp3"), advanced: true, group: "output_spec" }),
     param("gone", "x", { options: opt("x") }),
   ],
   constraints: [],
 });
 const groupKeys = ({ moreGroups }: ReturnType<typeof partitionFooterParameters>) =>
-  moreGroups.map((group) => [group.label, group.parameters.map((value) => value.key)] as const);
+  moreGroups.map((group) => [group.key, group.parameters.map((value) => value.key)] as const);
 
 describe("configFormHelpers footer partitioning", () => {
-  const gExpr = ["表达与优化", ["emotion"]] as const;
-  const gFmt = ["输出规格", ["format"]] as const;
-  const gCom = ["常用参数", ["h1", "h2", "h3", "h4"]] as const;
+  const gExpr = ["expression", ["emotion"]] as const;
+  const gFmt = ["output_spec", ["format"]] as const;
+  const gCom = ["common", ["h1", "h2", "h3", "h4"]] as const;
   test.each([
     [761, ["h1", "h2", "h3", "h4"], [gExpr, gFmt]],
     [760, [], [gCom, gExpr, gFmt]],
@@ -90,7 +85,7 @@ describe("configFormHelpers footer partitioning", () => {
     target.parameters.push(param("temperature", "0.7", { advanced: true }));
     const result = partitionFooterParameters(target, target.modes[0]!, false);
     expect(result.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(groupKeys(result)).toEqual([gExpr, gFmt, ["常用参数", ["temperature"]]]);
+    expect(groupKeys(result)).toEqual([gExpr, gFmt, ["common", ["temperature"]]]);
   });
 
   test.each([

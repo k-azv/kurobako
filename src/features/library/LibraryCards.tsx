@@ -42,7 +42,8 @@ import {
 } from "@/components/ui/menu";
 import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { formatBytes, formatDuration, mediaKindLabel } from "@/lib/mediaAssets";
+import { mediaKindLabel } from "@/lib/catalogLabels";
+import { formatBytes, formatDuration } from "@/lib/mediaAssets";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,

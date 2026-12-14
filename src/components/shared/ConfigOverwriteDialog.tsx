@@ -4,7 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
+import { mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { cn } from "@/lib/utils";
 import type { ConfigPreviewReference, ConfigOverwritePreview } from "@/lib/configOverwrite";
 import type { ConfigApplicationReceipt } from "./workspaceContracts";

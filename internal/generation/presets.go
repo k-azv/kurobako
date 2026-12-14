@@ -15,19 +15,12 @@ const PresetMiniMax = "minimax"
 
 type presetSite struct {
 	ID      string `json:"id"`
-	Label   string `json:"label"`
 	BaseURL string `json:"base_url"`
 }
 
 type presetTextProtocol struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
-}
-
-type presetInputModes struct {
-	CatalogLabels      map[string]string `json:"catalog_labels"`
-	LibraryLabels      map[string]string `json:"library_labels"`
-	DefaultLibraryText string            `json:"default_library_label"`
 }
 
 type presetDefinition struct {
@@ -37,7 +30,6 @@ type presetDefinition struct {
 	Sites               []presetSite         `json:"sites"`
 	DefaultTextProtocol string               `json:"default_text_protocol"`
 	TextProtocols       []presetTextProtocol `json:"text_protocols"`
-	InputModes          presetInputModes     `json:"input_modes"`
 }
 
 type presetCatalog struct {
@@ -48,9 +40,8 @@ type presetCatalog struct {
 var presetCatalogData []byte
 
 var (
-	presetCatalogValue presetCatalog
-	minimaxSites       []presetSite
-	textProtocolIDs    []string
+	minimaxSites    []presetSite
+	textProtocolIDs []string
 )
 
 func init() {
@@ -61,7 +52,6 @@ func init() {
 	if err := validatePresetCatalog(catalog); err != nil {
 		panic(fmt.Sprintf("generation: preset_catalog.json: %v", err))
 	}
-	presetCatalogValue = catalog
 	minimaxSites = append([]presetSite(nil), catalog.Preset.Sites...)
 	textProtocolIDs = make([]string, 0, len(catalog.Preset.TextProtocols))
 	for _, protocol := range catalog.Preset.TextProtocols {
@@ -113,8 +103,8 @@ func validatePresetCatalog(catalog presetCatalog) error {
 	}
 	siteIDs := map[string]bool{}
 	for _, site := range preset.Sites {
-		if strings.TrimSpace(site.ID) == "" || strings.TrimSpace(site.Label) == "" {
-			return fmt.Errorf("site id and label are required")
+		if strings.TrimSpace(site.ID) == "" {
+			return fmt.Errorf("site id is required")
 		}
 		if siteIDs[site.ID] {
 			return fmt.Errorf("duplicate site %q", site.ID)
@@ -147,39 +137,5 @@ func validatePresetCatalog(catalog presetCatalog) error {
 	if preset.DefaultTextProtocol != ProtocolOpenAIChat {
 		return fmt.Errorf("default text protocol %q does not match %q", preset.DefaultTextProtocol, ProtocolOpenAIChat)
 	}
-
-	catalogLabels := preset.InputModes.CatalogLabels
-	coveredModes := map[string]bool{}
-	for _, model := range minimaxPresetModels() {
-		for _, mode := range model.Modes {
-			coveredModes[mode.ID] = true
-			if strings.TrimSpace(catalogLabels[mode.ID]) == "" {
-				return fmt.Errorf("catalog label for mode %q is required", mode.ID)
-			}
-		}
-	}
-	for modeID, label := range catalogLabels {
-		if !coveredModes[modeID] {
-			return fmt.Errorf("catalog label %q does not match a preset mode", modeID)
-		}
-		if strings.TrimSpace(label) == "" {
-			return fmt.Errorf("catalog label for mode %q is empty", modeID)
-		}
-	}
-	if strings.TrimSpace(preset.InputModes.DefaultLibraryText) == "" {
-		return fmt.Errorf("default library input mode label is required")
-	}
-	if _, exists := preset.InputModes.LibraryLabels["script"]; exists {
-		return fmt.Errorf("library labels must not define script")
-	}
-	for modeID, label := range preset.InputModes.LibraryLabels {
-		if strings.TrimSpace(modeID) == "" || strings.TrimSpace(label) == "" {
-			return fmt.Errorf("library input mode labels require non-empty keys and values")
-		}
-	}
 	return nil
-}
-
-func catalogInputModeLabel(modeID string) string {
-	return presetCatalogValue.Preset.InputModes.CatalogLabels[modeID]
 }

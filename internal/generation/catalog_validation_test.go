@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -37,8 +36,8 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 			for _, mode := range m.Modes {
 				for role := range mode.Roles {
 					meta, ok := mode.RoleMeta[role]
-					if !ok || strings.TrimSpace(meta.Label) == "" {
-						t.Fatalf("%s/%s missing role_meta for role %q: %#v", m.ID, mode.ID, role, mode.RoleMeta)
+					if !ok || meta.Fixed != (role == "first_frame" || role == "last_frame") {
+						t.Fatalf("%s/%s role_meta for role %q = %#v", m.ID, mode.ID, role, meta)
 					}
 				}
 			}
@@ -80,15 +79,15 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 	ov := ff.ParameterOverrides["aspect_ratio"]
 	if !h3.SupportsCancel || h3.ProviderName != provider.Name || h3.Protocol != "" || h3.PresetID != "minimax" ||
 		!slices.Equal(ff.Roles["first_frame"], []string{"image"}) || ff.RoleRules["first_frame"].Min != 1 || ff.Limits["image"] != 1 ||
-		ff.RoleMeta["first_frame"] != (generation.RoleMetadata{Label: "首帧", Fixed: true}) ||
-		ff.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
-		!ov.Disabled || ov.Default != "adaptive" || ov.Options[0].Label != "自适应" ||
+		ff.RoleMeta["first_frame"] != (generation.RoleMetadata{Fixed: true}) ||
+		ff.RoleMeta["reference"] != (generation.RoleMetadata{Fixed: false}) ||
+		!ov.Disabled || ov.Default != "adaptive" || len(ov.Options) != 1 || ov.Options[0].Value != "adaptive" || ov.Options[0].Label != "" ||
 		fl.Limits["image"] != 2 || fl.RoleRules["last_frame"].Min != 1 ||
-		fl.RoleMeta["first_frame"] != (generation.RoleMetadata{Label: "首帧", Fixed: true}) ||
-		fl.RoleMeta["last_frame"] != (generation.RoleMetadata{Label: "尾帧", Fixed: true}) ||
-		fl.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
+		fl.RoleMeta["first_frame"] != (generation.RoleMetadata{Fixed: true}) ||
+		fl.RoleMeta["last_frame"] != (generation.RoleMetadata{Fixed: true}) ||
+		fl.RoleMeta["reference"] != (generation.RoleMetadata{Fixed: false}) ||
 		!slices.Equal(omni.Roles["reference"], []string{"text", "image", "video", "audio"}) ||
-		omni.RoleMeta["reference"] != (generation.RoleMetadata{Label: "参考", Fixed: false}) ||
+		omni.RoleMeta["reference"] != (generation.RoleMetadata{Fixed: false}) ||
 		omni.Limits["image"] != 9 || omni.Limits["video"] != 3 || omni.Limits["audio"] != 3 || omni.MaxTotalMedia != 12 || omni.RoleRules["reference"].Min != 1 {
 		t.Fatalf("H3 capabilities mismatch: %#v", h3)
 	}
@@ -99,21 +98,24 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 		!slices.Equal(optionValues(mustModel(t, service, provider.ID, "MiniMax-H3-Max", generation.NodeKindVideo), "resolution"), []string{"480P", "768P", "1080P", "2K"}) ||
 		!slices.Equal(optionValues(lite, "resolution"), []string{"480P", "768P", "1080P"}) ||
 		len(h3.Constraints) != 2 || len(lite.Constraints) != 1 || h3.Constraints[0].Severity != "error" ||
+		h3.Constraints[0].Code != generation.ConstraintCodeDuration2K ||
 		!slices.Equal(h3.Constraints[0].WhenValues, []string{"2K"}) || !slices.Equal(h3.Constraints[0].AllowedValues, []string{"5", "8", "10"}) ||
 		h3.Constraints[1].Severity != "warning" || h3.Constraints[1].WhenParam != "fast_pretreatment" ||
+		h3.Constraints[1].Code != generation.ConstraintCodeFastPretreatmentRequiresOptimizer ||
 		defaults["aspect_ratio"] != "" || defaults["duration"] != "5" || defaults["resolution"] != "768P" || defaults["prompt_optimizer"] != "false" {
 		t.Fatalf("H3 params/constraints/defaults mismatch")
 	}
-	assertParam(t, h3, "prompt_optimizer", "false", "生成优化", true)
-	assertParam(t, h3, "fast_pretreatment", "false", "生成优化", true)
+	assertParam(t, h3, "prompt_optimizer", "false", generation.ParameterGroupGenerateOptimization, true)
+	assertParam(t, h3, "fast_pretreatment", "false", generation.ParameterGroupGenerateOptimization, true)
 
 	hailuo := mustModel(t, service, provider.ID, "MiniMax-Hailuo-02", generation.NodeKindVideo)
 	if hailuo.SupportsCancel || !slices.Equal(optionValues(hailuo, "duration"), []string{"6", "10"}) ||
 		!slices.Equal(optionValues(hailuo, "resolution"), []string{"512P", "768P", "1080P"}) ||
+		hailuo.Constraints[0].Code != generation.ConstraintCodeDuration1080P ||
 		!slices.Equal(hailuo.Constraints[0].WhenValues, []string{"1080P"}) || !slices.Equal(hailuo.Constraints[0].AllowedValues, []string{"6"}) {
 		t.Fatalf("Hailuo-02 = %#v", hailuo)
 	}
-	assertParam(t, hailuo, "prompt_optimizer", "false", "生成优化", true)
+	assertParam(t, hailuo, "prompt_optimizer", "false", generation.ParameterGroupGenerateOptimization, true)
 
 	h3Img := mustModel(t, service, provider.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 	img01 := mustModel(t, service, provider.ID, "image-01", generation.NodeKindImage)
@@ -126,8 +128,8 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 		t.Fatalf("image-01 mismatch")
 	}
 	for _, im := range []generation.ModelCapabilities{h3Img, img01} {
-		assertParam(t, im, "prompt_optimizer", "false", "生成优化", true)
-		assertParam(t, im, "aigc_watermark", "false", "输出规格", true)
+		assertParam(t, im, "prompt_optimizer", "false", generation.ParameterGroupGenerateOptimization, true)
+		assertParam(t, im, "aigc_watermark", "false", generation.ParameterGroupOutputSpec, true)
 	}
 
 	tts := mustModel(t, service, provider.ID, "speech-2.8-turbo", generation.NodeKindAudio)
@@ -135,25 +137,25 @@ func TestMiniMaxCatalogMatrix(t *testing.T) {
 	emotion, _ := findParam(tts, "emotion")
 	music := mustModel(t, service, provider.ID, "music-3.0", generation.NodeKindAudio)
 	inst, _ := findParam(music, "instrumental")
-	if tts.Modes[0].ID != "tts" || tts.Modes[0].Label != "语音合成" || voice.Kind != "dynamic_option" || !voice.DynamicOptions ||
+	if tts.Modes[0].ID != "tts" || voice.Kind != "dynamic_option" || !voice.DynamicOptions ||
 		voice.Default != "male-qn-qingse" || len(emotion.Options) != 10 || music.Modes[0].ID != "music" ||
-		music.Modes[0].Label != "音乐生成" || inst.Label != "纯音乐" || inst.Kind != "toggle" ||
+		inst.Key != "instrumental" || inst.Kind != "toggle" ||
 		!slices.Equal(optionValues(music, "sample_rate"), []string{"44100", "32000", "24000", "16000"}) {
 		t.Fatal("audio capabilities mismatch")
 	}
 	for _, k := range []string{"emotion", "english_normalization"} {
-		assertParam(t, tts, k, "", "表达与优化", true)
+		assertParam(t, tts, k, "", generation.ParameterGroupExpression, true)
 	}
-	assertParam(t, tts, "format", "", "输出规格", true)
+	assertParam(t, tts, "format", "", generation.ParameterGroupOutputSpec, true)
 	for _, k := range []string{"format", "sample_rate", "bitrate"} {
-		assertParam(t, music, k, "", "输出规格", true)
+		assertParam(t, music, k, "", generation.ParameterGroupOutputSpec, true)
 	}
 
 	m3Flash := mustModel(t, service, provider.ID, "MiniMax-M3.1-Flash", generation.NodeKindText)
 	if script, _ := findMode(m3Flash, "script"); m3Flash.Protocol != generation.ProtocolOpenAIChat || !slices.Equal(script.Roles["reference"], []string{"text", "image"}) || script.Limits["image"] != 5 {
 		t.Fatalf("M3.1-Flash = %#v", m3Flash)
 	}
-	assertParam(t, m3Flash, "temperature", "0.7", "生成参数", true)
+	assertParam(t, m3Flash, "temperature", "0.7", generation.ParameterGroupGeneration, true)
 }
 
 func TestCatalogTextModelsAndResolveErrors(t *testing.T) {
@@ -237,9 +239,12 @@ func TestDiscoverProviderModels(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name, body string
-		status     int
-	}{{"not found", "", http.StatusNotFound}, {"empty", `{"data":[]}`, http.StatusOK}} {
+		name, body, wantReason string
+		status                 int
+	}{
+		{"not found", "", "endpoint_unsupported", http.StatusNotFound},
+		{"empty", `{"data":[]}`, "empty_list", http.StatusOK},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -252,7 +257,7 @@ func TestDiscoverProviderModels(t *testing.T) {
 				Name: tc.name, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: s.URL, ManualModels: []string{"manual-only"},
 			})
 			r, err := svc.DiscoverProviderModels(ctx, tp.ID)
-			if err != nil || r.Supported || r.Notice == "" || !slices.Contains(r.Models, "manual-only") || len(r.DiscoveredModels) != 0 {
+			if err != nil || r.Supported || r.ReasonCode != tc.wantReason || !slices.Contains(r.Models, "manual-only") || len(r.DiscoveredModels) != 0 {
 				t.Fatalf("result = %#v, %v", r, err)
 			}
 		})
@@ -350,12 +355,12 @@ func TestValidateConfigMatrix(t *testing.T) {
 		{"disabled aspect ignored", ff(func(r *generation.ValidationRequest) {
 			r.Inputs, r.Params["aspect_ratio"] = []generation.Input{{Kind: "image", Role: "first_frame"}}, "unsupported-shape"
 		}), true, nil, nil, ""},
-		{"2K duration 15", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "2K", "15" }), false, []string{"constraint_violation"}, nil, ""},
+		{"2K duration 15", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "2K", "15" }), false, []string{generation.ConstraintCodeDuration2K}, nil, ""},
 		{"2K duration 10", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "2K", "10" }), true, nil, nil, ""},
 		{"768P duration 15", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "768P", "15" }), true, nil, nil, ""},
 		{"fast pretreatment warn", h3Req("text-to-video", func(r *generation.ValidationRequest) {
 			r.Params["fast_pretreatment"], r.Params["prompt_optimizer"] = "true", "false"
-		}), true, nil, nil, "constraint_violation"},
+		}), true, nil, nil, generation.ConstraintCodeFastPretreatmentRequiresOptimizer},
 		{"invalid param value", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["duration"] = "999" }), false, []string{"parameter_value_invalid"}, nil, ""},
 		{"unknown param", h3Req("text-to-video", func(r *generation.ValidationRequest) { r.Params["mystery"] = "x" }), false, []string{"parameter_unknown"}, nil, ""},
 		{"omni missing ref", h3Req("omni-reference", nil), false, []string{"role_required"}, nil, ""},
@@ -396,7 +401,7 @@ func TestValidateConfigMatrix(t *testing.T) {
 		{"first-last valid", h3Req("first-last-frame", func(r *generation.ValidationRequest) {
 			r.Inputs = []generation.Input{{Kind: "image", Role: "first_frame"}, {Kind: "image", Role: "last_frame"}}
 		}), true, nil, nil, ""},
-		{"hailuo 1080P 10s", mkReq("MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "镜头推进", hailuo, func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "1080P", "10" }), false, []string{"constraint_violation"}, nil, ""},
+		{"hailuo 1080P 10s", mkReq("MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "镜头推进", hailuo, func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "1080P", "10" }), false, []string{generation.ConstraintCodeDuration1080P}, nil, ""},
 		{"hailuo 1080P 6s", mkReq("MiniMax-Hailuo-02", generation.NodeKindVideo, "text-to-video", "镜头推进", hailuo, func(r *generation.ValidationRequest) { r.Params["resolution"], r.Params["duration"] = "1080P", "6" }), true, nil, nil, ""},
 		{"image-01 over limit", mkReq("image-01", generation.NodeKindImage, "reference", "参考生图", img01, func(r *generation.ValidationRequest) {
 			r.Inputs = []generation.Input{{Kind: "image", Role: "reference"}, {Kind: "image", Role: "reference"}}
@@ -430,7 +435,7 @@ func TestValidateConfigMatrix(t *testing.T) {
 	}
 }
 
-func TestValidateConfigMessagesStayUserFacing(t *testing.T) {
+func TestValidateConfigStructuredIssueParams(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
@@ -442,40 +447,64 @@ func TestValidateConfigMessagesStayUserFacing(t *testing.T) {
 			InputMode: mode, Prompt: generation.PromptTokensFromText("海边日落"), Params: generation.DefaultParams(h3, mode), ForSubmit: true,
 		}
 	}
-	issueMessage := func(req generation.ValidationRequest, code string) string {
+	findIssue := func(req generation.ValidationRequest, code string) generation.ValidationIssue {
 		t.Helper()
 		res, err := service.ValidateConfig(ctx, req)
 		noErr(t, err)
 		for _, issue := range res.Errors {
 			if issue.Code == code {
-				return issue.Message
+				return issue
 			}
 		}
 		t.Fatalf("missing %s in %#v", code, res.Errors)
-		return ""
+		return generation.ValidationIssue{}
+	}
+	assertParams := func(got, want map[string]string) {
+		t.Helper()
+		if len(got) != len(want) {
+			t.Fatalf("params = %#v, want %#v", got, want)
+		}
+		for key, value := range want {
+			if got[key] != value {
+				t.Fatalf("params = %#v, want %#v", got, want)
+			}
+		}
 	}
 
 	knownRole := base("first-frame")
 	knownRole.Inputs = []generation.Input{{Kind: "image", Role: "last_frame"}}
-	if got := issueMessage(knownRole, "input_role_invalid"); got != "参考素材 1 不支持用作尾帧" || strings.Contains(got, "last_frame") {
-		t.Fatalf("known role message = %q", got)
+	if issue := findIssue(knownRole, "input_role_invalid"); issue.Severity != "error" || issue.Field != "references" {
+		t.Fatalf("known role issue = %#v", issue)
+	} else {
+		assertParams(issue.Params, map[string]string{"slot": "1", "role": "last_frame"})
 	}
 	unknownRole := base("first-frame")
 	unknownRole.Inputs = []generation.Input{{Kind: "image", Role: "mystery-role"}}
-	if got := issueMessage(unknownRole, "input_role_invalid"); got != "参考素材 1 的用途不受当前输入模式支持" || strings.Contains(got, "mystery-role") {
-		t.Fatalf("unknown role message = %q", got)
+	if issue := findIssue(unknownRole, "input_role_invalid"); issue.Field != "references" {
+		t.Fatalf("unknown role issue = %#v", issue)
+	} else {
+		assertParams(issue.Params, map[string]string{"slot": "1"})
 	}
 	incompatible := base("first-frame")
 	incompatible.Inputs = []generation.Input{{Kind: "audio", Role: "first_frame"}}
-	if got := issueMessage(incompatible, "input_kind_incompatible"); got != "参考素材 1（音频）不能用作首帧" ||
-		strings.Contains(got, "audio") || strings.Contains(got, "first_frame") {
-		t.Fatalf("kind message = %q", got)
+	if issue := findIssue(incompatible, "input_kind_incompatible"); issue.Field != "references" {
+		t.Fatalf("kind issue = %#v", issue)
+	} else {
+		assertParams(issue.Params, map[string]string{"slot": "1", "kind": "audio", "role": "first_frame"})
 	}
-	duration, _ := findParam(h3, "duration")
 	badValue := base("text-to-video")
 	badValue.Params["duration"] = "999"
-	if got := issueMessage(badValue, "parameter_value_invalid"); got != fmt.Sprintf("%s当前设置不受当前模型支持", duration.Label) || strings.Contains(got, "999") {
-		t.Fatalf("value message = %q", got)
+	if issue := findIssue(badValue, "parameter_value_invalid"); issue.Field != "params.duration" {
+		t.Fatalf("value issue = %#v", issue)
+	} else {
+		assertParams(issue.Params, map[string]string{"param": "duration", "kind": "select"})
+	}
+	badToggle := base("text-to-video")
+	badToggle.Params["prompt_optimizer"] = "maybe"
+	if issue := findIssue(badToggle, "parameter_value_invalid"); issue.Field != "params.prompt_optimizer" {
+		t.Fatalf("toggle issue = %#v", issue)
+	} else {
+		assertParams(issue.Params, map[string]string{"param": "prompt_optimizer", "kind": "toggle"})
 	}
 	unknownParams := base("text-to-video")
 	unknownParams.Params["mystery-one"], unknownParams.Params["mystery-two"] = "x", "y"
@@ -487,12 +516,31 @@ func TestValidateConfigMessagesStayUserFacing(t *testing.T) {
 			continue
 		}
 		count++
-		if issue.Message != "包含当前模型不支持的参数" || strings.Contains(issue.Message, "mystery") {
-			t.Fatalf("unknown param message = %q", issue.Message)
+		if issue.Field != "params.mystery-one" || len(issue.Params) != 0 {
+			t.Fatalf("unknown param issue = %#v", issue)
 		}
 	}
 	if count != 1 {
 		t.Fatalf("unknown param count = %d in %#v", count, res.Errors)
+	}
+	constraint := base("text-to-video")
+	constraint.Params["resolution"], constraint.Params["duration"] = "2K", "15"
+	if issue := findIssue(constraint, generation.ConstraintCodeDuration2K); issue.Field != "params.duration" || issue.Severity != "error" {
+		t.Fatalf("constraint issue = %#v", issue)
+	}
+	warning := base("text-to-video")
+	warning.Params["fast_pretreatment"], warning.Params["prompt_optimizer"] = "true", "false"
+	warnRes, err := service.ValidateConfig(ctx, warning)
+	noErr(t, err)
+	foundWarning := false
+	for _, issue := range warnRes.Warnings {
+		if issue.Code == generation.ConstraintCodeFastPretreatmentRequiresOptimizer &&
+			issue.Field == "params.prompt_optimizer" && issue.Severity == "warning" {
+			foundWarning = true
+		}
+	}
+	if !foundWarning {
+		t.Fatalf("warning issues = %#v", warnRes.Warnings)
 	}
 }
 

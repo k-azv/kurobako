@@ -33,6 +33,7 @@ import {
   type SelectRootProps,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { parameterGroupLabel, parameterLabel, parameterOptionLabel } from "@/lib/catalogLabels";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -313,7 +314,7 @@ export const MoreParameters = memo(function MoreParameters({
         <div>
           {groups.map((group) => (
             <div
-              key={group.label}
+              key={parameterGroupLabel(group.key)}
               className="configuration-more-group flex flex-col gap-2 [&+&]:mt-3 [&+&]:border-t [&+&]:border-border-subtle [&+&]:pt-2.5"
               data-testid="configuration-more-group"
             >
@@ -322,7 +323,7 @@ export const MoreParameters = memo(function MoreParameters({
                   className="configuration-more-group-title text-[11px] font-semibold tracking-[0.02em] text-ink-muted"
                   data-testid="configuration-more-group-title"
                 >
-                  {group.label}
+                  {parameterGroupLabel(group.key)}
                 </div>
               ) : null}
               {group.parameters.map((parameter) =>
@@ -348,7 +349,7 @@ export const MoreParameters = memo(function MoreParameters({
                       className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
                       data-testid={`configuration-more-label-${parameter.key}`}
                     >
-                      {parameter.label}
+                      {parameterLabel(parameter.key)}
                     </span>
                     <ParameterControl
                       layout="row"
@@ -417,7 +418,7 @@ function MoreParameterSwitch({
         className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
         htmlFor={id}
       >
-        {parameter.label}
+        {parameterLabel(parameter.key)}
         {state ? (
           <CircleAlert
             size={11}
@@ -431,7 +432,7 @@ function MoreParameterSwitch({
       </label>
       <Switch
         id={id}
-        aria-label={parameter.label}
+        aria-label={parameterLabel(parameter.key)}
         checked={value === "true"}
         disabled={disabled}
         title={title}
@@ -460,7 +461,7 @@ export const ParameterControl = memo(function ParameterControl({
   const diagnostic = parameterState;
   const state = diagnostic.severity !== "none" ? diagnostic.severity : undefined;
   const stateClass = state ? ` is-${state}` : "";
-  const title = diagnostic.message || resolution.hint || parameter.label;
+  const title = diagnostic.message || resolution.hint || parameterLabel(parameter.key);
 
   if (parameter.kind === "dynamic_option") {
     return (
@@ -511,13 +512,13 @@ export const ParameterControl = memo(function ParameterControl({
         )}
         data-param-state={state}
         type="button"
-        aria-label={parameter.label}
+        aria-label={parameterLabel(parameter.key)}
         aria-pressed={value === "true"}
         title={toggleTitle}
         disabled={toggleDisabled}
         onClick={toggle}
       >
-        <span>{`${parameter.label} · ${selected?.label ?? value}`}</span>
+        <span>{`${parameterLabel(parameter.key)} · ${selected?.label ?? value}`}</span>
         {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </button>
     );
@@ -568,7 +569,7 @@ export const ParameterControl = memo(function ParameterControl({
             : "bg-interactive-rest! hover:not-disabled:bg-interactive-hover!",
         )}
         data-param-state={state}
-        aria-label={parameter.label}
+        aria-label={parameterLabel(parameter.key)}
         title={title}
       >
         <SelectValue />
@@ -584,13 +585,6 @@ export const ParameterControl = memo(function ParameterControl({
     </ConfigurationSelect>
   );
 });
-
-function parameterOptionLabel(parameter: Parameter, option: ParameterOption) {
-  if (parameter.key === "duration" && /^\d+$/.test(option.value) && !option.label.includes("秒")) {
-    return `${option.label} 秒`;
-  }
-  return option.label;
-}
 
 interface DynamicOptionControlProps {
   layout?: "footer" | "row";
@@ -632,14 +626,16 @@ function DynamicOptionPopup({
     <>
       <ComboboxSearch
         ref={searchRef}
-        aria-label={parameter.key === "voice_id" ? "搜索音色" : `搜索${parameter.label}`}
+        aria-label={
+          parameter.key === "voice_id" ? "搜索音色" : `搜索${parameterLabel(parameter.key)}`
+        }
         placeholder="搜索"
         disabled={readOnly}
       >
         <button
           data-testid="refresh-options-button"
           type="button"
-          aria-label={`刷新${parameter.label}`}
+          aria-label={`刷新${parameterLabel(parameter.key)}`}
           title="刷新"
           disabled={loading || readOnly || !providerAvailable}
           onClick={onRefresh}
@@ -709,7 +705,11 @@ function DynamicOptionControl({
   const [refreshPhase, setRefreshPhase] = useState<"idle" | "loading" | "done">("idle");
   const searchRef = useRef<HTMLInputElement>(null);
   const { list, refresh } = useConfigurationOptions(providerID, parameter.key);
-  const options = list?.options?.length ? list.options : parameter.options;
+  const rawOptions = list?.options?.length ? list.options : parameter.options;
+  const options = rawOptions.map((option) => ({
+    ...option,
+    label: parameterOptionLabel(parameter, option),
+  }));
   const loading = Boolean(providerID) && (list?.loading ?? true);
   const error = list?.error ? formatConfigurationError(list.error) : "";
   useLayoutEffect(() => {
@@ -721,7 +721,9 @@ function DynamicOptionControl({
 
   const selected = options.find((option) => option.value === value);
   const label =
-    loading && !list?.options ? "加载中" : (selected?.label ?? value ?? parameter.label);
+    loading && !list?.options
+      ? "加载中"
+      : (selected?.label ?? (value || parameterLabel(parameter.key)));
   const normalizedQuery = search.trim().toLocaleLowerCase();
   const filtered = options.filter((option) =>
     `${option.label} ${option.value}`.toLocaleLowerCase().includes(normalizedQuery),
@@ -730,7 +732,7 @@ function DynamicOptionControl({
     loading,
     refreshPhase,
     filtered.length,
-    parameter.label,
+    parameterLabel(parameter.key),
     search,
   );
 
@@ -745,7 +747,7 @@ function DynamicOptionControl({
         setOpen(false);
       }}
       isItemEqualToValue={(left, right) => left.value === right.value}
-      itemToStringLabel={(option) => option.label}
+      itemToStringLabel={(option) => option.label ?? option.value}
       inputValue={search}
       onInputValueChange={(nextSearch) => {
         setSearch(nextSearch);
@@ -774,8 +776,8 @@ function DynamicOptionControl({
         )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
-        aria-label={`${parameter.label} ${label}`}
-        title={parameter.label}
+        aria-label={`${parameterLabel(parameter.key)} ${label}`}
+        title={parameterLabel(parameter.key)}
         disabled={readOnly || suspended}
       >
         <span data-dynamic-value={value}>{label}</span>
@@ -868,7 +870,7 @@ function resolveToggleAction({
   const next = resolution.options.find((option) => option.value !== value);
   return {
     disabled: resolution.disabled || readOnly || !next,
-    title: parameterState.message || resolution.hint || parameter.label,
+    title: parameterState.message || resolution.hint || parameterLabel(parameter.key),
     toggle: () => {
       if (next) onChange(next.value);
     },

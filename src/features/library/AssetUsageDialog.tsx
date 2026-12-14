@@ -33,8 +33,7 @@ import type {
   CanvasNodeProjection,
   CanvasNodeProjectionMap,
 } from "@/components/shared/workspaceContracts";
-import { mediaKindLabel, roleLabel } from "@/lib/mediaAssets";
-import { inputModeLabel } from "@/lib/presetCatalog";
+import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
@@ -562,7 +561,7 @@ function SavedPromptDetailDialogContent({
                 {providerDisplay.text}
               </Chip>
               <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
-                {inputModeLabel(prompt.input_mode)}
+                {libraryInputModeLabel(prompt.input_mode)}
               </Chip>
             </div>
             <section className="grid gap-1.5">

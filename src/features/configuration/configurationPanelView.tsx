@@ -32,6 +32,7 @@ import {
   firstMediaPath,
   isReferenceDropPoint,
 } from "@/lib/fileDrop";
+import { catalogModeLabel } from "@/lib/catalogLabels";
 import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
@@ -513,7 +514,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
                 changeInputMode(value.id);
               }}
             >
-              {value.label}
+              {catalogModeLabel(value.id)}
             </button>
           );
         })}
