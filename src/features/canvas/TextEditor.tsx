@@ -18,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Divider } from "@/components/ui/divider";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
 import { ImeComposition } from "@/lib/imeComposition";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export interface TextEditorSourceRect {
@@ -144,6 +145,7 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   const compositionRef = useRef<ImeComposition | null>(null);
   const reportTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const lastReported = useRef(initialBody);
+  const { messages } = useLocale();
   const isPresent = useIsPresent();
   const reducedMotion = useReducedMotion() === true;
   const surfaceMotion = textEditorMotion(reducedMotion, sourceRect);
@@ -236,6 +238,15 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
     return () => cancelAnimationFrame(frame);
   }, [editor]);
 
+  useEffect(() => {
+    if (!editor) return;
+    editor.view.dom.setAttribute("aria-label", messages.editorTextboxAriaLabel());
+    const placeholder = messages.editorPlaceholder();
+    for (const element of editor.view.dom.querySelectorAll<HTMLElement>("[data-placeholder]")) {
+      element.setAttribute("data-placeholder", placeholder);
+    }
+  }, [editor, messages]);
+
   if (!editor) return null;
 
   return createPortal(
@@ -289,13 +300,13 @@ function useTextEditorInstance({
           transformPastedText: true,
           transformCopiedText: true,
         }),
-        Placeholder.configure({ placeholder: "编写剧本正文" }),
+        Placeholder.configure({ placeholder: () => activeMessages().editorPlaceholder() }),
       ],
       editorProps: {
         attributes: {
           class: "markdown-editor-content",
           role: "textbox",
-          "aria-label": "文本正文",
+          "aria-label": activeMessages().editorTextboxAriaLabel(),
           "aria-multiline": "true",
         },
       },
@@ -411,6 +422,7 @@ function TextEditorFormatToolbar({
   editor: Editor;
   readOnly: boolean;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const active = useEditorState({
     editor,
     selector: ({ editor: instance }) => ({
@@ -424,9 +436,13 @@ function TextEditorFormatToolbar({
   });
   return (
     <div className="flex items-center gap-[5px]" data-testid="text-editor-format">
-      <div className="inline-flex items-center gap-1" role="group" aria-label="行内格式">
+      <div
+        className="inline-flex items-center gap-1"
+        role="group"
+        aria-label={messages.editorInlineFormatGroupAriaLabel()}
+      >
         <FormatButton
-          label="加粗"
+          label={messages.editorFormatBold()}
           active={active.bold}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBold().run()}
@@ -434,7 +450,7 @@ function TextEditorFormatToolbar({
           <Bold size={15} />
         </FormatButton>
         <FormatButton
-          label="斜体"
+          label={messages.editorFormatItalic()}
           active={active.italic}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleItalic().run()}
@@ -443,9 +459,13 @@ function TextEditorFormatToolbar({
         </FormatButton>
       </div>
       <Divider orientation="vertical" className="mx-1.5 h-4 bg-border-strong" />
-      <div className="inline-flex items-center gap-1" role="group" aria-label="段落格式">
+      <div
+        className="inline-flex items-center gap-1"
+        role="group"
+        aria-label={messages.editorBlockFormatGroupAriaLabel()}
+      >
         <FormatButton
-          label="标题"
+          label={messages.editorFormatHeading()}
           active={active.heading}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleHeading({ level: 1 }).run()}
@@ -453,7 +473,7 @@ function TextEditorFormatToolbar({
           <Heading1 size={15} />
         </FormatButton>
         <FormatButton
-          label="引用"
+          label={messages.editorFormatQuote()}
           active={active.blockquote}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBlockquote().run()}
@@ -461,7 +481,7 @@ function TextEditorFormatToolbar({
           <Quote size={15} />
         </FormatButton>
         <FormatButton
-          label="项目列表"
+          label={messages.editorFormatBulletList()}
           active={active.bulletList}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleBulletList().run()}
@@ -469,7 +489,7 @@ function TextEditorFormatToolbar({
           <List size={15} />
         </FormatButton>
         <FormatButton
-          label="有序列表"
+          label={messages.editorFormatOrderedList()}
           active={active.orderedList}
           disabled={readOnly}
           onClick={() => editor.chain().focus().toggleOrderedList().run()}
@@ -574,6 +594,7 @@ function renderTextEditorSurface({
   editor,
   readOnly,
 }: RenderTextEditorSurfaceProps) {
+  const messages = activeMessages();
   return (
     <motion.div
       className="fixed inset-0 z-[2000] grid place-items-center bg-scrim p-6"
@@ -595,7 +616,7 @@ function renderTextEditorSurface({
         style={{ pointerEvents: isPresent ? "auto" : "none" }}
         role="dialog"
         aria-modal="true"
-        aria-label="编辑文本正文"
+        aria-label={messages.editorDialogAriaLabel()}
         data-node-id={nodeID}
         onPointerDown={(event) => event.stopPropagation()}
         onKeyDown={(event) => {
@@ -622,11 +643,11 @@ function renderTextEditorSurface({
             variant="secondary"
             size="sm"
             className="h-7 flex-none border border-border-strong bg-interactive-rest px-3.5 text-[11px] font-bold text-ink-primary shadow-none ring-0 transition-[background,border-color,scale] duration-[160ms] ease-optical hover:scale-[1.03] hover:border-rim-focused hover:bg-interactive-active"
-            aria-label="完成正文编辑"
+            aria-label={messages.editorDoneAriaLabel()}
             data-testid="close-text-editor"
             onClick={closeEditor}
           >
-            完成
+            {messages.editorDone()}
           </Button>
         </header>
         <div

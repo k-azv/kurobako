@@ -1,5 +1,6 @@
 import { Pause, Play } from "@/components/ui/icons";
 import type { MediaPreview, TaskSummary } from "@/api/client";
+import { useLocale } from "@/lib/i18n";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
@@ -29,7 +30,7 @@ export function VideoNode({
         taskLocked={data.taskLocked}
         displayTask={data.displayTask}
       >
-        <EmptyMediaNode kind="视频" />
+        <EmptyMediaNode kind="video" />
         <VersionSelector
           nodeID={id}
           kind="video"
@@ -59,10 +60,11 @@ function VideoPlayer({
     displayTask?: TaskSummary | null;
   };
 }) {
+  const { messages } = useLocale();
   const playback = usePlaybackLifecycle<HTMLVideoElement>({
     nodeID: id,
     media,
-    failureMessage: "视频播放失败",
+    failureMessage: messages.nodeCardVideoPlaybackFailed(),
   });
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
 
@@ -91,7 +93,9 @@ function VideoPlayer({
           type="button"
           data-media-focus="outer"
           data-media-playback-control="true"
-          aria-label={playback.paused ? "播放视频" : "暂停视频"}
+          aria-label={
+            playback.paused ? messages.nodeCardPlayVideo() : messages.nodeCardPauseVideo()
+          }
           data-testid={`video-play-${id}`}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -115,7 +119,7 @@ function VideoPlayer({
           >
             <MediaScrubber
               testID={`video-scrubber-${id}`}
-              label="视频进度"
+              label={messages.nodeCardVideoProgress()}
               value={playback.position}
               max={playback.duration}
               onSeek={playback.seek}

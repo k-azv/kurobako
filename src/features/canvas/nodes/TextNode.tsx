@@ -90,5 +90,5 @@ export function TextNode({
 }
 
 function errorMessage(error: unknown): string {
-  return formatApiError(error, "general", activeMessages().errReadTextFailed());
+  return formatApiError(error, "general", activeMessages().nodeCardReadTextFailed());
 }

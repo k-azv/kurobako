@@ -5,6 +5,7 @@ import { MediaScrubber, formatPlaybackTime } from "@/components/shared/MediaScru
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { focusConnectedElement } from "@/lib/focus";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { VersionSelector } from "./VersionSelector";
 
@@ -44,7 +45,7 @@ export function AudioNode({
           />
         }
       >
-        <EmptyMediaNode kind="音频" compact />
+        <EmptyMediaNode kind="audio" compact />
       </NodeFrame>
     );
   }
@@ -67,10 +68,11 @@ function AudioPlayer({
     displayTask?: TaskSummary | null;
   };
 }) {
+  const { messages } = useLocale();
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
     nodeID: id,
     media,
-    failureMessage: "音频播放失败",
+    failureMessage: messages.nodeCardAudioPlaybackFailed(),
   });
   const playButtonRef = useRef<HTMLButtonElement>(null);
   const scrubberRowRef = useRef<HTMLDivElement>(null);
@@ -126,7 +128,9 @@ function AudioPlayer({
             type="button"
             data-media-focus="outer"
             data-media-playback-control="true"
-            aria-label={playback.paused ? "播放音频" : "暂停音频"}
+            aria-label={
+              playback.paused ? messages.nodeCardPlayAudio() : messages.nodeCardPauseAudio()
+            }
             data-testid={`audio-play-${id}`}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -143,7 +147,7 @@ function AudioPlayer({
           </button>
           <span className="grid min-w-0 flex-1 gap-px">
             <strong className="truncate text-[13px] font-semibold leading-[1.35] text-ink-primary">
-              {media.name || "音频内容"}
+              {media.name || messages.nodeCardAudioContentFallback()}
             </strong>
             <small className="font-mono text-[11px] tabular-nums text-ink-muted">
               {formatPlaybackTime(playback.duration)}
@@ -190,7 +194,7 @@ function AudioPlayer({
         >
           <MediaScrubber
             testID={`audio-scrubber-${id}`}
-            label="音频进度"
+            label={messages.nodeCardAudioProgress()}
             value={playback.position}
             max={playback.duration}
             className="h-[22px] w-full flex-1 [&_.media-scrubber-track]:bg-ink-primary/35"

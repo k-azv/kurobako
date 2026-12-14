@@ -37,6 +37,7 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { focusConnectedElement } from "@/lib/focus";
 import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
 
@@ -73,6 +74,7 @@ function VersionContextMenu({
   onApply,
   onDelete,
 }: VersionContextMenuProps): ReactElement {
+  const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
     returnFocus: menu.returnFocus,
@@ -96,7 +98,7 @@ function VersionContextMenu({
       sideOffset={6}
       finalFocus={focusReturn.finalFocus}
       testID="version-context-menu"
-      ariaLabel={`版本 V${menu.version.version_number} 菜单`}
+      ariaLabel={messages.nodeCardVersionMenuAriaLabel(menu.version.version_number)}
     >
       <MenuItem
         testID="version-context-preview"
@@ -104,7 +106,7 @@ function VersionContextMenu({
         disabled={!menu.version.media?.media_url}
         onClick={() => runAction(true, () => onPreview(menu.version))}
       >
-        预览此版本
+        {messages.nodeCardPreviewVersion()}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
@@ -113,7 +115,7 @@ function VersionContextMenu({
         disabled={taskLocked || selected}
         onClick={() => runAction(true, () => onSwitch(menu.version))}
       >
-        切换到此版本
+        {messages.nodeCardSwitchVersion()}
       </MenuItem>
       <MenuItem
         testID="version-context-apply"
@@ -121,7 +123,7 @@ function VersionContextMenu({
         disabled={taskLocked || applyDisabled}
         onClick={() => runAction(false, () => onApply(menu.version))}
       >
-        应用配置
+        {messages.nodeCardApplyConfig()}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
@@ -131,7 +133,7 @@ function VersionContextMenu({
         disabled={taskLocked || selected}
         onClick={() => runAction(true, () => onDelete(menu.version))}
       >
-        删除版本
+        {messages.nodeCardDeleteVersion()}
       </MenuItem>
     </ContextMenu>
   );
@@ -148,8 +150,8 @@ function versionDeleteBlockedReason(
   taskLocked: boolean,
   selectedVersionID: string,
 ): string {
-  if (taskLocked) return "节点存在未结束的生成任务，暂时无法删除版本";
-  if (version.id === selectedVersionID) return "当前选用的生成版本不能删除";
+  if (taskLocked) return activeMessages().nodeCardTaskLockedDeleteVersion();
+  if (version.id === selectedVersionID) return activeMessages().canvasCannotDeleteSelectedVersion();
   return "";
 }
 
@@ -182,6 +184,7 @@ export function VersionSelector({
   taskLocked,
   placement = "inline",
 }: VersionSelectorProps): ReactElement | null {
+  useLocale();
   const ctx = useContext(VersionSelectorContext);
   const expanded = useStore(ctx.expandedStore, (state) => state.expandedNodeID === nodeID);
   const [prefetched, setPrefetched] = useState(false);
@@ -338,7 +341,9 @@ export function VersionSelector({
         if (!active) return;
         setVersions([]);
         setPrefetched(false);
-        setLoadError(translateLibraryError(cause, "版本列表加载失败"));
+        setLoadError(
+          translateLibraryError(cause, activeMessages().nodeCardVersionListLoadFailed()),
+        );
       });
     return () => {
       active = false;
@@ -537,7 +542,7 @@ export function VersionSelector({
   };
   const confirmDelete = async (): Promise<VersionDeleteResult> => {
     if (!pendingDelete) {
-      throw new Error("待删除的生成版本已失效");
+      throw new Error(activeMessages().nodeCardDeleteVersionStale());
     }
     const version = pendingDelete;
     const deletedIndex = versions.findIndex((item) => item.id === version.id);

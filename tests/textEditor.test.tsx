@@ -5,6 +5,9 @@ import { TextEditor, textEditorMotion, type TextEditorHandle } from "@/features/
 import { composeIME, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import { registerCleanup } from "./setup";
 
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 const ime = (dom: HTMLElement, type: "compositionstart" | "compositionend") =>
   dom.dispatchEvent(new CompositionEvent(type, { bubbles: true }));
 const blur = (dom: HTMLElement) => dom.dispatchEvent(new FocusEvent("blur"));

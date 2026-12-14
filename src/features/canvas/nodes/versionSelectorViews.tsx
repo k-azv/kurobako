@@ -27,6 +27,7 @@ import { VersionVisual } from "@/components/shared/MediaAssetVisual";
 import { formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
@@ -101,11 +102,12 @@ function AudioVersionAuditionPlayer({
   onPlaybackChange: (state: { paused: boolean; duration: number }) => void;
   toggleRef: RefObject<(() => void) | null>;
 }): ReactElement {
+  const { messages } = useLocale();
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const playback = usePlaybackLifecycle<HTMLAudioElement>({
     nodeID: `${nodeID}:version:${versionID}`,
     media,
-    failureMessage: "音频播放失败",
+    failureMessage: messages.nodeCardAudioPlaybackFailed(),
     initialVisible: true,
     surfaceRef,
     onElement: (element) => {
@@ -247,6 +249,7 @@ function AudioVersionTrackFrame({
   surfaceRef,
   children,
 }: AudioVersionTrackFrameProps): ReactElement {
+  const { messages } = useLocale();
   const interactive = !selected && !taskLocked;
   const applying = applyState === "applying";
   return (
@@ -267,7 +270,9 @@ function AudioVersionTrackFrame({
       role={interactive ? "button" : "group"}
       tabIndex={0}
       aria-label={
-        interactive ? `切换到版本 V${version.version_number}` : `版本 V${version.version_number}`
+        interactive
+          ? messages.nodeCardSwitchToVersionAriaLabel(version.version_number)
+          : messages.nodeCardVersionAriaLabel(version.version_number)
       }
       aria-current={selected ? "true" : undefined}
       onContextMenu={onOpenMenu}
@@ -300,7 +305,7 @@ function AudioVersionTrackFrame({
         type="button"
         data-media-focus="outer"
         data-testid={`version-audio-play-${version.id}`}
-        aria-label={paused ? "播放试听" : "暂停试听"}
+        aria-label={paused ? messages.nodeCardPlayAudition() : messages.nodeCardPauseAudition()}
         disabled={!onToggle}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
@@ -344,8 +349,8 @@ function AudioVersionTrackFrame({
           data-media-focus="outer"
           data-testid={`version-apply-${version.id}`}
           data-apply-state={applyState}
-          aria-label={`应用版本 V${version.version_number} 的配置`}
-          title="应用配置"
+          aria-label={messages.nodeCardApplyVersionConfigAriaLabel(version.version_number)}
+          title={messages.nodeCardApplyConfig()}
           disabled={taskLocked || applyDisabled}
           aria-busy={applying || undefined}
           onPointerDown={(event) => event.stopPropagation()}
@@ -369,8 +374,8 @@ function AudioVersionTrackFrame({
             type="button"
             data-media-focus="outer"
             data-testid={`version-delete-${version.id}`}
-            aria-label={`删除版本 V${version.version_number}`}
-            title="删除版本"
+            aria-label={messages.nodeCardDeleteVersionAriaLabel(version.version_number)}
+            title={messages.nodeCardDeleteVersion()}
             disabled={taskLocked}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {
@@ -403,6 +408,7 @@ function VersionStackTrigger({
   onClick,
   onPrefetch,
 }: VersionStackTriggerProps): ReactElement {
+  const { messages } = useLocale();
   const stack = versions.slice(-3);
   const stackFrameClass =
     "absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm transition-[translate] duration-[180ms] ease-optical group-hover/stack:translate-x-0 group-hover/stack:translate-y-0";
@@ -411,7 +417,7 @@ function VersionStackTrigger({
       className="group/stack nodrag nowheel relative block h-[34px] w-[52px] cursor-pointer border-0 bg-transparent p-0"
       type="button"
       data-testid={`version-trigger-${nodeID}`}
-      aria-label="版本历史"
+      aria-label={messages.nodeCardVersionHistoryAriaLabel()}
       aria-expanded="false"
       onPointerEnter={onPrefetch}
       onFocus={onPrefetch}
@@ -488,6 +494,7 @@ function VersionThumbnail({
   onOpenMenu,
   onOpenMenuKeyDown,
 }: VersionThumbnailProps): ReactElement {
+  const { messages } = useLocale();
   const applying = applyState === "applying";
   const applied = applyState === "applied";
   return (
@@ -503,7 +510,7 @@ function VersionThumbnail({
       <button
         className="version-thumbnail-select nodrag nowheel block size-full cursor-pointer overflow-hidden border-0 bg-transparent p-0 text-ink-primary disabled:cursor-default aria-disabled:cursor-default"
         type="button"
-        aria-label={`切换到版本 V${version.version_number}`}
+        aria-label={messages.nodeCardSwitchToVersionAriaLabel(version.version_number)}
         aria-current={selected ? "true" : undefined}
         aria-disabled={taskLocked || selected}
         onPointerDown={(event) => event.stopPropagation()}
@@ -536,8 +543,8 @@ function VersionThumbnail({
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
-          aria-label={`删除版本 V${version.version_number}`}
-          title="删除版本"
+          aria-label={messages.nodeCardDeleteVersionAriaLabel(version.version_number)}
+          title={messages.nodeCardDeleteVersion()}
           disabled={taskLocked}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -561,8 +568,8 @@ function VersionThumbnail({
         data-media-focus="inset"
         data-testid={`version-apply-${version.id}`}
         data-apply-state={applyState}
-        aria-label={`应用版本 V${version.version_number} 的配置`}
-        title="应用配置"
+        aria-label={messages.nodeCardApplyVersionConfigAriaLabel(version.version_number)}
+        title={messages.nodeCardApplyConfig()}
         disabled={taskLocked || applyDisabled}
         aria-busy={applying || undefined}
         onPointerDown={(event) => event.stopPropagation()}
@@ -619,6 +626,7 @@ function renderVersionListPlaceholder(
   retryLoad: () => void,
   placement: "inline" | "audio",
 ): ReactElement | null {
+  const messages = activeMessages();
   if (!empty) return null;
   if (loadError) {
     return (
@@ -630,8 +638,8 @@ function renderVersionListPlaceholder(
         type="button"
         data-media-focus="outer"
         data-testid={`version-load-retry-${nodeID}`}
-        aria-label="重试加载版本列表"
-        title={`${loadError}，点击重试`}
+        aria-label={messages.nodeCardRetryVersionListAriaLabel()}
+        title={messages.nodeCardLoadErrorRetryTitle(loadError)}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
@@ -700,6 +708,7 @@ export function renderFloatingVersionStack({
   menu,
   deleteDialog,
 }: RenderFloatingVersionStackProps): React.JSX.Element {
+  const messages = activeMessages();
   return (
     <div
       ref={root}
@@ -714,7 +723,7 @@ export function renderFloatingVersionStack({
           <div
             className="version-strip nodrag nowheel flex max-w-full items-center gap-1 rounded-sm bg-glass-popover p-0.5 shadow-card-sm"
             data-testid={`version-strip-${nodeID}`}
-            aria-label="版本历史"
+            aria-label={messages.nodeCardVersionHistoryAriaLabel()}
           >
             <div
               ref={strip}
@@ -756,7 +765,7 @@ export function renderFloatingVersionStack({
               type="button"
               data-media-focus="outer"
               data-testid={`version-collapse-${nodeID}`}
-              aria-label="收起版本历史"
+              aria-label={messages.nodeCardCollapseVersionHistoryAriaLabel()}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
@@ -812,6 +821,7 @@ function AudioVersionDrawer({
   RenderAudioVersionStackProps,
   "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
 >): ReactElement {
+  const { messages } = useLocale();
   const [auditionedIDs, setAuditionedIDs] = useState<Set<string>>(() => new Set());
   const [autoPlayVersionID, setAutoPlayVersionID] = useState<string | null>(null);
   const startAudition = useCallback((versionID: string) => {
@@ -836,7 +846,7 @@ function AudioVersionDrawer({
       data-testid={`audio-version-drawer-${nodeID}`}
       data-node-id={nodeID}
       data-actions-expanded={actionsExpanded ? "true" : "false"}
-      aria-label="版本历史"
+      aria-label={messages.nodeCardVersionHistoryAriaLabel()}
     >
       <div className="audio-version-list flex max-h-[180px] flex-col gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
         {latestFirst.map((version) => (
@@ -869,7 +879,7 @@ function AudioVersionDrawer({
         type="button"
         data-media-focus="outer"
         data-testid={`version-collapse-${nodeID}`}
-        aria-label="收起版本历史"
+        aria-label={messages.nodeCardCollapseVersionHistoryAriaLabel()}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={(event) => {
           event.stopPropagation();
@@ -908,6 +918,7 @@ export function renderAudioVersionStack({
   menu,
   deleteDialog,
 }: RenderAudioVersionStackProps): React.JSX.Element {
+  const messages = activeMessages();
   return (
     <div
       ref={root}
@@ -945,7 +956,7 @@ export function renderAudioVersionStack({
           className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0"
           type="button"
           data-testid={`version-trigger-${nodeID}`}
-          aria-label="版本历史"
+          aria-label={messages.nodeCardVersionHistoryAriaLabel()}
           aria-expanded="false"
           onPointerEnter={prefetchVersions}
           onFocus={prefetchVersions}

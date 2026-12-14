@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { MediaPreview, TaskSummary } from "@/api/client";
+import { useLocale } from "@/lib/i18n";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
 import { VersionSelector } from "./VersionSelector";
 
@@ -27,7 +28,7 @@ export function ImageNode({
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
     >
-      {media ? <LazyImagePreview media={media} /> : <EmptyMediaNode kind="图片" />}
+      {media ? <LazyImagePreview media={media} /> : <EmptyMediaNode kind="image" />}
       <VersionSelector
         nodeID={id}
         kind="image"
@@ -40,6 +41,7 @@ export function ImageNode({
 }
 
 function LazyImagePreview({ media }: { media: MediaPreview }) {
+  const { messages } = useLocale();
   const holder = useRef<HTMLDivElement>(null);
   const [entered, setEntered] = useState(false);
 
@@ -70,9 +72,16 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
       data-media-ratio={ratio}
     >
       {entered ? (
-        <img src={previewURL} alt={media.name || "图片内容"} draggable={false} decoding="async" />
+        <img
+          src={previewURL}
+          alt={media.name || messages.nodeCardImageContentFallback()}
+          draggable={false}
+          decoding="async"
+        />
       ) : (
-        <span className="text-[11px] text-ink-muted">图片预览</span>
+        <span className="text-[11px] text-ink-muted">
+          {messages.nodeCardImagePreviewPlaceholder()}
+        </span>
       )}
     </div>
   );

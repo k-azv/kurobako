@@ -7,6 +7,7 @@ import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
 import { NodeResizeContext, MultiSelectionContext } from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 interface CanvasNodeData extends Record<string, unknown> {
@@ -26,16 +27,20 @@ export function EmptyMediaNode({
   kind,
   compact = false,
 }: {
-  kind: string;
+  kind: "image" | "video" | "audio";
   compact?: boolean;
 }): React.JSX.Element {
+  const { messages } = useLocale();
+  let kindLabel = messages.sharedMediaKindAudio();
+  if (kind === "image") kindLabel = messages.sharedMediaKindImage();
+  else if (kind === "video") kindLabel = messages.sharedMediaKindVideo();
   return (
     <div
       className={cn(
         "empty-media-node grid w-full place-items-center rounded-sm border border-dashed border-interactive-strong bg-panel/72 text-ink-secondary",
         compact ? "h-full min-h-0 p-0" : "min-h-[126px] p-[18px]",
       )}
-      aria-label={`导入${kind}`}
+      aria-label={messages.nodeCardImportEmptyAriaLabel(kindLabel)}
       role="img"
     >
       <svg
@@ -113,6 +118,7 @@ export function NodeFrame({
   afterCard,
   children,
 }: NodeFrameProps): React.JSX.Element {
+  const { messages } = useLocale();
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
   const taskOverlay = taskNodeOverlayState(displayTask);
@@ -137,13 +143,13 @@ export function NodeFrame({
           type="target"
           position={Position.Left}
           className="canvas-node-handle"
-          aria-label="输入连接"
+          aria-label={messages.nodeCardInputHandleAriaLabel()}
         />
         <Handle
           type="source"
           position={Position.Right}
           className="canvas-node-handle"
-          aria-label="输出连接"
+          aria-label={messages.nodeCardOutputHandleAriaLabel()}
         />
         <div
           className={cn(
