@@ -379,6 +379,7 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 	}{
 		{"400", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", map[string]string{"status": "400", "detail": "rejected [REDACTED]"}, http.StatusBadRequest, false},
 		{"400 bare", `{}`, "text_http_error", map[string]string{"status": "400"}, http.StatusBadRequest, false},
+		{"400 minimax auth", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "auth_failed", nil, http.StatusBadRequest, false},
 		{"401", `{"error":{"message":"rejected ` + key + `"}}`, "auth_failed", nil, http.StatusUnauthorized, false},
 		{"402", `{"error":{"message":"rejected ` + key + `"}}`, "insufficient_balance", nil, http.StatusPaymentRequired, false},
 		{"403", `{"error":{"message":"rejected ` + key + `"}}`, "permission_denied", nil, http.StatusForbidden, false},
@@ -388,7 +389,7 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 		{"429", `{"error":{"message":"rejected ` + key + `"}}`, "rate_limited", nil, http.StatusTooManyRequests, true},
 		{"500", `{"error":{"message":"rejected ` + key + `"}}`, "remote_server_error", map[string]string{"status": "500"}, http.StatusInternalServerError, true},
 		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, "text_api_error_detail", map[string]string{"detail": "business [REDACTED]"}, http.StatusOK, false},
-		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "text_api_error_detail", map[string]string{"detail": "business [REDACTED]"}, http.StatusOK, false},
+		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "auth_failed", nil, http.StatusOK, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()

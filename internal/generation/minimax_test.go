@@ -225,6 +225,7 @@ func TestMiniMaxErrorClassificationAndRedaction(t *testing.T) {
 		{"http 401 auth", "", `unauthorized`, "auth_failed", nil, miniMaxStageSubmit, 401, miniMaxScopeDefault, false},
 		{"http 400 rejected detail", "", `invalid parameter ` + apiKey, "remote_rejected_request_detail", map[string]string{"status": "400", "detail": "invalid parameter [REDACTED]"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
 		{"http 400 rejected bare", "", ``, "remote_rejected_request", map[string]string{"status": "400"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
+		{"http 400 proxy html", "", `<html><body>400 Bad Request</body></html>`, "remote_rejected_request", map[string]string{"status": "400"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
 		{"http 404 rejected without detail", "", `not found ` + apiKey, "remote_rejected_request", map[string]string{"status": "404"}, miniMaxStageSubmit, 404, miniMaxScopeDefault, false},
 		{"http 408 submit timeout", "", `request timeout`, "request_timeout", nil, miniMaxStageSubmit, 408, miniMaxScopeDefault, true},
 		{"http 408 pre-submit timeout", "", `request timeout`, "request_timeout", nil, miniMaxStagePreSubmit, 408, miniMaxScopeDefault, false},

@@ -454,6 +454,9 @@ func readTextHTTPError(response *http.Response, apiKey string) error {
 	}
 	if status == http.StatusBadRequest || status == http.StatusUnprocessableEntity {
 		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+		if err := textKnownBaseRespError(body); err != nil {
+			return err
+		}
 		detail := sanitizeTextError(textErrorMessage(body), apiKey)
 		if detail != "" {
 			params["detail"] = detail
@@ -465,6 +468,9 @@ func readTextHTTPError(response *http.Response, apiKey string) error {
 
 func readTextBusinessError(response *http.Response, apiKey string) error {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
+	if err := textKnownBaseRespError(body); err != nil {
+		return err
+	}
 	detail := sanitizeTextError(textErrorMessage(body), apiKey)
 	if detail == "" {
 		return &TaskError{Code: "text_api_error", Retryable: false}
@@ -474,6 +480,20 @@ func readTextBusinessError(response *http.Response, apiKey string) error {
 		Params:    map[string]string{"detail": detail},
 		Retryable: false,
 	}
+}
+
+func textKnownBaseRespError(body []byte) error {
+	var payload struct {
+		BaseResp *miniMaxBaseResp `json:"base_resp"`
+	}
+	if json.Unmarshal(body, &payload) != nil || payload.BaseResp == nil {
+		return nil
+	}
+	code, ok := miniMaxKnownBizCode(payload.BaseResp.StatusCode)
+	if !ok {
+		return nil
+	}
+	return &TaskError{Code: code, Retryable: false}
 }
 
 func textErrorMessage(body []byte) string {

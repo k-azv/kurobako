@@ -171,10 +171,35 @@ func miniMaxDetailTaskError(base, code, detail string, retryable bool) *TaskErro
 	return &TaskError{Code: base + suffix, Params: params, Retryable: retryable}
 }
 
+func miniMaxKnownBizCode(bizCode int) (string, bool) {
+	switch bizCode {
+	case 1004, 2049:
+		return "auth_failed", true
+	case 2057:
+		return "credential_plan_mismatch", true
+	case 1008, 2053, 2067:
+		return "insufficient_balance", true
+	case 20132:
+		return "invalid_voice_param", true
+	case 2042, 2043, 2054:
+		return "voice_unavailable", true
+	case 1026, 1027, 1040, 1046:
+		return "content_safety_rejected", true
+	case 2022, 2061, 2068, 2069:
+		return "permission_denied", true
+	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
+		return "rate_limited", true
+	}
+	return "", false
+}
+
 func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bizMsg string, body []byte, apiKey string, scope miniMaxErrorScope) error {
 	safeDetail := strings.TrimSpace(miniMaxRedactKey(bizMsg, apiKey))
 	if safeDetail == "" && len(body) > 0 && (httpStatus < 200 || httpStatus >= 300) {
-		safeDetail = strings.TrimSpace(miniMaxRedactKey(errorSnippet(body), apiKey))
+		snippet := strings.TrimSpace(miniMaxRedactKey(errorSnippet(body), apiKey))
+		if !strings.HasPrefix(snippet, "<") {
+			safeDetail = snippet
+		}
 	}
 
 	if bizCode == 0 && bizCodeStr != "" {
@@ -184,23 +209,18 @@ func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bi
 	}
 	codeStr := miniMaxBusinessCode(bizCode, bizCodeStr)
 
+	if code, ok := miniMaxKnownBizCode(bizCode); ok {
+		switch code {
+		case "permission_denied":
+			return newMiniMaxPermissionError(scope)
+		case "rate_limited":
+			return newMiniMaxRateLimitError(stage)
+		default:
+			return &TaskError{Code: code, Retryable: false}
+		}
+	}
+
 	switch bizCode {
-	case 1004, 2049:
-		return &TaskError{Code: "auth_failed", Retryable: false}
-	case 2057:
-		return &TaskError{Code: "credential_plan_mismatch", Retryable: false}
-	case 1008, 2053, 2067:
-		return &TaskError{Code: "insufficient_balance", Retryable: false}
-	case 20132:
-		return &TaskError{Code: "invalid_voice_param", Retryable: false}
-	case 2042, 2043, 2054:
-		return &TaskError{Code: "voice_unavailable", Retryable: false}
-	case 1026, 1027, 1040, 1046:
-		return &TaskError{Code: "content_safety_rejected", Retryable: false}
-	case 2022, 2061, 2068, 2069:
-		return newMiniMaxPermissionError(scope)
-	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
-		return newMiniMaxRateLimitError(stage)
 	case 1000, 1001, 1024, 1033, 2064, 2066:
 		retryable := stage != miniMaxStagePreSubmit
 		return miniMaxDetailTaskError("transient_error", codeStr, safeDetail, retryable)
