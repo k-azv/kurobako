@@ -335,11 +335,11 @@ def _verify_asset_add_and_inflight_gates(automation: Automation, project_id: str
 
     # 原子创建失败保留在资源库并释放锁
     open_library(automation, "assets")
-    _install_call_gate(automation, "Projects.CreateCanvasNodeFromAsset", error="e2e 创建失败")
+    _install_call_gate(automation, "Projects.CreateCanvasNodeFromAsset", error='kurobako_err:{"code":"library_operation_failed"}')
     click(automation, f"[data-testid=library-asset-add-{asset_id}]")
     wait_for(
         automation,
-        f"return document.querySelector('[data-testid=library-error]')?.textContent.includes('e2e 创建失败') && !document.querySelector('[data-testid=library-asset-add-{asset_id}]').disabled;",
+        f"return document.querySelector('[data-testid=library-error]')?.textContent.includes('资源库操作失败') && !document.querySelector('[data-testid=library-asset-add-{asset_id}]').disabled;",
         "create failure unlocks",
     )
     assert _release_call_gate(automation)["triggered"]

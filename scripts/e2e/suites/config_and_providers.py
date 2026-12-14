@@ -326,7 +326,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
 
     # 780px 单列切换与表单几何稳定性
     for _ in range(4):
-        automation.menu("View", "Zoom In")
+        automation.menu("显示", "放大")
     wait_for(automation, "return innerWidth<780;", "narrow <780px")
     try:
         g0 = automation.eval(
@@ -340,7 +340,7 @@ def _verify_provider_manager(automation: Automation, stub: fake_provider.FakePro
         g1 = automation.eval("const r=el=>document.querySelector(el).getBoundingClientRect();return {pt:r('[data-testid=provider-preset-minimax]').top,ct:r('[data-testid=provider-custom]').top};")
         assert abs(g0["pt"] - g1["pt"]) < 1 and abs(g0["ct"] - g1["ct"]) < 1, (g0, g1)
     finally:
-        automation.menu("View", "Actual Size")
+        automation.menu("显示", "实际大小")
         wait_for(automation, "return innerWidth===1280&&innerHeight===860;", "restore 1280x860")
 
     manual_model = "manual-e2e-model-with-a-deliberately-long-identifier-for-footer"
@@ -481,7 +481,7 @@ def _verify_config_dock_and_references(
 
     dom.close_config(automation)
     for _ in range(6):
-        automation.menu("View", "Zoom In")
+        automation.menu("显示", "放大")
     wait_for(automation, "return innerWidth<588;", "narrow <588px")
     try:
         dom.open_config(automation, video)
@@ -490,7 +490,7 @@ def _verify_config_dock_and_references(
         assert nm["singleLine"] and nm["fsw"] <= nm["fcw"] + 1, nm
     finally:
         dom.close_config(automation)
-        automation.menu("View", "Actual Size")
+        automation.menu("显示", "实际大小")
         wait_for(automation, "return innerWidth===1280&&innerHeight===860;", "restore 1280x860")
         dom.open_config(automation, video)
 
