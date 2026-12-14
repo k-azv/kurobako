@@ -15,6 +15,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
 	"github.com/k-azv/kurobako/internal/undo"
@@ -418,11 +419,100 @@ func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndUnifiesFirstFill(
 		}
 		return false
 	})
-	secondStatus, _, _ := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", []byte("corrupt"))
+	secondStatus, _, secondBody := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", []byte("corrupt"))
 	_, _ = pw.Write(pngData[8:])
 	_ = pw.Close()
 	wg.Wait()
 	if firstStatus != http.StatusOK || secondStatus != http.StatusConflict {
 		t.Fatalf("concurrent /upload/pending statuses = (%d, %d), want (200, 409)", firstStatus, secondStatus)
+	}
+	if !strings.HasPrefix(string(secondBody), platform.AppErrorPrefix) ||
+		!strings.Contains(string(secondBody), `"code":"upload_in_progress"`) {
+		t.Fatalf("conflicting pending body = %s", secondBody)
+	}
+}
+
+type failingProjectChecker struct{ err error }
+
+func (checker failingProjectChecker) ProjectExists(context.Context, string) (bool, error) {
+	return false, checker.err
+}
+
+func TestUploadHandlerStructuredErrorsAndBindingWireProtocol(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projectRecord, err := services.projects.CreateProject(ctx, "错误协议")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pngData := testkit.PNG(3, 3)
+
+	assertUploadError := func(name string, path string, params map[string]string, body []byte, wantStatus int) []byte {
+		t.Helper()
+		endpoint := uploadEndpoint(t, services, path, origin, params)
+		status, _, payload := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", body)
+		if status != wantStatus {
+			t.Fatalf("%s status = %d, want %d, body = %s", name, status, wantStatus, payload)
+		}
+		if !strings.HasPrefix(string(payload), platform.AppErrorPrefix) {
+			t.Fatalf("%s body is not structured: %s", name, payload)
+		}
+		return payload
+	}
+
+	assertCode := func(name string, payload []byte, wantCode string) {
+		t.Helper()
+		var decoded struct {
+			Code   string            `json:"code"`
+			Params map[string]string `json:"params"`
+		}
+		if err := json.Unmarshal([]byte(strings.TrimPrefix(string(payload), platform.AppErrorPrefix)), &decoded); err != nil {
+			t.Fatalf("%s decode error: %v", name, err)
+		}
+		if decoded.Code != wantCode {
+			t.Fatalf("%s code = %q, want %q", name, decoded.Code, wantCode)
+		}
+	}
+
+	payload := assertUploadError("missing project", "/upload/canvas-node",
+		map[string]string{"name": "a.png", "x": "0", "y": "0"}, pngData, http.StatusBadRequest)
+	assertCode("missing project", payload, "project_id_required")
+
+	payload = assertUploadError("invalid coordinate", "/upload/canvas-node",
+		map[string]string{"project_id": projectRecord.ID, "name": "a.png", "x": "NaN", "y": "0"}, pngData, http.StatusBadRequest)
+	assertCode("invalid coordinate", payload, "invalid_canvas_position")
+
+	payload = assertUploadError("missing pending asset", "/upload/pending", nil, pngData, http.StatusBadRequest)
+	assertCode("missing pending asset", payload, "asset_id_required")
+
+	payload = assertUploadError("missing fill node", "/upload/node-fill-empty", nil, pngData, http.StatusBadRequest)
+	assertCode("missing fill node", payload, "node_id_required")
+
+	payload = assertUploadError("missing replace node", "/upload/node-replace", nil, pngData, http.StatusBadRequest)
+	assertCode("missing replace node", payload, "node_id_required")
+
+	payload = assertUploadError("empty media", "/upload", map[string]string{"project_id": projectRecord.ID, "name": "empty.png"}, nil, http.StatusBadRequest)
+	assertCode("empty media", payload, "media_empty")
+
+	secret := errors.New("sqlite: disk I/O upload-secret")
+	services.assets.RegisterProjectChecker(failingProjectChecker{err: secret})
+	payload = assertUploadError("internal failure", "/upload", map[string]string{"project_id": projectRecord.ID, "name": "secret.png"}, pngData, http.StatusBadRequest)
+	assertCode("internal failure", payload, "internal_error")
+	if strings.Contains(string(payload), "upload-secret") || strings.Contains(string(payload), "sqlite") {
+		t.Fatalf("internal failure leaked payload: %s", payload)
+	}
+
+	nodeAPI := nodesAPI{service: services.nodes, undo: services.undo}
+	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
+	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("binding error = %v", missingErr)
+	}
+	if appErr, ok := platform.AsAppError(missingErr); !ok || appErr.Code != "node_not_found" {
+		t.Fatalf("binding app error = %v", missingErr)
+	}
+	if !strings.Contains(missingErr.Error(), `"code":"node_not_found"`) {
+		t.Fatalf("binding encoded error = %q", missingErr.Error())
 	}
 }

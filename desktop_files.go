@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/locales"
 )
 
@@ -16,7 +17,7 @@ type desktopFiles struct {
 
 func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, platform.WireError(err)
 	}
 	paths, err := mygo.Clipboard.ReadFiles()
 	if err == nil && len(paths) > 0 {
@@ -30,7 +31,7 @@ func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, er
 		return media, nil
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, platform.WireError(err)
 	}
 	image := mygo.Clipboard.ReadImage()
 	if len(image) == 0 {
@@ -38,17 +39,17 @@ func (files *desktopFiles) ReadClipboardMedia(ctx context.Context) ([]string, er
 	}
 	file, err := os.CreateTemp("", "kurobako-clipboard-*.png")
 	if err != nil {
-		return nil, err
+		return nil, platform.WireError(err)
 	}
 	path := file.Name()
 	if _, err := file.Write(image); err != nil {
 		_ = file.Close()
 		_ = os.Remove(path)
-		return nil, err
+		return nil, platform.WireError(err)
 	}
 	if err := file.Close(); err != nil {
 		_ = os.Remove(path)
-		return nil, err
+		return nil, platform.WireError(err)
 	}
 	return []string{path}, nil
 }
@@ -80,10 +81,10 @@ func (files *desktopFiles) chooseMedia(ctx context.Context, kind string) (string
 		Filters: filters,
 	})
 	if err != nil {
-		return "", err
+		return "", platform.WireError(err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", platform.WireError(err)
 	}
 	if len(paths) == 0 {
 		return "", nil
@@ -98,10 +99,10 @@ func (files *desktopFiles) ChooseExportPath(ctx context.Context, suggestedName s
 	}
 	path, err := mygo.Dialog.Save(saveDialogSpec(appMessages(), files.window, suggestedName))
 	if err != nil {
-		return "", err
+		return "", platform.WireError(err)
 	}
 	if err := ctx.Err(); err != nil {
-		return "", err
+		return "", platform.WireError(err)
 	}
 	return path, nil
 }

@@ -3,13 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"strconv"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
 )
@@ -26,34 +26,30 @@ func newMediaUploadHandler(
 		case "/upload/pending":
 			assetID := query.Get("asset_id")
 			if assetID == "" {
-				http.Error(response, "app: asset id is required", http.StatusBadRequest)
+				writeUploadError(response, platform.NewAppError("asset_id_required", nil))
 				return
 			}
 			value, err := assets.CompletePendingUpload(
 				request.Context(), assetID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
 			if err != nil {
-				status := http.StatusBadRequest
-				if errors.Is(err, asset.ErrUploadInProgress) {
-					status = http.StatusConflict
-				}
-				http.Error(response, err.Error(), status)
+				writeUploadError(response, err)
 				return
 			}
 			writeUploadJSON(response, value)
 		case "/upload/canvas-node":
 			projectID := query.Get("project_id")
 			if projectID == "" {
-				http.Error(response, "app: project id is required", http.StatusBadRequest)
+				writeUploadError(response, platform.NewAppError("project_id_required", nil))
 				return
 			}
 			positionX, err := parseUploadCoordinate(query.Get("x"))
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				writeUploadError(response, err)
 				return
 			}
 			positionY, err := parseUploadCoordinate(query.Get("y"))
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				writeUploadError(response, err)
 				return
 			}
 			var value project.CanvasNode
@@ -67,27 +63,27 @@ func newMediaUploadHandler(
 					request.Header.Get("Content-Type"), request.Body, positionX, positionY)
 			}
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				writeUploadError(response, err)
 				return
 			}
 			writeUploadJSON(response, value)
 		case "/upload/node-fill-empty":
 			nodeID := query.Get("node_id")
 			if nodeID == "" {
-				http.Error(response, "app: node id is required", http.StatusBadRequest)
+				writeUploadError(response, platform.NewAppError("node_id_required", nil))
 				return
 			}
 			value, err := nodes.FillEmptyNodeFromMediaReader(
 				request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				writeUploadError(response, err)
 				return
 			}
 			writeUploadJSON(response, value)
 		case "/upload/node-replace":
 			nodeID := query.Get("node_id")
 			if nodeID == "" {
-				http.Error(response, "app: node id is required", http.StatusBadRequest)
+				writeUploadError(response, platform.NewAppError("node_id_required", nil))
 				return
 			}
 			var (
@@ -102,7 +98,7 @@ func newMediaUploadHandler(
 					request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
 			}
 			if err != nil {
-				http.Error(response, err.Error(), http.StatusBadRequest)
+				writeUploadError(response, err)
 				return
 			}
 			writeUploadJSON(response, value)
@@ -115,9 +111,17 @@ func newMediaUploadHandler(
 func parseUploadCoordinate(raw string) (float64, error) {
 	value, err := strconv.ParseFloat(raw, 64)
 	if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
-		return 0, fmt.Errorf("app: invalid canvas coordinate %q", raw)
+		return 0, platform.NewAppError("invalid_canvas_position", nil)
 	}
 	return value, nil
+}
+
+func writeUploadError(response http.ResponseWriter, err error) {
+	status := http.StatusBadRequest
+	if errors.Is(err, asset.ErrUploadInProgress) {
+		status = http.StatusConflict
+	}
+	http.Error(response, platform.EncodeAppError(err), status)
 }
 
 func writeUploadJSON(response http.ResponseWriter, value any) {

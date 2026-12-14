@@ -116,7 +116,7 @@ def _si_create_workspace(automation: Automation, config: Path) -> dict[str, Any]
             return true;
           }
         };
-        const missingTaskRejected = await checkErr('Generation.GetTask', ['missing-task'], 'task not found');
+        const missingTaskRejected = await checkErr('Generation.GetTask', ['missing-task'], '"code":"task_not_found"');
         const submitRejected = await checkErr('Nodes.SubmitNodeTask', [canvasNode.node.id], '');
         return {project:project.id,node:node.id,canvasNode:canvas.nodes[0].node.id,projectRead:projectRead.id,taskCount:tasks.length,missingTaskRejected,submitRejected};
         """
