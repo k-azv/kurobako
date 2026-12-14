@@ -3,7 +3,6 @@ package library
 import (
 	"context"
 	"crypto/rand"
-	"errors"
 	"fmt"
 	"path/filepath"
 	"strings"
@@ -100,7 +99,7 @@ func (service *Service) GetAuthorizedMediaItem(ctx context.Context, id, targetPr
 		return AssetItem{}, err
 	}
 	if item.Kind == "text" || item.BlobID == "" {
-		return AssetItem{}, errors.New("library: 非媒体条目不能复用")
+		return AssetItem{}, platform.NewAppError("library_non_media_item", nil)
 	}
 	return item, nil
 }
@@ -114,7 +113,7 @@ func (service *Service) GetAuthorizedTextItem(ctx context.Context, id, targetPro
 		return AssetItem{}, err
 	}
 	if item.Kind != "text" {
-		return AssetItem{}, errors.New("library: 非文本条目不能复用")
+		return AssetItem{}, platform.NewAppError("library_non_text_item", nil)
 	}
 	return item, nil
 }
@@ -306,7 +305,7 @@ func (service *Service) SaveProjectAssetToLibrary(ctx context.Context, input Sav
 			item.TextBody = source.TextBody
 		} else {
 			if source.BlobID == "" {
-				return fmt.Errorf("library: asset has no blob")
+				return platform.NewAppError("library_asset_missing_blob", nil)
 			}
 			blob, err := service.assets.GetBlob(ctx, source.BlobID)
 			if err != nil {

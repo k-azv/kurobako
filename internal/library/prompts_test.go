@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/library"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func TestSavePromptFromAssetValidation(t *testing.T) {
@@ -234,7 +235,9 @@ func TestAuthorizedSavedPromptReads(t *testing.T) {
 		})
 	}
 
-	if _, err := library.New(f.store, nil, f.changes).GetAuthorizedSavedPrompt(f.ctx, "proj-p", "project"); err == nil || err.Error() != "library: asset service is unavailable" {
+	if _, err := library.New(f.store, nil, f.changes).GetAuthorizedSavedPrompt(f.ctx, "proj-p", "project"); err == nil {
+		t.Fatal("without assets unexpectedly succeeded")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "asset_service_unavailable" {
 		t.Fatalf("without assets = %v", err)
 	}
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{

@@ -18,15 +18,15 @@ const (
 )
 
 var (
-	ErrFolderNotEmpty         = errors.New("library: folder is not empty")
-	ErrFolderNotFound         = errors.New("library: folder not found")
-	ErrFolderCycle            = errors.New("library: folder cycle")
-	ErrItemNotFound           = errors.New("library: item not found")
-	ErrPromptNotFound         = errors.New("library: saved prompt not found")
-	ErrNoAssetMetadata        = errors.New("library: asset has no metadata")
-	ErrAttachmentRemoved      = errors.New("library: attachment was removed")
-	ErrScopeMismatch          = errors.New("library: scope mismatch")
-	errAssetsUnavailable      = errors.New("library: asset service is unavailable")
+	ErrFolderNotEmpty         = platform.NewAppError("folder_not_empty", nil)
+	ErrFolderNotFound         = platform.NewAppError("folder_not_found", nil)
+	ErrFolderCycle            = platform.NewAppError("folder_cycle", nil)
+	ErrItemNotFound           = platform.NewAppError("library_item_not_found", nil)
+	ErrPromptNotFound         = platform.NewAppError("saved_prompt_not_found", nil)
+	ErrNoAssetMetadata        = platform.NewAppError("asset_no_metadata", nil)
+	ErrAttachmentRemoved      = platform.NewAppError("attachment_removed", nil)
+	ErrScopeMismatch          = platform.NewAppError("library_scope_mismatch", nil)
+	errAssetsUnavailable      = platform.NewAppError("asset_service_unavailable", nil)
 	errNodeContentUnavailable = errors.New("library: node content verifier is unavailable")
 )
 
@@ -430,7 +430,7 @@ func (service *Service) validateScope(ctx context.Context, scope, projectID stri
 	switch scope {
 	case ScopeProject:
 		if projectID == "" {
-			return fmt.Errorf("library: project id is required")
+			return platform.NewAppError("project_id_required", nil)
 		}
 		if err := service.requireAssets(); err != nil {
 			return err
@@ -442,7 +442,7 @@ func (service *Service) validateScope(ctx context.Context, scope, projectID stri
 		}
 		return nil
 	default:
-		return fmt.Errorf("library: invalid scope %q", scope)
+		return platform.NewAppError("invalid_library_scope", nil)
 	}
 }
 
@@ -459,7 +459,7 @@ func authorizeScope(scope, itemProjectID, targetProjectID string) error {
 func cleanName(name string) (string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "", fmt.Errorf("library: name is required")
+		return "", platform.NewAppError("name_required", nil)
 	}
 	return name, nil
 }

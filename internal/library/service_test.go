@@ -448,7 +448,7 @@ func TestAuthorizedMediaItemReads(t *testing.T) {
 	for _, tc := range []struct {
 		name, itemID, projectID, wantScope string
 		wantErr                            error
-		wantMsg                            string
+		wantCode                           string
 	}{
 		{"same_project", projItem.ID, "project", library.ScopeProject, nil, ""},
 		{"global_from_project", globItem.ID, "project", library.ScopeGlobal, nil, ""},
@@ -457,8 +457,8 @@ func TestAuthorizedMediaItemReads(t *testing.T) {
 		{"empty_project_media", projItem.ID, "", "", library.ErrScopeMismatch, ""},
 		{"cross_project_text", projText.ID, "other-project", "", library.ErrScopeMismatch, ""},
 		{"empty_project_text", projText.ID, "", "", library.ErrScopeMismatch, ""},
-		{"same_project_text_rejected", projText.ID, "project", "", nil, "library: 非媒体条目不能复用"},
-		{"global_text_rejected", globText.ID, "other-project", "", nil, "library: 非媒体条目不能复用"},
+		{"same_project_text_rejected", projText.ID, "project", "", nil, "library_non_media_item"},
+		{"global_text_rejected", globText.ID, "other-project", "", nil, "library_non_media_item"},
 		{"missing_item", "missing-item", "project", "", library.ErrItemNotFound, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -468,9 +468,9 @@ func TestAuthorizedMediaItemReads(t *testing.T) {
 				if !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
 				}
-			case tc.wantMsg != "":
-				if err == nil || err.Error() != tc.wantMsg {
-					t.Fatalf("err = %v, want %q", err, tc.wantMsg)
+			case tc.wantCode != "":
+				if appErr, ok := platform.AsAppError(err); err == nil || !ok || appErr.Code != tc.wantCode {
+					t.Fatalf("err = %v, want code %q", err, tc.wantCode)
 				}
 			default:
 				if err != nil || got.Scope != tc.wantScope || got.Media == nil || got.Media.Width != 4 {
@@ -480,7 +480,9 @@ func TestAuthorizedMediaItemReads(t *testing.T) {
 		})
 	}
 
-	if _, err := library.New(f.store, nil, f.changes).GetAuthorizedMediaItem(f.ctx, projItem.ID, "project"); err == nil || err.Error() != "library: asset service is unavailable" {
+	if _, err := library.New(f.store, nil, f.changes).GetAuthorizedMediaItem(f.ctx, projItem.ID, "project"); err == nil {
+		t.Fatal("without assets unexpectedly succeeded")
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "asset_service_unavailable" {
 		t.Fatalf("without assets = %v", err)
 	}
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{

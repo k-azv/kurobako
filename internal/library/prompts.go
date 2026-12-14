@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const promptColumns = `id,scope,COALESCE(project_id,''),COALESCE(folder_id,''),name,node_kind,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at`
@@ -141,7 +142,7 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 		}
 		sourceNodeID := strings.TrimSpace(input.SourceNodeID)
 		if sourceNodeID == "" {
-			return fmt.Errorf("library: source node id is required")
+			return platform.NewAppError("source_node_id_required", nil)
 		}
 		if err := service.nodeContent.VerifyCurrentNodeContent(ctx, sourceNodeID, input.SourceAssetID, input.NodeKind); err != nil {
 			return err
@@ -163,14 +164,14 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 		}
 		var params map[string]string
 		if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil || params == nil {
-			return fmt.Errorf("library: asset params must be a JSON object")
+			return platform.NewAppError("invalid_params_json", nil)
 		}
 		nodeKind := input.NodeKind
 		if nodeKind == "" {
 			nodeKind = source.Kind
 		}
 		if nodeKind != source.Kind {
-			return fmt.Errorf("library: node kind does not match source asset")
+			return platform.NewAppError("source_node_kind_mismatch", nil)
 		}
 		metadataInputs := make(map[int]asset.AssetMetadataInput, len(metadata.Inputs))
 		for _, metadataInput := range metadata.Inputs {
