@@ -136,7 +136,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
     });
     await flushMicrotasks(2);
     expect(view.byTestID<HTMLButtonElement>("save-library-submit").disabled).toBe(true);
-    expect(view.byTestID("save-library-dialog").textContent).toContain("资源库操作失败");
+    expect(view.byTestID("save-library-dialog").textContent).toContain("Library operation failed");
 
     // 切回 project 发起保存，中途切换来源，迟到保存响应不得关闭弹窗或触发 onSaved
     await click(view.byTestID("save-library-scope-project"));

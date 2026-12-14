@@ -244,7 +244,7 @@ describe("library asset deletion", () => {
     });
     await view.reqDelete();
     await view.confirm();
-    expect(view.alert()?.textContent).toBe("资源库操作失败");
+    expect(view.alert()?.textContent).toBe("Library operation failed");
     return { view, calls };
   };
 

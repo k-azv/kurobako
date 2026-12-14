@@ -371,7 +371,7 @@ describe("useEntityWriter", () => {
     expect(serverRecord).toBe("权威服务端值");
     expect(latest.value).toBe("待保存的新值");
     expect(latest.isDirty).toBe(true);
-    expect(latest.error).toBe("节点已不存在");
+    expect(latest.error).toBe("Node not found");
 
     // 失败状态下即使后端刷新也不得覆盖用户未保存输入
     await view.rerender(
@@ -386,7 +386,7 @@ describe("useEntityWriter", () => {
       }),
     );
     expect(latest.value).toBe("待保存的新值");
-    expect(latest.error).toBe("节点已不存在");
+    expect(latest.error).toBe("Node not found");
 
     // 重试成功后业务数据更新、错误清零且退出 dirty
     shouldFail = false;

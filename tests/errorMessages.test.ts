@@ -1,8 +1,12 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { formatApiError, uploadPendingMedia } from "@/api/client";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   isMissingNode,
+  isMissingUndoAssetError,
   isRemovedAttachmentError,
   isRevisionConflict,
+  parseAppError,
   rawErrorMessage,
   translateConfigurationError,
   translateLibraryError,
@@ -10,6 +14,14 @@ import {
   translateSubmitError,
   translateTaskActionError,
 } from "@/lib/errorMessages";
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 const err = (msg: string) => new Error(msg);
 const ce = (method: string, msg: string) => Object.assign(err(msg), { name: "CallError", method });
@@ -263,4 +275,168 @@ test("error predicates match exact prefixes, conflict phrasing, and attachment r
   for (const ok of att.split("|")) expect(isRemovedAttachmentError(err(ok))).toBe(true);
   for (const val of [err("attachment missing"), err("已 移 除"), "attachment was removed", null])
     expect(isRemovedAttachmentError(val)).toBe(false);
+});
+
+
+describe("structured AppError decoding and bilingual rendering", () => {
+  const appError = (code: string, params?: Record<string, string>, issues?: unknown[]) =>
+    new Error(
+      `kurobako_err:${JSON.stringify({
+        code,
+        ...(params ? { params } : {}),
+        ...(issues ? { issues } : {}),
+      })}`,
+    );
+
+  test("parses IPC and HTTP upload payloads including params and issues", () => {
+    const payload = parseAppError(
+      new Error(
+        'kurobako_err:{"code":"config_validation_failed","issues":[{"code":"prompt_required","field":"prompt","params":{"limit":"1"}}]}',
+      ),
+    );
+    expect(payload).toEqual({
+      code: "config_validation_failed",
+      issues: [{ code: "prompt_required", field: "prompt", params: { limit: "1" } }],
+    });
+    expect(parseAppError('kurobako_err:{"code":"node_not_found"}')).toEqual({
+      code: "node_not_found",
+    });
+    expect(parseAppError(new Error("node: not found"))).toBeNull();
+    expect(parseAppError(new Error("kurobako_err:not-json"))).toBeNull();
+    expect(parseAppError(new Error('kurobako_err:{"code":""}'))).toBeNull();
+  });
+
+  test("renders structured codes in en and zh-Hans across IPC and upload errors", () => {
+    setLocaleForTest("en");
+    expect(formatApiError(appError("node_not_found"), "library")).toBe("Node not found");
+    expect(formatApiError(appError("config_revision_conflict"), "configuration")).toBe(
+      "Node config was updated. Please submit again",
+    );
+    expect(
+      formatApiError(
+        appError("reference_kind_limit_exceeded", { kind: "image", max: "1" }),
+        "configuration",
+      ),
+    ).toBe("This input mode supports at most 1 image reference");
+    expect(
+      formatApiError(
+        appError("reference_kind_limit_exceeded", { kind: "image", max: "2" }),
+        "configuration",
+      ),
+    ).toBe("This input mode supports at most 2 image references");
+    expect(
+      formatApiError(
+        appError("reference_kind_role_incompatible", { kind: "video", role: "first_frame" }),
+        "configuration",
+      ),
+    ).toBe("Video assets cannot be used as first frame references");
+    expect(formatApiError(appError("image_dimensions_exceed_side", { maxSide: "16384" }), "library")).toBe(
+      "Image width or height cannot exceed 16,384 pixels",
+    );
+    expect(formatApiError(appError("remote_request_failed", { action: "ping" }), "provider")).toBe(
+      "Connectivity test failed. Check the server address and config",
+    );
+
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError(appError("node_not_found"), "library")).toBe("节点已不存在");
+    expect(formatApiError(appError("config_revision_conflict"), "configuration")).toBe(
+      "节点配置已更新，请重新提交",
+    );
+    expect(
+      formatApiError(
+        appError("reference_kind_limit_exceeded", { kind: "image", max: "1" }),
+        "configuration",
+      ),
+    ).toBe("该输入模式最多支持 1 个图片参考");
+    expect(
+      formatApiError(
+        appError("reference_kind_role_incompatible", { kind: "video", role: "first_frame" }),
+        "configuration",
+      ),
+    ).toBe("视频素材不能作为首帧参考");
+    expect(formatApiError(appError("image_dimensions_exceed_pixels", { maxPixels: "100000000" }), "library")).toBe(
+      "图片总像素不能超过 100,000,000 像素",
+    );
+    expect(formatApiError(appError("remote_request_failed", { action: "discover_models" }), "provider")).toBe(
+      "模型发现失败，请检查服务地址与配置",
+    );
+  });
+
+  test("technical and unknown errors collapse to localized domain fallbacks without leaking payloads", () => {
+    setLocaleForTest("en");
+    const raw = new Error('SQLITE_BUSY: {"secret":"stack"}');
+    expect(formatApiError(raw, "library")).toBe("Library operation failed");
+    expect(formatApiError(appError("internal_error"), "library")).toBe("Library operation failed");
+    expect(formatApiError(appError("internal_error"), "general")).toBe(
+      "Operation failed. Please try again",
+    );
+    expect(formatApiError(appError("unmapped_future_code"), "provider")).toBe(
+      "Provider operation failed",
+    );
+    expect(formatApiError(appError("unmapped_future_code"), "provider", "custom fallback")).toBe(
+      "custom fallback",
+    );
+    expect(formatApiError(appError("internal_error"), "library")).not.toContain("internal_error");
+
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError(raw, "library")).toBe("资源库操作失败");
+    expect(formatApiError(appError("internal_error"), "task")).toBe("任务操作失败，请重试");
+    expect(formatApiError(appError("unmapped_future_code"), "submit")).toBe(
+      "生成任务提交失败，请重试",
+    );
+  });
+
+  test("predicates recognize stable codes before legacy string fallbacks", () => {
+    expect(isMissingNode(appError("node_not_found"))).toBe(true);
+    expect(isMissingNode(appError("asset_not_found"))).toBe(false);
+    expect(isRevisionConflict('kurobako_err:{"code":"config_revision_conflict"}')).toBe(true);
+    expect(isRevisionConflict('kurobako_err:{"code":"node_not_found"}')).toBe(false);
+    expect(isRemovedAttachmentError(appError("attachment_removed"))).toBe(true);
+    expect(isRemovedAttachmentError(appError("asset_not_found"))).toBe(false);
+    expect(isMissingUndoAssetError(appError("restore_media_deleted"))).toBe(true);
+    expect(isMissingUndoAssetError(appError("asset_not_found"))).toBe(true);
+    expect(isMissingUndoAssetError(appError("node_not_found"))).toBe(false);
+  });
+});
+
+
+test("decodes structured errors from local HTTP media upload responses", async () => {
+  const originalFetch = globalThis.fetch;
+  const originalMygo = Reflect.get(globalThis, "mygo");
+  try {
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.ImageUploadURL") {
+            return "http://127.0.0.1:4567/upload?token=secret";
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    globalThis.fetch = (async () => ({
+      ok: false,
+      text: async () => 'kurobako_err:{"code":"media_empty"}\n',
+    })) as unknown as typeof fetch;
+
+    let caught: unknown;
+    try {
+      await uploadPendingMedia("asset-1", new File(["x"], "photo.png", { type: "image/png" }));
+    } catch (cause) {
+      caught = cause;
+    }
+    expect(parseAppError(caught)).toEqual({ code: "media_empty" });
+
+    setLocaleForTest("en");
+    expect(formatApiError(caught, "library")).toBe("Media file is empty");
+    setLocaleForTest("zh-Hans");
+    expect(formatApiError(caught, "library")).toBe("媒体文件为空");
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalMygo === undefined) {
+      Reflect.deleteProperty(globalThis, "mygo");
+    } else {
+      Object.assign(globalThis, { mygo: originalMygo });
+    }
+  }
 });
