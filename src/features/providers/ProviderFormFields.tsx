@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { siteLabel } from "@/lib/catalogLabels";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { formatApiError, type ProviderSummary } from "@/api/client";
 import {
@@ -109,12 +110,13 @@ function ProviderSiteSwitch({
   disabled: boolean;
   onChange: (site: ProviderForm["siteID"]) => void;
 }) {
+  const { messages } = useLocale();
   return (
     <div className="grid min-w-0 gap-[7px]">
       <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
-        服务站点
+        {messages.providersFieldSite()}
       </span>
-      <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="服务站点">
+      <div className={SEGMENT_TRACK_CLASS} role="group" aria-label={messages.providersFieldSite()}>
         {sites.map((site) => (
           <button
             key={site.id}
@@ -143,13 +145,18 @@ interface TextProviderPresetProps {
 }
 
 function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) {
+  const { messages } = useLocale();
   return form.track === "text" ? (
     <>
       <div className="grid min-w-0 gap-[7px]">
         <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
-          服务类型
+          {messages.providersFieldServiceType()}
         </span>
-        <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="LLM 服务类型">
+        <div
+          className={SEGMENT_TRACK_CLASS}
+          role="group"
+          aria-label={messages.providersLlmServiceTypeAriaLabel()}
+        >
           <button
             data-testid="provider-preset-minimax"
             className={segmentButtonClass(form.presetID === presetID)}
@@ -176,7 +183,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
             disabled={locked}
             onClick={() => setForm({ ...form, presetID: "" })}
           >
-            自定义
+            {messages.providersPresetCustom()}
           </button>
         </div>
       </div>
@@ -199,7 +206,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
         <>
           <div className="grid min-w-0 gap-[7px]">
             <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
-              接口协议
+              {messages.providersFieldProtocol()}
             </span>
             <Select
               items={protocols}
@@ -218,7 +225,7 @@ function TextProviderPreset({ form, locked, setForm }: TextProviderPresetProps) 
                 type="button"
                 className="h-[38px]! w-full rounded-md! border-transparent! px-[11px]! font-sans text-[13px]! hover:border-transparent! hover:not-disabled:bg-input-hover! aria-expanded:border-border-emphasis! aria-expanded:bg-input-hover! aria-expanded:hover:border-border-emphasis! disabled:cursor-not-allowed disabled:opacity-45"
                 data-testid="provider-protocol"
-                aria-label="接口协议"
+                aria-label={messages.providersFieldProtocol()}
               >
                 <SelectValue>
                   {(current) => protocolLabel(String(current ?? form.protocol))}
@@ -267,8 +274,13 @@ interface ProviderTrackSwitchProps {
 }
 
 function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSwitchProps) {
+  const { messages } = useLocale();
   return (
-    <div className={SEGMENT_TRACK_CLASS} role="group" aria-label="服务商分类">
+    <div
+      className={SEGMENT_TRACK_CLASS}
+      role="group"
+      aria-label={messages.providersTrackAriaLabel()}
+    >
       <button
         data-testid="provider-track-media"
         className={segmentButtonClass(form.track === "media")}
@@ -285,7 +297,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
           })
         }
       >
-        媒体
+        {messages.providersTrackMedia()}
       </button>
       <button
         data-testid="provider-track-text"
@@ -306,7 +318,7 @@ function ProviderTrackSwitch({ form, locked, setForm, editing }: ProviderTrackSw
           })
         }
       >
-        LLM
+        {messages.providersTrackText()}
       </button>
     </div>
   );
@@ -343,6 +355,7 @@ export function ProviderConnectionFields({
   confirmSameAccount,
   setConfirmSameAccount,
 }: ProviderConnectionFieldsProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <>
       <ProviderTrackSwitch
@@ -355,11 +368,16 @@ export function ProviderConnectionFields({
       {form.track === "media" ? (
         <div className="grid min-w-0 gap-[7px]">
           <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
-            服务类型
+            {messages.providersFieldServiceType()}
           </span>
-          <div className="flex h-[38px] items-center justify-between gap-3 rounded-md bg-interactive-subtle px-[11px]">
-            <strong className="text-[13px] text-ink-primary">{presetName}</strong>
-            <span className="text-xs text-ink-muted">内置图片、视频、音频模型</span>
+          <div className="flex h-[38px] min-w-0 items-center justify-between gap-3 rounded-md bg-interactive-subtle px-[11px]">
+            <strong className="flex-none text-[13px] text-ink-primary">{presetName}</strong>
+            <span
+              className="min-w-0 truncate text-xs text-ink-muted"
+              title={messages.providersMediaBuiltInDesc()}
+            >
+              {messages.providersMediaBuiltInDesc()}
+            </span>
           </div>
         </div>
       ) : null}
@@ -397,7 +415,11 @@ export function ProviderConnectionFields({
           type="password"
           autoComplete="off"
           value={apiKey}
-          placeholder={editing?.has_api_key ? "留空则保留当前 API Key" : "输入 API Key"}
+          placeholder={
+            editing?.has_api_key
+              ? messages.providersApiKeyKeepPlaceholder()
+              : messages.providersApiKeyEnterPlaceholder()
+          }
           disabled={busy}
           onChange={(event) => {
             setApiKey(event.target.value);
@@ -418,7 +440,7 @@ export function ProviderConnectionFields({
               if (event.target.checked) setApiKey("");
             }}
           />
-          <span>清除已保存的 API Key</span>
+          <span>{messages.providersClearSavedApiKey()}</span>
         </label>
       ) : null}
       {locked && keyChanged ? (
@@ -431,7 +453,7 @@ export function ProviderConnectionFields({
             disabled={busy}
             onChange={(event) => setConfirmSameAccount(event.target.checked)}
           />
-          <span>确认新 API Key 仍属于同一账号</span>
+          <span>{messages.providersConfirmSameAccountLabel()}</span>
         </label>
       ) : null}
     </>
@@ -446,6 +468,7 @@ interface ModelGroupProps {
 }
 
 function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <div className="grid gap-1.5">
       <span className="text-xs font-semibold text-ink-muted">{title}</span>
@@ -464,8 +487,8 @@ function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): Rea
                 <button
                   className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
                   type="button"
-                  aria-label={`移除模型 ${value}`}
-                  title="移除"
+                  aria-label={messages.providersRemoveModelAriaLabel(value)}
+                  title={messages.sharedActionRemove()}
                   disabled={disabled}
                   onClick={() => onRemove(value)}
                 >
@@ -476,7 +499,7 @@ function ModelGroup({ title, values, onRemove, disabled }: ModelGroupProps): Rea
           ))}
         </div>
       ) : (
-        <p className="m-0 text-[13px] text-ink-muted">暂无模型</p>
+        <p className="m-0 text-[13px] text-ink-muted">{messages.providersModelsEmpty()}</p>
       )}
     </div>
   );
@@ -505,12 +528,16 @@ export function ProviderModels({
   setForm,
   editing,
 }: ProviderModelsProps): React.JSX.Element | null {
+  const { messages } = useLocale();
   return form.track === "text" ? (
     <section className="grid gap-2.5">
       <Divider />
       <header className="flex items-center justify-between gap-3 pt-0.5">
-        <h4 className="m-0 text-[13px] font-semibold text-ink-primary">可用模型</h4>
+        <h4 className="m-0 min-w-0 truncate text-[13px] font-semibold text-ink-primary">
+          {messages.providersModelsHeading()}
+        </h4>
         <Button
+          className="flex-none"
           data-testid="provider-discover-models"
           type="button"
           variant="ghost"
@@ -519,11 +546,11 @@ export function ProviderModels({
           onClick={() => void discoverModels()}
         >
           <RefreshCw size={12} />
-          拉取模型
+          {messages.providersFetchModelsButton()}
         </Button>
       </header>
       {discoverDisabled ? (
-        <p className="m-0 text-[13px] text-ink-muted">保存连接配置后可拉取模型</p>
+        <p className="m-0 text-[13px] text-ink-muted">{messages.providersFetchModelsHint()}</p>
       ) : null}
       <div className="flex gap-1.5">
         <InputWell
@@ -532,7 +559,7 @@ export function ProviderModels({
           className="h-8 min-w-0 flex-1 border-transparent px-2.5 text-[13px] focus:border-border-emphasis"
           data-testid="provider-manual-model-input"
           value={manualModel}
-          placeholder="输入模型 ID，回车添加"
+          placeholder={messages.providersManualModelPlaceholder()}
           disabled={busy}
           onChange={(event) => setManualModel(event.target.value)}
           onKeyDown={(event) => {
@@ -544,6 +571,7 @@ export function ProviderModels({
           }}
         />
         <Button
+          className="flex-none"
           data-testid="provider-add-manual-model"
           type="button"
           size="sm"
@@ -552,11 +580,11 @@ export function ProviderModels({
           onClick={addManualModel}
         >
           <Plus size={12} />
-          添加
+          {messages.sharedActionAdd()}
         </Button>
       </div>
       <ModelGroup
-        title="手动添加"
+        title={messages.providersModelsManualHeading()}
         values={form.manualModels}
         disabled={busy}
         onRemove={(value) =>
@@ -566,7 +594,11 @@ export function ProviderModels({
           })
         }
       />
-      <ModelGroup title="远端拉取" values={editing?.discovered_models ?? []} disabled={busy} />
+      <ModelGroup
+        title={messages.providersModelsDiscoveredHeading()}
+        values={editing?.discovered_models ?? []}
+        disabled={busy}
+      />
     </section>
   ) : null;
 }

@@ -17,8 +17,14 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { InputWell } from "@/components/ui/input-well";
 import { cn } from "@/lib/utils";
 import { api, type ProviderSummary } from "@/api/client";
-import { providerDiscoveryMessage, providerPingMessage } from "@/lib/catalogLabels";
+import {
+  providerDiscoveryMessage,
+  providerPingMessage,
+  type ProviderDiscoveryStatusLike,
+  type ProviderPingStatusLike,
+} from "@/lib/catalogLabels";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { useLocale } from "@/lib/i18n";
 import { defaultTextProtocol, normalizeSiteID, presetID, protocolLabel } from "@/lib/presetCatalog";
 import {
   ProviderConnectionFields,
@@ -36,6 +42,46 @@ export interface ProviderSessionGuard {
   requestClose: () => void;
 }
 
+type ProviderErrorFeedback =
+  | { kind: "name-required" }
+  | { kind: "confirm-same-account" }
+  | { kind: "discover-save-first" }
+  | { kind: "ping"; result: ProviderPingStatusLike; track: string }
+  | { kind: "cause"; cause: unknown };
+
+type ProviderNoticeFeedback =
+  | { kind: "saved" }
+  | { kind: "ping"; result: ProviderPingStatusLike; track: string }
+  | { kind: "discovery"; result: ProviderDiscoveryStatusLike };
+
+type ActiveMessages = ReturnType<typeof useLocale>["messages"];
+
+function providerErrorText(feedback: ProviderErrorFeedback, messages: ActiveMessages): string {
+  switch (feedback.kind) {
+    case "name-required":
+      return messages.providersValidationNameRequired();
+    case "confirm-same-account":
+      return messages.providersValidationConfirmSameAccount();
+    case "discover-save-first":
+      return messages.providersDiscoverSaveFirst();
+    case "ping":
+      return providerPingMessage(feedback.result, feedback.track);
+    case "cause":
+      return providerErrorMessage(feedback.cause);
+  }
+}
+
+function providerNoticeText(feedback: ProviderNoticeFeedback, messages: ActiveMessages): string {
+  switch (feedback.kind) {
+    case "saved":
+      return messages.providersSavedNotice();
+    case "ping":
+      return providerPingMessage(feedback.result, feedback.track);
+    case "discovery":
+      return providerDiscoveryMessage(feedback.result);
+  }
+}
+
 interface ProviderManagerDialogProps {
   open: boolean;
   onClose: () => void;
@@ -47,6 +93,7 @@ export function ProviderManagerDialog({
   onClose,
   registerSessionGuard,
 }: ProviderManagerDialogProps): React.JSX.Element {
+  const { messages } = useLocale();
   const editor = useProviderEditor(open);
   const { editing, busy } = editor;
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null);
@@ -96,12 +143,12 @@ export function ProviderManagerDialog({
       data-testid="provider-manager-dialog"
     >
       <header className="mb-4 flex flex-none items-start justify-between gap-4">
-        <div>
+        <div className="min-w-0">
           <DialogTitle className="m-0 text-[17px] font-semibold tracking-[-0.01em] text-ink-primary">
-            服务商
+            {messages.providersDialogTitle()}
           </DialogTitle>
           <p className="mt-[5px] mb-0 text-[13px] text-ink-muted">
-            配置服务商连接、API Key 与可用模型
+            {messages.providersDialogDescription()}
           </p>
         </div>
         <Button
@@ -109,9 +156,9 @@ export function ProviderManagerDialog({
           type="button"
           variant="icon"
           size="sm"
-          aria-label="关闭服务商管理"
+          aria-label={messages.providersCloseAriaLabel()}
           data-testid="provider-close-button"
-          title="关闭"
+          title={messages.sharedActionClose()}
           disabled={busy}
           onClick={requestClose}
         >
@@ -148,31 +195,37 @@ interface ProviderListProps {
 }
 
 function ProviderList({ beginNew, providers, editing, editProvider, disabled }: ProviderListProps) {
+  const { messages } = useLocale();
   return (
     <aside
       className="flex min-h-0 min-w-0 flex-col gap-1.5 overflow-y-auto rounded-xl border border-border-subtle bg-input p-2 [scrollbar-gutter:stable] [scrollbar-width:thin] max-[780px]:max-h-[150px] [&>*]:shrink-0"
       style={{ scrollbarColor: "var(--border-strong) transparent" }}
       data-testid="provider-list"
-      aria-label="服务商列表"
+      aria-label={messages.providersListAriaLabel()}
     >
       <div className="flex items-center justify-between gap-2 px-1 pt-1 pb-2 font-mono text-xs text-ink-muted">
-        <span>已配置</span>
+        <span className="truncate">{messages.providersListConfiguredHeading()}</span>
         <Chip
           interactive
           size="sm"
           variant="status"
-          className="h-[25px] gap-1 bg-interactive-hover px-[9px] font-sans text-xs font-normal text-ink-secondary ring-0 hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
+          className="h-[25px] flex-none gap-1 bg-interactive-hover px-[9px] font-sans text-xs font-normal text-ink-secondary ring-0 hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
           data-testid="provider-new-button"
           disabled={disabled}
           onClick={beginNew}
         >
           <Plus size={13} />
-          新建
+          {messages.providersNewButton()}
         </Chip>
       </div>
       {providers.length ? (
         providers.map((provider) => {
           const active = editing?.id === provider.id;
+          const trackLabel =
+            provider.track === "media"
+              ? messages.providersTrackMedia()
+              : protocolLabel(provider.protocol);
+          const subtitle = `${trackLabel} · ${messages.providersModelCount(provider.models.length)}`;
           return (
             <button
               key={provider.id}
@@ -186,26 +239,29 @@ function ProviderList({ beginNew, providers, editing, editProvider, disabled }: 
               onClick={() => editProvider(provider)}
             >
               <span className="flex min-w-0 items-center gap-1.5 text-xs font-semibold">
-                <span className="truncate">{provider.name}</span>
+                <span className="truncate" title={provider.name}>
+                  {provider.name}
+                </span>
                 {provider.locked_by_tasks ? (
                   <span
                     className="inline-grid size-4 flex-none place-items-center rounded-full bg-status-failed-soft text-status-failed"
                     data-testid="provider-lock"
-                    aria-label="有进行中的生成任务"
+                    aria-label={messages.providersLockedAriaLabel()}
                   >
                     <Lock size={10} />
                   </span>
                 ) : null}
               </span>
-              <small className="truncate text-xs text-ink-muted">
-                {provider.track === "media" ? "媒体" : protocolLabel(provider.protocol)} ·{" "}
-                {provider.models.length} 个模型
+              <small className="truncate text-xs text-ink-muted" title={subtitle}>
+                {subtitle}
               </small>
             </button>
           );
         })
       ) : (
-        <p className="mx-1.5 my-3 text-[13px] leading-[1.55] text-ink-muted">暂无服务商</p>
+        <p className="mx-1.5 my-3 text-[13px] leading-[1.55] text-ink-muted">
+          {messages.providersEmptyList()}
+        </p>
       )}
     </aside>
   );
@@ -220,7 +276,10 @@ function ProviderEditorPanel({
   editor: ProviderEditorState;
   reloadSaved: () => void;
 }) {
-  const { editing, form, setForm, busy, error, notice } = editor;
+  const { messages } = useLocale();
+  const { editing, form, setForm, busy, errorFeedback, noticeFeedback } = editor;
+  const error = errorFeedback ? providerErrorText(errorFeedback, messages) : "";
+  const notice = noticeFeedback ? providerNoticeText(noticeFeedback, messages) : "";
   return (
     <section
       className="flex min-h-0 min-w-0 flex-col gap-[13px] overflow-y-auto py-1 pr-0.5 pl-1 [scrollbar-gutter:stable] [scrollbar-width:thin] [&>*]:shrink-0"
@@ -228,13 +287,13 @@ function ProviderEditorPanel({
       data-testid="provider-editor"
     >
       <div className="flex min-h-[30px] items-center justify-between gap-3">
-        <h3 className="m-0 text-[13px] font-semibold text-ink-primary">
-          {editing ? "编辑服务商" : "新建服务商"}
+        <h3 className="m-0 min-w-0 truncate text-[13px] font-semibold text-ink-primary">
+          {editing ? messages.providersEditHeading() : messages.providersCreateHeading()}
         </h3>
         {editing && editor.providers.some((provider) => provider.id === editing.id) ? (
           <Button
             className={cn(
-              "border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:not-disabled:border-status-failed-border! hover:not-disabled:bg-status-failed-soft-strong! hover:not-disabled:text-status-failed!",
+              "flex-none border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:not-disabled:border-status-failed-border! hover:not-disabled:bg-status-failed-soft-strong! hover:not-disabled:text-status-failed!",
               editor.confirmDelete &&
                 "border-status-failed! bg-status-danger-strong! font-semibold! text-ink-on-strong! shadow-rim-subtle! hover:not-disabled:border-ink-on-strong! hover:not-disabled:bg-status-danger-strong-hover! hover:not-disabled:text-ink-on-strong!",
             )}
@@ -247,7 +306,9 @@ function ProviderEditorPanel({
             onClick={() => void editor.deleteProvider()}
           >
             <Trash2 size={12} />
-            {editor.confirmDelete ? "确认删除" : "删除"}
+            {editor.confirmDelete
+              ? messages.providersConfirmDelete()
+              : messages.sharedActionDelete()}
           </Button>
         ) : null}
       </div>
@@ -258,13 +319,13 @@ function ProviderEditorPanel({
           data-testid="provider-lock-refreshing"
           role="status"
         >
-          正在刷新服务商状态…
+          {messages.providersRefreshingStatus()}
         </p>
       ) : null}
 
       <label className="grid min-w-0 gap-[7px]">
         <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
-          名称
+          {messages.providersFieldName()}
         </span>
         <InputWell
           radius="md"
@@ -272,7 +333,11 @@ function ProviderEditorPanel({
           data-testid="provider-name-input"
           value={form.name}
           maxLength={120}
-          placeholder={form.track === "media" ? "例如 MiniMax 媒体账号" : "例如 OpenAI 主账号"}
+          placeholder={
+            form.track === "media"
+              ? messages.providersNamePlaceholderMedia()
+              : messages.providersNamePlaceholderText()
+          }
           disabled={busy}
           onChange={(event) => setForm({ ...form, name: event.target.value })}
         />
@@ -294,9 +359,9 @@ function ProviderEditorPanel({
         setConfirmSameAccount={editor.setConfirmSameAccount}
       />
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
-          className="min-w-[108px]"
+          className="min-w-[108px] flex-none"
           data-testid="provider-save-button"
           type="button"
           variant="primary"
@@ -304,9 +369,10 @@ function ProviderEditorPanel({
           onClick={() => void editor.save()}
         >
           {busy ? <LoaderCircle className="spin" size={13} /> : <Check size={13} />}
-          保存
+          {messages.sharedActionSave()}
         </Button>
         <Button
+          className="flex-none"
           data-testid="provider-ping-button"
           type="button"
           variant="secondary"
@@ -314,7 +380,7 @@ function ProviderEditorPanel({
           onClick={() => void editor.ping()}
         >
           <Wifi size={13} />
-          测试连接
+          {messages.providersTestConnection()}
         </Button>
       </div>
 
@@ -332,14 +398,14 @@ function ProviderEditorPanel({
 
       {editing ? (
         <button
-          className="inline-flex cursor-pointer items-center gap-1 self-start border-0 bg-transparent p-0 text-xs text-ink-muted hover:not-disabled:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex cursor-pointer items-center gap-1 self-start border-0 bg-transparent p-0 text-left text-xs text-ink-muted hover:not-disabled:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-45"
           data-testid="provider-edit-shortcut"
           type="button"
           disabled={busy}
           onClick={reloadSaved}
         >
           <Pencil size={11} />
-          还原已保存配置
+          {messages.providersRevertSaved()}
         </button>
       ) : null}
 
@@ -374,6 +440,7 @@ function ProviderDirtyDialog({
   onContinue: () => void;
   onDiscard: () => void;
 }) {
+  const { messages } = useLocale();
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onContinue()}>
       <DialogContent
@@ -388,23 +455,23 @@ function ProviderDirtyDialog({
       >
         <div className="flex items-start gap-3">
           <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} />
-          <div>
+          <div className="min-w-0">
             <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
-              放弃未保存的修改？
+              {messages.providersDirtyTitle()}
             </DialogTitle>
             <DialogDescription className="mt-1.5 mb-0 text-xs leading-[1.55] text-ink-secondary">
-              当前未保存的配置和 API Key 将被丢弃
+              {messages.providersDirtyDescription()}
             </DialogDescription>
           </div>
         </div>
-        <div className="mt-[18px] flex justify-end gap-2">
+        <div className="mt-[18px] flex flex-wrap justify-end gap-2">
           <Button
             data-testid="provider-dirty-continue"
             type="button"
             autoFocus
             onClick={onContinue}
           >
-            继续编辑
+            {messages.providersDirtyContinue()}
           </Button>
           <Button
             className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
@@ -413,7 +480,7 @@ function ProviderDirtyDialog({
             variant="primary"
             onClick={onDiscard}
           >
-            放弃修改
+            {messages.providersDirtyDiscard()}
           </Button>
         </div>
       </DialogContent>
@@ -447,8 +514,8 @@ function useProviderEditor(open: boolean) {
   const [confirmSameAccount, setConfirmSameAccount] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [actionError, setActionError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [actionError, setActionError] = useState<ProviderErrorFeedback | null>(null);
+  const [notice, setNotice] = useState<ProviderNoticeFeedback | null>(null);
   const [wasOpen, setWasOpen] = useState(open);
   const [reopenRefreshPending, setReopenRefreshPending] = useState(open);
   if (open !== wasOpen) {
@@ -529,8 +596,8 @@ function useProviderEditor(open: boolean) {
     (provider: ProviderSummary | null) => {
       setEditing(provider);
       loadDraft(provider);
-      setActionError("");
-      setNotice("");
+      setActionError(null);
+      setNotice(null);
     },
     [loadDraft],
   );
@@ -551,16 +618,16 @@ function useProviderEditor(open: boolean) {
 
   const save = async () => {
     if (!form.name.trim()) {
-      setActionError("请填写服务商名称");
+      setActionError({ kind: "name-required" });
       return;
     }
     if (locked && keyChanged && !confirmSameAccount) {
-      setActionError("更换 API Key 前请确认仍属于同一账号");
+      setActionError({ kind: "confirm-same-account" });
       return;
     }
     setBusy(true);
-    setActionError("");
-    setNotice("");
+    setActionError(null);
+    setNotice(null);
     try {
       const mergedManualModels =
         form.track === "text"
@@ -586,7 +653,7 @@ function useProviderEditor(open: boolean) {
           });
       setEditing(saved);
       loadDraft(saved);
-      setNotice("服务商已保存");
+      setNotice({ kind: "saved" });
       queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) => {
         if (!current) return current;
         const exists = current.some((entry) => entry.id === saved.id);
@@ -596,7 +663,7 @@ function useProviderEditor(open: boolean) {
       });
       void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
     } catch (cause) {
-      setActionError(providerErrorMessage(cause));
+      setActionError({ kind: "cause", cause });
     } finally {
       setBusy(false);
     }
@@ -604,8 +671,8 @@ function useProviderEditor(open: boolean) {
 
   const ping = async () => {
     setBusy(true);
-    setActionError("");
-    setNotice("");
+    setActionError(null);
+    setNotice(null);
     try {
       const result = await api.generation.pingProviderInput({
         ...providerConnectionInput(form),
@@ -614,12 +681,12 @@ function useProviderEditor(open: boolean) {
         reuse_stored_api_key: willReuseStoredKey,
       });
       if (result.ok) {
-        setNotice(providerPingMessage(result, form.track));
+        setNotice({ kind: "ping", result, track: form.track });
       } else {
-        setActionError(providerPingMessage(result, form.track));
+        setActionError({ kind: "ping", result, track: form.track });
       }
     } catch (cause) {
-      setActionError(providerErrorMessage(cause));
+      setActionError({ kind: "cause", cause });
     } finally {
       setBusy(false);
     }
@@ -627,13 +694,13 @@ function useProviderEditor(open: boolean) {
 
   const discoverModels = async () => {
     if (!editing || discoverDisabled) {
-      setActionError("请先保存连接配置后再拉取模型");
+      setActionError({ kind: "discover-save-first" });
       return;
     }
     const targetID = editing.id;
     setBusy(true);
-    setActionError("");
-    setNotice("");
+    setActionError(null);
+    setNotice(null);
     try {
       const result = await api.generation.discoverProviderModels(targetID);
       await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
@@ -648,11 +715,11 @@ function useProviderEditor(open: boolean) {
       const latest = latestList.find((value) => value.id === targetID);
       if (editingIDRef.current === targetID) {
         if (latest) setEditing(latest);
-        setNotice(providerDiscoveryMessage(result));
+        setNotice({ kind: "discovery", result });
       }
     } catch (cause) {
       if (editingIDRef.current === targetID) {
-        setActionError(providerErrorMessage(cause));
+        setActionError({ kind: "cause", cause });
       }
     } finally {
       setBusy(false);
@@ -667,7 +734,7 @@ function useProviderEditor(open: boolean) {
     }
     const removedID = editing.id;
     setBusy(true);
-    setActionError("");
+    setActionError(null);
     try {
       await api.generation.deleteProvider(removedID);
       queryClient.setQueryData<ProviderSummary[]>(queryKeys.providers.list(), (current) =>
@@ -676,14 +743,15 @@ function useProviderEditor(open: boolean) {
       selectProvider(null);
       await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
     } catch (cause) {
-      setActionError(providerErrorMessage(cause));
+      setActionError({ kind: "cause", cause });
     } finally {
       setBusy(false);
     }
   };
 
-  const error =
-    actionError || (providersQuery.isError ? providerErrorMessage(providersQuery.error) : "");
+  const errorFeedback =
+    actionError ??
+    (providersQuery.isError ? ({ kind: "cause", cause: providersQuery.error } as const) : null);
 
   return {
     form,
@@ -708,8 +776,8 @@ function useProviderEditor(open: boolean) {
     providers,
     editing,
     busy,
-    error,
-    notice,
+    errorFeedback,
+    noticeFeedback: notice,
     beginNew: () => selectProvider(null),
     editProvider: selectProvider,
     save,

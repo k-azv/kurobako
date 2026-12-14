@@ -4,6 +4,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { bridgeResourceChangesToQueries, createAppQueryClient, queryKeys } from "@/api/queries";
 import { useProviderManager } from "@/components/shared/providerManagerContext";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { setLocaleForTest } from "@/lib/i18n";
 import type { ProviderSummary } from "@/mygo";
 import { click, composeIME, flushMicrotasks, pressKey, render, setInput } from "./helpers/dom";
 import { makeProvider } from "./helpers/factories";
@@ -550,4 +551,127 @@ test("uncached initial provider load re-fetches latest locked_by_tasks when task
   await click(item);
   expect(view.byTestID<HTMLButtonElement>("provider-delete-button").disabled).toBe(true);
   expect(view.byTestID<HTMLButtonElement>("provider-track-media").disabled).toBe(true);
+});
+
+test("renders provider manager, validation, and ping/discovery feedback in en and zh-Hans and updates live", async () => {
+  let pingOk = true;
+  const pm = await mountPM(
+    () => [provA],
+    {
+      "Generation.PingProviderInput": () => ({ ok: pingOk, discovery_supported: true }),
+      "Generation.DiscoverProviderModels": () => ({
+        discovered_models: ["remote-model"],
+        models: ["remote-model"],
+        supported: true,
+      }),
+    },
+  );
+  await pm.open();
+  await click(pm.byTestID("provider-item-provider-a"));
+  await flushMicrotasks();
+
+  const dialog = pm.byTestID("provider-manager-dialog");
+  const list = pm.byTestID("provider-list");
+  const nameInput = pm.byTestID<HTMLInputElement>("provider-name-input");
+  expect(dialog.textContent).toContain("服务商");
+  expect(dialog.textContent).toContain("配置服务商连接、API Key 与可用模型");
+  expect(list.getAttribute("aria-label")).toBe("服务商列表");
+  expect(list.textContent).toContain("已配置");
+  expect(pm.byTestID("provider-new-button").textContent).toBe("新建");
+  expect(pm.byTestID("provider-item-provider-a").textContent).toContain("1 个模型");
+  expect(nameInput.placeholder).toBe("例如 OpenAI 主账号");
+  expect(pm.byTestID("provider-save-button").textContent).toBe("保存");
+  expect(pm.byTestID("provider-ping-button").textContent).toBe("测试连接");
+  expect(pm.byTestID("provider-edit-shortcut").textContent).toBe("还原已保存配置");
+  expect(dialog.textContent).toContain("可用模型");
+  expect(dialog.textContent).toContain("拉取模型");
+  expect(dialog.textContent).toContain("手动添加");
+  expect(dialog.textContent).toContain("远端拉取");
+  expect(dialog.textContent).toContain("暂无模型");
+  expect(
+    pm.byTestID<HTMLInputElement>("provider-manual-model-input").placeholder,
+  ).toBe("输入模型 ID，回车添加");
+  expect(pm.byTestID("provider-add-manual-model").textContent).toBe("添加");
+
+  await click(pm.byTestID("provider-ping-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("连通性测试成功");
+  expect(pm.byTestID("provider-feedback").getAttribute("role")).toBe("status");
+
+  await click(pm.byTestID("provider-discover-models"));
+  await flushMicrotasks(2);
+  expect(pm.byTestID("provider-feedback").textContent).toBe("已拉取 1 个模型");
+
+  await setInput(nameInput, "");
+  await click(pm.byTestID("provider-save-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("请填写服务商名称");
+  expect(pm.byTestID("provider-feedback").getAttribute("role")).toBe("alert");
+
+  pingOk = false;
+  await click(pm.byTestID("provider-ping-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("连接失败");
+
+  await act(async () => {
+    setLocaleForTest("en");
+  });
+  expect(dialog.textContent).toContain("Providers");
+  expect(dialog.textContent).toContain("Configure provider connections, API keys, and available models");
+  expect(list.getAttribute("aria-label")).toBe("Provider list");
+  expect(list.textContent).toContain("Configured");
+  expect(pm.byTestID("provider-new-button").textContent).toBe("New");
+  expect(pm.byTestID("provider-item-provider-a").textContent).toContain("1 model");
+  expect(nameInput.placeholder).toBe("e.g. OpenAI Primary");
+  expect(pm.byTestID("provider-save-button").textContent).toBe("Save");
+  expect(pm.byTestID("provider-ping-button").textContent).toBe("Test Connection");
+  expect(pm.byTestID("provider-edit-shortcut").textContent).toBe("Revert to saved config");
+  expect(dialog.textContent).toContain("Available Models");
+  expect(dialog.textContent).toContain("Fetch Models");
+  expect(dialog.textContent).toContain("Added manually");
+  expect(dialog.textContent).toContain("Fetched remotely");
+  expect(dialog.textContent).toContain("No models");
+  expect(pm.byTestID<HTMLInputElement>("provider-manual-model-input").placeholder).toBe(
+    "Enter model ID and press Enter",
+  );
+  expect(pm.byTestID("provider-add-manual-model").textContent).toBe("Add");
+  expect(pm.byTestID("provider-feedback").textContent).toBe("Connection failed");
+
+  await click(pm.byTestID("provider-save-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("Enter a provider name");
+
+  pingOk = true;
+  await click(pm.byTestID("provider-ping-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("Connection test succeeded");
+
+  await setInput(nameInput, "Renamed");
+  await click(pm.byTestID("provider-item-provider-a"));
+  await flushMicrotasks();
+  expect(pm.dirty()).not.toBeNull();
+  expect(pm.dirty()?.textContent).toContain("Discard unsaved changes?");
+  expect(pm.dirty()?.textContent).toContain("Keep Editing");
+  expect(pm.dirty()?.textContent).toContain("Discard Changes");
+});
+
+test("decodes structured provider errors and updates them live across locales", async () => {
+  const pm = await mountPM(
+    () => [],
+    {
+      "Generation.CreateProvider": () => {
+        throw new Error('kurobako_err:{"code":"provider_name_conflict"}');
+      },
+    },
+  );
+  await pm.open();
+  await setInput(pm.byTestID<HTMLInputElement>("provider-name-input"), "Duplicate");
+  await click(pm.byTestID("provider-save-button"));
+  await flushMicrotasks();
+  expect(pm.byTestID("provider-feedback").textContent).toBe("服务商名称已存在");
+
+  await act(async () => {
+    setLocaleForTest("en");
+  });
+  expect(pm.byTestID("provider-feedback").textContent).toBe("Provider name already exists");
 });
