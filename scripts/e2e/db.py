@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+import json
 from pathlib import Path
 import sqlite3
 import time
@@ -118,19 +119,21 @@ def insert_task_row(
     db_path: Path, *, project_id: str, node_id: str, node_kind: str = "video", status: str = "queued",
     provider_id: str = "e2e-provider", model_id: str | None = None, input_mode: str | None = None,
     task_id: str | None = None, prompt: str = "", remote_task_id: str = "",
-    supports_cancel: bool = False, progress: float = 0.0, error_message: str = "", time_offset_ms: int = 0,
+    supports_cancel: bool = False, progress: float = 0.0, error_code: str = "",
+    error_params: dict[str, str] | None = None, time_offset_ms: int = 0,
 ) -> str:
     now = int(time.time() * 1000) + time_offset_ms
     tid = task_id or f"e2e-task-{uuid.uuid4().hex[:12]}"
     model = model_id or ("MiniMax-H3" if node_kind == "video" else "image-01")
     mode = input_mode or {"video": "text-to-video", "image": "text-to-image", "audio": "text-to-speech", "text": "text"}.get(node_kind, "text")
     finished = now if status in {"succeeded", "failed", "cancelled", "abandoned"} else 0
+    params_json = json.dumps(error_params or {}, ensure_ascii=False, separators=(",", ":"))
     with sqlite3.connect(db_path, timeout=5) as conn:
         conn.execute(
             "INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,"
-            "prompt,params_json,remote_task_id,supports_cancel,progress,error_message,output_asset_id,created_at,updated_at,finished_at) "
-            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)",
-            (tid, project_id, node_id, node_kind, status, provider_id, model, mode, prompt, "{}", remote_task_id, 1 if supports_cancel else 0, progress, error_message, now, now, finished),
+            "prompt,params_json,remote_task_id,supports_cancel,progress,error_code,error_params,output_asset_id,created_at,updated_at,finished_at) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?)",
+            (tid, project_id, node_id, node_kind, status, provider_id, model, mode, prompt, "{}", remote_task_id, 1 if supports_cancel else 0, progress, error_code, params_json, now, now, finished),
         )
         conn.commit()
     return tid

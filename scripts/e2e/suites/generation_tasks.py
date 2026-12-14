@@ -416,7 +416,11 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     _set_prompt_and_wait(automation, music, "音乐权限错误")
     failed_task = _submit_task(automation, nodes["project"], music, "music 2013")
     failed = _wait_task_id(automation, failed_task["id"], lambda t: t["status"] == "failed", "music 2013 fail")
-    assert "2013" in failed["error_message"] and "权限" in failed["error_message"], failed
+    assert failed["error_code"] == "invalid_request_code_detail", failed
+    assert failed["error_params"] == {
+        "code": "2013",
+        "detail": "当前账号无该音乐模型使用权限（2026-08-20 后政策限制）",
+    }, failed
     wait_for(automation, f"return document.querySelector('[data-testid=task-failure-guidance-{failed['id']}]')?.textContent.includes('权限');", "music 2013 feedback")
     wait_node_lock(automation, music, locked=False)
     config_after_err = get_config(automation, music)
@@ -580,7 +584,7 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
     _set_prompt_and_wait(automation, tid, "失败回滚")
     bad = _submit_task(automation, pid, tid, "text sse abort")
     bad = _wait_task_id(automation, bad["id"], lambda t: t["status"] == "failed", "text abort fail")
-    assert "中断" in bad["error_message"]
+    assert bad["error_code"] == "stream_truncated", bad
     wait_node_lock(automation, tid, locked=False)
     assert get_node(automation, tid)["text_body"] == "第四版正文" and get_node(automation, tid)["current_asset_id"] == final_asset
     _assert_downstream_follow(automation, tid, down, final_asset)
@@ -813,7 +817,7 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     exp_node = get_node(automation, rb["node"])
     assert exp_node["current_asset_id"] == "" and exp_node["version_count"] == 0
     assert config_prompt_text(get_config(automation, rb["node"])) == "重启过期"
-    assert "不存在" in exp["error_message"] or "过期" in exp["error_message"], exp
+    assert exp["error_code"] == "task_expired_or_not_found", exp
     open_config(automation, rb["node"])
     wait_for(automation, f"const f=document.querySelector('[data-testid=task-failure-guidance-{rb['task']}]');return Boolean(f)&&(f.textContent.includes('不存在')||f.textContent.includes('过期'));", "expired feedback")
     resubmitted = _submit_task(automation, project_id, rb["node"], "expired resubmit")

@@ -273,7 +273,11 @@ class FakeProviderServer(ThreadingHTTPServer):
 
             err, out = None, None
             if prompt == "失败重试" and attempt == 1:
-                status, prog, err = "failed", 0.0, {"code": "provider_rejected", "message": "测试服务商拒绝了本次生成", "retryable": False}
+                status, prog, err = "failed", 0.0, {
+                    "code": "remote_business_error_detail",
+                    "params": {"detail": "测试服务商拒绝了本次生成"},
+                    "retryable": False,
+                }
             elif prompt in {"重启接回", "重启过期"} and attempt == 1:
                 status, prog = "queued", 0.0
             elif prompt in {"锁定测试", "取消退出", "保存失败恢复", "恢复后任务"}:
@@ -289,7 +293,7 @@ class FakeProviderServer(ThreadingHTTPServer):
         with self.lock:
             task = self.e2e_tasks.get(remote_id)
             if task is None or task["status"] == "not_found":
-                return 404, {"error": {"code": "not_found", "message": "远端任务已过期或不存在", "retryable": False}}
+                return 404, {"error": {"code": "task_expired_or_not_found", "retryable": False}}
             self.status_hits[remote_id] += 1
             if task["status"] == "running":
                 task["progress"] = min(0.82, task["progress"] + 0.07)
@@ -320,7 +324,7 @@ class FakeProviderServer(ThreadingHTTPServer):
     def expire_e2e(self, marker_or_id: str) -> dict[str, Any]:
         with self.lock:
             t = self.latest_e2e_for(marker_or_id)
-            t.update({"status": "not_found", "progress": 0.0, "error": {"code": "not_found", "message": "远端任务已过期或不存在", "retryable": False}})
+            t.update({"status": "not_found", "progress": 0.0, "error": {"code": "task_expired_or_not_found", "retryable": False}})
             return t
 
 
