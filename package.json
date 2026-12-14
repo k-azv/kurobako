@@ -22,7 +22,7 @@
     "check:docs": "bun scripts/check-doc-links.mjs",
     "check:tests": "bun scripts/check-test-hygiene.mjs",
     "check:styles": "bun scripts/check-style-gates.mjs",
-    "check:arch": "bun scripts/check-arch-gates.mjs && CGO_ENABLED=0 go test ./internal/platform -run TestModuleDependencies",
+    "check:arch": "bun scripts/check-arch-gates.mjs && CGO_ENABLED=0 go test ./internal/platform -run 'Test(ModuleDependencies|NoCGO|DomainPackageDocGo)'",
     "check:dead": "knip --no-progress",
     "check": "bun run typecheck && bun run lint && bun run format:check && CGO_ENABLED=0 go vet ./... && bun run vet:mygo && test -z \"$(gofmt -l .)\" && bun run check:docs && bun run check:tests && bun run check:styles && bun run check:arch && bun run check:dead"
   },

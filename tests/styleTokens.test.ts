@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
 import { compile } from "tailwindcss";
@@ -8,6 +9,9 @@ import { cn } from "../src/lib/utils";
 const require = createRequire(import.meta.url);
 const { inspectArchSource } = require("../scripts/check-arch-gates.mjs") as {
   inspectArchSource: (source: string, rawFile: string) => string[];
+};
+const { inspectMarkdownDocs } = require("../scripts/check-doc-links.mjs") as {
+  inspectMarkdownDocs: (files: string[]) => string[];
 };
 const { ALLOWED_STYLE_FILES, checkCssFileBudget, inspectStylesheet, prepareCssForTestDom } =
   require("../scripts/check-style-gates.mjs") as {
@@ -531,6 +535,75 @@ export function UiPrimitive(): React.JSX.Element {
 }
 `;
     expect(inspectArchSource(okUiPrimitive, "src/components/ui/primitive.tsx")).toEqual([]);
+  });
+
+  test("[src-root-budget] restricts src/ root files to main.tsx, App.tsx, and mygo.ts", () => {
+    for (const file of ["src/main.tsx", "src/App.tsx", "src/mygo.ts"]) {
+      expect(inspectArchSource("export const ok = true;", file)).toEqual([]);
+    }
+    expect(inspectArchSource("export const ok = true;", "src/features/canvas/helper.ts")).toEqual(
+      [],
+    );
+
+    const violations = inspectArchSource("export const ok = true;", "src/helper.ts");
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("[src-root-budget]");
+    expect(violations[0]).toContain("src/main.tsx、src/App.tsx、src/mygo.ts");
+    expect(violations[0]).toContain("src/features/");
+    expect(violations[0]).toContain("src/components/");
+    expect(violations[0]).toContain("src/api/");
+    expect(violations[0]).toContain("src/lib/");
+  });
+
+  test("[no-ui-emoji] blocks emoji in JSX text, string literals, and template literals", () => {
+    const flagsEmoji = (source: string, file: string) =>
+      inspectArchSource(source, file).some(
+        (msg) => msg.includes("[no-ui-emoji]") && msg.includes("src/components/ui/icons.tsx"),
+      );
+
+    expect(
+      flagsEmoji(
+        `export function Bad(): React.JSX.Element { return <div>😀</div>; }`,
+        "src/features/canvas/Bad.tsx",
+      ),
+    ).toBe(true);
+    expect(flagsEmoji(`const label = "保存 ✅";`, "src/features/canvas/bad.ts")).toBe(true);
+    expect(flagsEmoji("const label = `保存 ${name} ✅`;", "src/features/canvas/bad.ts")).toBe(true);
+    expect(flagsEmoji(`const flag = "🇯🇵";`, "src/features/canvas/bad.ts")).toBe(true);
+    expect(flagsEmoji(`const keycap = "1️⃣";`, "src/features/canvas/bad.ts")).toBe(true);
+
+    const okSource = `// 😀 注释不参与 UI 文本
+const PLAIN = "普通中文 ASCII → ± × ≥";
+export function Good(): React.JSX.Element {
+  return <div title="提示">文本</div>;
+}
+`;
+    expect(inspectArchSource(okSource, "src/features/canvas/Good.tsx")).toEqual([]);
+    expect(flagsEmoji(`const label = "😀";`, "src/mygo.ts")).toBe(false);
+  });
+
+  test("[check-doc-links] rejects broken anchors and trailing fullwidth periods in markdown", () => {
+    const tmpDir = mkdtempSync(join(tmpdir(), "kurobako-doc-gate-"));
+    try {
+      const okPath = join(tmpDir, "ok.md");
+      const badPath = join(tmpDir, "bad.md");
+      writeFileSync(
+        okPath,
+        "# Title\n\n## 目标章节\n\n指向 [本节](#目标章节)\n\n```md\n代码块内允许。\n```\n",
+        "utf8",
+      );
+      writeFileSync(
+        badPath,
+        "# Bad\n\n段尾句号违规。\n\n断锚点 [坏链](ok.md#不存在章节)\n",
+        "utf8",
+      );
+      expect(inspectMarkdownDocs([okPath])).toEqual([]);
+      const badIssues = inspectMarkdownDocs([badPath]);
+      expect(badIssues.some((msg) => msg.includes("[no-trailing-period]"))).toBe(true);
+      expect(badIssues.some((msg) => msg.includes("[broken-anchor]"))).toBe(true);
+    } finally {
+      rmSync(tmpDir, { recursive: true, force: true });
+    }
   });
 });
 

@@ -12,11 +12,13 @@
  * 8. no-feature-use-sync-external-store：禁止 src/features/ 直接导入或调用 useSyncExternalStore
  * 9. base-ui-only-in-ui：禁止 src/components/ui/ 之外导入或再导出 @base-ui/react 或在 TSX 类名变体中引用 Base UI 私有数据属性
  * 10. no-unconstrained-tailwind：禁止 TSX 中使用未受约束的视觉 arbitrary 值、任意视觉属性、默认 Tailwind 物理色类、<11px 字号与内联裸色/裸圆角/裸阴影
+ * 11. src-root-budget：src/ 根目录仅保留 src/main.tsx、src/App.tsx 与 src/mygo.ts 三个入口
+ * 12. no-ui-emoji：禁止 JSX 文本、字符串与模板字面量中出现 emoji，统一使用 src/components/ui/icons.tsx 图标
  *
  * 门禁维护铁律：
  * 严禁通过新增白名单、豁免条目、基线列表或 ignore 绕过门禁报错
  * 日常功能开发遇到报错必须按提示调整业务模块边界、提炼共享组件至 src/components/shared/ 或纯工具至 src/lib/；
- * 仅在新增独立业务领域包或全新基础设施层且同步更新 CODING_STANDARDS.md 时才允许调整本脚本规则定义
+ * 仅在新增独立业务领域包、引入新的基础设施层或调整仓库级工具链契约且同步更新 CODING_STANDARDS.md 时才允许调整本脚本规则定义
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -32,6 +34,9 @@ import {
 
 const TOP_LEVEL_COMPOSITION_FILES = new Set(["src/features/workspace/Workspace.tsx"]);
 const ALLOWED_MYGO_RUNTIME_IMPORTS = new Set(["onFileDrop", "FileDrop"]);
+const SRC_ROOT_ALLOWED_FILES = new Set(["src/main.tsx", "src/App.tsx", "src/mygo.ts"]);
+const SRC_ROOT_FILE_PATTERN = /^src\/[^/]+\.(?:ts|tsx|mts|cts)$/;
+const EMOJI_PATTERN = /(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[#*0-9]\uFE0F?\u20E3)/u;
 const TS_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts)$/;
 const MODULE_EXTENSION_PATTERN = /\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const SUBSCRIPTION_CALLEE_NAMES = new Set(["on", "once", "off", "event", "addEventListener"]);
@@ -115,6 +120,25 @@ function walkAst(node, visit) {
       walkAst(value, visit);
     }
   }
+}
+
+function readUiText(node) {
+  if (node.type === "JSXText") return node.value;
+  if (node.type === "Literal" && typeof node.value === "string") return node.value;
+  if (node.type === "TemplateElement") return node.value?.cooked ?? node.value?.raw ?? null;
+  return null;
+}
+
+function findUiEmoji(program) {
+  let found = null;
+  walkAst(program, (node) => {
+    if (found) return;
+    const text = readUiText(node);
+    if (typeof text !== "string") return;
+    const match = EMOJI_PATTERN.exec(text);
+    if (match) found = match[0];
+  });
+  return found;
 }
 
 function unwrapTsNode(node) {
@@ -642,6 +666,12 @@ export function inspectArchSource(source, rawFile) {
     );
   }
 
+  if (SRC_ROOT_FILE_PATTERN.test(file) && !SRC_ROOT_ALLOWED_FILES.has(file)) {
+    failures.push(
+      `[src-root-budget] src/ 根目录仅允许 src/main.tsx、src/App.tsx、src/mygo.ts: ${file}（请归入 src/features/、src/components/、src/api/ 或 src/lib/）`,
+    );
+  }
+
   const parsed = parseSync(file, source);
   if (parsed.errors.length > 0) {
     const first = parsed.errors[0];
@@ -650,6 +680,16 @@ export function inspectArchSource(source, rawFile) {
   }
 
   const program = parsed.program;
+
+  if (file !== "src/mygo.ts") {
+    const emoji = findUiEmoji(program);
+    if (emoji) {
+      failures.push(
+        `[no-ui-emoji] 禁止在 UI 文本中使用 emoji "${emoji}": ${file}（请改用 src/components/ui/icons.tsx 图标组件）`,
+      );
+    }
+  }
+
   const specifiers = [];
   const declaredClassNames = new Set();
   const isFeatureFile = file.startsWith("src/features/");
