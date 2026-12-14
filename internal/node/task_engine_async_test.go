@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -59,19 +60,20 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 func TestAsyncSubmitFirstPacketAndStatusPaths(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, wantRemoteID, wantErr           string
+		name, wantRemoteID, wantCode          string
+		wantParams                            map[string]string
 		result                                generation.SubmitResult
 		wantStatus                            generation.TaskStatus
 		wantGet, wantDL                       int64
 		waitDL, pollCheck, releaseUnusedMedia bool
 	}{
-		{"completed", "direct-complete", "", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-complete", Status: generation.RemoteStatusCompleted}, generation.TaskStatusSucceeded, 0, 1, true, false, false},
-		{"failed", "direct-failed", "请求不受支持", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-failed", Status: generation.RemoteStatusFailed, Error: &generation.TaskError{Code: "rejected", Message: "请求不受支持"}}, generation.TaskStatusFailed, 0, 0, false, false, false},
-		{"cancelled", "direct-cancelled", "", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-cancelled", Status: generation.RemoteStatusCancelled}, generation.TaskStatusCancelled, 0, 0, false, false, false},
-		{"empty_status_permanent", "empty-failed", "提交被拒绝", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "empty-failed", Error: &generation.TaskError{Code: "rejected", Message: "提交被拒绝"}}, generation.TaskStatusFailed, 0, 0, false, false, false},
-		{"unknown_status_permanent", "unknown-failed", "提交结果拒绝", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "unknown-failed", Status: generation.RemoteStatusUnknown, Error: &generation.TaskError{Code: "rejected", Message: "提交结果拒绝"}}, generation.TaskStatusFailed, 0, 0, false, false, false},
-		{"arbitrary_status_releases_unused_media", "unknown-rejected", "未知状态拒绝", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "unknown-rejected", Status: generation.RemoteStatus("provider-specific-failure"), Error: &generation.TaskError{Code: "rejected", Message: "未知状态拒绝"}}, generation.TaskStatusFailed, 0, 0, false, false, true},
-		{"empty_status_retryable_continues_polling", "empty-status-id", "", generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "empty-status-id", Error: &generation.TaskError{Code: "retry", Message: "可重试", Retryable: true}}, generation.TaskStatusSucceeded, 1, 1, false, true, false},
+		{"completed", "direct-complete", "", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-complete", Status: generation.RemoteStatusCompleted}, generation.TaskStatusSucceeded, 0, 1, true, false, false},
+		{"failed", "direct-failed", "provider_rejected", map[string]string{"reason": "unsupported"}, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-failed", Status: generation.RemoteStatusFailed, Error: &generation.TaskError{Code: "provider_rejected", Params: map[string]string{"reason": "unsupported"}}}, generation.TaskStatusFailed, 0, 0, false, false, false},
+		{"cancelled", "direct-cancelled", "", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "direct-cancelled", Status: generation.RemoteStatusCancelled}, generation.TaskStatusCancelled, 0, 0, false, false, false},
+		{"empty_status_permanent", "empty-failed", "provider_rejected_empty", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "empty-failed", Error: &generation.TaskError{Code: "provider_rejected_empty"}}, generation.TaskStatusFailed, 0, 0, false, false, false},
+		{"unknown_status_permanent", "unknown-failed", "provider_rejected_unknown", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "unknown-failed", Status: generation.RemoteStatusUnknown, Error: &generation.TaskError{Code: "provider_rejected_unknown"}}, generation.TaskStatusFailed, 0, 0, false, false, false},
+		{"arbitrary_status_releases_unused_media", "unknown-rejected", "provider_rejected_arbitrary", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "unknown-rejected", Status: generation.RemoteStatus("provider-specific-failure"), Error: &generation.TaskError{Code: "provider_rejected_arbitrary"}}, generation.TaskStatusFailed, 0, 0, false, false, true},
+		{"empty_status_retryable_continues_polling", "empty-status-id", "", nil, generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "empty-status-id", Error: &generation.TaskError{Code: "retry", Retryable: true}}, generation.TaskStatusSucceeded, 1, 1, false, true, false},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -100,7 +102,7 @@ func TestAsyncSubmitFirstPacketAndStatusPaths(t *testing.T) {
 				releaseDL()
 			}
 			fin := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == tc.wantStatus })
-			if (tc.wantErr != "" && fin.ErrorMessage != tc.wantErr) || fin.RemoteTaskID != tc.wantRemoteID ||
+			if fin.ErrorCode != tc.wantCode || !maps.Equal(fin.ErrorParams, tc.wantParams) || fin.RemoteTaskID != tc.wantRemoteID ||
 				d.downloadCount.Load() != tc.wantDL || (!tc.pollCheck && d.getTaskCount.Load() != tc.wantGet) ||
 				(tc.pollCheck && d.getTaskCount.Load() == 0) {
 				t.Fatalf("fin=%#v get=%d dl=%d", fin, d.getTaskCount.Load(), d.downloadCount.Load())
@@ -558,7 +560,7 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 		entries, _ := os.ReadDir(f.media.Root())
 		config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
-		if failed.RemoteTaskID == "" || failed.OutputAssetID != "" || failed.ErrorMessage != "invalid_media" ||
+		if failed.RemoteTaskID == "" || failed.OutputAssetID != "" || failed.ErrorCode != "invalid_output_media" ||
 			countRows(t, f, "generation_task_inputs") != 0 || countRows(t, f, "generation_versions") != 0 || len(entries) != 1 {
 			t.Fatalf("invalid archive = %#v entries=%d", failed, len(entries))
 		}

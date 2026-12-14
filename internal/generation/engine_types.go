@@ -88,21 +88,22 @@ func taskStatusSQL(classes ...taskStatusClass) string {
 }
 
 type TaskSummary struct {
-	ID             string     `json:"id"`
-	ProjectID      string     `json:"project_id"`
-	NodeID         string     `json:"node_id"`
-	NodeKind       string     `json:"node_kind"`
-	ProviderID     string     `json:"provider_id"`
-	ModelID        string     `json:"model_id"`
-	Status         TaskStatus `json:"status"`
-	RemoteTaskID   string     `json:"remote_task_id"`
-	SupportsCancel bool       `json:"supports_cancel"`
-	Progress       float64    `json:"progress"`
-	ErrorMessage   string     `json:"error_message"`
-	OutputAssetID  string     `json:"output_asset_id"`
-	CreatedAt      int64      `json:"created_at"`
-	UpdatedAt      int64      `json:"updated_at"`
-	FinishedAt     int64      `json:"finished_at"`
+	ID             string            `json:"id"`
+	ProjectID      string            `json:"project_id"`
+	NodeID         string            `json:"node_id"`
+	NodeKind       string            `json:"node_kind"`
+	ProviderID     string            `json:"provider_id"`
+	ModelID        string            `json:"model_id"`
+	Status         TaskStatus        `json:"status"`
+	RemoteTaskID   string            `json:"remote_task_id"`
+	SupportsCancel bool              `json:"supports_cancel"`
+	Progress       float64           `json:"progress"`
+	ErrorCode      string            `json:"error_code"`
+	ErrorParams    map[string]string `json:"error_params,omitempty"`
+	OutputAssetID  string            `json:"output_asset_id"`
+	CreatedAt      int64             `json:"created_at"`
+	UpdatedAt      int64             `json:"updated_at"`
+	FinishedAt     int64             `json:"finished_at"`
 }
 
 // APIKey 不得写入任务记录或通知
@@ -162,16 +163,16 @@ const (
 )
 
 type TaskError struct {
-	Code      string `json:"code"`
-	Message   string `json:"message"`
-	Retryable bool   `json:"retryable"`
+	Code      string            `json:"code"`
+	Params    map[string]string `json:"params,omitempty"`
+	Retryable bool              `json:"retryable"`
 }
 
 func (operationErr *TaskError) Error() string {
 	if operationErr == nil {
 		return ""
 	}
-	return operationErr.Message
+	return operationErr.Code
 }
 
 type RemoteOutput struct {

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"strings"
 	"testing"
@@ -305,7 +306,7 @@ func TestMiniMaxMusicCompilesTextReferencesByMode(t *testing.T) {
 		wantPrompt                  string
 		wantLyrics                  string
 		wantInstrumental            bool
-		wantErr                     string
+		wantErrCode                 string
 		wantRequests                int
 	}{
 		{
@@ -322,9 +323,9 @@ func TestMiniMaxMusicCompilesTextReferencesByMode(t *testing.T) {
 		},
 		{
 			name: "legacy song mode rejects empty unreferenced lyrics", modelID: "music-2.0", instrumental: "false",
-			prompt:  []asset.ArchivedPromptToken{promptTestTextToken("主风格，"), promptTestRef(0)},
-			inputs:  []ExecutionInput{promptTestText(0, "全部被引用")},
-			wantErr: "歌词", wantRequests: 0,
+			prompt:      []asset.ArchivedPromptToken{promptTestTextToken("主风格，"), promptTestRef(0)},
+			inputs:      []ExecutionInput{promptTestText(0, "全部被引用")},
+			wantErrCode: "music_lyrics_required_for_model", wantRequests: 0,
 		},
 		{
 			name: "legacy song mode keeps referenced text out of lyrics", modelID: "music-2.0", instrumental: "false",
@@ -343,10 +344,10 @@ func TestMiniMaxMusicCompilesTextReferencesByMode(t *testing.T) {
 				Prompt: tc.prompt, Inputs: tc.inputs,
 			}
 			_, err := (miniMaxMusicDriver{}).Submit(context.Background(), conn, request)
-			if tc.wantErr != "" {
+			if tc.wantErrCode != "" {
 				var taskErr *TaskError
-				if !errors.As(err, &taskErr) || taskErr.Retryable || !strings.Contains(taskErr.Message, tc.wantErr) {
-					t.Fatalf("err = %#v", err)
+				if !errors.As(err, &taskErr) || taskErr.Retryable || taskErr.Code != tc.wantErrCode {
+					t.Fatalf("err = %#v, want %s", err, tc.wantErrCode)
 				}
 			} else if err != nil {
 				t.Fatalf("submit: %v", err)
@@ -442,35 +443,41 @@ func TestTextDriversCompileImageReferencesInPayloadOrder(t *testing.T) {
 
 func TestDriverPromptReferenceErrorsAreNonRetryable(t *testing.T) {
 	t.Parallel()
-	text := func(slot int, body string) ExecutionInput { return promptTestText(slot, body) }
 	image := func(slot int) ExecutionInput {
 		return promptTestMedia(slot, NodeKindImage, "reference", "image.png", testkit.PNG(2, 2))
 	}
-	assertRefError := func(t *testing.T, err error) {
+	assertRefError := func(t *testing.T, err error, wantCode string, wantParams map[string]string) {
 		t.Helper()
 		var taskErr *TaskError
-		if !errors.As(err, &taskErr) || taskErr.Code != "prompt_ref_invalid" || taskErr.Retryable {
-			t.Fatalf("err = %#v", err)
+		if !errors.As(err, &taskErr) || taskErr.Code != wantCode || !maps.Equal(taskErr.Params, wantParams) || taskErr.Retryable {
+			t.Fatalf("err = %#v, want code=%s params=%v", err, wantCode, wantParams)
 		}
 	}
 	fake := testkit.NewMiniMaxFakeServer(t)
 	submitCases := []struct {
-		name    string
-		modelID string
-		driver  Driver
-		request ExecutionRequest
+		name       string
+		modelID    string
+		wantCode   string
+		wantParams map[string]string
+		driver     Driver
+		request    ExecutionRequest
 	}{
-		{"v2 missing slot", "MiniMax-H3", miniMaxH3VideoDriver{}, ExecutionRequest{
+		{"v2 slot missing", "MiniMax-H3", "prompt_ref_slot_missing", nil, miniMaxH3VideoDriver{}, ExecutionRequest{
+			ModelID: "MiniMax-H3", InputMode: "omni-reference",
+			Params: map[string]string{"duration": "5", "aspect_ratio": "16:9"},
+			Prompt: []asset.ArchivedPromptToken{{Type: asset.ArchivedPromptTokenTypeRef, FallbackLabel: "参考"}}, Inputs: []ExecutionInput{image(0)},
+		}},
+		{"v2 input missing", "MiniMax-H3", "prompt_ref_input_missing", map[string]string{"slotIndex": "5"}, miniMaxH3VideoDriver{}, ExecutionRequest{
 			ModelID: "MiniMax-H3", InputMode: "omni-reference",
 			Params: map[string]string{"duration": "5", "aspect_ratio": "16:9"},
 			Prompt: []asset.ArchivedPromptToken{promptTestRef(5)}, Inputs: []ExecutionInput{image(0)},
 		}},
-		{"v2 detached slot", "MiniMax-H3", miniMaxH3VideoDriver{}, ExecutionRequest{
+		{"v2 detached slot", "MiniMax-H3", "prompt_ref_input_missing", map[string]string{"slotIndex": "-1"}, miniMaxH3VideoDriver{}, ExecutionRequest{
 			ModelID: "MiniMax-H3", InputMode: "omni-reference",
 			Params: map[string]string{"duration": "5", "aspect_ratio": "16:9"},
 			Prompt: []asset.ArchivedPromptToken{asset.NewArchivedRefToken(-1, "失效")}, Inputs: []ExecutionInput{image(0)},
 		}},
-		{"v1 video reference unsupported", "MiniMax-Hailuo-02", miniMaxV1VideoDriver{}, ExecutionRequest{
+		{"v1 video reference unsupported", "MiniMax-Hailuo-02", "prompt_ref_unsupported_model", nil, miniMaxV1VideoDriver{}, ExecutionRequest{
 			ModelID: "MiniMax-Hailuo-02", InputMode: "first-frame",
 			Prompt: []asset.ArchivedPromptToken{promptTestRef(1)},
 			Inputs: []ExecutionInput{
@@ -478,27 +485,27 @@ func TestDriverPromptReferenceErrorsAreNonRetryable(t *testing.T) {
 				promptTestMedia(1, NodeKindVideo, "reference", "v.mp4", promptTestVideo),
 			},
 		}},
-		{"h3 image video reference unsupported", "MiniMax-H3-Image", miniMaxH3ImageDriver{}, ExecutionRequest{
+		{"h3 image video reference unsupported", "MiniMax-H3-Image", "prompt_ref_unsupported_model", nil, miniMaxH3ImageDriver{}, ExecutionRequest{
 			ModelID: "MiniMax-H3-Image", InputMode: "reference",
 			Params: map[string]string{"aspect_ratio": "16:9"},
 			Prompt: []asset.ArchivedPromptToken{promptTestRef(0)},
 			Inputs: []ExecutionInput{promptTestMedia(0, NodeKindVideo, "reference", "v.mp4", promptTestVideo)},
 		}},
-		{"tts missing slot", "speech-2.8-turbo", miniMaxTTSDriver{}, ExecutionRequest{
+		{"tts reference unsupported", "speech-2.8-turbo", "prompt_ref_unsupported_model", nil, miniMaxTTSDriver{}, ExecutionRequest{
 			ModelID: "speech-2.8-turbo", InputMode: "tts",
 			Params: map[string]string{"voice_id": "sys-1"},
-			Prompt: []asset.ArchivedPromptToken{promptTestRef(3)}, Inputs: []ExecutionInput{text(0, "正文")},
+			Prompt: []asset.ArchivedPromptToken{promptTestRef(0)}, Inputs: []ExecutionInput{image(0)},
 		}},
-		{"music missing slot", "music-3.0", miniMaxMusicDriver{}, ExecutionRequest{
+		{"music reference unsupported", "music-3.0", "prompt_ref_unsupported_model", nil, miniMaxMusicDriver{}, ExecutionRequest{
 			ModelID: "music-3.0", InputMode: "music",
-			Prompt: []asset.ArchivedPromptToken{promptTestRef(3)}, Inputs: []ExecutionInput{text(0, "正文")},
+			Prompt: []asset.ArchivedPromptToken{promptTestRef(0)}, Inputs: []ExecutionInput{image(0)},
 		}},
 	}
 	for _, tc := range submitCases {
 		t.Run(tc.name, func(t *testing.T) {
 			conn := promptTestConnection(t, fake, tc.modelID)
 			_, err := tc.driver.Submit(context.Background(), conn, tc.request)
-			assertRefError(t, err)
+			assertRefError(t, err, tc.wantCode, tc.wantParams)
 		})
 	}
 	if fake.Count("/v1/files/upload") != 0 || fake.Count("/v2/video_generation") != 0 ||
@@ -517,7 +524,17 @@ func TestDriverPromptReferenceErrorsAreNonRetryable(t *testing.T) {
 		},
 		func(string) error { return nil },
 	)
-	assertRefError(t, err)
+	assertRefError(t, err, "prompt_ref_input_missing", map[string]string{"slotIndex": "2"})
+	err = textDriverForProtocol(t, ProtocolOpenAIChat).StreamText(
+		context.Background(), textConn(ProtocolOpenAIChat, srv.URL, "key", "model"),
+		ExecutionRequest{
+			ModelID: "model",
+			Prompt:  []asset.ArchivedPromptToken{promptTestRef(1)},
+			Inputs:  []ExecutionInput{promptTestMedia(1, NodeKindVideo, "reference", "v.mp4", promptTestVideo)},
+		},
+		func(string) error { return nil },
+	)
+	assertRefError(t, err, "prompt_ref_unsupported_protocol", nil)
 	select {
 	case req := <-reqs:
 		t.Fatalf("text request sent despite reference error: %s", req.Body)

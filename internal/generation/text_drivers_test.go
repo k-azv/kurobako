@@ -6,7 +6,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -307,20 +309,20 @@ func TestTextDriverSSEEdgeCasesAndErrorMatrix(t *testing.T) {
 	t.Parallel()
 	const redactKey = "stream-redact-1903992245"
 	for _, tc := range []struct {
-		name, protocol, sse, wantCode, wantMsg, wantPartial string
-		wantErr                                             bool
+		name, protocol, sse, wantCode, wantDetail, wantPartial string
+		wantErr                                                bool
 	}{
-		{"chat content_filter", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"部分正文\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", "content_filtered", "模型因内容过滤中断输出", "部分正文", true},
-		{"chat error after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\nevent: error\ndata: {\"error\":{\"message\":\"after stop\"}}\n\n", "stream_error", "", "完成", true},
+		{"chat content_filter", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"部分正文\"}}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n", "content_filtered", "", "部分正文", true},
+		{"chat error after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\nevent: error\ndata: {\"error\":{\"message\":\"after stop\"}}\n\n", "text_stream_error_detail", "after stop", "完成", true},
 		{"chat done after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "", "", "完成", false},
 		{"chat eof after stop", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"完成\"},\"finish_reason\":\"stop\"}]}\n\n", "", "", "完成", false},
 		{"chat pending eof", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"结尾\"}}]}\n\ndata: [DONE]", "", "", "结尾", false},
 		{"gemini blocked empty", ProtocolGoogleGemini, "data: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n", "content_blocked", "", "", true},
 		{"gemini blocked partial", ProtocolGoogleGemini, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"部分正文\"}]}}]}\n\ndata: {\"candidates\":[{\"finishReason\":\"SAFETY\"}]}\n\n", "content_blocked", "", "部分正文", true},
-		{"err chat", ProtocolOpenAIChat, "event: error\ndata: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
-		{"err responses", ProtocolOpenAIResponses, "event: response.failed\ndata: {\"type\":\"response.failed\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
-		{"err anthropic", ProtocolAnthropicMessages, "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
-		{"err gemini", ProtocolGoogleGemini, "data: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "stream_error", "", "", true},
+		{"err chat", ProtocolOpenAIChat, "event: error\ndata: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "text_stream_error_detail", "failed [REDACTED]", "", true},
+		{"err responses", ProtocolOpenAIResponses, "event: response.failed\ndata: {\"type\":\"response.failed\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "text_stream_error_detail", "failed [REDACTED]", "", true},
+		{"err anthropic", ProtocolAnthropicMessages, "event: error\ndata: {\"type\":\"error\",\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "text_stream_error_detail", "failed [REDACTED]", "", true},
+		{"err gemini", ProtocolGoogleGemini, "data: {\"error\":{\"message\":\"failed " + redactKey + "\"}}\n\n", "text_stream_error_detail", "failed [REDACTED]", "", true},
 		{"eof chat", ProtocolOpenAIChat, "data: {\"choices\":[{\"delta\":{\"content\":\"半截\"}}]}\n\n", "stream_truncated", "", "半截", true},
 		{"eof responses", ProtocolOpenAIResponses, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"半截\"}\n\n", "stream_truncated", "", "半截", true},
 		{"eof anthropic", ProtocolAnthropicMessages, "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"半截\"}}\n\n", "stream_truncated", "", "半截", true},
@@ -344,8 +346,8 @@ func TestTextDriverSSEEdgeCasesAndErrorMatrix(t *testing.T) {
 			}
 			var taskErr *TaskError
 			if !errors.As(err, &taskErr) || taskErr.Code != tc.wantCode || taskErr.Retryable ||
-				strings.Contains(taskErr.Message, redactKey) || (tc.wantMsg != "" && !strings.Contains(taskErr.Message, tc.wantMsg)) {
-				t.Fatalf("err = %#v, want code=%s", err, tc.wantCode)
+				taskErr.Params["detail"] != tc.wantDetail || strings.Contains(fmt.Sprint(taskErr.Params), redactKey) {
+				t.Fatalf("err = %#v, want code=%s detail=%q", err, tc.wantCode, tc.wantDetail)
 			}
 		})
 	}
@@ -370,19 +372,19 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 	const key = "sk-redact-1834430230"
 
 	for _, tc := range []struct {
-		name, body string
-		status     int
-		retryable  bool
+		name, body, wantCode, wantDetail string
+		status                           int
+		retryable                        bool
 	}{
-		{"400", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusBadRequest, false},
-		{"401", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusUnauthorized, false},
-		{"403", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusForbidden, false},
-		{"404", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusNotFound, false},
-		{"422", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusUnprocessableEntity, false},
-		{"429", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusTooManyRequests, true},
-		{"500", `{"error":{"message":"rejected ` + key + `"}}`, http.StatusInternalServerError, true},
-		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, http.StatusOK, false},
-		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, http.StatusOK, false},
+		{"400", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusBadRequest, false},
+		{"401", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusUnauthorized, false},
+		{"403", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusForbidden, false},
+		{"404", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusNotFound, false},
+		{"422", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusUnprocessableEntity, false},
+		{"429", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusTooManyRequests, true},
+		{"500", `{"error":{"message":"rejected ` + key + `"}}`, "text_http_error_detail", "rejected [REDACTED]", http.StatusInternalServerError, true},
+		{"oai json error", `{"error":{"message":"business ` + key + `"}}`, "text_api_error_detail", "business [REDACTED]", http.StatusOK, false},
+		{"minimax json error", `{"base_resp":{"status_code":1004,"status_msg":"business ` + key + `"}}`, "text_api_error_detail", "business [REDACTED]", http.StatusOK, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -392,22 +394,27 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 				ExecutionRequest{ModelID: "model", Prompt: archivedTextPrompt("test")}, func(string) error { return nil },
 			)
 			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Retryable != tc.retryable || strings.Contains(taskErr.Message, key) || !strings.Contains(taskErr.Message, "[REDACTED]") {
-				t.Fatalf("err = %#v", err)
+			if !errors.As(err, &taskErr) || taskErr.Code != tc.wantCode || taskErr.Retryable != tc.retryable ||
+				taskErr.Params["detail"] != tc.wantDetail || strings.Contains(fmt.Sprint(taskErr.Params), key) {
+				t.Fatalf("err = %#v, want code=%s detail=%q", err, tc.wantCode, tc.wantDetail)
+			}
+			if tc.status != http.StatusOK && taskErr.Params["status"] != fmt.Sprint(tc.status) {
+				t.Fatalf("status param = %q, want %d", taskErr.Params["status"], tc.status)
 			}
 		})
 	}
 
 	oversized := bytes.Repeat([]byte{0}, maxTextImageBytes+1)
 	for _, tc := range []struct {
-		name string
-		req  ExecutionRequest
-		code string
+		name   string
+		req    ExecutionRequest
+		code   string
+		params map[string]string
 	}{
-		{"empty input", ExecutionRequest{Prompt: archivedTextPrompt(" \n "), Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}}}, "empty_input"},
-		{"invalid temperature", ExecutionRequest{Prompt: archivedTextPrompt("test"), Params: map[string]string{"temperature": "warm"}}, "invalid_temperature"},
-		{"unsupported image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("bad")), nil }}}}, "invalid_input"},
-		{"oversized image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(oversized)), nil }}}}, "invalid_input"},
+		{"empty input", ExecutionRequest{Prompt: archivedTextPrompt(" \n "), Inputs: []ExecutionInput{{Kind: NodeKindText, Text: "\t"}}}, "empty_input", nil},
+		{"invalid temperature", ExecutionRequest{Prompt: archivedTextPrompt("test"), Params: map[string]string{"temperature": "warm"}}, "invalid_temperature", nil},
+		{"unsupported image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("bad")), nil }}}}, "input_format_unsupported", nil},
+		{"oversized image", ExecutionRequest{Inputs: []ExecutionInput{{Kind: NodeKindImage, Open: func(context.Context) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(oversized)), nil }}}}, "input_too_large", map[string]string{"maxMiB": "32"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -416,8 +423,8 @@ func TestTextDriverHTTPErrorsJSONAndInputValidation(t *testing.T) {
 				tc.req, func(string) error { return nil },
 			)
 			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Code != tc.code || taskErr.Retryable {
-				t.Fatalf("err = %#v, want %s", err, tc.code)
+			if !errors.As(err, &taskErr) || taskErr.Code != tc.code || taskErr.Retryable || !maps.Equal(taskErr.Params, tc.params) {
+				t.Fatalf("err = %#v, want %s %v", err, tc.code, tc.params)
 			}
 		})
 	}
@@ -497,13 +504,13 @@ func (b *stubTextOutcomeBuilder) BuildTextOutcomeStatements(_ context.Context, o
 func TestTextRunRejectsWhitespaceAndEmptyOutcomeWithoutArchiving(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, wantErrMsg string
-		chunks           []string
-		wantBuilder      int
-		checkSQLZero     bool
+		name, wantCode string
+		chunks         []string
+		wantBuilder    int
+		checkSQLZero   bool
 	}{
-		{"whitespace-only output", "服务商未返回文本内容", []string{"  ", "\n\t"}, 0, false},
-		{"empty output asset id", "生成服务请求失败", []string{"有效正文"}, 1, true},
+		{"whitespace-only output", "empty_text_output", []string{"  ", "\n\t"}, 0, false},
+		{"empty output asset id", "request_failed", []string{"有效正文"}, 1, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -526,7 +533,7 @@ func TestTextRunRejectsWhitespaceAndEmptyOutcomeWithoutArchiving(t *testing.T) {
 			mustOK(t, err)
 			mustOK(t, service.RegisterTextDriver(ProtocolOpenAIChat, stubTextDriver{chunks: tc.chunks}))
 			_, err = store.Transaction(ctx, []sqlite.Statement{{
-				SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,supports_cancel,progress,error_message,created_at,updated_at) VALUES('t1','project','node','text','submitting',?,'m','script','','{}',0,0,'',1,1)`,
+				SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,supports_cancel,progress,error_code,error_params,created_at,updated_at) VALUES('t1','project','node','text','submitting',?,'m','script','','{}',0,0,'','{}',1,1)`,
 				Args: []any{p.ID},
 			}})
 			mustOK(t, err)
@@ -534,7 +541,7 @@ func TestTextRunRejectsWhitespaceAndEmptyOutcomeWithoutArchiving(t *testing.T) {
 			mustOK(t, err)
 			service.runText(&taskJob{id: task.ID, ctx: ctx}, task, ExecutionRequest{})
 			finished, err := service.GetTask(ctx, task.ID)
-			if err != nil || finished.Status != TaskStatusFailed || finished.ErrorMessage != tc.wantErrMsg || builder.calls != tc.wantBuilder {
+			if err != nil || finished.Status != TaskStatusFailed || finished.ErrorCode != tc.wantCode || builder.calls != tc.wantBuilder {
 				t.Fatalf("finished=%#v err=%v builderCalls=%d", finished, err, builder.calls)
 			}
 			if tc.checkSQLZero && testkit.RowCount(t, store, "SELECT COUNT(*) FROM archive_rejection_sentinel") != 0 {
@@ -617,9 +624,9 @@ func TestRegisterTextDriversAndConflictOrder(t *testing.T) {
 	t.Parallel()
 	service := New(nil, nil, "")
 	mustOK(t, RegisterTextDrivers(service))
-	isUnsupported := func(err error) bool {
+	isUnsupported := func(err error, code string) bool {
 		var taskErr *TaskError
-		return errors.As(err, &taskErr) && taskErr.Code == "unsupported" && !taskErr.Retryable
+		return errors.As(err, &taskErr) && taskErr.Code == code && !taskErr.Retryable
 	}
 	for _, proto := range TextProtocols() {
 		drv, ok := service.tasks.driverFor(Provider{Track: TrackText, Protocol: proto}, NodeKindText, "model")
@@ -629,13 +636,13 @@ func TestRegisterTextDriversAndConflictOrder(t *testing.T) {
 		if res, err := drv.Submit(context.Background(), Connection{Protocol: proto}, ExecutionRequest{}); err != nil || res.Mode != SubmitModeText {
 			t.Fatalf("%s submit = %#v, %v", proto, res, err)
 		}
-		if _, err := drv.GetTask(context.Background(), Connection{}, "r"); !isUnsupported(err) {
+		if _, err := drv.GetTask(context.Background(), Connection{}, "r"); !isUnsupported(err, "unsupported_text_get_task") {
 			t.Fatalf("%s GetTask = %v", proto, err)
 		}
-		if _, err := drv.Download(context.Background(), Connection{}, "r", nil); !isUnsupported(err) {
+		if _, err := drv.Download(context.Background(), Connection{}, "r", nil); !isUnsupported(err, "unsupported_text_download") {
 			t.Fatalf("%s Download = %v", proto, err)
 		}
-		if _, err := drv.Cancel(context.Background(), Connection{}, "r"); !isUnsupported(err) {
+		if _, err := drv.Cancel(context.Background(), Connection{}, "r"); !isUnsupported(err, "unsupported_text_cancel") {
 			t.Fatalf("%s Cancel = %v", proto, err)
 		}
 	}

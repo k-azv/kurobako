@@ -49,9 +49,18 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store := newTaskStore(t)
+	columns := map[string]bool{}
 	for _, row := range mustQuery(t, store, "PRAGMA table_info(generation_tasks)").Values {
-		if len(row) > 1 && row[1] == "frozen_inputs_json" {
-			t.Fatal("legacy frozen_inputs_json column remains")
+		if len(row) > 1 {
+			columns[row[1].(string)] = true
+		}
+	}
+	if columns["frozen_inputs_json"] || columns["error_message"] {
+		t.Fatalf("legacy task columns remain: %#v", columns)
+	}
+	for _, name := range []string{"error_code", "error_params"} {
+		if !columns[name] {
+			t.Fatalf("generation_tasks missing %s column: %#v", name, columns)
 		}
 	}
 	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_tasks_node_nonterminal','generation_versions_task')`); len(objs.Values) != 3 {
@@ -62,6 +71,10 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at) VALUES('text-asset','p','text','正文','正文',1),('output-asset','p','text','产出','产出',1)`},
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-1','p','node-1','text','queued','provider','model','script',1,1)`},
 	)
+	row := mustQuery(t, store, `SELECT error_code,error_params FROM generation_tasks WHERE id='task-1'`).Values
+	if len(row) != 1 || len(row[0]) != 2 || row[0][0] != "" || row[0][1] != "{}" {
+		t.Fatalf("default task error columns = %#v", row)
+	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','running','provider','model','script',1,1)`,
 	}}); err == nil {

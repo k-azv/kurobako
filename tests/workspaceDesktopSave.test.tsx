@@ -320,18 +320,18 @@ describe("Workspace task DOM integration", () => {
     waitFor(() => Boolean(view.queryTestID(id)), label);
   const waitNode = () =>
     waitFor(() => Boolean(document.querySelector('[data-id="node-1"]')), "node");
-  const domTask = (id: string, nodeID: string, status: TaskSummary["status"], err?: string) =>
+  const domTask = (id: string, nodeID: string, status: TaskSummary["status"], code = "") =>
     makeTaskSummary({
       id,
       project_id: project.id,
       node_id: nodeID,
       status,
-      error_message: err,
-      finished_at: err ? 2 : 0,
+      error_code: code,
+      finished_at: code ? 2 : 0,
     });
 
   test("failed-task config entry opens the node without submitting until generate is clicked", async () => {
-    const failure = domTask("failed-task", "node-1", "failed", "服务商 API Key 无效");
+    const failure = domTask("failed-task", "node-1", "failed", "auth_failed");
     const backend = createWorkspaceBackend({
       project,
       nodes: [node],
@@ -373,7 +373,7 @@ describe("Workspace task DOM integration", () => {
       project,
       tasks: [
         domTask("live", "node-1", "running"),
-        domTask("missing", "node-missing", "failed", "服务商 API Key 无效"),
+        domTask("missing", "node-missing", "failed", "auth_failed"),
       ],
       handle: async (method, args) => {
         if (method === "Projects.GetCanvas")

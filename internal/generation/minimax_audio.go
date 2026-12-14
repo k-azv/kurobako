@@ -36,7 +36,7 @@ type miniMaxTTSRequest struct {
 func (miniMaxTTSDriver) Submit(ctx context.Context, conn Connection, request ExecutionRequest) (SubmitResult, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	compiledText, referenced, err := compileTextOnlyPrompt(request)
 	if err != nil {
@@ -44,17 +44,17 @@ func (miniMaxTTSDriver) Submit(ctx context.Context, conn Connection, request Exe
 	}
 	text := joinCompiledExecutionText(compiledText, unreferencedExecutionText(request.Inputs, referenced))
 	if text == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少语音合成文本", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "tts_text_missing", Retryable: false}
 	}
 	voiceID := strings.TrimSpace(request.Params["voice_id"])
 	if voiceID == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "请选择合成音色", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "tts_voice_missing", Retryable: false}
 	}
 	speed := 1.0
 	if rawSpeed := strings.TrimSpace(request.Params["speed"]); rawSpeed != "" {
 		parsed, err := strconv.ParseFloat(rawSpeed, 64)
 		if err != nil || parsed <= 0 {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "语速参数无效", Retryable: false}
+			return SubmitResult{}, &TaskError{Code: "invalid_speech_speed", Retryable: false}
 		}
 		speed = parsed
 	}
@@ -128,7 +128,7 @@ type miniMaxMusicRequest struct {
 func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request ExecutionRequest) (SubmitResult, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 
 	instrumental := request.Params["instrumental"] == "true"
@@ -147,7 +147,7 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 	if rawRate := strings.TrimSpace(request.Params["sample_rate"]); rawRate != "" {
 		parsed, err := strconv.Atoi(rawRate)
 		if err != nil || parsed <= 0 {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "采样率参数无效", Retryable: false}
+			return SubmitResult{}, &TaskError{Code: "invalid_sample_rate", Retryable: false}
 		}
 		sampleRate = parsed
 	}
@@ -155,7 +155,7 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 	if rawBitrate := strings.TrimSpace(request.Params["bitrate"]); rawBitrate != "" {
 		parsed, err := strconv.Atoi(rawBitrate)
 		if err != nil || parsed <= 0 {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "比特率参数无效", Retryable: false}
+			return SubmitResult{}, &TaskError{Code: "invalid_bitrate", Retryable: false}
 		}
 		bitrate = parsed
 	}
@@ -174,18 +174,10 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 	isLegacy := conn.ModelID == "music-2.0" || conn.ModelID == "music-2.5"
 	if isLegacy {
 		if instrumental {
-			return SubmitResult{}, &TaskError{
-				Code:      "invalid_request",
-				Message:   "当前型号不支持纯音乐模式，请切换至 music-2.6 / music-3.0 或关闭纯音乐",
-				Retryable: false,
-			}
+			return SubmitResult{}, &TaskError{Code: "music_instrumental_unsupported", Retryable: false}
 		}
 		if lyricsText == "" {
-			return SubmitResult{}, &TaskError{
-				Code:      "invalid_request",
-				Message:   "当前型号生成歌曲需通过文本节点连线提供歌词，或切换至 music-2.6 / music-3.0 自动生成歌词",
-				Retryable: false,
-			}
+			return SubmitResult{}, &TaskError{Code: "music_lyrics_required_for_model", Retryable: false}
 		}
 		payload.Prompt = stylePrompt
 		payload.Lyrics = lyricsText
@@ -193,11 +185,7 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 		if instrumental {
 			merged := joinNonEmptyLines(stylePrompt, lyricsText)
 			if merged == "" {
-				return SubmitResult{}, &TaskError{
-					Code:      "invalid_request",
-					Message:   "请填写纯音乐风格提示词",
-					Retryable: false,
-				}
+				return SubmitResult{}, &TaskError{Code: "music_instrumental_prompt_missing", Retryable: false}
 			}
 			isTrue := true
 			payload.IsInstrumental = &isTrue
@@ -207,11 +195,7 @@ func (miniMaxMusicDriver) Submit(ctx context.Context, conn Connection, request E
 			payload.Lyrics = lyricsText
 		} else {
 			if stylePrompt == "" {
-				return SubmitResult{}, &TaskError{
-					Code:      "invalid_request",
-					Message:   "请填写音乐风格提示词或通过文本节点连线提供歌词",
-					Retryable: false,
-				}
+				return SubmitResult{}, &TaskError{Code: "music_prompt_or_lyrics_missing", Retryable: false}
 			}
 			optTrue := true
 			payload.Prompt = stylePrompt
@@ -252,7 +236,7 @@ func joinNonEmptyLines(parts ...string) string {
 func resolveMiniMaxAudioOutput(ctx context.Context, conn Connection, audio, fallbackName string) (*MediaOutput, error) {
 	trimmed := strings.TrimSpace(audio)
 	if trimmed == "" {
-		return nil, &TaskError{Code: "empty_output", Message: "服务商未返回音频内容", Retryable: false}
+		return nil, &TaskError{Code: "empty_audio_output", Retryable: false}
 	}
 	lower := strings.ToLower(trimmed)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") {

@@ -7,6 +7,7 @@ import {
   nodeKindTaskTitle,
   taskAllowedActions,
   taskStatusLabel,
+  useTaskErrorMessage,
   type TaskAction,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
@@ -99,6 +100,7 @@ function TaskAbandonStatus({
   queryError,
   actionError,
 }: TaskAbandonStatusProps): React.JSX.Element {
+  const errorMessage = useTaskErrorMessage(task);
   return (
     <>
       <div
@@ -111,12 +113,12 @@ function TaskAbandonStatus({
         </strong>
         {hasQueried ? <span>已重新查询</span> : null}
       </div>
-      {task.error_message ? (
+      {errorMessage ? (
         <p
           className="mt-2 mb-0 text-[11px] leading-normal text-status-failed [overflow-wrap:anywhere]"
           role="alert"
         >
-          {task.error_message}
+          {errorMessage}
         </p>
       ) : null}
       {queryError ? (

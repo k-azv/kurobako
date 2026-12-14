@@ -205,7 +205,7 @@ func TestQuitDoesNotConfirmForOnlyUncertainTasks(t *testing.T) {
 		return
 	}
 	driver := &asmDriver{submitFn: func(context.Context, generation.ExecutionRequest) (generation.SubmitResult, error) {
-		return generation.SubmitResult{}, &generation.TaskError{Code: "timeout", Message: "远端提交结果未确认", Retryable: true}
+		return generation.SubmitResult{}, &generation.TaskError{Code: "timeout", Retryable: true}
 	}}
 	s := openAppServices(t, withFastEngine, withMediaDriver("image-01", driver))
 	app := &desktop{}
@@ -586,7 +586,7 @@ func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
 		return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
 	})
 	if fin.Status != generation.TaskStatusSucceeded {
-		t.Fatalf("text stream = %s: %s", fin.Status, fin.ErrorMessage)
+		t.Fatalf("text stream = %s: %s %v", fin.Status, fin.ErrorCode, fin.ErrorParams)
 	}
 	if n, _ := s.nodes.GetNode(ctx, cn.Node.ID); n.TextBody != "流式生成完成" {
 		t.Fatalf("node body = %q", n.TextBody)
@@ -814,7 +814,7 @@ func TestAssembledConfigValidateAndFreezeSmoke(t *testing.T) {
 		started <- r.TaskID
 		select {
 		case <-release:
-			return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "r", Status: generation.RemoteStatusFailed, Error: &generation.TaskError{Code: "done", Message: "done"}}, nil
+			return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: "r", Status: generation.RemoteStatusFailed, Error: &generation.TaskError{Code: "done"}}, nil
 		case <-ctx.Done():
 			return generation.SubmitResult{}, ctx.Err()
 		}

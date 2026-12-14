@@ -37,6 +37,7 @@ import {
   TASK_ACTION_LABELS,
   isTerminalTaskStatus,
   taskStatusLabel,
+  useTaskErrorMessage,
   type TaskAction,
   type TaskActionFailure,
 } from "@/lib/taskState";
@@ -73,6 +74,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   taskActionError,
   onTaskActionErrorDismiss,
 }: ConfigurationTaskBarProps): ReactElement {
+  const taskError = useTaskErrorMessage(task);
   return (
     <Surface
       variant="elevated"
@@ -97,12 +99,12 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
             <LoaderCircle className="spin flex-none text-status-running" size={13} />
           )}
           <span>{taskStatusLabel(task)}</span>
-          {task.status === "uncertain" && task.error_message ? (
+          {task.status === "uncertain" && taskError ? (
             <span
               className="max-w-[160px] truncate text-[11px] font-normal text-ink-muted"
-              title={task.error_message}
+              title={taskError}
             >
-              {task.error_message}
+              {taskError}
             </span>
           ) : null}
         </span>

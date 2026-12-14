@@ -24,7 +24,7 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-const interruptedTextMsg = "文本生成因应用重启中断，已保留原正文"
+const interruptedTextCode = "text_interrupted_on_restart"
 
 // recoveryDriver 统一承载恢复测试中 Submit/GetTask/Download 的可编排桩行为
 type recoveryDriver struct {
@@ -223,20 +223,27 @@ func (s *recoveryStack) getConfig(t *testing.T, id string) node.NodeConfig {
 
 type taskSeed struct {
 	ID, NodeID, Kind, Status, ProviderID, ModelID, InputMode string
-	RemoteTaskID, ErrorMessage, OutputAssetID                string
+	RemoteTaskID, ErrorCode, ErrorParamsJSON, OutputAssetID  string
 	Progress                                                 float64
 	CreatedAt, UpdatedAt, FinishedAt                         int64
 	FrozenInput                                              bool
 }
 
+func (s taskSeed) errorParamsJSON() string {
+	if s.ErrorParamsJSON == "" {
+		return "{}"
+	}
+	return s.ErrorParamsJSON
+}
+
 type taskSnapshotRow struct {
-	Status, RemoteTaskID, ErrorMessage, OutputAssetID string
-	Progress                                          float64
-	CreatedAt, UpdatedAt, FinishedAt                  int64
+	Status, RemoteTaskID, ErrorCode, ErrorParamsJSON, OutputAssetID string
+	Progress                                                        float64
+	CreatedAt, UpdatedAt, FinishedAt                                int64
 }
 
 func (s taskSeed) state() taskSnapshotRow {
-	return taskSnapshotRow{s.Status, s.RemoteTaskID, s.ErrorMessage, s.OutputAssetID, s.Progress, s.CreatedAt, s.UpdatedAt, s.FinishedAt}
+	return taskSnapshotRow{s.Status, s.RemoteTaskID, s.ErrorCode, s.errorParamsJSON(), s.OutputAssetID, s.Progress, s.CreatedAt, s.UpdatedAt, s.FinishedAt}
 }
 
 func seedAsset(t *testing.T, stack *recoveryStack, projectID, assetID, kind, body string) {
@@ -272,8 +279,8 @@ func seedTask(t *testing.T, stack *recoveryStack, projectID string, s taskSeed) 
 		outAsset = s.OutputAssetID
 	}
 	stmts := []sqlite.Statement{{
-		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,remote_task_id,supports_cancel,progress,error_message,output_asset_id,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?)`,
-		Args: []any{s.ID, projectID, s.NodeID, s.Kind, s.Status, s.ProviderID, s.ModelID, s.InputMode, s.RemoteTaskID, s.Progress, s.ErrorMessage, outAsset, s.CreatedAt, s.UpdatedAt, s.FinishedAt},
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,remote_task_id,supports_cancel,progress,error_code,error_params,output_asset_id,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,0,?,?,?,?,?,?,?)`,
+		Args: []any{s.ID, projectID, s.NodeID, s.Kind, s.Status, s.ProviderID, s.ModelID, s.InputMode, s.RemoteTaskID, s.Progress, s.ErrorCode, s.errorParamsJSON(), outAsset, s.CreatedAt, s.UpdatedAt, s.FinishedAt},
 	}}
 	if s.FrozenInput {
 		stmts = append(stmts, sqlite.Statement{
@@ -293,12 +300,12 @@ type dbSnapshot struct {
 func captureSnapshot(t *testing.T, ctx context.Context, store *platform.Store) dbSnapshot {
 	t.Helper()
 	snap := dbSnapshot{tasks: map[string]taskSnapshotRow{}, frozen: map[string]int64{}, bodies: map[string]string{}}
-	for _, r := range mustQuery(t, store, `SELECT id,status,remote_task_id,progress,error_message,COALESCE(output_asset_id,''),created_at,updated_at,finished_at FROM generation_tasks`).Values {
+	for _, r := range mustQuery(t, store, `SELECT id,status,remote_task_id,progress,error_code,error_params,COALESCE(output_asset_id,''),created_at,updated_at,finished_at FROM generation_tasks`).Values {
 		prog, ok := r[3].(float64)
 		if !ok {
 			prog = float64(r[3].(int64))
 		}
-		snap.tasks[r[0].(string)] = taskSnapshotRow{r[1].(string), r[2].(string), r[4].(string), r[5].(string), prog, r[6].(int64), r[7].(int64), r[8].(int64)}
+		snap.tasks[r[0].(string)] = taskSnapshotRow{r[1].(string), r[2].(string), r[4].(string), r[5].(string), r[6].(string), prog, r[7].(int64), r[8].(int64), r[9].(int64)}
 	}
 	for _, r := range mustQuery(t, store, "SELECT task_id,COUNT(*) FROM generation_task_inputs GROUP BY task_id").Values {
 		snap.frozen[r[0].(string)] = r[1].(int64)
@@ -399,8 +406,8 @@ func TestStartupReconcilesInterruptedTextAndUnidentifiedTasks(t *testing.T) {
 		noErr(t, stack.catalog.Start(stack.ctx, generation.TaskEngineOptions{}))
 		for _, tc := range []struct{ id, nodeID string }{{"task-running", "node-running"}, {"task-local-queued", "node-local-queued"}} {
 			got := stack.getTask(t, tc.id)
-			if got.Status != generation.TaskStatusFailed || got.ErrorMessage != interruptedTextMsg ||
-				got.OutputAssetID != "body-"+tc.id || got.FinishedAt <= 0 || got.UpdatedAt != got.FinishedAt ||
+			if got.Status != generation.TaskStatusFailed || got.ErrorCode != interruptedTextCode ||
+				got.ErrorParams != nil || got.OutputAssetID != "body-"+tc.id || got.FinishedAt <= 0 || got.UpdatedAt != got.FinishedAt ||
 				frozenCount(t, stack.store, tc.id) != 0 {
 				t.Fatalf("%s = %#v", tc.id, got)
 			}
@@ -436,20 +443,20 @@ func TestStartupReconcilesInterruptedTextAndUnidentifiedTasks(t *testing.T) {
 		}
 		noErr(t, stack.catalog.Start(stack.ctx, generation.TaskEngineOptions{PollInterval: time.Hour}))
 		for _, exp := range []struct {
-			id, nodeID, msg string
-			status          generation.TaskStatus
-			inputs          int64
-			locked          bool
+			id, nodeID, code string
+			status           generation.TaskStatus
+			inputs           int64
+			locked           bool
 		}{
-			{"t-local", "n-local", "应用退出或重启，本地排队任务已中断", generation.TaskStatusFailed, 0, false},
-			{"t-run", "n-run", "应用重启，文本生成流已中断", generation.TaskStatusFailed, 0, false},
-			{"t-arch", "n-arch", "应用重启，同步媒体归档未完成", generation.TaskStatusFailed, 0, false},
-			{"t-sub", "n-sub", "提交期间应用中断，远端状态待确认", generation.TaskStatusUncertain, 1, true},
+			{"t-local", "n-local", "local_queued_interrupted", generation.TaskStatusFailed, 0, false},
+			{"t-run", "n-run", "text_stream_interrupted", generation.TaskStatusFailed, 0, false},
+			{"t-arch", "n-arch", "sync_archive_interrupted", generation.TaskStatusFailed, 0, false},
+			{"t-sub", "n-sub", "submit_interrupted_uncertain", generation.TaskStatusUncertain, 1, true},
 			{"t-unc", "n-unc", "", generation.TaskStatusUncertain, 1, true},
-			{"t-text-sub", "n-text-sub", "提交期间应用中断，远端状态待确认", generation.TaskStatusUncertain, 1, true},
+			{"t-text-sub", "n-text-sub", "submit_interrupted_uncertain", generation.TaskStatusUncertain, 1, true},
 		} {
 			got := stack.getTask(t, exp.id)
-			if got.Status != exp.status || got.ErrorMessage != exp.msg || frozenCount(t, stack.store, exp.id) != exp.inputs ||
+			if got.Status != exp.status || got.ErrorCode != exp.code || frozenCount(t, stack.store, exp.id) != exp.inputs ||
 				(got.Status == generation.TaskStatusFailed && got.FinishedAt == 0) {
 				t.Fatalf("%s = %#v frozen=%d", exp.id, got, frozenCount(t, stack.store, exp.id))
 			}
@@ -458,7 +465,7 @@ func TestStartupReconcilesInterruptedTextAndUnidentifiedTasks(t *testing.T) {
 			}
 		}
 		// 含 remote_task_id 的文本任务不得被文本专项阶段误判，须交由通用恢复查询远端
-		if rem := waitTaskMatch(t, stack.catalog, "t-text-remote", func(s generation.TaskSummary) bool { return s.Status != generation.TaskStatusRunning }); rem.ErrorMessage == interruptedTextMsg {
+		if rem := waitTaskMatch(t, stack.catalog, "t-text-remote", func(s generation.TaskSummary) bool { return s.Status != generation.TaskStatusRunning }); rem.ErrorCode == interruptedTextCode {
 			t.Fatalf("text-remote prematurely reconciled: %#v", rem)
 		}
 	})
@@ -512,7 +519,7 @@ func TestStartupRecoveryRemoteOutcomes(t *testing.T) {
 		})
 		failed := waitTaskMatch(t, second.catalog, seeded.task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 		config := second.getConfig(t, seeded.nodeID)
-		if failed.ErrorMessage != "远端任务已过期或不存在" || failed.RemoteTaskID != "remote-expired" || failed.FinishedAt == 0 ||
+		if failed.ErrorCode != "remote_task_not_found" || failed.RemoteTaskID != "remote-expired" || failed.FinishedAt == 0 ||
 			frozenCount(t, second.store, seeded.task.ID) != 0 || generation.PromptTokensPlainText(config.Prompt) != seeded.prompt || len(config.References) != 1 || config.References[0].AssetID != seeded.inputID {
 			t.Fatalf("expired=%#v config=%#v", failed, config)
 		}
@@ -670,7 +677,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 			{ID: "phase2-media-running", NodeID: "node-phase2-media-running", Kind: "image", Status: "running", ProviderID: "provider", ModelID: "model", InputMode: "reference", Progress: 0.45, OutputAssetID: "output-phase2-media-running", CreatedAt: 311, UpdatedAt: 311, FinishedAt: 3333, FrozenInput: true},
 			{ID: "phase2-media-archiving", NodeID: "node-phase2-media-archiving", Kind: "image", Status: "downloading_archiving", ProviderID: "provider", ModelID: "model", InputMode: "reference", Progress: 0.65, OutputAssetID: "output-phase2-media-archiving", CreatedAt: 312, UpdatedAt: 312, FinishedAt: 4444, FrozenInput: true},
 			{ID: "phase2-media-submitting", NodeID: "node-phase2-media-submitting", Kind: "image", Status: "submitting", ProviderID: "provider", ModelID: "model", InputMode: "reference", Progress: 0.75, OutputAssetID: "output-phase2-media-submitting", CreatedAt: 313, UpdatedAt: 313, FinishedAt: 5555, FrozenInput: true},
-			{ID: "phase2-media-uncertain", NodeID: "node-phase2-media-uncertain", Kind: "image", Status: "uncertain", ProviderID: "provider", ModelID: "model", InputMode: "reference", ErrorMessage: "既有待确认", Progress: 0.85, OutputAssetID: "output-phase2-media-uncertain", CreatedAt: 314, UpdatedAt: 314, FinishedAt: 6666, FrozenInput: true},
+			{ID: "phase2-media-uncertain", NodeID: "node-phase2-media-uncertain", Kind: "image", Status: "uncertain", ProviderID: "provider", ModelID: "model", InputMode: "reference", ErrorCode: "remote_submit_unconfirmed", Progress: 0.85, OutputAssetID: "output-phase2-media-uncertain", CreatedAt: 314, UpdatedAt: 314, FinishedAt: 6666, FrozenInput: true},
 			{ID: "phase2-remote-submitting", NodeID: "node-phase2-remote-submitting", Kind: "image", Status: "submitting", ProviderID: mp.ID, ModelID: "image-01", InputMode: "reference", RemoteTaskID: "remote-submitting-id", Progress: 0.95, OutputAssetID: "output-phase2-remote-submitting", CreatedAt: 320, UpdatedAt: 320, FinishedAt: 7777, FrozenInput: true},
 			{ID: "phase2-remote-archiving", NodeID: dlNodeID, Kind: "image", Status: "downloading_archiving", ProviderID: mp.ID, ModelID: "image-01", InputMode: "reference", RemoteTaskID: "remote-archiving-id", Progress: 0.35, OutputAssetID: "output-phase2-remote-archiving", CreatedAt: 330, UpdatedAt: 330, FinishedAt: 8888, FrozenInput: true},
 		}
@@ -695,7 +702,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		for _, snap := range []dbSnapshot{first, lastP1} {
 			for _, id := range phase1IDs {
 				st := snap.tasks[id]
-				if st.Status != string(generation.TaskStatusFailed) || st.ErrorMessage != interruptedTextMsg ||
+				if st.Status != string(generation.TaskStatusFailed) || st.ErrorCode != interruptedTextCode ||
 					st.UpdatedAt != p1At || st.FinishedAt != p1At || st.OutputAssetID != "output-"+id || snap.frozen[id] != 0 || snap.bodies["output-"+id] != "正文-"+id {
 					t.Fatalf("%s at phase1 = %#v frozen=%d", id, st, snap.frozen[id])
 				}
@@ -723,15 +730,15 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		assertChangesMatch(t, events[:len(wantEvents)], wantEvents)
 
 		p2At := second.tasks["phase2-media-local"].UpdatedAt
-		for id, msg := range map[string]string{
-			"phase2-media-local": "应用退出或重启，本地排队任务已中断", "phase2-media-running": "应用重启，文本生成流已中断", "phase2-media-archiving": "应用重启，同步媒体归档未完成",
+		for id, code := range map[string]string{
+			"phase2-media-local": "local_queued_interrupted", "phase2-media-running": "text_stream_interrupted", "phase2-media-archiving": "sync_archive_interrupted",
 		} {
 			st := second.tasks[id]
-			if st.Status != string(generation.TaskStatusFailed) || st.ErrorMessage != msg || st.UpdatedAt != p2At || st.FinishedAt != p2At || second.frozen[id] != 0 {
+			if st.Status != string(generation.TaskStatusFailed) || st.ErrorCode != code || st.UpdatedAt != p2At || st.FinishedAt != p2At || second.frozen[id] != 0 {
 				t.Fatalf("%s phase2 failed = %#v frozen=%d", id, st, second.frozen[id])
 			}
 		}
-		if sub := second.tasks["phase2-media-submitting"]; sub.Status != string(generation.TaskStatusUncertain) || sub.UpdatedAt != p2At || sub.FinishedAt != 5555 || second.frozen["phase2-media-submitting"] != 1 {
+		if sub := second.tasks["phase2-media-submitting"]; sub.Status != string(generation.TaskStatusUncertain) || sub.ErrorCode != "submit_interrupted_uncertain" || sub.UpdatedAt != p2At || sub.FinishedAt != 5555 || second.frozen["phase2-media-submitting"] != 1 {
 			t.Fatalf("phase2-media-submitting = %#v", sub)
 		}
 		if rem := second.tasks["phase2-remote-submitting"]; rem.Status != string(generation.TaskStatusQueued) || rem.UpdatedAt != p2At || rem.FinishedAt != 7777 || second.frozen["phase2-remote-submitting"] != 1 {
@@ -762,7 +769,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		drv := &recoveryDriver{blockGet: true, getEntered: make(chan struct{}, 1), getRelease: make(chan struct{}), getStatus: generation.RemoteStatusNotFound}
 		noErr(t, stack.catalog.RegisterMediaDriver("minimax", "image-01", drv))
 		seeds := []taskSeed{
-			{ID: "e-unc", NodeID: "ne-1", Kind: "image", Status: "uncertain", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorMessage: "既有待确认", Progress: 0.5, OutputAssetID: "o1", CreatedAt: 100, UpdatedAt: 100, FinishedAt: 1234, FrozenInput: true},
+			{ID: "e-unc", NodeID: "ne-1", Kind: "image", Status: "uncertain", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorCode: "remote_submit_unconfirmed", Progress: 0.5, OutputAssetID: "o1", CreatedAt: 100, UpdatedAt: 100, FinishedAt: 1234, FrozenInput: true},
 			{ID: "e-run", NodeID: "ne-2", Kind: "image", Status: "running", ProviderID: mp.ID, ModelID: "image-01", InputMode: "reference", RemoteTaskID: "empty-remote-id", Progress: 0.6, OutputAssetID: "o2", CreatedAt: 200, UpdatedAt: 200, FinishedAt: 2345, FrozenInput: true},
 		}
 		for _, s := range seeds {
@@ -785,7 +792,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		}
 		close(drv.getRelease)
 		waitTaskMatch(t, stack.catalog, "e-run", func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
-		if unc := stack.getTask(t, "e-unc"); unc.Status != generation.TaskStatusUncertain || unc.ErrorMessage != "既有待确认" || unc.FinishedAt != 1234 {
+		if unc := stack.getTask(t, "e-unc"); unc.Status != generation.TaskStatusUncertain || unc.ErrorCode != "remote_submit_unconfirmed" || unc.FinishedAt != 1234 {
 			t.Fatalf("uncertain = %#v", unc)
 		}
 	})
@@ -802,9 +809,9 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 				dir := t.TempDir()
 				stack := openRecoveryStack(t, dir, false, nil)
 				projID := stack.newProject(t, name)
-				p1 := taskSeed{ID: "rb-p1", NodeID: "n-p1", Kind: "text", Status: "running", ProviderID: "p", ModelID: "m", InputMode: "script", ErrorMessage: "旧中断", Progress: 0.4, OutputAssetID: "o-p1", CreatedAt: 100, UpdatedAt: 110, FinishedAt: 120, FrozenInput: true}
-				p2a := taskSeed{ID: "rb-p2a", NodeID: "n-p2a", Kind: "image", Status: "local_queued", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorMessage: "旧排队", Progress: 0.25, OutputAssetID: "o-p2a", CreatedAt: 200, UpdatedAt: 210, FinishedAt: 220, FrozenInput: true}
-				p2b := taskSeed{ID: "rb-p2b", NodeID: "n-p2b", Kind: "image", Status: "submitting", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorMessage: "旧提交", Progress: 0.75, OutputAssetID: "o-p2b", CreatedAt: 300, UpdatedAt: 310, FinishedAt: 320, FrozenInput: true}
+				p1 := taskSeed{ID: "rb-p1", NodeID: "n-p1", Kind: "text", Status: "running", ProviderID: "p", ModelID: "m", InputMode: "script", ErrorCode: "old_error", Progress: 0.4, OutputAssetID: "o-p1", CreatedAt: 100, UpdatedAt: 110, FinishedAt: 120, FrozenInput: true}
+				p2a := taskSeed{ID: "rb-p2a", NodeID: "n-p2a", Kind: "image", Status: "local_queued", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorCode: "old_error", Progress: 0.25, OutputAssetID: "o-p2a", CreatedAt: 200, UpdatedAt: 210, FinishedAt: 220, FrozenInput: true}
+				p2b := taskSeed{ID: "rb-p2b", NodeID: "n-p2b", Kind: "image", Status: "submitting", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorCode: "old_error", Progress: 0.75, OutputAssetID: "o-p2b", CreatedAt: 300, UpdatedAt: 310, FinishedAt: 320, FrozenInput: true}
 				for _, s := range []taskSeed{p1, p2a, p2b} {
 					seedTask(t, stack, projID, s)
 				}
@@ -830,7 +837,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 					_ = stack.close()
 					reopened := openRecoveryStack(t, dir, false, nil)
 					snap := captureSnapshot(t, reopened.ctx, reopened.store)
-					if snap.tasks[p1.ID].Status != string(generation.TaskStatusFailed) || snap.tasks[p1.ID].ErrorMessage != interruptedTextMsg || snap.frozen[p1.ID] != 0 ||
+					if snap.tasks[p1.ID].Status != string(generation.TaskStatusFailed) || snap.tasks[p1.ID].ErrorCode != interruptedTextCode || snap.frozen[p1.ID] != 0 ||
 						snap.tasks[p2a.ID] != p2a.state() || snap.frozen[p2a.ID] != 1 || snap.tasks[p2b.ID] != p2b.state() || snap.frozen[p2b.ID] != 1 {
 						t.Fatalf("reopened snap = %#v", snap)
 					}
@@ -856,10 +863,10 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		mp := mediaProviderFromService(t, stack.catalog)
 		drv := &recoveryDriver{blockGet: true, getEntered: make(chan struct{}, 1), getRelease: make(chan struct{}), getStatus: generation.RemoteStatusNotFound}
 		noErr(t, stack.catalog.RegisterMediaDriver("minimax", "image-01", drv))
-		p1 := taskSeed{ID: "c-p1", NodeID: "cn-p1", Kind: "text", Status: "running", ProviderID: "p", ModelID: "m", InputMode: "script", ErrorMessage: "旧专项", Progress: 0.35, OutputAssetID: "o-cp1", CreatedAt: 100, UpdatedAt: 110, FinishedAt: 120, FrozenInput: true}
-		loc := taskSeed{ID: "c-loc", NodeID: "cn-loc", Kind: "image", Status: "local_queued", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorMessage: "旧排队", Progress: 0.45, OutputAssetID: "o-cloc", CreatedAt: 200, UpdatedAt: 210, FinishedAt: 220, FrozenInput: true}
-		sub := taskSeed{ID: "c-sub", NodeID: "cn-sub", Kind: "image", Status: "submitting", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorMessage: "旧提交", Progress: 0.75, CreatedAt: 500, UpdatedAt: 510, FinishedAt: 520, FrozenInput: true}
-		remSub := taskSeed{ID: "c-rsub", NodeID: "cn-rsub", Kind: "image", Status: "submitting", ProviderID: mp.ID, ModelID: "image-01", InputMode: "reference", RemoteTaskID: "remote-c-sub", ErrorMessage: "既有错误", Progress: 0.85, OutputAssetID: "o-crsub", CreatedAt: 600, UpdatedAt: 610, FinishedAt: 620, FrozenInput: true}
+		p1 := taskSeed{ID: "c-p1", NodeID: "cn-p1", Kind: "text", Status: "running", ProviderID: "p", ModelID: "m", InputMode: "script", ErrorCode: "old_error", Progress: 0.35, OutputAssetID: "o-cp1", CreatedAt: 100, UpdatedAt: 110, FinishedAt: 120, FrozenInput: true}
+		loc := taskSeed{ID: "c-loc", NodeID: "cn-loc", Kind: "image", Status: "local_queued", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorCode: "old_error", Progress: 0.45, OutputAssetID: "o-cloc", CreatedAt: 200, UpdatedAt: 210, FinishedAt: 220, FrozenInput: true}
+		sub := taskSeed{ID: "c-sub", NodeID: "cn-sub", Kind: "image", Status: "submitting", ProviderID: "p", ModelID: "m", InputMode: "reference", ErrorCode: "old_error", Progress: 0.75, CreatedAt: 500, UpdatedAt: 510, FinishedAt: 520, FrozenInput: true}
+		remSub := taskSeed{ID: "c-rsub", NodeID: "cn-rsub", Kind: "image", Status: "submitting", ProviderID: mp.ID, ModelID: "image-01", InputMode: "reference", RemoteTaskID: "remote-c-sub", ErrorCode: "existing_error", Progress: 0.85, OutputAssetID: "o-crsub", CreatedAt: 600, UpdatedAt: 610, FinishedAt: 620, FrozenInput: true}
 		for _, s := range []taskSeed{p1, loc, sub, remSub} {
 			seedTask(t, stack, projID, s)
 		}

@@ -47,27 +47,22 @@ func classifyMiniMaxTransportError(stage miniMaxStage, err error, apiKey string)
 	if errors.Is(err, platform.ErrLoopbackOnly) {
 		return errors.Join(&TaskError{
 			Code:      "loopback_blocked",
-			Message:   "非回环网络请求已被拦截",
 			Retryable: false,
 		}, err)
 	}
 	if errors.Is(err, context.Canceled) {
 		return &TaskError{
 			Code:      "canceled",
-			Message:   "请求已取消",
 			Retryable: false,
 		}
 	}
 	retryable := stage != miniMaxStagePreSubmit
-	message := "连接生成服务失败"
+	code := "transport_error"
 	if errors.Is(err, context.DeadlineExceeded) {
-		message = "远端请求超时"
-	} else if sanitized := strings.TrimSpace(miniMaxRedactKey(err.Error(), apiKey)); sanitized != "" {
-		message = "远端请求失败"
+		code = "request_timeout"
 	}
 	return &TaskError{
-		Code:      "transport_error",
-		Message:   message,
+		Code:      code,
 		Retryable: retryable,
 	}
 }
@@ -128,20 +123,52 @@ func classifyMiniMaxResponseError(stage miniMaxStage, httpStatus int, body []byt
 }
 
 func newMiniMaxPermissionError(scope miniMaxErrorScope) *TaskError {
-	msg := "模型不可用或当前账号/套餐无权限"
+	code := "permission_denied"
 	if scope == miniMaxScopeMusic {
-		msg = "当前账号无该音乐模型使用权限（或受 2026-08-20 后政策限制），不影响语音合成（TTS）使用"
+		code = "music_permission_denied"
 	}
-	return &TaskError{Code: "permission_denied", Message: msg, Retryable: false}
+	return &TaskError{Code: code, Retryable: false}
 }
 
 func newMiniMaxRateLimitError(stage miniMaxStage) *TaskError {
 	retryable := stage == miniMaxStageGetTask || stage == miniMaxStageDownload
 	return &TaskError{
 		Code:      "rate_limited",
-		Message:   "请求过于频繁或超出并发/速率限制，请稍后重试",
 		Retryable: retryable,
 	}
+}
+
+func miniMaxBusinessCode(bizCode int, bizCodeStr string) string {
+	if trimmed := strings.TrimSpace(bizCodeStr); trimmed != "" {
+		return trimmed
+	}
+	if bizCode != 0 {
+		return strconv.Itoa(bizCode)
+	}
+	return ""
+}
+
+func miniMaxDetailTaskError(base, code, detail string, retryable bool) *TaskError {
+	suffix := ""
+	switch {
+	case code != "" && detail != "":
+		suffix = "_code_detail"
+	case code != "":
+		suffix = "_code"
+	case detail != "":
+		suffix = "_detail"
+	}
+	var params map[string]string
+	if code != "" || detail != "" {
+		params = make(map[string]string, 2)
+		if code != "" {
+			params["code"] = code
+		}
+		if detail != "" {
+			params["detail"] = detail
+		}
+	}
+	return &TaskError{Code: base + suffix, Params: params, Retryable: retryable}
 }
 
 func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bizMsg string, body []byte, apiKey string, scope miniMaxErrorScope) error {
@@ -155,46 +182,39 @@ func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bi
 			bizCode = parsed
 		}
 	}
+	codeStr := miniMaxBusinessCode(bizCode, bizCodeStr)
 
 	switch bizCode {
 	case 1004, 2049:
-		return &TaskError{Code: "auth_failed", Message: "鉴权失败或 API Key 无效", Retryable: false}
+		return &TaskError{Code: "auth_failed", Retryable: false}
 	case 2057:
-		return &TaskError{Code: "credential_plan_mismatch", Message: "凭据类型与订阅套餐不匹配", Retryable: false}
+		return &TaskError{Code: "credential_plan_mismatch", Retryable: false}
 	case 1008, 2053, 2067:
-		return &TaskError{Code: "insufficient_balance", Message: "账号余额或额度不足", Retryable: false}
+		return &TaskError{Code: "insufficient_balance", Retryable: false}
 	case 20132:
-		return &TaskError{Code: "invalid_voice_param", Message: "音频样本或音色参数无效", Retryable: false}
+		return &TaskError{Code: "invalid_voice_param", Retryable: false}
 	case 2042, 2043, 2054:
-		return &TaskError{Code: "voice_unavailable", Message: "所选音色不存在或当前账号/模型无权使用", Retryable: false}
+		return &TaskError{Code: "voice_unavailable", Retryable: false}
 	case 1026, 1027, 1040, 1046:
-		return &TaskError{Code: "content_safety_rejected", Message: "输入或输出内容未通过安全审核", Retryable: false}
+		return &TaskError{Code: "content_safety_rejected", Retryable: false}
 	case 2022, 2061, 2068, 2069:
 		return newMiniMaxPermissionError(scope)
 	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
 		return newMiniMaxRateLimitError(stage)
 	case 1000, 1001, 1024, 1033, 2064, 2066:
 		retryable := stage != miniMaxStagePreSubmit
-		msg := "生成服务暂时不可用，请稍后重试"
-		if safeDetail != "" {
-			msg = fmt.Sprintf("生成服务暂时不可用(%d): %s", bizCode, safeDetail)
-		}
-		return &TaskError{Code: "transient_error", Message: msg, Retryable: retryable}
+		return miniMaxDetailTaskError("transient_error", codeStr, safeDetail, retryable)
 	case 2013, 2014, 1042:
-		msg := "请求参数无效"
-		if safeDetail != "" {
-			msg = fmt.Sprintf("请求参数无效(%d): %s", bizCode, safeDetail)
-		}
-		return &TaskError{Code: "invalid_request", Message: msg, Retryable: false}
+		return miniMaxDetailTaskError("invalid_request", codeStr, safeDetail, false)
 	}
 
 	switch {
 	case httpStatus == http.StatusUnauthorized:
-		return &TaskError{Code: "auth_failed", Message: "鉴权失败或 API Key 无效", Retryable: false}
+		return &TaskError{Code: "auth_failed", Retryable: false}
 	case httpStatus == http.StatusPaymentRequired:
-		return &TaskError{Code: "insufficient_balance", Message: "账号余额或额度不足", Retryable: false}
+		return &TaskError{Code: "insufficient_balance", Retryable: false}
 	case httpStatus == http.StatusUnprocessableEntity:
-		return &TaskError{Code: "content_safety_rejected", Message: "输入或输出内容未通过安全审核", Retryable: false}
+		return &TaskError{Code: "content_safety_rejected", Retryable: false}
 	case httpStatus == http.StatusForbidden:
 		return newMiniMaxPermissionError(scope)
 	case httpStatus == http.StatusTooManyRequests:
@@ -203,25 +223,19 @@ func mapMiniMaxError(stage miniMaxStage, httpStatus, bizCode int, bizCodeStr, bi
 		retryable := stage != miniMaxStagePreSubmit
 		return &TaskError{
 			Code:      "remote_server_error",
-			Message:   fmt.Sprintf("远端服务错误(HTTP %d)", httpStatus),
+			Params:    map[string]string{"status": strconv.Itoa(httpStatus)},
 			Retryable: retryable,
 		}
 	case httpStatus >= 400 && httpStatus < 500:
-		msg := fmt.Sprintf("远端拒绝请求(HTTP %d)", httpStatus)
+		params := map[string]string{"status": strconv.Itoa(httpStatus)}
+		code := "remote_rejected_request"
 		if safeDetail != "" {
-			msg = fmt.Sprintf("远端拒绝请求(HTTP %d): %s", httpStatus, safeDetail)
+			code = "remote_rejected_request_detail"
+			params["detail"] = safeDetail
 		}
-		return &TaskError{Code: "invalid_request", Message: msg, Retryable: false}
+		return &TaskError{Code: code, Params: params, Retryable: false}
 	default:
-		msg := "MiniMax 业务错误"
-		if bizCode != 0 && safeDetail != "" {
-			msg = fmt.Sprintf("MiniMax 业务错误(%d): %s", bizCode, safeDetail)
-		} else if bizCode != 0 {
-			msg = fmt.Sprintf("MiniMax 业务错误(%d)", bizCode)
-		} else if safeDetail != "" {
-			msg = "MiniMax 业务错误: " + safeDetail
-		}
-		return &TaskError{Code: "remote_business_error", Message: msg, Retryable: false}
+		return miniMaxDetailTaskError("remote_business_error", codeStr, safeDetail, false)
 	}
 }
 
@@ -258,7 +272,6 @@ func isMiniMaxTaskNotFound(httpStatus int, body []byte, err error) bool {
 func newMiniMaxTaskNotFoundError() *TaskError {
 	return &TaskError{
 		Code:      "task_expired_or_not_found",
-		Message:   "远端任务不存在或已超过 7 天保留期",
 		Retryable: false,
 	}
 }
@@ -277,7 +290,6 @@ func extractMiniMaxFailedTaskError(httpStatus int, body []byte, apiKey string) *
 	}
 	return &TaskError{
 		Code:      "remote_task_failed",
-		Message:   "远端视频生成失败",
 		Retryable: false,
 	}
 }
@@ -289,11 +301,10 @@ func nonRetryableRemoteStatusError(remote RemoteTask) error {
 		return &copyErr
 	}
 	if remote.Status == RemoteStatusCancelled {
-		return &TaskError{Code: "remote_cancelled", Message: "远端任务已取消", Retryable: false}
+		return &TaskError{Code: "remote_cancelled", Retryable: false}
 	}
 	return &TaskError{
-		Code:      "remote_task_" + string(remote.Status),
-		Message:   "远端任务未能完成生成",
+		Code:      "remote_task_incomplete",
 		Retryable: false,
 	}
 }
@@ -312,8 +323,7 @@ func normalizeDownloadQueryError(err error) error {
 		return &copyErr
 	}
 	return &TaskError{
-		Code:      "transport_error",
-		Message:   "重查远端任务状态失败，请稍后重试",
+		Code:      "remote_status_recheck_failed",
 		Retryable: true,
 	}
 }

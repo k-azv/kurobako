@@ -19,7 +19,7 @@ func (service *Service) WithdrawTask(ctx context.Context, taskID string) (TaskSu
 		return TaskSummary{}, fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, task.Status)
 	}
 	return service.setTaskStatus(ctx, taskID, []TaskStatus{TaskStatusLocalQueued}, TaskStatusCancelled,
-		task.RemoteTaskID, "", task.OutputAssetID, task.Progress)
+		task.RemoteTaskID, "", nil, task.OutputAssetID, task.Progress)
 }
 
 func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSummary, error) {
@@ -34,7 +34,7 @@ func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSum
 		return TaskSummary{}, fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, task.Status)
 	}
 	summary, err := service.setTaskStatus(ctx, taskID, []TaskStatus{task.Status}, TaskStatusAbandoned,
-		task.RemoteTaskID, "", task.OutputAssetID, task.Progress)
+		task.RemoteTaskID, "", nil, task.OutputAssetID, task.Progress)
 	if err != nil {
 		return TaskSummary{}, err
 	}

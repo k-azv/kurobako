@@ -1,14 +1,14 @@
 package generation
 
 import (
-	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
 )
 
-func executionPromptRefError(message string) error {
-	return &TaskError{Code: "prompt_ref_invalid", Message: message, Retryable: false}
+func executionPromptRefError(code string, params map[string]string) error {
+	return &TaskError{Code: code, Params: params, Retryable: false}
 }
 
 // compileExecutionPrompt 按冻结槽位索引解析引用 token；文本引用原地展开，其余引用交给驱动渲染
@@ -29,11 +29,12 @@ func compileExecutionPrompt(
 			builder.WriteString(token.Text)
 		case asset.ArchivedPromptTokenTypeRef:
 			if token.SlotIndex == nil {
-				return "", nil, executionPromptRefError("提示词引用缺少冻结槽位，请移除后重新插入")
+				return "", nil, executionPromptRefError("prompt_ref_slot_missing", nil)
 			}
 			input, ok := bySlot[*token.SlotIndex]
 			if !ok {
-				return "", nil, executionPromptRefError(fmt.Sprintf("提示词引用的冻结输入 %d 不存在", *token.SlotIndex))
+				return "", nil, executionPromptRefError("prompt_ref_input_missing",
+					map[string]string{"slotIndex": strconv.Itoa(*token.SlotIndex)})
 			}
 			if input.Kind == NodeKindText {
 				builder.WriteString(strings.TrimSpace(input.Text))

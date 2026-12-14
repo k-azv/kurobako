@@ -17,7 +17,7 @@ const ts = (
   nodeID: string,
   status: TaskSummary["status"],
   created_at = 1,
-  error_message?: string,
+  error_code?: string,
   over: Partial<TaskSummary> = {},
 ) =>
   makeTaskSummary({
@@ -29,7 +29,7 @@ const ts = (
     remote_task_id: "",
     status,
     created_at,
-    error_message,
+    error_code,
     ...over,
   });
 const ids = (list: TaskSummary[]) => list.map((entry) => entry.id);
@@ -39,8 +39,8 @@ describe("taskState", () => {
     const view = deriveProjectTaskView(
       [
         ts("running", "node-active", "running", 1),
-        ts("newer-failed", "node-active", "failed", 4, "远端任务不存在"),
-        ts("failed", "node-failed", "failed", 3, "生成失败"),
+        ts("newer-failed", "node-active", "failed", 4, "remote_task_not_found"),
+        ts("failed", "node-failed", "failed", 3, "request_failed"),
         ts("succeeded", "node-done", "succeeded", 2),
         ts("dismissed", "node-dismissed", "failed", 2),
       ],
@@ -133,21 +133,21 @@ describe("taskState", () => {
         ...expected,
       ]);
 
-    const checkGuide = (err: string, kind: string, message: string, actions: string[]) =>
-      expect(taskFailureGuidance(ts("failed", "node", "failed", 1, err))).toEqual({
+    const checkGuide = (code: string, kind: string, message: string, actions: string[]) =>
+      expect(taskFailureGuidance(ts("failed", "node", "failed", 1, code))).toEqual({
         kind,
         message,
         actions,
       } as ReturnType<typeof taskFailureGuidance>);
-    checkGuide("参考图数量超出上限", "input", "检查提示词、输入模式与参考素材配额后重新提交", [
+    checkGuide("model_max_reference_images", "input", "检查提示词、输入模式与参考素材配额后重新提交", [
       "edit-config",
     ]);
-    checkGuide("服务商 API Key 无效", "credential", "检查服务商的 API Key 与连接信息后重新提交", [
+    checkGuide("auth_failed", "credential", "检查服务商的 API Key 与连接信息后重新提交", [
       "providers",
       "edit-config",
     ]);
-    checkGuide("连接服务商超时", "connection", "检查服务商连接或稍后重新提交", ["edit-config"]);
-    checkGuide("生成未完成", "unknown", "检查当前配置后重新提交", ["edit-config"]);
+    checkGuide("request_timeout", "connection", "检查服务商连接或稍后重新提交", ["edit-config"]);
+    checkGuide("unknown", "unknown", "检查当前配置后重新提交", ["edit-config"]);
     expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 
     const retryErr: TaskActionFailure = { action: "cancel", message: "动作失败" };

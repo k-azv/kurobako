@@ -181,7 +181,7 @@ func (driver *e2eLoopbackDriver) GetTask(ctx context.Context, connection generat
 		taskErr := decoded.Error
 		if taskErr == nil {
 			taskErr = &generation.TaskError{
-				Code: "not_found", Message: "远端任务已过期或不存在", Retryable: false,
+				Code: "task_expired_or_not_found", Retryable: false,
 			}
 		}
 		taskID := decoded.RemoteTaskID
@@ -464,7 +464,7 @@ func e2eDecodeTaskError(reader io.Reader) *generation.TaskError {
 		return envelope.Error
 	}
 	var direct generation.TaskError
-	if err := json.Unmarshal(raw, &direct); err == nil && (direct.Code != "" || direct.Message != "") {
+	if err := json.Unmarshal(raw, &direct); err == nil && (direct.Code != "" || len(direct.Params) > 0) {
 		return &direct
 	}
 	return nil
@@ -473,7 +473,6 @@ func e2eDecodeTaskError(reader io.Reader) *generation.TaskError {
 func e2eHTTPError(status int) *generation.TaskError {
 	return &generation.TaskError{
 		Code:      fmt.Sprintf("http_%d", status),
-		Message:   fmt.Sprintf("回环测试服务返回 HTTP %d", status),
 		Retryable: status >= http.StatusInternalServerError || status == http.StatusTooManyRequests,
 	}
 }

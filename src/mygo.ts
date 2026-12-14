@@ -581,7 +581,8 @@ export interface TaskSummary {
   remote_task_id: string;
   supports_cancel: boolean;
   progress: number;
-  error_message: string;
+  error_code: string;
+  error_params?: Record<string, string>;
   output_asset_id: string;
   created_at: number;
   updated_at: number;

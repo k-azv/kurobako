@@ -36,7 +36,7 @@ type miniMaxV2VideoRequest struct {
 func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request ExecutionRequest) (SubmitResult, error) {
 	v2 := miniMaxV2Base(conn.BaseURL)
 	if v2 == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 
 	var imageCount, videoCount, audioCount int
@@ -55,32 +55,40 @@ func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request
 
 	if (request.InputMode == "text-to-video" || (request.InputMode == "omni-reference" && mediaTotal == 0)) &&
 		(aspectRatio == "" || aspectRatio == "adaptive") {
-		return SubmitResult{}, &TaskError{
-			Code:      "invalid_request",
-			Message:   "文生视频或纯文本参考模式下需选择具体宽高比，不能使用 adaptive",
-			Retryable: false,
-		}
+		return SubmitResult{}, &TaskError{Code: "video_adaptive_ratio_requires_media", Retryable: false}
 	}
 	if conn.ModelID == "MiniMax-H3-Lite" && request.InputMode == "omni-reference" &&
 		(aspectRatio == "" || aspectRatio == "adaptive") {
-		return SubmitResult{}, &TaskError{
-			Code:      "invalid_request",
-			Message:   "MiniMax-H3-Lite 全能参考模式不支持 adaptive 宽高比，请选择具体宽高比",
-			Retryable: false,
-		}
+		return SubmitResult{}, &TaskError{Code: "video_h3_lite_omni_adaptive_unsupported", Retryable: false}
 	}
 	if request.InputMode == "omni-reference" {
 		if imageCount > omniReferenceMaxImages {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 9 张参考图片", Retryable: false}
+			return SubmitResult{}, &TaskError{
+				Code:      "omni_max_reference_images",
+				Params:    map[string]string{"max": "9"},
+				Retryable: false,
+			}
 		}
 		if videoCount > omniReferenceMaxVideos {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 3 个参考视频", Retryable: false}
+			return SubmitResult{}, &TaskError{
+				Code:      "omni_max_reference_videos",
+				Params:    map[string]string{"max": "3"},
+				Retryable: false,
+			}
 		}
 		if audioCount > omniReferenceMaxAudios {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式最多支持 3 个参考音频", Retryable: false}
+			return SubmitResult{}, &TaskError{
+				Code:      "omni_max_reference_audios",
+				Params:    map[string]string{"max": "3"},
+				Retryable: false,
+			}
 		}
 		if mediaTotal > omniReferenceMaxTotalMedia {
-			return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "全能参考模式参考媒体总数不能超过 12 个", Retryable: false}
+			return SubmitResult{}, &TaskError{
+				Code:      "omni_max_reference_media",
+				Params:    map[string]string{"max": "12"},
+				Retryable: false,
+			}
 		}
 	}
 
@@ -93,7 +101,7 @@ func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request
 		return SubmitResult{}, err
 	}
 	if mergedPrompt == "" && mediaTotal == 0 {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少视频生成提示词", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "video_prompt_missing", Retryable: false}
 	}
 
 	content := make([]miniMaxV2ContentItem, 0, 1+mediaTotal)
@@ -178,7 +186,7 @@ func (miniMaxH3VideoDriver) Submit(ctx context.Context, conn Connection, request
 		taskID = decodeMiniMaxJSONIdentifier(parsed.ID)
 	}
 	if taskID == "" {
-		return SubmitResult{}, &TaskError{Code: "remote_id", Message: "远端受理结果缺少任务标识", Retryable: true}
+		return SubmitResult{}, &TaskError{Code: "remote_task_id_missing", Retryable: true}
 	}
 	return SubmitResult{
 		Mode:         SubmitModeAsyncMedia,
@@ -202,11 +210,11 @@ type miniMaxV2TaskBody struct {
 func (miniMaxH3VideoDriver) GetTask(ctx context.Context, conn Connection, remoteTaskID string) (RemoteTask, error) {
 	v2 := miniMaxV2Base(conn.BaseURL)
 	if v2 == "" {
-		return RemoteTask{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return RemoteTask{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	taskID := strings.TrimSpace(remoteTaskID)
 	if taskID == "" {
-		return RemoteTask{}, &TaskError{Code: "invalid_request", Message: "缺少远端任务标识", Retryable: false}
+		return RemoteTask{}, &TaskError{Code: "remote_task_id_required", Retryable: false}
 	}
 	target := v2 + "/query/video_generation/" + url.PathEscape(taskID)
 	statusCode, body, err := doMiniMaxRawRequest(ctx, conn, miniMaxStageGetTask, http.MethodGet, target, nil, maxResponseBytes)
@@ -229,7 +237,7 @@ func (miniMaxH3VideoDriver) GetTask(ctx context.Context, conn Connection, remote
 		Task *miniMaxV2TaskBody `json:"task"`
 	}
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		return RemoteTask{}, &TaskError{Code: "invalid_response", Message: "解析远端任务状态失败", Retryable: true}
+		return RemoteTask{}, &TaskError{Code: "invalid_task_status_response", Retryable: true}
 	}
 
 	taskBody := parsed.miniMaxV2TaskBody
@@ -319,7 +327,7 @@ func (miniMaxH3VideoDriver) GetTask(ctx context.Context, conn Connection, remote
 			RemoteTaskID: resolvedID,
 			Status:       RemoteStatusCancelled,
 			Progress:     progress,
-			Error:        &TaskError{Code: "remote_cancelled", Message: "远端任务已取消", Retryable: false},
+			Error:        &TaskError{Code: "remote_cancelled", Retryable: false},
 		}, nil
 	default:
 		return RemoteTask{RemoteTaskID: resolvedID, Status: RemoteStatusUnknown, Progress: progress}, nil
@@ -342,12 +350,12 @@ func (driver miniMaxH3VideoDriver) Download(ctx context.Context, conn Connection
 				videoURL = strings.TrimSpace(remote.Output.Values["url"])
 			}
 			if videoURL == "" {
-				return nil, &TaskError{Code: "empty_output", Message: "远端任务已完成但缺少视频下载地址", Retryable: false}
+				return nil, &TaskError{Code: "remote_output_url_missing", Retryable: false}
 			}
 		case RemoteStatusNotFound, RemoteStatusFailed, RemoteStatusCancelled:
 			return nil, nonRetryableRemoteStatusError(remote)
 		default:
-			return nil, &TaskError{Code: "remote_task_pending", Message: "远端任务尚未完成，请稍后重试", Retryable: true}
+			return nil, &TaskError{Code: "remote_task_pending", Retryable: true}
 		}
 	}
 	return downloadMediaURL(ctx, conn, videoURL, "video.mp4", true)
@@ -356,11 +364,11 @@ func (driver miniMaxH3VideoDriver) Download(ctx context.Context, conn Connection
 func (driver miniMaxH3VideoDriver) Cancel(ctx context.Context, conn Connection, remoteTaskID string) (CancelResult, error) {
 	v2 := miniMaxV2Base(conn.BaseURL)
 	if v2 == "" {
-		return CancelResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return CancelResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	taskID := strings.TrimSpace(remoteTaskID)
 	if taskID == "" {
-		return CancelResult{}, &TaskError{Code: "invalid_request", Message: "缺少远端任务标识", Retryable: false}
+		return CancelResult{}, &TaskError{Code: "remote_task_id_required", Retryable: false}
 	}
 
 	// Pre-check current remote status so running/succeeded/failed tasks are
@@ -415,7 +423,7 @@ func (driver miniMaxH3VideoDriver) Cancel(ctx context.Context, conn Connection, 
 	}
 	if len(bytes.TrimSpace(body)) > 0 {
 		if err := json.Unmarshal(body, &parsed); err != nil {
-			return CancelResult{}, &TaskError{Code: "invalid_response", Message: "解析远端取消响应失败", Retryable: true}
+			return CancelResult{}, &TaskError{Code: "invalid_cancel_response", Retryable: true}
 		}
 	}
 	statusVal := strings.ToLower(strings.TrimSpace(parsed.Status))
@@ -437,7 +445,6 @@ func (driver miniMaxH3VideoDriver) Cancel(ctx context.Context, conn Connection, 
 			Status:   RemoteStatusNotFound,
 			Error: &TaskError{
 				Code:      "remote_deleted",
-				Message:   "远端任务在取消瞬间已结束并被清理",
 				Retryable: false,
 			},
 		}, nil
@@ -478,5 +485,5 @@ func (driver miniMaxH3VideoDriver) Cancel(ctx context.Context, conn Connection, 
 }
 
 func (miniMaxH3VideoDriver) StreamText(context.Context, Connection, ExecutionRequest, func(string) error) error {
-	return &TaskError{Code: "unsupported", Message: "媒体驱动不支持文本流式输出", Retryable: false}
+	return &TaskError{Code: "unsupported_media_text_stream", Retryable: false}
 }

@@ -201,7 +201,7 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 
 	_, blocked := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "自动比例拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "prompt_optimizer", "false", "aspect_ratio", "auto"), nil)
-	if blocked.Status != generation.TaskStatusFailed || fake.Count("/v1/images/") != 0 || !strings.Contains(blocked.ErrorMessage, "自动比例") {
+	if blocked.Status != generation.TaskStatusFailed || fake.Count("/v1/images/") != 0 || blocked.ErrorCode != "image_aspect_ratio_required_without_optimizer" {
 		t.Fatalf("blocked = %#v", blocked)
 	}
 
@@ -352,10 +352,10 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 		}
 	}
 	hitsBefore := fake.Count("/v1/music_generation")
-	if d := runMusic("music-2.0", "Pop", "false", false); d.Status != generation.TaskStatusFailed || !strings.Contains(d.ErrorMessage, "歌词") {
+	if d := runMusic("music-2.0", "Pop", "false", false); d.Status != generation.TaskStatusFailed || d.ErrorCode != "music_lyrics_required_for_model" {
 		t.Fatalf("m2 no lyrics = %#v", d)
 	}
-	if d := runMusic("music-2.0", "Pop", "true", true); d.Status != generation.TaskStatusFailed || !strings.Contains(d.ErrorMessage, "纯音乐") {
+	if d := runMusic("music-2.0", "Pop", "true", true); d.Status != generation.TaskStatusFailed || d.ErrorCode != "music_instrumental_unsupported" {
 		t.Fatalf("m2 inst = %#v", d)
 	}
 	if fake.Count("/v1/music_generation") != hitsBefore {
@@ -370,21 +370,19 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 		t.Fatal("instrumental sent lyrics")
 	}
 	for _, fc := range []struct {
-		fault testkit.MiniMaxFault
-		wants []string
+		fault    testkit.MiniMaxFault
+		wantCode string
 	}{
-		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":2022,"status_msg":"restricted"}}`}, []string{"2026-08-20", "TTS"}},
-		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":2069,"status_msg":"unavailable"}}`}, []string{"2026-08-20", "TTS"}},
-		{testkit.MiniMaxFault{Status: 403, Body: `{"base_resp":{"status_code":403,"status_msg":"forbidden"}}`}, []string{"2026-08-20", "TTS"}},
-		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":1004,"status_msg":"bad token"}}`}, []string{"鉴权失败"}},
-		{testkit.MiniMaxFault{Status: 401, Body: `{"error":{"message":"unauthorized"}}`}, []string{"鉴权失败"}},
+		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":2022,"status_msg":"restricted"}}`}, "music_permission_denied"},
+		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":2069,"status_msg":"unavailable"}}`}, "music_permission_denied"},
+		{testkit.MiniMaxFault{Status: 403, Body: `{"base_resp":{"status_code":403,"status_msg":"forbidden"}}`}, "music_permission_denied"},
+		{testkit.MiniMaxFault{Status: 200, Body: `{"base_resp":{"status_code":1004,"status_msg":"bad token"}}`}, "auth_failed"},
+		{testkit.MiniMaxFault{Status: 401, Body: `{"error":{"message":"unauthorized"}}`}, "auth_failed"},
 	} {
 		fake.SetFault("/v1/music_generation", fc.fault)
 		done := runMusic("music-3.0", "Ambient", "true", false)
-		for _, w := range fc.wants {
-			if done.Status != generation.TaskStatusFailed || !strings.Contains(done.ErrorMessage, w) {
-				t.Fatalf("fault %#v -> %#v", fc.fault, done)
-			}
+		if done.Status != generation.TaskStatusFailed || done.ErrorCode != fc.wantCode {
+			t.Fatalf("fault %#v -> %#v", fc.fault, done)
 		}
 	}
 	if _, tts := submitConfigAndWait(t, f, proj.ID, "audio", p.ID, "speech-2.8-turbo", "tts", "语音正常", nil, nil); tts.Status != generation.TaskStatusSucceeded {
@@ -427,7 +425,7 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	hitsBefore := fake.Count("/v1/video_generation")
 	if _, b := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "512P拦截",
 		paramsWith(t, f, p.ID, "MiniMax-Hailuo-02", "video", "first-last-frame", "resolution", "512P"),
-		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}}); fake.Count("/v1/video_generation") != hitsBefore || !strings.Contains(b.ErrorMessage, "512P") {
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}}); fake.Count("/v1/video_generation") != hitsBefore || b.ErrorCode != "video_first_last_frame_512p_unsupported" {
 		t.Fatalf("512P block = %#v", b)
 	}
 
@@ -465,12 +463,12 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "胶片质感")
 
 	if _, b1 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
-		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video", "aspect_ratio", "adaptive"), nil); !strings.Contains(b1.ErrorMessage, "adaptive") {
+		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video", "aspect_ratio", "adaptive"), nil); b1.ErrorCode != "video_adaptive_ratio_requires_media" {
 		t.Fatalf("b1 = %#v", b1)
 	}
 	if _, b2 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3-Lite", "omni-reference", "Lite拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Lite", "video", "omni-reference", "aspect_ratio", "adaptive"),
-		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"}}); !strings.Contains(b2.ErrorMessage, "MiniMax-H3-Lite") {
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"}}); b2.ErrorCode != "video_h3_lite_omni_adaptive_unsupported" {
 		t.Fatalf("b2 = %#v", b2)
 	}
 	if fake.Count("/v1/files/upload") != 0 || fake.Count("/v2/video_generation") != 0 {
@@ -629,7 +627,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			{Status: http.StatusOK, Body: `{"error":{"message":"invalid task_id","code":"invalid_task_id"}}`},
 		} {
 			fake.SetFault("/v2/query/video_generation/", flt)
-			if _, d := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "保留", nil, nil); d.Status != generation.TaskStatusFailed || !strings.Contains(d.ErrorMessage, "7 天") {
+			if _, d := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "保留", nil, nil); d.Status != generation.TaskStatusFailed || d.ErrorCode != "task_expired_or_not_found" {
 				t.Fatalf("expiry fault %#v -> %#v", flt, d)
 			}
 		}
@@ -711,22 +709,22 @@ func TestMiniMaxDownloadSecurityAndMIMEMismatch(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "下载安全")
 	p := createMiniMaxProvider(t, f, "下载安全", srv.URL, "dl-secret-token")
 	for _, tc := range []struct {
-		name, kind, model, mode, sc, wantErr string
-		want                                 generation.TaskStatus
+		name, kind, model, mode, sc, wantCode string
+		want                                  generation.TaskStatus
 	}{
-		{"image_non_loopback_redirect", "image", "image-01", "text-to-image", "non-loopback", "回环", generation.TaskStatusFailed},
+		{"image_non_loopback_redirect", "image", "image-01", "text-to-image", "non-loopback", "loopback_blocked", generation.TaskStatusFailed},
 		{"image_mime_mismatch", "image", "image-01", "text-to-image", "mime-mismatch", "", generation.TaskStatusFailed},
 		{"image_loopback_redirect_strips_auth", "image", "image-01", "text-to-image", "redirect-loopback-img", "", generation.TaskStatusSucceeded},
-		{"video_v1_external_retrieve", "video", "MiniMax-Hailuo-2.3", "text-to-video", "", "回环", generation.TaskStatusFailed},
-		{"video_v2_direct_external", "video", "MiniMax-H3", "text-to-video", "direct-external", "回环", generation.TaskStatusFailed},
-		{"video_v2_redirect_external", "video", "MiniMax-H3", "text-to-video", "redirect-external", "回环", generation.TaskStatusFailed},
+		{"video_v1_external_retrieve", "video", "MiniMax-Hailuo-2.3", "text-to-video", "", "loopback_blocked", generation.TaskStatusFailed},
+		{"video_v2_direct_external", "video", "MiniMax-H3", "text-to-video", "direct-external", "loopback_blocked", generation.TaskStatusFailed},
+		{"video_v2_redirect_external", "video", "MiniMax-H3", "text-to-video", "redirect-external", "loopback_blocked", generation.TaskStatusFailed},
 		{"video_v2_loopback_redirect_strips_auth", "video", "MiniMax-H3", "text-to-video", "redirect-loopback-vid", "", generation.TaskStatusSucceeded},
 	} {
 		firstAuth.Store("")
 		secondAuth.Store("")
 		scenario.Store(tc.sc)
 		_, done := submitConfigAndWait(t, f, proj.ID, tc.kind, p.ID, tc.model, tc.mode, tc.name, nil, nil)
-		if done.Status != tc.want || (tc.wantErr != "" && !strings.Contains(done.ErrorMessage, tc.wantErr)) {
+		if done.Status != tc.want || (tc.wantCode != "" && done.ErrorCode != tc.wantCode) {
 			t.Fatalf("%s = %#v", tc.name, done)
 		}
 		if tc.want == generation.TaskStatusSucceeded && (done.OutputAssetID == "" || firstAuth.Load() != "Bearer dl-secret-token" || secondAuth.Load() != "") {

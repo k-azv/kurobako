@@ -33,21 +33,21 @@ func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTask
 				return err
 			}
 			if task.RemoteTaskID == "" {
-				message := ""
+				errorCode := ""
 				next := TaskStatus("")
 				switch task.Status {
 				case TaskStatusLocalQueued:
 					next = TaskStatusFailed
-					message = "应用退出或重启，本地排队任务已中断"
+					errorCode = "local_queued_interrupted"
 				case TaskStatusRunning:
 					next = TaskStatusFailed
-					message = "应用重启，文本生成流已中断"
+					errorCode = "text_stream_interrupted"
 				case TaskStatusDownloadingArchiving:
 					next = TaskStatusFailed
-					message = "应用重启，同步媒体归档未完成"
+					errorCode = "sync_archive_interrupted"
 				case TaskStatusSubmitting:
 					next = TaskStatusUncertain
-					message = "提交期间应用中断，远端状态待确认"
+					errorCode = "submit_interrupted_uncertain"
 				case TaskStatusUncertain:
 				default:
 					continue
@@ -55,8 +55,9 @@ func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTask
 				if next == "" {
 					continue
 				}
+				var errorParams map[string]string
 				batch, summary := buildTaskStateBatch(task.TaskSummary, taskStateUpdate{
-					Status: &next, ErrorMessage: &message,
+					Status: &next, ErrorCode: &errorCode, ErrorParams: &errorParams,
 				}, now)
 				statements = append(statements, batch...)
 				changes = append(changes, startupTaskChange{

@@ -107,7 +107,7 @@ func TestCancelStageBoundaries(t *testing.T) {
 					t.Fatalf("queued cancel err = %v", err)
 				}
 				u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
-				if u.RemoteTaskID != "cancel-loopback" || u.ErrorMessage != "等待远端取消确认超时" || d.cancelCount.Load() != 1 || countRows(t, f, "generation_task_inputs") != 1 {
+				if u.RemoteTaskID != "cancel-loopback" || u.ErrorCode != "cancel_timeout" || d.cancelCount.Load() != 1 || countRows(t, f, "generation_task_inputs") != 1 {
 					t.Fatalf("timeout state = %#v", u)
 				}
 				if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); err == nil {
@@ -162,7 +162,7 @@ func TestCancelCallerCancellationAndTimeoutKeepWorker(t *testing.T) {
 		if s, err := f.catalog.CancelTask(cCtx, task.ID); !errors.Is(err, context.DeadlineExceeded) || s.ID != "" {
 			t.Fatalf("caller timeout = %#v, %v", s, err)
 		}
-		if u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain }); u.RemoteTaskID != queued.RemoteTaskID || u.ErrorMessage != "等待远端取消确认超时" || d.cancelCount.Load() != 1 {
+		if u := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain }); u.RemoteTaskID != queued.RemoteTaskID || u.ErrorCode != "cancel_timeout" || d.cancelCount.Load() != 1 {
 			t.Fatalf("uncertain = %#v", u)
 		}
 	})

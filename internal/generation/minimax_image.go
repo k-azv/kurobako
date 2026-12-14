@@ -12,11 +12,11 @@ import (
 type syncMediaOnlyDriver struct{}
 
 func (syncMediaOnlyDriver) GetTask(context.Context, Connection, string) (RemoteTask, error) {
-	return RemoteTask{}, &TaskError{Code: "unsupported", Message: "同步生成模型不支持远端状态查询", Retryable: false}
+	return RemoteTask{}, &TaskError{Code: "unsupported_sync_get_task", Retryable: false}
 }
 
 func (syncMediaOnlyDriver) Download(context.Context, Connection, string, *RemoteOutput) (*MediaOutput, error) {
-	return nil, &TaskError{Code: "unsupported", Message: "同步生成模型不支持独立下载阶段", Retryable: false}
+	return nil, &TaskError{Code: "unsupported_sync_download", Retryable: false}
 }
 
 func (syncMediaOnlyDriver) Cancel(context.Context, Connection, string) (CancelResult, error) {
@@ -24,7 +24,7 @@ func (syncMediaOnlyDriver) Cancel(context.Context, Connection, string) (CancelRe
 }
 
 func (syncMediaOnlyDriver) StreamText(context.Context, Connection, ExecutionRequest, func(string) error) error {
-	return &TaskError{Code: "unsupported", Message: "媒体驱动不支持文本流式输出", Retryable: false}
+	return &TaskError{Code: "unsupported_media_text_stream", Retryable: false}
 }
 
 type miniMaxV1ImageDriver struct {
@@ -50,14 +50,14 @@ type miniMaxV1ImageRequest struct {
 func (miniMaxV1ImageDriver) Submit(ctx context.Context, conn Connection, request ExecutionRequest) (SubmitResult, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	prompt, err := compileMiniMaxPrompt(request, true)
 	if err != nil {
 		return SubmitResult{}, err
 	}
 	if prompt == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少图片生成提示词", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "image_prompt_missing", Retryable: false}
 	}
 	var images []ExecutionInput
 	for _, input := range request.Inputs {
@@ -66,7 +66,11 @@ func (miniMaxV1ImageDriver) Submit(ctx context.Context, conn Connection, request
 		}
 	}
 	if len(images) > 1 {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "当前型号最多支持 1 张参考图片", Retryable: false}
+		return SubmitResult{}, &TaskError{
+			Code:      "model_max_reference_images",
+			Params:    map[string]string{"max": "1"},
+			Retryable: false,
+		}
 	}
 	payload := miniMaxV1ImageRequest{
 		Model:           conn.ModelID,
@@ -98,7 +102,7 @@ func (miniMaxV1ImageDriver) Submit(ctx context.Context, conn Connection, request
 		return SubmitResult{}, err
 	}
 	if parsed.Data == nil {
-		return SubmitResult{}, &TaskError{Code: "empty_output", Message: "服务商未返回图片结果", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "empty_image_output", Retryable: false}
 	}
 	if len(parsed.Data.ImageBase64) > 0 && strings.TrimSpace(parsed.Data.ImageBase64[0]) != "" {
 		decoded, err := decodeBase64Media(parsed.Data.ImageBase64[0])
@@ -121,7 +125,7 @@ func (miniMaxV1ImageDriver) Submit(ctx context.Context, conn Connection, request
 		}
 		return SubmitResult{Mode: SubmitModeSyncMedia, Output: output}, nil
 	}
-	return SubmitResult{}, &TaskError{Code: "empty_output", Message: "服务商未返回图片结果", Retryable: false}
+	return SubmitResult{}, &TaskError{Code: "empty_image_output", Retryable: false}
 }
 
 type miniMaxH3ImageDriver struct {
@@ -146,14 +150,14 @@ type miniMaxH3ImageRequest struct {
 func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request ExecutionRequest) (SubmitResult, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	prompt, err := compileMiniMaxPrompt(request, true)
 	if err != nil {
 		return SubmitResult{}, err
 	}
 	if prompt == "" {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "缺少图片生成提示词", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "image_prompt_missing", Retryable: false}
 	}
 	var images []ExecutionInput
 	for _, input := range request.Inputs {
@@ -162,7 +166,11 @@ func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request
 		}
 	}
 	if len(images) > 16 {
-		return SubmitResult{}, &TaskError{Code: "invalid_request", Message: "当前型号最多支持 16 张参考图片", Retryable: false}
+		return SubmitResult{}, &TaskError{
+			Code:      "model_max_reference_images",
+			Params:    map[string]string{"max": "16"},
+			Retryable: false,
+		}
 	}
 
 	aspectRatio := strings.TrimSpace(request.Params["aspect_ratio"])
@@ -178,11 +186,7 @@ func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request
 	if len(images) == 0 {
 		if request.Params["prompt_optimizer"] == "false" {
 			if aspectRatio == "" || aspectRatio == "auto" {
-				return SubmitResult{}, &TaskError{
-					Code:      "invalid_request",
-					Message:   "关闭提示词优化时需选择具体宽高比，不能使用自动比例",
-					Retryable: false,
-				}
+				return SubmitResult{}, &TaskError{Code: "image_aspect_ratio_required_without_optimizer", Retryable: false}
 			}
 			disabled := true
 			payload.DisablePromptEnhanced = &disabled
@@ -211,7 +215,7 @@ func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request
 		return SubmitResult{}, err
 	}
 	if len(parsed.Data) == 0 {
-		return SubmitResult{}, &TaskError{Code: "empty_output", Message: "服务商未返回图片结果", Retryable: false}
+		return SubmitResult{}, &TaskError{Code: "empty_image_output", Retryable: false}
 	}
 	item := parsed.Data[0]
 	rawItemErr := bytes.TrimSpace(item.Error)
@@ -244,5 +248,5 @@ func (miniMaxH3ImageDriver) Submit(ctx context.Context, conn Connection, request
 		}
 		return SubmitResult{Mode: SubmitModeSyncMedia, Output: output}, nil
 	}
-	return SubmitResult{}, &TaskError{Code: "empty_output", Message: "服务商未返回图片结果", Retryable: false}
+	return SubmitResult{}, &TaskError{Code: "empty_image_output", Retryable: false}
 }

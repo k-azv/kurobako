@@ -133,7 +133,7 @@ func TestE2ELoopbackDriverCarriesFrozenInputsAndProtocolResults(t *testing.T) {
 		case "/e2e/status":
 			id := r.URL.Query().Get("id")
 			if id == "missing" {
-				writeLoopbackJSON(w, 404, map[string]any{"error": map[string]any{"code": "not_found", "message": "过期"}})
+				writeLoopbackJSON(w, 404, map[string]any{"error": map[string]any{"code": "task_expired_or_not_found"}})
 				return
 			}
 			writeLoopbackJSON(w, 200, map[string]any{"remote_task_id": id, "status": generation.RemoteStatusRunning, "progress": 0.5, "output": map[string]any{"id": "output-1", "name": "result.png", "mime_type": "image/png"}})

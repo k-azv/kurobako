@@ -2,7 +2,7 @@ import { Handle, Position, useUpdateNodeInternals, type Node as FlowNode } from 
 import { useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
 import type { MediaPreview, TaskSummary } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
-import { taskNodeOverlayState } from "@/lib/taskState";
+import { taskNodeOverlayState, useTaskErrorMessage } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
 import { NodeResizeContext, MultiSelectionContext } from "@/features/canvas/contexts";
@@ -116,6 +116,7 @@ export function NodeFrame({
   const root = useRef<HTMLElement>(null);
   useNodeInternals(nodeID, root);
   const taskOverlay = taskNodeOverlayState(displayTask);
+  const taskError = useTaskErrorMessage(displayTask);
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
 
   return (
@@ -190,11 +191,7 @@ export function NodeFrame({
                 )}
                 data-testid={`node-task-badge-${nodeID}`}
                 data-task-status={displayTask.status}
-                title={
-                  displayTask.status === "failed" && displayTask.error_message
-                    ? displayTask.error_message
-                    : undefined
-                }
+                title={displayTask.status === "failed" && taskError ? taskError : undefined}
               >
                 {taskOverlay.tone === "active" ? (
                   <LoaderCircle className="spin" size={11} />

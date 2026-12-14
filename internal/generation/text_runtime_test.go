@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -108,24 +109,41 @@ func TestTextReadIdleTimeoutAndHeartbeats(t *testing.T) {
 	})
 }
 
-func TestSafeTaskMessageRedactsAssetErrors(t *testing.T) {
+func TestTaskErrorFromClassifiesAndRedactsAssetErrors(t *testing.T) {
 	t.Parallel()
 	const path = "/home/private/media/input.png"
 	for _, tc := range []struct {
-		name           string
-		err            error
-		want           string
-		forbidAssetTag bool
+		name     string
+		err      error
+		wantCode string
 	}{
-		{"io error", fmt.Errorf("asset: inspect media %q: %w", path, os.ErrPermission), "生成服务请求失败", true},
-		{"invalid media", fmt.Errorf("asset: archive media %q: %w", path, asset.ErrInvalidMedia), asset.ErrInvalidMedia.Error(), false},
+		{"io error", fmt.Errorf("asset: inspect media %q: %w", path, os.ErrPermission), "request_failed"},
+		{"invalid media", fmt.Errorf("asset: archive media %q: %w", path, asset.ErrInvalidMedia), "invalid_output_media"},
+		{"deadline", context.DeadlineExceeded, "request_timeout"},
+		{"canceled", context.Canceled, "canceled"},
+		{"driver unavailable", ErrDriverUnavailable, "driver_unavailable"},
+		{"provider unavailable", ErrProviderNotFound, "provider_unavailable"},
+		{"structured", &TaskError{Code: "remote_server_error", Params: map[string]string{"status": "502"}}, "remote_server_error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			msg := safeTaskMessage(tc.err)
-			if msg != tc.want || strings.Contains(msg, path) || (tc.forbidAssetTag && strings.Contains(msg, "asset:")) {
-				t.Fatalf("message = %q, want %q", msg, tc.want)
+			code, params := taskErrorFrom(tc.err)
+			if code != tc.wantCode || strings.Contains(code, path) || strings.Contains(fmt.Sprint(params), path) {
+				t.Fatalf("error = %q %v, want %q", code, params, tc.wantCode)
 			}
 		})
+	}
+}
+
+func TestTaskErrorFromPreservesTaskErrorParams(t *testing.T) {
+	t.Parallel()
+	params := map[string]string{"code": "1001", "detail": "busy"}
+	code, got := taskErrorFrom(&TaskError{Code: "transient_error_code_detail", Params: params, Retryable: true})
+	if code != "transient_error_code_detail" || !maps.Equal(got, params) {
+		t.Fatalf("task error = %q %v", code, got)
+	}
+	got["detail"] = "mutated"
+	if params["detail"] != "busy" {
+		t.Fatal("task error params were not cloned")
 	}
 }

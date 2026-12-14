@@ -10,7 +10,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-const interruptedTextMessage = "文本生成因应用重启中断，已保留原正文"
+const textInterruptedOnRestartCode = "text_interrupted_on_restart"
 const textRequestTimeout = 15 * time.Minute
 
 func (service *Service) reconcileInterruptedTextTasks(ctx context.Context) error {
@@ -39,9 +39,10 @@ func (service *Service) reconcileInterruptedTextTasks(ctx context.Context) error
 		summaries = make([]TaskSummary, 0, len(records))
 		for _, record := range records {
 			status := TaskStatusFailed
-			message := interruptedTextMessage
+			errorCode := textInterruptedOnRestartCode
+			var errorParams map[string]string
 			batch, summary := buildTaskStateBatch(record.TaskSummary, taskStateUpdate{
-				Status: &status, ErrorMessage: &message, FinishedAt: &finishedAt,
+				Status: &status, ErrorCode: &errorCode, ErrorParams: &errorParams, FinishedAt: &finishedAt,
 			}, finishedAt)
 			statements = append(statements, batch...)
 			summaries = append(summaries, summary)
@@ -60,7 +61,7 @@ func (service *Service) reconcileInterruptedTextTasks(ctx context.Context) error
 
 func (service *Service) runText(job *taskJob, task taskRecord, request ExecutionRequest) {
 	if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting},
-		TaskStatusRunning, task.RemoteTaskID, "", "", 0); err != nil {
+		TaskStatusRunning, task.RemoteTaskID, "", nil, "", 0); err != nil {
 		service.tasks.finishSubmittingPhase(job)
 		return
 	}
@@ -91,7 +92,7 @@ func (service *Service) runText(job *taskJob, task taskRecord, request Execution
 	}
 	if strings.TrimSpace(body.String()) == "" {
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress,
-			&TaskError{Code: "empty_output", Message: "服务商未返回文本内容"})
+			&TaskError{Code: "empty_text_output", Retryable: false})
 		return
 	}
 	if err := service.archiveText(job, task, body.String()); err != nil && job.ctx.Err() == nil {

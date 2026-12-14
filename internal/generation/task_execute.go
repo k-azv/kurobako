@@ -9,7 +9,6 @@ import (
 	"io"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -43,7 +42,7 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		engine.finishSubmittingPhase(job)
 		return
 	}
-	if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusLocalQueued}, TaskStatusSubmitting, "", "", "", 0); err != nil {
+	if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusLocalQueued}, TaskStatusSubmitting, "", "", nil, "", 0); err != nil {
 		engine.finishSubmittingPhase(job)
 		return
 	}
@@ -89,11 +88,11 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		if result.Output == nil {
 			cancel()
 			service.settleTaskFailure(job, task, TaskStatusFailed, result.RemoteTaskID, result.Progress,
-				&TaskError{Code: "empty_output", Message: "服务商未返回媒体内容"})
+				&TaskError{Code: "empty_media_output", Retryable: false})
 			engine.finishSubmittingPhase(job)
 			return
 		}
-		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting}, TaskStatusDownloadingArchiving, result.RemoteTaskID, "", "", 0); err != nil {
+		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusSubmitting}, TaskStatusDownloadingArchiving, result.RemoteTaskID, "", nil, "", 0); err != nil {
 			closeMediaOutput(result.Output)
 			cancel()
 			engine.finishSubmittingPhase(job)
@@ -124,7 +123,7 @@ func (engine *taskEngine) executeJob(job *taskJob) {
 		closeMediaOutput(result.Output)
 		cancel()
 		service.settleTaskFailure(job, task, TaskStatusFailed, result.RemoteTaskID, result.Progress,
-			&TaskError{Code: "submit_mode", Message: "服务商返回未知提交模式"})
+			&TaskError{Code: "unknown_submit_mode", Retryable: false})
 		engine.finishSubmittingPhase(job)
 	}
 }
@@ -241,7 +240,7 @@ func (service *Service) loadFrozenInputs(ctx context.Context, taskID string) ([]
 func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *MediaOutput, remoteTaskID string, readCtx context.Context) error {
 	defer closeMediaOutput(output)
 	if output == nil || output.Body == nil {
-		return &TaskError{Code: "empty_output", Message: "服务商未返回可读取的媒体内容"}
+		return &TaskError{Code: "empty_media_output", Retryable: false}
 	}
 	engine := service.tasks
 	engine.mu.Lock()
@@ -366,11 +365,11 @@ func (service *Service) settleTaskFailure(job *taskJob, task taskRecord, status 
 	if remoteTaskID == "" {
 		remoteTaskID = task.RemoteTaskID
 	}
-	message := safeTaskMessage(err)
+	errorCode, errorParams := taskErrorFrom(err)
 	_, _ = service.setTaskStatus(job.ctx, task.ID, []TaskStatus{
 		TaskStatusLocalQueued, TaskStatusSubmitting, TaskStatusQueued,
 		TaskStatusRunning, TaskStatusDownloadingArchiving, TaskStatusUncertain,
-	}, status, remoteTaskID, message, task.OutputAssetID, progress)
+	}, status, remoteTaskID, errorCode, errorParams, task.OutputAssetID, progress)
 }
 
 func (service *Service) settleArchiveFailure(job *taskJob, task taskRecord, remoteTaskID string, err error) {
@@ -391,35 +390,36 @@ func (service *Service) settleArchiveFailure(job *taskJob, task taskRecord, remo
 	if job == nil || job.ctx.Err() != nil {
 		return
 	}
+	errorCode, errorParams := taskErrorFrom(err)
 	_, _ = service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusDownloadingArchiving}, status,
-		remoteTaskID, safeTaskMessage(err), task.OutputAssetID, task.Progress)
+		remoteTaskID, errorCode, errorParams, task.OutputAssetID, task.Progress)
 }
 
-func safeTaskMessage(err error) string {
+func taskErrorFrom(err error) (string, map[string]string) {
 	if err == nil {
-		return ""
+		return "", nil
 	}
 	var taskErr *TaskError
 	if errors.As(err, &taskErr) {
 		if taskErr == nil {
-			return ""
+			return "", nil
 		}
-		if strings.TrimSpace(taskErr.Message) != "" {
-			return taskErr.Message
+		if taskErr.Code != "" {
+			return taskErr.Code, normalizeTaskErrorParams(taskErr.Params)
 		}
 	}
 	switch {
 	case errors.Is(err, context.DeadlineExceeded):
-		return "远端请求超时"
+		return "request_timeout", nil
 	case errors.Is(err, context.Canceled):
-		return "请求已取消"
+		return "canceled", nil
 	case errors.Is(err, ErrDriverUnavailable):
-		return "执行驱动不可用"
+		return "driver_unavailable", nil
 	case errors.Is(err, ErrProviderNotFound):
-		return "服务商已不可用"
+		return "provider_unavailable", nil
 	case errors.Is(err, asset.ErrInvalidMedia):
-		return asset.ErrInvalidMedia.Error()
+		return "invalid_output_media", nil
 	default:
-		return "生成服务请求失败"
+		return "request_failed", nil
 	}
 }

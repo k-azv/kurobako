@@ -435,7 +435,7 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 		t.Fatalf("song submit = %#v", done)
 	}
 	if done := submitMusic("music-2.0", "false", false); done.Status != generation.TaskStatusFailed ||
-		!strings.Contains(done.ErrorMessage, "歌词") {
+		done.ErrorCode != "music_lyrics_required_for_model" {
 		t.Fatalf("legacy missing lyrics = %#v", done)
 	}
 	if done := submitMusic("music-2.0", "false", true); done.Status != generation.TaskStatusSucceeded {

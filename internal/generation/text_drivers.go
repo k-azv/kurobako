@@ -50,28 +50,20 @@ func (textHTTPDriver) Submit(context.Context, Connection, ExecutionRequest) (Sub
 }
 
 func (textHTTPDriver) GetTask(context.Context, Connection, string) (RemoteTask, error) {
-	return RemoteTask{}, unsupportedTextOperation("任务查询")
+	return RemoteTask{}, &TaskError{Code: "unsupported_text_get_task", Retryable: false}
 }
 
 func (textHTTPDriver) Download(context.Context, Connection, string, *RemoteOutput) (*MediaOutput, error) {
-	return nil, unsupportedTextOperation("文件下载")
+	return nil, &TaskError{Code: "unsupported_text_download", Retryable: false}
 }
 
 func (textHTTPDriver) Cancel(context.Context, Connection, string) (CancelResult, error) {
-	return CancelResult{}, unsupportedTextOperation("任务取消")
-}
-
-func unsupportedTextOperation(operation string) error {
-	return &TaskError{
-		Code:      "unsupported",
-		Message:   "文本协议驱动不支持" + operation,
-		Retryable: false,
-	}
+	return CancelResult{}, &TaskError{Code: "unsupported_text_cancel", Retryable: false}
 }
 
 func (driver textHTTPDriver) StreamText(ctx context.Context, connection Connection, request ExecutionRequest, emit func(string) error) error {
 	if emit == nil {
-		return &TaskError{Code: "invalid_request", Message: "文本流缺少输出接收器"}
+		return &TaskError{Code: "text_stream_sink_missing", Retryable: false}
 	}
 	text, images, err := assembleTextInput(ctx, request)
 	if err != nil {
@@ -92,13 +84,13 @@ func (driver textHTTPDriver) StreamText(ctx context.Context, connection Connecti
 	}
 	encoded, err := json.Marshal(payload)
 	if err != nil {
-		return &TaskError{Code: "invalid_request", Message: "无法编码文本请求"}
+		return &TaskError{Code: "text_request_encode_failed", Retryable: false}
 	}
 	requestCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	httpRequest, err := http.NewRequestWithContext(requestCtx, http.MethodPost, endpoint, bytes.NewReader(encoded))
 	if err != nil {
-		return &TaskError{Code: "invalid_request", Message: "无法构造文本请求"}
+		return &TaskError{Code: "text_request_build_failed", Retryable: false}
 	}
 	httpRequest.Header.Set("Accept", "text/event-stream")
 	httpRequest.Header.Set("Content-Type", "application/json")
@@ -148,7 +140,7 @@ func readTextResponse(ctx context.Context, connection Connection, response *http
 	case ProtocolGoogleGemini:
 		return streamGoogleGemini(ctx, connection.APIKey, response.Body, emit)
 	default:
-		return &TaskError{Code: "unsupported", Message: "未知文本协议"}
+		return &TaskError{Code: "unknown_text_protocol", Retryable: false}
 	}
 }
 
@@ -157,7 +149,7 @@ func assembleTextInput(ctx context.Context, request ExecutionRequest) (string, [
 	compiled, referenced, err := compileExecutionPrompt(request.Prompt, request.Inputs, func(input ExecutionInput) (string, error) {
 		label, ok := imageLabels[input.SlotIndex]
 		if !ok {
-			return "", executionPromptRefError("提示词引用的参考类型不受当前协议支持")
+			return "", executionPromptRefError("prompt_ref_unsupported_protocol", nil)
 		}
 		return label, nil
 	})
@@ -189,7 +181,7 @@ func assembleTextInput(ctx context.Context, request ExecutionRequest) (string, [
 		images = append(images, image)
 	}
 	if text == "" && len(images) == 0 {
-		return "", nil, &TaskError{Code: "empty_input", Message: "文本与图片输入均为空"}
+		return "", nil, &TaskError{Code: "empty_input", Retryable: false}
 	}
 	return text, images, nil
 }
@@ -210,14 +202,14 @@ func textImageRefLabels(inputs []ExecutionInput) map[int]string {
 
 func readTextImage(ctx context.Context, input ExecutionInput) (textImageInput, error) {
 	if input.Open == nil {
-		return textImageInput{}, &TaskError{Code: "invalid_input", Message: "图片输入不可读取"}
+		return textImageInput{}, &TaskError{Code: "input_unreadable", Retryable: false}
 	}
 	reader, err := input.Open(ctx)
 	if err != nil {
 		if ctx.Err() != nil {
 			return textImageInput{}, ctx.Err()
 		}
-		return textImageInput{}, &TaskError{Code: "invalid_input", Message: "无法读取图片输入"}
+		return textImageInput{}, &TaskError{Code: "input_unreadable", Retryable: false}
 	}
 	defer reader.Close()
 	data, err := io.ReadAll(io.LimitReader(reader, maxTextImageBytes+1))
@@ -225,16 +217,20 @@ func readTextImage(ctx context.Context, input ExecutionInput) (textImageInput, e
 		if ctx.Err() != nil {
 			return textImageInput{}, ctx.Err()
 		}
-		return textImageInput{}, &TaskError{Code: "invalid_input", Message: "无法读取图片输入"}
+		return textImageInput{}, &TaskError{Code: "input_unreadable", Retryable: false}
 	}
 	if len(data) > maxTextImageBytes {
-		return textImageInput{}, &TaskError{Code: "invalid_input", Message: "图片输入超过 32 MiB 上限"}
+		return textImageInput{}, &TaskError{
+			Code:      "input_too_large",
+			Params:    map[string]string{"maxMiB": strconv.Itoa(maxTextImageBytes >> 20)},
+			Retryable: false,
+		}
 	}
 	mimeType := http.DetectContentType(data)
 	switch mimeType {
 	case "image/png", "image/jpeg", "image/gif", "image/webp":
 	default:
-		return textImageInput{}, &TaskError{Code: "invalid_input", Message: "图片输入格式不受支持"}
+		return textImageInput{}, &TaskError{Code: "input_format_unsupported", Retryable: false}
 	}
 	return textImageInput{
 		MIMEType: mimeType,
@@ -253,10 +249,10 @@ func textTemperature(params map[string]string) (*float64, error) {
 	}
 	value, err := strconv.ParseFloat(raw, 64)
 	if err != nil {
-		return nil, &TaskError{Code: "invalid_temperature", Message: "temperature 参数无效"}
+		return nil, &TaskError{Code: "invalid_temperature", Retryable: false}
 	}
 	if math.IsNaN(value) || math.IsInf(value, 0) {
-		return nil, &TaskError{Code: "invalid_temperature", Message: "temperature 参数无效"}
+		return nil, &TaskError{Code: "invalid_temperature", Retryable: false}
 	}
 	return &value, nil
 }
@@ -278,7 +274,7 @@ func textLiveMaxTokens(modelID string) *int {
 func textStreamEndpoint(connection Connection) (string, error) {
 	base := protocolEndpointBase(connection.PresetID, connection.BaseURL)
 	if base == "" {
-		return "", &TaskError{Code: "invalid_request", Message: "未配置文本服务地址"}
+		return "", &TaskError{Code: "text_base_url_missing", Retryable: false}
 	}
 	switch connection.Protocol {
 	case ProtocolOpenAIChat:
@@ -293,12 +289,12 @@ func textStreamEndpoint(connection Connection) (string, error) {
 	case ProtocolGoogleGemini:
 		modelID := strings.TrimPrefix(connection.ModelID, "models/")
 		if strings.TrimSpace(modelID) == "" {
-			return "", &TaskError{Code: "invalid_request", Message: "Gemini 模型标识不能为空"}
+			return "", &TaskError{Code: "gemini_model_id_empty", Retryable: false}
 		}
 		return versionedBase(base, "v1beta") + "/models/" + url.PathEscape(modelID) +
 			":streamGenerateContent?alt=sse", nil
 	default:
-		return "", &TaskError{Code: "unsupported", Message: "未知文本协议"}
+		return "", &TaskError{Code: "unknown_text_protocol", Retryable: false}
 	}
 }
 
@@ -405,7 +401,7 @@ func textRequestPayload(protocol, modelID, text string, images []textImageInput,
 			payload["generationConfig"] = generationConfig
 		}
 	default:
-		return nil, &TaskError{Code: "unsupported", Message: "未知文本协议"}
+		return nil, &TaskError{Code: "unknown_text_protocol", Retryable: false}
 	}
 	applyTextMaxTokens(payload, protocol, maxTokens)
 	return payload, nil
@@ -440,27 +436,29 @@ func responseIsJSON(contentType string) bool {
 
 func readTextHTTPError(response *http.Response, apiKey string) error {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	message := textErrorMessage(body)
-	if message == "" {
-		message = "服务端返回错误"
+	detail := sanitizeTextError(textErrorMessage(body), apiKey)
+	params := map[string]string{"status": strconv.Itoa(response.StatusCode)}
+	code := "text_http_error"
+	if detail != "" {
+		code = "text_http_error_detail"
+		params["detail"] = detail
 	}
-	message = sanitizeTextError(message, apiKey)
 	return &TaskError{
-		Code:      "http_error",
-		Message:   fmt.Sprintf("文本流请求失败（HTTP %d）：%s", response.StatusCode, message),
+		Code:      code,
+		Params:    params,
 		Retryable: response.StatusCode == http.StatusTooManyRequests || response.StatusCode >= 500,
 	}
 }
 
 func readTextBusinessError(response *http.Response, apiKey string) error {
 	body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	message := textErrorMessage(body)
-	if message == "" {
-		message = "服务端返回 JSON 错误响应"
+	detail := sanitizeTextError(textErrorMessage(body), apiKey)
+	if detail == "" {
+		return &TaskError{Code: "text_api_error", Retryable: false}
 	}
 	return &TaskError{
-		Code:      "api_error",
-		Message:   sanitizeTextError(message, apiKey),
+		Code:      "text_api_error_detail",
+		Params:    map[string]string{"detail": detail},
 		Retryable: false,
 	}
 }

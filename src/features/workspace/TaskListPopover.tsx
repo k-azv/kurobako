@@ -22,6 +22,7 @@ import {
   taskAllowedActions,
   taskProgressPercent,
   taskStatusLabel,
+  useTaskErrorMessage,
   type ProjectTaskView,
   type TaskAction,
   type TaskActionFailure,
@@ -221,7 +222,8 @@ function TaskItem({
   const actions = taskAllowedActions(task);
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
-  const showUncertainError = task.status === "uncertain" && Boolean(task.error_message);
+  const taskError = useTaskErrorMessage(task);
+  const showUncertainError = task.status === "uncertain" && Boolean(taskError);
   const terminal = isTerminalTaskStatus(task.status);
   const node = nodeProjection.get(task.node_id);
   const nodeRemoved = canvasReadState === "ready" && !node;
@@ -305,9 +307,9 @@ function TaskItem({
       {showUncertainError ? (
         <span
           className="block text-[11px] leading-[1.45] text-status-warning [overflow-wrap:anywhere]"
-          title={task.error_message}
+          title={taskError}
         >
-          {task.error_message}
+          {taskError}
         </span>
       ) : null}
     </>

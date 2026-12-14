@@ -5,6 +5,7 @@ import {
   canRetryTaskAction,
   TASK_ACTION_LABELS,
   taskFailureGuidance,
+  useTaskErrorMessage,
   type TaskAction,
   type TaskActionFailure,
   type TaskFailureRecoveryAction,
@@ -96,13 +97,13 @@ export function TaskFailureGuidance({
   onOpenProviders,
 }: TaskFailureGuidanceProps): React.JSX.Element | null {
   const guidance = taskFailureGuidance(task);
+  const technicalMessage = useTaskErrorMessage(task);
   if (!guidance) return null;
   const callbacks: Record<TaskFailureRecoveryAction, (() => void) | undefined> = {
     "edit-config": onEditConfig ? () => onEditConfig(task.node_id) : undefined,
     providers: onOpenProviders,
   };
   const availableActions = guidance.actions.filter((action) => callbacks[action]);
-  const technicalMessage = task.error_message.trim();
   return (
     <section
       className={cn(

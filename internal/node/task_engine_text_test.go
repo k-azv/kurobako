@@ -7,9 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -364,28 +364,30 @@ func TestTextCopyOnWriteAndDownstreamFollow(t *testing.T) {
 func TestTextStreamFailuresAndLocks(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
-		name, wantMessage string
-		handler           http.HandlerFunc
+		name       string
+		wantCode   string
+		wantParams map[string]string
+		handler    http.HandlerFunc
 	}{
-		{"truncated_stream", "文本流在完成信号前中断", func(w http.ResponseWriter, _ *http.Request) {
+		{"truncated_stream", "stream_truncated", nil, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "data: {\"choices\":[{\"delta\":{\"content\":\"不应提交\"}}]}\n\n")
 		}},
-		{"http_400", "HTTP 400", func(w http.ResponseWriter, _ *http.Request) {
+		{"http_400", "text_http_error_detail", map[string]string{"status": "400", "detail": "服务端拒绝"}, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusBadRequest)
 			_, _ = io.WriteString(w, `{"error":{"message":"服务端拒绝"}}`)
 		}},
-		{"http_500", "HTTP 500", func(w http.ResponseWriter, _ *http.Request) {
+		{"http_500", "text_http_error_detail", map[string]string{"status": "500", "detail": "服务端故障"}, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = io.WriteString(w, `{"error":{"message":"服务端故障"}}`)
 		}},
-		{"stream_error_event", "模型侧失败", func(w http.ResponseWriter, _ *http.Request) {
+		{"stream_error_event", "text_stream_error_detail", map[string]string{"detail": "模型侧失败"}, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			_, _ = io.WriteString(w, "event: error\ndata: {\"error\":{\"message\":\"模型侧失败\"}}\n\n")
 		}},
-		{"blank_output", "服务商未返回文本内容", func(w http.ResponseWriter, _ *http.Request) {
+		{"blank_output", "empty_text_output", nil, func(w http.ResponseWriter, _ *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			writeProtocolSSE(w, generation.ProtocolOpenAIChat, "  \n\t ")
 		}},
@@ -402,7 +404,7 @@ func TestTextStreamFailuresAndLocks(t *testing.T) {
 			task, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 			failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 			detail, _ := f.nodes.GetNode(f.ctx, target.ID)
-			if !strings.Contains(failed.ErrorMessage, tc.wantMessage) || detail.TextBody != "保留正文" ||
+			if failed.ErrorCode != tc.wantCode || !maps.Equal(failed.ErrorParams, tc.wantParams) || detail.TextBody != "保留正文" ||
 				detail.CurrentAssetID != upd.CurrentAssetID || countRows(t, f, "generation_versions") != 0 || countRows(t, f, "asset_metadata") != 0 {
 				t.Fatalf("failed=%#v detail=%#v", failed, detail)
 			}

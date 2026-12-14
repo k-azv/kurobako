@@ -1,9 +1,10 @@
 import { act, useState, type ComponentProps } from "react";
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
@@ -22,6 +23,17 @@ const has = (view: RenderedView, id: string, sub: string) =>
   expect(view.byTestID(id).textContent).toContain(sub);
 const absent = (view: RenderedView, id: string) => expect(view.queryTestID(id)).toBeNull();
 const selText = (el: Element, sel: string) => el.querySelector(sel)?.textContent;
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(async () => {
+  await cleanupDom();
+  await act(async () => {
+    resetLocaleForTest();
+  });
+});
 const listBase = {
   open: true,
   onOpenChange: () => {},
@@ -59,8 +71,8 @@ async function renderList(
 }
 
 describe("TaskAbandonDialog", () => {
-  const vTask = (status: TaskSummary["status"], error_message?: string) =>
-    task("1", status, { node_kind: "video", model_id: "video-model", error_message });
+  const vTask = (status: TaskSummary["status"], error_code?: string) =>
+    task("1", status, { node_kind: "video", model_id: "video-model", error_code });
 
   test("refresh stays in dialog, disables pending actions, and handles terminal close or failure", async () => {
     const query = Promise.withResolvers<TaskSummary>();
@@ -100,7 +112,7 @@ describe("TaskAbandonDialog", () => {
     expect(view.byTestID<HTMLButtonElement>("task-abandon-refresh").disabled).toBe(true);
     expect(view.byTestID<HTMLButtonElement>("task-abandon-confirm").disabled).toBe(true);
 
-    const resolved = vTask("uncertain", "等待远端取消确认超时");
+    const resolved = vTask("uncertain", "cancel_timeout");
     await act(async () => (query.resolve(resolved), await query.promise));
     await flushMicrotasks();
     has(view, "task-abandon-dialog", "待确认");
@@ -155,24 +167,24 @@ describe("TaskFeedback", () => {
     expect(errView.queryTestID("task-action-error-dismiss-1")).not.toBeNull();
 
     const apiMsg = "检查服务商的 API Key 与连接信息后重新提交";
-    for (const [errMsg, guide, prov, config] of [
-      ["参考图数量超出上限", "检查提示词、输入模式与参考素材配额后重新提交", false, true],
-      ["服务商 API Key 无效", apiMsg, true, true],
-      ["网络连接超时", "检查服务商连接或稍后重新提交", false, true],
-      ["服务商 API Key 无效", apiMsg, true, false],
+    for (const [code, params, detail, guide, prov, config] of [
+      ["model_max_reference_images", { max: "16" }, "当前型号最多支持 16 张参考图片", "检查提示词、输入模式与参考素材配额后重新提交", false, true],
+      ["auth_failed", {}, "鉴权失败或 API Key 无效", apiMsg, true, true],
+      ["request_timeout", {}, "远端请求超时", "检查服务商连接或稍后重新提交", false, true],
+      ["auth_failed", {}, "鉴权失败或 API Key 无效", apiMsg, true, false],
     ] as const) {
       await cleanupDom();
       const onEditConfig = mock(() => {});
       const onOpenProviders = mock(() => {});
       const view = await render(
         <TaskFailureGuidance
-          task={task("1", "failed", { node_id: "node-1", error_message: errMsg })}
+          task={task("1", "failed", { node_id: "node-1", error_code: code, error_params: params })}
           onEditConfig={config ? onEditConfig : undefined}
           onOpenProviders={prov ? onOpenProviders : undefined}
         />,
       );
       has(view, "task-failure-guidance-1", guide);
-      has(view, "task-failure-details-1", errMsg);
+      has(view, "task-failure-details-1", detail);
       absent(view, "task-failure-resubmit-1");
       if (config) {
         await click(view.byTestID("task-failure-edit-config-1"));
@@ -188,14 +200,14 @@ describe("TaskFeedback", () => {
 
 describe("TaskListPopover and NodeThumbnail", () => {
   test("shows per-task action errors, failed-task config entry points, and batch clear behavior", async () => {
-    const failed = (id: string, created_at: number, error_message: string) =>
-      task(id, "failed", { created_at, error_message });
+    const failed = (id: string, created_at: number, error_code: string) =>
+      task(id, "failed", { created_at, error_code });
     const view = await renderList(
       [
         task("active", "queued", { created_at: 200 }),
-        failed("failed", 100, "服务商 API Key 无效"),
-        failed("input-failed", 50, "参考图数量超出上限"),
-        failed("connection-failed", 25, "网络连接超时"),
+        failed("failed", 100, "auth_failed"),
+        failed("input-failed", 50, "model_max_reference_images"),
+        failed("connection-failed", 25, "request_timeout"),
       ],
       { taskActionErrors: { active: { action: "cancel", message: "任务正在处理中，请稍后再试" } } },
     );
@@ -239,7 +251,7 @@ describe("TaskListPopover and NodeThumbnail", () => {
     });
     const deleted = task("deleted-node", "failed", {
       node_id: "node-deleted",
-      error_message: "服务商 API Key 无效",
+      error_code: "auth_failed",
       created_at: now - 60_000,
     });
     const active = task("active", "queued", {

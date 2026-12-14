@@ -379,7 +379,8 @@ describe("configuration task bar & failure guidance", () => {
       node_kind: "video",
       status: "failed",
       remote_task_id: "remote",
-      error_message: "参考图数量超出上限",
+      error_code: "model_max_reference_images",
+      error_params: { max: "16" },
       finished_at: 2,
     });
     const view = await renderDock(nodeID, { type: "video", failureTask });

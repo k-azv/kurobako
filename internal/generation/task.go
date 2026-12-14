@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ var errTaskStale = errors.New("generation: task no longer expects this result")
 
 const taskColumns = `id,project_id,node_id,node_kind,status,provider_id,
 	model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,
-	progress,error_message,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
+	progress,error_code,error_params,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
 
 // 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并入队调度
 func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmission) (TaskSummary, func(), error) {
@@ -96,8 +97,8 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			SQL: `INSERT INTO generation_tasks(
 				id,project_id,node_id,node_kind,status,provider_id,model_id,
 				input_mode,prompt,params_json,remote_task_id,supports_cancel,
-				progress,error_message,created_at,updated_at
-			) VALUES(?,?,?,?,?,?,?,?,?,?,'',?,0,'',?,?)`,
+				progress,error_code,error_params,created_at,updated_at
+			) VALUES(?,?,?,?,?,?,?,?,?,?,'',?,0,'','{}',?,?)`,
 			Args: []any{
 				taskID, submission.ProjectID, submission.NodeID, submission.NodeKind,
 				string(TaskStatusLocalQueued), submission.ProviderID, submission.ModelID,
@@ -207,7 +208,7 @@ func (service *Service) loadTaskRecord(ctx context.Context, taskID string) (task
 }
 
 func taskRecordFromRow(row []any) (taskRecord, error) {
-	if len(row) != 18 {
+	if len(row) != 19 {
 		return taskRecord{}, fmt.Errorf("generation: task row has %d columns", len(row))
 	}
 	text := func(index int) (string, error) {
@@ -290,23 +291,31 @@ func taskRecordFromRow(row []any) (taskRecord, error) {
 	if err != nil {
 		return taskRecord{}, err
 	}
-	errorMessage, err := text(13)
+	errorCode, err := text(13)
 	if err != nil {
 		return taskRecord{}, err
 	}
-	outputAssetID, err := text(14)
+	rawErrorParams, err := text(14)
 	if err != nil {
 		return taskRecord{}, err
 	}
-	createdAt, err := integer(15)
+	errorParams, err := decodeTaskErrorParams(rawErrorParams)
 	if err != nil {
 		return taskRecord{}, err
 	}
-	updatedAt, err := integer(16)
+	outputAssetID, err := text(15)
 	if err != nil {
 		return taskRecord{}, err
 	}
-	finishedAt, err := integer(17)
+	createdAt, err := integer(16)
+	if err != nil {
+		return taskRecord{}, err
+	}
+	updatedAt, err := integer(17)
+	if err != nil {
+		return taskRecord{}, err
+	}
+	finishedAt, err := integer(18)
 	if err != nil {
 		return taskRecord{}, err
 	}
@@ -315,11 +324,44 @@ func taskRecordFromRow(row []any) (taskRecord, error) {
 			ID: id, ProjectID: projectID, NodeID: nodeID, NodeKind: nodeKind,
 			Status: TaskStatus(status), ProviderID: providerID, ModelID: modelID,
 			RemoteTaskID: remoteTaskID, SupportsCancel: supportsCancel != 0,
-			Progress: progress, ErrorMessage: errorMessage, OutputAssetID: outputAssetID,
-			CreatedAt: createdAt, UpdatedAt: updatedAt, FinishedAt: finishedAt,
+			Progress: progress, ErrorCode: errorCode, ErrorParams: errorParams,
+			OutputAssetID: outputAssetID, CreatedAt: createdAt, UpdatedAt: updatedAt, FinishedAt: finishedAt,
 		},
 		InputMode: inputMode, Prompt: prompt, ParamsJSON: paramsJSON,
 	}, nil
+}
+
+func decodeTaskErrorParams(raw string) (map[string]string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return nil, nil
+	}
+	var params map[string]string
+	if err := json.Unmarshal([]byte(trimmed), &params); err != nil {
+		return nil, fmt.Errorf("generation: stored task error params are invalid: %w", err)
+	}
+	return normalizeTaskErrorParams(params), nil
+}
+
+func encodeTaskErrorParams(params map[string]string) string {
+	normalized := normalizeTaskErrorParams(params)
+	if len(normalized) == 0 {
+		return "{}"
+	}
+	encoded, err := json.Marshal(normalized)
+	if err != nil {
+		return "{}"
+	}
+	return string(encoded)
+}
+
+func normalizeTaskErrorParams(params map[string]string) map[string]string {
+	if len(params) == 0 {
+		return nil
+	}
+	clone := make(map[string]string, len(params))
+	maps.Copy(clone, params)
+	return clone
 }
 
 func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged bool) {
@@ -335,7 +377,8 @@ type taskStateUpdate struct {
 	Status        *TaskStatus
 	RemoteTaskID  *string
 	Progress      *float64
-	ErrorMessage  *string
+	ErrorCode     *string
+	ErrorParams   *map[string]string
 	OutputAssetID *string
 	FinishedAt    *int64
 }
@@ -351,8 +394,11 @@ func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt 
 	if update.Progress != nil {
 		next.Progress = *update.Progress
 	}
-	if update.ErrorMessage != nil {
-		next.ErrorMessage = *update.ErrorMessage
+	if update.ErrorCode != nil {
+		next.ErrorCode = *update.ErrorCode
+	}
+	if update.ErrorParams != nil {
+		next.ErrorParams = normalizeTaskErrorParams(*update.ErrorParams)
 	}
 	if update.OutputAssetID != nil {
 		next.OutputAssetID = *update.OutputAssetID
@@ -365,8 +411,8 @@ func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt 
 		next.FinishedAt = *update.FinishedAt
 	}
 
-	sets := make([]string, 0, 7)
-	args := make([]any, 0, 8)
+	sets := make([]string, 0, 9)
+	args := make([]any, 0, 10)
 	if update.Status != nil {
 		sets = append(sets, "status=?")
 		args = append(args, string(next.Status))
@@ -379,9 +425,13 @@ func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt 
 		sets = append(sets, "progress=?")
 		args = append(args, next.Progress)
 	}
-	if update.ErrorMessage != nil {
-		sets = append(sets, "error_message=?")
-		args = append(args, next.ErrorMessage)
+	if update.ErrorCode != nil {
+		sets = append(sets, "error_code=?")
+		args = append(args, next.ErrorCode)
+	}
+	if update.ErrorParams != nil {
+		sets = append(sets, "error_params=?")
+		args = append(args, encodeTaskErrorParams(next.ErrorParams))
 	}
 	if update.OutputAssetID != nil {
 		sets = append(sets, "output_asset_id=NULLIF(?,'')")
@@ -410,14 +460,16 @@ func succeedTaskBatch(current TaskSummary, outputAssetID string, finishedAt int6
 	status := TaskStatusSucceeded
 	remoteTaskID := current.RemoteTaskID
 	progress := 1.0
-	errorMessage := ""
+	errorCode := ""
+	var errorParams map[string]string
 	return buildTaskStateBatch(current, taskStateUpdate{
 		Status: &status, RemoteTaskID: &remoteTaskID, Progress: &progress,
-		ErrorMessage: &errorMessage, OutputAssetID: &outputAssetID,
+		ErrorCode: &errorCode, ErrorParams: &errorParams, OutputAssetID: &outputAssetID,
 	}, finishedAt)
 }
 
-func (service *Service) setTaskStatus(ctx context.Context, taskID string, expected []TaskStatus, next TaskStatus, remoteTaskID, errorMessage, outputAssetID string, progress float64) (TaskSummary, error) {
+func (service *Service) setTaskStatus(ctx context.Context, taskID string, expected []TaskStatus, next TaskStatus, remoteTaskID, errorCode string, errorParams map[string]string, outputAssetID string, progress float64) (TaskSummary, error) {
+	errorParams = normalizeTaskErrorParams(errorParams)
 	var summary TaskSummary
 	changed := false
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
@@ -445,15 +497,15 @@ func (service *Service) setTaskStatus(ctx context.Context, taskID string, expect
 			outputAssetID = current.OutputAssetID
 		}
 		if current.Status == next && current.RemoteTaskID == remoteTaskID &&
-			current.Progress == progress && current.ErrorMessage == errorMessage &&
-			current.OutputAssetID == outputAssetID {
+			current.Progress == progress && current.ErrorCode == errorCode &&
+			maps.Equal(current.ErrorParams, errorParams) && current.OutputAssetID == outputAssetID {
 			summary = current.TaskSummary
 			return nil
 		}
 		finishedAt := int64(0)
 		statements, committed := buildTaskStateBatch(current.TaskSummary, taskStateUpdate{
 			Status: &next, RemoteTaskID: &remoteTaskID, Progress: &progress,
-			ErrorMessage: &errorMessage, OutputAssetID: &outputAssetID,
+			ErrorCode: &errorCode, ErrorParams: &errorParams, OutputAssetID: &outputAssetID,
 			FinishedAt: &finishedAt,
 		}, now)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {

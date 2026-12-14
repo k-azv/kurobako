@@ -30,7 +30,8 @@ type liveMiniMaxSmokeConfig struct {
 
 type liveMiniMaxSmokeReport struct {
 	ExpiredStatus, FailedValStatus, MusicStatus, CancelStatus  generation.TaskStatus
-	ExpiredErr, ExpiredPrompt, FailedValReason, MusicErr, Text string
+	ExpiredCode, ExpiredPrompt, FailedValCode, MusicCode, Text string
+	MusicParams                                                map[string]string
 	TTSAssetID, RestartRemoteID, RestartVideoAssetID           string
 	Voices, TTSVer, ImgVer, MusicVers, TextVers, HailuoVer     int
 	WiringV2Delta, V2BeforeRestart, V2AfterRestart             int
@@ -137,15 +138,17 @@ func TestLiveMiniMaxSmokeHarnessLoopback(t *testing.T) {
 				t.Fatalf("unexpected loopback stats/recovery: %+v", r)
 			}
 			if r.ExpiredStatus != generation.TaskStatusFailed || r.ExpiredPrompt != "过期任务保留的草稿提示词" ||
-				r.FailedValStatus != generation.TaskStatusFailed || !strings.Contains(r.FailedValReason, "自动比例") ||
+				r.ExpiredCode != "task_expired_or_not_found" ||
+				r.FailedValStatus != generation.TaskStatusFailed || r.FailedValCode != "image_aspect_ratio_required_without_optimizer" ||
 				r.TTSVer != 1 || r.ImgVer != 1 || r.HailuoVer != 1 || r.Text != "OK" || r.TextVers != 0 ||
 				r.CancelStatus != generation.TaskStatusCancelled || !r.MusicUnlocked || !r.TTSRetained {
 				t.Fatalf("unexpected smoke report: %+v", r)
 			}
-			if tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusFailed || !strings.Contains(r.MusicErr, "HTTP 410") || r.MusicVers != 1) {
+			if tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusFailed || r.MusicCode != "remote_rejected_request_detail" ||
+				r.MusicParams["status"] != "410" || r.MusicParams["detail"] == "" || r.MusicVers != 1) {
 				t.Fatalf("music 410 report = %+v", r)
 			}
-			if !tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusSucceeded || r.MusicVers != 2 || r.MusicErr != "") {
+			if !tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusSucceeded || r.MusicVers != 2 || r.MusicCode != "") {
 				t.Fatalf("music success report = %+v", r)
 			}
 		})
@@ -187,7 +190,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	now := time.Now().UnixMilli()
 	promptJSON := must(asset.EncodeArchivedPromptTokens(asset.ArchivedPromptTokensFromText(generation.PromptTokensPlainText(expiredConfig.Prompt))))(t)
 	mustExec(t, seedStore, sqlite.Statement{
-		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,progress,error_message,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'',?,?,0)`,
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,progress,error_code,error_params,created_at,updated_at,finished_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,0,'','{}',?,?,0)`,
 		Args: []any{"live-smoke-expired-task-record", proj.ID, expiredNode.Node.ID, generation.NodeKindVideo, string(generation.TaskStatusRunning), mediaProv.ID, "MiniMax-H3-Max", expiredConfig.InputMode, promptJSON, string(paramsJSON), "expired-smoke-task-000000", 1, now, now},
 	})
 	_ = seedStore.Close()
@@ -196,7 +199,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	expiredTask := awaitSmokeTask(t, s.catalog, "live-smoke-expired-task-record", cfg.TaskTimeout, generation.TaskStatusFailed, generation.TaskStatusUncertain)
 	mustOK(t, generation.EnsureNodeWritable(ctx, s.store, expiredNode.Node.ID))
 	report := liveMiniMaxSmokeReport{
-		ExpiredStatus: expiredTask.Status, ExpiredErr: expiredTask.ErrorMessage,
+		ExpiredStatus: expiredTask.Status, ExpiredCode: expiredTask.ErrorCode,
 		ExpiredPrompt: generation.PromptTokensPlainText(must(s.nodes.GetNodeConfig(ctx, expiredNode.Node.ID))(t).Prompt),
 	}
 
@@ -218,7 +221,7 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	savedInv := saveConfig(t, s, imageNode.Node.ID, mediaProv.ID, "MiniMax-H3-Image", generation.NodeKindImage, "text-to-image", "参考图生成极简插图", nil,
 		map[string]string{"aspect_ratio": "auto", "prompt_optimizer": "false"})
 	invTask := smokeSubmitAndWait(t, s, imageNode.Node.ID, cfg.TaskTimeout, generation.TaskStatusFailed)
-	report.FailedValStatus, report.FailedValReason = invTask.Status, invTask.ErrorMessage
+	report.FailedValStatus, report.FailedValCode = invTask.Status, invTask.ErrorCode
 	if !maps.Equal(must(s.nodes.GetNodeConfig(ctx, imageNode.Node.ID))(t).Params, savedInv.Params) {
 		t.Fatal("failed validation mutated config params")
 	}
@@ -236,10 +239,10 @@ func runLiveMiniMaxSmokeMatrix(t *testing.T, cfg liveMiniMaxSmokeConfig) liveMin
 	mustOK(t, s.nodes.AddNodeReference(ctx, lyricsNode.Node.ID, audioNode.Node.ID))
 	saveConfig(t, s, audioNode.Node.ID, mediaProv.ID, "music-2.0", generation.NodeKindAudio, "music", "温暖流行短歌", nil)
 	if sub, err := s.nodes.SubmitNodeTask(ctx, audioNode.Node.ID); err != nil {
-		report.MusicStatus, report.MusicErr = generation.TaskStatusFailed, err.Error()
+		report.MusicStatus, report.MusicCode = generation.TaskStatusFailed, "submit_failed"
 	} else {
 		mt := awaitSmokeTask(t, s.catalog, sub.ID, cfg.TaskTimeout, generation.TaskStatusSucceeded, generation.TaskStatusFailed, generation.TaskStatusUncertain)
-		report.MusicStatus, report.MusicErr = mt.Status, mt.ErrorMessage
+		report.MusicStatus, report.MusicCode, report.MusicParams = mt.Status, mt.ErrorCode, mt.ErrorParams
 	}
 	musicVers := must(s.nodes.ListNodeVersions(ctx, audioNode.Node.ID))(t)
 	report.MusicVers = len(musicVers)
@@ -334,7 +337,7 @@ func awaitSmokeTask(t *testing.T, catalog *generation.Service, taskID string, ti
 		}
 		if last.Status == generation.TaskStatusSucceeded || last.Status == generation.TaskStatusFailed ||
 			last.Status == generation.TaskStatusCancelled || last.Status == generation.TaskStatusAbandoned {
-			t.Fatalf("task %s reached unexpected terminal %s (%q)", taskID, last.Status, last.ErrorMessage)
+			t.Fatalf("task %s reached unexpected terminal %s (%q %v)", taskID, last.Status, last.ErrorCode, last.ErrorParams)
 		}
 		return false
 	})

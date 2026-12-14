@@ -208,7 +208,7 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
     remote_task_id: "remote-1",
     supports_cancel: false,
     progress: 0,
-    error_message: "",
+    error_code: "",
     output_asset_id: "",
     created_at: 1,
     updated_at: 1,

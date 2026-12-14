@@ -1,4 +1,5 @@
 import type { TaskStatus, TaskSummary } from "@/api/client";
+import { activeMessages, useLocale } from "@/lib/i18n";
 
 const NON_TERMINAL_TASK_STATUSES = [
   "local_queued",
@@ -49,6 +50,89 @@ export interface TaskFailureGuidance {
   kind: TaskFailureGuidanceKind;
   message: string;
   actions: TaskFailureRecoveryAction[];
+}
+
+type ActiveMessages = ReturnType<typeof activeMessages>;
+type TaskErrorParams = Readonly<Record<string, string>>;
+
+function taskErrorInt(params: TaskErrorParams, key: string): number {
+  const value = Number.parseInt(params[key] ?? "", 10);
+  return Number.isFinite(value) ? value : 0;
+}
+
+type TaskErrorRenderer = (messages: ActiveMessages, params: TaskErrorParams) => string;
+
+const PARAMETERIZED_TASK_ERROR_RENDERERS: Readonly<Record<string, TaskErrorRenderer>> = {
+  remote_server_error: (messages, params) => messages.taskErrRemoteServerError(params.status ?? ""),
+  transient_error_code: (messages, params) => messages.taskErrTransientErrorCode(params.code ?? ""),
+  transient_error_detail: (messages, params) =>
+    messages.taskErrTransientErrorDetail(params.detail ?? ""),
+  transient_error_code_detail: (messages, params) =>
+    messages.taskErrTransientErrorCodeDetail(params.code ?? "", params.detail ?? ""),
+  invalid_request_code: (messages, params) => messages.taskErrInvalidRequestCode(params.code ?? ""),
+  invalid_request_detail: (messages, params) =>
+    messages.taskErrInvalidRequestDetail(params.detail ?? ""),
+  invalid_request_code_detail: (messages, params) =>
+    messages.taskErrInvalidRequestCodeDetail(params.code ?? "", params.detail ?? ""),
+  remote_rejected_request: (messages, params) =>
+    messages.taskErrRemoteRejectedRequest(params.status ?? ""),
+  remote_rejected_request_detail: (messages, params) =>
+    messages.taskErrRemoteRejectedRequestDetail(params.status ?? "", params.detail ?? ""),
+  remote_business_error_code: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorCode(params.code ?? ""),
+  remote_business_error_detail: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorDetail(params.detail ?? ""),
+  remote_business_error_code_detail: (messages, params) =>
+    messages.taskErrRemoteBusinessErrorCodeDetail(params.code ?? "", params.detail ?? ""),
+  text_http_error: (messages, params) => messages.taskErrTextHttpError(params.status ?? ""),
+  text_http_error_detail: (messages, params) =>
+    messages.taskErrTextHttpErrorDetail(params.status ?? "", params.detail ?? ""),
+  text_api_error_detail: (messages, params) =>
+    messages.taskErrTextApiErrorDetail(params.detail ?? ""),
+  text_stream_error_detail: (messages, params) =>
+    messages.taskErrTextStreamErrorDetail(params.detail ?? ""),
+  input_too_large: (messages, params) =>
+    messages.taskErrInputTooLarge(taskErrorInt(params, "maxMiB")),
+  prompt_ref_input_missing: (messages, params) =>
+    messages.taskErrPromptRefInputMissing(params.slotIndex ?? ""),
+  model_max_reference_images: (messages, params) =>
+    messages.taskErrModelMaxReferenceImages(taskErrorInt(params, "max")),
+  video_first_frame_limit_exceeded: (messages, params) =>
+    messages.taskErrVideoFirstFrameLimitExceeded(taskErrorInt(params, "max")),
+  video_last_frame_limit_exceeded: (messages, params) =>
+    messages.taskErrVideoLastFrameLimitExceeded(taskErrorInt(params, "max")),
+  omni_max_reference_images: (messages, params) =>
+    messages.taskErrOmniMaxReferenceImages(taskErrorInt(params, "max")),
+  omni_max_reference_videos: (messages, params) =>
+    messages.taskErrOmniMaxReferenceVideos(taskErrorInt(params, "max")),
+  omni_max_reference_audios: (messages, params) =>
+    messages.taskErrOmniMaxReferenceAudios(taskErrorInt(params, "max")),
+  omni_max_reference_media: (messages, params) =>
+    messages.taskErrOmniMaxReferenceMedia(taskErrorInt(params, "max")),
+};
+
+export function taskErrorMessage(task: Pick<TaskSummary, "error_code" | "error_params">): string {
+  const code = task.error_code?.trim() ?? "";
+  if (!code) return "";
+  const messages = activeMessages();
+  const renderer = PARAMETERIZED_TASK_ERROR_RENDERERS[code];
+  if (renderer) return renderer(messages, task.error_params ?? {});
+  const suffix = code.replace(/(^|_)([a-z0-9])/g, (_match, _separator: string, character: string) =>
+    character.toUpperCase(),
+  );
+  const key = `taskErr${suffix}`;
+  const candidate = (messages as unknown as Record<string, unknown>)[key];
+  if (typeof candidate === "function") {
+    return (candidate as () => string)();
+  }
+  return messages.taskErrUnknown();
+}
+
+export function useTaskErrorMessage(
+  task: Pick<TaskSummary, "error_code" | "error_params"> | null | undefined,
+): string {
+  useLocale();
+  return task ? taskErrorMessage(task) : "";
 }
 
 export interface ProjectTaskView {
@@ -189,35 +273,113 @@ export function taskNodeOverlayState(
   }
 }
 
-const credentialFailurePattern =
-  /(api[\s_-]?key|access[\s_-]?token|credential|unauthorized|forbidden|authentication|invalid api key|\b401\b|\b403\b|密钥|凭据|认证|鉴权|未授权|令牌)/i;
-const inputFailurePattern =
-  /(prompt|input|reference|media|image|video|audio|quota|limit|invalid|unsupported|not supported|missing|参数|提示词|输入|参考|素材|图片|视频|音频|配额|上限|缺少|不支持|无效|不兼容|超过|格式)/i;
-const connectionFailurePattern =
-  /(timeout|timed out|network|connection|connect|offline|unavailable|service|server|temporar|http\s*5\d\d|超时|网络|连接|离线|不可用|服务|服务器|临时)/i;
+const CREDENTIAL_FAILURE_CODES = new Set([
+  "auth_failed",
+  "credential_plan_mismatch",
+  "insufficient_balance",
+  "permission_denied",
+  "music_permission_denied",
+]);
+
+const INPUT_FAILURE_CODES = new Set([
+  "content_safety_rejected",
+  "content_filtered",
+  "content_blocked",
+  "empty_input",
+  "invalid_temperature",
+  "invalid_request",
+  "invalid_request_code",
+  "invalid_request_detail",
+  "invalid_request_code_detail",
+  "remote_rejected_request",
+  "remote_rejected_request_detail",
+  "invalid_voice_param",
+  "voice_unavailable",
+  "input_unreadable",
+  "input_empty",
+  "input_too_large",
+  "input_format_unsupported",
+  "prompt_ref_slot_missing",
+  "prompt_ref_input_missing",
+  "prompt_ref_unsupported_protocol",
+  "prompt_ref_unsupported_model",
+  "invalid_video_duration",
+  "tts_text_missing",
+  "tts_voice_missing",
+  "invalid_speech_speed",
+  "invalid_sample_rate",
+  "invalid_bitrate",
+  "music_instrumental_unsupported",
+  "music_lyrics_required_for_model",
+  "music_instrumental_prompt_missing",
+  "music_prompt_or_lyrics_missing",
+  "image_prompt_missing",
+  "image_aspect_ratio_required_without_optimizer",
+  "model_max_reference_images",
+  "video_first_last_frame_unsupported",
+  "video_first_last_frame_512p_unsupported",
+  "video_first_frame_limit_exceeded",
+  "video_last_frame_limit_exceeded",
+  "video_first_frame_missing",
+  "video_first_last_frame_missing",
+  "video_prompt_missing",
+  "video_adaptive_ratio_requires_media",
+  "video_h3_lite_omni_adaptive_unsupported",
+  "omni_max_reference_images",
+  "omni_max_reference_videos",
+  "omni_max_reference_audios",
+  "omni_max_reference_media",
+]);
+
+const CONNECTION_FAILURE_CODES = new Set([
+  "request_timeout",
+  "request_failed",
+  "transport_error",
+  "rate_limited",
+  "transient_error",
+  "transient_error_code",
+  "transient_error_detail",
+  "transient_error_code_detail",
+  "remote_server_error",
+  "remote_status_unconfirmed",
+  "remote_submit_unconfirmed",
+  "remote_status_recheck_failed",
+  "remote_task_pending",
+  "remote_task_incomplete",
+  "remote_task_failed",
+  "remote_task_not_found",
+  "task_expired_or_not_found",
+  "remote_cancelled",
+  "remote_deleted",
+  "loopback_blocked",
+  "driver_unavailable",
+  "provider_unavailable",
+  "text_base_url_missing",
+  "minimax_base_url_missing",
+]);
 
 export function taskFailureGuidance(
-  task: Pick<TaskSummary, "status" | "error_message"> | null | undefined,
+  task: Pick<TaskSummary, "status" | "error_code"> | null | undefined,
 ): TaskFailureGuidance | null {
   if (task?.status !== "failed") {
     return null;
   }
-  const message = task.error_message.trim();
-  if (credentialFailurePattern.test(message)) {
+  const code = task.error_code?.trim() ?? "";
+  if (CREDENTIAL_FAILURE_CODES.has(code)) {
     return {
       kind: "credential",
       message: "检查服务商的 API Key 与连接信息后重新提交",
       actions: ["providers", "edit-config"],
     };
   }
-  if (inputFailurePattern.test(message)) {
+  if (INPUT_FAILURE_CODES.has(code)) {
     return {
       kind: "input",
       message: "检查提示词、输入模式与参考素材配额后重新提交",
       actions: ["edit-config"],
     };
   }
-  if (connectionFailurePattern.test(message)) {
+  if (CONNECTION_FAILURE_CODES.has(code)) {
     return {
       kind: "connection",
       message: "检查服务商连接或稍后重新提交",

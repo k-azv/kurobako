@@ -88,8 +88,7 @@ func newMiniMaxRequest(ctx context.Context, conn Connection, method, targetURL s
 	request, err := http.NewRequestWithContext(ctx, method, targetURL, body)
 	if err != nil {
 		return nil, &TaskError{
-			Code:      "invalid_request",
-			Message:   "构造远端请求失败",
+			Code:      "remote_request_build_failed",
 			Retryable: false,
 		}
 	}
@@ -113,8 +112,7 @@ func doMiniMaxRawRequest(ctx context.Context, conn Connection, stage miniMaxStag
 		encoded, err := json.Marshal(payload)
 		if err != nil {
 			return 0, nil, &TaskError{
-				Code:      "invalid_request",
-				Message:   "序列化请求参数失败",
+				Code:      "request_payload_encode_failed",
 				Retryable: false,
 			}
 		}
@@ -138,7 +136,6 @@ func doMiniMaxRawRequest(ctx context.Context, conn Connection, stage miniMaxStag
 	if int64(len(body)) > maxBytes {
 		return 0, nil, &TaskError{
 			Code:      "response_too_large",
-			Message:   "远端响应超出大小上限",
 			Retryable: false,
 		}
 	}
@@ -161,7 +158,6 @@ func doMiniMaxJSONRequestWithLimit(ctx context.Context, conn Connection, stage m
 		if err := json.Unmarshal(body, out); err != nil {
 			return &TaskError{
 				Code:      "invalid_response",
-				Message:   "解析远端响应失败",
 				Retryable: stage == miniMaxStageSubmit || stage == miniMaxStageGetTask,
 			}
 		}
@@ -208,7 +204,7 @@ func miniMaxRefRenderer(labels map[int]string) func(ExecutionInput) (string, err
 	return func(input ExecutionInput) (string, error) {
 		label, ok := labels[input.SlotIndex]
 		if !ok {
-			return "", executionPromptRefError("提示词引用的参考类型不受当前模型支持")
+			return "", executionPromptRefError("prompt_ref_unsupported_model", nil)
 		}
 		return label, nil
 	}
@@ -225,23 +221,21 @@ func compileMiniMaxPrompt(request ExecutionRequest, imagesOnly bool) (string, er
 
 func compileTextOnlyPrompt(request ExecutionRequest) (string, map[int]bool, error) {
 	return compileExecutionPrompt(request.Prompt, request.Inputs, func(ExecutionInput) (string, error) {
-		return "", executionPromptRefError("提示词引用的参考类型不受当前模型支持")
+		return "", executionPromptRefError("prompt_ref_unsupported_model", nil)
 	})
 }
 
 func readExecutionInputBytes(ctx context.Context, input ExecutionInput, maxBytes int64) ([]byte, string, error) {
 	if input.Open == nil {
 		return nil, "", &TaskError{
-			Code:      "invalid_input",
-			Message:   "参考媒体输入不可读取",
+			Code:      "input_unreadable",
 			Retryable: false,
 		}
 	}
 	reader, err := input.Open(ctx)
 	if err != nil {
 		return nil, "", &TaskError{
-			Code:      "invalid_input",
-			Message:   "打开参考媒体失败",
+			Code:      "input_unreadable",
 			Retryable: false,
 		}
 	}
@@ -249,30 +243,27 @@ func readExecutionInputBytes(ctx context.Context, input ExecutionInput, maxBytes
 	data, err := io.ReadAll(io.LimitReader(reader, maxBytes+1))
 	if err != nil {
 		return nil, "", &TaskError{
-			Code:      "invalid_input",
-			Message:   "读取参考媒体失败",
+			Code:      "input_unreadable",
 			Retryable: false,
 		}
 	}
 	if len(data) == 0 {
 		return nil, "", &TaskError{
-			Code:      "invalid_input",
-			Message:   "参考媒体内容为空",
+			Code:      "input_empty",
 			Retryable: false,
 		}
 	}
 	if int64(len(data)) > maxBytes {
 		return nil, "", &TaskError{
 			Code:      "input_too_large",
-			Message:   fmt.Sprintf("参考媒体大小超过限制（上限 %d MiB）", maxBytes/(1<<20)),
+			Params:    map[string]string{"maxMiB": strconv.FormatInt(maxBytes/(1<<20), 10)},
 			Retryable: false,
 		}
 	}
 	mimeType := sniffMediaMIME(data, input.Name)
 	if mimeType == "" || (input.Kind != "" && !strings.HasPrefix(mimeType, input.Kind+"/")) {
 		return nil, "", &TaskError{
-			Code:      "invalid_input",
-			Message:   "参考媒体格式不受支持或与输入类型不匹配",
+			Code:      "input_format_unsupported",
 			Retryable: false,
 		}
 	}
@@ -379,7 +370,7 @@ func encodeInputDataURI(ctx context.Context, input ExecutionInput, maxBytes int6
 func uploadMiniMaxFile(ctx context.Context, conn Connection, input ExecutionInput, purpose string, maxBytes int64) (string, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return "", &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return "", &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	data, mimeType, err := readExecutionInputBytes(ctx, input, maxBytes)
 	if err != nil {
@@ -388,17 +379,17 @@ func uploadMiniMaxFile(ctx context.Context, conn Connection, input ExecutionInpu
 	var bodyBuf bytes.Buffer
 	writer := multipart.NewWriter(&bodyBuf)
 	if err := writer.WriteField("purpose", purpose); err != nil {
-		return "", &TaskError{Code: "upload_prepare_failed", Message: "构造上传表单失败", Retryable: false}
+		return "", &TaskError{Code: "upload_prepare_failed", Retryable: false}
 	}
 	part, err := writer.CreateFormFile("file", sanitizeUploadFilename(input.Name, mimeType))
 	if err != nil {
-		return "", &TaskError{Code: "upload_prepare_failed", Message: "构造上传文件失败", Retryable: false}
+		return "", &TaskError{Code: "upload_prepare_failed", Retryable: false}
 	}
 	if _, err := part.Write(data); err != nil {
-		return "", &TaskError{Code: "upload_prepare_failed", Message: "写入上传数据失败", Retryable: false}
+		return "", &TaskError{Code: "upload_prepare_failed", Retryable: false}
 	}
 	if err := writer.Close(); err != nil {
-		return "", &TaskError{Code: "upload_prepare_failed", Message: "完成上传表单失败", Retryable: false}
+		return "", &TaskError{Code: "upload_prepare_failed", Retryable: false}
 	}
 
 	request, err := newMiniMaxRequest(ctx, conn, http.MethodPost, v1+"/files/upload", &bodyBuf, writer.FormDataContentType(), true)
@@ -427,10 +418,10 @@ func uploadMiniMaxFile(ctx context.Context, conn Connection, input ExecutionInpu
 		} `json:"file"`
 	}
 	if err := decoder.Decode(&parsed); err != nil {
-		return "", &TaskError{Code: "invalid_response", Message: "解析文件上传响应失败", Retryable: false}
+		return "", &TaskError{Code: "upload_response_invalid", Retryable: false}
 	}
 	if parsed.File == nil || parsed.File.FileID == nil {
-		return "", &TaskError{Code: "invalid_response", Message: "文件上传响应缺少 file_id", Retryable: false}
+		return "", &TaskError{Code: "upload_response_invalid", Retryable: false}
 	}
 	var fileID string
 	switch value := parsed.File.FileID.(type) {
@@ -442,7 +433,7 @@ func uploadMiniMaxFile(ctx context.Context, conn Connection, input ExecutionInpu
 		fileID = strings.TrimSpace(fmt.Sprint(value))
 	}
 	if fileID == "" || fileID == "0" {
-		return "", &TaskError{Code: "invalid_response", Message: "文件上传返回的 file_id 无效", Retryable: false}
+		return "", &TaskError{Code: "upload_response_invalid", Retryable: false}
 	}
 	return "mm_file://" + fileID, nil
 }
@@ -450,7 +441,7 @@ func uploadMiniMaxFile(ctx context.Context, conn Connection, input ExecutionInpu
 func resolveFileDownloadURL(ctx context.Context, conn Connection, fileID string) (*MediaOutput, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return nil, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return nil, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	target := v1 + "/files/retrieve?file_id=" + url.QueryEscape(strings.TrimSpace(fileID))
 	var parsed struct {
@@ -475,7 +466,7 @@ func resolveFileDownloadURL(ctx context.Context, conn Connection, fileID string)
 func downloadMiniMaxFileContent(ctx context.Context, conn Connection, fileID string) (*MediaOutput, error) {
 	v1 := miniMaxV1Base(conn.BaseURL)
 	if v1 == "" {
-		return nil, &TaskError{Code: "invalid_config", Message: "未配置 MiniMax 服务地址", Retryable: false}
+		return nil, &TaskError{Code: "minimax_base_url_missing", Retryable: false}
 	}
 	target := v1 + "/files/retrieve_content?file_id=" + url.QueryEscape(strings.TrimSpace(fileID))
 	return downloadMediaURL(ctx, conn, target, "media", true)
@@ -484,7 +475,7 @@ func downloadMiniMaxFileContent(ctx context.Context, conn Connection, fileID str
 func downloadMediaURL(ctx context.Context, conn Connection, targetURL, fallbackName string, sendAuthIfSameOrigin bool) (*MediaOutput, error) {
 	targetURL = strings.TrimSpace(targetURL)
 	if targetURL == "" {
-		return nil, &TaskError{Code: "download_empty", Message: "下载地址为空", Retryable: false}
+		return nil, &TaskError{Code: "download_url_empty", Retryable: false}
 	}
 	sendAuth := sendAuthIfSameOrigin && sameOriginURL(conn.BaseURL, targetURL)
 	request, err := newMiniMaxRequest(ctx, conn, http.MethodGet, targetURL, nil, "", sendAuth)
@@ -512,7 +503,6 @@ func downloadMediaURL(ctx context.Context, conn Connection, targetURL, fallbackN
 		}
 		return nil, &TaskError{
 			Code:      "download_json_error",
-			Message:   "下载接口返回 JSON 内容而非媒体文件",
 			Retryable: false,
 		}
 	}
@@ -544,20 +534,20 @@ func decodeBase64Media(raw string) ([]byte, error) {
 	if strings.HasPrefix(strings.ToLower(trimmed), "data:") {
 		comma := strings.IndexByte(trimmed, ',')
 		if comma < 0 {
-			return nil, &TaskError{Code: "invalid_response", Message: "无效的 base64 Data URI", Retryable: false}
+			return nil, &TaskError{Code: "invalid_response", Retryable: false}
 		}
 		trimmed = trimmed[comma+1:]
 	}
 	cleaned := stripASCIIWhitespace(trimmed)
 	if cleaned == "" {
-		return nil, &TaskError{Code: "empty_output", Message: "服务商返回的 base64 媒体内容为空", Retryable: false}
+		return nil, &TaskError{Code: "empty_media_output", Retryable: false}
 	}
 	decoded, err := base64.StdEncoding.DecodeString(cleaned)
 	if err != nil && !strings.Contains(cleaned, "=") {
 		decoded, err = base64.RawStdEncoding.DecodeString(cleaned)
 	}
 	if err != nil || len(decoded) == 0 {
-		return nil, &TaskError{Code: "invalid_response", Message: "解码 base64 媒体内容失败", Retryable: false}
+		return nil, &TaskError{Code: "invalid_response", Retryable: false}
 	}
 	return decoded, nil
 }
@@ -568,11 +558,11 @@ func decodeHexMedia(raw string) ([]byte, error) {
 		cleaned = cleaned[2:]
 	}
 	if cleaned == "" {
-		return nil, &TaskError{Code: "empty_output", Message: "服务商返回的 hex 音频内容为空", Retryable: false}
+		return nil, &TaskError{Code: "empty_audio_output", Retryable: false}
 	}
 	decoded, err := hex.DecodeString(cleaned)
 	if err != nil || len(decoded) == 0 {
-		return nil, &TaskError{Code: "invalid_response", Message: "解码 hex 音频内容失败", Retryable: false}
+		return nil, &TaskError{Code: "invalid_response", Retryable: false}
 	}
 	return decoded, nil
 }
@@ -609,7 +599,7 @@ func parseMiniMaxVideoDuration(raw string) (int, error) {
 	}
 	duration, err := strconv.Atoi(trimmed)
 	if err != nil || duration <= 0 {
-		return 0, &TaskError{Code: "invalid_request", Message: "视频时长参数无效", Retryable: false}
+		return 0, &TaskError{Code: "invalid_video_duration", Retryable: false}
 	}
 	return duration, nil
 }

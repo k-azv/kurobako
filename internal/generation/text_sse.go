@@ -32,7 +32,7 @@ func runTextSSEStream(
 		return err
 	}
 	if !complete {
-		return &TaskError{Code: "stream_truncated", Message: "文本流在完成信号前中断"}
+		return &TaskError{Code: "stream_truncated", Retryable: false}
 	}
 	return nil
 }
@@ -55,7 +55,7 @@ func streamOpenAIChat(ctx context.Context, apiKey string, body io.Reader, emit f
 			} `json:"choices"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			return false, &TaskError{Code: "stream_protocol", Message: "服务商返回无效的流事件"}
+			return false, &TaskError{Code: "stream_protocol", Retryable: false}
 		}
 		if len(payload.Error) > 0 && string(payload.Error) != "null" {
 			return false, textStreamError(data, apiKey)
@@ -71,11 +71,7 @@ func streamOpenAIChat(ctx context.Context, apiKey string, body io.Reader, emit f
 		}
 		if choice.FinishReason != "" {
 			if choice.FinishReason == "content_filter" {
-				return false, &TaskError{
-					Code:      "content_filtered",
-					Message:   "模型因内容过滤中断输出",
-					Retryable: false,
-				}
+				return false, &TaskError{Code: "content_filtered", Retryable: false}
 			}
 			return true, nil
 		}
@@ -94,15 +90,19 @@ func streamOpenAIResponses(ctx context.Context, apiKey string, body io.Reader, e
 			Error json.RawMessage `json:"error"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			return false, &TaskError{Code: "stream_protocol", Message: "服务商返回无效的流事件"}
+			return false, &TaskError{Code: "stream_protocol", Retryable: false}
 		}
 		if event == "error" || payload.Type == "error" || payload.Type == "response.failed" ||
 			payload.Type == "response.incomplete" {
-			message := textErrorMessage([]byte(data))
-			if message == "" {
-				message = "OpenAI Responses 流未完成"
+			detail := sanitizeTextError(textErrorMessage([]byte(data)), apiKey)
+			if detail == "" {
+				return false, &TaskError{Code: "text_stream_incomplete", Retryable: false}
 			}
-			return false, &TaskError{Code: "stream_error", Message: sanitizeTextError(message, apiKey)}
+			return false, &TaskError{
+				Code:      "text_stream_error_detail",
+				Params:    map[string]string{"detail": detail},
+				Retryable: false,
+			}
 		}
 		if len(payload.Error) > 0 && string(payload.Error) != "null" {
 			return false, textStreamError(data, apiKey)
@@ -134,7 +134,7 @@ func streamAnthropicMessages(ctx context.Context, apiKey string, body io.Reader,
 			} `json:"delta"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			return false, &TaskError{Code: "stream_protocol", Message: "服务商返回无效的流事件"}
+			return false, &TaskError{Code: "stream_protocol", Retryable: false}
 		}
 		if payload.Type == "error" || len(payload.Error) > 0 && string(payload.Error) != "null" {
 			return false, textStreamError(data, apiKey)
@@ -169,7 +169,7 @@ func streamGoogleGemini(ctx context.Context, apiKey string, body io.Reader, emit
 			} `json:"candidates"`
 		}
 		if err := json.Unmarshal([]byte(data), &payload); err != nil {
-			return false, &TaskError{Code: "stream_protocol", Message: "服务商返回无效的流事件"}
+			return false, &TaskError{Code: "stream_protocol", Retryable: false}
 		}
 		if len(payload.Error) > 0 && string(payload.Error) != "null" {
 			return false, textStreamError(data, apiKey)
@@ -190,11 +190,7 @@ func streamGoogleGemini(ctx context.Context, apiKey string, body io.Reader, emit
 			return false, nil
 		}
 		if geminiBlockedFinishReason(candidate.FinishReason) {
-			return false, &TaskError{
-				Code:      "content_blocked",
-				Message:   "Gemini 因内容安全策略未返回文本",
-				Retryable: false,
-			}
+			return false, &TaskError{Code: "content_blocked", Retryable: false}
 		}
 		return true, errTextStreamComplete
 	})
@@ -211,13 +207,13 @@ func geminiBlockedFinishReason(reason string) bool {
 }
 
 func textStreamError(data, apiKey string) error {
-	message := textErrorMessage([]byte(data))
-	if message == "" {
-		message = "服务商返回流错误"
+	detail := sanitizeTextError(textErrorMessage([]byte(data)), apiKey)
+	if detail == "" {
+		return &TaskError{Code: "text_stream_error", Retryable: false}
 	}
 	return &TaskError{
-		Code:      "stream_error",
-		Message:   sanitizeTextError(message, apiKey),
+		Code:      "text_stream_error_detail",
+		Params:    map[string]string{"detail": detail},
 		Retryable: false,
 	}
 }

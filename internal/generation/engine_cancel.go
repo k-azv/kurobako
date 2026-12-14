@@ -241,7 +241,7 @@ func (service *Service) applyCancelRemoteStatus(job *taskJob, command taskComman
 	switch remote.Status {
 	case RemoteStatusRunning:
 		if _, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
-			TaskStatusRunning, remoteTaskID, "", task.OutputAssetID, remote.Progress); err != nil {
+			TaskStatusRunning, remoteTaskID, "", nil, task.OutputAssetID, remote.Progress); err != nil {
 			command.respond(TaskSummary{}, err)
 			return true, false
 		}
@@ -249,12 +249,20 @@ func (service *Service) applyCancelRemoteStatus(job *taskJob, command taskComman
 		command.respond(summary, nil)
 		return true, true
 	case RemoteStatusCancelled:
-		return true, service.finishCancel(job, command, task, TaskStatusCancelled, "", remoteTaskID, remote.Progress)
+		errorCode, errorParams := taskErrorFrom(remote.Error)
+		return true, service.finishCancel(job, command, task, TaskStatusCancelled, errorCode, errorParams, remoteTaskID, remote.Progress)
 	case RemoteStatusCompleted:
 		return true, service.finishCancelDownload(job, command, task, remoteTaskID, remote.Output, remote.Progress)
 	case RemoteStatusFailed, RemoteStatusNotFound:
-		return true, service.finishCancel(job, command, task, TaskStatusFailed,
-			safeTaskMessage(remote.Error), remoteTaskID, remote.Progress)
+		fallback := "remote_task_failed"
+		if remote.Status == RemoteStatusNotFound {
+			fallback = "remote_task_not_found"
+		}
+		errorCode, errorParams := taskErrorFrom(remote.Error)
+		if errorCode == "" {
+			errorCode = fallback
+		}
+		return true, service.finishCancel(job, command, task, TaskStatusFailed, errorCode, errorParams, remoteTaskID, remote.Progress)
 	default:
 		return false, false
 	}
@@ -262,14 +270,14 @@ func (service *Service) applyCancelRemoteStatus(job *taskJob, command taskComman
 
 func cancelMessage(err error, deadline time.Time) error {
 	if !time.Now().Before(deadline) || errors.Is(err, context.DeadlineExceeded) {
-		return &TaskError{Code: "cancel_timeout", Message: "等待远端取消确认超时"}
+		return &TaskError{Code: "cancel_timeout", Retryable: false}
 	}
 	return err
 }
 
 func (service *Service) markCancelTimeout(job *taskJob, command taskCommand, task taskRecord) bool {
 	summary, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
-		TaskStatusUncertain, task.RemoteTaskID, "等待远端取消确认超时", task.OutputAssetID, task.Progress)
+		TaskStatusUncertain, task.RemoteTaskID, "cancel_timeout", nil, task.OutputAssetID, task.Progress)
 	if err != nil {
 		command.respond(TaskSummary{}, err)
 		return false
@@ -292,9 +300,9 @@ func waitCancelInterval(job *taskJob, duration time.Duration) bool {
 	}
 }
 
-func (service *Service) finishCancel(job *taskJob, command taskCommand, task taskRecord, status TaskStatus, message, remoteTaskID string, progress float64) bool {
+func (service *Service) finishCancel(job *taskJob, command taskCommand, task taskRecord, status TaskStatus, errorCode string, errorParams map[string]string, remoteTaskID string, progress float64) bool {
 	_, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
-		status, remoteTaskID, message, task.OutputAssetID, progress)
+		status, remoteTaskID, errorCode, errorParams, task.OutputAssetID, progress)
 	if err != nil {
 		command.respond(TaskSummary{}, err)
 		return false
@@ -306,7 +314,7 @@ func (service *Service) finishCancel(job *taskJob, command taskCommand, task tas
 
 func (service *Service) finishCancelDownload(job *taskJob, command taskCommand, task taskRecord, remoteTaskID string, output *RemoteOutput, progress float64) bool {
 	next, err := service.setTaskStatus(job.ctx, task.ID, []TaskStatus{TaskStatusQueued},
-		TaskStatusDownloadingArchiving, remoteTaskID, "", task.OutputAssetID, progress)
+		TaskStatusDownloadingArchiving, remoteTaskID, "", nil, task.OutputAssetID, progress)
 	if err != nil {
 		command.respond(TaskSummary{}, err)
 		return false

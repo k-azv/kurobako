@@ -11,7 +11,7 @@ import (
 
 func Migrations() []platform.Migration {
 	return []platform.Migration{{
-		Version: 3,
+		Version: 9,
 		Statements: []sqlite.Statement{
 			{SQL: `CREATE TABLE generation_tasks(
 				id TEXT PRIMARY KEY,
@@ -27,7 +27,8 @@ func Migrations() []platform.Migration {
 				remote_task_id TEXT NOT NULL DEFAULT '',
 				supports_cancel INTEGER NOT NULL DEFAULT 0 CHECK(supports_cancel IN (0,1)),
 				progress REAL NOT NULL DEFAULT 0,
-				error_message TEXT NOT NULL DEFAULT '',
+				error_code TEXT NOT NULL DEFAULT '',
+				error_params TEXT NOT NULL DEFAULT '{}',
 				output_asset_id TEXT REFERENCES project_assets(id) ON DELETE SET NULL,
 				created_at INTEGER NOT NULL,
 				updated_at INTEGER NOT NULL,

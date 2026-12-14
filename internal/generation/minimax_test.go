@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -197,25 +198,36 @@ func TestMiniMaxErrorClassificationAndRedaction(t *testing.T) {
 	t.Parallel()
 	const apiKey = "sk-minimax-top-secret-123456"
 	for _, tc := range []struct {
-		name, stageStr, body, wantCode, wantMsg string
-		stage                                   miniMaxStage
-		status                                  int
-		scope                                   miniMaxErrorScope
-		wantRetry                               bool
+		name, stageStr, body, wantCode string
+		wantParams                     map[string]string
+		stage                          miniMaxStage
+		status                         int
+		scope                          miniMaxErrorScope
+		wantRetry                      bool
 	}{
-		{"v1 auth 1004", "", `{"base_resp":{"status_code":1004,"status_msg":"bad key ` + apiKey + `"}}`, "auth_failed", "鉴权失败或 API Key 无效", miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
-		{"v2 oai auth 2049", "", `{"error":{"message":"invalid key","type":"auth_error","code":"2049"}}`, "auth_failed", "", miniMaxStageSubmit, 401, miniMaxScopeDefault, false},
-		{"plan mismatch 2057", "", `{"base_resp":{"status_code":2057,"status_msg":"mismatch"}}`, "credential_plan_mismatch", "", miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
-		{"balance 1008", "", `{"base_resp":{"status_code":1008,"status_msg":"no balance"}}`, "insufficient_balance", "", miniMaxStageSubmit, 402, miniMaxScopeDefault, false},
-		{"voice param 20132", "", `{"base_resp":{"status_code":20132,"status_msg":"bad voice"}}`, "invalid_voice_param", "", miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
-		{"voice unavailable 2042", "", `{"base_resp":{"status_code":2042,"status_msg":"voice forbidden"}}`, "voice_unavailable", "", miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
-		{"safety 1027", "", `{"base_resp":{"status_code":1027,"status_msg":"unsafe"}}`, "content_safety_rejected", "", miniMaxStageSubmit, 422, miniMaxScopeDefault, false},
-		{"music perm 2022", "", `{"base_resp":{"status_code":2022,"status_msg":"no music access"}}`, "permission_denied", "2026-08-20", miniMaxStageSubmit, 403, miniMaxScopeMusic, false},
-		{"401 with music 2022", "", `{"base_resp":{"status_code":2022,"status_msg":"music permission denied"}}`, "permission_denied", "2026-08-20", miniMaxStageSubmit, 401, miniMaxScopeMusic, false},
-		{"rate limit 1002", "", `{"base_resp":{"status_code":1002,"status_msg":"rate limit"}}`, "rate_limited", "", miniMaxStageSubmit, 429, miniMaxScopeDefault, false},
-		{"transient 1001", "", `{"base_resp":{"status_code":1001,"status_msg":"busy"}}`, "transient_error", "", miniMaxStageSubmit, 200, miniMaxScopeDefault, true},
-		{"submit http 503", "", `service unavailable`, "remote_server_error", "", miniMaxStageSubmit, 503, miniMaxScopeDefault, true},
-		{"pre-submit http 503", "", `upload unavailable`, "remote_server_error", "", miniMaxStagePreSubmit, 503, miniMaxScopeDefault, false},
+		{"v1 auth 1004", "", `{"base_resp":{"status_code":1004,"status_msg":"bad key ` + apiKey + `"}}`, "auth_failed", nil, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"v2 oai auth 2049", "", `{"error":{"message":"invalid key","type":"auth_error","code":"2049"}}`, "auth_failed", nil, miniMaxStageSubmit, 401, miniMaxScopeDefault, false},
+		{"plan mismatch 2057", "", `{"base_resp":{"status_code":2057,"status_msg":"mismatch"}}`, "credential_plan_mismatch", nil, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
+		{"balance 1008", "", `{"base_resp":{"status_code":1008,"status_msg":"no balance"}}`, "insufficient_balance", nil, miniMaxStageSubmit, 402, miniMaxScopeDefault, false},
+		{"voice param 20132", "", `{"base_resp":{"status_code":20132,"status_msg":"bad voice"}}`, "invalid_voice_param", nil, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"voice unavailable 2042", "", `{"base_resp":{"status_code":2042,"status_msg":"voice forbidden"}}`, "voice_unavailable", nil, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"safety 1027", "", `{"base_resp":{"status_code":1027,"status_msg":"unsafe"}}`, "content_safety_rejected", nil, miniMaxStageSubmit, 422, miniMaxScopeDefault, false},
+		{"music perm 2022", "", `{"base_resp":{"status_code":2022,"status_msg":"no music access"}}`, "music_permission_denied", nil, miniMaxStageSubmit, 403, miniMaxScopeMusic, false},
+		{"401 with music 2022", "", `{"base_resp":{"status_code":2022,"status_msg":"music permission denied"}}`, "music_permission_denied", nil, miniMaxStageSubmit, 401, miniMaxScopeMusic, false},
+		{"rate limit 1002", "", `{"base_resp":{"status_code":1002,"status_msg":"rate limit"}}`, "rate_limited", nil, miniMaxStageSubmit, 429, miniMaxScopeDefault, false},
+		{"transient 1001 with detail", "", `{"base_resp":{"status_code":1001,"status_msg":"busy"}}`, "transient_error_code_detail", map[string]string{"code": "1001", "detail": "busy"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, true},
+		{"transient 1001 without detail", "", `{"base_resp":{"status_code":1001,"status_msg":""}}`, "transient_error_code", map[string]string{"code": "1001"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, true},
+		{"invalid request 2013 with detail", "", `{"base_resp":{"status_code":2013,"status_msg":"duration is out of range"}}`, "invalid_request_code_detail", map[string]string{"code": "2013", "detail": "duration is out of range"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"invalid request 2013 without detail", "", `{"base_resp":{"status_code":2013,"status_msg":""}}`, "invalid_request_code", map[string]string{"code": "2013"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"remote business 2099 with detail", "", `{"base_resp":{"status_code":2099,"status_msg":"unsupported operation"}}`, "remote_business_error_code_detail", map[string]string{"code": "2099", "detail": "unsupported operation"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"remote business 2099 without detail", "", `{"base_resp":{"status_code":2099,"status_msg":""}}`, "remote_business_error_code", map[string]string{"code": "2099"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"remote business detail only", "", `{"error":"unexpected operation"}`, "remote_business_error_detail", map[string]string{"detail": "unexpected operation"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, false},
+		{"http 400 rejected detail", "", `invalid parameter`, "remote_rejected_request_detail", map[string]string{"status": "400", "detail": "invalid parameter"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
+		{"http 400 rejected detail", "", `invalid parameter`, "remote_rejected_request_detail", map[string]string{"status": "400", "detail": "invalid parameter"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
+		{"http 400 rejected bare", "", ``, "remote_rejected_request", map[string]string{"status": "400"}, miniMaxStageSubmit, 400, miniMaxScopeDefault, false},
+		{"submit http 503", "", `service unavailable`, "remote_server_error", map[string]string{"status": "503"}, miniMaxStageSubmit, 503, miniMaxScopeDefault, true},
+		{"pre-submit http 503", "", `upload unavailable`, "remote_server_error", map[string]string{"status": "503"}, miniMaxStagePreSubmit, 503, miniMaxScopeDefault, false},
+		{"redacted detail keeps key out of params", "", `{"base_resp":{"status_code":1001,"status_msg":"busy ` + apiKey + `"}}`, "transient_error_code_detail", map[string]string{"code": "1001", "detail": "busy [REDACTED]"}, miniMaxStageSubmit, 200, miniMaxScopeDefault, true},
 	} {
 		_ = tc.stageStr
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,11 +235,20 @@ func TestMiniMaxErrorClassificationAndRedaction(t *testing.T) {
 			err := checkMiniMaxErrorPayload(tc.stage, tc.status, []byte(tc.body), apiKey, tc.scope)
 			var taskErr *TaskError
 			if !errors.As(err, &taskErr) || taskErr.Code != tc.wantCode || taskErr.Retryable != tc.wantRetry ||
-				(tc.wantMsg != "" && !strings.Contains(taskErr.Message, tc.wantMsg)) || strings.Contains(err.Error(), apiKey) {
-				t.Fatalf("err = %#v", err)
+				!maps.Equal(taskErr.Params, tc.wantParams) || strings.Contains(err.Error(), apiKey) ||
+				strings.Contains(fmt.Sprint(taskErr.Params), apiKey) {
+				t.Fatalf("err = %#v, want code=%s params=%v", err, tc.wantCode, tc.wantParams)
 			}
 		})
 	}
+	t.Run("remote business bare", func(t *testing.T) {
+		t.Parallel()
+		err := mapMiniMaxError(miniMaxStageSubmit, http.StatusOK, 0, "", "", nil, apiKey, miniMaxScopeDefault)
+		var taskErr *TaskError
+		if !errors.As(err, &taskErr) || taskErr.Code != "remote_business_error" || taskErr.Params != nil || taskErr.Retryable {
+			t.Fatalf("err = %#v", err)
+		}
+	})
 }
 
 func TestDecodeMediaAndJSONResponseLimits(t *testing.T) {
@@ -336,24 +357,24 @@ func TestMiniMaxVideoDownloadRecoveryAndV2Cancel(t *testing.T) {
 	mustOK(t, err)
 
 	for _, tc := range []struct {
-		name    string
-		driver  Driver
-		taskID  string
-		setup   func()
-		wantOK  bool
-		retry   bool
-		wantMsg string
+		name     string
+		driver   Driver
+		taskID   string
+		setup    func()
+		wantOK   bool
+		retry    bool
+		wantCode string
 	}{
 		{"v1 success", v1, v1Sub.RemoteTaskID, func() { fake.SetTaskStatus(v1Sub.RemoteTaskID, "Success") }, true, false, ""},
-		{"v1 pending", v1, v1Sub.RemoteTaskID, func() { fake.SetTaskStatus(v1Sub.RemoteTaskID, "Processing") }, false, true, ""},
+		{"v1 pending", v1, v1Sub.RemoteTaskID, func() { fake.SetTaskStatus(v1Sub.RemoteTaskID, "Processing") }, false, true, "remote_task_pending"},
 		{"v1 transient 503", v1, v1Sub.RemoteTaskID, func() {
 			fake.SetFault("/v1/query/video_generation", testkit.MiniMaxFault{Status: 503, ContentType: "text/plain", Body: "service unavailable", Remaining: 1})
-		}, false, true, ""},
-		{"v1 expired", v1, v1Sub.RemoteTaskID, func() { fake.SetTaskStatus(v1Sub.RemoteTaskID, "expired") }, false, false, "7 天"},
+		}, false, true, "remote_server_error"},
+		{"v1 expired", v1, v1Sub.RemoteTaskID, func() { fake.SetTaskStatus(v1Sub.RemoteTaskID, "expired") }, false, false, "task_expired_or_not_found"},
 		{"v2 success", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "succeeded") }, true, false, ""},
-		{"v2 running", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "running") }, false, true, ""},
-		{"v2 expired", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "expired") }, false, false, ""},
-		{"v2 cancelled", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "cancelled") }, false, false, ""},
+		{"v2 running", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "running") }, false, true, "remote_task_pending"},
+		{"v2 expired", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "expired") }, false, false, "task_expired_or_not_found"},
+		{"v2 cancelled", v2, v2Sub.RemoteTaskID, func() { fake.SetTaskStatus(v2Sub.RemoteTaskID, "cancelled") }, false, false, "remote_cancelled"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.setup()
@@ -369,8 +390,9 @@ func TestMiniMaxVideoDownloadRecoveryAndV2Cancel(t *testing.T) {
 			}
 			closeMediaOutput(out)
 			var taskErr *TaskError
-			if !errors.As(err, &taskErr) || taskErr.Retryable != tc.retry || (tc.wantMsg != "" && !strings.Contains(taskErr.Message, tc.wantMsg)) {
-				t.Fatalf("err = %#v, want retryable=%v msg=%q", err, tc.retry, tc.wantMsg)
+			if !errors.As(err, &taskErr) || taskErr.Retryable != tc.retry ||
+				(tc.wantCode != "" && taskErr.Code != tc.wantCode) {
+				t.Fatalf("err = %#v, want retryable=%v code=%q", err, tc.retry, tc.wantCode)
 			}
 		})
 	}
@@ -402,7 +424,7 @@ func TestMiniMaxVideoDownloadRecoveryAndV2Cancel(t *testing.T) {
 	t.Cleanup(srv.Close)
 	cancelConn := Connection{BaseURL: srv.URL, APIKey: "cancel-key", Client: platform.NewLoopbackHTTPClient(5 * time.Second)}
 	resDel, err := v2.Cancel(ctx, cancelConn, "t-cancel")
-	if err != nil || resDel.Accepted || resDel.Status != RemoteStatusNotFound || resDel.Error == nil || resDel.Error.Retryable {
+	if err != nil || resDel.Accepted || resDel.Status != RemoteStatusNotFound || resDel.Error == nil || resDel.Error.Code != "remote_deleted" || resDel.Error.Retryable {
 		t.Fatalf("deleted cancel = %#v, err=%v", resDel, err)
 	}
 	deleteMode.Store("conflict_running")
