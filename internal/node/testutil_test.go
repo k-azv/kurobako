@@ -32,6 +32,24 @@ func TestMain(m *testing.M) {
 	os.Exit(m.Run())
 }
 
+func appErrorCode(t *testing.T, err error) *platform.AppError {
+	t.Helper()
+	appErr, ok := platform.AsAppError(err)
+	if !ok {
+		t.Fatalf("err = %v, want structured AppError", err)
+	}
+	return appErr
+}
+
+func hasAppErrorIssue(appErr *platform.AppError, code string) bool {
+	for _, issue := range appErr.Issues {
+		if issue.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
 func allNodeMigrations() []platform.Migration {
 	m := append(asset.Migrations(), generation.Migrations()...)
 	m = append(m, node.Migrations()...)

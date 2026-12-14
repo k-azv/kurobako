@@ -558,7 +558,7 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		failed := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 		entries, _ := os.ReadDir(f.media.Root())
 		config, _ := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
-		if failed.RemoteTaskID == "" || failed.OutputAssetID != "" || !bytes.Contains([]byte(failed.ErrorMessage), []byte("invalid media")) ||
+		if failed.RemoteTaskID == "" || failed.OutputAssetID != "" || failed.ErrorMessage != "invalid_media" ||
 			countRows(t, f, "generation_task_inputs") != 0 || countRows(t, f, "generation_versions") != 0 || len(entries) != 1 {
 			t.Fatalf("invalid archive = %#v entries=%d", failed, len(entries))
 		}

@@ -71,7 +71,7 @@ func (service *Service) commitNodeConfigPatch(
 			return err
 		}
 		if patch.ExpectedNodeType != "" && target.nodeType != patch.ExpectedNodeType {
-			return fmt.Errorf("%w: 节点类型已变更", ErrUndoTargetChanged)
+			return platform.WrapAppError("undo_target_type_changed", nil, ErrUndoTargetChanged)
 		}
 		if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
 			return err
@@ -216,7 +216,7 @@ func (service *Service) planNodeConfigCommit(
 
 func (service *Service) ValidateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (generation.ValidationResult, error) {
 	if service.catalog == nil {
-		return generation.ValidationResult{}, fmt.Errorf("node: 生成服务不可用")
+		return generation.ValidationResult{}, platform.NewAppError("generation_service_unavailable", nil)
 	}
 	var result generation.ValidationResult
 	err := service.store.WithRead(ctx, func(ctx context.Context) error {
@@ -347,7 +347,7 @@ func (service *Service) applyNodeConfigPatch(
 				switch {
 				case resolveErr == nil:
 					if model.NodeKind != target.nodeType {
-						return storedNodeConfig{}, fmt.Errorf("node: 模型与节点类型不兼容")
+						return storedNodeConfig{}, platform.NewAppError("model_node_kind_mismatch", nil)
 					}
 				case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
 				default:
@@ -420,7 +420,7 @@ func (service *Service) validateInputModeForCurrentModel(ctx context.Context, no
 		return err
 	}
 	if _, ok := referenceInputMode(model, requestedMode); !ok {
-		return fmt.Errorf("node: 所选模型不支持输入模式 %q", requestedMode)
+		return platform.NewAppError("input_mode_unsupported", nil)
 	}
 	return nil
 }
@@ -641,22 +641,22 @@ func (service *Service) prepareReferenceRestoreStatements(
 		switch slot.Kind {
 		case "independent_asset":
 			if slot.SourceNodeID != "" {
-				return nil, nil, nil, fmt.Errorf("node: independent assets only reference an asset id")
+				return nil, nil, nil, platform.NewAppError("independent_asset_invalid", nil)
 			}
 			assetRecord, ok := assetsByID[slot.AssetID]
 			if !ok {
 				return nil, nil, nil, fmt.Errorf("%w: %s", asset.ErrAssetNotFound, slot.AssetID)
 			}
 			if !assetReady(assetRecord) || assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
-				return nil, nil, nil, fmt.Errorf("node: 请选择本项目媒体素材")
+				return nil, nil, nil, platform.NewAppError("project_media_asset_required", nil)
 			}
 		case "node_reference":
 			source, ok := sourcesByID[slot.SourceNodeID]
 			if !ok {
-				return nil, nil, nil, fmt.Errorf("node: not found: %s", slot.SourceNodeID)
+				return nil, nil, nil, platform.NewAppError("node_not_found", nil)
 			}
 			if slot.SourceNodeID == nodeID || source.projectID != projectID {
-				return nil, nil, nil, fmt.Errorf("node: 节点引用不兼容")
+				return nil, nil, nil, platform.NewAppError("incompatible_node_reference", nil)
 			}
 			var sourceMedia *asset.MediaPreview
 			if source.sourceType != "text" && source.currentAssetID != "" {
@@ -679,7 +679,7 @@ func (service *Service) prepareReferenceRestoreStatements(
 				})
 			}
 		default:
-			return nil, nil, nil, fmt.Errorf("node: 未知参考素材类型")
+			return nil, nil, nil, platform.NewAppError("unknown_reference_slot_kind", nil)
 		}
 	}
 	for _, ref := range currentLinked {
@@ -763,22 +763,22 @@ func (service *Service) prepareConfigReferences(
 		switch slot.Kind {
 		case "independent_asset":
 			if slot.SourceNodeID != "" {
-				return nil, nil, nil, fmt.Errorf("node: independent assets only reference an asset id")
+				return nil, nil, nil, platform.NewAppError("independent_asset_invalid", nil)
 			}
 			assetRecord, ok := assetsByID[slot.AssetID]
 			if !ok {
 				return nil, nil, nil, fmt.Errorf("%w: %s", asset.ErrAssetNotFound, slot.AssetID)
 			}
 			if !assetReady(assetRecord) || assetRecord.Kind == "text" || assetRecord.ProjectID != projectID {
-				return nil, nil, nil, fmt.Errorf("node: 请选择本项目媒体素材")
+				return nil, nil, nil, platform.NewAppError("project_media_asset_required", nil)
 			}
 		case "node_reference":
 			source, ok := sourcesByID[slot.SourceNodeID]
 			if !ok {
-				return nil, nil, nil, fmt.Errorf("node: not found: %s", slot.SourceNodeID)
+				return nil, nil, nil, platform.NewAppError("node_not_found", nil)
 			}
 			if slot.SourceNodeID == nodeID || source.projectID != projectID {
-				return nil, nil, nil, fmt.Errorf("node: 节点引用不兼容")
+				return nil, nil, nil, platform.NewAppError("incompatible_node_reference", nil)
 			}
 			var sourceMedia *asset.MediaPreview
 			if source.sourceType != "text" && source.currentAssetID != "" {
@@ -798,7 +798,7 @@ func (service *Service) prepareConfigReferences(
 				Args: []any{slot.SourceNodeID, nodeID},
 			})
 		default:
-			return nil, nil, nil, fmt.Errorf("node: 未知参考素材类型")
+			return nil, nil, nil, platform.NewAppError("unknown_reference_slot_kind", nil)
 		}
 	}
 	return statements, nodeRefs, assetsByID, nil

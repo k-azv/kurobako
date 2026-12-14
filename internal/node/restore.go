@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"sort"
@@ -21,7 +20,7 @@ type RestoreNodesResult struct {
 	SkippedNodeCount      int      `json:"skipped_node_count"`
 }
 
-var ErrRestoreMediaDeleted = errors.New("素材已删除，无法撤销")
+var ErrRestoreMediaDeleted = platform.NewAppError("restore_media_deleted", nil)
 
 type restoreCandidate struct {
 	snapshot             DeletedNodeSnapshot
@@ -67,32 +66,32 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 		assetIDs := []string{}
 		for _, snapshot := range snapshots {
 			if snapshot.Node.ID == "" {
-				return fmt.Errorf("node: restore node id is required")
+				return platform.NewAppError("node_id_required", nil)
 			}
 			if seen[snapshot.Node.ID] {
-				return fmt.Errorf("node: duplicate restore node: %s", snapshot.Node.ID)
+				return platform.NewAppError("node_already_exists", nil)
 			}
 			seen[snapshot.Node.ID] = true
 			if snapshot.Node.ProjectID != projectID {
-				return fmt.Errorf("node: restore node belongs to another project")
+				return platform.NewAppError("node_wrong_project", nil)
 			}
 			if _, ok := rules[snapshot.Node.Type]; !ok {
-				return fmt.Errorf("node: invalid type")
+				return platform.NewAppError("invalid_node_type", nil)
 			}
 			rows, err := service.store.Query(ctx, "SELECT 1 FROM nodes WHERE id=?", snapshot.Node.ID)
 			if err != nil {
 				return err
 			}
 			if len(rows.Values) > 0 {
-				return fmt.Errorf("node: node already exists: %s", snapshot.Node.ID)
+				return platform.NewAppError("node_already_exists", nil)
 			}
 			assetIDs = append(assetIDs, snapshot.Node.CurrentAssetID)
 			for _, version := range snapshot.Versions {
 				if version.NodeID != "" && version.NodeID != snapshot.Node.ID {
-					return fmt.Errorf("node: generation version belongs to another node")
+					return platform.NewAppError("version_not_found", nil)
 				}
 				if version.ProjectID != "" && version.ProjectID != projectID {
-					return fmt.Errorf("node: generation version belongs to another project")
+					return platform.NewAppError("version_metadata_wrong_project", nil)
 				}
 				assetIDs = append(assetIDs, version.OutputAssetID)
 			}

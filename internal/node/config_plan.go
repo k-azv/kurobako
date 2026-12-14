@@ -9,6 +9,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const (
@@ -123,28 +124,44 @@ func (service *Service) assessConfigAdmissionForTarget(
 	kind string,
 	reservedKinds map[string]int,
 ) (ConfigReferenceAdmissionResult, []string, generation.InputMode, error) {
+	result, _, kinds, mode, err := service.assessConfigAdmissionDecision(
+		ctx, nodeType, config, sourceTypes, linked, kind, reservedKinds,
+	)
+	return result, kinds, mode, err
+}
+
+func (service *Service) assessConfigAdmissionDecision(
+	ctx context.Context,
+	nodeType string,
+	config NodeConfig,
+	sourceTypes map[string]string,
+	linked []NodeReference,
+	kind string,
+	reservedKinds map[string]int,
+) (ConfigReferenceAdmissionResult, *platform.AppError, []string, generation.InputMode, error) {
 	notLoaded := ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
 	model, resolved, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
 	if err != nil {
-		return ConfigReferenceAdmissionResult{}, nil, generation.InputMode{}, err
+		return ConfigReferenceAdmissionResult{}, nil, nil, generation.InputMode{}, err
 	}
 	if !resolved || model.NodeKind != nodeType {
-		return notLoaded, nil, generation.InputMode{}, nil
+		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.InputMode{}, nil
 	}
 	mode, ok := referenceInputMode(model, config.InputMode)
 	if !ok {
-		return notLoaded, nil, generation.InputMode{}, nil
+		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.InputMode{}, nil
 	}
 	kinds, err := service.resolveConfigReferenceKinds(ctx, config.References, sourceTypes, linked)
 	if err != nil {
-		return ConfigReferenceAdmissionResult{}, nil, generation.InputMode{}, err
+		return ConfigReferenceAdmissionResult{}, nil, nil, generation.InputMode{}, err
 	}
 	inputs := make([]generation.Input, len(config.References))
 	for index, slot := range config.References {
 		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role}
 	}
 	admission := buildConfigReferenceAdmission(mode, inputs)
-	return evaluateReferenceAdmission(admission, kind, reservedKinds), kinds, mode, nil
+	result, rejection := evaluateReferenceAdmissionResult(admission, kind, reservedKinds)
+	return result, rejection, kinds, mode, nil
 }
 
 func (service *Service) applySwitchInputModePlan(
@@ -178,7 +195,7 @@ func (service *Service) applySwitchModelPlan(
 	planCtx plannedEditContext,
 ) (NodeConfig, []string, error) {
 	if service.catalog == nil {
-		return NodeConfig{}, nil, fmt.Errorf("node: 生成服务不可用")
+		return NodeConfig{}, nil, platform.NewAppError("generation_service_unavailable", nil)
 	}
 	model, err := service.catalog.ResolveProviderModel(ctx, planCtx.req.ProviderID, planCtx.req.ModelID, planCtx.nodeType)
 	if err != nil {
@@ -210,10 +227,10 @@ func (service *Service) applyReorderReferencesPlan(
 	planCtx plannedEditContext,
 ) (NodeConfig, []string, error) {
 	if planCtx.req.FromSlotIndex == nil {
-		return NodeConfig{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
+		return NodeConfig{}, nil, platform.NewAppError("reference_slot_index_required", nil)
 	}
 	if planCtx.req.ToSlotIndex == nil {
-		return NodeConfig{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
+		return NodeConfig{}, nil, platform.NewAppError("reference_slot_index_required", nil)
 	}
 	if err := validateConfigSlotIndex(*planCtx.req.FromSlotIndex, len(config.References)); err != nil {
 		return NodeConfig{}, nil, err
@@ -227,7 +244,7 @@ func (service *Service) applyReorderReferencesPlan(
 	}
 	for _, index := range []int{*planCtx.req.FromSlotIndex, *planCtx.req.ToSlotIndex} {
 		if isConfigTextReference(config.References[index], kinds[index]) {
-			return NodeConfig{}, nil, fmt.Errorf("node: 参考槽位 %d 是文本引用，不能参与重排", index)
+			return NodeConfig{}, nil, platform.NewAppError("text_reference_cannot_reorder", nil)
 		}
 	}
 	mediaPositions := make([]int, 0, len(config.References))
@@ -257,13 +274,13 @@ func (service *Service) applySetReferenceRolePlan(
 	planCtx plannedEditContext,
 ) (NodeConfig, []string, error) {
 	if planCtx.req.SlotIndex == nil {
-		return NodeConfig{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
+		return NodeConfig{}, nil, platform.NewAppError("reference_slot_index_required", nil)
 	}
 	if err := validateConfigSlotIndex(*planCtx.req.SlotIndex, len(config.References)); err != nil {
 		return NodeConfig{}, nil, err
 	}
 	if strings.TrimSpace(planCtx.req.Role) == "" {
-		return NodeConfig{}, nil, fmt.Errorf("node: 参考用途不能为空")
+		return NodeConfig{}, nil, platform.NewAppError("reference_role_required", nil)
 	}
 	config.References[*planCtx.req.SlotIndex].Role = planCtx.req.Role
 	return config, nil, nil
@@ -275,7 +292,7 @@ func (service *Service) applyRemoveReferencePlan(
 	planCtx plannedEditContext,
 ) (NodeConfig, []string, error) {
 	if planCtx.req.SlotIndex == nil {
-		return NodeConfig{}, nil, fmt.Errorf("node: 缺少参考槽位序号")
+		return NodeConfig{}, nil, platform.NewAppError("reference_slot_index_required", nil)
 	}
 	if err := validateConfigSlotIndex(*planCtx.req.SlotIndex, len(config.References)); err != nil {
 		return NodeConfig{}, nil, err
@@ -301,7 +318,7 @@ func (service *Service) applyAddIndependentAssetPlan(
 ) (NodeConfig, []string, error) {
 	assetID := strings.TrimSpace(planCtx.req.AssetID)
 	if assetID == "" {
-		return NodeConfig{}, nil, fmt.Errorf("node: 缺少参考素材")
+		return NodeConfig{}, nil, platform.NewAppError("reference_asset_required", nil)
 	}
 	kind := planCtx.req.Kind
 	var media *asset.MediaPreview
@@ -311,12 +328,12 @@ func (service *Service) applyAddIndependentAssetPlan(
 			return NodeConfig{}, nil, err
 		}
 		if assetRecord.Kind == "text" || assetRecord.ProjectID != planCtx.projectID {
-			return NodeConfig{}, nil, fmt.Errorf("node: 请选择本项目媒体素材")
+			return NodeConfig{}, nil, platform.NewAppError("project_media_asset_required", nil)
 		}
 		kind = assetRecord.Kind
 		media = service.assets.Preview(assetRecord)
 	}
-	result, kinds, mode, err := service.assessConfigAdmissionForTarget(
+	result, rejection, kinds, mode, err := service.assessConfigAdmissionDecision(
 		ctx,
 		planCtx.nodeType,
 		config,
@@ -329,7 +346,10 @@ func (service *Service) applyAddIndependentAssetPlan(
 		return NodeConfig{}, nil, err
 	}
 	if !result.Allowed {
-		return NodeConfig{}, nil, fmt.Errorf("node: %s", result.Reason)
+		if rejection == nil {
+			rejection = platform.NewAppError("no_available_reference_role", nil)
+		}
+		return NodeConfig{}, nil, rejection
 	}
 	config.References = append(config.References, ReferenceSlot{
 		ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetID, Role: result.Role, Media: media,
@@ -347,7 +367,7 @@ func (service *Service) loadConfigTarget(ctx context.Context, id string) (config
 		return configTarget{}, err
 	}
 	if len(rows.Values) == 0 {
-		return configTarget{}, fmt.Errorf("node: not found: %s", id)
+		return configTarget{}, platform.NewAppError("node_not_found", nil)
 	}
 	projectID, ok := rows.Values[0][0].(string)
 	if !ok {

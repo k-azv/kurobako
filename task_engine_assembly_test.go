@@ -11,7 +11,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -837,7 +836,10 @@ func TestAssembledConfigValidateAndFreezeSmoke(t *testing.T) {
 		t.Fatalf("blank text validate = %#v, %v", val, err)
 	}
 	rec := testkit.NewChangeRecorder(t, s.changes)
-	if _, err := nAPI.SubmitNodeTask(ctx, target.ID); err == nil || !strings.Contains(err.Error(), "提示词") {
+	if _, err := nAPI.SubmitNodeTask(ctx, target.ID); err == nil {
+		t.Fatalf("blank text submit = %v", err)
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "config_validation_failed" ||
+		len(appErr.Issues) == 0 || appErr.Issues[0].Code != "prompt_required" {
 		t.Fatalf("blank text submit = %v", err)
 	}
 	if tasks, _ := gAPI.ListProjectTasks(ctx, proj.ID); len(tasks) != 0 || len(rec.Snapshot()) != 0 {

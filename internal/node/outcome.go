@@ -33,7 +33,7 @@ func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID,
 		return outcomeTarget{}, err
 	}
 	if len(rows.Values) != 1 || len(rows.Values[0]) != 5 {
-		return outcomeTarget{}, fmt.Errorf("node: not found: %s", nodeID)
+		return outcomeTarget{}, platform.NewAppError("node_not_found", nil)
 	}
 	storedProjectID, projectOK := rows.Values[0][0].(string)
 	kind, kindOK := rows.Values[0][1].(string)

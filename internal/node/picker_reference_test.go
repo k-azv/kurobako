@@ -2,11 +2,11 @@ package node_test
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
@@ -148,8 +148,11 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		err := f.nodes.AddPickerNodeReference(ctx, src.ID, target.ID)
-		if err == nil || !strings.Contains(err.Error(), "non-terminal tasks") {
-			t.Fatalf("locked picker ref err = %v, want non-terminal tasks error", err)
+		if err == nil {
+			t.Fatal("locked picker ref unexpectedly succeeded")
+		}
+		if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "node_locked" {
+			t.Fatalf("locked picker ref err = %v, want node_locked", err)
 		}
 	})
 
@@ -186,8 +189,12 @@ func TestAddPickerNodeReferenceAtomicAndAdmission(t *testing.T) {
 			t.Fatal(err)
 		}
 		err = f.nodes.AddPickerNodeReference(ctx, audNode.ID, target.ID)
-		if err == nil || !strings.Contains(err.Error(), "12") {
-			t.Fatalf("13th media picker ref err = %v, want total 12 rejection", err)
+		if err == nil {
+			t.Fatal("13th media picker ref unexpectedly succeeded")
+		}
+		if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "reference_media_limit_exceeded" ||
+			appErr.Params["max"] != "12" {
+			t.Fatalf("13th media picker ref err = %v, want reference_media_limit_exceeded", err)
 		}
 		txt := createFilledText(fmt.Sprintf("媒体满 12 后仍可引用文本"))
 		if err := f.nodes.AddPickerNodeReference(ctx, txt.ID, target.ID); err != nil {

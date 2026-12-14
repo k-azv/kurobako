@@ -2,10 +2,10 @@ package node
 
 import (
 	"context"
-	"errors"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 type Rule struct {
@@ -20,10 +20,10 @@ var rules = map[string]Rule{
 }
 
 var (
-	ErrNodeNotEmpty           = errors.New("node: target node already has content")
-	ErrAssetNotReady          = errors.New("node: asset not ready")
-	ErrConfigRevisionConflict = errors.New("node: config revision conflict")
-	ErrUndoTargetChanged      = errors.New("node: 节点当前状态已变更，无法撤销")
+	ErrNodeNotEmpty           = platform.NewAppError("node_not_empty", nil)
+	ErrAssetNotReady          = platform.NewAppError("asset_not_ready", nil)
+	ErrConfigRevisionConflict = platform.NewAppError("config_revision_conflict", nil)
+	ErrUndoTargetChanged      = platform.NewAppError("undo_target_changed", nil)
 )
 
 type NodeReference struct {

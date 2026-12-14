@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 
@@ -50,7 +49,7 @@ type RestoreVersionAndConfigResult struct {
 func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, nodeID string, current Node, state NodeContentRestore) (sqlite.Statement, error) {
 	if state.CheckExpectedCurrent &&
 		(current.CurrentAssetID != state.ExpectedAssetID || current.SelectedVersionID != state.ExpectedSelectedVersionID) {
-		return sqlite.Statement{}, fmt.Errorf("%w: 节点当前内容已更新", ErrUndoTargetChanged)
+		return sqlite.Statement{}, platform.WrapAppError("undo_target_content_changed", nil, ErrUndoTargetChanged)
 	}
 	if state.AssetID != "" {
 		assetRecord, err := service.assets.GetAsset(ctx, state.AssetID)
@@ -58,7 +57,7 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 			return sqlite.Statement{}, err
 		}
 		if !assetReady(assetRecord) || rules[current.Type].ContentKind != assetRecord.Kind || current.ProjectID != assetRecord.ProjectID {
-			return sqlite.Statement{}, fmt.Errorf("node: incompatible content")
+			return sqlite.Statement{}, platform.NewAppError("node_content_incompatible", nil)
 		}
 	}
 	selectedVersionID := ""
@@ -119,13 +118,13 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 	var changes []platform.Change
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.Type != "text" {
-			return fmt.Errorf("node: expected text")
+			return platform.NewAppError("text_node_required", nil)
 		}
 		if state.CheckExpectedCurrent &&
 			(current.CurrentAssetID != state.ExpectedAssetID ||
 				current.SelectedVersionID != state.ExpectedSelectedVersionID ||
 				current.TextBody != state.ExpectedTextBody) {
-			return fmt.Errorf("%w: 文本内容已更新", ErrUndoTargetChanged)
+			return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
 		}
 		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" {
 			stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, NodeContentRestore{
@@ -275,7 +274,7 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 			return err
 		}
 		if ref.SourceNodeID == ref.TargetNodeID || source.ProjectID != target.ProjectID {
-			return fmt.Errorf("node: incompatible reference")
+			return platform.NewAppError("incompatible_node_reference", nil)
 		}
 		if err := generation.EnsureNodeWritable(ctx, service.store, ref.TargetNodeID); err != nil {
 			return err
@@ -358,10 +357,10 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, prevName string, prevNameIsAuto bool, prevConfig *NodeConfigPatch) (Node, error) {
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.TypeLocked {
-			return fmt.Errorf("node: type locked")
+			return platform.NewAppError("node_type_locked", nil)
 		}
 		if _, ok := rules[prevType]; !ok {
-			return fmt.Errorf("node: invalid type")
+			return platform.NewAppError("invalid_node_type", nil)
 		}
 		statements := []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET type=?,name=?,name_is_auto=? WHERE id=?",

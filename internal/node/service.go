@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"crypto/rand"
-	"fmt"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -109,7 +108,7 @@ func NewNode(projectID, kind string) Node {
 // 调用方须在同一写作用域内提前分配 created.Name
 func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, error) {
 	if _, ok := rules[created.Type]; !ok {
-		return nil, fmt.Errorf("node: invalid type")
+		return nil, platform.NewAppError("invalid_node_type", nil)
 	}
 	statements := []sqlite.Statement{insertNodeStatement(created)}
 	if created.Config == nil {
@@ -252,7 +251,7 @@ func (service *Service) getNode(ctx context.Context, id string) (Node, error) {
 		return Node{}, operationErr
 	}
 	if len(rows.Values) == 0 {
-		return Node{}, fmt.Errorf("node: not found: %s", id)
+		return Node{}, platform.NewAppError("node_not_found", nil)
 	}
 	value := rows.Values[0]
 	nodeRecord := Node{
@@ -330,7 +329,7 @@ func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid stri
 			return operationErr
 		}
 		if !assetReady(assetRecord) || rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
-			return fmt.Errorf("node: incompatible content")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}}})
 		if operationErr == nil {
@@ -405,10 +404,10 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.TypeLocked {
-			return fmt.Errorf("node: type locked")
+			return platform.NewAppError("node_type_locked", nil)
 		}
 		if _, ok := rules[kind]; !ok {
-			return fmt.Errorf("node: invalid type")
+			return platform.NewAppError("invalid_node_type", nil)
 		}
 		if nodeRecord.Type == kind {
 			return nil
@@ -471,7 +470,7 @@ func (service *Service) UpdateTextNodeBodyCaptured(ctx context.Context, id, body
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.Type != "text" {
-			return fmt.Errorf("node: expected text")
+			return platform.NewAppError("text_node_required", nil)
 		}
 		var statements []sqlite.Statement
 		assetID, statements, changes, operationErr = service.prepareTextBodyPlan(

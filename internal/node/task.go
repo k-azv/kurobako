@@ -38,10 +38,10 @@ func (service *Service) independentGenerationAsset(ctx context.Context, projectI
 		return asset.Asset{}, err
 	}
 	if !assetReady(assetRecord) {
-		return asset.Asset{}, fmt.Errorf("node: 参考素材尚未上传完成")
+		return asset.Asset{}, platform.WrapAppError("asset_not_ready", nil, ErrAssetNotReady)
 	}
 	if assetRecord.Kind == generation.NodeKindText || assetRecord.ProjectID != projectID {
-		return asset.Asset{}, fmt.Errorf("node: 请选择本项目媒体素材")
+		return asset.Asset{}, platform.NewAppError("project_media_asset_required", nil)
 	}
 	return assetRecord, nil
 }
@@ -50,7 +50,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	var afterCommit func()
 	err = service.withWritableNode(ctx, id, func(ctx context.Context, record Node) error {
 		if service.catalog == nil {
-			return fmt.Errorf("node: generation service is unavailable")
+			return platform.NewAppError("generation_service_unavailable", nil)
 		}
 		config, _, exists, err := service.loadNodeConfig(ctx, id)
 		if err != nil {
@@ -81,11 +81,11 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			return err
 		}
 		if !result.Valid {
-			messages := make([]string, 0, len(result.Errors))
+			issues := make([]platform.ErrorIssue, 0, len(result.Errors))
 			for _, issue := range result.Errors {
-				messages = append(messages, issue.Message)
+				issues = append(issues, platform.ErrorIssue{Code: issue.Code, Field: issue.Field})
 			}
-			return fmt.Errorf("node: %s", strings.Join(messages, "；"))
+			return platform.NewValidationAppError(issues)
 		}
 		prompt, err := archivePromptTokens(config.Prompt, plan.slotIndices, plan.labels)
 		if err != nil {
@@ -196,7 +196,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 				asset: assetRecord, frozen: true,
 			})
 		default:
-			return nil, frozenInputPlan{}, fmt.Errorf("node: 未知参考素材类型")
+			return nil, frozenInputPlan{}, platform.NewAppError("unknown_reference_slot_kind", nil)
 		}
 	}
 	for _, reference := range record.NodeReferences {
@@ -288,7 +288,7 @@ func archivePromptTokens(
 		case generation.PromptTokenTypeRef:
 			index, ok := frozenSlotIndices[token.SlotID]
 			if !ok {
-				return nil, fmt.Errorf("node: 提示词引用的参考未冻结为出站输入")
+				return nil, platform.NewAppError("prompt_ref_not_frozen", nil)
 			}
 			label := labels[token.SlotID]
 			if label == "" {

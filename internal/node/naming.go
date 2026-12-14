@@ -117,7 +117,7 @@ func (service *Service) PrepareNewNodeStatements(
 	projectID, kind string,
 ) (Node, []sqlite.Statement, error) {
 	if _, ok := rules[kind]; !ok {
-		return Node{}, nil, fmt.Errorf("node: invalid type")
+		return Node{}, nil, platform.NewAppError("invalid_node_type", nil)
 	}
 	name, err := service.allocateAutomaticNodeName(ctx, projectID, kind, "", "")
 	if err != nil {
@@ -145,11 +145,11 @@ func (service *Service) PrepareNodeFromAssetStatements(
 		return Node{}, nil, ErrAssetNotReady
 	}
 	if assetRecord.ProjectID != projectID || assetRecord.Kind == "text" {
-		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+		return Node{}, nil, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	rule, ok := rules[assetRecord.Kind]
 	if !ok || rule.ContentKind != assetRecord.Kind {
-		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+		return Node{}, nil, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	name, err := service.allocateAutomaticNodeName(
 		ctx, projectID, assetRecord.Kind, assetNodeName(assetRecord), "")
@@ -188,7 +188,7 @@ func (service *Service) FillEmptyNodeFromAsset(
 		rule, known := rules[nodeRecord.Type]
 		if assetRecord.ProjectID != nodeRecord.ProjectID || assetRecord.Kind == "text" ||
 			!known || rule.ContentKind != assetRecord.Kind {
-			return fmt.Errorf("node: incompatible content")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		name, nameIsAuto := nodeRecord.Name, nodeRecord.NameIsAuto
 		if nameIsAuto {

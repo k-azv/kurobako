@@ -9,6 +9,7 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -410,20 +411,23 @@ func TestPlanConfigSwitchModelAndParams(t *testing.T) {
 			nid      string
 			pid, mid string
 			wantIs   error
-			wantMsg  string
+			wantCode string
 		}{
-			{"missing_node", f, "missing", config.ProviderID, "MiniMax-H3", nil, "node: not found: missing"},
-			{"missing_provider", f, target.ID, "missing-provider", "MiniMax-H3", generation.ErrProviderNotFound, "所选服务商不可用"},
-			{"missing_model", f, target.ID, config.ProviderID, "missing-model", generation.ErrModelNotFound, "所选模型不可用"},
-			{"kind_mismatch", f, textTarget.ID, config.ProviderID, "MiniMax-H3", generation.ErrModelNodeKind, "所选模型与节点类型不匹配"},
-			{"catalogless", noCat, ncTarget.ID, "p", "MiniMax-H3", nil, "node: 生成服务不可用"},
-			{"catalogless_missing", noCat, "missing", "p", "MiniMax-H3", nil, "node: not found: missing"},
+			{"missing_node", f, "missing", config.ProviderID, "MiniMax-H3", nil, "node_not_found"},
+			{"missing_provider", f, target.ID, "missing-provider", "MiniMax-H3", generation.ErrProviderNotFound, "provider_unavailable_reselect"},
+			{"missing_model", f, target.ID, config.ProviderID, "missing-model", generation.ErrModelNotFound, "model_unavailable_reselect"},
+			{"kind_mismatch", f, textTarget.ID, config.ProviderID, "MiniMax-H3", generation.ErrModelNodeKind, "model_node_kind_mismatch"},
+			{"catalogless", noCat, ncTarget.ID, "p", "MiniMax-H3", nil, "generation_service_unavailable"},
+			{"catalogless_missing", noCat, "missing", "p", "MiniMax-H3", nil, "node_not_found"},
 		} {
 			_, err := tc.fx.nodes.PlanNodeConfigEdit(tc.fx.ctx, tc.nid, node.PlanNodeConfigEditRequest{
 				Operation: node.ConfigEditSwitchModel, Config: config, ProviderID: tc.pid, ModelID: tc.mid,
 			})
-			if err == nil || (tc.wantIs != nil && !errors.Is(err, tc.wantIs)) || !strings.Contains(err.Error(), tc.wantMsg) {
+			if err == nil || (tc.wantIs != nil && !errors.Is(err, tc.wantIs)) {
 				t.Fatalf("%s err = %v", tc.name, err)
+			}
+			if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != tc.wantCode {
+				t.Fatalf("%s err = %v, want code %q", tc.name, err, tc.wantCode)
 			}
 		}
 
@@ -502,19 +506,20 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		for _, tc := range []struct {
 			name     string
 			from, to *int
-			want     string
+			wantCode string
 		}{
-			{"missing_from", nil, intPointer(1), "缺少参考槽位序号"},
-			{"missing_to", intPointer(1), nil, "缺少参考槽位序号"},
-			{"neg_from", intPointer(-1), intPointer(1), "参考槽位超出范围"},
-			{"past_to", intPointer(1), intPointer(4), "参考槽位超出范围"},
-			{"from_text", intPointer(3), intPointer(0), "参考槽位 3 是文本引用"},
-			{"to_text", intPointer(0), intPointer(3), "参考槽位 3 是文本引用"},
+			{"missing_from", nil, intPointer(1), "reference_slot_index_required"},
+			{"missing_to", intPointer(1), nil, "reference_slot_index_required"},
+			{"neg_from", intPointer(-1), intPointer(1), "reference_slot_out_of_range"},
+			{"past_to", intPointer(1), intPointer(4), "reference_slot_out_of_range"},
+			{"from_text", intPointer(3), intPointer(0), "text_reference_cannot_reorder"},
+			{"to_text", intPointer(0), intPointer(3), "text_reference_cannot_reorder"},
 		} {
-			if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
+			_, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
 				Operation: node.ConfigEditReorderReferences, Config: flSaved, FromSlotIndex: tc.from, ToSlotIndex: tc.to,
-			}); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("%s err = %v, want %q", tc.name, err, tc.want)
+			})
+			if err == nil || appErrorCode(t, err).Code != tc.wantCode {
+				t.Fatalf("%s err = %v, want code %q", tc.name, err, tc.wantCode)
 			}
 		}
 	})
@@ -555,19 +560,20 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		}
 
 		for _, tc := range []struct {
-			op, role, want string
-			idx            *int
+			op, role, wantCode string
+			idx                *int
 		}{
-			{node.ConfigEditSetReferenceRole, "reference", "缺少参考槽位序号", nil},
-			{node.ConfigEditSetReferenceRole, "reference", "参考槽位超出范围", intPointer(2)},
-			{node.ConfigEditSetReferenceRole, "  ", "参考用途不能为空", intPointer(0)},
-			{node.ConfigEditRemoveReference, "", "缺少参考槽位序号", nil},
-			{node.ConfigEditRemoveReference, "", "参考槽位超出范围", intPointer(-1)},
+			{node.ConfigEditSetReferenceRole, "reference", "reference_slot_index_required", nil},
+			{node.ConfigEditSetReferenceRole, "reference", "reference_slot_out_of_range", intPointer(2)},
+			{node.ConfigEditSetReferenceRole, "  ", "reference_role_required", intPointer(0)},
+			{node.ConfigEditRemoveReference, "", "reference_slot_index_required", nil},
+			{node.ConfigEditRemoveReference, "", "reference_slot_out_of_range", intPointer(-1)},
 		} {
-			if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
+			_, err := f.nodes.PlanNodeConfigEdit(f.ctx, target.ID, node.PlanNodeConfigEditRequest{
 				Operation: tc.op, Config: omni, SlotIndex: tc.idx, Role: tc.role,
-			}); err == nil || !strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("%s err = %v, want %q", tc.op, err, tc.want)
+			})
+			if err == nil || appErrorCode(t, err).Code != tc.wantCode {
+				t.Fatalf("%s err = %v, want code %q", tc.op, err, tc.wantCode)
 			}
 		}
 
@@ -716,23 +722,31 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		unloaded := config
 		unloaded.ProviderID, unloaded.ModelID = "", ""
 		for _, tc := range []struct {
-			name    string
-			d       node.NodeConfig
-			aid     string
-			res     map[string]int
-			wantSub string
+			name     string
+			d        node.NodeConfig
+			aid      string
+			res      map[string]int
+			wantCode string
 		}{
-			{"reserved_limit", oneImg, img2.ID, map[string]int{"image": 1}, "该输入模式最多支持 2 个图片参考"},
-			{"occupied_roles", occupied, img1.ID, nil, "没有可用的参考角色"},
-			{"text_mode", textMode, img1.ID, nil, "当前输入模式不接受该媒体类型"},
-			{"empty_asset", config, "", nil, "缺少参考素材"},
-			{"missing_asset", config, "missing-asset", nil, "not found"},
-			{"other_project", config, otherAsset.ID, nil, "请选择本项目媒体素材"},
-			{"text_asset", config, txtAsset.ID, nil, "请选择本项目媒体素材"},
-			{"unloaded", unloaded, img1.ID, nil, "节点配置尚未加载"},
+			{"reserved_limit", oneImg, img2.ID, map[string]int{"image": 1}, "reference_kind_limit_exceeded"},
+			{"occupied_roles", occupied, img1.ID, nil, "no_available_reference_role"},
+			{"text_mode", textMode, img1.ID, nil, "reference_media_kind_not_accepted"},
+			{"empty_asset", config, "", nil, "reference_asset_required"},
+			{"missing_asset", config, "missing-asset", nil, "asset_not_found"},
+			{"other_project", config, otherAsset.ID, nil, "project_media_asset_required"},
+			{"text_asset", config, txtAsset.ID, nil, "project_media_asset_required"},
+			{"unloaded", unloaded, img1.ID, nil, "node_config_not_loaded"},
 		} {
-			if _, err := planAdd(tc.d, tc.aid, tc.res); err == nil || !strings.Contains(err.Error(), tc.wantSub) {
-				t.Fatalf("add %s err = %v, want %q", tc.name, err, tc.wantSub)
+			_, err := planAdd(tc.d, tc.aid, tc.res)
+			if err == nil {
+				t.Fatalf("add %s unexpectedly succeeded", tc.name)
+			}
+			appErr := appErrorCode(t, err)
+			if appErr.Code != tc.wantCode {
+				t.Fatalf("add %s err = %v, want code %q", tc.name, err, tc.wantCode)
+			}
+			if tc.name == "reserved_limit" && (appErr.Params["kind"] != "image" || appErr.Params["max"] != "2") {
+				t.Fatalf("reserved_limit params = %#v", appErr.Params)
 			}
 		}
 		if _, err := f.nodes.PlanNodeConfigEdit(f.ctx, "missing", buildAddReq()); err == nil {
@@ -741,7 +755,7 @@ func TestPlanConfigReferencesAndAdmission(t *testing.T) {
 		ncAsset := noCat.importImage(t, "nc-add.png")
 		if _, err := noCat.nodes.PlanNodeConfigEdit(noCat.ctx, ncTarget.ID, node.PlanNodeConfigEditRequest{
 			Operation: node.ConfigEditAddIndependentAsset, Config: node.NodeConfig{InputMode: "first-last-frame"}, AssetID: ncAsset.ID, Kind: "image",
-		}); err == nil || err.Error() != "node: 节点配置尚未加载" {
+		}); err == nil || appErrorCode(t, err).Code != "node_config_not_loaded" {
 			t.Fatalf("catalogless add err = %v", err)
 		}
 	})

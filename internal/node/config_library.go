@@ -3,7 +3,7 @@ package node
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strconv"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -17,7 +17,7 @@ func (service *Service) AddConfigLibraryReference(ctx context.Context, nodeID st
 
 func (service *Service) AddConfigLibraryReferenceWithTransition(ctx context.Context, nodeID string, expectedRevision int, itemID, role string) (saved NodeConfig, transition NodeConfigTransition, err error) {
 	if service.libraryItems == nil {
-		return NodeConfig{}, NodeConfigTransition{}, fmt.Errorf("node: 资源库服务不可用")
+		return NodeConfig{}, NodeConfigTransition{}, platform.NewAppError("library_service_unavailable", nil)
 	}
 	createdAssetID := ""
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
@@ -40,7 +40,7 @@ func (service *Service) AddConfigLibraryReferenceWithTransition(ctx context.Cont
 			return err
 		}
 		if item.Kind == "text" {
-			return fmt.Errorf("node: 文本素材不能作为配置参考")
+			return platform.NewAppError("text_asset_cannot_be_config_reference", nil)
 		}
 		if err := service.validateConfigLibraryReference(ctx, record, config, item, role); err != nil {
 			return err
@@ -50,7 +50,7 @@ func (service *Service) AddConfigLibraryReferenceWithTransition(ctx context.Cont
 			return err
 		}
 		if assetRecord.Kind == "text" {
-			return fmt.Errorf("node: 文本素材不能作为配置参考")
+			return platform.NewAppError("text_asset_cannot_be_config_reference", nil)
 		}
 		config.References = append(config.References, ReferenceSlot{
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: role,
@@ -102,40 +102,46 @@ func (service *Service) validateConfigLibraryReference(ctx context.Context, reco
 	if err != nil {
 		switch {
 		case errors.Is(err, generation.ErrProviderNotFound):
-			return fmt.Errorf("node: 原服务商已被删除或不可用，请重新选型")
+			return platform.WrapAppError("provider_unavailable_reselect", nil, err)
 		case errors.Is(err, generation.ErrModelNotFound):
-			return fmt.Errorf("node: 所选模型不可用，请重新选型")
+			return platform.WrapAppError("model_unavailable_reselect", nil, err)
 		case errors.Is(err, generation.ErrModelNodeKind):
-			return fmt.Errorf("node: 所选模型与节点类型不匹配")
+			return platform.WrapAppError("model_node_kind_mismatch", nil, err)
 		default:
 			return err
 		}
 	}
 	mode, ok := referenceInputMode(model, config.InputMode)
 	if !ok {
-		return fmt.Errorf("node: 所选模型不支持当前输入模式")
+		return platform.NewAppError("input_mode_unsupported", nil)
 	}
 	roleKnown, kindCompatible := configRoleCompatible(role, item.Kind, mode, false)
 	if !roleKnown {
-		return fmt.Errorf("node: 当前输入模式不支持用途 %s", referenceRoleLabel(role))
+		return platform.NewAppError("reference_role_unsupported", map[string]string{"role": role})
 	}
 	if !kindCompatible {
-		return fmt.Errorf("node: %s素材不能作为%s参考", referenceKindLabel(item.Kind), referenceRoleLabel(role))
+		return platform.NewAppError("reference_kind_role_incompatible", map[string]string{"kind": item.Kind, "role": role})
 	}
 	roleCounts, kindCounts := service.countConfigReferences(ctx, record, config)
 	if exceedsConfigRoleMax(role, roleCounts, mode.RoleRules) {
-		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceRoleLabel(role), mode.RoleRules[role].Max)
+		return platform.NewAppError("reference_role_limit_exceeded", map[string]string{
+			"max": strconv.Itoa(mode.RoleRules[role].Max), "role": role,
+		})
 	}
 	if referenceRoleExclusive(role, roleCounts, mode.RoleRules) {
-		return fmt.Errorf("node: %s参考与已有参考用途互斥", referenceRoleLabel(role))
+		return platform.NewAppError("reference_role_exclusive", map[string]string{"role": role})
 	}
 	if limit, hasLimit := mode.Limits[item.Kind]; hasLimit && kindCounts[item.Kind]+1 > limit {
-		return fmt.Errorf("node: %s参考数量已达上限 %d", referenceKindLabel(item.Kind), limit)
+		return platform.NewAppError("reference_kind_limit_exceeded", map[string]string{
+			"max": strconv.Itoa(limit), "kind": item.Kind,
+		})
 	}
 	if mode.MaxTotalMedia > 0 && isReferenceMediaKind(item.Kind) {
 		mediaUsed := kindCounts["image"] + kindCounts["video"] + kindCounts["audio"]
 		if mediaUsed+1 > mode.MaxTotalMedia {
-			return fmt.Errorf("node: 该输入模式最多支持 %d 个参考媒体", mode.MaxTotalMedia)
+			return platform.NewAppError("reference_media_limit_exceeded", map[string]string{
+				"max": strconv.Itoa(mode.MaxTotalMedia),
+			})
 		}
 	}
 	return nil

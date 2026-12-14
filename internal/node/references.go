@@ -149,21 +149,21 @@ func (service *Service) AddPickerNodeReference(ctx context.Context, sourceID, ta
 func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sourceID, targetID string) (projectID string, added bool, err error) {
 	err = service.withWritableNode(ctx, targetID, func(ctx context.Context, target Node) error {
 		if sourceID == targetID {
-			return fmt.Errorf("node: 不能引用当前节点自身")
+			return platform.NewAppError("cannot_reference_self", nil)
 		}
 		source, err := service.GetNode(ctx, sourceID)
 		if err != nil {
 			return err
 		}
 		if source.ProjectID != target.ProjectID {
-			return fmt.Errorf("node: 不能跨项目引用节点")
+			return platform.NewAppError("cannot_reference_cross_project", nil)
 		}
 		if err := service.validatePickerSourceContent(ctx, source); err != nil {
 			return err
 		}
 		for _, existing := range target.NodeReferences {
 			if existing.SourceNodeID == sourceID {
-				return fmt.Errorf("node: 该画布节点已引用")
+				return platform.NewAppError("node_already_referenced", nil)
 			}
 		}
 		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
@@ -176,7 +176,7 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 		}
 		for _, slot := range config.References {
 			if slot.Kind == "node_reference" && slot.SourceNodeID == sourceID {
-				return fmt.Errorf("node: 该画布节点已引用")
+				return platform.NewAppError("node_already_referenced", nil)
 			}
 		}
 		role, err := service.resolvePickerReferenceRole(ctx, target, config, source.Type)
@@ -218,17 +218,17 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 func (service *Service) validatePickerSourceContent(ctx context.Context, source Node) error {
 	if source.Type == generation.NodeKindText {
 		if strings.TrimSpace(source.TextBody) == "" {
-			return fmt.Errorf("node: 源文本节点内容为空，无法引用")
+			return platform.NewAppError("source_text_empty", nil)
 		}
 		return nil
 	}
 	if source.CurrentAssetID == "" {
-		return fmt.Errorf("node: 源节点内容为空，无法引用")
+		return platform.NewAppError("source_node_empty", nil)
 	}
 	if service.assets != nil {
 		assetRecord, err := service.assets.GetAsset(ctx, source.CurrentAssetID)
 		if err != nil {
-			return fmt.Errorf("node: 源节点素材不可用，无法引用")
+			return platform.NewAppError("source_node_asset_unavailable", nil)
 		}
 		if assetRecord.Status != "" && assetRecord.Status != asset.StatusReady {
 			return ErrAssetNotReady
@@ -242,30 +242,33 @@ func (service *Service) resolvePickerReferenceRole(ctx context.Context, target N
 		return "reference", nil
 	}
 	if config.ProviderID == "" || config.ModelID == "" {
-		return "", fmt.Errorf("node: 节点配置尚未加载")
+		return "", platform.NewAppError("node_config_not_loaded", nil)
 	}
 	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, target.Type)
 	if err != nil {
 		switch {
 		case errors.Is(err, generation.ErrProviderNotFound):
-			return "", fmt.Errorf("node: 原服务商已被删除或不可用，请重新选型")
+			return "", platform.WrapAppError("provider_unavailable_reselect", nil, err)
 		case errors.Is(err, generation.ErrModelNotFound):
-			return "", fmt.Errorf("node: 所选模型不可用，请重新选型")
+			return "", platform.WrapAppError("model_unavailable_reselect", nil, err)
 		case errors.Is(err, generation.ErrModelNodeKind):
-			return "", fmt.Errorf("node: 所选模型与节点类型不匹配")
+			return "", platform.WrapAppError("model_node_kind_mismatch", nil, err)
 		default:
 			return "", err
 		}
 	}
 	mode, ok := referenceInputMode(model, config.InputMode)
 	if !ok {
-		return "", fmt.Errorf("node: 所选模型不支持当前输入模式")
+		return "", platform.NewAppError("input_mode_unsupported", nil)
 	}
 	inputs := service.configReferenceInputs(ctx, target, config)
 	admission := buildConfigReferenceAdmission(mode, inputs)
-	result := evaluateReferenceAdmission(admission, sourceType, nil)
+	result, rejection := evaluateReferenceAdmissionResult(admission, sourceType, nil)
 	if !result.Allowed {
-		return "", fmt.Errorf("node: %s", result.Reason)
+		if rejection == nil {
+			rejection = platform.NewAppError("no_available_reference_role", nil)
+		}
+		return "", rejection
 	}
 	return result.Role, nil
 }
@@ -281,7 +284,7 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 			return err
 		}
 		if sourceID == targetID || source.ProjectID != target.ProjectID {
-			return fmt.Errorf("node: incompatible reference")
+			return platform.NewAppError("incompatible_node_reference", nil)
 		}
 		config, revision, exists, err := service.loadNodeConfig(ctx, targetID)
 		if err != nil {
@@ -404,7 +407,7 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 		}
 		target, ok := sources[targetID]
 		if !ok {
-			return fmt.Errorf("node: not found: %s", targetID)
+			return platform.NewAppError("node_not_found", nil)
 		}
 		for _, sourceID := range uniqueSourceIDs {
 			if sourceID == targetID {
@@ -412,10 +415,10 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 			}
 			source, ok := sources[sourceID]
 			if !ok {
-				return fmt.Errorf("node: not found: %s", sourceID)
+				return platform.NewAppError("node_not_found", nil)
 			}
 			if source.projectID != target.projectID {
-				return fmt.Errorf("node: incompatible reference")
+				return platform.NewAppError("incompatible_node_reference", nil)
 			}
 		}
 

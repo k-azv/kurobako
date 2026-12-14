@@ -47,7 +47,7 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	view, err := nodes.UpdateTextNodeBody(ctx, imgNode.ID, "正文")
-	if err == nil || err.Error() != "node: expected text" || view.ID != imgNode.ID || view.CurrentAssetID != img.ID {
+	if err == nil || appErrorCode(t, err).Code != "text_node_required" || view.ID != imgNode.ID || view.CurrentAssetID != img.ID {
 		t.Fatalf("non-text update view=%#v err=%v", view, err)
 	}
 
@@ -60,7 +60,7 @@ func TestTextBodyWritersKeepDistinctErrorPriorityAndResult(t *testing.T) {
 	assertZero("locked image fill", filled)
 
 	filled, err = nodes.FillEmptyTextNode(ctx, imgNode.ID, "正文")
-	if err == nil || err.Error() != "node: 只能填充文本节点" {
+	if err == nil || appErrorCode(t, err).Code != "text_node_required" {
 		t.Fatalf("non-text fill = %v", err)
 	}
 	assertZero("non-text fill", filled)

@@ -11,7 +11,7 @@ import (
 
 func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (nodeRecord Node, err error) {
 	if service.libraryItems == nil {
-		return Node{}, fmt.Errorf("node: 资源库服务不可用")
+		return Node{}, platform.NewAppError("library_service_unavailable", nil)
 	}
 	var assetRecord asset.Asset
 	assetCreated := false
@@ -27,7 +27,7 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 		}
 		rule, known := rules[nodeRecord.Type]
 		if item.Kind == "text" || !known || rule.ContentKind != item.Kind {
-			return fmt.Errorf("node: 内容类型与节点不兼容")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		var reuseStatements []sqlite.Statement
 		assetRecord, reuseStatements, assetCreated, operationErr = service.assets.ReuseBlobInProjectStatements(ctx, nodeRecord.ProjectID, item.BlobID, item.Name)
@@ -35,7 +35,7 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 			return operationErr
 		}
 		if assetRecord.Kind == "text" || rule.ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
-			return fmt.Errorf("node: 内容类型与节点不兼容")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		name, nameIsAuto := nodeRecord.Name, nodeRecord.NameIsAuto
 		if nameIsAuto {
@@ -106,7 +106,7 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.Type != "text" {
-			return fmt.Errorf("node: 只能填充文本节点")
+			return platform.NewAppError("text_node_required", nil)
 		}
 		if nodeRecord.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
@@ -141,7 +141,7 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 
 func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context, projectID, itemID string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
 	if service.libraryItems == nil {
-		return Node{}, nil, "", false, fmt.Errorf("node: 资源库服务不可用")
+		return Node{}, nil, "", false, platform.NewAppError("library_service_unavailable", nil)
 	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		item, operationErr := service.libraryItems.GetLibraryMediaItem(ctx, itemID, projectID)
@@ -150,7 +150,7 @@ func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context
 		}
 		itemRule, itemKnown := rules[item.Kind]
 		if item.Kind == "text" || !itemKnown || itemRule.ContentKind != item.Kind {
-			return fmt.Errorf("node: 素材类型与节点不兼容")
+			return platform.NewAppError("node_asset_kind_incompatible", nil)
 		}
 		assetRecord, reuseStatements, created, operationErr := service.assets.ReuseBlobInProjectStatements(ctx, projectID, item.BlobID, item.Name)
 		if operationErr != nil {
@@ -158,7 +158,7 @@ func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context
 		}
 		rule, known := rules[assetRecord.Kind]
 		if assetRecord.Kind == "text" || !known || rule.ContentKind != assetRecord.Kind || assetRecord.ProjectID != projectID {
-			return fmt.Errorf("node: 素材类型与节点不兼容")
+			return platform.NewAppError("node_asset_kind_incompatible", nil)
 		}
 		name, nameErr := service.allocateAutomaticNodeName(
 			ctx, projectID, assetRecord.Kind, nodeNameWithoutExtension(item.Name), "")
@@ -215,13 +215,13 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 	nodeID, itemID string,
 ) (nodeRecord Node, err error) {
 	if service.libraryText == nil {
-		return Node{}, fmt.Errorf("node: 资源库服务不可用")
+		return Node{}, platform.NewAppError("library_service_unavailable", nil)
 	}
 	var assetRecord asset.Asset
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		nodeRecord = current
 		if nodeRecord.Type != "text" {
-			return fmt.Errorf("node: 只能填充文本节点")
+			return platform.NewAppError("text_node_required", nil)
 		}
 		if nodeRecord.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
@@ -231,7 +231,7 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 			return operationErr
 		}
 		if item.Kind != "text" {
-			return fmt.Errorf("node: 内容类型与节点不兼容")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		var textStatements []sqlite.Statement
 		assetRecord, textStatements, operationErr = service.assets.CreateTextStatements(
@@ -282,7 +282,7 @@ func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 	projectID, itemID string,
 ) (nodeRecord Node, statements []sqlite.Statement, assetID string, err error) {
 	if service.libraryText == nil {
-		return Node{}, nil, "", fmt.Errorf("node: 资源库服务不可用")
+		return Node{}, nil, "", platform.NewAppError("library_service_unavailable", nil)
 	}
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		item, operationErr := service.libraryText.GetLibraryTextItem(ctx, itemID, projectID)
@@ -290,7 +290,7 @@ func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 			return operationErr
 		}
 		if item.Kind != "text" {
-			return fmt.Errorf("node: 素材类型与节点不兼容")
+			return platform.NewAppError("node_asset_kind_incompatible", nil)
 		}
 		assetRecord, textStatements, operationErr := service.assets.CreateTextStatements(
 			ctx, projectID, item.TextBody)
@@ -321,14 +321,14 @@ func (service *Service) PrepareNodeFromLibraryTextItemStatements(
 
 func (service *Service) VerifyCurrentNodeContent(ctx context.Context, nodeID, assetID, nodeKind string) error {
 	if nodeID == "" {
-		return fmt.Errorf("node: 缺少来源节点")
+		return platform.NewAppError("source_node_id_required", nil)
 	}
 	rows, err := service.store.Query(ctx, "SELECT type, COALESCE(current_asset_id,'') FROM nodes WHERE id=?", nodeID)
 	if err != nil {
 		return err
 	}
 	if len(rows.Values) == 0 {
-		return fmt.Errorf("node: 来源节点不存在")
+		return platform.NewAppError("source_node_not_found", nil)
 	}
 	nodeType, typeOK := rows.Values[0][0].(string)
 	currentAssetID, assetOK := rows.Values[0][1].(string)
@@ -336,10 +336,10 @@ func (service *Service) VerifyCurrentNodeContent(ctx context.Context, nodeID, as
 		return fmt.Errorf("node: stored node has unexpected column types")
 	}
 	if nodeKind != "" && nodeType != nodeKind {
-		return fmt.Errorf("node: 来源节点类型不匹配")
+		return platform.NewAppError("source_node_kind_mismatch", nil)
 	}
 	if currentAssetID == "" || currentAssetID != assetID {
-		return fmt.Errorf("node: 节点当前成果已变化，请重新打开保存提示词")
+		return platform.NewAppError("source_node_content_changed", nil)
 	}
 	return nil
 }

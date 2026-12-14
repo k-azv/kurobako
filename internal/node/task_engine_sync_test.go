@@ -112,8 +112,13 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		if _, err := f.nodes.SaveNodeConfig(f.ctx, dst.ID, d); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.nodes.SubmitNodeTask(f.ctx, dst.ID); err == nil || !strings.Contains(err.Error(), "提交前需要至少 1 个参考") {
+		if _, err := f.nodes.SubmitNodeTask(f.ctx, dst.ID); err == nil {
 			t.Fatalf("empty ref err = %v", err)
+		} else {
+			appErr := appErrorCode(t, err)
+			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "role_required") {
+				t.Fatalf("empty ref err = %v", err)
+			}
 		}
 		if f.driver.submitCount.Load() != 0 || countRows(t, f, "generation_tasks") != 0 || countRows(t, f, "generation_task_inputs") != 0 {
 			t.Fatal("rejected submit mutated state")

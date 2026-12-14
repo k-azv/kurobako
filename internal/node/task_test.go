@@ -79,7 +79,7 @@ func TestValidateNodeConfigReportsUnavailableModelOrMode(t *testing.T) {
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, nil)
 		c, _ := nodes.CreateNode(context.Background(), "project", "video")
 		if _, err := nodes.ValidateNodeConfig(context.Background(), c.ID, node.NodeConfigPatch{}); err == nil ||
-			!strings.Contains(err.Error(), "node: 生成服务不可用") {
+			appErrorCode(t, err).Code != "generation_service_unavailable" {
 			t.Fatalf("catalog-less validation err = %v", err)
 		}
 	})
@@ -140,10 +140,14 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 		var published atomic.Int32
 		unsub := f.changes.Subscribe(func(platform.Change) { published.Add(1) })
 		defer unsub()
-		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil ||
-			!strings.Contains(err.Error(), "提交前需要填写提示词或提供文本参考") ||
-			strings.Contains(err.Error(), "尚未包含可用内容") {
+		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil {
 			t.Fatalf("submit err = %v", err)
+		} else {
+			appErr := appErrorCode(t, err)
+			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "prompt_required") ||
+				strings.Contains(err.Error(), "尚未包含可用内容") {
+				t.Fatalf("submit err = %v", err)
+			}
 		}
 		if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM generation_tasks") != 0 || published.Load() != 0 {
 			t.Fatalf("failed submit mutated tasks or published changes")
@@ -172,9 +176,13 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 		if res.Valid || len(res.Errors) != 1 || res.Errors[0].Code != "role_required" {
 			t.Fatalf("empty first frame = %#v", res)
 		}
-		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil ||
-			!strings.Contains(err.Error(), "提交前需要至少 1 个首帧参考") {
+		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil {
 			t.Fatalf("submit err = %v", err)
+		} else {
+			appErr := appErrorCode(t, err)
+			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "role_required") {
+				t.Fatalf("submit err = %v", err)
+			}
 		}
 		if testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM generation_tasks") != 0 {
 			t.Fatal("unexpected task row")
@@ -298,11 +306,11 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 			t.Fatalf("locked preflight res=%#v published=%d err=%v", res, published.Load(), err)
 		}
 		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); !errors.Is(err, generation.ErrNodeLocked) ||
-			!strings.Contains(err.Error(), "node has non-terminal tasks") {
+			appErrorCode(t, err).Code != "node_locked" {
 			t.Fatalf("locked submit err = %v", err)
 		}
 		if _, err := f.nodes.ValidateNodeConfig(f.ctx, "missing-node", node.NodeConfigPatch{}); err == nil ||
-			!strings.Contains(err.Error(), "node: not found: missing-node") {
+			appErrorCode(t, err).Code != "node_not_found" {
 			t.Fatalf("missing node err = %v", err)
 		}
 	})

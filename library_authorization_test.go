@@ -161,18 +161,18 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			op                     libAuthOp
 			rev                    int
 			wantErr                error
-			wantMsg                string
+			wantCode               string
 		}{
 			{"create/cross-project media", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpCreate, 0, library.ErrScopeMismatch, ""},
 			{"create/missing project", "missing-project", e.targetNode.ID, e.projItem.ID, authOpCreate, 0, project.ErrProjectNotFound, ""},
-			{"create/same-project text", e.source.ID, e.targetNode.ID, e.projTxt.ID, authOpCreate, 0, nil, "library: 非媒体条目不能复用"},
-			{"create/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpCreate, 0, nil, "library: 非媒体条目不能复用"},
+			{"create/same-project text", e.source.ID, e.targetNode.ID, e.projTxt.ID, authOpCreate, 0, nil, "library_non_media_item"},
+			{"create/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpCreate, 0, nil, "library_non_media_item"},
 			{"create/cross-project text", e.target.ID, e.targetNode.ID, e.projTxt.ID, authOpCreate, 0, library.ErrScopeMismatch, ""},
 			{"create/missing item", e.target.ID, e.targetNode.ID, "missing-item", authOpCreate, 0, library.ErrItemNotFound, ""},
 			{"create/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpCreate, 0, library.ErrItemNotFound, ""},
 
 			{"fill/cross-project media", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpFill, 0, library.ErrScopeMismatch, ""},
-			{"fill/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpFill, 0, nil, "library: 非媒体条目不能复用"},
+			{"fill/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpFill, 0, nil, "library_non_media_item"},
 			{"fill/cross-project text", e.target.ID, e.targetNode.ID, e.projTxt.ID, authOpFill, 0, library.ErrScopeMismatch, ""},
 			{"fill/missing item", e.target.ID, e.targetNode.ID, "missing-item", authOpFill, 0, library.ErrItemNotFound, ""},
 			{"fill/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpFill, 0, library.ErrItemNotFound, ""},
@@ -181,11 +181,11 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			{"fill/task lock precedes non-empty", e.target.ID, lockedNode.ID, e.projItem.ID, authOpFill, 0, generation.ErrNodeLocked, ""},
 
 			{"add_ref/cross-project media", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.configRevision, library.ErrScopeMismatch, ""},
-			{"add_ref/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpAddRef, e.configRevision, nil, "library: 非媒体条目不能复用"},
+			{"add_ref/global text", e.target.ID, e.targetNode.ID, e.globTxt.ID, authOpAddRef, e.configRevision, nil, "library_non_media_item"},
 			{"add_ref/cross-project text", e.target.ID, e.targetNode.ID, e.projTxt.ID, authOpAddRef, e.configRevision, library.ErrScopeMismatch, ""},
 			{"add_ref/missing item", e.target.ID, e.targetNode.ID, "missing-item", authOpAddRef, e.configRevision, library.ErrItemNotFound, ""},
 			{"add_ref/blob id", e.target.ID, e.targetNode.ID, e.sourceImg.BlobID, authOpAddRef, e.configRevision, library.ErrItemNotFound, ""},
-			{"add_ref/quota limit", e.target.ID, quotaNode.ID, e.tgtI.ID, authOpAddRef, quotaRev, nil, "node: 图片参考数量已达上限 1"},
+			{"add_ref/quota limit", e.target.ID, quotaNode.ID, e.tgtI.ID, authOpAddRef, quotaRev, nil, "reference_kind_limit_exceeded"},
 			{"add_ref/scope before quota", e.target.ID, quotaNode.ID, e.projItem.ID, authOpAddRef, quotaRev, library.ErrScopeMismatch, ""},
 			{"add_ref/stale revision", e.target.ID, e.targetNode.ID, e.projItem.ID, authOpAddRef, e.configRevision - 1, node.ErrConfigRevisionConflict, ""},
 			{"add_ref/task lock", e.target.ID, lockedNode.ID, e.projItem.ID, authOpAddRef, lockedRev - 1, generation.ErrNodeLocked, ""},
@@ -219,8 +219,15 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 				if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
 				}
-				if tc.wantErr == nil && (err == nil || err.Error() != tc.wantMsg) {
-					t.Fatalf("err = %v, want %q", err, tc.wantMsg)
+				if tc.wantErr == nil {
+					appErr, ok := platform.AsAppError(err)
+					if err == nil || !ok || appErr.Code != tc.wantCode {
+						t.Fatalf("err = %v, want app error code %q", err, tc.wantCode)
+					}
+					if appErr.Code == "reference_kind_limit_exceeded" &&
+						(appErr.Params["kind"] != "image" || appErr.Params["max"] != "1") {
+						t.Fatalf("quota params = %#v", appErr.Params)
+					}
 				}
 				if tc.pid == "missing-project" && errors.Is(err, library.ErrScopeMismatch) {
 					t.Fatalf("missing project leaked scope mismatch: %v", err)

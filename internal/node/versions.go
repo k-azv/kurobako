@@ -15,11 +15,11 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-var ErrVersionNotFound = errors.New("node: generation version not found")
+var ErrVersionNotFound = platform.NewAppError("version_not_found", nil)
 
-var ErrCannotDeleteSelectedVersion = errors.New("当前选用的生成版本不能删除")
+var ErrCannotDeleteSelectedVersion = platform.NewAppError("cannot_delete_selected_version", nil)
 
-var ErrSelectedVersionChanged = errors.New("node: selected version changed")
+var ErrSelectedVersionChanged = platform.NewAppError("selected_version_changed", nil)
 
 type wireSignatureSlot struct {
 	SourceNodeID string `json:"source_node_id"`
@@ -90,7 +90,7 @@ func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]
 			return err
 		}
 		if len(rows.Values) == 0 {
-			return fmt.Errorf("node: not found: %s", nodeID)
+			return platform.NewAppError("node_not_found", nil)
 		}
 		selectedID, ok := rows.Values[0][0].(string)
 		if !ok {
@@ -147,7 +147,7 @@ func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, v
 		}
 		rule, known := rules[current.Type]
 		if !known || assetRecord.Kind != rule.ContentKind || assetRecord.ProjectID != current.ProjectID {
-			return fmt.Errorf("node: generation version output is incompatible")
+			return platform.NewAppError("version_output_incompatible", nil)
 		}
 		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1 WHERE id=?",
@@ -229,7 +229,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 		}
 		rule, known := rules[current.Type]
 		if !assetReady(assetRecord) || !known || assetRecord.Kind != rule.ContentKind || assetRecord.ProjectID != current.ProjectID {
-			return fmt.Errorf("node: generation version output is incompatible")
+			return platform.NewAppError("version_output_incompatible", nil)
 		}
 		statements := []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1 WHERE id=?",
@@ -338,17 +338,17 @@ func (service *Service) planApplyVersionConfig(
 		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
 	}
 	if metadata == nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本缺少素材元数据")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("version_missing_metadata", nil)
 	}
 	if metadata.ProjectID != record.ProjectID {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本的素材元数据不属于当前项目")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("version_metadata_wrong_project", nil)
 	}
 	params := map[string]string{}
 	if err := json.Unmarshal([]byte(metadata.ParamsJSON), &params); err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象: %w", err)
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("invalid_params_json", nil)
 	}
 	if params == nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, fmt.Errorf("node: 生成版本参数不是有效的 JSON 对象")
+		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("invalid_params_json", nil)
 	}
 
 	// 已有画布连线按 (asset_id/blob_id, role) 一对一消费复用，避免同素材多槽被去重折叠或错绑

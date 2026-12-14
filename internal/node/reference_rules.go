@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
 
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func referenceInputMode(model generation.ModelCapabilities, modeID string) (generation.InputMode, bool) {
@@ -217,15 +219,23 @@ func buildConfigReferenceAdmission(mode generation.InputMode, inputs []generatio
 }
 
 func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) ConfigReferenceAdmissionResult {
+	result, _ := evaluateReferenceAdmissionResult(admission, kind, reservedKinds)
+	return result
+}
+
+func evaluateReferenceAdmissionResult(admission ConfigReferenceAdmission, kind string, reservedKinds map[string]int) (ConfigReferenceAdmissionResult, *platform.AppError) {
 	if !admission.Ready {
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "节点配置尚未加载"},
+			platform.NewAppError("node_config_not_loaded", nil)
 	}
 	kindAdmission, ok := admission.Kinds[kind]
 	if !ok || !kindAdmission.Accepted {
 		if kind == "text" {
-			return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"}
+			return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受文本参考"},
+				platform.NewAppError("reference_text_not_accepted", nil)
 		}
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "当前输入模式不接受该媒体类型"},
+			platform.NewAppError("reference_media_kind_not_accepted", nil)
 	}
 	reservedCount := reservedKinds[kind]
 	if reservedCount < 0 {
@@ -235,7 +245,9 @@ func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string,
 		return ConfigReferenceAdmissionResult{
 			Allowed: false,
 			Reason:  fmt.Sprintf("该输入模式最多支持 %d 个%s参考", kindAdmission.Limit, referenceKindLabel(kind)),
-		}
+		}, platform.NewAppError("reference_kind_limit_exceeded", map[string]string{
+			"max": strconv.Itoa(kindAdmission.Limit), "kind": kind,
+		})
 	}
 	if isReferenceMediaKind(kind) && admission.HasMediaLimit {
 		reservedMedia := 0
@@ -248,13 +260,16 @@ func evaluateReferenceAdmission(admission ConfigReferenceAdmission, kind string,
 			return ConfigReferenceAdmissionResult{
 				Allowed: false,
 				Reason:  fmt.Sprintf("该输入模式最多支持 %d 个参考媒体", admission.MediaLimit),
-			}
+			}, platform.NewAppError("reference_media_limit_exceeded", map[string]string{
+				"max": strconv.Itoa(admission.MediaLimit),
+			})
 		}
 	}
 	if !kindAdmission.RoleAvailable || kindAdmission.DefaultRole == "" {
-		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"}
+		return ConfigReferenceAdmissionResult{Allowed: false, Reason: "没有可用的参考角色"},
+			platform.NewAppError("no_available_reference_role", nil)
 	}
-	return ConfigReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}
+	return ConfigReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}, nil
 }
 
 func dedicatedImageRoleOrder(mode generation.InputMode) []string {

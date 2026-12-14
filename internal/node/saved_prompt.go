@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"sort"
 	"strings"
 
@@ -34,10 +33,10 @@ func parseSavedPromptParams(paramsJSON string) (map[string]string, error) {
 	}
 	params := map[string]string{}
 	if err := json.Unmarshal([]byte(paramsJSON), &params); err != nil {
-		return nil, fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象: %w", err)
+		return nil, platform.NewAppError("invalid_params_json", nil)
 	}
 	if params == nil {
-		return nil, fmt.Errorf("node: 已保存提示词参数不是有效的 JSON 对象")
+		return nil, platform.NewAppError("invalid_params_json", nil)
 	}
 	return params, nil
 }
@@ -87,7 +86,7 @@ func (service *Service) prepareSavedPromptAttachments(
 				return savedPromptAttachmentPlan{}, err
 			}
 			if assetRecord.Kind == "text" {
-				return savedPromptAttachmentPlan{}, fmt.Errorf("node: 文本素材不能作为已保存提示词附件")
+				return savedPromptAttachmentPlan{}, platform.NewAppError("text_asset_cannot_be_prompt_attachment", nil)
 			}
 			reusedByBlob[attachment.BlobID] = assetRecord
 			plan.pendingAssets[assetRecord.ID] = assetRecord
@@ -97,7 +96,7 @@ func (service *Service) prepareSavedPromptAttachments(
 			}
 		}
 		if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
-			return savedPromptAttachmentPlan{}, fmt.Errorf("node: 已保存提示词附件类型与素材不兼容")
+			return savedPromptAttachmentPlan{}, platform.NewAppError("saved_prompt_attachment_incompatible", nil)
 		}
 		newSlot := ReferenceSlot{
 			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
@@ -124,14 +123,14 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 			return ErrConfigRevisionConflict
 		}
 		if service.savedPrompts == nil {
-			return fmt.Errorf("node: 已保存提示词服务不可用")
+			return platform.NewAppError("saved_prompt_service_unavailable", nil)
 		}
 		recipe, err := service.savedPrompts.GetSavedPromptRecipe(ctx, savedPromptID, record.ProjectID)
 		if err != nil {
 			return err
 		}
 		if record.Type != recipe.NodeKind {
-			return fmt.Errorf("node: 已保存提示词与节点类型不兼容")
+			return platform.NewAppError("saved_prompt_node_kind_mismatch", nil)
 		}
 		params, err := parseSavedPromptParams(recipe.ParamsJSON)
 		if err != nil {
@@ -206,7 +205,7 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 
 func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context, projectID, savedPromptID string) (Node, []sqlite.Statement, []string, error) {
 	if service.savedPrompts == nil {
-		return Node{}, nil, nil, fmt.Errorf("node: 已保存提示词服务不可用")
+		return Node{}, nil, nil, platform.NewAppError("saved_prompt_service_unavailable", nil)
 	}
 	var created Node
 	var statements []sqlite.Statement
@@ -217,7 +216,7 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 			return err
 		}
 		if _, ok := rules[recipe.NodeKind]; !ok {
-			return fmt.Errorf("node: invalid type")
+			return platform.NewAppError("invalid_node_type", nil)
 		}
 		params, err := parseSavedPromptParams(recipe.ParamsJSON)
 		if err != nil {

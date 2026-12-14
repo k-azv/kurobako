@@ -169,8 +169,13 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 				t.Fatalf("empty source message = %q", issue.Message)
 			}
 		}
-		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil || !strings.Contains(err.Error(), "提示词引用的参考内容为空") {
+		if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil {
 			t.Fatalf("empty source submit err = %v", err)
+		} else {
+			appErr := appErrorCode(t, err)
+			if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "prompt_ref_invalid") {
+				t.Fatalf("empty source submit err = %v", err)
+			}
 		}
 	})
 	t.Run("mode switch", func(t *testing.T) {

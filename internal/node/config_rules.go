@@ -4,12 +4,12 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func ParamStashKey(providerID, modelID string) string {
@@ -155,7 +155,7 @@ func validateUniqueReferenceSlotIDs(references []ReferenceSlot) error {
 			continue
 		}
 		if seen[slot.ID] {
-			return fmt.Errorf("node: 参考槽位 ID 重复: %s", slot.ID)
+			return platform.NewAppError("duplicate_reference_slot_id", nil)
 		}
 		seen[slot.ID] = true
 	}
@@ -261,7 +261,7 @@ func preparePlannedConfig(req PlanNodeConfigEditRequest) NodeConfig {
 
 func validateConfigSlotIndex(index, length int) error {
 	if index < 0 || index >= length {
-		return fmt.Errorf("node: 参考槽位超出范围")
+		return platform.NewAppError("reference_slot_out_of_range", nil)
 	}
 	return nil
 }
@@ -351,11 +351,11 @@ func validConfigParameterValue(parameter generation.Parameter, options []generat
 func switchModelResolveError(err error) error {
 	switch {
 	case errors.Is(err, generation.ErrProviderNotFound):
-		return fmt.Errorf("node: 所选服务商不可用: %w", err)
+		return platform.WrapAppError("provider_unavailable_reselect", nil, err)
 	case errors.Is(err, generation.ErrModelNotFound):
-		return fmt.Errorf("node: 所选模型不可用: %w", err)
+		return platform.WrapAppError("model_unavailable_reselect", nil, err)
 	case errors.Is(err, generation.ErrModelNodeKind):
-		return fmt.Errorf("node: 所选模型与节点类型不匹配: %w", err)
+		return platform.WrapAppError("model_node_kind_mismatch", nil, err)
 	default:
 		return err
 	}

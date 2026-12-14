@@ -147,7 +147,7 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 		return Node{}, storedNodeConfig{}, 0, false, err
 	}
 	if len(rows.Values) == 0 {
-		return Node{}, storedNodeConfig{}, 0, false, fmt.Errorf("node: not found: %s", id)
+		return Node{}, storedNodeConfig{}, 0, false, platform.NewAppError("node_not_found", nil)
 	}
 	projectID, ok := rows.Values[0][0].(string)
 	if !ok {
@@ -502,7 +502,7 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 			switch {
 			case resolveErr == nil:
 				if model.NodeKind != nodeType {
-					return fmt.Errorf("node: 模型与节点类型不兼容")
+					return platform.NewAppError("model_node_kind_mismatch", nil)
 				}
 			case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
 				// 失效的服务商或已移除模型仍允许保存节点生成配置
@@ -572,7 +572,7 @@ func (service *Service) SetConfigAssetWithTransition(ctx context.Context, id, sl
 			return operationErr
 		}
 		if !assetReady(assetRecord) || assetRecord.ProjectID != nodeRecord.ProjectID {
-			return fmt.Errorf("node: incompatible project")
+			return platform.NewAppError("project_media_asset_required", nil)
 		}
 		config, revision, exists, operationErr := service.loadNodeConfig(ctx, id)
 		if operationErr != nil {

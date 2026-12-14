@@ -49,7 +49,7 @@ func admitPreparedNodeMedia(prepared *asset.PreparedMedia) (*PreparedNodeMedia, 
 	rule, known := rules[prepared.Asset.Kind]
 	if prepared.Asset.Kind == "text" || !known || rule.ContentKind != prepared.Asset.Kind {
 		prepared.Release()
-		return nil, fmt.Errorf("node: 素材类型与节点不兼容")
+		return nil, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	return &PreparedNodeMedia{prepared: prepared}, nil
 }
@@ -57,13 +57,13 @@ func admitPreparedNodeMedia(prepared *asset.PreparedMedia) (*PreparedNodeMedia, 
 // 须在调用方 Store.WithWrite 内执行，语句顺序满足 blobs → project_assets → nodes 的外键依赖
 func (service *Service) PrepareNodeFromPreparedMediaStatements(ctx context.Context, projectID string, media *PreparedNodeMedia) (Node, []sqlite.Statement, error) {
 	if media == nil || media.prepared == nil {
-		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+		return Node{}, nil, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	assetRecord := media.prepared.Asset
 	rule, known := rules[assetRecord.Kind]
 	if assetRecord.ProjectID != projectID || assetRecord.Kind == "text" ||
 		!known || rule.ContentKind != assetRecord.Kind {
-		return Node{}, nil, fmt.Errorf("node: 素材类型与节点不兼容")
+		return Node{}, nil, platform.NewAppError("node_asset_kind_incompatible", nil)
 	}
 	name, err := service.allocateAutomaticNodeName(ctx, projectID, assetRecord.Kind, assetNodeName(assetRecord), "")
 	if err != nil {
@@ -135,7 +135,7 @@ func (service *Service) importNodeMedia(
 		return ImportNodeMediaResult{}, NodeContentSnapshot{}, err
 	}
 	if len(rows.Values) == 0 {
-		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: not found: %s", nodeID)
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, platform.NewAppError("node_not_found", nil)
 	}
 	row := rows.Values[0]
 	projectID, projectOK := row[0].(string)
@@ -145,7 +145,7 @@ func (service *Service) importNodeMedia(
 		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: stored node has unexpected column types")
 	}
 	if nodeType == "text" {
-		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: 内容类型与节点不兼容")
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, platform.NewAppError("node_content_incompatible", nil)
 	}
 	if requireEmpty && currentAssetID != "" {
 		return ImportNodeMediaResult{}, NodeContentSnapshot{}, ErrNodeNotEmpty
@@ -160,7 +160,7 @@ func (service *Service) importNodeMedia(
 	}
 	defer prepared.Release()
 	if prepared.Asset.Kind == "text" || rules[nodeType].ContentKind != prepared.Asset.Kind {
-		return ImportNodeMediaResult{}, NodeContentSnapshot{}, fmt.Errorf("node: 内容类型与节点不兼容")
+		return ImportNodeMediaResult{}, NodeContentSnapshot{}, platform.NewAppError("node_content_incompatible", nil)
 	}
 
 	var (
@@ -170,13 +170,13 @@ func (service *Service) importNodeMedia(
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		before = snapshotFromNode(current)
 		if current.Type == "text" || rules[current.Type].ContentKind != prepared.Asset.Kind {
-			return fmt.Errorf("node: 内容类型与节点不兼容")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		if requireEmpty && current.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
 		}
 		if current.ProjectID != prepared.Asset.ProjectID {
-			return fmt.Errorf("node: 内容类型与节点不兼容")
+			return platform.NewAppError("node_content_incompatible", nil)
 		}
 		previousAssetID := current.CurrentAssetID
 		name, nameIsAuto := current.Name, current.NameIsAuto

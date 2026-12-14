@@ -225,7 +225,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 		recorder := testkit.NewChangeRecorder(t, f.changes)
 		source := f.writeFile(t, "文本节点.png", testkit.PNG(2, 2))
 		if _, err := f.nodes.FillEmptyNodeFromMediaFile(f.ctx, target.ID, source); err == nil ||
-			!strings.Contains(err.Error(), "内容类型与节点不兼容") {
+			appErrorCode(t, err).Code != "node_content_incompatible" {
 			t.Fatalf("text node import err = %v", err)
 		}
 		assertNoMediaImportResidue(t, f, recorder)
@@ -241,7 +241,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 		recorder := testkit.NewChangeRecorder(t, f.changes)
 		if _, err := f.nodes.SetNodeMediaFromReader(
 			f.ctx, target.ID, "图片.png", "image/png", bytes.NewReader(testkit.PNG(4, 4))); err == nil ||
-			!strings.Contains(err.Error(), "内容类型与节点不兼容") {
+			appErrorCode(t, err).Code != "node_content_incompatible" {
 			t.Fatalf("incompatible import err = %v", err)
 		}
 		assertNoMediaImportResidue(t, f, recorder)
@@ -302,7 +302,7 @@ func TestNodeMediaImportFailuresLeaveNoResidue(t *testing.T) {
 		recorder := testkit.NewChangeRecorder(t, f.changes)
 		if _, err := f.nodes.SetNodeMediaFromReader(
 			f.ctx, "missing", "缺失.png", "image/png", bytes.NewReader(testkit.PNG(2, 2))); err == nil ||
-			!strings.Contains(err.Error(), "not found") {
+			appErrorCode(t, err).Code != "node_not_found" {
 			t.Fatalf("missing node err = %v", err)
 		}
 		assertNoMediaImportResidue(t, f, recorder)
@@ -499,7 +499,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 			return node.SavedPromptRecipe{ID: "prompt", Scope: "global", NodeKind: "config", ParamsJSON: `{}`}, nil
 		}))
 		if _, _, _, err := f.nodes.PrepareNodeFromSavedPromptStatements(f.ctx, "project", "prompt"); err == nil ||
-			!strings.Contains(err.Error(), "invalid type") {
+			appErrorCode(t, err).Code != "invalid_node_type" {
 			t.Fatalf("invalid kind err = %v", err)
 		}
 	})

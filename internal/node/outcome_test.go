@@ -135,7 +135,7 @@ func TestOutcomeStatementsRejectAndAdvanceVersion(t *testing.T) {
 		mutate  func(*generation.MediaOutcome)
 		message string
 	}{
-		{"missing_target", func(o *generation.MediaOutcome) { o.NodeID = "missing-node" }, "node: not found: missing-node"},
+		{"missing_target", func(o *generation.MediaOutcome) { o.NodeID = "missing-node" }, "node_not_found"},
 		{"project_mismatch", func(o *generation.MediaOutcome) { o.ProjectID = "other-project" }, "node: outcome target changed"},
 		{"node_kind_mismatch", func(o *generation.MediaOutcome) { o.NodeKind = "video" }, "node: outcome target changed"},
 		{"missing_version_id", func(o *generation.MediaOutcome) { o.VersionID = "" }, "node: media outcome does not match target"},
@@ -151,6 +151,12 @@ func TestOutcomeStatementsRejectAndAdvanceVersion(t *testing.T) {
 				_, buildErr := builder.BuildMediaOutcomeStatements(txCtx, o)
 				return buildErr
 			})
+			if tc.name == "missing_target" {
+				if appErr := appErrorCode(t, err); appErr.Code != "node_not_found" {
+					t.Fatalf("missing target error code = %q", appErr.Code)
+				}
+				return
+			}
 			if err == nil || err.Error() != tc.message {
 				t.Fatalf("error = %v, want %q", err, tc.message)
 			}
