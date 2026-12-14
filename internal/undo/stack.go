@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"fmt"
 	"sync"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -239,7 +238,7 @@ func (service *Service) nodeConfigStateLocked(projectID, nodeID string) StackSta
 
 func (service *Service) State(_ context.Context, projectID string) (StackState, error) {
 	if projectID == "" {
-		return StackState{}, fmt.Errorf("undo: project id is required")
+		return StackState{}, platform.NewAppError("project_id_required", nil)
 	}
 	service.mu.Lock()
 	state := service.stateLocked(projectID)
@@ -249,7 +248,7 @@ func (service *Service) State(_ context.Context, projectID string) (StackState, 
 
 func (service *Service) ClearProject(_ context.Context, projectID string) error {
 	if projectID == "" {
-		return fmt.Errorf("undo: project id is required")
+		return platform.NewAppError("project_id_required", nil)
 	}
 	service.mu.Lock()
 	if stack := service.stacks[projectID]; stack != nil {
@@ -263,7 +262,7 @@ func (service *Service) ClearProject(_ context.Context, projectID string) error 
 
 func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult, error) {
 	if projectID == "" {
-		return UndoResult{}, fmt.Errorf("undo: project id is required")
+		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
 	stack := service.stackFor(projectID, false)
 	if stack == nil {
@@ -311,10 +310,10 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 
 func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (UndoResult, error) {
 	if projectID == "" {
-		return UndoResult{}, fmt.Errorf("undo: project id is required")
+		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
 	if nodeID == "" {
-		return UndoResult{}, fmt.Errorf("undo: node id is required")
+		return UndoResult{}, platform.NewAppError("node_id_required", nil)
 	}
 	stack := service.stackFor(projectID, false)
 	if stack == nil {
@@ -370,16 +369,16 @@ func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID st
 // 供应用配置提示条按命令标识与所属域原子校验并撤销目标命令；目标已非栈顶时绝不误弹其他编辑
 func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeID, commandID string) (UndoResult, error) {
 	if projectID == "" {
-		return UndoResult{}, fmt.Errorf("undo: project id is required")
+		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
 	if commandID == "" {
-		return UndoResult{}, fmt.Errorf("undo: command id is required")
+		return UndoResult{}, platform.NewAppError("undo_command_id_required", nil)
 	}
 	if scope != ScopeCanvas && scope != ScopeConfig {
-		return UndoResult{}, fmt.Errorf("undo: invalid scope %q", scope)
+		return UndoResult{}, platform.NewAppError("undo_invalid_scope", nil)
 	}
 	if scope == ScopeConfig && nodeID == "" {
-		return UndoResult{}, fmt.Errorf("undo: node id is required for config scope")
+		return UndoResult{}, platform.NewAppError("node_id_required", nil)
 	}
 	stack := service.stackFor(projectID, false)
 	if stack == nil {

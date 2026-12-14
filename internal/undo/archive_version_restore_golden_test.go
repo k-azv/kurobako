@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -384,7 +384,10 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 		appliedPromptConfig.Prompt[7].SlotID == appliedPromptConfig.References[0].ID {
 		t.Fatalf("detached refs unexpectedly bound to live slot: %#v", appliedPromptConfig.Prompt)
 	}
-	if _, err := f.nodes.SubmitNodeTask(f.ctx, applyTarget.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, applyTarget.ID); err == nil {
+		t.Fatalf("expected detached saved prompt ref to block submit on applyTarget, got err=%v", err)
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "config_validation_failed" ||
+		len(appErr.Issues) == 0 || appErr.Issues[0].Code != "prompt_ref_invalid" {
 		t.Fatalf("expected detached saved prompt ref to block submit on applyTarget, got err=%v", err)
 	}
 
@@ -402,7 +405,10 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if len(createdConfig.References) != 1 || createdConfig.Prompt[1].SlotID != createdConfig.References[0].ID {
 		t.Fatalf("created node config = %#v", createdConfig)
 	}
-	if _, err := f.nodes.SubmitNodeTask(f.ctx, createdNode.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, createdNode.ID); err == nil {
+		t.Fatalf("expected detached saved prompt ref to block submit on createdNode, got err=%v", err)
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "config_validation_failed" ||
+		len(appErr.Issues) == 0 || appErr.Issues[0].Code != "prompt_ref_invalid" {
 		t.Fatalf("expected detached saved prompt ref to block submit on createdNode, got err=%v", err)
 	}
 
@@ -523,7 +529,10 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if !hasPromptRefInvalid {
 		t.Fatalf("expected prompt_ref_invalid error, got %#v", validation.Errors)
 	}
-	if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil || !strings.Contains(err.Error(), "引用") {
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, target.ID); err == nil {
+		t.Fatalf("expected submit blocked by invalid ref, got err=%v", err)
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "config_validation_failed" ||
+		len(appErr.Issues) == 0 || appErr.Issues[0].Code != "prompt_ref_invalid" {
 		t.Fatalf("expected submit blocked by invalid ref, got err=%v", err)
 	}
 
