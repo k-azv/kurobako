@@ -10,7 +10,7 @@
 
 ## 节点名称与自动命名
 
-`Node` 公开 `name` 与 `name_is_auto`。创建画布节点的入口在同一 `Store.WithWrite` 内分配最小未占用的 `<类型前缀> <序号>`（`文本`、`图片`、`视频`、`音频`），查询与插入不释放写作用域，并发创建不会重名
+`Node` 公开 `name` 与 `name_is_auto`。创建画布节点的入口在同一 `Store.WithWrite` 内分配最小未占用的 `<类型前缀> <序号>`；类型前缀与编号模板来自生成 Go 目录，按发生瞬间的界面语言生成（`en` 为 `Text`/`Image`/`Video`/`Audio`/`Node`，`zh-Hans` 为 `文本`/`图片`/`视频`/`音频`/`节点`），名称落盘后冻结，切换界面语言不回改已有节点名称；查询与插入不释放写作用域，并发创建不会重名
 
 空节点首填按来源取名：本地文件与本项目非 AI 素材取去扩展名后的素材名，生成成果、无名上传与临时位图回退类型默认名，重名追加 ` 2`、` 3`；资源库条目取条目名去扩展名且同一 Blob 的不同条目不共享名称；文本入口为 `FillEmptyTextNodeFromLibraryItem`/`PrepareNodeFromLibraryTextItemStatements`，普通 `FillEmptyTextNode` 保留原名，新建节点用机械默认名
 
@@ -42,7 +42,7 @@
 
 `New` 接入 generation 服务与共享通知器；`CreateNodeStatements`、`DeleteSelectionStatements`、`RestoreNodesStatements` 与 `DeleteProjectStatements` 返回 SQL 供调用方组合原子批次，`DeleteProjectStatements` 删除 `nodes` 并级联其余表
 
-`NewOutcomeStatementBuilder` 的 `OutcomeBuilder` 供 generation 在已持写作用域内构造语句：媒体成果携带预分配 `VersionID`，返回推进 `next_version_number` 的节点更新、版本号、归档主干名与 `node/updated`，不写版本表也不发素材通知；文本成果返回正文语句、`OutputAssetID`、素材通知与 `node/updated`。构造器不开启事务、不通知；归档主干名清洗非法字符并去除首尾空白与点，为空回退类型前缀
+`NewOutcomeStatementBuilder` 的 `OutcomeBuilder` 供 generation 在已持写作用域内构造语句：媒体成果携带预分配 `VersionID`，返回推进 `next_version_number` 的节点更新、版本号、归档主干名与 `node/updated`，不写版本表也不发素材通知；文本成果返回正文语句、`OutputAssetID`、素材通知与 `node/updated`。构造器不开启事务、不通知；归档主干名清洗非法字符并去除首尾空白与点，为空按归档瞬间界面语言回退类型前缀，落盘后不回改
 
 ## 节点引用
 
@@ -88,7 +88,7 @@
 
 预校验与 `SubmitNodeTask` 共用判空：空标识或 `TrimSpace` 后为空的文本置 `Empty`，其他读取错误返回；`node_reference` 按源节点当前 `current_asset_id` 读取，无内容或素材不存在时置 `Empty`；`independent_asset` 不豁免。仅当无有效文本输入且提示词无非空白文本或有效引用时触发 `prompt_required`，引用绑定已移除槽位、空来源或模式拒绝输入时返回 `prompt_ref_invalid`
 
-`SubmitNodeTask` 在统一节点写锁边界内重读节点、配置与连线，执行 generation 的节点任务谓词，再按引用顺序解析源内容与独立素材，使用素材实际 kind、name、asset id 与正文，保留空引用并传播其他读取错误，只冻结可用输入并保留顺序与角色。冻结时在同一读边界把 `slot_id` 映射为跳过空槽后的 `0..N-1` 索引，并把提示词改写为 `[]asset.ArchivedPromptToken`：引用 `fallback_label` 取源节点当前 `nodes.name`，为空回落 token 快照，独立素材取去扩展名名称。无法解析为冻结输入的引用拒绝提交；空首帧即使尾帧有效也返回 `role_required`。原始参数 `ForSubmit` 校验错误不写任务或冻结行，警告允许提交；generation 合并默认参数、确认 Provider 与驱动并在同一写作用域创建 `local_queued` 任务。提交回调在写作用域退出后发布 `task/created`、`node/updated` 并唤醒调度器，失败不通知也不入队
+`SubmitNodeTask` 在统一节点写锁边界内重读节点、配置与连线，执行 generation 的节点任务谓词，再按引用顺序解析源内容与独立素材，使用素材实际 kind、name、asset id 与正文，保留空引用并传播其他读取错误，只冻结可用输入并保留顺序与角色。冻结时在同一读边界把 `slot_id` 映射为跳过空槽后的 `0..N-1` 索引，并把提示词改写为 `[]asset.ArchivedPromptToken`：引用 `fallback_label` 取源节点当前 `nodes.name`，为空回落 token 快照，独立素材取去扩展名名称；机械素材名（`media-\d+` 与 `kurobako-clipboard-` 前缀，保持英文原样匹配）视为无名时，按提交瞬间界面语言生成 `<类型前缀> <序号>` 并随归档提示词快照冻结落盘。无法解析为冻结输入的引用拒绝提交；空首帧即使尾帧有效也返回 `role_required`。原始参数 `ForSubmit` 校验错误不写任务或冻结行，警告允许提交；generation 合并默认参数、确认 Provider 与驱动并在同一写作用域创建 `local_queued` 任务。提交回调在写作用域退出后发布 `task/created`、`node/updated` 并唤醒调度器，失败不通知也不入队
 
 配置保存与内容写入、类型切换、文本正文更新、任务提交及单节点删除共用未终结任务锁；连线增删与 `RenameNode` 不受限制。`DeleteCanvasNodes` 删除前复用同一 batch guard，任一节点有任务时整批保持原状，锁错误为 `generation.ErrNodeLocked`。任务终结并清理冻结行后受锁入口恢复；受锁入口共用同一写锁边界，提交成功后才发布节点变化
 

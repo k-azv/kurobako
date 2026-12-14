@@ -13,10 +13,12 @@
 
 入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 返回 `undo_command_id` 与 `undo_scope`；`UndoCommand` 仅在目标命令位于对应域栈顶时执行
 
+`StackState` 仅暴露稳定 `next_kind`；`UndoResult` 以稳定 `kind` 与 `notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）表达跳过与部分恢复计数，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接
+
 ## 核心不变量
 
 - **写锁内捕获与按提交顺序入栈**：配置与内容命令在 `node.Service` 同一写锁内捕获提交前后快照，同节点配置撤销项按提交 `revision` 顺序入栈
-- **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回跳过提示
+- **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
 - **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedConfigRevision` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，缺失旧独立素材时整笔回滚，并支持链式撤销
