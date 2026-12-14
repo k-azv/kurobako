@@ -3440,5 +3440,1319 @@
   "providersModelsDiscoveredHeading": "Fetched remotely",
   "@providersModelsDiscoveredHeading": {
     "description": "Subheading for models discovered from the remote provider endpoint."
+  },
+  "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
+  "@canvasUndoAssetDeleted": {
+    "description": "Notice shown when an undo operation cannot proceed because the referenced media asset was deleted."
+  },
+  "canvasNothingToUndo": "Nothing to undo",
+  "@canvasNothingToUndo": {
+    "description": "Fallback notice shown when triggering canvas undo with an empty undo stack."
+  },
+  "canvasTaskLockedDelete": "Cannot delete node while a generation task is active",
+  "@canvasTaskLockedDelete": {
+    "description": "Error message when attempting to delete a node that has an active generation task."
+  },
+  "canvasTaskLockedModify": "Cannot modify content while a generation task is active",
+  "@canvasTaskLockedModify": {
+    "description": "Error message when attempting to change node content or config while a generation task is active."
+  },
+  "canvasMediaOperationFailed": "Media operation failed. Please try again",
+  "@canvasMediaOperationFailed": {
+    "description": "Fallback error message when a canvas media or version operation fails without a specific message."
+  },
+  "canvasCreateNodeReloadFailed": "Node created, but canvas refresh failed: {reason}",
+  "@canvasCreateNodeReloadFailed": {
+    "description": "Notice shown when creating a node succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAddAssetReloadFailed": "Asset added to canvas, but canvas refresh failed: {reason}",
+  "@canvasAddAssetReloadFailed": {
+    "description": "Notice shown when placing a project asset onto the canvas succeeded but reloading failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasItemCannotPlace": "This item cannot be placed on the canvas",
+  "@canvasItemCannotPlace": {
+    "description": "Error message when dropping an incompatible library item kind onto the canvas."
+  },
+  "canvasDropCompatibleNode": "Drop onto a compatible node type",
+  "@canvasDropCompatibleNode": {
+    "description": "Error message when dropping an asset, library item, or prompt onto a node of an incompatible type."
+  },
+  "canvasDropEmptyNodeOrCanvas": "Target node already has content; drop onto an empty node or blank canvas",
+  "@canvasDropEmptyNodeOrCanvas": {
+    "description": "Error message when dropping a library item onto a node that already holds content."
+  },
+  "canvasMediaItemMissingFile": "Media item has no available file",
+  "@canvasMediaItemMissingFile": {
+    "description": "Error message when a library media item lacks a valid blob file."
+  },
+  "canvasBindAssetReloadFailed": "Asset attached, but canvas refresh failed: {reason}",
+  "@canvasBindAssetReloadFailed": {
+    "description": "Notice shown when filling an empty node with an asset succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAddLibraryItemReloadFailed": "Library item added to canvas, but canvas refresh failed: {reason}",
+  "@canvasAddLibraryItemReloadFailed": {
+    "description": "Notice shown when creating a canvas node from a library item succeeded but reloading failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAddMediaReloadFailed": "Media added to canvas, but canvas refresh failed: {reason}",
+  "@canvasAddMediaReloadFailed": {
+    "description": "Notice shown when creating a node from local media succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasAssetCannotPlace": "This asset cannot be placed on the canvas",
+  "@canvasAssetCannotPlace": {
+    "description": "Error message when attempting to place a non-media or unsupported project asset on the canvas."
+  },
+  "canvasDropCompatibleEmptyNode": "Drop onto a compatible empty node",
+  "@canvasDropCompatibleEmptyNode": {
+    "description": "Error message when dropping media onto a node that already has content."
+  },
+  "canvasTargetNodeMissing": "Target node no longer exists",
+  "@canvasTargetNodeMissing": {
+    "description": "Error message when applying a saved prompt to a node that was removed."
+  },
+  "canvasAppliedPromptNotice": "Applied prompt \"{name}\"",
+  "@canvasAppliedPromptNotice": {
+    "description": "Notice label shown after applying a saved prompt to a node.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot"
+      }
+    }
+  },
+  "canvasPromptAlreadyUpToDate": "Prompt \"{name}\" config is already up to date",
+  "@canvasPromptAlreadyUpToDate": {
+    "description": "Notice label when applying a saved prompt results in no config changes.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot"
+      }
+    }
+  },
+  "canvasAddPromptNodeReloadFailed": "Prompt node added to canvas, but canvas refresh failed: {reason}",
+  "@canvasAddPromptNodeReloadFailed": {
+    "description": "Notice shown when creating a node from a saved prompt succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasNodeDeleted": "Node has been deleted",
+  "@canvasNodeDeleted": {
+    "description": "Error message when attempting to save a missing node to the library."
+  },
+  "canvasFallbackScriptTextName": "Script text",
+  "@canvasFallbackScriptTextName": {
+    "description": "Fallback name when saving an unnamed empty text node to the library."
+  },
+  "canvasFallbackMediaAssetName": "{kind} asset",
+  "@canvasFallbackMediaAssetName": {
+    "description": "Fallback name when saving an unnamed media node asset to the library.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "Image"
+      }
+    }
+  },
+  "canvasNoGenerationInfoToSave": "This node has no generation info to save",
+  "@canvasNoGenerationInfoToSave": {
+    "description": "Error message when attempting to save a prompt from a node without generation metadata."
+  },
+  "canvasUnrecognizedMediaType": "Unrecognized media type",
+  "@canvasUnrecognizedMediaType": {
+    "description": "Error message when dropping or pasting a file whose media kind cannot be identified."
+  },
+  "canvasVersionMissingMetadata": "Generation version is missing asset metadata",
+  "@canvasVersionMissingMetadata": {
+    "description": "Error message when previewing config overwrite for a version without metadata."
+  },
+  "canvasVersionApplySkipped": "Skipped {details}",
+  "@canvasVersionApplySkipped": {
+    "description": "Summary clause listing skipped archived references when applying a version or prompt config.",
+    "placeholders": {
+      "details": {
+        "type": "String",
+        "example": "1 deleted reference"
+      }
+    }
+  },
+  "canvasVersionApplySkippedRemoved": "{count, plural, one {# deleted reference} other {# deleted references}}",
+  "@canvasVersionApplySkippedRemoved": {
+    "description": "Count segment for deleted references skipped when applying a config.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasVersionApplySkippedUnwiredText": "{count, plural, one {# unlinked text input} other {# unlinked text inputs}}",
+  "@canvasVersionApplySkippedUnwiredText": {
+    "description": "Count segment for unlinked text inputs skipped when applying a config.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "canvasVersionApplySkippedWithNames": "{summary} ({names})",
+  "@canvasVersionApplySkippedWithNames": {
+    "description": "Combines a skipped input count summary with the list of skipped reference names.",
+    "placeholders": {
+      "summary": {
+        "type": "String",
+        "example": "1 deleted reference"
+      },
+      "names": {
+        "type": "String",
+        "example": "Hero.png"
+      }
+    }
+  },
+  "canvasConfigApplied": "Config applied",
+  "@canvasConfigApplied": {
+    "description": "Confirmation message when a version config is applied cleanly."
+  },
+  "canvasConfigAppliedWithDetail": "Config applied; {detail}",
+  "@canvasConfigAppliedWithDetail": {
+    "description": "Confirmation message when a version config is applied with skipped items detail.",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "Skipped 1 deleted reference"
+      }
+    }
+  },
+  "canvasReceiptAppliedVersion": "Applied V{version} config",
+  "@canvasReceiptAppliedVersion": {
+    "description": "Receipt banner label after applying config from a numbered generation version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasReceiptAppliedVersionFallback": "Applied version config",
+  "@canvasReceiptAppliedVersionFallback": {
+    "description": "Fallback receipt banner label after applying version config when version number is unavailable."
+  },
+  "canvasReceiptMatchedVersion": "Config already matches V{version}",
+  "@canvasReceiptMatchedVersion": {
+    "description": "Receipt banner label when the current config already matches the target version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasReceiptMatchedVersionFallback": "Config already matches",
+  "@canvasReceiptMatchedVersionFallback": {
+    "description": "Fallback receipt banner label when the current config already matches without a version number."
+  },
+  "canvasReceiptWithSkipped": "{label} ({skipped})",
+  "@canvasReceiptWithSkipped": {
+    "description": "Appends skipped reference details to a config application receipt label.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Applied V2 config"
+      },
+      "skipped": {
+        "type": "String",
+        "example": "Skipped 1 deleted reference"
+      }
+    }
+  },
+  "canvasVersionNotFoundRetry": "Generation version no longer exists; refresh and try again",
+  "@canvasVersionNotFoundRetry": {
+    "description": "Error message when previewing or deleting a generation version that no longer exists."
+  },
+  "canvasConfigPreviewFailed": "Unable to generate config diff preview: {reason}",
+  "@canvasConfigPreviewFailed": {
+    "description": "Error message when loading the config overwrite preview fails.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Node not found"
+      }
+    }
+  },
+  "canvasConfigApplyCancelled": "Config apply canceled",
+  "@canvasConfigApplyCancelled": {
+    "description": "Outcome message when the user cancels a config overwrite confirmation dialog."
+  },
+  "canvasVersionSelectedReloadFailed": "Version selected, but canvas reload failed: {reason}",
+  "@canvasVersionSelectedReloadFailed": {
+    "description": "Error message when switching the selected version succeeded but reloading the canvas failed.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasSelectedVersionChanged": "Selected version has changed; cannot continue applying this config",
+  "@canvasSelectedVersionChanged": {
+    "description": "Error message when retrying version config application after another version was selected."
+  },
+  "canvasReloadedNotice": "Canvas reloaded",
+  "@canvasReloadedNotice": {
+    "description": "Success message after retrying canvas reload following a partial config apply."
+  },
+  "canvasReloadFailed": "Canvas reload failed: {reason}",
+  "@canvasReloadFailed": {
+    "description": "Error message when retrying canvas reload fails.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasCannotDeleteSelectedVersion": "Cannot delete the currently selected version",
+  "@canvasCannotDeleteSelectedVersion": {
+    "description": "Error message when attempting to delete the version currently selected on the node."
+  },
+  "canvasTextTaskLockedSave": "Generation task is active; text body not saved yet. Wait for it to finish and retry",
+  "@canvasTextTaskLockedSave": {
+    "description": "Error message when saving a text node body is blocked by an active generation task."
+  },
+  "canvasUndoOverwriteApplied": "Undid config application",
+  "@canvasUndoOverwriteApplied": {
+    "description": "Fallback notice after undoing a config overwrite when no backend notice is provided."
+  },
+  "canvasUndoApplyFailed": "Failed to undo config application",
+  "@canvasUndoApplyFailed": {
+    "description": "Fallback error message when undoing a config overwrite fails."
+  },
+  "canvasPositionSaveFailed": "Failed to save node position: {reason}",
+  "@canvasPositionSaveFailed": {
+    "description": "Inline alert shown on the canvas when saving node positions fails.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasRetrySavePosition": "Retry Saving Position",
+  "@canvasRetrySavePosition": {
+    "description": "Button label to retry saving failed node position updates."
+  },
+  "canvasDetachedPromptSaveFailed": "Prompt not saved yet: {reason}",
+  "@canvasDetachedPromptSaveFailed": {
+    "description": "Inline alert shown on the canvas when a detached prompt save fails.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "canvasRetrySavePrompt": "Retry Saving Prompt",
+  "@canvasRetrySavePrompt": {
+    "description": "Button label to retry saving a detached prompt."
+  },
+  "canvasDiscardUnsavedPrompt": "Discard Unsaved Prompt",
+  "@canvasDiscardUnsavedPrompt": {
+    "description": "Button label to discard an unsaved detached prompt after save failure."
+  },
+  "canvasDismissApplyErrorAriaLabel": "Dismiss apply error",
+  "@canvasDismissApplyErrorAriaLabel": {
+    "description": "Accessible label for closing the version config apply error banner."
+  },
+  "canvasAddNode": "Add Node",
+  "@canvasAddNode": {
+    "description": "Button label, tooltip, and section title for adding a new node to the canvas."
+  },
+  "canvasNewNodeHeading": "New Node",
+  "@canvasNewNodeHeading": {
+    "description": "Popover heading above the list of node types when creating a node from the toolbar."
+  },
+  "canvasToolbarLibrary": "Library",
+  "@canvasToolbarLibrary": {
+    "description": "Accessible label and tooltip for opening the Library drawer from the canvas toolbar."
+  },
+  "canvasImportLocalMedia": "Import Local Media",
+  "@canvasImportLocalMedia": {
+    "description": "Action label and tooltip to import local image, video, or audio files onto the canvas."
+  },
+  "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
+  "@canvasEmptyGuideAriaLabel": {
+    "description": "Accessible label for the empty canvas onboarding guide."
+  },
+  "canvasToolModeGroupAriaLabel": "Canvas tool mode",
+  "@canvasToolModeGroupAriaLabel": {
+    "description": "Accessible group label for the canvas pointer tool mode switcher."
+  },
+  "canvasToolSelectAriaLabel": "Select tool (V)",
+  "@canvasToolSelectAriaLabel": {
+    "description": "Accessible label for the Select canvas tool mode button with keyboard shortcut."
+  },
+  "canvasToolSelectTitle": "Select (V)",
+  "@canvasToolSelectTitle": {
+    "description": "Tooltip title for the Select canvas tool mode button with keyboard shortcut."
+  },
+  "canvasToolHandAriaLabel": "Hand tool (H)",
+  "@canvasToolHandAriaLabel": {
+    "description": "Accessible label for the Hand canvas tool mode button with keyboard shortcut."
+  },
+  "canvasToolHandTitle": "Hand (H)",
+  "@canvasToolHandTitle": {
+    "description": "Tooltip title for the Hand canvas tool mode button with keyboard shortcut."
+  },
+  "canvasZoomOut": "Zoom out",
+  "@canvasZoomOut": {
+    "description": "Accessible label and tooltip for zooming out the canvas."
+  },
+  "canvasZoomReset": "Reset to 100%",
+  "@canvasZoomReset": {
+    "description": "Accessible label and tooltip for resetting canvas zoom to 100%."
+  },
+  "canvasZoomIn": "Zoom in",
+  "@canvasZoomIn": {
+    "description": "Accessible label and tooltip for zooming in the canvas."
+  },
+  "canvasFitView": "Fit view",
+  "@canvasFitView": {
+    "description": "Accessible label, tooltip, and menu item to fit all nodes into the canvas viewport."
+  },
+  "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
+  "@canvasSelectionNodeCount": {
+    "description": "Node count segment in the multi-selection delete menu item.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasSelectionEdgeCount": "{count, plural, one {# link} other {# links}}",
+  "@canvasSelectionEdgeCount": {
+    "description": "Link count segment in the multi-selection delete menu item.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "canvasMenuDeleteSelection": "Delete {items}",
+  "@canvasMenuDeleteSelection": {
+    "description": "Context menu item label for deleting mixed selected nodes and links.",
+    "placeholders": {
+      "items": {
+        "type": "String",
+        "example": "2 nodes and 1 link"
+      }
+    }
+  },
+  "canvasMenuDeleteNodes": "{count, plural, one {Delete # node} other {Delete # nodes}}",
+  "@canvasMenuDeleteNodes": {
+    "description": "Context menu item label when deleting one or more selected nodes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "canvasMenuDeleteNode": "Delete Node",
+  "@canvasMenuDeleteNode": {
+    "description": "Context menu item label to delete a single node."
+  },
+  "canvasMenuAriaLabel": "Canvas menu",
+  "@canvasMenuAriaLabel": {
+    "description": "Accessible label for the canvas context menu."
+  },
+  "canvasMenuEditText": "Edit Text",
+  "@canvasMenuEditText": {
+    "description": "Context menu item label to open the Markdown editor for a text node."
+  },
+  "canvasMenuSaveToLibrary": "Save to Library",
+  "@canvasMenuSaveToLibrary": {
+    "description": "Context menu item label to save a node's text or media content to the Library."
+  },
+  "canvasMenuPreview": "Preview",
+  "@canvasMenuPreview": {
+    "description": "Context menu item label to open the media viewer for a media node."
+  },
+  "canvasMenuGenerationInfo": "Generation Info",
+  "@canvasMenuGenerationInfo": {
+    "description": "Context menu item label to open the generation metadata panel for a generated node."
+  },
+  "canvasMenuReplaceLocalMedia": "Replace Local Media",
+  "@canvasMenuReplaceLocalMedia": {
+    "description": "Context menu item label to replace a media node's content with a local file."
+  },
+  "canvasMenuSavePrompt": "Save Prompt",
+  "@canvasMenuSavePrompt": {
+    "description": "Context menu item label to save a generated node's prompt configuration to the Library."
+  },
+  "canvasMenuExporting": "Saving...",
+  "@canvasMenuExporting": {
+    "description": "Disabled context menu item label while exporting a node's media file."
+  },
+  "canvasMenuExport": "Save As",
+  "@canvasMenuExport": {
+    "description": "Context menu item label to export a node's media file to disk."
+  },
+  "canvasMenuDisconnectLink": "Disconnect Link",
+  "@canvasMenuDisconnectLink": {
+    "description": "Context menu item label to remove a node reference link."
+  },
+  "canvasAggregatePortAriaLabel": "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}",
+  "@canvasAggregatePortAriaLabel": {
+    "description": "Accessible label for the aggregate output port on the multi-selection frame.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "nodeCardImportEmptyAriaLabel": "Import {kind}",
+  "@nodeCardImportEmptyAriaLabel": {
+    "description": "Accessible label for an empty media node placeholder waiting for media import.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "Image"
+      }
+    }
+  },
+  "nodeCardInputHandleAriaLabel": "Input connection",
+  "@nodeCardInputHandleAriaLabel": {
+    "description": "Accessible label for a node's incoming reference handle."
+  },
+  "nodeCardOutputHandleAriaLabel": "Output connection",
+  "@nodeCardOutputHandleAriaLabel": {
+    "description": "Accessible label for a node's outgoing reference handle."
+  },
+  "nodeCardImageContentFallback": "Image content",
+  "@nodeCardImageContentFallback": {
+    "description": "Fallback alt text for an image node without a media name."
+  },
+  "nodeCardImagePreviewPlaceholder": "Image preview",
+  "@nodeCardImagePreviewPlaceholder": {
+    "description": "Placeholder text shown inside an image node before lazy loading enters the viewport."
+  },
+  "nodeCardVideoPlaybackFailed": "Video playback failed",
+  "@nodeCardVideoPlaybackFailed": {
+    "description": "Fallback playback failure prefix for inline video nodes."
+  },
+  "nodeCardPlayVideo": "Play video",
+  "@nodeCardPlayVideo": {
+    "description": "Accessible label for playing an inline video node."
+  },
+  "nodeCardPauseVideo": "Pause video",
+  "@nodeCardPauseVideo": {
+    "description": "Accessible label for pausing an inline video node."
+  },
+  "nodeCardVideoProgress": "Video progress",
+  "@nodeCardVideoProgress": {
+    "description": "Accessible label for the inline video node playback scrubber."
+  },
+  "nodeCardAudioPlaybackFailed": "Audio playback failed",
+  "@nodeCardAudioPlaybackFailed": {
+    "description": "Fallback playback failure prefix for audio nodes and audio version previews."
+  },
+  "nodeCardPlayAudio": "Play audio",
+  "@nodeCardPlayAudio": {
+    "description": "Accessible label for playing an audio node."
+  },
+  "nodeCardPauseAudio": "Pause audio",
+  "@nodeCardPauseAudio": {
+    "description": "Accessible label for pausing an audio node."
+  },
+  "nodeCardAudioContentFallback": "Audio content",
+  "@nodeCardAudioContentFallback": {
+    "description": "Fallback title displayed on an audio node when the media has no name."
+  },
+  "nodeCardAudioProgress": "Audio progress",
+  "@nodeCardAudioProgress": {
+    "description": "Accessible label for the audio node playback scrubber."
+  },
+  "nodeCardReadTextFailed": "Failed to read text content",
+  "@nodeCardReadTextFailed": {
+    "description": "Fallback error message when loading a text node's body fails."
+  },
+  "nodeCardVersionMenuAriaLabel": "Version V{version} menu",
+  "@nodeCardVersionMenuAriaLabel": {
+    "description": "Accessible label for a generation version's context menu.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeCardPreviewVersion": "Preview Version",
+  "@nodeCardPreviewVersion": {
+    "description": "Context menu item label to open version quick preview in the media viewer."
+  },
+  "nodeCardSwitchVersion": "Switch to Version",
+  "@nodeCardSwitchVersion": {
+    "description": "Context menu item label to switch the node to this generation version."
+  },
+  "nodeCardApplyConfig": "Apply Config",
+  "@nodeCardApplyConfig": {
+    "description": "Context menu item label and button tooltip to apply a version's generation config to the node."
+  },
+  "nodeCardDeleteVersion": "Delete Version",
+  "@nodeCardDeleteVersion": {
+    "description": "Context menu item label and button tooltip to delete a generation version."
+  },
+  "nodeCardTaskLockedDeleteVersion": "Cannot delete version while a generation task is active",
+  "@nodeCardTaskLockedDeleteVersion": {
+    "description": "Error message when attempting to delete a generation version while a task is active."
+  },
+  "nodeCardVersionListLoadFailed": "Failed to load versions",
+  "@nodeCardVersionListLoadFailed": {
+    "description": "Fallback error message when loading a node's generation version list fails."
+  },
+  "nodeCardDeleteVersionStale": "Version to delete is no longer valid",
+  "@nodeCardDeleteVersionStale": {
+    "description": "Error message when confirming deletion of a version whose state is stale."
+  },
+  "nodeCardSwitchToVersionAriaLabel": "Switch to version V{version}",
+  "@nodeCardSwitchToVersionAriaLabel": {
+    "description": "Accessible label for selecting a specific generation version on a node.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeCardVersionAriaLabel": "Version V{version}",
+  "@nodeCardVersionAriaLabel": {
+    "description": "Accessible label for a non-interactive or currently selected version entry.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeCardPlayAudition": "Play preview",
+  "@nodeCardPlayAudition": {
+    "description": "Accessible label for auditioning an audio version in the version drawer."
+  },
+  "nodeCardPauseAudition": "Pause preview",
+  "@nodeCardPauseAudition": {
+    "description": "Accessible label for pausing an audio version audition in the version drawer."
+  },
+  "nodeCardApplyVersionConfigAriaLabel": "Apply config from version V{version}",
+  "@nodeCardApplyVersionConfigAriaLabel": {
+    "description": "Accessible label for applying generation config from a numbered version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeCardDeleteVersionAriaLabel": "Delete version V{version}",
+  "@nodeCardDeleteVersionAriaLabel": {
+    "description": "Accessible label for deleting a numbered generation version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeCardVersionHistoryAriaLabel": "Version history",
+  "@nodeCardVersionHistoryAriaLabel": {
+    "description": "Accessible label for opening or viewing a node's generation version history."
+  },
+  "nodeCardRetryVersionListAriaLabel": "Retry loading versions",
+  "@nodeCardRetryVersionListAriaLabel": {
+    "description": "Accessible label for the retry button when version history fails to load."
+  },
+  "nodeCardLoadErrorRetryTitle": "{error}. Click to retry",
+  "@nodeCardLoadErrorRetryTitle": {
+    "description": "Tooltip title for the retry button showing why loading versions failed.",
+    "placeholders": {
+      "error": {
+        "type": "String",
+        "example": "Failed to load versions"
+      }
+    }
+  },
+  "nodeCardCollapseVersionHistoryAriaLabel": "Collapse version history",
+  "@nodeCardCollapseVersionHistoryAriaLabel": {
+    "description": "Accessible label for collapsing an expanded version history strip or drawer."
+  },
+  "editorPlaceholder": "Write script content...",
+  "@editorPlaceholder": {
+    "description": "Placeholder text inside the Markdown text node editor."
+  },
+  "editorTextboxAriaLabel": "Text body",
+  "@editorTextboxAriaLabel": {
+    "description": "Accessible label for the rich Markdown textbox inside the text editor."
+  },
+  "editorInlineFormatGroupAriaLabel": "Inline formatting",
+  "@editorInlineFormatGroupAriaLabel": {
+    "description": "Accessible group label for inline text formatting buttons in the text editor toolbar."
+  },
+  "editorFormatBold": "Bold",
+  "@editorFormatBold": {
+    "description": "Accessible label and tooltip for toggling bold formatting."
+  },
+  "editorFormatItalic": "Italic",
+  "@editorFormatItalic": {
+    "description": "Accessible label and tooltip for toggling italic formatting."
+  },
+  "editorBlockFormatGroupAriaLabel": "Block formatting",
+  "@editorBlockFormatGroupAriaLabel": {
+    "description": "Accessible group label for block-level formatting buttons in the text editor toolbar."
+  },
+  "editorFormatHeading": "Heading",
+  "@editorFormatHeading": {
+    "description": "Accessible label and tooltip for toggling heading formatting."
+  },
+  "editorFormatQuote": "Quote",
+  "@editorFormatQuote": {
+    "description": "Accessible label and tooltip for toggling blockquote formatting."
+  },
+  "editorFormatBulletList": "Bulleted list",
+  "@editorFormatBulletList": {
+    "description": "Accessible label and tooltip for toggling bulleted list formatting."
+  },
+  "editorFormatOrderedList": "Numbered list",
+  "@editorFormatOrderedList": {
+    "description": "Accessible label and tooltip for toggling numbered list formatting."
+  },
+  "editorDialogAriaLabel": "Edit text content",
+  "@editorDialogAriaLabel": {
+    "description": "Accessible dialog label for the floating Markdown text editor window."
+  },
+  "editorDoneAriaLabel": "Finish editing text",
+  "@editorDoneAriaLabel": {
+    "description": "Accessible label for the Done button that closes the text editor."
+  },
+  "editorDone": "Done",
+  "@editorDone": {
+    "description": "Button label to close the floating Markdown text editor."
+  },
+  "panelSaveConfigFailed": "Failed to save node config",
+  "@panelSaveConfigFailed": {
+    "description": "Fallback error message when saving node configuration fails."
+  },
+  "panelRetryLoad": "Retry Load",
+  "@panelRetryLoad": {
+    "description": "Button label to retry loading configuration after a node type change error."
+  },
+  "panelStatusSubmitting": "Submitting generation...",
+  "@panelStatusSubmitting": {
+    "description": "Generate button disabled tooltip while submitting a generation task."
+  },
+  "panelStatusTaskRunning": "Generation in progress",
+  "@panelStatusTaskRunning": {
+    "description": "Generate button disabled tooltip while a generation task is active on the node."
+  },
+  "panelStatusSyncingConfig": "Syncing node config...",
+  "@panelStatusSyncingConfig": {
+    "description": "Generate button disabled tooltip while pending config writes are flushing."
+  },
+  "panelStatusSaveFailedRetry": "Failed to save config; retry saving first",
+  "@panelStatusSaveFailedRetry": {
+    "description": "Generate button disabled tooltip when the last config save failed."
+  },
+  "panelSelectModel": "Select model",
+  "@panelSelectModel": {
+    "description": "Placeholder label in the model picker trigger and popover header when no model is selected."
+  },
+  "panelProviderUnavailableShort": "Provider unavailable",
+  "@panelProviderUnavailableShort": {
+    "description": "Compact secondary label in the model picker trigger when the configured provider is unavailable."
+  },
+  "panelModelUnavailableShort": "Model unavailable",
+  "@panelModelUnavailableShort": {
+    "description": "Compact secondary label in the model picker trigger when the configured model is unavailable."
+  },
+  "panelDisconnectTextRef": "Unlink text reference",
+  "@panelDisconnectTextRef": {
+    "description": "Accessible label and tooltip for removing a linked text node reference chip."
+  },
+  "panelUnnamedTextNode": "Text node",
+  "@panelUnnamedTextNode": {
+    "description": "Fallback display name for an unnamed text node with an empty body."
+  },
+  "panelRetrySave": "Retry Save",
+  "@panelRetrySave": {
+    "description": "Button label to retry saving failed prompt edits in the generation panel."
+  },
+  "panelClearError": "Dismiss",
+  "@panelClearError": {
+    "description": "Button label to clear a mutation error banner in the generation panel."
+  },
+  "panelReferenceQuotaAriaLabel": "Reference quota",
+  "@panelReferenceQuotaAriaLabel": {
+    "description": "Accessible label for the reference quota summary strip."
+  },
+  "panelQuotaExceededTitle": "{label} {used}/{max} (limit exceeded)",
+  "@panelQuotaExceededTitle": {
+    "description": "Tooltip title when a reference kind exceeds the input mode quota.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Image references"
+      },
+      "used": {
+        "type": "int",
+        "example": "4"
+      },
+      "max": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "panelQuotaAriaLabel": "{label} {used}/{max}",
+  "@panelQuotaAriaLabel": {
+    "description": "Accessible label for a reference quota chip.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Image references"
+      },
+      "used": {
+        "type": "int",
+        "example": "1"
+      },
+      "max": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "panelInputModeAriaLabel": "Input mode",
+  "@panelInputModeAriaLabel": {
+    "description": "Accessible label for the input mode segmented control."
+  },
+  "panelDismissNoticeAriaLabel": "Dismiss notice",
+  "@panelDismissNoticeAriaLabel": {
+    "description": "Accessible label for closing an inline notice in the generation panel."
+  },
+  "panelRegionAriaLabel": "Generation config",
+  "@panelRegionAriaLabel": {
+    "description": "Accessible region label for the floating generation panel."
+  },
+  "panelModelGroupCurrent": "Current",
+  "@panelModelGroupCurrent": {
+    "description": "Group heading for the currently selected model pinned at the top of the model picker."
+  },
+  "panelModelStatusNone": "No models available",
+  "@panelModelStatusNone": {
+    "description": "Status line in the model picker when no models are configured."
+  },
+  "panelModelStatusMatched": "{count, plural, one {# model found} other {# models found}}",
+  "@panelModelStatusMatched": {
+    "description": "Status line in the model picker showing how many models match the search query.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "panelModelStatusAvailable": "{count, plural, one {# model available} other {# models available}}",
+  "@panelModelStatusAvailable": {
+    "description": "Status line in the model picker showing total available models.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "8"
+      }
+    }
+  },
+  "panelManageProviders": "Manage Providers",
+  "@panelManageProviders": {
+    "description": "Button label inside the model picker popover to open provider settings."
+  },
+  "panelSearchModelsAriaLabel": "Search models",
+  "@panelSearchModelsAriaLabel": {
+    "description": "Accessible label for the model search input."
+  },
+  "panelSearchModelsPlaceholder": "Search models or providers",
+  "@panelSearchModelsPlaceholder": {
+    "description": "Placeholder text for the model search input."
+  },
+  "panelModelsEmpty": "No available models yet",
+  "@panelModelsEmpty": {
+    "description": "Empty state message inside the model picker when no providers or models exist."
+  },
+  "panelSearchNoMatches": "No matching results",
+  "@panelSearchNoMatches": {
+    "description": "Empty state message inside the model picker when search yields no matches."
+  },
+  "panelModelTriggerAriaLabel": "Model {name}",
+  "@panelModelTriggerAriaLabel": {
+    "description": "Accessible label for the model picker trigger when no provider subtitle is present.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Select model"
+      }
+    }
+  },
+  "panelModelTriggerWithProviderAriaLabel": "Model {name} · {provider}",
+  "@panelModelTriggerWithProviderAriaLabel": {
+    "description": "Accessible label for the model picker trigger showing both model and provider.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hailuo-02"
+      },
+      "provider": {
+        "type": "String",
+        "example": "MiniMax"
+      }
+    }
+  },
+  "panelGenerateAction": "Generate",
+  "@panelGenerateAction": {
+    "description": "Accessible label and resting tooltip for the generation submit button."
+  },
+  "panelNodeTypeLabel": "Node type",
+  "@panelNodeTypeLabel": {
+    "description": "Accessible label and resting tooltip for the node type selector in the generation panel."
+  },
+  "panelNodeTypeLockedTitle": "Node type locked",
+  "@panelNodeTypeLockedTitle": {
+    "description": "Tooltip title for the node type selector when the node type is locked."
+  },
+  "panelMoreParameters": "More parameters",
+  "@panelMoreParameters": {
+    "description": "Accessible label, tooltip, and popover header for the extra parameters menu."
+  },
+  "panelSearchVoicesAriaLabel": "Search voices",
+  "@panelSearchVoicesAriaLabel": {
+    "description": "Accessible label for the dynamic voice option search input."
+  },
+  "panelSearchParameterAriaLabel": "Search {label}",
+  "@panelSearchParameterAriaLabel": {
+    "description": "Accessible label for searching dynamic parameter options.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Voice"
+      }
+    }
+  },
+  "panelSearchPlaceholder": "Search",
+  "@panelSearchPlaceholder": {
+    "description": "Placeholder text inside the dynamic parameter search input."
+  },
+  "panelRefreshParameterAriaLabel": "Refresh {label}",
+  "@panelRefreshParameterAriaLabel": {
+    "description": "Accessible label for refreshing dynamic parameter options.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Voice"
+      }
+    }
+  },
+  "panelRefreshTitle": "Refresh",
+  "@panelRefreshTitle": {
+    "description": "Tooltip title for the refresh button in dynamic parameter options."
+  },
+  "panelNoMatchingOptions": "No matching options",
+  "@panelNoMatchingOptions": {
+    "description": "Empty state message when searching dynamic parameter options returns no matches."
+  },
+  "panelVoiceRefreshFallback": "Refresh failed; using cached voices",
+  "@panelVoiceRefreshFallback": {
+    "description": "Helper notice when refreshing dynamic voice options fails and cached voices remain displayed."
+  },
+  "panelLoading": "Loading...",
+  "@panelLoading": {
+    "description": "Loading label shown in dynamic parameter controls before options arrive."
+  },
+  "panelDynamicOptionsRefreshed": "{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}",
+  "@panelDynamicOptionsRefreshed": {
+    "description": "Status line after refreshing dynamic parameter options.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      },
+      "label": {
+        "type": "String",
+        "example": "Voice"
+      }
+    }
+  },
+  "panelDynamicOptionsMatched": "{count, plural, one {# matching {label} option} other {# matching {label} options}}",
+  "@panelDynamicOptionsMatched": {
+    "description": "Status line when filtering dynamic parameter options by search query.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      },
+      "label": {
+        "type": "String",
+        "example": "Voice"
+      }
+    }
+  },
+  "panelDynamicOptionsAvailable": "{count, plural, one {# {label} option available} other {# {label} options available}}",
+  "@panelDynamicOptionsAvailable": {
+    "description": "Status line showing available dynamic parameter options.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "12"
+      },
+      "label": {
+        "type": "String",
+        "example": "Voice"
+      }
+    }
+  },
+  "panelQuotaImage": "Image references",
+  "@panelQuotaImage": {
+    "description": "Reference quota label for image references."
+  },
+  "panelQuotaVideo": "Video references",
+  "@panelQuotaVideo": {
+    "description": "Reference quota label for video references."
+  },
+  "panelQuotaAudio": "Audio references",
+  "@panelQuotaAudio": {
+    "description": "Reference quota label for audio references."
+  },
+  "panelUnrecognizedMediaType": "Unrecognized media type",
+  "@panelUnrecognizedMediaType": {
+    "description": "Error message when adding a dropped or uploaded reference whose media kind is unrecognized."
+  },
+  "panelConfigUpdatedRetry": "Node config was updated; please retry",
+  "@panelConfigUpdatedRetry": {
+    "description": "Conflict error message when adding a reference against a stale config revision."
+  },
+  "panelLibraryItemNotReferenceable": "This library item cannot be used as a reference",
+  "@panelLibraryItemNotReferenceable": {
+    "description": "Error message when attempting to add an incompatible library item as a media reference."
+  },
+  "panelLinkedReferenceAriaLabel": "Canvas link reference",
+  "@panelLinkedReferenceAriaLabel": {
+    "description": "Accessible label for the link badge indicating a node-linked reference."
+  },
+  "panelReferenceSlotAriaLabel": "Reference {number}",
+  "@panelReferenceSlotAriaLabel": {
+    "description": "Accessible label for a reference slot card in the generation panel.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "panelReferenceSlotRoleAriaLabel": "Reference {number} role",
+  "@panelReferenceSlotRoleAriaLabel": {
+    "description": "Accessible label for selecting the semantic role of a reference slot.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "panelRemoveReferenceAriaLabel": "Remove reference {number}",
+  "@panelRemoveReferenceAriaLabel": {
+    "description": "Accessible label for removing a numbered reference slot.",
+    "placeholders": {
+      "number": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "panelRemoveReferenceTitle": "Remove reference",
+  "@panelRemoveReferenceTitle": {
+    "description": "Tooltip title for the remove button on a reference slot."
+  },
+  "panelAddReference": "Add reference",
+  "@panelAddReference": {
+    "description": "Accessible label and tooltip for the button that opens the reference picker."
+  },
+  "panelRemovePromptRefAriaLabel": "Remove reference {label}",
+  "@panelRemovePromptRefAriaLabel": {
+    "description": "Accessible label for the remove button inside an inline prompt reference pill.",
+    "placeholders": {
+      "label": {
+        "type": "String",
+        "example": "Image 1"
+      }
+    }
+  },
+  "panelMentionMenuAriaLabel": "Insert attached reference",
+  "@panelMentionMenuAriaLabel": {
+    "description": "Accessible listbox label for the @ mention candidate menu in the prompt editor."
+  },
+  "panelMentionNoMatches": "No matching references",
+  "@panelMentionNoMatches": {
+    "description": "Empty state inside the @ mention menu when the filter query matches no attached references."
+  },
+  "panelMentionEmpty": "No references attached yet; link a node or click +",
+  "@panelMentionEmpty": {
+    "description": "Empty state inside the @ mention menu when no references are attached to the node."
+  },
+  "panelPromptPlaceholder": "Describe what to generate, type @ to reference",
+  "@panelPromptPlaceholder": {
+    "description": "Placeholder text inside the generation panel prompt editor."
+  },
+  "panelPromptInputAriaLabel": "Prompt",
+  "@panelPromptInputAriaLabel": {
+    "description": "Accessible label for the prompt editor textbox."
+  },
+  "panelRefSourceCanvasNode": "Canvas node",
+  "@panelRefSourceCanvasNode": {
+    "description": "Source type label in the @ mention candidate list for node-linked references."
+  },
+  "panelRefSourceIndependent": "Independent asset",
+  "@panelRefSourceIndependent": {
+    "description": "Source type label in the @ mention candidate list for independent asset references."
+  },
+  "panelRefPositionSlot": "Slot {index}",
+  "@panelRefPositionSlot": {
+    "description": "Disambiguation position label for duplicate media references in the @ mention menu.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "panelRefPositionText": "Text {index}",
+  "@panelRefPositionText": {
+    "description": "Disambiguation position label for duplicate text references in the @ mention menu.",
+    "placeholders": {
+      "index": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
+  "@panelUnnamedMediaOrdinal": {
+    "description": "Localized fallback reference display name with sequence number for unnamed clipboard or system-generated media assets.",
+    "placeholders": {
+      "kind": {
+        "type": "String",
+        "example": "Image"
+      },
+      "ordinal": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "pickerLoadFailed": "Failed to load references",
+  "@pickerLoadFailed": {
+    "description": "Fallback error message when loading reference choices in the reference picker fails."
+  },
+  "pickerSourceCanvas": "Canvas Nodes",
+  "@pickerSourceCanvas": {
+    "description": "Source tab label in the reference picker for linking existing canvas nodes."
+  },
+  "pickerSourceProject": "Project Assets",
+  "@pickerSourceProject": {
+    "description": "Source tab label in the reference picker for selecting project assets."
+  },
+  "pickerSourceLibrary": "Library",
+  "@pickerSourceLibrary": {
+    "description": "Source tab label in the reference picker for selecting library items."
+  },
+  "pickerSourceLocal": "Local Upload",
+  "@pickerSourceLocal": {
+    "description": "Source tab label in the reference picker for uploading local media files."
+  },
+  "pickerDialogTitle": "Add Reference",
+  "@pickerDialogTitle": {
+    "description": "Dialog title for the reference picker modal."
+  },
+  "pickerDialogDescription": "Link a canvas node or add an independent asset from your collections",
+  "@pickerDialogDescription": {
+    "description": "Subtitle describing the available reference sources in the reference picker modal."
+  },
+  "pickerCloseAriaLabel": "Close reference picker",
+  "@pickerCloseAriaLabel": {
+    "description": "Accessible label for closing the reference picker modal."
+  },
+  "pickerSourcesAriaLabel": "Reference sources",
+  "@pickerSourcesAriaLabel": {
+    "description": "Accessible label for the reference source tab bar."
+  },
+  "pickerEmptyCanvas": "No linkable nodes on canvas",
+  "@pickerEmptyCanvas": {
+    "description": "Empty state title when no canvas nodes can be linked as references."
+  },
+  "pickerEmptyProject": "No media assets in project",
+  "@pickerEmptyProject": {
+    "description": "Empty state title when the project has no media assets."
+  },
+  "pickerRetryLater": "Please try again later",
+  "@pickerRetryLater": {
+    "description": "Detail text shown in the local upload tab when node configuration has not finished loading."
+  },
+  "pickerUnsupportedMediaTitle": "Media references not supported in this input mode",
+  "@pickerUnsupportedMediaTitle": {
+    "description": "Empty state title in the local upload tab and helper summary when the current input mode accepts no media."
+  },
+  "pickerSwitchModeHint": "Switch input mode and try again",
+  "@pickerSwitchModeHint": {
+    "description": "Detail hint when the current input mode does not support media references."
+  },
+  "pickerRemoveOrSwitchModeHint": "Remove an existing reference or switch input mode",
+  "@pickerRemoveOrSwitchModeHint": {
+    "description": "Detail hint when all reference quotas are full in the current input mode."
+  },
+  "pickerChooseLocalMedia": "Choose Local Media",
+  "@pickerChooseLocalMedia": {
+    "description": "Primary button label inside the local upload dropzone of the reference picker."
+  },
+  "pickerSearchAriaLabel": "Search references",
+  "@pickerSearchAriaLabel": {
+    "description": "Accessible label for the search input in the reference picker."
+  },
+  "pickerSearchPlaceholder": "Search by name",
+  "@pickerSearchPlaceholder": {
+    "description": "Placeholder text inside the reference picker search input."
+  },
+  "pickerClearSearch": "Clear search",
+  "@pickerClearSearch": {
+    "description": "Accessible label and tooltip for clearing the reference picker search input."
+  },
+  "pickerStillAddableKinds": "Can still add {kinds}",
+  "@pickerStillAddableKinds": {
+    "description": "Helper label showing which media kinds still have remaining quota for local upload.",
+    "placeholders": {
+      "kinds": {
+        "type": "String",
+        "example": "Image, Video"
+      }
+    }
+  },
+  "pickerSupportedKinds": "Supports {kinds}",
+  "@pickerSupportedKinds": {
+    "description": "Helper label showing which media kinds are accepted by the current input mode.",
+    "placeholders": {
+      "kinds": {
+        "type": "String",
+        "example": "Image and Video"
+      }
+    }
+  },
+  "pickerLoadingLibrary": "Loading library...",
+  "@pickerLoadingLibrary": {
+    "description": "Loading state title while fetching library items in the reference picker."
+  },
+  "pickerEmptyLibrary": "No media assets in library",
+  "@pickerEmptyLibrary": {
+    "description": "Empty state title when the library contains no media items."
+  },
+  "pickerLibraryScopeAriaLabel": "Library scope",
+  "@pickerLibraryScopeAriaLabel": {
+    "description": "Accessible group label for filtering library items by scope in the reference picker."
+  },
+  "pickerScopeAll": "All",
+  "@pickerScopeAll": {
+    "description": "Filter button label showing both project and global library items."
+  },
+  "pickerScopeProject": "Project Library",
+  "@pickerScopeProject": {
+    "description": "Filter button label showing only project library items."
+  },
+  "pickerScopeGlobal": "Global Library",
+  "@pickerScopeGlobal": {
+    "description": "Filter button label showing only global library items."
+  },
+  "pickerItemCount": "{count, plural, one {# item} other {# items}}",
+  "@pickerItemCount": {
+    "description": "Filtered item count displayed in the library tab of the reference picker.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "6"
+      }
+    }
+  },
+  "pickerBadgeGlobal": "Global",
+  "@pickerBadgeGlobal": {
+    "description": "Compact scope chip label on a global library item card."
+  },
+  "pickerBadgeProject": "Project",
+  "@pickerBadgeProject": {
+    "description": "Compact scope chip label on a project library item card."
+  },
+  "pickerLoadingAssets": "Loading assets...",
+  "@pickerLoadingAssets": {
+    "description": "Loading state title while fetching canvas or project reference choices."
+  },
+  "pickerAlreadyReferenced": "Already linked",
+  "@pickerAlreadyReferenced": {
+    "description": "Rejection caption on a canvas node card that is already referenced by the current node."
+  },
+  "pickerFilterEmptyTitle": "No matching references",
+  "@pickerFilterEmptyTitle": {
+    "description": "Empty state heading when searching or filtering references returns no matches."
+  },
+  "pickerFilterEmptyDetail": "Try another name or clear the filter",
+  "@pickerFilterEmptyDetail": {
+    "description": "Empty state detail text when searching or filtering references returns no matches."
+  },
+  "pickerClearFilter": "Clear filter",
+  "@pickerClearFilter": {
+    "description": "Button label to reset search and scope filters in the reference picker."
+  },
+  "pickerNoAddableMediaTitle": "No media types can be added right now",
+  "@pickerNoAddableMediaTitle": {
+    "description": "Disabled tooltip when switching to the local upload tab is unavailable."
+  },
+  "pickerSwitchToLocal": "Switch to Local Upload",
+  "@pickerSwitchToLocal": {
+    "description": "Button label in the filter empty state to switch to the local upload tab."
   }
 }

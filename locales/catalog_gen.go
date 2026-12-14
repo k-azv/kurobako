@@ -10669,3 +10669,3625 @@ func ProvidersModelsDiscoveredHeading() string {
 func (msgs Messages) ProvidersModelsDiscoveredHeading() string {
 	return Catalog.Format(msgs.locale, "providersModelsDiscoveredHeading", nil)
 }
+
+// CanvasUndoAssetDeleted says "Asset was deleted; cannot undo"
+// in the language the app shows.
+//
+// Notice shown when an undo operation cannot proceed because the referenced
+// media asset was deleted.
+func CanvasUndoAssetDeleted() string { return In(i18n.Locale()).CanvasUndoAssetDeleted() }
+
+// CanvasUndoAssetDeleted says "Asset was deleted; cannot undo"
+// in the language of msgs.
+//
+// Notice shown when an undo operation cannot proceed because the referenced
+// media asset was deleted.
+func (msgs Messages) CanvasUndoAssetDeleted() string {
+	return Catalog.Format(msgs.locale, "canvasUndoAssetDeleted", nil)
+}
+
+// CanvasNothingToUndo says "Nothing to undo"
+// in the language the app shows.
+//
+// Fallback notice shown when triggering canvas undo with an empty undo
+// stack.
+func CanvasNothingToUndo() string { return In(i18n.Locale()).CanvasNothingToUndo() }
+
+// CanvasNothingToUndo says "Nothing to undo"
+// in the language of msgs.
+//
+// Fallback notice shown when triggering canvas undo with an empty undo
+// stack.
+func (msgs Messages) CanvasNothingToUndo() string {
+	return Catalog.Format(msgs.locale, "canvasNothingToUndo", nil)
+}
+
+// CanvasTaskLockedDelete says "Cannot delete node while a generation task is active"
+// in the language the app shows.
+//
+// Error message when attempting to delete a node that has an active
+// generation task.
+func CanvasTaskLockedDelete() string { return In(i18n.Locale()).CanvasTaskLockedDelete() }
+
+// CanvasTaskLockedDelete says "Cannot delete node while a generation task is active"
+// in the language of msgs.
+//
+// Error message when attempting to delete a node that has an active
+// generation task.
+func (msgs Messages) CanvasTaskLockedDelete() string {
+	return Catalog.Format(msgs.locale, "canvasTaskLockedDelete", nil)
+}
+
+// CanvasTaskLockedModify says "Cannot modify content while a generation task is active"
+// in the language the app shows.
+//
+// Error message when attempting to change node content or config while a
+// generation task is active.
+func CanvasTaskLockedModify() string { return In(i18n.Locale()).CanvasTaskLockedModify() }
+
+// CanvasTaskLockedModify says "Cannot modify content while a generation task is active"
+// in the language of msgs.
+//
+// Error message when attempting to change node content or config while a
+// generation task is active.
+func (msgs Messages) CanvasTaskLockedModify() string {
+	return Catalog.Format(msgs.locale, "canvasTaskLockedModify", nil)
+}
+
+// CanvasMediaOperationFailed says "Media operation failed. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when a canvas media or version operation fails
+// without a specific message.
+func CanvasMediaOperationFailed() string { return In(i18n.Locale()).CanvasMediaOperationFailed() }
+
+// CanvasMediaOperationFailed says "Media operation failed. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when a canvas media or version operation fails
+// without a specific message.
+func (msgs Messages) CanvasMediaOperationFailed() string {
+	return Catalog.Format(msgs.locale, "canvasMediaOperationFailed", nil)
+}
+
+// CanvasCreateNodeReloadFailed says "Node created, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when creating a node succeeded but reloading the canvas
+// failed.
+func CanvasCreateNodeReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasCreateNodeReloadFailed(reason)
+}
+
+// CanvasCreateNodeReloadFailed says "Node created, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when creating a node succeeded but reloading the canvas
+// failed.
+func (msgs Messages) CanvasCreateNodeReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasCreateNodeReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasAddAssetReloadFailed says "Asset added to canvas, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when placing a project asset onto the canvas succeeded but
+// reloading failed.
+func CanvasAddAssetReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasAddAssetReloadFailed(reason)
+}
+
+// CanvasAddAssetReloadFailed says "Asset added to canvas, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when placing a project asset onto the canvas succeeded but
+// reloading failed.
+func (msgs Messages) CanvasAddAssetReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAddAssetReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasItemCannotPlace says "This item cannot be placed on the canvas"
+// in the language the app shows.
+//
+// Error message when dropping an incompatible library item kind onto the
+// canvas.
+func CanvasItemCannotPlace() string { return In(i18n.Locale()).CanvasItemCannotPlace() }
+
+// CanvasItemCannotPlace says "This item cannot be placed on the canvas"
+// in the language of msgs.
+//
+// Error message when dropping an incompatible library item kind onto the
+// canvas.
+func (msgs Messages) CanvasItemCannotPlace() string {
+	return Catalog.Format(msgs.locale, "canvasItemCannotPlace", nil)
+}
+
+// CanvasDropCompatibleNode says "Drop onto a compatible node type"
+// in the language the app shows.
+//
+// Error message when dropping an asset, library item, or prompt onto a node
+// of an incompatible type.
+func CanvasDropCompatibleNode() string { return In(i18n.Locale()).CanvasDropCompatibleNode() }
+
+// CanvasDropCompatibleNode says "Drop onto a compatible node type"
+// in the language of msgs.
+//
+// Error message when dropping an asset, library item, or prompt onto a node
+// of an incompatible type.
+func (msgs Messages) CanvasDropCompatibleNode() string {
+	return Catalog.Format(msgs.locale, "canvasDropCompatibleNode", nil)
+}
+
+// CanvasDropEmptyNodeOrCanvas says "Target node already has content; drop onto an empty node or blank canvas"
+// in the language the app shows.
+//
+// Error message when dropping a library item onto a node that already holds
+// content.
+func CanvasDropEmptyNodeOrCanvas() string { return In(i18n.Locale()).CanvasDropEmptyNodeOrCanvas() }
+
+// CanvasDropEmptyNodeOrCanvas says "Target node already has content; drop onto an empty node or blank canvas"
+// in the language of msgs.
+//
+// Error message when dropping a library item onto a node that already holds
+// content.
+func (msgs Messages) CanvasDropEmptyNodeOrCanvas() string {
+	return Catalog.Format(msgs.locale, "canvasDropEmptyNodeOrCanvas", nil)
+}
+
+// CanvasMediaItemMissingFile says "Media item has no available file"
+// in the language the app shows.
+//
+// Error message when a library media item lacks a valid blob file.
+func CanvasMediaItemMissingFile() string { return In(i18n.Locale()).CanvasMediaItemMissingFile() }
+
+// CanvasMediaItemMissingFile says "Media item has no available file"
+// in the language of msgs.
+//
+// Error message when a library media item lacks a valid blob file.
+func (msgs Messages) CanvasMediaItemMissingFile() string {
+	return Catalog.Format(msgs.locale, "canvasMediaItemMissingFile", nil)
+}
+
+// CanvasBindAssetReloadFailed says "Asset attached, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when filling an empty node with an asset succeeded but
+// reloading the canvas failed.
+func CanvasBindAssetReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasBindAssetReloadFailed(reason)
+}
+
+// CanvasBindAssetReloadFailed says "Asset attached, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when filling an empty node with an asset succeeded but
+// reloading the canvas failed.
+func (msgs Messages) CanvasBindAssetReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasBindAssetReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasAddLibraryItemReloadFailed says "Library item added to canvas, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when creating a canvas node from a library item succeeded
+// but reloading failed.
+func CanvasAddLibraryItemReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasAddLibraryItemReloadFailed(reason)
+}
+
+// CanvasAddLibraryItemReloadFailed says "Library item added to canvas, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when creating a canvas node from a library item succeeded
+// but reloading failed.
+func (msgs Messages) CanvasAddLibraryItemReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAddLibraryItemReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasAddMediaReloadFailed says "Media added to canvas, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when creating a node from local media succeeded but
+// reloading the canvas failed.
+func CanvasAddMediaReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasAddMediaReloadFailed(reason)
+}
+
+// CanvasAddMediaReloadFailed says "Media added to canvas, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when creating a node from local media succeeded but
+// reloading the canvas failed.
+func (msgs Messages) CanvasAddMediaReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAddMediaReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasAssetCannotPlace says "This asset cannot be placed on the canvas"
+// in the language the app shows.
+//
+// Error message when attempting to place a non-media or unsupported project
+// asset on the canvas.
+func CanvasAssetCannotPlace() string { return In(i18n.Locale()).CanvasAssetCannotPlace() }
+
+// CanvasAssetCannotPlace says "This asset cannot be placed on the canvas"
+// in the language of msgs.
+//
+// Error message when attempting to place a non-media or unsupported project
+// asset on the canvas.
+func (msgs Messages) CanvasAssetCannotPlace() string {
+	return Catalog.Format(msgs.locale, "canvasAssetCannotPlace", nil)
+}
+
+// CanvasDropCompatibleEmptyNode says "Drop onto a compatible empty node"
+// in the language the app shows.
+//
+// Error message when dropping media onto a node that already has content.
+func CanvasDropCompatibleEmptyNode() string { return In(i18n.Locale()).CanvasDropCompatibleEmptyNode() }
+
+// CanvasDropCompatibleEmptyNode says "Drop onto a compatible empty node"
+// in the language of msgs.
+//
+// Error message when dropping media onto a node that already has content.
+func (msgs Messages) CanvasDropCompatibleEmptyNode() string {
+	return Catalog.Format(msgs.locale, "canvasDropCompatibleEmptyNode", nil)
+}
+
+// CanvasTargetNodeMissing says "Target node no longer exists"
+// in the language the app shows.
+//
+// Error message when applying a saved prompt to a node that was removed.
+func CanvasTargetNodeMissing() string { return In(i18n.Locale()).CanvasTargetNodeMissing() }
+
+// CanvasTargetNodeMissing says "Target node no longer exists"
+// in the language of msgs.
+//
+// Error message when applying a saved prompt to a node that was removed.
+func (msgs Messages) CanvasTargetNodeMissing() string {
+	return Catalog.Format(msgs.locale, "canvasTargetNodeMissing", nil)
+}
+
+// CanvasAppliedPromptNotice says "Applied prompt \"{name}\""
+// in the language the app shows.
+//
+// Notice label shown after applying a saved prompt to a node.
+func CanvasAppliedPromptNotice(name string) string {
+	return In(i18n.Locale()).CanvasAppliedPromptNotice(name)
+}
+
+// CanvasAppliedPromptNotice says "Applied prompt \"{name}\""
+// in the language of msgs.
+//
+// Notice label shown after applying a saved prompt to a node.
+func (msgs Messages) CanvasAppliedPromptNotice(name string) string {
+	return Catalog.Format(msgs.locale, "canvasAppliedPromptNotice", map[string]any{"name": name})
+}
+
+// CanvasPromptAlreadyUpToDate says "Prompt \"{name}\" config is already up to date"
+// in the language the app shows.
+//
+// Notice label when applying a saved prompt results in no config changes.
+func CanvasPromptAlreadyUpToDate(name string) string {
+	return In(i18n.Locale()).CanvasPromptAlreadyUpToDate(name)
+}
+
+// CanvasPromptAlreadyUpToDate says "Prompt \"{name}\" config is already up to date"
+// in the language of msgs.
+//
+// Notice label when applying a saved prompt results in no config changes.
+func (msgs Messages) CanvasPromptAlreadyUpToDate(name string) string {
+	return Catalog.Format(msgs.locale, "canvasPromptAlreadyUpToDate", map[string]any{"name": name})
+}
+
+// CanvasAddPromptNodeReloadFailed says "Prompt node added to canvas, but canvas refresh failed: {reason}"
+// in the language the app shows.
+//
+// Notice shown when creating a node from a saved prompt succeeded but
+// reloading the canvas failed.
+func CanvasAddPromptNodeReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasAddPromptNodeReloadFailed(reason)
+}
+
+// CanvasAddPromptNodeReloadFailed says "Prompt node added to canvas, but canvas refresh failed: {reason}"
+// in the language of msgs.
+//
+// Notice shown when creating a node from a saved prompt succeeded but
+// reloading the canvas failed.
+func (msgs Messages) CanvasAddPromptNodeReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasAddPromptNodeReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasNodeDeleted says "Node has been deleted"
+// in the language the app shows.
+//
+// Error message when attempting to save a missing node to the library.
+func CanvasNodeDeleted() string { return In(i18n.Locale()).CanvasNodeDeleted() }
+
+// CanvasNodeDeleted says "Node has been deleted"
+// in the language of msgs.
+//
+// Error message when attempting to save a missing node to the library.
+func (msgs Messages) CanvasNodeDeleted() string {
+	return Catalog.Format(msgs.locale, "canvasNodeDeleted", nil)
+}
+
+// CanvasFallbackScriptTextName says "Script text"
+// in the language the app shows.
+//
+// Fallback name when saving an unnamed empty text node to the library.
+func CanvasFallbackScriptTextName() string { return In(i18n.Locale()).CanvasFallbackScriptTextName() }
+
+// CanvasFallbackScriptTextName says "Script text"
+// in the language of msgs.
+//
+// Fallback name when saving an unnamed empty text node to the library.
+func (msgs Messages) CanvasFallbackScriptTextName() string {
+	return Catalog.Format(msgs.locale, "canvasFallbackScriptTextName", nil)
+}
+
+// CanvasFallbackMediaAssetName says "{kind} asset"
+// in the language the app shows.
+//
+// Fallback name when saving an unnamed media node asset to the library.
+func CanvasFallbackMediaAssetName(kind string) string {
+	return In(i18n.Locale()).CanvasFallbackMediaAssetName(kind)
+}
+
+// CanvasFallbackMediaAssetName says "{kind} asset"
+// in the language of msgs.
+//
+// Fallback name when saving an unnamed media node asset to the library.
+func (msgs Messages) CanvasFallbackMediaAssetName(kind string) string {
+	return Catalog.Format(msgs.locale, "canvasFallbackMediaAssetName", map[string]any{"kind": kind})
+}
+
+// CanvasNoGenerationInfoToSave says "This node has no generation info to save"
+// in the language the app shows.
+//
+// Error message when attempting to save a prompt from a node without
+// generation metadata.
+func CanvasNoGenerationInfoToSave() string { return In(i18n.Locale()).CanvasNoGenerationInfoToSave() }
+
+// CanvasNoGenerationInfoToSave says "This node has no generation info to save"
+// in the language of msgs.
+//
+// Error message when attempting to save a prompt from a node without
+// generation metadata.
+func (msgs Messages) CanvasNoGenerationInfoToSave() string {
+	return Catalog.Format(msgs.locale, "canvasNoGenerationInfoToSave", nil)
+}
+
+// CanvasUnrecognizedMediaType says "Unrecognized media type"
+// in the language the app shows.
+//
+// Error message when dropping or pasting a file whose media kind cannot be
+// identified.
+func CanvasUnrecognizedMediaType() string { return In(i18n.Locale()).CanvasUnrecognizedMediaType() }
+
+// CanvasUnrecognizedMediaType says "Unrecognized media type"
+// in the language of msgs.
+//
+// Error message when dropping or pasting a file whose media kind cannot be
+// identified.
+func (msgs Messages) CanvasUnrecognizedMediaType() string {
+	return Catalog.Format(msgs.locale, "canvasUnrecognizedMediaType", nil)
+}
+
+// CanvasVersionMissingMetadata says "Generation version is missing asset metadata"
+// in the language the app shows.
+//
+// Error message when previewing config overwrite for a version without
+// metadata.
+func CanvasVersionMissingMetadata() string { return In(i18n.Locale()).CanvasVersionMissingMetadata() }
+
+// CanvasVersionMissingMetadata says "Generation version is missing asset metadata"
+// in the language of msgs.
+//
+// Error message when previewing config overwrite for a version without
+// metadata.
+func (msgs Messages) CanvasVersionMissingMetadata() string {
+	return Catalog.Format(msgs.locale, "canvasVersionMissingMetadata", nil)
+}
+
+// CanvasVersionApplySkipped says "Skipped {details}"
+// in the language the app shows.
+//
+// Summary clause listing skipped archived references when applying a
+// version or prompt config.
+func CanvasVersionApplySkipped(details string) string {
+	return In(i18n.Locale()).CanvasVersionApplySkipped(details)
+}
+
+// CanvasVersionApplySkipped says "Skipped {details}"
+// in the language of msgs.
+//
+// Summary clause listing skipped archived references when applying a
+// version or prompt config.
+func (msgs Messages) CanvasVersionApplySkipped(details string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionApplySkipped", map[string]any{"details": details})
+}
+
+// CanvasVersionApplySkippedRemoved says "{count, plural, one {# deleted reference} other {# deleted references}}"
+// in the language the app shows.
+//
+// Count segment for deleted references skipped when applying a config.
+func CanvasVersionApplySkippedRemoved(count int) string {
+	return In(i18n.Locale()).CanvasVersionApplySkippedRemoved(count)
+}
+
+// CanvasVersionApplySkippedRemoved says "{count, plural, one {# deleted reference} other {# deleted references}}"
+// in the language of msgs.
+//
+// Count segment for deleted references skipped when applying a config.
+func (msgs Messages) CanvasVersionApplySkippedRemoved(count int) string {
+	return Catalog.Format(msgs.locale, "canvasVersionApplySkippedRemoved", map[string]any{"count": count})
+}
+
+// CanvasVersionApplySkippedUnwiredText says "{count, plural, one {# unlinked text input} other {# unlinked text inputs}}"
+// in the language the app shows.
+//
+// Count segment for unlinked text inputs skipped when applying a config.
+func CanvasVersionApplySkippedUnwiredText(count int) string {
+	return In(i18n.Locale()).CanvasVersionApplySkippedUnwiredText(count)
+}
+
+// CanvasVersionApplySkippedUnwiredText says "{count, plural, one {# unlinked text input} other {# unlinked text inputs}}"
+// in the language of msgs.
+//
+// Count segment for unlinked text inputs skipped when applying a config.
+func (msgs Messages) CanvasVersionApplySkippedUnwiredText(count int) string {
+	return Catalog.Format(msgs.locale, "canvasVersionApplySkippedUnwiredText", map[string]any{"count": count})
+}
+
+// CanvasVersionApplySkippedWithNames says "{summary} ({names})"
+// in the language the app shows.
+//
+// Combines a skipped input count summary with the list of skipped reference
+// names.
+func CanvasVersionApplySkippedWithNames(summary string, names string) string {
+	return In(i18n.Locale()).CanvasVersionApplySkippedWithNames(summary, names)
+}
+
+// CanvasVersionApplySkippedWithNames says "{summary} ({names})"
+// in the language of msgs.
+//
+// Combines a skipped input count summary with the list of skipped reference
+// names.
+func (msgs Messages) CanvasVersionApplySkippedWithNames(summary string, names string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionApplySkippedWithNames", map[string]any{"summary": summary, "names": names})
+}
+
+// CanvasConfigApplied says "Config applied"
+// in the language the app shows.
+//
+// Confirmation message when a version config is applied cleanly.
+func CanvasConfigApplied() string { return In(i18n.Locale()).CanvasConfigApplied() }
+
+// CanvasConfigApplied says "Config applied"
+// in the language of msgs.
+//
+// Confirmation message when a version config is applied cleanly.
+func (msgs Messages) CanvasConfigApplied() string {
+	return Catalog.Format(msgs.locale, "canvasConfigApplied", nil)
+}
+
+// CanvasConfigAppliedWithDetail says "Config applied; {detail}"
+// in the language the app shows.
+//
+// Confirmation message when a version config is applied with skipped items
+// detail.
+func CanvasConfigAppliedWithDetail(detail string) string {
+	return In(i18n.Locale()).CanvasConfigAppliedWithDetail(detail)
+}
+
+// CanvasConfigAppliedWithDetail says "Config applied; {detail}"
+// in the language of msgs.
+//
+// Confirmation message when a version config is applied with skipped items
+// detail.
+func (msgs Messages) CanvasConfigAppliedWithDetail(detail string) string {
+	return Catalog.Format(msgs.locale, "canvasConfigAppliedWithDetail", map[string]any{"detail": detail})
+}
+
+// CanvasReceiptAppliedVersion says "Applied V{version} config"
+// in the language the app shows.
+//
+// Receipt banner label after applying config from a numbered generation
+// version.
+func CanvasReceiptAppliedVersion(version int) string {
+	return In(i18n.Locale()).CanvasReceiptAppliedVersion(version)
+}
+
+// CanvasReceiptAppliedVersion says "Applied V{version} config"
+// in the language of msgs.
+//
+// Receipt banner label after applying config from a numbered generation
+// version.
+func (msgs Messages) CanvasReceiptAppliedVersion(version int) string {
+	return Catalog.Format(msgs.locale, "canvasReceiptAppliedVersion", map[string]any{"version": version})
+}
+
+// CanvasReceiptAppliedVersionFallback says "Applied version config"
+// in the language the app shows.
+//
+// Fallback receipt banner label after applying version config when version
+// number is unavailable.
+func CanvasReceiptAppliedVersionFallback() string {
+	return In(i18n.Locale()).CanvasReceiptAppliedVersionFallback()
+}
+
+// CanvasReceiptAppliedVersionFallback says "Applied version config"
+// in the language of msgs.
+//
+// Fallback receipt banner label after applying version config when version
+// number is unavailable.
+func (msgs Messages) CanvasReceiptAppliedVersionFallback() string {
+	return Catalog.Format(msgs.locale, "canvasReceiptAppliedVersionFallback", nil)
+}
+
+// CanvasReceiptMatchedVersion says "Config already matches V{version}"
+// in the language the app shows.
+//
+// Receipt banner label when the current config already matches the target
+// version.
+func CanvasReceiptMatchedVersion(version int) string {
+	return In(i18n.Locale()).CanvasReceiptMatchedVersion(version)
+}
+
+// CanvasReceiptMatchedVersion says "Config already matches V{version}"
+// in the language of msgs.
+//
+// Receipt banner label when the current config already matches the target
+// version.
+func (msgs Messages) CanvasReceiptMatchedVersion(version int) string {
+	return Catalog.Format(msgs.locale, "canvasReceiptMatchedVersion", map[string]any{"version": version})
+}
+
+// CanvasReceiptMatchedVersionFallback says "Config already matches"
+// in the language the app shows.
+//
+// Fallback receipt banner label when the current config already matches
+// without a version number.
+func CanvasReceiptMatchedVersionFallback() string {
+	return In(i18n.Locale()).CanvasReceiptMatchedVersionFallback()
+}
+
+// CanvasReceiptMatchedVersionFallback says "Config already matches"
+// in the language of msgs.
+//
+// Fallback receipt banner label when the current config already matches
+// without a version number.
+func (msgs Messages) CanvasReceiptMatchedVersionFallback() string {
+	return Catalog.Format(msgs.locale, "canvasReceiptMatchedVersionFallback", nil)
+}
+
+// CanvasReceiptWithSkipped says "{label} ({skipped})"
+// in the language the app shows.
+//
+// Appends skipped reference details to a config application receipt label.
+func CanvasReceiptWithSkipped(label string, skipped string) string {
+	return In(i18n.Locale()).CanvasReceiptWithSkipped(label, skipped)
+}
+
+// CanvasReceiptWithSkipped says "{label} ({skipped})"
+// in the language of msgs.
+//
+// Appends skipped reference details to a config application receipt label.
+func (msgs Messages) CanvasReceiptWithSkipped(label string, skipped string) string {
+	return Catalog.Format(msgs.locale, "canvasReceiptWithSkipped", map[string]any{"label": label, "skipped": skipped})
+}
+
+// CanvasVersionNotFoundRetry says "Generation version no longer exists; refresh and try again"
+// in the language the app shows.
+//
+// Error message when previewing or deleting a generation version that no
+// longer exists.
+func CanvasVersionNotFoundRetry() string { return In(i18n.Locale()).CanvasVersionNotFoundRetry() }
+
+// CanvasVersionNotFoundRetry says "Generation version no longer exists; refresh and try again"
+// in the language of msgs.
+//
+// Error message when previewing or deleting a generation version that no
+// longer exists.
+func (msgs Messages) CanvasVersionNotFoundRetry() string {
+	return Catalog.Format(msgs.locale, "canvasVersionNotFoundRetry", nil)
+}
+
+// CanvasConfigPreviewFailed says "Unable to generate config diff preview: {reason}"
+// in the language the app shows.
+//
+// Error message when loading the config overwrite preview fails.
+func CanvasConfigPreviewFailed(reason string) string {
+	return In(i18n.Locale()).CanvasConfigPreviewFailed(reason)
+}
+
+// CanvasConfigPreviewFailed says "Unable to generate config diff preview: {reason}"
+// in the language of msgs.
+//
+// Error message when loading the config overwrite preview fails.
+func (msgs Messages) CanvasConfigPreviewFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasConfigPreviewFailed", map[string]any{"reason": reason})
+}
+
+// CanvasConfigApplyCancelled says "Config apply canceled"
+// in the language the app shows.
+//
+// Outcome message when the user cancels a config overwrite confirmation
+// dialog.
+func CanvasConfigApplyCancelled() string { return In(i18n.Locale()).CanvasConfigApplyCancelled() }
+
+// CanvasConfigApplyCancelled says "Config apply canceled"
+// in the language of msgs.
+//
+// Outcome message when the user cancels a config overwrite confirmation
+// dialog.
+func (msgs Messages) CanvasConfigApplyCancelled() string {
+	return Catalog.Format(msgs.locale, "canvasConfigApplyCancelled", nil)
+}
+
+// CanvasVersionSelectedReloadFailed says "Version selected, but canvas reload failed: {reason}"
+// in the language the app shows.
+//
+// Error message when switching the selected version succeeded but reloading
+// the canvas failed.
+func CanvasVersionSelectedReloadFailed(reason string) string {
+	return In(i18n.Locale()).CanvasVersionSelectedReloadFailed(reason)
+}
+
+// CanvasVersionSelectedReloadFailed says "Version selected, but canvas reload failed: {reason}"
+// in the language of msgs.
+//
+// Error message when switching the selected version succeeded but reloading
+// the canvas failed.
+func (msgs Messages) CanvasVersionSelectedReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasVersionSelectedReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasSelectedVersionChanged says "Selected version has changed; cannot continue applying this config"
+// in the language the app shows.
+//
+// Error message when retrying version config application after another
+// version was selected.
+func CanvasSelectedVersionChanged() string { return In(i18n.Locale()).CanvasSelectedVersionChanged() }
+
+// CanvasSelectedVersionChanged says "Selected version has changed; cannot continue applying this config"
+// in the language of msgs.
+//
+// Error message when retrying version config application after another
+// version was selected.
+func (msgs Messages) CanvasSelectedVersionChanged() string {
+	return Catalog.Format(msgs.locale, "canvasSelectedVersionChanged", nil)
+}
+
+// CanvasReloadedNotice says "Canvas reloaded"
+// in the language the app shows.
+//
+// Success message after retrying canvas reload following a partial config
+// apply.
+func CanvasReloadedNotice() string { return In(i18n.Locale()).CanvasReloadedNotice() }
+
+// CanvasReloadedNotice says "Canvas reloaded"
+// in the language of msgs.
+//
+// Success message after retrying canvas reload following a partial config
+// apply.
+func (msgs Messages) CanvasReloadedNotice() string {
+	return Catalog.Format(msgs.locale, "canvasReloadedNotice", nil)
+}
+
+// CanvasReloadFailed says "Canvas reload failed: {reason}"
+// in the language the app shows.
+//
+// Error message when retrying canvas reload fails.
+func CanvasReloadFailed(reason string) string { return In(i18n.Locale()).CanvasReloadFailed(reason) }
+
+// CanvasReloadFailed says "Canvas reload failed: {reason}"
+// in the language of msgs.
+//
+// Error message when retrying canvas reload fails.
+func (msgs Messages) CanvasReloadFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasReloadFailed", map[string]any{"reason": reason})
+}
+
+// CanvasCannotDeleteSelectedVersion says "Cannot delete the currently selected version"
+// in the language the app shows.
+//
+// Error message when attempting to delete the version currently selected on
+// the node.
+func CanvasCannotDeleteSelectedVersion() string {
+	return In(i18n.Locale()).CanvasCannotDeleteSelectedVersion()
+}
+
+// CanvasCannotDeleteSelectedVersion says "Cannot delete the currently selected version"
+// in the language of msgs.
+//
+// Error message when attempting to delete the version currently selected on
+// the node.
+func (msgs Messages) CanvasCannotDeleteSelectedVersion() string {
+	return Catalog.Format(msgs.locale, "canvasCannotDeleteSelectedVersion", nil)
+}
+
+// CanvasTextTaskLockedSave says "Generation task is active; text body not saved yet. Wait for it to finish and retry"
+// in the language the app shows.
+//
+// Error message when saving a text node body is blocked by an active
+// generation task.
+func CanvasTextTaskLockedSave() string { return In(i18n.Locale()).CanvasTextTaskLockedSave() }
+
+// CanvasTextTaskLockedSave says "Generation task is active; text body not saved yet. Wait for it to finish and retry"
+// in the language of msgs.
+//
+// Error message when saving a text node body is blocked by an active
+// generation task.
+func (msgs Messages) CanvasTextTaskLockedSave() string {
+	return Catalog.Format(msgs.locale, "canvasTextTaskLockedSave", nil)
+}
+
+// CanvasUndoOverwriteApplied says "Undid config application"
+// in the language the app shows.
+//
+// Fallback notice after undoing a config overwrite when no backend notice
+// is provided.
+func CanvasUndoOverwriteApplied() string { return In(i18n.Locale()).CanvasUndoOverwriteApplied() }
+
+// CanvasUndoOverwriteApplied says "Undid config application"
+// in the language of msgs.
+//
+// Fallback notice after undoing a config overwrite when no backend notice
+// is provided.
+func (msgs Messages) CanvasUndoOverwriteApplied() string {
+	return Catalog.Format(msgs.locale, "canvasUndoOverwriteApplied", nil)
+}
+
+// CanvasUndoApplyFailed says "Failed to undo config application"
+// in the language the app shows.
+//
+// Fallback error message when undoing a config overwrite fails.
+func CanvasUndoApplyFailed() string { return In(i18n.Locale()).CanvasUndoApplyFailed() }
+
+// CanvasUndoApplyFailed says "Failed to undo config application"
+// in the language of msgs.
+//
+// Fallback error message when undoing a config overwrite fails.
+func (msgs Messages) CanvasUndoApplyFailed() string {
+	return Catalog.Format(msgs.locale, "canvasUndoApplyFailed", nil)
+}
+
+// CanvasPositionSaveFailed says "Failed to save node position: {reason}"
+// in the language the app shows.
+//
+// Inline alert shown on the canvas when saving node positions fails.
+func CanvasPositionSaveFailed(reason string) string {
+	return In(i18n.Locale()).CanvasPositionSaveFailed(reason)
+}
+
+// CanvasPositionSaveFailed says "Failed to save node position: {reason}"
+// in the language of msgs.
+//
+// Inline alert shown on the canvas when saving node positions fails.
+func (msgs Messages) CanvasPositionSaveFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasPositionSaveFailed", map[string]any{"reason": reason})
+}
+
+// CanvasRetrySavePosition says "Retry Saving Position"
+// in the language the app shows.
+//
+// Button label to retry saving failed node position updates.
+func CanvasRetrySavePosition() string { return In(i18n.Locale()).CanvasRetrySavePosition() }
+
+// CanvasRetrySavePosition says "Retry Saving Position"
+// in the language of msgs.
+//
+// Button label to retry saving failed node position updates.
+func (msgs Messages) CanvasRetrySavePosition() string {
+	return Catalog.Format(msgs.locale, "canvasRetrySavePosition", nil)
+}
+
+// CanvasDetachedPromptSaveFailed says "Prompt not saved yet: {reason}"
+// in the language the app shows.
+//
+// Inline alert shown on the canvas when a detached prompt save fails.
+func CanvasDetachedPromptSaveFailed(reason string) string {
+	return In(i18n.Locale()).CanvasDetachedPromptSaveFailed(reason)
+}
+
+// CanvasDetachedPromptSaveFailed says "Prompt not saved yet: {reason}"
+// in the language of msgs.
+//
+// Inline alert shown on the canvas when a detached prompt save fails.
+func (msgs Messages) CanvasDetachedPromptSaveFailed(reason string) string {
+	return Catalog.Format(msgs.locale, "canvasDetachedPromptSaveFailed", map[string]any{"reason": reason})
+}
+
+// CanvasRetrySavePrompt says "Retry Saving Prompt"
+// in the language the app shows.
+//
+// Button label to retry saving a detached prompt.
+func CanvasRetrySavePrompt() string { return In(i18n.Locale()).CanvasRetrySavePrompt() }
+
+// CanvasRetrySavePrompt says "Retry Saving Prompt"
+// in the language of msgs.
+//
+// Button label to retry saving a detached prompt.
+func (msgs Messages) CanvasRetrySavePrompt() string {
+	return Catalog.Format(msgs.locale, "canvasRetrySavePrompt", nil)
+}
+
+// CanvasDiscardUnsavedPrompt says "Discard Unsaved Prompt"
+// in the language the app shows.
+//
+// Button label to discard an unsaved detached prompt after save failure.
+func CanvasDiscardUnsavedPrompt() string { return In(i18n.Locale()).CanvasDiscardUnsavedPrompt() }
+
+// CanvasDiscardUnsavedPrompt says "Discard Unsaved Prompt"
+// in the language of msgs.
+//
+// Button label to discard an unsaved detached prompt after save failure.
+func (msgs Messages) CanvasDiscardUnsavedPrompt() string {
+	return Catalog.Format(msgs.locale, "canvasDiscardUnsavedPrompt", nil)
+}
+
+// CanvasDismissApplyErrorAriaLabel says "Dismiss apply error"
+// in the language the app shows.
+//
+// Accessible label for closing the version config apply error banner.
+func CanvasDismissApplyErrorAriaLabel() string {
+	return In(i18n.Locale()).CanvasDismissApplyErrorAriaLabel()
+}
+
+// CanvasDismissApplyErrorAriaLabel says "Dismiss apply error"
+// in the language of msgs.
+//
+// Accessible label for closing the version config apply error banner.
+func (msgs Messages) CanvasDismissApplyErrorAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasDismissApplyErrorAriaLabel", nil)
+}
+
+// CanvasAddNode says "Add Node"
+// in the language the app shows.
+//
+// Button label, tooltip, and section title for adding a new node to the
+// canvas.
+func CanvasAddNode() string { return In(i18n.Locale()).CanvasAddNode() }
+
+// CanvasAddNode says "Add Node"
+// in the language of msgs.
+//
+// Button label, tooltip, and section title for adding a new node to the
+// canvas.
+func (msgs Messages) CanvasAddNode() string {
+	return Catalog.Format(msgs.locale, "canvasAddNode", nil)
+}
+
+// CanvasNewNodeHeading says "New Node"
+// in the language the app shows.
+//
+// Popover heading above the list of node types when creating a node from
+// the toolbar.
+func CanvasNewNodeHeading() string { return In(i18n.Locale()).CanvasNewNodeHeading() }
+
+// CanvasNewNodeHeading says "New Node"
+// in the language of msgs.
+//
+// Popover heading above the list of node types when creating a node from
+// the toolbar.
+func (msgs Messages) CanvasNewNodeHeading() string {
+	return Catalog.Format(msgs.locale, "canvasNewNodeHeading", nil)
+}
+
+// CanvasToolbarLibrary says "Library"
+// in the language the app shows.
+//
+// Accessible label and tooltip for opening the Library drawer from the
+// canvas toolbar.
+func CanvasToolbarLibrary() string { return In(i18n.Locale()).CanvasToolbarLibrary() }
+
+// CanvasToolbarLibrary says "Library"
+// in the language of msgs.
+//
+// Accessible label and tooltip for opening the Library drawer from the
+// canvas toolbar.
+func (msgs Messages) CanvasToolbarLibrary() string {
+	return Catalog.Format(msgs.locale, "canvasToolbarLibrary", nil)
+}
+
+// CanvasImportLocalMedia says "Import Local Media"
+// in the language the app shows.
+//
+// Action label and tooltip to import local image, video, or audio files
+// onto the canvas.
+func CanvasImportLocalMedia() string { return In(i18n.Locale()).CanvasImportLocalMedia() }
+
+// CanvasImportLocalMedia says "Import Local Media"
+// in the language of msgs.
+//
+// Action label and tooltip to import local image, video, or audio files
+// onto the canvas.
+func (msgs Messages) CanvasImportLocalMedia() string {
+	return Catalog.Format(msgs.locale, "canvasImportLocalMedia", nil)
+}
+
+// CanvasEmptyGuideAriaLabel says "Get started on empty canvas"
+// in the language the app shows.
+//
+// Accessible label for the empty canvas onboarding guide.
+func CanvasEmptyGuideAriaLabel() string { return In(i18n.Locale()).CanvasEmptyGuideAriaLabel() }
+
+// CanvasEmptyGuideAriaLabel says "Get started on empty canvas"
+// in the language of msgs.
+//
+// Accessible label for the empty canvas onboarding guide.
+func (msgs Messages) CanvasEmptyGuideAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasEmptyGuideAriaLabel", nil)
+}
+
+// CanvasToolModeGroupAriaLabel says "Canvas tool mode"
+// in the language the app shows.
+//
+// Accessible group label for the canvas pointer tool mode switcher.
+func CanvasToolModeGroupAriaLabel() string { return In(i18n.Locale()).CanvasToolModeGroupAriaLabel() }
+
+// CanvasToolModeGroupAriaLabel says "Canvas tool mode"
+// in the language of msgs.
+//
+// Accessible group label for the canvas pointer tool mode switcher.
+func (msgs Messages) CanvasToolModeGroupAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasToolModeGroupAriaLabel", nil)
+}
+
+// CanvasToolSelectAriaLabel says "Select tool (V)"
+// in the language the app shows.
+//
+// Accessible label for the Select canvas tool mode button with keyboard
+// shortcut.
+func CanvasToolSelectAriaLabel() string { return In(i18n.Locale()).CanvasToolSelectAriaLabel() }
+
+// CanvasToolSelectAriaLabel says "Select tool (V)"
+// in the language of msgs.
+//
+// Accessible label for the Select canvas tool mode button with keyboard
+// shortcut.
+func (msgs Messages) CanvasToolSelectAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasToolSelectAriaLabel", nil)
+}
+
+// CanvasToolSelectTitle says "Select (V)"
+// in the language the app shows.
+//
+// Tooltip title for the Select canvas tool mode button with keyboard
+// shortcut.
+func CanvasToolSelectTitle() string { return In(i18n.Locale()).CanvasToolSelectTitle() }
+
+// CanvasToolSelectTitle says "Select (V)"
+// in the language of msgs.
+//
+// Tooltip title for the Select canvas tool mode button with keyboard
+// shortcut.
+func (msgs Messages) CanvasToolSelectTitle() string {
+	return Catalog.Format(msgs.locale, "canvasToolSelectTitle", nil)
+}
+
+// CanvasToolHandAriaLabel says "Hand tool (H)"
+// in the language the app shows.
+//
+// Accessible label for the Hand canvas tool mode button with keyboard
+// shortcut.
+func CanvasToolHandAriaLabel() string { return In(i18n.Locale()).CanvasToolHandAriaLabel() }
+
+// CanvasToolHandAriaLabel says "Hand tool (H)"
+// in the language of msgs.
+//
+// Accessible label for the Hand canvas tool mode button with keyboard
+// shortcut.
+func (msgs Messages) CanvasToolHandAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasToolHandAriaLabel", nil)
+}
+
+// CanvasToolHandTitle says "Hand (H)"
+// in the language the app shows.
+//
+// Tooltip title for the Hand canvas tool mode button with keyboard
+// shortcut.
+func CanvasToolHandTitle() string { return In(i18n.Locale()).CanvasToolHandTitle() }
+
+// CanvasToolHandTitle says "Hand (H)"
+// in the language of msgs.
+//
+// Tooltip title for the Hand canvas tool mode button with keyboard
+// shortcut.
+func (msgs Messages) CanvasToolHandTitle() string {
+	return Catalog.Format(msgs.locale, "canvasToolHandTitle", nil)
+}
+
+// CanvasZoomOut says "Zoom out"
+// in the language the app shows.
+//
+// Accessible label and tooltip for zooming out the canvas.
+func CanvasZoomOut() string { return In(i18n.Locale()).CanvasZoomOut() }
+
+// CanvasZoomOut says "Zoom out"
+// in the language of msgs.
+//
+// Accessible label and tooltip for zooming out the canvas.
+func (msgs Messages) CanvasZoomOut() string {
+	return Catalog.Format(msgs.locale, "canvasZoomOut", nil)
+}
+
+// CanvasZoomReset says "Reset to 100%"
+// in the language the app shows.
+//
+// Accessible label and tooltip for resetting canvas zoom to 100%.
+func CanvasZoomReset() string { return In(i18n.Locale()).CanvasZoomReset() }
+
+// CanvasZoomReset says "Reset to 100%"
+// in the language of msgs.
+//
+// Accessible label and tooltip for resetting canvas zoom to 100%.
+func (msgs Messages) CanvasZoomReset() string {
+	return Catalog.Format(msgs.locale, "canvasZoomReset", nil)
+}
+
+// CanvasZoomIn says "Zoom in"
+// in the language the app shows.
+//
+// Accessible label and tooltip for zooming in the canvas.
+func CanvasZoomIn() string { return In(i18n.Locale()).CanvasZoomIn() }
+
+// CanvasZoomIn says "Zoom in"
+// in the language of msgs.
+//
+// Accessible label and tooltip for zooming in the canvas.
+func (msgs Messages) CanvasZoomIn() string {
+	return Catalog.Format(msgs.locale, "canvasZoomIn", nil)
+}
+
+// CanvasFitView says "Fit view"
+// in the language the app shows.
+//
+// Accessible label, tooltip, and menu item to fit all nodes into the canvas
+// viewport.
+func CanvasFitView() string { return In(i18n.Locale()).CanvasFitView() }
+
+// CanvasFitView says "Fit view"
+// in the language of msgs.
+//
+// Accessible label, tooltip, and menu item to fit all nodes into the canvas
+// viewport.
+func (msgs Messages) CanvasFitView() string {
+	return Catalog.Format(msgs.locale, "canvasFitView", nil)
+}
+
+// CanvasSelectionNodeCount says "{count, plural, one {# node} other {# nodes}}"
+// in the language the app shows.
+//
+// Node count segment in the multi-selection delete menu item.
+func CanvasSelectionNodeCount(count int) string {
+	return In(i18n.Locale()).CanvasSelectionNodeCount(count)
+}
+
+// CanvasSelectionNodeCount says "{count, plural, one {# node} other {# nodes}}"
+// in the language of msgs.
+//
+// Node count segment in the multi-selection delete menu item.
+func (msgs Messages) CanvasSelectionNodeCount(count int) string {
+	return Catalog.Format(msgs.locale, "canvasSelectionNodeCount", map[string]any{"count": count})
+}
+
+// CanvasSelectionEdgeCount says "{count, plural, one {# link} other {# links}}"
+// in the language the app shows.
+//
+// Link count segment in the multi-selection delete menu item.
+func CanvasSelectionEdgeCount(count int) string {
+	return In(i18n.Locale()).CanvasSelectionEdgeCount(count)
+}
+
+// CanvasSelectionEdgeCount says "{count, plural, one {# link} other {# links}}"
+// in the language of msgs.
+//
+// Link count segment in the multi-selection delete menu item.
+func (msgs Messages) CanvasSelectionEdgeCount(count int) string {
+	return Catalog.Format(msgs.locale, "canvasSelectionEdgeCount", map[string]any{"count": count})
+}
+
+// CanvasMenuDeleteSelection says "Delete {items}"
+// in the language the app shows.
+//
+// Context menu item label for deleting mixed selected nodes and links.
+func CanvasMenuDeleteSelection(items string) string {
+	return In(i18n.Locale()).CanvasMenuDeleteSelection(items)
+}
+
+// CanvasMenuDeleteSelection says "Delete {items}"
+// in the language of msgs.
+//
+// Context menu item label for deleting mixed selected nodes and links.
+func (msgs Messages) CanvasMenuDeleteSelection(items string) string {
+	return Catalog.Format(msgs.locale, "canvasMenuDeleteSelection", map[string]any{"items": items})
+}
+
+// CanvasMenuDeleteNodes says "{count, plural, one {Delete # node} other {Delete # nodes}}"
+// in the language the app shows.
+//
+// Context menu item label when deleting one or more selected nodes.
+func CanvasMenuDeleteNodes(count int) string { return In(i18n.Locale()).CanvasMenuDeleteNodes(count) }
+
+// CanvasMenuDeleteNodes says "{count, plural, one {Delete # node} other {Delete # nodes}}"
+// in the language of msgs.
+//
+// Context menu item label when deleting one or more selected nodes.
+func (msgs Messages) CanvasMenuDeleteNodes(count int) string {
+	return Catalog.Format(msgs.locale, "canvasMenuDeleteNodes", map[string]any{"count": count})
+}
+
+// CanvasMenuDeleteNode says "Delete Node"
+// in the language the app shows.
+//
+// Context menu item label to delete a single node.
+func CanvasMenuDeleteNode() string { return In(i18n.Locale()).CanvasMenuDeleteNode() }
+
+// CanvasMenuDeleteNode says "Delete Node"
+// in the language of msgs.
+//
+// Context menu item label to delete a single node.
+func (msgs Messages) CanvasMenuDeleteNode() string {
+	return Catalog.Format(msgs.locale, "canvasMenuDeleteNode", nil)
+}
+
+// CanvasMenuAriaLabel says "Canvas menu"
+// in the language the app shows.
+//
+// Accessible label for the canvas context menu.
+func CanvasMenuAriaLabel() string { return In(i18n.Locale()).CanvasMenuAriaLabel() }
+
+// CanvasMenuAriaLabel says "Canvas menu"
+// in the language of msgs.
+//
+// Accessible label for the canvas context menu.
+func (msgs Messages) CanvasMenuAriaLabel() string {
+	return Catalog.Format(msgs.locale, "canvasMenuAriaLabel", nil)
+}
+
+// CanvasMenuEditText says "Edit Text"
+// in the language the app shows.
+//
+// Context menu item label to open the Markdown editor for a text node.
+func CanvasMenuEditText() string { return In(i18n.Locale()).CanvasMenuEditText() }
+
+// CanvasMenuEditText says "Edit Text"
+// in the language of msgs.
+//
+// Context menu item label to open the Markdown editor for a text node.
+func (msgs Messages) CanvasMenuEditText() string {
+	return Catalog.Format(msgs.locale, "canvasMenuEditText", nil)
+}
+
+// CanvasMenuSaveToLibrary says "Save to Library"
+// in the language the app shows.
+//
+// Context menu item label to save a node's text or media content to the
+// Library.
+func CanvasMenuSaveToLibrary() string { return In(i18n.Locale()).CanvasMenuSaveToLibrary() }
+
+// CanvasMenuSaveToLibrary says "Save to Library"
+// in the language of msgs.
+//
+// Context menu item label to save a node's text or media content to the
+// Library.
+func (msgs Messages) CanvasMenuSaveToLibrary() string {
+	return Catalog.Format(msgs.locale, "canvasMenuSaveToLibrary", nil)
+}
+
+// CanvasMenuPreview says "Preview"
+// in the language the app shows.
+//
+// Context menu item label to open the media viewer for a media node.
+func CanvasMenuPreview() string { return In(i18n.Locale()).CanvasMenuPreview() }
+
+// CanvasMenuPreview says "Preview"
+// in the language of msgs.
+//
+// Context menu item label to open the media viewer for a media node.
+func (msgs Messages) CanvasMenuPreview() string {
+	return Catalog.Format(msgs.locale, "canvasMenuPreview", nil)
+}
+
+// CanvasMenuGenerationInfo says "Generation Info"
+// in the language the app shows.
+//
+// Context menu item label to open the generation metadata panel for a
+// generated node.
+func CanvasMenuGenerationInfo() string { return In(i18n.Locale()).CanvasMenuGenerationInfo() }
+
+// CanvasMenuGenerationInfo says "Generation Info"
+// in the language of msgs.
+//
+// Context menu item label to open the generation metadata panel for a
+// generated node.
+func (msgs Messages) CanvasMenuGenerationInfo() string {
+	return Catalog.Format(msgs.locale, "canvasMenuGenerationInfo", nil)
+}
+
+// CanvasMenuReplaceLocalMedia says "Replace Local Media"
+// in the language the app shows.
+//
+// Context menu item label to replace a media node's content with a local
+// file.
+func CanvasMenuReplaceLocalMedia() string { return In(i18n.Locale()).CanvasMenuReplaceLocalMedia() }
+
+// CanvasMenuReplaceLocalMedia says "Replace Local Media"
+// in the language of msgs.
+//
+// Context menu item label to replace a media node's content with a local
+// file.
+func (msgs Messages) CanvasMenuReplaceLocalMedia() string {
+	return Catalog.Format(msgs.locale, "canvasMenuReplaceLocalMedia", nil)
+}
+
+// CanvasMenuSavePrompt says "Save Prompt"
+// in the language the app shows.
+//
+// Context menu item label to save a generated node's prompt configuration
+// to the Library.
+func CanvasMenuSavePrompt() string { return In(i18n.Locale()).CanvasMenuSavePrompt() }
+
+// CanvasMenuSavePrompt says "Save Prompt"
+// in the language of msgs.
+//
+// Context menu item label to save a generated node's prompt configuration
+// to the Library.
+func (msgs Messages) CanvasMenuSavePrompt() string {
+	return Catalog.Format(msgs.locale, "canvasMenuSavePrompt", nil)
+}
+
+// CanvasMenuExporting says "Saving..."
+// in the language the app shows.
+//
+// Disabled context menu item label while exporting a node's media file.
+func CanvasMenuExporting() string { return In(i18n.Locale()).CanvasMenuExporting() }
+
+// CanvasMenuExporting says "Saving..."
+// in the language of msgs.
+//
+// Disabled context menu item label while exporting a node's media file.
+func (msgs Messages) CanvasMenuExporting() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExporting", nil)
+}
+
+// CanvasMenuExport says "Save As"
+// in the language the app shows.
+//
+// Context menu item label to export a node's media file to disk.
+func CanvasMenuExport() string { return In(i18n.Locale()).CanvasMenuExport() }
+
+// CanvasMenuExport says "Save As"
+// in the language of msgs.
+//
+// Context menu item label to export a node's media file to disk.
+func (msgs Messages) CanvasMenuExport() string {
+	return Catalog.Format(msgs.locale, "canvasMenuExport", nil)
+}
+
+// CanvasMenuDisconnectLink says "Disconnect Link"
+// in the language the app shows.
+//
+// Context menu item label to remove a node reference link.
+func CanvasMenuDisconnectLink() string { return In(i18n.Locale()).CanvasMenuDisconnectLink() }
+
+// CanvasMenuDisconnectLink says "Disconnect Link"
+// in the language of msgs.
+//
+// Context menu item label to remove a node reference link.
+func (msgs Messages) CanvasMenuDisconnectLink() string {
+	return Catalog.Format(msgs.locale, "canvasMenuDisconnectLink", nil)
+}
+
+// CanvasAggregatePortAriaLabel says "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}"
+// in the language the app shows.
+//
+// Accessible label for the aggregate output port on the multi-selection
+// frame.
+func CanvasAggregatePortAriaLabel(count int) string {
+	return In(i18n.Locale()).CanvasAggregatePortAriaLabel(count)
+}
+
+// CanvasAggregatePortAriaLabel says "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}"
+// in the language of msgs.
+//
+// Accessible label for the aggregate output port on the multi-selection
+// frame.
+func (msgs Messages) CanvasAggregatePortAriaLabel(count int) string {
+	return Catalog.Format(msgs.locale, "canvasAggregatePortAriaLabel", map[string]any{"count": count})
+}
+
+// NodeCardImportEmptyAriaLabel says "Import {kind}"
+// in the language the app shows.
+//
+// Accessible label for an empty media node placeholder waiting for media
+// import.
+func NodeCardImportEmptyAriaLabel(kind string) string {
+	return In(i18n.Locale()).NodeCardImportEmptyAriaLabel(kind)
+}
+
+// NodeCardImportEmptyAriaLabel says "Import {kind}"
+// in the language of msgs.
+//
+// Accessible label for an empty media node placeholder waiting for media
+// import.
+func (msgs Messages) NodeCardImportEmptyAriaLabel(kind string) string {
+	return Catalog.Format(msgs.locale, "nodeCardImportEmptyAriaLabel", map[string]any{"kind": kind})
+}
+
+// NodeCardInputHandleAriaLabel says "Input connection"
+// in the language the app shows.
+//
+// Accessible label for a node's incoming reference handle.
+func NodeCardInputHandleAriaLabel() string { return In(i18n.Locale()).NodeCardInputHandleAriaLabel() }
+
+// NodeCardInputHandleAriaLabel says "Input connection"
+// in the language of msgs.
+//
+// Accessible label for a node's incoming reference handle.
+func (msgs Messages) NodeCardInputHandleAriaLabel() string {
+	return Catalog.Format(msgs.locale, "nodeCardInputHandleAriaLabel", nil)
+}
+
+// NodeCardOutputHandleAriaLabel says "Output connection"
+// in the language the app shows.
+//
+// Accessible label for a node's outgoing reference handle.
+func NodeCardOutputHandleAriaLabel() string { return In(i18n.Locale()).NodeCardOutputHandleAriaLabel() }
+
+// NodeCardOutputHandleAriaLabel says "Output connection"
+// in the language of msgs.
+//
+// Accessible label for a node's outgoing reference handle.
+func (msgs Messages) NodeCardOutputHandleAriaLabel() string {
+	return Catalog.Format(msgs.locale, "nodeCardOutputHandleAriaLabel", nil)
+}
+
+// NodeCardImageContentFallback says "Image content"
+// in the language the app shows.
+//
+// Fallback alt text for an image node without a media name.
+func NodeCardImageContentFallback() string { return In(i18n.Locale()).NodeCardImageContentFallback() }
+
+// NodeCardImageContentFallback says "Image content"
+// in the language of msgs.
+//
+// Fallback alt text for an image node without a media name.
+func (msgs Messages) NodeCardImageContentFallback() string {
+	return Catalog.Format(msgs.locale, "nodeCardImageContentFallback", nil)
+}
+
+// NodeCardImagePreviewPlaceholder says "Image preview"
+// in the language the app shows.
+//
+// Placeholder text shown inside an image node before lazy loading enters
+// the viewport.
+func NodeCardImagePreviewPlaceholder() string {
+	return In(i18n.Locale()).NodeCardImagePreviewPlaceholder()
+}
+
+// NodeCardImagePreviewPlaceholder says "Image preview"
+// in the language of msgs.
+//
+// Placeholder text shown inside an image node before lazy loading enters
+// the viewport.
+func (msgs Messages) NodeCardImagePreviewPlaceholder() string {
+	return Catalog.Format(msgs.locale, "nodeCardImagePreviewPlaceholder", nil)
+}
+
+// NodeCardVideoPlaybackFailed says "Video playback failed"
+// in the language the app shows.
+//
+// Fallback playback failure prefix for inline video nodes.
+func NodeCardVideoPlaybackFailed() string { return In(i18n.Locale()).NodeCardVideoPlaybackFailed() }
+
+// NodeCardVideoPlaybackFailed says "Video playback failed"
+// in the language of msgs.
+//
+// Fallback playback failure prefix for inline video nodes.
+func (msgs Messages) NodeCardVideoPlaybackFailed() string {
+	return Catalog.Format(msgs.locale, "nodeCardVideoPlaybackFailed", nil)
+}
+
+// NodeCardPlayVideo says "Play video"
+// in the language the app shows.
+//
+// Accessible label for playing an inline video node.
+func NodeCardPlayVideo() string { return In(i18n.Locale()).NodeCardPlayVideo() }
+
+// NodeCardPlayVideo says "Play video"
+// in the language of msgs.
+//
+// Accessible label for playing an inline video node.
+func (msgs Messages) NodeCardPlayVideo() string {
+	return Catalog.Format(msgs.locale, "nodeCardPlayVideo", nil)
+}
+
+// NodeCardPauseVideo says "Pause video"
+// in the language the app shows.
+//
+// Accessible label for pausing an inline video node.
+func NodeCardPauseVideo() string { return In(i18n.Locale()).NodeCardPauseVideo() }
+
+// NodeCardPauseVideo says "Pause video"
+// in the language of msgs.
+//
+// Accessible label for pausing an inline video node.
+func (msgs Messages) NodeCardPauseVideo() string {
+	return Catalog.Format(msgs.locale, "nodeCardPauseVideo", nil)
+}
+
+// NodeCardVideoProgress says "Video progress"
+// in the language the app shows.
+//
+// Accessible label for the inline video node playback scrubber.
+func NodeCardVideoProgress() string { return In(i18n.Locale()).NodeCardVideoProgress() }
+
+// NodeCardVideoProgress says "Video progress"
+// in the language of msgs.
+//
+// Accessible label for the inline video node playback scrubber.
+func (msgs Messages) NodeCardVideoProgress() string {
+	return Catalog.Format(msgs.locale, "nodeCardVideoProgress", nil)
+}
+
+// NodeCardAudioPlaybackFailed says "Audio playback failed"
+// in the language the app shows.
+//
+// Fallback playback failure prefix for audio nodes and audio version
+// previews.
+func NodeCardAudioPlaybackFailed() string { return In(i18n.Locale()).NodeCardAudioPlaybackFailed() }
+
+// NodeCardAudioPlaybackFailed says "Audio playback failed"
+// in the language of msgs.
+//
+// Fallback playback failure prefix for audio nodes and audio version
+// previews.
+func (msgs Messages) NodeCardAudioPlaybackFailed() string {
+	return Catalog.Format(msgs.locale, "nodeCardAudioPlaybackFailed", nil)
+}
+
+// NodeCardPlayAudio says "Play audio"
+// in the language the app shows.
+//
+// Accessible label for playing an audio node.
+func NodeCardPlayAudio() string { return In(i18n.Locale()).NodeCardPlayAudio() }
+
+// NodeCardPlayAudio says "Play audio"
+// in the language of msgs.
+//
+// Accessible label for playing an audio node.
+func (msgs Messages) NodeCardPlayAudio() string {
+	return Catalog.Format(msgs.locale, "nodeCardPlayAudio", nil)
+}
+
+// NodeCardPauseAudio says "Pause audio"
+// in the language the app shows.
+//
+// Accessible label for pausing an audio node.
+func NodeCardPauseAudio() string { return In(i18n.Locale()).NodeCardPauseAudio() }
+
+// NodeCardPauseAudio says "Pause audio"
+// in the language of msgs.
+//
+// Accessible label for pausing an audio node.
+func (msgs Messages) NodeCardPauseAudio() string {
+	return Catalog.Format(msgs.locale, "nodeCardPauseAudio", nil)
+}
+
+// NodeCardAudioContentFallback says "Audio content"
+// in the language the app shows.
+//
+// Fallback title displayed on an audio node when the media has no name.
+func NodeCardAudioContentFallback() string { return In(i18n.Locale()).NodeCardAudioContentFallback() }
+
+// NodeCardAudioContentFallback says "Audio content"
+// in the language of msgs.
+//
+// Fallback title displayed on an audio node when the media has no name.
+func (msgs Messages) NodeCardAudioContentFallback() string {
+	return Catalog.Format(msgs.locale, "nodeCardAudioContentFallback", nil)
+}
+
+// NodeCardAudioProgress says "Audio progress"
+// in the language the app shows.
+//
+// Accessible label for the audio node playback scrubber.
+func NodeCardAudioProgress() string { return In(i18n.Locale()).NodeCardAudioProgress() }
+
+// NodeCardAudioProgress says "Audio progress"
+// in the language of msgs.
+//
+// Accessible label for the audio node playback scrubber.
+func (msgs Messages) NodeCardAudioProgress() string {
+	return Catalog.Format(msgs.locale, "nodeCardAudioProgress", nil)
+}
+
+// NodeCardReadTextFailed says "Failed to read text content"
+// in the language the app shows.
+//
+// Fallback error message when loading a text node's body fails.
+func NodeCardReadTextFailed() string { return In(i18n.Locale()).NodeCardReadTextFailed() }
+
+// NodeCardReadTextFailed says "Failed to read text content"
+// in the language of msgs.
+//
+// Fallback error message when loading a text node's body fails.
+func (msgs Messages) NodeCardReadTextFailed() string {
+	return Catalog.Format(msgs.locale, "nodeCardReadTextFailed", nil)
+}
+
+// NodeCardVersionMenuAriaLabel says "Version V{version} menu"
+// in the language the app shows.
+//
+// Accessible label for a generation version's context menu.
+func NodeCardVersionMenuAriaLabel(version int) string {
+	return In(i18n.Locale()).NodeCardVersionMenuAriaLabel(version)
+}
+
+// NodeCardVersionMenuAriaLabel says "Version V{version} menu"
+// in the language of msgs.
+//
+// Accessible label for a generation version's context menu.
+func (msgs Messages) NodeCardVersionMenuAriaLabel(version int) string {
+	return Catalog.Format(msgs.locale, "nodeCardVersionMenuAriaLabel", map[string]any{"version": version})
+}
+
+// NodeCardPreviewVersion says "Preview Version"
+// in the language the app shows.
+//
+// Context menu item label to open version quick preview in the media
+// viewer.
+func NodeCardPreviewVersion() string { return In(i18n.Locale()).NodeCardPreviewVersion() }
+
+// NodeCardPreviewVersion says "Preview Version"
+// in the language of msgs.
+//
+// Context menu item label to open version quick preview in the media
+// viewer.
+func (msgs Messages) NodeCardPreviewVersion() string {
+	return Catalog.Format(msgs.locale, "nodeCardPreviewVersion", nil)
+}
+
+// NodeCardSwitchVersion says "Switch to Version"
+// in the language the app shows.
+//
+// Context menu item label to switch the node to this generation version.
+func NodeCardSwitchVersion() string { return In(i18n.Locale()).NodeCardSwitchVersion() }
+
+// NodeCardSwitchVersion says "Switch to Version"
+// in the language of msgs.
+//
+// Context menu item label to switch the node to this generation version.
+func (msgs Messages) NodeCardSwitchVersion() string {
+	return Catalog.Format(msgs.locale, "nodeCardSwitchVersion", nil)
+}
+
+// NodeCardApplyConfig says "Apply Config"
+// in the language the app shows.
+//
+// Context menu item label and button tooltip to apply a version's
+// generation config to the node.
+func NodeCardApplyConfig() string { return In(i18n.Locale()).NodeCardApplyConfig() }
+
+// NodeCardApplyConfig says "Apply Config"
+// in the language of msgs.
+//
+// Context menu item label and button tooltip to apply a version's
+// generation config to the node.
+func (msgs Messages) NodeCardApplyConfig() string {
+	return Catalog.Format(msgs.locale, "nodeCardApplyConfig", nil)
+}
+
+// NodeCardDeleteVersion says "Delete Version"
+// in the language the app shows.
+//
+// Context menu item label and button tooltip to delete a generation
+// version.
+func NodeCardDeleteVersion() string { return In(i18n.Locale()).NodeCardDeleteVersion() }
+
+// NodeCardDeleteVersion says "Delete Version"
+// in the language of msgs.
+//
+// Context menu item label and button tooltip to delete a generation
+// version.
+func (msgs Messages) NodeCardDeleteVersion() string {
+	return Catalog.Format(msgs.locale, "nodeCardDeleteVersion", nil)
+}
+
+// NodeCardTaskLockedDeleteVersion says "Cannot delete version while a generation task is active"
+// in the language the app shows.
+//
+// Error message when attempting to delete a generation version while a task
+// is active.
+func NodeCardTaskLockedDeleteVersion() string {
+	return In(i18n.Locale()).NodeCardTaskLockedDeleteVersion()
+}
+
+// NodeCardTaskLockedDeleteVersion says "Cannot delete version while a generation task is active"
+// in the language of msgs.
+//
+// Error message when attempting to delete a generation version while a task
+// is active.
+func (msgs Messages) NodeCardTaskLockedDeleteVersion() string {
+	return Catalog.Format(msgs.locale, "nodeCardTaskLockedDeleteVersion", nil)
+}
+
+// NodeCardVersionListLoadFailed says "Failed to load versions"
+// in the language the app shows.
+//
+// Fallback error message when loading a node's generation version list
+// fails.
+func NodeCardVersionListLoadFailed() string { return In(i18n.Locale()).NodeCardVersionListLoadFailed() }
+
+// NodeCardVersionListLoadFailed says "Failed to load versions"
+// in the language of msgs.
+//
+// Fallback error message when loading a node's generation version list
+// fails.
+func (msgs Messages) NodeCardVersionListLoadFailed() string {
+	return Catalog.Format(msgs.locale, "nodeCardVersionListLoadFailed", nil)
+}
+
+// NodeCardDeleteVersionStale says "Version to delete is no longer valid"
+// in the language the app shows.
+//
+// Error message when confirming deletion of a version whose state is stale.
+func NodeCardDeleteVersionStale() string { return In(i18n.Locale()).NodeCardDeleteVersionStale() }
+
+// NodeCardDeleteVersionStale says "Version to delete is no longer valid"
+// in the language of msgs.
+//
+// Error message when confirming deletion of a version whose state is stale.
+func (msgs Messages) NodeCardDeleteVersionStale() string {
+	return Catalog.Format(msgs.locale, "nodeCardDeleteVersionStale", nil)
+}
+
+// NodeCardSwitchToVersionAriaLabel says "Switch to version V{version}"
+// in the language the app shows.
+//
+// Accessible label for selecting a specific generation version on a node.
+func NodeCardSwitchToVersionAriaLabel(version int) string {
+	return In(i18n.Locale()).NodeCardSwitchToVersionAriaLabel(version)
+}
+
+// NodeCardSwitchToVersionAriaLabel says "Switch to version V{version}"
+// in the language of msgs.
+//
+// Accessible label for selecting a specific generation version on a node.
+func (msgs Messages) NodeCardSwitchToVersionAriaLabel(version int) string {
+	return Catalog.Format(msgs.locale, "nodeCardSwitchToVersionAriaLabel", map[string]any{"version": version})
+}
+
+// NodeCardVersionAriaLabel says "Version V{version}"
+// in the language the app shows.
+//
+// Accessible label for a non-interactive or currently selected version
+// entry.
+func NodeCardVersionAriaLabel(version int) string {
+	return In(i18n.Locale()).NodeCardVersionAriaLabel(version)
+}
+
+// NodeCardVersionAriaLabel says "Version V{version}"
+// in the language of msgs.
+//
+// Accessible label for a non-interactive or currently selected version
+// entry.
+func (msgs Messages) NodeCardVersionAriaLabel(version int) string {
+	return Catalog.Format(msgs.locale, "nodeCardVersionAriaLabel", map[string]any{"version": version})
+}
+
+// NodeCardPlayAudition says "Play preview"
+// in the language the app shows.
+//
+// Accessible label for auditioning an audio version in the version drawer.
+func NodeCardPlayAudition() string { return In(i18n.Locale()).NodeCardPlayAudition() }
+
+// NodeCardPlayAudition says "Play preview"
+// in the language of msgs.
+//
+// Accessible label for auditioning an audio version in the version drawer.
+func (msgs Messages) NodeCardPlayAudition() string {
+	return Catalog.Format(msgs.locale, "nodeCardPlayAudition", nil)
+}
+
+// NodeCardPauseAudition says "Pause preview"
+// in the language the app shows.
+//
+// Accessible label for pausing an audio version audition in the version
+// drawer.
+func NodeCardPauseAudition() string { return In(i18n.Locale()).NodeCardPauseAudition() }
+
+// NodeCardPauseAudition says "Pause preview"
+// in the language of msgs.
+//
+// Accessible label for pausing an audio version audition in the version
+// drawer.
+func (msgs Messages) NodeCardPauseAudition() string {
+	return Catalog.Format(msgs.locale, "nodeCardPauseAudition", nil)
+}
+
+// NodeCardApplyVersionConfigAriaLabel says "Apply config from version V{version}"
+// in the language the app shows.
+//
+// Accessible label for applying generation config from a numbered version.
+func NodeCardApplyVersionConfigAriaLabel(version int) string {
+	return In(i18n.Locale()).NodeCardApplyVersionConfigAriaLabel(version)
+}
+
+// NodeCardApplyVersionConfigAriaLabel says "Apply config from version V{version}"
+// in the language of msgs.
+//
+// Accessible label for applying generation config from a numbered version.
+func (msgs Messages) NodeCardApplyVersionConfigAriaLabel(version int) string {
+	return Catalog.Format(msgs.locale, "nodeCardApplyVersionConfigAriaLabel", map[string]any{"version": version})
+}
+
+// NodeCardDeleteVersionAriaLabel says "Delete version V{version}"
+// in the language the app shows.
+//
+// Accessible label for deleting a numbered generation version.
+func NodeCardDeleteVersionAriaLabel(version int) string {
+	return In(i18n.Locale()).NodeCardDeleteVersionAriaLabel(version)
+}
+
+// NodeCardDeleteVersionAriaLabel says "Delete version V{version}"
+// in the language of msgs.
+//
+// Accessible label for deleting a numbered generation version.
+func (msgs Messages) NodeCardDeleteVersionAriaLabel(version int) string {
+	return Catalog.Format(msgs.locale, "nodeCardDeleteVersionAriaLabel", map[string]any{"version": version})
+}
+
+// NodeCardVersionHistoryAriaLabel says "Version history"
+// in the language the app shows.
+//
+// Accessible label for opening or viewing a node's generation version
+// history.
+func NodeCardVersionHistoryAriaLabel() string {
+	return In(i18n.Locale()).NodeCardVersionHistoryAriaLabel()
+}
+
+// NodeCardVersionHistoryAriaLabel says "Version history"
+// in the language of msgs.
+//
+// Accessible label for opening or viewing a node's generation version
+// history.
+func (msgs Messages) NodeCardVersionHistoryAriaLabel() string {
+	return Catalog.Format(msgs.locale, "nodeCardVersionHistoryAriaLabel", nil)
+}
+
+// NodeCardRetryVersionListAriaLabel says "Retry loading versions"
+// in the language the app shows.
+//
+// Accessible label for the retry button when version history fails to load.
+func NodeCardRetryVersionListAriaLabel() string {
+	return In(i18n.Locale()).NodeCardRetryVersionListAriaLabel()
+}
+
+// NodeCardRetryVersionListAriaLabel says "Retry loading versions"
+// in the language of msgs.
+//
+// Accessible label for the retry button when version history fails to load.
+func (msgs Messages) NodeCardRetryVersionListAriaLabel() string {
+	return Catalog.Format(msgs.locale, "nodeCardRetryVersionListAriaLabel", nil)
+}
+
+// NodeCardLoadErrorRetryTitle says "{error}. Click to retry"
+// in the language the app shows.
+//
+// Tooltip title for the retry button showing why loading versions failed.
+func NodeCardLoadErrorRetryTitle(error string) string {
+	return In(i18n.Locale()).NodeCardLoadErrorRetryTitle(error)
+}
+
+// NodeCardLoadErrorRetryTitle says "{error}. Click to retry"
+// in the language of msgs.
+//
+// Tooltip title for the retry button showing why loading versions failed.
+func (msgs Messages) NodeCardLoadErrorRetryTitle(error string) string {
+	return Catalog.Format(msgs.locale, "nodeCardLoadErrorRetryTitle", map[string]any{"error": error})
+}
+
+// NodeCardCollapseVersionHistoryAriaLabel says "Collapse version history"
+// in the language the app shows.
+//
+// Accessible label for collapsing an expanded version history strip or
+// drawer.
+func NodeCardCollapseVersionHistoryAriaLabel() string {
+	return In(i18n.Locale()).NodeCardCollapseVersionHistoryAriaLabel()
+}
+
+// NodeCardCollapseVersionHistoryAriaLabel says "Collapse version history"
+// in the language of msgs.
+//
+// Accessible label for collapsing an expanded version history strip or
+// drawer.
+func (msgs Messages) NodeCardCollapseVersionHistoryAriaLabel() string {
+	return Catalog.Format(msgs.locale, "nodeCardCollapseVersionHistoryAriaLabel", nil)
+}
+
+// EditorPlaceholder says "Write script content..."
+// in the language the app shows.
+//
+// Placeholder text inside the Markdown text node editor.
+func EditorPlaceholder() string { return In(i18n.Locale()).EditorPlaceholder() }
+
+// EditorPlaceholder says "Write script content..."
+// in the language of msgs.
+//
+// Placeholder text inside the Markdown text node editor.
+func (msgs Messages) EditorPlaceholder() string {
+	return Catalog.Format(msgs.locale, "editorPlaceholder", nil)
+}
+
+// EditorTextboxAriaLabel says "Text body"
+// in the language the app shows.
+//
+// Accessible label for the rich Markdown textbox inside the text editor.
+func EditorTextboxAriaLabel() string { return In(i18n.Locale()).EditorTextboxAriaLabel() }
+
+// EditorTextboxAriaLabel says "Text body"
+// in the language of msgs.
+//
+// Accessible label for the rich Markdown textbox inside the text editor.
+func (msgs Messages) EditorTextboxAriaLabel() string {
+	return Catalog.Format(msgs.locale, "editorTextboxAriaLabel", nil)
+}
+
+// EditorInlineFormatGroupAriaLabel says "Inline formatting"
+// in the language the app shows.
+//
+// Accessible group label for inline text formatting buttons in the text
+// editor toolbar.
+func EditorInlineFormatGroupAriaLabel() string {
+	return In(i18n.Locale()).EditorInlineFormatGroupAriaLabel()
+}
+
+// EditorInlineFormatGroupAriaLabel says "Inline formatting"
+// in the language of msgs.
+//
+// Accessible group label for inline text formatting buttons in the text
+// editor toolbar.
+func (msgs Messages) EditorInlineFormatGroupAriaLabel() string {
+	return Catalog.Format(msgs.locale, "editorInlineFormatGroupAriaLabel", nil)
+}
+
+// EditorFormatBold says "Bold"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling bold formatting.
+func EditorFormatBold() string { return In(i18n.Locale()).EditorFormatBold() }
+
+// EditorFormatBold says "Bold"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling bold formatting.
+func (msgs Messages) EditorFormatBold() string {
+	return Catalog.Format(msgs.locale, "editorFormatBold", nil)
+}
+
+// EditorFormatItalic says "Italic"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling italic formatting.
+func EditorFormatItalic() string { return In(i18n.Locale()).EditorFormatItalic() }
+
+// EditorFormatItalic says "Italic"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling italic formatting.
+func (msgs Messages) EditorFormatItalic() string {
+	return Catalog.Format(msgs.locale, "editorFormatItalic", nil)
+}
+
+// EditorBlockFormatGroupAriaLabel says "Block formatting"
+// in the language the app shows.
+//
+// Accessible group label for block-level formatting buttons in the text
+// editor toolbar.
+func EditorBlockFormatGroupAriaLabel() string {
+	return In(i18n.Locale()).EditorBlockFormatGroupAriaLabel()
+}
+
+// EditorBlockFormatGroupAriaLabel says "Block formatting"
+// in the language of msgs.
+//
+// Accessible group label for block-level formatting buttons in the text
+// editor toolbar.
+func (msgs Messages) EditorBlockFormatGroupAriaLabel() string {
+	return Catalog.Format(msgs.locale, "editorBlockFormatGroupAriaLabel", nil)
+}
+
+// EditorFormatHeading says "Heading"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling heading formatting.
+func EditorFormatHeading() string { return In(i18n.Locale()).EditorFormatHeading() }
+
+// EditorFormatHeading says "Heading"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling heading formatting.
+func (msgs Messages) EditorFormatHeading() string {
+	return Catalog.Format(msgs.locale, "editorFormatHeading", nil)
+}
+
+// EditorFormatQuote says "Quote"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling blockquote formatting.
+func EditorFormatQuote() string { return In(i18n.Locale()).EditorFormatQuote() }
+
+// EditorFormatQuote says "Quote"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling blockquote formatting.
+func (msgs Messages) EditorFormatQuote() string {
+	return Catalog.Format(msgs.locale, "editorFormatQuote", nil)
+}
+
+// EditorFormatBulletList says "Bulleted list"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling bulleted list formatting.
+func EditorFormatBulletList() string { return In(i18n.Locale()).EditorFormatBulletList() }
+
+// EditorFormatBulletList says "Bulleted list"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling bulleted list formatting.
+func (msgs Messages) EditorFormatBulletList() string {
+	return Catalog.Format(msgs.locale, "editorFormatBulletList", nil)
+}
+
+// EditorFormatOrderedList says "Numbered list"
+// in the language the app shows.
+//
+// Accessible label and tooltip for toggling numbered list formatting.
+func EditorFormatOrderedList() string { return In(i18n.Locale()).EditorFormatOrderedList() }
+
+// EditorFormatOrderedList says "Numbered list"
+// in the language of msgs.
+//
+// Accessible label and tooltip for toggling numbered list formatting.
+func (msgs Messages) EditorFormatOrderedList() string {
+	return Catalog.Format(msgs.locale, "editorFormatOrderedList", nil)
+}
+
+// EditorDialogAriaLabel says "Edit text content"
+// in the language the app shows.
+//
+// Accessible dialog label for the floating Markdown text editor window.
+func EditorDialogAriaLabel() string { return In(i18n.Locale()).EditorDialogAriaLabel() }
+
+// EditorDialogAriaLabel says "Edit text content"
+// in the language of msgs.
+//
+// Accessible dialog label for the floating Markdown text editor window.
+func (msgs Messages) EditorDialogAriaLabel() string {
+	return Catalog.Format(msgs.locale, "editorDialogAriaLabel", nil)
+}
+
+// EditorDoneAriaLabel says "Finish editing text"
+// in the language the app shows.
+//
+// Accessible label for the Done button that closes the text editor.
+func EditorDoneAriaLabel() string { return In(i18n.Locale()).EditorDoneAriaLabel() }
+
+// EditorDoneAriaLabel says "Finish editing text"
+// in the language of msgs.
+//
+// Accessible label for the Done button that closes the text editor.
+func (msgs Messages) EditorDoneAriaLabel() string {
+	return Catalog.Format(msgs.locale, "editorDoneAriaLabel", nil)
+}
+
+// EditorDone says "Done"
+// in the language the app shows.
+//
+// Button label to close the floating Markdown text editor.
+func EditorDone() string { return In(i18n.Locale()).EditorDone() }
+
+// EditorDone says "Done"
+// in the language of msgs.
+//
+// Button label to close the floating Markdown text editor.
+func (msgs Messages) EditorDone() string {
+	return Catalog.Format(msgs.locale, "editorDone", nil)
+}
+
+// PanelSaveConfigFailed says "Failed to save node config"
+// in the language the app shows.
+//
+// Fallback error message when saving node configuration fails.
+func PanelSaveConfigFailed() string { return In(i18n.Locale()).PanelSaveConfigFailed() }
+
+// PanelSaveConfigFailed says "Failed to save node config"
+// in the language of msgs.
+//
+// Fallback error message when saving node configuration fails.
+func (msgs Messages) PanelSaveConfigFailed() string {
+	return Catalog.Format(msgs.locale, "panelSaveConfigFailed", nil)
+}
+
+// PanelRetryLoad says "Retry Load"
+// in the language the app shows.
+//
+// Button label to retry loading configuration after a node type change
+// error.
+func PanelRetryLoad() string { return In(i18n.Locale()).PanelRetryLoad() }
+
+// PanelRetryLoad says "Retry Load"
+// in the language of msgs.
+//
+// Button label to retry loading configuration after a node type change
+// error.
+func (msgs Messages) PanelRetryLoad() string {
+	return Catalog.Format(msgs.locale, "panelRetryLoad", nil)
+}
+
+// PanelStatusSubmitting says "Submitting generation..."
+// in the language the app shows.
+//
+// Generate button disabled tooltip while submitting a generation task.
+func PanelStatusSubmitting() string { return In(i18n.Locale()).PanelStatusSubmitting() }
+
+// PanelStatusSubmitting says "Submitting generation..."
+// in the language of msgs.
+//
+// Generate button disabled tooltip while submitting a generation task.
+func (msgs Messages) PanelStatusSubmitting() string {
+	return Catalog.Format(msgs.locale, "panelStatusSubmitting", nil)
+}
+
+// PanelStatusTaskRunning says "Generation in progress"
+// in the language the app shows.
+//
+// Generate button disabled tooltip while a generation task is active on the
+// node.
+func PanelStatusTaskRunning() string { return In(i18n.Locale()).PanelStatusTaskRunning() }
+
+// PanelStatusTaskRunning says "Generation in progress"
+// in the language of msgs.
+//
+// Generate button disabled tooltip while a generation task is active on the
+// node.
+func (msgs Messages) PanelStatusTaskRunning() string {
+	return Catalog.Format(msgs.locale, "panelStatusTaskRunning", nil)
+}
+
+// PanelStatusSyncingConfig says "Syncing node config..."
+// in the language the app shows.
+//
+// Generate button disabled tooltip while pending config writes are
+// flushing.
+func PanelStatusSyncingConfig() string { return In(i18n.Locale()).PanelStatusSyncingConfig() }
+
+// PanelStatusSyncingConfig says "Syncing node config..."
+// in the language of msgs.
+//
+// Generate button disabled tooltip while pending config writes are
+// flushing.
+func (msgs Messages) PanelStatusSyncingConfig() string {
+	return Catalog.Format(msgs.locale, "panelStatusSyncingConfig", nil)
+}
+
+// PanelStatusSaveFailedRetry says "Failed to save config; retry saving first"
+// in the language the app shows.
+//
+// Generate button disabled tooltip when the last config save failed.
+func PanelStatusSaveFailedRetry() string { return In(i18n.Locale()).PanelStatusSaveFailedRetry() }
+
+// PanelStatusSaveFailedRetry says "Failed to save config; retry saving first"
+// in the language of msgs.
+//
+// Generate button disabled tooltip when the last config save failed.
+func (msgs Messages) PanelStatusSaveFailedRetry() string {
+	return Catalog.Format(msgs.locale, "panelStatusSaveFailedRetry", nil)
+}
+
+// PanelSelectModel says "Select model"
+// in the language the app shows.
+//
+// Placeholder label in the model picker trigger and popover header when no
+// model is selected.
+func PanelSelectModel() string { return In(i18n.Locale()).PanelSelectModel() }
+
+// PanelSelectModel says "Select model"
+// in the language of msgs.
+//
+// Placeholder label in the model picker trigger and popover header when no
+// model is selected.
+func (msgs Messages) PanelSelectModel() string {
+	return Catalog.Format(msgs.locale, "panelSelectModel", nil)
+}
+
+// PanelProviderUnavailableShort says "Provider unavailable"
+// in the language the app shows.
+//
+// Compact secondary label in the model picker trigger when the configured
+// provider is unavailable.
+func PanelProviderUnavailableShort() string { return In(i18n.Locale()).PanelProviderUnavailableShort() }
+
+// PanelProviderUnavailableShort says "Provider unavailable"
+// in the language of msgs.
+//
+// Compact secondary label in the model picker trigger when the configured
+// provider is unavailable.
+func (msgs Messages) PanelProviderUnavailableShort() string {
+	return Catalog.Format(msgs.locale, "panelProviderUnavailableShort", nil)
+}
+
+// PanelModelUnavailableShort says "Model unavailable"
+// in the language the app shows.
+//
+// Compact secondary label in the model picker trigger when the configured
+// model is unavailable.
+func PanelModelUnavailableShort() string { return In(i18n.Locale()).PanelModelUnavailableShort() }
+
+// PanelModelUnavailableShort says "Model unavailable"
+// in the language of msgs.
+//
+// Compact secondary label in the model picker trigger when the configured
+// model is unavailable.
+func (msgs Messages) PanelModelUnavailableShort() string {
+	return Catalog.Format(msgs.locale, "panelModelUnavailableShort", nil)
+}
+
+// PanelDisconnectTextRef says "Unlink text reference"
+// in the language the app shows.
+//
+// Accessible label and tooltip for removing a linked text node reference
+// chip.
+func PanelDisconnectTextRef() string { return In(i18n.Locale()).PanelDisconnectTextRef() }
+
+// PanelDisconnectTextRef says "Unlink text reference"
+// in the language of msgs.
+//
+// Accessible label and tooltip for removing a linked text node reference
+// chip.
+func (msgs Messages) PanelDisconnectTextRef() string {
+	return Catalog.Format(msgs.locale, "panelDisconnectTextRef", nil)
+}
+
+// PanelUnnamedTextNode says "Text node"
+// in the language the app shows.
+//
+// Fallback display name for an unnamed text node with an empty body.
+func PanelUnnamedTextNode() string { return In(i18n.Locale()).PanelUnnamedTextNode() }
+
+// PanelUnnamedTextNode says "Text node"
+// in the language of msgs.
+//
+// Fallback display name for an unnamed text node with an empty body.
+func (msgs Messages) PanelUnnamedTextNode() string {
+	return Catalog.Format(msgs.locale, "panelUnnamedTextNode", nil)
+}
+
+// PanelRetrySave says "Retry Save"
+// in the language the app shows.
+//
+// Button label to retry saving failed prompt edits in the generation panel.
+func PanelRetrySave() string { return In(i18n.Locale()).PanelRetrySave() }
+
+// PanelRetrySave says "Retry Save"
+// in the language of msgs.
+//
+// Button label to retry saving failed prompt edits in the generation panel.
+func (msgs Messages) PanelRetrySave() string {
+	return Catalog.Format(msgs.locale, "panelRetrySave", nil)
+}
+
+// PanelClearError says "Dismiss"
+// in the language the app shows.
+//
+// Button label to clear a mutation error banner in the generation panel.
+func PanelClearError() string { return In(i18n.Locale()).PanelClearError() }
+
+// PanelClearError says "Dismiss"
+// in the language of msgs.
+//
+// Button label to clear a mutation error banner in the generation panel.
+func (msgs Messages) PanelClearError() string {
+	return Catalog.Format(msgs.locale, "panelClearError", nil)
+}
+
+// PanelReferenceQuotaAriaLabel says "Reference quota"
+// in the language the app shows.
+//
+// Accessible label for the reference quota summary strip.
+func PanelReferenceQuotaAriaLabel() string { return In(i18n.Locale()).PanelReferenceQuotaAriaLabel() }
+
+// PanelReferenceQuotaAriaLabel says "Reference quota"
+// in the language of msgs.
+//
+// Accessible label for the reference quota summary strip.
+func (msgs Messages) PanelReferenceQuotaAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelReferenceQuotaAriaLabel", nil)
+}
+
+// PanelQuotaExceededTitle says "{label} {used}/{max} (limit exceeded)"
+// in the language the app shows.
+//
+// Tooltip title when a reference kind exceeds the input mode quota.
+func PanelQuotaExceededTitle(label string, used int, max int) string {
+	return In(i18n.Locale()).PanelQuotaExceededTitle(label, used, max)
+}
+
+// PanelQuotaExceededTitle says "{label} {used}/{max} (limit exceeded)"
+// in the language of msgs.
+//
+// Tooltip title when a reference kind exceeds the input mode quota.
+func (msgs Messages) PanelQuotaExceededTitle(label string, used int, max int) string {
+	return Catalog.Format(msgs.locale, "panelQuotaExceededTitle", map[string]any{"label": label, "used": used, "max": max})
+}
+
+// PanelQuotaAriaLabel says "{label} {used}/{max}"
+// in the language the app shows.
+//
+// Accessible label for a reference quota chip.
+func PanelQuotaAriaLabel(label string, used int, max int) string {
+	return In(i18n.Locale()).PanelQuotaAriaLabel(label, used, max)
+}
+
+// PanelQuotaAriaLabel says "{label} {used}/{max}"
+// in the language of msgs.
+//
+// Accessible label for a reference quota chip.
+func (msgs Messages) PanelQuotaAriaLabel(label string, used int, max int) string {
+	return Catalog.Format(msgs.locale, "panelQuotaAriaLabel", map[string]any{"label": label, "used": used, "max": max})
+}
+
+// PanelInputModeAriaLabel says "Input mode"
+// in the language the app shows.
+//
+// Accessible label for the input mode segmented control.
+func PanelInputModeAriaLabel() string { return In(i18n.Locale()).PanelInputModeAriaLabel() }
+
+// PanelInputModeAriaLabel says "Input mode"
+// in the language of msgs.
+//
+// Accessible label for the input mode segmented control.
+func (msgs Messages) PanelInputModeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelInputModeAriaLabel", nil)
+}
+
+// PanelDismissNoticeAriaLabel says "Dismiss notice"
+// in the language the app shows.
+//
+// Accessible label for closing an inline notice in the generation panel.
+func PanelDismissNoticeAriaLabel() string { return In(i18n.Locale()).PanelDismissNoticeAriaLabel() }
+
+// PanelDismissNoticeAriaLabel says "Dismiss notice"
+// in the language of msgs.
+//
+// Accessible label for closing an inline notice in the generation panel.
+func (msgs Messages) PanelDismissNoticeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelDismissNoticeAriaLabel", nil)
+}
+
+// PanelRegionAriaLabel says "Generation config"
+// in the language the app shows.
+//
+// Accessible region label for the floating generation panel.
+func PanelRegionAriaLabel() string { return In(i18n.Locale()).PanelRegionAriaLabel() }
+
+// PanelRegionAriaLabel says "Generation config"
+// in the language of msgs.
+//
+// Accessible region label for the floating generation panel.
+func (msgs Messages) PanelRegionAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelRegionAriaLabel", nil)
+}
+
+// PanelModelGroupCurrent says "Current"
+// in the language the app shows.
+//
+// Group heading for the currently selected model pinned at the top of the
+// model picker.
+func PanelModelGroupCurrent() string { return In(i18n.Locale()).PanelModelGroupCurrent() }
+
+// PanelModelGroupCurrent says "Current"
+// in the language of msgs.
+//
+// Group heading for the currently selected model pinned at the top of the
+// model picker.
+func (msgs Messages) PanelModelGroupCurrent() string {
+	return Catalog.Format(msgs.locale, "panelModelGroupCurrent", nil)
+}
+
+// PanelModelStatusNone says "No models available"
+// in the language the app shows.
+//
+// Status line in the model picker when no models are configured.
+func PanelModelStatusNone() string { return In(i18n.Locale()).PanelModelStatusNone() }
+
+// PanelModelStatusNone says "No models available"
+// in the language of msgs.
+//
+// Status line in the model picker when no models are configured.
+func (msgs Messages) PanelModelStatusNone() string {
+	return Catalog.Format(msgs.locale, "panelModelStatusNone", nil)
+}
+
+// PanelModelStatusMatched says "{count, plural, one {# model found} other {# models found}}"
+// in the language the app shows.
+//
+// Status line in the model picker showing how many models match the search
+// query.
+func PanelModelStatusMatched(count int) string {
+	return In(i18n.Locale()).PanelModelStatusMatched(count)
+}
+
+// PanelModelStatusMatched says "{count, plural, one {# model found} other {# models found}}"
+// in the language of msgs.
+//
+// Status line in the model picker showing how many models match the search
+// query.
+func (msgs Messages) PanelModelStatusMatched(count int) string {
+	return Catalog.Format(msgs.locale, "panelModelStatusMatched", map[string]any{"count": count})
+}
+
+// PanelModelStatusAvailable says "{count, plural, one {# model available} other {# models available}}"
+// in the language the app shows.
+//
+// Status line in the model picker showing total available models.
+func PanelModelStatusAvailable(count int) string {
+	return In(i18n.Locale()).PanelModelStatusAvailable(count)
+}
+
+// PanelModelStatusAvailable says "{count, plural, one {# model available} other {# models available}}"
+// in the language of msgs.
+//
+// Status line in the model picker showing total available models.
+func (msgs Messages) PanelModelStatusAvailable(count int) string {
+	return Catalog.Format(msgs.locale, "panelModelStatusAvailable", map[string]any{"count": count})
+}
+
+// PanelManageProviders says "Manage Providers"
+// in the language the app shows.
+//
+// Button label inside the model picker popover to open provider settings.
+func PanelManageProviders() string { return In(i18n.Locale()).PanelManageProviders() }
+
+// PanelManageProviders says "Manage Providers"
+// in the language of msgs.
+//
+// Button label inside the model picker popover to open provider settings.
+func (msgs Messages) PanelManageProviders() string {
+	return Catalog.Format(msgs.locale, "panelManageProviders", nil)
+}
+
+// PanelSearchModelsAriaLabel says "Search models"
+// in the language the app shows.
+//
+// Accessible label for the model search input.
+func PanelSearchModelsAriaLabel() string { return In(i18n.Locale()).PanelSearchModelsAriaLabel() }
+
+// PanelSearchModelsAriaLabel says "Search models"
+// in the language of msgs.
+//
+// Accessible label for the model search input.
+func (msgs Messages) PanelSearchModelsAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelSearchModelsAriaLabel", nil)
+}
+
+// PanelSearchModelsPlaceholder says "Search models or providers"
+// in the language the app shows.
+//
+// Placeholder text for the model search input.
+func PanelSearchModelsPlaceholder() string { return In(i18n.Locale()).PanelSearchModelsPlaceholder() }
+
+// PanelSearchModelsPlaceholder says "Search models or providers"
+// in the language of msgs.
+//
+// Placeholder text for the model search input.
+func (msgs Messages) PanelSearchModelsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "panelSearchModelsPlaceholder", nil)
+}
+
+// PanelModelsEmpty says "No available models yet"
+// in the language the app shows.
+//
+// Empty state message inside the model picker when no providers or models
+// exist.
+func PanelModelsEmpty() string { return In(i18n.Locale()).PanelModelsEmpty() }
+
+// PanelModelsEmpty says "No available models yet"
+// in the language of msgs.
+//
+// Empty state message inside the model picker when no providers or models
+// exist.
+func (msgs Messages) PanelModelsEmpty() string {
+	return Catalog.Format(msgs.locale, "panelModelsEmpty", nil)
+}
+
+// PanelSearchNoMatches says "No matching results"
+// in the language the app shows.
+//
+// Empty state message inside the model picker when search yields no
+// matches.
+func PanelSearchNoMatches() string { return In(i18n.Locale()).PanelSearchNoMatches() }
+
+// PanelSearchNoMatches says "No matching results"
+// in the language of msgs.
+//
+// Empty state message inside the model picker when search yields no
+// matches.
+func (msgs Messages) PanelSearchNoMatches() string {
+	return Catalog.Format(msgs.locale, "panelSearchNoMatches", nil)
+}
+
+// PanelModelTriggerAriaLabel says "Model {name}"
+// in the language the app shows.
+//
+// Accessible label for the model picker trigger when no provider subtitle
+// is present.
+func PanelModelTriggerAriaLabel(name string) string {
+	return In(i18n.Locale()).PanelModelTriggerAriaLabel(name)
+}
+
+// PanelModelTriggerAriaLabel says "Model {name}"
+// in the language of msgs.
+//
+// Accessible label for the model picker trigger when no provider subtitle
+// is present.
+func (msgs Messages) PanelModelTriggerAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "panelModelTriggerAriaLabel", map[string]any{"name": name})
+}
+
+// PanelModelTriggerWithProviderAriaLabel says "Model {name} · {provider}"
+// in the language the app shows.
+//
+// Accessible label for the model picker trigger showing both model and
+// provider.
+func PanelModelTriggerWithProviderAriaLabel(name string, provider string) string {
+	return In(i18n.Locale()).PanelModelTriggerWithProviderAriaLabel(name, provider)
+}
+
+// PanelModelTriggerWithProviderAriaLabel says "Model {name} · {provider}"
+// in the language of msgs.
+//
+// Accessible label for the model picker trigger showing both model and
+// provider.
+func (msgs Messages) PanelModelTriggerWithProviderAriaLabel(name string, provider string) string {
+	return Catalog.Format(msgs.locale, "panelModelTriggerWithProviderAriaLabel", map[string]any{"name": name, "provider": provider})
+}
+
+// PanelGenerateAction says "Generate"
+// in the language the app shows.
+//
+// Accessible label and resting tooltip for the generation submit button.
+func PanelGenerateAction() string { return In(i18n.Locale()).PanelGenerateAction() }
+
+// PanelGenerateAction says "Generate"
+// in the language of msgs.
+//
+// Accessible label and resting tooltip for the generation submit button.
+func (msgs Messages) PanelGenerateAction() string {
+	return Catalog.Format(msgs.locale, "panelGenerateAction", nil)
+}
+
+// PanelNodeTypeLabel says "Node type"
+// in the language the app shows.
+//
+// Accessible label and resting tooltip for the node type selector in the
+// generation panel.
+func PanelNodeTypeLabel() string { return In(i18n.Locale()).PanelNodeTypeLabel() }
+
+// PanelNodeTypeLabel says "Node type"
+// in the language of msgs.
+//
+// Accessible label and resting tooltip for the node type selector in the
+// generation panel.
+func (msgs Messages) PanelNodeTypeLabel() string {
+	return Catalog.Format(msgs.locale, "panelNodeTypeLabel", nil)
+}
+
+// PanelNodeTypeLockedTitle says "Node type locked"
+// in the language the app shows.
+//
+// Tooltip title for the node type selector when the node type is locked.
+func PanelNodeTypeLockedTitle() string { return In(i18n.Locale()).PanelNodeTypeLockedTitle() }
+
+// PanelNodeTypeLockedTitle says "Node type locked"
+// in the language of msgs.
+//
+// Tooltip title for the node type selector when the node type is locked.
+func (msgs Messages) PanelNodeTypeLockedTitle() string {
+	return Catalog.Format(msgs.locale, "panelNodeTypeLockedTitle", nil)
+}
+
+// PanelMoreParameters says "More parameters"
+// in the language the app shows.
+//
+// Accessible label, tooltip, and popover header for the extra parameters
+// menu.
+func PanelMoreParameters() string { return In(i18n.Locale()).PanelMoreParameters() }
+
+// PanelMoreParameters says "More parameters"
+// in the language of msgs.
+//
+// Accessible label, tooltip, and popover header for the extra parameters
+// menu.
+func (msgs Messages) PanelMoreParameters() string {
+	return Catalog.Format(msgs.locale, "panelMoreParameters", nil)
+}
+
+// PanelSearchVoicesAriaLabel says "Search voices"
+// in the language the app shows.
+//
+// Accessible label for the dynamic voice option search input.
+func PanelSearchVoicesAriaLabel() string { return In(i18n.Locale()).PanelSearchVoicesAriaLabel() }
+
+// PanelSearchVoicesAriaLabel says "Search voices"
+// in the language of msgs.
+//
+// Accessible label for the dynamic voice option search input.
+func (msgs Messages) PanelSearchVoicesAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelSearchVoicesAriaLabel", nil)
+}
+
+// PanelSearchParameterAriaLabel says "Search {label}"
+// in the language the app shows.
+//
+// Accessible label for searching dynamic parameter options.
+func PanelSearchParameterAriaLabel(label string) string {
+	return In(i18n.Locale()).PanelSearchParameterAriaLabel(label)
+}
+
+// PanelSearchParameterAriaLabel says "Search {label}"
+// in the language of msgs.
+//
+// Accessible label for searching dynamic parameter options.
+func (msgs Messages) PanelSearchParameterAriaLabel(label string) string {
+	return Catalog.Format(msgs.locale, "panelSearchParameterAriaLabel", map[string]any{"label": label})
+}
+
+// PanelSearchPlaceholder says "Search"
+// in the language the app shows.
+//
+// Placeholder text inside the dynamic parameter search input.
+func PanelSearchPlaceholder() string { return In(i18n.Locale()).PanelSearchPlaceholder() }
+
+// PanelSearchPlaceholder says "Search"
+// in the language of msgs.
+//
+// Placeholder text inside the dynamic parameter search input.
+func (msgs Messages) PanelSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "panelSearchPlaceholder", nil)
+}
+
+// PanelRefreshParameterAriaLabel says "Refresh {label}"
+// in the language the app shows.
+//
+// Accessible label for refreshing dynamic parameter options.
+func PanelRefreshParameterAriaLabel(label string) string {
+	return In(i18n.Locale()).PanelRefreshParameterAriaLabel(label)
+}
+
+// PanelRefreshParameterAriaLabel says "Refresh {label}"
+// in the language of msgs.
+//
+// Accessible label for refreshing dynamic parameter options.
+func (msgs Messages) PanelRefreshParameterAriaLabel(label string) string {
+	return Catalog.Format(msgs.locale, "panelRefreshParameterAriaLabel", map[string]any{"label": label})
+}
+
+// PanelRefreshTitle says "Refresh"
+// in the language the app shows.
+//
+// Tooltip title for the refresh button in dynamic parameter options.
+func PanelRefreshTitle() string { return In(i18n.Locale()).PanelRefreshTitle() }
+
+// PanelRefreshTitle says "Refresh"
+// in the language of msgs.
+//
+// Tooltip title for the refresh button in dynamic parameter options.
+func (msgs Messages) PanelRefreshTitle() string {
+	return Catalog.Format(msgs.locale, "panelRefreshTitle", nil)
+}
+
+// PanelNoMatchingOptions says "No matching options"
+// in the language the app shows.
+//
+// Empty state message when searching dynamic parameter options returns no
+// matches.
+func PanelNoMatchingOptions() string { return In(i18n.Locale()).PanelNoMatchingOptions() }
+
+// PanelNoMatchingOptions says "No matching options"
+// in the language of msgs.
+//
+// Empty state message when searching dynamic parameter options returns no
+// matches.
+func (msgs Messages) PanelNoMatchingOptions() string {
+	return Catalog.Format(msgs.locale, "panelNoMatchingOptions", nil)
+}
+
+// PanelVoiceRefreshFallback says "Refresh failed; using cached voices"
+// in the language the app shows.
+//
+// Helper notice when refreshing dynamic voice options fails and cached
+// voices remain displayed.
+func PanelVoiceRefreshFallback() string { return In(i18n.Locale()).PanelVoiceRefreshFallback() }
+
+// PanelVoiceRefreshFallback says "Refresh failed; using cached voices"
+// in the language of msgs.
+//
+// Helper notice when refreshing dynamic voice options fails and cached
+// voices remain displayed.
+func (msgs Messages) PanelVoiceRefreshFallback() string {
+	return Catalog.Format(msgs.locale, "panelVoiceRefreshFallback", nil)
+}
+
+// PanelLoading says "Loading..."
+// in the language the app shows.
+//
+// Loading label shown in dynamic parameter controls before options arrive.
+func PanelLoading() string { return In(i18n.Locale()).PanelLoading() }
+
+// PanelLoading says "Loading..."
+// in the language of msgs.
+//
+// Loading label shown in dynamic parameter controls before options arrive.
+func (msgs Messages) PanelLoading() string {
+	return Catalog.Format(msgs.locale, "panelLoading", nil)
+}
+
+// PanelDynamicOptionsRefreshed says "{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}"
+// in the language the app shows.
+//
+// Status line after refreshing dynamic parameter options.
+func PanelDynamicOptionsRefreshed(count int, label string) string {
+	return In(i18n.Locale()).PanelDynamicOptionsRefreshed(count, label)
+}
+
+// PanelDynamicOptionsRefreshed says "{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}"
+// in the language of msgs.
+//
+// Status line after refreshing dynamic parameter options.
+func (msgs Messages) PanelDynamicOptionsRefreshed(count int, label string) string {
+	return Catalog.Format(msgs.locale, "panelDynamicOptionsRefreshed", map[string]any{"count": count, "label": label})
+}
+
+// PanelDynamicOptionsMatched says "{count, plural, one {# matching {label} option} other {# matching {label} options}}"
+// in the language the app shows.
+//
+// Status line when filtering dynamic parameter options by search query.
+func PanelDynamicOptionsMatched(count int, label string) string {
+	return In(i18n.Locale()).PanelDynamicOptionsMatched(count, label)
+}
+
+// PanelDynamicOptionsMatched says "{count, plural, one {# matching {label} option} other {# matching {label} options}}"
+// in the language of msgs.
+//
+// Status line when filtering dynamic parameter options by search query.
+func (msgs Messages) PanelDynamicOptionsMatched(count int, label string) string {
+	return Catalog.Format(msgs.locale, "panelDynamicOptionsMatched", map[string]any{"count": count, "label": label})
+}
+
+// PanelDynamicOptionsAvailable says "{count, plural, one {# {label} option available} other {# {label} options available}}"
+// in the language the app shows.
+//
+// Status line showing available dynamic parameter options.
+func PanelDynamicOptionsAvailable(count int, label string) string {
+	return In(i18n.Locale()).PanelDynamicOptionsAvailable(count, label)
+}
+
+// PanelDynamicOptionsAvailable says "{count, plural, one {# {label} option available} other {# {label} options available}}"
+// in the language of msgs.
+//
+// Status line showing available dynamic parameter options.
+func (msgs Messages) PanelDynamicOptionsAvailable(count int, label string) string {
+	return Catalog.Format(msgs.locale, "panelDynamicOptionsAvailable", map[string]any{"count": count, "label": label})
+}
+
+// PanelQuotaImage says "Image references"
+// in the language the app shows.
+//
+// Reference quota label for image references.
+func PanelQuotaImage() string { return In(i18n.Locale()).PanelQuotaImage() }
+
+// PanelQuotaImage says "Image references"
+// in the language of msgs.
+//
+// Reference quota label for image references.
+func (msgs Messages) PanelQuotaImage() string {
+	return Catalog.Format(msgs.locale, "panelQuotaImage", nil)
+}
+
+// PanelQuotaVideo says "Video references"
+// in the language the app shows.
+//
+// Reference quota label for video references.
+func PanelQuotaVideo() string { return In(i18n.Locale()).PanelQuotaVideo() }
+
+// PanelQuotaVideo says "Video references"
+// in the language of msgs.
+//
+// Reference quota label for video references.
+func (msgs Messages) PanelQuotaVideo() string {
+	return Catalog.Format(msgs.locale, "panelQuotaVideo", nil)
+}
+
+// PanelQuotaAudio says "Audio references"
+// in the language the app shows.
+//
+// Reference quota label for audio references.
+func PanelQuotaAudio() string { return In(i18n.Locale()).PanelQuotaAudio() }
+
+// PanelQuotaAudio says "Audio references"
+// in the language of msgs.
+//
+// Reference quota label for audio references.
+func (msgs Messages) PanelQuotaAudio() string {
+	return Catalog.Format(msgs.locale, "panelQuotaAudio", nil)
+}
+
+// PanelUnrecognizedMediaType says "Unrecognized media type"
+// in the language the app shows.
+//
+// Error message when adding a dropped or uploaded reference whose media
+// kind is unrecognized.
+func PanelUnrecognizedMediaType() string { return In(i18n.Locale()).PanelUnrecognizedMediaType() }
+
+// PanelUnrecognizedMediaType says "Unrecognized media type"
+// in the language of msgs.
+//
+// Error message when adding a dropped or uploaded reference whose media
+// kind is unrecognized.
+func (msgs Messages) PanelUnrecognizedMediaType() string {
+	return Catalog.Format(msgs.locale, "panelUnrecognizedMediaType", nil)
+}
+
+// PanelConfigUpdatedRetry says "Node config was updated; please retry"
+// in the language the app shows.
+//
+// Conflict error message when adding a reference against a stale config
+// revision.
+func PanelConfigUpdatedRetry() string { return In(i18n.Locale()).PanelConfigUpdatedRetry() }
+
+// PanelConfigUpdatedRetry says "Node config was updated; please retry"
+// in the language of msgs.
+//
+// Conflict error message when adding a reference against a stale config
+// revision.
+func (msgs Messages) PanelConfigUpdatedRetry() string {
+	return Catalog.Format(msgs.locale, "panelConfigUpdatedRetry", nil)
+}
+
+// PanelLibraryItemNotReferenceable says "This library item cannot be used as a reference"
+// in the language the app shows.
+//
+// Error message when attempting to add an incompatible library item as a
+// media reference.
+func PanelLibraryItemNotReferenceable() string {
+	return In(i18n.Locale()).PanelLibraryItemNotReferenceable()
+}
+
+// PanelLibraryItemNotReferenceable says "This library item cannot be used as a reference"
+// in the language of msgs.
+//
+// Error message when attempting to add an incompatible library item as a
+// media reference.
+func (msgs Messages) PanelLibraryItemNotReferenceable() string {
+	return Catalog.Format(msgs.locale, "panelLibraryItemNotReferenceable", nil)
+}
+
+// PanelLinkedReferenceAriaLabel says "Canvas link reference"
+// in the language the app shows.
+//
+// Accessible label for the link badge indicating a node-linked reference.
+func PanelLinkedReferenceAriaLabel() string { return In(i18n.Locale()).PanelLinkedReferenceAriaLabel() }
+
+// PanelLinkedReferenceAriaLabel says "Canvas link reference"
+// in the language of msgs.
+//
+// Accessible label for the link badge indicating a node-linked reference.
+func (msgs Messages) PanelLinkedReferenceAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelLinkedReferenceAriaLabel", nil)
+}
+
+// PanelReferenceSlotAriaLabel says "Reference {number}"
+// in the language the app shows.
+//
+// Accessible label for a reference slot card in the generation panel.
+func PanelReferenceSlotAriaLabel(number int) string {
+	return In(i18n.Locale()).PanelReferenceSlotAriaLabel(number)
+}
+
+// PanelReferenceSlotAriaLabel says "Reference {number}"
+// in the language of msgs.
+//
+// Accessible label for a reference slot card in the generation panel.
+func (msgs Messages) PanelReferenceSlotAriaLabel(number int) string {
+	return Catalog.Format(msgs.locale, "panelReferenceSlotAriaLabel", map[string]any{"number": number})
+}
+
+// PanelReferenceSlotRoleAriaLabel says "Reference {number} role"
+// in the language the app shows.
+//
+// Accessible label for selecting the semantic role of a reference slot.
+func PanelReferenceSlotRoleAriaLabel(number int) string {
+	return In(i18n.Locale()).PanelReferenceSlotRoleAriaLabel(number)
+}
+
+// PanelReferenceSlotRoleAriaLabel says "Reference {number} role"
+// in the language of msgs.
+//
+// Accessible label for selecting the semantic role of a reference slot.
+func (msgs Messages) PanelReferenceSlotRoleAriaLabel(number int) string {
+	return Catalog.Format(msgs.locale, "panelReferenceSlotRoleAriaLabel", map[string]any{"number": number})
+}
+
+// PanelRemoveReferenceAriaLabel says "Remove reference {number}"
+// in the language the app shows.
+//
+// Accessible label for removing a numbered reference slot.
+func PanelRemoveReferenceAriaLabel(number int) string {
+	return In(i18n.Locale()).PanelRemoveReferenceAriaLabel(number)
+}
+
+// PanelRemoveReferenceAriaLabel says "Remove reference {number}"
+// in the language of msgs.
+//
+// Accessible label for removing a numbered reference slot.
+func (msgs Messages) PanelRemoveReferenceAriaLabel(number int) string {
+	return Catalog.Format(msgs.locale, "panelRemoveReferenceAriaLabel", map[string]any{"number": number})
+}
+
+// PanelRemoveReferenceTitle says "Remove reference"
+// in the language the app shows.
+//
+// Tooltip title for the remove button on a reference slot.
+func PanelRemoveReferenceTitle() string { return In(i18n.Locale()).PanelRemoveReferenceTitle() }
+
+// PanelRemoveReferenceTitle says "Remove reference"
+// in the language of msgs.
+//
+// Tooltip title for the remove button on a reference slot.
+func (msgs Messages) PanelRemoveReferenceTitle() string {
+	return Catalog.Format(msgs.locale, "panelRemoveReferenceTitle", nil)
+}
+
+// PanelAddReference says "Add reference"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the button that opens the reference
+// picker.
+func PanelAddReference() string { return In(i18n.Locale()).PanelAddReference() }
+
+// PanelAddReference says "Add reference"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the button that opens the reference
+// picker.
+func (msgs Messages) PanelAddReference() string {
+	return Catalog.Format(msgs.locale, "panelAddReference", nil)
+}
+
+// PanelRemovePromptRefAriaLabel says "Remove reference {label}"
+// in the language the app shows.
+//
+// Accessible label for the remove button inside an inline prompt reference
+// pill.
+func PanelRemovePromptRefAriaLabel(label string) string {
+	return In(i18n.Locale()).PanelRemovePromptRefAriaLabel(label)
+}
+
+// PanelRemovePromptRefAriaLabel says "Remove reference {label}"
+// in the language of msgs.
+//
+// Accessible label for the remove button inside an inline prompt reference
+// pill.
+func (msgs Messages) PanelRemovePromptRefAriaLabel(label string) string {
+	return Catalog.Format(msgs.locale, "panelRemovePromptRefAriaLabel", map[string]any{"label": label})
+}
+
+// PanelMentionMenuAriaLabel says "Insert attached reference"
+// in the language the app shows.
+//
+// Accessible listbox label for the @ mention candidate menu in the prompt
+// editor.
+func PanelMentionMenuAriaLabel() string { return In(i18n.Locale()).PanelMentionMenuAriaLabel() }
+
+// PanelMentionMenuAriaLabel says "Insert attached reference"
+// in the language of msgs.
+//
+// Accessible listbox label for the @ mention candidate menu in the prompt
+// editor.
+func (msgs Messages) PanelMentionMenuAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelMentionMenuAriaLabel", nil)
+}
+
+// PanelMentionNoMatches says "No matching references"
+// in the language the app shows.
+//
+// Empty state inside the @ mention menu when the filter query matches no
+// attached references.
+func PanelMentionNoMatches() string { return In(i18n.Locale()).PanelMentionNoMatches() }
+
+// PanelMentionNoMatches says "No matching references"
+// in the language of msgs.
+//
+// Empty state inside the @ mention menu when the filter query matches no
+// attached references.
+func (msgs Messages) PanelMentionNoMatches() string {
+	return Catalog.Format(msgs.locale, "panelMentionNoMatches", nil)
+}
+
+// PanelMentionEmpty says "No references attached yet; link a node or click +"
+// in the language the app shows.
+//
+// Empty state inside the @ mention menu when no references are attached to
+// the node.
+func PanelMentionEmpty() string { return In(i18n.Locale()).PanelMentionEmpty() }
+
+// PanelMentionEmpty says "No references attached yet; link a node or click +"
+// in the language of msgs.
+//
+// Empty state inside the @ mention menu when no references are attached to
+// the node.
+func (msgs Messages) PanelMentionEmpty() string {
+	return Catalog.Format(msgs.locale, "panelMentionEmpty", nil)
+}
+
+// PanelPromptPlaceholder says "Describe what to generate, type @ to reference"
+// in the language the app shows.
+//
+// Placeholder text inside the generation panel prompt editor.
+func PanelPromptPlaceholder() string { return In(i18n.Locale()).PanelPromptPlaceholder() }
+
+// PanelPromptPlaceholder says "Describe what to generate, type @ to reference"
+// in the language of msgs.
+//
+// Placeholder text inside the generation panel prompt editor.
+func (msgs Messages) PanelPromptPlaceholder() string {
+	return Catalog.Format(msgs.locale, "panelPromptPlaceholder", nil)
+}
+
+// PanelPromptInputAriaLabel says "Prompt"
+// in the language the app shows.
+//
+// Accessible label for the prompt editor textbox.
+func PanelPromptInputAriaLabel() string { return In(i18n.Locale()).PanelPromptInputAriaLabel() }
+
+// PanelPromptInputAriaLabel says "Prompt"
+// in the language of msgs.
+//
+// Accessible label for the prompt editor textbox.
+func (msgs Messages) PanelPromptInputAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelPromptInputAriaLabel", nil)
+}
+
+// PanelRefSourceCanvasNode says "Canvas node"
+// in the language the app shows.
+//
+// Source type label in the @ mention candidate list for node-linked
+// references.
+func PanelRefSourceCanvasNode() string { return In(i18n.Locale()).PanelRefSourceCanvasNode() }
+
+// PanelRefSourceCanvasNode says "Canvas node"
+// in the language of msgs.
+//
+// Source type label in the @ mention candidate list for node-linked
+// references.
+func (msgs Messages) PanelRefSourceCanvasNode() string {
+	return Catalog.Format(msgs.locale, "panelRefSourceCanvasNode", nil)
+}
+
+// PanelRefSourceIndependent says "Independent asset"
+// in the language the app shows.
+//
+// Source type label in the @ mention candidate list for independent asset
+// references.
+func PanelRefSourceIndependent() string { return In(i18n.Locale()).PanelRefSourceIndependent() }
+
+// PanelRefSourceIndependent says "Independent asset"
+// in the language of msgs.
+//
+// Source type label in the @ mention candidate list for independent asset
+// references.
+func (msgs Messages) PanelRefSourceIndependent() string {
+	return Catalog.Format(msgs.locale, "panelRefSourceIndependent", nil)
+}
+
+// PanelRefPositionSlot says "Slot {index}"
+// in the language the app shows.
+//
+// Disambiguation position label for duplicate media references in the @
+// mention menu.
+func PanelRefPositionSlot(index int) string { return In(i18n.Locale()).PanelRefPositionSlot(index) }
+
+// PanelRefPositionSlot says "Slot {index}"
+// in the language of msgs.
+//
+// Disambiguation position label for duplicate media references in the @
+// mention menu.
+func (msgs Messages) PanelRefPositionSlot(index int) string {
+	return Catalog.Format(msgs.locale, "panelRefPositionSlot", map[string]any{"index": index})
+}
+
+// PanelRefPositionText says "Text {index}"
+// in the language the app shows.
+//
+// Disambiguation position label for duplicate text references in the @
+// mention menu.
+func PanelRefPositionText(index int) string { return In(i18n.Locale()).PanelRefPositionText(index) }
+
+// PanelRefPositionText says "Text {index}"
+// in the language of msgs.
+//
+// Disambiguation position label for duplicate text references in the @
+// mention menu.
+func (msgs Messages) PanelRefPositionText(index int) string {
+	return Catalog.Format(msgs.locale, "panelRefPositionText", map[string]any{"index": index})
+}
+
+// PanelUnnamedMediaOrdinal says "{kind} {ordinal}"
+// in the language the app shows.
+//
+// Localized fallback reference display name with sequence number for
+// unnamed clipboard or system-generated media assets.
+func PanelUnnamedMediaOrdinal(kind string, ordinal int) string {
+	return In(i18n.Locale()).PanelUnnamedMediaOrdinal(kind, ordinal)
+}
+
+// PanelUnnamedMediaOrdinal says "{kind} {ordinal}"
+// in the language of msgs.
+//
+// Localized fallback reference display name with sequence number for
+// unnamed clipboard or system-generated media assets.
+func (msgs Messages) PanelUnnamedMediaOrdinal(kind string, ordinal int) string {
+	return Catalog.Format(msgs.locale, "panelUnnamedMediaOrdinal", map[string]any{"kind": kind, "ordinal": ordinal})
+}
+
+// PickerLoadFailed says "Failed to load references"
+// in the language the app shows.
+//
+// Fallback error message when loading reference choices in the reference
+// picker fails.
+func PickerLoadFailed() string { return In(i18n.Locale()).PickerLoadFailed() }
+
+// PickerLoadFailed says "Failed to load references"
+// in the language of msgs.
+//
+// Fallback error message when loading reference choices in the reference
+// picker fails.
+func (msgs Messages) PickerLoadFailed() string {
+	return Catalog.Format(msgs.locale, "pickerLoadFailed", nil)
+}
+
+// PickerSourceCanvas says "Canvas Nodes"
+// in the language the app shows.
+//
+// Source tab label in the reference picker for linking existing canvas
+// nodes.
+func PickerSourceCanvas() string { return In(i18n.Locale()).PickerSourceCanvas() }
+
+// PickerSourceCanvas says "Canvas Nodes"
+// in the language of msgs.
+//
+// Source tab label in the reference picker for linking existing canvas
+// nodes.
+func (msgs Messages) PickerSourceCanvas() string {
+	return Catalog.Format(msgs.locale, "pickerSourceCanvas", nil)
+}
+
+// PickerSourceProject says "Project Assets"
+// in the language the app shows.
+//
+// Source tab label in the reference picker for selecting project assets.
+func PickerSourceProject() string { return In(i18n.Locale()).PickerSourceProject() }
+
+// PickerSourceProject says "Project Assets"
+// in the language of msgs.
+//
+// Source tab label in the reference picker for selecting project assets.
+func (msgs Messages) PickerSourceProject() string {
+	return Catalog.Format(msgs.locale, "pickerSourceProject", nil)
+}
+
+// PickerSourceLibrary says "Library"
+// in the language the app shows.
+//
+// Source tab label in the reference picker for selecting library items.
+func PickerSourceLibrary() string { return In(i18n.Locale()).PickerSourceLibrary() }
+
+// PickerSourceLibrary says "Library"
+// in the language of msgs.
+//
+// Source tab label in the reference picker for selecting library items.
+func (msgs Messages) PickerSourceLibrary() string {
+	return Catalog.Format(msgs.locale, "pickerSourceLibrary", nil)
+}
+
+// PickerSourceLocal says "Local Upload"
+// in the language the app shows.
+//
+// Source tab label in the reference picker for uploading local media files.
+func PickerSourceLocal() string { return In(i18n.Locale()).PickerSourceLocal() }
+
+// PickerSourceLocal says "Local Upload"
+// in the language of msgs.
+//
+// Source tab label in the reference picker for uploading local media files.
+func (msgs Messages) PickerSourceLocal() string {
+	return Catalog.Format(msgs.locale, "pickerSourceLocal", nil)
+}
+
+// PickerDialogTitle says "Add Reference"
+// in the language the app shows.
+//
+// Dialog title for the reference picker modal.
+func PickerDialogTitle() string { return In(i18n.Locale()).PickerDialogTitle() }
+
+// PickerDialogTitle says "Add Reference"
+// in the language of msgs.
+//
+// Dialog title for the reference picker modal.
+func (msgs Messages) PickerDialogTitle() string {
+	return Catalog.Format(msgs.locale, "pickerDialogTitle", nil)
+}
+
+// PickerDialogDescription says "Link a canvas node or add an independent asset from your collections"
+// in the language the app shows.
+//
+// Subtitle describing the available reference sources in the reference
+// picker modal.
+func PickerDialogDescription() string { return In(i18n.Locale()).PickerDialogDescription() }
+
+// PickerDialogDescription says "Link a canvas node or add an independent asset from your collections"
+// in the language of msgs.
+//
+// Subtitle describing the available reference sources in the reference
+// picker modal.
+func (msgs Messages) PickerDialogDescription() string {
+	return Catalog.Format(msgs.locale, "pickerDialogDescription", nil)
+}
+
+// PickerCloseAriaLabel says "Close reference picker"
+// in the language the app shows.
+//
+// Accessible label for closing the reference picker modal.
+func PickerCloseAriaLabel() string { return In(i18n.Locale()).PickerCloseAriaLabel() }
+
+// PickerCloseAriaLabel says "Close reference picker"
+// in the language of msgs.
+//
+// Accessible label for closing the reference picker modal.
+func (msgs Messages) PickerCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "pickerCloseAriaLabel", nil)
+}
+
+// PickerSourcesAriaLabel says "Reference sources"
+// in the language the app shows.
+//
+// Accessible label for the reference source tab bar.
+func PickerSourcesAriaLabel() string { return In(i18n.Locale()).PickerSourcesAriaLabel() }
+
+// PickerSourcesAriaLabel says "Reference sources"
+// in the language of msgs.
+//
+// Accessible label for the reference source tab bar.
+func (msgs Messages) PickerSourcesAriaLabel() string {
+	return Catalog.Format(msgs.locale, "pickerSourcesAriaLabel", nil)
+}
+
+// PickerEmptyCanvas says "No linkable nodes on canvas"
+// in the language the app shows.
+//
+// Empty state title when no canvas nodes can be linked as references.
+func PickerEmptyCanvas() string { return In(i18n.Locale()).PickerEmptyCanvas() }
+
+// PickerEmptyCanvas says "No linkable nodes on canvas"
+// in the language of msgs.
+//
+// Empty state title when no canvas nodes can be linked as references.
+func (msgs Messages) PickerEmptyCanvas() string {
+	return Catalog.Format(msgs.locale, "pickerEmptyCanvas", nil)
+}
+
+// PickerEmptyProject says "No media assets in project"
+// in the language the app shows.
+//
+// Empty state title when the project has no media assets.
+func PickerEmptyProject() string { return In(i18n.Locale()).PickerEmptyProject() }
+
+// PickerEmptyProject says "No media assets in project"
+// in the language of msgs.
+//
+// Empty state title when the project has no media assets.
+func (msgs Messages) PickerEmptyProject() string {
+	return Catalog.Format(msgs.locale, "pickerEmptyProject", nil)
+}
+
+// PickerRetryLater says "Please try again later"
+// in the language the app shows.
+//
+// Detail text shown in the local upload tab when node configuration has not
+// finished loading.
+func PickerRetryLater() string { return In(i18n.Locale()).PickerRetryLater() }
+
+// PickerRetryLater says "Please try again later"
+// in the language of msgs.
+//
+// Detail text shown in the local upload tab when node configuration has not
+// finished loading.
+func (msgs Messages) PickerRetryLater() string {
+	return Catalog.Format(msgs.locale, "pickerRetryLater", nil)
+}
+
+// PickerUnsupportedMediaTitle says "Media references not supported in this input mode"
+// in the language the app shows.
+//
+// Empty state title in the local upload tab and helper summary when the
+// current input mode accepts no media.
+func PickerUnsupportedMediaTitle() string { return In(i18n.Locale()).PickerUnsupportedMediaTitle() }
+
+// PickerUnsupportedMediaTitle says "Media references not supported in this input mode"
+// in the language of msgs.
+//
+// Empty state title in the local upload tab and helper summary when the
+// current input mode accepts no media.
+func (msgs Messages) PickerUnsupportedMediaTitle() string {
+	return Catalog.Format(msgs.locale, "pickerUnsupportedMediaTitle", nil)
+}
+
+// PickerSwitchModeHint says "Switch input mode and try again"
+// in the language the app shows.
+//
+// Detail hint when the current input mode does not support media
+// references.
+func PickerSwitchModeHint() string { return In(i18n.Locale()).PickerSwitchModeHint() }
+
+// PickerSwitchModeHint says "Switch input mode and try again"
+// in the language of msgs.
+//
+// Detail hint when the current input mode does not support media
+// references.
+func (msgs Messages) PickerSwitchModeHint() string {
+	return Catalog.Format(msgs.locale, "pickerSwitchModeHint", nil)
+}
+
+// PickerRemoveOrSwitchModeHint says "Remove an existing reference or switch input mode"
+// in the language the app shows.
+//
+// Detail hint when all reference quotas are full in the current input mode.
+func PickerRemoveOrSwitchModeHint() string { return In(i18n.Locale()).PickerRemoveOrSwitchModeHint() }
+
+// PickerRemoveOrSwitchModeHint says "Remove an existing reference or switch input mode"
+// in the language of msgs.
+//
+// Detail hint when all reference quotas are full in the current input mode.
+func (msgs Messages) PickerRemoveOrSwitchModeHint() string {
+	return Catalog.Format(msgs.locale, "pickerRemoveOrSwitchModeHint", nil)
+}
+
+// PickerChooseLocalMedia says "Choose Local Media"
+// in the language the app shows.
+//
+// Primary button label inside the local upload dropzone of the reference
+// picker.
+func PickerChooseLocalMedia() string { return In(i18n.Locale()).PickerChooseLocalMedia() }
+
+// PickerChooseLocalMedia says "Choose Local Media"
+// in the language of msgs.
+//
+// Primary button label inside the local upload dropzone of the reference
+// picker.
+func (msgs Messages) PickerChooseLocalMedia() string {
+	return Catalog.Format(msgs.locale, "pickerChooseLocalMedia", nil)
+}
+
+// PickerSearchAriaLabel says "Search references"
+// in the language the app shows.
+//
+// Accessible label for the search input in the reference picker.
+func PickerSearchAriaLabel() string { return In(i18n.Locale()).PickerSearchAriaLabel() }
+
+// PickerSearchAriaLabel says "Search references"
+// in the language of msgs.
+//
+// Accessible label for the search input in the reference picker.
+func (msgs Messages) PickerSearchAriaLabel() string {
+	return Catalog.Format(msgs.locale, "pickerSearchAriaLabel", nil)
+}
+
+// PickerSearchPlaceholder says "Search by name"
+// in the language the app shows.
+//
+// Placeholder text inside the reference picker search input.
+func PickerSearchPlaceholder() string { return In(i18n.Locale()).PickerSearchPlaceholder() }
+
+// PickerSearchPlaceholder says "Search by name"
+// in the language of msgs.
+//
+// Placeholder text inside the reference picker search input.
+func (msgs Messages) PickerSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "pickerSearchPlaceholder", nil)
+}
+
+// PickerClearSearch says "Clear search"
+// in the language the app shows.
+//
+// Accessible label and tooltip for clearing the reference picker search
+// input.
+func PickerClearSearch() string { return In(i18n.Locale()).PickerClearSearch() }
+
+// PickerClearSearch says "Clear search"
+// in the language of msgs.
+//
+// Accessible label and tooltip for clearing the reference picker search
+// input.
+func (msgs Messages) PickerClearSearch() string {
+	return Catalog.Format(msgs.locale, "pickerClearSearch", nil)
+}
+
+// PickerStillAddableKinds says "Can still add {kinds}"
+// in the language the app shows.
+//
+// Helper label showing which media kinds still have remaining quota for
+// local upload.
+func PickerStillAddableKinds(kinds string) string {
+	return In(i18n.Locale()).PickerStillAddableKinds(kinds)
+}
+
+// PickerStillAddableKinds says "Can still add {kinds}"
+// in the language of msgs.
+//
+// Helper label showing which media kinds still have remaining quota for
+// local upload.
+func (msgs Messages) PickerStillAddableKinds(kinds string) string {
+	return Catalog.Format(msgs.locale, "pickerStillAddableKinds", map[string]any{"kinds": kinds})
+}
+
+// PickerSupportedKinds says "Supports {kinds}"
+// in the language the app shows.
+//
+// Helper label showing which media kinds are accepted by the current input
+// mode.
+func PickerSupportedKinds(kinds string) string { return In(i18n.Locale()).PickerSupportedKinds(kinds) }
+
+// PickerSupportedKinds says "Supports {kinds}"
+// in the language of msgs.
+//
+// Helper label showing which media kinds are accepted by the current input
+// mode.
+func (msgs Messages) PickerSupportedKinds(kinds string) string {
+	return Catalog.Format(msgs.locale, "pickerSupportedKinds", map[string]any{"kinds": kinds})
+}
+
+// PickerLoadingLibrary says "Loading library..."
+// in the language the app shows.
+//
+// Loading state title while fetching library items in the reference picker.
+func PickerLoadingLibrary() string { return In(i18n.Locale()).PickerLoadingLibrary() }
+
+// PickerLoadingLibrary says "Loading library..."
+// in the language of msgs.
+//
+// Loading state title while fetching library items in the reference picker.
+func (msgs Messages) PickerLoadingLibrary() string {
+	return Catalog.Format(msgs.locale, "pickerLoadingLibrary", nil)
+}
+
+// PickerEmptyLibrary says "No media assets in library"
+// in the language the app shows.
+//
+// Empty state title when the library contains no media items.
+func PickerEmptyLibrary() string { return In(i18n.Locale()).PickerEmptyLibrary() }
+
+// PickerEmptyLibrary says "No media assets in library"
+// in the language of msgs.
+//
+// Empty state title when the library contains no media items.
+func (msgs Messages) PickerEmptyLibrary() string {
+	return Catalog.Format(msgs.locale, "pickerEmptyLibrary", nil)
+}
+
+// PickerLibraryScopeAriaLabel says "Library scope"
+// in the language the app shows.
+//
+// Accessible group label for filtering library items by scope in the
+// reference picker.
+func PickerLibraryScopeAriaLabel() string { return In(i18n.Locale()).PickerLibraryScopeAriaLabel() }
+
+// PickerLibraryScopeAriaLabel says "Library scope"
+// in the language of msgs.
+//
+// Accessible group label for filtering library items by scope in the
+// reference picker.
+func (msgs Messages) PickerLibraryScopeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "pickerLibraryScopeAriaLabel", nil)
+}
+
+// PickerScopeAll says "All"
+// in the language the app shows.
+//
+// Filter button label showing both project and global library items.
+func PickerScopeAll() string { return In(i18n.Locale()).PickerScopeAll() }
+
+// PickerScopeAll says "All"
+// in the language of msgs.
+//
+// Filter button label showing both project and global library items.
+func (msgs Messages) PickerScopeAll() string {
+	return Catalog.Format(msgs.locale, "pickerScopeAll", nil)
+}
+
+// PickerScopeProject says "Project Library"
+// in the language the app shows.
+//
+// Filter button label showing only project library items.
+func PickerScopeProject() string { return In(i18n.Locale()).PickerScopeProject() }
+
+// PickerScopeProject says "Project Library"
+// in the language of msgs.
+//
+// Filter button label showing only project library items.
+func (msgs Messages) PickerScopeProject() string {
+	return Catalog.Format(msgs.locale, "pickerScopeProject", nil)
+}
+
+// PickerScopeGlobal says "Global Library"
+// in the language the app shows.
+//
+// Filter button label showing only global library items.
+func PickerScopeGlobal() string { return In(i18n.Locale()).PickerScopeGlobal() }
+
+// PickerScopeGlobal says "Global Library"
+// in the language of msgs.
+//
+// Filter button label showing only global library items.
+func (msgs Messages) PickerScopeGlobal() string {
+	return Catalog.Format(msgs.locale, "pickerScopeGlobal", nil)
+}
+
+// PickerItemCount says "{count, plural, one {# item} other {# items}}"
+// in the language the app shows.
+//
+// Filtered item count displayed in the library tab of the reference picker.
+func PickerItemCount(count int) string { return In(i18n.Locale()).PickerItemCount(count) }
+
+// PickerItemCount says "{count, plural, one {# item} other {# items}}"
+// in the language of msgs.
+//
+// Filtered item count displayed in the library tab of the reference picker.
+func (msgs Messages) PickerItemCount(count int) string {
+	return Catalog.Format(msgs.locale, "pickerItemCount", map[string]any{"count": count})
+}
+
+// PickerBadgeGlobal says "Global"
+// in the language the app shows.
+//
+// Compact scope chip label on a global library item card.
+func PickerBadgeGlobal() string { return In(i18n.Locale()).PickerBadgeGlobal() }
+
+// PickerBadgeGlobal says "Global"
+// in the language of msgs.
+//
+// Compact scope chip label on a global library item card.
+func (msgs Messages) PickerBadgeGlobal() string {
+	return Catalog.Format(msgs.locale, "pickerBadgeGlobal", nil)
+}
+
+// PickerBadgeProject says "Project"
+// in the language the app shows.
+//
+// Compact scope chip label on a project library item card.
+func PickerBadgeProject() string { return In(i18n.Locale()).PickerBadgeProject() }
+
+// PickerBadgeProject says "Project"
+// in the language of msgs.
+//
+// Compact scope chip label on a project library item card.
+func (msgs Messages) PickerBadgeProject() string {
+	return Catalog.Format(msgs.locale, "pickerBadgeProject", nil)
+}
+
+// PickerLoadingAssets says "Loading assets..."
+// in the language the app shows.
+//
+// Loading state title while fetching canvas or project reference choices.
+func PickerLoadingAssets() string { return In(i18n.Locale()).PickerLoadingAssets() }
+
+// PickerLoadingAssets says "Loading assets..."
+// in the language of msgs.
+//
+// Loading state title while fetching canvas or project reference choices.
+func (msgs Messages) PickerLoadingAssets() string {
+	return Catalog.Format(msgs.locale, "pickerLoadingAssets", nil)
+}
+
+// PickerAlreadyReferenced says "Already linked"
+// in the language the app shows.
+//
+// Rejection caption on a canvas node card that is already referenced by the
+// current node.
+func PickerAlreadyReferenced() string { return In(i18n.Locale()).PickerAlreadyReferenced() }
+
+// PickerAlreadyReferenced says "Already linked"
+// in the language of msgs.
+//
+// Rejection caption on a canvas node card that is already referenced by the
+// current node.
+func (msgs Messages) PickerAlreadyReferenced() string {
+	return Catalog.Format(msgs.locale, "pickerAlreadyReferenced", nil)
+}
+
+// PickerFilterEmptyTitle says "No matching references"
+// in the language the app shows.
+//
+// Empty state heading when searching or filtering references returns no
+// matches.
+func PickerFilterEmptyTitle() string { return In(i18n.Locale()).PickerFilterEmptyTitle() }
+
+// PickerFilterEmptyTitle says "No matching references"
+// in the language of msgs.
+//
+// Empty state heading when searching or filtering references returns no
+// matches.
+func (msgs Messages) PickerFilterEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "pickerFilterEmptyTitle", nil)
+}
+
+// PickerFilterEmptyDetail says "Try another name or clear the filter"
+// in the language the app shows.
+//
+// Empty state detail text when searching or filtering references returns no
+// matches.
+func PickerFilterEmptyDetail() string { return In(i18n.Locale()).PickerFilterEmptyDetail() }
+
+// PickerFilterEmptyDetail says "Try another name or clear the filter"
+// in the language of msgs.
+//
+// Empty state detail text when searching or filtering references returns no
+// matches.
+func (msgs Messages) PickerFilterEmptyDetail() string {
+	return Catalog.Format(msgs.locale, "pickerFilterEmptyDetail", nil)
+}
+
+// PickerClearFilter says "Clear filter"
+// in the language the app shows.
+//
+// Button label to reset search and scope filters in the reference picker.
+func PickerClearFilter() string { return In(i18n.Locale()).PickerClearFilter() }
+
+// PickerClearFilter says "Clear filter"
+// in the language of msgs.
+//
+// Button label to reset search and scope filters in the reference picker.
+func (msgs Messages) PickerClearFilter() string {
+	return Catalog.Format(msgs.locale, "pickerClearFilter", nil)
+}
+
+// PickerNoAddableMediaTitle says "No media types can be added right now"
+// in the language the app shows.
+//
+// Disabled tooltip when switching to the local upload tab is unavailable.
+func PickerNoAddableMediaTitle() string { return In(i18n.Locale()).PickerNoAddableMediaTitle() }
+
+// PickerNoAddableMediaTitle says "No media types can be added right now"
+// in the language of msgs.
+//
+// Disabled tooltip when switching to the local upload tab is unavailable.
+func (msgs Messages) PickerNoAddableMediaTitle() string {
+	return Catalog.Format(msgs.locale, "pickerNoAddableMediaTitle", nil)
+}
+
+// PickerSwitchToLocal says "Switch to Local Upload"
+// in the language the app shows.
+//
+// Button label in the filter empty state to switch to the local upload tab.
+func PickerSwitchToLocal() string { return In(i18n.Locale()).PickerSwitchToLocal() }
+
+// PickerSwitchToLocal says "Switch to Local Upload"
+// in the language of msgs.
+//
+// Button label in the filter empty state to switch to the local upload tab.
+func (msgs Messages) PickerSwitchToLocal() string {
+	return Catalog.Format(msgs.locale, "pickerSwitchToLocal", nil)
+}

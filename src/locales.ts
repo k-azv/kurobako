@@ -4149,6 +4149,1416 @@ export interface Messages {
    * `Fetched remotely`
    */
   providersModelsDiscoveredHeading(): string;
+  /**
+   * Notice shown when an undo operation cannot proceed because the referenced media asset was deleted.
+   *
+   * `Asset was deleted; cannot undo`
+   */
+  canvasUndoAssetDeleted(): string;
+  /**
+   * Fallback notice shown when triggering canvas undo with an empty undo stack.
+   *
+   * `Nothing to undo`
+   */
+  canvasNothingToUndo(): string;
+  /**
+   * Error message when attempting to delete a node that has an active generation task.
+   *
+   * `Cannot delete node while a generation task is active`
+   */
+  canvasTaskLockedDelete(): string;
+  /**
+   * Error message when attempting to change node content or config while a generation task is active.
+   *
+   * `Cannot modify content while a generation task is active`
+   */
+  canvasTaskLockedModify(): string;
+  /**
+   * Fallback error message when a canvas media or version operation fails without a specific message.
+   *
+   * `Media operation failed. Please try again`
+   */
+  canvasMediaOperationFailed(): string;
+  /**
+   * Notice shown when creating a node succeeded but reloading the canvas failed.
+   *
+   * `Node created, but canvas refresh failed: {reason}`
+   */
+  canvasCreateNodeReloadFailed(reason: string): string;
+  /**
+   * Notice shown when placing a project asset onto the canvas succeeded but reloading failed.
+   *
+   * `Asset added to canvas, but canvas refresh failed: {reason}`
+   */
+  canvasAddAssetReloadFailed(reason: string): string;
+  /**
+   * Error message when dropping an incompatible library item kind onto the canvas.
+   *
+   * `This item cannot be placed on the canvas`
+   */
+  canvasItemCannotPlace(): string;
+  /**
+   * Error message when dropping an asset, library item, or prompt onto a node of an incompatible type.
+   *
+   * `Drop onto a compatible node type`
+   */
+  canvasDropCompatibleNode(): string;
+  /**
+   * Error message when dropping a library item onto a node that already holds content.
+   *
+   * `Target node already has content; drop onto an empty node or blank canvas`
+   */
+  canvasDropEmptyNodeOrCanvas(): string;
+  /**
+   * Error message when a library media item lacks a valid blob file.
+   *
+   * `Media item has no available file`
+   */
+  canvasMediaItemMissingFile(): string;
+  /**
+   * Notice shown when filling an empty node with an asset succeeded but reloading the canvas failed.
+   *
+   * `Asset attached, but canvas refresh failed: {reason}`
+   */
+  canvasBindAssetReloadFailed(reason: string): string;
+  /**
+   * Notice shown when creating a canvas node from a library item succeeded but reloading failed.
+   *
+   * `Library item added to canvas, but canvas refresh failed: {reason}`
+   */
+  canvasAddLibraryItemReloadFailed(reason: string): string;
+  /**
+   * Notice shown when creating a node from local media succeeded but reloading the canvas failed.
+   *
+   * `Media added to canvas, but canvas refresh failed: {reason}`
+   */
+  canvasAddMediaReloadFailed(reason: string): string;
+  /**
+   * Error message when attempting to place a non-media or unsupported project asset on the canvas.
+   *
+   * `This asset cannot be placed on the canvas`
+   */
+  canvasAssetCannotPlace(): string;
+  /**
+   * Error message when dropping media onto a node that already has content.
+   *
+   * `Drop onto a compatible empty node`
+   */
+  canvasDropCompatibleEmptyNode(): string;
+  /**
+   * Error message when applying a saved prompt to a node that was removed.
+   *
+   * `Target node no longer exists`
+   */
+  canvasTargetNodeMissing(): string;
+  /**
+   * Notice label shown after applying a saved prompt to a node.
+   *
+   * `Applied prompt "{name}"`
+   */
+  canvasAppliedPromptNotice(name: string): string;
+  /**
+   * Notice label when applying a saved prompt results in no config changes.
+   *
+   * `Prompt "{name}" config is already up to date`
+   */
+  canvasPromptAlreadyUpToDate(name: string): string;
+  /**
+   * Notice shown when creating a node from a saved prompt succeeded but reloading the canvas failed.
+   *
+   * `Prompt node added to canvas, but canvas refresh failed: {reason}`
+   */
+  canvasAddPromptNodeReloadFailed(reason: string): string;
+  /**
+   * Error message when attempting to save a missing node to the library.
+   *
+   * `Node has been deleted`
+   */
+  canvasNodeDeleted(): string;
+  /**
+   * Fallback name when saving an unnamed empty text node to the library.
+   *
+   * `Script text`
+   */
+  canvasFallbackScriptTextName(): string;
+  /**
+   * Fallback name when saving an unnamed media node asset to the library.
+   *
+   * `{kind} asset`
+   */
+  canvasFallbackMediaAssetName(kind: string): string;
+  /**
+   * Error message when attempting to save a prompt from a node without generation metadata.
+   *
+   * `This node has no generation info to save`
+   */
+  canvasNoGenerationInfoToSave(): string;
+  /**
+   * Error message when dropping or pasting a file whose media kind cannot be identified.
+   *
+   * `Unrecognized media type`
+   */
+  canvasUnrecognizedMediaType(): string;
+  /**
+   * Error message when previewing config overwrite for a version without metadata.
+   *
+   * `Generation version is missing asset metadata`
+   */
+  canvasVersionMissingMetadata(): string;
+  /**
+   * Summary clause listing skipped archived references when applying a version or prompt config.
+   *
+   * `Skipped {details}`
+   */
+  canvasVersionApplySkipped(details: string): string;
+  /**
+   * Count segment for deleted references skipped when applying a config.
+   *
+   * `{count, plural, one {# deleted reference} other {# deleted references}}`
+   */
+  canvasVersionApplySkippedRemoved(count: number): string;
+  /**
+   * Count segment for unlinked text inputs skipped when applying a config.
+   *
+   * `{count, plural, one {# unlinked text input} other {# unlinked text inputs}}`
+   */
+  canvasVersionApplySkippedUnwiredText(count: number): string;
+  /**
+   * Combines a skipped input count summary with the list of skipped reference names.
+   *
+   * `{summary} ({names})`
+   */
+  canvasVersionApplySkippedWithNames(summary: string, names: string): string;
+  /**
+   * Confirmation message when a version config is applied cleanly.
+   *
+   * `Config applied`
+   */
+  canvasConfigApplied(): string;
+  /**
+   * Confirmation message when a version config is applied with skipped items detail.
+   *
+   * `Config applied; {detail}`
+   */
+  canvasConfigAppliedWithDetail(detail: string): string;
+  /**
+   * Receipt banner label after applying config from a numbered generation version.
+   *
+   * `Applied V{version} config`
+   */
+  canvasReceiptAppliedVersion(version: number): string;
+  /**
+   * Fallback receipt banner label after applying version config when version number is unavailable.
+   *
+   * `Applied version config`
+   */
+  canvasReceiptAppliedVersionFallback(): string;
+  /**
+   * Receipt banner label when the current config already matches the target version.
+   *
+   * `Config already matches V{version}`
+   */
+  canvasReceiptMatchedVersion(version: number): string;
+  /**
+   * Fallback receipt banner label when the current config already matches without a version number.
+   *
+   * `Config already matches`
+   */
+  canvasReceiptMatchedVersionFallback(): string;
+  /**
+   * Appends skipped reference details to a config application receipt label.
+   *
+   * `{label} ({skipped})`
+   */
+  canvasReceiptWithSkipped(label: string, skipped: string): string;
+  /**
+   * Error message when previewing or deleting a generation version that no longer exists.
+   *
+   * `Generation version no longer exists; refresh and try again`
+   */
+  canvasVersionNotFoundRetry(): string;
+  /**
+   * Error message when loading the config overwrite preview fails.
+   *
+   * `Unable to generate config diff preview: {reason}`
+   */
+  canvasConfigPreviewFailed(reason: string): string;
+  /**
+   * Outcome message when the user cancels a config overwrite confirmation dialog.
+   *
+   * `Config apply canceled`
+   */
+  canvasConfigApplyCancelled(): string;
+  /**
+   * Error message when switching the selected version succeeded but reloading the canvas failed.
+   *
+   * `Version selected, but canvas reload failed: {reason}`
+   */
+  canvasVersionSelectedReloadFailed(reason: string): string;
+  /**
+   * Error message when retrying version config application after another version was selected.
+   *
+   * `Selected version has changed; cannot continue applying this config`
+   */
+  canvasSelectedVersionChanged(): string;
+  /**
+   * Success message after retrying canvas reload following a partial config apply.
+   *
+   * `Canvas reloaded`
+   */
+  canvasReloadedNotice(): string;
+  /**
+   * Error message when retrying canvas reload fails.
+   *
+   * `Canvas reload failed: {reason}`
+   */
+  canvasReloadFailed(reason: string): string;
+  /**
+   * Error message when attempting to delete the version currently selected on the node.
+   *
+   * `Cannot delete the currently selected version`
+   */
+  canvasCannotDeleteSelectedVersion(): string;
+  /**
+   * Error message when saving a text node body is blocked by an active generation task.
+   *
+   * `Generation task is active; text body not saved yet. Wait for it to finish and retry`
+   */
+  canvasTextTaskLockedSave(): string;
+  /**
+   * Fallback notice after undoing a config overwrite when no backend notice is provided.
+   *
+   * `Undid config application`
+   */
+  canvasUndoOverwriteApplied(): string;
+  /**
+   * Fallback error message when undoing a config overwrite fails.
+   *
+   * `Failed to undo config application`
+   */
+  canvasUndoApplyFailed(): string;
+  /**
+   * Inline alert shown on the canvas when saving node positions fails.
+   *
+   * `Failed to save node position: {reason}`
+   */
+  canvasPositionSaveFailed(reason: string): string;
+  /**
+   * Button label to retry saving failed node position updates.
+   *
+   * `Retry Saving Position`
+   */
+  canvasRetrySavePosition(): string;
+  /**
+   * Inline alert shown on the canvas when a detached prompt save fails.
+   *
+   * `Prompt not saved yet: {reason}`
+   */
+  canvasDetachedPromptSaveFailed(reason: string): string;
+  /**
+   * Button label to retry saving a detached prompt.
+   *
+   * `Retry Saving Prompt`
+   */
+  canvasRetrySavePrompt(): string;
+  /**
+   * Button label to discard an unsaved detached prompt after save failure.
+   *
+   * `Discard Unsaved Prompt`
+   */
+  canvasDiscardUnsavedPrompt(): string;
+  /**
+   * Accessible label for closing the version config apply error banner.
+   *
+   * `Dismiss apply error`
+   */
+  canvasDismissApplyErrorAriaLabel(): string;
+  /**
+   * Button label, tooltip, and section title for adding a new node to the canvas.
+   *
+   * `Add Node`
+   */
+  canvasAddNode(): string;
+  /**
+   * Popover heading above the list of node types when creating a node from the toolbar.
+   *
+   * `New Node`
+   */
+  canvasNewNodeHeading(): string;
+  /**
+   * Accessible label and tooltip for opening the Library drawer from the canvas toolbar.
+   *
+   * `Library`
+   */
+  canvasToolbarLibrary(): string;
+  /**
+   * Action label and tooltip to import local image, video, or audio files onto the canvas.
+   *
+   * `Import Local Media`
+   */
+  canvasImportLocalMedia(): string;
+  /**
+   * Accessible label for the empty canvas onboarding guide.
+   *
+   * `Get started on empty canvas`
+   */
+  canvasEmptyGuideAriaLabel(): string;
+  /**
+   * Accessible group label for the canvas pointer tool mode switcher.
+   *
+   * `Canvas tool mode`
+   */
+  canvasToolModeGroupAriaLabel(): string;
+  /**
+   * Accessible label for the Select canvas tool mode button with keyboard shortcut.
+   *
+   * `Select tool (V)`
+   */
+  canvasToolSelectAriaLabel(): string;
+  /**
+   * Tooltip title for the Select canvas tool mode button with keyboard shortcut.
+   *
+   * `Select (V)`
+   */
+  canvasToolSelectTitle(): string;
+  /**
+   * Accessible label for the Hand canvas tool mode button with keyboard shortcut.
+   *
+   * `Hand tool (H)`
+   */
+  canvasToolHandAriaLabel(): string;
+  /**
+   * Tooltip title for the Hand canvas tool mode button with keyboard shortcut.
+   *
+   * `Hand (H)`
+   */
+  canvasToolHandTitle(): string;
+  /**
+   * Accessible label and tooltip for zooming out the canvas.
+   *
+   * `Zoom out`
+   */
+  canvasZoomOut(): string;
+  /**
+   * Accessible label and tooltip for resetting canvas zoom to 100%.
+   *
+   * `Reset to 100%`
+   */
+  canvasZoomReset(): string;
+  /**
+   * Accessible label and tooltip for zooming in the canvas.
+   *
+   * `Zoom in`
+   */
+  canvasZoomIn(): string;
+  /**
+   * Accessible label, tooltip, and menu item to fit all nodes into the canvas viewport.
+   *
+   * `Fit view`
+   */
+  canvasFitView(): string;
+  /**
+   * Node count segment in the multi-selection delete menu item.
+   *
+   * `{count, plural, one {# node} other {# nodes}}`
+   */
+  canvasSelectionNodeCount(count: number): string;
+  /**
+   * Link count segment in the multi-selection delete menu item.
+   *
+   * `{count, plural, one {# link} other {# links}}`
+   */
+  canvasSelectionEdgeCount(count: number): string;
+  /**
+   * Context menu item label for deleting mixed selected nodes and links.
+   *
+   * `Delete {items}`
+   */
+  canvasMenuDeleteSelection(items: string): string;
+  /**
+   * Context menu item label when deleting one or more selected nodes.
+   *
+   * `{count, plural, one {Delete # node} other {Delete # nodes}}`
+   */
+  canvasMenuDeleteNodes(count: number): string;
+  /**
+   * Context menu item label to delete a single node.
+   *
+   * `Delete Node`
+   */
+  canvasMenuDeleteNode(): string;
+  /**
+   * Accessible label for the canvas context menu.
+   *
+   * `Canvas menu`
+   */
+  canvasMenuAriaLabel(): string;
+  /**
+   * Context menu item label to open the Markdown editor for a text node.
+   *
+   * `Edit Text`
+   */
+  canvasMenuEditText(): string;
+  /**
+   * Context menu item label to save a node's text or media content to the Library.
+   *
+   * `Save to Library`
+   */
+  canvasMenuSaveToLibrary(): string;
+  /**
+   * Context menu item label to open the media viewer for a media node.
+   *
+   * `Preview`
+   */
+  canvasMenuPreview(): string;
+  /**
+   * Context menu item label to open the generation metadata panel for a generated node.
+   *
+   * `Generation Info`
+   */
+  canvasMenuGenerationInfo(): string;
+  /**
+   * Context menu item label to replace a media node's content with a local file.
+   *
+   * `Replace Local Media`
+   */
+  canvasMenuReplaceLocalMedia(): string;
+  /**
+   * Context menu item label to save a generated node's prompt configuration to the Library.
+   *
+   * `Save Prompt`
+   */
+  canvasMenuSavePrompt(): string;
+  /**
+   * Disabled context menu item label while exporting a node's media file.
+   *
+   * `Saving...`
+   */
+  canvasMenuExporting(): string;
+  /**
+   * Context menu item label to export a node's media file to disk.
+   *
+   * `Save As`
+   */
+  canvasMenuExport(): string;
+  /**
+   * Context menu item label to remove a node reference link.
+   *
+   * `Disconnect Link`
+   */
+  canvasMenuDisconnectLink(): string;
+  /**
+   * Accessible label for the aggregate output port on the multi-selection frame.
+   *
+   * `{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}`
+   */
+  canvasAggregatePortAriaLabel(count: number): string;
+  /**
+   * Accessible label for an empty media node placeholder waiting for media import.
+   *
+   * `Import {kind}`
+   */
+  nodeCardImportEmptyAriaLabel(kind: string): string;
+  /**
+   * Accessible label for a node's incoming reference handle.
+   *
+   * `Input connection`
+   */
+  nodeCardInputHandleAriaLabel(): string;
+  /**
+   * Accessible label for a node's outgoing reference handle.
+   *
+   * `Output connection`
+   */
+  nodeCardOutputHandleAriaLabel(): string;
+  /**
+   * Fallback alt text for an image node without a media name.
+   *
+   * `Image content`
+   */
+  nodeCardImageContentFallback(): string;
+  /**
+   * Placeholder text shown inside an image node before lazy loading enters the viewport.
+   *
+   * `Image preview`
+   */
+  nodeCardImagePreviewPlaceholder(): string;
+  /**
+   * Fallback playback failure prefix for inline video nodes.
+   *
+   * `Video playback failed`
+   */
+  nodeCardVideoPlaybackFailed(): string;
+  /**
+   * Accessible label for playing an inline video node.
+   *
+   * `Play video`
+   */
+  nodeCardPlayVideo(): string;
+  /**
+   * Accessible label for pausing an inline video node.
+   *
+   * `Pause video`
+   */
+  nodeCardPauseVideo(): string;
+  /**
+   * Accessible label for the inline video node playback scrubber.
+   *
+   * `Video progress`
+   */
+  nodeCardVideoProgress(): string;
+  /**
+   * Fallback playback failure prefix for audio nodes and audio version previews.
+   *
+   * `Audio playback failed`
+   */
+  nodeCardAudioPlaybackFailed(): string;
+  /**
+   * Accessible label for playing an audio node.
+   *
+   * `Play audio`
+   */
+  nodeCardPlayAudio(): string;
+  /**
+   * Accessible label for pausing an audio node.
+   *
+   * `Pause audio`
+   */
+  nodeCardPauseAudio(): string;
+  /**
+   * Fallback title displayed on an audio node when the media has no name.
+   *
+   * `Audio content`
+   */
+  nodeCardAudioContentFallback(): string;
+  /**
+   * Accessible label for the audio node playback scrubber.
+   *
+   * `Audio progress`
+   */
+  nodeCardAudioProgress(): string;
+  /**
+   * Fallback error message when loading a text node's body fails.
+   *
+   * `Failed to read text content`
+   */
+  nodeCardReadTextFailed(): string;
+  /**
+   * Accessible label for a generation version's context menu.
+   *
+   * `Version V{version} menu`
+   */
+  nodeCardVersionMenuAriaLabel(version: number): string;
+  /**
+   * Context menu item label to open version quick preview in the media viewer.
+   *
+   * `Preview Version`
+   */
+  nodeCardPreviewVersion(): string;
+  /**
+   * Context menu item label to switch the node to this generation version.
+   *
+   * `Switch to Version`
+   */
+  nodeCardSwitchVersion(): string;
+  /**
+   * Context menu item label and button tooltip to apply a version's generation config to the node.
+   *
+   * `Apply Config`
+   */
+  nodeCardApplyConfig(): string;
+  /**
+   * Context menu item label and button tooltip to delete a generation version.
+   *
+   * `Delete Version`
+   */
+  nodeCardDeleteVersion(): string;
+  /**
+   * Error message when attempting to delete a generation version while a task is active.
+   *
+   * `Cannot delete version while a generation task is active`
+   */
+  nodeCardTaskLockedDeleteVersion(): string;
+  /**
+   * Fallback error message when loading a node's generation version list fails.
+   *
+   * `Failed to load versions`
+   */
+  nodeCardVersionListLoadFailed(): string;
+  /**
+   * Error message when confirming deletion of a version whose state is stale.
+   *
+   * `Version to delete is no longer valid`
+   */
+  nodeCardDeleteVersionStale(): string;
+  /**
+   * Accessible label for selecting a specific generation version on a node.
+   *
+   * `Switch to version V{version}`
+   */
+  nodeCardSwitchToVersionAriaLabel(version: number): string;
+  /**
+   * Accessible label for a non-interactive or currently selected version entry.
+   *
+   * `Version V{version}`
+   */
+  nodeCardVersionAriaLabel(version: number): string;
+  /**
+   * Accessible label for auditioning an audio version in the version drawer.
+   *
+   * `Play preview`
+   */
+  nodeCardPlayAudition(): string;
+  /**
+   * Accessible label for pausing an audio version audition in the version drawer.
+   *
+   * `Pause preview`
+   */
+  nodeCardPauseAudition(): string;
+  /**
+   * Accessible label for applying generation config from a numbered version.
+   *
+   * `Apply config from version V{version}`
+   */
+  nodeCardApplyVersionConfigAriaLabel(version: number): string;
+  /**
+   * Accessible label for deleting a numbered generation version.
+   *
+   * `Delete version V{version}`
+   */
+  nodeCardDeleteVersionAriaLabel(version: number): string;
+  /**
+   * Accessible label for opening or viewing a node's generation version history.
+   *
+   * `Version history`
+   */
+  nodeCardVersionHistoryAriaLabel(): string;
+  /**
+   * Accessible label for the retry button when version history fails to load.
+   *
+   * `Retry loading versions`
+   */
+  nodeCardRetryVersionListAriaLabel(): string;
+  /**
+   * Tooltip title for the retry button showing why loading versions failed.
+   *
+   * `{error}. Click to retry`
+   */
+  nodeCardLoadErrorRetryTitle(error: string): string;
+  /**
+   * Accessible label for collapsing an expanded version history strip or drawer.
+   *
+   * `Collapse version history`
+   */
+  nodeCardCollapseVersionHistoryAriaLabel(): string;
+  /**
+   * Placeholder text inside the Markdown text node editor.
+   *
+   * `Write script content...`
+   */
+  editorPlaceholder(): string;
+  /**
+   * Accessible label for the rich Markdown textbox inside the text editor.
+   *
+   * `Text body`
+   */
+  editorTextboxAriaLabel(): string;
+  /**
+   * Accessible group label for inline text formatting buttons in the text editor toolbar.
+   *
+   * `Inline formatting`
+   */
+  editorInlineFormatGroupAriaLabel(): string;
+  /**
+   * Accessible label and tooltip for toggling bold formatting.
+   *
+   * `Bold`
+   */
+  editorFormatBold(): string;
+  /**
+   * Accessible label and tooltip for toggling italic formatting.
+   *
+   * `Italic`
+   */
+  editorFormatItalic(): string;
+  /**
+   * Accessible group label for block-level formatting buttons in the text editor toolbar.
+   *
+   * `Block formatting`
+   */
+  editorBlockFormatGroupAriaLabel(): string;
+  /**
+   * Accessible label and tooltip for toggling heading formatting.
+   *
+   * `Heading`
+   */
+  editorFormatHeading(): string;
+  /**
+   * Accessible label and tooltip for toggling blockquote formatting.
+   *
+   * `Quote`
+   */
+  editorFormatQuote(): string;
+  /**
+   * Accessible label and tooltip for toggling bulleted list formatting.
+   *
+   * `Bulleted list`
+   */
+  editorFormatBulletList(): string;
+  /**
+   * Accessible label and tooltip for toggling numbered list formatting.
+   *
+   * `Numbered list`
+   */
+  editorFormatOrderedList(): string;
+  /**
+   * Accessible dialog label for the floating Markdown text editor window.
+   *
+   * `Edit text content`
+   */
+  editorDialogAriaLabel(): string;
+  /**
+   * Accessible label for the Done button that closes the text editor.
+   *
+   * `Finish editing text`
+   */
+  editorDoneAriaLabel(): string;
+  /**
+   * Button label to close the floating Markdown text editor.
+   *
+   * `Done`
+   */
+  editorDone(): string;
+  /**
+   * Fallback error message when saving node configuration fails.
+   *
+   * `Failed to save node config`
+   */
+  panelSaveConfigFailed(): string;
+  /**
+   * Button label to retry loading configuration after a node type change error.
+   *
+   * `Retry Load`
+   */
+  panelRetryLoad(): string;
+  /**
+   * Generate button disabled tooltip while submitting a generation task.
+   *
+   * `Submitting generation...`
+   */
+  panelStatusSubmitting(): string;
+  /**
+   * Generate button disabled tooltip while a generation task is active on the node.
+   *
+   * `Generation in progress`
+   */
+  panelStatusTaskRunning(): string;
+  /**
+   * Generate button disabled tooltip while pending config writes are flushing.
+   *
+   * `Syncing node config...`
+   */
+  panelStatusSyncingConfig(): string;
+  /**
+   * Generate button disabled tooltip when the last config save failed.
+   *
+   * `Failed to save config; retry saving first`
+   */
+  panelStatusSaveFailedRetry(): string;
+  /**
+   * Placeholder label in the model picker trigger and popover header when no model is selected.
+   *
+   * `Select model`
+   */
+  panelSelectModel(): string;
+  /**
+   * Compact secondary label in the model picker trigger when the configured provider is unavailable.
+   *
+   * `Provider unavailable`
+   */
+  panelProviderUnavailableShort(): string;
+  /**
+   * Compact secondary label in the model picker trigger when the configured model is unavailable.
+   *
+   * `Model unavailable`
+   */
+  panelModelUnavailableShort(): string;
+  /**
+   * Accessible label and tooltip for removing a linked text node reference chip.
+   *
+   * `Unlink text reference`
+   */
+  panelDisconnectTextRef(): string;
+  /**
+   * Fallback display name for an unnamed text node with an empty body.
+   *
+   * `Text node`
+   */
+  panelUnnamedTextNode(): string;
+  /**
+   * Button label to retry saving failed prompt edits in the generation panel.
+   *
+   * `Retry Save`
+   */
+  panelRetrySave(): string;
+  /**
+   * Button label to clear a mutation error banner in the generation panel.
+   *
+   * `Dismiss`
+   */
+  panelClearError(): string;
+  /**
+   * Accessible label for the reference quota summary strip.
+   *
+   * `Reference quota`
+   */
+  panelReferenceQuotaAriaLabel(): string;
+  /**
+   * Tooltip title when a reference kind exceeds the input mode quota.
+   *
+   * `{label} {used}/{max} (limit exceeded)`
+   */
+  panelQuotaExceededTitle(label: string, used: number, max: number): string;
+  /**
+   * Accessible label for a reference quota chip.
+   *
+   * `{label} {used}/{max}`
+   */
+  panelQuotaAriaLabel(label: string, used: number, max: number): string;
+  /**
+   * Accessible label for the input mode segmented control.
+   *
+   * `Input mode`
+   */
+  panelInputModeAriaLabel(): string;
+  /**
+   * Accessible label for closing an inline notice in the generation panel.
+   *
+   * `Dismiss notice`
+   */
+  panelDismissNoticeAriaLabel(): string;
+  /**
+   * Accessible region label for the floating generation panel.
+   *
+   * `Generation config`
+   */
+  panelRegionAriaLabel(): string;
+  /**
+   * Group heading for the currently selected model pinned at the top of the model picker.
+   *
+   * `Current`
+   */
+  panelModelGroupCurrent(): string;
+  /**
+   * Status line in the model picker when no models are configured.
+   *
+   * `No models available`
+   */
+  panelModelStatusNone(): string;
+  /**
+   * Status line in the model picker showing how many models match the search query.
+   *
+   * `{count, plural, one {# model found} other {# models found}}`
+   */
+  panelModelStatusMatched(count: number): string;
+  /**
+   * Status line in the model picker showing total available models.
+   *
+   * `{count, plural, one {# model available} other {# models available}}`
+   */
+  panelModelStatusAvailable(count: number): string;
+  /**
+   * Button label inside the model picker popover to open provider settings.
+   *
+   * `Manage Providers`
+   */
+  panelManageProviders(): string;
+  /**
+   * Accessible label for the model search input.
+   *
+   * `Search models`
+   */
+  panelSearchModelsAriaLabel(): string;
+  /**
+   * Placeholder text for the model search input.
+   *
+   * `Search models or providers`
+   */
+  panelSearchModelsPlaceholder(): string;
+  /**
+   * Empty state message inside the model picker when no providers or models exist.
+   *
+   * `No available models yet`
+   */
+  panelModelsEmpty(): string;
+  /**
+   * Empty state message inside the model picker when search yields no matches.
+   *
+   * `No matching results`
+   */
+  panelSearchNoMatches(): string;
+  /**
+   * Accessible label for the model picker trigger when no provider subtitle is present.
+   *
+   * `Model {name}`
+   */
+  panelModelTriggerAriaLabel(name: string): string;
+  /**
+   * Accessible label for the model picker trigger showing both model and provider.
+   *
+   * `Model {name} · {provider}`
+   */
+  panelModelTriggerWithProviderAriaLabel(name: string, provider: string): string;
+  /**
+   * Accessible label and resting tooltip for the generation submit button.
+   *
+   * `Generate`
+   */
+  panelGenerateAction(): string;
+  /**
+   * Accessible label and resting tooltip for the node type selector in the generation panel.
+   *
+   * `Node type`
+   */
+  panelNodeTypeLabel(): string;
+  /**
+   * Tooltip title for the node type selector when the node type is locked.
+   *
+   * `Node type locked`
+   */
+  panelNodeTypeLockedTitle(): string;
+  /**
+   * Accessible label, tooltip, and popover header for the extra parameters menu.
+   *
+   * `More parameters`
+   */
+  panelMoreParameters(): string;
+  /**
+   * Accessible label for the dynamic voice option search input.
+   *
+   * `Search voices`
+   */
+  panelSearchVoicesAriaLabel(): string;
+  /**
+   * Accessible label for searching dynamic parameter options.
+   *
+   * `Search {label}`
+   */
+  panelSearchParameterAriaLabel(label: string): string;
+  /**
+   * Placeholder text inside the dynamic parameter search input.
+   *
+   * `Search`
+   */
+  panelSearchPlaceholder(): string;
+  /**
+   * Accessible label for refreshing dynamic parameter options.
+   *
+   * `Refresh {label}`
+   */
+  panelRefreshParameterAriaLabel(label: string): string;
+  /**
+   * Tooltip title for the refresh button in dynamic parameter options.
+   *
+   * `Refresh`
+   */
+  panelRefreshTitle(): string;
+  /**
+   * Empty state message when searching dynamic parameter options returns no matches.
+   *
+   * `No matching options`
+   */
+  panelNoMatchingOptions(): string;
+  /**
+   * Helper notice when refreshing dynamic voice options fails and cached voices remain displayed.
+   *
+   * `Refresh failed; using cached voices`
+   */
+  panelVoiceRefreshFallback(): string;
+  /**
+   * Loading label shown in dynamic parameter controls before options arrive.
+   *
+   * `Loading...`
+   */
+  panelLoading(): string;
+  /**
+   * Status line after refreshing dynamic parameter options.
+   *
+   * `{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}`
+   */
+  panelDynamicOptionsRefreshed(count: number, label: string): string;
+  /**
+   * Status line when filtering dynamic parameter options by search query.
+   *
+   * `{count, plural, one {# matching {label} option} other {# matching {label} options}}`
+   */
+  panelDynamicOptionsMatched(count: number, label: string): string;
+  /**
+   * Status line showing available dynamic parameter options.
+   *
+   * `{count, plural, one {# {label} option available} other {# {label} options available}}`
+   */
+  panelDynamicOptionsAvailable(count: number, label: string): string;
+  /**
+   * Reference quota label for image references.
+   *
+   * `Image references`
+   */
+  panelQuotaImage(): string;
+  /**
+   * Reference quota label for video references.
+   *
+   * `Video references`
+   */
+  panelQuotaVideo(): string;
+  /**
+   * Reference quota label for audio references.
+   *
+   * `Audio references`
+   */
+  panelQuotaAudio(): string;
+  /**
+   * Error message when adding a dropped or uploaded reference whose media kind is unrecognized.
+   *
+   * `Unrecognized media type`
+   */
+  panelUnrecognizedMediaType(): string;
+  /**
+   * Conflict error message when adding a reference against a stale config revision.
+   *
+   * `Node config was updated; please retry`
+   */
+  panelConfigUpdatedRetry(): string;
+  /**
+   * Error message when attempting to add an incompatible library item as a media reference.
+   *
+   * `This library item cannot be used as a reference`
+   */
+  panelLibraryItemNotReferenceable(): string;
+  /**
+   * Accessible label for the link badge indicating a node-linked reference.
+   *
+   * `Canvas link reference`
+   */
+  panelLinkedReferenceAriaLabel(): string;
+  /**
+   * Accessible label for a reference slot card in the generation panel.
+   *
+   * `Reference {number}`
+   */
+  panelReferenceSlotAriaLabel(number: number): string;
+  /**
+   * Accessible label for selecting the semantic role of a reference slot.
+   *
+   * `Reference {number} role`
+   */
+  panelReferenceSlotRoleAriaLabel(number: number): string;
+  /**
+   * Accessible label for removing a numbered reference slot.
+   *
+   * `Remove reference {number}`
+   */
+  panelRemoveReferenceAriaLabel(number: number): string;
+  /**
+   * Tooltip title for the remove button on a reference slot.
+   *
+   * `Remove reference`
+   */
+  panelRemoveReferenceTitle(): string;
+  /**
+   * Accessible label and tooltip for the button that opens the reference picker.
+   *
+   * `Add reference`
+   */
+  panelAddReference(): string;
+  /**
+   * Accessible label for the remove button inside an inline prompt reference pill.
+   *
+   * `Remove reference {label}`
+   */
+  panelRemovePromptRefAriaLabel(label: string): string;
+  /**
+   * Accessible listbox label for the @ mention candidate menu in the prompt editor.
+   *
+   * `Insert attached reference`
+   */
+  panelMentionMenuAriaLabel(): string;
+  /**
+   * Empty state inside the @ mention menu when the filter query matches no attached references.
+   *
+   * `No matching references`
+   */
+  panelMentionNoMatches(): string;
+  /**
+   * Empty state inside the @ mention menu when no references are attached to the node.
+   *
+   * `No references attached yet; link a node or click +`
+   */
+  panelMentionEmpty(): string;
+  /**
+   * Placeholder text inside the generation panel prompt editor.
+   *
+   * `Describe what to generate, type @ to reference`
+   */
+  panelPromptPlaceholder(): string;
+  /**
+   * Accessible label for the prompt editor textbox.
+   *
+   * `Prompt`
+   */
+  panelPromptInputAriaLabel(): string;
+  /**
+   * Source type label in the @ mention candidate list for node-linked references.
+   *
+   * `Canvas node`
+   */
+  panelRefSourceCanvasNode(): string;
+  /**
+   * Source type label in the @ mention candidate list for independent asset references.
+   *
+   * `Independent asset`
+   */
+  panelRefSourceIndependent(): string;
+  /**
+   * Disambiguation position label for duplicate media references in the @ mention menu.
+   *
+   * `Slot {index}`
+   */
+  panelRefPositionSlot(index: number): string;
+  /**
+   * Disambiguation position label for duplicate text references in the @ mention menu.
+   *
+   * `Text {index}`
+   */
+  panelRefPositionText(index: number): string;
+  /**
+   * Localized fallback reference display name with sequence number for unnamed clipboard or system-generated media assets.
+   *
+   * `{kind} {ordinal}`
+   */
+  panelUnnamedMediaOrdinal(kind: string, ordinal: number): string;
+  /**
+   * Fallback error message when loading reference choices in the reference picker fails.
+   *
+   * `Failed to load references`
+   */
+  pickerLoadFailed(): string;
+  /**
+   * Source tab label in the reference picker for linking existing canvas nodes.
+   *
+   * `Canvas Nodes`
+   */
+  pickerSourceCanvas(): string;
+  /**
+   * Source tab label in the reference picker for selecting project assets.
+   *
+   * `Project Assets`
+   */
+  pickerSourceProject(): string;
+  /**
+   * Source tab label in the reference picker for selecting library items.
+   *
+   * `Library`
+   */
+  pickerSourceLibrary(): string;
+  /**
+   * Source tab label in the reference picker for uploading local media files.
+   *
+   * `Local Upload`
+   */
+  pickerSourceLocal(): string;
+  /**
+   * Dialog title for the reference picker modal.
+   *
+   * `Add Reference`
+   */
+  pickerDialogTitle(): string;
+  /**
+   * Subtitle describing the available reference sources in the reference picker modal.
+   *
+   * `Link a canvas node or add an independent asset from your collections`
+   */
+  pickerDialogDescription(): string;
+  /**
+   * Accessible label for closing the reference picker modal.
+   *
+   * `Close reference picker`
+   */
+  pickerCloseAriaLabel(): string;
+  /**
+   * Accessible label for the reference source tab bar.
+   *
+   * `Reference sources`
+   */
+  pickerSourcesAriaLabel(): string;
+  /**
+   * Empty state title when no canvas nodes can be linked as references.
+   *
+   * `No linkable nodes on canvas`
+   */
+  pickerEmptyCanvas(): string;
+  /**
+   * Empty state title when the project has no media assets.
+   *
+   * `No media assets in project`
+   */
+  pickerEmptyProject(): string;
+  /**
+   * Detail text shown in the local upload tab when node configuration has not finished loading.
+   *
+   * `Please try again later`
+   */
+  pickerRetryLater(): string;
+  /**
+   * Empty state title in the local upload tab and helper summary when the current input mode accepts no media.
+   *
+   * `Media references not supported in this input mode`
+   */
+  pickerUnsupportedMediaTitle(): string;
+  /**
+   * Detail hint when the current input mode does not support media references.
+   *
+   * `Switch input mode and try again`
+   */
+  pickerSwitchModeHint(): string;
+  /**
+   * Detail hint when all reference quotas are full in the current input mode.
+   *
+   * `Remove an existing reference or switch input mode`
+   */
+  pickerRemoveOrSwitchModeHint(): string;
+  /**
+   * Primary button label inside the local upload dropzone of the reference picker.
+   *
+   * `Choose Local Media`
+   */
+  pickerChooseLocalMedia(): string;
+  /**
+   * Accessible label for the search input in the reference picker.
+   *
+   * `Search references`
+   */
+  pickerSearchAriaLabel(): string;
+  /**
+   * Placeholder text inside the reference picker search input.
+   *
+   * `Search by name`
+   */
+  pickerSearchPlaceholder(): string;
+  /**
+   * Accessible label and tooltip for clearing the reference picker search input.
+   *
+   * `Clear search`
+   */
+  pickerClearSearch(): string;
+  /**
+   * Helper label showing which media kinds still have remaining quota for local upload.
+   *
+   * `Can still add {kinds}`
+   */
+  pickerStillAddableKinds(kinds: string): string;
+  /**
+   * Helper label showing which media kinds are accepted by the current input mode.
+   *
+   * `Supports {kinds}`
+   */
+  pickerSupportedKinds(kinds: string): string;
+  /**
+   * Loading state title while fetching library items in the reference picker.
+   *
+   * `Loading library...`
+   */
+  pickerLoadingLibrary(): string;
+  /**
+   * Empty state title when the library contains no media items.
+   *
+   * `No media assets in library`
+   */
+  pickerEmptyLibrary(): string;
+  /**
+   * Accessible group label for filtering library items by scope in the reference picker.
+   *
+   * `Library scope`
+   */
+  pickerLibraryScopeAriaLabel(): string;
+  /**
+   * Filter button label showing both project and global library items.
+   *
+   * `All`
+   */
+  pickerScopeAll(): string;
+  /**
+   * Filter button label showing only project library items.
+   *
+   * `Project Library`
+   */
+  pickerScopeProject(): string;
+  /**
+   * Filter button label showing only global library items.
+   *
+   * `Global Library`
+   */
+  pickerScopeGlobal(): string;
+  /**
+   * Filtered item count displayed in the library tab of the reference picker.
+   *
+   * `{count, plural, one {# item} other {# items}}`
+   */
+  pickerItemCount(count: number): string;
+  /**
+   * Compact scope chip label on a global library item card.
+   *
+   * `Global`
+   */
+  pickerBadgeGlobal(): string;
+  /**
+   * Compact scope chip label on a project library item card.
+   *
+   * `Project`
+   */
+  pickerBadgeProject(): string;
+  /**
+   * Loading state title while fetching canvas or project reference choices.
+   *
+   * `Loading assets...`
+   */
+  pickerLoadingAssets(): string;
+  /**
+   * Rejection caption on a canvas node card that is already referenced by the current node.
+   *
+   * `Already linked`
+   */
+  pickerAlreadyReferenced(): string;
+  /**
+   * Empty state heading when searching or filtering references returns no matches.
+   *
+   * `No matching references`
+   */
+  pickerFilterEmptyTitle(): string;
+  /**
+   * Empty state detail text when searching or filtering references returns no matches.
+   *
+   * `Try another name or clear the filter`
+   */
+  pickerFilterEmptyDetail(): string;
+  /**
+   * Button label to reset search and scope filters in the reference picker.
+   *
+   * `Clear filter`
+   */
+  pickerClearFilter(): string;
+  /**
+   * Disabled tooltip when switching to the local upload tab is unavailable.
+   *
+   * `No media types can be added right now`
+   */
+  pickerNoAddableMediaTitle(): string;
+  /**
+   * Button label in the filter empty state to switch to the local upload tab.
+   *
+   * `Switch to Local Upload`
+   */
+  pickerSwitchToLocal(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -4850,6 +6260,241 @@ const catalog = createCatalog<Messages>({
     "providersManualModelPlaceholder": [],
     "providersModelsManualHeading": [],
     "providersModelsDiscoveredHeading": [],
+    "canvasUndoAssetDeleted": [],
+    "canvasNothingToUndo": [],
+    "canvasTaskLockedDelete": [],
+    "canvasTaskLockedModify": [],
+    "canvasMediaOperationFailed": [],
+    "canvasCreateNodeReloadFailed": ["reason"],
+    "canvasAddAssetReloadFailed": ["reason"],
+    "canvasItemCannotPlace": [],
+    "canvasDropCompatibleNode": [],
+    "canvasDropEmptyNodeOrCanvas": [],
+    "canvasMediaItemMissingFile": [],
+    "canvasBindAssetReloadFailed": ["reason"],
+    "canvasAddLibraryItemReloadFailed": ["reason"],
+    "canvasAddMediaReloadFailed": ["reason"],
+    "canvasAssetCannotPlace": [],
+    "canvasDropCompatibleEmptyNode": [],
+    "canvasTargetNodeMissing": [],
+    "canvasAppliedPromptNotice": ["name"],
+    "canvasPromptAlreadyUpToDate": ["name"],
+    "canvasAddPromptNodeReloadFailed": ["reason"],
+    "canvasNodeDeleted": [],
+    "canvasFallbackScriptTextName": [],
+    "canvasFallbackMediaAssetName": ["kind"],
+    "canvasNoGenerationInfoToSave": [],
+    "canvasUnrecognizedMediaType": [],
+    "canvasVersionMissingMetadata": [],
+    "canvasVersionApplySkipped": ["details"],
+    "canvasVersionApplySkippedRemoved": ["count"],
+    "canvasVersionApplySkippedUnwiredText": ["count"],
+    "canvasVersionApplySkippedWithNames": ["summary", "names"],
+    "canvasConfigApplied": [],
+    "canvasConfigAppliedWithDetail": ["detail"],
+    "canvasReceiptAppliedVersion": ["version"],
+    "canvasReceiptAppliedVersionFallback": [],
+    "canvasReceiptMatchedVersion": ["version"],
+    "canvasReceiptMatchedVersionFallback": [],
+    "canvasReceiptWithSkipped": ["label", "skipped"],
+    "canvasVersionNotFoundRetry": [],
+    "canvasConfigPreviewFailed": ["reason"],
+    "canvasConfigApplyCancelled": [],
+    "canvasVersionSelectedReloadFailed": ["reason"],
+    "canvasSelectedVersionChanged": [],
+    "canvasReloadedNotice": [],
+    "canvasReloadFailed": ["reason"],
+    "canvasCannotDeleteSelectedVersion": [],
+    "canvasTextTaskLockedSave": [],
+    "canvasUndoOverwriteApplied": [],
+    "canvasUndoApplyFailed": [],
+    "canvasPositionSaveFailed": ["reason"],
+    "canvasRetrySavePosition": [],
+    "canvasDetachedPromptSaveFailed": ["reason"],
+    "canvasRetrySavePrompt": [],
+    "canvasDiscardUnsavedPrompt": [],
+    "canvasDismissApplyErrorAriaLabel": [],
+    "canvasAddNode": [],
+    "canvasNewNodeHeading": [],
+    "canvasToolbarLibrary": [],
+    "canvasImportLocalMedia": [],
+    "canvasEmptyGuideAriaLabel": [],
+    "canvasToolModeGroupAriaLabel": [],
+    "canvasToolSelectAriaLabel": [],
+    "canvasToolSelectTitle": [],
+    "canvasToolHandAriaLabel": [],
+    "canvasToolHandTitle": [],
+    "canvasZoomOut": [],
+    "canvasZoomReset": [],
+    "canvasZoomIn": [],
+    "canvasFitView": [],
+    "canvasSelectionNodeCount": ["count"],
+    "canvasSelectionEdgeCount": ["count"],
+    "canvasMenuDeleteSelection": ["items"],
+    "canvasMenuDeleteNodes": ["count"],
+    "canvasMenuDeleteNode": [],
+    "canvasMenuAriaLabel": [],
+    "canvasMenuEditText": [],
+    "canvasMenuSaveToLibrary": [],
+    "canvasMenuPreview": [],
+    "canvasMenuGenerationInfo": [],
+    "canvasMenuReplaceLocalMedia": [],
+    "canvasMenuSavePrompt": [],
+    "canvasMenuExporting": [],
+    "canvasMenuExport": [],
+    "canvasMenuDisconnectLink": [],
+    "canvasAggregatePortAriaLabel": ["count"],
+    "nodeCardImportEmptyAriaLabel": ["kind"],
+    "nodeCardInputHandleAriaLabel": [],
+    "nodeCardOutputHandleAriaLabel": [],
+    "nodeCardImageContentFallback": [],
+    "nodeCardImagePreviewPlaceholder": [],
+    "nodeCardVideoPlaybackFailed": [],
+    "nodeCardPlayVideo": [],
+    "nodeCardPauseVideo": [],
+    "nodeCardVideoProgress": [],
+    "nodeCardAudioPlaybackFailed": [],
+    "nodeCardPlayAudio": [],
+    "nodeCardPauseAudio": [],
+    "nodeCardAudioContentFallback": [],
+    "nodeCardAudioProgress": [],
+    "nodeCardReadTextFailed": [],
+    "nodeCardVersionMenuAriaLabel": ["version"],
+    "nodeCardPreviewVersion": [],
+    "nodeCardSwitchVersion": [],
+    "nodeCardApplyConfig": [],
+    "nodeCardDeleteVersion": [],
+    "nodeCardTaskLockedDeleteVersion": [],
+    "nodeCardVersionListLoadFailed": [],
+    "nodeCardDeleteVersionStale": [],
+    "nodeCardSwitchToVersionAriaLabel": ["version"],
+    "nodeCardVersionAriaLabel": ["version"],
+    "nodeCardPlayAudition": [],
+    "nodeCardPauseAudition": [],
+    "nodeCardApplyVersionConfigAriaLabel": ["version"],
+    "nodeCardDeleteVersionAriaLabel": ["version"],
+    "nodeCardVersionHistoryAriaLabel": [],
+    "nodeCardRetryVersionListAriaLabel": [],
+    "nodeCardLoadErrorRetryTitle": ["error"],
+    "nodeCardCollapseVersionHistoryAriaLabel": [],
+    "editorPlaceholder": [],
+    "editorTextboxAriaLabel": [],
+    "editorInlineFormatGroupAriaLabel": [],
+    "editorFormatBold": [],
+    "editorFormatItalic": [],
+    "editorBlockFormatGroupAriaLabel": [],
+    "editorFormatHeading": [],
+    "editorFormatQuote": [],
+    "editorFormatBulletList": [],
+    "editorFormatOrderedList": [],
+    "editorDialogAriaLabel": [],
+    "editorDoneAriaLabel": [],
+    "editorDone": [],
+    "panelSaveConfigFailed": [],
+    "panelRetryLoad": [],
+    "panelStatusSubmitting": [],
+    "panelStatusTaskRunning": [],
+    "panelStatusSyncingConfig": [],
+    "panelStatusSaveFailedRetry": [],
+    "panelSelectModel": [],
+    "panelProviderUnavailableShort": [],
+    "panelModelUnavailableShort": [],
+    "panelDisconnectTextRef": [],
+    "panelUnnamedTextNode": [],
+    "panelRetrySave": [],
+    "panelClearError": [],
+    "panelReferenceQuotaAriaLabel": [],
+    "panelQuotaExceededTitle": ["label", "used", "max"],
+    "panelQuotaAriaLabel": ["label", "used", "max"],
+    "panelInputModeAriaLabel": [],
+    "panelDismissNoticeAriaLabel": [],
+    "panelRegionAriaLabel": [],
+    "panelModelGroupCurrent": [],
+    "panelModelStatusNone": [],
+    "panelModelStatusMatched": ["count"],
+    "panelModelStatusAvailable": ["count"],
+    "panelManageProviders": [],
+    "panelSearchModelsAriaLabel": [],
+    "panelSearchModelsPlaceholder": [],
+    "panelModelsEmpty": [],
+    "panelSearchNoMatches": [],
+    "panelModelTriggerAriaLabel": ["name"],
+    "panelModelTriggerWithProviderAriaLabel": ["name", "provider"],
+    "panelGenerateAction": [],
+    "panelNodeTypeLabel": [],
+    "panelNodeTypeLockedTitle": [],
+    "panelMoreParameters": [],
+    "panelSearchVoicesAriaLabel": [],
+    "panelSearchParameterAriaLabel": ["label"],
+    "panelSearchPlaceholder": [],
+    "panelRefreshParameterAriaLabel": ["label"],
+    "panelRefreshTitle": [],
+    "panelNoMatchingOptions": [],
+    "panelVoiceRefreshFallback": [],
+    "panelLoading": [],
+    "panelDynamicOptionsRefreshed": ["count", "label"],
+    "panelDynamicOptionsMatched": ["count", "label"],
+    "panelDynamicOptionsAvailable": ["count", "label"],
+    "panelQuotaImage": [],
+    "panelQuotaVideo": [],
+    "panelQuotaAudio": [],
+    "panelUnrecognizedMediaType": [],
+    "panelConfigUpdatedRetry": [],
+    "panelLibraryItemNotReferenceable": [],
+    "panelLinkedReferenceAriaLabel": [],
+    "panelReferenceSlotAriaLabel": ["number"],
+    "panelReferenceSlotRoleAriaLabel": ["number"],
+    "panelRemoveReferenceAriaLabel": ["number"],
+    "panelRemoveReferenceTitle": [],
+    "panelAddReference": [],
+    "panelRemovePromptRefAriaLabel": ["label"],
+    "panelMentionMenuAriaLabel": [],
+    "panelMentionNoMatches": [],
+    "panelMentionEmpty": [],
+    "panelPromptPlaceholder": [],
+    "panelPromptInputAriaLabel": [],
+    "panelRefSourceCanvasNode": [],
+    "panelRefSourceIndependent": [],
+    "panelRefPositionSlot": ["index"],
+    "panelRefPositionText": ["index"],
+    "panelUnnamedMediaOrdinal": ["kind", "ordinal"],
+    "pickerLoadFailed": [],
+    "pickerSourceCanvas": [],
+    "pickerSourceProject": [],
+    "pickerSourceLibrary": [],
+    "pickerSourceLocal": [],
+    "pickerDialogTitle": [],
+    "pickerDialogDescription": [],
+    "pickerCloseAriaLabel": [],
+    "pickerSourcesAriaLabel": [],
+    "pickerEmptyCanvas": [],
+    "pickerEmptyProject": [],
+    "pickerRetryLater": [],
+    "pickerUnsupportedMediaTitle": [],
+    "pickerSwitchModeHint": [],
+    "pickerRemoveOrSwitchModeHint": [],
+    "pickerChooseLocalMedia": [],
+    "pickerSearchAriaLabel": [],
+    "pickerSearchPlaceholder": [],
+    "pickerClearSearch": [],
+    "pickerStillAddableKinds": ["kinds"],
+    "pickerSupportedKinds": ["kinds"],
+    "pickerLoadingLibrary": [],
+    "pickerEmptyLibrary": [],
+    "pickerLibraryScopeAriaLabel": [],
+    "pickerScopeAll": [],
+    "pickerScopeProject": [],
+    "pickerScopeGlobal": [],
+    "pickerItemCount": ["count"],
+    "pickerBadgeGlobal": [],
+    "pickerBadgeProject": [],
+    "pickerLoadingAssets": [],
+    "pickerAlreadyReferenced": [],
+    "pickerFilterEmptyTitle": [],
+    "pickerFilterEmptyDetail": [],
+    "pickerClearFilter": [],
+    "pickerNoAddableMediaTitle": [],
+    "pickerSwitchToLocal": [],
   },
   messages: {
     "en": {
@@ -5544,6 +7189,241 @@ const catalog = createCatalog<Messages>({
       "providersManualModelPlaceholder": "Enter model ID and press Enter",
       "providersModelsManualHeading": "Added manually",
       "providersModelsDiscoveredHeading": "Fetched remotely",
+      "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
+      "canvasNothingToUndo": "Nothing to undo",
+      "canvasTaskLockedDelete": "Cannot delete node while a generation task is active",
+      "canvasTaskLockedModify": "Cannot modify content while a generation task is active",
+      "canvasMediaOperationFailed": "Media operation failed. Please try again",
+      "canvasCreateNodeReloadFailed": "Node created, but canvas refresh failed: {reason}",
+      "canvasAddAssetReloadFailed": "Asset added to canvas, but canvas refresh failed: {reason}",
+      "canvasItemCannotPlace": "This item cannot be placed on the canvas",
+      "canvasDropCompatibleNode": "Drop onto a compatible node type",
+      "canvasDropEmptyNodeOrCanvas": "Target node already has content; drop onto an empty node or blank canvas",
+      "canvasMediaItemMissingFile": "Media item has no available file",
+      "canvasBindAssetReloadFailed": "Asset attached, but canvas refresh failed: {reason}",
+      "canvasAddLibraryItemReloadFailed": "Library item added to canvas, but canvas refresh failed: {reason}",
+      "canvasAddMediaReloadFailed": "Media added to canvas, but canvas refresh failed: {reason}",
+      "canvasAssetCannotPlace": "This asset cannot be placed on the canvas",
+      "canvasDropCompatibleEmptyNode": "Drop onto a compatible empty node",
+      "canvasTargetNodeMissing": "Target node no longer exists",
+      "canvasAppliedPromptNotice": "Applied prompt \"{name}\"",
+      "canvasPromptAlreadyUpToDate": "Prompt \"{name}\" config is already up to date",
+      "canvasAddPromptNodeReloadFailed": "Prompt node added to canvas, but canvas refresh failed: {reason}",
+      "canvasNodeDeleted": "Node has been deleted",
+      "canvasFallbackScriptTextName": "Script text",
+      "canvasFallbackMediaAssetName": "{kind} asset",
+      "canvasNoGenerationInfoToSave": "This node has no generation info to save",
+      "canvasUnrecognizedMediaType": "Unrecognized media type",
+      "canvasVersionMissingMetadata": "Generation version is missing asset metadata",
+      "canvasVersionApplySkipped": "Skipped {details}",
+      "canvasVersionApplySkippedRemoved": "{count, plural, one {# deleted reference} other {# deleted references}}",
+      "canvasVersionApplySkippedUnwiredText": "{count, plural, one {# unlinked text input} other {# unlinked text inputs}}",
+      "canvasVersionApplySkippedWithNames": "{summary} ({names})",
+      "canvasConfigApplied": "Config applied",
+      "canvasConfigAppliedWithDetail": "Config applied; {detail}",
+      "canvasReceiptAppliedVersion": "Applied V{version} config",
+      "canvasReceiptAppliedVersionFallback": "Applied version config",
+      "canvasReceiptMatchedVersion": "Config already matches V{version}",
+      "canvasReceiptMatchedVersionFallback": "Config already matches",
+      "canvasReceiptWithSkipped": "{label} ({skipped})",
+      "canvasVersionNotFoundRetry": "Generation version no longer exists; refresh and try again",
+      "canvasConfigPreviewFailed": "Unable to generate config diff preview: {reason}",
+      "canvasConfigApplyCancelled": "Config apply canceled",
+      "canvasVersionSelectedReloadFailed": "Version selected, but canvas reload failed: {reason}",
+      "canvasSelectedVersionChanged": "Selected version has changed; cannot continue applying this config",
+      "canvasReloadedNotice": "Canvas reloaded",
+      "canvasReloadFailed": "Canvas reload failed: {reason}",
+      "canvasCannotDeleteSelectedVersion": "Cannot delete the currently selected version",
+      "canvasTextTaskLockedSave": "Generation task is active; text body not saved yet. Wait for it to finish and retry",
+      "canvasUndoOverwriteApplied": "Undid config application",
+      "canvasUndoApplyFailed": "Failed to undo config application",
+      "canvasPositionSaveFailed": "Failed to save node position: {reason}",
+      "canvasRetrySavePosition": "Retry Saving Position",
+      "canvasDetachedPromptSaveFailed": "Prompt not saved yet: {reason}",
+      "canvasRetrySavePrompt": "Retry Saving Prompt",
+      "canvasDiscardUnsavedPrompt": "Discard Unsaved Prompt",
+      "canvasDismissApplyErrorAriaLabel": "Dismiss apply error",
+      "canvasAddNode": "Add Node",
+      "canvasNewNodeHeading": "New Node",
+      "canvasToolbarLibrary": "Library",
+      "canvasImportLocalMedia": "Import Local Media",
+      "canvasEmptyGuideAriaLabel": "Get started on empty canvas",
+      "canvasToolModeGroupAriaLabel": "Canvas tool mode",
+      "canvasToolSelectAriaLabel": "Select tool (V)",
+      "canvasToolSelectTitle": "Select (V)",
+      "canvasToolHandAriaLabel": "Hand tool (H)",
+      "canvasToolHandTitle": "Hand (H)",
+      "canvasZoomOut": "Zoom out",
+      "canvasZoomReset": "Reset to 100%",
+      "canvasZoomIn": "Zoom in",
+      "canvasFitView": "Fit view",
+      "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
+      "canvasSelectionEdgeCount": "{count, plural, one {# link} other {# links}}",
+      "canvasMenuDeleteSelection": "Delete {items}",
+      "canvasMenuDeleteNodes": "{count, plural, one {Delete # node} other {Delete # nodes}}",
+      "canvasMenuDeleteNode": "Delete Node",
+      "canvasMenuAriaLabel": "Canvas menu",
+      "canvasMenuEditText": "Edit Text",
+      "canvasMenuSaveToLibrary": "Save to Library",
+      "canvasMenuPreview": "Preview",
+      "canvasMenuGenerationInfo": "Generation Info",
+      "canvasMenuReplaceLocalMedia": "Replace Local Media",
+      "canvasMenuSavePrompt": "Save Prompt",
+      "canvasMenuExporting": "Saving...",
+      "canvasMenuExport": "Save As",
+      "canvasMenuDisconnectLink": "Disconnect Link",
+      "canvasAggregatePortAriaLabel": "{count, plural, one {Aggregate output port, # node selected} other {Aggregate output port, # nodes selected}}",
+      "nodeCardImportEmptyAriaLabel": "Import {kind}",
+      "nodeCardInputHandleAriaLabel": "Input connection",
+      "nodeCardOutputHandleAriaLabel": "Output connection",
+      "nodeCardImageContentFallback": "Image content",
+      "nodeCardImagePreviewPlaceholder": "Image preview",
+      "nodeCardVideoPlaybackFailed": "Video playback failed",
+      "nodeCardPlayVideo": "Play video",
+      "nodeCardPauseVideo": "Pause video",
+      "nodeCardVideoProgress": "Video progress",
+      "nodeCardAudioPlaybackFailed": "Audio playback failed",
+      "nodeCardPlayAudio": "Play audio",
+      "nodeCardPauseAudio": "Pause audio",
+      "nodeCardAudioContentFallback": "Audio content",
+      "nodeCardAudioProgress": "Audio progress",
+      "nodeCardReadTextFailed": "Failed to read text content",
+      "nodeCardVersionMenuAriaLabel": "Version V{version} menu",
+      "nodeCardPreviewVersion": "Preview Version",
+      "nodeCardSwitchVersion": "Switch to Version",
+      "nodeCardApplyConfig": "Apply Config",
+      "nodeCardDeleteVersion": "Delete Version",
+      "nodeCardTaskLockedDeleteVersion": "Cannot delete version while a generation task is active",
+      "nodeCardVersionListLoadFailed": "Failed to load versions",
+      "nodeCardDeleteVersionStale": "Version to delete is no longer valid",
+      "nodeCardSwitchToVersionAriaLabel": "Switch to version V{version}",
+      "nodeCardVersionAriaLabel": "Version V{version}",
+      "nodeCardPlayAudition": "Play preview",
+      "nodeCardPauseAudition": "Pause preview",
+      "nodeCardApplyVersionConfigAriaLabel": "Apply config from version V{version}",
+      "nodeCardDeleteVersionAriaLabel": "Delete version V{version}",
+      "nodeCardVersionHistoryAriaLabel": "Version history",
+      "nodeCardRetryVersionListAriaLabel": "Retry loading versions",
+      "nodeCardLoadErrorRetryTitle": "{error}. Click to retry",
+      "nodeCardCollapseVersionHistoryAriaLabel": "Collapse version history",
+      "editorPlaceholder": "Write script content...",
+      "editorTextboxAriaLabel": "Text body",
+      "editorInlineFormatGroupAriaLabel": "Inline formatting",
+      "editorFormatBold": "Bold",
+      "editorFormatItalic": "Italic",
+      "editorBlockFormatGroupAriaLabel": "Block formatting",
+      "editorFormatHeading": "Heading",
+      "editorFormatQuote": "Quote",
+      "editorFormatBulletList": "Bulleted list",
+      "editorFormatOrderedList": "Numbered list",
+      "editorDialogAriaLabel": "Edit text content",
+      "editorDoneAriaLabel": "Finish editing text",
+      "editorDone": "Done",
+      "panelSaveConfigFailed": "Failed to save node config",
+      "panelRetryLoad": "Retry Load",
+      "panelStatusSubmitting": "Submitting generation...",
+      "panelStatusTaskRunning": "Generation in progress",
+      "panelStatusSyncingConfig": "Syncing node config...",
+      "panelStatusSaveFailedRetry": "Failed to save config; retry saving first",
+      "panelSelectModel": "Select model",
+      "panelProviderUnavailableShort": "Provider unavailable",
+      "panelModelUnavailableShort": "Model unavailable",
+      "panelDisconnectTextRef": "Unlink text reference",
+      "panelUnnamedTextNode": "Text node",
+      "panelRetrySave": "Retry Save",
+      "panelClearError": "Dismiss",
+      "panelReferenceQuotaAriaLabel": "Reference quota",
+      "panelQuotaExceededTitle": "{label} {used}/{max} (limit exceeded)",
+      "panelQuotaAriaLabel": "{label} {used}/{max}",
+      "panelInputModeAriaLabel": "Input mode",
+      "panelDismissNoticeAriaLabel": "Dismiss notice",
+      "panelRegionAriaLabel": "Generation config",
+      "panelModelGroupCurrent": "Current",
+      "panelModelStatusNone": "No models available",
+      "panelModelStatusMatched": "{count, plural, one {# model found} other {# models found}}",
+      "panelModelStatusAvailable": "{count, plural, one {# model available} other {# models available}}",
+      "panelManageProviders": "Manage Providers",
+      "panelSearchModelsAriaLabel": "Search models",
+      "panelSearchModelsPlaceholder": "Search models or providers",
+      "panelModelsEmpty": "No available models yet",
+      "panelSearchNoMatches": "No matching results",
+      "panelModelTriggerAriaLabel": "Model {name}",
+      "panelModelTriggerWithProviderAriaLabel": "Model {name} · {provider}",
+      "panelGenerateAction": "Generate",
+      "panelNodeTypeLabel": "Node type",
+      "panelNodeTypeLockedTitle": "Node type locked",
+      "panelMoreParameters": "More parameters",
+      "panelSearchVoicesAriaLabel": "Search voices",
+      "panelSearchParameterAriaLabel": "Search {label}",
+      "panelSearchPlaceholder": "Search",
+      "panelRefreshParameterAriaLabel": "Refresh {label}",
+      "panelRefreshTitle": "Refresh",
+      "panelNoMatchingOptions": "No matching options",
+      "panelVoiceRefreshFallback": "Refresh failed; using cached voices",
+      "panelLoading": "Loading...",
+      "panelDynamicOptionsRefreshed": "{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}",
+      "panelDynamicOptionsMatched": "{count, plural, one {# matching {label} option} other {# matching {label} options}}",
+      "panelDynamicOptionsAvailable": "{count, plural, one {# {label} option available} other {# {label} options available}}",
+      "panelQuotaImage": "Image references",
+      "panelQuotaVideo": "Video references",
+      "panelQuotaAudio": "Audio references",
+      "panelUnrecognizedMediaType": "Unrecognized media type",
+      "panelConfigUpdatedRetry": "Node config was updated; please retry",
+      "panelLibraryItemNotReferenceable": "This library item cannot be used as a reference",
+      "panelLinkedReferenceAriaLabel": "Canvas link reference",
+      "panelReferenceSlotAriaLabel": "Reference {number}",
+      "panelReferenceSlotRoleAriaLabel": "Reference {number} role",
+      "panelRemoveReferenceAriaLabel": "Remove reference {number}",
+      "panelRemoveReferenceTitle": "Remove reference",
+      "panelAddReference": "Add reference",
+      "panelRemovePromptRefAriaLabel": "Remove reference {label}",
+      "panelMentionMenuAriaLabel": "Insert attached reference",
+      "panelMentionNoMatches": "No matching references",
+      "panelMentionEmpty": "No references attached yet; link a node or click +",
+      "panelPromptPlaceholder": "Describe what to generate, type @ to reference",
+      "panelPromptInputAriaLabel": "Prompt",
+      "panelRefSourceCanvasNode": "Canvas node",
+      "panelRefSourceIndependent": "Independent asset",
+      "panelRefPositionSlot": "Slot {index}",
+      "panelRefPositionText": "Text {index}",
+      "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
+      "pickerLoadFailed": "Failed to load references",
+      "pickerSourceCanvas": "Canvas Nodes",
+      "pickerSourceProject": "Project Assets",
+      "pickerSourceLibrary": "Library",
+      "pickerSourceLocal": "Local Upload",
+      "pickerDialogTitle": "Add Reference",
+      "pickerDialogDescription": "Link a canvas node or add an independent asset from your collections",
+      "pickerCloseAriaLabel": "Close reference picker",
+      "pickerSourcesAriaLabel": "Reference sources",
+      "pickerEmptyCanvas": "No linkable nodes on canvas",
+      "pickerEmptyProject": "No media assets in project",
+      "pickerRetryLater": "Please try again later",
+      "pickerUnsupportedMediaTitle": "Media references not supported in this input mode",
+      "pickerSwitchModeHint": "Switch input mode and try again",
+      "pickerRemoveOrSwitchModeHint": "Remove an existing reference or switch input mode",
+      "pickerChooseLocalMedia": "Choose Local Media",
+      "pickerSearchAriaLabel": "Search references",
+      "pickerSearchPlaceholder": "Search by name",
+      "pickerClearSearch": "Clear search",
+      "pickerStillAddableKinds": "Can still add {kinds}",
+      "pickerSupportedKinds": "Supports {kinds}",
+      "pickerLoadingLibrary": "Loading library...",
+      "pickerEmptyLibrary": "No media assets in library",
+      "pickerLibraryScopeAriaLabel": "Library scope",
+      "pickerScopeAll": "All",
+      "pickerScopeProject": "Project Library",
+      "pickerScopeGlobal": "Global Library",
+      "pickerItemCount": "{count, plural, one {# item} other {# items}}",
+      "pickerBadgeGlobal": "Global",
+      "pickerBadgeProject": "Project",
+      "pickerLoadingAssets": "Loading assets...",
+      "pickerAlreadyReferenced": "Already linked",
+      "pickerFilterEmptyTitle": "No matching references",
+      "pickerFilterEmptyDetail": "Try another name or clear the filter",
+      "pickerClearFilter": "Clear filter",
+      "pickerNoAddableMediaTitle": "No media types can be added right now",
+      "pickerSwitchToLocal": "Switch to Local Upload",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -6237,6 +8117,241 @@ const catalog = createCatalog<Messages>({
       "providersManualModelPlaceholder": "输入模型 ID，回车添加",
       "providersModelsManualHeading": "手动添加",
       "providersModelsDiscoveredHeading": "远端拉取",
+      "canvasUndoAssetDeleted": "素材已删除，无法撤销",
+      "canvasNothingToUndo": "没有可撤销的操作",
+      "canvasTaskLockedDelete": "节点存在未结束的生成任务，暂时无法删除",
+      "canvasTaskLockedModify": "节点存在未结束的生成任务，暂时无法修改内容",
+      "canvasMediaOperationFailed": "媒体操作失败，请重试",
+      "canvasCreateNodeReloadFailed": "节点已创建，但画布刷新失败：{reason}",
+      "canvasAddAssetReloadFailed": "素材已添加到画布，但画布刷新失败：{reason}",
+      "canvasItemCannotPlace": "该条目不能放入画布",
+      "canvasDropCompatibleNode": "请拖入兼容类型的节点",
+      "canvasDropEmptyNodeOrCanvas": "目标节点已有内容，请拖入空节点或空白画布",
+      "canvasMediaItemMissingFile": "媒体条目缺少可用文件",
+      "canvasBindAssetReloadFailed": "素材已绑定，但画布刷新失败：{reason}",
+      "canvasAddLibraryItemReloadFailed": "资源库条目已添加到画布，但画布刷新失败：{reason}",
+      "canvasAddMediaReloadFailed": "媒体已添加到画布，但画布刷新失败：{reason}",
+      "canvasAssetCannotPlace": "该素材不能放入画布",
+      "canvasDropCompatibleEmptyNode": "请拖入兼容类型的空节点",
+      "canvasTargetNodeMissing": "目标节点已不存在",
+      "canvasAppliedPromptNotice": "已应用提示词「{name}」",
+      "canvasPromptAlreadyUpToDate": "提示词「{name}」配置已是最新",
+      "canvasAddPromptNodeReloadFailed": "提示词节点已添加到画布，但画布刷新失败：{reason}",
+      "canvasNodeDeleted": "节点已删除",
+      "canvasFallbackScriptTextName": "剧本文本",
+      "canvasFallbackMediaAssetName": "{kind}素材",
+      "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",
+      "canvasUnrecognizedMediaType": "无法识别媒体类型",
+      "canvasVersionMissingMetadata": "生成版本缺少素材元数据",
+      "canvasVersionApplySkipped": "已跳过 {details}",
+      "canvasVersionApplySkippedRemoved": "{count, plural, other {# 项已删除参考}}",
+      "canvasVersionApplySkippedUnwiredText": "{count, plural, other {# 项未连线文本输入}}",
+      "canvasVersionApplySkippedWithNames": "{summary}（{names}）",
+      "canvasConfigApplied": "已应用配置",
+      "canvasConfigAppliedWithDetail": "已应用配置；{detail}",
+      "canvasReceiptAppliedVersion": "已应用 V{version} 配置",
+      "canvasReceiptAppliedVersionFallback": "已应用生成版本配置",
+      "canvasReceiptMatchedVersion": "当前配置已与 V{version} 一致",
+      "canvasReceiptMatchedVersionFallback": "当前配置已一致",
+      "canvasReceiptWithSkipped": "{label}（{skipped}）",
+      "canvasVersionNotFoundRetry": "该生成版本已不存在，请刷新后重试",
+      "canvasConfigPreviewFailed": "无法生成配置差异预览：{reason}",
+      "canvasConfigApplyCancelled": "已取消应用配置",
+      "canvasVersionSelectedReloadFailed": "版本已选用，但画布重读失败：{reason}",
+      "canvasSelectedVersionChanged": "当前选用版本已变化，无法继续应用该版本配置",
+      "canvasReloadedNotice": "已重新读取画布",
+      "canvasReloadFailed": "画布重读失败：{reason}",
+      "canvasCannotDeleteSelectedVersion": "当前选用的生成版本不能删除",
+      "canvasTextTaskLockedSave": "节点存在未结束的生成任务，正文尚未保存，请等待任务结束后重试",
+      "canvasUndoOverwriteApplied": "已撤销本次应用",
+      "canvasUndoApplyFailed": "撤销应用失败",
+      "canvasPositionSaveFailed": "节点位置保存失败：{reason}",
+      "canvasRetrySavePosition": "重试保存位置",
+      "canvasDetachedPromptSaveFailed": "提示词尚未保存：{reason}",
+      "canvasRetrySavePrompt": "重试保存提示词",
+      "canvasDiscardUnsavedPrompt": "放弃未保存提示词",
+      "canvasDismissApplyErrorAriaLabel": "关闭应用错误",
+      "canvasAddNode": "添加节点",
+      "canvasNewNodeHeading": "新建节点",
+      "canvasToolbarLibrary": "资源库",
+      "canvasImportLocalMedia": "导入本地媒体",
+      "canvasEmptyGuideAriaLabel": "空画布起步",
+      "canvasToolModeGroupAriaLabel": "画布工具模式",
+      "canvasToolSelectAriaLabel": "选择工具 (V)",
+      "canvasToolSelectTitle": "选择 (V)",
+      "canvasToolHandAriaLabel": "抓手工具 (H)",
+      "canvasToolHandTitle": "抓手 (H)",
+      "canvasZoomOut": "缩小",
+      "canvasZoomReset": "重置为 100%",
+      "canvasZoomIn": "放大",
+      "canvasFitView": "适应画布",
+      "canvasSelectionNodeCount": "{count, plural, other {# 个节点}}",
+      "canvasSelectionEdgeCount": "{count, plural, other {# 条连线}}",
+      "canvasMenuDeleteSelection": "删除 {items}",
+      "canvasMenuDeleteNodes": "{count, plural, other {删除 # 个节点}}",
+      "canvasMenuDeleteNode": "删除节点",
+      "canvasMenuAriaLabel": "画布菜单",
+      "canvasMenuEditText": "编辑正文",
+      "canvasMenuSaveToLibrary": "保存到资源库",
+      "canvasMenuPreview": "预览",
+      "canvasMenuGenerationInfo": "生成信息",
+      "canvasMenuReplaceLocalMedia": "替换本地媒体",
+      "canvasMenuSavePrompt": "保存提示词",
+      "canvasMenuExporting": "正在保存…",
+      "canvasMenuExport": "另存为",
+      "canvasMenuDisconnectLink": "断开连线",
+      "canvasAggregatePortAriaLabel": "{count, plural, other {聚合输出口，已选 # 个节点}}",
+      "nodeCardImportEmptyAriaLabel": "导入{kind}",
+      "nodeCardInputHandleAriaLabel": "输入连接",
+      "nodeCardOutputHandleAriaLabel": "输出连接",
+      "nodeCardImageContentFallback": "图片内容",
+      "nodeCardImagePreviewPlaceholder": "图片预览",
+      "nodeCardVideoPlaybackFailed": "视频播放失败",
+      "nodeCardPlayVideo": "播放视频",
+      "nodeCardPauseVideo": "暂停视频",
+      "nodeCardVideoProgress": "视频进度",
+      "nodeCardAudioPlaybackFailed": "音频播放失败",
+      "nodeCardPlayAudio": "播放音频",
+      "nodeCardPauseAudio": "暂停音频",
+      "nodeCardAudioContentFallback": "音频内容",
+      "nodeCardAudioProgress": "音频进度",
+      "nodeCardReadTextFailed": "读取正文失败",
+      "nodeCardVersionMenuAriaLabel": "版本 V{version} 菜单",
+      "nodeCardPreviewVersion": "预览此版本",
+      "nodeCardSwitchVersion": "切换到此版本",
+      "nodeCardApplyConfig": "应用配置",
+      "nodeCardDeleteVersion": "删除版本",
+      "nodeCardTaskLockedDeleteVersion": "节点存在未结束的生成任务，暂时无法删除版本",
+      "nodeCardVersionListLoadFailed": "版本列表加载失败",
+      "nodeCardDeleteVersionStale": "待删除的生成版本已失效",
+      "nodeCardSwitchToVersionAriaLabel": "切换到版本 V{version}",
+      "nodeCardVersionAriaLabel": "版本 V{version}",
+      "nodeCardPlayAudition": "播放试听",
+      "nodeCardPauseAudition": "暂停试听",
+      "nodeCardApplyVersionConfigAriaLabel": "应用版本 V{version} 的配置",
+      "nodeCardDeleteVersionAriaLabel": "删除版本 V{version}",
+      "nodeCardVersionHistoryAriaLabel": "版本历史",
+      "nodeCardRetryVersionListAriaLabel": "重试加载版本列表",
+      "nodeCardLoadErrorRetryTitle": "{error}，点击重试",
+      "nodeCardCollapseVersionHistoryAriaLabel": "收起版本历史",
+      "editorPlaceholder": "编写剧本正文",
+      "editorTextboxAriaLabel": "文本正文",
+      "editorInlineFormatGroupAriaLabel": "行内格式",
+      "editorFormatBold": "加粗",
+      "editorFormatItalic": "斜体",
+      "editorBlockFormatGroupAriaLabel": "段落格式",
+      "editorFormatHeading": "标题",
+      "editorFormatQuote": "引用",
+      "editorFormatBulletList": "项目列表",
+      "editorFormatOrderedList": "有序列表",
+      "editorDialogAriaLabel": "编辑文本正文",
+      "editorDoneAriaLabel": "完成正文编辑",
+      "editorDone": "完成",
+      "panelSaveConfigFailed": "节点配置保存失败",
+      "panelRetryLoad": "重试加载",
+      "panelStatusSubmitting": "正在提交生成",
+      "panelStatusTaskRunning": "任务执行中",
+      "panelStatusSyncingConfig": "正在同步节点配置",
+      "panelStatusSaveFailedRetry": "配置保存失败，请先重试保存",
+      "panelSelectModel": "选择模型",
+      "panelProviderUnavailableShort": "服务商不可用",
+      "panelModelUnavailableShort": "模型不可用",
+      "panelDisconnectTextRef": "断开文本引用",
+      "panelUnnamedTextNode": "文本节点",
+      "panelRetrySave": "重试保存",
+      "panelClearError": "清除",
+      "panelReferenceQuotaAriaLabel": "参考素材配额",
+      "panelQuotaExceededTitle": "{label} {used}/{max}，已超出上限",
+      "panelQuotaAriaLabel": "{label} {used}/{max}",
+      "panelInputModeAriaLabel": "输入模式",
+      "panelDismissNoticeAriaLabel": "关闭提示",
+      "panelRegionAriaLabel": "生成配置",
+      "panelModelGroupCurrent": "当前使用",
+      "panelModelStatusNone": "没有可用的模型",
+      "panelModelStatusMatched": "{count, plural, other {找到 # 个模型}}",
+      "panelModelStatusAvailable": "{count, plural, other {# 个可用模型}}",
+      "panelManageProviders": "管理服务商",
+      "panelSearchModelsAriaLabel": "搜索模型",
+      "panelSearchModelsPlaceholder": "搜索模型或服务商",
+      "panelModelsEmpty": "还没有可用的模型",
+      "panelSearchNoMatches": "没有匹配的搜索结果",
+      "panelModelTriggerAriaLabel": "模型 {name}",
+      "panelModelTriggerWithProviderAriaLabel": "模型 {name} · {provider}",
+      "panelGenerateAction": "生成",
+      "panelNodeTypeLabel": "节点类型",
+      "panelNodeTypeLockedTitle": "节点类型已锁定",
+      "panelMoreParameters": "更多参数",
+      "panelSearchVoicesAriaLabel": "搜索音色",
+      "panelSearchParameterAriaLabel": "搜索{label}",
+      "panelSearchPlaceholder": "搜索",
+      "panelRefreshParameterAriaLabel": "刷新{label}",
+      "panelRefreshTitle": "刷新",
+      "panelNoMatchingOptions": "没有匹配的选项",
+      "panelVoiceRefreshFallback": "刷新失败，已使用缓存音色",
+      "panelLoading": "加载中",
+      "panelDynamicOptionsRefreshed": "{count, plural, other {刷新完成，# 个可用{label}}}",
+      "panelDynamicOptionsMatched": "{count, plural, other {找到 # 个匹配{label}}}",
+      "panelDynamicOptionsAvailable": "{count, plural, other {# 个可用{label}}}",
+      "panelQuotaImage": "图片参考",
+      "panelQuotaVideo": "视频参考",
+      "panelQuotaAudio": "音频参考",
+      "panelUnrecognizedMediaType": "无法识别媒体类型",
+      "panelConfigUpdatedRetry": "节点配置已更新，请重试",
+      "panelLibraryItemNotReferenceable": "该资源库条目不能作为参考素材",
+      "panelLinkedReferenceAriaLabel": "画布连线引用",
+      "panelReferenceSlotAriaLabel": "参考素材 {number}",
+      "panelReferenceSlotRoleAriaLabel": "参考素材 {number} 用途",
+      "panelRemoveReferenceAriaLabel": "移除参考素材 {number}",
+      "panelRemoveReferenceTitle": "移除参考素材",
+      "panelAddReference": "添加参考素材",
+      "panelRemovePromptRefAriaLabel": "移除引用 {label}",
+      "panelMentionMenuAriaLabel": "引用已挂载参考",
+      "panelMentionNoMatches": "没有匹配的参考",
+      "panelMentionEmpty": "暂无已挂载参考，可拖线或点击 + 添加",
+      "panelPromptPlaceholder": "描述希望生成的内容，输入 @ 引用已挂载参考",
+      "panelPromptInputAriaLabel": "提示词",
+      "panelRefSourceCanvasNode": "画布节点",
+      "panelRefSourceIndependent": "独立素材",
+      "panelRefPositionSlot": "槽位 {index}",
+      "panelRefPositionText": "文本 {index}",
+      "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
+      "pickerLoadFailed": "读取参考素材失败",
+      "pickerSourceCanvas": "画布节点",
+      "pickerSourceProject": "本项目素材",
+      "pickerSourceLibrary": "资源库",
+      "pickerSourceLocal": "本地上传",
+      "pickerDialogTitle": "添加参考素材",
+      "pickerDialogDescription": "从画布节点建立节点引用，或从素材集合添加独立素材",
+      "pickerCloseAriaLabel": "关闭参考素材窗口",
+      "pickerSourcesAriaLabel": "参考素材来源",
+      "pickerEmptyCanvas": "画布上暂无可引用节点",
+      "pickerEmptyProject": "项目内暂无媒体素材",
+      "pickerRetryLater": "请稍后重试",
+      "pickerUnsupportedMediaTitle": "当前输入模式不支持媒体参考",
+      "pickerSwitchModeHint": "请切换输入模式后重试",
+      "pickerRemoveOrSwitchModeHint": "请先移除已有参考或切换输入模式",
+      "pickerChooseLocalMedia": "选择本地媒体文件",
+      "pickerSearchAriaLabel": "搜索参考素材",
+      "pickerSearchPlaceholder": "按名称搜索",
+      "pickerClearSearch": "清空搜索",
+      "pickerStillAddableKinds": "仍可添加{kinds}",
+      "pickerSupportedKinds": "支持{kinds}",
+      "pickerLoadingLibrary": "正在读取资源库",
+      "pickerEmptyLibrary": "资源库暂无媒体素材",
+      "pickerLibraryScopeAriaLabel": "资源库范围",
+      "pickerScopeAll": "全部",
+      "pickerScopeProject": "项目资源库",
+      "pickerScopeGlobal": "全局资源库",
+      "pickerItemCount": "{count, plural, other {# 项}}",
+      "pickerBadgeGlobal": "全局",
+      "pickerBadgeProject": "项目",
+      "pickerLoadingAssets": "正在读取素材",
+      "pickerAlreadyReferenced": "已引用",
+      "pickerFilterEmptyTitle": "没有匹配的参考素材",
+      "pickerFilterEmptyDetail": "换一个名称，或清空筛选后重试",
+      "pickerClearFilter": "清空筛选",
+      "pickerNoAddableMediaTitle": "当前没有可加入的媒体类型",
+      "pickerSwitchToLocal": "切换本地上传",
     },
   },
 });
