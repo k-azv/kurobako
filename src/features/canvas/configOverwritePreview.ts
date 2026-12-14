@@ -296,18 +296,20 @@ export function formatVersionApplyNotice(result: ApplyVersionConfigResult): stri
     );
   }
   if (!skipped.length) return "";
+  return messages.canvasVersionApplySkipped(joinSkippedEntries(skipped));
+}
+
+function joinSkippedEntries(entries: string[]): string {
   const localeTag = activeLocale();
-  const details = new Intl.ListFormat(localeTag, {
+  return new Intl.ListFormat(localeTag, {
     type: "conjunction",
     style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
-  }).format(skipped);
-  return messages.canvasVersionApplySkipped(details);
+  }).format(entries);
 }
 
 function canvasSkippedEntry(summary: string, names: string[]): string {
   if (!names.length) return summary;
-  const separator = activeLocale().toLowerCase().startsWith("zh") ? "、" : ", ";
-  return activeMessages().canvasVersionApplySkippedWithNames(summary, names.join(separator));
+  return activeMessages().canvasVersionApplySkippedWithNames(summary, joinSkippedEntries(names));
 }
 
 function formatAppliedMessage(result?: ApplyVersionConfigResult): string {

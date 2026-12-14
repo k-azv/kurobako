@@ -16,6 +16,7 @@ import type {
   VersionApplyError,
 } from "@/components/shared/workspaceContracts";
 import type { ConfigOverwritePreview, ConfigPreviewPlan } from "@/lib/configOverwrite";
+import { setLocaleForTest } from "@/lib/i18n";
 import {
   makeApplyVersionResult,
   makeAsset,
@@ -889,4 +890,18 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     await expect(ops.applyVersionConfig("node", "v2")).resolves.toEqual(applied);
     expect(har.calls.previews).toHaveLength(2);
   });
+});
+
+test("formats skipped version apply notices with English list conjunctions", () => {
+  setLocaleForTest("en");
+  expect(
+    formatVersionApplyNotice(
+      makeApplyVersionResult(makeConfig({ revision: 2 }), {
+        skipped_removed_count: 1,
+        skipped_removed_names: ["old.png"],
+        skipped_unwired_text_count: 2,
+        skipped_unwired_text_names: ["A", "B"],
+      }),
+    ),
+  ).toBe("Skipped 1 deleted reference (old.png) and 2 unlinked text inputs (A and B)");
 });
