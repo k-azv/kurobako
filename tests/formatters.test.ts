@@ -8,6 +8,7 @@ import {
   formatFrameRate,
   formatNumber,
   formatPercent,
+  formatPlaybackTime,
   formatRelativeTime,
   formatTime,
 } from "@/lib/formatters";
@@ -72,6 +73,8 @@ describe("locale-driven Intl formatters", () => {
       expect(formatDuration(65000)).toBe("1:05");
       expect(formatDuration(3661000)).toBe("1:01:01");
       expect(formatDuration(0)).toBe("0:00");
+      expect(formatPlaybackTime(65.4)).toBe("01:05.4");
+      expect(formatPlaybackTime(-1)).toBe("00:00.0");
       expect(formatByteSize(1024 * 1024 * 1.5)).toBe("1.5 MB");
       expect(formatByteSize(1024 * 12)).toBe("12 KB");
       expect(formatByteSize(0)).toBe("0 B");

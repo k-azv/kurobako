@@ -1,4 +1,6 @@
 import type { Asset, MediaPreview } from "@/api/client";
+import { formatByteSize, formatDuration as formatDurationValue } from "@/lib/formatters";
+import { activeMessages } from "@/lib/i18n";
 export { uploadCanvasNodeMedia, uploadEmptyNodeMedia, uploadNodeMedia } from "@/api/client";
 
 export type MediaKind = "image" | "video" | "audio";
@@ -145,16 +147,22 @@ export function clipboardMediaFileName(file: File): string {
   return `kurobako-clipboard-${Date.now()}${extension}`;
 }
 
+const MEDIA_ERR_ABORTED = 1;
+const MEDIA_ERR_NETWORK = 2;
+const MEDIA_ERR_DECODE = 3;
+const MEDIA_ERR_SRC_NOT_SUPPORTED = 4;
+
 export function mediaElementErrorMessage(error: MediaError | null, fallback: string): string {
+  const messages = activeMessages();
   switch (error?.code) {
-    case MediaError.MEDIA_ERR_ABORTED:
-      return `${fallback}：媒体加载已中止`;
-    case MediaError.MEDIA_ERR_NETWORK:
-      return `${fallback}：媒体网络加载失败`;
-    case MediaError.MEDIA_ERR_DECODE:
-      return `${fallback}：媒体解码失败`;
-    case MediaError.MEDIA_ERR_SRC_NOT_SUPPORTED:
-      return `${fallback}：媒体格式不受支持或文件不可用`;
+    case MEDIA_ERR_ABORTED:
+      return messages.sharedMediaErrorAborted(fallback);
+    case MEDIA_ERR_NETWORK:
+      return messages.sharedMediaErrorNetwork(fallback);
+    case MEDIA_ERR_DECODE:
+      return messages.sharedMediaErrorDecode(fallback);
+    case MEDIA_ERR_SRC_NOT_SUPPORTED:
+      return messages.sharedMediaErrorUnsupported(fallback);
     default:
       return fallback;
   }
@@ -162,13 +170,14 @@ export function mediaElementErrorMessage(error: MediaError | null, fallback: str
 
 export function mediaPlaybackErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof DOMException) {
+    const messages = activeMessages();
     switch (error.name) {
       case "NotAllowedError":
-        return `${fallback}：播放权限不足`;
+        return messages.sharedMediaErrorNotAllowed(fallback);
       case "NotSupportedError":
-        return `${fallback}：媒体格式不受支持或文件不可用`;
+        return messages.sharedMediaErrorUnsupported(fallback);
       case "AbortError":
-        return `${fallback}：媒体加载已中止`;
+        return messages.sharedMediaErrorAborted(fallback);
       default:
         return fallback;
     }
@@ -177,15 +186,9 @@ export function mediaPlaybackErrorMessage(error: unknown, fallback: string): str
 }
 
 export function formatBytes(value: number): string {
-  if (!Number.isFinite(value) || value <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
-  const index = Math.min(units.length - 1, Math.floor(Math.log(value) / Math.log(1024)));
-  const size = value / 1024 ** index;
-  return `${size >= 10 || index === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[index]}`;
+  return formatByteSize(value);
 }
 
 export function formatDuration(milliseconds: number): string {
-  if (!Number.isFinite(milliseconds) || milliseconds <= 0) return "—";
-  const seconds = Math.round(milliseconds / 1000);
-  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+  return formatDurationValue(milliseconds);
 }

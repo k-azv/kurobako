@@ -106,6 +106,17 @@ export function formatDuration(milliseconds: number): string {
   return `${formatPaddedInteger(localeTag, minutes, 1)}:${formatPaddedInteger(localeTag, seconds, 2)}`;
 }
 
+export function formatPlaybackTime(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return "00:00.0";
+  const localeTag = activeLocale();
+  const tenths = Math.floor(seconds * 10);
+  const minutes = Math.floor(tenths / 600);
+  const remainder = tenths % 600;
+  const paddedSeconds = formatPaddedInteger(localeTag, Math.floor(remainder / 10), 2);
+  const padTenth = formatPaddedInteger(localeTag, remainder % 10, 1);
+  return `${formatPaddedInteger(localeTag, minutes, 2)}:${paddedSeconds}.${padTenth}`;
+}
+
 export function formatByteSize(bytes: number): string {
   const localeTag = activeLocale();
   if (!Number.isFinite(bytes) || bytes <= 0) {

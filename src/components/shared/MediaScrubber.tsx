@@ -1,5 +1,8 @@
 import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { formatDuration } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
+
+export { formatPlaybackTime } from "@/lib/formatters";
 
 export function MediaScrubber({
   value,
@@ -105,18 +108,6 @@ export function seekFromElementPointer(
 }
 
 function formatTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "0:00";
-  const whole = Math.floor(seconds);
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, "0")}`;
-}
-
-export function formatPlaybackTime(seconds: number): string {
-  if (!Number.isFinite(seconds) || seconds < 0) return "00:00.0";
-  const tenths = Math.floor(seconds * 10);
-  const minutes = Math.floor(tenths / 600);
-  const remainder = tenths % 600;
-  return `${String(minutes).padStart(2, "0")}:${String(Math.floor(remainder / 10)).padStart(
-    2,
-    "0",
-  )}.${remainder % 10}`;
+  if (!Number.isFinite(seconds) || seconds < 0) return formatDuration(0);
+  return formatDuration(Math.floor(seconds) * 1000);
 }

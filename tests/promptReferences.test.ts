@@ -7,7 +7,8 @@ import {
   firstInvalidPromptRefReason,
   resolvePromptRefState,
 } from "@/features/configuration/promptReferences";
-import { archivedPromptTokensDisplayText, resolveArchivedPromptRef } from "@/lib/promptTokens";
+import { archivedPromptTokensDisplayText, promptTokensDisplayText, resolveArchivedPromptRef } from "@/lib/promptTokens";
+import { setLocaleForTest } from "@/lib/i18n";
 import {
   independentReferenceSlot,
   makeConfig,
@@ -369,5 +370,29 @@ describe("promptReferences model", () => {
         inputs,
       ),
     ).toBe("参考@图片 1与@终稿设定");
+  });
+
+  test("localizes missing and invalid reference fallbacks without changing stored labels", () => {
+    const emptyMap = new Map<number, { slot_index: number; name: string; removed?: boolean }>();
+
+    setLocaleForTest("en");
+    expect(promptTokensDisplayText([{ type: "ref", slot_id: "s", fallback_label: "" }])).toBe(
+      "@Reference",
+    );
+    expect(resolveArchivedPromptRef({ type: "ref", slot_index: 0, fallback_label: "" }, emptyMap))
+      .toEqual({ label: "Invalid reference", valid: false, slotIndex: 0 });
+    expect(
+      archivedPromptTokensDisplayText([
+        { type: "text", text: "see " },
+        { type: "ref", slot_index: 0, fallback_label: "" },
+      ]),
+    ).toBe("see @Invalid reference");
+
+    setLocaleForTest("zh-Hans");
+    expect(promptTokensDisplayText([{ type: "ref", slot_id: "s", fallback_label: "" }])).toBe(
+      "@参考",
+    );
+    expect(resolveArchivedPromptRef({ type: "ref", slot_index: 0, fallback_label: "" }, emptyMap))
+      .toEqual({ label: "已失效参考", valid: false, slotIndex: 0 });
   });
 });

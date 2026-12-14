@@ -1,4 +1,5 @@
 import rawCatalog from "../../internal/generation/preset_catalog.json";
+import { activeMessages } from "@/lib/i18n";
 
 export type SiteID = string;
 
@@ -12,7 +13,7 @@ const catalog = rawCatalog.preset;
 const knownSites: PresetSite[] = catalog.sites.map((site) => {
   const id = site.id.trim();
   if (!id) {
-    throw new Error("preset catalog contains an empty site id");
+    throw new Error(activeMessages().sharedPresetCatalogEmptySiteId());
   }
   return {
     id,
@@ -21,7 +22,7 @@ const knownSites: PresetSite[] = catalog.sites.map((site) => {
 });
 const fallbackSite = knownSites[0];
 if (!fallbackSite) {
-  throw new Error("preset catalog has no sites");
+  throw new Error(activeMessages().sharedPresetCatalogMissingSite());
 }
 
 export const presetID = catalog.id;

@@ -1,4 +1,5 @@
 import type { TaskStatus, TaskSummary } from "@/api/client";
+import { formatPercent } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 
 const NON_TERMINAL_TASK_STATUSES = [
@@ -32,10 +33,18 @@ export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
 export type TaskAction = "withdraw" | "cancel" | "refresh" | "abandon";
 
 export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
-  withdraw: "撤回",
-  cancel: "取消",
-  refresh: "重新查询",
-  abandon: "放弃跟踪",
+  get withdraw() {
+    return activeMessages().tasksActionWithdraw();
+  },
+  get cancel() {
+    return activeMessages().tasksActionCancel();
+  },
+  get refresh() {
+    return activeMessages().tasksActionRefresh();
+  },
+  get abandon() {
+    return activeMessages().tasksActionAbandon();
+  },
 };
 
 export interface TaskActionFailure {
@@ -182,51 +191,55 @@ export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number
 }
 
 export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">): string {
+  const messages = activeMessages();
   switch (task.status) {
     case "local_queued":
-      return "本地排队中";
+      return messages.tasksStatusLocalQueued();
     case "submitting":
-      return "提交中";
+      return messages.tasksStatusSubmitting();
     case "queued":
-      return "远端排队中";
+      return messages.tasksStatusRemoteQueued();
     case "running": {
       const percent = taskProgressPercent(task);
       return percent !== undefined && percent >= 1 && percent < 100
-        ? `生成中 · ${percent}%`
-        : "生成中";
+        ? messages.tasksStatusRunningProgress(percent)
+        : messages.tasksStatusRunning();
     }
     case "downloading_archiving":
-      return "归档中";
+      return messages.tasksStatusArchiving();
     case "uncertain":
-      return "待确认";
+      return messages.tasksStatusUncertain();
     case "succeeded":
-      return "已完成";
+      return messages.tasksStatusSucceeded();
     case "failed":
-      return "失败";
+      return messages.tasksStatusFailed();
     case "cancelled":
-      return "已取消";
+      return messages.tasksStatusCancelled();
     case "abandoned":
-      return "已放弃";
+      return messages.tasksStatusAbandoned();
   }
 }
 
 function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
+  const messages = activeMessages();
   switch (task.status) {
     case "local_queued":
     case "queued":
-      return "排队中";
+      return messages.tasksNodeBadgeQueued();
     case "submitting":
-      return "提交中";
+      return messages.tasksStatusSubmitting();
     case "running": {
       const percent = taskProgressPercent(task);
-      return percent !== undefined && percent > 0 ? `${percent}%` : "生成中";
+      return percent !== undefined && percent > 0
+        ? formatPercent(percent / 100)
+        : messages.tasksStatusRunning();
     }
     case "downloading_archiving":
-      return "归档中";
+      return messages.tasksStatusArchiving();
     case "uncertain":
-      return "待确认";
+      return messages.tasksStatusUncertain();
     case "failed":
-      return "失败";
+      return messages.tasksStatusFailed();
     case "succeeded":
     case "cancelled":
     case "abandoned":
@@ -255,14 +268,14 @@ export function taskNodeOverlayState(
     case "uncertain":
       return {
         tone: "uncertain",
-        badgeLabel: "待确认",
+        badgeLabel: taskNodeBadgeLabel(task),
         showProgress: false,
         progress: undefined,
       };
     case "failed":
       return {
         tone: "failed",
-        badgeLabel: "失败",
+        badgeLabel: taskNodeBadgeLabel(task),
         showProgress: false,
         progress: undefined,
       };
@@ -364,47 +377,49 @@ export function taskFailureGuidance(
   if (task?.status !== "failed") {
     return null;
   }
+  const messages = activeMessages();
   const code = task.error_code?.trim() ?? "";
   if (CREDENTIAL_FAILURE_CODES.has(code)) {
     return {
       kind: "credential",
-      message: "检查服务商的 API Key 与连接信息后重新提交",
+      message: messages.tasksGuidanceCredential(),
       actions: ["providers", "edit-config"],
     };
   }
   if (INPUT_FAILURE_CODES.has(code)) {
     return {
       kind: "input",
-      message: "检查提示词、输入模式与参考素材配额后重新提交",
+      message: messages.tasksGuidanceInput(),
       actions: ["edit-config"],
     };
   }
   if (CONNECTION_FAILURE_CODES.has(code)) {
     return {
       kind: "connection",
-      message: "检查服务商连接或稍后重新提交",
+      message: messages.tasksGuidanceConnection(),
       actions: ["edit-config"],
     };
   }
   return {
     kind: "unknown",
-    message: "检查当前配置后重新提交",
+    message: messages.tasksGuidanceUnknown(),
     actions: ["edit-config"],
   };
 }
 
 export function nodeKindTaskTitle(nodeKind: string): string {
+  const messages = activeMessages();
   switch (nodeKind) {
     case "text":
-      return "文本节点";
+      return messages.tasksNodeTitleText();
     case "image":
-      return "图片节点";
+      return messages.tasksNodeTitleImage();
     case "video":
-      return "视频节点";
+      return messages.tasksNodeTitleVideo();
     case "audio":
-      return "音频节点";
+      return messages.tasksNodeTitleAudio();
     default:
-      return "节点";
+      return messages.tasksNodeTitleFallback();
   }
 }
 

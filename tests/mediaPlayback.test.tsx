@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   droppedMediaFromDataTransfer,
   fileNameFromPath,
+  formatBytes,
+  formatDuration,
   hasDraggedFiles,
+  mediaElementErrorMessage,
   mediaKindFromPath,
+  mediaPlaybackErrorMessage,
   parseFileUriList,
 } from "@/lib/mediaAssets";
 import {
@@ -133,6 +138,32 @@ describe("mediaAssets and MediaScrubber", () => {
     expect(seeks).toEqual([]);
     await pointer("pointerdown", 0, 1, 10);
     expect(seeks).toEqual([75]);
+  });
+
+  test("localizes media error suffixes and delegates byte and duration formatting", () => {
+    try {
+      setLocaleForTest("en");
+      expect(mediaElementErrorMessage({ code: 2 } as MediaError, "Video failed")).toBe(
+        "Video failed: Media network error",
+      );
+      expect(mediaPlaybackErrorMessage(new DOMException("x", "NotAllowedError"), "Audio")).toBe(
+        "Audio: Playback permission denied",
+      );
+      expect(formatBytes(1024 * 1.5)).toBe("1.5 KB");
+      expect(formatDuration(65000)).toBe("1:05");
+
+      setLocaleForTest("zh-Hans");
+      expect(mediaElementErrorMessage({ code: 2 } as MediaError, "Video failed")).toBe(
+        "Video failed：媒体网络加载失败",
+      );
+      expect(mediaPlaybackErrorMessage(new DOMException("x", "AbortError"), "Audio")).toBe(
+        "Audio：媒体加载已中止",
+      );
+      expect(formatBytes(1024 * 1.5)).toBe("1.5 KB");
+      expect(formatDuration(65000)).toBe("1:05");
+    } finally {
+      resetLocaleForTest();
+    }
   });
 });
 

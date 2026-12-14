@@ -1,16 +1,23 @@
 import type { AssetMetadata, ModelCapabilities, NodeConfig, SavedPrompt } from "@/api/client";
 import { catalogModeLabel } from "@/lib/catalogLabels";
 import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
-import { archivedPromptTokensDisplayText, promptTokensDisplayText } from "@/lib/promptTokens";
+import { activeMessages } from "@/lib/i18n";
+import {
+  archivedPromptTokensComparisonKey,
+  archivedPromptTokensDisplayText,
+  promptTokensComparisonKey,
+  promptTokensDisplayText,
+  promptTokensHaveContent,
+} from "@/lib/promptTokens";
 
 export const APPLY_FEEDBACK_SHORT_TTL_MS = 3200;
 
 export function formatCanvasReloadFailedMessage(detail: string): string {
-  return `配置已写入，但画布重读失败：${detail}`;
+  return activeMessages().sharedConfigCanvasReloadFailed(detail);
 }
 
 export function createConfigPreviewChangedError(
-  message = "当前配置已更新，请重新确认覆盖内容",
+  message = activeMessages().sharedConfigPreviewChanged(),
 ): Error {
   const error = new Error(message);
   error.name = "ConfigPreviewChangedError";
@@ -91,6 +98,7 @@ interface PreviewSource {
   modelID: string;
   inputMode: string;
   prompt: string;
+  promptKey: string;
   params: Record<string, string>;
 }
 
@@ -147,7 +155,7 @@ export function isConfigNonEmpty(
   config: NodeConfig,
   defaults: ConfigSelectionDefaults | null,
 ): boolean {
-  if (promptTokensDisplayText(config.prompt).trim() !== "") return true;
+  if (promptTokensHaveContent(config.prompt)) return true;
   if (config.references.some((slot) => slot.kind === "independent_asset")) return true;
   if (
     defaults &&
@@ -186,11 +194,12 @@ export function computeVersionConfigPreview(
 ): ConfigOverwritePreview | null {
   if (!isConfigNonEmpty(input.config, input.defaults)) return null;
   const source: PreviewSource = {
-    sourceLabel: `版本 V${input.versionNumber}`,
+    sourceLabel: activeMessages().sharedConfigSourceVersion(input.versionNumber),
     providerID: input.metadata.provider_id,
     modelID: input.metadata.model_id,
     inputMode: input.metadata.input_mode,
     prompt: archivedPromptTokensDisplayText(input.metadata.prompt, input.metadata.inputs),
+    promptKey: archivedPromptTokensComparisonKey(input.metadata.prompt, input.metadata.inputs),
     params: parseParamsJSON(input.metadata.params_json),
   };
   const references = versionReferences(input.config, input.metadata, input.assets);
@@ -202,11 +211,12 @@ export function computeSavedPromptConfigPreview(
 ): ConfigOverwritePreview | null {
   if (!isConfigNonEmpty(input.config, input.defaults)) return null;
   const source: PreviewSource = {
-    sourceLabel: `提示词「${input.prompt.name}」`,
+    sourceLabel: activeMessages().sharedConfigSourceSavedPrompt(input.prompt.name),
     providerID: input.prompt.provider_id,
     modelID: input.prompt.model_id,
     inputMode: input.prompt.input_mode,
     prompt: archivedPromptTokensDisplayText(input.prompt.prompt, input.prompt.attachments),
+    promptKey: archivedPromptTokensComparisonKey(input.prompt.prompt, input.prompt.attachments),
     params: parseParamsJSON(input.prompt.params_json),
   };
   const references = savedPromptReferences(input.config, input.prompt, input.assets);
@@ -247,7 +257,7 @@ function buildPreview(
       beforeModel.inputMode !== afterModel.inputMode,
     promptBefore: promptTokensDisplayText(config.prompt),
     promptAfter: source.prompt,
-    promptChanged: promptTokensDisplayText(config.prompt) !== source.prompt,
+    promptChanged: promptTokensComparisonKey(config.prompt) !== source.promptKey,
     changedParameterKeys: changedParamKeys(config.params, source.params),
     preservedWireCount: references.preservedWireCount,
     replaced: references.replaced,
@@ -262,13 +272,14 @@ function previewModel(
   modelID: string,
   inputMode: string,
 ): ConfigPreviewModel {
+  const unrecorded = activeMessages().sharedConfigUnrecorded();
   return {
     providerID,
-    providerLabel: model?.provider_name || providerID || "未记录",
+    providerLabel: model?.provider_name || providerID || unrecorded,
     modelID,
-    modelLabel: model?.label || modelID || "未记录",
+    modelLabel: model?.label || modelID || unrecorded,
     inputMode,
-    inputModeLabel: inputMode ? catalogModeLabel(inputMode) : "未记录",
+    inputModeLabel: inputMode ? catalogModeLabel(inputMode) : unrecorded,
   };
 }
 
@@ -366,7 +377,7 @@ function metadataSkippedReference(
     key: `metadata:${input.slot_index}`,
     assetID: input.input_asset_id,
     blobID: input.input_blob_id,
-    name: input.name || "未命名输入",
+    name: input.name || activeMessages().sharedConfigUnnamedInput(),
     kind: input.kind,
     role: input.role,
     reason,
@@ -404,7 +415,7 @@ function savedPromptReferences(
       key: `attachment:${attachment.id}`,
       assetID: "",
       blobID: attachment.blob_id,
-      name: attachment.name || "未命名附件",
+      name: attachment.name || activeMessages().sharedConfigUnnamedAttachment(),
       kind: attachment.kind,
       role: attachment.role,
     });
@@ -424,7 +435,7 @@ function independentReferences(
         key: `independent:${index}:${slot.asset_id}`,
         assetID: slot.asset_id,
         blobID: asset?.blobID ?? "",
-        name: asset?.name || slot.media?.name || "未命名素材",
+        name: asset?.name || slot.media?.name || activeMessages().sharedConfigUnnamedAsset(),
         kind: asset?.kind ?? "",
         role: slot.role,
       };

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import {
   assertConfigPreviewCurrent,
   loadVersionConfigPreviewPlan,
@@ -10,10 +10,12 @@ import {
   computeVersionConfigPreview,
   createConfigPreviewChangedError,
   defaultConfigSelection,
+  formatCanvasReloadFailedMessage,
   isConfigNonEmpty,
   isConfigPreviewConflict,
   type ConfigPreviewAsset,
 } from "@/lib/configOverwrite";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type {
   Asset,
@@ -32,6 +34,10 @@ import {
   nodeReferenceSlot as nr,
   type NodeConfigOverrides,
 } from "./helpers/factories";
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 const mode = (id: string, parameter_overrides: InputMode["parameter_overrides"] = {}): InputMode =>
   makeInputMode({
@@ -325,7 +331,18 @@ describe("config overwrite basis freshness guard", () => {
       ),
     ).resolves.toBeUndefined();
 
+    setLocaleForTest("en");
+    expect(createConfigPreviewChangedError().message).toBe(
+      "Current config has changed; please reconfirm overwrite",
+    );
+    expect(formatCanvasReloadFailedMessage("timeout")).toBe(
+      "Config saved, but canvas reload failed: timeout",
+    );
+    setLocaleForTest("zh-Hans");
     expect(createConfigPreviewChangedError().message).toBe("当前配置已更新，请重新确认覆盖内容");
+    expect(formatCanvasReloadFailedMessage("timeout")).toBe(
+      "配置已写入，但画布重读失败：timeout",
+    );
     expect(isConfigPreviewConflict(new Error("node: config revision conflict"))).toBe(true);
     expect(isConfigPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
     expect(isConfigPreviewConflict(new Error("node: not found"))).toBe(false);
@@ -431,5 +448,156 @@ describe("config overwrite preview plan & asset freshness", () => {
     expect(notFoundPlan.preview?.skipped).toEqual([
       expect.objectContaining({ name: "历史参考", reason: "removed" }),
     ]);
+  });
+});
+
+describe("config overwrite localization and language-independent diff", () => {
+  const defaults = defaultConfigSelection([defaultModel])!;
+
+  test("localizes source labels and prompt fallback labels per active locale", () => {
+    const config = owConfig({
+      prompt: [
+        { type: "text", text: "查看 " },
+        { type: "ref", slot_id: "slot-1", fallback_label: "" },
+      ],
+    });
+    const meta = metadata(
+      [
+        {
+          slot_index: 0,
+          role: "reference",
+          kind: "image",
+          name: "",
+          input_asset_id: "",
+          input_blob_id: "",
+          removed: false,
+        },
+      ],
+      [
+        { type: "text", text: "查看 " },
+        { type: "ref", slot_index: 0, fallback_label: "参考" },
+      ],
+    );
+
+    setLocaleForTest("en");
+    const unrecordedConfig = owConfig({
+      provider_id: "",
+      model_id: "",
+      input_mode: "",
+      prompt: "查看",
+    });
+    const enPreview = computeVersionConfigPreview({
+      config,
+      defaults,
+      currentModel,
+      incomingModel: currentModel,
+      versionNumber: 3,
+      metadata: meta,
+      assets: {},
+    });
+    expect(enPreview).toMatchObject({
+      sourceLabel: "Version V3",
+      promptBefore: "查看 @Reference",
+      promptAfter: "查看 @参考",
+      promptChanged: true,
+    });
+    expect(
+      computeVersionConfigPreview({
+        config: unrecordedConfig,
+        defaults: null,
+        currentModel: null,
+        incomingModel: null,
+        versionNumber: 1,
+        metadata: { ...meta, provider_id: "", model_id: "", input_mode: "" },
+        assets: {},
+      })?.beforeModel,
+    ).toMatchObject({
+      providerLabel: "Not recorded",
+      modelLabel: "Not recorded",
+      inputModeLabel: "Not recorded",
+    });
+
+    setLocaleForTest("zh-Hans");
+    const zhPreview = computeVersionConfigPreview({
+      config,
+      defaults,
+      currentModel,
+      incomingModel: currentModel,
+      versionNumber: 3,
+      metadata: meta,
+      assets: {},
+    });
+    expect(zhPreview).toMatchObject({
+      sourceLabel: "版本 V3",
+      promptBefore: "查看 @参考",
+      promptAfter: "查看 @参考",
+      promptChanged: true,
+    });
+    expect(
+      computeVersionConfigPreview({
+        config: unrecordedConfig,
+        defaults: null,
+        currentModel: null,
+        incomingModel: null,
+        versionNumber: 1,
+        metadata: { ...meta, provider_id: "", model_id: "", input_mode: "" },
+        assets: {},
+      })?.beforeModel,
+    ).toMatchObject({
+      providerLabel: "未记录",
+      modelLabel: "未记录",
+      inputModeLabel: "未记录",
+    });
+  });
+
+  test("localizes unnamed saved prompt references and attachments", () => {
+    const config = owConfig({
+      prompt: "当前提示词",
+      references: [ir("missing-asset")],
+    });
+    const prompt: SavedPrompt = {
+      id: "prompt",
+      scope: "project-library",
+      project_id: "project",
+      folder_id: "",
+      name: "Cinematic",
+      node_kind: "video",
+      provider_id: currentModel.provider_id,
+      model_id: currentModel.id,
+      input_mode: "reference",
+      prompt: [{ type: "text", text: "已保存提示词" }],
+      params_json: "{}",
+      attachments: [
+        { id: "att", slot_index: 0, role: "reference", kind: "image", name: "", blob_id: "blob" },
+      ],
+      created_at: 0,
+      updated_at: 0,
+    };
+
+    setLocaleForTest("en");
+    const enPreview = computeSavedPromptConfigPreview({
+      config,
+      defaults,
+      currentModel,
+      incomingModel: currentModel,
+      prompt,
+      assets: {},
+    });
+    expect(enPreview?.sourceLabel).toBe('Prompt "Cinematic"');
+    expect(enPreview?.replaced[0]?.name).toBe("Unnamed asset");
+    expect(enPreview?.added[0]?.name).toBe("Unnamed attachment");
+
+    setLocaleForTest("zh-Hans");
+    const zhPreview = computeSavedPromptConfigPreview({
+      config,
+      defaults,
+      currentModel,
+      incomingModel: currentModel,
+      prompt,
+      assets: {},
+    });
+    expect(zhPreview?.sourceLabel).toBe("提示词「Cinematic」");
+    expect(zhPreview?.replaced[0]?.name).toBe("未命名素材");
+    expect(zhPreview?.added[0]?.name).toBe("未命名附件");
   });
 });

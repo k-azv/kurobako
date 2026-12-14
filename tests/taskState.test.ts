@@ -1,16 +1,28 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
+  TASK_ACTION_LABELS,
   canRetryTaskAction,
   configurationTaskActionFeedback,
   deriveProjectTaskView,
   hasTaskLockedNode,
+  nodeKindTaskTitle,
   taskAllowedActions,
   taskFailureGuidance,
   taskNodeOverlayState,
+  taskStatusLabel,
   type TaskActionFailure,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/mygo";
 import { makeTaskSummary } from "./helpers/factories";
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 const ts = (
   id: string,
@@ -158,5 +170,50 @@ describe("taskState", () => {
     expect(canRetryTaskAction(queued, retryErr)).toBe(true);
     expect(canRetryTaskAction(ts("done", "node", "succeeded"), retryErr)).toBe(false);
     expect(canRetryTaskAction(undefined, retryErr)).toBe(false);
+  });
+
+  test("renders labels, actions, statuses, and guidance in en and zh-Hans", () => {
+    setLocaleForTest("en");
+    expect(TASK_ACTION_LABELS).toMatchObject({
+      withdraw: "Withdraw",
+      cancel: "Cancel",
+      refresh: "Recheck",
+      abandon: "Abandon",
+    });
+    expect(taskStatusLabel(ts("a", "node", "local_queued"))).toBe("Queued locally");
+    expect(taskStatusLabel(ts("b", "node", "queued"))).toBe("Queued remotely");
+    expect(taskStatusLabel(ts("c", "node", "running", 1, undefined, { progress: 0.45 }))).toBe(
+      "Generating · 45%",
+    );
+    expect(taskStatusLabel(ts("d", "node", "succeeded"))).toBe("Completed");
+    expect(taskStatusLabel(ts("e", "node", "cancelled"))).toBe("Canceled");
+    expect(taskNodeOverlayState(ts("f", "node", "running", 1, undefined, { progress: 0.45 })))
+      .toMatchObject({ badgeLabel: "45%" });
+    expect(taskNodeOverlayState(ts("g", "node", "uncertain"))).toMatchObject({
+      badgeLabel: "Unconfirmed",
+    });
+    expect(taskFailureGuidance(ts("h", "node", "failed", 1, "auth_failed"))?.message).toBe(
+      "Check the provider API key and connection settings, then resubmit",
+    );
+    expect(nodeKindTaskTitle("video")).toBe("Video Node");
+    expect(nodeKindTaskTitle("unknown")).toBe("Node");
+
+    setLocaleForTest("zh-Hans");
+    expect(TASK_ACTION_LABELS).toMatchObject({
+      withdraw: "撤回",
+      cancel: "取消",
+      refresh: "重新查询",
+      abandon: "放弃跟踪",
+    });
+    expect(taskStatusLabel(ts("i", "node", "running", 1, undefined, { progress: 0.45 }))).toBe(
+      "生成中 · 45%",
+    );
+    expect(taskNodeOverlayState(ts("j", "node", "uncertain"))).toMatchObject({
+      badgeLabel: "待确认",
+    });
+    expect(taskFailureGuidance(ts("k", "node", "failed", 1, "auth_failed"))?.message).toBe(
+      "检查服务商的 API Key 与连接信息后重新提交",
+    );
+    expect(nodeKindTaskTitle("video")).toBe("视频节点");
   });
 });
