@@ -137,9 +137,10 @@
 后端按业务模块组织，前端按工作区与交互视图组织：
 
 - `main.go`、`mygo.config.ts`：单一可执行入口与构建配置，分流桌面、CLI 与无窗口后台实例
+- `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`
 - `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
-- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织
+- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`
 
 ### 业务模块
 
@@ -194,7 +195,7 @@ flowchart TD
     LIBRARY --> STORAGE
 ```
 
-后端由 [deps_test.go](../internal/platform/deps_test.go)、前端由 [check-arch-gates.mjs](../scripts/check-arch-gates.mjs) 自动拦截越界导入、循环依赖与未约定新依赖
+后端由 [deps_test.go](../internal/platform/deps_test.go)（含生成的 Go 目录包导入白名单与零 CGO 守卫）、前端由 [check-arch-gates.mjs](../scripts/check-arch-gates.mjs) 自动拦截越界导入、循环依赖与未约定新依赖
 
 #### 媒体节点配置实现
 
@@ -381,7 +382,8 @@ flowchart TD
 
 - 后端模块：[project](../internal/project/README.md)、[node](../internal/node/README.md)、[asset](../internal/asset/README.md)、[generation](../internal/generation/README.md)、[library](../internal/library/README.md)、[undo](../internal/undo/README.md)、[platform](../internal/platform/README.md)
 - 前端交互契约：[canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
-- 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)
+- 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)、[check-i18n.mjs](../scripts/check-i18n.mjs)
+- 本地化边界决策：[ADR 0010](adr/0010-localize-business-contracts-at-frontend-boundary.md)
 
 ## 参考依据
 
