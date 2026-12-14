@@ -1,5 +1,5 @@
 import { act } from "react";
-import { describe, expect, mock, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { ConfigApplyNotice } from "@/components/shared/ConfigOverwriteDialog";
 import type {
   CanvasOverlaySlotProps,
@@ -8,6 +8,7 @@ import type {
 import { MediaViewer } from "@/features/media/MediaViewer";
 import { Canvas } from "@/features/canvas/Canvas";
 import { computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
+import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { ApplyVersionConfigResult, SavedPrompt, UndoResult } from "@/mygo";
@@ -25,6 +26,14 @@ import {
   makeVersion,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+
+beforeEach(() => {
+  setLocaleForTest("zh-Hans");
+});
+
+afterEach(() => {
+  resetLocaleForTest();
+});
 
 const emptyTaskView = deriveProjectTaskView([], new Set());
 const savedPrompt: SavedPrompt = {
@@ -318,14 +327,15 @@ describe("ConfigApplyNotice", () => {
       {
         applied: false,
         scope: "canvas",
-        notice: "已有更新操作，无法撤销本次应用",
+        notice_code: "superseded_by_newer_edit",
         state: { project_id: "project", can_undo: true, depth: 2 },
       },
       {
         applied: true,
         scope: "config",
         command_id: "cmd-prompt-1",
-        notice: "已撤销配置变更，跳过 1 条已删除参考",
+        notice_code: "restored_with_skipped",
+        notice_params: { skipped_edges: 1 },
         state: { project_id: "project", can_undo: false, depth: 0 },
       },
     ];
@@ -399,9 +409,7 @@ describe("ConfigApplyNotice", () => {
     await waitFor(() => !view.queryTestID("config-apply-notice"), "prompt toast dismissed");
     await waitFor(
       () =>
-        view.queryTestID("canvas-notice")?.textContent?.includes(
-          "已撤销配置变更，跳过 1 条已删除参考",
-        ) ?? false,
+        view.queryTestID("canvas-notice")?.textContent?.includes("已恢复，跳过 1 条失效连线") ?? false,
       "backend partial notice",
     );
     expect(harness.backend.calls.filter((entry) => entry.method === "Undo.UndoCommand")).toEqual([

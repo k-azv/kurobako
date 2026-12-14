@@ -16,6 +16,8 @@ import {
   formatCanvasReloadFailedMessage,
   type ConfigOverwritePreview,
 } from "@/lib/configOverwrite";
+import { activeMessages } from "@/lib/i18n";
+import { undoNoticeMessage } from "@/lib/undoMessages";
 import { errorMessage, isMissingUndoAssetError } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
@@ -345,7 +347,7 @@ export function useConfigOverwriteUi(options: {
       const scope = targetReceipt.undoScope ?? "config";
       if (!undoCommandID) {
         clearMatchingTarget(source);
-        const message = "该操作已撤销或已失效";
+        const message = undoNoticeMessage("already_undone_or_expired");
         showNotice(message);
         return { ok: true, message };
       }
@@ -382,17 +384,20 @@ export function useConfigOverwriteUi(options: {
           return undone;
         }, false);
         if (!result.applied) {
-          const message = result.notice || "该操作已撤销或已失效";
+          const message =
+            undoNoticeMessage(result.notice_code, result.notice_params) ||
+            undoNoticeMessage("already_undone_or_expired");
           showNotice(message);
           return { ok: true, message };
         }
-        const message = result.notice || "已撤销本次应用";
+        const message =
+          undoNoticeMessage(result.notice_code, result.notice_params) || "已撤销本次应用";
         showNotice(message);
         return { ok: true, message };
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
           clearMatchingTarget(source);
-          const message = "素材已删除，无法撤销";
+          const message = activeMessages().errRestoreMediaDeleted();
           showNotice(message);
           return { ok: true, message };
         }

@@ -50,7 +50,6 @@ function createEmptyCanvasBackend(
         return {
           applied: true,
           kind: "delete_selection",
-          label: "删除节点",
           state: { project_id: project.id, can_undo: false, depth: 0 },
         };
       }

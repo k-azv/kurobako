@@ -39,6 +39,7 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
 import { focusConnectedElement } from "@/lib/focus";
+import { activeMessages } from "@/lib/i18n";
 import {
   configurationTaskActionFeedback,
   type ProjectTaskView,
@@ -53,6 +54,7 @@ import {
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
+import { undoNoticeMessage } from "@/lib/undoMessages";
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
@@ -543,17 +545,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         result = await api.undo.undo(projectID);
       } catch (cause) {
         if (isMissingUndoAssetError(cause)) {
-          showNotice("素材已删除，无法撤销");
+          showNotice(activeMessages().errRestoreMediaDeleted());
           return false;
         }
         throw cause;
       }
+      const notice = undoNoticeMessage(result.notice_code, result.notice_params);
       if (!result.applied) {
-        showNotice(result.notice || "没有可撤销的操作");
+        showNotice(notice || "没有可撤销的操作");
         return false;
       }
       await reloadCanvas();
-      if (result.notice) showNotice(result.notice);
+      if (notice) showNotice(notice);
       return true;
     });
   }, [projectID, queue, reloadCanvas, showNotice]);
@@ -572,17 +575,18 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
           result = await api.undo.undoNodeConfig(projectID, targetNodeID);
         } catch (cause) {
           if (isMissingUndoAssetError(cause)) {
-            showNotice("素材已删除，无法撤销");
+            showNotice(activeMessages().errRestoreMediaDeleted());
             return false;
           }
           throw cause;
         }
+        const notice = undoNoticeMessage(result.notice_code, result.notice_params);
         if (!result.applied) {
-          if (result.notice) showNotice(result.notice);
+          if (notice) showNotice(notice);
           return false;
         }
         await reloadCanvas(targetNodeID);
-        if (result.notice) showNotice(result.notice);
+        if (notice) showNotice(notice);
         return true;
       });
     },
