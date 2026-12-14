@@ -10,6 +10,7 @@ import {
   type SetStateAction,
 } from "react";
 import { ArrowUp, ChevronDown, LoaderCircle, Server } from "@/components/ui/icons";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   ComboboxCollection,
@@ -34,13 +35,6 @@ import {
   type FooterParameterPartition,
   type ParameterDiagnostic,
 } from "./configFormHelpers";
-
-const nodeTypes = [
-  { value: "text", label: "文本" },
-  { value: "image", label: "图片" },
-  { value: "video", label: "视频" },
-  { value: "audio", label: "音频" },
-];
 
 const NONE_PARAMETER_DIAGNOSTIC: ParameterDiagnostic = { severity: "none" };
 
@@ -88,7 +82,9 @@ function buildModelGroups(
 ): { visible: ModelOption[]; groups: ModelGroup[] } {
   const visible = options.filter((option) => modelMatches(option, query));
   const pinned = selected && modelMatches(selected, query) ? selected : undefined;
-  const groups: ModelGroup[] = pinned ? [{ label: "当前使用", items: [pinned] }] : [];
+  const groups: ModelGroup[] = pinned
+    ? [{ label: activeMessages().panelModelGroupCurrent(), items: [pinned] }]
+    : [];
   const providerGroups = new Map<string, ModelOption[]>();
   for (const option of visible) {
     // 当前模型置顶后必须从原服务商分组移除，否则同一 listbox 内会出现重复选项
@@ -102,9 +98,10 @@ function buildModelGroups(
 }
 
 function modelStatusText(modelsLength: number, visibleLength: number, query: string): string {
-  if (modelsLength === 0) return "没有可用的模型";
-  if (query.trim()) return `找到 ${visibleLength} 个模型`;
-  return `${visibleLength} 个可用模型`;
+  const messages = activeMessages();
+  if (modelsLength === 0) return messages.panelModelStatusNone();
+  if (query.trim()) return messages.panelModelStatusMatched(visibleLength);
+  return messages.panelModelStatusAvailable(visibleLength);
 }
 
 interface ModelPopupContentProps {
@@ -122,10 +119,11 @@ function ModelPopupContent({
   emptyText,
   onManageProviders,
 }: ModelPopupContentProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <>
       <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
-        <span className="font-mono text-xs text-ink-muted">选择模型</span>
+        <span className="font-mono text-xs text-ink-muted">{messages.panelSelectModel()}</span>
         <button
           className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2 text-xs text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
           data-testid="config-manage-providers"
@@ -133,10 +131,14 @@ function ModelPopupContent({
           onClick={onManageProviders}
         >
           <Server size={12} />
-          管理服务商
+          {messages.panelManageProviders()}
         </button>
       </header>
-      <ComboboxSearch ref={searchRef} aria-label="搜索模型" placeholder="搜索模型或服务商" />
+      <ComboboxSearch
+        ref={searchRef}
+        aria-label={messages.panelSearchModelsAriaLabel()}
+        placeholder={messages.panelSearchModelsPlaceholder()}
+      />
       <ComboboxStatus
         className="configuration-model-status"
         data-testid="configuration-model-status"
@@ -197,6 +199,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   modelID,
   changeModel,
 }: ConfigurationModelPickerProps): React.JSX.Element {
+  const { messages } = useLocale();
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const providerHandoff = useRef(false);
@@ -223,7 +226,8 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
     ) ?? null;
   const { visible, groups } = buildModelGroups(options, selected, query);
   const statusText = modelStatusText(models.length, visible.length, query);
-  const emptyText = models.length === 0 ? "还没有可用的模型" : "没有匹配的搜索结果";
+  const emptyText =
+    models.length === 0 ? messages.panelModelsEmpty() : messages.panelSearchNoMatches();
 
   return (
     <ComboboxRoot<ModelOption>
@@ -261,9 +265,14 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
         data-testid="configuration-model-trigger"
         data-unavailable={modelUnavailable ? "true" : undefined}
         title={modelReason || undefined}
-        aria-label={`模型 ${modelDisplay.name}${
-          modelDisplay.provider ? ` · ${modelDisplay.provider}` : ""
-        }`}
+        aria-label={
+          modelDisplay.provider
+            ? messages.panelModelTriggerWithProviderAriaLabel(
+                modelDisplay.name,
+                modelDisplay.provider,
+              )
+            : messages.panelModelTriggerAriaLabel(modelDisplay.name)
+        }
         type="button"
         disabled={readOnly || suspended}
       >
@@ -379,6 +388,7 @@ function GenerateControl({
   submitting,
   generate,
 }: GenerateControlProps): React.JSX.Element {
+  const { messages } = useLocale();
   const slotClass = cn(
     "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none",
     flushLeft ? "ml-0" : "ml-auto",
@@ -388,8 +398,8 @@ function GenerateControl({
       className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-canvas transition-[background-color,scale] duration-160 ease-optical enabled:hover:bg-accent-hover enabled:hover:scale-[1.03] disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-canvas data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
       data-testid="configuration-generate"
       type="button"
-      aria-label="生成"
-      title={readiness.reason || "生成"}
+      aria-label={messages.panelGenerateAction()}
+      title={readiness.reason || messages.panelGenerateAction()}
       disabled={readiness.disabled}
       data-generate-state={readiness.state}
       data-unavailable-reason={readiness.reason || undefined}
@@ -453,6 +463,13 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   generate,
   submitting,
 }: ConfigurationFooterProps): React.JSX.Element {
+  const { messages } = useLocale();
+  const nodeTypes = [
+    { value: "text", label: messages.sharedNodeKindText() },
+    { value: "image", label: messages.sharedNodeKindImage() },
+    { value: "video", label: messages.sharedNodeKindVideo() },
+    { value: "audio", label: messages.sharedNodeKindAudio() },
+  ];
   const nodeTypeItems = node?.type_locked
     ? nodeTypes.filter((item) => item.value === node.type)
     : nodeTypes;
@@ -473,8 +490,10 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
       >
         <SelectTrigger
           className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[9px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
-          aria-label="节点类型"
-          title={node?.type_locked ? "节点类型已锁定" : "节点类型"}
+          aria-label={messages.panelNodeTypeLabel()}
+          title={
+            node?.type_locked ? messages.panelNodeTypeLockedTitle() : messages.panelNodeTypeLabel()
+          }
         >
           <SelectValue />
         </SelectTrigger>

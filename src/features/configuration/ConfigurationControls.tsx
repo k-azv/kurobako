@@ -34,6 +34,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { parameterGroupLabel, parameterLabel, parameterOptionLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -280,6 +281,7 @@ export const MoreParameters = memo(function MoreParameters({
   readOnly,
   onChange,
 }: MoreParametersProps): ReactElement | null {
+  const { messages } = useLocale();
   if (!groups.length) return null;
   const showGroupTitles = groups.length > 1;
 
@@ -293,8 +295,8 @@ export const MoreParameters = memo(function MoreParameters({
         data-testid="configuration-more-trigger"
         data-param-state={moreParametersSeverity !== "none" ? moreParametersSeverity : undefined}
         type="button"
-        aria-label="更多参数"
-        title="更多参数"
+        aria-label={messages.panelMoreParameters()}
+        title={messages.panelMoreParameters()}
         disabled={readOnly}
       >
         <Ellipsis size={15} />
@@ -306,7 +308,7 @@ export const MoreParameters = memo(function MoreParameters({
         sideOffset={8}
       >
         <header className="mb-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-ink-primary">
-          <span>更多参数</span>
+          <span>{messages.panelMoreParameters()}</span>
           <small className="max-w-[55%] truncate font-mono text-[11px] font-medium text-ink-muted">
             {modelName}
           </small>
@@ -348,6 +350,7 @@ export const MoreParameters = memo(function MoreParameters({
                     <span
                       className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
                       data-testid={`configuration-more-label-${parameter.key}`}
+                      title={parameterLabel(parameter.key)}
                     >
                       {parameterLabel(parameter.key)}
                     </span>
@@ -417,6 +420,7 @@ function MoreParameterSwitch({
       <label
         className="configuration-more-label inline-flex min-w-0 items-center gap-[5px] truncate text-xs text-ink-secondary"
         htmlFor={id}
+        title={parameterLabel(parameter.key)}
       >
         {parameterLabel(parameter.key)}
         {state ? (
@@ -457,6 +461,7 @@ export const ParameterControl = memo(function ParameterControl({
   readOnly,
   onChange,
 }: ParameterControlProps): ReactElement {
+  useLocale();
   const resolution = resolveParameterConstraints(model, mode, parameter, params);
   const diagnostic = parameterState;
   const state = diagnostic.severity !== "none" ? diagnostic.severity : undefined;
@@ -622,21 +627,24 @@ function DynamicOptionPopup({
   readOnly,
   onRefresh,
 }: DynamicOptionPopupProps): ReactElement {
+  const { messages } = useLocale();
   return (
     <>
       <ComboboxSearch
         ref={searchRef}
         aria-label={
-          parameter.key === "voice_id" ? "搜索音色" : `搜索${parameterLabel(parameter.key)}`
+          parameter.key === "voice_id"
+            ? messages.panelSearchVoicesAriaLabel()
+            : messages.panelSearchParameterAriaLabel(parameterLabel(parameter.key))
         }
-        placeholder="搜索"
+        placeholder={messages.panelSearchPlaceholder()}
         disabled={readOnly}
       >
         <button
           data-testid="refresh-options-button"
           type="button"
-          aria-label={`刷新${parameterLabel(parameter.key)}`}
-          title="刷新"
+          aria-label={messages.panelRefreshParameterAriaLabel(parameterLabel(parameter.key))}
+          title={messages.panelRefreshTitle()}
           disabled={loading || readOnly || !providerAvailable}
           onClick={onRefresh}
         >
@@ -658,7 +666,7 @@ function DynamicOptionPopup({
         )}
       </ComboboxList>
       <ComboboxEmpty className="configuration-dynamic-empty">
-        {loading ? null : "没有匹配的选项"}
+        {loading ? null : messages.panelNoMatchingOptions()}
       </ComboboxEmpty>
       {error ? (
         <p className="mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-status-failed">
@@ -670,7 +678,7 @@ function DynamicOptionPopup({
           className="configuration-option-note mt-[7px] mx-1 mb-0.5 text-[13px] leading-[1.45] text-ink-muted"
           data-testid="configuration-option-note"
         >
-          刷新失败，已使用缓存音色
+          {messages.panelVoiceRefreshFallback()}
         </p>
       ) : null}
     </>
@@ -684,10 +692,11 @@ function dynamicOptionStatusText(
   label: string,
   query: string,
 ): string {
-  if (loading) return "加载中";
-  if (refreshPhase === "done") return `刷新完成，${count} 个可用${label}`;
-  if (query.trim()) return `找到 ${count} 个匹配${label}`;
-  return `${count} 个可用${label}`;
+  const messages = activeMessages();
+  if (loading) return messages.panelLoading();
+  if (refreshPhase === "done") return messages.panelDynamicOptionsRefreshed(count, label);
+  if (query.trim()) return messages.panelDynamicOptionsMatched(count, label);
+  return messages.panelDynamicOptionsAvailable(count, label);
 }
 
 function DynamicOptionControl({
@@ -700,6 +709,7 @@ function DynamicOptionControl({
   readOnly,
   onChange,
 }: DynamicOptionControlProps) {
+  const { messages } = useLocale();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [refreshPhase, setRefreshPhase] = useState<"idle" | "loading" | "done">("idle");
@@ -722,7 +732,7 @@ function DynamicOptionControl({
   const selected = options.find((option) => option.value === value);
   const label =
     loading && !list?.options
-      ? "加载中"
+      ? messages.panelLoading()
       : (selected?.label ?? (value || parameterLabel(parameter.key)));
   const normalizedQuery = search.trim().toLocaleLowerCase();
   const filtered = options.filter((option) =>

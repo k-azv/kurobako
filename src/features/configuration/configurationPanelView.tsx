@@ -33,6 +33,7 @@ import {
   isReferenceDropPoint,
 } from "@/lib/fileDrop";
 import { catalogModeLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { hasDraggedFiles, mediaFileFrom } from "@/lib/mediaAssets";
 import {
   TASK_ACTION_LABELS,
@@ -203,6 +204,7 @@ function ConfigurationTextReferencePill({
   readOnly,
   onRemove,
 }: ConfigurationTextReferencePillProps): ReactElement {
+  const { messages } = useLocale();
   const label = resolveTextReferenceLabel(source, liveName);
   const bodySummary = summarizeTextBody(source?.text_body, 120);
   const nameRef = useRef<HTMLSpanElement>(null);
@@ -253,8 +255,8 @@ function ConfigurationTextReferencePill({
       <button
         className="grid size-[15px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-35"
         type="button"
-        aria-label="断开文本引用"
-        title="断开文本引用"
+        aria-label={messages.panelDisconnectTextRef()}
+        title={messages.panelDisconnectTextRef()}
         disabled={readOnly}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={() => onRemove(slot.source_node_id)}
@@ -293,7 +295,7 @@ function ConfigurationTextReferencePill({
 function resolveTextReferenceLabel(source?: Node, liveName?: string): string {
   const name = liveName?.trim() || source?.name?.trim() || "";
   if (name) return name;
-  return summarizeTextBody(source?.text_body, 24) || "文本节点";
+  return summarizeTextBody(source?.text_body, 24) || activeMessages().panelUnnamedTextNode();
 }
 
 export function ConfigurationPromptWell({ children }: { children: ReactNode }): ReactElement {
@@ -324,6 +326,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   retryMutationLabel,
   onDismissError,
 }: ConfigurationFeedbackProps): ReactElement | null {
+  const { messages: copy } = useLocale();
   const messages = [
     ...new Set([error, saveError ?? ""].map((message) => message.trim()).filter(Boolean)),
   ];
@@ -348,7 +351,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
           onClick={onRetrySave}
         >
           <RotateCcw size={12} aria-hidden="true" />
-          重试保存
+          {copy.panelRetrySave()}
         </Button>
       ) : null}
       {error && onRetryMutation ? (
@@ -360,7 +363,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
           onClick={onRetryMutation}
         >
           <RotateCcw size={12} aria-hidden="true" />
-          {retryMutationLabel ?? "重试"}
+          {retryMutationLabel ?? copy.sharedActionRetry()}
         </Button>
       ) : null}
       {error && onDismissError ? (
@@ -372,7 +375,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
           onClick={onDismissError}
         >
           <XIcon size={12} aria-hidden="true" />
-          清除
+          {copy.panelClearError()}
         </Button>
       ) : null}
     </div>
@@ -414,11 +417,12 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
   entries,
   className,
 }: ConfigurationQuotaProps): ReactElement | null {
+  const { messages } = useLocale();
   if (!entries.length) return null;
   return (
     <div
       className={cn("configuration-quota flex flex-none items-center gap-[9px]", className)}
-      aria-label="参考素材配额"
+      aria-label={messages.panelReferenceQuotaAriaLabel()}
       data-testid="configuration-quota"
     >
       {entries.map((entry) => {
@@ -435,10 +439,18 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
             data-exceeded={exceeded ? "true" : undefined}
             title={
               exceeded
-                ? `${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}，已超出上限`
+                ? messages.panelQuotaExceededTitle(
+                    quotaLabels[entry.kind],
+                    entry.used,
+                    entry.maximum,
+                  )
                 : undefined
             }
-            aria-label={`${quotaLabels[entry.kind]} ${entry.used}/${entry.maximum}`}
+            aria-label={messages.panelQuotaAriaLabel(
+              quotaLabels[entry.kind],
+              entry.used,
+              entry.maximum,
+            )}
           >
             <Icon
               size={12}
@@ -482,6 +494,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   changeInputMode,
   quotaEntries,
 }: ConfigurationModeRowProps): ReactElement | null {
+  const { messages } = useLocale();
   const modes = model?.modes ?? [];
   if (modes.length <= 1) return null;
   return (
@@ -492,7 +505,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
       <div
         className="configuration-mode-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
         role="group"
-        aria-label="输入模式"
+        aria-label={messages.panelInputModeAriaLabel()}
         data-testid="configuration-mode-tabs"
       >
         {modes.map((value) => {
@@ -575,6 +588,7 @@ export function ConfigurationNotice({
   noticeText,
   onClose,
 }: ConfigurationNoticeProps): ReactElement | null {
+  const { messages } = useLocale();
   if (!noticeText) return null;
   return (
     <div
@@ -587,7 +601,7 @@ export function ConfigurationNotice({
         className="grid size-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
         type="button"
         data-testid="configuration-notice-close"
-        aria-label="关闭提示"
+        aria-label={messages.panelDismissNoticeAriaLabel()}
         onClick={onClose}
       >
         <XIcon size={10} />
@@ -691,6 +705,7 @@ export function ConfigurationDockShell({
   setError,
   children,
 }: ConfigurationDockShellProps): ReactElement {
+  const { messages } = useLocale();
   const providerManager = useProviderManager();
 
   useEffect(() => {
@@ -727,7 +742,7 @@ export function ConfigurationDockShell({
       radius="2xl"
       className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-auto px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical motion-reduce:transition-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
-      aria-label="生成配置"
+      aria-label={messages.panelRegionAriaLabel()}
       aria-hidden={suspended}
       inert={suspended}
       data-testid="node-configuration-dock"

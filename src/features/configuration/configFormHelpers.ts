@@ -12,6 +12,7 @@ import type {
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
 import { constraintMessage } from "@/lib/catalogLabels";
+import { activeMessages } from "@/lib/i18n";
 import { promptTokensHaveContent } from "@/lib/promptTokens";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { renderReferenceAdmissionReason, renderValidationIssue } from "@/lib/validationMessages";
@@ -456,18 +457,19 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
   let state: GenerateButtonState = "ready";
   let reason = "";
 
+  const messages = activeMessages();
   if (readOnly) {
     state = "busy";
-    reason = submitting ? "正在提交生成" : "任务执行中";
+    reason = submitting ? messages.panelStatusSubmitting() : messages.panelStatusTaskRunning();
   } else if (hasPendingWrites) {
     state = "busy";
-    reason = "正在同步节点配置";
+    reason = messages.panelStatusSyncingConfig();
   } else if (!config) {
     state = "incomplete";
     reason = renderReferenceAdmissionReason({ reason_code: "not_loaded" });
   } else if (hasConfigFailure) {
     state = "invalid";
-    reason = "配置保存失败，请先重试保存";
+    reason = messages.panelStatusSaveFailedRetry();
   } else {
     if (config.provider_id === "")
       incompleteReasons.push(
@@ -836,14 +838,22 @@ export function formatModelDisplay(
   config: NodeConfig | undefined,
   model: ModelCapabilities | undefined,
 ): { name: string; provider: string } {
+  const messages = activeMessages();
+  const selectModel = messages.panelSelectModel();
   if (!config || (!config.model_id && !config.provider_id)) {
-    return { name: "选择模型", provider: "" };
+    return { name: selectModel, provider: "" };
   }
   if (!config.provider_available) {
-    return { name: config.model_id || "选择模型", provider: "服务商不可用" };
+    return {
+      name: config.model_id || selectModel,
+      provider: messages.panelProviderUnavailableShort(),
+    };
   }
   if (!model || !config.model_available) {
-    return { name: config.model_id || "选择模型", provider: "模型不可用" };
+    return {
+      name: config.model_id || selectModel,
+      provider: messages.panelModelUnavailableShort(),
+    };
   }
   return { name: model.label, provider: model.provider_name };
 }

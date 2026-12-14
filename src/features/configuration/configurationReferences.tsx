@@ -51,6 +51,7 @@ import {
   mediaKindFromPath,
 } from "@/lib/mediaAssets";
 import { roleLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
 import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationControls";
 import { adjustReservedKinds, referenceKindRejection } from "./configFormHelpers";
@@ -82,9 +83,15 @@ export const quotaIcons = {
 };
 
 export const quotaLabels: Record<QuotaKind, string> = {
-  image: "图片参考",
-  video: "视频参考",
-  audio: "音频参考",
+  get image() {
+    return activeMessages().panelQuotaImage();
+  },
+  get video() {
+    return activeMessages().panelQuotaVideo();
+  },
+  get audio() {
+    return activeMessages().panelQuotaAudio();
+  },
 };
 
 const REFERENCE_ADMISSION_ERROR_NAME = "ReferenceAdmissionRejectionError";
@@ -185,7 +192,7 @@ export async function uploadReferenceBrowserFile(
   if (!context.isStillWritable()) return undefined;
   const kind = mediaKindFromFile(file);
   if (!kind) {
-    throw new Error("无法识别媒体类型");
+    throw new Error(activeMessages().panelUnrecognizedMediaType());
   }
   await assertReferenceAdmission(context, kind);
   if (!context.isStillWritable()) return undefined;
@@ -517,7 +524,7 @@ export function useNodeReferenceActions({
         });
       }, session);
       if (!saved && isCurrentSession(session)) {
-        throw new Error("节点配置已更新，请重试");
+        throw new Error(activeMessages().panelConfigUpdatedRetry());
       }
     },
     [isCurrentSession, readOnlyRef, runConfigMutation, configRef, sessionID, sourceTypes],
@@ -532,7 +539,7 @@ export function useNodeReferenceActions({
         return api.nodes.getNodeConfig(targetNodeID);
       }, session);
       if (!saved && isCurrentSession(session)) {
-        throw new Error("节点配置已更新，请重试");
+        throw new Error(activeMessages().panelConfigUpdatedRetry());
       }
     },
     [isCurrentSession, readOnlyRef, runConfigMutation, sessionID],
@@ -543,7 +550,7 @@ export function useNodeReferenceActions({
       if (readOnlyRef.current) return;
       const session = sessionID.current;
       if (!isMediaKind(item.kind) || !item.blob_id) {
-        throw new Error("该资源库条目不能作为参考素材");
+        throw new Error(activeMessages().panelLibraryItemNotReferenceable());
       }
       const rejection = referenceKindRejection(
         configRef.current?.reference_admission,
@@ -778,6 +785,7 @@ export function LinkedReferenceBadge({
   kind: ReferenceSlot["kind"];
   overlay?: boolean;
 }): ReactElement | null {
+  const { messages } = useLocale();
   if (kind !== "node_reference") return null;
   return (
     <span
@@ -788,7 +796,7 @@ export function LinkedReferenceBadge({
           : "text-ink-secondary",
       )}
       role="img"
-      aria-label="画布连线引用"
+      aria-label={messages.panelLinkedReferenceAriaLabel()}
     >
       <Link size={10} aria-hidden="true" />
     </span>
@@ -834,6 +842,7 @@ export function SortableReferenceSlot({
   onRoleChange,
   onRemove,
 }: SortableReferenceSlotProps): ReactElement {
+  const { messages } = useLocale();
   const sortable = useSortable({
     id,
     disabled: readOnly,
@@ -892,7 +901,7 @@ export function SortableReferenceSlot({
       data-slot-id={slot.id}
       data-slot-asset={slot.asset_id}
       data-ref-highlighted={highlighted ? "true" : undefined}
-      aria-label={`参考素材 ${number}`}
+      aria-label={messages.panelReferenceSlotAriaLabel(number)}
       {...sortable.attributes}
       {...sortable.listeners}
       tabIndex={readOnly && !tooltipText ? -1 : 0}
@@ -943,9 +952,9 @@ export function SortableReferenceSlot({
             }}
           >
             <SelectTrigger
-              className="reference-slot-role min-h-[15px]! min-w-0! overflow-hidden border-0! bg-transparent! p-0! text-[11px]! leading-[15px]! text-inherit! hover:text-ink-primary! disabled:cursor-not-allowed disabled:opacity-55 [&_.ui-select-icon]:hidden!"
+              className="reference-slot-role min-h-[15px]! min-w-0! overflow-hidden border-0! bg-transparent! p-0! text-[11px]! leading-[15px]! text-inherit! hover:text-ink-primary! disabled:cursor-not-allowed disabled:opacity-55 [&>span]:min-w-0 [&>span]:truncate [&_.ui-select-icon]:hidden!"
               data-testid={`reference-slot-${number}-role`}
-              aria-label={`参考素材 ${number} 用途`}
+              aria-label={messages.panelReferenceSlotRoleAriaLabel(number)}
               onPointerDown={(event) => event.stopPropagation()}
             >
               <SelectValue>{(value) => roleLabel(String(value ?? ""))}</SelectValue>
@@ -959,7 +968,9 @@ export function SortableReferenceSlot({
             </SelectContent>
           </ConfigurationSelect>
         ) : (
-          <span className="reference-slot-role-label">{captionLayout.text}</span>
+          <span className="reference-slot-role-label min-w-0 max-w-full truncate">
+            {captionLayout.text}
+          </span>
         )}
       </div>
       <button
@@ -972,8 +983,8 @@ export function SortableReferenceSlot({
         data-media-focus="inset"
         data-testid={`reference-slot-remove-${number}`}
         type="button"
-        aria-label={`移除参考素材 ${number}`}
-        title="移除参考素材"
+        aria-label={messages.panelRemoveReferenceAriaLabel(number)}
+        title={messages.panelRemoveReferenceTitle()}
         disabled={readOnly}
         onPointerDown={(event) => event.stopPropagation()}
         onClick={onRemove}
@@ -1056,6 +1067,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   activeSlotValue,
   trailing,
 }: ConfigurationReferencesProps): React.JSX.Element {
+  const { locale, messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
   const hasTrailing = Boolean(trailing);
   const displayNames = useMemo(
@@ -1064,7 +1076,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         mediaSlots.map(({ slot }) => slot),
         { sources, nameFor, slotKind },
       ),
-    [mediaSlots, nameFor, slotKind, sources],
+    [locale, mediaSlots, nameFor, slotKind, sources],
   );
   const { registerSlotNode, dropAnimation, handleDragStart, handleDragEnd, handleDragCancel } =
     useReferenceDragMotion({
@@ -1137,8 +1149,8 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary shadow-card-sm enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
         data-testid="reference-slot-add"
         type="button"
-        aria-label="添加参考素材"
-        title="添加参考素材"
+        aria-label={messages.panelAddReference()}
+        title={messages.panelAddReference()}
         disabled={readOnly}
         onClick={() => {
           setPickerOpen(true);

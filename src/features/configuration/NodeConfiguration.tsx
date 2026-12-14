@@ -38,6 +38,7 @@ import {
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { isMissingNode } from "@/lib/errorMessages";
+import { useLocale } from "@/lib/i18n";
 import { EMPTY_PROMPT_TOKENS, promptTokensEqual } from "@/lib/promptTokens";
 import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import {
@@ -135,6 +136,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     onTaskActionErrorDismiss = ignoreTaskActionErrorDismiss,
   } = props;
   const nodeNames = useContext(NodeNameContext);
+  const { messages, locale } = useLocale();
   const readinessStatusID = useId();
 
   const dock = useRef<HTMLElement>(null);
@@ -269,8 +271,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const formatWriterError = useCallback(
-    (cause: unknown) => formatApiError(cause, "configuration", "节点配置保存失败"),
-    [],
+    (cause: unknown) => formatApiError(cause, "configuration", messages.panelSaveConfigFailed()),
+    [messages],
   );
 
   const promptWriter = useEntityWriter({
@@ -571,7 +573,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         : { inlineParams: [], moreGroups: [] },
     [mode, model, viewportWidth],
   );
-  const modelDisplay = useMemo(() => formatModelDisplay(config, model), [model, config]);
+  const modelDisplay = useMemo(() => formatModelDisplay(config, model), [config, locale, model]);
 
   const sourceTypes = useMemo(() => collectSourceTypes(node, sources), [node, sources]);
 
@@ -1084,6 +1086,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       hasConfigFailure,
       hasPendingWrites,
       invalidPromptRefReason,
+      locale,
       mode,
       model,
       readOnly,
@@ -1220,7 +1223,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
               saveError={promptWriter.error}
               onRetrySave={() => void promptWriter.retry().catch(() => {})}
               onRetryMutation={onRetryMutation}
-              retryMutationLabel={typeChangeRecovery ? "重试加载" : "重试"}
+              retryMutationLabel={
+                typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
+              }
               onDismissError={mutationError ? clearMutationError : undefined}
             />
 
