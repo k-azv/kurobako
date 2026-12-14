@@ -25,7 +25,7 @@ import {
   isConfigPreviewConflict,
   type ConfigOverwritePreview,
 } from "@/lib/configOverwrite";
-import { isMissingNode, rawErrorMessage, translateLibraryError } from "@/lib/errorMessages";
+import { isMissingNode, isMissingUndoAssetError, translateLibraryError } from "@/lib/errorMessages";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
@@ -76,22 +76,7 @@ export function errorMessage(error: unknown): string {
   return translateLibraryError(error, "媒体操作失败，请重试");
 }
 
-export function isMissingUndoAssetError(cause: unknown): boolean {
-  const raw = rawErrorMessage(cause);
-  if (
-    /asset:\s*not found/i.test(raw) ||
-    /asset\s+not\s+found/i.test(raw) ||
-    /素材已删除|素材不存在或已被删除/.test(raw)
-  ) {
-    return true;
-  }
-  const message = errorMessage(cause).toLowerCase();
-  return (
-    message.includes("素材已删除") ||
-    message.includes("素材不存在或已被删除") ||
-    (message.includes("asset") && (message.includes("not found") || message.includes("已删除")))
-  );
-}
+export { isMissingUndoAssetError };
 
 export type TextEditingSession = {
   id: string;

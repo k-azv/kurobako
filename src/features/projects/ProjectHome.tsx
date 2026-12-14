@@ -22,7 +22,7 @@ import {
   type MenuAnchor,
 } from "@/components/ui/menu";
 import { cn } from "@/lib/utils";
-import { api, type Project } from "@/api/client";
+import { api, formatApiError, type Project } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import {
   shouldPreserveNativeContextMenu,
@@ -389,7 +389,7 @@ function ProjectCover({ project }: { project: Project }): ReactElement {
 }
 
 function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : "操作失败，请重试";
+  return formatApiError(error);
 }
 
 function restoreCardFocus(

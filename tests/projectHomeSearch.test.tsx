@@ -186,9 +186,9 @@ describe("project card controls & rename focus", () => {
       () => Boolean(document.querySelector('[data-testid="project-list-error"]')),
       "initial list error",
     );
-    expect(document.querySelector('[data-testid="project-list-error"]')?.textContent).toContain(
-      "database unavailable",
-    );
+    const errorText = document.querySelector('[data-testid="project-list-error"]')?.textContent ?? "";
+    expect(errorText).toContain("Operation failed. Please try again");
+    expect(errorText).not.toContain("database unavailable");
     expect(view.byTestID("project-list").textContent).not.toContain("还没有项目");
   });
 

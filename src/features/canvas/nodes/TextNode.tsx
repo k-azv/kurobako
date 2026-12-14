@@ -1,5 +1,6 @@
 import { useContext, useEffect, useRef, useState } from "react";
-import { api, type TaskSummary } from "@/api/client";
+import { api, formatApiError, type TaskSummary } from "@/api/client";
+import { activeMessages } from "@/lib/i18n";
 import { isMissingNode } from "@/lib/errorMessages";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
@@ -88,6 +89,6 @@ export function TextNode({
   );
 }
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "读取正文失败";
+function errorMessage(error: unknown): string {
+  return formatApiError(error, "general", activeMessages().errReadTextFailed());
 }
