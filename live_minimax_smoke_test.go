@@ -144,8 +144,8 @@ func TestLiveMiniMaxSmokeHarnessLoopback(t *testing.T) {
 				r.CancelStatus != generation.TaskStatusCancelled || !r.MusicUnlocked || !r.TTSRetained {
 				t.Fatalf("unexpected smoke report: %+v", r)
 			}
-			if tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusFailed || r.MusicCode != "remote_rejected_request_detail" ||
-				r.MusicParams["status"] != "410" || r.MusicParams["detail"] == "" || r.MusicVers != 1) {
+			if tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusFailed || r.MusicCode != "remote_rejected_request" ||
+				!maps.Equal(r.MusicParams, map[string]string{"status": "410"}) || r.MusicVers != 1) {
 				t.Fatalf("music 410 report = %+v", r)
 			}
 			if !tc.musicUnavailable && (r.MusicStatus != generation.TaskStatusSucceeded || r.MusicVers != 2 || r.MusicCode != "") {
