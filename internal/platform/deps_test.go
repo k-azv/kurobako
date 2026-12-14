@@ -25,9 +25,17 @@ func repoRoot(t *testing.T) string {
 
 func TestModuleDependencies(test *testing.T) {
 	test.Parallel()
-	out, err := exec.Command("go", "list", "-json", "../...").Output()
+	cmd := exec.Command("go", "list", "-json", "./...")
+	cmd.Dir = repoRoot(test)
+	out, err := cmd.Output()
 	if err != nil {
 		test.Fatal(err)
+	}
+	const modulePrefix = "github.com/k-azv/kurobako"
+	const internalPrefix = modulePrefix + "/internal/"
+	allowedLocalesImporters := map[string]bool{
+		modulePrefix:                    true,
+		modulePrefix + "/internal/node": true,
 	}
 	allowed := map[string]string{
 		"platform": "", "testkit": "platform", "asset": "platform",
@@ -39,19 +47,30 @@ func TestModuleDependencies(test *testing.T) {
 	dec := json.NewDecoder(strings.NewReader(string(out)))
 	for dec.More() {
 		var projectID struct {
-			ImportPath string
-			Imports    []string
+			ImportPath   string
+			Imports      []string
+			TestImports  []string
+			XTestImports []string
 		}
 		if err := dec.Decode(&projectID); err != nil {
 			test.Fatal(err)
 		}
-		const prefix = "github.com/k-azv/kurobako/internal/"
-		from := strings.Split(strings.TrimPrefix(projectID.ImportPath, prefix), "/")[0]
+		for _, imports := range [][]string{projectID.Imports, projectID.TestImports, projectID.XTestImports} {
+			for _, imp := range imports {
+				if imp == modulePrefix+"/locales" && !allowedLocalesImporters[projectID.ImportPath] {
+					test.Errorf("forbidden locales dependency %s -> %s", projectID.ImportPath, imp)
+				}
+			}
+		}
+		if !strings.HasPrefix(projectID.ImportPath, internalPrefix) {
+			continue
+		}
+		from := strings.Split(strings.TrimPrefix(projectID.ImportPath, internalPrefix), "/")[0]
 		for _, imp := range projectID.Imports {
-			if !strings.HasPrefix(imp, prefix) {
+			if !strings.HasPrefix(imp, internalPrefix) {
 				continue
 			}
-			to := strings.Split(strings.TrimPrefix(imp, prefix), "/")[0]
+			to := strings.Split(strings.TrimPrefix(imp, internalPrefix), "/")[0]
 			if from != to && !strings.Contains(" "+allowed[from]+" ", " "+to+" ") {
 				test.Errorf("forbidden dependency %s -> %s", from, to)
 			}
