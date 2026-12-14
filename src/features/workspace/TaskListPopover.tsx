@@ -13,6 +13,8 @@ import { Chip } from "@/components/ui/chip";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
+import { formatDateTime, formatTime } from "@/lib/formatters";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   TASK_ACTION_LABELS,
@@ -68,6 +70,7 @@ export function TaskListPopover({
   onEditConfig,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
+  const { messages } = useLocale();
   const canClearFinished = view.clearableCompletedIDs.length > 0;
   const empty = view.pinnedTasks.length === 0 && view.recentCompletedTasks.length === 0;
 
@@ -75,15 +78,15 @@ export function TaskListPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className={cn(
-          "task-trigger inline-flex h-[38px] cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[11.5px] font-semibold ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary",
+          "task-trigger inline-flex h-[38px] flex-none cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[11.5px] font-semibold whitespace-nowrap ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary",
           open ? "bg-well text-ink-primary" : "bg-glass-hud text-ink-secondary",
         )}
         data-testid="task-list-trigger"
         type="button"
-        aria-label="任务列表"
+        aria-label={messages.tasksListTitle()}
       >
         <ListTodo size={15} />
-        <span className="max-[760px]:hidden">任务列表</span>
+        <span className="max-[760px]:hidden">{messages.tasksListTitle()}</span>
         {view.nonTerminalCount > 0 ? (
           <Chip
             size="xs"
@@ -91,8 +94,8 @@ export function TaskListPopover({
             variant="status"
             className="min-w-5 gap-[3px] bg-interactive-rest px-[5px] leading-none text-status-running ring-0"
             data-testid="task-summary-active"
-            aria-label={`${view.nonTerminalCount} 个未结束任务`}
-            title={`${view.nonTerminalCount} 个未结束任务`}
+            aria-label={messages.tasksActiveCountAriaLabel(view.nonTerminalCount)}
+            title={messages.tasksActiveCountAriaLabel(view.nonTerminalCount)}
           >
             <LoaderCircle className="spin" size={12} />
             <span className="min-w-1.5 text-center tabular-nums">{view.nonTerminalCount}</span>
@@ -105,8 +108,8 @@ export function TaskListPopover({
             variant="danger"
             className="min-w-5 gap-[3px] px-[5px] leading-none ring-0"
             data-testid="task-summary-failed"
-            aria-label={`${view.unhandledFailedCount} 个失败任务`}
-            title={`${view.unhandledFailedCount} 个失败任务`}
+            aria-label={messages.tasksFailedCountAriaLabel(view.unhandledFailedCount)}
+            title={messages.tasksFailedCountAriaLabel(view.unhandledFailedCount)}
           >
             <CircleAlert size={12} />
             <span className="min-w-1.5 text-center tabular-nums">{view.unhandledFailedCount}</span>
@@ -119,8 +122,8 @@ export function TaskListPopover({
             variant="done"
             className="w-5 min-w-5 bg-interactive-rest px-0 leading-none"
             data-testid="task-summary-idle"
-            aria-label="任务已就绪"
-            title="任务已就绪"
+            aria-label={messages.tasksIdleStatus()}
+            title={messages.tasksIdleStatus()}
           >
             <Check size={12} />
           </Chip>
@@ -133,17 +136,19 @@ export function TaskListPopover({
         sideOffset={10}
       >
         <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-[9px]">
-          <PopoverTitle className="m-0 text-[12.5px] font-semibold">任务列表</PopoverTitle>
+          <PopoverTitle className="m-0 truncate text-[12.5px] font-semibold">
+            {messages.tasksListTitle()}
+          </PopoverTitle>
           {canClearFinished ? (
             <Button
-              className="h-6! px-2! text-[11px]! font-semibold text-ink-muted! hover:bg-interactive-rest! hover:text-ink-secondary!"
+              className="h-6! flex-none px-2! text-[11px]! font-semibold whitespace-nowrap text-ink-muted! hover:bg-interactive-rest! hover:text-ink-secondary!"
               data-testid="task-clear-all-finished"
               type="button"
               variant="ghost"
               size="sm"
               onClick={onClearFinished}
             >
-              清除已结束任务
+              {messages.tasksClearFinished()}
             </Button>
           ) : null}
         </header>
@@ -219,6 +224,7 @@ function TaskItem({
   onEditConfig,
   onOpenProviders,
 }: TaskItemProps) {
+  const { messages } = useLocale();
   const actions = taskAllowedActions(task);
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
@@ -283,7 +289,7 @@ function TaskItem({
           className="self-start text-[11px] leading-[1.35] text-ink-muted"
           data-testid="task-item-removed"
         >
-          节点已移除
+          {messages.tasksNodeRemoved()}
         </span>
       ) : null}
 
@@ -291,7 +297,7 @@ function TaskItem({
         <span
           className="task-progress relative block h-0.5 w-full overflow-hidden rounded-pill bg-interactive-hover"
           role="progressbar"
-          aria-label="任务进度"
+          aria-label={messages.tasksProgressAriaLabel()}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={percent}
@@ -341,7 +347,12 @@ function TaskItem({
           )}
           data-testid="task-item-main"
           type="button"
-          aria-label={`定位到${nodeName}，${taskStatusLabel(task)}，${task.model_id}，提交于${submittedAt}`}
+          aria-label={messages.tasksItemFocusAriaLabel(
+            nodeName,
+            taskStatusLabel(task),
+            task.model_id,
+            submittedAt,
+          )}
           onClick={(event) => {
             event.stopPropagation();
             onFocusNode(task.node_id);
@@ -390,6 +401,7 @@ function TaskItemControls({
   onAction,
   onDismiss,
 }: TaskItemControlsProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <>
       {actions.length > 0 ? (
@@ -421,8 +433,8 @@ function TaskItemControls({
           type="button"
           variant="icon"
           size="sm"
-          aria-label="清除任务记录"
-          title="清除任务记录"
+          aria-label={messages.tasksDismissRecord()}
+          title={messages.tasksDismissRecord()}
           onClick={(event) => {
             event.stopPropagation();
             onDismiss(taskID);
@@ -487,19 +499,19 @@ export function formatTaskSubmittedAt(createdAt: number, now = Date.now()): stri
   const submitted = new Date(createdAt);
   if (Number.isNaN(submitted.getTime())) return "";
   const current = new Date(now);
-  const time = `${String(submitted.getHours()).padStart(2, "0")}:${String(
-    submitted.getMinutes(),
-  ).padStart(2, "0")}`;
   if (
     submitted.getFullYear() === current.getFullYear() &&
     submitted.getMonth() === current.getMonth() &&
     submitted.getDate() === current.getDate()
   ) {
-    return time;
+    return formatTime(submitted, { hour: "2-digit", minute: "2-digit" });
   }
-  return `${String(submitted.getMonth() + 1).padStart(2, "0")}-${String(
-    submitted.getDate(),
-  ).padStart(2, "0")} ${time}`;
+  return formatDateTime(submitted, {
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function taskSubmittedDateTime(createdAt: number): string | undefined {
@@ -536,6 +548,7 @@ function renderTaskListBody({
   onEditConfig,
   onOpenProviders,
 }: RenderTaskListBodyProps) {
+  const messages = activeMessages();
   return (
     <div className="task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
       {empty ? (
@@ -546,7 +559,9 @@ function renderTaskListBody({
           <span className="grid size-[38px] place-items-center rounded-full border border-border-subtle bg-interactive-subtle text-ink-muted">
             <ListTodo size={20} />
           </span>
-          <p className="mt-3 mb-0 text-xs font-semibold text-ink-secondary">暂无任务记录</p>
+          <p className="mt-3 mb-0 text-xs font-semibold text-ink-secondary">
+            {messages.tasksEmptyTitle()}
+          </p>
         </div>
       ) : (
         <>
@@ -579,7 +594,7 @@ function renderTaskListBody({
                 type="button"
               >
                 <span className="inline-flex items-center gap-[7px] text-[11px] font-semibold">
-                  最近完成
+                  {messages.tasksRecentCompleted()}
                   <Chip
                     size="xs"
                     tabular

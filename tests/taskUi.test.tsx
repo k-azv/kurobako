@@ -305,7 +305,16 @@ describe("TaskListPopover and NodeThumbnail", () => {
   test("formats submission time and falls back to metadata video preview in NodeThumbnail", async () => {
     const now = new Date(2026, 4, 2, 12, 0).getTime();
     expect(formatTaskSubmittedAt(new Date(2026, 4, 2, 9, 5).getTime(), now)).toBe("09:05");
-    expect(formatTaskSubmittedAt(new Date(2026, 4, 1, 23, 59).getTime(), now)).toBe("05-01 23:59");
+    expect(formatTaskSubmittedAt(new Date(2026, 4, 1, 23, 59).getTime(), now)).toBe(
+      "05/01 23:59",
+    );
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(formatTaskSubmittedAt(new Date(2026, 4, 2, 9, 5).getTime(), now)).toBe("09:05 AM");
+    expect(formatTaskSubmittedAt(new Date(2026, 4, 1, 23, 59).getTime(), now)).toBe(
+      "05/01, 11:59 PM",
+    );
 
     const clip = "http://127.0.0.1:41000/media/clip.mp4";
     const media = makeMediaPreview({
@@ -317,6 +326,65 @@ describe("TaskListPopover and NodeThumbnail", () => {
     const video = view.container.querySelector<HTMLVideoElement>("video");
     expect(video?.getAttribute("src")).toBe(clip);
     expect(video?.getAttribute("preload")).toBe("metadata");
+  });
+
+  test("renders task list trigger, rows, and feedback in en and zh-Hans and updates live", async () => {
+    const running = task("running", "running", {
+      node_id: "node-running",
+      model_id: "model-en",
+      progress: 0.45,
+      created_at: Date.now() - 3_000,
+    });
+    const failed = task("failed", "failed", {
+      node_id: "node-failed",
+      error_code: "auth_failed",
+      created_at: Date.now() - 60_000,
+    });
+    const completed = task("done", "succeeded", {
+      node_id: "node-done",
+      created_at: Date.now() - 120_000,
+    });
+    const nodeProjection = new Map([
+      ["node-running", { name: "Run Node", kind: "image" as const, media: null }],
+      ["node-done", { name: "Done Node", kind: "image" as const, media: null }],
+    ]);
+    const view = await renderList([running, failed, completed], {
+      canvasReadState: "ready",
+      nodeProjection,
+    });
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("任务列表");
+    expect(view.byTestID("task-item-running").textContent).toContain("生成中 · 45%");
+    expect(view.byTestID("task-item-failed").textContent).toContain("图片节点");
+    expect(view.byTestID("task-item-failed").textContent).toContain("节点已移除");
+    expect(view.byTestID("task-clear-all-finished").textContent).toBe("清除已结束任务");
+    expect(view.byTestID("task-list-popover").textContent).toContain("最近完成");
+    expect(view.queryTestID("task-action-cancel-running")).toBeNull();
+    expect(view.queryTestID("task-failure-edit-config-running")).toBeNull();
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("Tasks");
+    expect(view.byTestID("task-item-running").textContent).toContain("Generating · 45%");
+    expect(view.byTestID("task-item-failed").textContent).toContain("Image Node");
+    expect(view.byTestID("task-item-failed").textContent).toContain("Node removed");
+    expect(view.byTestID("task-clear-all-finished").textContent).toBe("Clear finished");
+    expect(view.byTestID("task-list-popover").textContent).toContain("Recently completed");
+    const progress = view.byTestID("task-item-running").querySelector('[role="progressbar"]');
+    expect(progress?.getAttribute("aria-label")).toBe("Task progress");
+    expect(view.byTestID("task-failure-providers-failed").textContent).toBe("Open Providers");
+    expect(
+      view
+        .byTestID("task-item-running")
+        .querySelector('[data-testid="task-item-main"]')
+        ?.getAttribute("aria-label"),
+    ).toContain("Focus Run Node");
+
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("任务列表");
+    expect(view.byTestID("task-item-running").textContent).toContain("生成中 · 45%");
   });
 
   test("toggles TaskListPopover trigger open styling cleanly and hides empty inline state", async () => {

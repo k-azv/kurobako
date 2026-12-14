@@ -24,6 +24,8 @@ import { cn } from "@/lib/utils";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { parseAppError } from "@/lib/errorMessages";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
 import {
   useProviderManagerActions,
@@ -63,7 +65,6 @@ declare global {
 type WorkspaceSaveStatus = "pending" | "saved" | "error";
 
 const DEFAULT_SAVE_DEBOUNCE_MS = 420;
-const UNSAVED_PROJECT_MESSAGE = "项目仍有未保存的变更";
 const EMPTY_TASKS: TaskSummary[] = [];
 
 function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Element {
@@ -138,8 +139,8 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
         onSaved={(item, destination) =>
           slot.showNotice(
             destination
-              ? `已保存「${item.name}」到${destination}`
-              : `已保存「${item.name}」到资源库`,
+              ? activeMessages().workspaceSavedAssetToDestination(item.name, destination)
+              : activeMessages().workspaceSavedAssetToLibrary(item.name),
           )
         }
       />
@@ -156,8 +157,8 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
         onSaved={(prompt, destination) =>
           slot.showNotice(
             destination
-              ? `已保存提示词「${prompt.name}」到${destination}`
-              : `已保存提示词「${prompt.name}」到资源库`,
+              ? activeMessages().workspaceSavedPromptToDestination(prompt.name, destination)
+              : activeMessages().workspaceSavedPromptToLibrary(prompt.name),
           )
         }
       />
@@ -186,6 +187,7 @@ function WorkspaceContent({
   project: Project;
   onBack: () => void;
 }): React.JSX.Element {
+  useLocale();
   const { openProviderManager } = useProviderManagerActions();
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
@@ -325,10 +327,11 @@ function WorkspaceHudRight({
   nodeProjection,
   canvasReadState,
 }: WorkspaceHudRightProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <div className="pointer-events-none flex flex-none items-center gap-2 max-[480px]:ml-auto">
       <Button
-        className="pointer-events-auto h-[30px]! gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+        className="pointer-events-auto h-[30px]! shrink-0 gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! whitespace-nowrap! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
         data-testid="hud-providers-button"
         type="button"
         variant="secondary"
@@ -336,7 +339,7 @@ function WorkspaceHudRight({
         onClick={() => openProviderManager()}
       >
         <Server size={13} />
-        服务商
+        {messages.workspaceProvidersButton()}
       </Button>
       <VolumeControl variant="horizontal" testID="hud-volume" />
       <div className="hud-pill pointer-events-auto flex min-h-[38px] items-center">
@@ -383,6 +386,7 @@ function WorkspaceProjectPill({
   onNameBlur,
   onRetry,
 }: WorkspaceProjectPillProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <Surface
       variant="hud"
@@ -398,8 +402,8 @@ function WorkspaceProjectPill({
         size="sm"
         onClick={() => void onLeave()}
         disabled={leaving}
-        aria-label="返回项目列表"
-        title="返回项目列表"
+        aria-label={messages.workspaceBackToProjects()}
+        title={messages.workspaceBackToProjects()}
       >
         {leaving ? <LoaderCircle className="spin" size={16} /> : <ArrowLeft size={16} />}
       </Button>
@@ -409,7 +413,7 @@ function WorkspaceProjectPill({
         size="sm"
         className="h-[27px] w-[min(32vw,260px)] min-w-[110px] border-transparent bg-transparent px-[7px] py-[3px] text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input max-[760px]:w-[min(38vw,180px)] max-[480px]:w-auto max-[480px]:min-w-0 max-[480px]:flex-[1_1_90px]"
         data-testid="project-name"
-        aria-label="项目名称"
+        aria-label={messages.workspaceProjectNameAriaLabel()}
         value={name}
         onChange={(event) => onNameChange(event.target.value)}
         onBlur={onNameBlur}
@@ -436,27 +440,27 @@ function WorkspaceProjectPill({
         {status === "pending" ? (
           <>
             <LoaderCircle className="spin" size={13} />
-            待保存
+            {messages.workspaceSavePending()}
           </>
         ) : null}
         {status === "saved" ? (
           <>
             <Check size={13} />
-            已保存
+            {messages.workspaceSaveSaved()}
           </>
         ) : null}
         {status === "error" ? (
           <>
             <CircleAlert size={13} />
-            <span title={saveError}>保存失败</span>
+            <span title={saveError}>{messages.workspaceSaveFailed()}</span>
             <button
-              className="inline-flex h-[23px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-transparent px-[7px] text-[11px] font-semibold text-status-failed transition-colors hover:bg-status-failed-soft"
+              className="inline-flex h-[23px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-transparent px-[7px] text-[11px] font-semibold whitespace-nowrap text-status-failed transition-colors hover:bg-status-failed-soft"
               data-testid="retry-save"
               type="button"
               onClick={() => void onRetry()}
             >
               <RotateCcw size={12} />
-              重试
+              {messages.sharedActionRetry()}
             </button>
           </>
         ) : null}
@@ -478,14 +482,16 @@ function copyViewport(viewport: Viewport): Viewport {
 }
 
 function formatSaveError(error: unknown): string {
-  return error instanceof Error ? error.message : "保存失败，请重试";
+  const fallback = activeMessages().workspaceSaveFailedRetry();
+  if (parseAppError(error)) return formatApiError(error, "general", fallback);
+  return error instanceof Error ? error.message : fallback;
 }
 
 interface WorkspaceSaveUI {
   name: string;
   viewport: Viewport;
   status: WorkspaceSaveStatus;
-  saveError: string;
+  saveError: unknown;
   leaving: boolean;
 }
 
@@ -511,7 +517,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     persistedName: project.name,
     persistedViewport: copyViewport(initialViewport),
     status: "saved" as WorkspaceSaveStatus,
-    saveError: "",
+    saveError: null as unknown,
     leaving: false,
     revision: 0,
     savedRevision: 0,
@@ -526,7 +532,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     name: project.name,
     viewport: initialViewport,
     status: "saved",
-    saveError: "",
+    saveError: null,
     leaving: false,
   });
 
@@ -554,7 +560,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
 
   const reportSaveError = useCallback(
     (cause: unknown) => {
-      stateRef.current.saveError = formatSaveError(cause);
+      stateRef.current.saveError = cause;
       stateRef.current.status = "error";
       publishUI();
     },
@@ -772,13 +778,14 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
   }, [flushBeforeLeaving, flushNow, reportSaveError]);
 
   const flushForQuit = useCallback(async (): Promise<void> => {
+    let saved = false;
     try {
-      const saved = await flushBeforeLeaving();
-      if (!saved) throw new Error(UNSAVED_PROJECT_MESSAGE);
+      saved = await flushBeforeLeaving();
     } catch (cause) {
       reportSaveError(cause);
       throw cause;
     }
+    if (!saved) throw new Error(activeMessages().workspaceUnsavedProject());
   }, [flushBeforeLeaving, reportSaveError]);
 
   const leaveToProjects = useCallback(async (): Promise<void> => {
@@ -849,7 +856,7 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
     name: ui.name,
     viewport: ui.viewport,
     status: ui.status,
-    saveError: ui.saveError,
+    saveError: formatSaveError(ui.saveError),
     leaving: ui.leaving,
     updateName,
     commitName,
@@ -956,7 +963,7 @@ function useWorkspaceTasks({
       if (inFlightRef.current.has(taskID)) return {};
       const existing = tasksRef.current.find((value) => value.id === taskID);
       if (existing && !taskAllowedActions(existing).includes(action)) {
-        const message = `任务状态已更新，暂时无法${TASK_ACTION_LABELS[action]}`;
+        const message = activeMessages().workspaceTaskActionStateStale(TASK_ACTION_LABELS[action]);
         setActionError(taskID, { action, message });
         return { error: message };
       }

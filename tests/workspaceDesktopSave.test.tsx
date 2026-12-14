@@ -1,10 +1,14 @@
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
 import { describe, expect, test } from "bun:test";
+import { setLocaleForTest } from "@/lib/i18n";
 import type { CanvasNode, Project, TaskSummary, Viewport } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, setInput, waitFor } from "./helpers/dom";
 import { makeCanvasNode, makeConfig, makeProject, makeTaskSummary } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 function captureEditorViews() {
   const proto = EditorView.prototype as unknown as {
@@ -478,5 +482,88 @@ describe("Workspace task DOM integration", () => {
     } finally {
       refreshGate.resolve(serverTasks[0]!);
     }
+  });
+});
+
+describe("Workspace bilingual HUD, save status, and task list", () => {
+  test("renders HUD and empty task list in zh-Hans and en and updates live on locale switch", async () => {
+    const project = makeProject({ name: "画布" });
+    const backend = createWorkspaceBackend({ project });
+    const view = await mountWorkspace({ mygo: backend.mygo, project });
+
+    const providers = view.byTestID("hud-providers-button");
+    const back = view.byTestID("back-to-projects");
+    const nameInput = view.byTestID<HTMLInputElement>("project-name");
+    const saveStatus = view.byTestID("save-status");
+    const trigger = view.byTestID("task-list-trigger");
+    const idleChip = view.byTestID("task-summary-idle");
+
+    expect(providers.textContent).toBe("服务商");
+    expect(back.getAttribute("aria-label")).toBe("返回项目列表");
+    expect(nameInput.getAttribute("aria-label")).toBe("项目名称");
+    expect(saveStatus.textContent).toBe("已保存");
+    expect(trigger.getAttribute("aria-label")).toBe("任务列表");
+    expect(idleChip.getAttribute("aria-label")).toBe("任务已就绪");
+    await click(trigger);
+    await waitFor(() => Boolean(view.queryTestID("task-list-popover")), "task popover open");
+    expect(view.byTestID("task-list-empty").textContent).toContain("暂无任务记录");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(providers.textContent).toBe("Providers");
+    expect(back.getAttribute("aria-label")).toBe("Back to projects");
+    expect(nameInput.getAttribute("aria-label")).toBe("Project name");
+    expect(saveStatus.textContent).toBe("Saved");
+    expect(trigger.getAttribute("aria-label")).toBe("Tasks");
+    expect(idleChip.getAttribute("aria-label")).toBe("Tasks ready");
+    expect(view.byTestID("task-list-popover").textContent).toContain("No tasks yet");
+
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(providers.textContent).toBe("服务商");
+    expect(view.byTestID("task-list-popover").textContent).toContain("暂无任务记录");
+  });
+
+  test("shows localized save failure state and retry control with structured error fallback", async () => {
+    setLocaleForTest("en");
+    let latestProject = makeProject({ name: "Canvas" });
+    const backend = createWorkspaceBackend({
+      project: latestProject,
+      handle: async (method, args) => {
+        if (method === "Projects.RenameProject") {
+          throw new Error('kurobako_err:{"code":"internal_error"}');
+        }
+        if (method === "Projects.GetProject") return structuredClone(latestProject);
+        latestProject = { ...latestProject, name: String(args[1] ?? latestProject.name) };
+        return undefined;
+      },
+    });
+    const view = await mountWorkspace({ mygo: backend.mygo, project: latestProject });
+    const nameInput = view.byTestID<HTMLInputElement>("project-name");
+    await setInput(nameInput, "New Name");
+    await act(async () => nameInput.blur());
+    await waitFor(
+      () => view.byTestID("save-status").getAttribute("data-state") === "error",
+      "save failure",
+    );
+    const saveStatus = view.byTestID("save-status");
+    expect(saveStatus.textContent).toContain("Save failed");
+    expect(saveStatus.querySelector("span")?.getAttribute("title")).toBe(
+      "Failed to save. Please try again",
+    );
+    expect(view.byTestID("retry-save").textContent).toBe("Retry");
+    await expect(window.kurobakoFlushPending!()).rejects.toThrow(
+      "Project still has unsaved changes",
+    );
+
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(saveStatus.textContent).toContain("保存失败");
+    expect(saveStatus.querySelector("span")?.getAttribute("title")).toBe("保存失败，请重试");
+    expect(view.byTestID("retry-save").textContent).toBe("重试");
+    await expect(window.kurobakoFlushPending!()).rejects.toThrow("项目仍有未保存的变更");
   });
 });
