@@ -2,7 +2,6 @@ package project
 
 import (
 	"context"
-	"fmt"
 	"io"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -102,7 +101,7 @@ func (service *Service) CreateCanvasNodeFromLibraryTextItem(ctx context.Context,
 			return operationErr
 		}
 		if assetID == "" {
-			return fmt.Errorf("project: library text node is missing its asset")
+			return platform.NewAppError("library_text_node_missing_asset", nil)
 		}
 		value = CanvasNode{Node: nodeRecord, X: positionX, Y: positionY, Width: defaultCanvasNodeWidth, Height: defaultCanvasNodeHeight, ZIndex: zIndex}
 		_, operationErr = service.store.Transaction(ctx, append(statements, service.layoutStatement(projectID, value)))

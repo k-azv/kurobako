@@ -16,9 +16,9 @@ import (
 )
 
 var (
-	ErrProjectNotFound = errors.New("project: not found")
-	ErrInvalidName     = errors.New("project: name is required")
-	ErrInvalidViewport = errors.New("project: invalid viewport")
+	ErrProjectNotFound = platform.NewAppError("project_not_found", nil)
+	ErrInvalidName     = platform.NewAppError("name_required", nil)
+	ErrInvalidViewport = platform.NewAppError("invalid_viewport", nil)
 )
 
 type Viewport struct {

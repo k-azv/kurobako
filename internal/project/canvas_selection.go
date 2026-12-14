@@ -34,7 +34,7 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 				return operationErr
 			}
 			if record.ProjectID != projectID {
-				return fmt.Errorf("project: node belongs to another project")
+				return platform.NewAppError("node_wrong_project", nil)
 			}
 		}
 		layouts := map[string]CanvasNode{}
@@ -64,7 +64,7 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 				layouts[nodeID] = layout
 			}
 			if len(layouts) != len(uniqueIDs) {
-				layoutErr = fmt.Errorf("project: node is not on the canvas")
+				layoutErr = platform.NewAppError("node_not_on_canvas", nil)
 			}
 		}
 		for _, edge := range edges {
@@ -77,7 +77,7 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 				return operationErr
 			}
 			if source.ProjectID != projectID || target.ProjectID != projectID {
-				return fmt.Errorf("project: node belongs to another project")
+				return platform.NewAppError("node_wrong_project", nil)
 			}
 		}
 		plan, operationErr := service.nodes.DeleteSelectionStatements(ctx, uniqueIDs, edges)
@@ -151,7 +151,7 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 			return operationErr
 		}
 		if record.ProjectID != projectID {
-			return fmt.Errorf("project: node belongs to another project")
+			return platform.NewAppError("node_wrong_project", nil)
 		}
 		hasOutcomes, operationErr := service.nodes.HasGenerationOutcomes(ctx, nodeID)
 		if operationErr != nil {
@@ -166,7 +166,7 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 			return operationErr
 		}
 		if len(rows.Values) == 0 {
-			return fmt.Errorf("project: node is not on the canvas")
+			return platform.NewAppError("node_not_on_canvas", nil)
 		}
 		plan, operationErr := service.nodes.DeleteSelectionStatements(ctx, []string{nodeID}, nil)
 		if operationErr != nil {

@@ -195,7 +195,7 @@ func (service *Service) publishCanvas(projectID string) {
 func validateCanvasPosition(positionX, positionY float64) error {
 	if math.IsNaN(positionX) || math.IsInf(positionX, 0) ||
 		math.IsNaN(positionY) || math.IsInf(positionY, 0) {
-		return fmt.Errorf("project: invalid canvas position")
+		return platform.NewAppError("invalid_canvas_position", nil)
 	}
 	return nil
 }

@@ -10,8 +10,8 @@ import (
 )
 
 var (
-	ErrProjectHasActiveTasks = errors.New("project: non-terminal generation tasks")
-	ErrProjectReclaimFailed  = errors.New("project: post-commit blob reclaim failed")
+	ErrProjectHasActiveTasks = platform.NewAppError("project_has_active_tasks", nil)
+	ErrProjectReclaimFailed  = platform.NewAppError("project_reclaim_failed", nil)
 )
 
 type Deletion interface {
