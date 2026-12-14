@@ -2855,3 +2855,529 @@ func ErrUndoInvalidScope() string { return In(i18n.Locale()).ErrUndoInvalidScope
 func (msgs Messages) ErrUndoInvalidScope() string {
 	return Catalog.Format(msgs.locale, "errUndoInvalidScope", nil)
 }
+
+// UndoKindMoveNodes says "Move nodes"
+// in the language the app shows.
+//
+// Undo action label for moving nodes on the canvas.
+func UndoKindMoveNodes() string { return In(i18n.Locale()).UndoKindMoveNodes() }
+
+// UndoKindMoveNodes says "Move nodes"
+// in the language of msgs.
+//
+// Undo action label for moving nodes on the canvas.
+func (msgs Messages) UndoKindMoveNodes() string {
+	return Catalog.Format(msgs.locale, "undoKindMoveNodes", nil)
+}
+
+// UndoKindCreateNode says "Create node"
+// in the language the app shows.
+//
+// Undo action label for creating a canvas node.
+func UndoKindCreateNode() string { return In(i18n.Locale()).UndoKindCreateNode() }
+
+// UndoKindCreateNode says "Create node"
+// in the language of msgs.
+//
+// Undo action label for creating a canvas node.
+func (msgs Messages) UndoKindCreateNode() string {
+	return Catalog.Format(msgs.locale, "undoKindCreateNode", nil)
+}
+
+// UndoKindDeleteSelection says "Delete canvas items"
+// in the language the app shows.
+//
+// Undo action label for deleting selected nodes and links on the canvas.
+func UndoKindDeleteSelection() string { return In(i18n.Locale()).UndoKindDeleteSelection() }
+
+// UndoKindDeleteSelection says "Delete canvas items"
+// in the language of msgs.
+//
+// Undo action label for deleting selected nodes and links on the canvas.
+func (msgs Messages) UndoKindDeleteSelection() string {
+	return Catalog.Format(msgs.locale, "undoKindDeleteSelection", nil)
+}
+
+// UndoKindAddReference says "Add link"
+// in the language the app shows.
+//
+// Undo action label for adding a single node reference link.
+func UndoKindAddReference() string { return In(i18n.Locale()).UndoKindAddReference() }
+
+// UndoKindAddReference says "Add link"
+// in the language of msgs.
+//
+// Undo action label for adding a single node reference link.
+func (msgs Messages) UndoKindAddReference() string {
+	return Catalog.Format(msgs.locale, "undoKindAddReference", nil)
+}
+
+// UndoKindAddReferences says "Add links"
+// in the language the app shows.
+//
+// Undo action label for adding multiple node reference links via the
+// aggregate output port.
+func UndoKindAddReferences() string { return In(i18n.Locale()).UndoKindAddReferences() }
+
+// UndoKindAddReferences says "Add links"
+// in the language of msgs.
+//
+// Undo action label for adding multiple node reference links via the
+// aggregate output port.
+func (msgs Messages) UndoKindAddReferences() string {
+	return Catalog.Format(msgs.locale, "undoKindAddReferences", nil)
+}
+
+// UndoKindRemoveReference says "Remove link"
+// in the language the app shows.
+//
+// Undo action label for removing a node reference link.
+func UndoKindRemoveReference() string { return In(i18n.Locale()).UndoKindRemoveReference() }
+
+// UndoKindRemoveReference says "Remove link"
+// in the language of msgs.
+//
+// Undo action label for removing a node reference link.
+func (msgs Messages) UndoKindRemoveReference() string {
+	return Catalog.Format(msgs.locale, "undoKindRemoveReference", nil)
+}
+
+// UndoKindNodeContent says "Replace node content"
+// in the language the app shows.
+//
+// Undo action label for replacing a node's content.
+func UndoKindNodeContent() string { return In(i18n.Locale()).UndoKindNodeContent() }
+
+// UndoKindNodeContent says "Replace node content"
+// in the language of msgs.
+//
+// Undo action label for replacing a node's content.
+func (msgs Messages) UndoKindNodeContent() string {
+	return Catalog.Format(msgs.locale, "undoKindNodeContent", nil)
+}
+
+// UndoKindTextBody says "Edit text content"
+// in the language the app shows.
+//
+// Undo action label for editing a text node's body.
+func UndoKindTextBody() string { return In(i18n.Locale()).UndoKindTextBody() }
+
+// UndoKindTextBody says "Edit text content"
+// in the language of msgs.
+//
+// Undo action label for editing a text node's body.
+func (msgs Messages) UndoKindTextBody() string {
+	return Catalog.Format(msgs.locale, "undoKindTextBody", nil)
+}
+
+// UndoKindEditConfig says "Edit node config"
+// in the language the app shows.
+//
+// Undo action label for editing a node's generation config.
+func UndoKindEditConfig() string { return In(i18n.Locale()).UndoKindEditConfig() }
+
+// UndoKindEditConfig says "Edit node config"
+// in the language of msgs.
+//
+// Undo action label for editing a node's generation config.
+func (msgs Messages) UndoKindEditConfig() string {
+	return Catalog.Format(msgs.locale, "undoKindEditConfig", nil)
+}
+
+// UndoKindSelectVersion says "Switch version"
+// in the language the app shows.
+//
+// Undo action label for switching a node's selected generation version.
+func UndoKindSelectVersion() string { return In(i18n.Locale()).UndoKindSelectVersion() }
+
+// UndoKindSelectVersion says "Switch version"
+// in the language of msgs.
+//
+// Undo action label for switching a node's selected generation version.
+func (msgs Messages) UndoKindSelectVersion() string {
+	return Catalog.Format(msgs.locale, "undoKindSelectVersion", nil)
+}
+
+// UndoKindRenameNode says "Rename node"
+// in the language the app shows.
+//
+// Undo action label for renaming a node.
+func UndoKindRenameNode() string { return In(i18n.Locale()).UndoKindRenameNode() }
+
+// UndoKindRenameNode says "Rename node"
+// in the language of msgs.
+//
+// Undo action label for renaming a node.
+func (msgs Messages) UndoKindRenameNode() string {
+	return Catalog.Format(msgs.locale, "undoKindRenameNode", nil)
+}
+
+// UndoKindChangeNodeType says "Change node type"
+// in the language the app shows.
+//
+// Undo action label for changing a node's type.
+func UndoKindChangeNodeType() string { return In(i18n.Locale()).UndoKindChangeNodeType() }
+
+// UndoKindChangeNodeType says "Change node type"
+// in the language of msgs.
+//
+// Undo action label for changing a node's type.
+func (msgs Messages) UndoKindChangeNodeType() string {
+	return Catalog.Format(msgs.locale, "undoKindChangeNodeType", nil)
+}
+
+// UndoNoticeAlreadyUndoneOrExpired says "This action has already been undone or has expired"
+// in the language the app shows.
+//
+// Notice shown when a targeted undo command is no longer in the undo stack.
+func UndoNoticeAlreadyUndoneOrExpired() string {
+	return In(i18n.Locale()).UndoNoticeAlreadyUndoneOrExpired()
+}
+
+// UndoNoticeAlreadyUndoneOrExpired says "This action has already been undone or has expired"
+// in the language of msgs.
+//
+// Notice shown when a targeted undo command is no longer in the undo stack.
+func (msgs Messages) UndoNoticeAlreadyUndoneOrExpired() string {
+	return Catalog.Format(msgs.locale, "undoNoticeAlreadyUndoneOrExpired", nil)
+}
+
+// UndoNoticeSupersededByNewerEdit says "Newer edits exist; cannot undo this change"
+// in the language the app shows.
+//
+// Notice shown when a targeted undo command cannot be undone because newer
+// edits sit above it on the stack.
+func UndoNoticeSupersededByNewerEdit() string {
+	return In(i18n.Locale()).UndoNoticeSupersededByNewerEdit()
+}
+
+// UndoNoticeSupersededByNewerEdit says "Newer edits exist; cannot undo this change"
+// in the language of msgs.
+//
+// Notice shown when a targeted undo command cannot be undone because newer
+// edits sit above it on the stack.
+func (msgs Messages) UndoNoticeSupersededByNewerEdit() string {
+	return Catalog.Format(msgs.locale, "undoNoticeSupersededByNewerEdit", nil)
+}
+
+// UndoNoticeCreateSkippedHasOutputs says "Node already has generated outputs; skipped undoing creation"
+// in the language the app shows.
+//
+// Notice shown when undoing node creation is skipped because the node
+// already has generated outputs.
+func UndoNoticeCreateSkippedHasOutputs() string {
+	return In(i18n.Locale()).UndoNoticeCreateSkippedHasOutputs()
+}
+
+// UndoNoticeCreateSkippedHasOutputs says "Node already has generated outputs; skipped undoing creation"
+// in the language of msgs.
+//
+// Notice shown when undoing node creation is skipped because the node
+// already has generated outputs.
+func (msgs Messages) UndoNoticeCreateSkippedHasOutputs() string {
+	return Catalog.Format(msgs.locale, "undoNoticeCreateSkippedHasOutputs", nil)
+}
+
+// UndoNoticeContentChangedSkipped says "Node content has been updated; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a node content change is skipped because the
+// node content was modified afterward.
+func UndoNoticeContentChangedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeContentChangedSkipped()
+}
+
+// UndoNoticeContentChangedSkipped says "Node content has been updated; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a node content change is skipped because the
+// node content was modified afterward.
+func (msgs Messages) UndoNoticeContentChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeContentChangedSkipped", nil)
+}
+
+// UndoNoticeTextChangedSkipped says "Text content has been updated; skipped undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a text body edit is skipped because the text
+// was modified afterward.
+func UndoNoticeTextChangedSkipped() string { return In(i18n.Locale()).UndoNoticeTextChangedSkipped() }
+
+// UndoNoticeTextChangedSkipped says "Text content has been updated; skipped undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a text body edit is skipped because the text
+// was modified afterward.
+func (msgs Messages) UndoNoticeTextChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeTextChangedSkipped", nil)
+}
+
+// UndoNoticeNodeTypeChangedSkipped says "Node type has changed; skipped config undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a node config edit is skipped because the node
+// type has changed.
+func UndoNoticeNodeTypeChangedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeNodeTypeChangedSkipped()
+}
+
+// UndoNoticeNodeTypeChangedSkipped says "Node type has changed; skipped config undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a node config edit is skipped because the node
+// type has changed.
+func (msgs Messages) UndoNoticeNodeTypeChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeNodeTypeChangedSkipped", nil)
+}
+
+// UndoNoticePromptEditedSkipped says "Prompt was edited later; skipped restore"
+// in the language the app shows.
+//
+// Notice shown when undoing a config edit is skipped because the prompt was
+// edited afterward.
+func UndoNoticePromptEditedSkipped() string { return In(i18n.Locale()).UndoNoticePromptEditedSkipped() }
+
+// UndoNoticePromptEditedSkipped says "Prompt was edited later; skipped restore"
+// in the language of msgs.
+//
+// Notice shown when undoing a config edit is skipped because the prompt was
+// edited afterward.
+func (msgs Messages) UndoNoticePromptEditedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticePromptEditedSkipped", nil)
+}
+
+// UndoNoticeConfigUnchangedOrEditedSkipped says "Config already matches target or was edited later; skipped restore"
+// in the language the app shows.
+//
+// Notice shown when undoing a config edit is skipped because the config
+// already matches the target or was edited afterward.
+func UndoNoticeConfigUnchangedOrEditedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeConfigUnchangedOrEditedSkipped()
+}
+
+// UndoNoticeConfigUnchangedOrEditedSkipped says "Config already matches target or was edited later; skipped restore"
+// in the language of msgs.
+//
+// Notice shown when undoing a config edit is skipped because the config
+// already matches the target or was edited afterward.
+func (msgs Messages) UndoNoticeConfigUnchangedOrEditedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeConfigUnchangedOrEditedSkipped", nil)
+}
+
+// UndoNoticeVersionContentChangedSkipped says "Node content has been updated; skipped version undo"
+// in the language the app shows.
+//
+// Notice shown when undoing a version selection is skipped because the node
+// content was modified afterward.
+func UndoNoticeVersionContentChangedSkipped() string {
+	return In(i18n.Locale()).UndoNoticeVersionContentChangedSkipped()
+}
+
+// UndoNoticeVersionContentChangedSkipped says "Node content has been updated; skipped version undo"
+// in the language of msgs.
+//
+// Notice shown when undoing a version selection is skipped because the node
+// content was modified afterward.
+func (msgs Messages) UndoNoticeVersionContentChangedSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeVersionContentChangedSkipped", nil)
+}
+
+// UndoNoticeVersionRestoredConfigSkipped says "Current config was edited later; restored node version only"
+// in the language the app shows.
+//
+// Notice shown when undoing a version selection restores the version but
+// skips restoring its config due to newer config edits.
+func UndoNoticeVersionRestoredConfigSkipped() string {
+	return In(i18n.Locale()).UndoNoticeVersionRestoredConfigSkipped()
+}
+
+// UndoNoticeVersionRestoredConfigSkipped says "Current config was edited later; restored node version only"
+// in the language of msgs.
+//
+// Notice shown when undoing a version selection restores the version but
+// skips restoring its config due to newer config edits.
+func (msgs Messages) UndoNoticeVersionRestoredConfigSkipped() string {
+	return Catalog.Format(msgs.locale, "undoNoticeVersionRestoredConfigSkipped", nil)
+}
+
+// UndoNoticeRestoredWithSkipped says "Restored; skipped {details}"
+// in the language the app shows.
+//
+// Notice shown after undoing canvas deletion when some deleted items or
+// broken links had to be skipped.
+func UndoNoticeRestoredWithSkipped(details string) string {
+	return In(i18n.Locale()).UndoNoticeRestoredWithSkipped(details)
+}
+
+// UndoNoticeRestoredWithSkipped says "Restored; skipped {details}"
+// in the language of msgs.
+//
+// Notice shown after undoing canvas deletion when some deleted items or
+// broken links had to be skipped.
+func (msgs Messages) UndoNoticeRestoredWithSkipped(details string) string {
+	return Catalog.Format(msgs.locale, "undoNoticeRestoredWithSkipped", map[string]any{"details": details})
+}
+
+// UndoNoticeSkippedNodes says "{count, plural, one {# node} other {# nodes}}"
+// in the language the app shows.
+//
+// Count fragment for skipped nodes in partial deletion restore notice,
+// joined via Intl.ListFormat.
+func UndoNoticeSkippedNodes(count int) string { return In(i18n.Locale()).UndoNoticeSkippedNodes(count) }
+
+// UndoNoticeSkippedNodes says "{count, plural, one {# node} other {# nodes}}"
+// in the language of msgs.
+//
+// Count fragment for skipped nodes in partial deletion restore notice,
+// joined via Intl.ListFormat.
+func (msgs Messages) UndoNoticeSkippedNodes(count int) string {
+	return Catalog.Format(msgs.locale, "undoNoticeSkippedNodes", map[string]any{"count": count})
+}
+
+// UndoNoticeSkippedAssets says "{count, plural, one {# asset} other {# assets}}"
+// in the language the app shows.
+//
+// Count fragment for skipped assets in partial deletion restore notice,
+// joined via Intl.ListFormat.
+func UndoNoticeSkippedAssets(count int) string {
+	return In(i18n.Locale()).UndoNoticeSkippedAssets(count)
+}
+
+// UndoNoticeSkippedAssets says "{count, plural, one {# asset} other {# assets}}"
+// in the language of msgs.
+//
+// Count fragment for skipped assets in partial deletion restore notice,
+// joined via Intl.ListFormat.
+func (msgs Messages) UndoNoticeSkippedAssets(count int) string {
+	return Catalog.Format(msgs.locale, "undoNoticeSkippedAssets", map[string]any{"count": count})
+}
+
+// UndoNoticeSkippedVersions says "{count, plural, one {# version} other {# versions}}"
+// in the language the app shows.
+//
+// Count fragment for skipped generation versions in partial deletion
+// restore notice, joined via Intl.ListFormat.
+func UndoNoticeSkippedVersions(count int) string {
+	return In(i18n.Locale()).UndoNoticeSkippedVersions(count)
+}
+
+// UndoNoticeSkippedVersions says "{count, plural, one {# version} other {# versions}}"
+// in the language of msgs.
+//
+// Count fragment for skipped generation versions in partial deletion
+// restore notice, joined via Intl.ListFormat.
+func (msgs Messages) UndoNoticeSkippedVersions(count int) string {
+	return Catalog.Format(msgs.locale, "undoNoticeSkippedVersions", map[string]any{"count": count})
+}
+
+// UndoNoticeSkippedEdges says "{count, plural, one {# broken link} other {# broken links}}"
+// in the language the app shows.
+//
+// Count fragment for skipped broken reference links in partial deletion
+// restore notice, joined via Intl.ListFormat.
+func UndoNoticeSkippedEdges(count int) string { return In(i18n.Locale()).UndoNoticeSkippedEdges(count) }
+
+// UndoNoticeSkippedEdges says "{count, plural, one {# broken link} other {# broken links}}"
+// in the language of msgs.
+//
+// Count fragment for skipped broken reference links in partial deletion
+// restore notice, joined via Intl.ListFormat.
+func (msgs Messages) UndoNoticeSkippedEdges(count int) string {
+	return Catalog.Format(msgs.locale, "undoNoticeSkippedEdges", map[string]any{"count": count})
+}
+
+// NodeDefaultPrefixText says "Text"
+// in the language the app shows.
+//
+// Default localized prefix for text nodes, empty archive stems, and unnamed
+// text inputs.
+func NodeDefaultPrefixText() string { return In(i18n.Locale()).NodeDefaultPrefixText() }
+
+// NodeDefaultPrefixText says "Text"
+// in the language of msgs.
+//
+// Default localized prefix for text nodes, empty archive stems, and unnamed
+// text inputs.
+func (msgs Messages) NodeDefaultPrefixText() string {
+	return Catalog.Format(msgs.locale, "nodeDefaultPrefixText", nil)
+}
+
+// NodeDefaultPrefixImage says "Image"
+// in the language the app shows.
+//
+// Default localized prefix for image nodes, empty archive stems, and
+// unnamed image inputs.
+func NodeDefaultPrefixImage() string { return In(i18n.Locale()).NodeDefaultPrefixImage() }
+
+// NodeDefaultPrefixImage says "Image"
+// in the language of msgs.
+//
+// Default localized prefix for image nodes, empty archive stems, and
+// unnamed image inputs.
+func (msgs Messages) NodeDefaultPrefixImage() string {
+	return Catalog.Format(msgs.locale, "nodeDefaultPrefixImage", nil)
+}
+
+// NodeDefaultPrefixVideo says "Video"
+// in the language the app shows.
+//
+// Default localized prefix for video nodes, empty archive stems, and
+// unnamed video inputs.
+func NodeDefaultPrefixVideo() string { return In(i18n.Locale()).NodeDefaultPrefixVideo() }
+
+// NodeDefaultPrefixVideo says "Video"
+// in the language of msgs.
+//
+// Default localized prefix for video nodes, empty archive stems, and
+// unnamed video inputs.
+func (msgs Messages) NodeDefaultPrefixVideo() string {
+	return Catalog.Format(msgs.locale, "nodeDefaultPrefixVideo", nil)
+}
+
+// NodeDefaultPrefixAudio says "Audio"
+// in the language the app shows.
+//
+// Default localized prefix for audio nodes, empty archive stems, and
+// unnamed audio inputs.
+func NodeDefaultPrefixAudio() string { return In(i18n.Locale()).NodeDefaultPrefixAudio() }
+
+// NodeDefaultPrefixAudio says "Audio"
+// in the language of msgs.
+//
+// Default localized prefix for audio nodes, empty archive stems, and
+// unnamed audio inputs.
+func (msgs Messages) NodeDefaultPrefixAudio() string {
+	return Catalog.Format(msgs.locale, "nodeDefaultPrefixAudio", nil)
+}
+
+// NodeDefaultPrefixFallback says "Node"
+// in the language the app shows.
+//
+// Fallback localized prefix when a node type is unrecognized.
+func NodeDefaultPrefixFallback() string { return In(i18n.Locale()).NodeDefaultPrefixFallback() }
+
+// NodeDefaultPrefixFallback says "Node"
+// in the language of msgs.
+//
+// Fallback localized prefix when a node type is unrecognized.
+func (msgs Messages) NodeDefaultPrefixFallback() string {
+	return Catalog.Format(msgs.locale, "nodeDefaultPrefixFallback", nil)
+}
+
+// NodeDefaultNumberedName says "{prefix} {sequence}"
+// in the language the app shows.
+//
+// Default numbered label combining a prefix and sequence number for
+// auto-named nodes and frozen archived prompt fallback labels.
+func NodeDefaultNumberedName(prefix string, sequence int) string {
+	return In(i18n.Locale()).NodeDefaultNumberedName(prefix, sequence)
+}
+
+// NodeDefaultNumberedName says "{prefix} {sequence}"
+// in the language of msgs.
+//
+// Default numbered label combining a prefix and sequence number for
+// auto-named nodes and frozen archived prompt fallback labels.
+func (msgs Messages) NodeDefaultNumberedName(prefix string, sequence int) string {
+	return Catalog.Format(msgs.locale, "nodeDefaultNumberedName", map[string]any{"prefix": prefix, "sequence": sequence})
+}

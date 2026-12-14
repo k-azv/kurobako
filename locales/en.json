@@ -835,5 +835,177 @@
   "errUndoInvalidScope": "Invalid undo scope",
   "@errUndoInvalidScope": {
     "description": "Validation error when calling UndoCommand with an unrecognized scope."
+  },
+  "undoKindMoveNodes": "Move nodes",
+  "@undoKindMoveNodes": {
+    "description": "Undo action label for moving nodes on the canvas."
+  },
+  "undoKindCreateNode": "Create node",
+  "@undoKindCreateNode": {
+    "description": "Undo action label for creating a canvas node."
+  },
+  "undoKindDeleteSelection": "Delete canvas items",
+  "@undoKindDeleteSelection": {
+    "description": "Undo action label for deleting selected nodes and links on the canvas."
+  },
+  "undoKindAddReference": "Add link",
+  "@undoKindAddReference": {
+    "description": "Undo action label for adding a single node reference link."
+  },
+  "undoKindAddReferences": "Add links",
+  "@undoKindAddReferences": {
+    "description": "Undo action label for adding multiple node reference links via the aggregate output port."
+  },
+  "undoKindRemoveReference": "Remove link",
+  "@undoKindRemoveReference": {
+    "description": "Undo action label for removing a node reference link."
+  },
+  "undoKindNodeContent": "Replace node content",
+  "@undoKindNodeContent": {
+    "description": "Undo action label for replacing a node's content."
+  },
+  "undoKindTextBody": "Edit text content",
+  "@undoKindTextBody": {
+    "description": "Undo action label for editing a text node's body."
+  },
+  "undoKindEditConfig": "Edit node config",
+  "@undoKindEditConfig": {
+    "description": "Undo action label for editing a node's generation config."
+  },
+  "undoKindSelectVersion": "Switch version",
+  "@undoKindSelectVersion": {
+    "description": "Undo action label for switching a node's selected generation version."
+  },
+  "undoKindRenameNode": "Rename node",
+  "@undoKindRenameNode": {
+    "description": "Undo action label for renaming a node."
+  },
+  "undoKindChangeNodeType": "Change node type",
+  "@undoKindChangeNodeType": {
+    "description": "Undo action label for changing a node's type."
+  },
+  "undoNoticeAlreadyUndoneOrExpired": "This action has already been undone or has expired",
+  "@undoNoticeAlreadyUndoneOrExpired": {
+    "description": "Notice shown when a targeted undo command is no longer in the undo stack."
+  },
+  "undoNoticeSupersededByNewerEdit": "Newer edits exist; cannot undo this change",
+  "@undoNoticeSupersededByNewerEdit": {
+    "description": "Notice shown when a targeted undo command cannot be undone because newer edits sit above it on the stack."
+  },
+  "undoNoticeCreateSkippedHasOutputs": "Node already has generated outputs; skipped undoing creation",
+  "@undoNoticeCreateSkippedHasOutputs": {
+    "description": "Notice shown when undoing node creation is skipped because the node already has generated outputs."
+  },
+  "undoNoticeContentChangedSkipped": "Node content has been updated; skipped undo",
+  "@undoNoticeContentChangedSkipped": {
+    "description": "Notice shown when undoing a node content change is skipped because the node content was modified afterward."
+  },
+  "undoNoticeTextChangedSkipped": "Text content has been updated; skipped undo",
+  "@undoNoticeTextChangedSkipped": {
+    "description": "Notice shown when undoing a text body edit is skipped because the text was modified afterward."
+  },
+  "undoNoticeNodeTypeChangedSkipped": "Node type has changed; skipped config undo",
+  "@undoNoticeNodeTypeChangedSkipped": {
+    "description": "Notice shown when undoing a node config edit is skipped because the node type has changed."
+  },
+  "undoNoticePromptEditedSkipped": "Prompt was edited later; skipped restore",
+  "@undoNoticePromptEditedSkipped": {
+    "description": "Notice shown when undoing a config edit is skipped because the prompt was edited afterward."
+  },
+  "undoNoticeConfigUnchangedOrEditedSkipped": "Config already matches target or was edited later; skipped restore",
+  "@undoNoticeConfigUnchangedOrEditedSkipped": {
+    "description": "Notice shown when undoing a config edit is skipped because the config already matches the target or was edited afterward."
+  },
+  "undoNoticeVersionContentChangedSkipped": "Node content has been updated; skipped version undo",
+  "@undoNoticeVersionContentChangedSkipped": {
+    "description": "Notice shown when undoing a version selection is skipped because the node content was modified afterward."
+  },
+  "undoNoticeVersionRestoredConfigSkipped": "Current config was edited later; restored node version only",
+  "@undoNoticeVersionRestoredConfigSkipped": {
+    "description": "Notice shown when undoing a version selection restores the version but skips restoring its config due to newer config edits."
+  },
+  "undoNoticeRestoredWithSkipped": "Restored; skipped {details}",
+  "@undoNoticeRestoredWithSkipped": {
+    "description": "Notice shown after undoing canvas deletion when some deleted items or broken links had to be skipped.",
+    "placeholders": {
+      "details": {
+        "type": "String",
+        "example": "1 node and 2 broken links"
+      }
+    }
+  },
+  "undoNoticeSkippedNodes": "{count, plural, one {# node} other {# nodes}}",
+  "@undoNoticeSkippedNodes": {
+    "description": "Count fragment for skipped nodes in partial deletion restore notice, joined via Intl.ListFormat.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "undoNoticeSkippedAssets": "{count, plural, one {# asset} other {# assets}}",
+  "@undoNoticeSkippedAssets": {
+    "description": "Count fragment for skipped assets in partial deletion restore notice, joined via Intl.ListFormat.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "undoNoticeSkippedVersions": "{count, plural, one {# version} other {# versions}}",
+  "@undoNoticeSkippedVersions": {
+    "description": "Count fragment for skipped generation versions in partial deletion restore notice, joined via Intl.ListFormat.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "undoNoticeSkippedEdges": "{count, plural, one {# broken link} other {# broken links}}",
+  "@undoNoticeSkippedEdges": {
+    "description": "Count fragment for skipped broken reference links in partial deletion restore notice, joined via Intl.ListFormat.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "nodeDefaultPrefixText": "Text",
+  "@nodeDefaultPrefixText": {
+    "description": "Default localized prefix for text nodes, empty archive stems, and unnamed text inputs."
+  },
+  "nodeDefaultPrefixImage": "Image",
+  "@nodeDefaultPrefixImage": {
+    "description": "Default localized prefix for image nodes, empty archive stems, and unnamed image inputs."
+  },
+  "nodeDefaultPrefixVideo": "Video",
+  "@nodeDefaultPrefixVideo": {
+    "description": "Default localized prefix for video nodes, empty archive stems, and unnamed video inputs."
+  },
+  "nodeDefaultPrefixAudio": "Audio",
+  "@nodeDefaultPrefixAudio": {
+    "description": "Default localized prefix for audio nodes, empty archive stems, and unnamed audio inputs."
+  },
+  "nodeDefaultPrefixFallback": "Node",
+  "@nodeDefaultPrefixFallback": {
+    "description": "Fallback localized prefix when a node type is unrecognized."
+  },
+  "nodeDefaultNumberedName": "{prefix} {sequence}",
+  "@nodeDefaultNumberedName": {
+    "description": "Default numbered label combining a prefix and sequence number for auto-named nodes and frozen archived prompt fallback labels.",
+    "placeholders": {
+      "prefix": {
+        "type": "String",
+        "example": "Image"
+      },
+      "sequence": {
+        "type": "int",
+        "example": "1"
+      }
+    }
   }
 }

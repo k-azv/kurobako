@@ -1149,6 +1149,204 @@ export interface Messages {
    * `Invalid undo scope`
    */
   errUndoInvalidScope(): string;
+  /**
+   * Undo action label for moving nodes on the canvas.
+   *
+   * `Move nodes`
+   */
+  undoKindMoveNodes(): string;
+  /**
+   * Undo action label for creating a canvas node.
+   *
+   * `Create node`
+   */
+  undoKindCreateNode(): string;
+  /**
+   * Undo action label for deleting selected nodes and links on the canvas.
+   *
+   * `Delete canvas items`
+   */
+  undoKindDeleteSelection(): string;
+  /**
+   * Undo action label for adding a single node reference link.
+   *
+   * `Add link`
+   */
+  undoKindAddReference(): string;
+  /**
+   * Undo action label for adding multiple node reference links via the aggregate output port.
+   *
+   * `Add links`
+   */
+  undoKindAddReferences(): string;
+  /**
+   * Undo action label for removing a node reference link.
+   *
+   * `Remove link`
+   */
+  undoKindRemoveReference(): string;
+  /**
+   * Undo action label for replacing a node's content.
+   *
+   * `Replace node content`
+   */
+  undoKindNodeContent(): string;
+  /**
+   * Undo action label for editing a text node's body.
+   *
+   * `Edit text content`
+   */
+  undoKindTextBody(): string;
+  /**
+   * Undo action label for editing a node's generation config.
+   *
+   * `Edit node config`
+   */
+  undoKindEditConfig(): string;
+  /**
+   * Undo action label for switching a node's selected generation version.
+   *
+   * `Switch version`
+   */
+  undoKindSelectVersion(): string;
+  /**
+   * Undo action label for renaming a node.
+   *
+   * `Rename node`
+   */
+  undoKindRenameNode(): string;
+  /**
+   * Undo action label for changing a node's type.
+   *
+   * `Change node type`
+   */
+  undoKindChangeNodeType(): string;
+  /**
+   * Notice shown when a targeted undo command is no longer in the undo stack.
+   *
+   * `This action has already been undone or has expired`
+   */
+  undoNoticeAlreadyUndoneOrExpired(): string;
+  /**
+   * Notice shown when a targeted undo command cannot be undone because newer edits sit above it on the stack.
+   *
+   * `Newer edits exist; cannot undo this change`
+   */
+  undoNoticeSupersededByNewerEdit(): string;
+  /**
+   * Notice shown when undoing node creation is skipped because the node already has generated outputs.
+   *
+   * `Node already has generated outputs; skipped undoing creation`
+   */
+  undoNoticeCreateSkippedHasOutputs(): string;
+  /**
+   * Notice shown when undoing a node content change is skipped because the node content was modified afterward.
+   *
+   * `Node content has been updated; skipped undo`
+   */
+  undoNoticeContentChangedSkipped(): string;
+  /**
+   * Notice shown when undoing a text body edit is skipped because the text was modified afterward.
+   *
+   * `Text content has been updated; skipped undo`
+   */
+  undoNoticeTextChangedSkipped(): string;
+  /**
+   * Notice shown when undoing a node config edit is skipped because the node type has changed.
+   *
+   * `Node type has changed; skipped config undo`
+   */
+  undoNoticeNodeTypeChangedSkipped(): string;
+  /**
+   * Notice shown when undoing a config edit is skipped because the prompt was edited afterward.
+   *
+   * `Prompt was edited later; skipped restore`
+   */
+  undoNoticePromptEditedSkipped(): string;
+  /**
+   * Notice shown when undoing a config edit is skipped because the config already matches the target or was edited afterward.
+   *
+   * `Config already matches target or was edited later; skipped restore`
+   */
+  undoNoticeConfigUnchangedOrEditedSkipped(): string;
+  /**
+   * Notice shown when undoing a version selection is skipped because the node content was modified afterward.
+   *
+   * `Node content has been updated; skipped version undo`
+   */
+  undoNoticeVersionContentChangedSkipped(): string;
+  /**
+   * Notice shown when undoing a version selection restores the version but skips restoring its config due to newer config edits.
+   *
+   * `Current config was edited later; restored node version only`
+   */
+  undoNoticeVersionRestoredConfigSkipped(): string;
+  /**
+   * Notice shown after undoing canvas deletion when some deleted items or broken links had to be skipped.
+   *
+   * `Restored; skipped {details}`
+   */
+  undoNoticeRestoredWithSkipped(details: string): string;
+  /**
+   * Count fragment for skipped nodes in partial deletion restore notice, joined via Intl.ListFormat.
+   *
+   * `{count, plural, one {# node} other {# nodes}}`
+   */
+  undoNoticeSkippedNodes(count: number): string;
+  /**
+   * Count fragment for skipped assets in partial deletion restore notice, joined via Intl.ListFormat.
+   *
+   * `{count, plural, one {# asset} other {# assets}}`
+   */
+  undoNoticeSkippedAssets(count: number): string;
+  /**
+   * Count fragment for skipped generation versions in partial deletion restore notice, joined via Intl.ListFormat.
+   *
+   * `{count, plural, one {# version} other {# versions}}`
+   */
+  undoNoticeSkippedVersions(count: number): string;
+  /**
+   * Count fragment for skipped broken reference links in partial deletion restore notice, joined via Intl.ListFormat.
+   *
+   * `{count, plural, one {# broken link} other {# broken links}}`
+   */
+  undoNoticeSkippedEdges(count: number): string;
+  /**
+   * Default localized prefix for text nodes, empty archive stems, and unnamed text inputs.
+   *
+   * `Text`
+   */
+  nodeDefaultPrefixText(): string;
+  /**
+   * Default localized prefix for image nodes, empty archive stems, and unnamed image inputs.
+   *
+   * `Image`
+   */
+  nodeDefaultPrefixImage(): string;
+  /**
+   * Default localized prefix for video nodes, empty archive stems, and unnamed video inputs.
+   *
+   * `Video`
+   */
+  nodeDefaultPrefixVideo(): string;
+  /**
+   * Default localized prefix for audio nodes, empty archive stems, and unnamed audio inputs.
+   *
+   * `Audio`
+   */
+  nodeDefaultPrefixAudio(): string;
+  /**
+   * Fallback localized prefix when a node type is unrecognized.
+   *
+   * `Node`
+   */
+  nodeDefaultPrefixFallback(): string;
+  /**
+   * Default numbered label combining a prefix and sequence number for auto-named nodes and frozen archived prompt fallback labels.
+   *
+   * `{prefix} {sequence}`
+   */
+  nodeDefaultNumberedName(prefix: string, sequence: number): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -1350,6 +1548,39 @@ const catalog = createCatalog<Messages>({
     "errRemoteBusinessError": [],
     "errUndoCommandIdRequired": [],
     "errUndoInvalidScope": [],
+    "undoKindMoveNodes": [],
+    "undoKindCreateNode": [],
+    "undoKindDeleteSelection": [],
+    "undoKindAddReference": [],
+    "undoKindAddReferences": [],
+    "undoKindRemoveReference": [],
+    "undoKindNodeContent": [],
+    "undoKindTextBody": [],
+    "undoKindEditConfig": [],
+    "undoKindSelectVersion": [],
+    "undoKindRenameNode": [],
+    "undoKindChangeNodeType": [],
+    "undoNoticeAlreadyUndoneOrExpired": [],
+    "undoNoticeSupersededByNewerEdit": [],
+    "undoNoticeCreateSkippedHasOutputs": [],
+    "undoNoticeContentChangedSkipped": [],
+    "undoNoticeTextChangedSkipped": [],
+    "undoNoticeNodeTypeChangedSkipped": [],
+    "undoNoticePromptEditedSkipped": [],
+    "undoNoticeConfigUnchangedOrEditedSkipped": [],
+    "undoNoticeVersionContentChangedSkipped": [],
+    "undoNoticeVersionRestoredConfigSkipped": [],
+    "undoNoticeRestoredWithSkipped": ["details"],
+    "undoNoticeSkippedNodes": ["count"],
+    "undoNoticeSkippedAssets": ["count"],
+    "undoNoticeSkippedVersions": ["count"],
+    "undoNoticeSkippedEdges": ["count"],
+    "nodeDefaultPrefixText": [],
+    "nodeDefaultPrefixImage": [],
+    "nodeDefaultPrefixVideo": [],
+    "nodeDefaultPrefixAudio": [],
+    "nodeDefaultPrefixFallback": [],
+    "nodeDefaultNumberedName": ["prefix", "sequence"],
   },
   messages: {
     "en": {
@@ -1544,6 +1775,39 @@ const catalog = createCatalog<Messages>({
       "errRemoteBusinessError": "Remote service returned an unexpected error. Please try again later",
       "errUndoCommandIdRequired": "Undo command ID is required",
       "errUndoInvalidScope": "Invalid undo scope",
+      "undoKindMoveNodes": "Move nodes",
+      "undoKindCreateNode": "Create node",
+      "undoKindDeleteSelection": "Delete canvas items",
+      "undoKindAddReference": "Add link",
+      "undoKindAddReferences": "Add links",
+      "undoKindRemoveReference": "Remove link",
+      "undoKindNodeContent": "Replace node content",
+      "undoKindTextBody": "Edit text content",
+      "undoKindEditConfig": "Edit node config",
+      "undoKindSelectVersion": "Switch version",
+      "undoKindRenameNode": "Rename node",
+      "undoKindChangeNodeType": "Change node type",
+      "undoNoticeAlreadyUndoneOrExpired": "This action has already been undone or has expired",
+      "undoNoticeSupersededByNewerEdit": "Newer edits exist; cannot undo this change",
+      "undoNoticeCreateSkippedHasOutputs": "Node already has generated outputs; skipped undoing creation",
+      "undoNoticeContentChangedSkipped": "Node content has been updated; skipped undo",
+      "undoNoticeTextChangedSkipped": "Text content has been updated; skipped undo",
+      "undoNoticeNodeTypeChangedSkipped": "Node type has changed; skipped config undo",
+      "undoNoticePromptEditedSkipped": "Prompt was edited later; skipped restore",
+      "undoNoticeConfigUnchangedOrEditedSkipped": "Config already matches target or was edited later; skipped restore",
+      "undoNoticeVersionContentChangedSkipped": "Node content has been updated; skipped version undo",
+      "undoNoticeVersionRestoredConfigSkipped": "Current config was edited later; restored node version only",
+      "undoNoticeRestoredWithSkipped": "Restored; skipped {details}",
+      "undoNoticeSkippedNodes": "{count, plural, one {# node} other {# nodes}}",
+      "undoNoticeSkippedAssets": "{count, plural, one {# asset} other {# assets}}",
+      "undoNoticeSkippedVersions": "{count, plural, one {# version} other {# versions}}",
+      "undoNoticeSkippedEdges": "{count, plural, one {# broken link} other {# broken links}}",
+      "nodeDefaultPrefixText": "Text",
+      "nodeDefaultPrefixImage": "Image",
+      "nodeDefaultPrefixVideo": "Video",
+      "nodeDefaultPrefixAudio": "Audio",
+      "nodeDefaultPrefixFallback": "Node",
+      "nodeDefaultNumberedName": "{prefix} {sequence}",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -1737,6 +2001,39 @@ const catalog = createCatalog<Messages>({
       "errRemoteBusinessError": "远端服务返回异常，请稍后重试",
       "errUndoCommandIdRequired": "缺少撤销命令标识",
       "errUndoInvalidScope": "无效的撤销范围",
+      "undoKindMoveNodes": "移动节点",
+      "undoKindCreateNode": "创建节点",
+      "undoKindDeleteSelection": "删除画布元素",
+      "undoKindAddReference": "添加连线",
+      "undoKindAddReferences": "添加连线",
+      "undoKindRemoveReference": "移除连线",
+      "undoKindNodeContent": "替换节点内容",
+      "undoKindTextBody": "编辑文本内容",
+      "undoKindEditConfig": "编辑节点配置",
+      "undoKindSelectVersion": "切换版本",
+      "undoKindRenameNode": "重命名节点",
+      "undoKindChangeNodeType": "切换节点类型",
+      "undoNoticeAlreadyUndoneOrExpired": "该操作已撤销或已失效",
+      "undoNoticeSupersededByNewerEdit": "已有更新操作，无法撤销本次应用",
+      "undoNoticeCreateSkippedHasOutputs": "节点已有生成成果，已跳过撤销创建",
+      "undoNoticeContentChangedSkipped": "节点当前内容已更新，已跳过本次撤销",
+      "undoNoticeTextChangedSkipped": "文本内容已更新，已跳过本次撤销",
+      "undoNoticeNodeTypeChangedSkipped": "节点类型已变更，已跳过本次配置撤销",
+      "undoNoticePromptEditedSkipped": "提示词已被后续编辑，已跳过恢复",
+      "undoNoticeConfigUnchangedOrEditedSkipped": "配置已与目标一致或已被后续编辑，已跳过恢复",
+      "undoNoticeVersionContentChangedSkipped": "节点当前内容已更新，已跳过本次版本撤销",
+      "undoNoticeVersionRestoredConfigSkipped": "当前配置已被后续编辑，仅恢复节点版本",
+      "undoNoticeRestoredWithSkipped": "已恢复，跳过 {details}",
+      "undoNoticeSkippedNodes": "{count, plural, other {# 个节点}}",
+      "undoNoticeSkippedAssets": "{count, plural, other {# 个素材}}",
+      "undoNoticeSkippedVersions": "{count, plural, other {# 个版本}}",
+      "undoNoticeSkippedEdges": "{count, plural, other {# 条失效连线}}",
+      "nodeDefaultPrefixText": "文本",
+      "nodeDefaultPrefixImage": "图片",
+      "nodeDefaultPrefixVideo": "视频",
+      "nodeDefaultPrefixAudio": "音频",
+      "nodeDefaultPrefixFallback": "节点",
+      "nodeDefaultNumberedName": "{prefix} {sequence}",
     },
   },
 });
