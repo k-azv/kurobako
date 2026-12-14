@@ -22,8 +22,9 @@ export interface AppErrorPayload {
 const APP_ERROR_PREFIX = "kurobako_err:";
 
 export function parseAppError(error: unknown): AppErrorPayload | null {
-  const text =
-    error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  let text = "";
+  if (error instanceof Error) text = error.message.trim();
+  else if (typeof error === "string") text = error.trim();
   if (!text) return null;
   const prefixIndex = text.indexOf(APP_ERROR_PREFIX);
   if (prefixIndex < 0) return null;
