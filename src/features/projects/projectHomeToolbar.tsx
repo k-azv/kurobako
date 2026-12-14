@@ -5,12 +5,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
 import { useProviderManagerActions } from "@/components/shared/providerManagerContext";
+import { useLocale } from "@/lib/i18n";
+
+type ActiveMessages = ReturnType<typeof useLocale>["messages"];
 
 function ProjectProviderButton() {
   const { openProviderManager } = useProviderManagerActions();
+  const { messages } = useLocale();
   return (
     <Button
-      className="h-[33px]! gap-1.5! bg-interactive-rest! px-3.5! text-xs! font-medium! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
+      className="h-[33px]! shrink-0 gap-1.5! bg-interactive-rest! px-3.5! text-xs! font-medium! whitespace-nowrap! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
       data-testid="open-providers-button"
       type="button"
       variant="secondary"
@@ -18,7 +22,7 @@ function ProjectProviderButton() {
       onClick={() => openProviderManager()}
     >
       <Server size={14} />
-      服务商
+      {messages.projectsProvidersButton()}
     </Button>
   );
 }
@@ -31,6 +35,7 @@ interface RenderProjectCreateDialogProps {
   setName: Dispatch<SetStateAction<string>>;
   error: string;
   creating: boolean;
+  messages: ActiveMessages;
 }
 
 export function renderProjectCreateDialog({
@@ -41,6 +46,7 @@ export function renderProjectCreateDialog({
   setName,
   error,
   creating,
+  messages,
 }: RenderProjectCreateDialogProps): React.JSX.Element {
   return (
     <Dialog open={createOpen} onOpenChange={setCreateOpen}>
@@ -50,14 +56,16 @@ export function renderProjectCreateDialog({
       >
         <form className="grid gap-3" onSubmit={createProject}>
           <header className="flex items-center justify-between gap-3">
-            <DialogTitle className="m-0 text-[15px] font-semibold">新建项目</DialogTitle>
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {messages.projectsNewProject()}
+            </DialogTitle>
             <Button
-              className="size-[27px]! bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+              className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
               type="button"
               variant="icon"
               size="sm"
-              aria-label="关闭新建项目"
-              title="关闭"
+              aria-label={messages.projectsCreateCloseAriaLabel()}
+              title={messages.sharedActionClose()}
               onClick={() => setCreateOpen(false)}
             >
               <XIcon size={15} />
@@ -69,8 +77,8 @@ export function renderProjectCreateDialog({
             className="h-[42px] text-[13px]"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="项目名称"
-            aria-label="项目名称"
+            placeholder={messages.projectsNamePlaceholder()}
+            aria-label={messages.projectsNameAriaLabel()}
             maxLength={120}
             autoFocus
           />
@@ -86,7 +94,7 @@ export function renderProjectCreateDialog({
             disabled={creating || !name.trim()}
           >
             {creating ? <LoaderCircle className="spin" size={16} /> : <Plus size={15} />}
-            创建项目
+            {messages.projectsCreateSubmit()}
           </Button>
         </form>
       </DialogContent>
@@ -100,6 +108,7 @@ interface RenderProjectHeaderProps {
   setSearchQuery: (value: string) => void;
   clearSearch: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  messages: ActiveMessages;
 }
 
 export function renderProjectHeader({
@@ -108,16 +117,19 @@ export function renderProjectHeader({
   setSearchQuery,
   clearSearch,
   searchInputRef,
+  messages,
 }: RenderProjectHeaderProps): React.JSX.Element {
   return (
-    <header className="mb-[22px] flex items-center justify-between gap-4 max-[760px]:mb-[18px] max-[760px]:flex-wrap">
-      <span className="text-[15px] font-semibold tracking-[0.02em] text-ink-primary">Kurobako</span>
+    <header className="mb-[22px] flex min-w-0 items-center justify-between gap-4 max-[760px]:mb-[18px] max-[760px]:flex-wrap">
+      <span className="flex-none text-[15px] font-semibold tracking-[0.02em] whitespace-nowrap text-ink-primary">
+        Kurobako
+      </span>
       <search
-        className="relative ml-auto flex w-[min(250px,100%)] min-w-[150px] items-center max-[760px]:order-3 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:min-w-0"
-        aria-label="搜索项目"
+        className="relative ml-auto flex max-w-[250px] min-w-0 flex-1 items-center max-[760px]:order-3 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:max-w-none"
+        aria-label={messages.projectsSearchLabel()}
       >
         <label className="sr-only" htmlFor="project-search-input">
-          搜索项目
+          {messages.projectsSearchLabel()}
         </label>
         <InputWell
           ref={searchInputRef}
@@ -143,8 +155,8 @@ export function renderProjectHeader({
                 className="grid size-[25px] shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
                 data-testid="project-search-clear"
                 type="button"
-                aria-label="清空项目搜索"
-                title="清空搜索"
+                aria-label={messages.projectsClearSearchAriaLabel()}
+                title={messages.projectsClearSearch()}
                 onClick={clearSearch}
               >
                 <XIcon size={13} />
@@ -152,7 +164,7 @@ export function renderProjectHeader({
             ) : undefined
           }
           value={searchQuery}
-          placeholder="搜索项目名称"
+          placeholder={messages.projectsSearchPlaceholder()}
           autoComplete="off"
           onChange={(event) => setSearchQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -162,10 +174,10 @@ export function renderProjectHeader({
           }}
         />
       </search>
-      <div className="flex items-center gap-2">
+      <div className="flex flex-none items-center gap-2">
         <ProjectProviderButton />
         <Button
-          className="h-[33px]! gap-1! px-[11px]! text-[11px]! [&_svg]:size-[13px]"
+          className="h-[33px]! shrink-0 gap-1! px-[11px]! text-[11px]! whitespace-nowrap! [&_svg]:size-[13px]"
           data-testid="new-project-button"
           type="button"
           variant="primary"
@@ -173,7 +185,7 @@ export function renderProjectHeader({
           onClick={beginCreate}
         >
           <Plus size={15} />
-          新建项目
+          {messages.projectsNewProject()}
         </Button>
       </div>
     </header>

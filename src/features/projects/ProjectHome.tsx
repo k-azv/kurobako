@@ -29,6 +29,7 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
 
 type RenameDraft = {
@@ -62,6 +63,7 @@ function ProjectHomeContent({
   onSearchQueryChange,
   onOpenProject,
 }: ProjectHomeProps): React.JSX.Element {
+  const { messages } = useLocale();
   const home = useProjects(onOpenProject);
   const [uncontrolledSearchQuery, setUncontrolledSearchQuery] = useState("");
   const searchQuery = controlledSearchQuery ?? uncontrolledSearchQuery;
@@ -103,6 +105,7 @@ function ProjectHomeContent({
         setSearchQuery,
         clearSearch,
         searchInputRef,
+        messages,
       })}
 
       {error && !createOpen ? (
@@ -117,21 +120,23 @@ function ProjectHomeContent({
       <section
         className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5"
         data-testid="project-list"
-        aria-label="项目列表"
+        aria-label={messages.projectsListAriaLabel()}
       >
         {home.loading ? (
           <div className="col-span-full flex min-h-[280px] items-center justify-center gap-3 text-center text-[13px] text-ink-muted">
             <LoaderCircle className="spin" size={18} />
-            正在读取项目
+            {messages.projectsLoading()}
           </div>
         ) : null}
 
         {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
           <div className="col-span-full grid min-h-[280px] place-items-center content-center gap-3 text-center text-ink-muted">
             <Layers3 size={26} strokeWidth={1.4} />
-            <p className="m-0 text-sm font-semibold text-ink-secondary">还没有项目</p>
+            <p className="m-0 text-sm font-semibold text-ink-secondary">
+              {messages.projectsEmptyTitle()}
+            </p>
             <Button type="button" variant="secondary" size="md" onClick={home.beginCreate}>
-              新建项目
+              {messages.projectsNewProject()}
             </Button>
           </div>
         ) : null}
@@ -146,9 +151,11 @@ function ProjectHomeContent({
             role="status"
           >
             <Search size={26} strokeWidth={1.4} />
-            <p className="m-0 text-sm font-semibold text-ink-secondary">没有匹配的项目</p>
+            <p className="m-0 text-sm font-semibold text-ink-secondary">
+              {messages.projectsSearchEmptyTitle()}
+            </p>
             <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
-              清空搜索
+              {messages.projectsClearSearch()}
             </Button>
           </div>
         ) : null}
@@ -175,7 +182,7 @@ function ProjectHomeContent({
         />
       ) : null}
 
-      {renderProjectCreateDialog(home)}
+      {renderProjectCreateDialog({ ...home, messages })}
     </main>
   );
 }
@@ -187,7 +194,12 @@ interface ProjectCardProps {
 }
 
 function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElement {
+  const { messages } = useLocale();
   const renaming = cards.renameDraft?.id === project.id;
+  const meta = messages.projectsCardMeta(
+    messages.projectsNodeCount(project.node_count),
+    messages.projectsAssetCount(project.asset_count),
+  );
   return (
     <article
       className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg bg-elevated text-left shadow-aperture-resting transition-[transform,box-shadow] duration-200 ease-optical hover:-translate-y-0.5 hover:shadow-aperture-focused"
@@ -201,7 +213,7 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
         data-media-focus="inset"
         data-testid={`open-project-${project.id}`}
         type="button"
-        aria-label={`打开项目 ${project.name}`}
+        aria-label={messages.projectsOpenCardAriaLabel(project.name)}
         title={project.name}
         onClick={() => cards.openCard(project)}
         onKeyDown={(event) => cards.openCardMenuWithKeyboard(event, project)}
@@ -221,7 +233,7 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
               value={cards.renameDraft?.value ?? ""}
               maxLength={120}
               autoFocus
-              aria-label={`项目名称 ${project.name}`}
+              aria-label={messages.projectsRenameInputAriaLabel(project.name)}
               onFocus={(event) => event.currentTarget.select()}
               onChange={(event) =>
                 cards.setRenameDraft((current) =>
@@ -263,8 +275,8 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
               className="relative z-[2] grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted opacity-65 transition-[background-color,color,opacity] duration-150 ease-optical group-hover:opacity-100 hover:bg-interactive-hover hover:text-ink-primary focus:opacity-100"
               data-testid={`rename-project-${project.id}`}
               type="button"
-              aria-label={`重命名项目 ${project.name}`}
-              title="重命名项目"
+              aria-label={messages.projectsRenameButtonAriaLabel(project.name)}
+              title={messages.projectsRenameButtonTitle()}
               onClick={() => cards.beginRename(project)}
             >
               <Pencil size={12} />
@@ -272,10 +284,11 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
           )}
         </div>
         <div
-          className="font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
+          className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
           data-testid="project-card-meta"
+          title={meta}
         >
-          {project.node_count} 节点 · {project.asset_count} 素材
+          {meta}
         </div>
       </div>
 
@@ -307,6 +320,7 @@ function ProjectCardMenu({
   onOpen,
   onRename,
 }: ProjectCardMenuProps): ReactElement {
+  const { messages } = useLocale();
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
     returnFocus: menu.returnFocus,
@@ -329,21 +343,21 @@ function ProjectCardMenu({
       sideOffset={8}
       finalFocus={focusReturn.finalFocus}
       testID="project-card-menu"
-      ariaLabel={`项目 ${project.name} 菜单`}
+      ariaLabel={messages.projectsCardMenuAriaLabel(project.name)}
     >
       <MenuItem
         testID="project-context-open"
         icon={<FolderOpen size={15} />}
         onClick={() => runAction(() => onOpen(project.id))}
       >
-        打开
+        {messages.sharedActionOpen()}
       </MenuItem>
       <MenuItem
         testID="project-context-rename"
         icon={<Pencil size={15} />}
         onClick={() => runAction(() => onRename(project))}
       >
-        重命名
+        {messages.sharedActionRename()}
       </MenuItem>
     </ContextMenu>
   );
@@ -389,7 +403,7 @@ function ProjectCover({ project }: { project: Project }): ReactElement {
 }
 
 function errorMessage(error: unknown): string {
-  return formatApiError(error);
+  return formatApiError(error, "general", activeMessages().sharedErrorOperationFailed());
 }
 
 function restoreCardFocus(

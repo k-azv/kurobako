@@ -1,10 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import { App } from "@/App";
+import { setLocaleForTest } from "@/lib/i18n";
 import type { Project } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { makeProject } from "./helpers/factories";
 import { registerCleanup } from "./setup";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 async function mountProjectHome(initialProjects: Project[]) {
   const projects = structuredClone(initialProjects);
@@ -187,7 +191,7 @@ describe("project card controls & rename focus", () => {
       "initial list error",
     );
     const errorText = document.querySelector('[data-testid="project-list-error"]')?.textContent ?? "";
-    expect(errorText).toContain("Operation failed. Please try again");
+    expect(errorText).toContain("操作失败，请重试");
     expect(errorText).not.toContain("database unavailable");
     expect(view.byTestID("project-list").textContent).not.toContain("还没有项目");
   });
@@ -383,5 +387,65 @@ describe("project card controls & rename focus", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => activeTestID() === "project-search-input", "focus moves to latest search");
+  });
+});
+
+describe("project home bilingual localization and live switching", () => {
+  test("renders header, search, cards, menu, and create dialog in en and zh-Hans and updates live", async () => {
+    const home = await mountProjectHome([
+      makeProject({ id: "alpha", name: "Alpha", node_count: 4, asset_count: 7 }),
+    ]);
+    const list = home.byTestID("project-list");
+    const searchInput = home.byTestID<HTMLInputElement>("project-search-input");
+    const providersButton = home.byTestID("open-providers-button");
+    const newButton = home.byTestID("new-project-button");
+    const openButton = home.byTestID("open-project-alpha");
+    const meta = home.byTestID("project-card-meta");
+    const renameButton = home.byTestID("rename-project-alpha");
+
+    expect(list.getAttribute("aria-label")).toBe("项目列表");
+    expect(searchInput.placeholder).toBe("搜索项目名称");
+    expect(providersButton.textContent).toBe("服务商");
+    expect(newButton.textContent).toBe("新建项目");
+    expect(openButton.getAttribute("aria-label")).toBe("打开项目 Alpha");
+    expect(meta.textContent).toBe("4 节点 · 7 素材");
+    expect(renameButton.getAttribute("title")).toBe("重命名项目");
+
+    await home.tap("new-project-button");
+    await home.waitID("create-project-dialog");
+    const dialog = home.byTestID("create-project-dialog");
+    expect(dialog.textContent).toContain("新建项目");
+    expect(home.byTestID<HTMLInputElement>("create-project-input").placeholder).toBe("项目名称");
+    expect(home.byTestID("create-project-submit").textContent).toBe("创建项目");
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(dialog.textContent).toContain("New Project");
+    expect(home.byTestID<HTMLInputElement>("create-project-input").placeholder).toBe(
+      "Project name",
+    );
+    expect(home.byTestID("create-project-submit").textContent).toBe("Create Project");
+    expect(
+      dialog.querySelector('[aria-label="Close new project dialog"]'),
+    ).not.toBeNull();
+
+    const closeButton = dialog.querySelector<HTMLButtonElement>(
+      '[aria-label="Close new project dialog"]',
+    );
+    if (!closeButton) throw new Error("close create dialog button missing");
+    await click(closeButton);
+    expect(list.getAttribute("aria-label")).toBe("Project list");
+    expect(searchInput.placeholder).toBe("Search projects");
+    expect(providersButton.textContent).toBe("Providers");
+    expect(newButton.textContent).toBe("New Project");
+    expect(openButton.getAttribute("aria-label")).toBe("Open project Alpha");
+    expect(meta.textContent).toBe("4 nodes · 7 assets");
+    expect(renameButton.getAttribute("title")).toBe("Rename project");
+
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(list.getAttribute("aria-label")).toBe("项目列表");
+    expect(meta.textContent).toBe("4 节点 · 7 素材");
   });
 });
