@@ -20,7 +20,6 @@ import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
 import {
   api,
-  formatApiError,
   type Asset,
   type AssetItem,
   type AssetUsage,
@@ -34,13 +33,19 @@ import type {
   CanvasNodeProjectionMap,
 } from "@/components/shared/workspaceContracts";
 import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
 } from "@/lib/promptTokens";
 import { nodeKindTaskTitle } from "@/lib/taskState";
 import { cn } from "@/lib/utils";
-import { parseParamEntries, type PendingDelete, type UsageReport } from "./libraryTypes";
+import {
+  parseParamEntries,
+  type LibraryErrorState,
+  type PendingDelete,
+  type UsageReport,
+} from "./libraryTypes";
 
 export interface AssetUsageDialogProps {
   usage: UsageReport | null;
@@ -67,7 +72,9 @@ export function AssetUsageDialog({
   onClose,
   onConfirmDetach,
 }: AssetUsageDialogProps): ReactElement {
+  const { messages } = useLocale();
   const isTier2 = usage?.tier === 2;
+  const assetName = usage ? usage.asset.name || usage.asset.id : "";
   return (
     <Dialog open={Boolean(usage)} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
@@ -83,12 +90,12 @@ export function AssetUsageDialog({
         }}
       >
         <DialogTitle className="m-0 text-[15px] font-semibold">
-          {isTier2 ? "删除将解除历史生成参考" : "无法删除正在使用的素材"}
+          {isTier2 ? messages.libraryUsageDetachTitle() : messages.libraryUsageBlockedTitle()}
         </DialogTitle>
         <DialogDescription className="mt-1.5 mb-0 text-[11.5px] leading-[1.55] text-ink-secondary">
           {isTier2
-            ? `${usage.asset.name || usage.asset.id} 仍被以下成果的历史生成记录引用。确认后仅解除历史参考关联并删除素材，成果与配方保留`
-            : `${usage?.asset.name || usage?.asset.id} 仍被以下位置直接引用，必须先解除这些引用`}
+            ? messages.libraryUsageDetachDescription(assetName)
+            : messages.libraryUsageBlockedDescription(assetName)}
         </DialogDescription>
         {isTier2 && usage.scopeExpanded ? (
           <p
@@ -96,7 +103,7 @@ export function AssetUsageDialog({
             role="status"
             data-testid="asset-usage-expanded"
           >
-            删除影响范围已变化，请核对最新成果清单后再次确认
+            {messages.libraryUsageScopeExpandedNotice()}
           </p>
         ) : null}
         <div className="library-scroll mt-4 grid max-h-[220px] gap-1.5 overflow-y-auto">
@@ -136,7 +143,7 @@ export function AssetUsageDialog({
               disabled={deleting === usage.asset.id}
               onClick={onClose}
             >
-              取消
+              {messages.sharedActionCancel()}
             </Button>
           ) : null}
           <Button
@@ -148,7 +155,7 @@ export function AssetUsageDialog({
             aria-describedby={error ? "asset-usage-error" : undefined}
             onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
           >
-            {isTier2 ? "解除历史参考关联并彻底删除" : "知道了"}
+            {isTier2 ? messages.libraryUsageConfirmDetach() : messages.libraryUsageAcknowledge()}
           </Button>
         </div>
       </DialogContent>
@@ -159,17 +166,17 @@ export function AssetUsageDialog({
 export function useAssetUsageReport(): {
   usage: UsageReport | null;
   usageRef: RefObject<UsageReport | null>;
-  usageError: string;
+  usageError: LibraryErrorState;
   setUsage: (report: UsageReport | null) => void;
-  setUsageError: (error: string) => void;
+  setUsageError: (error: LibraryErrorState) => void;
   closeUsage: () => void;
 } {
   const [usage, renderUsage] = useState<UsageReport | null>(null);
-  const [usageError, setUsageError] = useState("");
+  const [usageError, setUsageError] = useState<LibraryErrorState>(null);
   const usageRef = useRef<UsageReport | null>(null);
   const setUsage = useCallback((report: UsageReport | null) => {
     usageRef.current = report;
-    setUsageError("");
+    setUsageError(null);
     renderUsage(report);
   }, []);
   const closeUsage = useCallback(() => setUsage(null), [setUsage]);
@@ -181,9 +188,9 @@ interface CreateLibraryAssetUsageActionsOptions {
   openRef: RefObject<boolean>;
   usageRef: RefObject<UsageReport | null>;
   setUsage: (report: UsageReport | null) => void;
-  setUsageError: (error: string) => void;
+  setUsageError: (error: LibraryErrorState) => void;
   beginProjectAssetOperation: (assetID: string, operation: "add" | "delete") => (() => void) | null;
-  setError: Dispatch<SetStateAction<string>>;
+  setError: Dispatch<SetStateAction<LibraryErrorState>>;
   refreshAssets: () => Promise<void>;
   closeUsage: () => void;
 }
@@ -233,14 +240,14 @@ export function createLibraryAssetUsageActions({
       const result = await api.assets.deleteProjectAsset(asset.id, [], false);
       if (version !== responseVersion.current || !openRef.current) return;
       if (result.deleted) {
-        setError("");
+        setError(null);
         await refreshAssets();
         return;
       }
       showUsage(asset, result, version, null);
     } catch (cause) {
       if (version !== responseVersion.current || !openRef.current) return;
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     } finally {
       release();
     }
@@ -254,7 +261,7 @@ export function createLibraryAssetUsageActions({
     // Escape 关闭确认弹窗后请求仍持有锁；仅当前展示的 report 可消费结果
     const release = beginProjectAssetOperation(asset.id, "delete");
     if (!release) return;
-    setUsageError("");
+    setUsageError(null);
     try {
       const result = await api.assets.deleteProjectAsset(
         asset.id,
@@ -264,7 +271,7 @@ export function createLibraryAssetUsageActions({
       if (version !== responseVersion.current || !openRef.current) return;
       if (result.deleted) {
         if (usageRef.current === report) {
-          setError("");
+          setError(null);
           closeUsage();
         }
         await refreshAssets();
@@ -279,7 +286,7 @@ export function createLibraryAssetUsageActions({
       if (version !== responseVersion.current || !openRef.current || usageRef.current !== report) {
         return;
       }
-      setUsageError(formatApiError(cause, "library"));
+      setUsageError({ kind: "cause", cause });
     } finally {
       release();
     }
@@ -299,6 +306,7 @@ export function LibraryTextPreviewDialog({
   onOpenChange,
   onAddToCanvas,
 }: LibraryTextPreviewDialogProps): ReactElement {
+  const { messages } = useLocale();
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const copySessionRef = useRef(0);
@@ -352,10 +360,10 @@ export function LibraryTextPreviewDialog({
         <header className="flex items-start justify-between gap-3.5">
           <div>
             <DialogTitle className="m-0 text-[15px] font-semibold">
-              {item?.name || "剧本文本"}
+              {item?.name || messages.libraryScriptTextFallback()}
             </DialogTitle>
             <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              资源库文本条目
+              {messages.libraryTextPreviewDescription()}
             </DialogDescription>
           </div>
           <div className="flex flex-none items-center gap-2">
@@ -368,14 +376,16 @@ export function LibraryTextPreviewDialog({
                 onClick={() => void copyBody()}
               >
                 {copied ? <Check size={13} /> : <Copy size={13} />}
-                <span>{copied ? "已复制" : "复制正文"}</span>
+                <span>
+                  {copied ? messages.libraryActionCopied() : messages.libraryActionCopyText()}
+                </span>
               </Chip>
             ) : null}
             <Button
               variant="icon"
               size="sm"
               className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label="关闭文本预览"
+              aria-label={messages.libraryTextPreviewCloseAriaLabel()}
               onClick={() => onOpenChange(false)}
             >
               <XIcon size={16} />
@@ -386,12 +396,12 @@ export function LibraryTextPreviewDialog({
           {item?.text_body?.trim() ? (
             <MarkdownPreview source={item.text_body} />
           ) : (
-            <p className="m-0 text-xs text-ink-muted">空剧本文本</p>
+            <p className="m-0 text-xs text-ink-muted">{messages.libraryEmptyScriptText()}</p>
           )}
         </div>
         <div className="flex justify-end gap-2 pt-0.5">
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
-            关闭
+            {messages.sharedActionClose()}
           </Button>
           {item && onAddToCanvas ? (
             <Button
@@ -403,7 +413,7 @@ export function LibraryTextPreviewDialog({
                 onAddToCanvas(item);
               }}
             >
-              添加到画布
+              {messages.libraryActionAddToCanvas()}
             </Button>
           ) : null}
         </div>
@@ -431,8 +441,10 @@ function SavedPromptDetailDialogContent({
   prompt,
   onOpenChange,
   onApply,
-  applyLabel = "应用",
+  applyLabel,
 }: SavedPromptDetailDialogProps): ReactElement {
+  const { messages } = useLocale();
+  const resolvedApplyLabel = applyLabel ?? messages.libraryActionApply();
   const [copied, setCopied] = useState(false);
   const copyTimerRef = useRef<number | null>(null);
   const copySessionRef = useRef(0);
@@ -462,24 +474,30 @@ function SavedPromptDetailDialogContent({
 
   const providerDisplay = useMemo(() => {
     if (!prompt?.provider_id) {
-      return { text: "未记录服务商", removed: false };
+      return { text: messages.libraryProviderUnrecorded(), removed: false };
     }
     if (providersQuery.isPending) {
-      return { text: "读取服务商中…", removed: false };
+      return { text: messages.libraryProviderLoading(), removed: false };
     }
     if (providersQuery.isError) {
-      return { text: "服务商读取失败", removed: false };
+      return { text: messages.libraryProviderLoadFailed(), removed: false };
     }
     const providers = providersQuery.data;
     if (!providers) {
-      return { text: "读取服务商中…", removed: false };
+      return { text: messages.libraryProviderLoading(), removed: false };
     }
     const matched = providers.find((provider) => provider.id === prompt.provider_id);
     if (matched) {
       return { text: matched.name, removed: false };
     }
-    return { text: "原服务商已移除（应用后需重新选型）", removed: true };
-  }, [prompt?.provider_id, providersQuery.data, providersQuery.isError, providersQuery.isPending]);
+    return { text: messages.libraryProviderRemoved(), removed: true };
+  }, [
+    messages,
+    prompt?.provider_id,
+    providersQuery.data,
+    providersQuery.isError,
+    providersQuery.isPending,
+  ]);
 
   const paramEntries = useMemo(
     () => (prompt ? parseParamEntries(prompt.params_json) : []),
@@ -488,7 +506,7 @@ function SavedPromptDetailDialogContent({
   const hasPromptContent = Boolean(prompt && archivedPromptTokensHaveContent(prompt.prompt));
   const promptDisplayText = useMemo(
     () => (prompt ? archivedPromptTokensDisplayText(prompt.prompt, prompt.attachments) : ""),
-    [prompt],
+    [messages, prompt],
   );
 
   const copyPrompt = async () => {
@@ -523,17 +541,17 @@ function SavedPromptDetailDialogContent({
         <header className="flex items-start justify-between gap-3.5">
           <div>
             <DialogTitle className="m-0 text-[15px] font-semibold">
-              {prompt?.name || "已保存提示词"}
+              {prompt?.name || messages.librarySavedPromptFallback()}
             </DialogTitle>
             <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              可跨项目恢复提示词、参数与参考图片
+              {messages.libraryPromptDetailDescription()}
             </DialogDescription>
           </div>
           <Button
             variant="icon"
             size="sm"
             className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label="关闭提示词详情"
+            aria-label={messages.libraryPromptDetailCloseAriaLabel()}
             onClick={() => onOpenChange(false)}
           >
             <XIcon size={16} />
@@ -546,7 +564,7 @@ function SavedPromptDetailDialogContent({
                 {mediaKindLabel(prompt.node_kind)}
               </Chip>
               <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
-                {prompt.model_id || "未记录模型"}
+                {prompt.model_id || messages.libraryModelUnrecorded()}
               </Chip>
               <Chip
                 variant={providerDisplay.removed ? "warning" : "status"}
@@ -566,7 +584,9 @@ function SavedPromptDetailDialogContent({
             </div>
             <section className="grid gap-1.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-ink-muted">提示词</span>
+                <span className="text-xs font-semibold text-ink-muted">
+                  {messages.librarySectionPrompt()}
+                </span>
                 {hasPromptContent ? (
                   <Chip
                     interactive
@@ -576,7 +596,9 @@ function SavedPromptDetailDialogContent({
                     onClick={() => void copyPrompt()}
                   >
                     {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>{copied ? "已复制" : "复制"}</span>
+                    <span>
+                      {copied ? messages.libraryActionCopied() : messages.libraryActionCopy()}
+                    </span>
                   </Chip>
                 ) : null}
               </div>
@@ -584,11 +606,13 @@ function SavedPromptDetailDialogContent({
                 className="m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary"
                 data-testid="saved-prompt-detail-text"
               >
-                {hasPromptContent ? promptDisplayText : "空提示词"}
+                {hasPromptContent ? promptDisplayText : messages.sharedConfigEmptyPrompt()}
               </pre>
             </section>
             <section className="grid gap-1.5">
-              <span className="text-xs font-semibold text-ink-muted">参数</span>
+              <span className="text-xs font-semibold text-ink-muted">
+                {messages.librarySectionParameters()}
+              </span>
               {paramEntries.length ? (
                 <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-1.5">
                   {paramEntries.map(([paramKey, paramValue]) => (
@@ -608,12 +632,14 @@ function SavedPromptDetailDialogContent({
                 </div>
               ) : (
                 <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
-                  默认参数
+                  {messages.libraryDefaultParameters()}
                 </p>
               )}
             </section>
             <section className="grid gap-1.5">
-              <span className="text-xs font-semibold text-ink-muted">参考图片</span>
+              <span className="text-xs font-semibold text-ink-muted">
+                {messages.librarySectionReferenceImages()}
+              </span>
               {prompt.attachments.length ? (
                 <div className="flex flex-wrap gap-1.5">
                   {prompt.attachments.map((attachment) => (
@@ -634,7 +660,7 @@ function SavedPromptDetailDialogContent({
                       </MediaFrame>
                       <span className="grid min-w-0 gap-[1px]">
                         <strong className="truncate text-xs font-semibold">
-                          {attachment.name || "参考图片"}
+                          {attachment.name || messages.libraryAttachmentFallbackName()}
                         </strong>
                         <small className="truncate text-[11px] text-ink-muted">
                           {roleLabel(attachment.role)}
@@ -645,7 +671,7 @@ function SavedPromptDetailDialogContent({
                 </div>
               ) : (
                 <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
-                  没有参考图片附件
+                  {messages.libraryNoReferenceImages()}
                 </p>
               )}
             </section>
@@ -653,7 +679,7 @@ function SavedPromptDetailDialogContent({
         ) : null}
         <div className="flex justify-end gap-2 pt-0.5">
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
-            关闭
+            {messages.sharedActionClose()}
           </Button>
           {prompt && onApply ? (
             <Button
@@ -663,7 +689,7 @@ function SavedPromptDetailDialogContent({
               data-testid="saved-prompt-detail-apply"
               onClick={() => onApply(prompt)}
             >
-              {applyLabel}
+              {resolvedApplyLabel}
             </Button>
           ) : null}
         </div>
@@ -685,6 +711,7 @@ export function LibraryDeleteDialog({
   onCancel,
   onConfirm,
 }: LibraryDeleteDialogProps): ReactElement {
+  const { messages } = useLocale();
   return (
     <Dialog
       open={Boolean(pendingDelete)}
@@ -705,17 +732,19 @@ export function LibraryDeleteDialog({
         <header className="flex items-start justify-between gap-3.5">
           <div>
             <DialogTitle className="m-0 text-[15px] font-semibold">
-              {pendingDelete?.kind === "folder" ? "删除空文件夹" : "确认删除"}
+              {pendingDelete?.kind === "folder"
+                ? messages.libraryDeleteEmptyFolderTitle()
+                : messages.libraryConfirmDelete()}
             </DialogTitle>
             <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              确认删除「{pendingDelete?.name ?? ""}」吗？此操作无法撤销
+              {messages.libraryDeleteConfirmDescription(pendingDelete?.name ?? "")}
             </DialogDescription>
           </div>
           <Button
             variant="icon"
             size="sm"
             className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label="关闭删除确认"
+            aria-label={messages.libraryDeleteCloseAriaLabel()}
             onClick={onCancel}
           >
             <XIcon size={16} />
@@ -723,7 +752,7 @@ export function LibraryDeleteDialog({
         </header>
         <div className="flex justify-end gap-2 pt-0.5">
           <Button variant="secondary" size="md" onClick={onCancel}>
-            取消
+            {messages.sharedActionCancel()}
           </Button>
           <Button
             variant="primary"
@@ -734,7 +763,7 @@ export function LibraryDeleteDialog({
             onClick={onConfirm}
           >
             {deleting ? <LoaderCircle className="spin" size={14} /> : null}
-            确认删除
+            {messages.libraryConfirmDelete()}
           </Button>
         </div>
       </DialogContent>
@@ -747,6 +776,7 @@ function renderUsageReferences(
   nodeProjection: CanvasNodeProjectionMap,
   onLocateNode: (nodeID: string) => void,
 ): ReactElement[] {
+  const messages = activeMessages();
   return usages.map((entry) => {
     const nodeID = entry.node_id;
     const node = nodeID ? nodeProjection.get(nodeID) : undefined;
@@ -773,7 +803,7 @@ function renderUsageReferences(
           <span
             data-testid="asset-usage-locate-icon"
             className="grid size-[26px] flex-none place-items-center rounded-xs text-ink-muted transition-colors duration-150 ease-optical group-hover:bg-interactive-hover group-hover:text-ink-primary group-focus-visible:bg-interactive-hover group-focus-visible:text-ink-primary"
-            title="定位到画布节点"
+            title={messages.libraryUsageLocateNodeTitle()}
             aria-hidden="true"
           >
             <Crosshair size={14} />
@@ -788,8 +818,8 @@ function renderUsageReferences(
         data-testid={testID}
         data-locatable="true"
         type="button"
-        title="定位到画布节点"
-        aria-label={`定位到${usageNodeLabel(entry, node)}`}
+        title={messages.libraryUsageLocateNodeTitle()}
+        aria-label={messages.libraryUsageLocateNodeAriaLabel(usageNodeLabel(entry, node))}
         onClick={() => {
           if (nodeProjection.has(nodeID)) onLocateNode(nodeID);
         }}
@@ -833,23 +863,25 @@ function usageOutputGroups(usages: AssetUsage[]): UsageOutputGroup[] {
 }
 
 function metadataSlotLabel(location: string): string {
+  const messages = activeMessages();
   const match = /^metadata_input:(\d+):(.*)$/.exec(location);
-  if (!match) return "历史生成参考";
-  return `槽位 ${Number(match[1]) + 1} · ${roleLabel(match[2] || "reference")}`;
+  if (!match) return messages.libraryUsageHistoryRefFallback();
+  return messages.libraryUsageSlotRole(Number(match[1]) + 1, roleLabel(match[2] || "reference"));
 }
 
 function usageKindLabel(kind: string): string {
+  const messages = activeMessages();
   switch (kind) {
     case "node_content":
-      return "当前节点内容";
+      return messages.libraryUsageKindNodeContent();
     case "node_config":
-      return "节点当前配置参考";
+      return messages.libraryUsageKindNodeConfig();
     case "generation_task_input":
-      return "生成任务输入";
+      return messages.libraryUsageKindTaskInput();
     case "generation_version_output":
-      return "生成版本成果";
+      return messages.libraryUsageKindVersionOutput();
     default:
-      return "素材引用";
+      return messages.libraryUsageKindFallback();
   }
 }
 
@@ -857,13 +889,14 @@ function usageNodeLabel(entry: AssetUsage, node?: CanvasNodeProjection): string 
   if (node) {
     return node.name.trim() || nodeKindTaskTitle(node.kind);
   }
-  if (entry.node_id) return `节点 ${entry.node_id}`;
+  if (entry.node_id) return activeMessages().libraryUsageUnknownNode(entry.node_id);
   return usageKindLabel(entry.kind);
 }
 
 function usageDetail(entry: AssetUsage, node?: CanvasNodeProjection): string {
+  const messages = activeMessages();
   const label = usageKindLabel(entry.kind);
-  if (node) return `${label} · ${nodeKindTaskTitle(node.kind)}`;
-  if (entry.node_id) return `${label} · 该节点已不在当前画布`;
+  if (node) return messages.libraryUsageDetailNode(label, nodeKindTaskTitle(node.kind));
+  if (entry.node_id) return messages.libraryUsageDetailMissingNode(label);
   return label;
 }

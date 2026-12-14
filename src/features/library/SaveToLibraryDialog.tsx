@@ -13,8 +13,9 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import type { SaveToLibrarySource } from "@/components/shared/workspaceContracts";
+import { useLocale } from "@/lib/i18n";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryTreeSidebar";
-import type { SaveLibraryScope } from "./libraryTypes";
+import { libraryErrorText, type LibraryErrorState, type SaveLibraryScope } from "./libraryTypes";
 
 export interface SaveToLibraryDialogProps {
   open: boolean;
@@ -41,12 +42,13 @@ function SaveToLibraryDialogContent({
   onOpenChange,
   onSaved,
 }: SaveToLibraryDialogProps): ReactElement {
+  const { messages } = useLocale();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<SaveLibraryScope>("project");
   const [name, setName] = useState("");
   const [folderID, setFolderID] = useState("");
   const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<LibraryErrorState>(null);
   const nameInputRef = useRef<HTMLInputElement>(null);
   const dialogSessionRef = useRef(0);
   const openRef = useRef(open);
@@ -78,7 +80,7 @@ function SaveToLibraryDialogContent({
     setName(source.name);
     setFolderID("");
     setSaving(false);
-    setActionError("");
+    setActionError(null);
     const timer = window.setTimeout(() => {
       nameInputRef.current?.select();
     }, 20);
@@ -109,7 +111,7 @@ function SaveToLibraryDialogContent({
     if (nextScope === scope) return;
     setScope(nextScope);
     setFolderID("");
-    setActionError("");
+    setActionError(null);
   };
 
   const createFolder = async (folderName: string) => {
@@ -151,7 +153,7 @@ function SaveToLibraryDialogContent({
       projectIDRef.current === requestBaseProjectID
     ) {
       setFolderID(created.id);
-      setActionError("");
+      setActionError(null);
     }
   };
 
@@ -165,7 +167,7 @@ function SaveToLibraryDialogContent({
     const requestFolderID = folderID;
     const requestFolders = folders;
     setSaving(true);
-    setActionError("");
+    setActionError(null);
     try {
       const target = {
         scope: requestScope,
@@ -203,7 +205,7 @@ function SaveToLibraryDialogContent({
       ) {
         return;
       }
-      setActionError(formatApiError(cause, "library"));
+      setActionError({ kind: "cause", cause });
     } finally {
       if (
         dialogSessionRef.current === requestSession &&
@@ -216,7 +218,8 @@ function SaveToLibraryDialogContent({
   };
 
   const error =
-    actionError || (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
+    libraryErrorText(actionError) ||
+    (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
@@ -238,23 +241,29 @@ function SaveToLibraryDialogContent({
         >
           <header className="flex items-start justify-between gap-3.5">
             <div>
-              <DialogTitle className="m-0 text-[15px] font-semibold">保存到资源库</DialogTitle>
+              <DialogTitle className="m-0 text-[15px] font-semibold">
+                {messages.libraryActionSaveToLibrary()}
+              </DialogTitle>
               <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-                {source?.kind === "text" ? "保存为独立的剧本文本条目" : "保存为独立媒体条目"}
+                {source?.kind === "text"
+                  ? messages.librarySaveTextDescription()
+                  : messages.librarySaveMediaDescription()}
               </DialogDescription>
             </div>
             <Button
               variant="icon"
               size="sm"
               className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label="关闭保存资源库窗口"
+              aria-label={messages.librarySaveToLibraryCloseAriaLabel()}
               onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
             </Button>
           </header>
           <label className="grid gap-1.5">
-            <span className="text-xs font-semibold text-ink-secondary">名称</span>
+            <span className="text-xs font-semibold text-ink-secondary">
+              {messages.libraryFieldName()}
+            </span>
             <InputWell
               ref={nameInputRef}
               autoFocus
@@ -291,7 +300,7 @@ function SaveToLibraryDialogContent({
           ) : null}
           <div className="flex justify-end gap-2 pt-0.5">
             <Button variant="secondary" size="md" onClick={() => handleDialogOpenChange(false)}>
-              取消
+              {messages.sharedActionCancel()}
             </Button>
             <Button
               variant="primary"
@@ -302,7 +311,7 @@ function SaveToLibraryDialogContent({
               disabled={saving || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
-              保存
+              {messages.sharedActionSave()}
             </Button>
           </div>
         </form>

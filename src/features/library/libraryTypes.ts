@@ -1,7 +1,16 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
-import type { Asset, AssetItem, AssetUsage, Folder, SavedPrompt } from "@/api/client";
+import {
+  formatApiError,
+  type Asset,
+  type AssetItem,
+  type AssetUsage,
+  type Folder,
+  type SavedPrompt,
+} from "@/api/client";
 import type { ApplyPromptOutcome } from "@/components/shared/workspaceContracts";
-import { formatBytes, formatDuration, isMediaKind } from "@/lib/mediaAssets";
+import { formatByteSize, formatDuration } from "@/lib/formatters";
+import { activeLocale, activeMessages } from "@/lib/i18n";
+import { isMediaKind } from "@/lib/mediaAssets";
 
 export type { ApplyPromptOutcome };
 
@@ -58,16 +67,34 @@ export function filterMediaAssets(assets: readonly Asset[]): Asset[] {
   return assets.filter((asset) => isMediaKind(asset.kind));
 }
 
+export type LibraryErrorState =
+  | { readonly kind: "cause"; readonly cause: unknown }
+  | { readonly kind: "local"; readonly message: "asset-busy" | "drop-outside" | "no-metadata" }
+  | null;
+
+export function libraryErrorText(error: LibraryErrorState): string {
+  if (!error) return "";
+  if (error.kind === "cause") return formatApiError(error.cause, "library");
+  switch (error.message) {
+    case "asset-busy":
+      return activeMessages().libraryErrorAssetBusy();
+    case "drop-outside":
+      return activeMessages().libraryErrorDropOutsideCanvas();
+    case "no-metadata":
+      return activeMessages().libraryErrorNoMetadataToSave();
+  }
+}
+
 export function excerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");
-  if (!compact) return "空内容";
+  if (!compact) return activeMessages().libraryEmptyExcerpt();
   return compact.length > 92 ? `${compact.slice(0, 92)}…` : compact;
 }
 
 export function formatAssetItemMetric(item: AssetItem): string {
   return item.kind === "audio"
     ? formatDuration(item.media?.duration_ms ?? 0)
-    : formatBytes(item.media?.size_bytes ?? 0);
+    : formatByteSize(item.media?.size_bytes ?? 0);
 }
 
 export function parseParamEntries(value: string): [string, string][] {
@@ -87,7 +114,7 @@ export function parseParamEntries(value: string): [string, string][] {
 const ROOT_FOLDER_ID = "";
 
 export function compareFoldersByName(left: Folder, right: Folder): number {
-  return left.name.localeCompare(right.name, "zh-CN");
+  return left.name.localeCompare(right.name, activeLocale());
 }
 
 export function buildFolderChildrenMap(
@@ -143,7 +170,7 @@ export function folderBreadcrumbChain(folders: readonly Folder[], folderID: stri
 
 export function folderBreadcrumbPath(folders: readonly Folder[], folderID: string): string {
   const chain = folderBreadcrumbChain(folders, folderID);
-  if (!chain.length) return "根目录";
+  if (!chain.length) return activeMessages().libraryRootFolder();
   return chain.map((folder) => folder.name).join(" / ");
 }
 

@@ -30,12 +30,18 @@ import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { isRemovedAttachmentError } from "@/lib/errorMessages";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
 } from "@/lib/promptTokens";
 import { FolderSelect, ScopeSwitch, formatSaveDestination } from "./LibraryTreeSidebar";
-import { parseParamEntries, type SaveLibraryScope } from "./libraryTypes";
+import {
+  libraryErrorText,
+  parseParamEntries,
+  type LibraryErrorState,
+  type SaveLibraryScope,
+} from "./libraryTypes";
 
 export interface SavePromptDialogProps {
   open: boolean;
@@ -66,6 +72,7 @@ function SavePromptDialogContent({
   onOpenChange,
   onSaved,
 }: SavePromptDialogProps): ReactElement {
+  const { messages } = useLocale();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<SaveLibraryScope>("project");
   const [name, setName] = useState("");
@@ -76,7 +83,7 @@ function SavePromptDialogContent({
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<LibraryErrorState>(null);
   const metadataRequest = useRef(0);
   const dialogSessionRef = useRef(0);
   const openRef = useRef(open);
@@ -100,7 +107,10 @@ function SavePromptDialogContent({
     async (keepSelection = false, request = ++metadataRequest.current) => {
       const value = await api.assets.getAssetMetadata(sourceAssetID);
       if (request !== metadataRequest.current) return;
-      if (!value) throw new Error("该成果没有可保存的生成信息");
+      if (!value) {
+        setActionError({ kind: "local", message: "no-metadata" });
+        return;
+      }
       const images = value.inputs.filter((input) => input.kind === "image");
       const available = images.filter(isAvailableAttachment);
       const previewsValue = available.length
@@ -128,7 +138,7 @@ function SavePromptDialogContent({
     setNameEdited(false);
     setFolderID("");
     setSaving(false);
-    setActionError("");
+    setActionError(null);
     setMetadata(null);
     setPreviews({});
     setSelected(new Set());
@@ -137,7 +147,7 @@ function SavePromptDialogContent({
     void loadMetadata(false, request)
       .catch((cause) => {
         if (request === metadataRequest.current) {
-          setActionError(formatApiError(cause, "library"));
+          setActionError({ kind: "cause", cause });
         }
       })
       .finally(() => {
@@ -191,7 +201,7 @@ function SavePromptDialogContent({
     if (nextScope === scope) return;
     setScope(nextScope);
     setFolderID("");
-    setActionError("");
+    setActionError(null);
   };
 
   const createFolder = async (folderName: string) => {
@@ -231,7 +241,7 @@ function SavePromptDialogContent({
       sourceKeyRef.current === requestSourceKey
     ) {
       setFolderID(created.id);
-      setActionError("");
+      setActionError(null);
     }
   };
 
@@ -244,7 +254,7 @@ function SavePromptDialogContent({
     const requestFolderID = folderID;
     const requestFolders = folders;
     setSaving(true);
-    setActionError("");
+    setActionError(null);
     try {
       const prompt = await api.library.savePromptFromAsset({
         scope: requestScope,
@@ -274,7 +284,7 @@ function SavePromptDialogContent({
       ) {
         return;
       }
-      setActionError(formatApiError(cause, "library"));
+      setActionError({ kind: "cause", cause });
       if (isRemovedAttachmentError(cause)) {
         await loadMetadata(true).catch(() => {});
       }
@@ -289,7 +299,8 @@ function SavePromptDialogContent({
   };
 
   const error =
-    actionError || (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
+    libraryErrorText(actionError) ||
+    (libraryQuery.isError ? formatApiError(libraryQuery.error, "library") : "");
 
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
@@ -311,16 +322,18 @@ function SavePromptDialogContent({
         >
           <header className="flex items-start justify-between gap-3.5">
             <div>
-              <DialogTitle className="m-0 text-[15px] font-semibold">保存提示词</DialogTitle>
+              <DialogTitle className="m-0 text-[15px] font-semibold">
+                {messages.librarySavePromptTitle()}
+              </DialogTitle>
               <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-                保存提示词、参数与勾选的直接参考图片
+                {messages.librarySavePromptDescription()}
               </DialogDescription>
             </div>
             <Button
               variant="icon"
               size="sm"
               className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label="关闭保存提示词窗口"
+              aria-label={messages.librarySavePromptCloseAriaLabel()}
               onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
@@ -329,12 +342,14 @@ function SavePromptDialogContent({
           {loading ? (
             <div className="flex min-h-[150px] items-center justify-center gap-2 text-[11px] text-ink-muted">
               <LoaderCircle className="spin" size={20} />
-              <span>正在读取生成信息</span>
+              <span>{messages.librarySavePromptLoadingMetadata()}</span>
             </div>
           ) : (
             <>
               <label className="grid gap-1.5">
-                <span className="text-xs font-semibold text-ink-secondary">名称</span>
+                <span className="text-xs font-semibold text-ink-secondary">
+                  {messages.libraryFieldName()}
+                </span>
                 <InputWell
                   autoFocus
                   radius="sm"
@@ -371,14 +386,14 @@ function SavePromptDialogContent({
                   rim="none"
                   radius="md"
                   className="grid gap-2 border border-border-subtle bg-input px-3 py-2.5"
-                  aria-label="配方预览"
+                  aria-label={messages.librarySavePromptRecipePreviewAriaLabel()}
                 >
                   <div className="flex flex-wrap gap-[5px]">
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
                       {mediaKindLabel(nodeKind)}
                     </Chip>
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
-                      {metadata.model_id || "未记录模型"}
+                      {metadata.model_id || messages.libraryModelUnrecorded()}
                     </Chip>
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
                       {libraryInputModeLabel(metadata.input_mode)}
@@ -390,7 +405,7 @@ function SavePromptDialogContent({
                   >
                     {archivedPromptTokensHaveContent(metadata.prompt)
                       ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs)
-                      : "空提示词"}
+                      : messages.sharedConfigEmptyPrompt()}
                   </p>
                   {paramEntries.length ? (
                     <div className="flex flex-wrap gap-[5px]">
@@ -428,7 +443,7 @@ function SavePromptDialogContent({
           ) : null}
           <div className="flex justify-end gap-2 pt-0.5">
             <Button variant="secondary" size="md" onClick={() => handleDialogOpenChange(false)}>
-              取消
+              {messages.sharedActionCancel()}
             </Button>
             <Button
               variant="primary"
@@ -439,7 +454,7 @@ function SavePromptDialogContent({
               disabled={saving || loading || !metadata || catalogNotReady || !name.trim()}
             >
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
-              保存提示词
+              {messages.librarySavePromptTitle()}
             </Button>
           </div>
         </form>
@@ -450,12 +465,13 @@ function SavePromptDialogContent({
 
 function suggestPromptName(metadata: AssetMetadata | null): string {
   if (!metadata) return "";
+  const messages = activeMessages();
   const promptPrefix = archivedPromptTokensHaveContent(metadata.prompt)
     ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs).trim().slice(0, 28)
     : "";
   if (promptPrefix) return promptPrefix;
-  if (metadata.model_id) return `${metadata.model_id} 提示词`;
-  return "未命名提示词";
+  if (metadata.model_id) return messages.librarySuggestedPromptNameWithModel(metadata.model_id);
+  return messages.libraryUnnamedPrompt();
 }
 
 function isAvailableAttachment(input: {
@@ -481,12 +497,13 @@ function PromptAttachmentsSection({
   setSelected,
   nonImageInputsCount,
 }: PromptAttachmentsSectionProps): ReactElement {
+  const { messages } = useLocale();
   return (
     <section className="grid gap-[7px]">
       <header className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
-        <span>参考图片</span>
-        <small className="font-mono text-[11px] font-medium tabular-nums text-ink-muted">
-          {selected.size} 张已选
+        <span>{messages.librarySectionReferenceImages()}</span>
+        <small className="font-mono text-[11px] font-medium whitespace-nowrap tabular-nums text-ink-muted">
+          {messages.librarySelectedImagesCount(selected.size)}
         </small>
       </header>
       {imageInputs.length ? (
@@ -509,10 +526,10 @@ function PromptAttachmentsSection({
                   </MediaFrame>
                   <span className="grid min-w-0 flex-1 gap-0.5">
                     <strong className="truncate text-xs font-semibold">
-                      {input.name || "历史参考图片"}
+                      {input.name || messages.libraryHistoricalRefImageFallback()}
                     </strong>
                     <small className="truncate text-[11px] text-ink-muted">
-                      {roleLabel(input.role)} · 已移除（不可用）
+                      {messages.libraryAttachmentRemovedMeta(roleLabel(input.role))}
                     </small>
                   </span>
                   <input
@@ -544,7 +561,7 @@ function PromptAttachmentsSection({
                 </MediaFrame>
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <strong className="truncate text-xs font-semibold">
-                    {input.name || "参考图片"}
+                    {input.name || messages.libraryAttachmentFallbackName()}
                   </strong>
                   <small className="truncate text-[11px] text-ink-muted">
                     {roleLabel(input.role)}
@@ -572,12 +589,12 @@ function PromptAttachmentsSection({
         </div>
       ) : (
         <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
-          该成果没有直接参考图片
+          {messages.librarySavePromptNoRefImages()}
         </p>
       )}
       {nonImageInputsCount > 0 ? (
         <p className="m-0 text-[11px] leading-normal text-ink-muted">
-          仅保存勾选的参考图片，视频、音频与文本参考不随提示词保存
+          {messages.librarySavePromptNonImageNote()}
         </p>
       ) : null}
     </section>

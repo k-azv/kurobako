@@ -36,6 +36,7 @@ import type {
 import { cn } from "@/lib/utils";
 import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
+import { useLocale } from "@/lib/i18n";
 import {
   AssetUsageDialog,
   LibraryDeleteDialog,
@@ -58,12 +59,14 @@ import {
   descendantFolderIDs,
   filterMediaAssets,
   folderBreadcrumbChain,
+  libraryErrorText,
   type ApplyPromptOutcome,
   type AssetFilter,
   type ClipboardItem,
   type FolderFilter,
   type InlineEditState,
   type ItemFilter,
+  type LibraryErrorState,
   type LibraryScope,
   type MoveTarget,
   type PendingDelete,
@@ -166,13 +169,14 @@ function LibraryModalBody({
   onPreviewLibraryItem,
   onSaveAsset,
 }: LibraryModalBodyProps): ReactElement {
+  const { messages, locale } = useLocale();
   const queryClient = useQueryClient();
   const [scope, setScope] = useState<LibraryScope>("project-library");
   const [assetFilter, setAssetFilter] = useState<AssetFilter>("all");
   const [itemFilter, setItemFilter] = useState<ItemFilter>("all");
   const [folderFilter, setFolderFilter] = useState<FolderFilter>("");
   const [choosingMedia, setChoosingMedia] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<LibraryErrorState>(null);
   const [deleting, setDeleting] = useState("");
   const [addingItemID, setAddingItemID] = useState("");
   const [applyingPrompt, setApplyingPrompt] = useState("");
@@ -186,7 +190,7 @@ function LibraryModalBody({
   const [blankMenuAnchor, setBlankMenuAnchor] = useState<MenuAnchor | null>(null);
   const [moveTarget, setMoveTarget] = useState<MoveTarget | null>(null);
   const [movingBusy, setMovingBusy] = useState(false);
-  const [moveError, setMoveError] = useState("");
+  const [moveError, setMoveError] = useState<LibraryErrorState>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const [textPreview, setTextPreview] = useState<AssetItem | null>(null);
   const [promptDetail, setPromptDetail] = useState<SavedPrompt | null>(null);
@@ -253,7 +257,7 @@ function LibraryModalBody({
     return snapshot.folders
       .filter((folder) => (folder.parent_id ?? "") === selectedFolderID)
       .sort(compareFoldersByName);
-  }, [folderFilter, selectedFolderID, snapshot.folders]);
+  }, [folderFilter, locale, selectedFolderID, snapshot.folders]);
   const breadcrumbs = useMemo(
     () => (folderFilter === "all" ? [] : folderBreadcrumbChain(snapshot.folders, selectedFolderID)),
     [folderFilter, selectedFolderID, snapshot.folders],
@@ -310,7 +314,7 @@ function LibraryModalBody({
 
   const openMoveDialog = useCallback((target: MoveTarget) => {
     moveSessionRef.current += 1;
-    setMoveError("");
+    setMoveError(null);
     setMovingBusy(false);
     setMoveTarget(target);
   }, []);
@@ -318,7 +322,7 @@ function LibraryModalBody({
   const closeMoveDialog = useCallback(() => {
     moveSessionRef.current += 1;
     setMoveTarget(null);
-    setMoveError("");
+    setMoveError(null);
     setMovingBusy(false);
   }, []);
 
@@ -348,15 +352,20 @@ function LibraryModalBody({
     if (asset.status && asset.status !== "ready") return;
     const sessionVersion = responseVersion.current;
     const release = beginProjectAssetOperation(asset.id, "add");
-    if (!release) throw new Error("该素材正在处理中，请稍后再试");
+    if (!release) {
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError({ kind: "local", message: "asset-busy" });
+      }
+      return;
+    }
     try {
       await onDropAsset(asset, nodeID, point, () => {
         if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
       });
-      if (sessionVersion === responseVersion.current && openRef.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError(null);
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
     } finally {
       release();
@@ -374,26 +383,26 @@ function LibraryModalBody({
     onOrganizeFolder: async (folder, targetFolderID) => {
       const sessionVersion = responseVersion.current;
       await moveFolder(folder, targetFolderID);
-      if (sessionVersion === responseVersion.current && openRef.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError(null);
     },
     onOrganizeItem: async (kind, id, targetFolderID) => {
       const sessionVersion = responseVersion.current;
       await moveItem(kind, id, targetFolderID);
-      if (sessionVersion === responseVersion.current && openRef.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError(null);
     },
     onCanvasSuccess: (payload, sessionVersion) => {
       if (payload.kind === "project-asset") return;
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
-      setError("");
+      setError(null);
       requestOpenChange(false);
     },
     onError: (cause, sessionVersion) => {
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     },
     onOutsideDropWithoutPane: (sessionVersion) => {
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
-      setError("请将条目拖到画布内");
+      setError({ kind: "local", message: "drop-outside" });
     },
   });
   cancelDragRef.current = cancelDrag;
@@ -416,7 +425,7 @@ function LibraryModalBody({
     closeUsage();
     setTextPreview(null);
     setPromptDetail(null);
-    setError("");
+    setError(null);
     setAddingItemID("");
     setApplyingPrompt("");
   }, [cancelDrag, closeMoveDialog, closeUsage, open, scope]);
@@ -467,10 +476,10 @@ function LibraryModalBody({
         parent_id: parentID,
         name,
       });
-      setError("");
+      setError(null);
       await refreshLibrary();
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     }
   };
 
@@ -486,10 +495,10 @@ function LibraryModalBody({
       if (kind === "folder") await api.library.renameFolder(id, nextName);
       else if (kind === "asset") await api.library.renameAssetItem(id, nextName);
       else await api.library.renameSavedPrompt(id, nextName);
-      setError("");
+      setError(null);
       await refreshLibrary();
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     }
   };
 
@@ -519,14 +528,14 @@ function LibraryModalBody({
         setSelection((current) =>
           current?.kind === "folder" && current.id === folderID ? null : current,
         );
-        setError("");
+        setError(null);
       }
       await queryClient.invalidateQueries({
         queryKey: queryKeys.library.list(requestScope, requestProjectID),
       });
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
     } finally {
       setDeleting((current) => (current === folderID ? "" : current));
@@ -544,14 +553,14 @@ function LibraryModalBody({
       if (sessionVersion === responseVersion.current && openRef.current) {
         setSelection((current) => (current?.kind === kind && current.id === id ? null : current));
         setClipboard((current) => (current?.kind === kind && current.id === id ? null : current));
-        setError("");
+        setError(null);
       }
       await queryClient.invalidateQueries({
         queryKey: queryKeys.library.list(requestScope, requestProjectID),
       });
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
     } finally {
       setDeleting((current) => (current === id ? "" : current));
@@ -577,10 +586,10 @@ function LibraryModalBody({
         name: path.split(/[\\/]/).pop() ?? "",
         source_path: path,
       });
-      setError("");
+      setError(null);
       await refreshLibrary();
     } catch (cause) {
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     } finally {
       setChoosingMedia(false);
     }
@@ -611,11 +620,11 @@ function LibraryModalBody({
             ? null
             : current,
         );
-        setError("");
+        setError(null);
       }
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
     } finally {
       pastingRef.current = false;
@@ -632,11 +641,11 @@ function LibraryModalBody({
     try {
       await onAddLibraryItem(item);
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
-      setError("");
+      setError(null);
       requestOpenChange(false);
     } catch (cause) {
       if (sessionVersion !== responseVersion.current || !openRef.current) return;
-      setError(formatApiError(cause, "library"));
+      setError({ kind: "cause", cause });
     } finally {
       if (sessionVersion === responseVersion.current && openRef.current) {
         setAddingItemID("");
@@ -653,10 +662,10 @@ function LibraryModalBody({
       await onAddProjectAsset(asset, () => {
         if (sessionVersion === responseVersion.current && openRef.current) requestOpenChange(false);
       });
-      if (sessionVersion === responseVersion.current && openRef.current) setError("");
+      if (sessionVersion === responseVersion.current && openRef.current) setError(null);
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
     } finally {
       release();
@@ -669,12 +678,12 @@ function LibraryModalBody({
     try {
       const outcome = await onApplyPrompt(prompt, nodeID);
       if (sessionVersion !== responseVersion.current || !openRef.current) return outcome;
-      setError("");
+      setError(null);
       if (outcome === "applied") requestOpenChange(false);
       return outcome;
     } catch (cause) {
       if (sessionVersion === responseVersion.current && openRef.current) {
-        setError(formatApiError(cause, "library"));
+        setError({ kind: "cause", cause });
       }
       return "cancelled";
     } finally {
@@ -689,7 +698,7 @@ function LibraryModalBody({
     const moveSession = moveSessionRef.current;
     const target = moveTarget;
     setMovingBusy(true);
-    setMoveError("");
+    setMoveError(null);
     try {
       if (target.kind === "folder") {
         const folder = foldersRef.current.find((entry) => entry.id === target.id);
@@ -701,7 +710,7 @@ function LibraryModalBody({
       closeMoveDialog();
     } catch (cause) {
       if (moveSession !== moveSessionRef.current) return;
-      setMoveError(formatApiError(cause, "library"));
+      setMoveError({ kind: "cause", cause });
     } finally {
       if (moveSession === moveSessionRef.current) {
         setMovingBusy(false);
@@ -896,16 +905,25 @@ function LibraryModalBody({
     creatingFolderParent === selectedFolderID &&
     folderFilter !== "all";
   const showFoldersGrid = (folderFilter !== "all" && childFolders.length > 0) || showCreateCard;
-  let emptyLabel = "当前目录暂无内容";
-  if (itemFilter === "prompts") emptyLabel = "当前目录暂无已保存提示词";
-  else if (itemFilter === "assets") emptyLabel = "当前目录暂无素材条目";
+  let emptyLabel = messages.libraryEmptyFolder();
+  if (itemFilter === "prompts") emptyLabel = messages.libraryEmptyPrompts();
+  else if (itemFilter === "assets") emptyLabel = messages.libraryEmptyAssets();
+  const assetKindFilters: readonly [AssetFilter, string][] = [
+    ["all", messages.libraryFilterAll()],
+    ["video", messages.sharedMediaKindVideo()],
+    ["image", messages.sharedMediaKindImage()],
+    ["audio", messages.sharedMediaKindAudio()],
+  ];
+  const errorText = libraryErrorText(error);
 
   let projectAssetContent: ReactElement;
   if (assetsLoading) {
     projectAssetContent = (
       <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
         <LoaderCircle className="spin" size={24} />
-        <strong className="text-[13px] font-semibold text-ink-secondary">正在读取本项目素材</strong>
+        <strong className="text-[13px] font-semibold text-ink-secondary">
+          {messages.libraryLoadingProjectAssets()}
+        </strong>
       </div>
     );
   } else if (filteredAssets.length) {
@@ -939,9 +957,9 @@ function LibraryModalBody({
       <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
         <Library size={24} />
         <strong className="text-[13px] font-semibold text-ink-secondary">
-          当前类型暂无本项目素材
+          {messages.libraryProjectAssetsEmptyTitle()}
         </strong>
-        <span className="text-xs text-ink-muted">从画布导入或拖入本地媒体后会显示在这里</span>
+        <span className="text-xs text-ink-muted">{messages.libraryProjectAssetsEmptyHint()}</span>
       </div>
     );
   }
@@ -1033,26 +1051,38 @@ function LibraryModalBody({
             data-testid="library-modal-header"
           >
             <TabsList
-              className="inline-flex w-fit gap-1 rounded-md bg-input p-1"
-              aria-label="资源库范围"
+              className="inline-flex w-fit max-w-full min-w-0 gap-1 overflow-x-auto rounded-md bg-input p-1"
+              aria-label={messages.libraryScopeTabsAriaLabel()}
             >
-              <TabsTab value="project-library" data-testid="library-tab-project">
-                项目资源库
+              <TabsTab
+                className="flex-none whitespace-nowrap"
+                value="project-library"
+                data-testid="library-tab-project"
+              >
+                {messages.libraryScopeProject()}
               </TabsTab>
-              <TabsTab value="global-library" data-testid="library-tab-global">
-                全局资源库
+              <TabsTab
+                className="flex-none whitespace-nowrap"
+                value="global-library"
+                data-testid="library-tab-global"
+              >
+                {messages.libraryScopeGlobal()}
               </TabsTab>
-              <TabsTab value="project-assets" data-testid="library-tab-assets">
-                本项目素材
+              <TabsTab
+                className="flex-none whitespace-nowrap"
+                value="project-assets"
+                data-testid="library-tab-assets"
+              >
+                {messages.libraryScopeProjectAssets()}
               </TabsTab>
             </TabsList>
-            <DialogTitle className="sr-only">资源库</DialogTitle>
+            <DialogTitle className="sr-only">{messages.libraryDialogTitle()}</DialogTitle>
             <Button
               variant="icon"
               size="sm"
               className="ml-auto h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label="关闭资源库"
-              title="关闭资源库"
+              aria-label={messages.libraryCloseAriaLabel()}
+              title={messages.libraryCloseAriaLabel()}
               onClick={() => requestOpenChange(false)}
             >
               <XIcon size={17} />
@@ -1076,19 +1106,12 @@ function LibraryModalBody({
           >
             <div className="flex items-center justify-between gap-3 pb-2.5">
               <div
-                className="flex gap-[5px]"
+                className="flex flex-wrap gap-[5px]"
                 role="group"
-                aria-label="素材类型"
+                aria-label={messages.libraryAssetKindFilterAriaLabel()}
                 data-testid="library-kind-filters"
               >
-                {(
-                  [
-                    ["all", "全部"],
-                    ["video", "视频"],
-                    ["image", "图片"],
-                    ["audio", "音频"],
-                  ] as const
-                ).map(([value, label]) => (
+                {assetKindFilters.map(([value, label]) => (
                   <Chip
                     key={value}
                     interactive
@@ -1108,20 +1131,20 @@ function LibraryModalBody({
                   </Chip>
                 ))}
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-                {filteredAssets.length} 项
+              <span className="flex-none font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+                {messages.libraryItemCount(filteredAssets.length)}
               </span>
             </div>
             {projectAssetContent}
           </TabsPanel>
         </Tabs>
-        {error || loadError ? (
+        {errorText || loadError ? (
           <p
             className="m-0 rounded-sm bg-status-failed-soft px-3 py-2 text-xs leading-normal text-status-failed"
             role="alert"
             data-testid="library-error"
           >
-            {error || loadError}
+            {errorText || loadError}
           </p>
         ) : null}
       </DialogContent>
@@ -1135,7 +1158,7 @@ function LibraryModalBody({
           // 两层 Base UI 弹窗关闭后再移交焦点，避免其焦点恢复覆盖画布主卡
           requestAnimationFrame(() => onFocusNode(nodeID));
         }}
-        error={usageError}
+        error={libraryErrorText(usageError)}
         deleting={
           usage && assetOperationSnapshot[usage.asset.id] === "delete" ? usage.asset.id : ""
         }
@@ -1144,13 +1167,17 @@ function LibraryModalBody({
       />
       <FolderMoveDialog
         open={Boolean(moveTarget)}
-        title={moveTarget?.kind === "folder" ? "移动文件夹" : "移动到文件夹"}
+        title={
+          moveTarget?.kind === "folder"
+            ? messages.libraryMoveFolderTitle()
+            : messages.libraryMoveToFolderTitle()
+        }
         targetName={moveTarget?.name ?? ""}
         folders={snapshot.folders}
         excludedFolderIDs={moveExcludedIDs}
         currentFolderID={moveTarget?.currentFolderID ?? ""}
         busy={movingBusy}
-        error={moveError}
+        error={libraryErrorText(moveError)}
         onOpenChange={(next) => {
           if (!next) closeMoveDialog();
         }}

@@ -17,7 +17,9 @@ import {
   flattenFolders,
   folderBreadcrumbChain,
   folderBreadcrumbPath,
+  libraryErrorText,
   type ApplyPromptOutcome,
+  type LibraryErrorState,
   type UsageReport,
 } from "@/features/library/libraryTypes";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
@@ -189,8 +191,8 @@ async function renderDeletion(handleDelete: (args: unknown[]) => Promise<DeleteA
   function Harness() {
     const session = useAssetUsageReport();
     const ops = useSyncExternalStore(gate.subscribe, gate.getSnapshot, gate.getSnapshot);
-    const [globalError, setGlobalError] = useState("");
-    err = globalError;
+    const [globalError, setGlobalError] = useState<LibraryErrorState>(null);
+    err = libraryErrorText(globalError);
     const actionOpts = {
       responseVersion: useRef(0),
       openRef: useRef(true),
@@ -209,7 +211,7 @@ async function renderDeletion(handleDelete: (args: unknown[]) => Promise<DeleteA
       usage: cur,
       nodeProjection: new Map(),
       onLocateNode: () => {},
-      error: session.usageError,
+      error: libraryErrorText(session.usageError),
       deleting,
       onClose: session.closeUsage,
       onConfirmDetach: () => void actions.confirmDetach(),

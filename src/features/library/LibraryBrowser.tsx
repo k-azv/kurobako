@@ -20,6 +20,7 @@ import {
   Upload,
 } from "@/components/ui/icons";
 import { Menu, MenuContent, MenuItem, type MenuAnchor } from "@/components/ui/menu";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { AssetItem, Folder, LibrarySnapshot, SavedPrompt } from "@/api/client";
 import { InlineNameInput } from "./InlineNameInput";
@@ -153,10 +154,16 @@ export function LibraryBrowserPanel({
   onPreviewLibraryItem,
   handleBlankContextMenu,
 }: LibraryBrowserPanelProps): ReactElement {
+  const { messages } = useLocale();
   const directCountMap = useMemo(
     () => buildDirectFolderCountMap(snapshot.asset_items, snapshot.prompts),
     [snapshot.asset_items, snapshot.prompts],
   );
+  const itemFilters: readonly [ItemFilter, string, string][] = [
+    ["all", messages.libraryFilterAll(), "library-item-filter-all"],
+    ["assets", messages.libraryFilterAssets(), "library-item-filter-assets"],
+    ["prompts", messages.libraryFilterPrompts(), "library-item-filter-prompts"],
+  ];
 
   const breadcrumbClass = (active: boolean) =>
     cn(
@@ -202,14 +209,14 @@ export function LibraryBrowserPanel({
         onDeleteFolder={(folder) => void deleteFolder(folder.id)}
       />
       <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
-        <div className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-2 md:flex-nowrap">
+        <div className="flex min-h-[30px] min-w-0 flex-wrap items-center gap-2">
           <Button
             variant="secondary"
             size="sm"
             className="size-7! flex-none rounded-xs! border border-border-subtle bg-interactive-subtle! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary! disabled:cursor-default! disabled:opacity-36!"
             data-testid="library-nav-up"
-            aria-label="返回上级目录"
-            title="返回上级目录"
+            aria-label={messages.libraryNavUp()}
+            title={messages.libraryNavUp()}
             disabled={folderFilter === "all" || !selectedFolderID}
             onClick={navigateUp}
           >
@@ -217,10 +224,10 @@ export function LibraryBrowserPanel({
           </Button>
           <nav
             className="library-breadcrumbs flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto"
-            aria-label="当前路径"
+            aria-label={messages.libraryBreadcrumbsAriaLabel()}
           >
             {folderFilter === "all" ? (
-              <span className={breadcrumbClass(true)}>全部内容</span>
+              <span className={breadcrumbClass(true)}>{messages.libraryAllItems()}</span>
             ) : (
               <>
                 <button
@@ -236,7 +243,7 @@ export function LibraryBrowserPanel({
                     setSelection(null);
                   }}
                 >
-                  根目录
+                  {messages.libraryRootFolder()}
                 </button>
                 {breadcrumbs.map((folder, index) => (
                   <span
@@ -268,7 +275,7 @@ export function LibraryBrowserPanel({
               </>
             )}
           </nav>
-          <div className="flex max-w-full flex-none flex-wrap items-center gap-1.5 md:flex-nowrap">
+          <div className="flex max-w-full flex-none flex-wrap items-center gap-1.5">
             <Chip
               interactive
               size="md"
@@ -278,7 +285,7 @@ export function LibraryBrowserPanel({
               onClick={() => startCreateFolder(selectedFolderID)}
             >
               <FolderPlus size={13} />
-              新建文件夹
+              {messages.libraryActionNewFolder()}
             </Chip>
             <Chip
               interactive
@@ -290,7 +297,7 @@ export function LibraryBrowserPanel({
               onClick={() => void importMedia()}
             >
               {choosingMedia ? <LoaderCircle className="spin" size={13} /> : <Upload size={13} />}
-              导入媒体
+              {messages.libraryActionImportMedia()}
             </Chip>
             {clipboard !== null ? (
               <Chip
@@ -305,21 +312,19 @@ export function LibraryBrowserPanel({
                 onClick={() => void pasteClipboard()}
               >
                 <ClipboardPaste size={13} />
-                粘贴到此目录
+                {messages.libraryActionPasteHere()}
               </Chip>
             ) : null}
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-2.5" data-testid="library-subbar">
-          <div className="flex gap-[5px]" role="group" aria-label="资源库条目类型">
-            {(
-              [
-                ["all", "全部", "library-item-filter-all"],
-                ["assets", "素材", "library-item-filter-assets"],
-                ["prompts", "提示词", "library-item-filter-prompts"],
-              ] as const
-            ).map(([value, label, testID]) => (
+          <div
+            className="flex flex-wrap gap-[5px]"
+            role="group"
+            aria-label={messages.libraryItemTypeFilterAriaLabel()}
+          >
+            {itemFilters.map(([value, label, testID]) => (
               <Chip
                 key={value}
                 interactive
@@ -343,8 +348,8 @@ export function LibraryBrowserPanel({
               </Chip>
             ))}
           </div>
-          <div className="px-0.5 font-mono text-[11px] tabular-nums text-ink-muted">
-            {itemCount} 项
+          <div className="flex-none px-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+            {messages.libraryItemCount(itemCount)}
           </div>
         </div>
 
@@ -365,7 +370,7 @@ export function LibraryBrowserPanel({
             <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
               <LoaderCircle className="spin" size={24} />
               <strong className="text-[13px] font-semibold text-ink-secondary">
-                正在读取资源库
+                {messages.libraryLoading()}
               </strong>
             </div>
           ) : null}
@@ -427,13 +432,15 @@ export function LibraryBrowserPanel({
                   <div className="grid min-w-0 flex-1 gap-0.5">
                     <InlineNameInput
                       initialValue=""
-                      placeholder="新建文件夹"
+                      placeholder={messages.libraryNewFolderPlaceholder()}
                       testID="library-create-folder-input"
-                      ariaLabel="新建文件夹名称"
+                      ariaLabel={messages.libraryNewFolderAriaLabel()}
                       onCommit={(nextName) => void commitCreateFolder(nextName)}
                       onCancel={() => setCreatingFolderParent(null)}
                     />
-                    <span className="font-mono text-[11px] tabular-nums text-ink-muted">0 项</span>
+                    <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                      {messages.libraryItemCount(0)}
+                    </span>
                   </div>
                 </article>
               ) : null}
@@ -557,7 +564,7 @@ export function LibraryBrowserPanel({
             <div className="flex min-h-[180px] flex-1 flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
               <Library size={26} />
               <strong className="text-[13px] font-semibold text-ink-secondary">{emptyLabel}</strong>
-              <span className="text-xs text-ink-muted">可新建目录、导入媒体或从画布保存内容</span>
+              <span className="text-xs text-ink-muted">{messages.libraryEmptyHint()}</span>
             </div>
           ) : null}
         </div>
@@ -587,7 +594,7 @@ export function LibraryBrowserPanel({
               }}
             >
               <FolderPlus size={14} />
-              新建文件夹
+              {messages.libraryActionNewFolder()}
             </MenuItem>
             <MenuItem
               disabled={choosingMedia}
@@ -597,7 +604,7 @@ export function LibraryBrowserPanel({
               }}
             >
               <Upload size={14} />
-              导入媒体
+              {messages.libraryActionImportMedia()}
             </MenuItem>
             <MenuItem
               disabled={
@@ -609,7 +616,7 @@ export function LibraryBrowserPanel({
               onClick={() => void pasteClipboard()}
             >
               <ClipboardPaste size={14} />
-              粘贴到此目录
+              {messages.libraryActionPasteHere()}
             </MenuItem>
           </MenuContent>
         </Menu>

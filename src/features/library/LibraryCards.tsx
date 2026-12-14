@@ -43,7 +43,8 @@ import {
 import type { Asset, AssetItem, Folder, SavedPrompt } from "@/api/client";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { mediaKindLabel } from "@/lib/catalogLabels";
-import { formatBytes, formatDuration } from "@/lib/mediaAssets";
+import { formatByteSize, formatDimensions, formatDuration, formatNumber } from "@/lib/formatters";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
@@ -77,9 +78,12 @@ export function promptApplyLabel(
   prompt: SavedPrompt | null,
   selectedNode?: SelectedNodeInfo,
 ): string {
-  if (!prompt) return "应用";
-  if (canApplyPromptToSelected(prompt, selectedNode)) return "应用到选中节点";
-  return `新建${mediaKindLabel(prompt.node_kind)}节点`;
+  const messages = activeMessages();
+  if (!prompt) return messages.libraryActionApply();
+  if (canApplyPromptToSelected(prompt, selectedNode)) {
+    return messages.libraryActionApplyToSelected();
+  }
+  return messages.libraryActionCreateKindNode(mediaKindLabel(prompt.node_kind));
 }
 
 interface CardMenu {
@@ -257,6 +261,7 @@ function CardActionMenu({
   onMove: () => void;
   onDelete: () => void;
 }) {
+  const { messages } = useLocale();
   return (
     <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
       <MenuTrigger
@@ -296,12 +301,12 @@ function CardActionMenu({
           }}
         >
           <Pencil size={14} />
-          重命名
+          {messages.sharedActionRename()}
         </MenuItem>
         {onCut ? (
           <MenuItem onClick={onCut}>
             <Scissors size={14} />
-            剪切
+            {messages.libraryActionCut()}
           </MenuItem>
         ) : null}
         <MenuItem
@@ -311,7 +316,7 @@ function CardActionMenu({
           }}
         >
           <FolderInput size={14} />
-          移动到…
+          {messages.libraryActionMoveTo()}
         </MenuItem>
         <MenuSeparator />
         <MenuItem
@@ -329,7 +334,7 @@ function CardActionMenu({
           }}
         >
           <Trash2 size={14} />
-          {menu.confirmDelete ? "确认删除" : deleteLabel}
+          {menu.confirmDelete ? messages.libraryConfirmDelete() : deleteLabel}
         </MenuItem>
       </MenuContent>
     </Menu>
@@ -360,6 +365,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
   onMove,
   onDelete,
 }: LibraryFolderCardProps): ReactElement {
+  const { messages } = useLocale();
   const cardRef = useRef<HTMLElement>(null);
   const menu = useCardMenu(renaming, onSelect, cardRef);
   return (
@@ -385,7 +391,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
       data-testid={`library-folder-card-${folder.id}`}
       data-drop-folder-id={folder.id}
       data-drop-active={dropActive ? "true" : undefined}
-      aria-label={`文件夹 ${folder.name}`}
+      aria-label={messages.libraryFolderCardAriaLabel(folder.name)}
     >
       <span
         className="grid size-[30px] flex-none place-items-center rounded-xs bg-interactive-subtle text-ink-secondary"
@@ -398,26 +404,28 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
           <InlineNameInput
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
-            ariaLabel={`重命名文件夹 ${folder.name}`}
+            ariaLabel={messages.libraryRenameFolderAriaLabel(folder.name)}
             onCommit={onCommitRename}
             onCancel={onCancelRename}
           />
         ) : (
           <strong className="truncate text-xs font-semibold text-ink-primary">{folder.name}</strong>
         )}
-        <span className="font-mono text-[11px] tabular-nums text-ink-muted">{itemCount} 项</span>
+        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+          {messages.libraryItemCount(itemCount)}
+        </span>
       </div>
       <CardActionMenu
         menu={menu}
         triggerTestID={`library-folder-card-menu-${folder.id}`}
-        triggerLabel={`文件夹操作 ${folder.name}`}
+        triggerLabel={messages.libraryFolderActionsAriaLabel(folder.name)}
         triggerClassName={
           selected
             ? "opacity-100"
             : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
         }
         menuTestID={`library-folder-context-menu-${folder.id}`}
-        deleteLabel="删除空目录"
+        deleteLabel={messages.libraryActionDeleteEmptyFolder()}
         deleting={deleting}
         onStartRename={onStartRename}
         onMove={onMove}
@@ -425,7 +433,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
         primaryItems={
           <MenuItem onClick={onOpen}>
             <FolderOpen size={14} />
-            打开
+            {messages.sharedActionOpen()}
           </MenuItem>
         }
       />
@@ -434,11 +442,8 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
 });
 
 function assetItemMetricText(item: AssetItem) {
-  if (item.kind === "text") return "剧本片段";
-  const dimensions =
-    item.media && item.media.width > 0 && item.media.height > 0
-      ? `${item.media.width}×${item.media.height}`
-      : "";
+  if (item.kind === "text") return activeMessages().libraryTextExcerptKind();
+  const dimensions = item.media ? formatDimensions(item.media.width, item.media.height) : "";
   const duration =
     item.kind === "video" && item.media?.duration_ms ? formatDuration(item.media.duration_ms) : "";
   return [mediaKindLabel(item.kind), dimensions, duration, formatAssetItemMetric(item)]
@@ -472,9 +477,11 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   onMove,
   onDelete,
 }: LibraryAssetItemCardProps): ReactElement {
+  const { messages } = useLocale();
   const cardRef = useRef<HTMLElement>(null);
   const menu = useCardMenu(renaming, onSelect, cardRef);
-  const previewLabel = item.kind === "text" ? "查看文本" : "预览";
+  const previewLabel =
+    item.kind === "text" ? messages.libraryActionViewText() : messages.libraryActionPreview();
   return (
     <article
       ref={cardRef}
@@ -497,7 +504,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
         },
       )}
       data-testid={`library-item-${item.id}`}
-      aria-label={`资源库条目 ${item.name}`}
+      aria-label={messages.libraryItemCardAriaLabel(item.name)}
     >
       <MediaFrame
         radius="sm"
@@ -530,8 +537,8 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           data-media-focus="outer"
           className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-[9px] text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-colors duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-item-add-${item.id}`}
-          aria-label={`添加到画布 ${item.name}`}
-          title="添加到画布"
+          aria-label={messages.libraryAddItemToCanvasAriaLabel(item.name)}
+          title={messages.libraryActionAddToCanvas()}
           disabled={adding}
           onClick={(event) => {
             event.stopPropagation();
@@ -539,15 +546,15 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           }}
         >
           {adding ? <LoaderCircle className="spin" size={12} /> : <Plus size={12} />}
-          <span>添加到画布</span>
+          <span>{messages.libraryActionAddToCanvas()}</span>
         </button>
         <CardActionMenu
           menu={menu}
           mediaOverlay
           triggerTestID={`library-item-menu-${item.id}`}
-          triggerLabel={`条目操作 ${item.name}`}
+          triggerLabel={messages.libraryItemActionsAriaLabel(item.name)}
           menuTestID={`library-item-context-menu-${item.id}`}
-          deleteLabel="删除"
+          deleteLabel={messages.sharedActionDelete()}
           deleting={deleting}
           onStartRename={onStartRename}
           onCut={onCut}
@@ -572,7 +579,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
                 }}
               >
                 <Plus size={14} />
-                添加到画布
+                {messages.libraryActionAddToCanvas()}
               </MenuItem>
             </>
           }
@@ -583,7 +590,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           <InlineNameInput
             initialValue={item.name}
             testID={`library-item-rename-${item.id}`}
-            ariaLabel={`重命名条目 ${item.name}`}
+            ariaLabel={messages.libraryRenameItemAriaLabel(item.name)}
             onCommit={onCommitRename}
             onCancel={onCancelRename}
           />
@@ -626,11 +633,12 @@ export const SavedPromptCard = memo(function SavedPromptCard({
   onMove,
   onDelete,
 }: SavedPromptCardProps): ReactElement {
+  const { messages } = useLocale();
   const cardRef = useRef<HTMLElement>(null);
   const menu = useCardMenu(renaming, onSelect, cardRef);
   const primaryLabel = canApplyToSelected
-    ? "应用到选中节点"
-    : `新建${mediaKindLabel(prompt.node_kind)}节点`;
+    ? messages.libraryActionApplyToSelected()
+    : messages.libraryActionCreateKindNode(mediaKindLabel(prompt.node_kind));
   const visibleThumbs = prompt.attachments.slice(0, 3);
   const extraCount = prompt.attachments.length - visibleThumbs.length;
 
@@ -655,7 +663,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         },
       )}
       data-testid={`library-prompt-${prompt.id}`}
-      aria-label={`已保存提示词 ${prompt.name}`}
+      aria-label={messages.librarySavedPromptCardAriaLabel(prompt.name)}
     >
       <div className="flex items-center justify-between gap-2">
         <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
@@ -664,9 +672,9 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         <CardActionMenu
           menu={menu}
           triggerTestID={`library-prompt-menu-${prompt.id}`}
-          triggerLabel={`提示词操作 ${prompt.name}`}
+          triggerLabel={messages.libraryPromptActionsAriaLabel(prompt.name)}
           menuTestID={`library-prompt-context-menu-${prompt.id}`}
-          deleteLabel="删除"
+          deleteLabel={messages.sharedActionDelete()}
           deleting={deleting}
           deleteHandoffFocus
           onStartRename={onStartRename}
@@ -682,7 +690,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
                 }}
               >
                 <Eye size={14} />
-                查看详情
+                {messages.libraryActionViewDetails()}
               </MenuItem>
               <MenuItem
                 disabled={applying}
@@ -702,7 +710,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
         <InlineNameInput
           initialValue={prompt.name}
           testID={`library-prompt-rename-${prompt.id}`}
-          ariaLabel={`重命名提示词 ${prompt.name}`}
+          ariaLabel={messages.libraryRenamePromptAriaLabel(prompt.name)}
           onCommit={onCommitRename}
           onCancel={onCancelRename}
         />
@@ -729,7 +737,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
           ))}
           {extraCount > 0 ? (
             <Chip variant="status" size="xs" tabular className="h-6 rounded-xs! px-1.5 ring-0">
-              +{extraCount}
+              +{formatNumber(extraCount)}
             </Chip>
           ) : null}
         </div>
@@ -781,16 +789,18 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
   onSaveToLibrary,
   onDelete,
 }: ProjectAssetCardProps): ReactElement {
+  const { messages } = useLocale();
   const cardRef = useRef<HTMLElement>(null);
   const menu = useCardMenu(false, onSelect, cardRef);
   const name = asset.name || asset.id;
   const notReady = Boolean(asset.status && asset.status !== "ready");
   let statusHint = "";
-  if (asset.status === "pending") statusHint = "上传中，暂不可添加到画布";
-  else if (asset.status === "failed") statusHint = "上传失败，暂不可添加到画布";
-  else if (notReady) statusHint = "素材尚未就绪，暂不可添加到画布";
+  if (asset.status === "pending") statusHint = messages.libraryAssetStatusUploading();
+  else if (asset.status === "failed") statusHint = messages.libraryAssetStatusUploadFailed();
+  else if (notReady) statusHint = messages.libraryAssetStatusNotReady();
   const metricText =
-    asset.kind === "audio" ? formatDuration(asset.duration_ms) : formatBytes(asset.size_bytes);
+    asset.kind === "audio" ? formatDuration(asset.duration_ms) : formatByteSize(asset.size_bytes);
+  const dimensions = formatDimensions(asset.width, asset.height);
 
   const runMenuAction = (action: () => void) => {
     menu.handoffFocus();
@@ -819,7 +829,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       )}
       data-testid={`library-asset-${asset.id}`}
       data-asset-status={asset.status || "ready"}
-      aria-label={`素材 ${name}`}
+      aria-label={messages.libraryProjectAssetCardAriaLabel(name)}
     >
       <MediaFrame
         radius="sm"
@@ -830,11 +840,11 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       </MediaFrame>
       <div className="grid gap-[1px] bg-linear-to-t from-canvas/95 to-canvas/70 px-[9px] pt-2 pb-[9px]">
         <strong className="truncate text-[11.5px] font-semibold text-ink-primary">{name}</strong>
-        <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+        <span className="truncate font-mono text-[11px] tabular-nums text-ink-muted">
           {mediaKindLabel(asset.kind)}
-          {asset.width > 0 && asset.height > 0 ? ` · ${asset.width}×${asset.height}` : ""}
+          {dimensions ? ` · ${dimensions}` : ""}
         </span>
-        <small className="font-mono text-[11px] tabular-nums text-ink-muted">
+        <small className="truncate font-mono text-[11px] tabular-nums text-ink-muted">
           {statusHint || metricText}
         </small>
       </div>
@@ -844,8 +854,8 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
           data-media-focus="outer"
           data-testid={`library-asset-preview-${asset.id}`}
           type="button"
-          aria-label={`预览素材 ${name}`}
-          title="预览素材"
+          aria-label={messages.libraryPreviewAssetAriaLabel(name)}
+          title={messages.libraryPreviewAssetTitle()}
           disabled={busy}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -864,8 +874,8 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             )}
             data-media-focus="outer"
             type="button"
-            aria-label={`将 ${name} 添加到画布`}
-            title={statusHint || "添加到画布"}
+            aria-label={messages.libraryAddAssetToCanvasAriaLabel(name)}
+            title={statusHint || messages.libraryActionAddToCanvas()}
             data-testid={`library-asset-add-${asset.id}`}
             disabled={busy || notReady}
             onPointerDown={(event) => event.stopPropagation()}
@@ -881,8 +891,8 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             className={overlayIconBtnClass}
             data-media-focus="outer"
             type="button"
-            aria-label={`将 ${name} 保存到资源库`}
-            title="保存到资源库"
+            aria-label={messages.librarySaveAssetAriaLabel(name)}
+            title={messages.libraryActionSaveToLibrary()}
             data-testid={`library-asset-save-${asset.id}`}
             disabled={busy}
             onPointerDown={(event) => event.stopPropagation()}
@@ -902,7 +912,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 overlayIconBtnClass,
                 "aria-expanded:bg-media-overlay aria-expanded:text-ink-primary",
               )}
-              aria-label={`素材操作 ${name}`}
+              aria-label={messages.libraryAssetActionsAriaLabel(name)}
               data-testid={`library-asset-menu-${asset.id}`}
               disabled={busy}
               onPointerDown={(event) => {
@@ -929,7 +939,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 onClick={() => runMenuAction(onPreview)}
               >
                 <Eye size={14} />
-                预览
+                {messages.libraryActionPreview()}
               </MenuItem>
               <MenuItem
                 disabled={busy || notReady}
@@ -939,7 +949,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 }}
               >
                 <Plus size={14} />
-                添加到画布
+                {messages.libraryActionAddToCanvas()}
               </MenuItem>
               <MenuItem
                 disabled={busy}
@@ -947,7 +957,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 onClick={() => runMenuAction(onSaveToLibrary)}
               >
                 <Save size={14} />
-                保存到资源库
+                {messages.libraryActionSaveToLibrary()}
               </MenuItem>
               <MenuSeparator />
               <MenuItem
@@ -957,7 +967,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 onClick={() => runMenuAction(onDelete)}
               >
                 <Trash2 size={14} />
-                删除素材
+                {messages.libraryActionDeleteAsset()}
               </MenuItem>
             </MenuContent>
           </Menu>
@@ -969,8 +979,8 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
             data-media-focus="outer"
             data-testid={`library-asset-delete-${asset.id}`}
             type="button"
-            aria-label={`删除素材 ${name}`}
-            title="删除素材"
+            aria-label={messages.libraryDeleteAssetAriaLabel(name)}
+            title={messages.libraryActionDeleteAsset()}
             disabled={busy}
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => {

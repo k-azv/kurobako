@@ -46,11 +46,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatApiError, type AssetItem, type Folder, type SavedPrompt } from "@/api/client";
+import type { AssetItem, Folder, SavedPrompt } from "@/api/client";
 import {
   shouldPreserveNativeContextMenu,
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
+import { formatNumber } from "@/lib/formatters";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -59,8 +61,10 @@ import {
   collectAncestorFolderIDs,
   flattenFolders,
   folderBreadcrumbPath,
+  libraryErrorText,
   type FolderFilter,
   type InlineEditState,
+  type LibraryErrorState,
   type LibraryScope,
   type SaveLibraryScope,
 } from "./libraryTypes";
@@ -123,6 +127,7 @@ function LibraryTreeRow({
   depth: number;
   shared: TreeSharedProps;
 }): ReactElement {
+  const { messages } = useLocale();
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuAnchor, setMenuAnchor] = useState<MenuAnchor | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -199,7 +204,11 @@ function LibraryTreeRow({
           <button
             type="button"
             className="grid h-[22px] w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors hover:bg-interactive-hover hover:text-ink-primary"
-            aria-label={isExpanded ? `收起 ${folder.name}` : `展开 ${folder.name}`}
+            aria-label={
+              isExpanded
+                ? messages.libraryFolderCollapseAriaLabel(folder.name)
+                : messages.libraryFolderExpandAriaLabel(folder.name)
+            }
             aria-expanded={isExpanded}
             onClick={(event) => {
               event.stopPropagation();
@@ -219,7 +228,7 @@ function LibraryTreeRow({
             className="h-[26px] min-w-0 flex-1 bg-input-hover font-normal"
             initialValue={folder.name}
             testID={`library-folder-rename-${folder.id}`}
-            ariaLabel={`重命名文件夹 ${folder.name}`}
+            ariaLabel={messages.libraryRenameFolderAriaLabel(folder.name)}
             onCommit={(nextName) => shared.onCommitRename(nextName, folder)}
             onCancel={shared.onCancelRename}
           />
@@ -251,7 +260,7 @@ function LibraryTreeRow({
                 isActive ? "text-ink-secondary" : "text-ink-muted",
               )}
             >
-              {count}
+              {formatNumber(count)}
             </span>
           </button>
         )}
@@ -264,7 +273,7 @@ function LibraryTreeRow({
                 ? "opacity-100"
                 : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
             )}
-            aria-label={`文件夹操作 ${folder.name}`}
+            aria-label={messages.libraryFolderActionsAriaLabel(folder.name)}
             data-testid={`library-folder-menu-${folder.id}`}
             onPointerDown={prepareTrigger}
             onClick={(event) => {
@@ -289,7 +298,7 @@ function LibraryTreeRow({
               }}
             >
               <FolderPlus size={14} />
-              新建子文件夹
+              {messages.libraryActionNewSubfolder()}
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -299,7 +308,7 @@ function LibraryTreeRow({
               }}
             >
               <Pencil size={14} />
-              重命名
+              {messages.sharedActionRename()}
             </MenuItem>
             <MenuItem
               onClick={() => {
@@ -308,7 +317,7 @@ function LibraryTreeRow({
               }}
             >
               <FolderInput size={14} />
-              移动到…
+              {messages.libraryActionMoveTo()}
             </MenuItem>
             <MenuSeparator />
             <MenuItem
@@ -325,7 +334,9 @@ function LibraryTreeRow({
               }}
             >
               <Trash2 size={14} />
-              {confirmDelete ? "确认删除" : "删除空目录"}
+              {confirmDelete
+                ? messages.libraryConfirmDelete()
+                : messages.libraryActionDeleteEmptyFolder()}
             </MenuItem>
           </MenuContent>
         </Menu>
@@ -340,12 +351,13 @@ function LibraryTreeRow({
 }
 
 export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement {
+  const { messages, locale } = useLocale();
   const { scope, folders, items, prompts, folderFilter, dropTargetFolderID, onSelectFolder } =
     props;
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
   const seenFolderIDsRef = useRef<Set<string>>(new Set());
   const prevFilterRef = useRef<FolderFilter | null>(null);
-  const childrenMap = useMemo(() => buildFolderChildrenMap(folders), [folders]);
+  const childrenMap = useMemo(() => buildFolderChildrenMap(folders), [folders, locale]);
   const fallbackDirectCountMap = useMemo(
     () => (props.directCountMap ? null : buildDirectFolderCountMap(items, prompts)),
     [items, prompts, props.directCountMap],
@@ -425,7 +437,11 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
       rim="none"
       radius="md"
       className="flex w-36 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[200px]"
-      aria-label={scope === "global-library" ? "全局资源库文件树" : "项目资源库文件树"}
+      aria-label={
+        scope === "global-library"
+          ? messages.libraryTreeGlobalAriaLabel()
+          : messages.libraryTreeProjectAriaLabel()
+      }
     >
       <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
         <button
@@ -437,14 +453,14 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
           onClick={() => onSelectFolder("all")}
         >
           <Library size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate">全部内容</span>
+          <span className="min-w-0 flex-1 truncate">{messages.libraryAllItems()}</span>
           <span
             className={cn(
               "flex-none font-mono text-[11px] tabular-nums",
               allActive ? "text-ink-secondary" : "text-ink-muted",
             )}
           >
-            {items.length + prompts.length}
+            {formatNumber(items.length + prompts.length)}
           </span>
         </button>
         <button
@@ -458,14 +474,14 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
           onClick={() => onSelectFolder("")}
         >
           <FolderOpen size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate">根目录</span>
+          <span className="min-w-0 flex-1 truncate">{messages.libraryRootFolder()}</span>
           <span
             className={cn(
               "flex-none font-mono text-[11px] tabular-nums",
               rootActive ? "text-ink-secondary" : "text-ink-muted",
             )}
           >
-            {directCountMap.get("") ?? 0}
+            {formatNumber(directCountMap.get("") ?? 0)}
           </span>
         </button>
         {(childrenMap.get("") ?? []).map((folder) => (
@@ -501,6 +517,7 @@ export function FolderMoveDialog({
   onOpenChange,
   onConfirm,
 }: FolderMoveDialogProps): ReactElement {
+  const { messages } = useLocale();
   const [selectedFolderID, setSelectedFolderID] = useState(currentFolderID);
 
   useEffect(() => {
@@ -538,14 +555,14 @@ export function FolderMoveDialog({
           <div>
             <DialogTitle className="m-0 text-[15px] font-semibold">{title}</DialogTitle>
             <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              为「{targetName}」选择目标位置
+              {messages.libraryMoveDialogDescription(targetName)}
             </DialogDescription>
           </div>
           <Button
             variant="icon"
             size="sm"
             className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label="关闭移动窗口"
+            aria-label={messages.libraryMoveDialogCloseAriaLabel()}
             onClick={() => onOpenChange(false)}
           >
             <XIcon size={16} />
@@ -554,7 +571,7 @@ export function FolderMoveDialog({
         <div
           className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-[5px]"
           role="listbox"
-          aria-label="目标文件夹"
+          aria-label={messages.libraryMoveTargetListAriaLabel()}
         >
           <button
             type="button"
@@ -571,9 +588,11 @@ export function FolderMoveDialog({
             onDoubleClick={() => handleOptionDoubleClick("")}
           >
             <FolderIcon size={14} />
-            <span className="min-w-0 flex-1 truncate">根目录</span>
+            <span className="min-w-0 flex-1 truncate">{messages.libraryRootFolder()}</span>
             {currentFolderID === "" ? (
-              <small className="flex-none text-[11px] text-ink-muted">当前位置</small>
+              <small className="flex-none text-[11px] text-ink-muted">
+                {messages.libraryMoveCurrentBadge()}
+              </small>
             ) : null}
           </button>
           {options.map(({ folder, depth }) => (
@@ -596,7 +615,9 @@ export function FolderMoveDialog({
               <FolderIcon size={14} />
               <span className="min-w-0 flex-1 truncate">{folder.name}</span>
               {currentFolderID === folder.id ? (
-                <small className="flex-none text-[11px] text-ink-muted">当前位置</small>
+                <small className="flex-none text-[11px] text-ink-muted">
+                  {messages.libraryMoveCurrentBadge()}
+                </small>
               ) : null}
             </button>
           ))}
@@ -611,7 +632,7 @@ export function FolderMoveDialog({
         ) : null}
         <div className="flex justify-end gap-2 pt-0.5">
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
-            取消
+            {messages.sharedActionCancel()}
           </Button>
           <Button
             variant="primary"
@@ -621,7 +642,7 @@ export function FolderMoveDialog({
             onClick={() => void onConfirm(selectedFolderID)}
           >
             {busy ? <LoaderCircle className="spin" size={14} /> : null}
-            确认移动
+            {messages.libraryMoveConfirm()}
           </Button>
         </div>
       </DialogContent>
@@ -642,16 +663,21 @@ export function ScopeSwitch({
   onChange,
   disabled = false,
 }: ScopeSwitchProps): ReactElement {
+  const { messages } = useLocale();
   const scopeButtonClass = (active: boolean) =>
     cn(
-      "h-7 cursor-pointer rounded-xs border-0 px-3 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+      "h-7 flex-none cursor-pointer rounded-xs border-0 px-3 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
       active
         ? "bg-interactive-active font-semibold text-ink-primary"
         : "bg-transparent text-ink-muted hover:text-ink-primary",
     );
 
   return (
-    <div className="flex w-fit gap-[3px] rounded-sm bg-input p-[3px]" aria-label="保存范围">
+    <div
+      className="flex w-fit max-w-full flex-wrap gap-[3px] rounded-sm bg-input p-[3px]"
+      role="group"
+      aria-label={messages.librarySaveScopeAriaLabel()}
+    >
       <button
         type="button"
         className={scopeButtonClass(scope === "project")}
@@ -660,7 +686,7 @@ export function ScopeSwitch({
         disabled={disabled}
         onClick={() => onChange("project")}
       >
-        项目资源库
+        {messages.libraryScopeProject()}
       </button>
       <button
         type="button"
@@ -670,7 +696,7 @@ export function ScopeSwitch({
         disabled={disabled}
         onClick={() => onChange("global")}
       >
-        全局资源库
+        {messages.libraryScopeGlobal()}
       </button>
     </div>
   );
@@ -693,14 +719,16 @@ export function FolderSelect({
   value,
   onChange,
   onCreateFolder,
-  label = "文件夹",
+  label,
   disabled = false,
   resetKey = "",
 }: FolderSelectProps): ReactElement {
+  const { messages, locale } = useLocale();
+  const resolvedLabel = label ?? messages.libraryFieldFolder();
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState("");
   const [creatingBusy, setCreatingBusy] = useState(false);
-  const [createError, setCreateError] = useState("");
+  const [createError, setCreateError] = useState<LibraryErrorState>(null);
   const createSessionRef = useRef(0);
 
   useEffect(() => {
@@ -708,10 +736,10 @@ export function FolderSelect({
     setCreating(false);
     setNewName("");
     setCreatingBusy(false);
-    setCreateError("");
+    setCreateError(null);
   }, [resetKey]);
 
-  const options = useMemo(() => flattenFolders(folders), [folders]);
+  const options = useMemo(() => flattenFolders(folders), [folders, locale]);
   const { labelMap, selectItems } = useMemo(() => {
     const byID = new Map(folders.map((folder) => [folder.id, folder]));
     const pathCache = new Map<string, string>();
@@ -731,14 +759,15 @@ export function FolderSelect({
         chain.unshift(cursor.name);
         cursor = cursor.parent_id ? byID.get(cursor.parent_id) : undefined;
       }
-      const path = chain.length > 0 ? chain.join(" / ") : "根目录";
+      const path = chain.length > 0 ? chain.join(" / ") : messages.libraryRootFolder();
       pathCache.set(folderID, path);
       return path;
     };
 
-    const nextLabelMap = new Map<string, string>([[ROOT_FOLDER_VALUE, "根目录"]]);
+    const rootLabel = messages.libraryRootFolder();
+    const nextLabelMap = new Map<string, string>([[ROOT_FOLDER_VALUE, rootLabel]]);
     const nextSelectItems: { value: string; label: string }[] = [
-      { value: ROOT_FOLDER_VALUE, label: "根目录" },
+      { value: ROOT_FOLDER_VALUE, label: rootLabel },
     ];
     for (const { folder } of options) {
       const path = resolvePath(folder.id);
@@ -746,14 +775,14 @@ export function FolderSelect({
       nextSelectItems.push({ value: folder.id, label: path });
     }
     return { labelMap: nextLabelMap, selectItems: nextSelectItems };
-  }, [folders, options]);
+  }, [folders, messages, options]);
 
   const commitInlineFolder = async () => {
     const trimmed = newName.trim();
     if (disabled || !trimmed || !onCreateFolder || creatingBusy) return;
     const session = createSessionRef.current;
     setCreatingBusy(true);
-    setCreateError("");
+    setCreateError(null);
     try {
       await onCreateFolder(trimmed);
       if (session !== createSessionRef.current) return;
@@ -761,7 +790,7 @@ export function FolderSelect({
       setCreating(false);
     } catch (cause) {
       if (session === createSessionRef.current) {
-        setCreateError(formatApiError(cause, "library"));
+        setCreateError({ kind: "cause", cause });
       }
     } finally {
       if (session === createSessionRef.current) {
@@ -770,26 +799,28 @@ export function FolderSelect({
     }
   };
 
+  const createErrorText = libraryErrorText(createError);
+
   return (
     <div className="grid gap-1.5">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-xs font-semibold text-ink-secondary">{label}</span>
+        <span className="text-xs font-semibold text-ink-secondary">{resolvedLabel}</span>
         {onCreateFolder && !creating ? (
           <Chip
             interactive
             size="sm"
             variant="status"
-            className="gap-[5px] border border-border-subtle bg-interactive-subtle px-[9px] text-[11px] font-semibold text-ink-secondary ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
+            className="flex-none gap-[5px] border border-border-subtle bg-interactive-subtle px-[9px] text-[11px] font-semibold text-ink-secondary ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
             data-testid={`${testID}-create-toggle`}
             disabled={disabled}
             onClick={() => {
-              setCreateError("");
+              setCreateError(null);
               setNewName("");
               setCreating(true);
             }}
           >
             <FolderPlus size={12} />
-            <span>新建文件夹</span>
+            <span>{messages.libraryActionNewFolder()}</span>
           </Chip>
         ) : null}
       </div>
@@ -809,12 +840,14 @@ export function FolderSelect({
           data-testid={testID}
         >
           <SelectValue>
-            {(current) => labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? "根目录"}
+            {(current) =>
+              labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? messages.libraryRootFolder()
+            }
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={ROOT_FOLDER_VALUE} data-testid={`${testID}-option-root`}>
-            根目录
+            {messages.libraryRootFolder()}
           </SelectItem>
           {options.map(({ folder, depth }) => (
             <SelectItem
@@ -837,7 +870,9 @@ export function FolderSelect({
             data-testid={`${testID}-create-input`}
             disabled={disabled || creatingBusy}
             placeholder={
-              value ? `在「${labelMap.get(value) ?? ""}」中新建文件夹` : "在根目录新建文件夹"
+              value
+                ? messages.libraryNewFolderInParentPlaceholder(labelMap.get(value) ?? "")
+                : messages.libraryNewFolderInRootPlaceholder()
             }
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
@@ -847,7 +882,7 @@ export function FolderSelect({
                 event.preventDefault();
                 event.stopPropagation();
                 setCreating(false);
-                setCreateError("");
+                setCreateError(null);
                 return;
               }
               if (event.key === "Enter") {
@@ -861,7 +896,7 @@ export function FolderSelect({
             variant="secondary"
             size="sm"
             className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
-            aria-label="确认新建文件夹"
+            aria-label={messages.libraryConfirmNewFolderAriaLabel()}
             data-testid={`${testID}-create-submit`}
             disabled={disabled || creatingBusy || !newName.trim()}
             onClick={() => void commitInlineFolder()}
@@ -872,22 +907,22 @@ export function FolderSelect({
             variant="secondary"
             size="sm"
             className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
-            aria-label="取消新建文件夹"
+            aria-label={messages.libraryCancelNewFolderAriaLabel()}
             onClick={() => {
               setCreating(false);
-              setCreateError("");
+              setCreateError(null);
             }}
           >
             <XIcon size={12} />
           </Button>
         </div>
       ) : null}
-      {createError ? (
+      {createErrorText ? (
         <p
           className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
           role="alert"
         >
-          {createError}
+          {createErrorText}
         </p>
       ) : null}
     </div>
@@ -899,7 +934,11 @@ export function formatSaveDestination(
   folders: Folder[],
   folderID: string,
 ): string {
-  const scopeLabel = scope === "global" ? "全局资源库" : "项目资源库";
-  const folderLabel = folderID ? folderBreadcrumbPath(folders, folderID) : "根目录";
-  return `${scopeLabel} · ${folderLabel}`;
+  const messages = activeMessages();
+  const scopeLabel =
+    scope === "global" ? messages.libraryScopeGlobal() : messages.libraryScopeProject();
+  const folderLabel = folderID
+    ? folderBreadcrumbPath(folders, folderID)
+    : messages.libraryRootFolder();
+  return messages.librarySaveDestination(scopeLabel, folderLabel);
 }
