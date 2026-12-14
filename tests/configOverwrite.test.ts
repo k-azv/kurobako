@@ -343,9 +343,13 @@ describe("config overwrite basis freshness guard", () => {
     expect(formatCanvasReloadFailedMessage("timeout")).toBe(
       "配置已写入，但画布重读失败：timeout",
     );
-    expect(isConfigPreviewConflict(new Error("node: config revision conflict"))).toBe(true);
-    expect(isConfigPreviewConflict(new Error("generation: revision conflict"))).toBe(true);
-    expect(isConfigPreviewConflict(new Error("node: not found"))).toBe(false);
+    expect(
+      isConfigPreviewConflict(new Error('kurobako_err:{"code":"config_revision_conflict"}')),
+    ).toBe(true);
+    expect(isConfigPreviewConflict(new Error("node: config revision conflict"))).toBe(false);
+    expect(isConfigPreviewConflict(new Error('kurobako_err:{"code":"node_not_found"}'))).toBe(
+      false,
+    );
   });
 });
 
@@ -443,7 +447,7 @@ describe("config overwrite preview plan & asset freshness", () => {
       }),
     ).rejects.toThrow("asset service is unavailable");
     const notFoundPlan = await run(async () => {
-      throw new Error("asset: not found: asset-history");
+      throw new Error('kurobako_err:{"code":"asset_not_found"}');
     });
     expect(notFoundPlan.preview?.skipped).toEqual([
       expect.objectContaining({ name: "历史参考", reason: "removed" }),

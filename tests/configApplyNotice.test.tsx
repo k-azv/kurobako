@@ -577,7 +577,7 @@ describe("ConfigApplyNotice", () => {
   });
 
   test("handles write-failed and reload-failed in independent error slot with guarded retry and viewer handoff", async () => {
-    let applyFailure: Error | null = new Error("写入配置失败");
+    let applyFailure: Error | null = new Error('kurobako_err:{"code":"node_locked"}');
     let reloadFailure: Error | null = null;
     const harness = mountCanvasWithUndo({
       applyVersionUndo: { id: "cmd-ver-2", scope: "config" },
@@ -598,18 +598,18 @@ describe("ConfigApplyNotice", () => {
     });
     expect(view.queryTestID("config-apply-notice")).toBeNull();
     expect(view.byTestID("version-apply-error").getAttribute("role")).toBe("alert");
-    expect(view.byTestID("version-apply-error").textContent).toContain("写入配置失败");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点存在未结束的生成任务");
     await act(async () => {
       harness.getSlot().showNotice("普通画布提示");
     });
-    expect(view.byTestID("version-apply-error").textContent).toContain("写入配置失败");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点存在未结束的生成任务");
     expect(view.byTestID("canvas-notice").textContent).toContain("普通画布提示");
     await click(view.byTestID("dismiss-version-apply-error"));
     expect(view.queryTestID("version-apply-error")).toBeNull();
 
     // 终态 B：重读失败不提前发成功胶囊，提供受在途锁保护的重试与直接撤销
     applyFailure = null;
-    reloadFailure = new Error("画布连接超时");
+    reloadFailure = new Error('kurobako_err:{"code":"project_not_found"}');
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-2");
     });
@@ -772,16 +772,16 @@ describe("ConfigApplyNotice", () => {
 
     // 节点 1 处于 reload-failed，节点 2 应用成功不得清除节点 1 的恢复入口；
     // 节点 1 重读恢复成功后清除错误槽，但不得用节点 1 的旧回执覆盖节点 2 的 V2 回执
-    reloadErrForNextCall = new Error("节点 1 重读失败");
+    reloadErrForNextCall = new Error('kurobako_err:{"code":"node_not_found"}');
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-1", "ver-1");
     });
-    expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点已不存在");
     reloadErrForNextCall = null;
     await act(async () => {
       await harness.getSlot().applyVersionConfig("node-2", "ver-2-2");
     });
-    expect(view.byTestID("version-apply-error").textContent).toContain("节点 1 重读失败");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点已不存在");
     expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
     expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
 
@@ -843,12 +843,12 @@ describe("ConfigApplyNotice", () => {
     await act(async () => {
       await apply4;
     });
-    slowFailGate.reject(new Error("迟到重读超时"));
+    slowFailGate.reject(new Error('kurobako_err:{"code":"config_revision_conflict"}'));
     await act(async () => {
       await apply3;
     });
     expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
-    expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点配置已更新，请重新提交");
     expect(view.queryTestID("retry-version-apply-reload")).not.toBeNull();
     expect(view.queryTestID("undo-version-apply-reload")).not.toBeNull();
 
@@ -879,12 +879,12 @@ describe("ConfigApplyNotice", () => {
     await act(async () => {
       await switchNewNode2;
     });
-    slowNode2FailGate.reject(new Error("同节点旧提交重读失败"));
+    slowNode2FailGate.reject(new Error('kurobako_err:{"code":"node_locked"}'));
     await act(async () => {
       await applyOldNode2;
     });
-    expect(view.byTestID("version-apply-error").textContent).toContain("迟到重读超时");
-    expect(view.byTestID("version-apply-error").textContent).not.toContain("同节点旧提交重读失败");
+    expect(view.byTestID("version-apply-error").textContent).toContain("节点配置已更新，请重新提交");
+    expect(view.byTestID("version-apply-error").textContent).not.toContain("节点存在未结束的生成任务");
     expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
   });
 
@@ -905,10 +905,10 @@ describe("ConfigApplyNotice", () => {
     // 点击撤销后立即清除回执（即使后端 IPC 尚未返回），IPC 失败后报错且不保留已失效回执
     await click(view.byTestID("undo-config-apply"));
     expect(view.queryTestID("config-apply-notice")).toBeNull();
-    undoGate.reject(new Error("撤销超时"));
+    undoGate.reject(new Error('kurobako_err:{"code":"undo_target_changed"}'));
     await flushMicrotasks(2);
     expect(view.queryTestID("config-apply-notice")).toBeNull();
-    expect(view.byTestID("canvas-error").textContent).toContain("撤销超时");
+    expect(view.byTestID("canvas-error").textContent).toContain("节点当前状态已变更，无法撤销");
 
     // 淡出期若新回执到达直接替换并重新计时
     await act(async () => {

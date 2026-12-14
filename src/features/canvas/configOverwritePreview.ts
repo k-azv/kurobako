@@ -30,7 +30,7 @@ import {
   type ConfigPreviewBasis,
   type ConfigPreviewPlan,
 } from "@/lib/configOverwrite";
-import { translateLibraryError } from "@/lib/errorMessages";
+import { isMissingAssetError, translateLibraryError } from "@/lib/errorMessages";
 import { activeLocale, activeMessages } from "@/lib/i18n";
 
 export type { VersionApplyOutcome };
@@ -227,10 +227,6 @@ async function loadAssets(
     if (asset) assets[asset.id] = previewAsset(asset);
   }
   return assets;
-}
-
-function isMissingAssetError(cause: unknown): boolean {
-  return cause instanceof Error && /^asset:\s*not found\b/i.test(cause.message.trim());
 }
 
 function previewAsset(asset: Asset): ConfigPreviewAsset {

@@ -415,9 +415,12 @@ describe("reload resilience, deleteNodes retention, and undo asset detection", (
     expect(drawerHeights.has("node-1")).toBe(false);
   });
 
-  test("isMissingUndoAssetError recognizes raw backend asset not found errors", () => {
-    expect(isMissingUndoAssetError(new Error("asset: not found: asset-123"))).toBe(true);
-    expect(isMissingUndoAssetError(new Error("undo: asset not found"))).toBe(true);
+  test("isMissingUndoAssetError recognizes structured asset and restore errors only", () => {
+    expect(isMissingUndoAssetError(new Error('kurobako_err:{"code":"asset_not_found"}'))).toBe(true);
+    expect(isMissingUndoAssetError(new Error('kurobako_err:{"code":"restore_media_deleted"}'))).toBe(
+      true,
+    );
+    expect(isMissingUndoAssetError(new Error("asset: not found: asset-123"))).toBe(false);
     expect(isMissingUndoAssetError(new Error("unrelated error"))).toBe(false);
   });
 

@@ -243,7 +243,7 @@ describe("useEntityWriter", () => {
     expect(latest.isDirty).toBe(false);
 
     await act(async () => {
-      gates[1]!.reject(new Error("node: not found"));
+      gates[1]!.reject(new Error('kurobako_err:{"code":"node_not_found"}'));
       await flushMicrotasks(2);
     });
     expect(latest.value).toBe("other-initial");
@@ -335,7 +335,7 @@ describe("useEntityWriter", () => {
     const write = async (_id: string, value: string): Promise<string> => {
       attempts.push(value);
       if (shouldFail) {
-        throw new Error("node: not found");
+        throw new Error('kurobako_err:{"code":"node_not_found"}');
       }
       serverRecord = value;
       return value;

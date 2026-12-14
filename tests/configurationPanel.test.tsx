@@ -703,7 +703,7 @@ describe("generate readiness surface", () => {
 
     const view = await renderDock("node-undo-err", {
       onUndo: async () => {
-        throw new Error("撤销失败");
+        throw new Error('kurobako_err:{"code":"undo_target_changed"}');
       },
     });
 
@@ -711,7 +711,7 @@ describe("generate readiness surface", () => {
     await waitFor(() => !view.byTestID<HTMLButtonElement>("configuration-generate").disabled, "ready");
     await pressKey(dock, "z", { ctrlKey: true });
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "undo error shown");
-    expect(view.byTestID("configuration-feedback").textContent).toContain("撤销失败");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("节点当前状态已变更，无法撤销");
   });
 
   test("keeps mutation error and action buttons visible after prompt edits until retried or cleared", async () => {
@@ -735,7 +735,7 @@ describe("generate readiness surface", () => {
       if (method === "Generation.ListModels") return [model];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
-        if (patch.params && failParamUpdate) throw new Error("参数写入失败");
+        if (patch.params && failParamUpdate) throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
         config = {
           ...config,
           revision: config.revision + 1,
@@ -803,7 +803,7 @@ describe("generate readiness surface", () => {
 
     await setPromptContent("编辑后的新提示词");
     expect(promptTokensPlainText(config.prompt)).toBe("编辑后的新提示词");
-    expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("节点配置已更新，请重新提交");
     expect(view.queryTestID("retry-mutation-error")).not.toBeNull();
     expect(view.queryTestID("clear-mutation-error")).not.toBeNull();
     expect(generateButton().disabled).toBe(true);
@@ -825,7 +825,7 @@ describe("generate readiness surface", () => {
     await selectRatio("16:9");
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "second mutation error");
     await setPromptContent("再次编辑后的提示词");
-    expect(view.byTestID("configuration-feedback").textContent).toContain("参数写入失败");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("节点配置已更新，请重新提交");
     expect(generateButton().disabled).toBe(true);
 
     await click(view.byTestID("clear-mutation-error"));

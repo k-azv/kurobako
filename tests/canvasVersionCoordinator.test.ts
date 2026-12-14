@@ -627,7 +627,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
     conflictSwitch.state.selectErrors.set(
       "new-version",
-      new Error("node: config revision conflict"),
+      new Error('kurobako_err:{"code":"config_revision_conflict"}'),
     );
     await expect(
       switchApply(conflictSwitch, {

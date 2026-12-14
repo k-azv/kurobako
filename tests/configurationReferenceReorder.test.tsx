@@ -476,7 +476,7 @@ describe("reference slot drag reorder & transitions", () => {
       }),
       makeInputMode({ id: "omni-reference", roles: { reference: ["image"] }, limits: { image: 4 } }),
       async (nextConfig) => {
-        if (failFirst && (await firstGate.promise)) throw new Error("重排写入失败");
+        if (failFirst && (await firstGate.promise)) throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
         return nextConfig;
       },
     );
@@ -494,7 +494,7 @@ describe("reference slot drag reorder & transitions", () => {
       await flushMicrotasks();
     });
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "error shown");
-    expect(view.byTestID("configuration-feedback").textContent).toContain("重排写入失败");
+    expect(view.byTestID("configuration-feedback").textContent).toContain("节点配置已更新，请重新提交");
     expect(view.queryTestID("retry-mutation-error")).not.toBeNull();
     expect(env.getCalls()).toEqual({ updateCalls: 1, planCalls: 1 });
     expect(slotAssets(view, 3)).toEqual(["img-1", "img-2", "img-3"]);

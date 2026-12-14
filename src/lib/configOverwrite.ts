@@ -1,6 +1,6 @@
 import type { AssetMetadata, ModelCapabilities, NodeConfig, SavedPrompt } from "@/api/client";
 import { catalogModeLabel } from "@/lib/catalogLabels";
-import { isRevisionConflict, rawErrorMessage } from "@/lib/errorMessages";
+import { isRevisionConflict } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
 import {
   archivedPromptTokensComparisonKey,
@@ -27,7 +27,7 @@ export function createConfigPreviewChangedError(
 export function isConfigPreviewConflict(error: unknown): boolean {
   return (
     (error instanceof Error && error.name === "ConfigPreviewChangedError") ||
-    isRevisionConflict(rawErrorMessage(error))
+    isRevisionConflict(error)
   );
 }
 

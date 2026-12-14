@@ -250,7 +250,7 @@ describe("saved prompt config application", () => {
       {
         kind: "reload-failed",
         nodeID: "node",
-        message: "配置已写入，但画布重读失败：画布离线",
+        message: "配置已写入，但画布重读失败：媒体操作失败，请重试",
         pendingReceipt: {
           nodeID: "node",
           commitSeq: 1,

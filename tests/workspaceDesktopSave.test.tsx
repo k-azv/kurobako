@@ -96,7 +96,7 @@ test("HUD retry re-runs the canvas flush and stays failed until the text write s
       if (method === "Assets.RegisterMediaOrigin") throw new Error("media server unavailable");
       if (method !== "Nodes.UpdateTextNodeBody") return undefined;
       state.saveAttempts += 1;
-      if (state.failTextSave) throw new Error("正文写入失败");
+      if (state.failTextSave) throw new Error('kurobako_err:{"code":"node_locked"}');
       canvasNodes = canvasNodes.map((rec) =>
         rec.node.id === String(args[0])
           ? { ...rec, node: { ...rec.node, text_body: String(args[1]) } }
@@ -133,7 +133,7 @@ test("HUD retry re-runs the canvas flush and stays failed until the text write s
     await click(view.byTestID("back-to-projects"));
     const saveStatus = () => view.queryTestID("save-status")?.getAttribute("data-state") ?? null;
     await waitFor(() => saveStatus() === "error", "保存失败状态");
-    expect(document.querySelector(".canvas-error")?.textContent).toContain("正文写入失败");
+    expect(document.querySelector(".canvas-error")?.textContent).toContain("节点存在未结束的生成任务");
     const attemptsAfterFailure = state.saveAttempts;
     expect(attemptsAfterFailure).toBeGreaterThan(0);
     expect(returned).toBe(false);
