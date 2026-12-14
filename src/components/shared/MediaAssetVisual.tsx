@@ -1,14 +1,15 @@
 import { useState } from "react";
 import { AudioLines, Film, ImageIcon } from "@/components/ui/icons";
 import type { MediaPreview, NodeVersion } from "@/api/client";
+import { useLocale } from "@/lib/i18n";
 import { mediaPosterThumbnailURL, mediaThumbnailURL } from "@/lib/mediaAssets";
 import { cn } from "@/lib/utils";
 import type { VersionKind } from "./workspaceContracts";
 
 const visualByKind = {
-  image: { Icon: ImageIcon, label: "空媒体" },
-  video: { Icon: Film, label: "视频" },
-  audio: { Icon: AudioLines, label: "音频" },
+  image: { Icon: ImageIcon, kind: "image" },
+  video: { Icon: Film, kind: "video" },
+  audio: { Icon: AudioLines, kind: "audio" },
 } as const;
 
 const versionWaveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
@@ -24,6 +25,7 @@ export function MediaAssetVisual({
   name?: string;
   mode?: "thumbnail" | "icon";
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const [failedPoster, setFailedPoster] = useState<string | null>(null);
   if (kind === "image" && mode === "thumbnail") {
     const src = mediaThumbnailURL(media);
@@ -32,7 +34,7 @@ export function MediaAssetVisual({
         <img
           className="block size-full object-cover"
           src={src}
-          alt={name || media?.name || "图片素材"}
+          alt={name || media?.name || messages.sharedMediaImageAltFallback()}
           draggable={false}
           decoding="async"
           loading="lazy"
@@ -47,7 +49,7 @@ export function MediaAssetVisual({
         <img
           className="block size-full object-cover"
           src={poster}
-          alt={name || media?.name || "视频素材"}
+          alt={name || media?.name || messages.sharedMediaVideoAltFallback()}
           draggable={false}
           decoding="async"
           loading="lazy"
@@ -60,7 +62,7 @@ export function MediaAssetVisual({
         <video
           className="block size-full object-cover"
           src={media.media_url}
-          aria-label={name || media.name || "视频素材"}
+          aria-label={name || media.name || messages.sharedMediaVideoAltFallback()}
           muted
           playsInline
           preload="metadata"
@@ -68,10 +70,13 @@ export function MediaAssetVisual({
       );
     }
   }
-  const visual = visualByKind[kind as keyof typeof visualByKind] ?? {
-    Icon: ImageIcon,
-    label: "空媒体",
-  };
+  const visual = visualByKind[kind as keyof typeof visualByKind] ?? visualByKind.image;
+  const labelsByKind = {
+    image: messages.sharedMediaEmpty(),
+    video: messages.sharedMediaKindVideo(),
+    audio: messages.sharedMediaKindAudio(),
+  } as const;
+  const label = labelsByKind[visual.kind];
   const Icon = visual.Icon;
   return (
     <span
@@ -82,9 +87,7 @@ export function MediaAssetVisual({
       aria-hidden="true"
     >
       <Icon size={mode === "thumbnail" ? 22 : 16} />
-      {mode === "thumbnail" ? (
-        <small className="text-xs font-semibold">{visual.label}</small>
-      ) : null}
+      {mode === "thumbnail" ? <small className="text-xs font-semibold">{label}</small> : null}
     </span>
   );
 }
@@ -96,6 +99,7 @@ export function VersionVisual({
   version: NodeVersion;
   kind: VersionKind;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const media = version.media;
   if (!media?.media_url) {
     return <MediaAssetVisual kind={kind} mode="icon" />;
@@ -113,7 +117,7 @@ export function VersionVisual({
           ))}
         </span>
         <b className="font-mono text-[11px] font-semibold text-ink-secondary tabular-nums">
-          V{version.version_number}
+          {messages.sharedVersionBadge(version.version_number)}
         </b>
       </span>
     );
@@ -123,7 +127,7 @@ export function VersionVisual({
       <video
         className="block size-full object-cover"
         src={media.media_url}
-        aria-label={media.name || `版本 V${version.version_number}`}
+        aria-label={media.name || messages.sharedVersionAlt(version.version_number)}
         muted
         playsInline
         preload="metadata"
@@ -134,7 +138,7 @@ export function VersionVisual({
     <img
       className="block size-full object-cover"
       src={media.media_url}
-      alt={media.name || `版本 V${version.version_number}`}
+      alt={media.name || messages.sharedVersionAlt(version.version_number)}
       draggable={false}
       decoding="async"
       loading="lazy"

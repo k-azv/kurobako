@@ -15,6 +15,7 @@ import { LoaderCircle } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 import { translateLibraryError } from "@/lib/errorMessages";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import type { NodeVersion } from "@/api/client";
 import { isConfigPreviewConflict, type ConfigPreviewPlan } from "@/lib/configOverwrite";
 import { ConfigOverwriteSummary } from "./ConfigOverwriteDialog";
@@ -167,6 +168,7 @@ export function VersionSwitchDialog({
   onRetryCanvasReload,
   onSelectionCommitted,
 }: VersionSwitchDialogProps): React.JSX.Element {
+  const { messages } = useLocale();
   const state = useVersionSwitchDialog({
     version,
     onClose,
@@ -179,7 +181,7 @@ export function VersionSwitchDialog({
   return (
     <VersionDialogShell
       anchorRef={anchorRef}
-      title={`切换至版本 V${version.version_number}`}
+      title={messages.sharedVersionSwitchTitle(version.version_number)}
       busy={state.busy}
       onClose={onClose}
       testID="version-switch-dialog"
@@ -259,7 +261,7 @@ function useVersionSwitchDialog({
       })
       .catch((cause) => {
         if (recoverPreview(cause)) return;
-        setError(translateLibraryError(cause, "切换版本失败"));
+        setError(translateLibraryError(cause, activeMessages().sharedVersionSwitchFailed()));
       })
       .finally(() => setBusy(false));
   };
@@ -284,7 +286,7 @@ function useVersionSwitchDialog({
       })
       .catch((cause) => {
         if (recoverPreview(cause)) return;
-        setError(translateLibraryError(cause, "切换版本失败"));
+        setError(translateLibraryError(cause, activeMessages().sharedVersionSwitchFailed()));
       })
       .finally(() => setBusy(false));
   };
@@ -344,7 +346,7 @@ function useVersionPreview(active: boolean, onPreviewApply: () => Promise<Config
     } catch (cause) {
       if (sequence === request.current) {
         setPlan(null);
-        setError(translateLibraryError(cause, "读取配置差异失败"));
+        setError(translateLibraryError(cause, activeMessages().sharedVersionPreviewLoadFailed()));
       }
       return undefined;
     } finally {
@@ -403,7 +405,7 @@ function useVersionPreviewRetry(
   const recoverPreview = useCallback(
     (cause: unknown): boolean => {
       if (!isConfigPreviewConflict(cause)) return false;
-      setError("当前配置已更新，请重新确认覆盖内容");
+      setError(activeMessages().sharedConfigPreviewChanged());
       setPreviewRetryRequired(true);
       void refreshPreviewForRetry();
       return true;
@@ -440,6 +442,7 @@ function VersionSwitchBody({
   partial,
   onApplyConfigChange,
 }: VersionSwitchBodyProps): React.JSX.Element {
+  const { messages } = useLocale();
   if (partial) {
     return (
       <>
@@ -450,7 +453,7 @@ function VersionSwitchBody({
           role="alert"
         >
           <strong className="mb-[3px] block font-semibold text-ink-primary">
-            已选用 V{versionNumber}
+            {messages.sharedVersionSelectedPartial(versionNumber)}
           </strong>
           <span>{partial.message}</span>
         </p>
@@ -459,7 +462,7 @@ function VersionSwitchBody({
             className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary"
             role="status"
           >
-            正在重新读取配置差异
+            {messages.sharedVersionReloadingPreview()}
           </p>
         ) : null}
         {previewError ? (
@@ -485,11 +488,11 @@ function VersionSwitchBody({
           disabled={busy}
           onChange={(event) => onApplyConfigChange(event.target.checked)}
         />
-        <span>同时应用此版本配置</span>
+        <span>{messages.sharedVersionApplyConfigLabel()}</span>
       </label>
       {applyConfig && previewLoading ? (
         <p className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary" role="status">
-          正在读取配置差异
+          {messages.sharedVersionLoadingPreview()}
         </p>
       ) : null}
       {previewError ? (
@@ -525,7 +528,8 @@ function VersionSwitchFooter({
   onRetryPreview,
   onRetry,
 }: VersionSwitchFooterProps): React.JSX.Element {
-  const retryControl = versionSwitchRetryControl(partial, previewRetryRequired);
+  const { messages } = useLocale();
+  const retryControl = versionSwitchRetryControl(partial, previewRetryRequired, messages);
   const disabled = busy || previewLoading || (!previewRetryRequired && previewBlocked);
   let onClick = onConfirm;
   if (previewRetryRequired) onClick = onRetryPreview;
@@ -539,7 +543,7 @@ function VersionSwitchFooter({
         disabled={busy}
         onClick={onClose}
       >
-        {partial ? "关闭" : "取消"}
+        {partial ? messages.sharedActionClose() : messages.sharedActionCancel()}
       </Button>
       <Button
         variant="primary"
@@ -559,18 +563,20 @@ function VersionSwitchFooter({
 function versionSwitchRetryControl(
   partial: VersionApplyOutcome | null,
   previewRetryRequired: boolean,
+  messages: ReturnType<typeof activeMessages>,
 ): {
   testID: string;
   label: string;
 } {
   if (previewRetryRequired) {
-    return { testID: "version-switch-retry-preview", label: "重新读取配置差异" };
+    return { testID: "version-switch-retry-preview", label: messages.sharedVersionRetryPreview() };
   }
-  if (!partial) return { testID: "version-switch-confirm", label: "确认切换" };
+  if (!partial)
+    return { testID: "version-switch-confirm", label: messages.sharedVersionConfirmSwitch() };
   if (partial.status === "write-failed") {
-    return { testID: "version-switch-retry-apply", label: "仅重试应用配置" };
+    return { testID: "version-switch-retry-apply", label: messages.sharedVersionRetryApply() };
   }
-  return { testID: "version-switch-retry-reload", label: "重新读取画布" };
+  return { testID: "version-switch-retry-reload", label: messages.sharedReloadCanvas() };
 }
 
 interface VersionDeleteDialogProps {
@@ -590,6 +596,7 @@ export function VersionDeleteDialog({
   onClose,
   onConfirm,
 }: VersionDeleteDialogProps): React.JSX.Element {
+  const { messages } = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -600,7 +607,7 @@ export function VersionDeleteDialog({
     setError("");
     void onConfirm()
       .catch((cause) => {
-        setError(translateLibraryError(cause, "删除版本失败"));
+        setError(translateLibraryError(cause, activeMessages().sharedVersionDeleteFailed()));
       })
       .finally(() => setBusy(false));
   };
@@ -630,8 +637,8 @@ export function VersionDeleteDialog({
   return (
     <VersionDialogShell
       anchorRef={anchorRef}
-      title={`删除版本 V${version.version_number}`}
-      description="仅移除此生成版本记录，本项目素材本体仍会保留"
+      title={messages.sharedVersionDeleteTitle(version.version_number)}
+      description={messages.sharedVersionDeleteDescription()}
       busy={busy}
       onClose={onClose}
       initialFocus={cancelRef}
@@ -661,7 +668,7 @@ export function VersionDeleteDialog({
           disabled={busy}
           onClick={onClose}
         >
-          取消
+          {messages.sharedActionCancel()}
         </Button>
         <Button
           variant="secondary"
@@ -672,7 +679,7 @@ export function VersionDeleteDialog({
           onClick={confirm}
         >
           {busy ? <LoaderCircle className="spin" size={12} /> : null}
-          <span>删除版本</span>
+          <span>{messages.sharedVersionDeleteConfirm()}</span>
         </Button>
       </footer>
     </VersionDialogShell>

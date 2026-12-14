@@ -5,6 +5,9 @@ import {
   type MediaExportSnapshot,
 } from "@/components/shared/mediaExport";
 import { cleanupDom, render, waitFor } from "./helpers/dom";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 const src = { kind: "asset" as const, id: "asset-v1" };
 

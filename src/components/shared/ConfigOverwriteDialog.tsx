@@ -5,6 +5,7 @@ import { LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ConfigPreviewReference, ConfigOverwritePreview } from "@/lib/configOverwrite";
 import type { ConfigApplicationReceipt } from "./workspaceContracts";
@@ -32,6 +33,7 @@ export function VersionApplyReloadActions({
   onRetry,
   onUndo,
 }: VersionApplyReloadActionsProps): React.JSX.Element {
+  const { messages } = useLocale();
   const busy = reloading || undoing;
   return (
     <span className="inline-flex flex-none items-center gap-1.5">
@@ -46,7 +48,7 @@ export function VersionApplyReloadActions({
         onClick={onRetry}
       >
         {reloading ? <LoaderCircle className="spin" size={iconSize} aria-hidden="true" /> : null}
-        <span>重新读取画布</span>
+        <span>{messages.sharedReloadCanvas()}</span>
       </Button>
       {canUndo && onUndo ? (
         <Button
@@ -60,7 +62,7 @@ export function VersionApplyReloadActions({
           onClick={onUndo}
         >
           {undoing ? <LoaderCircle className="spin" size={iconSize} aria-hidden="true" /> : null}
-          <span>撤销</span>
+          <span>{messages.sharedActionUndo()}</span>
         </Button>
       ) : null}
     </span>
@@ -90,6 +92,7 @@ export function ConfigApplyNotice({
   onUndo,
   onDismiss,
 }: ConfigApplyNoticeProps): React.JSX.Element {
+  const { messages } = useLocale();
   const hoveredRef = useRef(false);
   const focusedRef = useRef(false);
   const pauseChangeRef = useRef(onPauseChange);
@@ -188,8 +191,8 @@ export function ConfigApplyNotice({
           size="sm"
           className="h-[26px] flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
           data-testid="undo-config-apply"
-          aria-label="撤销配置覆盖"
-          title="撤销配置覆盖"
+          aria-label={messages.sharedConfigUndoOverwrite()}
+          title={messages.sharedConfigUndoOverwrite()}
           disabled={undoBusy || exiting}
           aria-busy={undoBusy || undefined}
           onClick={onUndo}
@@ -200,7 +203,7 @@ export function ConfigApplyNotice({
       <Button
         variant="icon"
         className="size-[22px] flex-none p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
-        aria-label="关闭应用提示"
+        aria-label={messages.sharedConfigCloseApplyNotice()}
         disabled={exiting}
         onClick={onDismiss}
       >
@@ -239,6 +242,7 @@ export function ConfigOverwriteDialog({
   onCancel,
   onConfirm,
 }: ConfigOverwriteDialogProps): React.JSX.Element {
+  const { messages } = useLocale();
   const cancelRef = useRef<HTMLButtonElement>(null);
   return (
     <Dialog
@@ -259,18 +263,18 @@ export function ConfigOverwriteDialog({
         }}
       >
         <header className="flex items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
-              覆盖当前配置？
+              {messages.sharedConfigOverwriteTitle()}
             </DialogTitle>
             <DialogDescription className="config-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
-              应用{preview.sourceLabel}会改写当前配置
+              {messages.sharedConfigOverwriteDescription(preview.sourceLabel)}
             </DialogDescription>
           </div>
           <Button
             variant="icon"
             className="size-6 flex-none rounded-xs p-0 text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
-            aria-label="关闭覆盖确认"
+            aria-label={messages.sharedConfigOverwriteClose()}
             onClick={onCancel}
           >
             <XIcon size={14} />
@@ -285,7 +289,7 @@ export function ConfigOverwriteDialog({
             data-testid="config-overwrite-cancel"
             onClick={onCancel}
           >
-            取消
+            {messages.sharedActionCancel()}
           </Button>
           <Button
             variant="primary"
@@ -293,7 +297,7 @@ export function ConfigOverwriteDialog({
             data-testid="config-overwrite-confirm"
             onClick={onConfirm}
           >
-            覆盖并应用
+            {messages.sharedConfigOverwriteConfirm()}
           </Button>
         </footer>
       </DialogContent>
@@ -306,15 +310,19 @@ export function ConfigOverwriteSummary({
 }: {
   preview: ConfigOverwritePreview;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   return (
-    <section className="config-overwrite-summary grid min-w-0 gap-2.5" aria-label="配置变更摘要">
+    <section
+      className="config-overwrite-summary grid min-w-0 gap-2.5"
+      aria-label={messages.sharedConfigSummaryAriaLabel()}
+    >
       <p className="config-overwrite-source m-0 font-mono text-[11px] tabular-nums text-ink-secondary">
         {preview.sourceLabel}
       </p>
       {preview.modelChanged ? (
         <div className="grid min-w-0 gap-[5px]">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
-            模型与输入模式
+            {messages.sharedConfigSectionModelAndMode()}
           </h3>
           <p className="m-0 text-xs leading-[1.5] text-ink-primary [overflow-wrap:anywhere]">
             {preview.beforeModel.modelLabel} · {preview.beforeModel.providerLabel}
@@ -325,7 +333,7 @@ export function ConfigOverwriteSummary({
           </p>
           {preview.beforeModel.inputMode !== preview.afterModel.inputMode ? (
             <p className="m-0 text-xs leading-[1.5] text-ink-primary [overflow-wrap:anywhere]">
-              输入模式：{preview.beforeModel.inputModeLabel}
+              {messages.sharedConfigInputModeValue(preview.beforeModel.inputModeLabel)}
               <span className="mx-1.5 text-ink-muted" aria-hidden="true">
                 →
               </span>
@@ -337,15 +345,19 @@ export function ConfigOverwriteSummary({
       {preview.promptChanged ? (
         <div className="grid min-w-0 gap-[5px]">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
-            提示词
+            {messages.sharedConfigSectionPrompt()}
           </h3>
           <div className="grid gap-1">
-            <p className="m-0 grid grid-cols-[50px_minmax(0,1fr)] gap-2 text-xs leading-[1.45] text-ink-primary">
-              <span className="text-[11px] text-ink-muted">当前</span>
+            <p className="m-0 grid grid-cols-[minmax(50px,auto)_minmax(0,1fr)] gap-2 text-xs leading-[1.45] text-ink-primary">
+              <span className="text-[11px] text-ink-muted">
+                {messages.sharedConfigPromptCurrent()}
+              </span>
               {promptExcerpt(preview.promptBefore)}
             </p>
-            <p className="m-0 grid grid-cols-[50px_minmax(0,1fr)] gap-2 text-xs leading-[1.45] text-ink-primary">
-              <span className="text-[11px] text-ink-muted">应用后</span>
+            <p className="m-0 grid grid-cols-[minmax(50px,auto)_minmax(0,1fr)] gap-2 text-xs leading-[1.45] text-ink-primary">
+              <span className="text-[11px] text-ink-muted">
+                {messages.sharedConfigPromptAfter()}
+              </span>
               {promptExcerpt(preview.promptAfter)}
             </p>
           </div>
@@ -354,25 +366,33 @@ export function ConfigOverwriteSummary({
       {preview.changedParameterKeys.length ? (
         <div className="grid min-w-0 gap-[5px]">
           <h3 className="m-0 flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.04em] text-ink-secondary">
-            参数
+            {messages.sharedConfigSectionParameters()}
           </h3>
           <p className="m-0 text-xs leading-[1.5] text-ink-primary [overflow-wrap:anywhere]">
-            {preview.changedParameterKeys.length} 项参数将更新
+            {messages.sharedConfigParametersChangedCount(preview.changedParameterKeys.length)}
           </p>
         </div>
       ) : null}
       {preview.replaced.length ? (
-        <ReferenceChanges title="替换独立素材" items={preview.replaced} />
+        <ReferenceChanges
+          title={messages.sharedConfigRefReplacedTitle()}
+          items={preview.replaced}
+        />
       ) : null}
       {preview.added.length ? (
-        <ReferenceChanges title="新增独立素材" items={preview.added} />
+        <ReferenceChanges title={messages.sharedConfigRefAddedTitle()} items={preview.added} />
       ) : null}
       {preview.skipped.length ? (
-        <ReferenceChanges title="跳过输入" items={preview.skipped} showReason />
+        <ReferenceChanges
+          title={messages.sharedConfigRefSkippedTitle()}
+          items={preview.skipped}
+          showReason
+        />
       ) : null}
       <p className="config-overwrite-wires m-0 border-t border-border-subtle pt-2 text-[11px] leading-[1.45] text-ink-secondary">
-        保留当前画布连线
-        {preview.preservedWireCount > 0 ? `（${preview.preservedWireCount} 条）` : ""}
+        {preview.preservedWireCount > 0
+          ? messages.sharedConfigPreserveWiresWithCount(preview.preservedWireCount)
+          : messages.sharedConfigPreserveWires()}
       </p>
     </section>
   );
@@ -416,10 +436,13 @@ function ReferenceChanges({
 
 function promptExcerpt(value: string): string {
   const compact = value.trim().replace(/\s+/g, " ");
-  if (!compact) return "空提示词";
+  if (!compact) return activeMessages().sharedConfigEmptyPrompt();
   return compact.length > 72 ? `${compact.slice(0, 72)}…` : compact;
 }
 
 function skipText(item: ConfigPreviewReference): string {
-  return item.reason === "unwired_text" ? "未连线文本" : "已删除";
+  const messages = activeMessages();
+  return item.reason === "unwired_text"
+    ? messages.sharedConfigSkipUnwiredText()
+    : messages.sharedConfigSkipRemoved();
 }

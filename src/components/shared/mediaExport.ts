@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { api, formatApiError } from "@/api/client";
+import { activeMessages } from "@/lib/i18n";
 
 type MediaExportSource =
   | { readonly kind: "asset"; readonly id: string }
@@ -83,7 +84,7 @@ export function createMediaExportController(
   const start = async (request: MediaExportRequest): Promise<MediaExportOutcome> => {
     if (inFlight) return "busy";
     if (!request.source.id) {
-      fail("媒体内容尚未就绪", request.suggestedName);
+      fail(activeMessages().sharedMediaExportNotReady(), request.suggestedName);
       return "failed";
     }
 
@@ -173,7 +174,8 @@ export function useMediaExport(): MediaExportHandle {
         chooseExportPath: api.mediaFiles.chooseExportPath,
         exportAsset: api.assets.exportAssetToFile,
         exportBlob: api.assets.exportBlobToFile,
-        formatError: (cause) => formatApiError(cause, "library", "另存为失败，请重试"),
+        formatError: (cause) =>
+          formatApiError(cause, "library", activeMessages().sharedMediaExportFailedRetry()),
       }),
     [],
   );

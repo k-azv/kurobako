@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
 import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 const markdown = new MarkdownIt({
@@ -18,6 +19,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   source: string;
   selectable?: boolean;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const empty = !source.trim();
   const content = useMemo(
     () => (empty ? null : renderTokenSequence(markdown.parse(source, {}), "root")),
@@ -31,7 +33,7 @@ export const MarkdownPreview = memo(function MarkdownPreview({
           selectable ? "select-text" : "select-none",
         )}
       >
-        <span>双击编辑正文</span>
+        <span>{messages.sharedMarkdownDoubleClickToEdit()}</span>
       </div>
     );
   }

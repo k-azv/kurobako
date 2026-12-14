@@ -10,6 +10,7 @@ import {
   useTaskErrorMessage,
   type TaskAction,
 } from "@/lib/taskState";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import type { TaskSummary } from "@/api/client";
 
 export interface TaskActionResult {
@@ -49,10 +50,11 @@ function TaskAbandonActions({
   onQuery,
   onAbandon,
 }: TaskAbandonActionsProps): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <footer className="mt-[18px] flex flex-wrap justify-end gap-1.5">
       <Button variant="ghost" size="sm" disabled={busy} onClick={onClose}>
-        返回
+        {messages.sharedActionBack()}
       </Button>
       {canQuery ? (
         <Button
@@ -67,7 +69,7 @@ function TaskAbandonActions({
           ) : (
             <RefreshCw size={12} />
           )}
-          先重新查询状态
+          {messages.tasksAbandonRefreshButton()}
         </Button>
       ) : null}
       <Button
@@ -81,7 +83,7 @@ function TaskAbandonActions({
         {abandoning || pendingAction === "abandon" ? (
           <LoaderCircle className="spin" size={12} />
         ) : null}
-        放弃跟踪
+        {messages.tasksAbandonConfirmButton()}
       </Button>
     </footer>
   );
@@ -100,6 +102,7 @@ function TaskAbandonStatus({
   queryError,
   actionError,
 }: TaskAbandonStatusProps): React.JSX.Element {
+  const { messages } = useLocale();
   const errorMessage = useTaskErrorMessage(task);
   return (
     <>
@@ -107,11 +110,11 @@ function TaskAbandonStatus({
         className="mt-3 flex min-h-7 items-center gap-2 text-[11px] text-ink-muted"
         data-testid="task-abandon-status"
       >
-        <span>最新状态</span>
+        <span>{messages.tasksAbandonLatestStatusLabel()}</span>
         <strong className="text-[11px] font-semibold text-ink-primary">
           {taskStatusLabel(task)}
         </strong>
-        {hasQueried ? <span>已重新查询</span> : null}
+        {hasQueried ? <span>{messages.tasksAbandonRefreshedBadge()}</span> : null}
       </div>
       {errorMessage ? (
         <p
@@ -151,6 +154,7 @@ export function TaskAbandonDialog({
   onRefresh,
   onConfirm,
 }: TaskAbandonDialogProps): React.JSX.Element | null {
+  const { messages } = useLocale();
   const [refreshing, setRefreshing] = useState(false);
   const [abandoning, setAbandoning] = useState(false);
   const [queryError, setQueryError] = useState("");
@@ -191,7 +195,7 @@ export function TaskAbandonDialog({
       if (result.error) setQueryError(result.error);
       else setHasQueried(true);
     } catch {
-      setQueryError("重新查询失败，请重试");
+      setQueryError(activeMessages().tasksAbandonRefreshFailed());
     } finally {
       setRefreshing(false);
     }
@@ -205,12 +209,12 @@ export function TaskAbandonDialog({
     try {
       const result = await onConfirm(task.id);
       if (result.error) {
-        setActionError(`放弃跟踪失败：${result.error}`);
+        setActionError(activeMessages().tasksAbandonFailedWithReason(result.error));
       } else if (result.task && isTerminalTaskStatus(result.task.status)) {
         onClose();
       }
     } catch {
-      setActionError("放弃跟踪失败，请重试");
+      setActionError(activeMessages().tasksAbandonFailedRetry());
     } finally {
       setAbandoning(false);
     }
@@ -230,9 +234,9 @@ export function TaskAbandonDialog({
           >
             <CircleAlert size={18} />
           </span>
-          <div>
+          <div className="min-w-0">
             <DialogTitle className="mt-0 mb-[3px] text-base leading-[1.35] font-semibold">
-              放弃跟踪生成任务？
+              {messages.tasksAbandonDialogTitle()}
             </DialogTitle>
             <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
               {nodeKindTaskTitle(task.node_kind)} · {task.model_id}
@@ -241,7 +245,7 @@ export function TaskAbandonDialog({
         </div>
 
         <DialogDescription className="mt-4 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary ring-1 ring-inset ring-status-warning-border">
-          仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费
+          {messages.tasksAbandonDialogDescription()}
         </DialogDescription>
 
         <TaskAbandonStatus

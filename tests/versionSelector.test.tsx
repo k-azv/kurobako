@@ -23,7 +23,10 @@ import { Nodes, type NodeVersion } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
 import { makeConfig, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
 import { installFakeClock } from "./helpers/fakeTimers";
+import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
+
+useZhLocale();
 
 let activeSpy: ReturnType<typeof spyOn<typeof Nodes, "listNodeVersions">> | undefined;
 afterEach(() => {

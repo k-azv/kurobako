@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactEleme
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export interface NodeNameEditorState {
@@ -37,6 +38,7 @@ export interface NodeNameControlProps {
 }
 
 export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactElement {
+  const { messages } = useLocale();
   const context = useContext(NodeNameContext);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const isEditing = useStore(context.editorStore, (state) => state.editor?.nodeID === nodeID);
@@ -64,7 +66,7 @@ export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactEl
         data-testid={`node-name-label-floating-${nodeID}`}
         data-node-name={nodeID}
         title={name}
-        aria-label={`重命名节点 ${name}`}
+        aria-label={messages.sharedRenameNodeAriaLabel(name)}
         onDoubleClick={(event) => {
           event.preventDefault();
           event.stopPropagation();
@@ -90,6 +92,7 @@ interface NodeNameEditorProps {
 }
 
 function NodeNameEditor({ nodeID, initialValue }: NodeNameEditorProps): ReactElement {
+  const { messages } = useLocale();
   const context = useContext(NodeNameContext);
   const [value, setValue] = useState(initialValue);
   const [submitting, setSubmitting] = useState(false);
@@ -130,7 +133,7 @@ function NodeNameEditor({ nodeID, initialValue }: NodeNameEditorProps): ReactEle
       type="text"
       className="node-name-editor nodrag nowheel min-h-[22px] w-[180px] max-w-full rounded-xs border border-border-strong bg-panel px-1.5 py-px text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40"
       data-testid={`node-name-input-floating-${nodeID}`}
-      aria-label={`重命名节点 ${initialValue}`}
+      aria-label={messages.sharedRenameNodeAriaLabel(initialValue)}
       value={value}
       disabled={submitting}
       onCompositionStart={() => {

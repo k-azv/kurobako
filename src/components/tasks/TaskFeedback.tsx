@@ -1,5 +1,6 @@
 import { CircleAlert, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   canRetryTaskAction,
@@ -29,9 +30,13 @@ export function TaskActionErrorNotice({
   onRetry,
   onDismiss,
 }: TaskActionErrorNoticeProps): React.JSX.Element {
+  const { messages } = useLocale();
   const actionLabel = TASK_ACTION_LABELS[failure.action];
   const retryable = canRetryTaskAction(task, failure);
-  const retryLabel = failure.action === "refresh" ? "重新查询" : `重试${actionLabel}`;
+  const retryLabel =
+    failure.action === "refresh"
+      ? messages.tasksActionRefresh()
+      : messages.tasksActionRetry(actionLabel);
   return (
     <div
       className={cn(
@@ -45,7 +50,7 @@ export function TaskActionErrorNotice({
     >
       <CircleAlert className="mt-px flex-none" size={12} aria-hidden="true" />
       <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-        {actionLabel}失败：{failure.message}
+        {messages.tasksActionFailureNotice(actionLabel, failure.message)}
       </span>
       <span className="inline-flex flex-none items-center gap-0.5">
         {retryable ? (
@@ -53,7 +58,7 @@ export function TaskActionErrorNotice({
             type="button"
             variant="ghost"
             size="sm"
-            className="h-6! min-w-6! px-[7px]! text-[11px]! font-semibold text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait"
+            className="h-6! min-w-6! px-[7px]! text-[11px]! font-semibold whitespace-nowrap text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait"
             data-testid={`task-action-error-retry-${task.id}`}
             disabled={pendingAction !== undefined}
             onClick={() => onRetry(failure.action, task.id)}
@@ -67,8 +72,8 @@ export function TaskActionErrorNotice({
           variant="icon"
           size="sm"
           data-testid={`task-action-error-dismiss-${task.id}`}
-          aria-label={`关闭${actionLabel}失败提示`}
-          title="关闭提示"
+          aria-label={messages.tasksActionErrorDismissAriaLabel(actionLabel)}
+          title={messages.tasksActionErrorDismissTitle()}
           onClick={() => onDismiss(task.id)}
         >
           <XIcon size={11} aria-hidden="true" />
@@ -85,10 +90,14 @@ export interface TaskFailureGuidanceProps {
   onOpenProviders?: () => void;
 }
 
-const guidanceActionLabels: Record<TaskFailureRecoveryAction, string> = {
-  "edit-config": "修改配置",
-  providers: "打开服务商",
-};
+function guidanceActionLabel(
+  action: TaskFailureRecoveryAction,
+  messages: ReturnType<typeof useLocale>["messages"],
+): string {
+  return action === "providers"
+    ? messages.tasksRecoveryOpenProviders()
+    : messages.tasksRecoveryEditConfig();
+}
 
 export function TaskFailureGuidance({
   task,
@@ -96,6 +105,7 @@ export function TaskFailureGuidance({
   onEditConfig,
   onOpenProviders,
 }: TaskFailureGuidanceProps): React.JSX.Element | null {
+  const { messages } = useLocale();
   const guidance = taskFailureGuidance(task);
   const technicalMessage = useTaskErrorMessage(task);
   if (!guidance) return null;
@@ -112,7 +122,7 @@ export function TaskFailureGuidance({
       )}
       data-testid={`task-failure-guidance-${task.id}`}
       data-failure-kind={guidance.kind}
-      aria-label="生成失败恢复建议"
+      aria-label={messages.tasksFailureGuidanceAriaLabel()}
       onClick={(event) => event.stopPropagation()}
     >
       <div className="flex min-w-0 items-start gap-1.5 text-ink-secondary">
@@ -131,7 +141,7 @@ export function TaskFailureGuidance({
               data-testid={`task-failure-${action}-${task.id}`}
               onClick={callbacks[action]}
             >
-              {guidanceActionLabels[action]}
+              {guidanceActionLabel(action, messages)}
             </Button>
           ))}
         </div>
@@ -142,7 +152,7 @@ export function TaskFailureGuidance({
           data-testid={`task-failure-details-${task.id}`}
         >
           <summary className="inline-flex min-h-6 cursor-pointer list-inside items-center font-semibold [[data-focus-modality='keyboard']_&]:focus:rounded-xs [[data-focus-modality='keyboard']_&]:focus:outline-2 [[data-focus-modality='keyboard']_&]:focus:outline-offset-2 [[data-focus-modality='keyboard']_&]:focus:outline-focus-ring">
-            查看技术详情
+            {messages.tasksFailureTechnicalDetails()}
           </summary>
           <p className="mt-1 mb-0 select-text [overflow-wrap:anywhere]">{technicalMessage}</p>
         </details>

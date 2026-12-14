@@ -7,6 +7,8 @@ import {
   SliderTrack,
 } from "@/components/ui/slider";
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { formatNumber, formatPercent } from "@/lib/formatters";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   effectivePlaybackVolumePct,
@@ -30,6 +32,7 @@ function volumeIcon(effectivePct: number) {
 }
 
 export function VolumeControl({ variant, testID }: VolumeControlProps): React.JSX.Element {
+  const { messages } = useLocale();
   const state = usePlaybackVolume();
   const effective = effectivePlaybackVolumePct(state);
   const isHorizontal = variant === "horizontal";
@@ -84,9 +87,9 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
         className={cn("volume-mute-button", state.muted && "is-muted")}
         data-media-focus={isHorizontal ? undefined : "outer"}
         data-testid={testID ? `${testID}-mute` : undefined}
-        aria-label={state.muted ? "取消静音" : "静音"}
+        aria-label={state.muted ? messages.sharedVolumeUnmute() : messages.sharedVolumeMute()}
         aria-pressed={state.muted}
-        title={state.muted ? "取消静音" : "静音"}
+        title={state.muted ? messages.sharedVolumeUnmute() : messages.sharedVolumeMute()}
         onClick={() => togglePlaybackMuted()}
       >
         <Icon size={16} />
@@ -96,7 +99,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
         className={cn("volume-popover", `volume-popover--${variant}`)}
         data-testid={testID ? `${testID}-popover` : undefined}
         role="group"
-        aria-label="播放音量"
+        aria-label={messages.sharedVolumeLabel()}
       >
         <Slider
           className="volume-slider"
@@ -128,8 +131,8 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
             >
               <SliderIndicator />
               <SliderThumb
-                aria-label="播放音量"
-                aria-valuetext={`${effective}%`}
+                aria-label={messages.sharedVolumeLabel()}
+                aria-valuetext={formatPercent(effective / 100)}
                 className={cn("volume-thumb", `volume-thumb--${variant}`)}
                 onKeyDown={handleThumbKeyDown}
               />
@@ -138,7 +141,7 @@ export function VolumeControl({ variant, testID }: VolumeControlProps): React.JS
         </Slider>
 
         <span className="volume-percent" data-testid={testID ? `${testID}-value` : undefined}>
-          {isHorizontal ? `${effective}%` : effective}
+          {isHorizontal ? formatPercent(effective / 100) : formatNumber(effective)}
         </span>
       </div>
     </div>

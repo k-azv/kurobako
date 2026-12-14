@@ -1,6 +1,9 @@
 import { Check, CircleAlert, LoaderCircle } from "@/components/ui/icons";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { MediaExportSnapshot } from "./mediaExport";
+
+type ActiveMessages = ReturnType<typeof useLocale>["messages"];
 
 interface MediaExportFeedbackProps {
   state: MediaExportSnapshot;
@@ -11,11 +14,12 @@ export function MediaExportFeedback({
   state,
   placement,
 }: MediaExportFeedbackProps): React.JSX.Element | null {
+  const { messages } = useLocale();
   if (state.status === "idle") return null;
 
   const failed = state.status === "failed";
   const busy = state.status === "choosing" || state.status === "writing";
-  const details = exportFeedbackDetails(state);
+  const details = exportFeedbackDetails(state, messages);
   const saved = state.status === "saved";
 
   return (
@@ -47,7 +51,7 @@ export function MediaExportFeedback({
         {exportFeedbackIcon(state)}
       </span>
       <span className="grid min-w-0 gap-0.5">
-        <span>{details.message}</span>
+        <span className="[overflow-wrap:anywhere]">{details.message}</span>
         {details.path ? (
           <code
             className={cn(
@@ -63,26 +67,35 @@ export function MediaExportFeedback({
   );
 }
 
-function exportFeedbackDetails(state: Exclude<MediaExportSnapshot, { status: "idle" }>) {
+function exportFeedbackDetails(
+  state: Exclude<MediaExportSnapshot, { status: "idle" }>,
+  messages: ActiveMessages,
+) {
   switch (state.status) {
     case "choosing":
       return {
-        message: `正在选择保存位置${state.fileName ? `：${state.fileName}` : ""}`,
+        message: state.fileName
+          ? messages.sharedMediaExportChoosingFile(state.fileName)
+          : messages.sharedMediaExportChoosing(),
         path: "",
       };
     case "writing":
       return {
-        message: `正在写入${state.fileName ? `：${state.fileName}` : ""}`,
+        message: state.fileName
+          ? messages.sharedMediaExportWritingFile(state.fileName)
+          : messages.sharedMediaExportWriting(),
         path: "",
       };
     case "saved":
       return {
-        message: `已保存${state.receipt.fileName ? `：${state.receipt.fileName}` : ""}`,
+        message: state.receipt.fileName
+          ? messages.sharedMediaExportSavedFile(state.receipt.fileName)
+          : messages.sharedMediaExportSaved(),
         path: state.receipt.path,
       };
     case "failed":
       return {
-        message: `另存为失败：${state.message}`,
+        message: messages.sharedMediaExportFailedWithReason(state.message),
         path: state.path || "",
       };
   }
