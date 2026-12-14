@@ -288,14 +288,14 @@ type OutcomeStatementBuilder interface {
 }
 
 var (
-	ErrNodeLocked                = errors.New("generation: node has non-terminal tasks")
-	ErrDriverUnavailable         = errors.New("generation: execution driver unavailable")
-	ErrDriverConflict            = errors.New("generation: execution driver already registered")
-	ErrTaskNotFound              = errors.New("generation: task not found")
-	ErrTaskStateConflict         = errors.New("generation: task state conflict")
-	ErrTaskBusy                  = errors.New("generation: task is busy")
-	ErrTaskEngineNotStarted      = errors.New("generation: task engine is not started")
-	ErrTaskEnginePaused          = errors.New("generation: task engine paused for quit")
-	ErrTaskCannotCancel          = errors.New("generation: task cannot be cancelled")
+	ErrNodeLocked                = platform.NewAppError("node_locked", nil)
+	ErrDriverUnavailable         = platform.NewAppError("execution_driver_unavailable", nil)
+	ErrDriverConflict            = platform.NewAppError("execution_driver_busy", nil)
+	ErrTaskNotFound              = platform.NewAppError("task_not_found", nil)
+	ErrTaskStateConflict         = platform.NewAppError("task_state_conflict", nil)
+	ErrTaskBusy                  = platform.NewAppError("task_busy", nil)
+	ErrTaskEngineNotStarted      = platform.NewAppError("task_engine_not_started", nil)
+	ErrTaskEnginePaused          = platform.NewAppError("task_engine_paused", nil)
+	ErrTaskCannotCancel          = platform.NewAppError("task_cannot_cancel", nil)
 	ErrOutcomeBuilderUnavailable = errors.New("generation: outcome builder unavailable")
 )

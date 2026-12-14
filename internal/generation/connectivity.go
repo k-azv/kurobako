@@ -61,7 +61,7 @@ func (service *Service) PingProviderInput(ctx context.Context, input PingProvide
 				provider.APIKey = stored.APIKey
 			}
 		} else if provider.APIKey == "" {
-			return PingResult{}, fmt.Errorf("%w: 请先选择已保存的服务商再复用密钥", ErrInvalidProviderConfig)
+			return PingResult{}, platform.WrapAppError("provider_reuse_key_requires_saved", nil, ErrInvalidProviderConfig)
 		}
 	}
 	name := provider.Name
@@ -79,7 +79,7 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 		return service.pingVoice(ctx, provider)
 	}
 	if provider.Track != TrackText {
-		return PingResult{}, fmt.Errorf("%w: 请选择有效的服务商类型", ErrInvalidProviderConfig)
+		return PingResult{}, platform.WrapAppError("provider_invalid_track", nil, ErrInvalidProviderConfig)
 	}
 	target, err := protocolModelsURL(provider)
 	if err != nil {
@@ -97,7 +97,7 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 			Message:            "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
 		}, nil
 	case status < 200 || status >= 300:
-		return PingResult{}, remoteStatusError("连通性测试", status)
+		return PingResult{}, remoteStatusError("ping", status)
 	}
 	return PingResult{OK: true, DiscoverySupported: true, Message: "连通性测试成功"}, nil
 }
@@ -105,7 +105,7 @@ func (service *Service) ping(ctx context.Context, provider Provider) (PingResult
 func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingResult, error) {
 	base := versionedBase(effectiveBaseURL(provider), "v1")
 	if base == "" {
-		return PingResult{}, fmt.Errorf("%w: 未配置服务站点或 Base URL", ErrInvalidProviderConfig)
+		return PingResult{}, platform.WrapAppError("provider_endpoint_missing", nil, ErrInvalidProviderConfig)
 	}
 	body, err := json.Marshal(map[string]string{"voice_type": "system"})
 	if err != nil {
@@ -116,7 +116,7 @@ func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingR
 		return PingResult{}, err
 	}
 	if status < 200 || status >= 300 {
-		return PingResult{}, remoteStatusError("连通性测试", status)
+		return PingResult{}, remoteStatusError("ping", status)
 	}
 	if err := checkMiniMaxBusinessResponse(response); err != nil {
 		return PingResult{}, err
@@ -141,21 +141,21 @@ func miniMaxBusinessError(baseResp *miniMaxBaseResp) error {
 	if baseResp == nil || baseResp.StatusCode == 0 {
 		return nil
 	}
-	return fmt.Errorf("generation: %s", miniMaxBusinessMessage(baseResp.StatusCode))
+	return platform.NewAppError(miniMaxBusinessErrorCode(baseResp.StatusCode), nil)
 }
 
-func miniMaxBusinessMessage(code int) string {
+func miniMaxBusinessErrorCode(code int) string {
 	switch code {
 	case 1004, 2049:
-		return "鉴权失败，请检查 API Key"
+		return "remote_auth_failed"
 	case 1008, 2053, 2067:
-		return "账号余额或额度不足"
+		return "remote_insufficient_balance"
 	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
-		return "请求过于频繁，请稍后重试"
+		return "remote_rate_limited"
 	case 2022, 2061, 2068, 2069:
-		return "当前账号无权限访问该服务"
+		return "remote_permission_denied"
 	default:
-		return "服务返回异常，请稍后重试"
+		return "remote_business_error"
 	}
 }
 
@@ -188,7 +188,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
 		return unsupportedDiscovery(provider, "该协议端点不支持模型列表，可直接手动填写模型标识"), nil
 	case status < 200 || status >= 300:
-		return DiscoverModelsResult{}, remoteStatusError("模型发现", status)
+		return DiscoverModelsResult{}, remoteStatusError("discover_models", status)
 	}
 	discovered, err := parseDiscoveredModels(provider.Protocol, response)
 	if err != nil {
@@ -285,7 +285,7 @@ func parseDiscoveredModels(protocol string, response []byte) ([]string, error) {
 func protocolModelsURL(provider Provider) (string, error) {
 	base := protocolBase(provider)
 	if base == "" {
-		return "", fmt.Errorf("%w: 未配置服务站点或 Base URL", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_endpoint_missing", nil, ErrInvalidProviderConfig)
 	}
 	switch provider.Protocol {
 	case ProtocolOpenAIChat, ProtocolOpenAIResponses:
@@ -298,7 +298,7 @@ func protocolModelsURL(provider Provider) (string, error) {
 	case ProtocolGoogleGemini:
 		return versionedBase(base, "v1beta") + "/models", nil
 	default:
-		return "", fmt.Errorf("%w: 请选择有效的协议", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_invalid_protocol", nil, ErrInvalidProviderConfig)
 	}
 }
 
@@ -333,7 +333,7 @@ func (service *Service) requestJSON(ctx context.Context, method, target string, 
 	}
 	request, err := http.NewRequestWithContext(ctx, method, target, reader)
 	if err != nil {
-		return 0, nil, fmt.Errorf("generation: 请求地址无效")
+		return 0, nil, platform.NewAppError("remote_invalid_url", nil)
 	}
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("User-Agent", "Kurobako/0.1")
@@ -355,39 +355,38 @@ func (service *Service) requestJSON(ctx context.Context, method, target string, 
 	return response.StatusCode, responseBody, nil
 }
 
-// classifyTransportError 把底层传输错误收敛为可展示的中文摘要，同时保留哨兵错误的 errors.Is 契约
 func classifyTransportError(err error) error {
 	switch {
 	case errors.Is(err, platform.ErrLoopbackOnly):
-		return fmt.Errorf("generation: 非回环网络请求已被拦截: %w", err)
+		return platform.WrapAppError("remote_loopback_only", nil, err)
 	case errors.Is(err, context.DeadlineExceeded):
-		return fmt.Errorf("generation: 请求超时，请检查网络或服务地址: %w", err)
+		return platform.WrapAppError("remote_timeout", nil, err)
 	case errors.Is(err, context.Canceled):
-		return fmt.Errorf("generation: 请求已取消: %w", err)
+		return platform.WrapAppError("remote_canceled", nil, err)
 	default:
-		return fmt.Errorf("generation: 无法连接到服务地址")
+		return platform.NewAppError("remote_connection_failed", nil)
 	}
 }
 
 func remoteStatusError(action string, status int) error {
 	switch {
 	case status == http.StatusUnauthorized:
-		return fmt.Errorf("generation: 鉴权失败，请检查 API Key")
+		return platform.NewAppError("remote_auth_failed", nil)
 	case status == http.StatusPaymentRequired:
-		return fmt.Errorf("generation: 账号余额或额度不足")
+		return platform.NewAppError("remote_insufficient_balance", nil)
 	case status == http.StatusForbidden:
-		return fmt.Errorf("generation: 当前账号无权限访问该服务")
+		return platform.NewAppError("remote_permission_denied", nil)
 	case status == http.StatusTooManyRequests:
-		return fmt.Errorf("generation: 请求过于频繁，请稍后重试")
+		return platform.NewAppError("remote_rate_limited", nil)
 	case status >= 500:
-		return fmt.Errorf("generation: 远端服务暂时不可用，请稍后重试")
+		return platform.NewAppError("remote_service_unavailable", nil)
 	default:
-		return fmt.Errorf("generation: %s失败，请检查服务地址与配置", action)
+		return platform.NewAppError("remote_request_failed", map[string]string{"action": action})
 	}
 }
 
 func remoteFormatError() error {
-	return fmt.Errorf("generation: 远端返回数据格式异常，请检查服务地址与协议")
+	return platform.NewAppError("remote_invalid_response", nil)
 }
 
 func errorSnippet(body []byte) string {

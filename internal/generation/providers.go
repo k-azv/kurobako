@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -108,22 +107,22 @@ type DiscoverModelsResult struct {
 
 var (
 	// ErrProviderNotFound reports an unknown provider identifier.
-	ErrProviderNotFound = errors.New("generation: provider not found")
+	ErrProviderNotFound = platform.NewAppError("provider_not_found", nil)
 	// ErrProviderNameConflict reports a duplicate display name.
-	ErrProviderNameConflict = errors.New("generation: provider name already exists")
+	ErrProviderNameConflict = platform.NewAppError("provider_name_conflict", nil)
 	// ErrProviderLocked reports a forbidden change while tasks are non-terminal.
-	ErrProviderLocked = errors.New("generation: provider has non-terminal tasks")
+	ErrProviderLocked = platform.NewAppError("provider_locked", nil)
 	// ErrProviderKeyConfirmation reports a credential change without the
 	// same-account confirmation required during non-terminal tasks.
-	ErrProviderKeyConfirmation = errors.New("generation: provider api key change requires same-account confirmation")
+	ErrProviderKeyConfirmation = platform.NewAppError("provider_key_confirmation_required", nil)
 	// ErrModelNotFound reports an unknown model identifier.
-	ErrModelNotFound = errors.New("generation: model not found")
+	ErrModelNotFound = platform.NewAppError("model_not_found", nil)
 	// ErrProviderChanged reports a connection change during a remote call.
-	ErrProviderChanged = errors.New("generation: provider configuration changed")
+	ErrProviderChanged = platform.NewAppError("provider_config_changed", nil)
 	// ErrUnsupportedOptions reports a dynamic option key without support.
-	ErrUnsupportedOptions = errors.New("generation: dynamic options are not supported")
+	ErrUnsupportedOptions = platform.NewAppError("provider_dynamic_options_unsupported", nil)
 	// ErrInvalidProviderConfig reports invalid provider fields.
-	ErrInvalidProviderConfig = errors.New("generation: invalid provider configuration")
+	ErrInvalidProviderConfig = platform.NewAppError("provider_config_invalid", nil)
 )
 
 // Service owns provider configuration, the capability catalog, validation and
@@ -287,7 +286,7 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 			return fmt.Errorf("%w: %s", ErrProviderNotFound, input.ID)
 		}
 		if input.KeepAPIKey && input.ClearAPIKey {
-			return fmt.Errorf("%w: 不能同时保留并清除密钥", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_key_keep_and_clear", nil, ErrInvalidProviderConfig)
 		}
 		updated := *existing
 		updated.ManualModels = append([]string(nil), existing.ManualModels...)
@@ -315,10 +314,10 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		endpointChanged := providerEndpointChanged(*existing, updated)
 		keyChanged := existing.APIKey != updated.APIKey
 		if locked && endpointChanged {
-			return fmt.Errorf("%w: 存在未终结任务时不能修改服务商站点、协议或连接配置", ErrProviderLocked)
+			return platform.WrapAppError("provider_locked_update", nil, ErrProviderLocked)
 		}
 		if locked && keyChanged && !input.ConfirmSameAccount {
-			return fmt.Errorf("%w: 存在未终结任务时轮换密钥需要确认仍为同一账号", ErrProviderKeyConfirmation)
+			return platform.WrapAppError("provider_key_confirmation_required", nil, ErrProviderKeyConfirmation)
 		}
 		if endpointChanged {
 			updated.DiscoveredModels = nil
@@ -375,7 +374,7 @@ func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 			return err
 		}
 		if locked {
-			return fmt.Errorf("%w: 存在未终结任务时不能删除服务商", ErrProviderLocked)
+			return platform.WrapAppError("provider_locked_delete", nil, ErrProviderLocked)
 		}
 		next := make([]*Provider, 0, len(service.providers))
 		for _, provider := range service.providers {
@@ -405,7 +404,7 @@ func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 func (service *Service) applyProviderFields(provider *Provider, name, track, presetID, siteID, protocol, baseURL, apiKey string, manualModels []string) error {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return fmt.Errorf("%w: 服务商名称不能为空", ErrInvalidProviderConfig)
+		return platform.WrapAppError("provider_name_required", nil, ErrInvalidProviderConfig)
 	}
 	track = strings.TrimSpace(track)
 	presetID = strings.TrimSpace(presetID)
@@ -415,43 +414,43 @@ func (service *Service) applyProviderFields(provider *Provider, name, track, pre
 	switch track {
 	case TrackMedia:
 		if presetID != PresetMiniMax {
-			return fmt.Errorf("%w: 媒体服务商只能使用官方预设", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_media_preset_required", nil, ErrInvalidProviderConfig)
 		}
 		if protocol != "" {
-			return fmt.Errorf("%w: 媒体官方预设不声明文本协议", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_media_preset_no_protocol", nil, ErrInvalidProviderConfig)
 		}
 		if _, ok := minimaxSite(siteID); !ok {
-			return fmt.Errorf("%w: 请选择有效的服务站点", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_invalid_site", nil, ErrInvalidProviderConfig)
 		}
 		for _, modelID := range manualModels {
 			if strings.TrimSpace(modelID) != "" {
-				return fmt.Errorf("%w: 媒体官方预设不接受手动模型", ErrInvalidProviderConfig)
+				return platform.WrapAppError("provider_media_preset_no_manual_models", nil, ErrInvalidProviderConfig)
 			}
 		}
 		manualModels = nil
 	case TrackText:
 		if presetID != "" && presetID != PresetMiniMax {
-			return fmt.Errorf("%w: 请选择有效的官方预设", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_invalid_preset", nil, ErrInvalidProviderConfig)
 		}
 		if presetID == PresetMiniMax {
 			if _, ok := minimaxSite(siteID); !ok {
-				return fmt.Errorf("%w: 请选择有效的服务站点", ErrInvalidProviderConfig)
+				return platform.WrapAppError("provider_invalid_site", nil, ErrInvalidProviderConfig)
 			}
 		} else if siteID != "" {
-			return fmt.Errorf("%w: 自定义服务商不使用预设站点", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_custom_no_site", nil, ErrInvalidProviderConfig)
 		}
 		if !validTextProtocol(protocol) {
-			return fmt.Errorf("%w: 请选择有效的协议", ErrInvalidProviderConfig)
+			return platform.WrapAppError("provider_invalid_protocol", nil, ErrInvalidProviderConfig)
 		}
 	default:
-		return fmt.Errorf("%w: 请选择有效的服务商类型", ErrInvalidProviderConfig)
+		return platform.WrapAppError("provider_invalid_track", nil, ErrInvalidProviderConfig)
 	}
 	normalizedBaseURL, err := normalizeBaseURL(baseURL)
 	if err != nil {
 		return err
 	}
 	if track == TrackText && presetID == "" && normalizedBaseURL == "" {
-		return fmt.Errorf("%w: 自定义文本服务商必须填写 Base URL", ErrInvalidProviderConfig)
+		return platform.WrapAppError("provider_base_url_required", nil, ErrInvalidProviderConfig)
 	}
 	provider.Name = name
 	provider.Track = track
@@ -476,19 +475,19 @@ func normalizeBaseURL(value string) (string, error) {
 	}
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return "", fmt.Errorf("%w: Base URL 无效", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_base_url_invalid", nil, ErrInvalidProviderConfig)
 	}
 	if parsed.User != nil {
-		return "", fmt.Errorf("%w: Base URL 不能包含用户信息", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_base_url_has_userinfo", nil, ErrInvalidProviderConfig)
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", fmt.Errorf("%w: Base URL 只允许 http 或 https", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_base_url_scheme", nil, ErrInvalidProviderConfig)
 	}
 	if parsed.Hostname() == "" {
-		return "", fmt.Errorf("%w: Base URL 缺少主机名", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_base_url_missing_host", nil, ErrInvalidProviderConfig)
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", fmt.Errorf("%w: Base URL 不能包含查询参数或片段", ErrInvalidProviderConfig)
+		return "", platform.WrapAppError("provider_base_url_has_query_or_fragment", nil, ErrInvalidProviderConfig)
 	}
 	return strings.TrimRight(value, "/"), nil
 }

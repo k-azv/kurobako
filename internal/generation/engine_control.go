@@ -3,6 +3,8 @@ package generation
 import (
 	"context"
 	"fmt"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 func (service *Service) WithdrawTask(ctx context.Context, taskID string) (TaskSummary, error) {
@@ -57,7 +59,7 @@ func (service *Service) RefreshTask(ctx context.Context, taskID string) (TaskSum
 		return TaskSummary{}, err
 	}
 	if task.RemoteTaskID == "" {
-		return TaskSummary{}, fmt.Errorf("%w: task has no remote id", ErrTaskStateConflict)
+		return TaskSummary{}, platform.WrapAppError("task_no_remote_id", nil, ErrTaskStateConflict)
 	}
 	switch task.Status {
 	case TaskStatusQueued, TaskStatusRunning, TaskStatusDownloadingArchiving, TaskStatusUncertain:
@@ -112,7 +114,7 @@ func (engine *taskEngine) runRefreshJob(job *taskJob) {
 		return
 	}
 	if task.RemoteTaskID == "" {
-		engine.replyRefresh(job, task.TaskSummary, fmt.Errorf("%w: task has no remote id", ErrTaskStateConflict))
+		engine.replyRefresh(job, task.TaskSummary, platform.WrapAppError("task_no_remote_id", nil, ErrTaskStateConflict))
 		return
 	}
 	driver, connection, err := service.driverConnection(task)

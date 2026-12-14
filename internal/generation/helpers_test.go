@@ -25,6 +25,15 @@ func noErr(t *testing.T, err error) {
 	}
 }
 
+func appErrorCode(t *testing.T, err error) *platform.AppError {
+	t.Helper()
+	appErr, ok := platform.AsAppError(err)
+	if !ok {
+		t.Fatalf("err = %v, want structured AppError", err)
+	}
+	return appErr
+}
+
 func newTestService(t *testing.T, store *platform.Store, dataDir string) *generation.Service {
 	t.Helper()
 	return generation.New(store, testkit.NewChanges(t), dataDir)

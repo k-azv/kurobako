@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const voiceParameterKey = "voice_id"
@@ -75,7 +77,7 @@ func (service *Service) ListOptions(ctx context.Context, providerID, paramKey st
 				Options:      cached.Options,
 				FromCache:    true,
 				CachedAt:     cached.UpdatedAt,
-				RefreshError: err.Error(),
+				RefreshError: platform.EncodeAppError(err),
 			}, nil
 		}
 		return DynamicOptionsResult{}, err
@@ -134,7 +136,7 @@ func (service *Service) cachedOptions(providerID, paramKey, fingerprint string) 
 func (service *Service) fetchVoiceOptions(ctx context.Context, provider Provider) ([]ParameterOption, error) {
 	base := versionedBase(effectiveBaseURL(provider), "v1")
 	if base == "" {
-		return nil, fmt.Errorf("%w: 未配置服务站点或 Base URL", ErrInvalidProviderConfig)
+		return nil, platform.WrapAppError("provider_endpoint_missing", nil, ErrInvalidProviderConfig)
 	}
 	body, err := json.Marshal(map[string]string{"voice_type": "all"})
 	if err != nil {
@@ -145,7 +147,7 @@ func (service *Service) fetchVoiceOptions(ctx context.Context, provider Provider
 		return nil, err
 	}
 	if status < 200 || status >= 300 {
-		return nil, remoteStatusError("音色列表请求", status)
+		return nil, remoteStatusError("fetch_voices", status)
 	}
 	decoded := voiceCatalog{}
 	if err := json.Unmarshal(response, &decoded); err != nil {
@@ -171,7 +173,7 @@ func (service *Service) fetchVoiceOptions(ctx context.Context, provider Provider
 		}
 	}
 	if len(options) == 0 {
-		return nil, fmt.Errorf("generation: 音色列表为空")
+		return nil, platform.NewAppError("voice_list_empty", nil)
 	}
 	return options, nil
 }

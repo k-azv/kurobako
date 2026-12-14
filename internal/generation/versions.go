@@ -2,14 +2,13 @@ package generation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-var ErrVersionNotFound = errors.New("generation: version not found")
+var ErrVersionNotFound = platform.NewAppError("version_not_found", nil)
 
 type VersionRow struct {
 	ID            string

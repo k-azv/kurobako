@@ -164,7 +164,7 @@ func (service *Service) executionRequest(ctx context.Context, task taskRecord) (
 	assets := service.assets
 	engine.mu.Unlock()
 	if assets == nil {
-		return ExecutionRequest{}, fmt.Errorf("generation: asset service is unavailable")
+		return ExecutionRequest{}, platform.NewAppError("asset_service_unavailable", nil)
 	}
 	inputs, err := service.loadFrozenInputs(ctx, task.ID)
 	if err != nil {
@@ -248,7 +248,7 @@ func (service *Service) archiveMedia(job *taskJob, task taskRecord, output *Medi
 	assets := service.assets
 	engine.mu.Unlock()
 	if assets == nil {
-		return fmt.Errorf("generation: asset service is unavailable")
+		return platform.NewAppError("asset_service_unavailable", nil)
 	}
 	if readCtx == nil {
 		readCtx = job.ctx

@@ -138,35 +138,41 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 			Name: "失败账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: fake.URL(), APIKey: "invalid",
 		})
 		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusPaymentRequired, ContentType: "text/plain", Body: "quota exhausted"})
-		if _, err := service.PingProvider(ctx, p.ID); err == nil || err.Error() != "generation: 账号余额或额度不足" {
-			t.Fatalf("http failure = %v", err)
+		if _, err := service.PingProvider(ctx, p.ID); err == nil {
+			t.Fatal("http failure unexpectedly succeeded")
+		} else if appErr := appErrorCode(t, err); appErr.Code != "remote_insufficient_balance" {
+			t.Fatalf("http failure code = %q", appErr.Code)
 		}
 		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":1004,"status_msg":"invalid api key"}}`})
-		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK || err.Error() != "generation: 鉴权失败，请检查 API Key" {
+		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK {
 			t.Fatalf("biz failure = %#v, err=%v", res, err)
+		} else if appErr := appErrorCode(t, err); appErr.Code != "remote_auth_failed" {
+			t.Fatalf("biz failure code = %q", appErr.Code)
 		}
 		fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":9999,"status_msg":"mystery"}}`})
-		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK || err.Error() != "generation: 服务返回异常，请稍后重试" {
+		if res, err := service.PingProvider(ctx, p.ID); err == nil || res.OK {
 			t.Fatalf("unknown biz failure = %#v, err=%v", res, err)
+		} else if appErr := appErrorCode(t, err); appErr.Code != "remote_business_error" {
+			t.Fatalf("unknown biz failure code = %q", appErr.Code)
 		}
 	})
 
 	for _, tc := range []struct {
-		status int
-		want   string
+		status   int
+		wantCode string
 	}{
 		{http.StatusNotFound, ""},
 		{http.StatusMethodNotAllowed, ""},
 		{http.StatusNotImplemented, ""},
-		{http.StatusBadRequest, "generation: 连通性测试失败，请检查服务地址与配置"},
-		{http.StatusUnauthorized, "generation: 鉴权失败，请检查 API Key"},
-		{http.StatusPaymentRequired, "generation: 账号余额或额度不足"},
-		{http.StatusForbidden, "generation: 当前账号无权限访问该服务"},
-		{http.StatusTooManyRequests, "generation: 请求过于频繁，请稍后重试"},
-		{http.StatusInternalServerError, "generation: 远端服务暂时不可用，请稍后重试"},
+		{http.StatusBadRequest, "remote_request_failed"},
+		{http.StatusUnauthorized, "remote_auth_failed"},
+		{http.StatusPaymentRequired, "remote_insufficient_balance"},
+		{http.StatusForbidden, "remote_permission_denied"},
+		{http.StatusTooManyRequests, "remote_rate_limited"},
+		{http.StatusInternalServerError, "remote_service_unavailable"},
 	} {
 		status := tc.status
-		want := tc.want
+		wantCode := tc.wantCode
 		t.Run("text "+http.StatusText(status), func(t *testing.T) {
 			t.Parallel()
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
@@ -174,14 +180,21 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 			res, err := newTestService(t, nil, t.TempDir()).PingProviderInput(ctx, generation.PingProviderInput{
 				Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "key",
 			})
-			if want == "" {
+			if wantCode == "" {
 				if err != nil || !res.OK || res.DiscoverySupported || res.Message != "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识" {
 					t.Fatalf("fallback = %#v, err=%v", res, err)
 				}
 				return
 			}
-			if err == nil || res.OK || err.Error() != want {
-				t.Fatalf("failure = %#v, err=%v, want %q", res, err, want)
+			if err == nil || res.OK {
+				t.Fatalf("failure = %#v, err=%v", res, err)
+			}
+			appErr := appErrorCode(t, err)
+			if appErr.Code != wantCode {
+				t.Fatalf("failure code = %q, want %q", appErr.Code, wantCode)
+			}
+			if wantCode == "remote_request_failed" && appErr.Params["action"] != "ping" {
+				t.Fatalf("remote request action = %#v", appErr.Params)
 			}
 		})
 	}
@@ -197,7 +210,7 @@ func TestPingErrorsAndDiscoveryFallback(t *testing.T) {
 			Name: "格式错误文本", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: srv.URL, APIKey: "key",
 		})
 		_, err := service.DiscoverProviderModels(ctx, p.ID)
-		if err == nil || err.Error() != "generation: 远端返回数据格式异常，请检查服务地址与协议" ||
+		if err == nil || appErrorCode(t, err).Code != "remote_invalid_response" ||
 			strings.Contains(err.Error(), "not json") {
 			t.Fatalf("malformed model list err = %v", err)
 		}
@@ -234,7 +247,7 @@ func TestPingProviderInputCredentialIsolation(t *testing.T) {
 		t.Fatalf("reuse stored key = %#v, %v", res, err)
 	}
 	if res, err := service.PingProviderInput(ctx, generation.PingProviderInput{ReuseStoredAPIKey: true, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:9"}); err == nil || res.OK ||
-		!strings.Contains(err.Error(), "请先选择已保存的服务商再复用密钥") {
+		appErrorCode(t, err).Code != "provider_reuse_key_requires_saved" {
 		t.Fatalf("missing provider id = %#v, err=%v", res, err)
 	}
 	in := generation.PingProviderInput{ProviderID: stored.ID, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: draftSrv.URL, APIKey: "draft-key"}
@@ -296,9 +309,10 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	reloaded, err := newTestService(t, nil, dir).ListOptions(ctx, p.ID, "voice_id", false)
 	noErr(t, err)
 	if !cached.FromCache || cached.CachedAt != refreshed.CachedAt || !fallback.FromCache || fallback.RefreshError == "" ||
-		fallback.RefreshError != "generation: 远端服务暂时不可用，请稍后重试" ||
+		!strings.HasPrefix(fallback.RefreshError, platform.AppErrorPrefix) ||
+		!strings.Contains(fallback.RefreshError, `"remote_service_unavailable"`) ||
 		!slices.Equal(optionValuesOf(fallback), optionValuesOf(refreshed)) || !reloaded.FromCache || reloaded.CachedAt != refreshed.CachedAt {
-		t.Fatalf("cached/fallback/reloaded mismatch")
+		t.Fatalf("cached/fallback/reloaded mismatch: %q", fallback.RefreshError)
 	}
 
 	mustUpdateProvider(t, service, generation.UpdateProviderInput{ID: p.ID, Name: "重命名", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: srv.URL, KeepAPIKey: true})
@@ -328,7 +342,7 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, Body: `{"base_resp":{"status_code":1008,"status_msg":"insufficient balance"}}`})
 	bizP := mustCreateProvider(t, service, generation.CreateProviderInput{Name: "音色业务错误", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: fake.URL()})
-	if res, err := service.ListOptions(ctx, bizP.ID, "voice_id", true); err == nil || len(res.Options) != 0 || err.Error() != "generation: 账号余额或额度不足" {
+	if res, err := service.ListOptions(ctx, bizP.ID, "voice_id", true); err == nil || len(res.Options) != 0 || appErrorCode(t, err).Code != "remote_insufficient_balance" {
 		t.Fatalf("biz err = %#v, %v", res, err)
 	}
 
@@ -336,7 +350,7 @@ func TestListOptionsCacheFallbackAndErrors(t *testing.T) {
 	malformed.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusOK, ContentType: "text/html", Body: `<html>not json</html>`})
 	malformedP := mustCreateProvider(t, service, generation.CreateProviderInput{Name: "音色格式错误", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", BaseURL: malformed.URL()})
 	if res, err := service.ListOptions(ctx, malformedP.ID, "voice_id", true); err == nil || len(res.Options) != 0 ||
-		err.Error() != "generation: 远端返回数据格式异常，请检查服务地址与协议" || strings.Contains(err.Error(), "not json") {
+		appErrorCode(t, err).Code != "remote_invalid_response" || strings.Contains(err.Error(), "not json") {
 		t.Fatalf("malformed err = %#v, %v", res, err)
 	}
 

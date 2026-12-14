@@ -2,11 +2,12 @@ package generation
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/k-azv/kurobako/internal/platform"
 )
 
 const (
@@ -280,7 +281,7 @@ func validNodeKind(kind string) bool {
 	return slices.Contains(nodeKinds, kind)
 }
 
-var ErrModelNodeKind = errors.New("generation: model does not support node kind")
+var ErrModelNodeKind = platform.NewAppError("model_node_kind_mismatch", nil)
 
 func EffectiveParams(model ModelCapabilities, modeID string, overrides map[string]string) map[string]string {
 	params := DefaultParams(model, modeID)

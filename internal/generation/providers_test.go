@@ -59,8 +59,10 @@ func TestProviderCreateAndCredentialSemantics(t *testing.T) {
 	if _, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{ID: summary.ID, Name: "", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}); !errors.Is(err, generation.ErrInvalidProviderConfig) {
 		t.Fatalf("empty name err = %v", err)
 	}
-	if _, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{ID: summary.ID, Name: summary.Name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", KeepAPIKey: true, ClearAPIKey: true}); !errors.Is(err, generation.ErrInvalidProviderConfig) || !strings.Contains(err.Error(), "不能同时保留并清除密钥") {
+	if _, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{ID: summary.ID, Name: summary.Name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", KeepAPIKey: true, ClearAPIKey: true}); !errors.Is(err, generation.ErrInvalidProviderConfig) {
 		t.Fatalf("conflicting key flags err = %v", err)
+	} else if appErr := appErrorCode(t, err); appErr.Code != "provider_key_keep_and_clear" {
+		t.Fatalf("conflicting key flags code = %q", appErr.Code)
 	}
 }
 
@@ -69,27 +71,30 @@ func TestProviderConfigAndUserInfoValidation(t *testing.T) {
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
 	for _, tc := range []struct {
-		name  string
-		input generation.CreateProviderInput
-		want  string
+		name     string
+		input    generation.CreateProviderInput
+		wantCode string
 	}{
-		{"empty name", generation.CreateProviderInput{Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}, "服务商名称不能为空"},
-		{"unknown track", generation.CreateProviderInput{Name: "x", Track: "other"}, "请选择有效的服务商类型"},
-		{"media protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat}, "媒体官方预设不声明文本协议"},
-		{"media manual models", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", ManualModels: []string{"custom"}}, "媒体官方预设不接受手动模型"},
-		{"media unknown site", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "moon"}, "请选择有效的服务站点"},
-		{"media unknown preset", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "other", SiteID: "cn"}, "媒体服务商只能使用官方预设"},
-		{"custom text without base", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat}, "自定义文本服务商必须填写 Base URL"},
-		{"custom text with site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, SiteID: "cn", Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:8080"}, "自定义服务商不使用预设站点"},
-		{"text unknown protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: "grpc", BaseURL: "http://127.0.0.1:8080"}, "请选择有效的协议"},
-		{"text minimax without site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, PresetID: "minimax", Protocol: generation.ProtocolOpenAIChat}, "请选择有效的服务站点"},
-		{"ftp base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "ftp://example.com"}, "Base URL 只允许 http 或 https"},
-		{"query base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://example.com?q=1"}, "Base URL 不能包含查询参数或片段"},
+		{"empty name", generation.CreateProviderInput{Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"}, "provider_name_required"},
+		{"unknown track", generation.CreateProviderInput{Name: "x", Track: "other"}, "provider_invalid_track"},
+		{"media protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", Protocol: generation.ProtocolOpenAIChat}, "provider_media_preset_no_protocol"},
+		{"media manual models", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", ManualModels: []string{"custom"}}, "provider_media_preset_no_manual_models"},
+		{"media unknown site", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "moon"}, "provider_invalid_site"},
+		{"media unknown preset", generation.CreateProviderInput{Name: "x", Track: generation.TrackMedia, PresetID: "other", SiteID: "cn"}, "provider_media_preset_required"},
+		{"custom text without base", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat}, "provider_base_url_required"},
+		{"custom text with site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, SiteID: "cn", Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:8080"}, "provider_custom_no_site"},
+		{"text unknown protocol", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: "grpc", BaseURL: "http://127.0.0.1:8080"}, "provider_invalid_protocol"},
+		{"text minimax without site", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, PresetID: "minimax", Protocol: generation.ProtocolOpenAIChat}, "provider_invalid_site"},
+		{"ftp base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "ftp://example.com"}, "provider_base_url_scheme"},
+		{"query base url", generation.CreateProviderInput{Name: "x", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://example.com?q=1"}, "provider_base_url_has_query_or_fragment"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := service.CreateProvider(ctx, tc.input); !errors.Is(err, generation.ErrInvalidProviderConfig) ||
-				!strings.Contains(err.Error(), tc.want) {
-				t.Fatalf("error = %v, want ErrInvalidProviderConfig with %q", err, tc.want)
+			_, err := service.CreateProvider(ctx, tc.input)
+			if !errors.Is(err, generation.ErrInvalidProviderConfig) {
+				t.Fatalf("error = %v, want ErrInvalidProviderConfig", err)
+			}
+			if appErr := appErrorCode(t, err); appErr.Code != tc.wantCode {
+				t.Fatalf("error code = %q, want %q", appErr.Code, tc.wantCode)
 			}
 		})
 	}
