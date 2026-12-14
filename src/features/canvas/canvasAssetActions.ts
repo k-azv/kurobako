@@ -26,7 +26,7 @@ import {
   isConfigPreviewConflict,
   type ConfigOverwritePreview,
 } from "@/lib/configOverwrite";
-import { isMissingNode, isMissingUndoAssetError, translateLibraryError } from "@/lib/errorMessages";
+import { isMissingNode, translateLibraryError } from "@/lib/errorMessages";
 import { claimDesktopFileDrop, claimDomFileDrop, firstMediaPath } from "@/lib/fileDrop";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import {
@@ -78,8 +78,6 @@ export function taskLockedContentMessage(): string {
 export function errorMessage(error: unknown): string {
   return translateLibraryError(error, activeMessages().canvasMediaOperationFailed());
 }
-
-export { isMissingUndoAssetError };
 
 export type TextEditingSession = {
   id: string;

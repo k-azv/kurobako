@@ -1,12 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
-  promptRefDisconnectedReason,
-  promptRefEmptyReason,
-  promptRefInvalidFallbackReason,
-  promptRefMissingSlotIdReason,
-  promptRefMissingSlotReason,
-  promptRefUnavailableInModeReason,
   renderReferenceAdmissionReason,
   renderValidationIssue,
 } from "@/lib/validationMessages";
@@ -198,30 +192,15 @@ describe("validationMessages bilingual rendering", () => {
       renderValidationIssue({ code: "prompt_ref_invalid", params: { reason: "missing_slot" } }),
     ).toBe("Referenced input was removed; remove this reference and select again");
     expect(
+      renderValidationIssue({ code: "prompt_ref_invalid", params: { reason: "disconnected" } }),
+    ).toBe("Referenced input was removed or disconnected; delete or reattach it");
+    expect(
       renderValidationIssue({
         code: "prompt_ref_invalid",
         params: { reason: "unavailable_in_mode" },
       }),
     ).toBe("Referenced input is unavailable in this input mode; remove or reselect it");
     expect(renderValidationIssue({ code: "prompt_ref_invalid" })).toBe(
-      "Prompt reference is invalid; remove or reselect it",
-    );
-    expect(promptRefMissingSlotIdReason()).toBe(
-      "Prompt reference is missing a reference slot; remove and reinsert it",
-    );
-    expect(promptRefEmptyReason()).toBe(
-      "Referenced content is empty; fill the source or remove this reference",
-    );
-    expect(promptRefMissingSlotReason()).toBe(
-      "Referenced input was removed; remove this reference and select again",
-    );
-    expect(promptRefDisconnectedReason()).toBe(
-      "Referenced input was removed or disconnected; delete or reattach it",
-    );
-    expect(promptRefUnavailableInModeReason()).toBe(
-      "Referenced input is unavailable in this input mode; remove or reselect it",
-    );
-    expect(promptRefInvalidFallbackReason()).toBe(
       "Prompt reference is invalid; remove or reselect it",
     );
 
@@ -236,6 +215,9 @@ describe("validationMessages bilingual rendering", () => {
       renderValidationIssue({ code: "prompt_ref_invalid", params: { reason: "missing_slot" } }),
     ).toBe("提示词引用的参考已被移除，请移除该引用后重新选择");
     expect(
+      renderValidationIssue({ code: "prompt_ref_invalid", params: { reason: "disconnected" } }),
+    ).toBe("该参考已被移除或断开，请删除此引用或重新挂载");
+    expect(
       renderValidationIssue({
         code: "prompt_ref_invalid",
         params: { reason: "unavailable_in_mode" },
@@ -244,14 +226,6 @@ describe("validationMessages bilingual rendering", () => {
     expect(renderValidationIssue({ code: "prompt_ref_invalid" })).toBe(
       "提示词引用的参考已失效，请移除或重新选择",
     );
-    expect(promptRefMissingSlotIdReason()).toBe("提示词引用缺少参考槽位，请移除后重新插入");
-    expect(promptRefEmptyReason()).toBe("提示词引用的参考内容为空，请补全来源内容或移除该引用");
-    expect(promptRefMissingSlotReason()).toBe("提示词引用的参考已被移除，请移除该引用后重新选择");
-    expect(promptRefDisconnectedReason()).toBe("该参考已被移除或断开，请删除此引用或重新挂载");
-    expect(promptRefUnavailableInModeReason()).toBe(
-      "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
-    );
-    expect(promptRefInvalidFallbackReason()).toBe("提示词引用的参考已失效，请移除或重新选择");
   });
 
   test("renders reference admission reasons in en and zh-Hans", () => {

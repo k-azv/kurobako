@@ -1,11 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
+import { formatByteSize, formatDuration } from "@/lib/formatters";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import {
   droppedMediaFromDataTransfer,
   fileNameFromPath,
-  formatBytes,
-  formatDuration,
   hasDraggedFiles,
   mediaElementErrorMessage,
   mediaKindFromPath,
@@ -149,7 +148,7 @@ describe("mediaAssets and MediaScrubber", () => {
       expect(mediaPlaybackErrorMessage(new DOMException("x", "NotAllowedError"), "Audio")).toBe(
         "Audio: Playback permission denied",
       );
-      expect(formatBytes(1024 * 1.5)).toBe("1.5 KB");
+      expect(formatByteSize(1024 * 1.5)).toBe("1.5 KB");
       expect(formatDuration(65000)).toBe("1:05");
 
       setLocaleForTest("zh-Hans");
@@ -159,7 +158,7 @@ describe("mediaAssets and MediaScrubber", () => {
       expect(mediaPlaybackErrorMessage(new DOMException("x", "AbortError"), "Audio")).toBe(
         "Audio：媒体加载已中止",
       );
-      expect(formatBytes(1024 * 1.5)).toBe("1.5 KB");
+      expect(formatByteSize(1024 * 1.5)).toBe("1.5 KB");
       expect(formatDuration(65000)).toBe("1:05");
     } finally {
       resetLocaleForTest();

@@ -109,6 +109,8 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
           return messages.validationPromptRefEmpty();
         case "missing_slot":
           return messages.validationPromptRefMissingSlot();
+        case "disconnected":
+          return messages.validationPromptRefDisconnected();
         case "unavailable_in_mode":
           return messages.validationPromptRefUnavailableInMode();
         default:
@@ -145,28 +147,4 @@ export function renderReferenceAdmissionReason(result: ReferenceAdmissionLike): 
     default:
       return messages.validationAdmissionMediaNotAccepted();
   }
-}
-
-export function promptRefMissingSlotIdReason(): string {
-  return activeMessages().validationPromptRefMissingSlotId();
-}
-
-export function promptRefEmptyReason(): string {
-  return activeMessages().validationPromptRefEmpty();
-}
-
-export function promptRefMissingSlotReason(): string {
-  return activeMessages().validationPromptRefMissingSlot();
-}
-
-export function promptRefDisconnectedReason(): string {
-  return activeMessages().validationPromptRefDisconnected();
-}
-
-export function promptRefUnavailableInModeReason(): string {
-  return activeMessages().validationPromptRefUnavailableInMode();
-}
-
-export function promptRefInvalidFallbackReason(): string {
-  return activeMessages().validationPromptRefInvalidFallback();
 }

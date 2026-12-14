@@ -2,10 +2,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
-  isMissingUndoAssetError,
   type LocalMediaSource,
 } from "@/features/canvas/canvasAssetActions";
 import type { CanvasTextSaver } from "@/features/canvas/canvasStore";
+import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { deriveProjectTaskView } from "@/lib/taskState";
 import type { AssetItem, ImportNodeMediaResult, Node } from "@/mygo";
 import { flushMicrotasks } from "./helpers/dom";

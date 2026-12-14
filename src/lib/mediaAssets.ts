@@ -1,5 +1,4 @@
 import type { Asset, MediaPreview } from "@/api/client";
-import { formatByteSize, formatDuration as formatDurationValue } from "@/lib/formatters";
 import { activeMessages } from "@/lib/i18n";
 export { uploadCanvasNodeMedia, uploadEmptyNodeMedia, uploadNodeMedia } from "@/api/client";
 
@@ -183,12 +182,4 @@ export function mediaPlaybackErrorMessage(error: unknown, fallback: string): str
     }
   }
   return fallback;
-}
-
-export function formatBytes(value: number): string {
-  return formatByteSize(value);
-}
-
-export function formatDuration(milliseconds: number): string {
-  return formatDurationValue(milliseconds);
 }

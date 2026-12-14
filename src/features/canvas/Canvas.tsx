@@ -38,6 +38,7 @@ import type {
   ViewerMedia,
 } from "@/components/shared/workspaceContracts";
 import { SerialQueue } from "@/lib/asyncQueue";
+import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { focusConnectedElement } from "@/lib/focus";
 import { activeMessages } from "@/lib/i18n";
 import {
@@ -59,7 +60,6 @@ import {
   createCanvasAssetActions,
   createCanvasNodeActions,
   errorMessage,
-  isMissingUndoAssetError,
   taskLockedContentMessage,
   useCanvasInteractions,
   type TextEditingSession,

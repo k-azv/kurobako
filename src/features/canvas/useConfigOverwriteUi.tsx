@@ -16,9 +16,10 @@ import {
   formatCanvasReloadFailedMessage,
   type ConfigOverwritePreview,
 } from "@/lib/configOverwrite";
+import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
 import { undoNoticeMessage } from "@/lib/undoMessages";
-import { errorMessage, isMissingUndoAssetError } from "./canvasAssetActions";
+import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
 const RECEIPT_UNDO_TTL_MS = 6000;

@@ -4,13 +4,7 @@ import type { HighlightedReferenceEdge } from "@/components/shared/workspaceCont
 import { mediaKindLabel, roleLabel as catalogRoleLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { isMediaKind } from "@/lib/mediaAssets";
-import {
-  promptRefDisconnectedReason,
-  promptRefEmptyReason,
-  promptRefMissingSlotIdReason,
-  promptRefUnavailableInModeReason,
-  renderValidationIssue,
-} from "@/lib/validationMessages";
+import { renderValidationIssue } from "@/lib/validationMessages";
 import {
   isFixedSemanticRole,
   resolveReferenceDisplayNames,
@@ -102,7 +96,10 @@ export function buildPromptReferences(
     let invalidReason = "";
     if (emptyFlags[index]) {
       valid = false;
-      invalidReason = promptRefEmptyReason();
+      invalidReason = renderValidationIssue({
+        code: "prompt_ref_invalid",
+        params: { reason: "empty" },
+      });
     } else if (slot.id && promptSlotIssues?.[slot.id]) {
       valid = false;
       invalidReason = renderValidationIssue(promptSlotIssues[slot.id]!);
@@ -204,17 +201,36 @@ export function resolvePromptRefState(
     token.fallback_label ||
     activeMessages().sharedPromptRefFallback();
   if (!slotID) {
-    return { valid: false, label: fallback, reason: promptRefMissingSlotIdReason() };
+    return {
+      valid: false,
+      label: fallback,
+      reason: renderValidationIssue({
+        code: "prompt_ref_invalid",
+        params: { reason: "missing_slot_id" },
+      }),
+    };
   }
   const item = bySlotID.get(slotID);
   if (!item) {
-    return { valid: false, label: fallback, reason: promptRefDisconnectedReason() };
+    return {
+      valid: false,
+      label: fallback,
+      reason: renderValidationIssue({
+        code: "prompt_ref_invalid",
+        params: { reason: "disconnected" },
+      }),
+    };
   }
   if (!item.valid) {
     return {
       valid: false,
       label: item.displayName || fallback,
-      reason: item.invalidReason || promptRefUnavailableInModeReason(),
+      reason:
+        item.invalidReason ||
+        renderValidationIssue({
+          code: "prompt_ref_invalid",
+          params: { reason: "unavailable_in_mode" },
+        }),
       item,
     };
   }
