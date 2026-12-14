@@ -137,10 +137,10 @@
 后端按业务模块组织，前端按工作区与交互视图组织：
 
 - `main.go`、`mygo.config.ts`：单一可执行入口与构建配置，分流桌面、CLI 与无窗口后台实例
-- `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`
+- `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`，`bun run check:i18n` 校验目录集合与 `mygo i18n check` 零警告，运行期另支持 `en-XA` 伪本地化验收
 - `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
-- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与服务商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染
+- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与服务商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定经 `src/lib/errorMessages.ts` 按稳定错误码解码与渲染
 
 ### 业务模块
 
@@ -162,7 +162,7 @@
 
 ### 模块入口与基础能力
 
-入口适配按模块组织并在启动时统一装配：桌面 WebView 经 MyGo 类型化绑定与事件通信，CLI 经本地套接字（Unix Domain Socket / Named Pipe）复用同一组公开操作并传递 OpenTelemetry 上下文。公开数据契约归提供模块所有并由 MyGo 生成前端 TypeScript 客户端；各模块维护自身表与 SQL，共用单一 SQLite 连接与迁移能力
+入口适配按模块组织并在启动时统一装配：桌面 WebView 经 MyGo 类型化绑定与事件通信，CLI 经本地套接字（Unix Domain Socket / Named Pipe）复用同一组公开操作并传递 OpenTelemetry 上下文。公开数据契约归提供模块所有并由 MyGo 生成前端 TypeScript 客户端；各模块维护自身表与 SQL，共用单一 SQLite 连接与迁移能力。跨 IPC 绑定与本地 HTTP 上传通道的业务错误统一编码为 `kurobako_err:` 结构化 `AppError` 载荷，前端经 `src/lib/errorMessages.ts` 单一解码并按当前界面语言渲染，未分类底层错误统一落入业务域本地化兜底
 
 业务模块依赖方向如下（箭头为调用或实现依赖，非跨进程边界）：
 
@@ -284,7 +284,7 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v8`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/驱动/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v8`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/驱动/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案
 
 关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出屏障：暂停新提交与派发、宽限在途 `submitting` 落盘远端标识、排空前端与工作区保存。非系统结束保存失败则恢复调度并重显窗口；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁，持久化任务中间态留待恢复（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动恢复与退出协作)）
 
@@ -365,6 +365,7 @@ flowchart TD
 | 资源库管理 | 真实素材、提示词与项目/全局条目 | 仅主动入库、附件可选、独立于来源节点 |
 | 应用集成 | 真实桌面启动与用户入口 | 导入、编辑、生成、历史、重开与输出正确接合 |
 | 桌面菜单 | 无头 mutter、`RemoteDesktop` 虚拟指针与合成事件 | 原生菜单放行/抑制、业务菜单动作/禁用/焦点与 Escape 分层正确（见 [scripts/README.md](../scripts/README.md#真实虚拟指针与合成-dom-事件的验证边界)） |
+| 多语言界面 | 生产装配二进制、`MYGO_LOCALE=en/zh-Hans/en-XA` 与隔离无头桌面 | `<html lang>`、原生菜单/托盘、退出确认钩子与原生弹窗、核心界面文案与关键控件布局在各语言下同步且无硬编码漏翻或横向溢出（见 [scripts/README.md](../scripts/README.md#业务能力域套件)） |
 
 测试断言行为结果与不变量，不耦合内部实现；占用端口、目录、进程与连接须可靠释放并支持并发隔离，模块验证与生产装配共用构造入口
 

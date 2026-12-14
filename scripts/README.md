@@ -2,10 +2,10 @@
 
 ## 总览与统一入口
 
-桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：启动时执行一次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 构建调试二进制并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 8 个业务能力域套件
+桌面端无头端到端验收统一通过 [run_e2e.py](run_e2e.py) 调度，采用零第三方依赖的 Python 标准库实现：启动时执行一次 `CGO_ENABLED=0 mygo build -debug -skip-installer` 构建调试二进制并在各套件间复用，随后使用 `ProcessPoolExecutor` 并发执行 [scripts/e2e/suites/](e2e/suites/) 下的 9 个业务能力域套件
 
 ```sh
-python3 scripts/run_e2e.py                               # 全量并行运行 8 个领域套件
+python3 scripts/run_e2e.py                               # 全量并行运行 9 个领域套件
 python3 scripts/run_e2e.py --list                        # 列出全部领域套件与独立子入口
 python3 scripts/run_e2e.py generation media              # 按套件名或子串过滤运行
 python3 scripts/run_e2e.py --app /path/to/kurobako       # 复用已构建的调试二进制
@@ -26,6 +26,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、生成信息结构化提示词与归档引用标签 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
+| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷及原生弹窗取消路径、核心界面无硬编码中文与关键控件布局无裁切溢出 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -43,7 +44,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助、聚合输出口批量连线与净增过滤验收 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
-界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
+界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 与 `i18n` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径，其中 `i18n` 以 `MYGO_LOCALE` 分别覆盖 `en`、`zh-Hans` 与 `en-XA`；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
 
 ## 桌面端到端验证
 
@@ -81,7 +82,7 @@ Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [h
 KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 ```
 
-设置 `KUROBAKO_E2E_SCREENSHOT_DIR` 时，`config_and_providers` 与 `versions_and_viewer` 通过 `SuiteContext.capture_visual` 额外输出生成面板参考槽位、零冗余 Tooltip、满配额拾取器、`@` 候选菜单、失效引用与查看器生成信息共 6 张视觉盲审截图到该目录，未设置时零开销跳过；该目录应位于仓库之外，不纳入版本控制
+设置 `KUROBAKO_E2E_SCREENSHOT_DIR` 时，`config_and_providers`、`versions_and_viewer` 与 `i18n` 通过 `SuiteContext.capture_visual` 额外输出生成面板参考槽位、零冗余 Tooltip、满配额拾取器、`@` 候选菜单、失效引用、查看器生成信息与多语言核心界面（英文项目首页、英文画布工作区+生成面板、英文媒体查看器、`en-XA` 伪本地化画布+生成面板）视觉盲审截图到该目录，未设置时零开销跳过；该目录应位于仓库之外，不纳入版本控制
 
 | 套件 | 输出文件 | 覆盖场景 |
 | --- | --- | --- |
@@ -114,6 +115,10 @@ KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 | `versions_and_viewer` | `06-image-strip-apply-receipt.png` | 图片版本条展开态与画布底部合并回执胶囊 |
 | `versions_and_viewer` | `07-short-viewport-bottom-feedback.png` | `860×560` 短视口下合并回执、错误条、生成面板与控制栏避让态 |
 | `a11y_and_motion` | `a11y-focus-rings.png` | `RemoteDesktop` 可信 Tab 聚焦后的媒体双层焦点环 |
+| `i18n` | `i18n-en-projects.png` | 英文项目首页与项目卡片元信息 |
+| `i18n` | `i18n-en-workspace-panel.png` | 英文画布工作区、生成面板与底栏 |
+| `i18n` | `i18n-en-viewer.png` | 英文媒体查看器与控制栏 |
+| `i18n` | `i18n-en-XA-workspace-panel.png` | `en-XA` 伪本地化扩展文案下的画布与生成面板布局 |
 
 ## mygo dev 冷启动冒烟
 

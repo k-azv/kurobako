@@ -1,8 +1,8 @@
 # 核心业务不变量抽检参考清单
 
-本文件沉淀了仓库三层测试（Go、TypeScript/Bun、Linux 无头桌面 E2E）对应的 24 项核心业务不变量，作为代码审查、重构回归与故障演练的抽检参考
+本文件沉淀了仓库三层测试（Go、TypeScript/Bun、Linux 无头桌面 E2E）对应的 26 项核心业务不变量，作为代码审查、重构回归与故障演练的抽检参考
 
-## Go 后端与存储层（11 项）
+## Go 后端与存储层（12 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖测试包 / 用例 |
 | --- | --- | --- | --- |
@@ -17,8 +17,9 @@
 | Go#9 | 参考槽位持久化身份与撤销恢复：槽位 `id` 在重排、角色与输入模式切换期间保持不变；断线与删节点快照携带原 `slot_id` 并在撤销时原样写回，普通重新连线分配新身份 | [internal/node/config.go](../../internal/node/config.go)、[references.go](../../internal/node/references.go)、[delete_snapshot.go](../../internal/node/delete_snapshot.go) | `internal/node` (`TestReferenceSlotIDsStayStableAcrossAddReorderRoleAndModeEdits`、`TestRemoveAndRestoreReferenceKeepsSlotIdentity`)、`internal/undo` (`TestUndoConfigRestoresSlotAndRevivesPromptRef`) |
 | Go#10 | 结构化提示词三次显式索引映射与失效拦截：提交冻结 `slot_id → archived_slot_index`，保存提示词建立 `archived → saved` 映射并将未保存引用置 `-1` detached，应用配置建立 `slot_index → 新槽位 id`；无法解析为有效出站输入的引用返回 `prompt_ref_invalid` 并阻断提交 | [internal/node/task.go](../../internal/node/task.go) `generationInputs`、[internal/library/prompts.go](../../internal/library/prompts.go) `rewriteSavedPromptTokens`、[internal/node/saved_prompt.go](../../internal/node/saved_prompt.go) | `internal/node` (`TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs`、`TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef`)、`internal/library` (`TestSavePromptFromAssetRemapsArchivedSlotsAndDetachesOthers`) |
 | Go#11 | AI 生成归档命名同源与初始命名冻结：完成事务内读取最新节点名称与分配版本号，并按真实媒体格式生成 `<清洗后节点名称>-V<版本号>.<扩展名>`；非法路径字符替换为 `-`，空主干按归档瞬间界面语言回退本地化类型前缀，新建节点与提交归档 `fallback_label` 按发生时界面语言生成并落盘冻结，切换语言不回改已有记录 | [internal/node/naming.go](../../internal/node/naming.go) `archiveAssetStem`、[internal/node/task.go](../../internal/node/task.go) | `internal/node` (`TestSyncArchiveNamesMediaAssetAfterNodeAndVersion`、`TestSyncArchiveSanitizesNodeNameIntoValidStem`、`TestNodeDefaultNamesFollowLocaleAndFreeze`、`TestArchiveStemFallbackFreezesLocaleAtArchive`、`TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission`) |
+| Go#12 | 驱动出站提示词协议与界面语言解耦：MiniMax 固定首尾帧词（`首帧`/`尾帧`）与多模态文本图片序词（`图片 N`）属于外部协议载荷，在 `en` 与 `zh-Hans` 界面语言下远端编译载荷逐字节一致 | [internal/generation/minimax_common.go](../../internal/generation/minimax_common.go)、[text_drivers.go](../../internal/generation/text_drivers.go) | `internal/generation` (`TestOutboundPromptPayloadsAreLocaleInvariant`) |
 
-## 前端状态与组件层（7 项）
+## 前端状态与组件层（8 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖测试文件 |
 | --- | --- | --- | --- |
@@ -29,8 +30,9 @@
 | TS#5 | 工作区项目保存与外部同步防覆盖：工作区名称与视口保存失败时保留重试态并在退出前拦截，外部项目更新仅在无在途保存与无未落盘修改时应用 | [src/features/workspace/Workspace.tsx](../../src/features/workspace/Workspace.tsx) `useWorkspaceProjectSave` | [tests/workspaceDesktopSave.test.tsx](../../tests/workspaceDesktopSave.test.tsx) |
 | TS#6 | 查看器 `Escape` 分层关闭：打开元数据面板时首次按 `Escape` 先收起元数据面板，再次按 `Escape` 才关闭媒体查看器 | [src/features/media/MediaViewer.tsx](../../src/features/media/MediaViewer.tsx) `MediaViewer` | [tests/mediaViewer.test.tsx](../../tests/mediaViewer.test.tsx) |
 | TS#7 | 结构化提示词行内引用：`@` 候选按独立槽位插入原子标签并绑定 `slot_id`；源节点改名只刷新显示不产生下游脏写；删槽、断线、空源或模式不兼容时转红失效并阻断提交，撤销恢复原槽位后自动复活 | [src/features/configuration/PromptEditor.tsx](../../src/features/configuration/PromptEditor.tsx)、[promptReferences.ts](../../src/features/configuration/promptReferences.ts) `resolvePromptRefState` | [tests/promptMentionEditor.test.tsx](../../tests/promptMentionEditor.test.tsx)、[tests/promptMentionIntegration.test.tsx](../../tests/promptMentionIntegration.test.tsx)、[tests/promptRefDirtyBoundary.test.tsx](../../tests/promptRefDirtyBoundary.test.tsx) |
+| TS#8 | 结构化错误单一解码与状态判定：IPC 绑定与本地 HTTP 上传错误统一经 `parseAppError` 解析 `AppError` 的 `code`/`params`/`issues` 并按当前界面语言渲染，节点缺失、配置版本冲突、附件移除与撤销素材缺失等状态判定仅认稳定错误码，未分类错误统一落入本地化业务兜底 | [src/lib/errorMessages.ts](../../src/lib/errorMessages.ts) `parseAppError`、`formatApiError` | [tests/errorMessages.test.ts](../../tests/errorMessages.test.ts)、[tests/configOverwrite.test.ts](../../tests/configOverwrite.test.ts)、[tests/canvasMediaImport.test.ts](../../tests/canvasMediaImport.test.ts) |
 
-## 无头桌面 E2E 层（6 项）
+## 无头桌面 E2E 层（7 项）
 
 | 编号 | 业务不变量 | 权威源码定位 | 覆盖 E2E 套件 |
 | --- | --- | --- | --- |
@@ -40,3 +42,4 @@
 | E2E#4 | 系统 `prefers-reduced-motion: reduce` 编辑器零位移即时卸载：GSettings 关闭动画后，双击文本节点打开/关闭编辑器无 `transform` 位移并即时完成卸载 | [src/features/canvas/TextEditor.tsx](../../src/features/canvas/TextEditor.tsx) `useReducedMotion` | `a11y_and_motion`（[a11y_and_motion.py](../../scripts/e2e/suites/a11y_and_motion.py)） |
 | E2E#5 | 生产启动路径媒体驱动注册：`main.go` 装配路径必须真实调用 `RegisterMiniMaxMediaDrivers`，不依赖测试驱动覆盖即可完成生成闭环 | [main.go](../../main.go) | `generation_tasks`（[generation_tasks.py](../../scripts/e2e/suites/generation_tasks.py)） |
 | E2E#6 | 真实桌面结构化引用闭环：`@` 光标菜单插入行内标签、DOM `CompositionEvent` 与 `Backspace` 原子删除、真实指针拖拽重排不改写具名标签、断线红态拦截提交与撤销复活、重载保持结构化 token 与槽位 `id`；媒体配额已满时 `+` 仍打开四来源拾取器并经画布节点页签建立 `node_reference` 连线；查看器生成信息渲染归档引用标签 | [src/features/configuration/PromptEditor.tsx](../../src/features/configuration/PromptEditor.tsx)、[ReferencePickerPanel.tsx](../../src/features/configuration/ReferencePickerPanel.tsx) | `config_and_providers`（[config_and_providers.py](../../scripts/e2e/suites/config_and_providers.py)）、`versions_and_viewer`（[versions_and_viewer.py](../../scripts/e2e/suites/versions_and_viewer.py)） |
+| E2E#7 | 多语言生产装配闭环：生产二进制在 `en`、`zh-Hans` 与 `en-XA` 下同步 `<html lang>`，原生应用菜单与托盘标签、退出确认钩子载荷按当前语言输出并覆盖原生取消路径，核心界面与关键控件无硬编码中文漏网与横向溢出 | [desktop.go](../../desktop.go)、[src/lib/i18n.ts](../../src/lib/i18n.ts) | `i18n`（[i18n.py](../../scripts/e2e/suites/i18n.py)） |

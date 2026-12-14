@@ -11,7 +11,8 @@
 - **后端唯一业务权威**：领域规则、状态机、生成配置校验、`pending` 上传生命周期、统一撤销栈（[internal/undo](internal/undo/doc.go)）与持久化由 Go `internal/<domain>/` 维护；前端不维护业务规则镜像或第二套撤销栈
 - **前端状态分层**：TanStack Query（[queries.ts](src/api/queries.ts)）管服务端读模型与 `resourceChanged` 失效重读；[canvasStore.ts](src/features/canvas/canvasStore.ts) 管画布高频热路径，拖拽帧零 IPC；[useEntityWriter.ts](src/api/useEntityWriter.ts) 统一处理防抖、本地 dirty 保护与按实体串行落盘
 - **内聚优先**：不为满足短行数拆出单处调用的薄转发文件，按业务内聚保留完整模块以减少阅读跳转
-- **前后端本地化边界**：遵循 [ADR 0010](docs/adr/0010-localize-business-contracts-at-frontend-boundary.md)，Go 侧仅桌面原生壳与 `internal/node` 冻结命名导入生成目录包；前端仅 [src/lib/i18n.ts](src/lib/i18n.ts) 可导入 `mygo-runtime` 语言符号与 `src/locales.ts` 运行时值，界面语言、消息快照与文档 `lang`/`dir` 统一由其响应式入口导出，格式化统一使用 [src/lib/formatters.ts](src/lib/formatters.ts)，目录与服务商反馈标签统一使用 [src/lib/catalogLabels.ts](src/lib/catalogLabels.ts)，结构化校验、槽位与准入问题统一使用 [src/lib/validationMessages.ts](src/lib/validationMessages.ts)，生成产物 `locales/catalog_gen.go` 与 `src/locales.ts` 不得手改
+- **前后端本地化边界**：遵循 [ADR 0010](docs/adr/0010-localize-business-contracts-at-frontend-boundary.md)，Go 侧仅桌面原生壳与 `internal/node` 冻结命名导入生成目录包；前端仅 [src/lib/i18n.ts](src/lib/i18n.ts) 可导入 `mygo-runtime` 语言符号与 `src/locales.ts` 运行时值，界面语言、消息快照与文档 `lang`/`dir` 统一由其响应式入口导出，格式化统一使用 [src/lib/formatters.ts](src/lib/formatters.ts)，目录与服务商反馈标签统一使用 [src/lib/catalogLabels.ts](src/lib/catalogLabels.ts)，结构化校验、槽位与准入问题统一使用 [src/lib/validationMessages.ts](src/lib/validationMessages.ts)，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定统一经 [src/lib/errorMessages.ts](src/lib/errorMessages.ts) 按稳定错误码解码与渲染，禁止字符串正则或中文字面过滤兜底，生成产物 `locales/catalog_gen.go` 与 `src/locales.ts` 不得手改
+- **i18n 目录门禁**：`en` 源语言与 `zh-Hans` 目标语言目录随源码维护，修改后执行 `bun run generate` 同步 Go/TypeScript 访问器；`bun run check:i18n` 校验必需目标目录文件齐全并运行 `mygo i18n check` 要求零错误零警告，`en-XA` 伪本地化仅用于开发验收，不得写入目录文件
 
 ## 接口设计与回调约束
 
@@ -41,7 +42,7 @@
 
 - **Go（`internal/*_test.go`）**：测存储、事务、服务契约、撤销、并发状态机与 HTTP 驱动
 - **Bun（`tests/*.test.{ts,tsx}`）**：测前端状态、Hook、组件交互、校验边界与无障碍属性
-- **Linux 无头桌面 E2E（`scripts/e2e/suites/*.py`）**：只测真实 GTK/WebKitGTK、MyGo IPC、单实例锁与退出屏障、PipeWire 音视频、GSettings/RemoteDesktop 与生产装配链路
+- **Linux 无头桌面 E2E（`scripts/e2e/suites/*.py`）**：只测真实 GTK/WebKitGTK、MyGo IPC、单实例锁与退出屏障、PipeWire 音视频、GSettings/RemoteDesktop、生产装配链路与 `en`/`zh-Hans`/`en-XA` 多语言启动和布局验收
 - 复杂功能或跨模块改动完成后，独立执行一次 `code-review`
 
 ## 门禁维护原则

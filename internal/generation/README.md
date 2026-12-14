@@ -54,6 +54,8 @@
 
 文本驱动 `StreamText` 组装请求并解析 SSE（[text_drivers.go](text_drivers.go)、[text_sse.go](text_sse.go)）；四协议都要求完成信号，EOF 提前返回不可重试 `stream_truncated`，无法解析的引用返回不可重试 `prompt_ref_slot_missing`、`prompt_ref_input_missing` 或 `prompt_ref_unsupported_protocol`。非 `2xx` 与 JSON 错误提取服务端消息，脱敏 `APIKey` 后以 `TaskError` 的稳定错误码与 `params` 返回（`text_http_error(_detail)`、`text_api_error(_detail)`、`text_stream_error(_detail)`），`429`/`5xx` 可重试；读超时落 `failed` 并保留原正文
 
+驱动出站提示词编译语法（MiniMax 固定首尾帧词与 `<Picture N>`/`<Video N>`/`<Audio N>`，以及多模态文本的 `图片 N`）属于外部协议载荷，不随界面语言本地化，`en` 与 `zh-Hans` 界面语言下发往远端的编译载荷逐字节一致
+
 驱动调用按 `provider_id` 构造连接，已发请求持有连接快照。`TaskError` 只携带稳定 `Code`、可选 `Params` 与 `Retryable`，驱动与引擎不写本地化文案；`TaskSummary` 暴露任务、状态、远端标识、取消能力、进度、结构化失败原因 `error_code` 与 `error_params` 及产出，错误文案由前端按当前界面语言渲染。`GetTask` 读单任务，`ListProjectTasks` 按创建时间倒序，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且可取消任务，`RefreshTask` 唤醒轮询任务重查，`AbandonTask` 先落本地终态再取消 worker
 
 状态机：`local_queued` → `submitting`；异步接受后进入 `queued`/`running`；完成先落 `downloading_archiving`；不确定落 `uncertain`；终态为 `succeeded`、`failed`、`cancelled`、`abandoned`。终态同事务删除冻结行；非终态把 `finished_at` 置 `0`，终态统一时间戳。每个任务同时只允许一个 worker，调度器按全局与 Provider 上限派发；`RefreshTask` 在归档、控制命令排队或无空闲槽位时返回 `ErrTaskBusy`；撤回与派发在 `Store.WithWrite` 竞争
