@@ -414,6 +414,7 @@ def make_app_env(
         "XDG_DATA_HOME": str(data_home),
         "MYGO_AUTOMATION": str(socket_path),
         "KUROBAKO_LOOPBACK_ONLY": "1",
+        "MYGO_LOCALE": "zh-Hans",
         **(extra or {}),
     }
 

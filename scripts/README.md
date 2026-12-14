@@ -35,7 +35,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 | 模块 | 核心职责 |
 | --- | --- |
-| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、双进程编排 `run_two_phase_suite`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene` |
+| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、双进程编排 `run_two_phase_suite`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`；`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
 | [dom.py](e2e/dom.py) | 统一 DOM 查询、表单输入、ReactFlow 与 Tiptap 交互、右键菜单、文件拖放、原生文件对话框页面层桩与 `window.mygo.call` 只读断言原语 |
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与文件路由、模型与音色发现及断网故障、4 类文本协议 SSE 流式响应与中断注入及可选 `/e2e/*` 路由 |
 | [media_fixtures.py](e2e/media_fixtures.py) | 最小合法 PNG/WAV 与 `ffmpeg` MP4 样本生成及逐字节导出校验 |
