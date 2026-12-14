@@ -140,7 +140,7 @@
 - `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`
 - `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
-- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`
+- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与服务商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染
 
 ### 业务模块
 
