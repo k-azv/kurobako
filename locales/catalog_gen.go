@@ -7119,3 +7119,3553 @@ func ValidationAdmissionNoRemainingQuota() string {
 func (msgs Messages) ValidationAdmissionNoRemainingQuota() string {
 	return Catalog.Format(msgs.locale, "validationAdmissionNoRemainingQuota", nil)
 }
+
+// SharedActionCancel says "Cancel"
+// in the language the app shows.
+//
+// Generic cancel button label used across dialogs and confirmations.
+func SharedActionCancel() string { return In(i18n.Locale()).SharedActionCancel() }
+
+// SharedActionCancel says "Cancel"
+// in the language of msgs.
+//
+// Generic cancel button label used across dialogs and confirmations.
+func (msgs Messages) SharedActionCancel() string {
+	return Catalog.Format(msgs.locale, "sharedActionCancel", nil)
+}
+
+// SharedActionConfirm says "Confirm"
+// in the language the app shows.
+//
+// Generic confirm button label used across dialogs.
+func SharedActionConfirm() string { return In(i18n.Locale()).SharedActionConfirm() }
+
+// SharedActionConfirm says "Confirm"
+// in the language of msgs.
+//
+// Generic confirm button label used across dialogs.
+func (msgs Messages) SharedActionConfirm() string {
+	return Catalog.Format(msgs.locale, "sharedActionConfirm", nil)
+}
+
+// SharedActionDelete says "Delete"
+// in the language the app shows.
+//
+// Generic destructive delete button label.
+func SharedActionDelete() string { return In(i18n.Locale()).SharedActionDelete() }
+
+// SharedActionDelete says "Delete"
+// in the language of msgs.
+//
+// Generic destructive delete button label.
+func (msgs Messages) SharedActionDelete() string {
+	return Catalog.Format(msgs.locale, "sharedActionDelete", nil)
+}
+
+// SharedActionSave says "Save"
+// in the language the app shows.
+//
+// Generic save button label.
+func SharedActionSave() string { return In(i18n.Locale()).SharedActionSave() }
+
+// SharedActionSave says "Save"
+// in the language of msgs.
+//
+// Generic save button label.
+func (msgs Messages) SharedActionSave() string {
+	return Catalog.Format(msgs.locale, "sharedActionSave", nil)
+}
+
+// SharedActionClose says "Close"
+// in the language the app shows.
+//
+// Generic close button label and icon tooltip.
+func SharedActionClose() string { return In(i18n.Locale()).SharedActionClose() }
+
+// SharedActionClose says "Close"
+// in the language of msgs.
+//
+// Generic close button label and icon tooltip.
+func (msgs Messages) SharedActionClose() string {
+	return Catalog.Format(msgs.locale, "sharedActionClose", nil)
+}
+
+// SharedActionRetry says "Retry"
+// in the language the app shows.
+//
+// Generic retry button label.
+func SharedActionRetry() string { return In(i18n.Locale()).SharedActionRetry() }
+
+// SharedActionRetry says "Retry"
+// in the language of msgs.
+//
+// Generic retry button label.
+func (msgs Messages) SharedActionRetry() string {
+	return Catalog.Format(msgs.locale, "sharedActionRetry", nil)
+}
+
+// SharedActionUndo says "Undo"
+// in the language the app shows.
+//
+// Generic undo button label.
+func SharedActionUndo() string { return In(i18n.Locale()).SharedActionUndo() }
+
+// SharedActionUndo says "Undo"
+// in the language of msgs.
+//
+// Generic undo button label.
+func (msgs Messages) SharedActionUndo() string {
+	return Catalog.Format(msgs.locale, "sharedActionUndo", nil)
+}
+
+// SharedActionBack says "Back"
+// in the language the app shows.
+//
+// Generic back/dismiss button label in confirmation dialogs.
+func SharedActionBack() string { return In(i18n.Locale()).SharedActionBack() }
+
+// SharedActionBack says "Back"
+// in the language of msgs.
+//
+// Generic back/dismiss button label in confirmation dialogs.
+func (msgs Messages) SharedActionBack() string {
+	return Catalog.Format(msgs.locale, "sharedActionBack", nil)
+}
+
+// SharedActionRemove says "Remove"
+// in the language the app shows.
+//
+// Generic remove button tooltip.
+func SharedActionRemove() string { return In(i18n.Locale()).SharedActionRemove() }
+
+// SharedActionRemove says "Remove"
+// in the language of msgs.
+//
+// Generic remove button tooltip.
+func (msgs Messages) SharedActionRemove() string {
+	return Catalog.Format(msgs.locale, "sharedActionRemove", nil)
+}
+
+// SharedActionAdd says "Add"
+// in the language the app shows.
+//
+// Generic add button label.
+func SharedActionAdd() string { return In(i18n.Locale()).SharedActionAdd() }
+
+// SharedActionAdd says "Add"
+// in the language of msgs.
+//
+// Generic add button label.
+func (msgs Messages) SharedActionAdd() string {
+	return Catalog.Format(msgs.locale, "sharedActionAdd", nil)
+}
+
+// SharedActionOpen says "Open"
+// in the language the app shows.
+//
+// Generic open menu item label.
+func SharedActionOpen() string { return In(i18n.Locale()).SharedActionOpen() }
+
+// SharedActionOpen says "Open"
+// in the language of msgs.
+//
+// Generic open menu item label.
+func (msgs Messages) SharedActionOpen() string {
+	return Catalog.Format(msgs.locale, "sharedActionOpen", nil)
+}
+
+// SharedActionRename says "Rename"
+// in the language the app shows.
+//
+// Generic rename menu item label.
+func SharedActionRename() string { return In(i18n.Locale()).SharedActionRename() }
+
+// SharedActionRename says "Rename"
+// in the language of msgs.
+//
+// Generic rename menu item label.
+func (msgs Messages) SharedActionRename() string {
+	return Catalog.Format(msgs.locale, "sharedActionRename", nil)
+}
+
+// SharedStateLoading says "Loading..."
+// in the language the app shows.
+//
+// Generic loading state label.
+func SharedStateLoading() string { return In(i18n.Locale()).SharedStateLoading() }
+
+// SharedStateLoading says "Loading..."
+// in the language of msgs.
+//
+// Generic loading state label.
+func (msgs Messages) SharedStateLoading() string {
+	return Catalog.Format(msgs.locale, "sharedStateLoading", nil)
+}
+
+// SharedErrorOperationFailed says "Operation failed. Please try again"
+// in the language the app shows.
+//
+// Generic fallback error message when an operation throws a non-Error
+// value.
+func SharedErrorOperationFailed() string { return In(i18n.Locale()).SharedErrorOperationFailed() }
+
+// SharedErrorOperationFailed says "Operation failed. Please try again"
+// in the language of msgs.
+//
+// Generic fallback error message when an operation throws a non-Error
+// value.
+func (msgs Messages) SharedErrorOperationFailed() string {
+	return Catalog.Format(msgs.locale, "sharedErrorOperationFailed", nil)
+}
+
+// SharedReloadCanvas says "Reload Canvas"
+// in the language the app shows.
+//
+// Button label to reload the canvas after a config apply reload failure.
+func SharedReloadCanvas() string { return In(i18n.Locale()).SharedReloadCanvas() }
+
+// SharedReloadCanvas says "Reload Canvas"
+// in the language of msgs.
+//
+// Button label to reload the canvas after a config apply reload failure.
+func (msgs Messages) SharedReloadCanvas() string {
+	return Catalog.Format(msgs.locale, "sharedReloadCanvas", nil)
+}
+
+// SharedConfigUndoOverwrite says "Undo config overwrite"
+// in the language the app shows.
+//
+// Accessible label and tooltip for undoing a config overwrite from the
+// apply notice.
+func SharedConfigUndoOverwrite() string { return In(i18n.Locale()).SharedConfigUndoOverwrite() }
+
+// SharedConfigUndoOverwrite says "Undo config overwrite"
+// in the language of msgs.
+//
+// Accessible label and tooltip for undoing a config overwrite from the
+// apply notice.
+func (msgs Messages) SharedConfigUndoOverwrite() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUndoOverwrite", nil)
+}
+
+// SharedConfigCloseApplyNotice says "Dismiss apply notice"
+// in the language the app shows.
+//
+// Accessible label for closing the config application notice.
+func SharedConfigCloseApplyNotice() string { return In(i18n.Locale()).SharedConfigCloseApplyNotice() }
+
+// SharedConfigCloseApplyNotice says "Dismiss apply notice"
+// in the language of msgs.
+//
+// Accessible label for closing the config application notice.
+func (msgs Messages) SharedConfigCloseApplyNotice() string {
+	return Catalog.Format(msgs.locale, "sharedConfigCloseApplyNotice", nil)
+}
+
+// SharedConfigOverwriteTitle says "Overwrite current config?"
+// in the language the app shows.
+//
+// Title of the confirmation dialog before overwriting a node's existing
+// config.
+func SharedConfigOverwriteTitle() string { return In(i18n.Locale()).SharedConfigOverwriteTitle() }
+
+// SharedConfigOverwriteTitle says "Overwrite current config?"
+// in the language of msgs.
+//
+// Title of the confirmation dialog before overwriting a node's existing
+// config.
+func (msgs Messages) SharedConfigOverwriteTitle() string {
+	return Catalog.Format(msgs.locale, "sharedConfigOverwriteTitle", nil)
+}
+
+// SharedConfigOverwriteDescription says "Applying {source} will replace the current config"
+// in the language the app shows.
+//
+// Description in the config overwrite confirmation dialog.
+func SharedConfigOverwriteDescription(source string) string {
+	return In(i18n.Locale()).SharedConfigOverwriteDescription(source)
+}
+
+// SharedConfigOverwriteDescription says "Applying {source} will replace the current config"
+// in the language of msgs.
+//
+// Description in the config overwrite confirmation dialog.
+func (msgs Messages) SharedConfigOverwriteDescription(source string) string {
+	return Catalog.Format(msgs.locale, "sharedConfigOverwriteDescription", map[string]any{"source": source})
+}
+
+// SharedConfigOverwriteClose says "Close overwrite confirmation"
+// in the language the app shows.
+//
+// Accessible label for closing the config overwrite confirmation dialog.
+func SharedConfigOverwriteClose() string { return In(i18n.Locale()).SharedConfigOverwriteClose() }
+
+// SharedConfigOverwriteClose says "Close overwrite confirmation"
+// in the language of msgs.
+//
+// Accessible label for closing the config overwrite confirmation dialog.
+func (msgs Messages) SharedConfigOverwriteClose() string {
+	return Catalog.Format(msgs.locale, "sharedConfigOverwriteClose", nil)
+}
+
+// SharedConfigOverwriteConfirm says "Overwrite & Apply"
+// in the language the app shows.
+//
+// Primary confirmation button label in the config overwrite dialog.
+func SharedConfigOverwriteConfirm() string { return In(i18n.Locale()).SharedConfigOverwriteConfirm() }
+
+// SharedConfigOverwriteConfirm says "Overwrite & Apply"
+// in the language of msgs.
+//
+// Primary confirmation button label in the config overwrite dialog.
+func (msgs Messages) SharedConfigOverwriteConfirm() string {
+	return Catalog.Format(msgs.locale, "sharedConfigOverwriteConfirm", nil)
+}
+
+// SharedConfigSummaryAriaLabel says "Config changes summary"
+// in the language the app shows.
+//
+// Accessible label for the config overwrite diff summary section.
+func SharedConfigSummaryAriaLabel() string { return In(i18n.Locale()).SharedConfigSummaryAriaLabel() }
+
+// SharedConfigSummaryAriaLabel says "Config changes summary"
+// in the language of msgs.
+//
+// Accessible label for the config overwrite diff summary section.
+func (msgs Messages) SharedConfigSummaryAriaLabel() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSummaryAriaLabel", nil)
+}
+
+// SharedConfigSectionModelAndMode says "Model & Input Mode"
+// in the language the app shows.
+//
+// Section heading for model and input mode changes in the config overwrite
+// summary.
+func SharedConfigSectionModelAndMode() string {
+	return In(i18n.Locale()).SharedConfigSectionModelAndMode()
+}
+
+// SharedConfigSectionModelAndMode says "Model & Input Mode"
+// in the language of msgs.
+//
+// Section heading for model and input mode changes in the config overwrite
+// summary.
+func (msgs Messages) SharedConfigSectionModelAndMode() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSectionModelAndMode", nil)
+}
+
+// SharedConfigInputModeValue says "Input mode: {mode}"
+// in the language the app shows.
+//
+// Prefix label showing the previous input mode before the transition arrow.
+func SharedConfigInputModeValue(mode string) string {
+	return In(i18n.Locale()).SharedConfigInputModeValue(mode)
+}
+
+// SharedConfigInputModeValue says "Input mode: {mode}"
+// in the language of msgs.
+//
+// Prefix label showing the previous input mode before the transition arrow.
+func (msgs Messages) SharedConfigInputModeValue(mode string) string {
+	return Catalog.Format(msgs.locale, "sharedConfigInputModeValue", map[string]any{"mode": mode})
+}
+
+// SharedConfigSectionPrompt says "Prompt"
+// in the language the app shows.
+//
+// Section heading for prompt changes in the config overwrite summary.
+func SharedConfigSectionPrompt() string { return In(i18n.Locale()).SharedConfigSectionPrompt() }
+
+// SharedConfigSectionPrompt says "Prompt"
+// in the language of msgs.
+//
+// Section heading for prompt changes in the config overwrite summary.
+func (msgs Messages) SharedConfigSectionPrompt() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSectionPrompt", nil)
+}
+
+// SharedConfigPromptCurrent says "Current"
+// in the language the app shows.
+//
+// Row label for the current prompt before overwriting.
+func SharedConfigPromptCurrent() string { return In(i18n.Locale()).SharedConfigPromptCurrent() }
+
+// SharedConfigPromptCurrent says "Current"
+// in the language of msgs.
+//
+// Row label for the current prompt before overwriting.
+func (msgs Messages) SharedConfigPromptCurrent() string {
+	return Catalog.Format(msgs.locale, "sharedConfigPromptCurrent", nil)
+}
+
+// SharedConfigPromptAfter says "After"
+// in the language the app shows.
+//
+// Row label for the incoming prompt after overwriting.
+func SharedConfigPromptAfter() string { return In(i18n.Locale()).SharedConfigPromptAfter() }
+
+// SharedConfigPromptAfter says "After"
+// in the language of msgs.
+//
+// Row label for the incoming prompt after overwriting.
+func (msgs Messages) SharedConfigPromptAfter() string {
+	return Catalog.Format(msgs.locale, "sharedConfigPromptAfter", nil)
+}
+
+// SharedConfigSectionParameters says "Parameters"
+// in the language the app shows.
+//
+// Section heading for parameter changes in the config overwrite summary.
+func SharedConfigSectionParameters() string { return In(i18n.Locale()).SharedConfigSectionParameters() }
+
+// SharedConfigSectionParameters says "Parameters"
+// in the language of msgs.
+//
+// Section heading for parameter changes in the config overwrite summary.
+func (msgs Messages) SharedConfigSectionParameters() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSectionParameters", nil)
+}
+
+// SharedConfigParametersChangedCount says "{count, plural, one {# parameter will be updated} other {# parameters will be updated}}"
+// in the language the app shows.
+//
+// Summary count of parameters that will change when applying a config.
+func SharedConfigParametersChangedCount(count int) string {
+	return In(i18n.Locale()).SharedConfigParametersChangedCount(count)
+}
+
+// SharedConfigParametersChangedCount says "{count, plural, one {# parameter will be updated} other {# parameters will be updated}}"
+// in the language of msgs.
+//
+// Summary count of parameters that will change when applying a config.
+func (msgs Messages) SharedConfigParametersChangedCount(count int) string {
+	return Catalog.Format(msgs.locale, "sharedConfigParametersChangedCount", map[string]any{"count": count})
+}
+
+// SharedConfigRefReplacedTitle says "Replace independent assets"
+// in the language the app shows.
+//
+// Group heading for independent asset references that will be replaced.
+func SharedConfigRefReplacedTitle() string { return In(i18n.Locale()).SharedConfigRefReplacedTitle() }
+
+// SharedConfigRefReplacedTitle says "Replace independent assets"
+// in the language of msgs.
+//
+// Group heading for independent asset references that will be replaced.
+func (msgs Messages) SharedConfigRefReplacedTitle() string {
+	return Catalog.Format(msgs.locale, "sharedConfigRefReplacedTitle", nil)
+}
+
+// SharedConfigRefAddedTitle says "Add independent assets"
+// in the language the app shows.
+//
+// Group heading for independent asset references that will be added.
+func SharedConfigRefAddedTitle() string { return In(i18n.Locale()).SharedConfigRefAddedTitle() }
+
+// SharedConfigRefAddedTitle says "Add independent assets"
+// in the language of msgs.
+//
+// Group heading for independent asset references that will be added.
+func (msgs Messages) SharedConfigRefAddedTitle() string {
+	return Catalog.Format(msgs.locale, "sharedConfigRefAddedTitle", nil)
+}
+
+// SharedConfigRefSkippedTitle says "Skipped inputs"
+// in the language the app shows.
+//
+// Group heading for archived inputs that will be skipped when applying.
+func SharedConfigRefSkippedTitle() string { return In(i18n.Locale()).SharedConfigRefSkippedTitle() }
+
+// SharedConfigRefSkippedTitle says "Skipped inputs"
+// in the language of msgs.
+//
+// Group heading for archived inputs that will be skipped when applying.
+func (msgs Messages) SharedConfigRefSkippedTitle() string {
+	return Catalog.Format(msgs.locale, "sharedConfigRefSkippedTitle", nil)
+}
+
+// SharedConfigPreserveWires says "Keep current canvas links"
+// in the language the app shows.
+//
+// Footer note in the config overwrite summary when there are zero existing
+// node links.
+func SharedConfigPreserveWires() string { return In(i18n.Locale()).SharedConfigPreserveWires() }
+
+// SharedConfigPreserveWires says "Keep current canvas links"
+// in the language of msgs.
+//
+// Footer note in the config overwrite summary when there are zero existing
+// node links.
+func (msgs Messages) SharedConfigPreserveWires() string {
+	return Catalog.Format(msgs.locale, "sharedConfigPreserveWires", nil)
+}
+
+// SharedConfigPreserveWiresWithCount says "{count, plural, one {Keep current canvas link (#)} other {Keep current canvas links (#)}}"
+// in the language the app shows.
+//
+// Footer note in the config overwrite summary when existing canvas node
+// links are preserved.
+func SharedConfigPreserveWiresWithCount(count int) string {
+	return In(i18n.Locale()).SharedConfigPreserveWiresWithCount(count)
+}
+
+// SharedConfigPreserveWiresWithCount says "{count, plural, one {Keep current canvas link (#)} other {Keep current canvas links (#)}}"
+// in the language of msgs.
+//
+// Footer note in the config overwrite summary when existing canvas node
+// links are preserved.
+func (msgs Messages) SharedConfigPreserveWiresWithCount(count int) string {
+	return Catalog.Format(msgs.locale, "sharedConfigPreserveWiresWithCount", map[string]any{"count": count})
+}
+
+// SharedConfigEmptyPrompt says "Empty prompt"
+// in the language the app shows.
+//
+// Fallback excerpt label when a prompt in the overwrite comparison is
+// empty.
+func SharedConfigEmptyPrompt() string { return In(i18n.Locale()).SharedConfigEmptyPrompt() }
+
+// SharedConfigEmptyPrompt says "Empty prompt"
+// in the language of msgs.
+//
+// Fallback excerpt label when a prompt in the overwrite comparison is
+// empty.
+func (msgs Messages) SharedConfigEmptyPrompt() string {
+	return Catalog.Format(msgs.locale, "sharedConfigEmptyPrompt", nil)
+}
+
+// SharedConfigSkipUnwiredText says "Unlinked text"
+// in the language the app shows.
+//
+// Skip reason label when an archived text input has no matching canvas
+// link.
+func SharedConfigSkipUnwiredText() string { return In(i18n.Locale()).SharedConfigSkipUnwiredText() }
+
+// SharedConfigSkipUnwiredText says "Unlinked text"
+// in the language of msgs.
+//
+// Skip reason label when an archived text input has no matching canvas
+// link.
+func (msgs Messages) SharedConfigSkipUnwiredText() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSkipUnwiredText", nil)
+}
+
+// SharedConfigSkipRemoved says "Deleted"
+// in the language the app shows.
+//
+// Skip reason label when a referenced input asset was deleted.
+func SharedConfigSkipRemoved() string { return In(i18n.Locale()).SharedConfigSkipRemoved() }
+
+// SharedConfigSkipRemoved says "Deleted"
+// in the language of msgs.
+//
+// Skip reason label when a referenced input asset was deleted.
+func (msgs Messages) SharedConfigSkipRemoved() string {
+	return Catalog.Format(msgs.locale, "sharedConfigSkipRemoved", nil)
+}
+
+// SharedConfigCanvasReloadFailed says "Config saved, but canvas reload failed: {detail}"
+// in the language the app shows.
+//
+// Error message when writing node config succeeds but reloading canvas
+// state fails.
+func SharedConfigCanvasReloadFailed(detail string) string {
+	return In(i18n.Locale()).SharedConfigCanvasReloadFailed(detail)
+}
+
+// SharedConfigCanvasReloadFailed says "Config saved, but canvas reload failed: {detail}"
+// in the language of msgs.
+//
+// Error message when writing node config succeeds but reloading canvas
+// state fails.
+func (msgs Messages) SharedConfigCanvasReloadFailed(detail string) string {
+	return Catalog.Format(msgs.locale, "sharedConfigCanvasReloadFailed", map[string]any{"detail": detail})
+}
+
+// SharedConfigPreviewChanged says "Current config has changed; please reconfirm overwrite"
+// in the language the app shows.
+//
+// Conflict error message when node config revision or wires changed while
+// reviewing overwrite preview.
+func SharedConfigPreviewChanged() string { return In(i18n.Locale()).SharedConfigPreviewChanged() }
+
+// SharedConfigPreviewChanged says "Current config has changed; please reconfirm overwrite"
+// in the language of msgs.
+//
+// Conflict error message when node config revision or wires changed while
+// reviewing overwrite preview.
+func (msgs Messages) SharedConfigPreviewChanged() string {
+	return Catalog.Format(msgs.locale, "sharedConfigPreviewChanged", nil)
+}
+
+// SharedConfigSourceVersion says "Version V{version}"
+// in the language the app shows.
+//
+// Source label for a generation version in config overwrite previews.
+func SharedConfigSourceVersion(version int) string {
+	return In(i18n.Locale()).SharedConfigSourceVersion(version)
+}
+
+// SharedConfigSourceVersion says "Version V{version}"
+// in the language of msgs.
+//
+// Source label for a generation version in config overwrite previews.
+func (msgs Messages) SharedConfigSourceVersion(version int) string {
+	return Catalog.Format(msgs.locale, "sharedConfigSourceVersion", map[string]any{"version": version})
+}
+
+// SharedConfigSourceSavedPrompt says "Prompt \"{name}\""
+// in the language the app shows.
+//
+// Source label for a saved prompt in config overwrite previews.
+func SharedConfigSourceSavedPrompt(name string) string {
+	return In(i18n.Locale()).SharedConfigSourceSavedPrompt(name)
+}
+
+// SharedConfigSourceSavedPrompt says "Prompt \"{name}\""
+// in the language of msgs.
+//
+// Source label for a saved prompt in config overwrite previews.
+func (msgs Messages) SharedConfigSourceSavedPrompt(name string) string {
+	return Catalog.Format(msgs.locale, "sharedConfigSourceSavedPrompt", map[string]any{"name": name})
+}
+
+// SharedConfigUnrecorded says "Not recorded"
+// in the language the app shows.
+//
+// Fallback label when provider, model, or input mode is missing from config
+// metadata.
+func SharedConfigUnrecorded() string { return In(i18n.Locale()).SharedConfigUnrecorded() }
+
+// SharedConfigUnrecorded says "Not recorded"
+// in the language of msgs.
+//
+// Fallback label when provider, model, or input mode is missing from config
+// metadata.
+func (msgs Messages) SharedConfigUnrecorded() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUnrecorded", nil)
+}
+
+// SharedConfigUnnamedInput says "Unnamed input"
+// in the language the app shows.
+//
+// Fallback name for a skipped metadata input without a name.
+func SharedConfigUnnamedInput() string { return In(i18n.Locale()).SharedConfigUnnamedInput() }
+
+// SharedConfigUnnamedInput says "Unnamed input"
+// in the language of msgs.
+//
+// Fallback name for a skipped metadata input without a name.
+func (msgs Messages) SharedConfigUnnamedInput() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUnnamedInput", nil)
+}
+
+// SharedConfigUnnamedAttachment says "Unnamed attachment"
+// in the language the app shows.
+//
+// Fallback name for a saved prompt attachment without a name.
+func SharedConfigUnnamedAttachment() string { return In(i18n.Locale()).SharedConfigUnnamedAttachment() }
+
+// SharedConfigUnnamedAttachment says "Unnamed attachment"
+// in the language of msgs.
+//
+// Fallback name for a saved prompt attachment without a name.
+func (msgs Messages) SharedConfigUnnamedAttachment() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUnnamedAttachment", nil)
+}
+
+// SharedConfigUnnamedAsset says "Unnamed asset"
+// in the language the app shows.
+//
+// Fallback name for an independent asset reference without a name.
+func SharedConfigUnnamedAsset() string { return In(i18n.Locale()).SharedConfigUnnamedAsset() }
+
+// SharedConfigUnnamedAsset says "Unnamed asset"
+// in the language of msgs.
+//
+// Fallback name for an independent asset reference without a name.
+func (msgs Messages) SharedConfigUnnamedAsset() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUnnamedAsset", nil)
+}
+
+// SharedVersionSwitchTitle says "Switch to Version V{version}"
+// in the language the app shows.
+//
+// Title of the dialog for switching a node's selected generation version.
+func SharedVersionSwitchTitle(version int) string {
+	return In(i18n.Locale()).SharedVersionSwitchTitle(version)
+}
+
+// SharedVersionSwitchTitle says "Switch to Version V{version}"
+// in the language of msgs.
+//
+// Title of the dialog for switching a node's selected generation version.
+func (msgs Messages) SharedVersionSwitchTitle(version int) string {
+	return Catalog.Format(msgs.locale, "sharedVersionSwitchTitle", map[string]any{"version": version})
+}
+
+// SharedVersionSwitchFailed says "Failed to switch version"
+// in the language the app shows.
+//
+// Fallback error message when switching generation version fails.
+func SharedVersionSwitchFailed() string { return In(i18n.Locale()).SharedVersionSwitchFailed() }
+
+// SharedVersionSwitchFailed says "Failed to switch version"
+// in the language of msgs.
+//
+// Fallback error message when switching generation version fails.
+func (msgs Messages) SharedVersionSwitchFailed() string {
+	return Catalog.Format(msgs.locale, "sharedVersionSwitchFailed", nil)
+}
+
+// SharedVersionPreviewLoadFailed says "Failed to load config diff"
+// in the language the app shows.
+//
+// Fallback error message when loading the config overwrite preview fails.
+func SharedVersionPreviewLoadFailed() string {
+	return In(i18n.Locale()).SharedVersionPreviewLoadFailed()
+}
+
+// SharedVersionPreviewLoadFailed says "Failed to load config diff"
+// in the language of msgs.
+//
+// Fallback error message when loading the config overwrite preview fails.
+func (msgs Messages) SharedVersionPreviewLoadFailed() string {
+	return Catalog.Format(msgs.locale, "sharedVersionPreviewLoadFailed", nil)
+}
+
+// SharedVersionSelectedPartial says "Selected V{version}"
+// in the language the app shows.
+//
+// Heading in the partial failure banner after the version was switched but
+// applying config or reloading failed.
+func SharedVersionSelectedPartial(version int) string {
+	return In(i18n.Locale()).SharedVersionSelectedPartial(version)
+}
+
+// SharedVersionSelectedPartial says "Selected V{version}"
+// in the language of msgs.
+//
+// Heading in the partial failure banner after the version was switched but
+// applying config or reloading failed.
+func (msgs Messages) SharedVersionSelectedPartial(version int) string {
+	return Catalog.Format(msgs.locale, "sharedVersionSelectedPartial", map[string]any{"version": version})
+}
+
+// SharedVersionReloadingPreview says "Reloading config diff..."
+// in the language the app shows.
+//
+// Loading status while refreshing the config diff preview after a conflict.
+func SharedVersionReloadingPreview() string { return In(i18n.Locale()).SharedVersionReloadingPreview() }
+
+// SharedVersionReloadingPreview says "Reloading config diff..."
+// in the language of msgs.
+//
+// Loading status while refreshing the config diff preview after a conflict.
+func (msgs Messages) SharedVersionReloadingPreview() string {
+	return Catalog.Format(msgs.locale, "sharedVersionReloadingPreview", nil)
+}
+
+// SharedVersionApplyConfigLabel says "Also apply this version's config"
+// in the language the app shows.
+//
+// Checkbox label in the version switch dialog to apply the version's
+// generation config as well.
+func SharedVersionApplyConfigLabel() string { return In(i18n.Locale()).SharedVersionApplyConfigLabel() }
+
+// SharedVersionApplyConfigLabel says "Also apply this version's config"
+// in the language of msgs.
+//
+// Checkbox label in the version switch dialog to apply the version's
+// generation config as well.
+func (msgs Messages) SharedVersionApplyConfigLabel() string {
+	return Catalog.Format(msgs.locale, "sharedVersionApplyConfigLabel", nil)
+}
+
+// SharedVersionLoadingPreview says "Loading config diff..."
+// in the language the app shows.
+//
+// Loading status while fetching the config overwrite preview.
+func SharedVersionLoadingPreview() string { return In(i18n.Locale()).SharedVersionLoadingPreview() }
+
+// SharedVersionLoadingPreview says "Loading config diff..."
+// in the language of msgs.
+//
+// Loading status while fetching the config overwrite preview.
+func (msgs Messages) SharedVersionLoadingPreview() string {
+	return Catalog.Format(msgs.locale, "sharedVersionLoadingPreview", nil)
+}
+
+// SharedVersionRetryPreview says "Reload Config Diff"
+// in the language the app shows.
+//
+// Primary button label to reload the config diff preview after a conflict.
+func SharedVersionRetryPreview() string { return In(i18n.Locale()).SharedVersionRetryPreview() }
+
+// SharedVersionRetryPreview says "Reload Config Diff"
+// in the language of msgs.
+//
+// Primary button label to reload the config diff preview after a conflict.
+func (msgs Messages) SharedVersionRetryPreview() string {
+	return Catalog.Format(msgs.locale, "sharedVersionRetryPreview", nil)
+}
+
+// SharedVersionConfirmSwitch says "Switch Version"
+// in the language the app shows.
+//
+// Primary button label to confirm switching to the target generation
+// version.
+func SharedVersionConfirmSwitch() string { return In(i18n.Locale()).SharedVersionConfirmSwitch() }
+
+// SharedVersionConfirmSwitch says "Switch Version"
+// in the language of msgs.
+//
+// Primary button label to confirm switching to the target generation
+// version.
+func (msgs Messages) SharedVersionConfirmSwitch() string {
+	return Catalog.Format(msgs.locale, "sharedVersionConfirmSwitch", nil)
+}
+
+// SharedVersionRetryApply says "Retry Config Only"
+// in the language the app shows.
+//
+// Primary button label to retry applying the version's config after
+// selection already succeeded.
+func SharedVersionRetryApply() string { return In(i18n.Locale()).SharedVersionRetryApply() }
+
+// SharedVersionRetryApply says "Retry Config Only"
+// in the language of msgs.
+//
+// Primary button label to retry applying the version's config after
+// selection already succeeded.
+func (msgs Messages) SharedVersionRetryApply() string {
+	return Catalog.Format(msgs.locale, "sharedVersionRetryApply", nil)
+}
+
+// SharedVersionDeleteFailed says "Failed to delete version"
+// in the language the app shows.
+//
+// Fallback error message when deleting a generation version fails.
+func SharedVersionDeleteFailed() string { return In(i18n.Locale()).SharedVersionDeleteFailed() }
+
+// SharedVersionDeleteFailed says "Failed to delete version"
+// in the language of msgs.
+//
+// Fallback error message when deleting a generation version fails.
+func (msgs Messages) SharedVersionDeleteFailed() string {
+	return Catalog.Format(msgs.locale, "sharedVersionDeleteFailed", nil)
+}
+
+// SharedVersionDeleteTitle says "Delete Version V{version}"
+// in the language the app shows.
+//
+// Title of the dialog confirming deletion of a generation version.
+func SharedVersionDeleteTitle(version int) string {
+	return In(i18n.Locale()).SharedVersionDeleteTitle(version)
+}
+
+// SharedVersionDeleteTitle says "Delete Version V{version}"
+// in the language of msgs.
+//
+// Title of the dialog confirming deletion of a generation version.
+func (msgs Messages) SharedVersionDeleteTitle(version int) string {
+	return Catalog.Format(msgs.locale, "sharedVersionDeleteTitle", map[string]any{"version": version})
+}
+
+// SharedVersionDeleteDescription says "Removes only this generation version entry; the project asset itself is kept"
+// in the language the app shows.
+//
+// Description explaining that deleting a generation version preserves the
+// underlying project asset.
+func SharedVersionDeleteDescription() string {
+	return In(i18n.Locale()).SharedVersionDeleteDescription()
+}
+
+// SharedVersionDeleteDescription says "Removes only this generation version entry; the project asset itself is kept"
+// in the language of msgs.
+//
+// Description explaining that deleting a generation version preserves the
+// underlying project asset.
+func (msgs Messages) SharedVersionDeleteDescription() string {
+	return Catalog.Format(msgs.locale, "sharedVersionDeleteDescription", nil)
+}
+
+// SharedVersionDeleteConfirm says "Delete Version"
+// in the language the app shows.
+//
+// Destructive confirmation button label to delete a generation version.
+func SharedVersionDeleteConfirm() string { return In(i18n.Locale()).SharedVersionDeleteConfirm() }
+
+// SharedVersionDeleteConfirm says "Delete Version"
+// in the language of msgs.
+//
+// Destructive confirmation button label to delete a generation version.
+func (msgs Messages) SharedVersionDeleteConfirm() string {
+	return Catalog.Format(msgs.locale, "sharedVersionDeleteConfirm", nil)
+}
+
+// SharedMediaEmpty says "No media"
+// in the language the app shows.
+//
+// Placeholder label when a media visual has no thumbnail or media content.
+func SharedMediaEmpty() string { return In(i18n.Locale()).SharedMediaEmpty() }
+
+// SharedMediaEmpty says "No media"
+// in the language of msgs.
+//
+// Placeholder label when a media visual has no thumbnail or media content.
+func (msgs Messages) SharedMediaEmpty() string {
+	return Catalog.Format(msgs.locale, "sharedMediaEmpty", nil)
+}
+
+// SharedMediaImageAltFallback says "Image asset"
+// in the language the app shows.
+//
+// Fallback alt text for an image asset without a name.
+func SharedMediaImageAltFallback() string { return In(i18n.Locale()).SharedMediaImageAltFallback() }
+
+// SharedMediaImageAltFallback says "Image asset"
+// in the language of msgs.
+//
+// Fallback alt text for an image asset without a name.
+func (msgs Messages) SharedMediaImageAltFallback() string {
+	return Catalog.Format(msgs.locale, "sharedMediaImageAltFallback", nil)
+}
+
+// SharedMediaVideoAltFallback says "Video asset"
+// in the language the app shows.
+//
+// Fallback alt text and accessible label for a video asset without a name.
+func SharedMediaVideoAltFallback() string { return In(i18n.Locale()).SharedMediaVideoAltFallback() }
+
+// SharedMediaVideoAltFallback says "Video asset"
+// in the language of msgs.
+//
+// Fallback alt text and accessible label for a video asset without a name.
+func (msgs Messages) SharedMediaVideoAltFallback() string {
+	return Catalog.Format(msgs.locale, "sharedMediaVideoAltFallback", nil)
+}
+
+// SharedVersionBadge says "V{version}"
+// in the language the app shows.
+//
+// Compact version badge label displayed in audio version previews.
+func SharedVersionBadge(version int) string { return In(i18n.Locale()).SharedVersionBadge(version) }
+
+// SharedVersionBadge says "V{version}"
+// in the language of msgs.
+//
+// Compact version badge label displayed in audio version previews.
+func (msgs Messages) SharedVersionBadge(version int) string {
+	return Catalog.Format(msgs.locale, "sharedVersionBadge", map[string]any{"version": version})
+}
+
+// SharedVersionAlt says "Version V{version}"
+// in the language the app shows.
+//
+// Fallback alt text and accessible label for an unnamed version media
+// preview.
+func SharedVersionAlt(version int) string { return In(i18n.Locale()).SharedVersionAlt(version) }
+
+// SharedVersionAlt says "Version V{version}"
+// in the language of msgs.
+//
+// Fallback alt text and accessible label for an unnamed version media
+// preview.
+func (msgs Messages) SharedVersionAlt(version int) string {
+	return Catalog.Format(msgs.locale, "sharedVersionAlt", map[string]any{"version": version})
+}
+
+// SharedMediaExportChoosing says "Choosing save location..."
+// in the language the app shows.
+//
+// Status message while the save file dialog is open without a file name.
+func SharedMediaExportChoosing() string { return In(i18n.Locale()).SharedMediaExportChoosing() }
+
+// SharedMediaExportChoosing says "Choosing save location..."
+// in the language of msgs.
+//
+// Status message while the save file dialog is open without a file name.
+func (msgs Messages) SharedMediaExportChoosing() string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportChoosing", nil)
+}
+
+// SharedMediaExportChoosingFile says "Choosing save location: {fileName}"
+// in the language the app shows.
+//
+// Status message while the save file dialog is open for a named file.
+func SharedMediaExportChoosingFile(fileName string) string {
+	return In(i18n.Locale()).SharedMediaExportChoosingFile(fileName)
+}
+
+// SharedMediaExportChoosingFile says "Choosing save location: {fileName}"
+// in the language of msgs.
+//
+// Status message while the save file dialog is open for a named file.
+func (msgs Messages) SharedMediaExportChoosingFile(fileName string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportChoosingFile", map[string]any{"fileName": fileName})
+}
+
+// SharedMediaExportWriting says "Writing file..."
+// in the language the app shows.
+//
+// Status message while exporting media without a file name.
+func SharedMediaExportWriting() string { return In(i18n.Locale()).SharedMediaExportWriting() }
+
+// SharedMediaExportWriting says "Writing file..."
+// in the language of msgs.
+//
+// Status message while exporting media without a file name.
+func (msgs Messages) SharedMediaExportWriting() string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportWriting", nil)
+}
+
+// SharedMediaExportWritingFile says "Writing: {fileName}"
+// in the language the app shows.
+//
+// Status message while writing an exported media file.
+func SharedMediaExportWritingFile(fileName string) string {
+	return In(i18n.Locale()).SharedMediaExportWritingFile(fileName)
+}
+
+// SharedMediaExportWritingFile says "Writing: {fileName}"
+// in the language of msgs.
+//
+// Status message while writing an exported media file.
+func (msgs Messages) SharedMediaExportWritingFile(fileName string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportWritingFile", map[string]any{"fileName": fileName})
+}
+
+// SharedMediaExportSaved says "Saved"
+// in the language the app shows.
+//
+// Status message when media export finishes without a file name.
+func SharedMediaExportSaved() string { return In(i18n.Locale()).SharedMediaExportSaved() }
+
+// SharedMediaExportSaved says "Saved"
+// in the language of msgs.
+//
+// Status message when media export finishes without a file name.
+func (msgs Messages) SharedMediaExportSaved() string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportSaved", nil)
+}
+
+// SharedMediaExportSavedFile says "Saved: {fileName}"
+// in the language the app shows.
+//
+// Status message when media export finishes for a named file.
+func SharedMediaExportSavedFile(fileName string) string {
+	return In(i18n.Locale()).SharedMediaExportSavedFile(fileName)
+}
+
+// SharedMediaExportSavedFile says "Saved: {fileName}"
+// in the language of msgs.
+//
+// Status message when media export finishes for a named file.
+func (msgs Messages) SharedMediaExportSavedFile(fileName string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportSavedFile", map[string]any{"fileName": fileName})
+}
+
+// SharedMediaExportFailedWithReason says "Save as failed: {reason}"
+// in the language the app shows.
+//
+// Error message when exporting media fails.
+func SharedMediaExportFailedWithReason(reason string) string {
+	return In(i18n.Locale()).SharedMediaExportFailedWithReason(reason)
+}
+
+// SharedMediaExportFailedWithReason says "Save as failed: {reason}"
+// in the language of msgs.
+//
+// Error message when exporting media fails.
+func (msgs Messages) SharedMediaExportFailedWithReason(reason string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportFailedWithReason", map[string]any{"reason": reason})
+}
+
+// SharedMediaExportNotReady says "Media content is not ready yet"
+// in the language the app shows.
+//
+// Error message when attempting to export media before its asset or blob ID
+// is ready.
+func SharedMediaExportNotReady() string { return In(i18n.Locale()).SharedMediaExportNotReady() }
+
+// SharedMediaExportNotReady says "Media content is not ready yet"
+// in the language of msgs.
+//
+// Error message when attempting to export media before its asset or blob ID
+// is ready.
+func (msgs Messages) SharedMediaExportNotReady() string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportNotReady", nil)
+}
+
+// SharedMediaExportFailedRetry says "Save as failed. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when media export fails.
+func SharedMediaExportFailedRetry() string { return In(i18n.Locale()).SharedMediaExportFailedRetry() }
+
+// SharedMediaExportFailedRetry says "Save as failed. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when media export fails.
+func (msgs Messages) SharedMediaExportFailedRetry() string {
+	return Catalog.Format(msgs.locale, "sharedMediaExportFailedRetry", nil)
+}
+
+// SharedRenameNodeAriaLabel says "Rename node {name}"
+// in the language the app shows.
+//
+// Accessible label for the floating node name trigger and inline rename
+// input.
+func SharedRenameNodeAriaLabel(name string) string {
+	return In(i18n.Locale()).SharedRenameNodeAriaLabel(name)
+}
+
+// SharedRenameNodeAriaLabel says "Rename node {name}"
+// in the language of msgs.
+//
+// Accessible label for the floating node name trigger and inline rename
+// input.
+func (msgs Messages) SharedRenameNodeAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "sharedRenameNodeAriaLabel", map[string]any{"name": name})
+}
+
+// SharedVolumeMute says "Mute"
+// in the language the app shows.
+//
+// Accessible label and tooltip to mute playback volume.
+func SharedVolumeMute() string { return In(i18n.Locale()).SharedVolumeMute() }
+
+// SharedVolumeMute says "Mute"
+// in the language of msgs.
+//
+// Accessible label and tooltip to mute playback volume.
+func (msgs Messages) SharedVolumeMute() string {
+	return Catalog.Format(msgs.locale, "sharedVolumeMute", nil)
+}
+
+// SharedVolumeUnmute says "Unmute"
+// in the language the app shows.
+//
+// Accessible label and tooltip to unmute playback volume.
+func SharedVolumeUnmute() string { return In(i18n.Locale()).SharedVolumeUnmute() }
+
+// SharedVolumeUnmute says "Unmute"
+// in the language of msgs.
+//
+// Accessible label and tooltip to unmute playback volume.
+func (msgs Messages) SharedVolumeUnmute() string {
+	return Catalog.Format(msgs.locale, "sharedVolumeUnmute", nil)
+}
+
+// SharedVolumeLabel says "Playback volume"
+// in the language the app shows.
+//
+// Accessible label for the playback volume slider and popover group.
+func SharedVolumeLabel() string { return In(i18n.Locale()).SharedVolumeLabel() }
+
+// SharedVolumeLabel says "Playback volume"
+// in the language of msgs.
+//
+// Accessible label for the playback volume slider and popover group.
+func (msgs Messages) SharedVolumeLabel() string {
+	return Catalog.Format(msgs.locale, "sharedVolumeLabel", nil)
+}
+
+// SharedMarkdownDoubleClickToEdit says "Double-click to edit"
+// in the language the app shows.
+//
+// Empty placeholder text inside Markdown preview prompting the user to
+// double-click.
+func SharedMarkdownDoubleClickToEdit() string {
+	return In(i18n.Locale()).SharedMarkdownDoubleClickToEdit()
+}
+
+// SharedMarkdownDoubleClickToEdit says "Double-click to edit"
+// in the language of msgs.
+//
+// Empty placeholder text inside Markdown preview prompting the user to
+// double-click.
+func (msgs Messages) SharedMarkdownDoubleClickToEdit() string {
+	return Catalog.Format(msgs.locale, "sharedMarkdownDoubleClickToEdit", nil)
+}
+
+// SharedNodeKindText says "Text"
+// in the language the app shows.
+//
+// Display label for text node kind.
+func SharedNodeKindText() string { return In(i18n.Locale()).SharedNodeKindText() }
+
+// SharedNodeKindText says "Text"
+// in the language of msgs.
+//
+// Display label for text node kind.
+func (msgs Messages) SharedNodeKindText() string {
+	return Catalog.Format(msgs.locale, "sharedNodeKindText", nil)
+}
+
+// SharedNodeKindImage says "Image"
+// in the language the app shows.
+//
+// Display label for image node kind.
+func SharedNodeKindImage() string { return In(i18n.Locale()).SharedNodeKindImage() }
+
+// SharedNodeKindImage says "Image"
+// in the language of msgs.
+//
+// Display label for image node kind.
+func (msgs Messages) SharedNodeKindImage() string {
+	return Catalog.Format(msgs.locale, "sharedNodeKindImage", nil)
+}
+
+// SharedNodeKindVideo says "Video"
+// in the language the app shows.
+//
+// Display label for video node kind.
+func SharedNodeKindVideo() string { return In(i18n.Locale()).SharedNodeKindVideo() }
+
+// SharedNodeKindVideo says "Video"
+// in the language of msgs.
+//
+// Display label for video node kind.
+func (msgs Messages) SharedNodeKindVideo() string {
+	return Catalog.Format(msgs.locale, "sharedNodeKindVideo", nil)
+}
+
+// SharedNodeKindAudio says "Audio"
+// in the language the app shows.
+//
+// Display label for audio node kind.
+func SharedNodeKindAudio() string { return In(i18n.Locale()).SharedNodeKindAudio() }
+
+// SharedNodeKindAudio says "Audio"
+// in the language of msgs.
+//
+// Display label for audio node kind.
+func (msgs Messages) SharedNodeKindAudio() string {
+	return Catalog.Format(msgs.locale, "sharedNodeKindAudio", nil)
+}
+
+// SharedMediaRoleFirstFrame says "First Frame"
+// in the language the app shows.
+//
+// Display label for the first_frame reference role.
+func SharedMediaRoleFirstFrame() string { return In(i18n.Locale()).SharedMediaRoleFirstFrame() }
+
+// SharedMediaRoleFirstFrame says "First Frame"
+// in the language of msgs.
+//
+// Display label for the first_frame reference role.
+func (msgs Messages) SharedMediaRoleFirstFrame() string {
+	return Catalog.Format(msgs.locale, "sharedMediaRoleFirstFrame", nil)
+}
+
+// SharedMediaRoleLastFrame says "Last Frame"
+// in the language the app shows.
+//
+// Display label for the last_frame reference role.
+func SharedMediaRoleLastFrame() string { return In(i18n.Locale()).SharedMediaRoleLastFrame() }
+
+// SharedMediaRoleLastFrame says "Last Frame"
+// in the language of msgs.
+//
+// Display label for the last_frame reference role.
+func (msgs Messages) SharedMediaRoleLastFrame() string {
+	return Catalog.Format(msgs.locale, "sharedMediaRoleLastFrame", nil)
+}
+
+// SharedMediaRoleReference says "Reference"
+// in the language the app shows.
+//
+// Display label for the generic reference role.
+func SharedMediaRoleReference() string { return In(i18n.Locale()).SharedMediaRoleReference() }
+
+// SharedMediaRoleReference says "Reference"
+// in the language of msgs.
+//
+// Display label for the generic reference role.
+func (msgs Messages) SharedMediaRoleReference() string {
+	return Catalog.Format(msgs.locale, "sharedMediaRoleReference", nil)
+}
+
+// SharedMediaKindImage says "Image"
+// in the language the app shows.
+//
+// Display label for image media kind.
+func SharedMediaKindImage() string { return In(i18n.Locale()).SharedMediaKindImage() }
+
+// SharedMediaKindImage says "Image"
+// in the language of msgs.
+//
+// Display label for image media kind.
+func (msgs Messages) SharedMediaKindImage() string {
+	return Catalog.Format(msgs.locale, "sharedMediaKindImage", nil)
+}
+
+// SharedMediaKindVideo says "Video"
+// in the language the app shows.
+//
+// Display label for video media kind.
+func SharedMediaKindVideo() string { return In(i18n.Locale()).SharedMediaKindVideo() }
+
+// SharedMediaKindVideo says "Video"
+// in the language of msgs.
+//
+// Display label for video media kind.
+func (msgs Messages) SharedMediaKindVideo() string {
+	return Catalog.Format(msgs.locale, "sharedMediaKindVideo", nil)
+}
+
+// SharedMediaKindAudio says "Audio"
+// in the language the app shows.
+//
+// Display label for audio media kind.
+func SharedMediaKindAudio() string { return In(i18n.Locale()).SharedMediaKindAudio() }
+
+// SharedMediaKindAudio says "Audio"
+// in the language of msgs.
+//
+// Display label for audio media kind.
+func (msgs Messages) SharedMediaKindAudio() string {
+	return Catalog.Format(msgs.locale, "sharedMediaKindAudio", nil)
+}
+
+// SharedMediaKindText says "Text"
+// in the language the app shows.
+//
+// Display label for text media kind.
+func SharedMediaKindText() string { return In(i18n.Locale()).SharedMediaKindText() }
+
+// SharedMediaKindText says "Text"
+// in the language of msgs.
+//
+// Display label for text media kind.
+func (msgs Messages) SharedMediaKindText() string {
+	return Catalog.Format(msgs.locale, "sharedMediaKindText", nil)
+}
+
+// SharedMediaKindMedia says "Media"
+// in the language the app shows.
+//
+// Fallback display label for unrecognized media kind.
+func SharedMediaKindMedia() string { return In(i18n.Locale()).SharedMediaKindMedia() }
+
+// SharedMediaKindMedia says "Media"
+// in the language of msgs.
+//
+// Fallback display label for unrecognized media kind.
+func (msgs Messages) SharedMediaKindMedia() string {
+	return Catalog.Format(msgs.locale, "sharedMediaKindMedia", nil)
+}
+
+// SharedMediaErrorAborted says "{fallback}: Media loading aborted"
+// in the language the app shows.
+//
+// Error message when a media element or playback request is aborted.
+func SharedMediaErrorAborted(fallback string) string {
+	return In(i18n.Locale()).SharedMediaErrorAborted(fallback)
+}
+
+// SharedMediaErrorAborted says "{fallback}: Media loading aborted"
+// in the language of msgs.
+//
+// Error message when a media element or playback request is aborted.
+func (msgs Messages) SharedMediaErrorAborted(fallback string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaErrorAborted", map[string]any{"fallback": fallback})
+}
+
+// SharedMediaErrorNetwork says "{fallback}: Media network error"
+// in the language the app shows.
+//
+// Error message when loading media fails due to a network error.
+func SharedMediaErrorNetwork(fallback string) string {
+	return In(i18n.Locale()).SharedMediaErrorNetwork(fallback)
+}
+
+// SharedMediaErrorNetwork says "{fallback}: Media network error"
+// in the language of msgs.
+//
+// Error message when loading media fails due to a network error.
+func (msgs Messages) SharedMediaErrorNetwork(fallback string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaErrorNetwork", map[string]any{"fallback": fallback})
+}
+
+// SharedMediaErrorDecode says "{fallback}: Media decoding failed"
+// in the language the app shows.
+//
+// Error message when decoding media fails.
+func SharedMediaErrorDecode(fallback string) string {
+	return In(i18n.Locale()).SharedMediaErrorDecode(fallback)
+}
+
+// SharedMediaErrorDecode says "{fallback}: Media decoding failed"
+// in the language of msgs.
+//
+// Error message when decoding media fails.
+func (msgs Messages) SharedMediaErrorDecode(fallback string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaErrorDecode", map[string]any{"fallback": fallback})
+}
+
+// SharedMediaErrorUnsupported says "{fallback}: Media format unsupported or file unavailable"
+// in the language the app shows.
+//
+// Error message when media format is unsupported or the media source is
+// unavailable.
+func SharedMediaErrorUnsupported(fallback string) string {
+	return In(i18n.Locale()).SharedMediaErrorUnsupported(fallback)
+}
+
+// SharedMediaErrorUnsupported says "{fallback}: Media format unsupported or file unavailable"
+// in the language of msgs.
+//
+// Error message when media format is unsupported or the media source is
+// unavailable.
+func (msgs Messages) SharedMediaErrorUnsupported(fallback string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaErrorUnsupported", map[string]any{"fallback": fallback})
+}
+
+// SharedMediaErrorNotAllowed says "{fallback}: Playback permission denied"
+// in the language the app shows.
+//
+// Error message when browser or webview blocks media playback due to
+// permissions.
+func SharedMediaErrorNotAllowed(fallback string) string {
+	return In(i18n.Locale()).SharedMediaErrorNotAllowed(fallback)
+}
+
+// SharedMediaErrorNotAllowed says "{fallback}: Playback permission denied"
+// in the language of msgs.
+//
+// Error message when browser or webview blocks media playback due to
+// permissions.
+func (msgs Messages) SharedMediaErrorNotAllowed(fallback string) string {
+	return Catalog.Format(msgs.locale, "sharedMediaErrorNotAllowed", map[string]any{"fallback": fallback})
+}
+
+// SharedPromptRefFallback says "Reference"
+// in the language the app shows.
+//
+// Fallback display label for an inline prompt reference token with no
+// label.
+func SharedPromptRefFallback() string { return In(i18n.Locale()).SharedPromptRefFallback() }
+
+// SharedPromptRefFallback says "Reference"
+// in the language of msgs.
+//
+// Fallback display label for an inline prompt reference token with no
+// label.
+func (msgs Messages) SharedPromptRefFallback() string {
+	return Catalog.Format(msgs.locale, "sharedPromptRefFallback", nil)
+}
+
+// SharedPromptRefInvalidFallback says "Invalid reference"
+// in the language the app shows.
+//
+// Fallback display label for an archived prompt reference whose source was
+// removed and has no label.
+func SharedPromptRefInvalidFallback() string {
+	return In(i18n.Locale()).SharedPromptRefInvalidFallback()
+}
+
+// SharedPromptRefInvalidFallback says "Invalid reference"
+// in the language of msgs.
+//
+// Fallback display label for an archived prompt reference whose source was
+// removed and has no label.
+func (msgs Messages) SharedPromptRefInvalidFallback() string {
+	return Catalog.Format(msgs.locale, "sharedPromptRefInvalidFallback", nil)
+}
+
+// SharedPresetCatalogEmptySiteId says "Preset catalog contains an empty site ID"
+// in the language the app shows.
+//
+// Startup error message when preset_catalog.json defines a site with an
+// empty ID.
+func SharedPresetCatalogEmptySiteId() string {
+	return In(i18n.Locale()).SharedPresetCatalogEmptySiteId()
+}
+
+// SharedPresetCatalogEmptySiteId says "Preset catalog contains an empty site ID"
+// in the language of msgs.
+//
+// Startup error message when preset_catalog.json defines a site with an
+// empty ID.
+func (msgs Messages) SharedPresetCatalogEmptySiteId() string {
+	return Catalog.Format(msgs.locale, "sharedPresetCatalogEmptySiteId", nil)
+}
+
+// SharedPresetCatalogMissingSite says "Preset catalog is missing sites"
+// in the language the app shows.
+//
+// Startup error message when preset_catalog.json defines no sites.
+func SharedPresetCatalogMissingSite() string {
+	return In(i18n.Locale()).SharedPresetCatalogMissingSite()
+}
+
+// SharedPresetCatalogMissingSite says "Preset catalog is missing sites"
+// in the language of msgs.
+//
+// Startup error message when preset_catalog.json defines no sites.
+func (msgs Messages) SharedPresetCatalogMissingSite() string {
+	return Catalog.Format(msgs.locale, "sharedPresetCatalogMissingSite", nil)
+}
+
+// ProjectsListAriaLabel says "Project list"
+// in the language the app shows.
+//
+// Accessible label for the project cards grid section on the home screen.
+func ProjectsListAriaLabel() string { return In(i18n.Locale()).ProjectsListAriaLabel() }
+
+// ProjectsListAriaLabel says "Project list"
+// in the language of msgs.
+//
+// Accessible label for the project cards grid section on the home screen.
+func (msgs Messages) ProjectsListAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsListAriaLabel", nil)
+}
+
+// ProjectsLoading says "Loading projects..."
+// in the language the app shows.
+//
+// Loading indicator text while fetching the project list.
+func ProjectsLoading() string { return In(i18n.Locale()).ProjectsLoading() }
+
+// ProjectsLoading says "Loading projects..."
+// in the language of msgs.
+//
+// Loading indicator text while fetching the project list.
+func (msgs Messages) ProjectsLoading() string {
+	return Catalog.Format(msgs.locale, "projectsLoading", nil)
+}
+
+// ProjectsEmptyTitle says "No projects yet"
+// in the language the app shows.
+//
+// Empty state heading when no projects have been created.
+func ProjectsEmptyTitle() string { return In(i18n.Locale()).ProjectsEmptyTitle() }
+
+// ProjectsEmptyTitle says "No projects yet"
+// in the language of msgs.
+//
+// Empty state heading when no projects have been created.
+func (msgs Messages) ProjectsEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "projectsEmptyTitle", nil)
+}
+
+// ProjectsNewProject says "New Project"
+// in the language the app shows.
+//
+// Button and dialog title for creating a new project.
+func ProjectsNewProject() string { return In(i18n.Locale()).ProjectsNewProject() }
+
+// ProjectsNewProject says "New Project"
+// in the language of msgs.
+//
+// Button and dialog title for creating a new project.
+func (msgs Messages) ProjectsNewProject() string {
+	return Catalog.Format(msgs.locale, "projectsNewProject", nil)
+}
+
+// ProjectsSearchEmptyTitle says "No matching projects"
+// in the language the app shows.
+//
+// Empty state heading when project search returns no matches.
+func ProjectsSearchEmptyTitle() string { return In(i18n.Locale()).ProjectsSearchEmptyTitle() }
+
+// ProjectsSearchEmptyTitle says "No matching projects"
+// in the language of msgs.
+//
+// Empty state heading when project search returns no matches.
+func (msgs Messages) ProjectsSearchEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "projectsSearchEmptyTitle", nil)
+}
+
+// ProjectsClearSearch says "Clear search"
+// in the language the app shows.
+//
+// Button label and tooltip to clear the project search query.
+func ProjectsClearSearch() string { return In(i18n.Locale()).ProjectsClearSearch() }
+
+// ProjectsClearSearch says "Clear search"
+// in the language of msgs.
+//
+// Button label and tooltip to clear the project search query.
+func (msgs Messages) ProjectsClearSearch() string {
+	return Catalog.Format(msgs.locale, "projectsClearSearch", nil)
+}
+
+// ProjectsOpenCardAriaLabel says "Open project {name}"
+// in the language the app shows.
+//
+// Accessible label for clicking a project card to open it.
+func ProjectsOpenCardAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsOpenCardAriaLabel(name)
+}
+
+// ProjectsOpenCardAriaLabel says "Open project {name}"
+// in the language of msgs.
+//
+// Accessible label for clicking a project card to open it.
+func (msgs Messages) ProjectsOpenCardAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsOpenCardAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsRenameInputAriaLabel says "Project name {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline project rename input on a project card.
+func ProjectsRenameInputAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsRenameInputAriaLabel(name)
+}
+
+// ProjectsRenameInputAriaLabel says "Project name {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline project rename input on a project card.
+func (msgs Messages) ProjectsRenameInputAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsRenameInputAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsRenameButtonAriaLabel says "Rename project {name}"
+// in the language the app shows.
+//
+// Accessible label for the inline rename button on a project card.
+func ProjectsRenameButtonAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsRenameButtonAriaLabel(name)
+}
+
+// ProjectsRenameButtonAriaLabel says "Rename project {name}"
+// in the language of msgs.
+//
+// Accessible label for the inline rename button on a project card.
+func (msgs Messages) ProjectsRenameButtonAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsRenameButtonAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsRenameButtonTitle says "Rename project"
+// in the language the app shows.
+//
+// Tooltip title for the inline rename button on a project card.
+func ProjectsRenameButtonTitle() string { return In(i18n.Locale()).ProjectsRenameButtonTitle() }
+
+// ProjectsRenameButtonTitle says "Rename project"
+// in the language of msgs.
+//
+// Tooltip title for the inline rename button on a project card.
+func (msgs Messages) ProjectsRenameButtonTitle() string {
+	return Catalog.Format(msgs.locale, "projectsRenameButtonTitle", nil)
+}
+
+// ProjectsNodeCount says "{count, plural, one {# node} other {# nodes}}"
+// in the language the app shows.
+//
+// Localized node count segment in project card metadata.
+func ProjectsNodeCount(count int) string { return In(i18n.Locale()).ProjectsNodeCount(count) }
+
+// ProjectsNodeCount says "{count, plural, one {# node} other {# nodes}}"
+// in the language of msgs.
+//
+// Localized node count segment in project card metadata.
+func (msgs Messages) ProjectsNodeCount(count int) string {
+	return Catalog.Format(msgs.locale, "projectsNodeCount", map[string]any{"count": count})
+}
+
+// ProjectsAssetCount says "{count, plural, one {# asset} other {# assets}}"
+// in the language the app shows.
+//
+// Localized asset count segment in project card metadata.
+func ProjectsAssetCount(count int) string { return In(i18n.Locale()).ProjectsAssetCount(count) }
+
+// ProjectsAssetCount says "{count, plural, one {# asset} other {# assets}}"
+// in the language of msgs.
+//
+// Localized asset count segment in project card metadata.
+func (msgs Messages) ProjectsAssetCount(count int) string {
+	return Catalog.Format(msgs.locale, "projectsAssetCount", map[string]any{"count": count})
+}
+
+// ProjectsCardMeta says "{nodes} · {assets}"
+// in the language the app shows.
+//
+// Combined metadata line displaying node and asset counts on a project
+// card.
+func ProjectsCardMeta(nodes string, assets string) string {
+	return In(i18n.Locale()).ProjectsCardMeta(nodes, assets)
+}
+
+// ProjectsCardMeta says "{nodes} · {assets}"
+// in the language of msgs.
+//
+// Combined metadata line displaying node and asset counts on a project
+// card.
+func (msgs Messages) ProjectsCardMeta(nodes string, assets string) string {
+	return Catalog.Format(msgs.locale, "projectsCardMeta", map[string]any{"nodes": nodes, "assets": assets})
+}
+
+// ProjectsCardMenuAriaLabel says "Menu for project {name}"
+// in the language the app shows.
+//
+// Accessible label for a project card's context menu.
+func ProjectsCardMenuAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsCardMenuAriaLabel(name)
+}
+
+// ProjectsCardMenuAriaLabel says "Menu for project {name}"
+// in the language of msgs.
+//
+// Accessible label for a project card's context menu.
+func (msgs Messages) ProjectsCardMenuAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsProvidersButton says "Providers"
+// in the language the app shows.
+//
+// Header button label on the project home screen to open provider settings.
+func ProjectsProvidersButton() string { return In(i18n.Locale()).ProjectsProvidersButton() }
+
+// ProjectsProvidersButton says "Providers"
+// in the language of msgs.
+//
+// Header button label on the project home screen to open provider settings.
+func (msgs Messages) ProjectsProvidersButton() string {
+	return Catalog.Format(msgs.locale, "projectsProvidersButton", nil)
+}
+
+// ProjectsCreateCloseAriaLabel says "Close new project dialog"
+// in the language the app shows.
+//
+// Accessible label for closing the create project dialog.
+func ProjectsCreateCloseAriaLabel() string { return In(i18n.Locale()).ProjectsCreateCloseAriaLabel() }
+
+// ProjectsCreateCloseAriaLabel says "Close new project dialog"
+// in the language of msgs.
+//
+// Accessible label for closing the create project dialog.
+func (msgs Messages) ProjectsCreateCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsCreateCloseAriaLabel", nil)
+}
+
+// ProjectsNamePlaceholder says "Project name"
+// in the language the app shows.
+//
+// Input placeholder for the project name when creating a project.
+func ProjectsNamePlaceholder() string { return In(i18n.Locale()).ProjectsNamePlaceholder() }
+
+// ProjectsNamePlaceholder says "Project name"
+// in the language of msgs.
+//
+// Input placeholder for the project name when creating a project.
+func (msgs Messages) ProjectsNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "projectsNamePlaceholder", nil)
+}
+
+// ProjectsNameAriaLabel says "Project name"
+// in the language the app shows.
+//
+// Accessible label for the project name input when creating a project.
+func ProjectsNameAriaLabel() string { return In(i18n.Locale()).ProjectsNameAriaLabel() }
+
+// ProjectsNameAriaLabel says "Project name"
+// in the language of msgs.
+//
+// Accessible label for the project name input when creating a project.
+func (msgs Messages) ProjectsNameAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsNameAriaLabel", nil)
+}
+
+// ProjectsCreateSubmit says "Create Project"
+// in the language the app shows.
+//
+// Submit button label in the create project dialog.
+func ProjectsCreateSubmit() string { return In(i18n.Locale()).ProjectsCreateSubmit() }
+
+// ProjectsCreateSubmit says "Create Project"
+// in the language of msgs.
+//
+// Submit button label in the create project dialog.
+func (msgs Messages) ProjectsCreateSubmit() string {
+	return Catalog.Format(msgs.locale, "projectsCreateSubmit", nil)
+}
+
+// ProjectsSearchLabel says "Search projects"
+// in the language the app shows.
+//
+// Accessible label and visually hidden form label for the project search
+// box.
+func ProjectsSearchLabel() string { return In(i18n.Locale()).ProjectsSearchLabel() }
+
+// ProjectsSearchLabel says "Search projects"
+// in the language of msgs.
+//
+// Accessible label and visually hidden form label for the project search
+// box.
+func (msgs Messages) ProjectsSearchLabel() string {
+	return Catalog.Format(msgs.locale, "projectsSearchLabel", nil)
+}
+
+// ProjectsClearSearchAriaLabel says "Clear project search"
+// in the language the app shows.
+//
+// Accessible label for the button that clears the project search input.
+func ProjectsClearSearchAriaLabel() string { return In(i18n.Locale()).ProjectsClearSearchAriaLabel() }
+
+// ProjectsClearSearchAriaLabel says "Clear project search"
+// in the language of msgs.
+//
+// Accessible label for the button that clears the project search input.
+func (msgs Messages) ProjectsClearSearchAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsClearSearchAriaLabel", nil)
+}
+
+// ProjectsSearchPlaceholder says "Search projects"
+// in the language the app shows.
+//
+// Placeholder text inside the project search input.
+func ProjectsSearchPlaceholder() string { return In(i18n.Locale()).ProjectsSearchPlaceholder() }
+
+// ProjectsSearchPlaceholder says "Search projects"
+// in the language of msgs.
+//
+// Placeholder text inside the project search input.
+func (msgs Messages) ProjectsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "projectsSearchPlaceholder", nil)
+}
+
+// WorkspaceUnsavedProject says "Project still has unsaved changes"
+// in the language the app shows.
+//
+// Error message thrown when flushing pending project changes fails before
+// quitting.
+func WorkspaceUnsavedProject() string { return In(i18n.Locale()).WorkspaceUnsavedProject() }
+
+// WorkspaceUnsavedProject says "Project still has unsaved changes"
+// in the language of msgs.
+//
+// Error message thrown when flushing pending project changes fails before
+// quitting.
+func (msgs Messages) WorkspaceUnsavedProject() string {
+	return Catalog.Format(msgs.locale, "workspaceUnsavedProject", nil)
+}
+
+// WorkspaceSavedAssetToDestination says "Saved \"{name}\" to {destination}"
+// in the language the app shows.
+//
+// Notice shown after saving an asset to a specific library scope and
+// folder.
+func WorkspaceSavedAssetToDestination(name string, destination string) string {
+	return In(i18n.Locale()).WorkspaceSavedAssetToDestination(name, destination)
+}
+
+// WorkspaceSavedAssetToDestination says "Saved \"{name}\" to {destination}"
+// in the language of msgs.
+//
+// Notice shown after saving an asset to a specific library scope and
+// folder.
+func (msgs Messages) WorkspaceSavedAssetToDestination(name string, destination string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedAssetToDestination", map[string]any{"name": name, "destination": destination})
+}
+
+// WorkspaceSavedAssetToLibrary says "Saved \"{name}\" to Library"
+// in the language the app shows.
+//
+// Notice shown after saving an asset to the library without a specific
+// destination label.
+func WorkspaceSavedAssetToLibrary(name string) string {
+	return In(i18n.Locale()).WorkspaceSavedAssetToLibrary(name)
+}
+
+// WorkspaceSavedAssetToLibrary says "Saved \"{name}\" to Library"
+// in the language of msgs.
+//
+// Notice shown after saving an asset to the library without a specific
+// destination label.
+func (msgs Messages) WorkspaceSavedAssetToLibrary(name string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedAssetToLibrary", map[string]any{"name": name})
+}
+
+// WorkspaceSavedPromptToDestination says "Saved prompt \"{name}\" to {destination}"
+// in the language the app shows.
+//
+// Notice shown after saving a prompt to a specific library scope and
+// folder.
+func WorkspaceSavedPromptToDestination(name string, destination string) string {
+	return In(i18n.Locale()).WorkspaceSavedPromptToDestination(name, destination)
+}
+
+// WorkspaceSavedPromptToDestination says "Saved prompt \"{name}\" to {destination}"
+// in the language of msgs.
+//
+// Notice shown after saving a prompt to a specific library scope and
+// folder.
+func (msgs Messages) WorkspaceSavedPromptToDestination(name string, destination string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedPromptToDestination", map[string]any{"name": name, "destination": destination})
+}
+
+// WorkspaceSavedPromptToLibrary says "Saved prompt \"{name}\" to Library"
+// in the language the app shows.
+//
+// Notice shown after saving a prompt to the library without a specific
+// destination label.
+func WorkspaceSavedPromptToLibrary(name string) string {
+	return In(i18n.Locale()).WorkspaceSavedPromptToLibrary(name)
+}
+
+// WorkspaceSavedPromptToLibrary says "Saved prompt \"{name}\" to Library"
+// in the language of msgs.
+//
+// Notice shown after saving a prompt to the library without a specific
+// destination label.
+func (msgs Messages) WorkspaceSavedPromptToLibrary(name string) string {
+	return Catalog.Format(msgs.locale, "workspaceSavedPromptToLibrary", map[string]any{"name": name})
+}
+
+// WorkspaceProvidersButton says "Providers"
+// in the language the app shows.
+//
+// HUD button label in the workspace top bar to open provider settings.
+func WorkspaceProvidersButton() string { return In(i18n.Locale()).WorkspaceProvidersButton() }
+
+// WorkspaceProvidersButton says "Providers"
+// in the language of msgs.
+//
+// HUD button label in the workspace top bar to open provider settings.
+func (msgs Messages) WorkspaceProvidersButton() string {
+	return Catalog.Format(msgs.locale, "workspaceProvidersButton", nil)
+}
+
+// WorkspaceBackToProjects says "Back to projects"
+// in the language the app shows.
+//
+// Accessible label and tooltip for returning from the workspace to the
+// project list.
+func WorkspaceBackToProjects() string { return In(i18n.Locale()).WorkspaceBackToProjects() }
+
+// WorkspaceBackToProjects says "Back to projects"
+// in the language of msgs.
+//
+// Accessible label and tooltip for returning from the workspace to the
+// project list.
+func (msgs Messages) WorkspaceBackToProjects() string {
+	return Catalog.Format(msgs.locale, "workspaceBackToProjects", nil)
+}
+
+// WorkspaceProjectNameAriaLabel says "Project name"
+// in the language the app shows.
+//
+// Accessible label for the editable project name input in the workspace top
+// bar.
+func WorkspaceProjectNameAriaLabel() string { return In(i18n.Locale()).WorkspaceProjectNameAriaLabel() }
+
+// WorkspaceProjectNameAriaLabel says "Project name"
+// in the language of msgs.
+//
+// Accessible label for the editable project name input in the workspace top
+// bar.
+func (msgs Messages) WorkspaceProjectNameAriaLabel() string {
+	return Catalog.Format(msgs.locale, "workspaceProjectNameAriaLabel", nil)
+}
+
+// WorkspaceSavePending says "Saving..."
+// in the language the app shows.
+//
+// Compact save status indicator in the workspace top bar while changes are
+// pending or saving.
+func WorkspaceSavePending() string { return In(i18n.Locale()).WorkspaceSavePending() }
+
+// WorkspaceSavePending says "Saving..."
+// in the language of msgs.
+//
+// Compact save status indicator in the workspace top bar while changes are
+// pending or saving.
+func (msgs Messages) WorkspaceSavePending() string {
+	return Catalog.Format(msgs.locale, "workspaceSavePending", nil)
+}
+
+// WorkspaceSaveSaved says "Saved"
+// in the language the app shows.
+//
+// Compact save status indicator in the workspace top bar when all changes
+// are saved.
+func WorkspaceSaveSaved() string { return In(i18n.Locale()).WorkspaceSaveSaved() }
+
+// WorkspaceSaveSaved says "Saved"
+// in the language of msgs.
+//
+// Compact save status indicator in the workspace top bar when all changes
+// are saved.
+func (msgs Messages) WorkspaceSaveSaved() string {
+	return Catalog.Format(msgs.locale, "workspaceSaveSaved", nil)
+}
+
+// WorkspaceSaveFailed says "Save failed"
+// in the language the app shows.
+//
+// Compact save status indicator in the workspace top bar when saving fails.
+func WorkspaceSaveFailed() string { return In(i18n.Locale()).WorkspaceSaveFailed() }
+
+// WorkspaceSaveFailed says "Save failed"
+// in the language of msgs.
+//
+// Compact save status indicator in the workspace top bar when saving fails.
+func (msgs Messages) WorkspaceSaveFailed() string {
+	return Catalog.Format(msgs.locale, "workspaceSaveFailed", nil)
+}
+
+// WorkspaceSaveFailedRetry says "Failed to save. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when saving workspace project state throws a
+// non-Error value.
+func WorkspaceSaveFailedRetry() string { return In(i18n.Locale()).WorkspaceSaveFailedRetry() }
+
+// WorkspaceSaveFailedRetry says "Failed to save. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when saving workspace project state throws a
+// non-Error value.
+func (msgs Messages) WorkspaceSaveFailedRetry() string {
+	return Catalog.Format(msgs.locale, "workspaceSaveFailedRetry", nil)
+}
+
+// WorkspaceTaskActionStateStale says "Task status updated; \"{action}\" is unavailable right now"
+// in the language the app shows.
+//
+// Error notice when a task action is rejected locally because the task
+// state has already changed.
+func WorkspaceTaskActionStateStale(action string) string {
+	return In(i18n.Locale()).WorkspaceTaskActionStateStale(action)
+}
+
+// WorkspaceTaskActionStateStale says "Task status updated; \"{action}\" is unavailable right now"
+// in the language of msgs.
+//
+// Error notice when a task action is rejected locally because the task
+// state has already changed.
+func (msgs Messages) WorkspaceTaskActionStateStale(action string) string {
+	return Catalog.Format(msgs.locale, "workspaceTaskActionStateStale", map[string]any{"action": action})
+}
+
+// TasksActionWithdraw says "Withdraw"
+// in the language the app shows.
+//
+// Task action button label to withdraw a locally queued generation task.
+func TasksActionWithdraw() string { return In(i18n.Locale()).TasksActionWithdraw() }
+
+// TasksActionWithdraw says "Withdraw"
+// in the language of msgs.
+//
+// Task action button label to withdraw a locally queued generation task.
+func (msgs Messages) TasksActionWithdraw() string {
+	return Catalog.Format(msgs.locale, "tasksActionWithdraw", nil)
+}
+
+// TasksActionCancel says "Cancel"
+// in the language the app shows.
+//
+// Task action button label to cancel a queued remote generation task.
+func TasksActionCancel() string { return In(i18n.Locale()).TasksActionCancel() }
+
+// TasksActionCancel says "Cancel"
+// in the language of msgs.
+//
+// Task action button label to cancel a queued remote generation task.
+func (msgs Messages) TasksActionCancel() string {
+	return Catalog.Format(msgs.locale, "tasksActionCancel", nil)
+}
+
+// TasksActionRefresh says "Recheck"
+// in the language the app shows.
+//
+// Task action button label to recheck the remote status of a generation
+// task.
+func TasksActionRefresh() string { return In(i18n.Locale()).TasksActionRefresh() }
+
+// TasksActionRefresh says "Recheck"
+// in the language of msgs.
+//
+// Task action button label to recheck the remote status of a generation
+// task.
+func (msgs Messages) TasksActionRefresh() string {
+	return Catalog.Format(msgs.locale, "tasksActionRefresh", nil)
+}
+
+// TasksActionAbandon says "Abandon"
+// in the language the app shows.
+//
+// Compact task action button label in the task list to start abandoning
+// local tracking.
+func TasksActionAbandon() string { return In(i18n.Locale()).TasksActionAbandon() }
+
+// TasksActionAbandon says "Abandon"
+// in the language of msgs.
+//
+// Compact task action button label in the task list to start abandoning
+// local tracking.
+func (msgs Messages) TasksActionAbandon() string {
+	return Catalog.Format(msgs.locale, "tasksActionAbandon", nil)
+}
+
+// TasksStatusLocalQueued says "Queued locally"
+// in the language the app shows.
+//
+// Task status label in the task list when waiting in the local queue.
+func TasksStatusLocalQueued() string { return In(i18n.Locale()).TasksStatusLocalQueued() }
+
+// TasksStatusLocalQueued says "Queued locally"
+// in the language of msgs.
+//
+// Task status label in the task list when waiting in the local queue.
+func (msgs Messages) TasksStatusLocalQueued() string {
+	return Catalog.Format(msgs.locale, "tasksStatusLocalQueued", nil)
+}
+
+// TasksStatusSubmitting says "Submitting"
+// in the language the app shows.
+//
+// Task status label in the task list and node badge while submitting to the
+// provider.
+func TasksStatusSubmitting() string { return In(i18n.Locale()).TasksStatusSubmitting() }
+
+// TasksStatusSubmitting says "Submitting"
+// in the language of msgs.
+//
+// Task status label in the task list and node badge while submitting to the
+// provider.
+func (msgs Messages) TasksStatusSubmitting() string {
+	return Catalog.Format(msgs.locale, "tasksStatusSubmitting", nil)
+}
+
+// TasksStatusRemoteQueued says "Queued remotely"
+// in the language the app shows.
+//
+// Task status label in the task list when queued on the remote provider.
+func TasksStatusRemoteQueued() string { return In(i18n.Locale()).TasksStatusRemoteQueued() }
+
+// TasksStatusRemoteQueued says "Queued remotely"
+// in the language of msgs.
+//
+// Task status label in the task list when queued on the remote provider.
+func (msgs Messages) TasksStatusRemoteQueued() string {
+	return Catalog.Format(msgs.locale, "tasksStatusRemoteQueued", nil)
+}
+
+// TasksStatusRunningProgress says "Generating · {percent}%"
+// in the language the app shows.
+//
+// Task status label in the task list when running with a known percentage
+// progress.
+func TasksStatusRunningProgress(percent int) string {
+	return In(i18n.Locale()).TasksStatusRunningProgress(percent)
+}
+
+// TasksStatusRunningProgress says "Generating · {percent}%"
+// in the language of msgs.
+//
+// Task status label in the task list when running with a known percentage
+// progress.
+func (msgs Messages) TasksStatusRunningProgress(percent int) string {
+	return Catalog.Format(msgs.locale, "tasksStatusRunningProgress", map[string]any{"percent": percent})
+}
+
+// TasksStatusRunning says "Generating"
+// in the language the app shows.
+//
+// Task status label in the task list and node badge while generating
+// without percentage progress.
+func TasksStatusRunning() string { return In(i18n.Locale()).TasksStatusRunning() }
+
+// TasksStatusRunning says "Generating"
+// in the language of msgs.
+//
+// Task status label in the task list and node badge while generating
+// without percentage progress.
+func (msgs Messages) TasksStatusRunning() string {
+	return Catalog.Format(msgs.locale, "tasksStatusRunning", nil)
+}
+
+// TasksStatusArchiving says "Archiving"
+// in the language the app shows.
+//
+// Task status label in the task list and node badge while downloading and
+// archiving output.
+func TasksStatusArchiving() string { return In(i18n.Locale()).TasksStatusArchiving() }
+
+// TasksStatusArchiving says "Archiving"
+// in the language of msgs.
+//
+// Task status label in the task list and node badge while downloading and
+// archiving output.
+func (msgs Messages) TasksStatusArchiving() string {
+	return Catalog.Format(msgs.locale, "tasksStatusArchiving", nil)
+}
+
+// TasksStatusUncertain says "Unconfirmed"
+// in the language the app shows.
+//
+// Task status label in the task list and node badge when remote status
+// requires confirmation.
+func TasksStatusUncertain() string { return In(i18n.Locale()).TasksStatusUncertain() }
+
+// TasksStatusUncertain says "Unconfirmed"
+// in the language of msgs.
+//
+// Task status label in the task list and node badge when remote status
+// requires confirmation.
+func (msgs Messages) TasksStatusUncertain() string {
+	return Catalog.Format(msgs.locale, "tasksStatusUncertain", nil)
+}
+
+// TasksStatusSucceeded says "Completed"
+// in the language the app shows.
+//
+// Task status label when generation succeeded.
+func TasksStatusSucceeded() string { return In(i18n.Locale()).TasksStatusSucceeded() }
+
+// TasksStatusSucceeded says "Completed"
+// in the language of msgs.
+//
+// Task status label when generation succeeded.
+func (msgs Messages) TasksStatusSucceeded() string {
+	return Catalog.Format(msgs.locale, "tasksStatusSucceeded", nil)
+}
+
+// TasksStatusFailed says "Failed"
+// in the language the app shows.
+//
+// Task status label in the task list and node badge when generation failed.
+func TasksStatusFailed() string { return In(i18n.Locale()).TasksStatusFailed() }
+
+// TasksStatusFailed says "Failed"
+// in the language of msgs.
+//
+// Task status label in the task list and node badge when generation failed.
+func (msgs Messages) TasksStatusFailed() string {
+	return Catalog.Format(msgs.locale, "tasksStatusFailed", nil)
+}
+
+// TasksStatusCancelled says "Canceled"
+// in the language the app shows.
+//
+// Task status label when generation was canceled.
+func TasksStatusCancelled() string { return In(i18n.Locale()).TasksStatusCancelled() }
+
+// TasksStatusCancelled says "Canceled"
+// in the language of msgs.
+//
+// Task status label when generation was canceled.
+func (msgs Messages) TasksStatusCancelled() string {
+	return Catalog.Format(msgs.locale, "tasksStatusCancelled", nil)
+}
+
+// TasksStatusAbandoned says "Abandoned"
+// in the language the app shows.
+//
+// Task status label when local tracking was abandoned.
+func TasksStatusAbandoned() string { return In(i18n.Locale()).TasksStatusAbandoned() }
+
+// TasksStatusAbandoned says "Abandoned"
+// in the language of msgs.
+//
+// Task status label when local tracking was abandoned.
+func (msgs Messages) TasksStatusAbandoned() string {
+	return Catalog.Format(msgs.locale, "tasksStatusAbandoned", nil)
+}
+
+// TasksNodeBadgeQueued says "Queued"
+// in the language the app shows.
+//
+// Compact node overlay badge label when a task is queued locally or
+// remotely.
+func TasksNodeBadgeQueued() string { return In(i18n.Locale()).TasksNodeBadgeQueued() }
+
+// TasksNodeBadgeQueued says "Queued"
+// in the language of msgs.
+//
+// Compact node overlay badge label when a task is queued locally or
+// remotely.
+func (msgs Messages) TasksNodeBadgeQueued() string {
+	return Catalog.Format(msgs.locale, "tasksNodeBadgeQueued", nil)
+}
+
+// TasksGuidanceCredential says "Check the provider API key and connection settings, then resubmit"
+// in the language the app shows.
+//
+// Recovery guidance when a generation task fails due to credential or auth
+// issues.
+func TasksGuidanceCredential() string { return In(i18n.Locale()).TasksGuidanceCredential() }
+
+// TasksGuidanceCredential says "Check the provider API key and connection settings, then resubmit"
+// in the language of msgs.
+//
+// Recovery guidance when a generation task fails due to credential or auth
+// issues.
+func (msgs Messages) TasksGuidanceCredential() string {
+	return Catalog.Format(msgs.locale, "tasksGuidanceCredential", nil)
+}
+
+// TasksGuidanceInput says "Check the prompt, input mode, and reference limits, then resubmit"
+// in the language the app shows.
+//
+// Recovery guidance when a generation task fails due to input, prompt, or
+// quota issues.
+func TasksGuidanceInput() string { return In(i18n.Locale()).TasksGuidanceInput() }
+
+// TasksGuidanceInput says "Check the prompt, input mode, and reference limits, then resubmit"
+// in the language of msgs.
+//
+// Recovery guidance when a generation task fails due to input, prompt, or
+// quota issues.
+func (msgs Messages) TasksGuidanceInput() string {
+	return Catalog.Format(msgs.locale, "tasksGuidanceInput", nil)
+}
+
+// TasksGuidanceConnection says "Check the provider connection or resubmit later"
+// in the language the app shows.
+//
+// Recovery guidance when a generation task fails due to network or upstream
+// service issues.
+func TasksGuidanceConnection() string { return In(i18n.Locale()).TasksGuidanceConnection() }
+
+// TasksGuidanceConnection says "Check the provider connection or resubmit later"
+// in the language of msgs.
+//
+// Recovery guidance when a generation task fails due to network or upstream
+// service issues.
+func (msgs Messages) TasksGuidanceConnection() string {
+	return Catalog.Format(msgs.locale, "tasksGuidanceConnection", nil)
+}
+
+// TasksGuidanceUnknown says "Check the current config, then resubmit"
+// in the language the app shows.
+//
+// Fallback recovery guidance for unclassified generation task failures.
+func TasksGuidanceUnknown() string { return In(i18n.Locale()).TasksGuidanceUnknown() }
+
+// TasksGuidanceUnknown says "Check the current config, then resubmit"
+// in the language of msgs.
+//
+// Fallback recovery guidance for unclassified generation task failures.
+func (msgs Messages) TasksGuidanceUnknown() string {
+	return Catalog.Format(msgs.locale, "tasksGuidanceUnknown", nil)
+}
+
+// TasksNodeTitleText says "Text Node"
+// in the language the app shows.
+//
+// Fallback title for an unnamed text node in the task list and abandon
+// dialog.
+func TasksNodeTitleText() string { return In(i18n.Locale()).TasksNodeTitleText() }
+
+// TasksNodeTitleText says "Text Node"
+// in the language of msgs.
+//
+// Fallback title for an unnamed text node in the task list and abandon
+// dialog.
+func (msgs Messages) TasksNodeTitleText() string {
+	return Catalog.Format(msgs.locale, "tasksNodeTitleText", nil)
+}
+
+// TasksNodeTitleImage says "Image Node"
+// in the language the app shows.
+//
+// Fallback title for an unnamed image node in the task list and abandon
+// dialog.
+func TasksNodeTitleImage() string { return In(i18n.Locale()).TasksNodeTitleImage() }
+
+// TasksNodeTitleImage says "Image Node"
+// in the language of msgs.
+//
+// Fallback title for an unnamed image node in the task list and abandon
+// dialog.
+func (msgs Messages) TasksNodeTitleImage() string {
+	return Catalog.Format(msgs.locale, "tasksNodeTitleImage", nil)
+}
+
+// TasksNodeTitleVideo says "Video Node"
+// in the language the app shows.
+//
+// Fallback title for an unnamed video node in the task list and abandon
+// dialog.
+func TasksNodeTitleVideo() string { return In(i18n.Locale()).TasksNodeTitleVideo() }
+
+// TasksNodeTitleVideo says "Video Node"
+// in the language of msgs.
+//
+// Fallback title for an unnamed video node in the task list and abandon
+// dialog.
+func (msgs Messages) TasksNodeTitleVideo() string {
+	return Catalog.Format(msgs.locale, "tasksNodeTitleVideo", nil)
+}
+
+// TasksNodeTitleAudio says "Audio Node"
+// in the language the app shows.
+//
+// Fallback title for an unnamed audio node in the task list and abandon
+// dialog.
+func TasksNodeTitleAudio() string { return In(i18n.Locale()).TasksNodeTitleAudio() }
+
+// TasksNodeTitleAudio says "Audio Node"
+// in the language of msgs.
+//
+// Fallback title for an unnamed audio node in the task list and abandon
+// dialog.
+func (msgs Messages) TasksNodeTitleAudio() string {
+	return Catalog.Format(msgs.locale, "tasksNodeTitleAudio", nil)
+}
+
+// TasksNodeTitleFallback says "Node"
+// in the language the app shows.
+//
+// Fallback title when a task's node_kind is unrecognized.
+func TasksNodeTitleFallback() string { return In(i18n.Locale()).TasksNodeTitleFallback() }
+
+// TasksNodeTitleFallback says "Node"
+// in the language of msgs.
+//
+// Fallback title when a task's node_kind is unrecognized.
+func (msgs Messages) TasksNodeTitleFallback() string {
+	return Catalog.Format(msgs.locale, "tasksNodeTitleFallback", nil)
+}
+
+// TasksListTitle says "Tasks"
+// in the language the app shows.
+//
+// Trigger label, accessible label, and popover title for the workspace task
+// list.
+func TasksListTitle() string { return In(i18n.Locale()).TasksListTitle() }
+
+// TasksListTitle says "Tasks"
+// in the language of msgs.
+//
+// Trigger label, accessible label, and popover title for the workspace task
+// list.
+func (msgs Messages) TasksListTitle() string {
+	return Catalog.Format(msgs.locale, "tasksListTitle", nil)
+}
+
+// TasksActiveCountAriaLabel says "{count, plural, one {# active task} other {# active tasks}}"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the active tasks badge in the task list
+// trigger.
+func TasksActiveCountAriaLabel(count int) string {
+	return In(i18n.Locale()).TasksActiveCountAriaLabel(count)
+}
+
+// TasksActiveCountAriaLabel says "{count, plural, one {# active task} other {# active tasks}}"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the active tasks badge in the task list
+// trigger.
+func (msgs Messages) TasksActiveCountAriaLabel(count int) string {
+	return Catalog.Format(msgs.locale, "tasksActiveCountAriaLabel", map[string]any{"count": count})
+}
+
+// TasksFailedCountAriaLabel says "{count, plural, one {# failed task} other {# failed tasks}}"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the unhandled failed tasks badge in the
+// task list trigger.
+func TasksFailedCountAriaLabel(count int) string {
+	return In(i18n.Locale()).TasksFailedCountAriaLabel(count)
+}
+
+// TasksFailedCountAriaLabel says "{count, plural, one {# failed task} other {# failed tasks}}"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the unhandled failed tasks badge in the
+// task list trigger.
+func (msgs Messages) TasksFailedCountAriaLabel(count int) string {
+	return Catalog.Format(msgs.locale, "tasksFailedCountAriaLabel", map[string]any{"count": count})
+}
+
+// TasksIdleStatus says "Tasks ready"
+// in the language the app shows.
+//
+// Accessible label and tooltip for the task list trigger badge when no
+// tasks are active or failed.
+func TasksIdleStatus() string { return In(i18n.Locale()).TasksIdleStatus() }
+
+// TasksIdleStatus says "Tasks ready"
+// in the language of msgs.
+//
+// Accessible label and tooltip for the task list trigger badge when no
+// tasks are active or failed.
+func (msgs Messages) TasksIdleStatus() string {
+	return Catalog.Format(msgs.locale, "tasksIdleStatus", nil)
+}
+
+// TasksClearFinished says "Clear finished"
+// in the language the app shows.
+//
+// Button label in the task list header to dismiss completed, canceled, and
+// abandoned task records.
+func TasksClearFinished() string { return In(i18n.Locale()).TasksClearFinished() }
+
+// TasksClearFinished says "Clear finished"
+// in the language of msgs.
+//
+// Button label in the task list header to dismiss completed, canceled, and
+// abandoned task records.
+func (msgs Messages) TasksClearFinished() string {
+	return Catalog.Format(msgs.locale, "tasksClearFinished", nil)
+}
+
+// TasksNodeRemoved says "Node removed"
+// in the language the app shows.
+//
+// Notice on a task item when its target node no longer exists on the
+// canvas.
+func TasksNodeRemoved() string { return In(i18n.Locale()).TasksNodeRemoved() }
+
+// TasksNodeRemoved says "Node removed"
+// in the language of msgs.
+//
+// Notice on a task item when its target node no longer exists on the
+// canvas.
+func (msgs Messages) TasksNodeRemoved() string {
+	return Catalog.Format(msgs.locale, "tasksNodeRemoved", nil)
+}
+
+// TasksProgressAriaLabel says "Task progress"
+// in the language the app shows.
+//
+// Accessible label for the task progress bar.
+func TasksProgressAriaLabel() string { return In(i18n.Locale()).TasksProgressAriaLabel() }
+
+// TasksProgressAriaLabel says "Task progress"
+// in the language of msgs.
+//
+// Accessible label for the task progress bar.
+func (msgs Messages) TasksProgressAriaLabel() string {
+	return Catalog.Format(msgs.locale, "tasksProgressAriaLabel", nil)
+}
+
+// TasksItemFocusAriaLabel says "Focus {nodeName}, {status}, {model}, submitted {submittedAt}"
+// in the language the app shows.
+//
+// Accessible label for clicking a task item to focus its node on the
+// canvas.
+func TasksItemFocusAriaLabel(nodeName string, status string, model string, submittedAt string) string {
+	return In(i18n.Locale()).TasksItemFocusAriaLabel(nodeName, status, model, submittedAt)
+}
+
+// TasksItemFocusAriaLabel says "Focus {nodeName}, {status}, {model}, submitted {submittedAt}"
+// in the language of msgs.
+//
+// Accessible label for clicking a task item to focus its node on the
+// canvas.
+func (msgs Messages) TasksItemFocusAriaLabel(nodeName string, status string, model string, submittedAt string) string {
+	return Catalog.Format(msgs.locale, "tasksItemFocusAriaLabel", map[string]any{"nodeName": nodeName, "status": status, "model": model, "submittedAt": submittedAt})
+}
+
+// TasksDismissRecord says "Dismiss task"
+// in the language the app shows.
+//
+// Accessible label and tooltip for dismissing a terminal task record from
+// the task list.
+func TasksDismissRecord() string { return In(i18n.Locale()).TasksDismissRecord() }
+
+// TasksDismissRecord says "Dismiss task"
+// in the language of msgs.
+//
+// Accessible label and tooltip for dismissing a terminal task record from
+// the task list.
+func (msgs Messages) TasksDismissRecord() string {
+	return Catalog.Format(msgs.locale, "tasksDismissRecord", nil)
+}
+
+// TasksEmptyTitle says "No tasks yet"
+// in the language the app shows.
+//
+// Empty state heading inside the task list popover.
+func TasksEmptyTitle() string { return In(i18n.Locale()).TasksEmptyTitle() }
+
+// TasksEmptyTitle says "No tasks yet"
+// in the language of msgs.
+//
+// Empty state heading inside the task list popover.
+func (msgs Messages) TasksEmptyTitle() string {
+	return Catalog.Format(msgs.locale, "tasksEmptyTitle", nil)
+}
+
+// TasksRecentCompleted says "Recently completed"
+// in the language the app shows.
+//
+// Collapsible section heading for recently finished tasks.
+func TasksRecentCompleted() string { return In(i18n.Locale()).TasksRecentCompleted() }
+
+// TasksRecentCompleted says "Recently completed"
+// in the language of msgs.
+//
+// Collapsible section heading for recently finished tasks.
+func (msgs Messages) TasksRecentCompleted() string {
+	return Catalog.Format(msgs.locale, "tasksRecentCompleted", nil)
+}
+
+// TasksAbandonRefreshButton says "Recheck Status First"
+// in the language the app shows.
+//
+// Secondary button label in the abandon task dialog to recheck remote task
+// status before abandoning.
+func TasksAbandonRefreshButton() string { return In(i18n.Locale()).TasksAbandonRefreshButton() }
+
+// TasksAbandonRefreshButton says "Recheck Status First"
+// in the language of msgs.
+//
+// Secondary button label in the abandon task dialog to recheck remote task
+// status before abandoning.
+func (msgs Messages) TasksAbandonRefreshButton() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonRefreshButton", nil)
+}
+
+// TasksAbandonConfirmButton says "Abandon Tracking"
+// in the language the app shows.
+//
+// Confirmation button label in the abandon task dialog.
+func TasksAbandonConfirmButton() string { return In(i18n.Locale()).TasksAbandonConfirmButton() }
+
+// TasksAbandonConfirmButton says "Abandon Tracking"
+// in the language of msgs.
+//
+// Confirmation button label in the abandon task dialog.
+func (msgs Messages) TasksAbandonConfirmButton() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonConfirmButton", nil)
+}
+
+// TasksAbandonLatestStatusLabel says "Latest status"
+// in the language the app shows.
+//
+// Field label showing the current task status inside the abandon task
+// dialog.
+func TasksAbandonLatestStatusLabel() string { return In(i18n.Locale()).TasksAbandonLatestStatusLabel() }
+
+// TasksAbandonLatestStatusLabel says "Latest status"
+// in the language of msgs.
+//
+// Field label showing the current task status inside the abandon task
+// dialog.
+func (msgs Messages) TasksAbandonLatestStatusLabel() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonLatestStatusLabel", nil)
+}
+
+// TasksAbandonRefreshedBadge says "Rechecked"
+// in the language the app shows.
+//
+// Badge shown in the abandon task dialog after status has been rechecked.
+func TasksAbandonRefreshedBadge() string { return In(i18n.Locale()).TasksAbandonRefreshedBadge() }
+
+// TasksAbandonRefreshedBadge says "Rechecked"
+// in the language of msgs.
+//
+// Badge shown in the abandon task dialog after status has been rechecked.
+func (msgs Messages) TasksAbandonRefreshedBadge() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonRefreshedBadge", nil)
+}
+
+// TasksAbandonRefreshFailed says "Failed to recheck status. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when rechecking status from the abandon task
+// dialog throws.
+func TasksAbandonRefreshFailed() string { return In(i18n.Locale()).TasksAbandonRefreshFailed() }
+
+// TasksAbandonRefreshFailed says "Failed to recheck status. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when rechecking status from the abandon task
+// dialog throws.
+func (msgs Messages) TasksAbandonRefreshFailed() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonRefreshFailed", nil)
+}
+
+// TasksAbandonFailedWithReason says "Failed to abandon tracking: {reason}"
+// in the language the app shows.
+//
+// Error message in the abandon task dialog when abandoning tracking returns
+// an error.
+func TasksAbandonFailedWithReason(reason string) string {
+	return In(i18n.Locale()).TasksAbandonFailedWithReason(reason)
+}
+
+// TasksAbandonFailedWithReason says "Failed to abandon tracking: {reason}"
+// in the language of msgs.
+//
+// Error message in the abandon task dialog when abandoning tracking returns
+// an error.
+func (msgs Messages) TasksAbandonFailedWithReason(reason string) string {
+	return Catalog.Format(msgs.locale, "tasksAbandonFailedWithReason", map[string]any{"reason": reason})
+}
+
+// TasksAbandonFailedRetry says "Failed to abandon tracking. Please try again"
+// in the language the app shows.
+//
+// Fallback error message when abandoning tracking from the dialog throws.
+func TasksAbandonFailedRetry() string { return In(i18n.Locale()).TasksAbandonFailedRetry() }
+
+// TasksAbandonFailedRetry says "Failed to abandon tracking. Please try again"
+// in the language of msgs.
+//
+// Fallback error message when abandoning tracking from the dialog throws.
+func (msgs Messages) TasksAbandonFailedRetry() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonFailedRetry", nil)
+}
+
+// TasksAbandonDialogTitle says "Abandon tracking this task?"
+// in the language the app shows.
+//
+// Title of the dialog confirming abandonment of local tracking for a
+// generation task.
+func TasksAbandonDialogTitle() string { return In(i18n.Locale()).TasksAbandonDialogTitle() }
+
+// TasksAbandonDialogTitle says "Abandon tracking this task?"
+// in the language of msgs.
+//
+// Title of the dialog confirming abandonment of local tracking for a
+// generation task.
+func (msgs Messages) TasksAbandonDialogTitle() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonDialogTitle", nil)
+}
+
+// TasksAbandonDialogDescription says "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges"
+// in the language the app shows.
+//
+// Warning description in the abandon task dialog explaining remote billing
+// and execution impact.
+func TasksAbandonDialogDescription() string { return In(i18n.Locale()).TasksAbandonDialogDescription() }
+
+// TasksAbandonDialogDescription says "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges"
+// in the language of msgs.
+//
+// Warning description in the abandon task dialog explaining remote billing
+// and execution impact.
+func (msgs Messages) TasksAbandonDialogDescription() string {
+	return Catalog.Format(msgs.locale, "tasksAbandonDialogDescription", nil)
+}
+
+// TasksActionRetry says "Retry {action}"
+// in the language the app shows.
+//
+// Retry button label in a task action error notice for non-refresh actions.
+func TasksActionRetry(action string) string { return In(i18n.Locale()).TasksActionRetry(action) }
+
+// TasksActionRetry says "Retry {action}"
+// in the language of msgs.
+//
+// Retry button label in a task action error notice for non-refresh actions.
+func (msgs Messages) TasksActionRetry(action string) string {
+	return Catalog.Format(msgs.locale, "tasksActionRetry", map[string]any{"action": action})
+}
+
+// TasksActionFailureNotice says "{action} failed: {reason}"
+// in the language the app shows.
+//
+// Inline alert message showing which task action failed and why.
+func TasksActionFailureNotice(action string, reason string) string {
+	return In(i18n.Locale()).TasksActionFailureNotice(action, reason)
+}
+
+// TasksActionFailureNotice says "{action} failed: {reason}"
+// in the language of msgs.
+//
+// Inline alert message showing which task action failed and why.
+func (msgs Messages) TasksActionFailureNotice(action string, reason string) string {
+	return Catalog.Format(msgs.locale, "tasksActionFailureNotice", map[string]any{"action": action, "reason": reason})
+}
+
+// TasksActionErrorDismissAriaLabel says "Dismiss {action} error"
+// in the language the app shows.
+//
+// Accessible label for dismissing a task action failure notice.
+func TasksActionErrorDismissAriaLabel(action string) string {
+	return In(i18n.Locale()).TasksActionErrorDismissAriaLabel(action)
+}
+
+// TasksActionErrorDismissAriaLabel says "Dismiss {action} error"
+// in the language of msgs.
+//
+// Accessible label for dismissing a task action failure notice.
+func (msgs Messages) TasksActionErrorDismissAriaLabel(action string) string {
+	return Catalog.Format(msgs.locale, "tasksActionErrorDismissAriaLabel", map[string]any{"action": action})
+}
+
+// TasksActionErrorDismissTitle says "Dismiss"
+// in the language the app shows.
+//
+// Tooltip title for dismissing a task action failure notice.
+func TasksActionErrorDismissTitle() string { return In(i18n.Locale()).TasksActionErrorDismissTitle() }
+
+// TasksActionErrorDismissTitle says "Dismiss"
+// in the language of msgs.
+//
+// Tooltip title for dismissing a task action failure notice.
+func (msgs Messages) TasksActionErrorDismissTitle() string {
+	return Catalog.Format(msgs.locale, "tasksActionErrorDismissTitle", nil)
+}
+
+// TasksRecoveryEditConfig says "Edit Config"
+// in the language the app shows.
+//
+// Recovery action button label on a failed task to focus the node and open
+// its config panel.
+func TasksRecoveryEditConfig() string { return In(i18n.Locale()).TasksRecoveryEditConfig() }
+
+// TasksRecoveryEditConfig says "Edit Config"
+// in the language of msgs.
+//
+// Recovery action button label on a failed task to focus the node and open
+// its config panel.
+func (msgs Messages) TasksRecoveryEditConfig() string {
+	return Catalog.Format(msgs.locale, "tasksRecoveryEditConfig", nil)
+}
+
+// TasksRecoveryOpenProviders says "Open Providers"
+// in the language the app shows.
+//
+// Recovery action button label on a failed task to open provider settings.
+func TasksRecoveryOpenProviders() string { return In(i18n.Locale()).TasksRecoveryOpenProviders() }
+
+// TasksRecoveryOpenProviders says "Open Providers"
+// in the language of msgs.
+//
+// Recovery action button label on a failed task to open provider settings.
+func (msgs Messages) TasksRecoveryOpenProviders() string {
+	return Catalog.Format(msgs.locale, "tasksRecoveryOpenProviders", nil)
+}
+
+// TasksFailureGuidanceAriaLabel says "Generation failure recovery suggestions"
+// in the language the app shows.
+//
+// Accessible label for the task failure recovery guidance section.
+func TasksFailureGuidanceAriaLabel() string { return In(i18n.Locale()).TasksFailureGuidanceAriaLabel() }
+
+// TasksFailureGuidanceAriaLabel says "Generation failure recovery suggestions"
+// in the language of msgs.
+//
+// Accessible label for the task failure recovery guidance section.
+func (msgs Messages) TasksFailureGuidanceAriaLabel() string {
+	return Catalog.Format(msgs.locale, "tasksFailureGuidanceAriaLabel", nil)
+}
+
+// TasksFailureTechnicalDetails says "Technical details"
+// in the language the app shows.
+//
+// Summary toggle label to expand the underlying task error details.
+func TasksFailureTechnicalDetails() string { return In(i18n.Locale()).TasksFailureTechnicalDetails() }
+
+// TasksFailureTechnicalDetails says "Technical details"
+// in the language of msgs.
+//
+// Summary toggle label to expand the underlying task error details.
+func (msgs Messages) TasksFailureTechnicalDetails() string {
+	return Catalog.Format(msgs.locale, "tasksFailureTechnicalDetails", nil)
+}
+
+// ProvidersDialogTitle says "Providers"
+// in the language the app shows.
+//
+// Title of the provider manager dialog.
+func ProvidersDialogTitle() string { return In(i18n.Locale()).ProvidersDialogTitle() }
+
+// ProvidersDialogTitle says "Providers"
+// in the language of msgs.
+//
+// Title of the provider manager dialog.
+func (msgs Messages) ProvidersDialogTitle() string {
+	return Catalog.Format(msgs.locale, "providersDialogTitle", nil)
+}
+
+// ProvidersDialogDescription says "Configure provider connections, API keys, and available models"
+// in the language the app shows.
+//
+// Subtitle describing the purpose of the provider manager dialog.
+func ProvidersDialogDescription() string { return In(i18n.Locale()).ProvidersDialogDescription() }
+
+// ProvidersDialogDescription says "Configure provider connections, API keys, and available models"
+// in the language of msgs.
+//
+// Subtitle describing the purpose of the provider manager dialog.
+func (msgs Messages) ProvidersDialogDescription() string {
+	return Catalog.Format(msgs.locale, "providersDialogDescription", nil)
+}
+
+// ProvidersCloseAriaLabel says "Close provider settings"
+// in the language the app shows.
+//
+// Accessible label for closing the provider manager dialog.
+func ProvidersCloseAriaLabel() string { return In(i18n.Locale()).ProvidersCloseAriaLabel() }
+
+// ProvidersCloseAriaLabel says "Close provider settings"
+// in the language of msgs.
+//
+// Accessible label for closing the provider manager dialog.
+func (msgs Messages) ProvidersCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersCloseAriaLabel", nil)
+}
+
+// ProvidersListAriaLabel says "Provider list"
+// in the language the app shows.
+//
+// Accessible label for the sidebar list of configured providers.
+func ProvidersListAriaLabel() string { return In(i18n.Locale()).ProvidersListAriaLabel() }
+
+// ProvidersListAriaLabel says "Provider list"
+// in the language of msgs.
+//
+// Accessible label for the sidebar list of configured providers.
+func (msgs Messages) ProvidersListAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersListAriaLabel", nil)
+}
+
+// ProvidersListConfiguredHeading says "Configured"
+// in the language the app shows.
+//
+// Sidebar header above the configured providers list.
+func ProvidersListConfiguredHeading() string {
+	return In(i18n.Locale()).ProvidersListConfiguredHeading()
+}
+
+// ProvidersListConfiguredHeading says "Configured"
+// in the language of msgs.
+//
+// Sidebar header above the configured providers list.
+func (msgs Messages) ProvidersListConfiguredHeading() string {
+	return Catalog.Format(msgs.locale, "providersListConfiguredHeading", nil)
+}
+
+// ProvidersNewButton says "New"
+// in the language the app shows.
+//
+// Compact button label in the provider sidebar to create a new provider.
+func ProvidersNewButton() string { return In(i18n.Locale()).ProvidersNewButton() }
+
+// ProvidersNewButton says "New"
+// in the language of msgs.
+//
+// Compact button label in the provider sidebar to create a new provider.
+func (msgs Messages) ProvidersNewButton() string {
+	return Catalog.Format(msgs.locale, "providersNewButton", nil)
+}
+
+// ProvidersLockedAriaLabel says "Active generation tasks in progress"
+// in the language the app shows.
+//
+// Accessible label for the lock badge on a provider with running generation
+// tasks.
+func ProvidersLockedAriaLabel() string { return In(i18n.Locale()).ProvidersLockedAriaLabel() }
+
+// ProvidersLockedAriaLabel says "Active generation tasks in progress"
+// in the language of msgs.
+//
+// Accessible label for the lock badge on a provider with running generation
+// tasks.
+func (msgs Messages) ProvidersLockedAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersLockedAriaLabel", nil)
+}
+
+// ProvidersTrackMedia says "Media"
+// in the language the app shows.
+//
+// Track label for media generation providers in the sidebar and segmented
+// switch.
+func ProvidersTrackMedia() string { return In(i18n.Locale()).ProvidersTrackMedia() }
+
+// ProvidersTrackMedia says "Media"
+// in the language of msgs.
+//
+// Track label for media generation providers in the sidebar and segmented
+// switch.
+func (msgs Messages) ProvidersTrackMedia() string {
+	return Catalog.Format(msgs.locale, "providersTrackMedia", nil)
+}
+
+// ProvidersTrackText says "LLM"
+// in the language the app shows.
+//
+// Track label for LLM text providers in the segmented switch.
+func ProvidersTrackText() string { return In(i18n.Locale()).ProvidersTrackText() }
+
+// ProvidersTrackText says "LLM"
+// in the language of msgs.
+//
+// Track label for LLM text providers in the segmented switch.
+func (msgs Messages) ProvidersTrackText() string {
+	return Catalog.Format(msgs.locale, "providersTrackText", nil)
+}
+
+// ProvidersModelCount says "{count, plural, one {# model} other {# models}}"
+// in the language the app shows.
+//
+// Model count summary shown under a provider entry in the sidebar.
+func ProvidersModelCount(count int) string { return In(i18n.Locale()).ProvidersModelCount(count) }
+
+// ProvidersModelCount says "{count, plural, one {# model} other {# models}}"
+// in the language of msgs.
+//
+// Model count summary shown under a provider entry in the sidebar.
+func (msgs Messages) ProvidersModelCount(count int) string {
+	return Catalog.Format(msgs.locale, "providersModelCount", map[string]any{"count": count})
+}
+
+// ProvidersEmptyList says "No providers yet"
+// in the language the app shows.
+//
+// Empty state text when no providers have been configured.
+func ProvidersEmptyList() string { return In(i18n.Locale()).ProvidersEmptyList() }
+
+// ProvidersEmptyList says "No providers yet"
+// in the language of msgs.
+//
+// Empty state text when no providers have been configured.
+func (msgs Messages) ProvidersEmptyList() string {
+	return Catalog.Format(msgs.locale, "providersEmptyList", nil)
+}
+
+// ProvidersEditHeading says "Edit Provider"
+// in the language the app shows.
+//
+// Editor panel heading when editing an existing provider.
+func ProvidersEditHeading() string { return In(i18n.Locale()).ProvidersEditHeading() }
+
+// ProvidersEditHeading says "Edit Provider"
+// in the language of msgs.
+//
+// Editor panel heading when editing an existing provider.
+func (msgs Messages) ProvidersEditHeading() string {
+	return Catalog.Format(msgs.locale, "providersEditHeading", nil)
+}
+
+// ProvidersCreateHeading says "New Provider"
+// in the language the app shows.
+//
+// Editor panel heading when creating a new provider.
+func ProvidersCreateHeading() string { return In(i18n.Locale()).ProvidersCreateHeading() }
+
+// ProvidersCreateHeading says "New Provider"
+// in the language of msgs.
+//
+// Editor panel heading when creating a new provider.
+func (msgs Messages) ProvidersCreateHeading() string {
+	return Catalog.Format(msgs.locale, "providersCreateHeading", nil)
+}
+
+// ProvidersConfirmDelete says "Confirm Delete"
+// in the language the app shows.
+//
+// Second-click confirmation label on the delete provider button.
+func ProvidersConfirmDelete() string { return In(i18n.Locale()).ProvidersConfirmDelete() }
+
+// ProvidersConfirmDelete says "Confirm Delete"
+// in the language of msgs.
+//
+// Second-click confirmation label on the delete provider button.
+func (msgs Messages) ProvidersConfirmDelete() string {
+	return Catalog.Format(msgs.locale, "providersConfirmDelete", nil)
+}
+
+// ProvidersRefreshingStatus says "Refreshing provider status..."
+// in the language the app shows.
+//
+// Status message while refreshing a provider's task lock state.
+func ProvidersRefreshingStatus() string { return In(i18n.Locale()).ProvidersRefreshingStatus() }
+
+// ProvidersRefreshingStatus says "Refreshing provider status..."
+// in the language of msgs.
+//
+// Status message while refreshing a provider's task lock state.
+func (msgs Messages) ProvidersRefreshingStatus() string {
+	return Catalog.Format(msgs.locale, "providersRefreshingStatus", nil)
+}
+
+// ProvidersFieldName says "Name"
+// in the language the app shows.
+//
+// Field label for the provider display name.
+func ProvidersFieldName() string { return In(i18n.Locale()).ProvidersFieldName() }
+
+// ProvidersFieldName says "Name"
+// in the language of msgs.
+//
+// Field label for the provider display name.
+func (msgs Messages) ProvidersFieldName() string {
+	return Catalog.Format(msgs.locale, "providersFieldName", nil)
+}
+
+// ProvidersNamePlaceholderMedia says "e.g. MiniMax Media"
+// in the language the app shows.
+//
+// Placeholder example in the provider name input when the Media track is
+// selected.
+func ProvidersNamePlaceholderMedia() string { return In(i18n.Locale()).ProvidersNamePlaceholderMedia() }
+
+// ProvidersNamePlaceholderMedia says "e.g. MiniMax Media"
+// in the language of msgs.
+//
+// Placeholder example in the provider name input when the Media track is
+// selected.
+func (msgs Messages) ProvidersNamePlaceholderMedia() string {
+	return Catalog.Format(msgs.locale, "providersNamePlaceholderMedia", nil)
+}
+
+// ProvidersNamePlaceholderText says "e.g. OpenAI Primary"
+// in the language the app shows.
+//
+// Placeholder example in the provider name input when the LLM track is
+// selected.
+func ProvidersNamePlaceholderText() string { return In(i18n.Locale()).ProvidersNamePlaceholderText() }
+
+// ProvidersNamePlaceholderText says "e.g. OpenAI Primary"
+// in the language of msgs.
+//
+// Placeholder example in the provider name input when the LLM track is
+// selected.
+func (msgs Messages) ProvidersNamePlaceholderText() string {
+	return Catalog.Format(msgs.locale, "providersNamePlaceholderText", nil)
+}
+
+// ProvidersTestConnection says "Test Connection"
+// in the language the app shows.
+//
+// Button label to test connectivity and credentials for the provider form.
+func ProvidersTestConnection() string { return In(i18n.Locale()).ProvidersTestConnection() }
+
+// ProvidersTestConnection says "Test Connection"
+// in the language of msgs.
+//
+// Button label to test connectivity and credentials for the provider form.
+func (msgs Messages) ProvidersTestConnection() string {
+	return Catalog.Format(msgs.locale, "providersTestConnection", nil)
+}
+
+// ProvidersRevertSaved says "Revert to saved config"
+// in the language the app shows.
+//
+// Link button label to discard unsaved edits and restore the saved provider
+// config.
+func ProvidersRevertSaved() string { return In(i18n.Locale()).ProvidersRevertSaved() }
+
+// ProvidersRevertSaved says "Revert to saved config"
+// in the language of msgs.
+//
+// Link button label to discard unsaved edits and restore the saved provider
+// config.
+func (msgs Messages) ProvidersRevertSaved() string {
+	return Catalog.Format(msgs.locale, "providersRevertSaved", nil)
+}
+
+// ProvidersDirtyTitle says "Discard unsaved changes?"
+// in the language the app shows.
+//
+// Confirmation dialog title when switching or closing with unsaved provider
+// changes.
+func ProvidersDirtyTitle() string { return In(i18n.Locale()).ProvidersDirtyTitle() }
+
+// ProvidersDirtyTitle says "Discard unsaved changes?"
+// in the language of msgs.
+//
+// Confirmation dialog title when switching or closing with unsaved provider
+// changes.
+func (msgs Messages) ProvidersDirtyTitle() string {
+	return Catalog.Format(msgs.locale, "providersDirtyTitle", nil)
+}
+
+// ProvidersDirtyDescription says "Unsaved configuration and API key changes will be lost"
+// in the language the app shows.
+//
+// Confirmation dialog description warning that unsaved provider changes
+// will be discarded.
+func ProvidersDirtyDescription() string { return In(i18n.Locale()).ProvidersDirtyDescription() }
+
+// ProvidersDirtyDescription says "Unsaved configuration and API key changes will be lost"
+// in the language of msgs.
+//
+// Confirmation dialog description warning that unsaved provider changes
+// will be discarded.
+func (msgs Messages) ProvidersDirtyDescription() string {
+	return Catalog.Format(msgs.locale, "providersDirtyDescription", nil)
+}
+
+// ProvidersDirtyContinue says "Keep Editing"
+// in the language the app shows.
+//
+// Button label to stay in the provider editor and continue editing.
+func ProvidersDirtyContinue() string { return In(i18n.Locale()).ProvidersDirtyContinue() }
+
+// ProvidersDirtyContinue says "Keep Editing"
+// in the language of msgs.
+//
+// Button label to stay in the provider editor and continue editing.
+func (msgs Messages) ProvidersDirtyContinue() string {
+	return Catalog.Format(msgs.locale, "providersDirtyContinue", nil)
+}
+
+// ProvidersDirtyDiscard says "Discard Changes"
+// in the language the app shows.
+//
+// Destructive button label to discard unsaved provider changes.
+func ProvidersDirtyDiscard() string { return In(i18n.Locale()).ProvidersDirtyDiscard() }
+
+// ProvidersDirtyDiscard says "Discard Changes"
+// in the language of msgs.
+//
+// Destructive button label to discard unsaved provider changes.
+func (msgs Messages) ProvidersDirtyDiscard() string {
+	return Catalog.Format(msgs.locale, "providersDirtyDiscard", nil)
+}
+
+// ProvidersValidationNameRequired says "Enter a provider name"
+// in the language the app shows.
+//
+// Client-side validation error when saving a provider with an empty name.
+func ProvidersValidationNameRequired() string {
+	return In(i18n.Locale()).ProvidersValidationNameRequired()
+}
+
+// ProvidersValidationNameRequired says "Enter a provider name"
+// in the language of msgs.
+//
+// Client-side validation error when saving a provider with an empty name.
+func (msgs Messages) ProvidersValidationNameRequired() string {
+	return Catalog.Format(msgs.locale, "providersValidationNameRequired", nil)
+}
+
+// ProvidersValidationConfirmSameAccount says "Confirm the new API key belongs to the same account before changing it"
+// in the language the app shows.
+//
+// Client-side validation error when changing the API key of a locked
+// provider without same-account confirmation.
+func ProvidersValidationConfirmSameAccount() string {
+	return In(i18n.Locale()).ProvidersValidationConfirmSameAccount()
+}
+
+// ProvidersValidationConfirmSameAccount says "Confirm the new API key belongs to the same account before changing it"
+// in the language of msgs.
+//
+// Client-side validation error when changing the API key of a locked
+// provider without same-account confirmation.
+func (msgs Messages) ProvidersValidationConfirmSameAccount() string {
+	return Catalog.Format(msgs.locale, "providersValidationConfirmSameAccount", nil)
+}
+
+// ProvidersSavedNotice says "Provider saved"
+// in the language the app shows.
+//
+// Success notice after creating or updating a provider.
+func ProvidersSavedNotice() string { return In(i18n.Locale()).ProvidersSavedNotice() }
+
+// ProvidersSavedNotice says "Provider saved"
+// in the language of msgs.
+//
+// Success notice after creating or updating a provider.
+func (msgs Messages) ProvidersSavedNotice() string {
+	return Catalog.Format(msgs.locale, "providersSavedNotice", nil)
+}
+
+// ProvidersDiscoverSaveFirst says "Save connection settings before fetching models"
+// in the language the app shows.
+//
+// Error notice when trying to fetch models while connection settings have
+// unsaved changes.
+func ProvidersDiscoverSaveFirst() string { return In(i18n.Locale()).ProvidersDiscoverSaveFirst() }
+
+// ProvidersDiscoverSaveFirst says "Save connection settings before fetching models"
+// in the language of msgs.
+//
+// Error notice when trying to fetch models while connection settings have
+// unsaved changes.
+func (msgs Messages) ProvidersDiscoverSaveFirst() string {
+	return Catalog.Format(msgs.locale, "providersDiscoverSaveFirst", nil)
+}
+
+// ProvidersFieldSite says "Service Site"
+// in the language the app shows.
+//
+// Field label and accessible group label for selecting a preset provider
+// site.
+func ProvidersFieldSite() string { return In(i18n.Locale()).ProvidersFieldSite() }
+
+// ProvidersFieldSite says "Service Site"
+// in the language of msgs.
+//
+// Field label and accessible group label for selecting a preset provider
+// site.
+func (msgs Messages) ProvidersFieldSite() string {
+	return Catalog.Format(msgs.locale, "providersFieldSite", nil)
+}
+
+// ProvidersFieldServiceType says "Service Type"
+// in the language the app shows.
+//
+// Field label for selecting preset vs custom service type.
+func ProvidersFieldServiceType() string { return In(i18n.Locale()).ProvidersFieldServiceType() }
+
+// ProvidersFieldServiceType says "Service Type"
+// in the language of msgs.
+//
+// Field label for selecting preset vs custom service type.
+func (msgs Messages) ProvidersFieldServiceType() string {
+	return Catalog.Format(msgs.locale, "providersFieldServiceType", nil)
+}
+
+// ProvidersLlmServiceTypeAriaLabel says "LLM service type"
+// in the language the app shows.
+//
+// Accessible label for the segmented control choosing LLM preset vs custom.
+func ProvidersLlmServiceTypeAriaLabel() string {
+	return In(i18n.Locale()).ProvidersLlmServiceTypeAriaLabel()
+}
+
+// ProvidersLlmServiceTypeAriaLabel says "LLM service type"
+// in the language of msgs.
+//
+// Accessible label for the segmented control choosing LLM preset vs custom.
+func (msgs Messages) ProvidersLlmServiceTypeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersLlmServiceTypeAriaLabel", nil)
+}
+
+// ProvidersPresetCustom says "Custom"
+// in the language the app shows.
+//
+// Segmented button label for configuring a custom LLM provider endpoint.
+func ProvidersPresetCustom() string { return In(i18n.Locale()).ProvidersPresetCustom() }
+
+// ProvidersPresetCustom says "Custom"
+// in the language of msgs.
+//
+// Segmented button label for configuring a custom LLM provider endpoint.
+func (msgs Messages) ProvidersPresetCustom() string {
+	return Catalog.Format(msgs.locale, "providersPresetCustom", nil)
+}
+
+// ProvidersFieldProtocol says "API Protocol"
+// in the language the app shows.
+//
+// Field label and accessible select label for choosing the LLM API
+// protocol.
+func ProvidersFieldProtocol() string { return In(i18n.Locale()).ProvidersFieldProtocol() }
+
+// ProvidersFieldProtocol says "API Protocol"
+// in the language of msgs.
+//
+// Field label and accessible select label for choosing the LLM API
+// protocol.
+func (msgs Messages) ProvidersFieldProtocol() string {
+	return Catalog.Format(msgs.locale, "providersFieldProtocol", nil)
+}
+
+// ProvidersTrackAriaLabel says "Provider category"
+// in the language the app shows.
+//
+// Accessible label for the segmented control switching between Media and
+// LLM tracks.
+func ProvidersTrackAriaLabel() string { return In(i18n.Locale()).ProvidersTrackAriaLabel() }
+
+// ProvidersTrackAriaLabel says "Provider category"
+// in the language of msgs.
+//
+// Accessible label for the segmented control switching between Media and
+// LLM tracks.
+func (msgs Messages) ProvidersTrackAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersTrackAriaLabel", nil)
+}
+
+// ProvidersMediaBuiltInDesc says "Built-in image, video, and audio models"
+// in the language the app shows.
+//
+// Short summary next to the preset name for official media providers.
+func ProvidersMediaBuiltInDesc() string { return In(i18n.Locale()).ProvidersMediaBuiltInDesc() }
+
+// ProvidersMediaBuiltInDesc says "Built-in image, video, and audio models"
+// in the language of msgs.
+//
+// Short summary next to the preset name for official media providers.
+func (msgs Messages) ProvidersMediaBuiltInDesc() string {
+	return Catalog.Format(msgs.locale, "providersMediaBuiltInDesc", nil)
+}
+
+// ProvidersApiKeyKeepPlaceholder says "Leave blank to keep current API key"
+// in the language the app shows.
+//
+// API key input placeholder when editing a provider that already has a
+// stored API key.
+func ProvidersApiKeyKeepPlaceholder() string {
+	return In(i18n.Locale()).ProvidersApiKeyKeepPlaceholder()
+}
+
+// ProvidersApiKeyKeepPlaceholder says "Leave blank to keep current API key"
+// in the language of msgs.
+//
+// API key input placeholder when editing a provider that already has a
+// stored API key.
+func (msgs Messages) ProvidersApiKeyKeepPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersApiKeyKeepPlaceholder", nil)
+}
+
+// ProvidersApiKeyEnterPlaceholder says "Enter API key"
+// in the language the app shows.
+//
+// API key input placeholder when no API key is currently stored.
+func ProvidersApiKeyEnterPlaceholder() string {
+	return In(i18n.Locale()).ProvidersApiKeyEnterPlaceholder()
+}
+
+// ProvidersApiKeyEnterPlaceholder says "Enter API key"
+// in the language of msgs.
+//
+// API key input placeholder when no API key is currently stored.
+func (msgs Messages) ProvidersApiKeyEnterPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersApiKeyEnterPlaceholder", nil)
+}
+
+// ProvidersClearSavedApiKey says "Clear saved API key"
+// in the language the app shows.
+//
+// Checkbox label to remove the currently stored API key on save.
+func ProvidersClearSavedApiKey() string { return In(i18n.Locale()).ProvidersClearSavedApiKey() }
+
+// ProvidersClearSavedApiKey says "Clear saved API key"
+// in the language of msgs.
+//
+// Checkbox label to remove the currently stored API key on save.
+func (msgs Messages) ProvidersClearSavedApiKey() string {
+	return Catalog.Format(msgs.locale, "providersClearSavedApiKey", nil)
+}
+
+// ProvidersConfirmSameAccountLabel says "Confirm the new API key belongs to the same account"
+// in the language the app shows.
+//
+// Checkbox label requiring confirmation that a replacement API key belongs
+// to the same account while tasks are running.
+func ProvidersConfirmSameAccountLabel() string {
+	return In(i18n.Locale()).ProvidersConfirmSameAccountLabel()
+}
+
+// ProvidersConfirmSameAccountLabel says "Confirm the new API key belongs to the same account"
+// in the language of msgs.
+//
+// Checkbox label requiring confirmation that a replacement API key belongs
+// to the same account while tasks are running.
+func (msgs Messages) ProvidersConfirmSameAccountLabel() string {
+	return Catalog.Format(msgs.locale, "providersConfirmSameAccountLabel", nil)
+}
+
+// ProvidersRemoveModelAriaLabel says "Remove model {model}"
+// in the language the app shows.
+//
+// Accessible label for removing a manually added model chip.
+func ProvidersRemoveModelAriaLabel(model string) string {
+	return In(i18n.Locale()).ProvidersRemoveModelAriaLabel(model)
+}
+
+// ProvidersRemoveModelAriaLabel says "Remove model {model}"
+// in the language of msgs.
+//
+// Accessible label for removing a manually added model chip.
+func (msgs Messages) ProvidersRemoveModelAriaLabel(model string) string {
+	return Catalog.Format(msgs.locale, "providersRemoveModelAriaLabel", map[string]any{"model": model})
+}
+
+// ProvidersModelsEmpty says "No models"
+// in the language the app shows.
+//
+// Empty state text inside a manual or discovered model group.
+func ProvidersModelsEmpty() string { return In(i18n.Locale()).ProvidersModelsEmpty() }
+
+// ProvidersModelsEmpty says "No models"
+// in the language of msgs.
+//
+// Empty state text inside a manual or discovered model group.
+func (msgs Messages) ProvidersModelsEmpty() string {
+	return Catalog.Format(msgs.locale, "providersModelsEmpty", nil)
+}
+
+// ProvidersModelsHeading says "Available Models"
+// in the language the app shows.
+//
+// Section heading for the provider's model list.
+func ProvidersModelsHeading() string { return In(i18n.Locale()).ProvidersModelsHeading() }
+
+// ProvidersModelsHeading says "Available Models"
+// in the language of msgs.
+//
+// Section heading for the provider's model list.
+func (msgs Messages) ProvidersModelsHeading() string {
+	return Catalog.Format(msgs.locale, "providersModelsHeading", nil)
+}
+
+// ProvidersFetchModelsButton says "Fetch Models"
+// in the language the app shows.
+//
+// Button label to discover models from the remote LLM endpoint.
+func ProvidersFetchModelsButton() string { return In(i18n.Locale()).ProvidersFetchModelsButton() }
+
+// ProvidersFetchModelsButton says "Fetch Models"
+// in the language of msgs.
+//
+// Button label to discover models from the remote LLM endpoint.
+func (msgs Messages) ProvidersFetchModelsButton() string {
+	return Catalog.Format(msgs.locale, "providersFetchModelsButton", nil)
+}
+
+// ProvidersFetchModelsHint says "Save connection settings to fetch models"
+// in the language the app shows.
+//
+// Helper text shown when model discovery is disabled until connection
+// settings are saved.
+func ProvidersFetchModelsHint() string { return In(i18n.Locale()).ProvidersFetchModelsHint() }
+
+// ProvidersFetchModelsHint says "Save connection settings to fetch models"
+// in the language of msgs.
+//
+// Helper text shown when model discovery is disabled until connection
+// settings are saved.
+func (msgs Messages) ProvidersFetchModelsHint() string {
+	return Catalog.Format(msgs.locale, "providersFetchModelsHint", nil)
+}
+
+// ProvidersManualModelPlaceholder says "Enter model ID and press Enter"
+// in the language the app shows.
+//
+// Placeholder text for the manual model ID input.
+func ProvidersManualModelPlaceholder() string {
+	return In(i18n.Locale()).ProvidersManualModelPlaceholder()
+}
+
+// ProvidersManualModelPlaceholder says "Enter model ID and press Enter"
+// in the language of msgs.
+//
+// Placeholder text for the manual model ID input.
+func (msgs Messages) ProvidersManualModelPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersManualModelPlaceholder", nil)
+}
+
+// ProvidersModelsManualHeading says "Added manually"
+// in the language the app shows.
+//
+// Subheading for models added manually by the user.
+func ProvidersModelsManualHeading() string { return In(i18n.Locale()).ProvidersModelsManualHeading() }
+
+// ProvidersModelsManualHeading says "Added manually"
+// in the language of msgs.
+//
+// Subheading for models added manually by the user.
+func (msgs Messages) ProvidersModelsManualHeading() string {
+	return Catalog.Format(msgs.locale, "providersModelsManualHeading", nil)
+}
+
+// ProvidersModelsDiscoveredHeading says "Fetched remotely"
+// in the language the app shows.
+//
+// Subheading for models discovered from the remote provider endpoint.
+func ProvidersModelsDiscoveredHeading() string {
+	return In(i18n.Locale()).ProvidersModelsDiscoveredHeading()
+}
+
+// ProvidersModelsDiscoveredHeading says "Fetched remotely"
+// in the language of msgs.
+//
+// Subheading for models discovered from the remote provider endpoint.
+func (msgs Messages) ProvidersModelsDiscoveredHeading() string {
+	return Catalog.Format(msgs.locale, "providersModelsDiscoveredHeading", nil)
+}

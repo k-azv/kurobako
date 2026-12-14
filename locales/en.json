@@ -2212,5 +2212,1233 @@
   "validationAdmissionNoRemainingQuota": "No remaining reference quota for this input mode",
   "@validationAdmissionNoRemainingQuota": {
     "description": "Fallback reference admission summary reason when no media can be added in the current input mode."
+  },
+  "sharedActionCancel": "Cancel",
+  "@sharedActionCancel": {
+    "description": "Generic cancel button label used across dialogs and confirmations."
+  },
+  "sharedActionConfirm": "Confirm",
+  "@sharedActionConfirm": {
+    "description": "Generic confirm button label used across dialogs."
+  },
+  "sharedActionDelete": "Delete",
+  "@sharedActionDelete": {
+    "description": "Generic destructive delete button label."
+  },
+  "sharedActionSave": "Save",
+  "@sharedActionSave": {
+    "description": "Generic save button label."
+  },
+  "sharedActionClose": "Close",
+  "@sharedActionClose": {
+    "description": "Generic close button label and icon tooltip."
+  },
+  "sharedActionRetry": "Retry",
+  "@sharedActionRetry": {
+    "description": "Generic retry button label."
+  },
+  "sharedActionUndo": "Undo",
+  "@sharedActionUndo": {
+    "description": "Generic undo button label."
+  },
+  "sharedActionBack": "Back",
+  "@sharedActionBack": {
+    "description": "Generic back/dismiss button label in confirmation dialogs."
+  },
+  "sharedActionRemove": "Remove",
+  "@sharedActionRemove": {
+    "description": "Generic remove button tooltip."
+  },
+  "sharedActionAdd": "Add",
+  "@sharedActionAdd": {
+    "description": "Generic add button label."
+  },
+  "sharedActionOpen": "Open",
+  "@sharedActionOpen": {
+    "description": "Generic open menu item label."
+  },
+  "sharedActionRename": "Rename",
+  "@sharedActionRename": {
+    "description": "Generic rename menu item label."
+  },
+  "sharedStateLoading": "Loading...",
+  "@sharedStateLoading": {
+    "description": "Generic loading state label."
+  },
+  "sharedErrorOperationFailed": "Operation failed. Please try again",
+  "@sharedErrorOperationFailed": {
+    "description": "Generic fallback error message when an operation throws a non-Error value."
+  },
+  "sharedReloadCanvas": "Reload Canvas",
+  "@sharedReloadCanvas": {
+    "description": "Button label to reload the canvas after a config apply reload failure."
+  },
+  "sharedConfigUndoOverwrite": "Undo config overwrite",
+  "@sharedConfigUndoOverwrite": {
+    "description": "Accessible label and tooltip for undoing a config overwrite from the apply notice."
+  },
+  "sharedConfigCloseApplyNotice": "Dismiss apply notice",
+  "@sharedConfigCloseApplyNotice": {
+    "description": "Accessible label for closing the config application notice."
+  },
+  "sharedConfigOverwriteTitle": "Overwrite current config?",
+  "@sharedConfigOverwriteTitle": {
+    "description": "Title of the confirmation dialog before overwriting a node's existing config."
+  },
+  "sharedConfigOverwriteDescription": "Applying {source} will replace the current config",
+  "@sharedConfigOverwriteDescription": {
+    "description": "Description in the config overwrite confirmation dialog.",
+    "placeholders": {
+      "source": {
+        "type": "String",
+        "example": "Version V2"
+      }
+    }
+  },
+  "sharedConfigOverwriteClose": "Close overwrite confirmation",
+  "@sharedConfigOverwriteClose": {
+    "description": "Accessible label for closing the config overwrite confirmation dialog."
+  },
+  "sharedConfigOverwriteConfirm": "Overwrite & Apply",
+  "@sharedConfigOverwriteConfirm": {
+    "description": "Primary confirmation button label in the config overwrite dialog."
+  },
+  "sharedConfigSummaryAriaLabel": "Config changes summary",
+  "@sharedConfigSummaryAriaLabel": {
+    "description": "Accessible label for the config overwrite diff summary section."
+  },
+  "sharedConfigSectionModelAndMode": "Model & Input Mode",
+  "@sharedConfigSectionModelAndMode": {
+    "description": "Section heading for model and input mode changes in the config overwrite summary."
+  },
+  "sharedConfigInputModeValue": "Input mode: {mode}",
+  "@sharedConfigInputModeValue": {
+    "description": "Prefix label showing the previous input mode before the transition arrow.",
+    "placeholders": {
+      "mode": {
+        "type": "String",
+        "example": "Text to Image"
+      }
+    }
+  },
+  "sharedConfigSectionPrompt": "Prompt",
+  "@sharedConfigSectionPrompt": {
+    "description": "Section heading for prompt changes in the config overwrite summary."
+  },
+  "sharedConfigPromptCurrent": "Current",
+  "@sharedConfigPromptCurrent": {
+    "description": "Row label for the current prompt before overwriting."
+  },
+  "sharedConfigPromptAfter": "After",
+  "@sharedConfigPromptAfter": {
+    "description": "Row label for the incoming prompt after overwriting."
+  },
+  "sharedConfigSectionParameters": "Parameters",
+  "@sharedConfigSectionParameters": {
+    "description": "Section heading for parameter changes in the config overwrite summary."
+  },
+  "sharedConfigParametersChangedCount": "{count, plural, one {# parameter will be updated} other {# parameters will be updated}}",
+  "@sharedConfigParametersChangedCount": {
+    "description": "Summary count of parameters that will change when applying a config.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "sharedConfigRefReplacedTitle": "Replace independent assets",
+  "@sharedConfigRefReplacedTitle": {
+    "description": "Group heading for independent asset references that will be replaced."
+  },
+  "sharedConfigRefAddedTitle": "Add independent assets",
+  "@sharedConfigRefAddedTitle": {
+    "description": "Group heading for independent asset references that will be added."
+  },
+  "sharedConfigRefSkippedTitle": "Skipped inputs",
+  "@sharedConfigRefSkippedTitle": {
+    "description": "Group heading for archived inputs that will be skipped when applying."
+  },
+  "sharedConfigPreserveWires": "Keep current canvas links",
+  "@sharedConfigPreserveWires": {
+    "description": "Footer note in the config overwrite summary when there are zero existing node links."
+  },
+  "sharedConfigPreserveWiresWithCount": "{count, plural, one {Keep current canvas link (#)} other {Keep current canvas links (#)}}",
+  "@sharedConfigPreserveWiresWithCount": {
+    "description": "Footer note in the config overwrite summary when existing canvas node links are preserved.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedConfigEmptyPrompt": "Empty prompt",
+  "@sharedConfigEmptyPrompt": {
+    "description": "Fallback excerpt label when a prompt in the overwrite comparison is empty."
+  },
+  "sharedConfigSkipUnwiredText": "Unlinked text",
+  "@sharedConfigSkipUnwiredText": {
+    "description": "Skip reason label when an archived text input has no matching canvas link."
+  },
+  "sharedConfigSkipRemoved": "Deleted",
+  "@sharedConfigSkipRemoved": {
+    "description": "Skip reason label when a referenced input asset was deleted."
+  },
+  "sharedConfigCanvasReloadFailed": "Config saved, but canvas reload failed: {detail}",
+  "@sharedConfigCanvasReloadFailed": {
+    "description": "Error message when writing node config succeeds but reloading canvas state fails.",
+    "placeholders": {
+      "detail": {
+        "type": "String",
+        "example": "Request timed out"
+      }
+    }
+  },
+  "sharedConfigPreviewChanged": "Current config has changed; please reconfirm overwrite",
+  "@sharedConfigPreviewChanged": {
+    "description": "Conflict error message when node config revision or wires changed while reviewing overwrite preview."
+  },
+  "sharedConfigSourceVersion": "Version V{version}",
+  "@sharedConfigSourceVersion": {
+    "description": "Source label for a generation version in config overwrite previews.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedConfigSourceSavedPrompt": "Prompt \"{name}\"",
+  "@sharedConfigSourceSavedPrompt": {
+    "description": "Source label for a saved prompt in config overwrite previews.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Cinematic lighting"
+      }
+    }
+  },
+  "sharedConfigUnrecorded": "Not recorded",
+  "@sharedConfigUnrecorded": {
+    "description": "Fallback label when provider, model, or input mode is missing from config metadata."
+  },
+  "sharedConfigUnnamedInput": "Unnamed input",
+  "@sharedConfigUnnamedInput": {
+    "description": "Fallback name for a skipped metadata input without a name."
+  },
+  "sharedConfigUnnamedAttachment": "Unnamed attachment",
+  "@sharedConfigUnnamedAttachment": {
+    "description": "Fallback name for a saved prompt attachment without a name."
+  },
+  "sharedConfigUnnamedAsset": "Unnamed asset",
+  "@sharedConfigUnnamedAsset": {
+    "description": "Fallback name for an independent asset reference without a name."
+  },
+  "sharedVersionSwitchTitle": "Switch to Version V{version}",
+  "@sharedVersionSwitchTitle": {
+    "description": "Title of the dialog for switching a node's selected generation version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedVersionSwitchFailed": "Failed to switch version",
+  "@sharedVersionSwitchFailed": {
+    "description": "Fallback error message when switching generation version fails."
+  },
+  "sharedVersionPreviewLoadFailed": "Failed to load config diff",
+  "@sharedVersionPreviewLoadFailed": {
+    "description": "Fallback error message when loading the config overwrite preview fails."
+  },
+  "sharedVersionSelectedPartial": "Selected V{version}",
+  "@sharedVersionSelectedPartial": {
+    "description": "Heading in the partial failure banner after the version was switched but applying config or reloading failed.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedVersionReloadingPreview": "Reloading config diff...",
+  "@sharedVersionReloadingPreview": {
+    "description": "Loading status while refreshing the config diff preview after a conflict."
+  },
+  "sharedVersionApplyConfigLabel": "Also apply this version's config",
+  "@sharedVersionApplyConfigLabel": {
+    "description": "Checkbox label in the version switch dialog to apply the version's generation config as well."
+  },
+  "sharedVersionLoadingPreview": "Loading config diff...",
+  "@sharedVersionLoadingPreview": {
+    "description": "Loading status while fetching the config overwrite preview."
+  },
+  "sharedVersionRetryPreview": "Reload Config Diff",
+  "@sharedVersionRetryPreview": {
+    "description": "Primary button label to reload the config diff preview after a conflict."
+  },
+  "sharedVersionConfirmSwitch": "Switch Version",
+  "@sharedVersionConfirmSwitch": {
+    "description": "Primary button label to confirm switching to the target generation version."
+  },
+  "sharedVersionRetryApply": "Retry Config Only",
+  "@sharedVersionRetryApply": {
+    "description": "Primary button label to retry applying the version's config after selection already succeeded."
+  },
+  "sharedVersionDeleteFailed": "Failed to delete version",
+  "@sharedVersionDeleteFailed": {
+    "description": "Fallback error message when deleting a generation version fails."
+  },
+  "sharedVersionDeleteTitle": "Delete Version V{version}",
+  "@sharedVersionDeleteTitle": {
+    "description": "Title of the dialog confirming deletion of a generation version.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedVersionDeleteDescription": "Removes only this generation version entry; the project asset itself is kept",
+  "@sharedVersionDeleteDescription": {
+    "description": "Description explaining that deleting a generation version preserves the underlying project asset."
+  },
+  "sharedVersionDeleteConfirm": "Delete Version",
+  "@sharedVersionDeleteConfirm": {
+    "description": "Destructive confirmation button label to delete a generation version."
+  },
+  "sharedMediaEmpty": "No media",
+  "@sharedMediaEmpty": {
+    "description": "Placeholder label when a media visual has no thumbnail or media content."
+  },
+  "sharedMediaImageAltFallback": "Image asset",
+  "@sharedMediaImageAltFallback": {
+    "description": "Fallback alt text for an image asset without a name."
+  },
+  "sharedMediaVideoAltFallback": "Video asset",
+  "@sharedMediaVideoAltFallback": {
+    "description": "Fallback alt text and accessible label for a video asset without a name."
+  },
+  "sharedVersionBadge": "V{version}",
+  "@sharedVersionBadge": {
+    "description": "Compact version badge label displayed in audio version previews.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedVersionAlt": "Version V{version}",
+  "@sharedVersionAlt": {
+    "description": "Fallback alt text and accessible label for an unnamed version media preview.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "sharedMediaExportChoosing": "Choosing save location...",
+  "@sharedMediaExportChoosing": {
+    "description": "Status message while the save file dialog is open without a file name."
+  },
+  "sharedMediaExportChoosingFile": "Choosing save location: {fileName}",
+  "@sharedMediaExportChoosingFile": {
+    "description": "Status message while the save file dialog is open for a named file.",
+    "placeholders": {
+      "fileName": {
+        "type": "String",
+        "example": "output.png"
+      }
+    }
+  },
+  "sharedMediaExportWriting": "Writing file...",
+  "@sharedMediaExportWriting": {
+    "description": "Status message while exporting media without a file name."
+  },
+  "sharedMediaExportWritingFile": "Writing: {fileName}",
+  "@sharedMediaExportWritingFile": {
+    "description": "Status message while writing an exported media file.",
+    "placeholders": {
+      "fileName": {
+        "type": "String",
+        "example": "output.png"
+      }
+    }
+  },
+  "sharedMediaExportSaved": "Saved",
+  "@sharedMediaExportSaved": {
+    "description": "Status message when media export finishes without a file name."
+  },
+  "sharedMediaExportSavedFile": "Saved: {fileName}",
+  "@sharedMediaExportSavedFile": {
+    "description": "Status message when media export finishes for a named file.",
+    "placeholders": {
+      "fileName": {
+        "type": "String",
+        "example": "output.png"
+      }
+    }
+  },
+  "sharedMediaExportFailedWithReason": "Save as failed: {reason}",
+  "@sharedMediaExportFailedWithReason": {
+    "description": "Error message when exporting media fails.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Permission denied"
+      }
+    }
+  },
+  "sharedMediaExportNotReady": "Media content is not ready yet",
+  "@sharedMediaExportNotReady": {
+    "description": "Error message when attempting to export media before its asset or blob ID is ready."
+  },
+  "sharedMediaExportFailedRetry": "Save as failed. Please try again",
+  "@sharedMediaExportFailedRetry": {
+    "description": "Fallback error message when media export fails."
+  },
+  "sharedRenameNodeAriaLabel": "Rename node {name}",
+  "@sharedRenameNodeAriaLabel": {
+    "description": "Accessible label for the floating node name trigger and inline rename input.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Image 1"
+      }
+    }
+  },
+  "sharedVolumeMute": "Mute",
+  "@sharedVolumeMute": {
+    "description": "Accessible label and tooltip to mute playback volume."
+  },
+  "sharedVolumeUnmute": "Unmute",
+  "@sharedVolumeUnmute": {
+    "description": "Accessible label and tooltip to unmute playback volume."
+  },
+  "sharedVolumeLabel": "Playback volume",
+  "@sharedVolumeLabel": {
+    "description": "Accessible label for the playback volume slider and popover group."
+  },
+  "sharedMarkdownDoubleClickToEdit": "Double-click to edit",
+  "@sharedMarkdownDoubleClickToEdit": {
+    "description": "Empty placeholder text inside Markdown preview prompting the user to double-click."
+  },
+  "sharedNodeKindText": "Text",
+  "@sharedNodeKindText": {
+    "description": "Display label for text node kind."
+  },
+  "sharedNodeKindImage": "Image",
+  "@sharedNodeKindImage": {
+    "description": "Display label for image node kind."
+  },
+  "sharedNodeKindVideo": "Video",
+  "@sharedNodeKindVideo": {
+    "description": "Display label for video node kind."
+  },
+  "sharedNodeKindAudio": "Audio",
+  "@sharedNodeKindAudio": {
+    "description": "Display label for audio node kind."
+  },
+  "sharedMediaRoleFirstFrame": "First Frame",
+  "@sharedMediaRoleFirstFrame": {
+    "description": "Display label for the first_frame reference role."
+  },
+  "sharedMediaRoleLastFrame": "Last Frame",
+  "@sharedMediaRoleLastFrame": {
+    "description": "Display label for the last_frame reference role."
+  },
+  "sharedMediaRoleReference": "Reference",
+  "@sharedMediaRoleReference": {
+    "description": "Display label for the generic reference role."
+  },
+  "sharedMediaKindImage": "Image",
+  "@sharedMediaKindImage": {
+    "description": "Display label for image media kind."
+  },
+  "sharedMediaKindVideo": "Video",
+  "@sharedMediaKindVideo": {
+    "description": "Display label for video media kind."
+  },
+  "sharedMediaKindAudio": "Audio",
+  "@sharedMediaKindAudio": {
+    "description": "Display label for audio media kind."
+  },
+  "sharedMediaKindText": "Text",
+  "@sharedMediaKindText": {
+    "description": "Display label for text media kind."
+  },
+  "sharedMediaKindMedia": "Media",
+  "@sharedMediaKindMedia": {
+    "description": "Fallback display label for unrecognized media kind."
+  },
+  "sharedMediaErrorAborted": "{fallback}: Media loading aborted",
+  "@sharedMediaErrorAborted": {
+    "description": "Error message when a media element or playback request is aborted.",
+    "placeholders": {
+      "fallback": {
+        "type": "String",
+        "example": "Video playback failed"
+      }
+    }
+  },
+  "sharedMediaErrorNetwork": "{fallback}: Media network error",
+  "@sharedMediaErrorNetwork": {
+    "description": "Error message when loading media fails due to a network error.",
+    "placeholders": {
+      "fallback": {
+        "type": "String",
+        "example": "Video playback failed"
+      }
+    }
+  },
+  "sharedMediaErrorDecode": "{fallback}: Media decoding failed",
+  "@sharedMediaErrorDecode": {
+    "description": "Error message when decoding media fails.",
+    "placeholders": {
+      "fallback": {
+        "type": "String",
+        "example": "Video playback failed"
+      }
+    }
+  },
+  "sharedMediaErrorUnsupported": "{fallback}: Media format unsupported or file unavailable",
+  "@sharedMediaErrorUnsupported": {
+    "description": "Error message when media format is unsupported or the media source is unavailable.",
+    "placeholders": {
+      "fallback": {
+        "type": "String",
+        "example": "Video playback failed"
+      }
+    }
+  },
+  "sharedMediaErrorNotAllowed": "{fallback}: Playback permission denied",
+  "@sharedMediaErrorNotAllowed": {
+    "description": "Error message when browser or webview blocks media playback due to permissions.",
+    "placeholders": {
+      "fallback": {
+        "type": "String",
+        "example": "Video playback failed"
+      }
+    }
+  },
+  "sharedPromptRefFallback": "Reference",
+  "@sharedPromptRefFallback": {
+    "description": "Fallback display label for an inline prompt reference token with no label."
+  },
+  "sharedPromptRefInvalidFallback": "Invalid reference",
+  "@sharedPromptRefInvalidFallback": {
+    "description": "Fallback display label for an archived prompt reference whose source was removed and has no label."
+  },
+  "sharedPresetCatalogEmptySiteId": "Preset catalog contains an empty site ID",
+  "@sharedPresetCatalogEmptySiteId": {
+    "description": "Startup error message when preset_catalog.json defines a site with an empty ID."
+  },
+  "sharedPresetCatalogMissingSite": "Preset catalog is missing sites",
+  "@sharedPresetCatalogMissingSite": {
+    "description": "Startup error message when preset_catalog.json defines no sites."
+  },
+  "projectsListAriaLabel": "Project list",
+  "@projectsListAriaLabel": {
+    "description": "Accessible label for the project cards grid section on the home screen."
+  },
+  "projectsLoading": "Loading projects...",
+  "@projectsLoading": {
+    "description": "Loading indicator text while fetching the project list."
+  },
+  "projectsEmptyTitle": "No projects yet",
+  "@projectsEmptyTitle": {
+    "description": "Empty state heading when no projects have been created."
+  },
+  "projectsNewProject": "New Project",
+  "@projectsNewProject": {
+    "description": "Button and dialog title for creating a new project."
+  },
+  "projectsSearchEmptyTitle": "No matching projects",
+  "@projectsSearchEmptyTitle": {
+    "description": "Empty state heading when project search returns no matches."
+  },
+  "projectsClearSearch": "Clear search",
+  "@projectsClearSearch": {
+    "description": "Button label and tooltip to clear the project search query."
+  },
+  "projectsOpenCardAriaLabel": "Open project {name}",
+  "@projectsOpenCardAriaLabel": {
+    "description": "Accessible label for clicking a project card to open it.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsRenameInputAriaLabel": "Project name {name}",
+  "@projectsRenameInputAriaLabel": {
+    "description": "Accessible label for the inline project rename input on a project card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsRenameButtonAriaLabel": "Rename project {name}",
+  "@projectsRenameButtonAriaLabel": {
+    "description": "Accessible label for the inline rename button on a project card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsRenameButtonTitle": "Rename project",
+  "@projectsRenameButtonTitle": {
+    "description": "Tooltip title for the inline rename button on a project card."
+  },
+  "projectsNodeCount": "{count, plural, one {# node} other {# nodes}}",
+  "@projectsNodeCount": {
+    "description": "Localized node count segment in project card metadata.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "projectsAssetCount": "{count, plural, one {# asset} other {# assets}}",
+  "@projectsAssetCount": {
+    "description": "Localized asset count segment in project card metadata.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "7"
+      }
+    }
+  },
+  "projectsCardMeta": "{nodes} · {assets}",
+  "@projectsCardMeta": {
+    "description": "Combined metadata line displaying node and asset counts on a project card.",
+    "placeholders": {
+      "nodes": {
+        "type": "String",
+        "example": "4 nodes"
+      },
+      "assets": {
+        "type": "String",
+        "example": "7 assets"
+      }
+    }
+  },
+  "projectsCardMenuAriaLabel": "Menu for project {name}",
+  "@projectsCardMenuAriaLabel": {
+    "description": "Accessible label for a project card's context menu.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsProvidersButton": "Providers",
+  "@projectsProvidersButton": {
+    "description": "Header button label on the project home screen to open provider settings."
+  },
+  "projectsCreateCloseAriaLabel": "Close new project dialog",
+  "@projectsCreateCloseAriaLabel": {
+    "description": "Accessible label for closing the create project dialog."
+  },
+  "projectsNamePlaceholder": "Project name",
+  "@projectsNamePlaceholder": {
+    "description": "Input placeholder for the project name when creating a project."
+  },
+  "projectsNameAriaLabel": "Project name",
+  "@projectsNameAriaLabel": {
+    "description": "Accessible label for the project name input when creating a project."
+  },
+  "projectsCreateSubmit": "Create Project",
+  "@projectsCreateSubmit": {
+    "description": "Submit button label in the create project dialog."
+  },
+  "projectsSearchLabel": "Search projects",
+  "@projectsSearchLabel": {
+    "description": "Accessible label and visually hidden form label for the project search box."
+  },
+  "projectsClearSearchAriaLabel": "Clear project search",
+  "@projectsClearSearchAriaLabel": {
+    "description": "Accessible label for the button that clears the project search input."
+  },
+  "projectsSearchPlaceholder": "Search projects",
+  "@projectsSearchPlaceholder": {
+    "description": "Placeholder text inside the project search input."
+  },
+  "workspaceUnsavedProject": "Project still has unsaved changes",
+  "@workspaceUnsavedProject": {
+    "description": "Error message thrown when flushing pending project changes fails before quitting."
+  },
+  "workspaceSavedAssetToDestination": "Saved \"{name}\" to {destination}",
+  "@workspaceSavedAssetToDestination": {
+    "description": "Notice shown after saving an asset to a specific library scope and folder.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hero frame"
+      },
+      "destination": {
+        "type": "String",
+        "example": "Project Library · Root"
+      }
+    }
+  },
+  "workspaceSavedAssetToLibrary": "Saved \"{name}\" to Library",
+  "@workspaceSavedAssetToLibrary": {
+    "description": "Notice shown after saving an asset to the library without a specific destination label.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Hero frame"
+      }
+    }
+  },
+  "workspaceSavedPromptToDestination": "Saved prompt \"{name}\" to {destination}",
+  "@workspaceSavedPromptToDestination": {
+    "description": "Notice shown after saving a prompt to a specific library scope and folder.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot"
+      },
+      "destination": {
+        "type": "String",
+        "example": "Global Library · Root"
+      }
+    }
+  },
+  "workspaceSavedPromptToLibrary": "Saved prompt \"{name}\" to Library",
+  "@workspaceSavedPromptToLibrary": {
+    "description": "Notice shown after saving a prompt to the library without a specific destination label.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Opening shot"
+      }
+    }
+  },
+  "workspaceProvidersButton": "Providers",
+  "@workspaceProvidersButton": {
+    "description": "HUD button label in the workspace top bar to open provider settings."
+  },
+  "workspaceBackToProjects": "Back to projects",
+  "@workspaceBackToProjects": {
+    "description": "Accessible label and tooltip for returning from the workspace to the project list."
+  },
+  "workspaceProjectNameAriaLabel": "Project name",
+  "@workspaceProjectNameAriaLabel": {
+    "description": "Accessible label for the editable project name input in the workspace top bar."
+  },
+  "workspaceSavePending": "Saving...",
+  "@workspaceSavePending": {
+    "description": "Compact save status indicator in the workspace top bar while changes are pending or saving."
+  },
+  "workspaceSaveSaved": "Saved",
+  "@workspaceSaveSaved": {
+    "description": "Compact save status indicator in the workspace top bar when all changes are saved."
+  },
+  "workspaceSaveFailed": "Save failed",
+  "@workspaceSaveFailed": {
+    "description": "Compact save status indicator in the workspace top bar when saving fails."
+  },
+  "workspaceSaveFailedRetry": "Failed to save. Please try again",
+  "@workspaceSaveFailedRetry": {
+    "description": "Fallback error message when saving workspace project state throws a non-Error value."
+  },
+  "workspaceTaskActionStateStale": "Task status updated; \"{action}\" is unavailable right now",
+  "@workspaceTaskActionStateStale": {
+    "description": "Error notice when a task action is rejected locally because the task state has already changed.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Cancel"
+      }
+    }
+  },
+  "tasksActionWithdraw": "Withdraw",
+  "@tasksActionWithdraw": {
+    "description": "Task action button label to withdraw a locally queued generation task."
+  },
+  "tasksActionCancel": "Cancel",
+  "@tasksActionCancel": {
+    "description": "Task action button label to cancel a queued remote generation task."
+  },
+  "tasksActionRefresh": "Recheck",
+  "@tasksActionRefresh": {
+    "description": "Task action button label to recheck the remote status of a generation task."
+  },
+  "tasksActionAbandon": "Abandon",
+  "@tasksActionAbandon": {
+    "description": "Compact task action button label in the task list to start abandoning local tracking."
+  },
+  "tasksStatusLocalQueued": "Queued locally",
+  "@tasksStatusLocalQueued": {
+    "description": "Task status label in the task list when waiting in the local queue."
+  },
+  "tasksStatusSubmitting": "Submitting",
+  "@tasksStatusSubmitting": {
+    "description": "Task status label in the task list and node badge while submitting to the provider."
+  },
+  "tasksStatusRemoteQueued": "Queued remotely",
+  "@tasksStatusRemoteQueued": {
+    "description": "Task status label in the task list when queued on the remote provider."
+  },
+  "tasksStatusRunningProgress": "Generating · {percent}%",
+  "@tasksStatusRunningProgress": {
+    "description": "Task status label in the task list when running with a known percentage progress.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "45"
+      }
+    }
+  },
+  "tasksStatusRunning": "Generating",
+  "@tasksStatusRunning": {
+    "description": "Task status label in the task list and node badge while generating without percentage progress."
+  },
+  "tasksStatusArchiving": "Archiving",
+  "@tasksStatusArchiving": {
+    "description": "Task status label in the task list and node badge while downloading and archiving output."
+  },
+  "tasksStatusUncertain": "Unconfirmed",
+  "@tasksStatusUncertain": {
+    "description": "Task status label in the task list and node badge when remote status requires confirmation."
+  },
+  "tasksStatusSucceeded": "Completed",
+  "@tasksStatusSucceeded": {
+    "description": "Task status label when generation succeeded."
+  },
+  "tasksStatusFailed": "Failed",
+  "@tasksStatusFailed": {
+    "description": "Task status label in the task list and node badge when generation failed."
+  },
+  "tasksStatusCancelled": "Canceled",
+  "@tasksStatusCancelled": {
+    "description": "Task status label when generation was canceled."
+  },
+  "tasksStatusAbandoned": "Abandoned",
+  "@tasksStatusAbandoned": {
+    "description": "Task status label when local tracking was abandoned."
+  },
+  "tasksNodeBadgeQueued": "Queued",
+  "@tasksNodeBadgeQueued": {
+    "description": "Compact node overlay badge label when a task is queued locally or remotely."
+  },
+  "tasksGuidanceCredential": "Check the provider API key and connection settings, then resubmit",
+  "@tasksGuidanceCredential": {
+    "description": "Recovery guidance when a generation task fails due to credential or auth issues."
+  },
+  "tasksGuidanceInput": "Check the prompt, input mode, and reference limits, then resubmit",
+  "@tasksGuidanceInput": {
+    "description": "Recovery guidance when a generation task fails due to input, prompt, or quota issues."
+  },
+  "tasksGuidanceConnection": "Check the provider connection or resubmit later",
+  "@tasksGuidanceConnection": {
+    "description": "Recovery guidance when a generation task fails due to network or upstream service issues."
+  },
+  "tasksGuidanceUnknown": "Check the current config, then resubmit",
+  "@tasksGuidanceUnknown": {
+    "description": "Fallback recovery guidance for unclassified generation task failures."
+  },
+  "tasksNodeTitleText": "Text Node",
+  "@tasksNodeTitleText": {
+    "description": "Fallback title for an unnamed text node in the task list and abandon dialog."
+  },
+  "tasksNodeTitleImage": "Image Node",
+  "@tasksNodeTitleImage": {
+    "description": "Fallback title for an unnamed image node in the task list and abandon dialog."
+  },
+  "tasksNodeTitleVideo": "Video Node",
+  "@tasksNodeTitleVideo": {
+    "description": "Fallback title for an unnamed video node in the task list and abandon dialog."
+  },
+  "tasksNodeTitleAudio": "Audio Node",
+  "@tasksNodeTitleAudio": {
+    "description": "Fallback title for an unnamed audio node in the task list and abandon dialog."
+  },
+  "tasksNodeTitleFallback": "Node",
+  "@tasksNodeTitleFallback": {
+    "description": "Fallback title when a task's node_kind is unrecognized."
+  },
+  "tasksListTitle": "Tasks",
+  "@tasksListTitle": {
+    "description": "Trigger label, accessible label, and popover title for the workspace task list."
+  },
+  "tasksActiveCountAriaLabel": "{count, plural, one {# active task} other {# active tasks}}",
+  "@tasksActiveCountAriaLabel": {
+    "description": "Accessible label and tooltip for the active tasks badge in the task list trigger.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "tasksFailedCountAriaLabel": "{count, plural, one {# failed task} other {# failed tasks}}",
+  "@tasksFailedCountAriaLabel": {
+    "description": "Accessible label and tooltip for the unhandled failed tasks badge in the task list trigger.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "tasksIdleStatus": "Tasks ready",
+  "@tasksIdleStatus": {
+    "description": "Accessible label and tooltip for the task list trigger badge when no tasks are active or failed."
+  },
+  "tasksClearFinished": "Clear finished",
+  "@tasksClearFinished": {
+    "description": "Button label in the task list header to dismiss completed, canceled, and abandoned task records."
+  },
+  "tasksNodeRemoved": "Node removed",
+  "@tasksNodeRemoved": {
+    "description": "Notice on a task item when its target node no longer exists on the canvas."
+  },
+  "tasksProgressAriaLabel": "Task progress",
+  "@tasksProgressAriaLabel": {
+    "description": "Accessible label for the task progress bar."
+  },
+  "tasksItemFocusAriaLabel": "Focus {nodeName}, {status}, {model}, submitted {submittedAt}",
+  "@tasksItemFocusAriaLabel": {
+    "description": "Accessible label for clicking a task item to focus its node on the canvas.",
+    "placeholders": {
+      "nodeName": {
+        "type": "String",
+        "example": "Image 1"
+      },
+      "status": {
+        "type": "String",
+        "example": "Generating · 45%"
+      },
+      "model": {
+        "type": "String",
+        "example": "image-01"
+      },
+      "submittedAt": {
+        "type": "String",
+        "example": "14:20"
+      }
+    }
+  },
+  "tasksDismissRecord": "Dismiss task",
+  "@tasksDismissRecord": {
+    "description": "Accessible label and tooltip for dismissing a terminal task record from the task list."
+  },
+  "tasksEmptyTitle": "No tasks yet",
+  "@tasksEmptyTitle": {
+    "description": "Empty state heading inside the task list popover."
+  },
+  "tasksRecentCompleted": "Recently completed",
+  "@tasksRecentCompleted": {
+    "description": "Collapsible section heading for recently finished tasks."
+  },
+  "tasksAbandonRefreshButton": "Recheck Status First",
+  "@tasksAbandonRefreshButton": {
+    "description": "Secondary button label in the abandon task dialog to recheck remote task status before abandoning."
+  },
+  "tasksAbandonConfirmButton": "Abandon Tracking",
+  "@tasksAbandonConfirmButton": {
+    "description": "Confirmation button label in the abandon task dialog."
+  },
+  "tasksAbandonLatestStatusLabel": "Latest status",
+  "@tasksAbandonLatestStatusLabel": {
+    "description": "Field label showing the current task status inside the abandon task dialog."
+  },
+  "tasksAbandonRefreshedBadge": "Rechecked",
+  "@tasksAbandonRefreshedBadge": {
+    "description": "Badge shown in the abandon task dialog after status has been rechecked."
+  },
+  "tasksAbandonRefreshFailed": "Failed to recheck status. Please try again",
+  "@tasksAbandonRefreshFailed": {
+    "description": "Fallback error message when rechecking status from the abandon task dialog throws."
+  },
+  "tasksAbandonFailedWithReason": "Failed to abandon tracking: {reason}",
+  "@tasksAbandonFailedWithReason": {
+    "description": "Error message in the abandon task dialog when abandoning tracking returns an error.",
+    "placeholders": {
+      "reason": {
+        "type": "String",
+        "example": "Task already completed"
+      }
+    }
+  },
+  "tasksAbandonFailedRetry": "Failed to abandon tracking. Please try again",
+  "@tasksAbandonFailedRetry": {
+    "description": "Fallback error message when abandoning tracking from the dialog throws."
+  },
+  "tasksAbandonDialogTitle": "Abandon tracking this task?",
+  "@tasksAbandonDialogTitle": {
+    "description": "Title of the dialog confirming abandonment of local tracking for a generation task."
+  },
+  "tasksAbandonDialogDescription": "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges",
+  "@tasksAbandonDialogDescription": {
+    "description": "Warning description in the abandon task dialog explaining remote billing and execution impact."
+  },
+  "tasksActionRetry": "Retry {action}",
+  "@tasksActionRetry": {
+    "description": "Retry button label in a task action error notice for non-refresh actions.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Cancel"
+      }
+    }
+  },
+  "tasksActionFailureNotice": "{action} failed: {reason}",
+  "@tasksActionFailureNotice": {
+    "description": "Inline alert message showing which task action failed and why.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Cancel"
+      },
+      "reason": {
+        "type": "String",
+        "example": "Task status updated"
+      }
+    }
+  },
+  "tasksActionErrorDismissAriaLabel": "Dismiss {action} error",
+  "@tasksActionErrorDismissAriaLabel": {
+    "description": "Accessible label for dismissing a task action failure notice.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Cancel"
+      }
+    }
+  },
+  "tasksActionErrorDismissTitle": "Dismiss",
+  "@tasksActionErrorDismissTitle": {
+    "description": "Tooltip title for dismissing a task action failure notice."
+  },
+  "tasksRecoveryEditConfig": "Edit Config",
+  "@tasksRecoveryEditConfig": {
+    "description": "Recovery action button label on a failed task to focus the node and open its config panel."
+  },
+  "tasksRecoveryOpenProviders": "Open Providers",
+  "@tasksRecoveryOpenProviders": {
+    "description": "Recovery action button label on a failed task to open provider settings."
+  },
+  "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
+  "@tasksFailureGuidanceAriaLabel": {
+    "description": "Accessible label for the task failure recovery guidance section."
+  },
+  "tasksFailureTechnicalDetails": "Technical details",
+  "@tasksFailureTechnicalDetails": {
+    "description": "Summary toggle label to expand the underlying task error details."
+  },
+  "providersDialogTitle": "Providers",
+  "@providersDialogTitle": {
+    "description": "Title of the provider manager dialog."
+  },
+  "providersDialogDescription": "Configure provider connections, API keys, and available models",
+  "@providersDialogDescription": {
+    "description": "Subtitle describing the purpose of the provider manager dialog."
+  },
+  "providersCloseAriaLabel": "Close provider settings",
+  "@providersCloseAriaLabel": {
+    "description": "Accessible label for closing the provider manager dialog."
+  },
+  "providersListAriaLabel": "Provider list",
+  "@providersListAriaLabel": {
+    "description": "Accessible label for the sidebar list of configured providers."
+  },
+  "providersListConfiguredHeading": "Configured",
+  "@providersListConfiguredHeading": {
+    "description": "Sidebar header above the configured providers list."
+  },
+  "providersNewButton": "New",
+  "@providersNewButton": {
+    "description": "Compact button label in the provider sidebar to create a new provider."
+  },
+  "providersLockedAriaLabel": "Active generation tasks in progress",
+  "@providersLockedAriaLabel": {
+    "description": "Accessible label for the lock badge on a provider with running generation tasks."
+  },
+  "providersTrackMedia": "Media",
+  "@providersTrackMedia": {
+    "description": "Track label for media generation providers in the sidebar and segmented switch."
+  },
+  "providersTrackText": "LLM",
+  "@providersTrackText": {
+    "description": "Track label for LLM text providers in the segmented switch."
+  },
+  "providersModelCount": "{count, plural, one {# model} other {# models}}",
+  "@providersModelCount": {
+    "description": "Model count summary shown under a provider entry in the sidebar.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "providersEmptyList": "No providers yet",
+  "@providersEmptyList": {
+    "description": "Empty state text when no providers have been configured."
+  },
+  "providersEditHeading": "Edit Provider",
+  "@providersEditHeading": {
+    "description": "Editor panel heading when editing an existing provider."
+  },
+  "providersCreateHeading": "New Provider",
+  "@providersCreateHeading": {
+    "description": "Editor panel heading when creating a new provider."
+  },
+  "providersConfirmDelete": "Confirm Delete",
+  "@providersConfirmDelete": {
+    "description": "Second-click confirmation label on the delete provider button."
+  },
+  "providersRefreshingStatus": "Refreshing provider status...",
+  "@providersRefreshingStatus": {
+    "description": "Status message while refreshing a provider's task lock state."
+  },
+  "providersFieldName": "Name",
+  "@providersFieldName": {
+    "description": "Field label for the provider display name."
+  },
+  "providersNamePlaceholderMedia": "e.g. MiniMax Media",
+  "@providersNamePlaceholderMedia": {
+    "description": "Placeholder example in the provider name input when the Media track is selected."
+  },
+  "providersNamePlaceholderText": "e.g. OpenAI Primary",
+  "@providersNamePlaceholderText": {
+    "description": "Placeholder example in the provider name input when the LLM track is selected."
+  },
+  "providersTestConnection": "Test Connection",
+  "@providersTestConnection": {
+    "description": "Button label to test connectivity and credentials for the provider form."
+  },
+  "providersRevertSaved": "Revert to saved config",
+  "@providersRevertSaved": {
+    "description": "Link button label to discard unsaved edits and restore the saved provider config."
+  },
+  "providersDirtyTitle": "Discard unsaved changes?",
+  "@providersDirtyTitle": {
+    "description": "Confirmation dialog title when switching or closing with unsaved provider changes."
+  },
+  "providersDirtyDescription": "Unsaved configuration and API key changes will be lost",
+  "@providersDirtyDescription": {
+    "description": "Confirmation dialog description warning that unsaved provider changes will be discarded."
+  },
+  "providersDirtyContinue": "Keep Editing",
+  "@providersDirtyContinue": {
+    "description": "Button label to stay in the provider editor and continue editing."
+  },
+  "providersDirtyDiscard": "Discard Changes",
+  "@providersDirtyDiscard": {
+    "description": "Destructive button label to discard unsaved provider changes."
+  },
+  "providersValidationNameRequired": "Enter a provider name",
+  "@providersValidationNameRequired": {
+    "description": "Client-side validation error when saving a provider with an empty name."
+  },
+  "providersValidationConfirmSameAccount": "Confirm the new API key belongs to the same account before changing it",
+  "@providersValidationConfirmSameAccount": {
+    "description": "Client-side validation error when changing the API key of a locked provider without same-account confirmation."
+  },
+  "providersSavedNotice": "Provider saved",
+  "@providersSavedNotice": {
+    "description": "Success notice after creating or updating a provider."
+  },
+  "providersDiscoverSaveFirst": "Save connection settings before fetching models",
+  "@providersDiscoverSaveFirst": {
+    "description": "Error notice when trying to fetch models while connection settings have unsaved changes."
+  },
+  "providersFieldSite": "Service Site",
+  "@providersFieldSite": {
+    "description": "Field label and accessible group label for selecting a preset provider site."
+  },
+  "providersFieldServiceType": "Service Type",
+  "@providersFieldServiceType": {
+    "description": "Field label for selecting preset vs custom service type."
+  },
+  "providersLlmServiceTypeAriaLabel": "LLM service type",
+  "@providersLlmServiceTypeAriaLabel": {
+    "description": "Accessible label for the segmented control choosing LLM preset vs custom."
+  },
+  "providersPresetCustom": "Custom",
+  "@providersPresetCustom": {
+    "description": "Segmented button label for configuring a custom LLM provider endpoint."
+  },
+  "providersFieldProtocol": "API Protocol",
+  "@providersFieldProtocol": {
+    "description": "Field label and accessible select label for choosing the LLM API protocol."
+  },
+  "providersTrackAriaLabel": "Provider category",
+  "@providersTrackAriaLabel": {
+    "description": "Accessible label for the segmented control switching between Media and LLM tracks."
+  },
+  "providersMediaBuiltInDesc": "Built-in image, video, and audio models",
+  "@providersMediaBuiltInDesc": {
+    "description": "Short summary next to the preset name for official media providers."
+  },
+  "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
+  "@providersApiKeyKeepPlaceholder": {
+    "description": "API key input placeholder when editing a provider that already has a stored API key."
+  },
+  "providersApiKeyEnterPlaceholder": "Enter API key",
+  "@providersApiKeyEnterPlaceholder": {
+    "description": "API key input placeholder when no API key is currently stored."
+  },
+  "providersClearSavedApiKey": "Clear saved API key",
+  "@providersClearSavedApiKey": {
+    "description": "Checkbox label to remove the currently stored API key on save."
+  },
+  "providersConfirmSameAccountLabel": "Confirm the new API key belongs to the same account",
+  "@providersConfirmSameAccountLabel": {
+    "description": "Checkbox label requiring confirmation that a replacement API key belongs to the same account while tasks are running."
+  },
+  "providersRemoveModelAriaLabel": "Remove model {model}",
+  "@providersRemoveModelAriaLabel": {
+    "description": "Accessible label for removing a manually added model chip.",
+    "placeholders": {
+      "model": {
+        "type": "String",
+        "example": "gpt-4o"
+      }
+    }
+  },
+  "providersModelsEmpty": "No models",
+  "@providersModelsEmpty": {
+    "description": "Empty state text inside a manual or discovered model group."
+  },
+  "providersModelsHeading": "Available Models",
+  "@providersModelsHeading": {
+    "description": "Section heading for the provider's model list."
+  },
+  "providersFetchModelsButton": "Fetch Models",
+  "@providersFetchModelsButton": {
+    "description": "Button label to discover models from the remote LLM endpoint."
+  },
+  "providersFetchModelsHint": "Save connection settings to fetch models",
+  "@providersFetchModelsHint": {
+    "description": "Helper text shown when model discovery is disabled until connection settings are saved."
+  },
+  "providersManualModelPlaceholder": "Enter model ID and press Enter",
+  "@providersManualModelPlaceholder": {
+    "description": "Placeholder text for the manual model ID input."
+  },
+  "providersModelsManualHeading": "Added manually",
+  "@providersModelsManualHeading": {
+    "description": "Subheading for models added manually by the user."
+  },
+  "providersModelsDiscoveredHeading": "Fetched remotely",
+  "@providersModelsDiscoveredHeading": {
+    "description": "Subheading for models discovered from the remote provider endpoint."
   }
 }

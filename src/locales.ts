@@ -2745,6 +2745,1410 @@ export interface Messages {
    * `No remaining reference quota for this input mode`
    */
   validationAdmissionNoRemainingQuota(): string;
+  /**
+   * Generic cancel button label used across dialogs and confirmations.
+   *
+   * `Cancel`
+   */
+  sharedActionCancel(): string;
+  /**
+   * Generic confirm button label used across dialogs.
+   *
+   * `Confirm`
+   */
+  sharedActionConfirm(): string;
+  /**
+   * Generic destructive delete button label.
+   *
+   * `Delete`
+   */
+  sharedActionDelete(): string;
+  /**
+   * Generic save button label.
+   *
+   * `Save`
+   */
+  sharedActionSave(): string;
+  /**
+   * Generic close button label and icon tooltip.
+   *
+   * `Close`
+   */
+  sharedActionClose(): string;
+  /**
+   * Generic retry button label.
+   *
+   * `Retry`
+   */
+  sharedActionRetry(): string;
+  /**
+   * Generic undo button label.
+   *
+   * `Undo`
+   */
+  sharedActionUndo(): string;
+  /**
+   * Generic back/dismiss button label in confirmation dialogs.
+   *
+   * `Back`
+   */
+  sharedActionBack(): string;
+  /**
+   * Generic remove button tooltip.
+   *
+   * `Remove`
+   */
+  sharedActionRemove(): string;
+  /**
+   * Generic add button label.
+   *
+   * `Add`
+   */
+  sharedActionAdd(): string;
+  /**
+   * Generic open menu item label.
+   *
+   * `Open`
+   */
+  sharedActionOpen(): string;
+  /**
+   * Generic rename menu item label.
+   *
+   * `Rename`
+   */
+  sharedActionRename(): string;
+  /**
+   * Generic loading state label.
+   *
+   * `Loading...`
+   */
+  sharedStateLoading(): string;
+  /**
+   * Generic fallback error message when an operation throws a non-Error value.
+   *
+   * `Operation failed. Please try again`
+   */
+  sharedErrorOperationFailed(): string;
+  /**
+   * Button label to reload the canvas after a config apply reload failure.
+   *
+   * `Reload Canvas`
+   */
+  sharedReloadCanvas(): string;
+  /**
+   * Accessible label and tooltip for undoing a config overwrite from the apply notice.
+   *
+   * `Undo config overwrite`
+   */
+  sharedConfigUndoOverwrite(): string;
+  /**
+   * Accessible label for closing the config application notice.
+   *
+   * `Dismiss apply notice`
+   */
+  sharedConfigCloseApplyNotice(): string;
+  /**
+   * Title of the confirmation dialog before overwriting a node's existing config.
+   *
+   * `Overwrite current config?`
+   */
+  sharedConfigOverwriteTitle(): string;
+  /**
+   * Description in the config overwrite confirmation dialog.
+   *
+   * `Applying {source} will replace the current config`
+   */
+  sharedConfigOverwriteDescription(source: string): string;
+  /**
+   * Accessible label for closing the config overwrite confirmation dialog.
+   *
+   * `Close overwrite confirmation`
+   */
+  sharedConfigOverwriteClose(): string;
+  /**
+   * Primary confirmation button label in the config overwrite dialog.
+   *
+   * `Overwrite & Apply`
+   */
+  sharedConfigOverwriteConfirm(): string;
+  /**
+   * Accessible label for the config overwrite diff summary section.
+   *
+   * `Config changes summary`
+   */
+  sharedConfigSummaryAriaLabel(): string;
+  /**
+   * Section heading for model and input mode changes in the config overwrite summary.
+   *
+   * `Model & Input Mode`
+   */
+  sharedConfigSectionModelAndMode(): string;
+  /**
+   * Prefix label showing the previous input mode before the transition arrow.
+   *
+   * `Input mode: {mode}`
+   */
+  sharedConfigInputModeValue(mode: string): string;
+  /**
+   * Section heading for prompt changes in the config overwrite summary.
+   *
+   * `Prompt`
+   */
+  sharedConfigSectionPrompt(): string;
+  /**
+   * Row label for the current prompt before overwriting.
+   *
+   * `Current`
+   */
+  sharedConfigPromptCurrent(): string;
+  /**
+   * Row label for the incoming prompt after overwriting.
+   *
+   * `After`
+   */
+  sharedConfigPromptAfter(): string;
+  /**
+   * Section heading for parameter changes in the config overwrite summary.
+   *
+   * `Parameters`
+   */
+  sharedConfigSectionParameters(): string;
+  /**
+   * Summary count of parameters that will change when applying a config.
+   *
+   * `{count, plural, one {# parameter will be updated} other {# parameters will be updated}}`
+   */
+  sharedConfigParametersChangedCount(count: number): string;
+  /**
+   * Group heading for independent asset references that will be replaced.
+   *
+   * `Replace independent assets`
+   */
+  sharedConfigRefReplacedTitle(): string;
+  /**
+   * Group heading for independent asset references that will be added.
+   *
+   * `Add independent assets`
+   */
+  sharedConfigRefAddedTitle(): string;
+  /**
+   * Group heading for archived inputs that will be skipped when applying.
+   *
+   * `Skipped inputs`
+   */
+  sharedConfigRefSkippedTitle(): string;
+  /**
+   * Footer note in the config overwrite summary when there are zero existing node links.
+   *
+   * `Keep current canvas links`
+   */
+  sharedConfigPreserveWires(): string;
+  /**
+   * Footer note in the config overwrite summary when existing canvas node links are preserved.
+   *
+   * `{count, plural, one {Keep current canvas link (#)} other {Keep current canvas links (#)}}`
+   */
+  sharedConfigPreserveWiresWithCount(count: number): string;
+  /**
+   * Fallback excerpt label when a prompt in the overwrite comparison is empty.
+   *
+   * `Empty prompt`
+   */
+  sharedConfigEmptyPrompt(): string;
+  /**
+   * Skip reason label when an archived text input has no matching canvas link.
+   *
+   * `Unlinked text`
+   */
+  sharedConfigSkipUnwiredText(): string;
+  /**
+   * Skip reason label when a referenced input asset was deleted.
+   *
+   * `Deleted`
+   */
+  sharedConfigSkipRemoved(): string;
+  /**
+   * Error message when writing node config succeeds but reloading canvas state fails.
+   *
+   * `Config saved, but canvas reload failed: {detail}`
+   */
+  sharedConfigCanvasReloadFailed(detail: string): string;
+  /**
+   * Conflict error message when node config revision or wires changed while reviewing overwrite preview.
+   *
+   * `Current config has changed; please reconfirm overwrite`
+   */
+  sharedConfigPreviewChanged(): string;
+  /**
+   * Source label for a generation version in config overwrite previews.
+   *
+   * `Version V{version}`
+   */
+  sharedConfigSourceVersion(version: number): string;
+  /**
+   * Source label for a saved prompt in config overwrite previews.
+   *
+   * `Prompt "{name}"`
+   */
+  sharedConfigSourceSavedPrompt(name: string): string;
+  /**
+   * Fallback label when provider, model, or input mode is missing from config metadata.
+   *
+   * `Not recorded`
+   */
+  sharedConfigUnrecorded(): string;
+  /**
+   * Fallback name for a skipped metadata input without a name.
+   *
+   * `Unnamed input`
+   */
+  sharedConfigUnnamedInput(): string;
+  /**
+   * Fallback name for a saved prompt attachment without a name.
+   *
+   * `Unnamed attachment`
+   */
+  sharedConfigUnnamedAttachment(): string;
+  /**
+   * Fallback name for an independent asset reference without a name.
+   *
+   * `Unnamed asset`
+   */
+  sharedConfigUnnamedAsset(): string;
+  /**
+   * Title of the dialog for switching a node's selected generation version.
+   *
+   * `Switch to Version V{version}`
+   */
+  sharedVersionSwitchTitle(version: number): string;
+  /**
+   * Fallback error message when switching generation version fails.
+   *
+   * `Failed to switch version`
+   */
+  sharedVersionSwitchFailed(): string;
+  /**
+   * Fallback error message when loading the config overwrite preview fails.
+   *
+   * `Failed to load config diff`
+   */
+  sharedVersionPreviewLoadFailed(): string;
+  /**
+   * Heading in the partial failure banner after the version was switched but applying config or reloading failed.
+   *
+   * `Selected V{version}`
+   */
+  sharedVersionSelectedPartial(version: number): string;
+  /**
+   * Loading status while refreshing the config diff preview after a conflict.
+   *
+   * `Reloading config diff...`
+   */
+  sharedVersionReloadingPreview(): string;
+  /**
+   * Checkbox label in the version switch dialog to apply the version's generation config as well.
+   *
+   * `Also apply this version's config`
+   */
+  sharedVersionApplyConfigLabel(): string;
+  /**
+   * Loading status while fetching the config overwrite preview.
+   *
+   * `Loading config diff...`
+   */
+  sharedVersionLoadingPreview(): string;
+  /**
+   * Primary button label to reload the config diff preview after a conflict.
+   *
+   * `Reload Config Diff`
+   */
+  sharedVersionRetryPreview(): string;
+  /**
+   * Primary button label to confirm switching to the target generation version.
+   *
+   * `Switch Version`
+   */
+  sharedVersionConfirmSwitch(): string;
+  /**
+   * Primary button label to retry applying the version's config after selection already succeeded.
+   *
+   * `Retry Config Only`
+   */
+  sharedVersionRetryApply(): string;
+  /**
+   * Fallback error message when deleting a generation version fails.
+   *
+   * `Failed to delete version`
+   */
+  sharedVersionDeleteFailed(): string;
+  /**
+   * Title of the dialog confirming deletion of a generation version.
+   *
+   * `Delete Version V{version}`
+   */
+  sharedVersionDeleteTitle(version: number): string;
+  /**
+   * Description explaining that deleting a generation version preserves the underlying project asset.
+   *
+   * `Removes only this generation version entry; the project asset itself is kept`
+   */
+  sharedVersionDeleteDescription(): string;
+  /**
+   * Destructive confirmation button label to delete a generation version.
+   *
+   * `Delete Version`
+   */
+  sharedVersionDeleteConfirm(): string;
+  /**
+   * Placeholder label when a media visual has no thumbnail or media content.
+   *
+   * `No media`
+   */
+  sharedMediaEmpty(): string;
+  /**
+   * Fallback alt text for an image asset without a name.
+   *
+   * `Image asset`
+   */
+  sharedMediaImageAltFallback(): string;
+  /**
+   * Fallback alt text and accessible label for a video asset without a name.
+   *
+   * `Video asset`
+   */
+  sharedMediaVideoAltFallback(): string;
+  /**
+   * Compact version badge label displayed in audio version previews.
+   *
+   * `V{version}`
+   */
+  sharedVersionBadge(version: number): string;
+  /**
+   * Fallback alt text and accessible label for an unnamed version media preview.
+   *
+   * `Version V{version}`
+   */
+  sharedVersionAlt(version: number): string;
+  /**
+   * Status message while the save file dialog is open without a file name.
+   *
+   * `Choosing save location...`
+   */
+  sharedMediaExportChoosing(): string;
+  /**
+   * Status message while the save file dialog is open for a named file.
+   *
+   * `Choosing save location: {fileName}`
+   */
+  sharedMediaExportChoosingFile(fileName: string): string;
+  /**
+   * Status message while exporting media without a file name.
+   *
+   * `Writing file...`
+   */
+  sharedMediaExportWriting(): string;
+  /**
+   * Status message while writing an exported media file.
+   *
+   * `Writing: {fileName}`
+   */
+  sharedMediaExportWritingFile(fileName: string): string;
+  /**
+   * Status message when media export finishes without a file name.
+   *
+   * `Saved`
+   */
+  sharedMediaExportSaved(): string;
+  /**
+   * Status message when media export finishes for a named file.
+   *
+   * `Saved: {fileName}`
+   */
+  sharedMediaExportSavedFile(fileName: string): string;
+  /**
+   * Error message when exporting media fails.
+   *
+   * `Save as failed: {reason}`
+   */
+  sharedMediaExportFailedWithReason(reason: string): string;
+  /**
+   * Error message when attempting to export media before its asset or blob ID is ready.
+   *
+   * `Media content is not ready yet`
+   */
+  sharedMediaExportNotReady(): string;
+  /**
+   * Fallback error message when media export fails.
+   *
+   * `Save as failed. Please try again`
+   */
+  sharedMediaExportFailedRetry(): string;
+  /**
+   * Accessible label for the floating node name trigger and inline rename input.
+   *
+   * `Rename node {name}`
+   */
+  sharedRenameNodeAriaLabel(name: string): string;
+  /**
+   * Accessible label and tooltip to mute playback volume.
+   *
+   * `Mute`
+   */
+  sharedVolumeMute(): string;
+  /**
+   * Accessible label and tooltip to unmute playback volume.
+   *
+   * `Unmute`
+   */
+  sharedVolumeUnmute(): string;
+  /**
+   * Accessible label for the playback volume slider and popover group.
+   *
+   * `Playback volume`
+   */
+  sharedVolumeLabel(): string;
+  /**
+   * Empty placeholder text inside Markdown preview prompting the user to double-click.
+   *
+   * `Double-click to edit`
+   */
+  sharedMarkdownDoubleClickToEdit(): string;
+  /**
+   * Display label for text node kind.
+   *
+   * `Text`
+   */
+  sharedNodeKindText(): string;
+  /**
+   * Display label for image node kind.
+   *
+   * `Image`
+   */
+  sharedNodeKindImage(): string;
+  /**
+   * Display label for video node kind.
+   *
+   * `Video`
+   */
+  sharedNodeKindVideo(): string;
+  /**
+   * Display label for audio node kind.
+   *
+   * `Audio`
+   */
+  sharedNodeKindAudio(): string;
+  /**
+   * Display label for the first_frame reference role.
+   *
+   * `First Frame`
+   */
+  sharedMediaRoleFirstFrame(): string;
+  /**
+   * Display label for the last_frame reference role.
+   *
+   * `Last Frame`
+   */
+  sharedMediaRoleLastFrame(): string;
+  /**
+   * Display label for the generic reference role.
+   *
+   * `Reference`
+   */
+  sharedMediaRoleReference(): string;
+  /**
+   * Display label for image media kind.
+   *
+   * `Image`
+   */
+  sharedMediaKindImage(): string;
+  /**
+   * Display label for video media kind.
+   *
+   * `Video`
+   */
+  sharedMediaKindVideo(): string;
+  /**
+   * Display label for audio media kind.
+   *
+   * `Audio`
+   */
+  sharedMediaKindAudio(): string;
+  /**
+   * Display label for text media kind.
+   *
+   * `Text`
+   */
+  sharedMediaKindText(): string;
+  /**
+   * Fallback display label for unrecognized media kind.
+   *
+   * `Media`
+   */
+  sharedMediaKindMedia(): string;
+  /**
+   * Error message when a media element or playback request is aborted.
+   *
+   * `{fallback}: Media loading aborted`
+   */
+  sharedMediaErrorAborted(fallback: string): string;
+  /**
+   * Error message when loading media fails due to a network error.
+   *
+   * `{fallback}: Media network error`
+   */
+  sharedMediaErrorNetwork(fallback: string): string;
+  /**
+   * Error message when decoding media fails.
+   *
+   * `{fallback}: Media decoding failed`
+   */
+  sharedMediaErrorDecode(fallback: string): string;
+  /**
+   * Error message when media format is unsupported or the media source is unavailable.
+   *
+   * `{fallback}: Media format unsupported or file unavailable`
+   */
+  sharedMediaErrorUnsupported(fallback: string): string;
+  /**
+   * Error message when browser or webview blocks media playback due to permissions.
+   *
+   * `{fallback}: Playback permission denied`
+   */
+  sharedMediaErrorNotAllowed(fallback: string): string;
+  /**
+   * Fallback display label for an inline prompt reference token with no label.
+   *
+   * `Reference`
+   */
+  sharedPromptRefFallback(): string;
+  /**
+   * Fallback display label for an archived prompt reference whose source was removed and has no label.
+   *
+   * `Invalid reference`
+   */
+  sharedPromptRefInvalidFallback(): string;
+  /**
+   * Startup error message when preset_catalog.json defines a site with an empty ID.
+   *
+   * `Preset catalog contains an empty site ID`
+   */
+  sharedPresetCatalogEmptySiteId(): string;
+  /**
+   * Startup error message when preset_catalog.json defines no sites.
+   *
+   * `Preset catalog is missing sites`
+   */
+  sharedPresetCatalogMissingSite(): string;
+  /**
+   * Accessible label for the project cards grid section on the home screen.
+   *
+   * `Project list`
+   */
+  projectsListAriaLabel(): string;
+  /**
+   * Loading indicator text while fetching the project list.
+   *
+   * `Loading projects...`
+   */
+  projectsLoading(): string;
+  /**
+   * Empty state heading when no projects have been created.
+   *
+   * `No projects yet`
+   */
+  projectsEmptyTitle(): string;
+  /**
+   * Button and dialog title for creating a new project.
+   *
+   * `New Project`
+   */
+  projectsNewProject(): string;
+  /**
+   * Empty state heading when project search returns no matches.
+   *
+   * `No matching projects`
+   */
+  projectsSearchEmptyTitle(): string;
+  /**
+   * Button label and tooltip to clear the project search query.
+   *
+   * `Clear search`
+   */
+  projectsClearSearch(): string;
+  /**
+   * Accessible label for clicking a project card to open it.
+   *
+   * `Open project {name}`
+   */
+  projectsOpenCardAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline project rename input on a project card.
+   *
+   * `Project name {name}`
+   */
+  projectsRenameInputAriaLabel(name: string): string;
+  /**
+   * Accessible label for the inline rename button on a project card.
+   *
+   * `Rename project {name}`
+   */
+  projectsRenameButtonAriaLabel(name: string): string;
+  /**
+   * Tooltip title for the inline rename button on a project card.
+   *
+   * `Rename project`
+   */
+  projectsRenameButtonTitle(): string;
+  /**
+   * Localized node count segment in project card metadata.
+   *
+   * `{count, plural, one {# node} other {# nodes}}`
+   */
+  projectsNodeCount(count: number): string;
+  /**
+   * Localized asset count segment in project card metadata.
+   *
+   * `{count, plural, one {# asset} other {# assets}}`
+   */
+  projectsAssetCount(count: number): string;
+  /**
+   * Combined metadata line displaying node and asset counts on a project card.
+   *
+   * `{nodes} · {assets}`
+   */
+  projectsCardMeta(nodes: string, assets: string): string;
+  /**
+   * Accessible label for a project card's context menu.
+   *
+   * `Menu for project {name}`
+   */
+  projectsCardMenuAriaLabel(name: string): string;
+  /**
+   * Header button label on the project home screen to open provider settings.
+   *
+   * `Providers`
+   */
+  projectsProvidersButton(): string;
+  /**
+   * Accessible label for closing the create project dialog.
+   *
+   * `Close new project dialog`
+   */
+  projectsCreateCloseAriaLabel(): string;
+  /**
+   * Input placeholder for the project name when creating a project.
+   *
+   * `Project name`
+   */
+  projectsNamePlaceholder(): string;
+  /**
+   * Accessible label for the project name input when creating a project.
+   *
+   * `Project name`
+   */
+  projectsNameAriaLabel(): string;
+  /**
+   * Submit button label in the create project dialog.
+   *
+   * `Create Project`
+   */
+  projectsCreateSubmit(): string;
+  /**
+   * Accessible label and visually hidden form label for the project search box.
+   *
+   * `Search projects`
+   */
+  projectsSearchLabel(): string;
+  /**
+   * Accessible label for the button that clears the project search input.
+   *
+   * `Clear project search`
+   */
+  projectsClearSearchAriaLabel(): string;
+  /**
+   * Placeholder text inside the project search input.
+   *
+   * `Search projects`
+   */
+  projectsSearchPlaceholder(): string;
+  /**
+   * Error message thrown when flushing pending project changes fails before quitting.
+   *
+   * `Project still has unsaved changes`
+   */
+  workspaceUnsavedProject(): string;
+  /**
+   * Notice shown after saving an asset to a specific library scope and folder.
+   *
+   * `Saved "{name}" to {destination}`
+   */
+  workspaceSavedAssetToDestination(name: string, destination: string): string;
+  /**
+   * Notice shown after saving an asset to the library without a specific destination label.
+   *
+   * `Saved "{name}" to Library`
+   */
+  workspaceSavedAssetToLibrary(name: string): string;
+  /**
+   * Notice shown after saving a prompt to a specific library scope and folder.
+   *
+   * `Saved prompt "{name}" to {destination}`
+   */
+  workspaceSavedPromptToDestination(name: string, destination: string): string;
+  /**
+   * Notice shown after saving a prompt to the library without a specific destination label.
+   *
+   * `Saved prompt "{name}" to Library`
+   */
+  workspaceSavedPromptToLibrary(name: string): string;
+  /**
+   * HUD button label in the workspace top bar to open provider settings.
+   *
+   * `Providers`
+   */
+  workspaceProvidersButton(): string;
+  /**
+   * Accessible label and tooltip for returning from the workspace to the project list.
+   *
+   * `Back to projects`
+   */
+  workspaceBackToProjects(): string;
+  /**
+   * Accessible label for the editable project name input in the workspace top bar.
+   *
+   * `Project name`
+   */
+  workspaceProjectNameAriaLabel(): string;
+  /**
+   * Compact save status indicator in the workspace top bar while changes are pending or saving.
+   *
+   * `Saving...`
+   */
+  workspaceSavePending(): string;
+  /**
+   * Compact save status indicator in the workspace top bar when all changes are saved.
+   *
+   * `Saved`
+   */
+  workspaceSaveSaved(): string;
+  /**
+   * Compact save status indicator in the workspace top bar when saving fails.
+   *
+   * `Save failed`
+   */
+  workspaceSaveFailed(): string;
+  /**
+   * Fallback error message when saving workspace project state throws a non-Error value.
+   *
+   * `Failed to save. Please try again`
+   */
+  workspaceSaveFailedRetry(): string;
+  /**
+   * Error notice when a task action is rejected locally because the task state has already changed.
+   *
+   * `Task status updated; "{action}" is unavailable right now`
+   */
+  workspaceTaskActionStateStale(action: string): string;
+  /**
+   * Task action button label to withdraw a locally queued generation task.
+   *
+   * `Withdraw`
+   */
+  tasksActionWithdraw(): string;
+  /**
+   * Task action button label to cancel a queued remote generation task.
+   *
+   * `Cancel`
+   */
+  tasksActionCancel(): string;
+  /**
+   * Task action button label to recheck the remote status of a generation task.
+   *
+   * `Recheck`
+   */
+  tasksActionRefresh(): string;
+  /**
+   * Compact task action button label in the task list to start abandoning local tracking.
+   *
+   * `Abandon`
+   */
+  tasksActionAbandon(): string;
+  /**
+   * Task status label in the task list when waiting in the local queue.
+   *
+   * `Queued locally`
+   */
+  tasksStatusLocalQueued(): string;
+  /**
+   * Task status label in the task list and node badge while submitting to the provider.
+   *
+   * `Submitting`
+   */
+  tasksStatusSubmitting(): string;
+  /**
+   * Task status label in the task list when queued on the remote provider.
+   *
+   * `Queued remotely`
+   */
+  tasksStatusRemoteQueued(): string;
+  /**
+   * Task status label in the task list when running with a known percentage progress.
+   *
+   * `Generating · {percent}%`
+   */
+  tasksStatusRunningProgress(percent: number): string;
+  /**
+   * Task status label in the task list and node badge while generating without percentage progress.
+   *
+   * `Generating`
+   */
+  tasksStatusRunning(): string;
+  /**
+   * Task status label in the task list and node badge while downloading and archiving output.
+   *
+   * `Archiving`
+   */
+  tasksStatusArchiving(): string;
+  /**
+   * Task status label in the task list and node badge when remote status requires confirmation.
+   *
+   * `Unconfirmed`
+   */
+  tasksStatusUncertain(): string;
+  /**
+   * Task status label when generation succeeded.
+   *
+   * `Completed`
+   */
+  tasksStatusSucceeded(): string;
+  /**
+   * Task status label in the task list and node badge when generation failed.
+   *
+   * `Failed`
+   */
+  tasksStatusFailed(): string;
+  /**
+   * Task status label when generation was canceled.
+   *
+   * `Canceled`
+   */
+  tasksStatusCancelled(): string;
+  /**
+   * Task status label when local tracking was abandoned.
+   *
+   * `Abandoned`
+   */
+  tasksStatusAbandoned(): string;
+  /**
+   * Compact node overlay badge label when a task is queued locally or remotely.
+   *
+   * `Queued`
+   */
+  tasksNodeBadgeQueued(): string;
+  /**
+   * Recovery guidance when a generation task fails due to credential or auth issues.
+   *
+   * `Check the provider API key and connection settings, then resubmit`
+   */
+  tasksGuidanceCredential(): string;
+  /**
+   * Recovery guidance when a generation task fails due to input, prompt, or quota issues.
+   *
+   * `Check the prompt, input mode, and reference limits, then resubmit`
+   */
+  tasksGuidanceInput(): string;
+  /**
+   * Recovery guidance when a generation task fails due to network or upstream service issues.
+   *
+   * `Check the provider connection or resubmit later`
+   */
+  tasksGuidanceConnection(): string;
+  /**
+   * Fallback recovery guidance for unclassified generation task failures.
+   *
+   * `Check the current config, then resubmit`
+   */
+  tasksGuidanceUnknown(): string;
+  /**
+   * Fallback title for an unnamed text node in the task list and abandon dialog.
+   *
+   * `Text Node`
+   */
+  tasksNodeTitleText(): string;
+  /**
+   * Fallback title for an unnamed image node in the task list and abandon dialog.
+   *
+   * `Image Node`
+   */
+  tasksNodeTitleImage(): string;
+  /**
+   * Fallback title for an unnamed video node in the task list and abandon dialog.
+   *
+   * `Video Node`
+   */
+  tasksNodeTitleVideo(): string;
+  /**
+   * Fallback title for an unnamed audio node in the task list and abandon dialog.
+   *
+   * `Audio Node`
+   */
+  tasksNodeTitleAudio(): string;
+  /**
+   * Fallback title when a task's node_kind is unrecognized.
+   *
+   * `Node`
+   */
+  tasksNodeTitleFallback(): string;
+  /**
+   * Trigger label, accessible label, and popover title for the workspace task list.
+   *
+   * `Tasks`
+   */
+  tasksListTitle(): string;
+  /**
+   * Accessible label and tooltip for the active tasks badge in the task list trigger.
+   *
+   * `{count, plural, one {# active task} other {# active tasks}}`
+   */
+  tasksActiveCountAriaLabel(count: number): string;
+  /**
+   * Accessible label and tooltip for the unhandled failed tasks badge in the task list trigger.
+   *
+   * `{count, plural, one {# failed task} other {# failed tasks}}`
+   */
+  tasksFailedCountAriaLabel(count: number): string;
+  /**
+   * Accessible label and tooltip for the task list trigger badge when no tasks are active or failed.
+   *
+   * `Tasks ready`
+   */
+  tasksIdleStatus(): string;
+  /**
+   * Button label in the task list header to dismiss completed, canceled, and abandoned task records.
+   *
+   * `Clear finished`
+   */
+  tasksClearFinished(): string;
+  /**
+   * Notice on a task item when its target node no longer exists on the canvas.
+   *
+   * `Node removed`
+   */
+  tasksNodeRemoved(): string;
+  /**
+   * Accessible label for the task progress bar.
+   *
+   * `Task progress`
+   */
+  tasksProgressAriaLabel(): string;
+  /**
+   * Accessible label for clicking a task item to focus its node on the canvas.
+   *
+   * `Focus {nodeName}, {status}, {model}, submitted {submittedAt}`
+   */
+  tasksItemFocusAriaLabel(nodeName: string, status: string, model: string, submittedAt: string): string;
+  /**
+   * Accessible label and tooltip for dismissing a terminal task record from the task list.
+   *
+   * `Dismiss task`
+   */
+  tasksDismissRecord(): string;
+  /**
+   * Empty state heading inside the task list popover.
+   *
+   * `No tasks yet`
+   */
+  tasksEmptyTitle(): string;
+  /**
+   * Collapsible section heading for recently finished tasks.
+   *
+   * `Recently completed`
+   */
+  tasksRecentCompleted(): string;
+  /**
+   * Secondary button label in the abandon task dialog to recheck remote task status before abandoning.
+   *
+   * `Recheck Status First`
+   */
+  tasksAbandonRefreshButton(): string;
+  /**
+   * Confirmation button label in the abandon task dialog.
+   *
+   * `Abandon Tracking`
+   */
+  tasksAbandonConfirmButton(): string;
+  /**
+   * Field label showing the current task status inside the abandon task dialog.
+   *
+   * `Latest status`
+   */
+  tasksAbandonLatestStatusLabel(): string;
+  /**
+   * Badge shown in the abandon task dialog after status has been rechecked.
+   *
+   * `Rechecked`
+   */
+  tasksAbandonRefreshedBadge(): string;
+  /**
+   * Fallback error message when rechecking status from the abandon task dialog throws.
+   *
+   * `Failed to recheck status. Please try again`
+   */
+  tasksAbandonRefreshFailed(): string;
+  /**
+   * Error message in the abandon task dialog when abandoning tracking returns an error.
+   *
+   * `Failed to abandon tracking: {reason}`
+   */
+  tasksAbandonFailedWithReason(reason: string): string;
+  /**
+   * Fallback error message when abandoning tracking from the dialog throws.
+   *
+   * `Failed to abandon tracking. Please try again`
+   */
+  tasksAbandonFailedRetry(): string;
+  /**
+   * Title of the dialog confirming abandonment of local tracking for a generation task.
+   *
+   * `Abandon tracking this task?`
+   */
+  tasksAbandonDialogTitle(): string;
+  /**
+   * Warning description in the abandon task dialog explaining remote billing and execution impact.
+   *
+   * `This only unlocks the node and stops local tracking. The remote task may continue running and incur charges`
+   */
+  tasksAbandonDialogDescription(): string;
+  /**
+   * Retry button label in a task action error notice for non-refresh actions.
+   *
+   * `Retry {action}`
+   */
+  tasksActionRetry(action: string): string;
+  /**
+   * Inline alert message showing which task action failed and why.
+   *
+   * `{action} failed: {reason}`
+   */
+  tasksActionFailureNotice(action: string, reason: string): string;
+  /**
+   * Accessible label for dismissing a task action failure notice.
+   *
+   * `Dismiss {action} error`
+   */
+  tasksActionErrorDismissAriaLabel(action: string): string;
+  /**
+   * Tooltip title for dismissing a task action failure notice.
+   *
+   * `Dismiss`
+   */
+  tasksActionErrorDismissTitle(): string;
+  /**
+   * Recovery action button label on a failed task to focus the node and open its config panel.
+   *
+   * `Edit Config`
+   */
+  tasksRecoveryEditConfig(): string;
+  /**
+   * Recovery action button label on a failed task to open provider settings.
+   *
+   * `Open Providers`
+   */
+  tasksRecoveryOpenProviders(): string;
+  /**
+   * Accessible label for the task failure recovery guidance section.
+   *
+   * `Generation failure recovery suggestions`
+   */
+  tasksFailureGuidanceAriaLabel(): string;
+  /**
+   * Summary toggle label to expand the underlying task error details.
+   *
+   * `Technical details`
+   */
+  tasksFailureTechnicalDetails(): string;
+  /**
+   * Title of the provider manager dialog.
+   *
+   * `Providers`
+   */
+  providersDialogTitle(): string;
+  /**
+   * Subtitle describing the purpose of the provider manager dialog.
+   *
+   * `Configure provider connections, API keys, and available models`
+   */
+  providersDialogDescription(): string;
+  /**
+   * Accessible label for closing the provider manager dialog.
+   *
+   * `Close provider settings`
+   */
+  providersCloseAriaLabel(): string;
+  /**
+   * Accessible label for the sidebar list of configured providers.
+   *
+   * `Provider list`
+   */
+  providersListAriaLabel(): string;
+  /**
+   * Sidebar header above the configured providers list.
+   *
+   * `Configured`
+   */
+  providersListConfiguredHeading(): string;
+  /**
+   * Compact button label in the provider sidebar to create a new provider.
+   *
+   * `New`
+   */
+  providersNewButton(): string;
+  /**
+   * Accessible label for the lock badge on a provider with running generation tasks.
+   *
+   * `Active generation tasks in progress`
+   */
+  providersLockedAriaLabel(): string;
+  /**
+   * Track label for media generation providers in the sidebar and segmented switch.
+   *
+   * `Media`
+   */
+  providersTrackMedia(): string;
+  /**
+   * Track label for LLM text providers in the segmented switch.
+   *
+   * `LLM`
+   */
+  providersTrackText(): string;
+  /**
+   * Model count summary shown under a provider entry in the sidebar.
+   *
+   * `{count, plural, one {# model} other {# models}}`
+   */
+  providersModelCount(count: number): string;
+  /**
+   * Empty state text when no providers have been configured.
+   *
+   * `No providers yet`
+   */
+  providersEmptyList(): string;
+  /**
+   * Editor panel heading when editing an existing provider.
+   *
+   * `Edit Provider`
+   */
+  providersEditHeading(): string;
+  /**
+   * Editor panel heading when creating a new provider.
+   *
+   * `New Provider`
+   */
+  providersCreateHeading(): string;
+  /**
+   * Second-click confirmation label on the delete provider button.
+   *
+   * `Confirm Delete`
+   */
+  providersConfirmDelete(): string;
+  /**
+   * Status message while refreshing a provider's task lock state.
+   *
+   * `Refreshing provider status...`
+   */
+  providersRefreshingStatus(): string;
+  /**
+   * Field label for the provider display name.
+   *
+   * `Name`
+   */
+  providersFieldName(): string;
+  /**
+   * Placeholder example in the provider name input when the Media track is selected.
+   *
+   * `e.g. MiniMax Media`
+   */
+  providersNamePlaceholderMedia(): string;
+  /**
+   * Placeholder example in the provider name input when the LLM track is selected.
+   *
+   * `e.g. OpenAI Primary`
+   */
+  providersNamePlaceholderText(): string;
+  /**
+   * Button label to test connectivity and credentials for the provider form.
+   *
+   * `Test Connection`
+   */
+  providersTestConnection(): string;
+  /**
+   * Link button label to discard unsaved edits and restore the saved provider config.
+   *
+   * `Revert to saved config`
+   */
+  providersRevertSaved(): string;
+  /**
+   * Confirmation dialog title when switching or closing with unsaved provider changes.
+   *
+   * `Discard unsaved changes?`
+   */
+  providersDirtyTitle(): string;
+  /**
+   * Confirmation dialog description warning that unsaved provider changes will be discarded.
+   *
+   * `Unsaved configuration and API key changes will be lost`
+   */
+  providersDirtyDescription(): string;
+  /**
+   * Button label to stay in the provider editor and continue editing.
+   *
+   * `Keep Editing`
+   */
+  providersDirtyContinue(): string;
+  /**
+   * Destructive button label to discard unsaved provider changes.
+   *
+   * `Discard Changes`
+   */
+  providersDirtyDiscard(): string;
+  /**
+   * Client-side validation error when saving a provider with an empty name.
+   *
+   * `Enter a provider name`
+   */
+  providersValidationNameRequired(): string;
+  /**
+   * Client-side validation error when changing the API key of a locked provider without same-account confirmation.
+   *
+   * `Confirm the new API key belongs to the same account before changing it`
+   */
+  providersValidationConfirmSameAccount(): string;
+  /**
+   * Success notice after creating or updating a provider.
+   *
+   * `Provider saved`
+   */
+  providersSavedNotice(): string;
+  /**
+   * Error notice when trying to fetch models while connection settings have unsaved changes.
+   *
+   * `Save connection settings before fetching models`
+   */
+  providersDiscoverSaveFirst(): string;
+  /**
+   * Field label and accessible group label for selecting a preset provider site.
+   *
+   * `Service Site`
+   */
+  providersFieldSite(): string;
+  /**
+   * Field label for selecting preset vs custom service type.
+   *
+   * `Service Type`
+   */
+  providersFieldServiceType(): string;
+  /**
+   * Accessible label for the segmented control choosing LLM preset vs custom.
+   *
+   * `LLM service type`
+   */
+  providersLlmServiceTypeAriaLabel(): string;
+  /**
+   * Segmented button label for configuring a custom LLM provider endpoint.
+   *
+   * `Custom`
+   */
+  providersPresetCustom(): string;
+  /**
+   * Field label and accessible select label for choosing the LLM API protocol.
+   *
+   * `API Protocol`
+   */
+  providersFieldProtocol(): string;
+  /**
+   * Accessible label for the segmented control switching between Media and LLM tracks.
+   *
+   * `Provider category`
+   */
+  providersTrackAriaLabel(): string;
+  /**
+   * Short summary next to the preset name for official media providers.
+   *
+   * `Built-in image, video, and audio models`
+   */
+  providersMediaBuiltInDesc(): string;
+  /**
+   * API key input placeholder when editing a provider that already has a stored API key.
+   *
+   * `Leave blank to keep current API key`
+   */
+  providersApiKeyKeepPlaceholder(): string;
+  /**
+   * API key input placeholder when no API key is currently stored.
+   *
+   * `Enter API key`
+   */
+  providersApiKeyEnterPlaceholder(): string;
+  /**
+   * Checkbox label to remove the currently stored API key on save.
+   *
+   * `Clear saved API key`
+   */
+  providersClearSavedApiKey(): string;
+  /**
+   * Checkbox label requiring confirmation that a replacement API key belongs to the same account while tasks are running.
+   *
+   * `Confirm the new API key belongs to the same account`
+   */
+  providersConfirmSameAccountLabel(): string;
+  /**
+   * Accessible label for removing a manually added model chip.
+   *
+   * `Remove model {model}`
+   */
+  providersRemoveModelAriaLabel(model: string): string;
+  /**
+   * Empty state text inside a manual or discovered model group.
+   *
+   * `No models`
+   */
+  providersModelsEmpty(): string;
+  /**
+   * Section heading for the provider's model list.
+   *
+   * `Available Models`
+   */
+  providersModelsHeading(): string;
+  /**
+   * Button label to discover models from the remote LLM endpoint.
+   *
+   * `Fetch Models`
+   */
+  providersFetchModelsButton(): string;
+  /**
+   * Helper text shown when model discovery is disabled until connection settings are saved.
+   *
+   * `Save connection settings to fetch models`
+   */
+  providersFetchModelsHint(): string;
+  /**
+   * Placeholder text for the manual model ID input.
+   *
+   * `Enter model ID and press Enter`
+   */
+  providersManualModelPlaceholder(): string;
+  /**
+   * Subheading for models added manually by the user.
+   *
+   * `Added manually`
+   */
+  providersModelsManualHeading(): string;
+  /**
+   * Subheading for models discovered from the remote provider endpoint.
+   *
+   * `Fetched remotely`
+   */
+  providersModelsDiscoveredHeading(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -3212,6 +4616,240 @@ const catalog = createCatalog<Messages>({
     "validationAdmissionNoAvailableRole": [],
     "validationAdmissionQuotaFull": [],
     "validationAdmissionNoRemainingQuota": [],
+    "sharedActionCancel": [],
+    "sharedActionConfirm": [],
+    "sharedActionDelete": [],
+    "sharedActionSave": [],
+    "sharedActionClose": [],
+    "sharedActionRetry": [],
+    "sharedActionUndo": [],
+    "sharedActionBack": [],
+    "sharedActionRemove": [],
+    "sharedActionAdd": [],
+    "sharedActionOpen": [],
+    "sharedActionRename": [],
+    "sharedStateLoading": [],
+    "sharedErrorOperationFailed": [],
+    "sharedReloadCanvas": [],
+    "sharedConfigUndoOverwrite": [],
+    "sharedConfigCloseApplyNotice": [],
+    "sharedConfigOverwriteTitle": [],
+    "sharedConfigOverwriteDescription": ["source"],
+    "sharedConfigOverwriteClose": [],
+    "sharedConfigOverwriteConfirm": [],
+    "sharedConfigSummaryAriaLabel": [],
+    "sharedConfigSectionModelAndMode": [],
+    "sharedConfigInputModeValue": ["mode"],
+    "sharedConfigSectionPrompt": [],
+    "sharedConfigPromptCurrent": [],
+    "sharedConfigPromptAfter": [],
+    "sharedConfigSectionParameters": [],
+    "sharedConfigParametersChangedCount": ["count"],
+    "sharedConfigRefReplacedTitle": [],
+    "sharedConfigRefAddedTitle": [],
+    "sharedConfigRefSkippedTitle": [],
+    "sharedConfigPreserveWires": [],
+    "sharedConfigPreserveWiresWithCount": ["count"],
+    "sharedConfigEmptyPrompt": [],
+    "sharedConfigSkipUnwiredText": [],
+    "sharedConfigSkipRemoved": [],
+    "sharedConfigCanvasReloadFailed": ["detail"],
+    "sharedConfigPreviewChanged": [],
+    "sharedConfigSourceVersion": ["version"],
+    "sharedConfigSourceSavedPrompt": ["name"],
+    "sharedConfigUnrecorded": [],
+    "sharedConfigUnnamedInput": [],
+    "sharedConfigUnnamedAttachment": [],
+    "sharedConfigUnnamedAsset": [],
+    "sharedVersionSwitchTitle": ["version"],
+    "sharedVersionSwitchFailed": [],
+    "sharedVersionPreviewLoadFailed": [],
+    "sharedVersionSelectedPartial": ["version"],
+    "sharedVersionReloadingPreview": [],
+    "sharedVersionApplyConfigLabel": [],
+    "sharedVersionLoadingPreview": [],
+    "sharedVersionRetryPreview": [],
+    "sharedVersionConfirmSwitch": [],
+    "sharedVersionRetryApply": [],
+    "sharedVersionDeleteFailed": [],
+    "sharedVersionDeleteTitle": ["version"],
+    "sharedVersionDeleteDescription": [],
+    "sharedVersionDeleteConfirm": [],
+    "sharedMediaEmpty": [],
+    "sharedMediaImageAltFallback": [],
+    "sharedMediaVideoAltFallback": [],
+    "sharedVersionBadge": ["version"],
+    "sharedVersionAlt": ["version"],
+    "sharedMediaExportChoosing": [],
+    "sharedMediaExportChoosingFile": ["fileName"],
+    "sharedMediaExportWriting": [],
+    "sharedMediaExportWritingFile": ["fileName"],
+    "sharedMediaExportSaved": [],
+    "sharedMediaExportSavedFile": ["fileName"],
+    "sharedMediaExportFailedWithReason": ["reason"],
+    "sharedMediaExportNotReady": [],
+    "sharedMediaExportFailedRetry": [],
+    "sharedRenameNodeAriaLabel": ["name"],
+    "sharedVolumeMute": [],
+    "sharedVolumeUnmute": [],
+    "sharedVolumeLabel": [],
+    "sharedMarkdownDoubleClickToEdit": [],
+    "sharedNodeKindText": [],
+    "sharedNodeKindImage": [],
+    "sharedNodeKindVideo": [],
+    "sharedNodeKindAudio": [],
+    "sharedMediaRoleFirstFrame": [],
+    "sharedMediaRoleLastFrame": [],
+    "sharedMediaRoleReference": [],
+    "sharedMediaKindImage": [],
+    "sharedMediaKindVideo": [],
+    "sharedMediaKindAudio": [],
+    "sharedMediaKindText": [],
+    "sharedMediaKindMedia": [],
+    "sharedMediaErrorAborted": ["fallback"],
+    "sharedMediaErrorNetwork": ["fallback"],
+    "sharedMediaErrorDecode": ["fallback"],
+    "sharedMediaErrorUnsupported": ["fallback"],
+    "sharedMediaErrorNotAllowed": ["fallback"],
+    "sharedPromptRefFallback": [],
+    "sharedPromptRefInvalidFallback": [],
+    "sharedPresetCatalogEmptySiteId": [],
+    "sharedPresetCatalogMissingSite": [],
+    "projectsListAriaLabel": [],
+    "projectsLoading": [],
+    "projectsEmptyTitle": [],
+    "projectsNewProject": [],
+    "projectsSearchEmptyTitle": [],
+    "projectsClearSearch": [],
+    "projectsOpenCardAriaLabel": ["name"],
+    "projectsRenameInputAriaLabel": ["name"],
+    "projectsRenameButtonAriaLabel": ["name"],
+    "projectsRenameButtonTitle": [],
+    "projectsNodeCount": ["count"],
+    "projectsAssetCount": ["count"],
+    "projectsCardMeta": ["nodes", "assets"],
+    "projectsCardMenuAriaLabel": ["name"],
+    "projectsProvidersButton": [],
+    "projectsCreateCloseAriaLabel": [],
+    "projectsNamePlaceholder": [],
+    "projectsNameAriaLabel": [],
+    "projectsCreateSubmit": [],
+    "projectsSearchLabel": [],
+    "projectsClearSearchAriaLabel": [],
+    "projectsSearchPlaceholder": [],
+    "workspaceUnsavedProject": [],
+    "workspaceSavedAssetToDestination": ["name", "destination"],
+    "workspaceSavedAssetToLibrary": ["name"],
+    "workspaceSavedPromptToDestination": ["name", "destination"],
+    "workspaceSavedPromptToLibrary": ["name"],
+    "workspaceProvidersButton": [],
+    "workspaceBackToProjects": [],
+    "workspaceProjectNameAriaLabel": [],
+    "workspaceSavePending": [],
+    "workspaceSaveSaved": [],
+    "workspaceSaveFailed": [],
+    "workspaceSaveFailedRetry": [],
+    "workspaceTaskActionStateStale": ["action"],
+    "tasksActionWithdraw": [],
+    "tasksActionCancel": [],
+    "tasksActionRefresh": [],
+    "tasksActionAbandon": [],
+    "tasksStatusLocalQueued": [],
+    "tasksStatusSubmitting": [],
+    "tasksStatusRemoteQueued": [],
+    "tasksStatusRunningProgress": ["percent"],
+    "tasksStatusRunning": [],
+    "tasksStatusArchiving": [],
+    "tasksStatusUncertain": [],
+    "tasksStatusSucceeded": [],
+    "tasksStatusFailed": [],
+    "tasksStatusCancelled": [],
+    "tasksStatusAbandoned": [],
+    "tasksNodeBadgeQueued": [],
+    "tasksGuidanceCredential": [],
+    "tasksGuidanceInput": [],
+    "tasksGuidanceConnection": [],
+    "tasksGuidanceUnknown": [],
+    "tasksNodeTitleText": [],
+    "tasksNodeTitleImage": [],
+    "tasksNodeTitleVideo": [],
+    "tasksNodeTitleAudio": [],
+    "tasksNodeTitleFallback": [],
+    "tasksListTitle": [],
+    "tasksActiveCountAriaLabel": ["count"],
+    "tasksFailedCountAriaLabel": ["count"],
+    "tasksIdleStatus": [],
+    "tasksClearFinished": [],
+    "tasksNodeRemoved": [],
+    "tasksProgressAriaLabel": [],
+    "tasksItemFocusAriaLabel": ["nodeName", "status", "model", "submittedAt"],
+    "tasksDismissRecord": [],
+    "tasksEmptyTitle": [],
+    "tasksRecentCompleted": [],
+    "tasksAbandonRefreshButton": [],
+    "tasksAbandonConfirmButton": [],
+    "tasksAbandonLatestStatusLabel": [],
+    "tasksAbandonRefreshedBadge": [],
+    "tasksAbandonRefreshFailed": [],
+    "tasksAbandonFailedWithReason": ["reason"],
+    "tasksAbandonFailedRetry": [],
+    "tasksAbandonDialogTitle": [],
+    "tasksAbandonDialogDescription": [],
+    "tasksActionRetry": ["action"],
+    "tasksActionFailureNotice": ["action", "reason"],
+    "tasksActionErrorDismissAriaLabel": ["action"],
+    "tasksActionErrorDismissTitle": [],
+    "tasksRecoveryEditConfig": [],
+    "tasksRecoveryOpenProviders": [],
+    "tasksFailureGuidanceAriaLabel": [],
+    "tasksFailureTechnicalDetails": [],
+    "providersDialogTitle": [],
+    "providersDialogDescription": [],
+    "providersCloseAriaLabel": [],
+    "providersListAriaLabel": [],
+    "providersListConfiguredHeading": [],
+    "providersNewButton": [],
+    "providersLockedAriaLabel": [],
+    "providersTrackMedia": [],
+    "providersTrackText": [],
+    "providersModelCount": ["count"],
+    "providersEmptyList": [],
+    "providersEditHeading": [],
+    "providersCreateHeading": [],
+    "providersConfirmDelete": [],
+    "providersRefreshingStatus": [],
+    "providersFieldName": [],
+    "providersNamePlaceholderMedia": [],
+    "providersNamePlaceholderText": [],
+    "providersTestConnection": [],
+    "providersRevertSaved": [],
+    "providersDirtyTitle": [],
+    "providersDirtyDescription": [],
+    "providersDirtyContinue": [],
+    "providersDirtyDiscard": [],
+    "providersValidationNameRequired": [],
+    "providersValidationConfirmSameAccount": [],
+    "providersSavedNotice": [],
+    "providersDiscoverSaveFirst": [],
+    "providersFieldSite": [],
+    "providersFieldServiceType": [],
+    "providersLlmServiceTypeAriaLabel": [],
+    "providersPresetCustom": [],
+    "providersFieldProtocol": [],
+    "providersTrackAriaLabel": [],
+    "providersMediaBuiltInDesc": [],
+    "providersApiKeyKeepPlaceholder": [],
+    "providersApiKeyEnterPlaceholder": [],
+    "providersClearSavedApiKey": [],
+    "providersConfirmSameAccountLabel": [],
+    "providersRemoveModelAriaLabel": ["model"],
+    "providersModelsEmpty": [],
+    "providersModelsHeading": [],
+    "providersFetchModelsButton": [],
+    "providersFetchModelsHint": [],
+    "providersManualModelPlaceholder": [],
+    "providersModelsManualHeading": [],
+    "providersModelsDiscoveredHeading": [],
   },
   messages: {
     "en": {
@@ -3672,6 +5310,240 @@ const catalog = createCatalog<Messages>({
       "validationAdmissionNoAvailableRole": "No available reference role",
       "validationAdmissionQuotaFull": "Reference quota is full for this input mode",
       "validationAdmissionNoRemainingQuota": "No remaining reference quota for this input mode",
+      "sharedActionCancel": "Cancel",
+      "sharedActionConfirm": "Confirm",
+      "sharedActionDelete": "Delete",
+      "sharedActionSave": "Save",
+      "sharedActionClose": "Close",
+      "sharedActionRetry": "Retry",
+      "sharedActionUndo": "Undo",
+      "sharedActionBack": "Back",
+      "sharedActionRemove": "Remove",
+      "sharedActionAdd": "Add",
+      "sharedActionOpen": "Open",
+      "sharedActionRename": "Rename",
+      "sharedStateLoading": "Loading...",
+      "sharedErrorOperationFailed": "Operation failed. Please try again",
+      "sharedReloadCanvas": "Reload Canvas",
+      "sharedConfigUndoOverwrite": "Undo config overwrite",
+      "sharedConfigCloseApplyNotice": "Dismiss apply notice",
+      "sharedConfigOverwriteTitle": "Overwrite current config?",
+      "sharedConfigOverwriteDescription": "Applying {source} will replace the current config",
+      "sharedConfigOverwriteClose": "Close overwrite confirmation",
+      "sharedConfigOverwriteConfirm": "Overwrite & Apply",
+      "sharedConfigSummaryAriaLabel": "Config changes summary",
+      "sharedConfigSectionModelAndMode": "Model & Input Mode",
+      "sharedConfigInputModeValue": "Input mode: {mode}",
+      "sharedConfigSectionPrompt": "Prompt",
+      "sharedConfigPromptCurrent": "Current",
+      "sharedConfigPromptAfter": "After",
+      "sharedConfigSectionParameters": "Parameters",
+      "sharedConfigParametersChangedCount": "{count, plural, one {# parameter will be updated} other {# parameters will be updated}}",
+      "sharedConfigRefReplacedTitle": "Replace independent assets",
+      "sharedConfigRefAddedTitle": "Add independent assets",
+      "sharedConfigRefSkippedTitle": "Skipped inputs",
+      "sharedConfigPreserveWires": "Keep current canvas links",
+      "sharedConfigPreserveWiresWithCount": "{count, plural, one {Keep current canvas link (#)} other {Keep current canvas links (#)}}",
+      "sharedConfigEmptyPrompt": "Empty prompt",
+      "sharedConfigSkipUnwiredText": "Unlinked text",
+      "sharedConfigSkipRemoved": "Deleted",
+      "sharedConfigCanvasReloadFailed": "Config saved, but canvas reload failed: {detail}",
+      "sharedConfigPreviewChanged": "Current config has changed; please reconfirm overwrite",
+      "sharedConfigSourceVersion": "Version V{version}",
+      "sharedConfigSourceSavedPrompt": "Prompt \"{name}\"",
+      "sharedConfigUnrecorded": "Not recorded",
+      "sharedConfigUnnamedInput": "Unnamed input",
+      "sharedConfigUnnamedAttachment": "Unnamed attachment",
+      "sharedConfigUnnamedAsset": "Unnamed asset",
+      "sharedVersionSwitchTitle": "Switch to Version V{version}",
+      "sharedVersionSwitchFailed": "Failed to switch version",
+      "sharedVersionPreviewLoadFailed": "Failed to load config diff",
+      "sharedVersionSelectedPartial": "Selected V{version}",
+      "sharedVersionReloadingPreview": "Reloading config diff...",
+      "sharedVersionApplyConfigLabel": "Also apply this version's config",
+      "sharedVersionLoadingPreview": "Loading config diff...",
+      "sharedVersionRetryPreview": "Reload Config Diff",
+      "sharedVersionConfirmSwitch": "Switch Version",
+      "sharedVersionRetryApply": "Retry Config Only",
+      "sharedVersionDeleteFailed": "Failed to delete version",
+      "sharedVersionDeleteTitle": "Delete Version V{version}",
+      "sharedVersionDeleteDescription": "Removes only this generation version entry; the project asset itself is kept",
+      "sharedVersionDeleteConfirm": "Delete Version",
+      "sharedMediaEmpty": "No media",
+      "sharedMediaImageAltFallback": "Image asset",
+      "sharedMediaVideoAltFallback": "Video asset",
+      "sharedVersionBadge": "V{version}",
+      "sharedVersionAlt": "Version V{version}",
+      "sharedMediaExportChoosing": "Choosing save location...",
+      "sharedMediaExportChoosingFile": "Choosing save location: {fileName}",
+      "sharedMediaExportWriting": "Writing file...",
+      "sharedMediaExportWritingFile": "Writing: {fileName}",
+      "sharedMediaExportSaved": "Saved",
+      "sharedMediaExportSavedFile": "Saved: {fileName}",
+      "sharedMediaExportFailedWithReason": "Save as failed: {reason}",
+      "sharedMediaExportNotReady": "Media content is not ready yet",
+      "sharedMediaExportFailedRetry": "Save as failed. Please try again",
+      "sharedRenameNodeAriaLabel": "Rename node {name}",
+      "sharedVolumeMute": "Mute",
+      "sharedVolumeUnmute": "Unmute",
+      "sharedVolumeLabel": "Playback volume",
+      "sharedMarkdownDoubleClickToEdit": "Double-click to edit",
+      "sharedNodeKindText": "Text",
+      "sharedNodeKindImage": "Image",
+      "sharedNodeKindVideo": "Video",
+      "sharedNodeKindAudio": "Audio",
+      "sharedMediaRoleFirstFrame": "First Frame",
+      "sharedMediaRoleLastFrame": "Last Frame",
+      "sharedMediaRoleReference": "Reference",
+      "sharedMediaKindImage": "Image",
+      "sharedMediaKindVideo": "Video",
+      "sharedMediaKindAudio": "Audio",
+      "sharedMediaKindText": "Text",
+      "sharedMediaKindMedia": "Media",
+      "sharedMediaErrorAborted": "{fallback}: Media loading aborted",
+      "sharedMediaErrorNetwork": "{fallback}: Media network error",
+      "sharedMediaErrorDecode": "{fallback}: Media decoding failed",
+      "sharedMediaErrorUnsupported": "{fallback}: Media format unsupported or file unavailable",
+      "sharedMediaErrorNotAllowed": "{fallback}: Playback permission denied",
+      "sharedPromptRefFallback": "Reference",
+      "sharedPromptRefInvalidFallback": "Invalid reference",
+      "sharedPresetCatalogEmptySiteId": "Preset catalog contains an empty site ID",
+      "sharedPresetCatalogMissingSite": "Preset catalog is missing sites",
+      "projectsListAriaLabel": "Project list",
+      "projectsLoading": "Loading projects...",
+      "projectsEmptyTitle": "No projects yet",
+      "projectsNewProject": "New Project",
+      "projectsSearchEmptyTitle": "No matching projects",
+      "projectsClearSearch": "Clear search",
+      "projectsOpenCardAriaLabel": "Open project {name}",
+      "projectsRenameInputAriaLabel": "Project name {name}",
+      "projectsRenameButtonAriaLabel": "Rename project {name}",
+      "projectsRenameButtonTitle": "Rename project",
+      "projectsNodeCount": "{count, plural, one {# node} other {# nodes}}",
+      "projectsAssetCount": "{count, plural, one {# asset} other {# assets}}",
+      "projectsCardMeta": "{nodes} · {assets}",
+      "projectsCardMenuAriaLabel": "Menu for project {name}",
+      "projectsProvidersButton": "Providers",
+      "projectsCreateCloseAriaLabel": "Close new project dialog",
+      "projectsNamePlaceholder": "Project name",
+      "projectsNameAriaLabel": "Project name",
+      "projectsCreateSubmit": "Create Project",
+      "projectsSearchLabel": "Search projects",
+      "projectsClearSearchAriaLabel": "Clear project search",
+      "projectsSearchPlaceholder": "Search projects",
+      "workspaceUnsavedProject": "Project still has unsaved changes",
+      "workspaceSavedAssetToDestination": "Saved \"{name}\" to {destination}",
+      "workspaceSavedAssetToLibrary": "Saved \"{name}\" to Library",
+      "workspaceSavedPromptToDestination": "Saved prompt \"{name}\" to {destination}",
+      "workspaceSavedPromptToLibrary": "Saved prompt \"{name}\" to Library",
+      "workspaceProvidersButton": "Providers",
+      "workspaceBackToProjects": "Back to projects",
+      "workspaceProjectNameAriaLabel": "Project name",
+      "workspaceSavePending": "Saving...",
+      "workspaceSaveSaved": "Saved",
+      "workspaceSaveFailed": "Save failed",
+      "workspaceSaveFailedRetry": "Failed to save. Please try again",
+      "workspaceTaskActionStateStale": "Task status updated; \"{action}\" is unavailable right now",
+      "tasksActionWithdraw": "Withdraw",
+      "tasksActionCancel": "Cancel",
+      "tasksActionRefresh": "Recheck",
+      "tasksActionAbandon": "Abandon",
+      "tasksStatusLocalQueued": "Queued locally",
+      "tasksStatusSubmitting": "Submitting",
+      "tasksStatusRemoteQueued": "Queued remotely",
+      "tasksStatusRunningProgress": "Generating · {percent}%",
+      "tasksStatusRunning": "Generating",
+      "tasksStatusArchiving": "Archiving",
+      "tasksStatusUncertain": "Unconfirmed",
+      "tasksStatusSucceeded": "Completed",
+      "tasksStatusFailed": "Failed",
+      "tasksStatusCancelled": "Canceled",
+      "tasksStatusAbandoned": "Abandoned",
+      "tasksNodeBadgeQueued": "Queued",
+      "tasksGuidanceCredential": "Check the provider API key and connection settings, then resubmit",
+      "tasksGuidanceInput": "Check the prompt, input mode, and reference limits, then resubmit",
+      "tasksGuidanceConnection": "Check the provider connection or resubmit later",
+      "tasksGuidanceUnknown": "Check the current config, then resubmit",
+      "tasksNodeTitleText": "Text Node",
+      "tasksNodeTitleImage": "Image Node",
+      "tasksNodeTitleVideo": "Video Node",
+      "tasksNodeTitleAudio": "Audio Node",
+      "tasksNodeTitleFallback": "Node",
+      "tasksListTitle": "Tasks",
+      "tasksActiveCountAriaLabel": "{count, plural, one {# active task} other {# active tasks}}",
+      "tasksFailedCountAriaLabel": "{count, plural, one {# failed task} other {# failed tasks}}",
+      "tasksIdleStatus": "Tasks ready",
+      "tasksClearFinished": "Clear finished",
+      "tasksNodeRemoved": "Node removed",
+      "tasksProgressAriaLabel": "Task progress",
+      "tasksItemFocusAriaLabel": "Focus {nodeName}, {status}, {model}, submitted {submittedAt}",
+      "tasksDismissRecord": "Dismiss task",
+      "tasksEmptyTitle": "No tasks yet",
+      "tasksRecentCompleted": "Recently completed",
+      "tasksAbandonRefreshButton": "Recheck Status First",
+      "tasksAbandonConfirmButton": "Abandon Tracking",
+      "tasksAbandonLatestStatusLabel": "Latest status",
+      "tasksAbandonRefreshedBadge": "Rechecked",
+      "tasksAbandonRefreshFailed": "Failed to recheck status. Please try again",
+      "tasksAbandonFailedWithReason": "Failed to abandon tracking: {reason}",
+      "tasksAbandonFailedRetry": "Failed to abandon tracking. Please try again",
+      "tasksAbandonDialogTitle": "Abandon tracking this task?",
+      "tasksAbandonDialogDescription": "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges",
+      "tasksActionRetry": "Retry {action}",
+      "tasksActionFailureNotice": "{action} failed: {reason}",
+      "tasksActionErrorDismissAriaLabel": "Dismiss {action} error",
+      "tasksActionErrorDismissTitle": "Dismiss",
+      "tasksRecoveryEditConfig": "Edit Config",
+      "tasksRecoveryOpenProviders": "Open Providers",
+      "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
+      "tasksFailureTechnicalDetails": "Technical details",
+      "providersDialogTitle": "Providers",
+      "providersDialogDescription": "Configure provider connections, API keys, and available models",
+      "providersCloseAriaLabel": "Close provider settings",
+      "providersListAriaLabel": "Provider list",
+      "providersListConfiguredHeading": "Configured",
+      "providersNewButton": "New",
+      "providersLockedAriaLabel": "Active generation tasks in progress",
+      "providersTrackMedia": "Media",
+      "providersTrackText": "LLM",
+      "providersModelCount": "{count, plural, one {# model} other {# models}}",
+      "providersEmptyList": "No providers yet",
+      "providersEditHeading": "Edit Provider",
+      "providersCreateHeading": "New Provider",
+      "providersConfirmDelete": "Confirm Delete",
+      "providersRefreshingStatus": "Refreshing provider status...",
+      "providersFieldName": "Name",
+      "providersNamePlaceholderMedia": "e.g. MiniMax Media",
+      "providersNamePlaceholderText": "e.g. OpenAI Primary",
+      "providersTestConnection": "Test Connection",
+      "providersRevertSaved": "Revert to saved config",
+      "providersDirtyTitle": "Discard unsaved changes?",
+      "providersDirtyDescription": "Unsaved configuration and API key changes will be lost",
+      "providersDirtyContinue": "Keep Editing",
+      "providersDirtyDiscard": "Discard Changes",
+      "providersValidationNameRequired": "Enter a provider name",
+      "providersValidationConfirmSameAccount": "Confirm the new API key belongs to the same account before changing it",
+      "providersSavedNotice": "Provider saved",
+      "providersDiscoverSaveFirst": "Save connection settings before fetching models",
+      "providersFieldSite": "Service Site",
+      "providersFieldServiceType": "Service Type",
+      "providersLlmServiceTypeAriaLabel": "LLM service type",
+      "providersPresetCustom": "Custom",
+      "providersFieldProtocol": "API Protocol",
+      "providersTrackAriaLabel": "Provider category",
+      "providersMediaBuiltInDesc": "Built-in image, video, and audio models",
+      "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
+      "providersApiKeyEnterPlaceholder": "Enter API key",
+      "providersClearSavedApiKey": "Clear saved API key",
+      "providersConfirmSameAccountLabel": "Confirm the new API key belongs to the same account",
+      "providersRemoveModelAriaLabel": "Remove model {model}",
+      "providersModelsEmpty": "No models",
+      "providersModelsHeading": "Available Models",
+      "providersFetchModelsButton": "Fetch Models",
+      "providersFetchModelsHint": "Save connection settings to fetch models",
+      "providersManualModelPlaceholder": "Enter model ID and press Enter",
+      "providersModelsManualHeading": "Added manually",
+      "providersModelsDiscoveredHeading": "Fetched remotely",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -4131,6 +6003,240 @@ const catalog = createCatalog<Messages>({
       "validationAdmissionNoAvailableRole": "没有可用的参考角色",
       "validationAdmissionQuotaFull": "当前输入模式的参考配额已满",
       "validationAdmissionNoRemainingQuota": "当前输入模式暂无可继续添加的参考配额",
+      "sharedActionCancel": "取消",
+      "sharedActionConfirm": "确认",
+      "sharedActionDelete": "删除",
+      "sharedActionSave": "保存",
+      "sharedActionClose": "关闭",
+      "sharedActionRetry": "重试",
+      "sharedActionUndo": "撤销",
+      "sharedActionBack": "返回",
+      "sharedActionRemove": "移除",
+      "sharedActionAdd": "添加",
+      "sharedActionOpen": "打开",
+      "sharedActionRename": "重命名",
+      "sharedStateLoading": "加载中…",
+      "sharedErrorOperationFailed": "操作失败，请重试",
+      "sharedReloadCanvas": "重新读取画布",
+      "sharedConfigUndoOverwrite": "撤销配置覆盖",
+      "sharedConfigCloseApplyNotice": "关闭应用提示",
+      "sharedConfigOverwriteTitle": "覆盖当前配置？",
+      "sharedConfigOverwriteDescription": "应用{source}会改写当前配置",
+      "sharedConfigOverwriteClose": "关闭覆盖确认",
+      "sharedConfigOverwriteConfirm": "覆盖并应用",
+      "sharedConfigSummaryAriaLabel": "配置变更摘要",
+      "sharedConfigSectionModelAndMode": "模型与输入模式",
+      "sharedConfigInputModeValue": "输入模式：{mode}",
+      "sharedConfigSectionPrompt": "提示词",
+      "sharedConfigPromptCurrent": "当前",
+      "sharedConfigPromptAfter": "应用后",
+      "sharedConfigSectionParameters": "参数",
+      "sharedConfigParametersChangedCount": "{count, plural, other {# 项参数将更新}}",
+      "sharedConfigRefReplacedTitle": "替换独立素材",
+      "sharedConfigRefAddedTitle": "新增独立素材",
+      "sharedConfigRefSkippedTitle": "跳过输入",
+      "sharedConfigPreserveWires": "保留当前画布连线",
+      "sharedConfigPreserveWiresWithCount": "{count, plural, other {保留当前画布连线（# 条）}}",
+      "sharedConfigEmptyPrompt": "空提示词",
+      "sharedConfigSkipUnwiredText": "未连线文本",
+      "sharedConfigSkipRemoved": "已删除",
+      "sharedConfigCanvasReloadFailed": "配置已写入，但画布重读失败：{detail}",
+      "sharedConfigPreviewChanged": "当前配置已更新，请重新确认覆盖内容",
+      "sharedConfigSourceVersion": "版本 V{version}",
+      "sharedConfigSourceSavedPrompt": "提示词「{name}」",
+      "sharedConfigUnrecorded": "未记录",
+      "sharedConfigUnnamedInput": "未命名输入",
+      "sharedConfigUnnamedAttachment": "未命名附件",
+      "sharedConfigUnnamedAsset": "未命名素材",
+      "sharedVersionSwitchTitle": "切换至版本 V{version}",
+      "sharedVersionSwitchFailed": "切换版本失败",
+      "sharedVersionPreviewLoadFailed": "读取配置差异失败",
+      "sharedVersionSelectedPartial": "已选用 V{version}",
+      "sharedVersionReloadingPreview": "正在重新读取配置差异",
+      "sharedVersionApplyConfigLabel": "同时应用此版本配置",
+      "sharedVersionLoadingPreview": "正在读取配置差异",
+      "sharedVersionRetryPreview": "重新读取配置差异",
+      "sharedVersionConfirmSwitch": "确认切换",
+      "sharedVersionRetryApply": "仅重试应用配置",
+      "sharedVersionDeleteFailed": "删除版本失败",
+      "sharedVersionDeleteTitle": "删除版本 V{version}",
+      "sharedVersionDeleteDescription": "仅移除此生成版本记录，本项目素材本体仍会保留",
+      "sharedVersionDeleteConfirm": "删除版本",
+      "sharedMediaEmpty": "空媒体",
+      "sharedMediaImageAltFallback": "图片素材",
+      "sharedMediaVideoAltFallback": "视频素材",
+      "sharedVersionBadge": "V{version}",
+      "sharedVersionAlt": "版本 V{version}",
+      "sharedMediaExportChoosing": "正在选择保存位置",
+      "sharedMediaExportChoosingFile": "正在选择保存位置：{fileName}",
+      "sharedMediaExportWriting": "正在写入",
+      "sharedMediaExportWritingFile": "正在写入：{fileName}",
+      "sharedMediaExportSaved": "已保存",
+      "sharedMediaExportSavedFile": "已保存：{fileName}",
+      "sharedMediaExportFailedWithReason": "另存为失败：{reason}",
+      "sharedMediaExportNotReady": "媒体内容尚未就绪",
+      "sharedMediaExportFailedRetry": "另存为失败，请重试",
+      "sharedRenameNodeAriaLabel": "重命名节点 {name}",
+      "sharedVolumeMute": "静音",
+      "sharedVolumeUnmute": "取消静音",
+      "sharedVolumeLabel": "播放音量",
+      "sharedMarkdownDoubleClickToEdit": "双击编辑正文",
+      "sharedNodeKindText": "文本",
+      "sharedNodeKindImage": "图片",
+      "sharedNodeKindVideo": "视频",
+      "sharedNodeKindAudio": "音频",
+      "sharedMediaRoleFirstFrame": "首帧",
+      "sharedMediaRoleLastFrame": "尾帧",
+      "sharedMediaRoleReference": "参考",
+      "sharedMediaKindImage": "图片",
+      "sharedMediaKindVideo": "视频",
+      "sharedMediaKindAudio": "音频",
+      "sharedMediaKindText": "文本",
+      "sharedMediaKindMedia": "媒体",
+      "sharedMediaErrorAborted": "{fallback}：媒体加载已中止",
+      "sharedMediaErrorNetwork": "{fallback}：媒体网络加载失败",
+      "sharedMediaErrorDecode": "{fallback}：媒体解码失败",
+      "sharedMediaErrorUnsupported": "{fallback}：媒体格式不受支持或文件不可用",
+      "sharedMediaErrorNotAllowed": "{fallback}：播放权限不足",
+      "sharedPromptRefFallback": "参考",
+      "sharedPromptRefInvalidFallback": "已失效参考",
+      "sharedPresetCatalogEmptySiteId": "预设目录包含空站点标识",
+      "sharedPresetCatalogMissingSite": "预设目录缺少站点",
+      "projectsListAriaLabel": "项目列表",
+      "projectsLoading": "正在读取项目",
+      "projectsEmptyTitle": "还没有项目",
+      "projectsNewProject": "新建项目",
+      "projectsSearchEmptyTitle": "没有匹配的项目",
+      "projectsClearSearch": "清空搜索",
+      "projectsOpenCardAriaLabel": "打开项目 {name}",
+      "projectsRenameInputAriaLabel": "项目名称 {name}",
+      "projectsRenameButtonAriaLabel": "重命名项目 {name}",
+      "projectsRenameButtonTitle": "重命名项目",
+      "projectsNodeCount": "{count, plural, other {# 节点}}",
+      "projectsAssetCount": "{count, plural, other {# 素材}}",
+      "projectsCardMeta": "{nodes} · {assets}",
+      "projectsCardMenuAriaLabel": "项目 {name} 菜单",
+      "projectsProvidersButton": "服务商",
+      "projectsCreateCloseAriaLabel": "关闭新建项目",
+      "projectsNamePlaceholder": "项目名称",
+      "projectsNameAriaLabel": "项目名称",
+      "projectsCreateSubmit": "创建项目",
+      "projectsSearchLabel": "搜索项目",
+      "projectsClearSearchAriaLabel": "清空项目搜索",
+      "projectsSearchPlaceholder": "搜索项目名称",
+      "workspaceUnsavedProject": "项目仍有未保存的变更",
+      "workspaceSavedAssetToDestination": "已保存「{name}」到{destination}",
+      "workspaceSavedAssetToLibrary": "已保存「{name}」到资源库",
+      "workspaceSavedPromptToDestination": "已保存提示词「{name}」到{destination}",
+      "workspaceSavedPromptToLibrary": "已保存提示词「{name}」到资源库",
+      "workspaceProvidersButton": "服务商",
+      "workspaceBackToProjects": "返回项目列表",
+      "workspaceProjectNameAriaLabel": "项目名称",
+      "workspaceSavePending": "待保存",
+      "workspaceSaveSaved": "已保存",
+      "workspaceSaveFailed": "保存失败",
+      "workspaceSaveFailedRetry": "保存失败，请重试",
+      "workspaceTaskActionStateStale": "任务状态已更新，暂时无法{action}",
+      "tasksActionWithdraw": "撤回",
+      "tasksActionCancel": "取消",
+      "tasksActionRefresh": "重新查询",
+      "tasksActionAbandon": "放弃跟踪",
+      "tasksStatusLocalQueued": "本地排队中",
+      "tasksStatusSubmitting": "提交中",
+      "tasksStatusRemoteQueued": "远端排队中",
+      "tasksStatusRunningProgress": "生成中 · {percent}%",
+      "tasksStatusRunning": "生成中",
+      "tasksStatusArchiving": "归档中",
+      "tasksStatusUncertain": "待确认",
+      "tasksStatusSucceeded": "已完成",
+      "tasksStatusFailed": "失败",
+      "tasksStatusCancelled": "已取消",
+      "tasksStatusAbandoned": "已放弃",
+      "tasksNodeBadgeQueued": "排队中",
+      "tasksGuidanceCredential": "检查服务商的 API Key 与连接信息后重新提交",
+      "tasksGuidanceInput": "检查提示词、输入模式与参考素材配额后重新提交",
+      "tasksGuidanceConnection": "检查服务商连接或稍后重新提交",
+      "tasksGuidanceUnknown": "检查当前配置后重新提交",
+      "tasksNodeTitleText": "文本节点",
+      "tasksNodeTitleImage": "图片节点",
+      "tasksNodeTitleVideo": "视频节点",
+      "tasksNodeTitleAudio": "音频节点",
+      "tasksNodeTitleFallback": "节点",
+      "tasksListTitle": "任务列表",
+      "tasksActiveCountAriaLabel": "{count, plural, other {# 个未结束任务}}",
+      "tasksFailedCountAriaLabel": "{count, plural, other {# 个失败任务}}",
+      "tasksIdleStatus": "任务已就绪",
+      "tasksClearFinished": "清除已结束任务",
+      "tasksNodeRemoved": "节点已移除",
+      "tasksProgressAriaLabel": "任务进度",
+      "tasksItemFocusAriaLabel": "定位到{nodeName}，{status}，{model}，提交于{submittedAt}",
+      "tasksDismissRecord": "清除任务记录",
+      "tasksEmptyTitle": "暂无任务记录",
+      "tasksRecentCompleted": "最近完成",
+      "tasksAbandonRefreshButton": "先重新查询状态",
+      "tasksAbandonConfirmButton": "放弃跟踪",
+      "tasksAbandonLatestStatusLabel": "最新状态",
+      "tasksAbandonRefreshedBadge": "已重新查询",
+      "tasksAbandonRefreshFailed": "重新查询失败，请重试",
+      "tasksAbandonFailedWithReason": "放弃跟踪失败：{reason}",
+      "tasksAbandonFailedRetry": "放弃跟踪失败，请重试",
+      "tasksAbandonDialogTitle": "放弃跟踪生成任务？",
+      "tasksAbandonDialogDescription": "仅解除当前节点锁定并停止本地跟踪，远端任务可能仍在继续运行与计费",
+      "tasksActionRetry": "重试{action}",
+      "tasksActionFailureNotice": "{action}失败：{reason}",
+      "tasksActionErrorDismissAriaLabel": "关闭{action}失败提示",
+      "tasksActionErrorDismissTitle": "关闭提示",
+      "tasksRecoveryEditConfig": "修改配置",
+      "tasksRecoveryOpenProviders": "打开服务商",
+      "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
+      "tasksFailureTechnicalDetails": "查看技术详情",
+      "providersDialogTitle": "服务商",
+      "providersDialogDescription": "配置服务商连接、API Key 与可用模型",
+      "providersCloseAriaLabel": "关闭服务商管理",
+      "providersListAriaLabel": "服务商列表",
+      "providersListConfiguredHeading": "已配置",
+      "providersNewButton": "新建",
+      "providersLockedAriaLabel": "有进行中的生成任务",
+      "providersTrackMedia": "媒体",
+      "providersTrackText": "LLM",
+      "providersModelCount": "{count, plural, other {# 个模型}}",
+      "providersEmptyList": "暂无服务商",
+      "providersEditHeading": "编辑服务商",
+      "providersCreateHeading": "新建服务商",
+      "providersConfirmDelete": "确认删除",
+      "providersRefreshingStatus": "正在刷新服务商状态…",
+      "providersFieldName": "名称",
+      "providersNamePlaceholderMedia": "例如 MiniMax 媒体账号",
+      "providersNamePlaceholderText": "例如 OpenAI 主账号",
+      "providersTestConnection": "测试连接",
+      "providersRevertSaved": "还原已保存配置",
+      "providersDirtyTitle": "放弃未保存的修改？",
+      "providersDirtyDescription": "当前未保存的配置和 API Key 将被丢弃",
+      "providersDirtyContinue": "继续编辑",
+      "providersDirtyDiscard": "放弃修改",
+      "providersValidationNameRequired": "请填写服务商名称",
+      "providersValidationConfirmSameAccount": "更换 API Key 前请确认仍属于同一账号",
+      "providersSavedNotice": "服务商已保存",
+      "providersDiscoverSaveFirst": "请先保存连接配置后再拉取模型",
+      "providersFieldSite": "服务站点",
+      "providersFieldServiceType": "服务类型",
+      "providersLlmServiceTypeAriaLabel": "LLM 服务类型",
+      "providersPresetCustom": "自定义",
+      "providersFieldProtocol": "接口协议",
+      "providersTrackAriaLabel": "服务商分类",
+      "providersMediaBuiltInDesc": "内置图片、视频、音频模型",
+      "providersApiKeyKeepPlaceholder": "留空则保留当前 API Key",
+      "providersApiKeyEnterPlaceholder": "输入 API Key",
+      "providersClearSavedApiKey": "清除已保存的 API Key",
+      "providersConfirmSameAccountLabel": "确认新 API Key 仍属于同一账号",
+      "providersRemoveModelAriaLabel": "移除模型 {model}",
+      "providersModelsEmpty": "暂无模型",
+      "providersModelsHeading": "可用模型",
+      "providersFetchModelsButton": "拉取模型",
+      "providersFetchModelsHint": "保存连接配置后可拉取模型",
+      "providersManualModelPlaceholder": "输入模型 ID，回车添加",
+      "providersModelsManualHeading": "手动添加",
+      "providersModelsDiscoveredHeading": "远端拉取",
     },
   },
 });
