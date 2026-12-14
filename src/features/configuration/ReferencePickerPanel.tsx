@@ -21,6 +21,7 @@ import {
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { mediaKindLabel } from "@/lib/catalogLabels";
+import { activeLocale, activeMessages, useLocale } from "@/lib/i18n";
 import { renderReferenceAdmissionReason } from "@/lib/validationMessages";
 import { assetPreview, isMediaKind } from "@/lib/mediaAssets";
 import { shouldIsolateOverlayUndo } from "@/lib/uiTargets";
@@ -63,7 +64,8 @@ export function canvasNodeReferenceChoices(
         nodeID: node.id,
         assetID: node.current_asset_id,
         kind: "text",
-        name: nodeName || summarizeTextBody(trimmedBody, 24) || "文本节点",
+        name:
+          nodeName || summarizeTextBody(trimmedBody, 24) || activeMessages().panelUnnamedTextNode(),
         textBody: trimmedBody,
       });
       continue;
@@ -111,15 +113,26 @@ function matchesReferenceQuery(value: string | undefined, query: string): boolea
 }
 
 function referencePickerErrorMessage(error: unknown): string {
-  return formatApiError(error, "library", "读取参考素材失败");
+  return formatApiError(error, "library", activeMessages().pickerLoadFailed());
 }
 
-const REFERENCE_SOURCES = [
-  { value: "canvas", label: "画布节点" },
-  { value: "project", label: "本项目素材" },
-  { value: "library", label: "资源库" },
-  { value: "local", label: "本地上传" },
-] as const;
+function referenceSourceLabel(
+  source: ReferenceSource,
+  messages: ReturnType<typeof activeMessages>,
+): string {
+  switch (source) {
+    case "canvas":
+      return messages.pickerSourceCanvas();
+    case "project":
+      return messages.pickerSourceProject();
+    case "library":
+      return messages.pickerSourceLibrary();
+    case "local":
+      return messages.pickerSourceLocal();
+  }
+}
+
+const REFERENCE_SOURCES: readonly ReferenceSource[] = ["canvas", "project", "library", "local"];
 
 export interface ReferencePickerProps {
   open: boolean;
@@ -151,6 +164,7 @@ export const ReferencePicker = memo(function ReferencePicker({
   onOpenChange,
   ...panelProps
 }: ReferencePickerProps): React.JSX.Element {
+  const { messages } = useLocale();
   const visible = open && !suspended;
   let finalFocus: boolean | (() => HTMLElement | true) = true;
   if (suspended) finalFocus = false;
@@ -185,11 +199,9 @@ export const ReferencePicker = memo(function ReferencePicker({
             open={visible}
             suspended={suspended}
             onOpenChange={onOpenChange}
-            title={<DialogTitle>添加参考素材</DialogTitle>}
+            title={<DialogTitle>{messages.pickerDialogTitle()}</DialogTitle>}
             description={
-              <DialogDescription>
-                从画布节点建立节点引用，或从素材集合添加独立素材
-              </DialogDescription>
+              <DialogDescription>{messages.pickerDialogDescription()}</DialogDescription>
             }
           />
         ) : null}
@@ -222,6 +234,7 @@ function ReferencePickerPanelContent({
   title,
   description,
 }: ReferencePickerPanelProps): React.JSX.Element {
+  const { messages } = useLocale();
   const [source, setSource] = useState<ReferenceSource>("canvas");
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
   const [query, setQuery] = useState("");
@@ -353,7 +366,7 @@ function ReferencePickerPanelContent({
           variant="icon"
           size="sm"
           className="size-[30px]! shrink-0 bg-interactive-rest! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
-          aria-label="关闭参考素材窗口"
+          aria-label={messages.pickerCloseAriaLabel()}
           onClick={() => onOpenChange(false)}
         >
           <XIcon size={17} />
@@ -453,6 +466,7 @@ function ReferencePickerTabs({
   kinds,
   onUpload,
 }: ReferencePickerTabsProps) {
+  const { messages } = useLocale();
   const panelClassName = (active: boolean) =>
     cn("reference-picker-panel flex min-h-0 flex-1 flex-col overflow-auto", !active && "hidden");
   return (
@@ -463,11 +477,11 @@ function ReferencePickerTabs({
     >
       <TabsList
         className="inline-flex w-fit gap-1 rounded-sm bg-input p-1"
-        aria-label="参考素材来源"
+        aria-label={messages.pickerSourcesAriaLabel()}
       >
-        {REFERENCE_SOURCES.map((item) => (
-          <TabsTab key={item.value} value={item.value} data-testid={`reference-tab-${item.value}`}>
-            {item.label}
+        {REFERENCE_SOURCES.map((source) => (
+          <TabsTab key={source} value={source} data-testid={`reference-tab-${source}`}>
+            {referenceSourceLabel(source, messages)}
           </TabsTab>
         ))}
       </TabsList>
@@ -482,7 +496,7 @@ function ReferencePickerTabs({
             rejectionForKind={rejectionForKind}
             choosing={choosing}
             canSwitchLocal={canSwitchLocal}
-            empty="画布上暂无可引用节点"
+            empty={messages.pickerEmptyCanvas()}
             onClearFilter={onClearFilters}
             onSwitchLocal={() => onSourceChange("local")}
             onChoose={(choice) =>
@@ -502,7 +516,7 @@ function ReferencePickerTabs({
             rejectionForKind={rejectionForKind}
             choosing={choosing}
             canSwitchLocal={canSwitchLocal}
-            empty="项目内暂无媒体素材"
+            empty={messages.pickerEmptyProject()}
             onClearFilter={onClearFilters}
             onSwitchLocal={() => onSourceChange("local")}
             onChoose={(choice) => onChoose({ id: choice.assetID, kind: choice.kind })}
@@ -556,6 +570,7 @@ function renderLocalUploadContent({
   choosing,
   upload,
 }: RenderLocalUploadContentOptions): ReactNode {
+  const messages = activeMessages();
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
   if (!ready) {
@@ -563,7 +578,7 @@ function renderLocalUploadContent({
       <PickerEmpty
         icon={<Upload size={22} />}
         title={renderReferenceAdmissionReason({ reason_code: "not_loaded" })}
-        detail="请稍后重试"
+        detail={messages.pickerRetryLater()}
       />
     );
   }
@@ -571,8 +586,8 @@ function renderLocalUploadContent({
     return (
       <PickerEmpty
         icon={<Upload size={22} />}
-        title={renderReferenceAdmissionReason({ reason_code: "media_not_accepted" })}
-        detail="请切换输入模式后重试"
+        title={messages.pickerUnsupportedMediaTitle()}
+        detail={messages.pickerSwitchModeHint()}
       />
     );
   }
@@ -581,7 +596,7 @@ function renderLocalUploadContent({
       <PickerEmpty
         icon={<Upload size={22} />}
         title={addBlockReason || renderReferenceAdmissionReason({ reason_code: "quota_full" })}
-        detail="请先移除已有参考或切换输入模式"
+        detail={messages.pickerRemoveOrSwitchModeHint()}
       />
     );
   }
@@ -594,7 +609,7 @@ function renderLocalUploadContent({
       onClick={() => void upload()}
     >
       {choosing ? <LoaderCircle className="spin" size={22} /> : <Upload size={22} />}
-      <span className="text-[13px] font-semibold">选择本地媒体文件</span>
+      <span className="text-[13px] font-semibold">{messages.pickerChooseLocalMedia()}</span>
       <small className="text-[11px] text-ink-muted">{supportedMediaText(kinds)}</small>
     </button>
   );
@@ -693,11 +708,12 @@ function ReferenceSearch({
   onChange: (value: string) => void;
   onClear: () => void;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const inputID = useId();
   return (
     <div className="flex-none" role="search">
       <label className="sr-only" htmlFor={inputID}>
-        搜索参考素材
+        {messages.pickerSearchAriaLabel()}
       </label>
       <InputWell
         id={inputID}
@@ -708,7 +724,7 @@ function ReferenceSearch({
         className="h-[34px] border-border-subtle bg-input/78 pr-1 pl-[11px] text-xs"
         inputClassName="reference-search-input text-xs"
         value={query}
-        placeholder="按名称搜索"
+        placeholder={messages.pickerSearchPlaceholder()}
         autoComplete="off"
         spellCheck={false}
         onChange={(event) => onChange(event.target.value)}
@@ -719,8 +735,8 @@ function ReferenceSearch({
               className="grid size-[26px] shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-hover hover:text-ink-primary"
               type="button"
               data-testid="reference-search-clear"
-              aria-label="清空搜索"
-              title="清空搜索"
+              aria-label={messages.pickerClearSearch()}
+              title={messages.pickerClearSearch()}
               onClick={onClear}
             >
               <XIcon size={14} />
@@ -733,15 +749,18 @@ function ReferenceSearch({
 }
 
 function supportedMediaText(kinds: readonly ReferenceKindAdmission[]): string {
+  const messages = activeMessages();
   const accepted = kinds.filter((kind) => kind.accepted);
   const addable = kinds.filter((kind) => kind.canAdd);
-  if (!accepted.length)
-    return renderReferenceAdmissionReason({ reason_code: "media_not_accepted" });
+  if (!accepted.length) return messages.pickerUnsupportedMediaTitle();
   if (!addable.length) return renderReferenceAdmissionReason({ reason_code: "quota_full" });
   const labels = addable.map((kind) => mediaKindLabel(kind.kind));
-  if (addable.length < accepted.length) return `仍可添加${labels.join("、")}`;
-  if (labels.length === 1) return `支持${labels[0]}`;
-  return `支持${labels.slice(0, -1).join("、")}与${labels[labels.length - 1]}`;
+  const joined = new Intl.ListFormat(activeLocale(), {
+    type: "conjunction",
+    style: "long",
+  }).format(labels);
+  if (addable.length < accepted.length) return messages.pickerStillAddableKinds(joined);
+  return messages.pickerSupportedKinds(joined);
 }
 
 interface LibraryChoicesProps {
@@ -771,6 +790,7 @@ function LibraryChoices({
   onSwitchLocal,
   onChoose,
 }: LibraryChoicesProps): React.JSX.Element {
+  const { messages } = useLocale();
   const filteredItems = useMemo(
     () =>
       items
@@ -783,24 +803,30 @@ function LibraryChoices({
     return (
       <PickerEmpty
         icon={<LoaderCircle className="spin" size={22} />}
-        title="正在读取资源库"
+        title={messages.pickerLoadingLibrary()}
         detail=""
       />
     );
   }
   if (!items.length) {
-    return <PickerEmpty icon={<Library size={24} />} title="资源库暂无媒体素材" detail="" />;
+    return (
+      <PickerEmpty icon={<Library size={24} />} title={messages.pickerEmptyLibrary()} detail="" />
+    );
   }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3">
-        <div className="flex gap-[5px]" role="group" aria-label="资源库范围">
+        <div
+          className="flex gap-[5px]"
+          role="group"
+          aria-label={messages.pickerLibraryScopeAriaLabel()}
+        >
           {(
             [
-              ["all", "全部", "reference-library-scope-all"],
-              ["project", "项目资源库", "reference-library-scope-project"],
-              ["global", "全局资源库", "reference-library-scope-global"],
+              ["all", messages.pickerScopeAll(), "reference-library-scope-all"],
+              ["project", messages.pickerScopeProject(), "reference-library-scope-project"],
+              ["global", messages.pickerScopeGlobal(), "reference-library-scope-global"],
             ] as const
           ).map(([value, label, testID]) => (
             <button
@@ -821,7 +847,7 @@ function LibraryChoices({
           ))}
         </div>
         <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-          {filteredItems.length} 项
+          {messages.pickerItemCount(filteredItems.length)}
         </span>
       </div>
       {filteredItems.length ? (
@@ -862,7 +888,9 @@ function LibraryChoices({
                       size="xs"
                       className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4] text-ink-secondary ring-0"
                     >
-                      {item.scope === "global" ? "全局" : "项目"}
+                      {item.scope === "global"
+                        ? messages.pickerBadgeGlobal()
+                        : messages.pickerBadgeProject()}
                     </Chip>
                     <small
                       id={rejection ? reasonID : undefined}
@@ -917,12 +945,13 @@ function AssetChoices({
   onSwitchLocal,
   onChoose,
 }: AssetChoicesProps): React.JSX.Element {
+  const { messages } = useLocale();
   const visibleChoices = useMemo(() => filterReferenceChoices(choices, query), [choices, query]);
   if (loading) {
     return (
       <PickerEmpty
         icon={<LoaderCircle className="spin" size={22} />}
-        title="正在读取素材"
+        title={messages.pickerLoadingAssets()}
         detail=""
       />
     );
@@ -943,7 +972,9 @@ function AssetChoices({
     <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
       {visibleChoices.map((choice, index) => {
         const alreadyReferenced = Boolean(choice.nodeID && referencedNodeSet?.has(choice.nodeID));
-        const rejection = alreadyReferenced ? "已引用" : rejectionForKind(choice.kind);
+        const rejection = alreadyReferenced
+          ? messages.pickerAlreadyReferenced()
+          : rejectionForKind(choice.kind);
         const reasonID = `reference-reason-${choice.nodeID ?? choice.assetID}-${index}`;
         const testID = choice.assetID
           ? `reference-asset-${choice.assetID}`
@@ -1005,7 +1036,7 @@ function AssetChoices({
 
 function referenceChoiceCaption(choice: ReferenceAssetChoice): string {
   if (choice.kind === "text") {
-    return "文本";
+    return activeMessages().sharedMediaKindText();
   }
   if (choice.nodeID && choice.assetName && choice.assetName !== choice.name) {
     return `${choice.assetName} · ${mediaKindLabel(choice.kind)}`;
@@ -1022,6 +1053,7 @@ function PickerFilterEmpty({
   onClear: () => void;
   onSwitchLocal: () => void;
 }): React.JSX.Element {
+  const { messages } = useLocale();
   return (
     <div
       className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted"
@@ -1030,8 +1062,10 @@ function PickerFilterEmpty({
       <span className="grid place-items-center text-ink-secondary">
         <Search size={24} />
       </span>
-      <strong className="text-[13px] font-semibold text-ink-secondary">没有匹配的参考素材</strong>
-      <small className="text-xs text-ink-muted">换一个名称，或清空筛选后重试</small>
+      <strong className="text-[13px] font-semibold text-ink-secondary">
+        {messages.pickerFilterEmptyTitle()}
+      </strong>
+      <small className="text-xs text-ink-muted">{messages.pickerFilterEmptyDetail()}</small>
       <div className="mt-1 flex flex-wrap justify-center gap-2">
         <Button
           variant="secondary"
@@ -1040,7 +1074,7 @@ function PickerFilterEmpty({
           data-testid="reference-filter-clear"
           onClick={onClear}
         >
-          清空筛选
+          {messages.pickerClearFilter()}
         </Button>
         <Button
           variant="secondary"
@@ -1048,10 +1082,10 @@ function PickerFilterEmpty({
           className="h-[30px]! bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! ring-1 ring-inset ring-interactive-active hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-local"
           disabled={!canSwitchLocal}
-          title={canSwitchLocal ? undefined : "当前没有可加入的媒体类型"}
+          title={canSwitchLocal ? undefined : messages.pickerNoAddableMediaTitle()}
           onClick={onSwitchLocal}
         >
-          切换本地上传
+          {messages.pickerSwitchToLocal()}
         </Button>
       </div>
     </div>
