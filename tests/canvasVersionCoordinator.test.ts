@@ -26,6 +26,9 @@ import {
   nodeReferenceSlot,
 } from "./helpers/factories";
 import { flushMicrotasks } from "./helpers/dom";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 interface HarnessOptions {
   node?: Partial<Node>;

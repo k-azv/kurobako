@@ -9,6 +9,9 @@ import type { ConfigOverwritePreview } from "@/lib/configOverwrite";
 import { archivedPromptTokensFromText, promptTokensFromText } from "@/lib/promptTokens";
 import type { SavedPrompt } from "@/mygo";
 import { makeCanvasNode, makeConfig, makeInputMode, makeNode } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
+
+useZhLocale();
 
 afterEach(() => void Reflect.deleteProperty(globalThis, "mygo"));
 

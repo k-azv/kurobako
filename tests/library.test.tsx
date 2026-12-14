@@ -31,7 +31,10 @@ import {
   setInput,
 } from "./helpers/dom";
 import { makeAsset, makeMediaPreview } from "./helpers/factories";
+import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
+
+useZhLocale();
 
 const meta = { scope: "project", created_at: 0, updated_at: 0 } as const;
 const dirs = (spec: string): Folder[] =>
@@ -244,7 +247,7 @@ describe("library asset deletion", () => {
     });
     await view.reqDelete();
     await view.confirm();
-    expect(view.alert()?.textContent).toBe("Library operation failed");
+    expect(view.alert()?.textContent).toBe("资源库操作失败");
     return { view, calls };
   };
 
