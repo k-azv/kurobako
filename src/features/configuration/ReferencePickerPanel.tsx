@@ -239,14 +239,14 @@ function ReferencePickerPanelContent({
   const [libraryScope, setLibraryScope] = useState<LibraryScopeFilter>("all");
   const [query, setQuery] = useState("");
   const [choosing, setChoosing] = useState(false);
-  const [actionError, setActionError] = useState("");
+  const [actionErrorCause, setActionErrorCause] = useState<unknown | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setSource("canvas");
     setLibraryScope("all");
     setQuery("");
-    setActionError("");
+    setActionErrorCause(null);
   }, [open, projectID]);
 
   useEffect(() => {
@@ -293,15 +293,16 @@ function ReferencePickerPanelContent({
     [projectAssetsQuery.data],
   );
 
-  let queryError = "";
-  if (source === "canvas" && canvasQuery.isError) {
-    queryError = referencePickerErrorMessage(canvasQuery.error);
+  let error = "";
+  if (actionErrorCause !== null) {
+    error = referencePickerErrorMessage(actionErrorCause);
+  } else if (source === "canvas" && canvasQuery.isError) {
+    error = referencePickerErrorMessage(canvasQuery.error);
   } else if (source === "project" && projectAssetsQuery.isError) {
-    queryError = referencePickerErrorMessage(projectAssetsQuery.error);
+    error = referencePickerErrorMessage(projectAssetsQuery.error);
   } else if (source === "library" && libraryItemsQuery.isError) {
-    queryError = referencePickerErrorMessage(libraryItemsQuery.error);
+    error = referencePickerErrorMessage(libraryItemsQuery.error);
   }
-  const error = actionError || queryError;
 
   const canvasChoices = useMemo(
     () =>
@@ -340,7 +341,7 @@ function ReferencePickerPanelContent({
     imageOnlyUpload,
     onChoose,
     onChooseCanvasNode,
-    setError: setActionError,
+    setError: setActionErrorCause,
     onOpenChange,
     onChooseLibraryItem,
     onChoosePath,
@@ -380,7 +381,7 @@ function ReferencePickerPanelContent({
       <ReferencePickerTabs
         source={source}
         onSourceChange={(nextSource) => {
-          setActionError("");
+          setActionErrorCause(null);
           setSource(nextSource);
         }}
         choices={canvasChoices}
@@ -620,7 +621,7 @@ interface CreateReferencePickerActionsOptions {
   imageOnlyUpload: boolean;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
   onChooseCanvasNode?: (nodeID: string) => Promise<void>;
-  setError: Dispatch<SetStateAction<string>>;
+  setError: (cause: unknown | null) => void;
   onOpenChange: (open: boolean) => void;
   onChooseLibraryItem: (item: AssetItem) => Promise<void>;
   onChoosePath: (path: string) => Promise<void>;
@@ -640,11 +641,11 @@ function createReferencePickerActions({
     setChoosing(true);
     try {
       await onChoose(asset);
-      setError("");
+      setError(null);
       onOpenChange(false);
       return true;
     } catch (cause) {
-      setError(referencePickerErrorMessage(cause));
+      setError(cause);
       return false;
     } finally {
       setChoosing(false);
@@ -656,11 +657,11 @@ function createReferencePickerActions({
     setChoosing(true);
     try {
       await onChooseCanvasNode(nodeID);
-      setError("");
+      setError(null);
       onOpenChange(false);
       return true;
     } catch (cause) {
-      setError(referencePickerErrorMessage(cause));
+      setError(cause);
       return false;
     } finally {
       setChoosing(false);
@@ -671,10 +672,10 @@ function createReferencePickerActions({
     setChoosing(true);
     try {
       await onChooseLibraryItem(item);
-      setError("");
+      setError(null);
       onOpenChange(false);
     } catch (cause) {
-      setError(referencePickerErrorMessage(cause));
+      setError(cause);
     } finally {
       setChoosing(false);
     }
@@ -688,10 +689,10 @@ function createReferencePickerActions({
         : await api.mediaFiles.chooseMedia();
       if (!path) return;
       await onChoosePath(path);
-      setError("");
+      setError(null);
       onOpenChange(false);
     } catch (cause) {
-      setError(referencePickerErrorMessage(cause));
+      setError(cause);
     } finally {
       setChoosing(false);
     }

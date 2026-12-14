@@ -402,10 +402,6 @@ function ProjectCover({ project }: { project: Project }): ReactElement {
   );
 }
 
-function errorMessage(error: unknown): string {
-  return formatApiError(error, "general", activeMessages().sharedErrorOperationFailed());
-}
-
 function restoreCardFocus(
   target: HTMLElement | null,
   shouldRestore: () => boolean = () => true,
@@ -419,7 +415,7 @@ function restoreCardFocus(
 
 interface UseProjectCardActionsOptions {
   updateProjectInCache: (renamed: Project) => void;
-  setError: (message: string) => void;
+  setError: (error: unknown | null) => void;
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
   searchQuery: string;
@@ -471,7 +467,7 @@ function useProjectCardActions({
       if (!shouldRestore()) {
         return;
       }
-      setError("");
+      setError(null);
       const currentSearchQuery = searchQueryRef.current;
       if (currentSearchQuery.trim() && !projectMatchesSearch(renamed.name, currentSearchQuery)) {
         focusSearch(shouldRestore);
@@ -480,7 +476,7 @@ function useProjectCardActions({
       }
     } catch (cause) {
       if (shouldRestore()) {
-        setError(errorMessage(cause));
+        setError(cause);
         requestAnimationFrame(() => {
           if (shouldRestore()) {
             renameInputRef.current?.focus({ preventScroll: true });
@@ -567,7 +563,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
   const [createOpen, setCreateOpen] = useState(false);
   const [openingID, setOpeningID] = useState<string | null>(null);
   const [cardMenu, setCardMenu] = useState<ProjectCardMenuState | null>(null);
-  const [actionError, setActionError] = useState("");
+  const [actionError, setActionError] = useState<unknown | null>(null);
 
   const projectsQuery = useQuery({
     queryKey: queryKeys.projects.list(),
@@ -577,7 +573,13 @@ function useProjects(onOpenProject?: (project: Project) => void) {
   const projects = projectsQuery.data ?? [];
   const hasLoadedProjects = projectsQuery.isSuccess;
   const loading = projectsQuery.isPending;
-  const error = actionError || (projectsQuery.isError ? errorMessage(projectsQuery.error) : "");
+  const errorFallback = activeMessages().sharedErrorOperationFailed();
+  let error = "";
+  if (actionError !== null) {
+    error = formatApiError(actionError, "general", errorFallback);
+  } else if (projectsQuery.isError) {
+    error = formatApiError(projectsQuery.error, "general", errorFallback);
+  }
 
   const updateProjectInCache = useCallback(
     (renamed: Project) => {
@@ -609,7 +611,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
       const project = await api.projects.createProject(projectName);
       setName("");
       setCreateOpen(false);
-      setActionError("");
+      setActionError(null);
       queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
         current ? [project, ...current.filter((item) => item.id !== project.id)] : [project],
@@ -617,7 +619,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
       onOpenProject?.(project);
     } catch (cause) {
-      setActionError(errorMessage(cause));
+      setActionError(cause);
     } finally {
       setCreating(false);
     }
@@ -632,10 +634,10 @@ function useProjects(onOpenProject?: (project: Project) => void) {
       const project = await api.projects.getProject(id);
       queryClient.setQueryData<Project>(queryKeys.projects.detail(project.id), project);
       setCardMenu(null);
-      setActionError("");
+      setActionError(null);
       onOpenProject?.(project);
     } catch (cause) {
-      setActionError(errorMessage(cause));
+      setActionError(cause);
     } finally {
       setOpeningID(null);
     }
@@ -643,7 +645,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
 
   function beginCreate() {
     setName("");
-    setActionError("");
+    setActionError(null);
     setCreateOpen(true);
   }
 

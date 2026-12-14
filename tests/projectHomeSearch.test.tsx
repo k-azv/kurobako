@@ -448,4 +448,37 @@ describe("project home bilingual localization and live switching", () => {
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(meta.textContent).toBe("4 节点 · 7 素材");
   });
+
+  test("updates rename error fallback live across locales without exposing raw errors", async () => {
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const project = alpha();
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.RegisterMediaOrigin") return "";
+          if (method === "Projects.ListProjects") return [structuredClone(project)];
+          if (method === "Projects.RenameProject") throw new Error("disk full raw upstream");
+          throw new Error(method);
+        },
+        on: () => () => {},
+      },
+    });
+    const view = await render(<App />);
+    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project card");
+    await click(view.byTestID("rename-project-alpha"));
+    const input = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    await setInput(input, "新名称");
+    await act(async () => input.blur());
+    await waitFor(() => Boolean(view.queryTestID("project-list-error")), "rename error");
+    const errorText = () => view.byTestID("project-list-error").textContent ?? "";
+    expect(errorText()).toContain("操作失败，请重试");
+    expect(errorText()).not.toContain("disk full raw upstream");
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(errorText()).toContain("Operation failed. Please try again");
+    expect(errorText()).not.toContain("disk full raw upstream");
+  });
 });

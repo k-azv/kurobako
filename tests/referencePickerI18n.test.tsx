@@ -117,4 +117,55 @@ describe("reference picker bilingual rendering", () => {
     );
     expect(dialog.textContent).toContain("画布上暂无可引用节点");
   });
+
+  test("updates picker action errors live across locales without exposing raw errors", async () => {
+    const globals = globalThis as Record<string, unknown>;
+    const previousMygo = globals.mygo;
+    globals.mygo = {
+      call: async (method: string) => {
+        if (method === "Projects.GetCanvas") return { nodes: [] };
+        if (method === "Assets.ListProjectAssets") return [];
+        if (method === "Library.ListMediaItems") return [];
+        if (method === "MediaFiles.ChooseMedia") throw new Error("raw picker failure detail");
+        return [];
+      },
+      on: () => () => {},
+    };
+    const queryClient = createAppQueryClient();
+    registerCleanup(() => {
+      if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
+      else globals.mygo = previousMygo;
+      queryClient.clear();
+    });
+    const view = await render(
+      <QueryClientProvider client={queryClient}>
+        <ReferencePicker
+          open
+          projectID="project"
+          referenceAdmission={fullAdmission()}
+          onOpenChange={noop}
+          onChoose={async () => {}}
+          onChooseLibraryItem={async () => {}}
+          onChoosePath={async () => {}}
+        />
+      </QueryClientProvider>,
+    );
+    await click(view.byTestID("reference-tab-local"));
+    await waitFor(
+      () => Boolean(view.queryTestID("reference-local-upload")),
+      "local upload available",
+    );
+    await click(view.byTestID("reference-local-upload"));
+    const dialog = view.byTestID("reference-picker-dialog");
+    await waitFor(
+      () => (dialog.textContent ?? "").includes("读取参考素材失败"),
+      "picker error shown",
+    );
+    expect(dialog.textContent).not.toContain("raw picker failure detail");
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(dialog.textContent).toContain("Failed to load references");
+    expect(dialog.textContent).not.toContain("raw picker failure detail");
+  });
 });
