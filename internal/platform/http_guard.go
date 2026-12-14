@@ -2,7 +2,6 @@ package platform
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -14,7 +13,7 @@ import (
 	"time"
 )
 
-var ErrLoopbackOnly = errors.New("platform: non-loopback HTTP request blocked")
+var ErrLoopbackOnly = NewAppError("remote_loopback_only", nil)
 
 const loopbackGuardEnv = "KUROBAKO_LOOPBACK_ONLY"
 
