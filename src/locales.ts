@@ -2121,6 +2121,630 @@ export interface Messages {
    * `{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode supports at most # reference media items in total}}`
    */
   taskErrOmniMaxReferenceMedia(max: number): string;
+  /**
+   * Display name for the Mainland China preset site.
+   *
+   * `Mainland China`
+   */
+  catalogSiteCn(): string;
+  /**
+   * Display name for the International preset site.
+   *
+   * `International`
+   */
+  catalogSiteIntl(): string;
+  /**
+   * Input mode label for generating images from text.
+   *
+   * `Text to Image`
+   */
+  catalogModeTextToImage(): string;
+  /**
+   * Model catalog input mode label for generating images using reference images.
+   *
+   * `Reference to Image`
+   */
+  catalogModeReferenceToImage(): string;
+  /**
+   * Library metadata input mode label for image-reference generation.
+   *
+   * `Image Reference`
+   */
+  catalogModeImageReference(): string;
+  /**
+   * Library metadata input mode label for generic reference generation.
+   *
+   * `Reference Generation`
+   */
+  catalogModeReference(): string;
+  /**
+   * Input mode label for generating videos from text.
+   *
+   * `Text to Video`
+   */
+  catalogModeTextToVideo(): string;
+  /**
+   * Input mode label for generating videos conditioned on a first frame image.
+   *
+   * `First Frame`
+   */
+  catalogModeFirstFrame(): string;
+  /**
+   * Input mode label for generating videos conditioned on both first and last frame images.
+   *
+   * `First & Last Frame`
+   */
+  catalogModeFirstLastFrame(): string;
+  /**
+   * Input mode label for multi-modal omni-reference video generation.
+   *
+   * `Omni Reference`
+   */
+  catalogModeOmniReference(): string;
+  /**
+   * Input mode label for text-to-speech synthesis.
+   *
+   * `Text to Speech`
+   */
+  catalogModeTextToSpeech(): string;
+  /**
+   * Input mode label for music generation.
+   *
+   * `Music Generation`
+   */
+  catalogModeMusic(): string;
+  /**
+   * Input mode label for text or script generation.
+   *
+   * `Text Generation`
+   */
+  catalogModeTextGeneration(): string;
+  /**
+   * Fallback input mode label when no input mode is recorded.
+   *
+   * `Default Mode`
+   */
+  catalogModeDefault(): string;
+  /**
+   * Semantic reference slot role label for the first frame.
+   *
+   * `First Frame`
+   */
+  catalogRoleFirstFrame(): string;
+  /**
+   * Semantic reference slot role label for the last frame.
+   *
+   * `Last Frame`
+   */
+  catalogRoleLastFrame(): string;
+  /**
+   * Generic reference slot role label.
+   *
+   * `Reference`
+   */
+  catalogRoleReference(): string;
+  /**
+   * Fallback role label when a role identifier is unknown.
+   *
+   * `Current Role`
+   */
+  catalogRoleDefault(): string;
+  /**
+   * Display label for text node or reference kind.
+   *
+   * `Text`
+   */
+  catalogKindText(): string;
+  /**
+   * Display label for image node, asset, or reference kind.
+   *
+   * `Image`
+   */
+  catalogKindImage(): string;
+  /**
+   * Display label for video node, asset, or reference kind.
+   *
+   * `Video`
+   */
+  catalogKindVideo(): string;
+  /**
+   * Display label for audio node, asset, or reference kind.
+   *
+   * `Audio`
+   */
+  catalogKindAudio(): string;
+  /**
+   * Generic display label for media assets when no specific kind matches.
+   *
+   * `Media`
+   */
+  catalogKindMedia(): string;
+  /**
+   * Fallback display label for an unrecognized input kind in validation diagnostics.
+   *
+   * `Unknown media`
+   */
+  catalogKindUnknown(): string;
+  /**
+   * Parameter group title for common parameters in the More Parameters popover.
+   *
+   * `Common`
+   */
+  catalogParamGroupCommon(): string;
+  /**
+   * Parameter group title for speech expression and text normalization parameters.
+   *
+   * `Expression`
+   */
+  catalogParamGroupExpression(): string;
+  /**
+   * Parameter group title for generation optimization parameters.
+   *
+   * `Optimization`
+   */
+  catalogParamGroupGenerateOptimization(): string;
+  /**
+   * Parameter group title for output format, watermark, sample rate, and bitrate parameters.
+   *
+   * `Output Specs`
+   */
+  catalogParamGroupOutputSpec(): string;
+  /**
+   * Parameter group title for text generation parameters.
+   *
+   * `Generation`
+   */
+  catalogParamGroupGeneration(): string;
+  /**
+   * Model parameter label for video duration.
+   *
+   * `Duration`
+   */
+  catalogParamDuration(): string;
+  /**
+   * Model parameter label for output resolution.
+   *
+   * `Resolution`
+   */
+  catalogParamResolution(): string;
+  /**
+   * Model parameter label for output aspect ratio.
+   *
+   * `Aspect Ratio`
+   */
+  catalogParamAspectRatio(): string;
+  /**
+   * Model parameter label for prompt optimization toggle.
+   *
+   * `Prompt Optimizer`
+   */
+  catalogParamPromptOptimizer(): string;
+  /**
+   * Model parameter label for fast prompt pretreatment toggle.
+   *
+   * `Fast Pretreatment`
+   */
+  catalogParamFastPretreatment(): string;
+  /**
+   * Model parameter label for embedding an AIGC watermark.
+   *
+   * `AIGC Watermark`
+   */
+  catalogParamAigcWatermark(): string;
+  /**
+   * Model parameter label for selecting a TTS voice.
+   *
+   * `Voice`
+   */
+  catalogParamVoiceId(): string;
+  /**
+   * Model parameter label for speech playback speed.
+   *
+   * `Speed`
+   */
+  catalogParamSpeed(): string;
+  /**
+   * Model parameter label for speech emotion.
+   *
+   * `Emotion`
+   */
+  catalogParamEmotion(): string;
+  /**
+   * Model parameter label for audio output format.
+   *
+   * `Format`
+   */
+  catalogParamFormat(): string;
+  /**
+   * Model parameter label for English text normalization in TTS.
+   *
+   * `English Normalization`
+   */
+  catalogParamEnglishNormalization(): string;
+  /**
+   * Model parameter label for instrumental-only music generation toggle.
+   *
+   * `Instrumental`
+   */
+  catalogParamInstrumental(): string;
+  /**
+   * Model parameter label for audio sample rate.
+   *
+   * `Sample Rate`
+   */
+  catalogParamSampleRate(): string;
+  /**
+   * Model parameter label for audio bitrate.
+   *
+   * `Bitrate`
+   */
+  catalogParamBitrate(): string;
+  /**
+   * Model parameter label for text sampling temperature.
+   *
+   * `Temperature`
+   */
+  catalogParamTemperature(): string;
+  /**
+   * Label for enabled boolean toggle parameter option.
+   *
+   * `On`
+   */
+  catalogOptionOn(): string;
+  /**
+   * Label for disabled boolean toggle parameter option.
+   *
+   * `Off`
+   */
+  catalogOptionOff(): string;
+  /**
+   * Label for adaptive aspect ratio option.
+   *
+   * `Adaptive`
+   */
+  catalogOptionAdaptive(): string;
+  /**
+   * Label for automatic parameter option.
+   *
+   * `Auto`
+   */
+  catalogOptionAuto(): string;
+  /**
+   * Formatted duration option label with seconds unit.
+   *
+   * `{seconds}s`
+   */
+  catalogOptionDurationSeconds(seconds: number): string;
+  /**
+   * Display name for built-in voice preset male-qn-qingse.
+   *
+   * `Youthful Male`
+   */
+  catalogVoiceMaleQnQingse(): string;
+  /**
+   * Display name for built-in voice preset female-shaonv.
+   *
+   * `Young Female`
+   */
+  catalogVoiceFemaleShaonv(): string;
+  /**
+   * Display name for built-in voice preset female-yujie.
+   *
+   * `Mature Female`
+   */
+  catalogVoiceFemaleYujie(): string;
+  /**
+   * Display name for built-in voice preset male-qn-jingying.
+   *
+   * `Elite Male`
+   */
+  catalogVoiceMaleQnJingying(): string;
+  /**
+   * Display name for built-in voice preset presenter_male.
+   *
+   * `Male Presenter`
+   */
+  catalogVoicePresenterMale(): string;
+  /**
+   * Display name for built-in voice preset presenter_female.
+   *
+   * `Female Presenter`
+   */
+  catalogVoicePresenterFemale(): string;
+  /**
+   * Display name for built-in voice preset audiobook_male_1.
+   *
+   * `Audiobook Male 1`
+   */
+  catalogVoiceAudiobookMale1(): string;
+  /**
+   * Display name for built-in voice preset audiobook_female_1.
+   *
+   * `Audiobook Female 1`
+   */
+  catalogVoiceAudiobookFemale1(): string;
+  /**
+   * Parameter constraint message when 2K resolution restricts allowed video durations.
+   *
+   * `Duration at 2K is limited to 5, 8, or 10s`
+   */
+  catalogConstraintDuration2k(): string;
+  /**
+   * Parameter constraint message when 1080P resolution restricts allowed video duration.
+   *
+   * `Duration at 1080P is limited to 6s`
+   */
+  catalogConstraintDuration1080p(): string;
+  /**
+   * Warning constraint message when Fast Pretreatment is enabled without Prompt Optimizer.
+   *
+   * `Fast Pretreatment only applies when Prompt Optimizer is on`
+   */
+  catalogConstraintFastPretreatmentRequiresOptimizer(): string;
+  /**
+   * Fallback constraint violation message when no specific constraint rule message is matched.
+   *
+   * `Parameter combination is not supported by this model`
+   */
+  catalogConstraintUnsupportedCombination(): string;
+  /**
+   * Status notice when testing a provider connection succeeds.
+   *
+   * `Connection test succeeded`
+   */
+  providerStatusPingSuccess(): string;
+  /**
+   * Status notice when provider ping succeeds on a text protocol whose /models endpoint is unsupported.
+   *
+   * `Service reachable, but this endpoint does not support model discovery; enter model IDs manually`
+   */
+  providerStatusPingReachableNoDiscovery(): string;
+  /**
+   * Fallback error message when a provider ping returns ok=false without a specific error.
+   *
+   * `Connection failed`
+   */
+  providerStatusPingFailed(): string;
+  /**
+   * Notice when model discovery is requested on a media preset provider.
+   *
+   * `Official media presets use fixed models and do not support discovery`
+   */
+  providerStatusDiscoveryUnsupportedMediaPreset(): string;
+  /**
+   * Notice when a text provider endpoint returns 404, 405, or 501 for model discovery.
+   *
+   * `This protocol endpoint does not support listing models; enter model IDs manually`
+   */
+  providerStatusDiscoveryUnsupportedEndpoint(): string;
+  /**
+   * Notice when model discovery succeeds but returns an empty model list.
+   *
+   * `No models returned by this protocol; enter model IDs manually`
+   */
+  providerStatusDiscoveryEmptyList(): string;
+  /**
+   * Status notice shown after successfully discovering models from a provider.
+   *
+   * `{count, plural, one {Fetched # model} other {Fetched # models}}`
+   */
+  providerStatusDiscoverySuccess(count: number): string;
+  /**
+   * Validation error when no provider is selected in node configuration.
+   *
+   * `No provider selected`
+   */
+  validationProviderRequired(): string;
+  /**
+   * Validation error when the configured provider was deleted or is unavailable.
+   *
+   * `Previous provider is unavailable; select another model`
+   */
+  validationProviderUnavailable(): string;
+  /**
+   * Validation error when no model is selected in node configuration.
+   *
+   * `No model selected`
+   */
+  validationModelRequired(): string;
+  /**
+   * Validation error when the selected model is not available under the configured provider.
+   *
+   * `Selected model is unavailable for this provider`
+   */
+  validationModelUnavailable(): string;
+  /**
+   * Validation error when node_kind is missing in a validation request.
+   *
+   * `Node type is required`
+   */
+  validationNodeKindRequired(): string;
+  /**
+   * Validation error when the selected model cannot generate for the target node type.
+   *
+   * `Selected model does not match the node type`
+   */
+  validationNodeKindMismatch(): string;
+  /**
+   * Validation error when the configured input mode is unsupported by the selected model.
+   *
+   * `Input mode is not supported by the selected model`
+   */
+  validationInputModeInvalid(): string;
+  /**
+   * Validation error on submission when neither model nor input mode can be resolved.
+   *
+   * `Select an available provider and model`
+   */
+  validationModelOrModeUnavailable(): string;
+  /**
+   * Validation error when a reference slot uses a known role not accepted by the current input mode.
+   *
+   * `Reference {slot} cannot be used as {role}`
+   */
+  validationInputRoleInvalid(slot: number, role: string): string;
+  /**
+   * Validation error when a reference slot uses an unrecognized role not accepted by the current input mode.
+   *
+   * `Reference {slot} role is not supported in this input mode`
+   */
+  validationInputRoleUnsupported(slot: number): string;
+  /**
+   * Validation error when a reference input media kind is incompatible with its assigned role.
+   *
+   * `Reference {slot} ({kind}) cannot be used as {role}`
+   */
+  validationInputKindIncompatible(slot: number, kind: string, role: string): string;
+  /**
+   * Validation error when too many references are assigned to a specific role.
+   *
+   * `{role} reference count ({count}) exceeds limit ({max})`
+   */
+  validationRoleMaxExceeded(role: string, count: number, max: number): string;
+  /**
+   * Validation error when two mutually exclusive reference roles are both occupied.
+   *
+   * `{roleA} and {roleB} cannot be used together`
+   */
+  validationRoleExclusive(roleA: string, roleB: string): string;
+  /**
+   * Validation error when references of a given media or text kind exceed the mode limit.
+   *
+   * `{kind} reference count ({count}) exceeds limit ({limit})`
+   */
+  validationLimitKindExceeded(kind: string, count: number, limit: number): string;
+  /**
+   * Validation error when total media references exceed the input mode limit.
+   *
+   * `Media reference count ({count}) exceeds limit ({limit})`
+   */
+  validationLimitTotalMediaExceeded(count: number, limit: number): string;
+  /**
+   * Validation error before submission when a required reference role has fewer items than required.
+   *
+   * `{min, plural, one {Add at least # {role} reference before submitting} other {Add at least # {role} references before submitting}}`
+   */
+  validationRoleRequired(min: number, role: string): string;
+  /**
+   * Fallback validation error for role_required when detailed parameters are unavailable.
+   *
+   * `Add required references before submitting`
+   */
+  validationRoleRequiredFallback(): string;
+  /**
+   * Validation error before submission when both prompt text and text references are empty.
+   *
+   * `Enter a prompt or add a text reference before submitting`
+   */
+  validationPromptRequired(): string;
+  /**
+   * Validation error when a boolean toggle parameter receives an invalid value.
+   *
+   * `{param} only supports On or Off`
+   */
+  validationParameterToggleInvalid(param: string): string;
+  /**
+   * Validation error when a select parameter has an option unsupported by the model.
+   *
+   * `{param} setting is not supported by this model`
+   */
+  validationParameterValueInvalid(param: string): string;
+  /**
+   * Validation error when node configuration contains unknown parameter keys for the model.
+   *
+   * `Contains parameters not supported by this model`
+   */
+  validationParameterUnknown(): string;
+  /**
+   * Generic fallback validation message when a validation issue cannot be matched.
+   *
+   * `Current configuration cannot be submitted`
+   */
+  validationConfigInvalidFallback(): string;
+  /**
+   * Prompt reference validation error when a token has an empty slot_id.
+   *
+   * `Prompt reference is missing a reference slot; remove and reinsert it`
+   */
+  validationPromptRefMissingSlotId(): string;
+  /**
+   * Prompt reference validation and slot diagnostic error when the referenced source has empty content.
+   *
+   * `Referenced content is empty; fill the source or remove this reference`
+   */
+  validationPromptRefEmpty(): string;
+  /**
+   * Prompt reference validation error when the referenced slot no longer exists in inputs.
+   *
+   * `Referenced input was removed; remove this reference and select again`
+   */
+  validationPromptRefMissingSlot(): string;
+  /**
+   * Inline prompt pill tooltip error when the bound reference slot was removed or disconnected.
+   *
+   * `Referenced input was removed or disconnected; delete or reattach it`
+   */
+  validationPromptRefDisconnected(): string;
+  /**
+   * Prompt reference validation and slot diagnostic error when the slot is rejected by the current input mode.
+   *
+   * `Referenced input is unavailable in this input mode; remove or reselect it`
+   */
+  validationPromptRefUnavailableInMode(): string;
+  /**
+   * Fallback prompt reference validation error when no specific reason code is provided.
+   *
+   * `Prompt reference is invalid; remove or reselect it`
+   */
+  validationPromptRefInvalidFallback(): string;
+  /**
+   * Readiness and admission rejection reason when node configuration has not finished loading.
+   *
+   * `Node configuration is not loaded yet`
+   */
+  validationNodeConfigNotLoaded(): string;
+  /**
+   * Reference admission rejection reason when the current input mode does not accept text references.
+   *
+   * `This input mode does not accept text references`
+   */
+  validationAdmissionTextNotAccepted(): string;
+  /**
+   * Reference admission rejection reason when the current input mode does not accept the media kind.
+   *
+   * `This input mode does not accept this media type`
+   */
+  validationAdmissionMediaNotAccepted(): string;
+  /**
+   * Reference admission rejection reason when adding another reference would exceed the per-kind limit.
+   *
+   * `{limit, plural, one {This input mode supports at most # {kind} reference} other {This input mode supports at most # {kind} references}}`
+   */
+  validationAdmissionKindLimitReached(limit: number, kind: string): string;
+  /**
+   * Reference admission rejection reason when adding another media reference would exceed the total media limit.
+   *
+   * `{limit, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # media references}}`
+   */
+  validationAdmissionMediaLimitReached(limit: number): string;
+  /**
+   * Reference admission rejection reason when no reference slot role can be assigned.
+   *
+   * `No available reference role`
+   */
+  validationAdmissionNoAvailableRole(): string;
+  /**
+   * Reference admission summary reason when all accepted media kind quotas are full.
+   *
+   * `Reference quota is full for this input mode`
+   */
+  validationAdmissionQuotaFull(): string;
+  /**
+   * Fallback reference admission summary reason when no media can be added in the current input mode.
+   *
+   * `No remaining reference quota for this input mode`
+   */
+  validationAdmissionNoRemainingQuota(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -2484,6 +3108,110 @@ const catalog = createCatalog<Messages>({
     "taskErrOmniMaxReferenceVideos": ["max"],
     "taskErrOmniMaxReferenceAudios": ["max"],
     "taskErrOmniMaxReferenceMedia": ["max"],
+    "catalogSiteCn": [],
+    "catalogSiteIntl": [],
+    "catalogModeTextToImage": [],
+    "catalogModeReferenceToImage": [],
+    "catalogModeImageReference": [],
+    "catalogModeReference": [],
+    "catalogModeTextToVideo": [],
+    "catalogModeFirstFrame": [],
+    "catalogModeFirstLastFrame": [],
+    "catalogModeOmniReference": [],
+    "catalogModeTextToSpeech": [],
+    "catalogModeMusic": [],
+    "catalogModeTextGeneration": [],
+    "catalogModeDefault": [],
+    "catalogRoleFirstFrame": [],
+    "catalogRoleLastFrame": [],
+    "catalogRoleReference": [],
+    "catalogRoleDefault": [],
+    "catalogKindText": [],
+    "catalogKindImage": [],
+    "catalogKindVideo": [],
+    "catalogKindAudio": [],
+    "catalogKindMedia": [],
+    "catalogKindUnknown": [],
+    "catalogParamGroupCommon": [],
+    "catalogParamGroupExpression": [],
+    "catalogParamGroupGenerateOptimization": [],
+    "catalogParamGroupOutputSpec": [],
+    "catalogParamGroupGeneration": [],
+    "catalogParamDuration": [],
+    "catalogParamResolution": [],
+    "catalogParamAspectRatio": [],
+    "catalogParamPromptOptimizer": [],
+    "catalogParamFastPretreatment": [],
+    "catalogParamAigcWatermark": [],
+    "catalogParamVoiceId": [],
+    "catalogParamSpeed": [],
+    "catalogParamEmotion": [],
+    "catalogParamFormat": [],
+    "catalogParamEnglishNormalization": [],
+    "catalogParamInstrumental": [],
+    "catalogParamSampleRate": [],
+    "catalogParamBitrate": [],
+    "catalogParamTemperature": [],
+    "catalogOptionOn": [],
+    "catalogOptionOff": [],
+    "catalogOptionAdaptive": [],
+    "catalogOptionAuto": [],
+    "catalogOptionDurationSeconds": ["seconds"],
+    "catalogVoiceMaleQnQingse": [],
+    "catalogVoiceFemaleShaonv": [],
+    "catalogVoiceFemaleYujie": [],
+    "catalogVoiceMaleQnJingying": [],
+    "catalogVoicePresenterMale": [],
+    "catalogVoicePresenterFemale": [],
+    "catalogVoiceAudiobookMale1": [],
+    "catalogVoiceAudiobookFemale1": [],
+    "catalogConstraintDuration2k": [],
+    "catalogConstraintDuration1080p": [],
+    "catalogConstraintFastPretreatmentRequiresOptimizer": [],
+    "catalogConstraintUnsupportedCombination": [],
+    "providerStatusPingSuccess": [],
+    "providerStatusPingReachableNoDiscovery": [],
+    "providerStatusPingFailed": [],
+    "providerStatusDiscoveryUnsupportedMediaPreset": [],
+    "providerStatusDiscoveryUnsupportedEndpoint": [],
+    "providerStatusDiscoveryEmptyList": [],
+    "providerStatusDiscoverySuccess": ["count"],
+    "validationProviderRequired": [],
+    "validationProviderUnavailable": [],
+    "validationModelRequired": [],
+    "validationModelUnavailable": [],
+    "validationNodeKindRequired": [],
+    "validationNodeKindMismatch": [],
+    "validationInputModeInvalid": [],
+    "validationModelOrModeUnavailable": [],
+    "validationInputRoleInvalid": ["slot", "role"],
+    "validationInputRoleUnsupported": ["slot"],
+    "validationInputKindIncompatible": ["slot", "kind", "role"],
+    "validationRoleMaxExceeded": ["role", "count", "max"],
+    "validationRoleExclusive": ["roleA", "roleB"],
+    "validationLimitKindExceeded": ["kind", "count", "limit"],
+    "validationLimitTotalMediaExceeded": ["count", "limit"],
+    "validationRoleRequired": ["min", "role"],
+    "validationRoleRequiredFallback": [],
+    "validationPromptRequired": [],
+    "validationParameterToggleInvalid": ["param"],
+    "validationParameterValueInvalid": ["param"],
+    "validationParameterUnknown": [],
+    "validationConfigInvalidFallback": [],
+    "validationPromptRefMissingSlotId": [],
+    "validationPromptRefEmpty": [],
+    "validationPromptRefMissingSlot": [],
+    "validationPromptRefDisconnected": [],
+    "validationPromptRefUnavailableInMode": [],
+    "validationPromptRefInvalidFallback": [],
+    "validationNodeConfigNotLoaded": [],
+    "validationAdmissionTextNotAccepted": [],
+    "validationAdmissionMediaNotAccepted": [],
+    "validationAdmissionKindLimitReached": ["limit", "kind"],
+    "validationAdmissionMediaLimitReached": ["limit"],
+    "validationAdmissionNoAvailableRole": [],
+    "validationAdmissionQuotaFull": [],
+    "validationAdmissionNoRemainingQuota": [],
   },
   messages: {
     "en": {
@@ -2840,6 +3568,110 @@ const catalog = createCatalog<Messages>({
       "taskErrOmniMaxReferenceVideos": "{max, plural, one {Omni-reference mode supports at most # reference video} other {Omni-reference mode supports at most # reference videos}}",
       "taskErrOmniMaxReferenceAudios": "{max, plural, one {Omni-reference mode supports at most # reference audio clip} other {Omni-reference mode supports at most # reference audio clips}}",
       "taskErrOmniMaxReferenceMedia": "{max, plural, one {Omni-reference mode supports at most # reference media item in total} other {Omni-reference mode supports at most # reference media items in total}}",
+      "catalogSiteCn": "Mainland China",
+      "catalogSiteIntl": "International",
+      "catalogModeTextToImage": "Text to Image",
+      "catalogModeReferenceToImage": "Reference to Image",
+      "catalogModeImageReference": "Image Reference",
+      "catalogModeReference": "Reference Generation",
+      "catalogModeTextToVideo": "Text to Video",
+      "catalogModeFirstFrame": "First Frame",
+      "catalogModeFirstLastFrame": "First & Last Frame",
+      "catalogModeOmniReference": "Omni Reference",
+      "catalogModeTextToSpeech": "Text to Speech",
+      "catalogModeMusic": "Music Generation",
+      "catalogModeTextGeneration": "Text Generation",
+      "catalogModeDefault": "Default Mode",
+      "catalogRoleFirstFrame": "First Frame",
+      "catalogRoleLastFrame": "Last Frame",
+      "catalogRoleReference": "Reference",
+      "catalogRoleDefault": "Current Role",
+      "catalogKindText": "Text",
+      "catalogKindImage": "Image",
+      "catalogKindVideo": "Video",
+      "catalogKindAudio": "Audio",
+      "catalogKindMedia": "Media",
+      "catalogKindUnknown": "Unknown media",
+      "catalogParamGroupCommon": "Common",
+      "catalogParamGroupExpression": "Expression",
+      "catalogParamGroupGenerateOptimization": "Optimization",
+      "catalogParamGroupOutputSpec": "Output Specs",
+      "catalogParamGroupGeneration": "Generation",
+      "catalogParamDuration": "Duration",
+      "catalogParamResolution": "Resolution",
+      "catalogParamAspectRatio": "Aspect Ratio",
+      "catalogParamPromptOptimizer": "Prompt Optimizer",
+      "catalogParamFastPretreatment": "Fast Pretreatment",
+      "catalogParamAigcWatermark": "AIGC Watermark",
+      "catalogParamVoiceId": "Voice",
+      "catalogParamSpeed": "Speed",
+      "catalogParamEmotion": "Emotion",
+      "catalogParamFormat": "Format",
+      "catalogParamEnglishNormalization": "English Normalization",
+      "catalogParamInstrumental": "Instrumental",
+      "catalogParamSampleRate": "Sample Rate",
+      "catalogParamBitrate": "Bitrate",
+      "catalogParamTemperature": "Temperature",
+      "catalogOptionOn": "On",
+      "catalogOptionOff": "Off",
+      "catalogOptionAdaptive": "Adaptive",
+      "catalogOptionAuto": "Auto",
+      "catalogOptionDurationSeconds": "{seconds}s",
+      "catalogVoiceMaleQnQingse": "Youthful Male",
+      "catalogVoiceFemaleShaonv": "Young Female",
+      "catalogVoiceFemaleYujie": "Mature Female",
+      "catalogVoiceMaleQnJingying": "Elite Male",
+      "catalogVoicePresenterMale": "Male Presenter",
+      "catalogVoicePresenterFemale": "Female Presenter",
+      "catalogVoiceAudiobookMale1": "Audiobook Male 1",
+      "catalogVoiceAudiobookFemale1": "Audiobook Female 1",
+      "catalogConstraintDuration2k": "Duration at 2K is limited to 5, 8, or 10s",
+      "catalogConstraintDuration1080p": "Duration at 1080P is limited to 6s",
+      "catalogConstraintFastPretreatmentRequiresOptimizer": "Fast Pretreatment only applies when Prompt Optimizer is on",
+      "catalogConstraintUnsupportedCombination": "Parameter combination is not supported by this model",
+      "providerStatusPingSuccess": "Connection test succeeded",
+      "providerStatusPingReachableNoDiscovery": "Service reachable, but this endpoint does not support model discovery; enter model IDs manually",
+      "providerStatusPingFailed": "Connection failed",
+      "providerStatusDiscoveryUnsupportedMediaPreset": "Official media presets use fixed models and do not support discovery",
+      "providerStatusDiscoveryUnsupportedEndpoint": "This protocol endpoint does not support listing models; enter model IDs manually",
+      "providerStatusDiscoveryEmptyList": "No models returned by this protocol; enter model IDs manually",
+      "providerStatusDiscoverySuccess": "{count, plural, one {Fetched # model} other {Fetched # models}}",
+      "validationProviderRequired": "No provider selected",
+      "validationProviderUnavailable": "Previous provider is unavailable; select another model",
+      "validationModelRequired": "No model selected",
+      "validationModelUnavailable": "Selected model is unavailable for this provider",
+      "validationNodeKindRequired": "Node type is required",
+      "validationNodeKindMismatch": "Selected model does not match the node type",
+      "validationInputModeInvalid": "Input mode is not supported by the selected model",
+      "validationModelOrModeUnavailable": "Select an available provider and model",
+      "validationInputRoleInvalid": "Reference {slot} cannot be used as {role}",
+      "validationInputRoleUnsupported": "Reference {slot} role is not supported in this input mode",
+      "validationInputKindIncompatible": "Reference {slot} ({kind}) cannot be used as {role}",
+      "validationRoleMaxExceeded": "{role} reference count ({count}) exceeds limit ({max})",
+      "validationRoleExclusive": "{roleA} and {roleB} cannot be used together",
+      "validationLimitKindExceeded": "{kind} reference count ({count}) exceeds limit ({limit})",
+      "validationLimitTotalMediaExceeded": "Media reference count ({count}) exceeds limit ({limit})",
+      "validationRoleRequired": "{min, plural, one {Add at least # {role} reference before submitting} other {Add at least # {role} references before submitting}}",
+      "validationRoleRequiredFallback": "Add required references before submitting",
+      "validationPromptRequired": "Enter a prompt or add a text reference before submitting",
+      "validationParameterToggleInvalid": "{param} only supports On or Off",
+      "validationParameterValueInvalid": "{param} setting is not supported by this model",
+      "validationParameterUnknown": "Contains parameters not supported by this model",
+      "validationConfigInvalidFallback": "Current configuration cannot be submitted",
+      "validationPromptRefMissingSlotId": "Prompt reference is missing a reference slot; remove and reinsert it",
+      "validationPromptRefEmpty": "Referenced content is empty; fill the source or remove this reference",
+      "validationPromptRefMissingSlot": "Referenced input was removed; remove this reference and select again",
+      "validationPromptRefDisconnected": "Referenced input was removed or disconnected; delete or reattach it",
+      "validationPromptRefUnavailableInMode": "Referenced input is unavailable in this input mode; remove or reselect it",
+      "validationPromptRefInvalidFallback": "Prompt reference is invalid; remove or reselect it",
+      "validationNodeConfigNotLoaded": "Node configuration is not loaded yet",
+      "validationAdmissionTextNotAccepted": "This input mode does not accept text references",
+      "validationAdmissionMediaNotAccepted": "This input mode does not accept this media type",
+      "validationAdmissionKindLimitReached": "{limit, plural, one {This input mode supports at most # {kind} reference} other {This input mode supports at most # {kind} references}}",
+      "validationAdmissionMediaLimitReached": "{limit, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # media references}}",
+      "validationAdmissionNoAvailableRole": "No available reference role",
+      "validationAdmissionQuotaFull": "Reference quota is full for this input mode",
+      "validationAdmissionNoRemainingQuota": "No remaining reference quota for this input mode",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -3195,6 +4027,110 @@ const catalog = createCatalog<Messages>({
       "taskErrOmniMaxReferenceVideos": "{max, plural, other {全能参考模式最多支持 # 个参考视频}}",
       "taskErrOmniMaxReferenceAudios": "{max, plural, other {全能参考模式最多支持 # 个参考音频}}",
       "taskErrOmniMaxReferenceMedia": "{max, plural, other {全能参考模式参考媒体总数不能超过 # 个}}",
+      "catalogSiteCn": "中国大陆",
+      "catalogSiteIntl": "国际站",
+      "catalogModeTextToImage": "文生图",
+      "catalogModeReferenceToImage": "参考生图",
+      "catalogModeImageReference": "图片参考",
+      "catalogModeReference": "参考生成",
+      "catalogModeTextToVideo": "文生视频",
+      "catalogModeFirstFrame": "首帧图生视频",
+      "catalogModeFirstLastFrame": "首尾帧图生视频",
+      "catalogModeOmniReference": "全能参考",
+      "catalogModeTextToSpeech": "语音合成",
+      "catalogModeMusic": "音乐生成",
+      "catalogModeTextGeneration": "文本生成",
+      "catalogModeDefault": "默认模式",
+      "catalogRoleFirstFrame": "首帧",
+      "catalogRoleLastFrame": "尾帧",
+      "catalogRoleReference": "参考",
+      "catalogRoleDefault": "当前用途",
+      "catalogKindText": "文本",
+      "catalogKindImage": "图片",
+      "catalogKindVideo": "视频",
+      "catalogKindAudio": "音频",
+      "catalogKindMedia": "媒体",
+      "catalogKindUnknown": "该类型素材",
+      "catalogParamGroupCommon": "常用参数",
+      "catalogParamGroupExpression": "表达与优化",
+      "catalogParamGroupGenerateOptimization": "生成优化",
+      "catalogParamGroupOutputSpec": "输出规格",
+      "catalogParamGroupGeneration": "生成参数",
+      "catalogParamDuration": "时长",
+      "catalogParamResolution": "分辨率",
+      "catalogParamAspectRatio": "宽高比",
+      "catalogParamPromptOptimizer": "提示词优化",
+      "catalogParamFastPretreatment": "快速预处理",
+      "catalogParamAigcWatermark": "AIGC 水印",
+      "catalogParamVoiceId": "音色",
+      "catalogParamSpeed": "语速",
+      "catalogParamEmotion": "情感",
+      "catalogParamFormat": "格式",
+      "catalogParamEnglishNormalization": "英文规范化",
+      "catalogParamInstrumental": "纯音乐",
+      "catalogParamSampleRate": "采样率",
+      "catalogParamBitrate": "比特率",
+      "catalogParamTemperature": "温度",
+      "catalogOptionOn": "开启",
+      "catalogOptionOff": "关闭",
+      "catalogOptionAdaptive": "自适应",
+      "catalogOptionAuto": "自动",
+      "catalogOptionDurationSeconds": "{seconds} 秒",
+      "catalogVoiceMaleQnQingse": "青涩青年音色",
+      "catalogVoiceFemaleShaonv": "少女音色",
+      "catalogVoiceFemaleYujie": "御姐音色",
+      "catalogVoiceMaleQnJingying": "精英青年音色",
+      "catalogVoicePresenterMale": "男性主持人",
+      "catalogVoicePresenterFemale": "女性主持人",
+      "catalogVoiceAudiobookMale1": "有声书男声 1",
+      "catalogVoiceAudiobookFemale1": "有声书女声 1",
+      "catalogConstraintDuration2k": "2K 分辨率下时长仅支持 5、8、10 秒",
+      "catalogConstraintDuration1080p": "1080P 分辨率下时长仅支持 6 秒",
+      "catalogConstraintFastPretreatmentRequiresOptimizer": "快速预处理仅在提示词优化开启时生效",
+      "catalogConstraintUnsupportedCombination": "参数组合不受当前模型支持",
+      "providerStatusPingSuccess": "连通性测试成功",
+      "providerStatusPingReachableNoDiscovery": "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
+      "providerStatusPingFailed": "连接失败",
+      "providerStatusDiscoveryUnsupportedMediaPreset": "媒体官方预设不支持模型发现，使用固定官方模型",
+      "providerStatusDiscoveryUnsupportedEndpoint": "该协议端点不支持模型列表，可直接手动填写模型标识",
+      "providerStatusDiscoveryEmptyList": "该协议未返回模型列表，可直接手动填写模型标识",
+      "providerStatusDiscoverySuccess": "{count, plural, other {已拉取 # 个模型}}",
+      "validationProviderRequired": "尚未选择服务商",
+      "validationProviderUnavailable": "原服务商不可用，请重新选择模型",
+      "validationModelRequired": "尚未选择模型",
+      "validationModelUnavailable": "所选模型在当前服务商下不可用",
+      "validationNodeKindRequired": "缺少节点类型",
+      "validationNodeKindMismatch": "所选模型与节点类型不匹配",
+      "validationInputModeInvalid": "所选模型不支持该输入模式",
+      "validationModelOrModeUnavailable": "请选择可用的服务商与模型",
+      "validationInputRoleInvalid": "参考素材 {slot} 不支持用作{role}",
+      "validationInputRoleUnsupported": "参考素材 {slot} 的用途不受当前输入模式支持",
+      "validationInputKindIncompatible": "参考素材 {slot}（{kind}）不能用作{role}",
+      "validationRoleMaxExceeded": "{role}参考数量 {count} 超出上限 {max}",
+      "validationRoleExclusive": "{roleA}与{roleB}不能同时使用",
+      "validationLimitKindExceeded": "{kind}参考数量 {count} 超出上限 {limit}",
+      "validationLimitTotalMediaExceeded": "参考媒体总数 {count} 超出上限 {limit}",
+      "validationRoleRequired": "{min, plural, other {提交前需要至少 # 个{role}参考}}",
+      "validationRoleRequiredFallback": "提交前需要补齐必填参考素材",
+      "validationPromptRequired": "提交前需要填写提示词或提供文本参考",
+      "validationParameterToggleInvalid": "{param}只支持开启或关闭",
+      "validationParameterValueInvalid": "{param}当前设置不受当前模型支持",
+      "validationParameterUnknown": "包含当前模型不支持的参数",
+      "validationConfigInvalidFallback": "当前配置无法提交",
+      "validationPromptRefMissingSlotId": "提示词引用缺少参考槽位，请移除后重新插入",
+      "validationPromptRefEmpty": "提示词引用的参考内容为空，请补全来源内容或移除该引用",
+      "validationPromptRefMissingSlot": "提示词引用的参考已被移除，请移除该引用后重新选择",
+      "validationPromptRefDisconnected": "该参考已被移除或断开，请删除此引用或重新挂载",
+      "validationPromptRefUnavailableInMode": "提示词引用的参考在当前输入模式下不可用，请移除或重新选择",
+      "validationPromptRefInvalidFallback": "提示词引用的参考已失效，请移除或重新选择",
+      "validationNodeConfigNotLoaded": "节点配置尚未加载",
+      "validationAdmissionTextNotAccepted": "当前输入模式不接受文本参考",
+      "validationAdmissionMediaNotAccepted": "当前输入模式不接受该媒体类型",
+      "validationAdmissionKindLimitReached": "{limit, plural, other {该输入模式最多支持 # 个{kind}参考}}",
+      "validationAdmissionMediaLimitReached": "{limit, plural, other {该输入模式最多支持 # 个参考媒体}}",
+      "validationAdmissionNoAvailableRole": "没有可用的参考角色",
+      "validationAdmissionQuotaFull": "当前输入模式的参考配额已满",
+      "validationAdmissionNoRemainingQuota": "当前输入模式暂无可继续添加的参考配额",
     },
   },
 });

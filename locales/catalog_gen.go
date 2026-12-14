@@ -5501,3 +5501,1621 @@ func TaskErrOmniMaxReferenceMedia(max int) string {
 func (msgs Messages) TaskErrOmniMaxReferenceMedia(max int) string {
 	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceMedia", map[string]any{"max": max})
 }
+
+// CatalogSiteCn says "Mainland China"
+// in the language the app shows.
+//
+// Display name for the Mainland China preset site.
+func CatalogSiteCn() string { return In(i18n.Locale()).CatalogSiteCn() }
+
+// CatalogSiteCn says "Mainland China"
+// in the language of msgs.
+//
+// Display name for the Mainland China preset site.
+func (msgs Messages) CatalogSiteCn() string {
+	return Catalog.Format(msgs.locale, "catalogSiteCn", nil)
+}
+
+// CatalogSiteIntl says "International"
+// in the language the app shows.
+//
+// Display name for the International preset site.
+func CatalogSiteIntl() string { return In(i18n.Locale()).CatalogSiteIntl() }
+
+// CatalogSiteIntl says "International"
+// in the language of msgs.
+//
+// Display name for the International preset site.
+func (msgs Messages) CatalogSiteIntl() string {
+	return Catalog.Format(msgs.locale, "catalogSiteIntl", nil)
+}
+
+// CatalogModeTextToImage says "Text to Image"
+// in the language the app shows.
+//
+// Input mode label for generating images from text.
+func CatalogModeTextToImage() string { return In(i18n.Locale()).CatalogModeTextToImage() }
+
+// CatalogModeTextToImage says "Text to Image"
+// in the language of msgs.
+//
+// Input mode label for generating images from text.
+func (msgs Messages) CatalogModeTextToImage() string {
+	return Catalog.Format(msgs.locale, "catalogModeTextToImage", nil)
+}
+
+// CatalogModeReferenceToImage says "Reference to Image"
+// in the language the app shows.
+//
+// Model catalog input mode label for generating images using reference
+// images.
+func CatalogModeReferenceToImage() string { return In(i18n.Locale()).CatalogModeReferenceToImage() }
+
+// CatalogModeReferenceToImage says "Reference to Image"
+// in the language of msgs.
+//
+// Model catalog input mode label for generating images using reference
+// images.
+func (msgs Messages) CatalogModeReferenceToImage() string {
+	return Catalog.Format(msgs.locale, "catalogModeReferenceToImage", nil)
+}
+
+// CatalogModeImageReference says "Image Reference"
+// in the language the app shows.
+//
+// Library metadata input mode label for image-reference generation.
+func CatalogModeImageReference() string { return In(i18n.Locale()).CatalogModeImageReference() }
+
+// CatalogModeImageReference says "Image Reference"
+// in the language of msgs.
+//
+// Library metadata input mode label for image-reference generation.
+func (msgs Messages) CatalogModeImageReference() string {
+	return Catalog.Format(msgs.locale, "catalogModeImageReference", nil)
+}
+
+// CatalogModeReference says "Reference Generation"
+// in the language the app shows.
+//
+// Library metadata input mode label for generic reference generation.
+func CatalogModeReference() string { return In(i18n.Locale()).CatalogModeReference() }
+
+// CatalogModeReference says "Reference Generation"
+// in the language of msgs.
+//
+// Library metadata input mode label for generic reference generation.
+func (msgs Messages) CatalogModeReference() string {
+	return Catalog.Format(msgs.locale, "catalogModeReference", nil)
+}
+
+// CatalogModeTextToVideo says "Text to Video"
+// in the language the app shows.
+//
+// Input mode label for generating videos from text.
+func CatalogModeTextToVideo() string { return In(i18n.Locale()).CatalogModeTextToVideo() }
+
+// CatalogModeTextToVideo says "Text to Video"
+// in the language of msgs.
+//
+// Input mode label for generating videos from text.
+func (msgs Messages) CatalogModeTextToVideo() string {
+	return Catalog.Format(msgs.locale, "catalogModeTextToVideo", nil)
+}
+
+// CatalogModeFirstFrame says "First Frame"
+// in the language the app shows.
+//
+// Input mode label for generating videos conditioned on a first frame
+// image.
+func CatalogModeFirstFrame() string { return In(i18n.Locale()).CatalogModeFirstFrame() }
+
+// CatalogModeFirstFrame says "First Frame"
+// in the language of msgs.
+//
+// Input mode label for generating videos conditioned on a first frame
+// image.
+func (msgs Messages) CatalogModeFirstFrame() string {
+	return Catalog.Format(msgs.locale, "catalogModeFirstFrame", nil)
+}
+
+// CatalogModeFirstLastFrame says "First & Last Frame"
+// in the language the app shows.
+//
+// Input mode label for generating videos conditioned on both first and last
+// frame images.
+func CatalogModeFirstLastFrame() string { return In(i18n.Locale()).CatalogModeFirstLastFrame() }
+
+// CatalogModeFirstLastFrame says "First & Last Frame"
+// in the language of msgs.
+//
+// Input mode label for generating videos conditioned on both first and last
+// frame images.
+func (msgs Messages) CatalogModeFirstLastFrame() string {
+	return Catalog.Format(msgs.locale, "catalogModeFirstLastFrame", nil)
+}
+
+// CatalogModeOmniReference says "Omni Reference"
+// in the language the app shows.
+//
+// Input mode label for multi-modal omni-reference video generation.
+func CatalogModeOmniReference() string { return In(i18n.Locale()).CatalogModeOmniReference() }
+
+// CatalogModeOmniReference says "Omni Reference"
+// in the language of msgs.
+//
+// Input mode label for multi-modal omni-reference video generation.
+func (msgs Messages) CatalogModeOmniReference() string {
+	return Catalog.Format(msgs.locale, "catalogModeOmniReference", nil)
+}
+
+// CatalogModeTextToSpeech says "Text to Speech"
+// in the language the app shows.
+//
+// Input mode label for text-to-speech synthesis.
+func CatalogModeTextToSpeech() string { return In(i18n.Locale()).CatalogModeTextToSpeech() }
+
+// CatalogModeTextToSpeech says "Text to Speech"
+// in the language of msgs.
+//
+// Input mode label for text-to-speech synthesis.
+func (msgs Messages) CatalogModeTextToSpeech() string {
+	return Catalog.Format(msgs.locale, "catalogModeTextToSpeech", nil)
+}
+
+// CatalogModeMusic says "Music Generation"
+// in the language the app shows.
+//
+// Input mode label for music generation.
+func CatalogModeMusic() string { return In(i18n.Locale()).CatalogModeMusic() }
+
+// CatalogModeMusic says "Music Generation"
+// in the language of msgs.
+//
+// Input mode label for music generation.
+func (msgs Messages) CatalogModeMusic() string {
+	return Catalog.Format(msgs.locale, "catalogModeMusic", nil)
+}
+
+// CatalogModeTextGeneration says "Text Generation"
+// in the language the app shows.
+//
+// Input mode label for text or script generation.
+func CatalogModeTextGeneration() string { return In(i18n.Locale()).CatalogModeTextGeneration() }
+
+// CatalogModeTextGeneration says "Text Generation"
+// in the language of msgs.
+//
+// Input mode label for text or script generation.
+func (msgs Messages) CatalogModeTextGeneration() string {
+	return Catalog.Format(msgs.locale, "catalogModeTextGeneration", nil)
+}
+
+// CatalogModeDefault says "Default Mode"
+// in the language the app shows.
+//
+// Fallback input mode label when no input mode is recorded.
+func CatalogModeDefault() string { return In(i18n.Locale()).CatalogModeDefault() }
+
+// CatalogModeDefault says "Default Mode"
+// in the language of msgs.
+//
+// Fallback input mode label when no input mode is recorded.
+func (msgs Messages) CatalogModeDefault() string {
+	return Catalog.Format(msgs.locale, "catalogModeDefault", nil)
+}
+
+// CatalogRoleFirstFrame says "First Frame"
+// in the language the app shows.
+//
+// Semantic reference slot role label for the first frame.
+func CatalogRoleFirstFrame() string { return In(i18n.Locale()).CatalogRoleFirstFrame() }
+
+// CatalogRoleFirstFrame says "First Frame"
+// in the language of msgs.
+//
+// Semantic reference slot role label for the first frame.
+func (msgs Messages) CatalogRoleFirstFrame() string {
+	return Catalog.Format(msgs.locale, "catalogRoleFirstFrame", nil)
+}
+
+// CatalogRoleLastFrame says "Last Frame"
+// in the language the app shows.
+//
+// Semantic reference slot role label for the last frame.
+func CatalogRoleLastFrame() string { return In(i18n.Locale()).CatalogRoleLastFrame() }
+
+// CatalogRoleLastFrame says "Last Frame"
+// in the language of msgs.
+//
+// Semantic reference slot role label for the last frame.
+func (msgs Messages) CatalogRoleLastFrame() string {
+	return Catalog.Format(msgs.locale, "catalogRoleLastFrame", nil)
+}
+
+// CatalogRoleReference says "Reference"
+// in the language the app shows.
+//
+// Generic reference slot role label.
+func CatalogRoleReference() string { return In(i18n.Locale()).CatalogRoleReference() }
+
+// CatalogRoleReference says "Reference"
+// in the language of msgs.
+//
+// Generic reference slot role label.
+func (msgs Messages) CatalogRoleReference() string {
+	return Catalog.Format(msgs.locale, "catalogRoleReference", nil)
+}
+
+// CatalogRoleDefault says "Current Role"
+// in the language the app shows.
+//
+// Fallback role label when a role identifier is unknown.
+func CatalogRoleDefault() string { return In(i18n.Locale()).CatalogRoleDefault() }
+
+// CatalogRoleDefault says "Current Role"
+// in the language of msgs.
+//
+// Fallback role label when a role identifier is unknown.
+func (msgs Messages) CatalogRoleDefault() string {
+	return Catalog.Format(msgs.locale, "catalogRoleDefault", nil)
+}
+
+// CatalogKindText says "Text"
+// in the language the app shows.
+//
+// Display label for text node or reference kind.
+func CatalogKindText() string { return In(i18n.Locale()).CatalogKindText() }
+
+// CatalogKindText says "Text"
+// in the language of msgs.
+//
+// Display label for text node or reference kind.
+func (msgs Messages) CatalogKindText() string {
+	return Catalog.Format(msgs.locale, "catalogKindText", nil)
+}
+
+// CatalogKindImage says "Image"
+// in the language the app shows.
+//
+// Display label for image node, asset, or reference kind.
+func CatalogKindImage() string { return In(i18n.Locale()).CatalogKindImage() }
+
+// CatalogKindImage says "Image"
+// in the language of msgs.
+//
+// Display label for image node, asset, or reference kind.
+func (msgs Messages) CatalogKindImage() string {
+	return Catalog.Format(msgs.locale, "catalogKindImage", nil)
+}
+
+// CatalogKindVideo says "Video"
+// in the language the app shows.
+//
+// Display label for video node, asset, or reference kind.
+func CatalogKindVideo() string { return In(i18n.Locale()).CatalogKindVideo() }
+
+// CatalogKindVideo says "Video"
+// in the language of msgs.
+//
+// Display label for video node, asset, or reference kind.
+func (msgs Messages) CatalogKindVideo() string {
+	return Catalog.Format(msgs.locale, "catalogKindVideo", nil)
+}
+
+// CatalogKindAudio says "Audio"
+// in the language the app shows.
+//
+// Display label for audio node, asset, or reference kind.
+func CatalogKindAudio() string { return In(i18n.Locale()).CatalogKindAudio() }
+
+// CatalogKindAudio says "Audio"
+// in the language of msgs.
+//
+// Display label for audio node, asset, or reference kind.
+func (msgs Messages) CatalogKindAudio() string {
+	return Catalog.Format(msgs.locale, "catalogKindAudio", nil)
+}
+
+// CatalogKindMedia says "Media"
+// in the language the app shows.
+//
+// Generic display label for media assets when no specific kind matches.
+func CatalogKindMedia() string { return In(i18n.Locale()).CatalogKindMedia() }
+
+// CatalogKindMedia says "Media"
+// in the language of msgs.
+//
+// Generic display label for media assets when no specific kind matches.
+func (msgs Messages) CatalogKindMedia() string {
+	return Catalog.Format(msgs.locale, "catalogKindMedia", nil)
+}
+
+// CatalogKindUnknown says "Unknown media"
+// in the language the app shows.
+//
+// Fallback display label for an unrecognized input kind in validation
+// diagnostics.
+func CatalogKindUnknown() string { return In(i18n.Locale()).CatalogKindUnknown() }
+
+// CatalogKindUnknown says "Unknown media"
+// in the language of msgs.
+//
+// Fallback display label for an unrecognized input kind in validation
+// diagnostics.
+func (msgs Messages) CatalogKindUnknown() string {
+	return Catalog.Format(msgs.locale, "catalogKindUnknown", nil)
+}
+
+// CatalogParamGroupCommon says "Common"
+// in the language the app shows.
+//
+// Parameter group title for common parameters in the More Parameters
+// popover.
+func CatalogParamGroupCommon() string { return In(i18n.Locale()).CatalogParamGroupCommon() }
+
+// CatalogParamGroupCommon says "Common"
+// in the language of msgs.
+//
+// Parameter group title for common parameters in the More Parameters
+// popover.
+func (msgs Messages) CatalogParamGroupCommon() string {
+	return Catalog.Format(msgs.locale, "catalogParamGroupCommon", nil)
+}
+
+// CatalogParamGroupExpression says "Expression"
+// in the language the app shows.
+//
+// Parameter group title for speech expression and text normalization
+// parameters.
+func CatalogParamGroupExpression() string { return In(i18n.Locale()).CatalogParamGroupExpression() }
+
+// CatalogParamGroupExpression says "Expression"
+// in the language of msgs.
+//
+// Parameter group title for speech expression and text normalization
+// parameters.
+func (msgs Messages) CatalogParamGroupExpression() string {
+	return Catalog.Format(msgs.locale, "catalogParamGroupExpression", nil)
+}
+
+// CatalogParamGroupGenerateOptimization says "Optimization"
+// in the language the app shows.
+//
+// Parameter group title for generation optimization parameters.
+func CatalogParamGroupGenerateOptimization() string {
+	return In(i18n.Locale()).CatalogParamGroupGenerateOptimization()
+}
+
+// CatalogParamGroupGenerateOptimization says "Optimization"
+// in the language of msgs.
+//
+// Parameter group title for generation optimization parameters.
+func (msgs Messages) CatalogParamGroupGenerateOptimization() string {
+	return Catalog.Format(msgs.locale, "catalogParamGroupGenerateOptimization", nil)
+}
+
+// CatalogParamGroupOutputSpec says "Output Specs"
+// in the language the app shows.
+//
+// Parameter group title for output format, watermark, sample rate, and
+// bitrate parameters.
+func CatalogParamGroupOutputSpec() string { return In(i18n.Locale()).CatalogParamGroupOutputSpec() }
+
+// CatalogParamGroupOutputSpec says "Output Specs"
+// in the language of msgs.
+//
+// Parameter group title for output format, watermark, sample rate, and
+// bitrate parameters.
+func (msgs Messages) CatalogParamGroupOutputSpec() string {
+	return Catalog.Format(msgs.locale, "catalogParamGroupOutputSpec", nil)
+}
+
+// CatalogParamGroupGeneration says "Generation"
+// in the language the app shows.
+//
+// Parameter group title for text generation parameters.
+func CatalogParamGroupGeneration() string { return In(i18n.Locale()).CatalogParamGroupGeneration() }
+
+// CatalogParamGroupGeneration says "Generation"
+// in the language of msgs.
+//
+// Parameter group title for text generation parameters.
+func (msgs Messages) CatalogParamGroupGeneration() string {
+	return Catalog.Format(msgs.locale, "catalogParamGroupGeneration", nil)
+}
+
+// CatalogParamDuration says "Duration"
+// in the language the app shows.
+//
+// Model parameter label for video duration.
+func CatalogParamDuration() string { return In(i18n.Locale()).CatalogParamDuration() }
+
+// CatalogParamDuration says "Duration"
+// in the language of msgs.
+//
+// Model parameter label for video duration.
+func (msgs Messages) CatalogParamDuration() string {
+	return Catalog.Format(msgs.locale, "catalogParamDuration", nil)
+}
+
+// CatalogParamResolution says "Resolution"
+// in the language the app shows.
+//
+// Model parameter label for output resolution.
+func CatalogParamResolution() string { return In(i18n.Locale()).CatalogParamResolution() }
+
+// CatalogParamResolution says "Resolution"
+// in the language of msgs.
+//
+// Model parameter label for output resolution.
+func (msgs Messages) CatalogParamResolution() string {
+	return Catalog.Format(msgs.locale, "catalogParamResolution", nil)
+}
+
+// CatalogParamAspectRatio says "Aspect Ratio"
+// in the language the app shows.
+//
+// Model parameter label for output aspect ratio.
+func CatalogParamAspectRatio() string { return In(i18n.Locale()).CatalogParamAspectRatio() }
+
+// CatalogParamAspectRatio says "Aspect Ratio"
+// in the language of msgs.
+//
+// Model parameter label for output aspect ratio.
+func (msgs Messages) CatalogParamAspectRatio() string {
+	return Catalog.Format(msgs.locale, "catalogParamAspectRatio", nil)
+}
+
+// CatalogParamPromptOptimizer says "Prompt Optimizer"
+// in the language the app shows.
+//
+// Model parameter label for prompt optimization toggle.
+func CatalogParamPromptOptimizer() string { return In(i18n.Locale()).CatalogParamPromptOptimizer() }
+
+// CatalogParamPromptOptimizer says "Prompt Optimizer"
+// in the language of msgs.
+//
+// Model parameter label for prompt optimization toggle.
+func (msgs Messages) CatalogParamPromptOptimizer() string {
+	return Catalog.Format(msgs.locale, "catalogParamPromptOptimizer", nil)
+}
+
+// CatalogParamFastPretreatment says "Fast Pretreatment"
+// in the language the app shows.
+//
+// Model parameter label for fast prompt pretreatment toggle.
+func CatalogParamFastPretreatment() string { return In(i18n.Locale()).CatalogParamFastPretreatment() }
+
+// CatalogParamFastPretreatment says "Fast Pretreatment"
+// in the language of msgs.
+//
+// Model parameter label for fast prompt pretreatment toggle.
+func (msgs Messages) CatalogParamFastPretreatment() string {
+	return Catalog.Format(msgs.locale, "catalogParamFastPretreatment", nil)
+}
+
+// CatalogParamAigcWatermark says "AIGC Watermark"
+// in the language the app shows.
+//
+// Model parameter label for embedding an AIGC watermark.
+func CatalogParamAigcWatermark() string { return In(i18n.Locale()).CatalogParamAigcWatermark() }
+
+// CatalogParamAigcWatermark says "AIGC Watermark"
+// in the language of msgs.
+//
+// Model parameter label for embedding an AIGC watermark.
+func (msgs Messages) CatalogParamAigcWatermark() string {
+	return Catalog.Format(msgs.locale, "catalogParamAigcWatermark", nil)
+}
+
+// CatalogParamVoiceId says "Voice"
+// in the language the app shows.
+//
+// Model parameter label for selecting a TTS voice.
+func CatalogParamVoiceId() string { return In(i18n.Locale()).CatalogParamVoiceId() }
+
+// CatalogParamVoiceId says "Voice"
+// in the language of msgs.
+//
+// Model parameter label for selecting a TTS voice.
+func (msgs Messages) CatalogParamVoiceId() string {
+	return Catalog.Format(msgs.locale, "catalogParamVoiceId", nil)
+}
+
+// CatalogParamSpeed says "Speed"
+// in the language the app shows.
+//
+// Model parameter label for speech playback speed.
+func CatalogParamSpeed() string { return In(i18n.Locale()).CatalogParamSpeed() }
+
+// CatalogParamSpeed says "Speed"
+// in the language of msgs.
+//
+// Model parameter label for speech playback speed.
+func (msgs Messages) CatalogParamSpeed() string {
+	return Catalog.Format(msgs.locale, "catalogParamSpeed", nil)
+}
+
+// CatalogParamEmotion says "Emotion"
+// in the language the app shows.
+//
+// Model parameter label for speech emotion.
+func CatalogParamEmotion() string { return In(i18n.Locale()).CatalogParamEmotion() }
+
+// CatalogParamEmotion says "Emotion"
+// in the language of msgs.
+//
+// Model parameter label for speech emotion.
+func (msgs Messages) CatalogParamEmotion() string {
+	return Catalog.Format(msgs.locale, "catalogParamEmotion", nil)
+}
+
+// CatalogParamFormat says "Format"
+// in the language the app shows.
+//
+// Model parameter label for audio output format.
+func CatalogParamFormat() string { return In(i18n.Locale()).CatalogParamFormat() }
+
+// CatalogParamFormat says "Format"
+// in the language of msgs.
+//
+// Model parameter label for audio output format.
+func (msgs Messages) CatalogParamFormat() string {
+	return Catalog.Format(msgs.locale, "catalogParamFormat", nil)
+}
+
+// CatalogParamEnglishNormalization says "English Normalization"
+// in the language the app shows.
+//
+// Model parameter label for English text normalization in TTS.
+func CatalogParamEnglishNormalization() string {
+	return In(i18n.Locale()).CatalogParamEnglishNormalization()
+}
+
+// CatalogParamEnglishNormalization says "English Normalization"
+// in the language of msgs.
+//
+// Model parameter label for English text normalization in TTS.
+func (msgs Messages) CatalogParamEnglishNormalization() string {
+	return Catalog.Format(msgs.locale, "catalogParamEnglishNormalization", nil)
+}
+
+// CatalogParamInstrumental says "Instrumental"
+// in the language the app shows.
+//
+// Model parameter label for instrumental-only music generation toggle.
+func CatalogParamInstrumental() string { return In(i18n.Locale()).CatalogParamInstrumental() }
+
+// CatalogParamInstrumental says "Instrumental"
+// in the language of msgs.
+//
+// Model parameter label for instrumental-only music generation toggle.
+func (msgs Messages) CatalogParamInstrumental() string {
+	return Catalog.Format(msgs.locale, "catalogParamInstrumental", nil)
+}
+
+// CatalogParamSampleRate says "Sample Rate"
+// in the language the app shows.
+//
+// Model parameter label for audio sample rate.
+func CatalogParamSampleRate() string { return In(i18n.Locale()).CatalogParamSampleRate() }
+
+// CatalogParamSampleRate says "Sample Rate"
+// in the language of msgs.
+//
+// Model parameter label for audio sample rate.
+func (msgs Messages) CatalogParamSampleRate() string {
+	return Catalog.Format(msgs.locale, "catalogParamSampleRate", nil)
+}
+
+// CatalogParamBitrate says "Bitrate"
+// in the language the app shows.
+//
+// Model parameter label for audio bitrate.
+func CatalogParamBitrate() string { return In(i18n.Locale()).CatalogParamBitrate() }
+
+// CatalogParamBitrate says "Bitrate"
+// in the language of msgs.
+//
+// Model parameter label for audio bitrate.
+func (msgs Messages) CatalogParamBitrate() string {
+	return Catalog.Format(msgs.locale, "catalogParamBitrate", nil)
+}
+
+// CatalogParamTemperature says "Temperature"
+// in the language the app shows.
+//
+// Model parameter label for text sampling temperature.
+func CatalogParamTemperature() string { return In(i18n.Locale()).CatalogParamTemperature() }
+
+// CatalogParamTemperature says "Temperature"
+// in the language of msgs.
+//
+// Model parameter label for text sampling temperature.
+func (msgs Messages) CatalogParamTemperature() string {
+	return Catalog.Format(msgs.locale, "catalogParamTemperature", nil)
+}
+
+// CatalogOptionOn says "On"
+// in the language the app shows.
+//
+// Label for enabled boolean toggle parameter option.
+func CatalogOptionOn() string { return In(i18n.Locale()).CatalogOptionOn() }
+
+// CatalogOptionOn says "On"
+// in the language of msgs.
+//
+// Label for enabled boolean toggle parameter option.
+func (msgs Messages) CatalogOptionOn() string {
+	return Catalog.Format(msgs.locale, "catalogOptionOn", nil)
+}
+
+// CatalogOptionOff says "Off"
+// in the language the app shows.
+//
+// Label for disabled boolean toggle parameter option.
+func CatalogOptionOff() string { return In(i18n.Locale()).CatalogOptionOff() }
+
+// CatalogOptionOff says "Off"
+// in the language of msgs.
+//
+// Label for disabled boolean toggle parameter option.
+func (msgs Messages) CatalogOptionOff() string {
+	return Catalog.Format(msgs.locale, "catalogOptionOff", nil)
+}
+
+// CatalogOptionAdaptive says "Adaptive"
+// in the language the app shows.
+//
+// Label for adaptive aspect ratio option.
+func CatalogOptionAdaptive() string { return In(i18n.Locale()).CatalogOptionAdaptive() }
+
+// CatalogOptionAdaptive says "Adaptive"
+// in the language of msgs.
+//
+// Label for adaptive aspect ratio option.
+func (msgs Messages) CatalogOptionAdaptive() string {
+	return Catalog.Format(msgs.locale, "catalogOptionAdaptive", nil)
+}
+
+// CatalogOptionAuto says "Auto"
+// in the language the app shows.
+//
+// Label for automatic parameter option.
+func CatalogOptionAuto() string { return In(i18n.Locale()).CatalogOptionAuto() }
+
+// CatalogOptionAuto says "Auto"
+// in the language of msgs.
+//
+// Label for automatic parameter option.
+func (msgs Messages) CatalogOptionAuto() string {
+	return Catalog.Format(msgs.locale, "catalogOptionAuto", nil)
+}
+
+// CatalogOptionDurationSeconds says "{seconds}s"
+// in the language the app shows.
+//
+// Formatted duration option label with seconds unit.
+func CatalogOptionDurationSeconds(seconds int) string {
+	return In(i18n.Locale()).CatalogOptionDurationSeconds(seconds)
+}
+
+// CatalogOptionDurationSeconds says "{seconds}s"
+// in the language of msgs.
+//
+// Formatted duration option label with seconds unit.
+func (msgs Messages) CatalogOptionDurationSeconds(seconds int) string {
+	return Catalog.Format(msgs.locale, "catalogOptionDurationSeconds", map[string]any{"seconds": seconds})
+}
+
+// CatalogVoiceMaleQnQingse says "Youthful Male"
+// in the language the app shows.
+//
+// Display name for built-in voice preset male-qn-qingse.
+func CatalogVoiceMaleQnQingse() string { return In(i18n.Locale()).CatalogVoiceMaleQnQingse() }
+
+// CatalogVoiceMaleQnQingse says "Youthful Male"
+// in the language of msgs.
+//
+// Display name for built-in voice preset male-qn-qingse.
+func (msgs Messages) CatalogVoiceMaleQnQingse() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceMaleQnQingse", nil)
+}
+
+// CatalogVoiceFemaleShaonv says "Young Female"
+// in the language the app shows.
+//
+// Display name for built-in voice preset female-shaonv.
+func CatalogVoiceFemaleShaonv() string { return In(i18n.Locale()).CatalogVoiceFemaleShaonv() }
+
+// CatalogVoiceFemaleShaonv says "Young Female"
+// in the language of msgs.
+//
+// Display name for built-in voice preset female-shaonv.
+func (msgs Messages) CatalogVoiceFemaleShaonv() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceFemaleShaonv", nil)
+}
+
+// CatalogVoiceFemaleYujie says "Mature Female"
+// in the language the app shows.
+//
+// Display name for built-in voice preset female-yujie.
+func CatalogVoiceFemaleYujie() string { return In(i18n.Locale()).CatalogVoiceFemaleYujie() }
+
+// CatalogVoiceFemaleYujie says "Mature Female"
+// in the language of msgs.
+//
+// Display name for built-in voice preset female-yujie.
+func (msgs Messages) CatalogVoiceFemaleYujie() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceFemaleYujie", nil)
+}
+
+// CatalogVoiceMaleQnJingying says "Elite Male"
+// in the language the app shows.
+//
+// Display name for built-in voice preset male-qn-jingying.
+func CatalogVoiceMaleQnJingying() string { return In(i18n.Locale()).CatalogVoiceMaleQnJingying() }
+
+// CatalogVoiceMaleQnJingying says "Elite Male"
+// in the language of msgs.
+//
+// Display name for built-in voice preset male-qn-jingying.
+func (msgs Messages) CatalogVoiceMaleQnJingying() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceMaleQnJingying", nil)
+}
+
+// CatalogVoicePresenterMale says "Male Presenter"
+// in the language the app shows.
+//
+// Display name for built-in voice preset presenter_male.
+func CatalogVoicePresenterMale() string { return In(i18n.Locale()).CatalogVoicePresenterMale() }
+
+// CatalogVoicePresenterMale says "Male Presenter"
+// in the language of msgs.
+//
+// Display name for built-in voice preset presenter_male.
+func (msgs Messages) CatalogVoicePresenterMale() string {
+	return Catalog.Format(msgs.locale, "catalogVoicePresenterMale", nil)
+}
+
+// CatalogVoicePresenterFemale says "Female Presenter"
+// in the language the app shows.
+//
+// Display name for built-in voice preset presenter_female.
+func CatalogVoicePresenterFemale() string { return In(i18n.Locale()).CatalogVoicePresenterFemale() }
+
+// CatalogVoicePresenterFemale says "Female Presenter"
+// in the language of msgs.
+//
+// Display name for built-in voice preset presenter_female.
+func (msgs Messages) CatalogVoicePresenterFemale() string {
+	return Catalog.Format(msgs.locale, "catalogVoicePresenterFemale", nil)
+}
+
+// CatalogVoiceAudiobookMale1 says "Audiobook Male 1"
+// in the language the app shows.
+//
+// Display name for built-in voice preset audiobook_male_1.
+func CatalogVoiceAudiobookMale1() string { return In(i18n.Locale()).CatalogVoiceAudiobookMale1() }
+
+// CatalogVoiceAudiobookMale1 says "Audiobook Male 1"
+// in the language of msgs.
+//
+// Display name for built-in voice preset audiobook_male_1.
+func (msgs Messages) CatalogVoiceAudiobookMale1() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceAudiobookMale1", nil)
+}
+
+// CatalogVoiceAudiobookFemale1 says "Audiobook Female 1"
+// in the language the app shows.
+//
+// Display name for built-in voice preset audiobook_female_1.
+func CatalogVoiceAudiobookFemale1() string { return In(i18n.Locale()).CatalogVoiceAudiobookFemale1() }
+
+// CatalogVoiceAudiobookFemale1 says "Audiobook Female 1"
+// in the language of msgs.
+//
+// Display name for built-in voice preset audiobook_female_1.
+func (msgs Messages) CatalogVoiceAudiobookFemale1() string {
+	return Catalog.Format(msgs.locale, "catalogVoiceAudiobookFemale1", nil)
+}
+
+// CatalogConstraintDuration2k says "Duration at 2K is limited to 5, 8, or 10s"
+// in the language the app shows.
+//
+// Parameter constraint message when 2K resolution restricts allowed video
+// durations.
+func CatalogConstraintDuration2k() string { return In(i18n.Locale()).CatalogConstraintDuration2k() }
+
+// CatalogConstraintDuration2k says "Duration at 2K is limited to 5, 8, or 10s"
+// in the language of msgs.
+//
+// Parameter constraint message when 2K resolution restricts allowed video
+// durations.
+func (msgs Messages) CatalogConstraintDuration2k() string {
+	return Catalog.Format(msgs.locale, "catalogConstraintDuration2k", nil)
+}
+
+// CatalogConstraintDuration1080p says "Duration at 1080P is limited to 6s"
+// in the language the app shows.
+//
+// Parameter constraint message when 1080P resolution restricts allowed
+// video duration.
+func CatalogConstraintDuration1080p() string {
+	return In(i18n.Locale()).CatalogConstraintDuration1080p()
+}
+
+// CatalogConstraintDuration1080p says "Duration at 1080P is limited to 6s"
+// in the language of msgs.
+//
+// Parameter constraint message when 1080P resolution restricts allowed
+// video duration.
+func (msgs Messages) CatalogConstraintDuration1080p() string {
+	return Catalog.Format(msgs.locale, "catalogConstraintDuration1080p", nil)
+}
+
+// CatalogConstraintFastPretreatmentRequiresOptimizer says "Fast Pretreatment only applies when Prompt Optimizer is on"
+// in the language the app shows.
+//
+// Warning constraint message when Fast Pretreatment is enabled without
+// Prompt Optimizer.
+func CatalogConstraintFastPretreatmentRequiresOptimizer() string {
+	return In(i18n.Locale()).CatalogConstraintFastPretreatmentRequiresOptimizer()
+}
+
+// CatalogConstraintFastPretreatmentRequiresOptimizer says "Fast Pretreatment only applies when Prompt Optimizer is on"
+// in the language of msgs.
+//
+// Warning constraint message when Fast Pretreatment is enabled without
+// Prompt Optimizer.
+func (msgs Messages) CatalogConstraintFastPretreatmentRequiresOptimizer() string {
+	return Catalog.Format(msgs.locale, "catalogConstraintFastPretreatmentRequiresOptimizer", nil)
+}
+
+// CatalogConstraintUnsupportedCombination says "Parameter combination is not supported by this model"
+// in the language the app shows.
+//
+// Fallback constraint violation message when no specific constraint rule
+// message is matched.
+func CatalogConstraintUnsupportedCombination() string {
+	return In(i18n.Locale()).CatalogConstraintUnsupportedCombination()
+}
+
+// CatalogConstraintUnsupportedCombination says "Parameter combination is not supported by this model"
+// in the language of msgs.
+//
+// Fallback constraint violation message when no specific constraint rule
+// message is matched.
+func (msgs Messages) CatalogConstraintUnsupportedCombination() string {
+	return Catalog.Format(msgs.locale, "catalogConstraintUnsupportedCombination", nil)
+}
+
+// ProviderStatusPingSuccess says "Connection test succeeded"
+// in the language the app shows.
+//
+// Status notice when testing a provider connection succeeds.
+func ProviderStatusPingSuccess() string { return In(i18n.Locale()).ProviderStatusPingSuccess() }
+
+// ProviderStatusPingSuccess says "Connection test succeeded"
+// in the language of msgs.
+//
+// Status notice when testing a provider connection succeeds.
+func (msgs Messages) ProviderStatusPingSuccess() string {
+	return Catalog.Format(msgs.locale, "providerStatusPingSuccess", nil)
+}
+
+// ProviderStatusPingReachableNoDiscovery says "Service reachable, but this endpoint does not support model discovery; enter model IDs manually"
+// in the language the app shows.
+//
+// Status notice when provider ping succeeds on a text protocol whose
+// /models endpoint is unsupported.
+func ProviderStatusPingReachableNoDiscovery() string {
+	return In(i18n.Locale()).ProviderStatusPingReachableNoDiscovery()
+}
+
+// ProviderStatusPingReachableNoDiscovery says "Service reachable, but this endpoint does not support model discovery; enter model IDs manually"
+// in the language of msgs.
+//
+// Status notice when provider ping succeeds on a text protocol whose
+// /models endpoint is unsupported.
+func (msgs Messages) ProviderStatusPingReachableNoDiscovery() string {
+	return Catalog.Format(msgs.locale, "providerStatusPingReachableNoDiscovery", nil)
+}
+
+// ProviderStatusPingFailed says "Connection failed"
+// in the language the app shows.
+//
+// Fallback error message when a provider ping returns ok=false without a
+// specific error.
+func ProviderStatusPingFailed() string { return In(i18n.Locale()).ProviderStatusPingFailed() }
+
+// ProviderStatusPingFailed says "Connection failed"
+// in the language of msgs.
+//
+// Fallback error message when a provider ping returns ok=false without a
+// specific error.
+func (msgs Messages) ProviderStatusPingFailed() string {
+	return Catalog.Format(msgs.locale, "providerStatusPingFailed", nil)
+}
+
+// ProviderStatusDiscoveryUnsupportedMediaPreset says "Official media presets use fixed models and do not support discovery"
+// in the language the app shows.
+//
+// Notice when model discovery is requested on a media preset provider.
+func ProviderStatusDiscoveryUnsupportedMediaPreset() string {
+	return In(i18n.Locale()).ProviderStatusDiscoveryUnsupportedMediaPreset()
+}
+
+// ProviderStatusDiscoveryUnsupportedMediaPreset says "Official media presets use fixed models and do not support discovery"
+// in the language of msgs.
+//
+// Notice when model discovery is requested on a media preset provider.
+func (msgs Messages) ProviderStatusDiscoveryUnsupportedMediaPreset() string {
+	return Catalog.Format(msgs.locale, "providerStatusDiscoveryUnsupportedMediaPreset", nil)
+}
+
+// ProviderStatusDiscoveryUnsupportedEndpoint says "This protocol endpoint does not support listing models; enter model IDs manually"
+// in the language the app shows.
+//
+// Notice when a text provider endpoint returns 404, 405, or 501 for model
+// discovery.
+func ProviderStatusDiscoveryUnsupportedEndpoint() string {
+	return In(i18n.Locale()).ProviderStatusDiscoveryUnsupportedEndpoint()
+}
+
+// ProviderStatusDiscoveryUnsupportedEndpoint says "This protocol endpoint does not support listing models; enter model IDs manually"
+// in the language of msgs.
+//
+// Notice when a text provider endpoint returns 404, 405, or 501 for model
+// discovery.
+func (msgs Messages) ProviderStatusDiscoveryUnsupportedEndpoint() string {
+	return Catalog.Format(msgs.locale, "providerStatusDiscoveryUnsupportedEndpoint", nil)
+}
+
+// ProviderStatusDiscoveryEmptyList says "No models returned by this protocol; enter model IDs manually"
+// in the language the app shows.
+//
+// Notice when model discovery succeeds but returns an empty model list.
+func ProviderStatusDiscoveryEmptyList() string {
+	return In(i18n.Locale()).ProviderStatusDiscoveryEmptyList()
+}
+
+// ProviderStatusDiscoveryEmptyList says "No models returned by this protocol; enter model IDs manually"
+// in the language of msgs.
+//
+// Notice when model discovery succeeds but returns an empty model list.
+func (msgs Messages) ProviderStatusDiscoveryEmptyList() string {
+	return Catalog.Format(msgs.locale, "providerStatusDiscoveryEmptyList", nil)
+}
+
+// ProviderStatusDiscoverySuccess says "{count, plural, one {Fetched # model} other {Fetched # models}}"
+// in the language the app shows.
+//
+// Status notice shown after successfully discovering models from a
+// provider.
+func ProviderStatusDiscoverySuccess(count int) string {
+	return In(i18n.Locale()).ProviderStatusDiscoverySuccess(count)
+}
+
+// ProviderStatusDiscoverySuccess says "{count, plural, one {Fetched # model} other {Fetched # models}}"
+// in the language of msgs.
+//
+// Status notice shown after successfully discovering models from a
+// provider.
+func (msgs Messages) ProviderStatusDiscoverySuccess(count int) string {
+	return Catalog.Format(msgs.locale, "providerStatusDiscoverySuccess", map[string]any{"count": count})
+}
+
+// ValidationProviderRequired says "No provider selected"
+// in the language the app shows.
+//
+// Validation error when no provider is selected in node configuration.
+func ValidationProviderRequired() string { return In(i18n.Locale()).ValidationProviderRequired() }
+
+// ValidationProviderRequired says "No provider selected"
+// in the language of msgs.
+//
+// Validation error when no provider is selected in node configuration.
+func (msgs Messages) ValidationProviderRequired() string {
+	return Catalog.Format(msgs.locale, "validationProviderRequired", nil)
+}
+
+// ValidationProviderUnavailable says "Previous provider is unavailable; select another model"
+// in the language the app shows.
+//
+// Validation error when the configured provider was deleted or is
+// unavailable.
+func ValidationProviderUnavailable() string { return In(i18n.Locale()).ValidationProviderUnavailable() }
+
+// ValidationProviderUnavailable says "Previous provider is unavailable; select another model"
+// in the language of msgs.
+//
+// Validation error when the configured provider was deleted or is
+// unavailable.
+func (msgs Messages) ValidationProviderUnavailable() string {
+	return Catalog.Format(msgs.locale, "validationProviderUnavailable", nil)
+}
+
+// ValidationModelRequired says "No model selected"
+// in the language the app shows.
+//
+// Validation error when no model is selected in node configuration.
+func ValidationModelRequired() string { return In(i18n.Locale()).ValidationModelRequired() }
+
+// ValidationModelRequired says "No model selected"
+// in the language of msgs.
+//
+// Validation error when no model is selected in node configuration.
+func (msgs Messages) ValidationModelRequired() string {
+	return Catalog.Format(msgs.locale, "validationModelRequired", nil)
+}
+
+// ValidationModelUnavailable says "Selected model is unavailable for this provider"
+// in the language the app shows.
+//
+// Validation error when the selected model is not available under the
+// configured provider.
+func ValidationModelUnavailable() string { return In(i18n.Locale()).ValidationModelUnavailable() }
+
+// ValidationModelUnavailable says "Selected model is unavailable for this provider"
+// in the language of msgs.
+//
+// Validation error when the selected model is not available under the
+// configured provider.
+func (msgs Messages) ValidationModelUnavailable() string {
+	return Catalog.Format(msgs.locale, "validationModelUnavailable", nil)
+}
+
+// ValidationNodeKindRequired says "Node type is required"
+// in the language the app shows.
+//
+// Validation error when node_kind is missing in a validation request.
+func ValidationNodeKindRequired() string { return In(i18n.Locale()).ValidationNodeKindRequired() }
+
+// ValidationNodeKindRequired says "Node type is required"
+// in the language of msgs.
+//
+// Validation error when node_kind is missing in a validation request.
+func (msgs Messages) ValidationNodeKindRequired() string {
+	return Catalog.Format(msgs.locale, "validationNodeKindRequired", nil)
+}
+
+// ValidationNodeKindMismatch says "Selected model does not match the node type"
+// in the language the app shows.
+//
+// Validation error when the selected model cannot generate for the target
+// node type.
+func ValidationNodeKindMismatch() string { return In(i18n.Locale()).ValidationNodeKindMismatch() }
+
+// ValidationNodeKindMismatch says "Selected model does not match the node type"
+// in the language of msgs.
+//
+// Validation error when the selected model cannot generate for the target
+// node type.
+func (msgs Messages) ValidationNodeKindMismatch() string {
+	return Catalog.Format(msgs.locale, "validationNodeKindMismatch", nil)
+}
+
+// ValidationInputModeInvalid says "Input mode is not supported by the selected model"
+// in the language the app shows.
+//
+// Validation error when the configured input mode is unsupported by the
+// selected model.
+func ValidationInputModeInvalid() string { return In(i18n.Locale()).ValidationInputModeInvalid() }
+
+// ValidationInputModeInvalid says "Input mode is not supported by the selected model"
+// in the language of msgs.
+//
+// Validation error when the configured input mode is unsupported by the
+// selected model.
+func (msgs Messages) ValidationInputModeInvalid() string {
+	return Catalog.Format(msgs.locale, "validationInputModeInvalid", nil)
+}
+
+// ValidationModelOrModeUnavailable says "Select an available provider and model"
+// in the language the app shows.
+//
+// Validation error on submission when neither model nor input mode can be
+// resolved.
+func ValidationModelOrModeUnavailable() string {
+	return In(i18n.Locale()).ValidationModelOrModeUnavailable()
+}
+
+// ValidationModelOrModeUnavailable says "Select an available provider and model"
+// in the language of msgs.
+//
+// Validation error on submission when neither model nor input mode can be
+// resolved.
+func (msgs Messages) ValidationModelOrModeUnavailable() string {
+	return Catalog.Format(msgs.locale, "validationModelOrModeUnavailable", nil)
+}
+
+// ValidationInputRoleInvalid says "Reference {slot} cannot be used as {role}"
+// in the language the app shows.
+//
+// Validation error when a reference slot uses a known role not accepted by
+// the current input mode.
+func ValidationInputRoleInvalid(slot int, role string) string {
+	return In(i18n.Locale()).ValidationInputRoleInvalid(slot, role)
+}
+
+// ValidationInputRoleInvalid says "Reference {slot} cannot be used as {role}"
+// in the language of msgs.
+//
+// Validation error when a reference slot uses a known role not accepted by
+// the current input mode.
+func (msgs Messages) ValidationInputRoleInvalid(slot int, role string) string {
+	return Catalog.Format(msgs.locale, "validationInputRoleInvalid", map[string]any{"slot": slot, "role": role})
+}
+
+// ValidationInputRoleUnsupported says "Reference {slot} role is not supported in this input mode"
+// in the language the app shows.
+//
+// Validation error when a reference slot uses an unrecognized role not
+// accepted by the current input mode.
+func ValidationInputRoleUnsupported(slot int) string {
+	return In(i18n.Locale()).ValidationInputRoleUnsupported(slot)
+}
+
+// ValidationInputRoleUnsupported says "Reference {slot} role is not supported in this input mode"
+// in the language of msgs.
+//
+// Validation error when a reference slot uses an unrecognized role not
+// accepted by the current input mode.
+func (msgs Messages) ValidationInputRoleUnsupported(slot int) string {
+	return Catalog.Format(msgs.locale, "validationInputRoleUnsupported", map[string]any{"slot": slot})
+}
+
+// ValidationInputKindIncompatible says "Reference {slot} ({kind}) cannot be used as {role}"
+// in the language the app shows.
+//
+// Validation error when a reference input media kind is incompatible with
+// its assigned role.
+func ValidationInputKindIncompatible(slot int, kind string, role string) string {
+	return In(i18n.Locale()).ValidationInputKindIncompatible(slot, kind, role)
+}
+
+// ValidationInputKindIncompatible says "Reference {slot} ({kind}) cannot be used as {role}"
+// in the language of msgs.
+//
+// Validation error when a reference input media kind is incompatible with
+// its assigned role.
+func (msgs Messages) ValidationInputKindIncompatible(slot int, kind string, role string) string {
+	return Catalog.Format(msgs.locale, "validationInputKindIncompatible", map[string]any{"slot": slot, "kind": kind, "role": role})
+}
+
+// ValidationRoleMaxExceeded says "{role} reference count ({count}) exceeds limit ({max})"
+// in the language the app shows.
+//
+// Validation error when too many references are assigned to a specific
+// role.
+func ValidationRoleMaxExceeded(role string, count int, max int) string {
+	return In(i18n.Locale()).ValidationRoleMaxExceeded(role, count, max)
+}
+
+// ValidationRoleMaxExceeded says "{role} reference count ({count}) exceeds limit ({max})"
+// in the language of msgs.
+//
+// Validation error when too many references are assigned to a specific
+// role.
+func (msgs Messages) ValidationRoleMaxExceeded(role string, count int, max int) string {
+	return Catalog.Format(msgs.locale, "validationRoleMaxExceeded", map[string]any{"role": role, "count": count, "max": max})
+}
+
+// ValidationRoleExclusive says "{roleA} and {roleB} cannot be used together"
+// in the language the app shows.
+//
+// Validation error when two mutually exclusive reference roles are both
+// occupied.
+func ValidationRoleExclusive(roleA string, roleB string) string {
+	return In(i18n.Locale()).ValidationRoleExclusive(roleA, roleB)
+}
+
+// ValidationRoleExclusive says "{roleA} and {roleB} cannot be used together"
+// in the language of msgs.
+//
+// Validation error when two mutually exclusive reference roles are both
+// occupied.
+func (msgs Messages) ValidationRoleExclusive(roleA string, roleB string) string {
+	return Catalog.Format(msgs.locale, "validationRoleExclusive", map[string]any{"roleA": roleA, "roleB": roleB})
+}
+
+// ValidationLimitKindExceeded says "{kind} reference count ({count}) exceeds limit ({limit})"
+// in the language the app shows.
+//
+// Validation error when references of a given media or text kind exceed the
+// mode limit.
+func ValidationLimitKindExceeded(kind string, count int, limit int) string {
+	return In(i18n.Locale()).ValidationLimitKindExceeded(kind, count, limit)
+}
+
+// ValidationLimitKindExceeded says "{kind} reference count ({count}) exceeds limit ({limit})"
+// in the language of msgs.
+//
+// Validation error when references of a given media or text kind exceed the
+// mode limit.
+func (msgs Messages) ValidationLimitKindExceeded(kind string, count int, limit int) string {
+	return Catalog.Format(msgs.locale, "validationLimitKindExceeded", map[string]any{"kind": kind, "count": count, "limit": limit})
+}
+
+// ValidationLimitTotalMediaExceeded says "Media reference count ({count}) exceeds limit ({limit})"
+// in the language the app shows.
+//
+// Validation error when total media references exceed the input mode limit.
+func ValidationLimitTotalMediaExceeded(count int, limit int) string {
+	return In(i18n.Locale()).ValidationLimitTotalMediaExceeded(count, limit)
+}
+
+// ValidationLimitTotalMediaExceeded says "Media reference count ({count}) exceeds limit ({limit})"
+// in the language of msgs.
+//
+// Validation error when total media references exceed the input mode limit.
+func (msgs Messages) ValidationLimitTotalMediaExceeded(count int, limit int) string {
+	return Catalog.Format(msgs.locale, "validationLimitTotalMediaExceeded", map[string]any{"count": count, "limit": limit})
+}
+
+// ValidationRoleRequired says "{min, plural, one {Add at least # {role} reference before submitting} other {Add at least # {role} references before …"
+// in the language the app shows.
+//
+// Validation error before submission when a required reference role has
+// fewer items than required.
+func ValidationRoleRequired(min int, role string) string {
+	return In(i18n.Locale()).ValidationRoleRequired(min, role)
+}
+
+// ValidationRoleRequired says "{min, plural, one {Add at least # {role} reference before submitting} other {Add at least # {role} references before …"
+// in the language of msgs.
+//
+// Validation error before submission when a required reference role has
+// fewer items than required.
+func (msgs Messages) ValidationRoleRequired(min int, role string) string {
+	return Catalog.Format(msgs.locale, "validationRoleRequired", map[string]any{"min": min, "role": role})
+}
+
+// ValidationRoleRequiredFallback says "Add required references before submitting"
+// in the language the app shows.
+//
+// Fallback validation error for role_required when detailed parameters are
+// unavailable.
+func ValidationRoleRequiredFallback() string {
+	return In(i18n.Locale()).ValidationRoleRequiredFallback()
+}
+
+// ValidationRoleRequiredFallback says "Add required references before submitting"
+// in the language of msgs.
+//
+// Fallback validation error for role_required when detailed parameters are
+// unavailable.
+func (msgs Messages) ValidationRoleRequiredFallback() string {
+	return Catalog.Format(msgs.locale, "validationRoleRequiredFallback", nil)
+}
+
+// ValidationPromptRequired says "Enter a prompt or add a text reference before submitting"
+// in the language the app shows.
+//
+// Validation error before submission when both prompt text and text
+// references are empty.
+func ValidationPromptRequired() string { return In(i18n.Locale()).ValidationPromptRequired() }
+
+// ValidationPromptRequired says "Enter a prompt or add a text reference before submitting"
+// in the language of msgs.
+//
+// Validation error before submission when both prompt text and text
+// references are empty.
+func (msgs Messages) ValidationPromptRequired() string {
+	return Catalog.Format(msgs.locale, "validationPromptRequired", nil)
+}
+
+// ValidationParameterToggleInvalid says "{param} only supports On or Off"
+// in the language the app shows.
+//
+// Validation error when a boolean toggle parameter receives an invalid
+// value.
+func ValidationParameterToggleInvalid(param string) string {
+	return In(i18n.Locale()).ValidationParameterToggleInvalid(param)
+}
+
+// ValidationParameterToggleInvalid says "{param} only supports On or Off"
+// in the language of msgs.
+//
+// Validation error when a boolean toggle parameter receives an invalid
+// value.
+func (msgs Messages) ValidationParameterToggleInvalid(param string) string {
+	return Catalog.Format(msgs.locale, "validationParameterToggleInvalid", map[string]any{"param": param})
+}
+
+// ValidationParameterValueInvalid says "{param} setting is not supported by this model"
+// in the language the app shows.
+//
+// Validation error when a select parameter has an option unsupported by the
+// model.
+func ValidationParameterValueInvalid(param string) string {
+	return In(i18n.Locale()).ValidationParameterValueInvalid(param)
+}
+
+// ValidationParameterValueInvalid says "{param} setting is not supported by this model"
+// in the language of msgs.
+//
+// Validation error when a select parameter has an option unsupported by the
+// model.
+func (msgs Messages) ValidationParameterValueInvalid(param string) string {
+	return Catalog.Format(msgs.locale, "validationParameterValueInvalid", map[string]any{"param": param})
+}
+
+// ValidationParameterUnknown says "Contains parameters not supported by this model"
+// in the language the app shows.
+//
+// Validation error when node configuration contains unknown parameter keys
+// for the model.
+func ValidationParameterUnknown() string { return In(i18n.Locale()).ValidationParameterUnknown() }
+
+// ValidationParameterUnknown says "Contains parameters not supported by this model"
+// in the language of msgs.
+//
+// Validation error when node configuration contains unknown parameter keys
+// for the model.
+func (msgs Messages) ValidationParameterUnknown() string {
+	return Catalog.Format(msgs.locale, "validationParameterUnknown", nil)
+}
+
+// ValidationConfigInvalidFallback says "Current configuration cannot be submitted"
+// in the language the app shows.
+//
+// Generic fallback validation message when a validation issue cannot be
+// matched.
+func ValidationConfigInvalidFallback() string {
+	return In(i18n.Locale()).ValidationConfigInvalidFallback()
+}
+
+// ValidationConfigInvalidFallback says "Current configuration cannot be submitted"
+// in the language of msgs.
+//
+// Generic fallback validation message when a validation issue cannot be
+// matched.
+func (msgs Messages) ValidationConfigInvalidFallback() string {
+	return Catalog.Format(msgs.locale, "validationConfigInvalidFallback", nil)
+}
+
+// ValidationPromptRefMissingSlotId says "Prompt reference is missing a reference slot; remove and reinsert it"
+// in the language the app shows.
+//
+// Prompt reference validation error when a token has an empty slot_id.
+func ValidationPromptRefMissingSlotId() string {
+	return In(i18n.Locale()).ValidationPromptRefMissingSlotId()
+}
+
+// ValidationPromptRefMissingSlotId says "Prompt reference is missing a reference slot; remove and reinsert it"
+// in the language of msgs.
+//
+// Prompt reference validation error when a token has an empty slot_id.
+func (msgs Messages) ValidationPromptRefMissingSlotId() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefMissingSlotId", nil)
+}
+
+// ValidationPromptRefEmpty says "Referenced content is empty; fill the source or remove this reference"
+// in the language the app shows.
+//
+// Prompt reference validation and slot diagnostic error when the referenced
+// source has empty content.
+func ValidationPromptRefEmpty() string { return In(i18n.Locale()).ValidationPromptRefEmpty() }
+
+// ValidationPromptRefEmpty says "Referenced content is empty; fill the source or remove this reference"
+// in the language of msgs.
+//
+// Prompt reference validation and slot diagnostic error when the referenced
+// source has empty content.
+func (msgs Messages) ValidationPromptRefEmpty() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefEmpty", nil)
+}
+
+// ValidationPromptRefMissingSlot says "Referenced input was removed; remove this reference and select again"
+// in the language the app shows.
+//
+// Prompt reference validation error when the referenced slot no longer
+// exists in inputs.
+func ValidationPromptRefMissingSlot() string {
+	return In(i18n.Locale()).ValidationPromptRefMissingSlot()
+}
+
+// ValidationPromptRefMissingSlot says "Referenced input was removed; remove this reference and select again"
+// in the language of msgs.
+//
+// Prompt reference validation error when the referenced slot no longer
+// exists in inputs.
+func (msgs Messages) ValidationPromptRefMissingSlot() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefMissingSlot", nil)
+}
+
+// ValidationPromptRefDisconnected says "Referenced input was removed or disconnected; delete or reattach it"
+// in the language the app shows.
+//
+// Inline prompt pill tooltip error when the bound reference slot was
+// removed or disconnected.
+func ValidationPromptRefDisconnected() string {
+	return In(i18n.Locale()).ValidationPromptRefDisconnected()
+}
+
+// ValidationPromptRefDisconnected says "Referenced input was removed or disconnected; delete or reattach it"
+// in the language of msgs.
+//
+// Inline prompt pill tooltip error when the bound reference slot was
+// removed or disconnected.
+func (msgs Messages) ValidationPromptRefDisconnected() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefDisconnected", nil)
+}
+
+// ValidationPromptRefUnavailableInMode says "Referenced input is unavailable in this input mode; remove or reselect it"
+// in the language the app shows.
+//
+// Prompt reference validation and slot diagnostic error when the slot is
+// rejected by the current input mode.
+func ValidationPromptRefUnavailableInMode() string {
+	return In(i18n.Locale()).ValidationPromptRefUnavailableInMode()
+}
+
+// ValidationPromptRefUnavailableInMode says "Referenced input is unavailable in this input mode; remove or reselect it"
+// in the language of msgs.
+//
+// Prompt reference validation and slot diagnostic error when the slot is
+// rejected by the current input mode.
+func (msgs Messages) ValidationPromptRefUnavailableInMode() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefUnavailableInMode", nil)
+}
+
+// ValidationPromptRefInvalidFallback says "Prompt reference is invalid; remove or reselect it"
+// in the language the app shows.
+//
+// Fallback prompt reference validation error when no specific reason code
+// is provided.
+func ValidationPromptRefInvalidFallback() string {
+	return In(i18n.Locale()).ValidationPromptRefInvalidFallback()
+}
+
+// ValidationPromptRefInvalidFallback says "Prompt reference is invalid; remove or reselect it"
+// in the language of msgs.
+//
+// Fallback prompt reference validation error when no specific reason code
+// is provided.
+func (msgs Messages) ValidationPromptRefInvalidFallback() string {
+	return Catalog.Format(msgs.locale, "validationPromptRefInvalidFallback", nil)
+}
+
+// ValidationNodeConfigNotLoaded says "Node configuration is not loaded yet"
+// in the language the app shows.
+//
+// Readiness and admission rejection reason when node configuration has not
+// finished loading.
+func ValidationNodeConfigNotLoaded() string { return In(i18n.Locale()).ValidationNodeConfigNotLoaded() }
+
+// ValidationNodeConfigNotLoaded says "Node configuration is not loaded yet"
+// in the language of msgs.
+//
+// Readiness and admission rejection reason when node configuration has not
+// finished loading.
+func (msgs Messages) ValidationNodeConfigNotLoaded() string {
+	return Catalog.Format(msgs.locale, "validationNodeConfigNotLoaded", nil)
+}
+
+// ValidationAdmissionTextNotAccepted says "This input mode does not accept text references"
+// in the language the app shows.
+//
+// Reference admission rejection reason when the current input mode does not
+// accept text references.
+func ValidationAdmissionTextNotAccepted() string {
+	return In(i18n.Locale()).ValidationAdmissionTextNotAccepted()
+}
+
+// ValidationAdmissionTextNotAccepted says "This input mode does not accept text references"
+// in the language of msgs.
+//
+// Reference admission rejection reason when the current input mode does not
+// accept text references.
+func (msgs Messages) ValidationAdmissionTextNotAccepted() string {
+	return Catalog.Format(msgs.locale, "validationAdmissionTextNotAccepted", nil)
+}
+
+// ValidationAdmissionMediaNotAccepted says "This input mode does not accept this media type"
+// in the language the app shows.
+//
+// Reference admission rejection reason when the current input mode does not
+// accept the media kind.
+func ValidationAdmissionMediaNotAccepted() string {
+	return In(i18n.Locale()).ValidationAdmissionMediaNotAccepted()
+}
+
+// ValidationAdmissionMediaNotAccepted says "This input mode does not accept this media type"
+// in the language of msgs.
+//
+// Reference admission rejection reason when the current input mode does not
+// accept the media kind.
+func (msgs Messages) ValidationAdmissionMediaNotAccepted() string {
+	return Catalog.Format(msgs.locale, "validationAdmissionMediaNotAccepted", nil)
+}
+
+// ValidationAdmissionKindLimitReached says "{limit, plural, one {This input mode supports at most # {kind} reference} other {This input mode supports at most # {…"
+// in the language the app shows.
+//
+// Reference admission rejection reason when adding another reference would
+// exceed the per-kind limit.
+func ValidationAdmissionKindLimitReached(limit int, kind string) string {
+	return In(i18n.Locale()).ValidationAdmissionKindLimitReached(limit, kind)
+}
+
+// ValidationAdmissionKindLimitReached says "{limit, plural, one {This input mode supports at most # {kind} reference} other {This input mode supports at most # {…"
+// in the language of msgs.
+//
+// Reference admission rejection reason when adding another reference would
+// exceed the per-kind limit.
+func (msgs Messages) ValidationAdmissionKindLimitReached(limit int, kind string) string {
+	return Catalog.Format(msgs.locale, "validationAdmissionKindLimitReached", map[string]any{"limit": limit, "kind": kind})
+}
+
+// ValidationAdmissionMediaLimitReached says "{limit, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # me…"
+// in the language the app shows.
+//
+// Reference admission rejection reason when adding another media reference
+// would exceed the total media limit.
+func ValidationAdmissionMediaLimitReached(limit int) string {
+	return In(i18n.Locale()).ValidationAdmissionMediaLimitReached(limit)
+}
+
+// ValidationAdmissionMediaLimitReached says "{limit, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # me…"
+// in the language of msgs.
+//
+// Reference admission rejection reason when adding another media reference
+// would exceed the total media limit.
+func (msgs Messages) ValidationAdmissionMediaLimitReached(limit int) string {
+	return Catalog.Format(msgs.locale, "validationAdmissionMediaLimitReached", map[string]any{"limit": limit})
+}
+
+// ValidationAdmissionNoAvailableRole says "No available reference role"
+// in the language the app shows.
+//
+// Reference admission rejection reason when no reference slot role can be
+// assigned.
+func ValidationAdmissionNoAvailableRole() string {
+	return In(i18n.Locale()).ValidationAdmissionNoAvailableRole()
+}
+
+// ValidationAdmissionNoAvailableRole says "No available reference role"
+// in the language of msgs.
+//
+// Reference admission rejection reason when no reference slot role can be
+// assigned.
+func (msgs Messages) ValidationAdmissionNoAvailableRole() string {
+	return Catalog.Format(msgs.locale, "validationAdmissionNoAvailableRole", nil)
+}
+
+// ValidationAdmissionQuotaFull says "Reference quota is full for this input mode"
+// in the language the app shows.
+//
+// Reference admission summary reason when all accepted media kind quotas
+// are full.
+func ValidationAdmissionQuotaFull() string { return In(i18n.Locale()).ValidationAdmissionQuotaFull() }
+
+// ValidationAdmissionQuotaFull says "Reference quota is full for this input mode"
+// in the language of msgs.
+//
+// Reference admission summary reason when all accepted media kind quotas
+// are full.
+func (msgs Messages) ValidationAdmissionQuotaFull() string {
+	return Catalog.Format(msgs.locale, "validationAdmissionQuotaFull", nil)
+}
+
+// ValidationAdmissionNoRemainingQuota says "No remaining reference quota for this input mode"
+// in the language the app shows.
+//
+// Fallback reference admission summary reason when no media can be added in
+// the current input mode.
+func ValidationAdmissionNoRemainingQuota() string {
+	return In(i18n.Locale()).ValidationAdmissionNoRemainingQuota()
+}
+
+// ValidationAdmissionNoRemainingQuota says "No remaining reference quota for this input mode"
+// in the language of msgs.
+//
+// Fallback reference admission summary reason when no media can be added in
+// the current input mode.
+func (msgs Messages) ValidationAdmissionNoRemainingQuota() string {
+	return Catalog.Format(msgs.locale, "validationAdmissionNoRemainingQuota", nil)
+}

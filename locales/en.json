@@ -1693,5 +1693,524 @@
         "example": "12"
       }
     }
+  },
+  "catalogSiteCn": "Mainland China",
+  "@catalogSiteCn": {
+    "description": "Display name for the Mainland China preset site."
+  },
+  "catalogSiteIntl": "International",
+  "@catalogSiteIntl": {
+    "description": "Display name for the International preset site."
+  },
+  "catalogModeTextToImage": "Text to Image",
+  "@catalogModeTextToImage": {
+    "description": "Input mode label for generating images from text."
+  },
+  "catalogModeReferenceToImage": "Reference to Image",
+  "@catalogModeReferenceToImage": {
+    "description": "Model catalog input mode label for generating images using reference images."
+  },
+  "catalogModeImageReference": "Image Reference",
+  "@catalogModeImageReference": {
+    "description": "Library metadata input mode label for image-reference generation."
+  },
+  "catalogModeReference": "Reference Generation",
+  "@catalogModeReference": {
+    "description": "Library metadata input mode label for generic reference generation."
+  },
+  "catalogModeTextToVideo": "Text to Video",
+  "@catalogModeTextToVideo": {
+    "description": "Input mode label for generating videos from text."
+  },
+  "catalogModeFirstFrame": "First Frame",
+  "@catalogModeFirstFrame": {
+    "description": "Input mode label for generating videos conditioned on a first frame image."
+  },
+  "catalogModeFirstLastFrame": "First & Last Frame",
+  "@catalogModeFirstLastFrame": {
+    "description": "Input mode label for generating videos conditioned on both first and last frame images."
+  },
+  "catalogModeOmniReference": "Omni Reference",
+  "@catalogModeOmniReference": {
+    "description": "Input mode label for multi-modal omni-reference video generation."
+  },
+  "catalogModeTextToSpeech": "Text to Speech",
+  "@catalogModeTextToSpeech": {
+    "description": "Input mode label for text-to-speech synthesis."
+  },
+  "catalogModeMusic": "Music Generation",
+  "@catalogModeMusic": {
+    "description": "Input mode label for music generation."
+  },
+  "catalogModeTextGeneration": "Text Generation",
+  "@catalogModeTextGeneration": {
+    "description": "Input mode label for text or script generation."
+  },
+  "catalogModeDefault": "Default Mode",
+  "@catalogModeDefault": {
+    "description": "Fallback input mode label when no input mode is recorded."
+  },
+  "catalogRoleFirstFrame": "First Frame",
+  "@catalogRoleFirstFrame": {
+    "description": "Semantic reference slot role label for the first frame."
+  },
+  "catalogRoleLastFrame": "Last Frame",
+  "@catalogRoleLastFrame": {
+    "description": "Semantic reference slot role label for the last frame."
+  },
+  "catalogRoleReference": "Reference",
+  "@catalogRoleReference": {
+    "description": "Generic reference slot role label."
+  },
+  "catalogRoleDefault": "Current Role",
+  "@catalogRoleDefault": {
+    "description": "Fallback role label when a role identifier is unknown."
+  },
+  "catalogKindText": "Text",
+  "@catalogKindText": {
+    "description": "Display label for text node or reference kind."
+  },
+  "catalogKindImage": "Image",
+  "@catalogKindImage": {
+    "description": "Display label for image node, asset, or reference kind."
+  },
+  "catalogKindVideo": "Video",
+  "@catalogKindVideo": {
+    "description": "Display label for video node, asset, or reference kind."
+  },
+  "catalogKindAudio": "Audio",
+  "@catalogKindAudio": {
+    "description": "Display label for audio node, asset, or reference kind."
+  },
+  "catalogKindMedia": "Media",
+  "@catalogKindMedia": {
+    "description": "Generic display label for media assets when no specific kind matches."
+  },
+  "catalogKindUnknown": "Unknown media",
+  "@catalogKindUnknown": {
+    "description": "Fallback display label for an unrecognized input kind in validation diagnostics."
+  },
+  "catalogParamGroupCommon": "Common",
+  "@catalogParamGroupCommon": {
+    "description": "Parameter group title for common parameters in the More Parameters popover."
+  },
+  "catalogParamGroupExpression": "Expression",
+  "@catalogParamGroupExpression": {
+    "description": "Parameter group title for speech expression and text normalization parameters."
+  },
+  "catalogParamGroupGenerateOptimization": "Optimization",
+  "@catalogParamGroupGenerateOptimization": {
+    "description": "Parameter group title for generation optimization parameters."
+  },
+  "catalogParamGroupOutputSpec": "Output Specs",
+  "@catalogParamGroupOutputSpec": {
+    "description": "Parameter group title for output format, watermark, sample rate, and bitrate parameters."
+  },
+  "catalogParamGroupGeneration": "Generation",
+  "@catalogParamGroupGeneration": {
+    "description": "Parameter group title for text generation parameters."
+  },
+  "catalogParamDuration": "Duration",
+  "@catalogParamDuration": {
+    "description": "Model parameter label for video duration."
+  },
+  "catalogParamResolution": "Resolution",
+  "@catalogParamResolution": {
+    "description": "Model parameter label for output resolution."
+  },
+  "catalogParamAspectRatio": "Aspect Ratio",
+  "@catalogParamAspectRatio": {
+    "description": "Model parameter label for output aspect ratio."
+  },
+  "catalogParamPromptOptimizer": "Prompt Optimizer",
+  "@catalogParamPromptOptimizer": {
+    "description": "Model parameter label for prompt optimization toggle."
+  },
+  "catalogParamFastPretreatment": "Fast Pretreatment",
+  "@catalogParamFastPretreatment": {
+    "description": "Model parameter label for fast prompt pretreatment toggle."
+  },
+  "catalogParamAigcWatermark": "AIGC Watermark",
+  "@catalogParamAigcWatermark": {
+    "description": "Model parameter label for embedding an AIGC watermark."
+  },
+  "catalogParamVoiceId": "Voice",
+  "@catalogParamVoiceId": {
+    "description": "Model parameter label for selecting a TTS voice."
+  },
+  "catalogParamSpeed": "Speed",
+  "@catalogParamSpeed": {
+    "description": "Model parameter label for speech playback speed."
+  },
+  "catalogParamEmotion": "Emotion",
+  "@catalogParamEmotion": {
+    "description": "Model parameter label for speech emotion."
+  },
+  "catalogParamFormat": "Format",
+  "@catalogParamFormat": {
+    "description": "Model parameter label for audio output format."
+  },
+  "catalogParamEnglishNormalization": "English Normalization",
+  "@catalogParamEnglishNormalization": {
+    "description": "Model parameter label for English text normalization in TTS."
+  },
+  "catalogParamInstrumental": "Instrumental",
+  "@catalogParamInstrumental": {
+    "description": "Model parameter label for instrumental-only music generation toggle."
+  },
+  "catalogParamSampleRate": "Sample Rate",
+  "@catalogParamSampleRate": {
+    "description": "Model parameter label for audio sample rate."
+  },
+  "catalogParamBitrate": "Bitrate",
+  "@catalogParamBitrate": {
+    "description": "Model parameter label for audio bitrate."
+  },
+  "catalogParamTemperature": "Temperature",
+  "@catalogParamTemperature": {
+    "description": "Model parameter label for text sampling temperature."
+  },
+  "catalogOptionOn": "On",
+  "@catalogOptionOn": {
+    "description": "Label for enabled boolean toggle parameter option."
+  },
+  "catalogOptionOff": "Off",
+  "@catalogOptionOff": {
+    "description": "Label for disabled boolean toggle parameter option."
+  },
+  "catalogOptionAdaptive": "Adaptive",
+  "@catalogOptionAdaptive": {
+    "description": "Label for adaptive aspect ratio option."
+  },
+  "catalogOptionAuto": "Auto",
+  "@catalogOptionAuto": {
+    "description": "Label for automatic parameter option."
+  },
+  "catalogOptionDurationSeconds": "{seconds}s",
+  "@catalogOptionDurationSeconds": {
+    "description": "Formatted duration option label with seconds unit.",
+    "placeholders": {
+      "seconds": {
+        "type": "int"
+      }
+    }
+  },
+  "catalogVoiceMaleQnQingse": "Youthful Male",
+  "@catalogVoiceMaleQnQingse": {
+    "description": "Display name for built-in voice preset male-qn-qingse."
+  },
+  "catalogVoiceFemaleShaonv": "Young Female",
+  "@catalogVoiceFemaleShaonv": {
+    "description": "Display name for built-in voice preset female-shaonv."
+  },
+  "catalogVoiceFemaleYujie": "Mature Female",
+  "@catalogVoiceFemaleYujie": {
+    "description": "Display name for built-in voice preset female-yujie."
+  },
+  "catalogVoiceMaleQnJingying": "Elite Male",
+  "@catalogVoiceMaleQnJingying": {
+    "description": "Display name for built-in voice preset male-qn-jingying."
+  },
+  "catalogVoicePresenterMale": "Male Presenter",
+  "@catalogVoicePresenterMale": {
+    "description": "Display name for built-in voice preset presenter_male."
+  },
+  "catalogVoicePresenterFemale": "Female Presenter",
+  "@catalogVoicePresenterFemale": {
+    "description": "Display name for built-in voice preset presenter_female."
+  },
+  "catalogVoiceAudiobookMale1": "Audiobook Male 1",
+  "@catalogVoiceAudiobookMale1": {
+    "description": "Display name for built-in voice preset audiobook_male_1."
+  },
+  "catalogVoiceAudiobookFemale1": "Audiobook Female 1",
+  "@catalogVoiceAudiobookFemale1": {
+    "description": "Display name for built-in voice preset audiobook_female_1."
+  },
+  "catalogConstraintDuration2k": "Duration at 2K is limited to 5, 8, or 10s",
+  "@catalogConstraintDuration2k": {
+    "description": "Parameter constraint message when 2K resolution restricts allowed video durations."
+  },
+  "catalogConstraintDuration1080p": "Duration at 1080P is limited to 6s",
+  "@catalogConstraintDuration1080p": {
+    "description": "Parameter constraint message when 1080P resolution restricts allowed video duration."
+  },
+  "catalogConstraintFastPretreatmentRequiresOptimizer": "Fast Pretreatment only applies when Prompt Optimizer is on",
+  "@catalogConstraintFastPretreatmentRequiresOptimizer": {
+    "description": "Warning constraint message when Fast Pretreatment is enabled without Prompt Optimizer."
+  },
+  "catalogConstraintUnsupportedCombination": "Parameter combination is not supported by this model",
+  "@catalogConstraintUnsupportedCombination": {
+    "description": "Fallback constraint violation message when no specific constraint rule message is matched."
+  },
+  "providerStatusPingSuccess": "Connection test succeeded",
+  "@providerStatusPingSuccess": {
+    "description": "Status notice when testing a provider connection succeeds."
+  },
+  "providerStatusPingReachableNoDiscovery": "Service reachable, but this endpoint does not support model discovery; enter model IDs manually",
+  "@providerStatusPingReachableNoDiscovery": {
+    "description": "Status notice when provider ping succeeds on a text protocol whose /models endpoint is unsupported."
+  },
+  "providerStatusPingFailed": "Connection failed",
+  "@providerStatusPingFailed": {
+    "description": "Fallback error message when a provider ping returns ok=false without a specific error."
+  },
+  "providerStatusDiscoveryUnsupportedMediaPreset": "Official media presets use fixed models and do not support discovery",
+  "@providerStatusDiscoveryUnsupportedMediaPreset": {
+    "description": "Notice when model discovery is requested on a media preset provider."
+  },
+  "providerStatusDiscoveryUnsupportedEndpoint": "This protocol endpoint does not support listing models; enter model IDs manually",
+  "@providerStatusDiscoveryUnsupportedEndpoint": {
+    "description": "Notice when a text provider endpoint returns 404, 405, or 501 for model discovery."
+  },
+  "providerStatusDiscoveryEmptyList": "No models returned by this protocol; enter model IDs manually",
+  "@providerStatusDiscoveryEmptyList": {
+    "description": "Notice when model discovery succeeds but returns an empty model list."
+  },
+  "providerStatusDiscoverySuccess": "{count, plural, one {Fetched # model} other {Fetched # models}}",
+  "@providerStatusDiscoverySuccess": {
+    "description": "Status notice shown after successfully discovering models from a provider.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "validationProviderRequired": "No provider selected",
+  "@validationProviderRequired": {
+    "description": "Validation error when no provider is selected in node configuration."
+  },
+  "validationProviderUnavailable": "Previous provider is unavailable; select another model",
+  "@validationProviderUnavailable": {
+    "description": "Validation error when the configured provider was deleted or is unavailable."
+  },
+  "validationModelRequired": "No model selected",
+  "@validationModelRequired": {
+    "description": "Validation error when no model is selected in node configuration."
+  },
+  "validationModelUnavailable": "Selected model is unavailable for this provider",
+  "@validationModelUnavailable": {
+    "description": "Validation error when the selected model is not available under the configured provider."
+  },
+  "validationNodeKindRequired": "Node type is required",
+  "@validationNodeKindRequired": {
+    "description": "Validation error when node_kind is missing in a validation request."
+  },
+  "validationNodeKindMismatch": "Selected model does not match the node type",
+  "@validationNodeKindMismatch": {
+    "description": "Validation error when the selected model cannot generate for the target node type."
+  },
+  "validationInputModeInvalid": "Input mode is not supported by the selected model",
+  "@validationInputModeInvalid": {
+    "description": "Validation error when the configured input mode is unsupported by the selected model."
+  },
+  "validationModelOrModeUnavailable": "Select an available provider and model",
+  "@validationModelOrModeUnavailable": {
+    "description": "Validation error on submission when neither model nor input mode can be resolved."
+  },
+  "validationInputRoleInvalid": "Reference {slot} cannot be used as {role}",
+  "@validationInputRoleInvalid": {
+    "description": "Validation error when a reference slot uses a known role not accepted by the current input mode.",
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "validationInputRoleUnsupported": "Reference {slot} role is not supported in this input mode",
+  "@validationInputRoleUnsupported": {
+    "description": "Validation error when a reference slot uses an unrecognized role not accepted by the current input mode.",
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      }
+    }
+  },
+  "validationInputKindIncompatible": "Reference {slot} ({kind}) cannot be used as {role}",
+  "@validationInputKindIncompatible": {
+    "description": "Validation error when a reference input media kind is incompatible with its assigned role.",
+    "placeholders": {
+      "slot": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "validationRoleMaxExceeded": "{role} reference count ({count}) exceeds limit ({max})",
+  "@validationRoleMaxExceeded": {
+    "description": "Validation error when too many references are assigned to a specific role.",
+    "placeholders": {
+      "role": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "max": {
+        "type": "int"
+      }
+    }
+  },
+  "validationRoleExclusive": "{roleA} and {roleB} cannot be used together",
+  "@validationRoleExclusive": {
+    "description": "Validation error when two mutually exclusive reference roles are both occupied.",
+    "placeholders": {
+      "roleA": {
+        "type": "String"
+      },
+      "roleB": {
+        "type": "String"
+      }
+    }
+  },
+  "validationLimitKindExceeded": "{kind} reference count ({count}) exceeds limit ({limit})",
+  "@validationLimitKindExceeded": {
+    "description": "Validation error when references of a given media or text kind exceed the mode limit.",
+    "placeholders": {
+      "kind": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "validationLimitTotalMediaExceeded": "Media reference count ({count}) exceeds limit ({limit})",
+  "@validationLimitTotalMediaExceeded": {
+    "description": "Validation error when total media references exceed the input mode limit.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "validationRoleRequired": "{min, plural, one {Add at least # {role} reference before submitting} other {Add at least # {role} references before submitting}}",
+  "@validationRoleRequired": {
+    "description": "Validation error before submission when a required reference role has fewer items than required.",
+    "placeholders": {
+      "min": {
+        "type": "int"
+      },
+      "role": {
+        "type": "String"
+      }
+    }
+  },
+  "validationRoleRequiredFallback": "Add required references before submitting",
+  "@validationRoleRequiredFallback": {
+    "description": "Fallback validation error for role_required when detailed parameters are unavailable."
+  },
+  "validationPromptRequired": "Enter a prompt or add a text reference before submitting",
+  "@validationPromptRequired": {
+    "description": "Validation error before submission when both prompt text and text references are empty."
+  },
+  "validationParameterToggleInvalid": "{param} only supports On or Off",
+  "@validationParameterToggleInvalid": {
+    "description": "Validation error when a boolean toggle parameter receives an invalid value.",
+    "placeholders": {
+      "param": {
+        "type": "String"
+      }
+    }
+  },
+  "validationParameterValueInvalid": "{param} setting is not supported by this model",
+  "@validationParameterValueInvalid": {
+    "description": "Validation error when a select parameter has an option unsupported by the model.",
+    "placeholders": {
+      "param": {
+        "type": "String"
+      }
+    }
+  },
+  "validationParameterUnknown": "Contains parameters not supported by this model",
+  "@validationParameterUnknown": {
+    "description": "Validation error when node configuration contains unknown parameter keys for the model."
+  },
+  "validationConfigInvalidFallback": "Current configuration cannot be submitted",
+  "@validationConfigInvalidFallback": {
+    "description": "Generic fallback validation message when a validation issue cannot be matched."
+  },
+  "validationPromptRefMissingSlotId": "Prompt reference is missing a reference slot; remove and reinsert it",
+  "@validationPromptRefMissingSlotId": {
+    "description": "Prompt reference validation error when a token has an empty slot_id."
+  },
+  "validationPromptRefEmpty": "Referenced content is empty; fill the source or remove this reference",
+  "@validationPromptRefEmpty": {
+    "description": "Prompt reference validation and slot diagnostic error when the referenced source has empty content."
+  },
+  "validationPromptRefMissingSlot": "Referenced input was removed; remove this reference and select again",
+  "@validationPromptRefMissingSlot": {
+    "description": "Prompt reference validation error when the referenced slot no longer exists in inputs."
+  },
+  "validationPromptRefDisconnected": "Referenced input was removed or disconnected; delete or reattach it",
+  "@validationPromptRefDisconnected": {
+    "description": "Inline prompt pill tooltip error when the bound reference slot was removed or disconnected."
+  },
+  "validationPromptRefUnavailableInMode": "Referenced input is unavailable in this input mode; remove or reselect it",
+  "@validationPromptRefUnavailableInMode": {
+    "description": "Prompt reference validation and slot diagnostic error when the slot is rejected by the current input mode."
+  },
+  "validationPromptRefInvalidFallback": "Prompt reference is invalid; remove or reselect it",
+  "@validationPromptRefInvalidFallback": {
+    "description": "Fallback prompt reference validation error when no specific reason code is provided."
+  },
+  "validationNodeConfigNotLoaded": "Node configuration is not loaded yet",
+  "@validationNodeConfigNotLoaded": {
+    "description": "Readiness and admission rejection reason when node configuration has not finished loading."
+  },
+  "validationAdmissionTextNotAccepted": "This input mode does not accept text references",
+  "@validationAdmissionTextNotAccepted": {
+    "description": "Reference admission rejection reason when the current input mode does not accept text references."
+  },
+  "validationAdmissionMediaNotAccepted": "This input mode does not accept this media type",
+  "@validationAdmissionMediaNotAccepted": {
+    "description": "Reference admission rejection reason when the current input mode does not accept the media kind."
+  },
+  "validationAdmissionKindLimitReached": "{limit, plural, one {This input mode supports at most # {kind} reference} other {This input mode supports at most # {kind} references}}",
+  "@validationAdmissionKindLimitReached": {
+    "description": "Reference admission rejection reason when adding another reference would exceed the per-kind limit.",
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      },
+      "kind": {
+        "type": "String"
+      }
+    }
+  },
+  "validationAdmissionMediaLimitReached": "{limit, plural, one {This input mode supports at most # media reference} other {This input mode supports at most # media references}}",
+  "@validationAdmissionMediaLimitReached": {
+    "description": "Reference admission rejection reason when adding another media reference would exceed the total media limit.",
+    "placeholders": {
+      "limit": {
+        "type": "int"
+      }
+    }
+  },
+  "validationAdmissionNoAvailableRole": "No available reference role",
+  "@validationAdmissionNoAvailableRole": {
+    "description": "Reference admission rejection reason when no reference slot role can be assigned."
+  },
+  "validationAdmissionQuotaFull": "Reference quota is full for this input mode",
+  "@validationAdmissionQuotaFull": {
+    "description": "Reference admission summary reason when all accepted media kind quotas are full."
+  },
+  "validationAdmissionNoRemainingQuota": "No remaining reference quota for this input mode",
+  "@validationAdmissionNoRemainingQuota": {
+    "description": "Fallback reference admission summary reason when no media can be added in the current input mode."
   }
 }
