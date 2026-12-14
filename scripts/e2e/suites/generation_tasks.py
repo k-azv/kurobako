@@ -223,7 +223,7 @@ def _configure_providers(automation: Automation, fake: FakeProviderServer) -> di
             },
         )
         ping = mygo_call(automation, "Generation.PingProvider", created["id"])
-        assert ping.get("ok") and "连通性测试成功" in ping.get("message", ""), ping
+        assert ping == {"ok": True, "discovery_supported": False}, ping
         return created
 
     def create_text(name: str, protocol: str, base_url: str, model_id: str) -> dict[str, Any]:
