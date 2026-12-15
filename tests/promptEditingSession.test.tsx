@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
-import { flushAllEntityWriters, flushEntityWriter } from "@/api/useEntityWriter";
+import {
+  flushAllEntityWriters,
+  flushEntityWriter,
+  getFailedEntityWrite,
+  retryFailedEntityWrites,
+} from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
@@ -570,6 +575,190 @@ describe("prompt editing session lifecycle", () => {
     });
     await waitFor(() => submissions === 1, "generate unblocked after conflict retry");
     expect(validations).toBe(1);
+  });
+
+  test("detached conflict auto flush keeps old revision and only explicit retry reloads latest prompt", async () => {
+    const views = captureViews();
+    let config = makeConfig({ revision: 1, prompt: "A" });
+    const commitCalls: unknown[][] = [];
+    let configLoads = 0;
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") {
+        return makeNode({ id: "node-detached-conflict", type: "image" });
+      }
+      if (method === "Nodes.GetNodeConfig") {
+        configLoads += 1;
+        return structuredClone(config);
+      }
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.CommitPromptEdit") {
+        commitCalls.push(args);
+        const expectedRevision = Number(args[1]);
+        const finalPrompt = args[3] as PromptToken[];
+        if (expectedRevision !== config.revision) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        if (!promptTokensEqual(config.prompt, finalPrompt)) {
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: finalPrompt,
+          };
+        }
+        return structuredClone(config);
+      }
+      return [];
+    });
+
+    const rendered = await renderDock("node-detached-conflict", views);
+    const view = [...views][0]!;
+    await waitFor(() => view.state.doc.textContent === "A", "initial prompt");
+    await insertEnd(view, "B");
+    config = {
+      ...config,
+      revision: 2,
+      expected_revision: 2,
+      prompt: promptTokensFromText("X"),
+    };
+    await act(async () => {
+      rendered.byTestID<HTMLButtonElement>("configuration-generate").click();
+      await flushMicrotasks(4);
+    });
+    await waitFor(
+      () => Boolean(rendered.queryTestID("retry-config-save")),
+      "conflict failure shown",
+    );
+    expect(commitCalls).toHaveLength(1);
+    expect(commitCalls[0]![1]).toBe(1);
+
+    const loadsBeforeDetach = configLoads;
+    const commitsBeforeDetach = commitCalls.length;
+    await act(async () => {
+      await rendered.unmount();
+    });
+    await act(async () => {
+      await flushAllEntityWriters().catch(() => {});
+      await flushMicrotasks(3);
+    });
+    expect(configLoads).toBe(loadsBeforeDetach);
+    expect(config.revision).toBe(2);
+    expect(promptTokensPlainText(config.prompt)).toBe("X");
+    const detachedCommits = commitCalls.slice(commitsBeforeDetach);
+    expect(detachedCommits.length).toBeGreaterThan(0);
+    for (const call of detachedCommits) {
+      expect(call[1]).toBe(1);
+      expect(promptTokensPlainText(call[2] as PromptToken[])).toBe("A");
+      expect(promptTokensPlainText(call[3] as PromptToken[])).toBe("AB");
+    }
+
+    await act(async () => {
+      await retryFailedEntityWrites(["node-detached-conflict"]);
+    });
+    expect(configLoads).toBe(loadsBeforeDetach + 1);
+    expect(config.revision).toBe(3);
+    expect(promptTokensPlainText(config.prompt)).toBe("AB");
+    const explicitCall = commitCalls[commitCalls.length - 1]!;
+    expect(explicitCall[1]).toBe(2);
+    expect(promptTokensPlainText(explicitCall[2] as PromptToken[])).toBe("X");
+    expect(promptTokensPlainText(explicitCall[3] as PromptToken[])).toBe("AB");
+    await flushAllEntityWriters();
+  });
+
+  test("detached explicit retry marks revision conflict then reloads latest config on second retry", async () => {
+    const views = captureViews();
+    let config = makeConfig({ revision: 1, prompt: "A" });
+    let failWithPlainError = true;
+    const commitCalls: unknown[][] = [];
+    let configLoads = 0;
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") {
+        return makeNode({ id: "node-detached-escalate", type: "image" });
+      }
+      if (method === "Nodes.GetNodeConfig") {
+        configLoads += 1;
+        return structuredClone(config);
+      }
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.CommitPromptEdit") {
+        commitCalls.push(args);
+        if (failWithPlainError) throw new Error("database unavailable");
+        const expectedRevision = Number(args[1]);
+        const finalPrompt = args[3] as PromptToken[];
+        if (expectedRevision !== config.revision) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        if (!promptTokensEqual(config.prompt, finalPrompt)) {
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: finalPrompt,
+          };
+        }
+        return structuredClone(config);
+      }
+      return [];
+    });
+
+    const rendered = await renderDock("node-detached-escalate", views);
+    const view = [...views][0]!;
+    await waitFor(() => view.state.doc.textContent === "A", "initial prompt");
+    await insertEnd(view, "B");
+    await act(async () => {
+      rendered.byTestID<HTMLButtonElement>("configuration-generate").click();
+      await flushMicrotasks(4);
+    });
+    await waitFor(
+      () => Boolean(rendered.queryTestID("retry-config-save")),
+      "plain save failure shown",
+    );
+    expect(commitCalls).toHaveLength(1);
+    expect(commitCalls[0]![1]).toBe(1);
+
+    await act(async () => {
+      await rendered.unmount();
+    });
+    await act(async () => {
+      await flushAllEntityWriters().catch(() => {});
+      await flushMicrotasks(3);
+    });
+    const loadsBeforeExternalEdit = configLoads;
+    const commitsBeforeExternalEdit = commitCalls.length;
+    config = {
+      ...config,
+      revision: 2,
+      expected_revision: 2,
+      prompt: promptTokensFromText("X"),
+    };
+    failWithPlainError = false;
+
+    await act(async () => {
+      await expect(retryFailedEntityWrites(["node-detached-escalate"])).rejects.toThrow();
+    });
+    expect(configLoads).toBe(loadsBeforeExternalEdit);
+    expect(commitCalls).toHaveLength(commitsBeforeExternalEdit + 1);
+    const firstRetry = commitCalls[commitCalls.length - 1]!;
+    expect(firstRetry[1]).toBe(1);
+    expect(promptTokensPlainText(firstRetry[2] as PromptToken[])).toBe("A");
+    expect(promptTokensPlainText(firstRetry[3] as PromptToken[])).toBe("AB");
+    expect(getFailedEntityWrite("node-detached-escalate")?.revisionConflict).toBe(true);
+    expect(config.revision).toBe(2);
+    expect(promptTokensPlainText(config.prompt)).toBe("X");
+
+    await act(async () => {
+      await retryFailedEntityWrites(["node-detached-escalate"]);
+    });
+    expect(configLoads).toBe(loadsBeforeExternalEdit + 1);
+    expect(commitCalls).toHaveLength(commitsBeforeExternalEdit + 2);
+    const secondRetry = commitCalls[commitCalls.length - 1]!;
+    expect(secondRetry[1]).toBe(2);
+    expect(promptTokensPlainText(secondRetry[2] as PromptToken[])).toBe("X");
+    expect(promptTokensPlainText(secondRetry[3] as PromptToken[])).toBe("AB");
+    expect(config.revision).toBe(3);
+    expect(promptTokensPlainText(config.prompt)).toBe("AB");
+    expect(getFailedEntityWrite("node-detached-escalate")).toBeUndefined();
+    await flushAllEntityWriters();
   });
 
   test("rapid A -> B -> A switch queues new initial load after previous session settlement and adopts failed state", async () => {

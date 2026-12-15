@@ -29,12 +29,16 @@ export interface FailedEntityWrite {
   readonly entityID: string;
   readonly value: unknown;
   readonly error: string;
-  readonly write: (entityID: string, value: unknown) => Promise<unknown>;
+  readonly write: (
+    entityID: string,
+    value: unknown,
+    options?: { explicitRetry?: boolean },
+  ) => Promise<unknown>;
   readonly formatError: (error: unknown) => string;
   readonly writeSeq: number;
   readonly baseline?: unknown;
   readonly expectedRevision?: number;
-  readonly revisionConflict?: boolean;
+  revisionConflict?: boolean;
 }
 
 interface FailedEntityWritesState {
@@ -128,13 +132,13 @@ export function useFailedEntityWrites(): Readonly<Record<string, FailedEntityWri
   return useStore(failedWritesStore, (state) => state.byEntity);
 }
 
-async function retryFailedEntityWrite(entityID: string): Promise<void> {
+async function retryFailedEntityWrite(entityID: string, explicitRetry: boolean): Promise<void> {
   const failed = failedWritesStore.getState().byEntity[entityID];
   if (!failed) return;
   const writeSeq = nextEntityWriteSequence(entityID);
   await enqueueEntityWrite(entityID, async () => {
     try {
-      await failed.write(entityID, failed.value);
+      await failed.write(entityID, failed.value, { explicitRetry });
       clearEntityWriteFailure(entityID, writeSeq);
     } catch (cause) {
       recordEntityWriteFailure({
@@ -151,7 +155,7 @@ export async function retryFailedEntityWrites(entityIDs?: readonly string[]): Pr
   const byEntity = failedWritesStore.getState().byEntity;
   const targetIDs = entityIDs ? entityIDs.filter((id) => id in byEntity) : Object.keys(byEntity);
   if (targetIDs.length === 0) return;
-  const results = await Promise.allSettled(targetIDs.map((id) => retryFailedEntityWrite(id)));
+  const results = await Promise.allSettled(targetIDs.map((id) => retryFailedEntityWrite(id, true)));
   const firstFailure = results.find(
     (result): result is PromiseRejectedResult => result.status === "rejected",
   );
@@ -234,7 +238,7 @@ async function flushEntityWritersByTarget(targetEntityID?: string): Promise<void
   );
   if (detachedFailedIDs.length > 0) {
     const retryResults = await Promise.allSettled(
-      detachedFailedIDs.map((id) => retryFailedEntityWrite(id)),
+      detachedFailedIDs.map((id) => retryFailedEntityWrite(id, false)),
     );
     for (const result of retryResults) {
       if (result.status === "rejected") recordFailure(result.reason);

@@ -148,30 +148,39 @@ function recordSessionFailure(
   },
 ): void {
   const failureValue = cloneTokens(session.value);
-  recordEntityWriteFailure({
+  const entry: FailedEntityWrite = {
     entityID: session.nodeID,
     value: failureValue,
     error: failure.error,
-    write: async (_entityID, value) => {
+    write: async (_entityID, value, options) => {
       const finalTokens = Array.isArray(value)
         ? cloneTokens(value as PromptToken[])
         : cloneTokens(failureValue);
       let saved: NodeConfig;
-      if (failure.revisionConflict) {
-        const latest = await api.nodes.getNodeConfig(session.nodeID);
-        saved = await api.nodes.commitPromptEdit(
-          session.nodeID,
-          latest.revision,
-          latest.prompt,
-          finalTokens,
-        );
-      } else {
-        saved = await api.nodes.commitPromptEdit(
-          session.nodeID,
-          failure.expectedRevision,
-          failure.baseline,
-          finalTokens,
-        );
+      try {
+        if (options?.explicitRetry && entry.revisionConflict) {
+          const latest = await api.nodes.getNodeConfig(session.nodeID);
+          saved = await api.nodes.commitPromptEdit(
+            session.nodeID,
+            latest.revision,
+            latest.prompt,
+            finalTokens,
+          );
+        } else {
+          saved = await api.nodes.commitPromptEdit(
+            session.nodeID,
+            failure.expectedRevision,
+            failure.baseline,
+            finalTokens,
+          );
+        }
+      } catch (cause) {
+        if (isConfigRevisionConflict(cause)) {
+          entry.revisionConflict = true;
+          const stored = getFailedEntityWrite(session.nodeID);
+          if (stored) stored.revisionConflict = true;
+        }
+        throw cause;
       }
       if (hooksRef.current.isActive(session)) {
         session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
@@ -194,7 +203,8 @@ function recordSessionFailure(
     baseline: failure.baseline,
     expectedRevision: failure.expectedRevision,
     revisionConflict: failure.revisionConflict,
-  });
+  };
+  recordEntityWriteFailure(entry);
 }
 
 function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
