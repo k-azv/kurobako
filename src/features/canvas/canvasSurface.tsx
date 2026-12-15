@@ -265,7 +265,10 @@ export interface CanvasSurfaceProps
   textSaver: CanvasTextSaver;
   closeTextEditor: () => void;
   notice: CanvasNotice | null;
-  focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
+  focusCanvasNode: (
+    nodeID: string,
+    options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+  ) => boolean;
   dismissNotice: () => void;
   error: string;
   positionError: string;
@@ -589,7 +592,12 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
       .getState()
       .records.some((record) => record.node.id === liveNoticeTarget.nodeID);
     if (!live) return;
-    if (focusCanvasNode(liveNoticeTarget.nodeID, { openConfig: liveNoticeTarget.opensConfig })) {
+    if (
+      focusCanvasNode(liveNoticeTarget.nodeID, {
+        openConfig: liveNoticeTarget.opensConfig,
+        allowRecordFallback: true,
+      })
+    ) {
       dismissNotice();
     }
   };

@@ -751,11 +751,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const { scheduleAnchor, openConfigurationNode } = anchor;
 
   const focusNode = useCallback(
-    (nodeID: string, options?: { openConfig?: boolean }): boolean => {
+    (
+      nodeID: string,
+      options?: { openConfig?: boolean; allowRecordFallback?: boolean },
+    ): boolean => {
       const instance = flow.current;
       if (!instance) return false;
       const node = instance.getNode(nodeID);
-      const record = canvasStore.getState().records.find((entry) => entry.node.id === nodeID);
+      const record = options?.allowRecordFallback
+        ? canvasStore.getState().records.find((entry) => entry.node.id === nodeID)
+        : undefined;
       if (!node && !record) return false;
       const positionX = node?.position.x ?? record!.x;
       const positionY = node?.position.y ?? record!.y;
@@ -822,7 +827,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useImperativeHandle(
     ref,
     () => ({
-      focusNode,
+      focusNode: (nodeID, options) => focusNode(nodeID, { openConfig: options?.openConfig }),
       flushPending: flushAllPending,
     }),
     [flushAllPending, focusNode],
