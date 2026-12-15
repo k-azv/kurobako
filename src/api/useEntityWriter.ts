@@ -32,6 +32,8 @@ export interface FailedEntityWrite {
   readonly write: (entityID: string, value: unknown) => Promise<unknown>;
   readonly formatError: (error: unknown) => string;
   readonly writeSeq: number;
+  readonly baseline?: unknown;
+  readonly expectedRevision?: number;
 }
 
 interface FailedEntityWritesState {
@@ -55,13 +57,13 @@ const failedWritesStore = createStore<FailedEntityWritesState>(() => ({
   byEntity: {},
 }));
 
-function nextEntityWriteSeq(entityID: string): number {
+export function nextEntityWriteSequence(entityID: string): number {
   const next = (entityWriteSequences.get(entityID) ?? 0) + 1;
   entityWriteSequences.set(entityID, next);
   return next;
 }
 
-function recordFailedEntityWrite(entry: FailedEntityWrite): void {
+export function recordEntityWriteFailure(entry: FailedEntityWrite): void {
   // 丢弃已被同一实体更新写序覆盖的迟到失败，避免覆盖新一次成功写入
   if ((entityWriteSequences.get(entry.entityID) ?? 0) > entry.writeSeq) return;
   const current = failedWritesStore.getState().byEntity;
@@ -70,13 +72,28 @@ function recordFailedEntityWrite(entry: FailedEntityWrite): void {
   });
 }
 
-function clearFailedEntityWriteIfCurrent(entityID: string, writeSeq: number): void {
+export function clearEntityWriteFailure(entityID: string, writeSeq: number): void {
   const current = failedWritesStore.getState().byEntity;
   const existing = current[entityID];
   if (!existing || existing.writeSeq > writeSeq) return;
   const next = { ...current };
   delete next[entityID];
   failedWritesStore.setState({ byEntity: next });
+}
+
+export function getFailedEntityWrite(entityID: string): FailedEntityWrite | undefined {
+  return failedWritesStore.getState().byEntity[entityID];
+}
+
+export function registerEntityFlusher(
+  getEntityID: () => string,
+  flush: () => Promise<void>,
+): () => void {
+  const token = Symbol("entity-exit-flusher");
+  activeExitFlushers.set(token, { getEntityID, flush });
+  return () => {
+    activeExitFlushers.delete(token);
+  };
 }
 
 export function discardFailedEntityWrite(entityID: string): void {
@@ -113,13 +130,13 @@ export function useFailedEntityWrites(): Readonly<Record<string, FailedEntityWri
 async function retryFailedEntityWrite(entityID: string): Promise<void> {
   const failed = failedWritesStore.getState().byEntity[entityID];
   if (!failed) return;
-  const writeSeq = nextEntityWriteSeq(entityID);
+  const writeSeq = nextEntityWriteSequence(entityID);
   await enqueueEntityWrite(entityID, async () => {
     try {
       await failed.write(entityID, failed.value);
-      clearFailedEntityWriteIfCurrent(entityID, writeSeq);
+      clearEntityWriteFailure(entityID, writeSeq);
     } catch (cause) {
-      recordFailedEntityWrite({
+      recordEntityWriteFailure({
         ...failed,
         error: failed.formatError(cause),
         writeSeq,
@@ -348,7 +365,7 @@ export function useEntityWriter<Value>({
     const writeFn = session.write;
     const formatErrorFn = session.formatError;
     const serverVersionAtSubmit = session.serverValueVersion;
-    const writeSeq = nextEntityWriteSeq(targetEntityID);
+    const writeSeq = nextEntityWriteSequence(targetEntityID);
 
     session.submittedVersion = Math.max(session.submittedVersion, targetVersion);
     session.inFlightCount += 1;
@@ -361,7 +378,7 @@ export function useEntityWriter<Value>({
     const tracked = enqueueEntityWrite(targetEntityID, () => writeFn(targetEntityID, targetValue))
       .then(
         (persisted) => {
-          clearFailedEntityWriteIfCurrent(targetEntityID, writeSeq);
+          clearEntityWriteFailure(targetEntityID, writeSeq);
           if (!isActive()) return;
           session.confirmedVersion = Math.max(session.confirmedVersion, targetVersion);
           if (session.editVersion === targetVersion) {
@@ -377,7 +394,7 @@ export function useEntityWriter<Value>({
         },
         (cause: unknown) => {
           const formatted = formatErrorFn(cause);
-          recordFailedEntityWrite({
+          recordEntityWriteFailure({
             entityID: targetEntityID,
             value: targetValue,
             error: formatted,
@@ -442,13 +459,13 @@ export function useEntityWriter<Value>({
         session.submittedVersion = Math.max(session.submittedVersion, version);
         const writeFn = session.write;
         const formatErrorFn = session.formatError;
-        const writeSeq = nextEntityWriteSeq(targetEntityID);
+        const writeSeq = nextEntityWriteSequence(targetEntityID);
         void enqueueEntityWrite(targetEntityID, async () => {
           try {
             await writeFn(targetEntityID, nextValue);
-            clearFailedEntityWriteIfCurrent(targetEntityID, writeSeq);
+            clearEntityWriteFailure(targetEntityID, writeSeq);
           } catch (cause) {
-            recordFailedEntityWrite({
+            recordEntityWriteFailure({
               entityID: targetEntityID,
               value: nextValue,
               error: formatErrorFn(cause),
@@ -498,13 +515,13 @@ export function useEntityWriter<Value>({
         const pendingValue = activeSession.value;
         const writeFn = activeSession.write;
         const formatErrorFn = activeSession.formatError;
-        const writeSeq = nextEntityWriteSeq(entityID);
+        const writeSeq = nextEntityWriteSequence(entityID);
         void enqueueEntityWrite(entityID, async () => {
           try {
             await writeFn(entityID, pendingValue);
-            clearFailedEntityWriteIfCurrent(entityID, writeSeq);
+            clearEntityWriteFailure(entityID, writeSeq);
           } catch (cause) {
-            recordFailedEntityWrite({
+            recordEntityWriteFailure({
               entityID,
               value: pendingValue,
               error: formatErrorFn(cause),
@@ -542,14 +559,13 @@ export function useEntityWriter<Value>({
   }, [entityID, notify, serverValue, valuesEqual]);
 
   useEffect(() => {
-    const token = Symbol("entity-exit-flusher");
-    activeExitFlushers.set(token, {
-      getEntityID: () => sessionRef.current!.entityID,
+    const unregisterInternal = registerEntityFlusher(
+      () => sessionRef.current!.entityID,
       flush,
-    });
+    );
     const unregisterExternal = registerExitFlush?.(flush);
     return () => {
-      activeExitFlushers.delete(token);
+      unregisterInternal();
       unregisterExternal?.();
     };
   }, [flush, registerExitFlush]);
