@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -240,6 +241,29 @@ func (service *Service) GetNode(ctx context.Context, id string) (Node, error) {
 		return Node{}, err
 	}
 	return record, nil
+}
+
+func (service *Service) NodeProjectID(ctx context.Context, nodeID string) (string, error) {
+	var projectID string
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		rows, operationErr := service.store.Query(ctx, "SELECT project_id FROM nodes WHERE id=?", nodeID)
+		if operationErr != nil {
+			return operationErr
+		}
+		if len(rows.Values) == 0 {
+			return platform.NewAppError("node_not_found", nil)
+		}
+		value, ok := rows.Values[0][0].(string)
+		if !ok {
+			return fmt.Errorf("node: stored node project has unexpected type")
+		}
+		projectID = value
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	return projectID, nil
 }
 
 func (service *Service) getNode(ctx context.Context, id string) (Node, error) {

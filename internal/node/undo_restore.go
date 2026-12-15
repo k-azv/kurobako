@@ -97,13 +97,21 @@ func (service *Service) buildNodeContentRestoreStatement(ctx context.Context, no
 }
 
 func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, state NodeContentRestore) (Node, error) {
+	var updated Node
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, state)
 		if err != nil {
 			return err
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{stmt})
-		return err
+		if _, err = service.store.Transaction(ctx, []sqlite.Statement{stmt}); err != nil {
+			return err
+		}
+		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
+		if err != nil {
+			return err
+		}
+		updated = loaded
+		return nil
 	})
 	if err != nil {
 		return Node{}, err
@@ -111,11 +119,14 @@ func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, s
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	return service.GetNode(ctx, nodeID)
+	return updated, nil
 }
 
 func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, state TextBodyRestore) (Node, error) {
-	var changes []platform.Change
+	var (
+		changes []platform.Change
+		updated Node
+	)
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.Type != "text" {
 			return platform.NewAppError("text_node_required", nil)
@@ -139,18 +150,23 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 				return err
 			}
 			changes = []platform.Change{{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"}}
-			return nil
+		} else {
+			_, statements, textChanges, err := service.prepareTextBodyPlan(
+				ctx, current.ProjectID, nodeID, current.CurrentAssetID, state.PrevTextBody,
+			)
+			if err != nil {
+				return err
+			}
+			if _, err := service.store.Transaction(ctx, statements); err != nil {
+				return err
+			}
+			changes = textChanges
 		}
-		_, statements, textChanges, err := service.prepareTextBodyPlan(
-			ctx, current.ProjectID, nodeID, current.CurrentAssetID, state.PrevTextBody,
-		)
+		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
 		if err != nil {
 			return err
 		}
-		if _, err := service.store.Transaction(ctx, statements); err != nil {
-			return err
-		}
-		changes = textChanges
+		updated = loaded
 		return nil
 	})
 	if err != nil {
@@ -161,7 +177,7 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			service.changes.Publish(change)
 		}
 	}
-	return service.GetNode(ctx, nodeID)
+	return updated, nil
 }
 
 func configMatchesAppliedVersion(current storedNodeConfig, expectedAfter NodeConfig) bool {
@@ -219,8 +235,15 @@ func (service *Service) RestoreNodeVersionAndConfig(
 				result.ConfigSkipped = true
 			}
 		}
-		_, err = service.store.Transaction(ctx, statements)
-		return err
+		if _, err = service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
+		if err != nil {
+			return err
+		}
+		result.Node = loaded
+		return nil
 	})
 	if err != nil {
 		return RestoreVersionAndConfigResult{}, err
@@ -228,11 +251,6 @@ func (service *Service) RestoreNodeVersionAndConfig(
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	updated, err := service.GetNode(ctx, nodeID)
-	if err != nil {
-		return RestoreVersionAndConfigResult{}, err
-	}
-	result.Node = updated
 	return result, nil
 }
 
@@ -355,6 +373,7 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 }
 
 func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, prevName string, prevNameIsAuto bool, prevConfig *NodeConfigPatch) (Node, error) {
+	var updated Node
 	err := service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		if current.TypeLocked {
 			return platform.NewAppError("node_type_locked", nil)
@@ -401,8 +420,15 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 			}
 			statements = append(statements, configStatements...)
 		}
-		_, err := service.store.Transaction(ctx, statements)
-		return err
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
+			return err
+		}
+		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
+		if err != nil {
+			return err
+		}
+		updated = loaded
+		return nil
 	})
 	if err != nil {
 		return Node{}, err
@@ -410,5 +436,5 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 	if service.changes != nil {
 		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	}
-	return service.GetNode(ctx, nodeID)
+	return updated, nil
 }
