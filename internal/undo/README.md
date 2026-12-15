@@ -1,33 +1,34 @@
 # undo
 
-提供纯内存、按项目隔离且并发安全的 GUI 撤销栈，实现见 [stack.go](stack.go)、[commands.go](commands.go) 与 [doc.go](doc.go)
+提供纯内存、按项目隔离且并发安全的统一 GUI 撤销时间线，实现见 [stack.go](stack.go)、[commands.go](commands.go) 与 [doc.go](doc.go)
 
 撤销历史不跨应用重启持久化，也不记录 CLI、异步生成归档或不可逆物理删除；项目删除服务完成回收并返回后，桌面 IPC 层（[bindings.go](../../bindings.go)）在删除成功或返回 `ErrProjectReclaimFailed` 时立即经 `ClearProject` 清理对应栈。前端在调用撤销前冲刷待提交写入并等待写入队列排空
 
-## 双域模型与命令标识
+## 单一时间线与命令标识
 
-每个项目维护两类独立撤销域，同项目撤销串行执行：
+每个项目维护一条按实际提交顺序入栈的单一撤销栈，画布操作与节点配置变更共用同一条时间线；`Undo(projectID)` 弹出并撤销栈顶命令，`UndoCommand(projectID, commandID)` 仅在目标命令位于栈顶时执行，目标被压在下方返回 `superseded_by_newer_edit`，已撤销或不在栈内返回 `already_undone_or_expired`，两者均不弹栈
 
-- **画布域（`ScopeCanvas = "canvas"`）**：按项目共享单栈，承载节点创建/移动/删除选区、画布连线增删、显式媒体替换、文本正文编辑、节点重命名、节点类型切换与版本切换
-- **配置域（`ScopeConfig = "config"`）**：按 `nodeID` 隔离，承载节点生成配置修改、已保存提示词应用、历史版本配置回填与参考槽位调整；纯提示词键入不入栈，节点类型切换时清空该节点旧类型的配置栈
+命令类型包括 `move_nodes`、`create_node`、`delete_selection`、`add_reference`、`add_references`、`remove_reference`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`rename_node` 与 `change_node_type`；纯提示词补丁由前端本地文本历史管理，不入栈也不占用项目串行锁
 
-入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 返回 `undo_command_id` 与 `undo_scope`；`UndoCommand` 仅在目标命令位于对应域栈顶时执行
+入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 在内容或配置实际变化时返回 `undo_command_id`；`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时记录 `select_version_with_config`，并保留 `configMatchesAppliedVersion` 作为外部漂移时的防御校验
 
-`StackState` 仅暴露稳定 `next_kind`；`UndoResult` 以稳定 `kind` 与 `notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）表达跳过与部分恢复计数，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接
+`StackState` 暴露 `can_undo`、`depth`、`next_kind` 与 `head_command_id`；`UndoResult` 以稳定 `kind`、`notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）以及 `target_node_id` / `opens_config` 表达结构与导航语义，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接。逐命令目标定位：`edit_config`、`change_node_type` 定位目标节点并展开配置；`select_version_with_config` 仅在配置实际恢复或原本一致未跳过时展开配置；`select_version`、`node_content`、`text_body`、`rename_node`、`add_reference`、`add_references`、`remove_reference` 定位对应节点且不展开配置；`move_nodes` 定位首个移动节点；`delete_selection` 优先取实际恢复节点首项，仅恢复连线时回退更新目标节点首项；`create_node` 无目标节点
 
 ## 核心不变量
 
-- **写锁内捕获与按提交顺序入栈**：配置与内容命令在 `node.Service` 同一写锁内捕获提交前后快照，同节点配置撤销项按提交 `revision` 顺序入栈
+- **统一项目串行化与非阻塞清栈**：同一项目的可逆写入、入栈、`Undo`、`UndoCommand` 与可重试失败保留共用在途计数保护的持久 `execMu`，数据库提交顺序与入栈顺序一致；`ClearProject` 只持 `service.mu` 清空栈并递增 epoch，等待中的执行仍复用同一 `execMu`，在途写入的迟到入栈按 epoch 丢弃
+- **最终状态可见性与事件时序**：`Undo` 与 `UndoCommand` 在执行命令期间只窥视栈顶，仅在成功或非可重试错误后于 `service.mu` 内弹出；`State` 与 `undo` 资源变更事件（`resource: "undo"`、`id: projectID`、`kind: "updated"`）只反映成功入栈、成功出栈或项目清空后的最终状态，事件在释放 `service.mu` 与 `execMu` 后发布，可重试错误不会暴露暂时弹栈或迟到回填
+- **写锁内快照与提交后可读**：版本切换（仅切换与同步应用配置）在节点写锁内直接捕获本次提交的素材与版本标识作为现状校验基线，避免写锁释放后的异步生成完成污染 `ExpectedAssetID` / `ExpectedSelectedVersionID`；撤销恢复在事务提交后使用不随外部上下文取消的读取或锁内构造状态，已提交撤销不会因 `context.Canceled` 被错误保留在栈上
 - **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
 - **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
-- **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回
+- **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换不再清空该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedConfigRevision` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，缺失旧独立素材时整笔回滚，并支持链式撤销
 - **空媒体节点首填不产生替换撤销项**：`FillEmptyNodeFrom*` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 均不压栈，仅替换已有内容时登记撤销项
 - **批量引用单步撤销**：`AddNodeReferences` 只在实际新增非空时压入单条命令，撤销仅删除本次新增的边与槽位并保留连线前已有的同向边，净增为空不产生记录
-- **并发清栈与失败回填安全**：撤销入口仅在可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）且项目栈未被并发清理替换时回填命令，避免与 `ClearProject` 竞态
+- **并发清栈与失败保留安全**：可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）保留原栈顶，非可重试错误弹出死项；`ClearProject` 与在途写入或撤销并发时不会写入已清空栈或触发 nil map
 
 ## 公开入口与验证
 
 - `New(projects, nodes, assets, catalog, changes)`：构造服务并接入只读修订号查询 `CurrentRevision`
-- `Undo`、`UndoNodeConfig`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务
+- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务
 - 验证：`CGO_ENABLED=0 go test ./internal/undo` 与 `bun run test:go:race`

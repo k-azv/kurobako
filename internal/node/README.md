@@ -26,9 +26,9 @@
 
 ## 生成版本历史与配置恢复
 
-`GetNode` 与 `ListProjectNodeSummaries` 的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
+`GetNode` 与 `ListProjectNodeSummaries` 的 `version_count` 来自 generation 的 `CountNodeVersions`/`CountProjectNodeVersions`；`NodeProjectID` 在 `Store.WithRead` 内按节点 ID 解析所属项目供撤销服务串行化定位，节点缺失返回 `node_not_found`；`ListNodeVersions` 在 `Store.WithRead` 内按 `version_number` 升序读取并水合媒体预览，不检查任务锁
 
-`SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
+`SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在锁内直接构造提交后的节点快照返回而不在锁外重读；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
 
 `ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内以 `expected_revision` 乐观锁，从版本成果单跳 `Asset Metadata` 恢复提示词、服务商、模型、模式与参数并保留 `param_stash`。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
 
@@ -50,7 +50,7 @@
 
 `AddNodeReferencesCaptured`/`AddNodeReferences` 在单次写锁与事务内按传入顺序去重批量建引用；缺失或跨项目源混入有效源时整批回滚，自环与已存在边跳过。写入把已有实时边（含缺槽位边）与配置槽位按源 ID 去重合并后追加并重规范专职图片角色，`revision` 只加一次并发布单次通知；净增为空不写库不通知。`RemoveNodeReferences` 在同写锁与事务内删除指定边与槽位、重规范并单次递增 `revision`，边均不存在时不写库不通知；批量与单边接口一致，不受任务锁限制
 
-画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。空媒体节点首次填内容不清空画布撤销栈，仅在设置前 `current_asset_id` 非空时记录可撤销替换
+画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。空媒体节点首次填内容不记录替换撤销项，仅在设置前 `current_asset_id` 非空时记录可撤销替换
 
 ## 跨项目 Blob 复用与资源库授权
 
