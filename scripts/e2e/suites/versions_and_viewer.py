@@ -1,4 +1,4 @@
-"""域 7：多版本胶片条、音频悬浮抽屉抢占、快览跨版导航、Asset Metadata 应用与分域撤销"""
+"""域 7：多版本胶片条、音频悬浮抽屉抢占、快览跨版导航、Asset Metadata 应用与统一项目时间线撤销"""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ from e2e import db, dom, harness
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png, write_wav
 from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession, install_focus_probe, tab_roundtrip
+from e2e.undo_flow import (
+    click_receipt_undo_and_wait_notice,
+    el_click as _el_click,
+    switch_version as _switch_version,
+    verify_panel_undo_after_version_switch,
+    wait_clickable_undo_notice,
+    wait_receipt_icon_label,
+)
 
 
 LOCKED_PROMPT = "锁定版本菜单"
@@ -39,12 +47,6 @@ class _VersionSuiteProvider(FakeProviderServer):
     def requests_for_prefix(self, prompt: str) -> list[dict[str, Any]]:
         with self.lock:
             return [dict(item) for item in self.e2e_submits if str(item.get("prompt", "")).startswith(prompt)]
-
-
-def _el_click(automation: harness.Automation, selector: str) -> None:
-    automation.eval(
-        f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});el.click();return true;"
-    )
 
 
 def _node_versions(automation: harness.Automation, node_id: str) -> list[dict[str, Any]]:
@@ -207,58 +209,6 @@ def _handle_config_overwrite(automation: harness.Automation, source_label: str, 
         assert frag in state["summary"], (frag, state)
     dom.click(automation, "[data-testid=config-overwrite-confirm]" if accept else "[data-testid=config-overwrite-cancel]")
     dom.wait_selector(automation, "[data-testid=config-overwrite-dialog]", f"{label} close", absent=True)
-
-
-def _switch_version(
-    automation: harness.Automation, node_id: str, version: dict[str, Any], apply_config: bool, label: str, preview_fragments: tuple[str, ...] = ()
-) -> None:
-    _ensure_strip(automation, node_id)
-    _el_click(automation, f'[data-version-id="{version["id"]}"] .version-thumbnail-select')
-    dom.wait_selector(automation, "[data-testid=version-switch-apply-checkbox]", f"{label} dialog")
-    ds = automation.eval(
-        f"const d=document.querySelector('[data-testid=version-switch-dialog]'),vp=d.closest('.version-dialog-viewport'),"
-        "bd=document.querySelector('.ui-dialog-backdrop.version-dialog-backdrop'),bds=bd?getComputedStyle(bd):null,"
-        f"bdr=bd?.getBoundingClientRect(),sel=document.querySelector('[data-id=\"{node_id}\"] [data-version-selector]').getBoundingClientRect(),r=d.getBoundingClientRect();"
-        "return {role:d.getAttribute('role'),labelledBy:d.getAttribute('aria-labelledby'),title:d.querySelector('.version-dialog-title')?.textContent??'',"
-        "guards:vp.querySelectorAll('[data-base-ui-focus-guard]').length,containsActive:Boolean(d.contains(document.activeElement)),"
-        "bdClass:bd?.className??'',bdBg:bds?.backgroundColor??'',bdBlur:bds?.backdropFilter??'',bdPtr:bds?.pointerEvents??'',"
-        "bdRect:bdr?{l:bdr.left,t:bdr.top,r:bdr.right,b:bdr.bottom}:null,w:r.width,l:r.left,t:r.top,r:r.right,b:r.bottom,"
-        "vw:window.innerWidth,vh:window.innerHeight,anchorDist:Math.min(Math.abs(r.top-sel.bottom),Math.abs(sel.top-r.bottom))};"
-    )
-    assert ds["role"] == "dialog" and ds["labelledBy"] and ds["title"] == f"切换至版本 V{version['version_number']}", ds
-    assert ds["guards"] == 2 and ds["containsActive"] and ds["bdClass"] == "ui-dialog-backdrop version-dialog-backdrop", ds
-    assert ds["bdBg"] == "rgba(0, 0, 0, 0)" and ds["bdBlur"] in ("none", "") and ds["bdPtr"] == "auto", ds
-    assert ds["bdRect"] == {"l": 0, "t": 0, "r": ds["vw"], "b": ds["vh"]} and ds["w"] <= 360 and ds["anchorDist"] <= 24, ds
-    assert ds["l"] >= 0 and ds["t"] >= 0 and ds["r"] <= ds["vw"] and ds["b"] <= ds["vh"], ds
-
-    checked = bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;"))
-    assert automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]')?.closest('label')?.textContent?.trim();") == "同时应用此版本配置"
-    assert not checked or apply_config, f"{label} unexpectedly defaulted to apply_config=True"
-    if apply_config and not checked:
-        _el_click(automation, "[data-testid=version-switch-apply-checkbox]")
-        harness.wait_for(automation, "return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;", f"{label} checked")
-    if apply_config:
-        harness.wait_for(
-            automation,
-            "const d=document.querySelector('[data-testid=version-switch-dialog]'),c=document.querySelector('[data-testid=version-switch-confirm]');"
-            "return Boolean(d?.querySelector('.config-overwrite-summary'))&&Boolean(c)&&!c.disabled&&!document.querySelector('[data-testid=config-overwrite-dialog]');",
-            f"{label} inline preview",
-            timeout=20.0,
-        )
-        preview = automation.eval(
-            "const s=document.querySelector('[data-testid=version-switch-dialog] .config-overwrite-summary');"
-            "return {src:s.querySelector('.config-overwrite-source')?.textContent?.trim()??'',txt:s.textContent??'',wires:s.querySelector('.config-overwrite-wires')?.textContent?.trim()??''};"
-        )
-        assert f"版本 V{version['version_number']}" in preview["src"] and "当前" in preview["txt"] and "应用后" in preview["txt"] and "保留当前画布连线" in preview["wires"], preview
-        for frag in preview_fragments:
-            assert frag in preview["txt"], (frag, preview)
-    dom.click(automation, "[data-testid=version-switch-confirm]")
-    dom.wait_selector(automation, "[data-testid=version-switch-apply-checkbox]", f"{label} close", absent=True)
-    harness.wait_until(
-        lambda: (n := dom.get_node(automation, node_id))["selected_version_id"] == version["id"] and n["current_asset_id"] == version["output_asset_id"],
-        f"{label} selected",
-        timeout=20.0,
-    )
 
 
 def _viewer_state(automation: harness.Automation) -> dict[str, Any]:
@@ -583,43 +533,103 @@ def _verify_image_versions_and_undo(
     assert dom.get_node(automation, image_id)["selected_version_id"] == before_node["selected_version_id"]
     assert dom.get_config(automation, image_id)["prompt"] == before_config["prompt"]
 
-    # 分域 Ctrl+Z：画布版本切换与浮舱配置撤销隔离及耦合降级
+    # 统一项目时间线：参数修改 -> 切换版本并应用配置 -> 生成面板外框 Ctrl+Z 撤回版本切换且保留旧参数
     _open_config(automation, image_id)
-    _ensure_strip(automation, image_id)
-    _switch_version(automation, image_id, image_v1, False, "switch v1 without apply")
-    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词"
-    assert dom.exists(automation, f"[data-testid=version-strip-{image_id}]")
-    assert automation.eval("return document.querySelector('[data-testid=node-configuration-dock]')?.dataset.nodeId;") == image_id
-
-    dom.set_prompt(automation, "版本二提示词临时编辑")
-    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词临时编辑", "temp local edit")
-    dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
-    time.sleep(0.25)
-    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词临时编辑"
-    assert dom.get_node(automation, image_id)["selected_version_id"] == image_v1["id"]
-    dom.canvas_key(automation, "z", control=True)
-    harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "canvas undo version switch")
-    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本二提示词临时编辑"
+    verify_panel_undo_after_version_switch(automation, image_id, image_v1, image_v2, ref_asset=ref_asset, ref_name=ref_name)
 
     v1_req, v2_req = fake.requests_for_prefix("版本一提示词"), fake.requests_for_prefix("版本二提示词")
     assert len(v1_req) == 1 and {i.get("kind") for i in v1_req[0].get("inputs", [])} == {"text", "image"}, v1_req
     assert len(v2_req) == 1 and {i.get("kind") for i in v2_req[0].get("inputs", [])} == {"text"}, v2_req
 
-    _switch_version(automation, image_id, image_v1, True, "coupled switch v1", ("版本二提示词临时编辑", "版本一提示词", ref_name, "新增独立素材"))
-    applied = dom.get_config(automation, image_id)
-    assert dom.config_prompt_text(applied) == "版本一提示词" and len(dom.config_prompt_refs(applied)) == 2 and any(r["kind"] == "independent_asset" and r["asset_id"] == ref_asset for r in applied["references"]), applied
-    assert f"{text_source}->{image_id}" in dom.canvas_edges(automation)
-    dom.canvas_key(automation, "z", control=True)
-    harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "coupled undo restore v2")
-    restored = dom.get_config(automation, image_id)
-    assert dom.config_prompt_text(restored) == "版本二提示词临时编辑" and all(r["kind"] != "independent_asset" for r in restored["references"]), restored
+    # 合并回执 [↺] 点击同步撤回版本切换与配置应用
+    _switch_version(automation, image_id, image_v1, True, "image switch for receipt undo", ("版本二提示词", "版本一提示词", ref_name))
+    wait_receipt_icon_label(automation, "已切换至 V1 并应用配置", "撤销版本切换与配置应用", "receipt ready for undo button")
+    click_receipt_undo_and_wait_notice(automation, "已撤销版本切换与配置应用", "receipt undo button")
+    harness.wait_until(
+        lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"]
+        and dom.config_prompt_text(cfg_after_button := dom.get_config(automation, image_id)) == "版本二提示词"
+        and cfg_after_button["params"].get("aspect_ratio") == "4:3"
+        and all(r["kind"] != "independent_asset" for r in cfg_after_button["references"]),
+        "receipt undo button reverts version and config",
+        timeout=20.0,
+    )
 
-    _switch_version(automation, image_id, image_v1, True, "coupled switch v1 for degrade", ("版本二提示词临时编辑", "版本一提示词", ref_name))
+    # 同配置双版本节点：配置原本一致时切版本并应用配置仍显示合并回执并由 [↺] 同步撤回
+    mirror_id = dom.add_node_at(automation, "image", 930, 210)
+    _open_config(automation, mirror_id)
+    dom.choose_model(automation, provider_id, "image-01")
+    dom.set_prompt(automation, "同配置版本提示词")
+    dom.wait_config(automation, mirror_id, lambda d: dom.config_prompt_text(d) == "同配置版本提示词", "mirror v1 prompt")
+    mirror_v1 = _generate_version(automation, mirror_id, 1, "mirror v1")[0]
+    mirror_v2 = _generate_version(automation, mirror_id, 2, "mirror v2")[1]
+    assert mirror_v1["output_asset_id"] != mirror_v2["output_asset_id"]
+    _ensure_strip(automation, mirror_id)
+    _switch_version(automation, mirror_id, mirror_v1, True, "mirror switch v1 with identical config", expect_preview=False)
+    wait_receipt_icon_label(automation, "已切换至 V1 并应用配置", "撤销版本切换与配置应用", "identical-config switch receipt")
+    click_receipt_undo_and_wait_notice(automation, "已撤销版本切换与配置应用", "identical-config receipt undo")
+    harness.wait_until(lambda: dom.get_node(automation, mirror_id)["selected_version_id"] == mirror_v2["id"], "identical-config receipt undo restores v2", timeout=20.0)
+    assert dom.config_prompt_text(dom.get_config(automation, mirror_id)) == "同配置版本提示词"
+    dom.close_config(automation)
+
+    # 其他节点新编辑使旧回执立即收起
+    _switch_version(automation, image_id, image_v1, True, "image switch for other-node receipt", ("版本二提示词", "版本一提示词", ref_name))
+    wait_receipt_icon_label(automation, "已切换至 V1 并应用配置", "撤销版本切换与配置应用", "receipt before other-node edit")
+    dom.rename_node(automation, reference_node, "参考图节点改名")
+    dom.wait_selector(automation, "[data-testid=config-apply-notice]", "receipt cleared by other node edit", absent=True, timeout=3.0)
+
+    # 参考节点先建立配置，再用于验证提示词编辑会话提交使旧回执立即收起
+    _open_config(automation, reference_node)
+    dom.choose_model(automation, provider_id, "image-01")
+    dom.set_prompt(automation, "参考节点基线提示词")
+    dom.wait_config(automation, reference_node, lambda d: dom.config_prompt_text(d) == "参考节点基线提示词", "reference node baseline prompt")
+    dom.close_config(automation)
+    dom.flush_pending(automation)
+
+    _switch_version(automation, image_id, image_v2, True, "image switch for prompt session receipt", ("版本一提示词", "版本二提示词"))
+    wait_receipt_icon_label(automation, "已切换至 V2 并应用配置", "撤销版本切换与配置应用", "receipt before prompt session commit")
+    _open_config(automation, reference_node)
+    harness.wait_for(
+        automation,
+        "const ed=document.querySelector('[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]')?.editor;return Boolean(ed&&ed.isEditable);",
+        "reference prompt editor editable",
+    )
+    head_before_prompt = dom.mygo_call(automation, "Undo.State", project_id)
+    dom.set_prompt(automation, "参考节点会话提交提示词")
+    dom.wait_config(automation, reference_node, lambda d: dom.config_prompt_text(d) == "参考节点会话提交提示词", "reference prompt draft saved")
+    draft_state = dom.mygo_call(automation, "Undo.State", project_id)
+    assert draft_state["depth"] == head_before_prompt["depth"] and draft_state["head_command_id"] == head_before_prompt["head_command_id"], (draft_state, head_before_prompt)
+    assert dom.exists(automation, "[data-testid=config-apply-notice]"), "prompt draft autosave must not clear receipt"
+    dom.close_config(automation)
+    dom.flush_pending(automation)
+    harness.wait_for(
+        automation,
+        f"const s=await window.mygo.call('Undo.State',{json.dumps(project_id)});return s.depth==={head_before_prompt['depth'] + 1}&&s.head_command_id!=={json.dumps(head_before_prompt.get('head_command_id',''))};",
+        "prompt session commit pushes one undo step",
+        timeout=20.0,
+    )
+    dom.wait_selector(automation, "[data-testid=config-apply-notice]", "receipt cleared by prompt session commit", absent=True, timeout=3.0)
+
+    # 大查看器共享入口同步承接合并切换回执，并在其他节点编辑导致栈顶变更时立即收起
+    _switch_version(automation, mirror_id, mirror_v1, True, "mirror switch for viewer shared receipt", expect_preview=False)
+    wait_receipt_icon_label(automation, "已切换至 V1 并应用配置", "撤销版本切换与配置应用", "mirror receipt before viewer")
+    _open_viewer_card(automation, mirror_id)
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-toggle]", "mirror viewer metadata toggle")
+    dom.click(automation, "[data-testid=viewer-metadata-toggle]")
+    dom.wait_selector(automation, "[data-testid=viewer-metadata-panel]", "mirror viewer metadata panel")
+    harness.wait_for(automation, "const b=document.querySelector('[data-testid=viewer-apply-undo]');return !!b&&b.getAttribute('aria-label')==='撤销版本切换与配置应用'&&b.getAttribute('title')==='撤销版本切换与配置应用';", "viewer shared receipt label")
+    assert not dom.exists(automation, "[data-testid=config-apply-notice]")
+    dom.mygo_call(automation, "Nodes.RenameNode", reference_node, "查看器外部编辑")
+    dom.wait_selector(automation, "[data-testid=viewer-apply-undo]", "viewer shared receipt cleared by other node edit", absent=True, timeout=3.0)
+    dom.close_viewer(automation)
+    dom.wait_selector(automation, "[data-testid=config-apply-notice]", "no stale receipt after viewer close", absent=True, timeout=1.0)
+
+    # 恢复后续独立应用配置断言所需的当前配置基线
+    _open_config(automation, image_id)
     dom.set_prompt(automation, "版本一提示词后续本地修改")
-    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本一提示词后续本地修改", "later local edit")
-    dom.canvas_key(automation, "z", control=True)
-    harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == image_v2["id"], "degraded undo keeps local edit")
-    assert dom.config_prompt_text(dom.get_config(automation, image_id)) == "版本一提示词后续本地修改"
+    dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本一提示词后续本地修改", "restore degraded baseline prompt")
+    dom.close_config(automation)
+    dom.flush_pending(automation)
+    _open_config(automation, image_id)
 
     _ensure_strip(automation, image_id)
     _el_click(automation, f"[data-testid=version-apply-{image_v2['id']}]")
@@ -897,12 +907,39 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
     dom.press_escape(automation, "[data-testid=media-viewer-stage]")
     harness.wait_for(automation, f"return !document.querySelector('[data-testid=media-viewer]')&&Boolean(document.activeElement?.closest('[data-version-id=\"{img_v1['id']}\"]'));", "viewer close focus return")
 
+    # 预置节点 B 配置，供锁定节点 A 只读面板外框 Ctrl+Z 撤回其栈顶操作
+    _open_config(automation, video_id)
+    dom.choose_model(automation, provider_id, "MiniMax-H3")
+    dom.set_prompt(automation, "锁定基线提示词")
+    dom.wait_config(automation, video_id, lambda d: dom.config_prompt_text(d) == "锁定基线提示词", "locked baseline prompt")
+    dom.close_config(automation)
+    dom.flush_pending(automation)
+
     _open_config(automation, image_id)
     dom.set_prompt(automation, LOCKED_PROMPT)
     dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == LOCKED_PROMPT, "locked prompt")
     dom.click(automation, "[aria-label=生成]")
     assert fake.lock_started.wait(15), "locked generation did not reach provider"
     dom.wait_node_lock(automation, image_id, locked=True)
+
+    # 节点 A 生成锁定只读时，在面板外框按 Ctrl+Z 仍可撤回节点 B 的栈顶操作
+    dom.close_config(automation)
+    _open_config(automation, video_id)
+    dom.set_prompt(automation, "锁定期间节点B编辑")
+    dom.wait_config(automation, video_id, lambda d: dom.config_prompt_text(d) == "锁定期间节点B编辑", "locked B edit")
+    dom.close_config(automation)
+    dom.flush_pending(automation)
+    _open_config(automation, image_id)
+    harness.wait_for(
+        automation,
+        f"const d=document.querySelector('[data-testid=node-configuration-dock]');return d?.dataset.nodeId==={json.dumps(image_id)}&&d.dataset.readOnly==='true';",
+        "task-locked configuration panel readOnly",
+    )
+    dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
+    dom.wait_config(automation, video_id, lambda d: dom.config_prompt_text(d) == "锁定基线提示词", "locked panel shell undo reverts other node")
+    wait_clickable_undo_notice(automation, "编辑节点配置", "locked panel shell undo notice")
+    dom.wait_node_lock(automation, image_id, locked=True)
+
     _ensure_strip(automation, image_id)
     _press_shift_f10(automation, f'[data-version-id="{img_v2["id"]}"]')
     _wait_menu(automation)
@@ -1033,7 +1070,7 @@ def _verify_delete_and_undo_recovery(
 
 
 def run(ctx: harness.SuiteContext) -> None:
-    """运行域 7 桌面无头验收（多版本、查看器快览导航、音频抢占、分域撤销与跨重启持久化）"""
+    """运行域 7 桌面无头验收（多版本、查看器快览导航、音频抢占、统一项目时间线撤销与跨重启持久化）"""
     with _VersionSuiteProvider() as fake:
         try:
 
