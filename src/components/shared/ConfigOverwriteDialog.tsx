@@ -8,6 +8,11 @@ import { mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { ConfigPreviewReference, ConfigOverwritePreview } from "@/lib/configOverwrite";
+import {
+  formatReceiptLabel,
+  formatReceiptSkippedSummary,
+  formatReceiptUndoActionLabel,
+} from "./configReceipt";
 import type { ConfigApplicationReceipt } from "./workspaceContracts";
 
 interface VersionApplyReloadActionsProps {
@@ -97,13 +102,18 @@ export function ConfigApplyNotice({
   const focusedRef = useRef(false);
   const pauseChangeRef = useRef(onPauseChange);
   pauseChangeRef.current = onPauseChange;
-  const receiptKey = receipt.id ?? receipt.label;
+  const receiptKey =
+    receipt.id ??
+    `${receipt.kind}:${receipt.nodeID}:${receipt.versionID ?? ""}:${receipt.promptName ?? ""}:${receipt.commitSeq ?? ""}`;
   // 仅在挂载或切换回执实例时锁定初始 animationDelay，悬停暂停只切换 animationPlayState
   const delayInitRef = useRef<{ key: string; delayMs: number } | null>(null);
   if (!delayInitRef.current || delayInitRef.current.key !== receiptKey) {
     delayInitRef.current = { key: receiptKey, delayMs: initialElapsedMs };
   }
   const lockedInitialElapsedMs = delayInitRef.current.delayMs;
+  const label = formatReceiptLabel(receipt);
+  const skippedSummary = formatReceiptSkippedSummary(receipt.skipped);
+  const undoActionLabel = formatReceiptUndoActionLabel(receipt);
 
   const publishPaused = () => {
     if (exiting) return;
@@ -119,7 +129,7 @@ export function ConfigApplyNotice({
     [],
   );
 
-  const labelNode = receipt.skippedSummary ? (
+  const labelNode = skippedSummary ? (
     <Tooltip>
       <TooltipTrigger
         delay={0}
@@ -131,18 +141,18 @@ export function ConfigApplyNotice({
           />
         }
       >
-        {receipt.label}
+        {label}
       </TooltipTrigger>
       <TooltipContent
         side="top"
         align="center"
         className="max-w-[min(420px,calc(100vw-32px))] [overflow-wrap:anywhere]"
       >
-        {receipt.label}
+        {label}
       </TooltipContent>
     </Tooltip>
   ) : (
-    <span className="min-w-0 truncate">{receipt.label}</span>
+    <span className="min-w-0 truncate">{label}</span>
   );
 
   return (
@@ -191,8 +201,8 @@ export function ConfigApplyNotice({
           size="sm"
           className="h-[26px] flex-none gap-1 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done hover:bg-status-done/22 hover:text-status-done"
           data-testid="undo-config-apply"
-          aria-label={messages.sharedConfigUndoOverwrite()}
-          title={messages.sharedConfigUndoOverwrite()}
+          aria-label={undoActionLabel}
+          title={undoActionLabel}
           disabled={undoBusy || exiting}
           aria-busy={undoBusy || undefined}
           onClick={onUndo}

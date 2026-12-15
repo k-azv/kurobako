@@ -425,11 +425,10 @@ export function createCanvasAssetActions(
         const undoCommandID = applied.undo_command_id || undefined;
         const commitSeq = allocateCommitSeq?.() ?? ++localCommitSeq;
         const receipt: ConfigApplicationReceipt = {
+          kind: "apply-saved-prompt",
           nodeID,
+          promptName: prompt.name,
           commitSeq,
-          label: undoCommandID
-            ? activeMessages().canvasAppliedPromptNotice(prompt.name)
-            : activeMessages().canvasPromptAlreadyUpToDate(prompt.name),
           ...(undoCommandID ? { undoCommandID } : {}),
         };
         try {

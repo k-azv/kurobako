@@ -445,9 +445,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
     });
     let activeReceipt: ViewerVersionApplyFeedback["activeReceipt"] = {
       id: "r-1",
+      kind: "apply-config-only",
       nodeID: "node",
       versionID: "v1",
-      label: "已应用 V1 配置",
+      versionNumber: 1,
       undoCommandID: "cmd-1",
     };
     let reloadErr: VersionApplyError | null = null;
@@ -468,7 +469,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
         retryCalls.push(target.id ?? "");
         reloadErr = null;
         activeReceipt = target.pendingReceipt;
-        return { ok: true, message: target.pendingReceipt.label };
+        return { ok: true, message: "已应用 V2 配置" };
       },
       onUndoError: async (target) => {
         undoCalls.push(target.id ?? "");
@@ -537,9 +538,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
     // 取消保持静默，不清除既有回执
     activeReceipt = {
       id: "r-keep",
+      kind: "apply-config-only",
       nodeID: "node",
       versionID: "v1",
-      label: "已应用 V1 配置",
+      versionNumber: 1,
       undoCommandID: "cmd-keep",
     };
     nextApply = async () => ({ status: "cancelled", message: "已取消应用配置" });
@@ -567,9 +569,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
       versionNumber: 2,
       message: "配置已写入，但画布重读失败：连接超时",
       pendingReceipt: {
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "v2",
-        label: "已应用 V2 配置",
+        versionNumber: 2,
         undoCommandID: "cmd-r2",
       },
     };
@@ -674,9 +677,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
       ...sharedFeedback,
       activeReceipt: {
         id: "r-v1",
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "v1",
-        label: "已应用 V1 配置",
+        versionNumber: 1,
         undoCommandID: "cmd-v1",
       },
     };
@@ -717,9 +721,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
         versionNumber: 1,
         message: "配置已写入，但画布重读失败：连接超时",
         pendingReceipt: {
+          kind: "apply-config-only",
           nodeID: "node",
           versionID: "v1",
-          label: "已应用 V1 配置",
+          versionNumber: 1,
           undoCommandID: "cmd-v1",
         },
       },
@@ -761,8 +766,9 @@ describe("MetadataPanel catalog and raw JSON", () => {
     const promptFeedback: ViewerVersionApplyFeedback = {
       activeReceipt: {
         id: "r-prompt",
+        kind: "apply-saved-prompt",
         nodeID: "node",
-        label: "已应用提示词「测试」",
+        promptName: "测试",
         undoCommandID: "cmd-prompt",
       },
       undoingReceipt: false,
@@ -773,8 +779,9 @@ describe("MetadataPanel catalog and raw JSON", () => {
         nodeID: "node",
         message: "配置已写入，但画布重读失败：连接超时",
         pendingReceipt: {
+          kind: "apply-saved-prompt",
           nodeID: "node",
-          label: "已应用提示词「测试」",
+          promptName: "测试",
           undoCommandID: "cmd-prompt",
         },
       },

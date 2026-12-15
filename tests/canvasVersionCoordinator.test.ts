@@ -266,11 +266,17 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(skipped.calls.reloads).toEqual(["node"]);
     expect(skipped.calls.appliedReceipts).toEqual([
       {
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 2,
         commitSeq: 1,
-        label: `已应用 V2 配置（${skipNotice}）`,
-        skippedSummary: skipNotice,
+        skipped: {
+          removedCount: 1,
+          removedNames: ["旧图"],
+          unwiredTextCount: 2,
+          unwiredTextNames: ["提示 A", "提示 B"],
+        },
         undoCommandID: "cmd-apply-1",
       },
     ]);
@@ -281,10 +287,11 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(plain.calls.notices).toEqual([]);
     expect(plain.calls.appliedReceipts).toEqual([
       {
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 2,
         commitSeq: 1,
-        label: "当前配置已与 V2 一致",
       },
     ]);
 
@@ -301,11 +308,17 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     expect(noopSkipped.calls.notices).toEqual([]);
     expect(noopSkipped.calls.appliedReceipts).toEqual([
       {
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 2,
         commitSeq: 1,
-        label: "当前配置已与 V2 一致（已跳过 1 项已删除参考（旧图））",
-        skippedSummary: "已跳过 1 项已删除参考（旧图）",
+        skipped: {
+          removedCount: 1,
+          removedNames: ["旧图"],
+          unwiredTextCount: 0,
+          unwiredTextNames: [],
+        },
       },
     ]);
   });
@@ -373,10 +386,11 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
         versionNumber: 2,
         message: "配置已写入，但画布重读失败：画布读取失败",
         pendingReceipt: {
+          kind: "apply-config-only",
           nodeID: "node",
           versionID: "new-version",
+          versionNumber: 2,
           commitSeq: 1,
-          label: "已应用 V2 配置",
           undoCommandID: "cmd-reload-1",
         },
       },
@@ -427,10 +441,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     ]);
     expect(atomic.calls.appliedReceipts).toEqual([
       {
+        kind: "switch-version-with-config",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 1,
         commitSeq: 1,
-        label: "已应用 V1 配置",
         undoCommandID: "cmd-atomic-switch",
       },
     ]);
@@ -529,10 +544,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(har.calls.notices).toEqual([]);
     expect(har.calls.appliedReceipts).toEqual([
       {
+        kind: "apply-config-only",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 1,
         commitSeq: 1,
-        label: "已应用 V1 配置",
         undoCommandID: "cmd-retry-1",
       },
     ]);
@@ -697,10 +713,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
     expect(reloadH.calls.appliedReceipts).toEqual([
       {
+        kind: "switch-version-with-config",
         nodeID: "node",
         versionID: "new-version",
+        versionNumber: 1,
         commitSeq: 1,
-        label: "已应用 V1 配置",
         undoCommandID: "cmd-atomic-switch",
       },
     ]);
@@ -770,10 +787,11 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     await p2;
     expect(appliedReceipts).toHaveLength(1);
     expect(appliedReceipts[0]).toMatchObject({
+      kind: "apply-config-only",
       nodeID: "node-b",
       versionID: "v2",
+      versionNumber: 2,
       commitSeq: 2,
-      label: "已应用 V2 配置",
     });
 
     // V1 慢重读随后完成（成功）：清理节点 A 错误，但绝不补发 V1 覆盖 V2

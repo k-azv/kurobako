@@ -31,6 +31,7 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDialog";
+import { formatReceiptUndoActionLabel } from "@/components/shared/configReceipt";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type {
   ConfigApplicationReceipt,
@@ -379,6 +380,9 @@ function MetadataPanelContent({
   const applyFeedback = applyControl?.feedback ?? "";
   const applyFailed = applyControl?.failed ?? false;
   const reloadError = applyControl?.reloadError ?? null;
+  const receiptUndoActionLabel = applyControl?.activeReceipt
+    ? formatReceiptUndoActionLabel(applyControl.activeReceipt)
+    : "";
   const visibleFeedback = applyFeedback || reloadError?.message || "";
   const visibleFailed = applyFeedback ? applyFailed : Boolean(reloadError);
 
@@ -413,8 +417,8 @@ function MetadataPanelContent({
               size="sm"
               className="h-7! flex-none gap-1! bg-status-done-soft! px-2.5! text-[11px]! font-semibold! text-status-done! shadow-none! ring-0! hover:not-disabled:bg-status-done/22! hover:not-disabled:text-status-done!"
               data-testid="viewer-apply-undo"
-              aria-label={messages.sharedConfigUndoOverwrite()}
-              title={messages.sharedConfigUndoOverwrite()}
+              aria-label={receiptUndoActionLabel}
+              title={receiptUndoActionLabel}
               disabled={
                 applyControl.disabled ||
                 applyControl.applying ||

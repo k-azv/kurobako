@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { api, formatApiError } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
+import { formatReceiptLabel, formatReceiptUndoneNotice } from "@/components/shared/configReceipt";
 import {
   ConfigApplyNotice,
   ConfigOverwriteDialog,
@@ -392,7 +393,7 @@ export function useConfigOverwriteUi(options: {
         }
         const message =
           undoNoticeMessage(result.notice_code, result.notice_params) ||
-          activeMessages().canvasUndoOverwriteApplied();
+          formatReceiptUndoneNotice(targetReceipt);
         showNotice(message);
         return { ok: true, message };
       } catch (cause) {
@@ -461,7 +462,7 @@ export function useConfigOverwriteUi(options: {
             : current,
         );
         onConfigApplied(target.pendingReceipt);
-        return { ok: true, message: target.pendingReceipt.label };
+        return { ok: true, message: formatReceiptLabel(target.pendingReceipt) };
       } catch (cause) {
         if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
         const message = formatCanvasReloadFailedMessage(errorMessage(cause));

@@ -255,9 +255,15 @@ describe("ConfigApplyNotice", () => {
       <ConfigApplyNotice
         receipt={{
           id: "r-1",
+          kind: "apply-config-only",
           nodeID: "node",
-          label: `已应用 V2 配置（${longSkipped}）`,
-          skippedSummary: longSkipped,
+          versionNumber: 2,
+          skipped: {
+            removedCount: 1,
+            removedNames: ["超长参考图片名称".repeat(6)],
+            unwiredTextCount: 0,
+            unwiredTextNames: [],
+          },
           undoCommandID: "cmd-1",
         }}
         ttlMs={6000}
@@ -292,7 +298,7 @@ describe("ConfigApplyNotice", () => {
 
     const noUndoView = await render(
       <ConfigApplyNotice
-        receipt={{ nodeID: "node", label: "当前配置已与 V2 一致" }}
+        receipt={{ kind: "apply-config-only", nodeID: "node", versionNumber: 2 }}
         ttlMs={3200}
         onUndo={onUndo}
         onDismiss={onDismiss}
@@ -300,6 +306,67 @@ describe("ConfigApplyNotice", () => {
     );
     expect(noUndoView.byTestID("config-apply-notice").textContent).toContain("当前配置已与 V2 一致");
     expect(noUndoView.queryTestID("undo-config-apply")).toBeNull();
+  });
+
+  test("localizes structured receipts by kind and re-renders label, tooltip, and undo action live on locale switch", async () => {
+    const onUndo = mock(() => {});
+    const view = await render(
+      <ConfigApplyNotice
+        receipt={{
+          id: "r-switch",
+          kind: "switch-version-with-config",
+          nodeID: "node",
+          versionNumber: 2,
+          skipped: {
+            removedCount: 1,
+            removedNames: ["旧图"],
+            unwiredTextCount: 0,
+            unwiredTextNames: [],
+          },
+          undoCommandID: "cmd-switch",
+        }}
+        ttlMs={6000}
+        onUndo={onUndo}
+        onDismiss={onUndo}
+      />,
+    );
+    const notice = () => view.byTestID("config-apply-notice");
+    const undoBtn = () => view.byTestID("undo-config-apply");
+    expect(notice().textContent).toContain(
+      "已切换至 V2 并应用配置（已跳过 1 项已删除参考（旧图））",
+    );
+    expect(undoBtn().getAttribute("aria-label")).toBe("撤销版本切换与配置应用");
+    expect(undoBtn().getAttribute("title")).toBe("撤销版本切换与配置应用");
+
+    const summary = view.byTestID("config-apply-summary");
+    await dispatchPointer(summary, "pointerenter");
+    await flushMicrotasks(2);
+    expect(document.body.textContent).toContain(
+      "已切换至 V2 并应用配置（已跳过 1 项已删除参考（旧图））",
+    );
+    await dispatchPointer(summary, "pointerleave");
+    await flushMicrotasks(2);
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(notice().textContent).toContain(
+      "Switched to V2 and applied config (Skipped 1 deleted reference (旧图))",
+    );
+    expect(undoBtn().getAttribute("aria-label")).toBe("Undo version switch and config application");
+    expect(undoBtn().getAttribute("title")).toBe("Undo version switch and config application");
+    await dispatchPointer(summary, "pointerenter");
+    await flushMicrotasks(2);
+    expect(document.body.textContent).toContain(
+      "Switched to V2 and applied config (Skipped 1 deleted reference (旧图))",
+    );
+    await dispatchPointer(summary, "pointerleave");
+    await flushMicrotasks(2);
+
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+    expect(notice().textContent).toContain("已切换至 V2 并应用配置");
   });
 
   test("undoes applied config receipts by exact backend command ID and displays result notices", async () => {
@@ -864,7 +931,7 @@ describe("ConfigApplyNotice", () => {
     });
     expect(view.byTestID("version-apply-error").textContent).toContain("节点配置已更新，请重新提交");
     expect(view.byTestID("version-apply-error").textContent).not.toContain("节点存在未结束的生成任务");
-    expect(view.byTestID("config-apply-notice").textContent).toContain("已应用 V2 配置");
+    expect(view.byTestID("config-apply-notice").textContent).toContain("已切换至 V2 并应用配置");
   });
 
   test("dismisses receipt immediately on undo click even before IPC settles or fails, and skips exit fade under reduced motion", async () => {

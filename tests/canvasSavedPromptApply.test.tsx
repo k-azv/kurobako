@@ -186,9 +186,10 @@ describe("saved prompt config application", () => {
     ]);
     expect(applyH.receipts).toEqual([
       {
+        kind: "apply-saved-prompt",
         nodeID: "node",
+        promptName: "参考配置",
         commitSeq: 1,
-        label: "已应用提示词「参考配置」",
         undoCommandID: "cmd-prompt-1",
       },
     ]);
@@ -249,9 +250,10 @@ describe("saved prompt config application", () => {
         nodeID: "node",
         message: "配置已写入，但画布重读失败：媒体操作失败，请重试",
         pendingReceipt: {
+          kind: "apply-saved-prompt",
           nodeID: "node",
+          promptName: "参考配置",
           commitSeq: 1,
-          label: "已应用提示词「参考配置」",
           undoCommandID: "cmd-prompt-reload",
         },
       },
@@ -306,9 +308,10 @@ describe("saved prompt config application", () => {
     await unrelatedFailure;
     expect(receipts).toEqual([
       {
+        kind: "apply-saved-prompt",
         nodeID: "node",
+        promptName: "参考配置",
         commitSeq: 1,
-        label: "提示词「参考配置」配置已是最新",
       },
     ]);
   });

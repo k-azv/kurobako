@@ -2277,6 +2277,10 @@
   "@sharedConfigUndoOverwrite": {
     "description": "Accessible label and tooltip for undoing a config overwrite from the apply notice."
   },
+  "sharedConfigUndoSwitchVersionWithConfig": "Undo version switch and config application",
+  "@sharedConfigUndoSwitchVersionWithConfig": {
+    "description": "Accessible label and tooltip for undoing a combined version switch and config application from the apply notice."
+  },
   "sharedConfigCloseApplyNotice": "Dismiss apply notice",
   "@sharedConfigCloseApplyNotice": {
     "description": "Accessible label for closing the config application notice."
@@ -3683,6 +3687,20 @@
       }
     }
   },
+  "canvasReceiptSwitchedVersion": "Switched to V{version} and applied config",
+  "@canvasReceiptSwitchedVersion": {
+    "description": "Receipt banner label after switching to a numbered generation version while applying its config.",
+    "placeholders": {
+      "version": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "canvasReceiptSwitchedVersionFallback": "Switched version and applied config",
+  "@canvasReceiptSwitchedVersionFallback": {
+    "description": "Fallback receipt banner label after switching versions with config applied when the version number is unavailable."
+  },
   "canvasVersionNotFoundRetry": "Generation version no longer exists; refresh and try again",
   "@canvasVersionNotFoundRetry": {
     "description": "Error message when previewing or deleting a generation version that no longer exists."
@@ -3740,6 +3758,10 @@
   "canvasUndoOverwriteApplied": "Undid config application",
   "@canvasUndoOverwriteApplied": {
     "description": "Fallback notice after undoing a config overwrite when no backend notice is provided."
+  },
+  "canvasUndoSwitchVersionWithConfig": "Undid version switch and config application",
+  "@canvasUndoSwitchVersionWithConfig": {
+    "description": "Fallback notice after undoing a combined version switch and config application when no backend notice is provided."
   },
   "canvasUndoApplyFailed": "Failed to undo config application",
   "@canvasUndoApplyFailed": {

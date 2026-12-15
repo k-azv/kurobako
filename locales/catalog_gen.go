@@ -7352,6 +7352,24 @@ func (msgs Messages) SharedConfigUndoOverwrite() string {
 	return Catalog.Format(msgs.locale, "sharedConfigUndoOverwrite", nil)
 }
 
+// SharedConfigUndoSwitchVersionWithConfig says "Undo version switch and config application"
+// in the language the app shows.
+//
+// Accessible label and tooltip for undoing a combined version switch and
+// config application from the apply notice.
+func SharedConfigUndoSwitchVersionWithConfig() string {
+	return In(i18n.Locale()).SharedConfigUndoSwitchVersionWithConfig()
+}
+
+// SharedConfigUndoSwitchVersionWithConfig says "Undo version switch and config application"
+// in the language of msgs.
+//
+// Accessible label and tooltip for undoing a combined version switch and
+// config application from the apply notice.
+func (msgs Messages) SharedConfigUndoSwitchVersionWithConfig() string {
+	return Catalog.Format(msgs.locale, "sharedConfigUndoSwitchVersionWithConfig", nil)
+}
+
 // SharedConfigCloseApplyNotice says "Dismiss apply notice"
 // in the language the app shows.
 //
@@ -11224,6 +11242,42 @@ func (msgs Messages) CanvasReceiptWithSkipped(label string, skipped string) stri
 	return Catalog.Format(msgs.locale, "canvasReceiptWithSkipped", map[string]any{"label": label, "skipped": skipped})
 }
 
+// CanvasReceiptSwitchedVersion says "Switched to V{version} and applied config"
+// in the language the app shows.
+//
+// Receipt banner label after switching to a numbered generation version
+// while applying its config.
+func CanvasReceiptSwitchedVersion(version int) string {
+	return In(i18n.Locale()).CanvasReceiptSwitchedVersion(version)
+}
+
+// CanvasReceiptSwitchedVersion says "Switched to V{version} and applied config"
+// in the language of msgs.
+//
+// Receipt banner label after switching to a numbered generation version
+// while applying its config.
+func (msgs Messages) CanvasReceiptSwitchedVersion(version int) string {
+	return Catalog.Format(msgs.locale, "canvasReceiptSwitchedVersion", map[string]any{"version": version})
+}
+
+// CanvasReceiptSwitchedVersionFallback says "Switched version and applied config"
+// in the language the app shows.
+//
+// Fallback receipt banner label after switching versions with config
+// applied when the version number is unavailable.
+func CanvasReceiptSwitchedVersionFallback() string {
+	return In(i18n.Locale()).CanvasReceiptSwitchedVersionFallback()
+}
+
+// CanvasReceiptSwitchedVersionFallback says "Switched version and applied config"
+// in the language of msgs.
+//
+// Fallback receipt banner label after switching versions with config
+// applied when the version number is unavailable.
+func (msgs Messages) CanvasReceiptSwitchedVersionFallback() string {
+	return Catalog.Format(msgs.locale, "canvasReceiptSwitchedVersionFallback", nil)
+}
+
 // CanvasVersionNotFoundRetry says "Generation version no longer exists; refresh and try again"
 // in the language the app shows.
 //
@@ -11384,6 +11438,24 @@ func CanvasUndoOverwriteApplied() string { return In(i18n.Locale()).CanvasUndoOv
 // is provided.
 func (msgs Messages) CanvasUndoOverwriteApplied() string {
 	return Catalog.Format(msgs.locale, "canvasUndoOverwriteApplied", nil)
+}
+
+// CanvasUndoSwitchVersionWithConfig says "Undid version switch and config application"
+// in the language the app shows.
+//
+// Fallback notice after undoing a combined version switch and config
+// application when no backend notice is provided.
+func CanvasUndoSwitchVersionWithConfig() string {
+	return In(i18n.Locale()).CanvasUndoSwitchVersionWithConfig()
+}
+
+// CanvasUndoSwitchVersionWithConfig says "Undid version switch and config application"
+// in the language of msgs.
+//
+// Fallback notice after undoing a combined version switch and config
+// application when no backend notice is provided.
+func (msgs Messages) CanvasUndoSwitchVersionWithConfig() string {
+	return Catalog.Format(msgs.locale, "canvasUndoSwitchVersionWithConfig", nil)
 }
 
 // CanvasUndoApplyFailed says "Failed to undo config application"

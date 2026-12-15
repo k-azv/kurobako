@@ -105,13 +105,27 @@ export interface SavePromptSource {
   nodeKind: string;
 }
 
+export type ConfigApplicationReceiptKind =
+  | "switch-version-with-config"
+  | "apply-config-only"
+  | "apply-saved-prompt";
+
+export interface ConfigApplicationReceiptSkipped {
+  removedCount: number;
+  removedNames: string[];
+  unwiredTextCount: number;
+  unwiredTextNames: string[];
+}
+
 export interface ConfigApplicationReceipt {
   id?: string;
+  kind: ConfigApplicationReceiptKind;
   nodeID: string;
   versionID?: string;
+  versionNumber?: number;
+  promptName?: string;
   commitSeq?: number;
-  label: string;
-  skippedSummary?: string;
+  skipped?: ConfigApplicationReceiptSkipped;
   undoCommandID?: string;
 }
 

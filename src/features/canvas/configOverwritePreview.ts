@@ -9,8 +9,13 @@ import {
   type SelectVersionResult,
 } from "@/api/client";
 import { flushEntityWriter } from "@/api/useEntityWriter";
+import {
+  formatReceiptSkippedSummary,
+  receiptSkippedFromApplyResult,
+} from "@/components/shared/configReceipt";
 import type {
   ConfigApplicationReceipt,
+  ConfigApplicationReceiptKind,
   VersionApplyError,
   VersionApplyOutcome,
   VersionDeleteResult,
@@ -31,7 +36,7 @@ import {
   type ConfigPreviewPlan,
 } from "@/lib/configOverwrite";
 import { isMissingAssetError, translateLibraryError } from "@/lib/errorMessages";
-import { activeLocale, activeMessages } from "@/lib/i18n";
+import { activeMessages } from "@/lib/i18n";
 
 export type { VersionApplyOutcome };
 
@@ -273,39 +278,7 @@ export interface CanvasVersionOperationsDeps {
 }
 
 export function formatVersionApplyNotice(result: ApplyVersionConfigResult): string {
-  const messages = activeMessages();
-  const skipped: string[] = [];
-  if (result.skipped_removed_count > 0) {
-    skipped.push(
-      canvasSkippedEntry(
-        messages.canvasVersionApplySkippedRemoved(result.skipped_removed_count),
-        result.skipped_removed_names,
-      ),
-    );
-  }
-  if (result.skipped_unwired_text_count > 0) {
-    skipped.push(
-      canvasSkippedEntry(
-        messages.canvasVersionApplySkippedUnwiredText(result.skipped_unwired_text_count),
-        result.skipped_unwired_text_names,
-      ),
-    );
-  }
-  if (!skipped.length) return "";
-  return messages.canvasVersionApplySkipped(joinSkippedEntries(skipped));
-}
-
-function joinSkippedEntries(entries: string[]): string {
-  const localeTag = activeLocale();
-  return new Intl.ListFormat(localeTag, {
-    type: "conjunction",
-    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
-  }).format(entries);
-}
-
-function canvasSkippedEntry(summary: string, names: string[]): string {
-  if (!names.length) return summary;
-  return activeMessages().canvasVersionApplySkippedWithNames(summary, joinSkippedEntries(names));
+  return formatReceiptSkippedSummary(receiptSkippedFromApplyResult(result));
 }
 
 function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
@@ -315,22 +288,8 @@ function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
     : activeMessages().canvasConfigApplied();
 }
 
-function formatVersionReceiptBaseLabel(
-  versionNumber: number | undefined,
-  hasUndo: boolean,
-): string {
-  const messages = activeMessages();
-  if (hasUndo) {
-    return versionNumber !== undefined
-      ? messages.canvasReceiptAppliedVersion(versionNumber)
-      : messages.canvasReceiptAppliedVersionFallback();
-  }
-  return versionNumber !== undefined
-    ? messages.canvasReceiptMatchedVersion(versionNumber)
-    : messages.canvasReceiptMatchedVersionFallback();
-}
-
 function buildVersionConfigReceipt(options: {
+  kind: Extract<ConfigApplicationReceiptKind, "apply-config-only" | "switch-version-with-config">;
   nodeID: string;
   versionID?: string;
   versionNumber: number | undefined;
@@ -338,19 +297,16 @@ function buildVersionConfigReceipt(options: {
   source?: { undo_command_id?: string };
   applyResult?: ApplyVersionConfigResult;
 }): ConfigApplicationReceipt {
-  const { nodeID, versionID, versionNumber, commitSeq, source, applyResult } = options;
+  const { kind, nodeID, versionID, versionNumber, commitSeq, source, applyResult } = options;
   const undoCommandID = source?.undo_command_id || undefined;
-  const skippedSummary = applyResult ? formatVersionApplyNotice(applyResult) : "";
-  const baseLabel = formatVersionReceiptBaseLabel(versionNumber, Boolean(undoCommandID));
-  const label = skippedSummary
-    ? activeMessages().canvasReceiptWithSkipped(baseLabel, skippedSummary)
-    : baseLabel;
+  const skipped = receiptSkippedFromApplyResult(applyResult);
   return {
+    kind,
     nodeID,
     ...(versionID ? { versionID } : {}),
+    ...(versionNumber !== undefined ? { versionNumber } : {}),
     commitSeq,
-    label,
-    ...(skippedSummary ? { skippedSummary } : {}),
+    ...(skipped ? { skipped } : {}),
     ...(undoCommandID ? { undoCommandID } : {}),
   };
 }
@@ -572,6 +528,7 @@ export function createCanvasVersionOperations(
           // 写入成功后立即锁定提交序号，避免慢重读的旧回执或迟到错误覆盖后续新提交
           const commitSeq = allocateSeq(nodeID);
           const receipt = buildVersionConfigReceipt({
+            kind: "apply-config-only",
             nodeID,
             versionID,
             versionNumber,
@@ -667,6 +624,7 @@ export function createCanvasVersionOperations(
       };
       const commitSeq = allocateSeq(nodeID);
       const receipt = buildVersionConfigReceipt({
+        kind: "switch-version-with-config",
         nodeID,
         versionID: version.id,
         versionNumber: version.version_number,
@@ -716,6 +674,7 @@ export function createCanvasVersionOperations(
       }
       const commitSeq = allocateSeq(nodeID);
       const receipt = buildVersionConfigReceipt({
+        kind: "apply-config-only",
         nodeID,
         versionID: version.id,
         versionNumber: version.version_number,

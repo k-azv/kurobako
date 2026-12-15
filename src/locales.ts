@@ -2842,6 +2842,12 @@ export interface Messages {
    */
   sharedConfigUndoOverwrite(): string;
   /**
+   * Accessible label and tooltip for undoing a combined version switch and config application from the apply notice.
+   *
+   * `Undo version switch and config application`
+   */
+  sharedConfigUndoSwitchVersionWithConfig(): string;
+  /**
    * Accessible label for closing the config application notice.
    *
    * `Dismiss apply notice`
@@ -4348,6 +4354,18 @@ export interface Messages {
    */
   canvasReceiptWithSkipped(label: string, skipped: string): string;
   /**
+   * Receipt banner label after switching to a numbered generation version while applying its config.
+   *
+   * `Switched to V{version} and applied config`
+   */
+  canvasReceiptSwitchedVersion(version: number): string;
+  /**
+   * Fallback receipt banner label after switching versions with config applied when the version number is unavailable.
+   *
+   * `Switched version and applied config`
+   */
+  canvasReceiptSwitchedVersionFallback(): string;
+  /**
    * Error message when previewing or deleting a generation version that no longer exists.
    *
    * `Generation version no longer exists; refresh and try again`
@@ -4407,6 +4425,12 @@ export interface Messages {
    * `Undid config application`
    */
   canvasUndoOverwriteApplied(): string;
+  /**
+   * Fallback notice after undoing a combined version switch and config application when no backend notice is provided.
+   *
+   * `Undid version switch and config application`
+   */
+  canvasUndoSwitchVersionWithConfig(): string;
   /**
    * Fallback error message when undoing a config overwrite fails.
    *
@@ -7320,6 +7344,7 @@ const catalog = createCatalog<Messages>({
     "sharedErrorOperationFailed": [],
     "sharedReloadCanvas": [],
     "sharedConfigUndoOverwrite": [],
+    "sharedConfigUndoSwitchVersionWithConfig": [],
     "sharedConfigCloseApplyNotice": [],
     "sharedConfigOverwriteTitle": [],
     "sharedConfigOverwriteDescription": ["source"],
@@ -7571,6 +7596,8 @@ const catalog = createCatalog<Messages>({
     "canvasReceiptMatchedVersion": ["version"],
     "canvasReceiptMatchedVersionFallback": [],
     "canvasReceiptWithSkipped": ["label", "skipped"],
+    "canvasReceiptSwitchedVersion": ["version"],
+    "canvasReceiptSwitchedVersionFallback": [],
     "canvasVersionNotFoundRetry": [],
     "canvasConfigPreviewFailed": ["reason"],
     "canvasConfigApplyCancelled": [],
@@ -7581,6 +7608,7 @@ const catalog = createCatalog<Messages>({
     "canvasCannotDeleteSelectedVersion": [],
     "canvasTextTaskLockedSave": [],
     "canvasUndoOverwriteApplied": [],
+    "canvasUndoSwitchVersionWithConfig": [],
     "canvasUndoApplyFailed": [],
     "canvasPositionSaveFailed": ["reason"],
     "canvasRetrySavePosition": [],
@@ -8462,6 +8490,7 @@ const catalog = createCatalog<Messages>({
       "sharedErrorOperationFailed": "Operation failed. Please try again",
       "sharedReloadCanvas": "Reload Canvas",
       "sharedConfigUndoOverwrite": "Undo config overwrite",
+      "sharedConfigUndoSwitchVersionWithConfig": "Undo version switch and config application",
       "sharedConfigCloseApplyNotice": "Dismiss apply notice",
       "sharedConfigOverwriteTitle": "Overwrite current config?",
       "sharedConfigOverwriteDescription": "Applying {source} will replace the current config",
@@ -8713,6 +8742,8 @@ const catalog = createCatalog<Messages>({
       "canvasReceiptMatchedVersion": "Config already matches V{version}",
       "canvasReceiptMatchedVersionFallback": "Config already matches",
       "canvasReceiptWithSkipped": "{label} ({skipped})",
+      "canvasReceiptSwitchedVersion": "Switched to V{version} and applied config",
+      "canvasReceiptSwitchedVersionFallback": "Switched version and applied config",
       "canvasVersionNotFoundRetry": "Generation version no longer exists; refresh and try again",
       "canvasConfigPreviewFailed": "Unable to generate config diff preview: {reason}",
       "canvasConfigApplyCancelled": "Config apply canceled",
@@ -8723,6 +8754,7 @@ const catalog = createCatalog<Messages>({
       "canvasCannotDeleteSelectedVersion": "Cannot delete the currently selected version",
       "canvasTextTaskLockedSave": "Generation task is active; text body not saved yet. Wait for it to finish and retry",
       "canvasUndoOverwriteApplied": "Undid config application",
+      "canvasUndoSwitchVersionWithConfig": "Undid version switch and config application",
       "canvasUndoApplyFailed": "Failed to undo config application",
       "canvasPositionSaveFailed": "Failed to save node position: {reason}",
       "canvasRetrySavePosition": "Retry Saving Position",
@@ -9603,6 +9635,7 @@ const catalog = createCatalog<Messages>({
       "sharedErrorOperationFailed": "操作失败，请重试",
       "sharedReloadCanvas": "重新读取画布",
       "sharedConfigUndoOverwrite": "撤销配置覆盖",
+      "sharedConfigUndoSwitchVersionWithConfig": "撤销版本切换与配置应用",
       "sharedConfigCloseApplyNotice": "关闭应用提示",
       "sharedConfigOverwriteTitle": "覆盖当前配置？",
       "sharedConfigOverwriteDescription": "应用{source}会改写当前配置",
@@ -9854,6 +9887,8 @@ const catalog = createCatalog<Messages>({
       "canvasReceiptMatchedVersion": "当前配置已与 V{version} 一致",
       "canvasReceiptMatchedVersionFallback": "当前配置已一致",
       "canvasReceiptWithSkipped": "{label}（{skipped}）",
+      "canvasReceiptSwitchedVersion": "已切换至 V{version} 并应用配置",
+      "canvasReceiptSwitchedVersionFallback": "已切换版本并应用配置",
       "canvasVersionNotFoundRetry": "该生成版本已不存在，请刷新后重试",
       "canvasConfigPreviewFailed": "无法生成配置差异预览：{reason}",
       "canvasConfigApplyCancelled": "已取消应用配置",
@@ -9864,6 +9899,7 @@ const catalog = createCatalog<Messages>({
       "canvasCannotDeleteSelectedVersion": "当前选用的生成版本不能删除",
       "canvasTextTaskLockedSave": "节点存在未结束的生成任务，正文尚未保存，请等待任务结束后重试",
       "canvasUndoOverwriteApplied": "已撤销本次应用",
+      "canvasUndoSwitchVersionWithConfig": "已撤销版本切换与配置应用",
       "canvasUndoApplyFailed": "撤销应用失败",
       "canvasPositionSaveFailed": "节点位置保存失败：{reason}",
       "canvasRetrySavePosition": "重试保存位置",

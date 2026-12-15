@@ -375,7 +375,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       versionApplyError: {
         id: "err-reload-1", kind: "reload-failed", nodeID: "node", versionID: "v1", versionNumber: 1,
         message: "Config saved, but canvas reload failed: timeout",
-        pendingReceipt: { nodeID: "node", versionID: "v1", label: "Applied", undoCommandID: "cmd-1" },
+        pendingReceipt: { kind: "apply-config-only", nodeID: "node", versionID: "v1", versionNumber: 1, undoCommandID: "cmd-1" },
       },
       onRetryReload: async () => ({ ok: true, message: "" }),
     };
@@ -402,6 +402,46 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(view.byTestID("viewer-apply-feedback").textContent).toBe("Canvas reloaded");
       await switchLocale("zh-Hans");
       expect(view.byTestID("viewer-apply-feedback").textContent).toBe("已重新读取画布");
+    } finally {
+      metadataSpy.mockRestore();
+    }
+  });
+
+  test("MetadataPanel inline receipt undo action label updates live across locales", async () => {
+    setLocaleForTest("en");
+    const metadataSpy = spyOn(Assets, "getAssetMetadata").mockResolvedValue(null);
+    const feedback: ViewerVersionApplyFeedback = {
+      activeReceipt: {
+        id: "r-switch",
+        kind: "switch-version-with-config",
+        nodeID: "node",
+        versionID: "v1",
+        versionNumber: 1,
+        undoCommandID: "cmd-switch",
+      },
+      undoingReceipt: false,
+      onUndoReceipt: async () => ({ ok: true, message: "" }),
+      versionApplyError: null,
+      reloadingError: false,
+      undoingError: false,
+      onRetryReload: async () => ({ ok: true, message: "" }),
+      onUndoError: async () => ({ ok: true, message: "" }),
+    };
+    try {
+      const view = await render(
+        imageViewerElement(
+          { metadataOpen: true },
+          { versionApplyFeedback: feedback, onApplyVersionConfig: async () => ({ status: "applied", message: "" }) },
+        ),
+      );
+      await flushMicrotasks(3);
+      expectAttr(view.byTestID("viewer-apply-undo"), "aria-label", "Undo version switch and config application");
+      expectAttr(view.byTestID("viewer-apply-undo"), "title", "Undo version switch and config application");
+      await switchLocale("zh-Hans");
+      expectAttr(view.byTestID("viewer-apply-undo"), "aria-label", "撤销版本切换与配置应用");
+      expectAttr(view.byTestID("viewer-apply-undo"), "title", "撤销版本切换与配置应用");
+      await switchLocale("en");
+      expectAttr(view.byTestID("viewer-apply-undo"), "aria-label", "Undo version switch and config application");
     } finally {
       metadataSpy.mockRestore();
     }
