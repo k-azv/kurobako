@@ -32,8 +32,24 @@ const dispatchTr = (
   fn: (tr: EditorView["state"]["tr"]) => EditorView["state"]["tr"],
 ) => act(async () => view.dispatch(fn(view.state.tr)));
 const endPos = (view: EditorView) => view.state.doc.content.size - 1;
+const viewTextTr = (view: EditorView, text: string) =>
+  view.state.tr.insertText(text, 1, endPos(view));
+const insertEndSync = (view: EditorView, text: string) =>
+  view.dispatch(view.state.tr.insertText(text, endPos(view)));
 const insertEnd = (view: EditorView, text: string) =>
   dispatchTr(view, (tr) => tr.insertText(text, endPos(view)));
+const pressEditorKey = async (target: HTMLElement, key: string, options: KeyboardEventInit = {}) => {
+  const event = new KeyboardEvent("keydown", {
+    key,
+    bubbles: true,
+    cancelable: true,
+    ...options,
+  });
+  await act(async () => {
+    target.dispatchEvent(event);
+  });
+  return event;
+};
 const anchorFor = (nodeID: string) => ({
   nodeID,
   type: "video" as const,
@@ -269,6 +285,91 @@ describe("PromptEditor IME composition", () => {
     });
     await unmount();
     expect(changes).toEqual(["基于", "基于更多", "基于更多卸载"]);
+  });
+
+  test("waitForComposition defers until compositionend emits final text and cancel resolves without emitting", async () => {
+    const ed = await mountPrompt({ value: "", resetKey: "reset-wait" });
+    await startComp(ed.dom);
+    await insertEnd(ed.view, "pin");
+    let resolved = false;
+    const waiting = ed.ref.current!.waitForComposition().then(() => {
+      resolved = true;
+    });
+    await flushMicrotasks();
+    expect(resolved).toBe(false);
+    expect(ed.changes).toEqual([]);
+    act(() => {
+      ed.dom.dispatchEvent(compEvent("compositionend"));
+      ed.view.dispatch(viewTextTr(ed.view, "拼音"));
+    });
+    await act(async () => {
+      await waiting;
+    });
+    expect(resolved).toBe(true);
+    expect(ed.changes).toEqual(["拼音"]);
+
+    await startComp(ed.dom);
+    await insertEnd(ed.view, "pin2");
+    const cancelled = ed.ref.current!.waitForComposition();
+    await act(async () => {
+      ed.ref.current!.cancelPendingComposition();
+      await cancelled;
+    });
+    await flushMicrotasks();
+    expect(ed.changes).toEqual(["拼音"]);
+  });
+
+  test("handles local Ctrl+Z and redo inside PromptEditor and stops penetration after history is exhausted", async () => {
+    const ed = await mountPrompt({ value: "初始", resetKey: "reset-undo" });
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    document.body.addEventListener("keydown", listener);
+    registerCleanup(() => document.body.removeEventListener("keydown", listener));
+    await act(async () => {
+      ed.dom.focus();
+      insertEndSync(ed.view, "改");
+    });
+    await flushMicrotasks();
+    expect(ed.view.state.doc.textContent).toBe("初始改");
+
+    const undoEvent = await pressEditorKey(ed.dom, "z", { ctrlKey: true });
+    expect(undoEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("初始");
+    expect(outerKeys).toEqual([]);
+
+    const exhaustedEvent = await pressEditorKey(ed.dom, "z", { ctrlKey: true });
+    expect(exhaustedEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("初始");
+    expect(outerKeys).toEqual([]);
+
+    const redoShiftEvent = await pressEditorKey(ed.dom, "z", { ctrlKey: true, shiftKey: true });
+    expect(redoShiftEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("初始改");
+    expect(outerKeys).toEqual([]);
+
+    await pressEditorKey(ed.dom, "z", { ctrlKey: true });
+    expect(ed.view.state.doc.textContent).toBe("初始");
+    const redoYEvent = await pressEditorKey(ed.dom, "y", { ctrlKey: true });
+    expect(redoYEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("初始改");
+    expect(outerKeys).toEqual([]);
+  });
+
+  test("keeps Ctrl+Z inside PromptEditor without preventing default during active IME composition", async () => {
+    const ed = await mountPrompt({ value: "初始", resetKey: "reset-ime-undo" });
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    document.body.addEventListener("keydown", listener);
+    registerCleanup(() => document.body.removeEventListener("keydown", listener));
+    await startComp(ed.dom);
+    const event = await pressEditorKey(ed.dom, "z", { ctrlKey: true });
+    expect(event.defaultPrevented).toBe(false);
+    expect(outerKeys).toEqual([]);
+    await endComp(ed.dom);
   });
 });
 

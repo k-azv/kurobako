@@ -32,9 +32,10 @@ import type { PromptToken } from "@/api/client";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { CircleAlert, XIcon } from "@/components/ui/icons";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { ImeComposition } from "@/lib/imeComposition";
+import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
+import { isUndoRedoShortcut } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
 import {
   filterPromptReferences,
@@ -422,6 +423,8 @@ function findLastTokensIndex(
 
 export interface PromptEditorHandle {
   flushPendingComposition: () => void;
+  waitForComposition: () => Promise<void>;
+  cancelPendingComposition: () => void;
 }
 
 export interface PromptEditorProps {
@@ -501,6 +504,7 @@ export const PromptEditor = memo(
     const latestProps = useRef({ value, resetKey, nodeID });
     const lastEditor = useRef<ReturnType<typeof useEditor>>(null);
     const editorRef = useRef<ReturnType<typeof useEditor>>(null);
+    const editorHostRef = useRef<HTMLDivElement>(null);
     const appliedResetKey = useRef(resetKey);
     const appliedNodeID = useRef(nodeID);
     const compositionRef = useRef<ImeComposition | null>(null);
@@ -679,6 +683,13 @@ export const PromptEditor = memo(
           closeMention();
           compositionRef.current?.flushPending();
         },
+        waitForComposition() {
+          closeMention();
+          return compositionRef.current?.waitForSettle() ?? Promise.resolve();
+        },
+        cancelPendingComposition() {
+          compositionRef.current?.cancel();
+        },
       }),
       [closeMention],
     );
@@ -736,10 +747,26 @@ export const PromptEditor = memo(
       [mentionState, references.items],
     );
 
+    useEffect(() => {
+      const host = editorHostRef.current;
+      if (!host) return;
+      const handleKeyDown = (event: KeyboardEvent) => {
+        if (handlers.current.readOnly || !isUndoRedoShortcut(event)) return;
+        event.stopPropagation();
+        if (!isImeComposingKeyEvent(event, compositionRef.current)) {
+          event.preventDefault();
+        }
+      };
+      host.addEventListener("keydown", handleKeyDown);
+      return () => host.removeEventListener("keydown", handleKeyDown);
+    }, [editor]);
+
     if (!editor) return null;
     return (
       <PromptRefContext.Provider value={refContextValue}>
-        <EditorContent editor={editor} />
+        <div ref={editorHostRef} className="w-full min-w-0">
+          <EditorContent editor={editor} />
+        </div>
         {mentionState && !readOnly && !disabled
           ? createPortal(
               <PromptMentionMenu
@@ -926,7 +953,11 @@ function usePromptNodeSwitch(options: UsePromptNodeSwitchOptions) {
   useLayoutEffect(() => {
     if (appliedNodeID.current === nodeID) return;
     closeMention();
-    compositionRef.current?.flushPending();
+    if (compositionRef.current?.isComposing) {
+      compositionRef.current.cancel();
+    } else {
+      compositionRef.current?.flushPending();
+    }
     handlers.current.onBlur?.();
     handlers.current = {
       nodeID,
@@ -988,7 +1019,11 @@ function usePromptEditorSync({
     compositionRef.current = gate;
     gate.attach();
     return () => {
-      gate.flushPending();
+      if (gate.isComposing) {
+        gate.cancel();
+      } else {
+        gate.flushPending();
+      }
       gate.dispose();
       if (compositionRef.current === gate) compositionRef.current = null;
     };

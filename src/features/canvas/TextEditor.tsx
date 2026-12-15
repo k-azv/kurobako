@@ -17,8 +17,9 @@ import { Markdown } from "tiptap-markdown";
 import { Button } from "@/components/ui/button";
 import { Divider } from "@/components/ui/divider";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
-import { ImeComposition } from "@/lib/imeComposition";
+import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import { isUndoRedoShortcut } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
 
 export interface TextEditorSourceRect {
@@ -248,15 +249,16 @@ export const TextEditor = forwardRef<TextEditorHandle, TextEditorProps>(function
   if (!editor) return null;
 
   return createPortal(
-    renderTextEditorSurface({
-      isPresent,
-      closeEditor,
-      windowRef,
-      surfaceMotion,
-      nodeID,
-      editor,
-      readOnly,
-    }),
+    <TextEditorSurface
+      isPresent={isPresent}
+      closeEditor={closeEditor}
+      windowRef={windowRef}
+      surfaceMotion={surfaceMotion}
+      nodeID={nodeID}
+      editor={editor}
+      readOnly={readOnly}
+      compositionRef={compositionRef}
+    />,
     document.body,
   );
 });
@@ -536,6 +538,7 @@ function useTextEditorSync({
     return () => {
       flushEdits();
       clearScheduledReport();
+      if (gate.isComposing) gate.cancel();
       gate.dispose();
       if (compositionRef.current === gate) compositionRef.current = null;
     };
@@ -573,7 +576,7 @@ function useTextEditorSync({
   }, [isPresent]);
 }
 
-interface RenderTextEditorSurfaceProps {
+interface TextEditorSurfaceProps {
   isPresent: boolean;
   closeEditor: () => void;
   windowRef: RefObject<HTMLElement | null>;
@@ -581,9 +584,10 @@ interface RenderTextEditorSurfaceProps {
   nodeID: string;
   editor: Editor;
   readOnly: boolean;
+  compositionRef: RefObject<ImeComposition | null>;
 }
 
-function renderTextEditorSurface({
+function TextEditorSurface({
   isPresent,
   closeEditor,
   windowRef,
@@ -591,8 +595,23 @@ function renderTextEditorSurface({
   nodeID,
   editor,
   readOnly,
-}: RenderTextEditorSurfaceProps) {
+  compositionRef,
+}: TextEditorSurfaceProps) {
   const messages = activeMessages();
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (!isUndoRedoShortcut(event)) return;
+      event.stopPropagation();
+      if (!isImeComposingKeyEvent(event, compositionRef.current)) {
+        event.preventDefault();
+      }
+    };
+    body.addEventListener("keydown", handleKeyDown);
+    return () => body.removeEventListener("keydown", handleKeyDown);
+  }, [compositionRef, editor]);
   return (
     <motion.div
       className="fixed inset-0 z-[2000] grid place-items-center bg-scrim p-6"
@@ -648,14 +667,7 @@ function renderTextEditorSurface({
             {messages.editorDone()}
           </Button>
         </header>
-        <div
-          className="text-editor-body min-h-0 flex-1 overflow-auto"
-          onKeyDown={(event) => {
-            if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "z") {
-              event.stopPropagation();
-            }
-          }}
-        >
+        <div className="text-editor-body min-h-0 flex-1 overflow-auto" ref={bodyRef}>
           <EditorContent editor={editor} />
         </div>
       </motion.section>

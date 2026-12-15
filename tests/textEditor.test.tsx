@@ -149,6 +149,85 @@ describe("TextEditor IME composition", () => {
   );
 });
 
+describe("TextEditor local undo isolation", () => {
+  test("handles local Ctrl+Z and redo inside TextEditor and stops penetration after history is exhausted", async () => {
+    const ed = await renderTextEditor("正文");
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    const section = document.querySelector<HTMLElement>('[data-testid="text-editor-window"]')!;
+    section.addEventListener("keydown", listener);
+    registerCleanup(() => section.removeEventListener("keydown", listener));
+    const press = async (key: string, options: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...options,
+      });
+      await act(async () => {
+        ed.dom.dispatchEvent(event);
+      });
+      return event;
+    };
+
+    await act(async () => {
+      ed.dom.focus();
+      ed.insert("改");
+    });
+    expect(ed.view.state.doc.textContent).toBe("正文改");
+
+    const undoEvent = await press("z", { ctrlKey: true });
+    expect(undoEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("正文");
+    expect(outerKeys).toEqual([]);
+
+    const exhaustedEvent = await press("z", { ctrlKey: true });
+    expect(exhaustedEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("正文");
+    expect(outerKeys).toEqual([]);
+
+    const redoShiftEvent = await press("z", { ctrlKey: true, shiftKey: true });
+    expect(redoShiftEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("正文改");
+    expect(outerKeys).toEqual([]);
+
+    await press("z", { ctrlKey: true });
+    expect(ed.view.state.doc.textContent).toBe("正文");
+    const redoYEvent = await press("y", { ctrlKey: true });
+    expect(redoYEvent.defaultPrevented).toBe(true);
+    expect(ed.view.state.doc.textContent).toBe("正文改");
+    expect(outerKeys).toEqual([]);
+  });
+
+  test("keeps Ctrl+Z inside TextEditor without preventing default during active IME composition", async () => {
+    const ed = await renderTextEditor("正文");
+    const outerKeys: KeyboardEvent[] = [];
+    const listener = (event: KeyboardEvent) => {
+      outerKeys.push(event);
+    };
+    const section = document.querySelector<HTMLElement>('[data-testid="text-editor-window"]')!;
+    section.addEventListener("keydown", listener);
+    registerCleanup(() => section.removeEventListener("keydown", listener));
+    await act(async () => {
+      ed.dom.focus();
+      ime(ed.dom, "compositionstart");
+    });
+    const event = new KeyboardEvent("keydown", {
+      key: "z",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => {
+      ed.dom.dispatchEvent(event);
+    });
+    expect(event.defaultPrevented).toBe(false);
+    expect(outerKeys).toEqual([]);
+  });
+});
+
 describe("TextEditor format toolbar", () => {
   test("groups inline formatting before paragraph formatting with a divider", async () => {
     await renderTextEditor();
