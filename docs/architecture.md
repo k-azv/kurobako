@@ -385,6 +385,7 @@ flowchart TD
 - 前端交互契约：[canvas-workspace](../.impeccable/surfaces/canvas-workspace.md)
 - 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)、[check-i18n.mjs](../scripts/check-i18n.mjs)
 - 本地化边界决策：[ADR 0010](adr/0010-localize-business-contracts-at-frontend-boundary.md)
+- 统一项目撤销时间线决策：[ADR 0011](adr/0011-unified-project-undo-timeline.md)
 
 ## 参考依据
 

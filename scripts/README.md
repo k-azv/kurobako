@@ -19,12 +19,12 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | 套件 | 入口模块 | 核心验证职责 |
 | --- | --- | --- |
 | `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
-| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、Handle 磁吸连线、框选批量删除撤销、Select/Hand 工具模式与底部 HUD 布局、聚合输出口批量连线与单步撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
+| `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑与本地撤销隔离、Handle 磁吸连线、空媒体首填两步撤销、框选批量删除撤销与画布撤销轻提示定位、Select/Hand 工具模式与底部 HUD 布局、聚合输出口批量连线与单步撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步、查看器舞台菜单导出及 `RemoteDesktop` 虚拟指针在只读规格文本上的原生菜单放行与拦截 |
-| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、结构化提示词 `@` 行内引用生命周期、满配额拾取器节点引用、配置保存失败门禁与窄视口布局 |
+| `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 服务商管理与模型/音色发现、生成面板锚定/参考拖拽排序、结构化提示词 `@` 行内引用生命周期、满配额拾取器节点引用与面板内撤销、提示词编辑会话提交与本地撤销隔离、配置保存失败门禁、配置撤销轻提示定位与窄视口布局 |
 | `resource_library` | [resource_library.py](e2e/suites/resource_library.py) | 项目与全局资源库目录树、跨项目复用与 `SavedPrompt`、跨弹窗拖放、两级删除保护定位与物理 Blob 清理 |
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
-| `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用与分域撤销、生成信息结构化提示词与归档引用标签 |
+| `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
 | `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷及原生弹窗取消路径、核心界面无硬编码中文与关键控件布局无裁切溢出 |
 
@@ -42,6 +42,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [media_fixtures.py](e2e/media_fixtures.py) | 最小合法 PNG/WAV 与 `ffmpeg` MP4 样本生成及逐字节导出校验 |
 | [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
 | [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助、聚合输出口批量连线与净增过滤验收 |
+| [undo_flow.py](e2e/undo_flow.py) | 统一项目撤销时间线共享流程：版本切换对话框与合并回执校验、可点击撤销轻提示定位、提示词与文本编辑器本地撤销隔离、空媒体节点首填两步撤销及提示词编辑会话提交验证 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
 界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、版本选择器、服务商管理、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。`generation_tasks` 与 `i18n` 套件不设置 `KUROBAKO_E2E_DRIVER`，走 `main.go` 生产驱动注册路径，其中 `i18n` 以 `MYGO_LOCALE` 分别覆盖 `en`、`zh-Hans` 与 `en-XA`；`versions_and_viewer` 与 `a11y_and_motion` 仅在构建纯前端版本或焦点交互场景时按需使用 `KUROBAKO_E2E_DRIVER=loopback`
