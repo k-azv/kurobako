@@ -829,14 +829,18 @@ export function createCanvasNodeActions(
     }
     void run(async () => {
       const deletedNodeIDs = new Set(ids);
-      const survivingTargets = Array.from(
-        new Set(
-          selectedEdges
-            .map((edge) => edge.target)
-            .filter((targetID) => !deletedNodeIDs.has(targetID)),
-        ),
+      const survivingTargets = new Set<string>();
+      for (const edge of selectedEdges) {
+        if (!deletedNodeIDs.has(edge.target)) survivingTargets.add(edge.target);
+      }
+      for (const edge of edgesRef.current) {
+        if (deletedNodeIDs.has(edge.source) && !deletedNodeIDs.has(edge.target)) {
+          survivingTargets.add(edge.target);
+        }
+      }
+      await Promise.all(
+        Array.from(survivingTargets).map((targetID) => flushEntityWriter(targetID)),
       );
-      await Promise.all(survivingTargets.map((targetID) => flushEntityWriter(targetID)));
       await api.projects.deleteCanvasSelection(
         projectID,
         ids,

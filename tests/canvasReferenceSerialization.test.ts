@@ -9,6 +9,7 @@ afterEach(() => void Reflect.deleteProperty(globalThis, "mygo"));
 function createNodeActions(options: {
   log?: string[];
   flusher?: { nodeID: string; gate: Promise<void> };
+  edges?: ReadonlyArray<{ id: string; source: string; target: string }>;
   run: <Value>(work: () => Promise<Value>) => Promise<Value>;
 }) {
   const log = options.log ?? [];
@@ -51,7 +52,7 @@ function createNodeActions(options: {
     reloadCanvas: async () => {
       log.push("reload");
     },
-    edgesRef: { current: [] },
+    edgesRef: { current: (options.edges ?? []) as never },
     connectionDrag: { current: null },
     exportCoordinator: {} as never,
   });
@@ -139,5 +140,44 @@ describe("canvas reference writes serialize with prompt sessions", () => {
     );
     await Promise.all(tasks);
     expect(log).toEqual(["delete:source,target", "discard:source", "discard:target", "reload"]);
+  });
+
+  test("deleteNodes flushes surviving downstream targets of implicit removed edges without selected edges", async () => {
+    const log: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    registerCleanup(() => gate.resolve());
+    const tasks: Promise<unknown>[] = [];
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Projects.DeleteCanvasSelection") {
+            log.push(`delete:${(args[1] as string[]).join(",")}`);
+            return { nodes: [], references: [] };
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    const actions = createNodeActions({
+      log,
+      flusher: { nodeID: "target", gate: gate.promise },
+      edges: [
+        { id: "edge-1", source: "source", target: "target" },
+        { id: "edge-2", source: "source", target: "deleted-target" },
+      ],
+      run: (work) => {
+        const promise = work();
+        tasks.push(promise);
+        return promise;
+      },
+    });
+
+    actions.deleteNodes(["source", "deleted-target"]);
+    await flushMicrotasks(3);
+    expect(log).toEqual(["flush:target"]);
+    gate.resolve();
+    await Promise.all(tasks);
+    expect(log).toEqual(["flush:target", "delete:source,deleted-target", "discard:source", "discard:deleted-target", "reload"]);
   });
 });
