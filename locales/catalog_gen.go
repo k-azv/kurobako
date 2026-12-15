@@ -8346,48 +8346,6 @@ func (msgs Messages) SharedNodeKindAudio() string {
 	return Catalog.Format(msgs.locale, "sharedNodeKindAudio", nil)
 }
 
-// SharedMediaRoleFirstFrame says "First Frame"
-// in the language the app shows.
-//
-// Display label for the first_frame reference role.
-func SharedMediaRoleFirstFrame() string { return In(i18n.Locale()).SharedMediaRoleFirstFrame() }
-
-// SharedMediaRoleFirstFrame says "First Frame"
-// in the language of msgs.
-//
-// Display label for the first_frame reference role.
-func (msgs Messages) SharedMediaRoleFirstFrame() string {
-	return Catalog.Format(msgs.locale, "sharedMediaRoleFirstFrame", nil)
-}
-
-// SharedMediaRoleLastFrame says "Last Frame"
-// in the language the app shows.
-//
-// Display label for the last_frame reference role.
-func SharedMediaRoleLastFrame() string { return In(i18n.Locale()).SharedMediaRoleLastFrame() }
-
-// SharedMediaRoleLastFrame says "Last Frame"
-// in the language of msgs.
-//
-// Display label for the last_frame reference role.
-func (msgs Messages) SharedMediaRoleLastFrame() string {
-	return Catalog.Format(msgs.locale, "sharedMediaRoleLastFrame", nil)
-}
-
-// SharedMediaRoleReference says "Reference"
-// in the language the app shows.
-//
-// Display label for the generic reference role.
-func SharedMediaRoleReference() string { return In(i18n.Locale()).SharedMediaRoleReference() }
-
-// SharedMediaRoleReference says "Reference"
-// in the language of msgs.
-//
-// Display label for the generic reference role.
-func (msgs Messages) SharedMediaRoleReference() string {
-	return Catalog.Format(msgs.locale, "sharedMediaRoleReference", nil)
-}
-
 // SharedMediaKindImage says "Image"
 // in the language the app shows.
 //
@@ -8442,20 +8400,6 @@ func SharedMediaKindText() string { return In(i18n.Locale()).SharedMediaKindText
 // Display label for text media kind.
 func (msgs Messages) SharedMediaKindText() string {
 	return Catalog.Format(msgs.locale, "sharedMediaKindText", nil)
-}
-
-// SharedMediaKindMedia says "Media"
-// in the language the app shows.
-//
-// Fallback display label for unrecognized media kind.
-func SharedMediaKindMedia() string { return In(i18n.Locale()).SharedMediaKindMedia() }
-
-// SharedMediaKindMedia says "Media"
-// in the language of msgs.
-//
-// Fallback display label for unrecognized media kind.
-func (msgs Messages) SharedMediaKindMedia() string {
-	return Catalog.Format(msgs.locale, "sharedMediaKindMedia", nil)
 }
 
 // SharedMediaErrorAborted says "{fallback}: Media loading aborted"
@@ -13726,24 +13670,6 @@ func (msgs Messages) PanelRefPositionText(index int) string {
 	return Catalog.Format(msgs.locale, "panelRefPositionText", map[string]any{"index": index})
 }
 
-// PanelUnnamedMediaOrdinal says "{kind} {ordinal}"
-// in the language the app shows.
-//
-// Localized fallback reference display name with sequence number for
-// unnamed clipboard or system-generated media assets.
-func PanelUnnamedMediaOrdinal(kind string, ordinal int) string {
-	return In(i18n.Locale()).PanelUnnamedMediaOrdinal(kind, ordinal)
-}
-
-// PanelUnnamedMediaOrdinal says "{kind} {ordinal}"
-// in the language of msgs.
-//
-// Localized fallback reference display name with sequence number for
-// unnamed clipboard or system-generated media assets.
-func (msgs Messages) PanelUnnamedMediaOrdinal(kind string, ordinal int) string {
-	return Catalog.Format(msgs.locale, "panelUnnamedMediaOrdinal", map[string]any{"kind": kind, "ordinal": ordinal})
-}
-
 // PickerLoadFailed says "Failed to load references"
 // in the language the app shows.
 //
@@ -16954,20 +16880,6 @@ func ViewerWaveformRetry() string { return In(i18n.Locale()).ViewerWaveformRetry
 // Button label to retry initializing the audio waveform.
 func (msgs Messages) ViewerWaveformRetry() string {
 	return Catalog.Format(msgs.locale, "viewerWaveformRetry", nil)
-}
-
-// ViewerSpecsFrameRate says "{fps} fps"
-// in the language the app shows.
-//
-// Formatted frame rate segment in the media viewer specs bar.
-func ViewerSpecsFrameRate(fps string) string { return In(i18n.Locale()).ViewerSpecsFrameRate(fps) }
-
-// ViewerSpecsFrameRate says "{fps} fps"
-// in the language of msgs.
-//
-// Formatted frame rate segment in the media viewer specs bar.
-func (msgs Messages) ViewerSpecsFrameRate(fps string) string {
-	return Catalog.Format(msgs.locale, "viewerSpecsFrameRate", map[string]any{"fps": fps})
 }
 
 // ViewerMetaInputModeUnrecorded says "Input mode not recorded"

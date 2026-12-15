@@ -3238,24 +3238,6 @@ export interface Messages {
    */
   sharedNodeKindAudio(): string;
   /**
-   * Display label for the first_frame reference role.
-   *
-   * `First Frame`
-   */
-  sharedMediaRoleFirstFrame(): string;
-  /**
-   * Display label for the last_frame reference role.
-   *
-   * `Last Frame`
-   */
-  sharedMediaRoleLastFrame(): string;
-  /**
-   * Display label for the generic reference role.
-   *
-   * `Reference`
-   */
-  sharedMediaRoleReference(): string;
-  /**
    * Display label for image media kind.
    *
    * `Image`
@@ -3279,12 +3261,6 @@ export interface Messages {
    * `Text`
    */
   sharedMediaKindText(): string;
-  /**
-   * Fallback display label for unrecognized media kind.
-   *
-   * `Media`
-   */
-  sharedMediaKindMedia(): string;
   /**
    * Error message when a media element or playback request is aborted.
    *
@@ -5332,12 +5308,6 @@ export interface Messages {
    */
   panelRefPositionText(index: number): string;
   /**
-   * Localized fallback reference display name with sequence number for unnamed clipboard or system-generated media assets.
-   *
-   * `{kind} {ordinal}`
-   */
-  panelUnnamedMediaOrdinal(kind: string, ordinal: number): string;
-  /**
    * Fallback error message when loading reference choices in the reference picker fails.
    *
    * `Failed to load references`
@@ -6598,12 +6568,6 @@ export interface Messages {
    */
   viewerWaveformRetry(): string;
   /**
-   * Formatted frame rate segment in the media viewer specs bar.
-   *
-   * `{fps} fps`
-   */
-  viewerSpecsFrameRate(fps: string): string;
-  /**
    * Fallback value in Asset Metadata when input_mode is missing.
    *
    * `Input mode not recorded`
@@ -7422,14 +7386,10 @@ const catalog = createCatalog<Messages>({
     "sharedNodeKindImage": [],
     "sharedNodeKindVideo": [],
     "sharedNodeKindAudio": [],
-    "sharedMediaRoleFirstFrame": [],
-    "sharedMediaRoleLastFrame": [],
-    "sharedMediaRoleReference": [],
     "sharedMediaKindImage": [],
     "sharedMediaKindVideo": [],
     "sharedMediaKindAudio": [],
     "sharedMediaKindText": [],
-    "sharedMediaKindMedia": [],
     "sharedMediaErrorAborted": ["fallback"],
     "sharedMediaErrorNetwork": ["fallback"],
     "sharedMediaErrorDecode": ["fallback"],
@@ -7771,7 +7731,6 @@ const catalog = createCatalog<Messages>({
     "panelRefSourceIndependent": [],
     "panelRefPositionSlot": ["index"],
     "panelRefPositionText": ["index"],
-    "panelUnnamedMediaOrdinal": ["kind", "ordinal"],
     "pickerLoadFailed": [],
     "pickerSourceCanvas": [],
     "pickerSourceProject": [],
@@ -7982,7 +7941,6 @@ const catalog = createCatalog<Messages>({
     "viewerWaveformInitFailedWithReason": ["reason"],
     "viewerWaveformInitFailed": [],
     "viewerWaveformRetry": [],
-    "viewerSpecsFrameRate": ["fps"],
     "viewerMetaInputModeUnrecorded": [],
     "viewerMetaProviderUnrecorded": [],
     "viewerMetaModelUnresolved": [],
@@ -8570,14 +8528,10 @@ const catalog = createCatalog<Messages>({
       "sharedNodeKindImage": "Image",
       "sharedNodeKindVideo": "Video",
       "sharedNodeKindAudio": "Audio",
-      "sharedMediaRoleFirstFrame": "First Frame",
-      "sharedMediaRoleLastFrame": "Last Frame",
-      "sharedMediaRoleReference": "Reference",
       "sharedMediaKindImage": "Image",
       "sharedMediaKindVideo": "Video",
       "sharedMediaKindAudio": "Audio",
       "sharedMediaKindText": "Text",
-      "sharedMediaKindMedia": "Media",
       "sharedMediaErrorAborted": "{fallback}: Media loading aborted",
       "sharedMediaErrorNetwork": "{fallback}: Media network error",
       "sharedMediaErrorDecode": "{fallback}: Media decoding failed",
@@ -8919,7 +8873,6 @@ const catalog = createCatalog<Messages>({
       "panelRefSourceIndependent": "Independent asset",
       "panelRefPositionSlot": "Slot {index}",
       "panelRefPositionText": "Text {index}",
-      "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
       "pickerLoadFailed": "Failed to load references",
       "pickerSourceCanvas": "Canvas Nodes",
       "pickerSourceProject": "Project Assets",
@@ -9130,7 +9083,6 @@ const catalog = createCatalog<Messages>({
       "viewerWaveformInitFailedWithReason": "Failed to initialize waveform: {reason}",
       "viewerWaveformInitFailed": "Failed to initialize waveform",
       "viewerWaveformRetry": "Retry",
-      "viewerSpecsFrameRate": "{fps} fps",
       "viewerMetaInputModeUnrecorded": "Input mode not recorded",
       "viewerMetaProviderUnrecorded": "Provider not recorded",
       "viewerMetaModelUnresolved": "Model name unavailable",
@@ -9717,14 +9669,10 @@ const catalog = createCatalog<Messages>({
       "sharedNodeKindImage": "图片",
       "sharedNodeKindVideo": "视频",
       "sharedNodeKindAudio": "音频",
-      "sharedMediaRoleFirstFrame": "首帧",
-      "sharedMediaRoleLastFrame": "尾帧",
-      "sharedMediaRoleReference": "参考",
       "sharedMediaKindImage": "图片",
       "sharedMediaKindVideo": "视频",
       "sharedMediaKindAudio": "音频",
       "sharedMediaKindText": "文本",
-      "sharedMediaKindMedia": "媒体",
       "sharedMediaErrorAborted": "{fallback}：媒体加载已中止",
       "sharedMediaErrorNetwork": "{fallback}：媒体网络加载失败",
       "sharedMediaErrorDecode": "{fallback}：媒体解码失败",
@@ -10066,7 +10014,6 @@ const catalog = createCatalog<Messages>({
       "panelRefSourceIndependent": "独立素材",
       "panelRefPositionSlot": "槽位 {index}",
       "panelRefPositionText": "文本 {index}",
-      "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
       "pickerLoadFailed": "读取参考素材失败",
       "pickerSourceCanvas": "画布节点",
       "pickerSourceProject": "本项目素材",
@@ -10277,7 +10224,6 @@ const catalog = createCatalog<Messages>({
       "viewerWaveformInitFailedWithReason": "波形初始化失败：{reason}",
       "viewerWaveformInitFailed": "波形初始化失败",
       "viewerWaveformRetry": "点击重试",
-      "viewerSpecsFrameRate": "{fps} fps",
       "viewerMetaInputModeUnrecorded": "未记录输入模式",
       "viewerMetaProviderUnrecorded": "未记录服务商",
       "viewerMetaModelUnresolved": "无法解析模型名称",

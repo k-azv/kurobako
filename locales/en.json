@@ -2643,18 +2643,6 @@
   "@sharedNodeKindAudio": {
     "description": "Display label for audio node kind."
   },
-  "sharedMediaRoleFirstFrame": "First Frame",
-  "@sharedMediaRoleFirstFrame": {
-    "description": "Display label for the first_frame reference role."
-  },
-  "sharedMediaRoleLastFrame": "Last Frame",
-  "@sharedMediaRoleLastFrame": {
-    "description": "Display label for the last_frame reference role."
-  },
-  "sharedMediaRoleReference": "Reference",
-  "@sharedMediaRoleReference": {
-    "description": "Display label for the generic reference role."
-  },
   "sharedMediaKindImage": "Image",
   "@sharedMediaKindImage": {
     "description": "Display label for image media kind."
@@ -2670,10 +2658,6 @@
   "sharedMediaKindText": "Text",
   "@sharedMediaKindText": {
     "description": "Display label for text media kind."
-  },
-  "sharedMediaKindMedia": "Media",
-  "@sharedMediaKindMedia": {
-    "description": "Fallback display label for unrecognized media kind."
   },
   "sharedMediaErrorAborted": "{fallback}: Media loading aborted",
   "@sharedMediaErrorAborted": {
@@ -4575,20 +4559,6 @@
       }
     }
   },
-  "panelUnnamedMediaOrdinal": "{kind} {ordinal}",
-  "@panelUnnamedMediaOrdinal": {
-    "description": "Localized fallback reference display name with sequence number for unnamed clipboard or system-generated media assets.",
-    "placeholders": {
-      "kind": {
-        "type": "String",
-        "example": "Image"
-      },
-      "ordinal": {
-        "type": "int",
-        "example": "1"
-      }
-    }
-  },
   "pickerLoadFailed": "Failed to load references",
   "@pickerLoadFailed": {
     "description": "Fallback error message when loading reference choices in the reference picker fails."
@@ -5674,16 +5644,6 @@
   "viewerWaveformRetry": "Retry",
   "@viewerWaveformRetry": {
     "description": "Button label to retry initializing the audio waveform."
-  },
-  "viewerSpecsFrameRate": "{fps} fps",
-  "@viewerSpecsFrameRate": {
-    "description": "Formatted frame rate segment in the media viewer specs bar.",
-    "placeholders": {
-      "fps": {
-        "type": "String",
-        "example": "24"
-      }
-    }
   },
   "viewerMetaInputModeUnrecorded": "Input mode not recorded",
   "@viewerMetaInputModeUnrecorded": {
