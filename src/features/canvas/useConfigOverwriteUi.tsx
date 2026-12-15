@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { api, formatApiError } from "@/api/client";
+import { api, formatApiError, type StackState } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import { formatReceiptLabel, formatReceiptUndoneNotice } from "@/components/shared/configReceipt";
 import {
@@ -24,7 +24,6 @@ import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
 const RECEIPT_UNDO_TTL_MS = 6000;
-const RECEIPT_RESOURCE_GRACE_MS = 300;
 const RECEIPT_EXIT_FADE_MS = 220;
 
 function prefersReducedMotion(): boolean {
@@ -40,8 +39,12 @@ interface ActiveConfigReceipt {
   ttlMs: number;
   remainingMs: number;
   startedAt: number | null;
-  graceDeadline: number;
   exiting: boolean;
+}
+
+interface PendingConfigReceipt {
+  receipt: ConfigApplicationReceipt & { id: string };
+  ttlMs: number;
 }
 
 interface ConfigOverwriteFeedbackState {
@@ -106,11 +109,17 @@ export function useConfigOverwriteUi(options: {
   const commitSeqRef = useRef(0);
   const maxCommitSeqRef = useRef(0);
   const maxCommitSeqByNodeRef = useRef<Map<string, number>>(new Map());
+  const pendingReceiptRef = useRef<PendingConfigReceipt | null>(null);
+  const undoEventEpochRef = useRef(0);
+  const freshnessSeqRef = useRef(0);
+  const projectIDRef = useRef(projectID);
+  const mountedRef = useRef(true);
   const delayLockRef = useRef<{
     receiptID: string;
     hasOpenViewer: boolean;
     elapsedMs: number;
   } | null>(null);
+  projectIDRef.current = projectID;
 
   const updateState = useCallback(
     (updater: (current: ConfigOverwriteFeedbackState) => ConfigOverwriteFeedbackState) => {
@@ -153,22 +162,103 @@ export function useConfigOverwriteUi(options: {
   );
 
   const activeReceiptID = ui.receiptState?.receipt.id ?? null;
-  const activeReceiptNodeID = ui.receiptState?.receipt.nodeID ?? null;
-  const activeGraceDeadline = ui.receiptState?.graceDeadline ?? 0;
 
   useEffect(() => {
-    if (!activeReceiptID || !activeReceiptNodeID) return;
-    return subscribeResourceChanges((change) => {
-      if (Date.now() < activeGraceDeadline) return;
-      if (change.resource === "node" && change.id === activeReceiptNodeID) {
-        updateState((current) =>
-          current.receiptState?.receipt.id === activeReceiptID
-            ? { ...current, receiptState: null }
-            : current,
-        );
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const installReceipt = useCallback(
+    (candidate: PendingConfigReceipt) => {
+      const now = Date.now();
+      updateState((current) => ({
+        ...current,
+        receiptPaused: false,
+        receiptState: {
+          receipt: candidate.receipt,
+          ttlMs: candidate.ttlMs,
+          remainingMs: candidate.ttlMs,
+          startedAt: now,
+          exiting: false,
+        },
+      }));
+    },
+    [updateState],
+  );
+
+  const clearReceiptByID = useCallback(
+    (receiptID: string) => {
+      updateState((current) =>
+        current.receiptState?.receipt.id === receiptID
+          ? { ...current, receiptState: null }
+          : current,
+      );
+    },
+    [updateState],
+  );
+
+  const verifyReceiptFreshness = useCallback(async (): Promise<{
+    installedReceiptID?: string;
+  }> => {
+    const seq = ++freshnessSeqRef.current;
+    const targetProjectID = projectIDRef.current;
+    while (true) {
+      const epochBefore = undoEventEpochRef.current;
+      let state: StackState;
+      try {
+        state = await api.undo.state(targetProjectID);
+      } catch {
+        if (
+          mountedRef.current &&
+          projectIDRef.current === targetProjectID &&
+          freshnessSeqRef.current === seq
+        ) {
+          pendingReceiptRef.current = null;
+        }
+        return {};
+      }
+      if (
+        !mountedRef.current ||
+        projectIDRef.current !== targetProjectID ||
+        freshnessSeqRef.current !== seq
+      ) {
+        return {};
+      }
+      if (undoEventEpochRef.current !== epochBefore) continue;
+      const headCommandID = state.head_command_id ?? "";
+      let installedReceiptID: string | undefined;
+      const pending = pendingReceiptRef.current;
+      if (pending) {
+        pendingReceiptRef.current = null;
+        if (pending.receipt.undoCommandID && headCommandID === pending.receipt.undoCommandID) {
+          installReceipt(pending);
+          installedReceiptID = pending.receipt.id;
+        }
+      }
+      const active = stateRef.current.receiptState;
+      if (active && (active.receipt.undoCommandID ?? "") !== headCommandID) {
+        clearReceiptByID(active.receipt.id);
+      }
+      return { installedReceiptID };
+    }
+  }, [clearReceiptByID, installReceipt]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeResourceChanges((change) => {
+      if (change.resource !== "undo" || change.id !== projectID) return;
+      undoEventEpochRef.current += 1;
+      if (pendingReceiptRef.current || stateRef.current.receiptState) {
+        void verifyReceiptFreshness();
       }
     });
-  }, [activeGraceDeadline, activeReceiptID, activeReceiptNodeID, updateState]);
+    return () => {
+      unsubscribe();
+      freshnessSeqRef.current += 1;
+      pendingReceiptRef.current = null;
+    };
+  }, [projectID, verifyReceiptFreshness]);
 
   const handleReceiptPauseChange = useCallback(
     (paused: boolean) => {
@@ -256,33 +346,37 @@ export function useConfigOverwriteUi(options: {
     return () => window.clearTimeout(timer);
   }, [activeReceiptID, isReceiptExiting, updateState]);
 
-  const onConfigApplied = useCallback(
-    (next: ConfigApplicationReceipt) => {
+  const requestConfigApplied = useCallback(
+    async (next: ConfigApplicationReceipt): Promise<boolean> => {
       if (next.commitSeq !== undefined) {
         const prevNodeSeq = maxCommitSeqByNodeRef.current.get(next.nodeID) ?? 0;
         if (next.commitSeq > prevNodeSeq) {
           maxCommitSeqByNodeRef.current.set(next.nodeID, next.commitSeq);
         }
-        if (next.commitSeq < maxCommitSeqRef.current) return;
+        if (next.commitSeq < maxCommitSeqRef.current) return false;
         maxCommitSeqRef.current = next.commitSeq;
       }
       const id = `receipt-${++receiptSeqRef.current}`;
       const ttlMs = next.undoCommandID ? RECEIPT_UNDO_TTL_MS : APPLY_FEEDBACK_SHORT_TTL_MS;
-      const now = Date.now();
-      updateState((current) => ({
-        ...current,
-        receiptPaused: false,
-        receiptState: {
-          receipt: { ...next, id },
-          ttlMs,
-          remainingMs: ttlMs,
-          startedAt: now,
-          graceDeadline: now + RECEIPT_RESOURCE_GRACE_MS,
-          exiting: false,
-        },
-      }));
+      const candidate: PendingConfigReceipt = { receipt: { ...next, id }, ttlMs };
+      if (!next.undoCommandID) {
+        pendingReceiptRef.current = null;
+        freshnessSeqRef.current += 1;
+        installReceipt(candidate);
+        return true;
+      }
+      pendingReceiptRef.current = candidate;
+      const { installedReceiptID } = await verifyReceiptFreshness();
+      return installedReceiptID === candidate.receipt.id;
     },
-    [updateState],
+    [installReceipt, verifyReceiptFreshness],
+  );
+
+  const onConfigApplied = useCallback(
+    (next: ConfigApplicationReceipt) => {
+      void requestConfigApplied(next);
+    },
+    [requestConfigApplied],
   );
 
   const onVersionApplyError = useCallback(
@@ -461,8 +555,13 @@ export function useConfigOverwriteUi(options: {
             ? { ...current, versionApplyError: null }
             : current,
         );
-        onConfigApplied(target.pendingReceipt);
-        return { ok: true, message: formatReceiptLabel(target.pendingReceipt) };
+        const installed = await requestConfigApplied(target.pendingReceipt);
+        return {
+          ok: true,
+          message: installed
+            ? formatReceiptLabel(target.pendingReceipt)
+            : activeMessages().canvasReloadedNotice(),
+        };
       } catch (cause) {
         if (stateRef.current.versionApplyError?.id !== errorID) return { ok: false, message: "" };
         const message = formatCanvasReloadFailedMessage(errorMessage(cause));
@@ -478,7 +577,7 @@ export function useConfigOverwriteUi(options: {
         );
       }
     },
-    [onConfigApplied, reloadCanvas, updateState],
+    [reloadCanvas, requestConfigApplied, updateState],
   );
 
   const discardNodeFeedback = useCallback(

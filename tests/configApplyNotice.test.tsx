@@ -116,6 +116,7 @@ function mountCanvasWithUndo(options: {
   };
 
   let getCanvasHandler: (() => Promise<unknown>) | undefined;
+  let headCommandID = "";
   const canvasNodes = options.extraNodes
     ? [makeCanvasNode({ node }), makeCanvasNode({ node: node2, x: 400 })]
     : [makeCanvasNode({ node })];
@@ -152,6 +153,7 @@ function mountCanvasWithUndo(options: {
         case "Nodes.ApplyVersionConfig": {
           const applyErr = options.applyError?.();
           if (applyErr) throw applyErr;
+          if (options.applyVersionUndo?.id) headCommandID = options.applyVersionUndo.id;
           return makeApplyVersionResult(makeConfig({ revision: 6, prompt: "新提示词" }), {
             ...options.applySkipped,
             ...(options.applyVersionUndo?.id
@@ -160,6 +162,7 @@ function mountCanvasWithUndo(options: {
           });
         }
         case "Nodes.SelectNodeVersionWithConfig":
+          if (options.switchVersionUndo?.id) headCommandID = options.switchVersionUndo.id;
           return {
             node: { ...node, selected_version_id: String(args[1]) },
             applied_config: Boolean(args[2]),
@@ -169,11 +172,19 @@ function mountCanvasWithUndo(options: {
               : {}),
           };
         case "Nodes.ApplySavedPrompt":
+          if (options.promptUndo?.id) headCommandID = options.promptUndo.id;
           return makeConfig({
             revision: 6,
             prompt: "新提示词",
             ...(options.promptUndo?.id ? { undo_command_id: options.promptUndo.id } : {}),
           });
+        case "Undo.State":
+          return {
+            project_id: project.id,
+            can_undo: Boolean(headCommandID),
+            depth: headCommandID ? 1 : 0,
+            ...(headCommandID ? { head_command_id: headCommandID } : {}),
+          };
         case "Undo.UndoCommand":
           return options.undoHandler(String(args[0]), String(args[1]));
         default:
@@ -234,6 +245,9 @@ function mountCanvasWithUndo(options: {
     getSlot: () => slot!,
     setGetCanvasHandler: (handler?: () => Promise<unknown>) => {
       getCanvasHandler = handler;
+    },
+    setHeadCommandID: (commandID: string) => {
+      headCommandID = commandID;
     },
     ready: async () => {
       const view = await viewPromise;
@@ -472,6 +486,103 @@ describe("ConfigApplyNotice", () => {
         (entry) => entry.method === "Undo.Undo",
       ),
     ).toEqual([]);
+  });
+
+  test("uses distinct copy for combined version switch vs config-only and saved prompt receipts and updates live on locale switch", async () => {
+    const undoResults: UndoResult[] = [
+      {
+        applied: true,
+        command_id: "cmd-ver-1",
+        state: { project_id: "project", can_undo: false, depth: 0 },
+      },
+      {
+        applied: true,
+        command_id: "cmd-switch-1",
+        state: { project_id: "project", can_undo: false, depth: 0 },
+      },
+      {
+        applied: true,
+        command_id: "cmd-prompt-1",
+        state: { project_id: "project", can_undo: false, depth: 0 },
+      },
+    ];
+    const harness = mountCanvasWithUndo({
+      applyVersionUndo: { id: "cmd-ver-1" },
+      switchVersionUndo: { id: "cmd-switch-1" },
+      promptUndo: { id: "cmd-prompt-1" },
+      undoHandler: () => undoResults.shift()!,
+    });
+    const view = await harness.ready();
+
+    await act(async () => {
+      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
+    });
+    await waitFor(
+      () =>
+        view.queryTestID("config-apply-notice")?.textContent?.includes("已应用 V2 配置") ?? false,
+      "config-only receipt",
+    );
+    expect(view.byTestID("undo-config-apply").getAttribute("aria-label")).toBe("撤销配置覆盖");
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(
+      () => view.queryTestID("canvas-notice")?.textContent?.includes("已撤销本次应用") ?? false,
+      "config-only undo notice",
+    );
+
+    await act(async () => {
+      await harness.getSlot().versionSwitchFlow.onRequestSwitchVersion("node-1", harness.ver2, true, {
+        basis: { revision: 5, wires: [] },
+        preview: null,
+        versionNumber: 2,
+      });
+    });
+    await waitFor(
+      () =>
+        view
+          .queryTestID("config-apply-notice")
+          ?.textContent?.includes("已切换至 V2 并应用配置") ?? false,
+      "switch receipt",
+    );
+    expect(view.byTestID("undo-config-apply").getAttribute("aria-label")).toBe(
+      "撤销版本切换与配置应用",
+    );
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(view.byTestID("config-apply-notice").textContent).toContain(
+      "Switched to V2 and applied config",
+    );
+    expect(view.byTestID("undo-config-apply").getAttribute("aria-label")).toBe(
+      "Undo version switch and config application",
+    );
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(
+      () =>
+        view
+          .queryTestID("canvas-notice")
+          ?.textContent?.includes("Undid version switch and config application") ?? false,
+      "switch undo notice",
+    );
+    await act(async () => {
+      setLocaleForTest("zh-Hans");
+    });
+
+    await act(async () => {
+      await harness.getSlot().applyLibraryPrompt(savedPrompt, "node-1");
+    });
+    await waitFor(
+      () =>
+        view
+          .queryTestID("config-apply-notice")
+          ?.textContent?.includes("已应用提示词「测试提示词」") ?? false,
+      "saved prompt receipt",
+    );
+    expect(view.byTestID("undo-config-apply").getAttribute("aria-label")).toBe("撤销配置覆盖");
+    await click(view.byTestID("undo-config-apply"));
+    await waitFor(
+      () => view.queryTestID("canvas-notice")?.textContent?.includes("已撤销本次应用") ?? false,
+      "saved prompt undo notice",
+    );
   });
 
   test("omits undo button and performs no undo call when backend returns no command ID", async () => {
@@ -753,7 +864,7 @@ describe("ConfigApplyNotice", () => {
     expect(view.queryTestID("config-apply-notice")).toBeNull();
   });
 
-  test("auto-dismisses no-op receipt at 3200ms and clears active receipt after 300ms node change grace period", async () => {
+  test("auto-dismisses no-op receipt at 3200ms without requiring an undo command", async () => {
     const harness = mountCanvasWithUndo({
       applyVersionUndo: {},
       undoHandler: () => ({
@@ -774,30 +885,6 @@ describe("ConfigApplyNotice", () => {
     await clock.advance(150);
     expect(view.byTestID("config-apply-notice").dataset.exiting).toBe("true");
     await clock.advance(250);
-    expect(view.queryTestID("config-apply-notice")).toBeNull();
-
-    // 300ms 宽限期内节点变更不误清回执，宽限期后节点配置保存清除回执
-    await act(async () => {
-      await harness.getSlot().applyVersionConfig("node-1", "ver-2");
-    });
-    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
-    await act(async () => {
-      harness.backend.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-1" });
-    });
-    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
-
-    await clock.advance(350);
-    await act(async () => {
-      harness.backend.emit("resourceChanged", {
-        resource: "node",
-        kind: "updated",
-        id: "other-node",
-      });
-    });
-    expect(view.queryTestID("config-apply-notice")).not.toBeNull();
-    await act(async () => {
-      harness.backend.emit("resourceChanged", { resource: "node", kind: "updated", id: "node-1" });
-    });
     expect(view.queryTestID("config-apply-notice")).toBeNull();
   });
 
