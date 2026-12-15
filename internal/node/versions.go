@@ -127,6 +127,20 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 	return updated, err
 }
 
+func (service *Service) committedVersionNode(current Node, assetRecord asset.Asset, versionID string) Node {
+	updated := current
+	updated.CurrentAssetID = assetRecord.ID
+	updated.SelectedVersionID = versionID
+	updated.TypeLocked = true
+	updated.TextBody = assetRecord.TextBody
+	if updated.Type == "text" {
+		updated.Media = nil
+	} else {
+		updated.Media = service.assets.Preview(assetRecord)
+	}
+	return updated
+}
+
 func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, versionID string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
 		before = snapshotFromNode(current)
@@ -154,17 +168,7 @@ func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, v
 		}}); err != nil {
 			return err
 		}
-		updated := current
-		updated.CurrentAssetID = assetRecord.ID
-		updated.SelectedVersionID = version.ID
-		updated.TypeLocked = true
-		updated.TextBody = assetRecord.TextBody
-		if updated.Type == "text" {
-			updated.Media = nil
-		} else {
-			updated.Media = service.assets.Preview(assetRecord)
-		}
-		nodeRecord = updated
+		nodeRecord = service.committedVersionNode(current, assetRecord, version.ID)
 		return nil
 	})
 	if err != nil {
@@ -258,16 +262,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
-		updated := current
-		updated.CurrentAssetID = assetRecord.ID
-		updated.SelectedVersionID = version.ID
-		updated.TypeLocked = true
-		updated.TextBody = assetRecord.TextBody
-		if updated.Type == "text" {
-			updated.Media = nil
-		} else {
-			updated.Media = service.assets.Preview(assetRecord)
-		}
+		updated := service.committedVersionNode(current, assetRecord, version.ID)
 		if applyConfig && out.ApplyResult != nil {
 			cfg := out.ApplyResult.Config
 			updated.Config = &cfg

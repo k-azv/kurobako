@@ -317,29 +317,9 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 		return UndoResult{State: state}, nil
 	}
 
-	outcome, err := entry.cmd.undo(ctx, service)
-	service.mu.Lock()
-	shouldPop := err == nil || !shouldRetainOnUndoError(err)
-	if shouldPop && service.stacks[projectID] == stack && stack.epoch == epoch &&
-		len(stack.entries) > 0 && stack.entries[len(stack.entries)-1].id == entry.id {
-		stack.entries = stack.entries[:len(stack.entries)-1]
-		stackChanged = true
-	}
-	state := service.stateLocked(projectID)
-	service.mu.Unlock()
-	if err != nil {
-		return UndoResult{Applied: false, State: state}, err
-	}
-	return UndoResult{
-		Applied:      outcome.applied,
-		Kind:         entry.cmd.kind(),
-		NoticeCode:   outcome.noticeCode,
-		NoticeParams: outcome.noticeParams,
-		CommandID:    entry.id,
-		TargetNodeID: outcome.targetNodeID,
-		OpensConfig:  outcome.opensConfig,
-		State:        state,
-	}, nil
+	result, popped, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, entry)
+	stackChanged = popped
+	return result, err
 }
 
 // 供应用配置提示条按命令标识校验并撤销目标命令；仅当目标仍为项目唯一栈顶时才执行，绝不误弹其他编辑
@@ -392,18 +372,31 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, commandID st
 	}
 	service.mu.Unlock()
 
+	result, popped, err := service.executeAndSettleTop(ctx, projectID, stack, epoch, entry)
+	stackChanged = popped
+	return result, err
+}
+
+func (service *Service) executeAndSettleTop(
+	ctx context.Context,
+	projectID string,
+	stack *projectStack,
+	epoch uint64,
+	entry stackEntry,
+) (UndoResult, bool, error) {
 	outcome, err := entry.cmd.undo(ctx, service)
 	service.mu.Lock()
 	shouldPop := err == nil || !shouldRetainOnUndoError(err)
+	popped := false
 	if shouldPop && service.stacks[projectID] == stack && stack.epoch == epoch &&
 		len(stack.entries) > 0 && stack.entries[len(stack.entries)-1].id == entry.id {
 		stack.entries = stack.entries[:len(stack.entries)-1]
-		stackChanged = true
+		popped = true
 	}
 	state := service.stateLocked(projectID)
 	service.mu.Unlock()
 	if err != nil {
-		return UndoResult{Applied: false, State: state}, err
+		return UndoResult{Applied: false, State: state}, popped, err
 	}
 	return UndoResult{
 		Applied:      outcome.applied,
@@ -414,7 +407,7 @@ func (service *Service) UndoCommand(ctx context.Context, projectID, commandID st
 		TargetNodeID: outcome.targetNodeID,
 		OpensConfig:  outcome.opensConfig,
 		State:        state,
-	}, nil
+	}, popped, nil
 }
 
 func shouldRetainOnUndoError(err error) bool {
