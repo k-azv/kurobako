@@ -491,6 +491,38 @@ describe("config application receipt stack-head freshness", () => {
     expect(stateCalls()).toBe(callsBeforeSecondApply + 2);
   });
 
+  test("fails closed and clears the active receipt when undo-event State verification throws", async () => {
+    let failState = false;
+    const harness = mountReceiptCanvas({
+      stateHandler: () => {
+        if (failState) throw new Error("state unavailable");
+        return undefined;
+      },
+    });
+    const view = await harness.ready();
+    await act(async () => {
+      await applyConfigOnNode1(harness);
+    });
+    await waitFor(
+      () => Boolean(view.queryTestID("config-apply-notice")),
+      "active receipt visible",
+    );
+
+    failState = true;
+    await act(async () => {
+      harness.backend.emit("resourceChanged", {
+        resource: "undo",
+        kind: "updated",
+        id: harness.projectID,
+      });
+      await flushMicrotasks(3);
+    });
+    await waitFor(
+      () => view.queryTestID("config-apply-notice") === null,
+      "receipt cleared on State failure",
+    );
+  });
+
   test("keeps in-flight receipt undo on UndoCommand and surfaces backend superseded notice", async () => {
     const undoGate = Promise.withResolvers<UndoResult>();
     const harness = mountReceiptCanvas({

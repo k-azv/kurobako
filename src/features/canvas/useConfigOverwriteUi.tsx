@@ -216,6 +216,10 @@ export function useConfigOverwriteUi(options: {
           freshnessSeqRef.current === seq
         ) {
           pendingReceiptRef.current = null;
+          const active = stateRef.current.receiptState;
+          if (active?.receipt.undoCommandID) {
+            clearReceiptByID(active.receipt.id);
+          }
         }
         return {};
       }
