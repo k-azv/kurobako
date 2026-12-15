@@ -14,8 +14,8 @@ import zlib
 from .harness import Automation, capture_window, wait_until
 
 
-KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 57, 105, 106
-KEY_A, KEY_F10, KEY_H, KEY_V = 30, 68, 35, 47
+KEY_ESC, KEY_TAB, KEY_ENTER, KEY_LEFTSHIFT, KEY_LEFTCTRL, KEY_SPACE, KEY_LEFT, KEY_RIGHT = 1, 15, 28, 42, 29, 57, 105, 106
+KEY_A, KEY_F10, KEY_H, KEY_V, KEY_Y, KEY_Z = 30, 68, 35, 47, 21, 44
 BTN_LEFT, BTN_RIGHT = 0x110, 0x111
 
 _POINTER_STATE_JS = (
@@ -67,11 +67,13 @@ class RemoteDesktopSession:
     def __exit__(self, _exc_type, _exc, _tb) -> None:
         self.close()
 
-    def press_keycode(self, keycode: int, *, shift: bool = False, hold_s: float = 0.04) -> None:
+    def press_keycode(self, keycode: int, *, shift: bool = False, ctrl: bool = False, hold_s: float = 0.04) -> None:
         import dbus
 
         if self._closed:
             raise RuntimeError("RemoteDesktopSession is already closed")
+        if ctrl:
+            self._session.NotifyKeyboardKeycode(dbus.UInt32(KEY_LEFTCTRL), True, timeout=5)
         if shift:
             self._session.NotifyKeyboardKeycode(dbus.UInt32(KEY_LEFTSHIFT), True, timeout=5)
         self._session.NotifyKeyboardKeycode(dbus.UInt32(keycode), True, timeout=5)
@@ -79,6 +81,8 @@ class RemoteDesktopSession:
         self._session.NotifyKeyboardKeycode(dbus.UInt32(keycode), False, timeout=5)
         if shift:
             self._session.NotifyKeyboardKeycode(dbus.UInt32(KEY_LEFTSHIFT), False, timeout=5)
+        if ctrl:
+            self._session.NotifyKeyboardKeycode(dbus.UInt32(KEY_LEFTCTRL), False, timeout=5)
 
     def press_tab(self, *, shift: bool = False, hold_s: float = 0.04) -> None:
         self.press_keycode(KEY_TAB, shift=shift, hold_s=hold_s)
