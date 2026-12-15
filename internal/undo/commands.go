@@ -844,6 +844,48 @@ func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, pat
 	return afterConfig, nil
 }
 
+// CommitPromptEdit 将已落盘的提示词编辑会话结算为单条项目撤销步骤；基线等于最终值时不入栈
+func (service *Service) CommitPromptEdit(
+	ctx context.Context,
+	nodeID string,
+	expectedRevision int,
+	baselinePrompt, finalPrompt []generation.PromptToken,
+) (node.NodeConfig, error) {
+	var (
+		saved  node.NodeConfig
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var transition node.NodeConfigTransition
+		saved, transition, runErr = service.nodes.CommitPromptEditWithTransition(
+			ctx, nodeID, expectedRevision, baselinePrompt, finalPrompt,
+		)
+		if runErr != nil {
+			return false
+		}
+		if generation.PromptTokensEqual(transition.Before.Prompt, transition.After.Prompt) {
+			return false
+		}
+		baseline := generation.ClonePromptTokens(transition.Before.Prompt)
+		final := generation.ClonePromptTokens(transition.After.Prompt)
+		_, pushed := service.pushOnStack(projectID, stack, epoch, editConfigCommand{
+			nodeID: nodeID,
+			patch: node.NodeConfigPatch{
+				ExpectedNodeType: transition.NodeType,
+				Prompt:           &baseline,
+				ExpectedPrompt:   &final,
+			},
+		})
+		return pushed
+	}); err != nil {
+		return node.NodeConfig{}, err
+	}
+	if runErr != nil {
+		return node.NodeConfig{}, runErr
+	}
+	return saved, nil
+}
+
 func (service *Service) SaveNodeConfig(ctx context.Context, nodeID string, config node.NodeConfig) (node.NodeConfig, error) {
 	var (
 		afterConfig node.NodeConfig

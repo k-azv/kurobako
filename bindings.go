@@ -291,6 +291,13 @@ func (api nodesAPI) UpdateNodeConfig(ctx context.Context, nodeID string, patch n
 	return wireValue(api.service.UpdateNodeConfig(ctx, nodeID, patch))
 }
 
+func (api nodesAPI) CommitPromptEdit(ctx context.Context, nodeID string, expectedRevision int, baselinePrompt, finalPrompt []generation.PromptToken) (node.NodeConfig, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.CommitPromptEdit(ctx, nodeID, expectedRevision, baselinePrompt, finalPrompt))
+	}
+	return wireValue(api.service.CommitPromptEdit(ctx, nodeID, expectedRevision, baselinePrompt, finalPrompt))
+}
+
 func (api nodesAPI) ValidateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (generation.ValidationResult, error) {
 	return wireValue(api.service.ValidateNodeConfig(ctx, nodeID, patch))
 }

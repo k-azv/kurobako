@@ -670,6 +670,9 @@ export const Nodes = {
   changeNodeType(id: string, kind: string): Promise<Node> {
     return call("Nodes.ChangeNodeType", id, kind);
   },
+  commitPromptEdit(nodeID: string, expectedRevision: number, baselinePrompt: PromptToken[], finalPrompt: PromptToken[]): Promise<NodeConfig> {
+    return call("Nodes.CommitPromptEdit", nodeID, expectedRevision, baselinePrompt, finalPrompt);
+  },
   createNode(projectID: string, kind: string): Promise<Node> {
     return call("Nodes.CreateNode", projectID, kind);
   },
