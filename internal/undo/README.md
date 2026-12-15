@@ -8,7 +8,7 @@
 
 每个项目维护一条按实际提交顺序入栈的单一撤销栈，画布操作与节点配置变更共用同一条时间线；`Undo(projectID)` 弹出并撤销栈顶命令，`UndoCommand(projectID, commandID)` 仅在目标命令位于栈顶时执行，目标被压在下方返回 `superseded_by_newer_edit`，已撤销或不在栈内返回 `already_undone_or_expired`，两者均不弹栈
 
-命令类型包括 `move_nodes`、`create_node`、`delete_selection`、`add_reference`、`add_references`、`remove_reference`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`rename_node` 与 `change_node_type`；纯提示词补丁由前端本地文本历史管理，不入栈也不占用项目串行锁
+命令类型包括 `move_nodes`、`create_node`、`delete_selection`、`add_reference`、`add_references`、`remove_reference`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`rename_node` 与 `change_node_type`；纯提示词防抖草稿补丁由 `UpdateNodeConfig` 直接落盘，不入栈也不占用项目串行锁；提示词编辑会话结算经 `CommitPromptEdit` 在项目串行锁与节点写锁内校验 `expected_revision`，先确保最终文本落盘再按归一化基线与最终值比较，净变更非空时压入单条 `edit_config` 命令，基线与最终值一致时只落盘不入栈
 
 入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 在内容或配置实际变化时返回 `undo_command_id`；`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时记录 `select_version_with_config`，并保留 `configMatchesAppliedVersion` 作为外部漂移时的防御校验
 
@@ -17,6 +17,7 @@
 ## 核心不变量
 
 - **统一项目串行化与非阻塞清栈**：同一项目的可逆写入、入栈、`Undo`、`UndoCommand` 与可重试失败保留共用在途计数保护的持久 `execMu`，数据库提交顺序与入栈顺序一致；`ClearProject` 只持 `service.mu` 清空栈并递增 epoch，等待中的执行仍复用同一 `execMu`，在途写入的迟到入栈按 epoch 丢弃
+- **提示词编辑会话按净变更入栈**：`CommitPromptEdit` 在同一项目串行锁内调用节点写锁，先持久化最终提示词再比较归一化基线与最终值，两者一致时不入栈也不发布 `undo` 事件；版本冲突返回 `ErrConfigRevisionConflict`，任务锁返回 `ErrNodeLocked` 且不改变栈
 - **最终状态可见性与事件时序**：`Undo` 与 `UndoCommand` 在执行命令期间只窥视栈顶，仅在成功或非可重试错误后于 `service.mu` 内弹出；`State` 与 `undo` 资源变更事件（`resource: "undo"`、`id: projectID`、`kind: "updated"`）只反映成功入栈、成功出栈或项目清空后的最终状态，事件在释放 `service.mu` 与 `execMu` 后发布，可重试错误不会暴露暂时弹栈或迟到回填
 - **写锁内快照与提交后可读**：版本切换（仅切换与同步应用配置）在节点写锁内直接捕获本次提交的素材与版本标识作为现状校验基线，避免写锁释放后的异步生成完成污染 `ExpectedAssetID` / `ExpectedSelectedVersionID`；撤销恢复在事务提交后使用不随外部上下文取消的读取或锁内构造状态，已提交撤销不会因 `context.Canceled` 被错误保留在栈上
 - **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
@@ -30,5 +31,5 @@
 ## 公开入口与验证
 
 - `New(projects, nodes, assets, catalog, changes)`：构造服务并接入只读修订号查询 `CurrentRevision`
-- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务
+- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`CommitPromptEdit` 经同一文件的 `Nodes` 服务暴露
 - 验证：`CGO_ENABLED=0 go test ./internal/undo` 与 `bun run test:go:race`

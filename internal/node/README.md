@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_plan.go](config_plan.go) 与 [config_library.go](config_library.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go) 与 [config_library.go](config_library.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
 ## 表与类型
 
@@ -77,6 +77,8 @@
 `ReferenceAdmission` 与 `AssessConfigReferenceAdmission` 提供只读准入：前者暴露模型/模式就绪、各媒体类型配额与可用角色，后者按素材 MIME、源类型回退与最新配置计算角色与配额，返回 `ReasonCode`（`not_loaded`、`text_not_accepted`、`media_not_accepted`、`kind_limit_reached`、`media_limit_reached`、`no_available_role`）与 `ReasonParams`，拒绝顺序固定为配置未加载、类型不接受、数量上限与无可用角色，查询不写存储、不递增 `revision`。`GetNodeConfig` 用单条 JOIN 在 `Store.WithRead` 内读取节点、连线、源内容与配置，保证同一已提交快照
 
 每次写配置从有序独立引用重建 `node_config_assets` 并同事务提交，索引 `reference:<index>:<role>` 的 `index` 包含其前的连线槽位；启动时校验并重建不一致索引，独立素材已删除时清理引用并递增修订号。`SetConfigAsset` 按素材 ID 去重追加并指定角色。`SaveNodeConfig`、`UpdateNodeConfig`、`ApplyVersionConfig`、`ApplySavedPrompt` 与 `AddConfigLibraryReference` 由调用方传入 `expected_revision` 执行乐观锁校验，冲突返回 `ErrConfigRevisionConflict`；`AddNodeReference`、`RemoveNodeReference`、`ChangeNodeType` 与 `SetConfigAsset` 在节点写锁内读取当前 `revision` 并在成功写入时单调递增。`SaveNodeConfig` 保存前校验源节点、独立素材、服务商、模型能力、预览与分级校验，成功后同事务替换索引、`node_references` 与配置并返回内存视图；服务商或模型已删除时仍可保存并在结构化 `errors` 中返回 `provider_unavailable` / `model_unavailable` 等问题
+
+`CommitPromptEditWithTransition`（[config_commit.go](config_commit.go)）供提示词编辑会话结算调用：在写作用域内校验任务锁与 `expected_revision`，先构造完整读取视图再提交事务；仅当归一化最终提示词与已存提示词不同时写库并发布 `node/updated`、递增 `revision`，相同时零写库且不递增 `revision`；返回的 `NodeConfigTransition` 携带归一化基线与最终提示词供撤销栈判定净变更
 
 `PlanNodeConfigEdit`（[config_plan.go](config_plan.go)）提供无持久化只读推演，操作包括 `switch_input_mode`、`switch_model`、`reorder_references`、`set_reference_role`、`remove_reference`、`add_independent_asset` 与 `refresh_view`；`switch_model` 解析失败时返回包裹对应 generation 错误的 `node: 所选服务商不可用`、`node: 所选模型不可用`、`node: 所选模型与节点类型不匹配`，无 catalog 返回 `node: 生成服务不可用`，参数按暂存值、当前值、模式覆写或默认值取值，参考操作按需重规范专职图片角色；推演不锁节点、不写 SQLite、不递增 `revision`、不通知
 
