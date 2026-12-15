@@ -244,14 +244,23 @@ func (api nodesAPI) UpdateTextNodeBody(ctx context.Context, id, body string) (no
 }
 
 func (api nodesAPI) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.FillEmptyNodeFromAsset(ctx, nodeID, assetID))
+	}
 	return wireValue(api.service.FillEmptyNodeFromAsset(ctx, nodeID, assetID))
 }
 
 func (api nodesAPI) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID))
+	}
 	return wireValue(api.service.FillEmptyNodeFromLibraryItem(ctx, nodeID, itemID))
 }
 
 func (api nodesAPI) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (node.Node, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.FillEmptyNodeFromMediaFile(ctx, nodeID, sourcePath))
+	}
 	return wireValue(api.service.FillEmptyNodeFromMediaFile(ctx, nodeID, sourcePath))
 }
 

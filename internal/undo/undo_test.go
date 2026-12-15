@@ -460,7 +460,7 @@ func TestUndoMediaImportCreateAndReplace(t *testing.T) {
 	}
 	_ = fromReader
 
-	// 3. 空节点首次 SetNodeMediaFromFile 不额外压内容撤销，再次替换已有内容压入 nodeContentCommand
+	// 3. 空节点首次 SetNodeMediaFromFile 登记 nodeContentCommand，再次替换已有内容同样入栈
 	cn, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 50, 60)
 	if err != nil {
 		t.Fatal(err)
@@ -469,8 +469,8 @@ func TestUndoMediaImportCreateAndReplace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if st, _ := f.undo.State(f.ctx, proj.ID); st.Depth != 1 || st.NextKind != undo.KindCreateNode {
-		t.Fatalf("empty-node fill should not push extra content undo: %#v", st)
+	if st, _ := f.undo.State(f.ctx, proj.ID); st.Depth != 2 || st.NextKind != undo.KindNodeContent {
+		t.Fatalf("empty-node fill should push content undo: %#v", st)
 	}
 	replaced, err := f.undo.SetNodeMediaFromFile(f.ctx, cn.Node.ID, file2)
 	if err != nil {

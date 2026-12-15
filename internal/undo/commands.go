@@ -466,6 +466,92 @@ func (service *Service) RemoveNodeReference(ctx context.Context, sourceID, targe
 	return runErr
 }
 
+func (service *Service) FillEmptyNodeFromAsset(ctx context.Context, nodeID, assetID string) (node.Node, error) {
+	var (
+		after  node.Node
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyNodeFromAssetCaptured(ctx, nodeID, assetID)
+		if runErr != nil {
+			return false
+		}
+		return service.recordContentChange(projectID, before, after, stack, epoch)
+	}); err != nil {
+		return node.Node{}, err
+	}
+	if runErr != nil {
+		return node.Node{}, runErr
+	}
+	return after, nil
+}
+
+func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (node.Node, error) {
+	var (
+		after  node.Node
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyNodeFromLibraryItemCaptured(ctx, nodeID, itemID)
+		if runErr != nil {
+			return false
+		}
+		return service.recordContentChange(projectID, before, after, stack, epoch)
+	}); err != nil {
+		return node.Node{}, err
+	}
+	if runErr != nil {
+		return node.Node{}, runErr
+	}
+	return after, nil
+}
+
+func (service *Service) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (node.Node, error) {
+	var (
+		after  node.Node
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyNodeFromMediaFileCaptured(ctx, nodeID, sourcePath)
+		if runErr != nil {
+			return false
+		}
+		return service.recordContentChange(projectID, before, after, stack, epoch)
+	}); err != nil {
+		return node.Node{}, err
+	}
+	if runErr != nil {
+		return node.Node{}, runErr
+	}
+	return after, nil
+}
+
+func (service *Service) FillEmptyNodeFromMediaReader(
+	ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader,
+) (node.Node, error) {
+	var (
+		after  node.Node
+		runErr error
+	)
+	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyNodeFromMediaReaderCaptured(ctx, nodeID, fileName, declaredMIME, source)
+		if runErr != nil {
+			return false
+		}
+		return service.recordContentChange(projectID, before, after, stack, epoch)
+	}); err != nil {
+		return node.Node{}, err
+	}
+	if runErr != nil {
+		return node.Node{}, runErr
+	}
+	return after, nil
+}
+
 func (service *Service) SetNodeContent(ctx context.Context, id, assetID string) (node.Node, error) {
 	var (
 		after  node.Node
@@ -474,10 +560,9 @@ func (service *Service) SetNodeContent(ctx context.Context, id, assetID string) 
 	if err := service.runNodeUndoable(ctx, id, func(projectID string, stack *projectStack, epoch uint64) bool {
 		var before node.NodeContentSnapshot
 		after, before, runErr = service.nodes.SetNodeContentCaptured(ctx, id, assetID)
-		if runErr != nil || before.AssetID == "" {
+		if runErr != nil {
 			return false
 		}
-		// 空媒体节点首填不压入替换撤销栈，仅当设置前已有内容时记录可撤销的显式替换
 		return service.recordContentChange(projectID, before, after, stack, epoch)
 	}); err != nil {
 		return node.Node{}, err
@@ -496,7 +581,7 @@ func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, source
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
 		var before node.NodeContentSnapshot
 		result, before, runErr = service.nodes.SetNodeMediaFromFileCaptured(ctx, nodeID, sourcePath)
-		if runErr != nil || before.AssetID == "" {
+		if runErr != nil {
 			return false
 		}
 		return service.recordContentChange(projectID, before, result.Node, stack, epoch)
@@ -519,7 +604,7 @@ func (service *Service) SetNodeMediaFromReader(
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
 		var before node.NodeContentSnapshot
 		result, before, runErr = service.nodes.SetNodeMediaFromReaderCaptured(ctx, nodeID, fileName, declaredMIME, source)
-		if runErr != nil || before.AssetID == "" {
+		if runErr != nil {
 			return false
 		}
 		return service.recordContentChange(projectID, before, result.Node, stack, epoch)
@@ -538,15 +623,15 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		runErr error
 	)
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
-		before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-		after, runErr = service.nodes.FillEmptyTextNode(ctx, nodeID, body)
-		if runErr != nil || beforeErr != nil {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyTextNodeCaptured(ctx, nodeID, body)
+		if runErr != nil {
 			return false
 		}
 		_, pushed := service.pushOnStack(projectID, stack, epoch, textBodyCommand{
 			nodeID: nodeID,
 			restore: node.TextBodyRestore{
-				PrevAssetID:               before.CurrentAssetID,
+				PrevAssetID:               before.AssetID,
 				PrevSelectedVersionID:     before.SelectedVersionID,
 				PrevTypeLocked:            before.TypeLocked,
 				PrevTextBody:              before.TextBody,
@@ -572,22 +657,12 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(ctx context.Context, no
 		runErr error
 	)
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
-		before, beforeErr := service.nodes.GetNode(ctx, nodeID)
-		after, runErr = service.nodes.FillEmptyTextNodeFromLibraryItem(ctx, nodeID, itemID)
-		if runErr != nil || beforeErr != nil {
+		var before node.NodeContentSnapshot
+		after, before, runErr = service.nodes.FillEmptyTextNodeFromLibraryItemCaptured(ctx, nodeID, itemID)
+		if runErr != nil {
 			return false
 		}
-		return service.recordContentChange(projectID, node.NodeContentSnapshot{
-			ProjectID:         before.ProjectID,
-			NodeID:            before.ID,
-			NodeType:          before.Type,
-			AssetID:           before.CurrentAssetID,
-			SelectedVersionID: before.SelectedVersionID,
-			TypeLocked:        before.TypeLocked,
-			Name:              before.Name,
-			NameIsAuto:        before.NameIsAuto,
-			TextBody:          before.TextBody,
-		}, after, stack, epoch)
+		return service.recordContentChange(projectID, before, after, stack, epoch)
 	}); err != nil {
 		return node.Node{}, err
 	}

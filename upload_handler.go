@@ -73,8 +73,17 @@ func newMediaUploadHandler(
 				writeUploadError(response, platform.NewAppError("node_id_required", nil))
 				return
 			}
-			value, err := nodes.FillEmptyNodeFromMediaReader(
-				request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			var (
+				value node.Node
+				err   error
+			)
+			if undoService != nil {
+				value, err = undoService.FillEmptyNodeFromMediaReader(
+					request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			} else {
+				value, err = nodes.FillEmptyNodeFromMediaReader(
+					request.Context(), nodeID, query.Get("name"), request.Header.Get("Content-Type"), request.Body)
+			}
 			if err != nil {
 				writeUploadError(response, err)
 				return

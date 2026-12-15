@@ -233,6 +233,61 @@ func TestMediaUploadHandlerRejectsUntrustedRequests(t *testing.T) {
 	}
 }
 
+func TestMediaUploadHandlerNodeFillEmptyRecordsUndoAndRestoresEmpty(t *testing.T) {
+	t.Parallel()
+	services := openAppServices(t)
+	ctx := context.Background()
+	origin := "http://localhost:5173"
+	projAPI := projectsAPI{service: services.projects, undo: services.undo}
+	proj, err := projAPI.CreateProject(ctx, "上传首填撤销")
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := projAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endpoint := uploadEndpoint(t, services, "/upload/node-fill-empty", origin, map[string]string{
+		"node_id": created.Node.ID, "name": "上传填充.png",
+	})
+	status, _, body := doMediaUpload(t, http.MethodPost, endpoint, origin, "image/png", testkit.PNG(5, 4))
+	if status != http.StatusOK {
+		t.Fatalf("fill status = %d, body = %s", status, body)
+	}
+	var filled node.Node
+	if err := json.Unmarshal(body, &filled); err != nil {
+		t.Fatal(err)
+	}
+	if filled.CurrentAssetID == "" || filled.Name != "上传填充" || !filled.TypeLocked || !filled.NameIsAuto {
+		t.Fatalf("filled = %#v", filled)
+	}
+	st, err := services.undo.State(ctx, proj.ID)
+	if err != nil || st.Depth != 2 || st.NextKind != undo.KindNodeContent {
+		t.Fatalf("state after upload fill = %#v, err=%v", st, err)
+	}
+	res, err := services.undo.Undo(ctx, proj.ID)
+	if err != nil || !res.Applied || res.Kind != undo.KindNodeContent ||
+		res.TargetNodeID != created.Node.ID || res.OpensConfig {
+		t.Fatalf("undo upload fill = %#v, err=%v", res, err)
+	}
+	restored, err := services.nodes.GetNode(ctx, created.Node.ID)
+	if err != nil || restored.CurrentAssetID != "" || restored.TypeLocked ||
+		restored.Name != created.Node.Name || !restored.NameIsAuto {
+		t.Fatalf("restored after upload fill undo = %#v, err=%v", restored, err)
+	}
+	canvas, err := services.projects.GetCanvas(ctx, proj.ID)
+	if err != nil || len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != created.Node.ID {
+		t.Fatalf("canvas after first upload undo = %#v, err=%v", canvas, err)
+	}
+	deleteRes, err := services.undo.Undo(ctx, proj.ID)
+	if err != nil || !deleteRes.Applied || deleteRes.Kind != undo.KindCreateNode {
+		t.Fatalf("second undo = %#v, err=%v", deleteRes, err)
+	}
+	if canvas, err := services.projects.GetCanvas(ctx, proj.ID); err != nil || len(canvas.Nodes) != 0 {
+		t.Fatalf("canvas after second upload undo = %#v, err=%v", canvas, err)
+	}
+}
+
 func TestMediaUploadHandlerPendingRoute(t *testing.T) {
 	t.Parallel()
 	services := openAppServices(t)
@@ -312,14 +367,14 @@ func (c *failingBlobHolderChecker) clear() {
 	c.mu.Unlock()
 }
 
-func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndUnifiesFirstFill(t *testing.T) {
+func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndRoutesFirstFill(t *testing.T) {
 	t.Parallel()
 	services := openAppServices(t)
 	ctx := context.Background()
 	projAPI := projectsAPI{service: services.projects, undo: services.undo}
 	nodeAPI := nodesAPI{service: services.nodes, undo: services.undo}
 
-	// 1. 统一空节点首填语义：FillEmptyNodeFromAsset 与 FillEmptyNodeFromMediaFile 均不压入替换撤销项
+	// 1. 空节点首填经绑定路由进入撤销栈，压入 node_content 并可撤销恢复为空节点
 	proj, err := projAPI.CreateProject(ctx, "统一首填与删项清栈")
 	if err != nil {
 		t.Fatal(err)
@@ -336,8 +391,17 @@ func TestBindingsDeleteProjectClearsUndoEvenWhenReclaimFailsAndUnifiesFirstFill(
 		t.Fatal(err)
 	}
 	st, err := services.undo.State(ctx, proj.ID)
-	if err != nil || st.Depth != 1 || st.NextKind != undo.KindCreateNode {
-		t.Fatalf("FillEmptyNodeFromAsset pushed unexpected undo entry: %#v, err=%v", st, err)
+	if err != nil || st.Depth != 2 || st.NextKind != undo.KindNodeContent {
+		t.Fatalf("FillEmptyNodeFromAsset state = %#v, err=%v", st, err)
+	}
+	undoRes, err := services.undo.Undo(ctx, proj.ID)
+	if err != nil || !undoRes.Applied || undoRes.Kind != undo.KindNodeContent ||
+		undoRes.State.Depth != 1 || undoRes.State.NextKind != undo.KindCreateNode {
+		t.Fatalf("undo FillEmptyNodeFromAsset = %#v, err=%v", undoRes, err)
+	}
+	restored, err := nodeAPI.GetNode(ctx, emptyNode.Node.ID)
+	if err != nil || restored.CurrentAssetID != "" || restored.TypeLocked || restored.Name != emptyNode.Node.Name {
+		t.Fatalf("restored empty node = %#v, err=%v", restored, err)
 	}
 
 	// 2. DeleteProject 数据库事务提交后即便 Blob 回收失败，也必须清空项目撤销栈并注销活跃 pending

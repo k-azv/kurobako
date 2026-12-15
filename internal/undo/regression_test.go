@@ -133,7 +133,11 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 		t.Fatalf("async generation clobbered by replace undo: %#v", got)
 	}
 
-	// 2. 此时栈顶回到创建节点命令，因节点已有生成版本，撤销创建必须跳过且保留节点与版本
+	// 2. 栈顶回到空节点首填项，因异步生成成果已覆盖内容同样跳过；再撤销创建因已有生成版本必须跳过且保留节点与版本
+	resFill, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || resFill.Applied || resFill.NoticeCode != undo.NoticeContentChangedSkipped {
+		t.Fatalf("undo empty fill after async generation = %#v, err=%v", resFill, err)
+	}
 	resCreate, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || resCreate.Applied || resCreate.NoticeCode != undo.NoticeCreateSkippedHasOutputs {
 		t.Fatalf("undo create with generation history = %#v, err=%v", resCreate, err)
