@@ -8,6 +8,7 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
+from e2e import undo_flow
 from e2e.db import database_path_for_pid, temporary_task_lock
 from e2e.canvas_pointer import (
     marquee_around,
@@ -44,7 +45,6 @@ from e2e.dom import (
     real_click,
     replace_editor_text,
     select_option,
-    type_in_editor,
     wait_edges_and_refs,
     wait_node_lock,
     wait_selector,
@@ -227,7 +227,7 @@ def _verify_empty_canvas_guide(automation: Automation, temp_path: Path) -> str:
     return node_ids(automation)[0]
 
 
-def _verify_tiptap_and_markdown(automation: Automation, text_node: str, ctx: SuiteContext) -> None:
+def _verify_tiptap_and_markdown(automation: Automation, project: str, text_node: str, env: dict[str, str], ctx: SuiteContext) -> None:
     open_text_editor(automation, text_node)
     assert automation.eval("return document.getElementById('root').inert===true;")
     automation.eval(
@@ -251,12 +251,7 @@ def _verify_tiptap_and_markdown(automation: Automation, text_node: str, ctx: Sui
         "加粗", "斜体", "标题", "引用", "项目列表", "有序列表"
     ]
 
-    type_in_editor(automation, "剧本初稿")
-    automation.eval(
-        "document.querySelector('.text-editor-window .tiptap').dispatchEvent("
-        "new KeyboardEvent('keydown',{key:'z',code:'KeyZ',ctrlKey:true,bubbles:true,cancelable:true}));return true;"
-    )
-    wait_for(automation, "return !document.querySelector('.text-editor-window .tiptap')?.innerText.includes('剧本初稿');", "editor-local undo")
+    undo_flow.verify_text_editor_local_undo_isolation(automation, project, text_node, env, typed_text="剧本初稿")
     saved = automation.eval(
         "const ed=document.querySelector('.text-editor-window .tiptap');ed.focus();"
         "ed.dispatchEvent(new CompositionEvent('compositionstart',{bubbles:true}));"
@@ -331,9 +326,7 @@ def _verify_tiptap_and_markdown(automation: Automation, text_node: str, ctx: Sui
     )
 
 
-def _verify_drag_zindex_and_sync(
-    automation: Automation, project: str, first_text: str, second_text: str, four_nodes: tuple[tuple[str, str, int, int], ...]
-) -> None:
+def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_text: str, second_text: str, four_nodes: tuple[tuple[str, str, int, int], ...], env: dict[str, str]) -> None:
     open_config(automation, second_text)
     assert get_node(automation, second_text)["type_locked"] is False
     select_option(automation, "[aria-label=节点类型]", "图片")
@@ -353,17 +346,24 @@ def _verify_drag_zindex_and_sync(
     flush_pending(automation)
 
     before_undo = mygo_call(automation, "Projects.GetCanvas", project)
+    second_name = next(e["node"] for e in before_undo["nodes"] if e["node"]["id"] == second_text)["name"]
     _capture_layout_events(automation)
     drag_node(automation, second_text, 80, 45)
     flush_pending(automation)
     prev_rev = _assert_layout_event(automation, project, second_text)
-    _capture_layout_events(automation)
-    canvas_key(automation, "z", control=True)
-    flush_pending(automation)
-    curr_rev = _assert_layout_event(automation, project, second_text)
-    assert prev_rev < curr_rev, (prev_rev, curr_rev)
-    prev_rev = curr_rev
-    assert mygo_call(automation, "Projects.GetCanvas", project) == before_undo
+    with RemoteDesktopSession(env) as rd:
+        rd.calibrate_pointer(automation)
+        _capture_layout_events(automation)
+        canvas_key(automation, "z", control=True)
+        flush_pending(automation)
+        curr_rev = _assert_layout_event(automation, project, second_text)
+        assert prev_rev < curr_rev, (prev_rev, curr_rev)
+        prev_rev = curr_rev
+        after_undo = mygo_call(automation, "Projects.GetCanvas", project)
+        assert after_undo == before_undo, (after_undo, before_undo)
+        undo_flow.verify_notice_click_after_pan(
+            automation, second_text, f"已撤销：{second_name} · 移动节点", rd, open_config=False, label="move undo notice click"
+        )
 
     before_second = next(e for e in before_undo["nodes"] if e["node"]["id"] == second_text)
     open_library(automation, "project")
@@ -395,7 +395,8 @@ def _verify_drag_zindex_and_sync(
     flush_pending(automation)
     canvas_key(automation, "z", control=True)
     flush_pending(automation)
-    assert mygo_call(automation, "Projects.GetCanvas", project) == before_undo
+    # 轻提示点击已主动居中镜头并持久化视口，此处只比较节点布局是否随两次撤销回到原状
+    assert mygo_call(automation, "Projects.GetCanvas", project)["nodes"] == before_undo["nodes"]
 
     # 展开全部节点避免叠放遮挡，逐类验证多步拖拽与浮舱重锚定
     all_now = node_ids(automation)
@@ -1118,14 +1119,9 @@ def _run_first(automation: Automation, _window: int, pid: int, temp_path: Path, 
     second_layout = next(e for e in mygo_call(automation, "Projects.GetCanvas", project)["nodes"] if e["node"]["id"] == second_text)
     assert second_layout["x"] == 620 and second_layout["y"] == 360, second_layout
 
-    _verify_tiptap_and_markdown(automation, first_text, ctx)
-    _verify_drag_zindex_and_sync(
-        automation,
-        project,
-        first_text,
-        second_text,
-        ((first_text, "text", 80, 45), (image_node, "image", -70, 40), (video_node, "video", 65, -35), (audio_node, "audio", -60, -40)),
-    )
+    _verify_tiptap_and_markdown(automation, project, first_text, env, ctx)
+    undo_flow.verify_empty_media_first_fill_undo(automation, project, temp_path)
+    _verify_drag_zindex_and_sync(automation, project, first_text, second_text, ((first_text, "text", 80, 45), (image_node, "image", -70, 40), (video_node, "video", 65, -35), (audio_node, "audio", -60, -40)), env)
     img_a, img_b = _verify_node_naming(automation, temp_path)
     mygo_call(automation, "Projects.UpdateViewport", project, {"x": 0, "y": 0, "zoom": 1.0})
     wait_for(
