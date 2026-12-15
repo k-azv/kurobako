@@ -368,6 +368,67 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 	})
 }
 
+func TestUndoSelectVersionMatchingConfigDetectsExternalDrift(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	provider := createTimelineProvider(t, f, "版本漂移账号")
+	seedMatchingSwitch := func(t *testing.T, name string, shade uint8) (project.Project, node.Node) {
+		t.Helper()
+		proj := f.createProject(t, name)
+		target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
+		if err != nil {
+			t.Fatal(err)
+		}
+		v1 := f.importPNG(t, proj.ID, name+"-v1.png", shade)
+		v2 := f.importPNG(t, proj.ID, name+"-v2.png", shade+1)
+		f.seedVersion(t, proj.ID, target.ID, proj.ID+"-ver-1", proj.ID+"-task-1", 1, v1, provider.ID, "image-01", "text", "一致提示词")
+		f.seedVersion(t, proj.ID, target.ID, proj.ID+"-ver-2", proj.ID+"-task-2", 2, v2, provider.ID, "image-01", "text", "一致提示词")
+		matched, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
+			ProviderID: strPtr(provider.ID), ModelID: strPtr("image-01"), InputMode: strPtr("text"),
+			Prompt: promptTokensPtr("一致提示词"), Params: map[string]string{"aspect_ratio": "16:9"},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, matched.Revision, "[]"); err != nil {
+			t.Fatal(err)
+		}
+		return proj, target
+	}
+
+	t.Run("matching_config_without_drift_opens_config", func(t *testing.T) {
+		proj, target := seedMatchingSwitch(t, "版本漂移-无漂移", 1)
+		res, err := f.undo.Undo(f.ctx, proj.ID)
+		if err != nil || !res.Applied || res.Kind != undo.KindSelectVersionWithConfig ||
+			res.TargetNodeID != target.ID || !res.OpensConfig || res.NoticeCode != "" {
+			t.Fatalf("matching config undo = %#v, err=%v", res, err)
+		}
+	})
+
+	t.Run("external_drift_after_matching_config_switch_skips_config", func(t *testing.T) {
+		proj, target := seedMatchingSwitch(t, "版本漂移-外部漂移", 3)
+		if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
+			Prompt: promptTokensPtr("外部漂移提示词"),
+		}); err != nil {
+			t.Fatal(err)
+		}
+		res, err := f.undo.Undo(f.ctx, proj.ID)
+		if err != nil || !res.Applied || res.Kind != undo.KindSelectVersionWithConfig ||
+			res.TargetNodeID != target.ID || res.OpensConfig ||
+			res.NoticeCode != undo.NoticeVersionRestoredConfigSkipped {
+			t.Fatalf("drifted matching config undo = %#v, err=%v", res, err)
+		}
+		got, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
+		if err != nil || promptText(got.Prompt) != "外部漂移提示词" {
+			t.Fatalf("drifted config = %#v, err=%v", got, err)
+		}
+		gotNode, err := f.nodes.GetNode(f.ctx, target.ID)
+		if err != nil || gotNode.SelectedVersionID != proj.ID+"-ver-2" {
+			t.Fatalf("node after drifted undo = %#v, err=%v", gotNode, err)
+		}
+	})
+}
+
 func TestUndoConcurrentWritesPushInCommitOrder(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)

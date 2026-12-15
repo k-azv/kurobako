@@ -206,7 +206,7 @@ func (service *Service) RestoreNodeVersionAndConfig(
 			return err
 		}
 		statements := []sqlite.Statement{contentStmt}
-		if req.InverseConfig != nil && req.ExpectedAfterConfig != nil {
+		if req.ExpectedAfterConfig != nil {
 			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 			if err != nil {
 				return err
@@ -215,7 +215,9 @@ func (service *Service) RestoreNodeVersionAndConfig(
 				config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, current.Type))
 				revision = 0
 			}
-			if configMatchesAppliedVersion(config, *req.ExpectedAfterConfig) {
+			if !configMatchesAppliedVersion(config, *req.ExpectedAfterConfig) {
+				result.ConfigSkipped = true
+			} else if req.InverseConfig != nil {
 				target := configTarget{
 					projectID:        current.ProjectID,
 					nodeType:         current.Type,
@@ -231,8 +233,6 @@ func (service *Service) RestoreNodeVersionAndConfig(
 					statements = append(statements, configStatements...)
 					result.ConfigRestored = true
 				}
-			} else {
-				result.ConfigSkipped = true
 			}
 		}
 		if _, err = service.store.Transaction(ctx, statements); err != nil {

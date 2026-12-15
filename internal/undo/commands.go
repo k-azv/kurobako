@@ -1052,9 +1052,9 @@ func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID,
 		if applyConfig && transition != nil {
 			if patch, changed := buildConfigInversePatch(transition.NodeType, transition.Before, transition.After); changed {
 				inverseConfig = &patch
-				afterCopy := transition.After
-				expectedAfterConfig = &afterCopy
 			}
+			afterCopy := transition.After
+			expectedAfterConfig = &afterCopy
 		}
 		contentChanged := before.AssetID != result.Node.CurrentAssetID || before.SelectedVersionID != result.Node.SelectedVersionID
 		if !contentChanged && inverseConfig == nil {
