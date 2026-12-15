@@ -690,6 +690,8 @@
   "providersModelsDiscoveredHeading": "远端拉取",
   "canvasUndoAssetDeleted": "素材已删除，无法撤销",
   "canvasNothingToUndo": "没有可撤销的操作",
+  "canvasUndidNodeAction": "已撤销：{node} · {action}",
+  "canvasUndidAction": "已撤销：{action}",
   "canvasTaskLockedDelete": "节点存在未结束的生成任务，暂时无法删除",
   "canvasTaskLockedModify": "节点存在未结束的生成任务，暂时无法修改内容",
   "canvasMediaOperationFailed": "媒体操作失败，请重试",

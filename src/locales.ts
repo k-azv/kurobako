@@ -4144,6 +4144,18 @@ export interface Messages {
    */
   canvasNothingToUndo(): string;
   /**
+   * Bottom undo notice shown after undoing an action that affected a live canvas node.
+   *
+   * `Undid: {node} · {action}`
+   */
+  canvasUndidNodeAction(node: string, action: string): string;
+  /**
+   * Bottom undo notice shown after undoing an action without a single live target node.
+   *
+   * `Undid: {action}`
+   */
+  canvasUndidAction(action: string): string;
+  /**
    * Error message when attempting to delete a node that has an active generation task.
    *
    * `Cannot delete node while a generation task is active`
@@ -7561,6 +7573,8 @@ const catalog = createCatalog<Messages>({
     "providersModelsDiscoveredHeading": [],
     "canvasUndoAssetDeleted": [],
     "canvasNothingToUndo": [],
+    "canvasUndidNodeAction": ["node", "action"],
+    "canvasUndidAction": ["action"],
     "canvasTaskLockedDelete": [],
     "canvasTaskLockedModify": [],
     "canvasMediaOperationFailed": [],
@@ -8707,6 +8721,8 @@ const catalog = createCatalog<Messages>({
       "providersModelsDiscoveredHeading": "Fetched remotely",
       "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
       "canvasNothingToUndo": "Nothing to undo",
+      "canvasUndidNodeAction": "Undid: {node} · {action}",
+      "canvasUndidAction": "Undid: {action}",
       "canvasTaskLockedDelete": "Cannot delete node while a generation task is active",
       "canvasTaskLockedModify": "Cannot modify content while a generation task is active",
       "canvasMediaOperationFailed": "Media operation failed. Please try again",
@@ -9852,6 +9868,8 @@ const catalog = createCatalog<Messages>({
       "providersModelsDiscoveredHeading": "远端拉取",
       "canvasUndoAssetDeleted": "素材已删除，无法撤销",
       "canvasNothingToUndo": "没有可撤销的操作",
+      "canvasUndidNodeAction": "已撤销：{node} · {action}",
+      "canvasUndidAction": "已撤销：{action}",
       "canvasTaskLockedDelete": "节点存在未结束的生成任务，暂时无法删除",
       "canvasTaskLockedModify": "节点存在未结束的生成任务，暂时无法修改内容",
       "canvasMediaOperationFailed": "媒体操作失败，请重试",

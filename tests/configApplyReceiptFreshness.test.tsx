@@ -101,9 +101,10 @@ function mountReceiptCanvas(options: ReceiptHarnessOptions = {}) {
         case "Nodes.ApplyVersionConfig": {
           const undoID = options.applyUndoID ? options.applyUndoID() : "cmd-apply";
           if (undoID) headCommandID = undoID;
-          return makeApplyVersionResult(makeConfig({ revision: 6, prompt: "新提示词" }), {
-            ...(undoID ? { undo_command_id: undoID } : {}),
-          });
+          return makeApplyVersionResult(
+            makeConfig({ revision: 6, prompt: "新提示词" }),
+            undoID ? { undo_command_id: undoID } : {},
+          );
         }
         case "Undo.State": {
           const handled = options.stateHandler?.();

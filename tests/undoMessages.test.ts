@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { undoKindLabel, undoNoticeMessage } from "@/lib/undoMessages";
+import { undoKindLabel, undoNoticeMessage, undoSummaryMessage } from "@/lib/undoMessages";
 
 afterEach(() => {
   resetLocaleForTest();
@@ -182,5 +182,16 @@ describe("undoMessages", () => {
     );
     setLocaleForTest("zh-Hans");
     expect(undoNoticeMessage("already_undone_or_expired")).toBe("该操作已撤销或已失效");
+  });
+
+  test("formats undo summaries with a live node name or action absence across locales", () => {
+    setLocaleForTest("en");
+    expect(undoSummaryMessage("edit_config", "Main Image")).toBe(
+      "Undid: Main Image · Edit node config",
+    );
+    expect(undoSummaryMessage("create_node")).toBe("Undid: Create node");
+    setLocaleForTest("zh-Hans");
+    expect(undoSummaryMessage("edit_config", "主图节点")).toBe("已撤销：主图节点 · 编辑节点配置");
+    expect(undoSummaryMessage("create_node")).toBe("已撤销：创建节点");
   });
 });

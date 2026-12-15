@@ -10668,6 +10668,40 @@ func (msgs Messages) CanvasNothingToUndo() string {
 	return Catalog.Format(msgs.locale, "canvasNothingToUndo", nil)
 }
 
+// CanvasUndidNodeAction says "Undid: {node} · {action}"
+// in the language the app shows.
+//
+// Bottom undo notice shown after undoing an action that affected a live
+// canvas node.
+func CanvasUndidNodeAction(node string, action string) string {
+	return In(i18n.Locale()).CanvasUndidNodeAction(node, action)
+}
+
+// CanvasUndidNodeAction says "Undid: {node} · {action}"
+// in the language of msgs.
+//
+// Bottom undo notice shown after undoing an action that affected a live
+// canvas node.
+func (msgs Messages) CanvasUndidNodeAction(node string, action string) string {
+	return Catalog.Format(msgs.locale, "canvasUndidNodeAction", map[string]any{"node": node, "action": action})
+}
+
+// CanvasUndidAction says "Undid: {action}"
+// in the language the app shows.
+//
+// Bottom undo notice shown after undoing an action without a single live
+// target node.
+func CanvasUndidAction(action string) string { return In(i18n.Locale()).CanvasUndidAction(action) }
+
+// CanvasUndidAction says "Undid: {action}"
+// in the language of msgs.
+//
+// Bottom undo notice shown after undoing an action without a single live
+// target node.
+func (msgs Messages) CanvasUndidAction(action string) string {
+	return Catalog.Format(msgs.locale, "canvasUndidAction", map[string]any{"action": action})
+}
+
 // CanvasTaskLockedDelete says "Cannot delete node while a generation task is active"
 // in the language the app shows.
 //

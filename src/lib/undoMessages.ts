@@ -102,3 +102,11 @@ export function undoNoticeMessage(
       return "";
   }
 }
+
+export function undoSummaryMessage(kind: string | undefined, nodeName?: string): string {
+  const messages = activeMessages();
+  const action = undoKindLabel(kind);
+  return nodeName
+    ? messages.canvasUndidNodeAction(nodeName, action)
+    : messages.canvasUndidAction(action);
+}

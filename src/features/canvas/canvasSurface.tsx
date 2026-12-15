@@ -34,7 +34,11 @@ import { VersionApplyReloadActions } from "@/components/shared/ConfigOverwriteDi
 import type { MediaExportSnapshot } from "@/components/shared/mediaExport";
 import { MediaExportFeedback } from "@/components/shared/MediaExportFeedback";
 import { NodeNameContext, type NodeNameContextValue } from "@/components/shared/NodeNameControl";
-import type { CanvasReadState, VersionApplyError } from "@/components/shared/workspaceContracts";
+import type {
+  CanvasNotice,
+  CanvasReadState,
+  VersionApplyError,
+} from "@/components/shared/workspaceContracts";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
@@ -260,7 +264,9 @@ export interface CanvasSurfaceProps
   textEditorRef: RefObject<TextEditorHandle | null>;
   textSaver: CanvasTextSaver;
   closeTextEditor: () => void;
-  notice: string;
+  notice: CanvasNotice | null;
+  focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
+  dismissNotice: () => void;
   error: string;
   positionError: string;
   canvasReadState: CanvasReadState;
@@ -513,6 +519,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     textSaver,
     closeTextEditor,
     notice,
+    focusCanvasNode,
+    dismissNotice,
     error,
     positionError,
     retryFailedPositions,
@@ -571,6 +579,48 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
   };
 
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
+  const noticeTarget = notice?.target;
+  const liveNoticeTarget =
+    noticeTarget && nodes.some((node) => node.id === noticeTarget.nodeID) ? noticeTarget : null;
+
+  const activateNotice = () => {
+    if (!liveNoticeTarget) return;
+    const live = canvasStore
+      .getState()
+      .records.some((record) => record.node.id === liveNoticeTarget.nodeID);
+    if (!live) return;
+    if (focusCanvasNode(liveNoticeTarget.nodeID, { openConfig: liveNoticeTarget.opensConfig })) {
+      dismissNotice();
+    }
+  };
+
+  let noticeElement: ReactNode = null;
+  if (notice && !error && !positionError && !detachedPromptError) {
+    if (liveNoticeTarget) {
+      noticeElement = (
+        <button
+          type="button"
+          className="ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-pill border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary transition-colors duration-150 ease-optical hover:border-rim-focused hover:bg-interactive-hover motion-reduce:transition-none"
+          data-testid="canvas-notice"
+          onClick={activateNotice}
+        >
+          {notice.message}
+        </button>
+      );
+    } else {
+      noticeElement = (
+        <Surface
+          variant="hud"
+          radius="pill"
+          className="pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
+          role="status"
+          data-testid="canvas-notice"
+        >
+          {notice.message}
+        </Surface>
+      );
+    }
+  }
 
   return (
     <NodeNameContext value={nodeNameContext}>
@@ -712,17 +762,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     style={{ bottom: canvasFeedbackBottom }}
                     data-testid="canvas-bottom-feedback"
                   >
-                    {notice && !error && !positionError && !detachedPromptError ? (
-                      <Surface
-                        variant="hud"
-                        radius="pill"
-                        className="pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
-                        role="status"
-                        data-testid="canvas-notice"
-                      >
-                        {notice}
-                      </Surface>
-                    ) : null}
+                    {noticeElement}
 
                     {error || positionError || detachedPromptError ? (
                       <Surface

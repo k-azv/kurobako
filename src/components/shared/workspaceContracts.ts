@@ -117,6 +117,16 @@ export interface ConfigApplicationReceiptSkipped {
   unwiredTextNames: string[];
 }
 
+export interface CanvasNoticeTarget {
+  nodeID: string;
+  opensConfig: boolean;
+}
+
+export interface CanvasNotice {
+  message: string;
+  target?: CanvasNoticeTarget;
+}
+
 export interface ConfigApplicationReceipt {
   id?: string;
   kind: ConfigApplicationReceiptKind;
@@ -293,5 +303,5 @@ export interface CanvasOverlaySlotProps {
   setSaveLibrarySource: Dispatch<SetStateAction<SaveToLibrarySource | null>>;
   savePromptSource: SavePromptSource | null;
   setSavePromptSource: Dispatch<SetStateAction<SavePromptSource | null>>;
-  showNotice: (text: string) => void;
+  showNotice: (text: string, target?: CanvasNoticeTarget) => void;
 }

@@ -29,6 +29,8 @@ import type { NodeKind } from "@/components/nodeKinds";
 import { useMediaExport } from "@/components/shared/mediaExport";
 import type {
   CanvasNodeProjectionMap,
+  CanvasNotice,
+  CanvasNoticeTarget,
   CanvasOverlaySlotProps,
   CanvasReadState,
   HighlightedReferenceEdge,
@@ -55,7 +57,7 @@ import {
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
-import { undoNoticeMessage } from "@/lib/undoMessages";
+import { undoNoticeMessage, undoSummaryMessage } from "@/lib/undoMessages";
 import {
   createCanvasAssetActions,
   createCanvasNodeActions,
@@ -234,7 +236,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [menu, setMenu] = useState<CanvasMenu | null>(null);
   const [error, setError] = useState("");
   const [positionError, setPositionError] = useState("");
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState<CanvasNotice | null>(null);
   const [configurationNode, setConfigurationNode] = useState<string | null>(null);
   const [highlightedReferenceEdge, setHighlightedReferenceEdge] =
     useState<HighlightedReferenceEdge | null>(null);
@@ -297,6 +299,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const textEditorRef = useRef<TextEditorHandle | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
+  const focusHandoffFrame = useRef<number | null>(null);
+  const focusHandoffRequest = useRef(0);
   const audioDrawerHeights = useRef(new Map<string, number>());
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
@@ -377,12 +381,20 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     };
   }, [nodes.length, onboardingFocusNodeID]);
 
-  const showNotice = useCallback((text: string) => {
+  const dismissNotice = useCallback(() => {
+    if (noticeTimer.current !== undefined) {
+      window.clearTimeout(noticeTimer.current);
+      noticeTimer.current = undefined;
+    }
+    setNotice(null);
+  }, []);
+
+  const showNotice = useCallback((text: string, target?: CanvasNoticeTarget) => {
     setError("");
-    setNotice(text);
+    setNotice(target ? { message: text, target } : { message: text });
     if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
     noticeTimer.current = window.setTimeout(() => {
-      setNotice("");
+      setNotice(null);
       noticeTimer.current = undefined;
     }, 3200);
   }, []);
@@ -390,6 +402,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(
     () => () => {
       if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
+      focusHandoffRequest.current += 1;
+      if (focusHandoffFrame.current !== null) {
+        cancelAnimationFrame(focusHandoffFrame.current);
+        focusHandoffFrame.current = null;
+      }
     },
     [],
   );
@@ -550,13 +567,24 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         }
         throw cause;
       }
-      const notice = undoNoticeMessage(result.notice_code, result.notice_params);
+      const noticeMessage = undoNoticeMessage(result.notice_code, result.notice_params);
       if (!result.applied) {
-        showNotice(notice || activeMessages().canvasNothingToUndo());
+        showNotice(noticeMessage || activeMessages().canvasNothingToUndo());
         return false;
       }
-      await reloadCanvas();
-      if (notice) showNotice(notice);
+      const targetNodeID = result.target_node_id || "";
+      await reloadCanvas(targetNodeID || undefined);
+      const liveTarget = targetNodeID
+        ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
+        : undefined;
+      const message =
+        noticeMessage || undoSummaryMessage(result.kind, liveTarget?.node.name || undefined);
+      showNotice(
+        message,
+        liveTarget
+          ? { nodeID: targetNodeID, opensConfig: Boolean(result.opens_config) }
+          : undefined,
+      );
       return true;
     });
   }, [projectID, queue, reloadCanvas, showNotice]);
@@ -722,43 +750,82 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const { scheduleAnchor, openConfigurationNode } = anchor;
 
+  const focusNode = useCallback(
+    (nodeID: string, options?: { openConfig?: boolean }): boolean => {
+      const instance = flow.current;
+      if (!instance) return false;
+      const node = instance.getNode(nodeID);
+      const record = canvasStore.getState().records.find((entry) => entry.node.id === nodeID);
+      if (!node && !record) return false;
+      const positionX = node?.position.x ?? record!.x;
+      const positionY = node?.position.y ?? record!.y;
+      const width = node?.measured?.width ?? node?.width ?? record?.width ?? 224;
+      const height = node?.measured?.height ?? node?.height ?? record?.height ?? 126;
+      if (options?.openConfig) {
+        openConfigurationNode(nodeID);
+      } else {
+        setConfigurationNode((current) => (current === nodeID ? current : null));
+      }
+      replaceNodes((current) =>
+        current.map((value) => {
+          const selected = value.id === nodeID;
+          return value.selected === selected ? value : { ...value, selected };
+        }),
+      );
+      void instance.setCenter(positionX + width / 2, positionY + height / 2, {
+        zoom: instance.getZoom(),
+        duration: 260,
+      });
+      const requestSeq = ++focusHandoffRequest.current;
+      if (focusHandoffFrame.current !== null) {
+        cancelAnimationFrame(focusHandoffFrame.current);
+        focusHandoffFrame.current = null;
+      }
+      let attempts = 0;
+      const canRetryHandoff = (): boolean => {
+        if (attempts === 0) return true;
+        const active = document.activeElement;
+        return active === null || active === document.body || active === canvas.current;
+      };
+      const focusCard = (): void => {
+        if (requestSeq !== focusHandoffRequest.current) return;
+        if (!canRetryHandoff()) {
+          focusHandoffFrame.current = null;
+          return;
+        }
+        const cards = canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
+        const card = cards
+          ? [...cards].find((element) => element.dataset.canvasMainCard === nodeID)
+          : null;
+        if (card && focusConnectedElement(card) && document.activeElement === card) {
+          focusHandoffFrame.current = null;
+          return;
+        }
+        attempts += 1;
+        if (attempts >= 10) {
+          focusHandoffFrame.current = null;
+          const active = document.activeElement;
+          if (active === null || active === document.body) {
+            focusConnectedElement(canvas.current);
+          }
+          return;
+        }
+        focusHandoffFrame.current = requestAnimationFrame(focusCard);
+      };
+      // 刚恢复节点需等待首帧挂载与可见性测量完成，有限帧重试避免焦点跌回 body
+      focusHandoffFrame.current = requestAnimationFrame(focusCard);
+      return true;
+    },
+    [openConfigurationNode, replaceNodes],
+  );
+
   useImperativeHandle(
     ref,
     () => ({
-      focusNode: (nodeID, options) => {
-        const instance = flow.current;
-        const node = instance?.getNode(nodeID);
-        if (!instance || !node) return false;
-        const width = node.measured?.width ?? node.width ?? 224;
-        const height = node.measured?.height ?? node.height ?? 126;
-        if (options?.openConfig) {
-          openConfigurationNode(nodeID);
-        } else {
-          setConfigurationNode((current) => (current === nodeID ? current : null));
-        }
-        replaceNodes((current) =>
-          current.map((value) => {
-            const selected = value.id === nodeID;
-            return value.selected === selected ? value : { ...value, selected };
-          }),
-        );
-        void instance.setCenter(node.position.x + width / 2, node.position.y + height / 2, {
-          zoom: instance.getZoom(),
-          duration: 260,
-        });
-        // 选中态提交后再聚焦，确保主卡已按目标节点更新
-        requestAnimationFrame(() => {
-          const cards = canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
-          const card = cards
-            ? [...cards].find((element) => element.dataset.canvasMainCard === nodeID)
-            : null;
-          focusConnectedElement(card ?? null);
-        });
-        return true;
-      },
+      focusNode,
       flushPending: flushAllPending,
     }),
-    [flushAllPending, openConfigurationNode, replaceNodes],
+    [flushAllPending, focusNode],
   );
 
   const notifyNodeResize = useCallback(
@@ -1125,6 +1192,8 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       textEditorRef={textEditorRef}
       textSaver={textSaver}
       notice={notice}
+      focusCanvasNode={focusNode}
+      dismissNotice={dismissNotice}
       error={error}
       positionError={positionError}
       canvasReadState={canvasReadState}

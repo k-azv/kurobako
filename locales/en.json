@@ -3437,6 +3437,30 @@
   "@canvasNothingToUndo": {
     "description": "Fallback notice shown when triggering canvas undo with an empty undo stack."
   },
+  "canvasUndidNodeAction": "Undid: {node} · {action}",
+  "@canvasUndidNodeAction": {
+    "description": "Bottom undo notice shown after undoing an action that affected a live canvas node.",
+    "placeholders": {
+      "node": {
+        "type": "String",
+        "example": "Main Image"
+      },
+      "action": {
+        "type": "String",
+        "example": "Edit node config"
+      }
+    }
+  },
+  "canvasUndidAction": "Undid: {action}",
+  "@canvasUndidAction": {
+    "description": "Bottom undo notice shown after undoing an action without a single live target node.",
+    "placeholders": {
+      "action": {
+        "type": "String",
+        "example": "Create node"
+      }
+    }
+  },
   "canvasTaskLockedDelete": "Cannot delete node while a generation task is active",
   "@canvasTaskLockedDelete": {
     "description": "Error message when attempting to delete a node that has an active generation task."
