@@ -72,6 +72,14 @@ export function isUndoRedoShortcut(
   return Boolean((event.ctrlKey || event.metaKey) && (key === "z" || key === "y"));
 }
 
+export function stopLocalUndoRedoEvent(event: KeyboardEvent, isComposing: boolean): void {
+  if (!isUndoRedoShortcut(event)) return;
+  event.stopPropagation();
+  if (!isComposing) {
+    event.preventDefault();
+  }
+}
+
 export function shouldIsolateOverlayUndo(
   event: Pick<KeyboardEvent, "target" | "key" | "ctrlKey" | "metaKey">,
 ): boolean {

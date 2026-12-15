@@ -1,5 +1,6 @@
 import type { UndoNoticeParams } from "@/api/client";
-import { activeLocale, activeMessages } from "@/lib/i18n";
+import { formatConjunctionList } from "@/lib/formatters";
+import { activeMessages } from "@/lib/i18n";
 
 type ActiveMessages = ReturnType<typeof activeMessages>;
 
@@ -58,10 +59,6 @@ function skippedFragments(
   return fragments;
 }
 
-function listStyle(localeTag: string): "long" | "narrow" {
-  return localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long";
-}
-
 export function undoNoticeMessage(
   noticeCode: string | undefined,
   noticeParams?: UndoNoticeParams | null,
@@ -91,12 +88,7 @@ export function undoNoticeMessage(
     case "restored_with_skipped": {
       const fragments = skippedFragments(messages, noticeParams);
       if (fragments.length === 0) return "";
-      const localeTag = activeLocale();
-      const details = new Intl.ListFormat(localeTag, {
-        type: "conjunction",
-        style: listStyle(localeTag),
-      }).format(fragments);
-      return messages.undoNoticeRestoredWithSkipped(details);
+      return messages.undoNoticeRestoredWithSkipped(formatConjunctionList(fragments));
     }
     default:
       return "";

@@ -1,5 +1,6 @@
 import type { ApplyVersionConfigResult } from "@/api/client";
-import { activeLocale, activeMessages } from "@/lib/i18n";
+import { formatConjunctionList } from "@/lib/formatters";
+import { activeMessages } from "@/lib/i18n";
 import type {
   ConfigApplicationReceipt,
   ConfigApplicationReceiptSkipped,
@@ -20,17 +21,9 @@ export function receiptSkippedFromApplyResult(
   };
 }
 
-function joinSkippedEntries(entries: string[]): string {
-  const localeTag = activeLocale();
-  return new Intl.ListFormat(localeTag, {
-    type: "conjunction",
-    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
-  }).format(entries);
-}
-
 function skippedEntry(summary: string, names: string[]): string {
   if (!names.length) return summary;
-  return activeMessages().canvasVersionApplySkippedWithNames(summary, joinSkippedEntries(names));
+  return activeMessages().canvasVersionApplySkippedWithNames(summary, formatConjunctionList(names));
 }
 
 export function formatReceiptSkippedSummary(
@@ -56,7 +49,7 @@ export function formatReceiptSkippedSummary(
     );
   }
   if (entries.length === 0) return "";
-  return messages.canvasVersionApplySkipped(joinSkippedEntries(entries));
+  return messages.canvasVersionApplySkipped(formatConjunctionList(entries));
 }
 
 function receiptBaseLabel(receipt: ConfigApplicationReceipt): string {

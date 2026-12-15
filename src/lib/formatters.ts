@@ -82,6 +82,14 @@ export function formatRelativeTime(value: DateInput, now: DateInput = Date.now()
   );
 }
 
+export function formatConjunctionList(items: readonly string[]): string {
+  const localeTag = activeLocale();
+  return new Intl.ListFormat(localeTag, {
+    type: "conjunction",
+    style: localeTag.toLowerCase().startsWith("zh") ? "narrow" : "long",
+  }).format(items);
+}
+
 export function formatNumber(value: number, options?: Intl.NumberFormatOptions): string {
   if (!Number.isFinite(value)) return "";
   return new Intl.NumberFormat(activeLocale(), options).format(value);

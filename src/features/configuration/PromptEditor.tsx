@@ -35,7 +35,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
-import { isUndoRedoShortcut } from "@/lib/uiTargets";
+import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
 import { PromptMentionMenu } from "./PromptMentionMenu";
 import {
@@ -752,11 +752,8 @@ export const PromptEditor = memo(
       const host = editorHostRef.current;
       if (!host) return;
       const handleKeyDown = (event: KeyboardEvent) => {
-        if (handlers.current.readOnly || !isUndoRedoShortcut(event)) return;
-        event.stopPropagation();
-        if (!isImeComposingKeyEvent(event, compositionRef.current)) {
-          event.preventDefault();
-        }
+        if (handlers.current.readOnly) return;
+        stopLocalUndoRedoEvent(event, isImeComposingKeyEvent(event, compositionRef.current));
       };
       host.addEventListener("keydown", handleKeyDown);
       return () => host.removeEventListener("keydown", handleKeyDown);

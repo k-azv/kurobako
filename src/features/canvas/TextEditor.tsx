@@ -19,7 +19,7 @@ import { Divider } from "@/components/ui/divider";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
-import { isUndoRedoShortcut } from "@/lib/uiTargets";
+import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
 
 export interface TextEditorSourceRect {
@@ -603,11 +603,7 @@ function TextEditorSurface({
     const body = bodyRef.current;
     if (!body) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (!isUndoRedoShortcut(event)) return;
-      event.stopPropagation();
-      if (!isImeComposingKeyEvent(event, compositionRef.current)) {
-        event.preventDefault();
-      }
+      stopLocalUndoRedoEvent(event, isImeComposingKeyEvent(event, compositionRef.current));
     };
     body.addEventListener("keydown", handleKeyDown);
     return () => body.removeEventListener("keydown", handleKeyDown);
