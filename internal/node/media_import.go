@@ -88,17 +88,33 @@ type ImportNodeMediaResult struct {
 }
 
 func (service *Service) FillEmptyNodeFromMediaFile(ctx context.Context, nodeID, sourcePath string) (Node, error) {
-	result, _, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+	filled, _, err := service.FillEmptyNodeFromMediaFileCaptured(ctx, nodeID, sourcePath)
+	return filled, err
+}
+
+func (service *Service) FillEmptyNodeFromMediaFileCaptured(ctx context.Context, nodeID, sourcePath string) (Node, NodeContentSnapshot, error) {
+	result, before, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMediaFromFile(ctx, projectID, sourcePath)
 	})
-	return result.Node, err
+	if err != nil {
+		return Node{}, NodeContentSnapshot{}, err
+	}
+	return result.Node, before, nil
 }
 
 func (service *Service) FillEmptyNodeFromMediaReader(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (Node, error) {
-	result, _, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
+	filled, _, err := service.FillEmptyNodeFromMediaReaderCaptured(ctx, nodeID, fileName, declaredMIME, source)
+	return filled, err
+}
+
+func (service *Service) FillEmptyNodeFromMediaReaderCaptured(ctx context.Context, nodeID, fileName, declaredMIME string, source io.Reader) (Node, NodeContentSnapshot, error) {
+	result, before, err := service.importNodeMedia(ctx, nodeID, true, func(ctx context.Context, projectID string) (*asset.PreparedMedia, error) {
 		return service.assets.PrepareMedia(ctx, projectID, fileName, declaredMIME, source, "")
 	})
-	return result.Node, err
+	if err != nil {
+		return Node{}, NodeContentSnapshot{}, err
+	}
+	return result.Node, before, nil
 }
 
 func (service *Service) SetNodeMediaFromFile(ctx context.Context, nodeID, sourcePath string) (ImportNodeMediaResult, error) {

@@ -9,13 +9,19 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (nodeRecord Node, err error) {
+func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID, itemID string) (Node, error) {
+	nodeRecord, _, err := service.FillEmptyNodeFromLibraryItemCaptured(ctx, nodeID, itemID)
+	return nodeRecord, err
+}
+
+func (service *Service) FillEmptyNodeFromLibraryItemCaptured(ctx context.Context, nodeID, itemID string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	if service.libraryItems == nil {
-		return Node{}, platform.NewAppError("library_service_unavailable", nil)
+		return Node{}, NodeContentSnapshot{}, platform.NewAppError("library_service_unavailable", nil)
 	}
 	var assetRecord asset.Asset
 	assetCreated := false
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.CurrentAssetID != "" {
@@ -64,13 +70,13 @@ func (service *Service) FillEmptyNodeFromLibraryItem(ctx context.Context, nodeID
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	if assetCreated {
 		service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return nodeRecord, nil
+	return nodeRecord, before, nil
 }
 
 func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, nodeID, currentAssetID, body string) (string, []sqlite.Statement, []platform.Change, error) {
@@ -100,9 +106,15 @@ func (service *Service) prepareTextBodyPlan(ctx context.Context, projectID, node
 	}, nil
 }
 
-func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (nodeRecord Node, err error) {
+func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body string) (Node, error) {
+	nodeRecord, _, err := service.FillEmptyTextNodeCaptured(ctx, nodeID, body)
+	return nodeRecord, err
+}
+
+func (service *Service) FillEmptyTextNodeCaptured(ctx context.Context, nodeID, body string) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	var assetRecord asset.Asset
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		var operationErr error
 		if nodeRecord.Type != "text" {
@@ -132,11 +144,11 @@ func (service *Service) FillEmptyTextNode(ctx context.Context, nodeID, body stri
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created"})
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	return nodeRecord, nil
+	return nodeRecord, before, nil
 }
 
 func (service *Service) PrepareNodeFromLibraryItemStatements(ctx context.Context, projectID, itemID string) (nodeRecord Node, statements []sqlite.Statement, assetID string, assetCreated bool, err error) {
@@ -213,12 +225,21 @@ func (service *Service) PrepareNodeWithTextStatements(ctx context.Context, proje
 func (service *Service) FillEmptyTextNodeFromLibraryItem(
 	ctx context.Context,
 	nodeID, itemID string,
-) (nodeRecord Node, err error) {
+) (Node, error) {
+	nodeRecord, _, err := service.FillEmptyTextNodeFromLibraryItemCaptured(ctx, nodeID, itemID)
+	return nodeRecord, err
+}
+
+func (service *Service) FillEmptyTextNodeFromLibraryItemCaptured(
+	ctx context.Context,
+	nodeID, itemID string,
+) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	if service.libraryText == nil {
-		return Node{}, platform.NewAppError("library_service_unavailable", nil)
+		return Node{}, NodeContentSnapshot{}, platform.NewAppError("library_service_unavailable", nil)
 	}
 	var assetRecord asset.Asset
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		if nodeRecord.Type != "text" {
 			return platform.NewAppError("text_node_required", nil)
@@ -266,7 +287,7 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 		return nil
 	})
 	if err != nil {
-		return Node{}, err
+		return Node{}, NodeContentSnapshot{}, err
 	}
 	service.changes.Publish(platform.Change{
 		Resource: platform.AssetResource, ID: assetRecord.ID, Kind: "created",
@@ -274,7 +295,7 @@ func (service *Service) FillEmptyTextNodeFromLibraryItem(
 	service.changes.Publish(platform.Change{
 		Resource: platform.NodeResource, ID: nodeID, Kind: "updated",
 	})
-	return nodeRecord, nil
+	return nodeRecord, before, nil
 }
 
 func (service *Service) PrepareNodeFromLibraryTextItemStatements(

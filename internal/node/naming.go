@@ -173,8 +173,17 @@ func (service *Service) PrepareNodeFromAssetStatements(
 func (service *Service) FillEmptyNodeFromAsset(
 	ctx context.Context,
 	nodeID, assetID string,
-) (nodeRecord Node, err error) {
+) (Node, error) {
+	nodeRecord, _, err := service.FillEmptyNodeFromAssetCaptured(ctx, nodeID, assetID)
+	return nodeRecord, err
+}
+
+func (service *Service) FillEmptyNodeFromAssetCaptured(
+	ctx context.Context,
+	nodeID, assetID string,
+) (nodeRecord Node, before NodeContentSnapshot, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, current Node) error {
+		before = snapshotFromNode(current)
 		nodeRecord = current
 		if nodeRecord.CurrentAssetID != "" {
 			return ErrNodeNotEmpty
@@ -216,12 +225,13 @@ func (service *Service) FillEmptyNodeFromAsset(
 		nodeRecord.Media = service.assets.Preview(assetRecord)
 		return nil
 	})
-	if err == nil {
-		service.changes.Publish(platform.Change{
-			Resource: platform.NodeResource, ID: nodeID, Kind: "updated",
-		})
+	if err != nil {
+		return Node{}, NodeContentSnapshot{}, err
 	}
-	return nodeRecord, err
+	service.changes.Publish(platform.Change{
+		Resource: platform.NodeResource, ID: nodeID, Kind: "updated",
+	})
+	return nodeRecord, before, nil
 }
 
 func (service *Service) RenameNode(ctx context.Context, nodeID, name string) (Node, error) {
