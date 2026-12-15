@@ -54,6 +54,102 @@ func (service *Service) RestoreNodeConfigFieldsChecked(ctx context.Context, node
 	return saved, applied, err
 }
 
+func (service *Service) CommitPromptEdit(
+	ctx context.Context,
+	nodeID string,
+	expectedRevision int,
+	baselinePrompt, finalPrompt []generation.PromptToken,
+) (NodeConfig, error) {
+	saved, _, err := service.CommitPromptEditWithTransition(ctx, nodeID, expectedRevision, baselinePrompt, finalPrompt)
+	return saved, err
+}
+
+// 提示词编辑会话结算：仅在归一化最终值与已存提示词不同时写库并递增 revision，事务提交前先构造完整视图
+func (service *Service) CommitPromptEditWithTransition(
+	ctx context.Context,
+	nodeID string,
+	expectedRevision int,
+	baselinePrompt, finalPrompt []generation.PromptToken,
+) (NodeConfig, NodeConfigTransition, error) {
+	var (
+		saved      NodeConfig
+		transition NodeConfigTransition
+		persisted  bool
+	)
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		target, err := service.loadConfigTarget(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		if err := generation.EnsureNodeWritable(ctx, service.store, nodeID); err != nil {
+			return err
+		}
+		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
+		if err != nil {
+			return err
+		}
+		if expectedRevision != revision {
+			return ErrConfigRevisionConflict
+		}
+		if !exists {
+			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, target.nodeType))
+			revision = 0
+		}
+		baseline := generation.NormalizePromptTokens(baselinePrompt)
+		final := generation.NormalizePromptTokens(finalPrompt)
+		preparedRecord := Node{
+			ID:             nodeID,
+			ProjectID:      target.projectID,
+			Type:           target.nodeType,
+			NodeReferences: target.linkedReferences,
+		}
+		if err := service.attachMediaPreviews(ctx, []*Node{&preparedRecord}); err != nil {
+			return err
+		}
+		if generation.PromptTokensEqual(config.Prompt, final) {
+			prepared, err := service.completeConfigViewWithAssets(ctx, preparedRecord, config, revision, exists, nil)
+			if err != nil {
+				return err
+			}
+			saved = prepared
+		} else {
+			nextConfig := config
+			nextConfig.Prompt = generation.ClonePromptTokens(final)
+			statements, err := nodeConfigStatements(nodeID, nextConfig, revision+1)
+			if err != nil {
+				return err
+			}
+			prepared, err := service.completeConfigViewWithAssets(ctx, preparedRecord, nextConfig, revision+1, true, nil)
+			if err != nil {
+				return err
+			}
+			if _, err := service.store.Transaction(ctx, statements); err != nil {
+				return err
+			}
+			persisted = true
+			saved = prepared
+		}
+		beforeView := nodeConfigFromStored(config)
+		beforeView.Prompt = generation.ClonePromptTokens(baseline)
+		afterView := nodeConfigFromStored(config)
+		afterView.Prompt = generation.ClonePromptTokens(final)
+		transition = NodeConfigTransition{
+			ProjectID: target.projectID,
+			NodeType:  target.nodeType,
+			Before:    beforeView,
+			After:     afterView,
+		}
+		return nil
+	})
+	if persisted && service.changes != nil {
+		service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
+	}
+	if err != nil {
+		return NodeConfig{}, NodeConfigTransition{}, err
+	}
+	return saved, transition, nil
+}
+
 func (service *Service) commitNodeConfigPatch(
 	ctx context.Context,
 	nodeID string,
