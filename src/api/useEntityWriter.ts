@@ -34,6 +34,7 @@ export interface FailedEntityWrite {
   readonly writeSeq: number;
   readonly baseline?: unknown;
   readonly expectedRevision?: number;
+  readonly revisionConflict?: boolean;
 }
 
 interface FailedEntityWritesState {

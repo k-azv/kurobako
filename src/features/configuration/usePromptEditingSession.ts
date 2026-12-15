@@ -9,6 +9,7 @@ import {
   registerEntityFlusher,
   type FailedEntityWrite,
 } from "@/api/useEntityWriter";
+import { parseAppError } from "@/lib/errorMessages";
 import { promptTokensEqual } from "@/lib/promptTokens";
 
 const PROMPT_DRAFT_DEBOUNCE_MS = 300;
@@ -31,6 +32,7 @@ interface PromptSession {
   inFlightDraft: number;
   inFlightSettle: PromptInFlightSettle | null;
   adoptedFailureSeq: number | null;
+  revisionConflict: boolean;
   disposed: boolean;
 }
 
@@ -78,6 +80,10 @@ function clearDraftTimer(session: PromptSession): void {
   session.timer = null;
 }
 
+function isConfigRevisionConflict(cause: unknown): boolean {
+  return parseAppError(cause)?.code === "config_revision_conflict";
+}
+
 function failedValueTokens(failed: FailedEntityWrite | undefined): PromptToken[] | undefined {
   return failed && Array.isArray(failed.value)
     ? cloneTokens(failed.value as PromptToken[])
@@ -100,6 +106,7 @@ function adoptFailedSession(session: PromptSession, failed: FailedEntityWrite): 
   session.error = failed.error;
   session.editVersion = Math.max(session.editVersion, session.settledVersion + 1);
   session.adoptedFailureSeq = failed.writeSeq;
+  session.revisionConflict = failed.revisionConflict ?? false;
 }
 
 function createPromptSession(nodeID: string, serverPrompt: PromptToken[]): PromptSession {
@@ -116,6 +123,7 @@ function createPromptSession(nodeID: string, serverPrompt: PromptToken[]): Promp
     inFlightDraft: 0,
     inFlightSettle: null,
     adoptedFailureSeq: null,
+    revisionConflict: false,
     disposed: false,
   };
   const failed = getFailedEntityWrite(nodeID);
@@ -136,6 +144,7 @@ function recordSessionFailure(
     baseline: PromptToken[];
     expectedRevision: number;
     error: string;
+    revisionConflict: boolean;
   },
 ): void {
   const failureValue = cloneTokens(session.value);
@@ -147,18 +156,30 @@ function recordSessionFailure(
       const finalTokens = Array.isArray(value)
         ? cloneTokens(value as PromptToken[])
         : cloneTokens(failureValue);
-      const saved = await api.nodes.commitPromptEdit(
-        session.nodeID,
-        failure.expectedRevision,
-        failure.baseline,
-        finalTokens,
-      );
+      let saved: NodeConfig;
+      if (failure.revisionConflict) {
+        const latest = await api.nodes.getNodeConfig(session.nodeID);
+        saved = await api.nodes.commitPromptEdit(
+          session.nodeID,
+          latest.revision,
+          latest.prompt,
+          finalTokens,
+        );
+      } else {
+        saved = await api.nodes.commitPromptEdit(
+          session.nodeID,
+          failure.expectedRevision,
+          failure.baseline,
+          finalTokens,
+        );
+      }
       if (hooksRef.current.isActive(session)) {
         session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
         session.baselinePrompt = cloneTokens(saved.prompt);
         session.draftSavedVersion = Math.max(session.draftSavedVersion, failure.targetVersion);
         session.settledVersion = Math.max(session.settledVersion, failure.targetVersion);
         session.adoptedFailureSeq = null;
+        session.revisionConflict = false;
         if (session.editVersion === failure.targetVersion) {
           session.value = cloneTokens(saved.prompt);
           session.error = null;
@@ -172,6 +193,7 @@ function recordSessionFailure(
     writeSeq: failure.writeSeq,
     baseline: failure.baseline,
     expectedRevision: failure.expectedRevision,
+    revisionConflict: failure.revisionConflict,
   });
 }
 
@@ -196,6 +218,7 @@ function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Pro
       session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
       session.draftSavedVersion = Math.max(session.draftSavedVersion, targetVersion);
       session.error = null;
+      session.revisionConflict = false;
       if (session.editVersion === targetVersion) {
         session.value = cloneTokens(saved.prompt);
       }
@@ -206,12 +229,14 @@ function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Pro
     } catch (cause) {
       const formatted = hooksRef.current.formatError(cause);
       session.error = formatted;
+      session.revisionConflict = isConfigRevisionConflict(cause);
       recordSessionFailure(session, hooksRef, {
         writeSeq,
         targetVersion,
         baseline: cloneTokens(session.baselinePrompt),
         expectedRevision,
         error: formatted,
+        revisionConflict: session.revisionConflict,
       });
       notifyIfActive(session, hooksRef);
       throw cause;
@@ -223,7 +248,11 @@ function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Pro
   });
 }
 
-function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
+function startOrJoinSettle(
+  session: PromptSession,
+  hooksRef: PromptHooksRef,
+  refreshLatestConfig = false,
+): Promise<void> {
   clearDraftTimer(session);
   const targetVersion = session.editVersion;
   const failed = getFailedEntityWrite(session.nodeID);
@@ -233,19 +262,25 @@ function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Pr
   const existing = session.inFlightSettle;
   if (existing) {
     if (existing.targetVersion >= targetVersion) return existing.promise;
-    return existing.promise.then(() => startOrJoinSettle(session, hooksRef));
+    return existing.promise.then(() => startOrJoinSettle(session, hooksRef, refreshLatestConfig));
   }
   const baseline = cloneTokens(session.baselinePrompt);
   const finalValue = cloneTokens(session.value);
   const writeSeq = nextEntityWriteSequence(session.nodeID);
   const task = enqueueEntityWrite(session.nodeID, async () => {
     // 排队等待前置草稿自动保存完成后读取最新 revision，避免乐观锁冲突
-    const expectedRevision = session.lastConfirmedRevision;
+    let expectedRevision = session.lastConfirmedRevision;
+    let commitBaseline = baseline;
     try {
+      if (refreshLatestConfig) {
+        const latest = await api.nodes.getNodeConfig(session.nodeID);
+        expectedRevision = latest.revision;
+        commitBaseline = cloneTokens(latest.prompt);
+      }
       const saved = await api.nodes.commitPromptEdit(
         session.nodeID,
         expectedRevision,
-        baseline,
+        commitBaseline,
         finalValue,
       );
       clearEntityWriteFailure(session.nodeID, writeSeq);
@@ -255,6 +290,7 @@ function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Pr
       session.settledVersion = Math.max(session.settledVersion, targetVersion);
       session.error = null;
       session.adoptedFailureSeq = null;
+      session.revisionConflict = false;
       if (session.editVersion === targetVersion) {
         session.value = cloneTokens(saved.prompt);
       }
@@ -265,12 +301,14 @@ function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Pr
     } catch (cause) {
       const formatted = hooksRef.current.formatError(cause);
       session.error = formatted;
+      session.revisionConflict = refreshLatestConfig || isConfigRevisionConflict(cause);
       recordSessionFailure(session, hooksRef, {
         writeSeq,
         targetVersion,
-        baseline,
+        baseline: commitBaseline,
         expectedRevision,
         error: formatted,
+        revisionConflict: session.revisionConflict,
       });
       notifyIfActive(session, hooksRef);
       throw cause;
@@ -283,8 +321,14 @@ function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Pr
   return settlePromise;
 }
 
-function settleSession(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
-  return hooksRef.current.waitForComposition().then(() => startOrJoinSettle(session, hooksRef));
+function settleSession(
+  session: PromptSession,
+  hooksRef: PromptHooksRef,
+  refreshLatestConfig = false,
+): Promise<void> {
+  return hooksRef.current
+    .waitForComposition()
+    .then(() => startOrJoinSettle(session, hooksRef, refreshLatestConfig));
 }
 
 async function flushSession(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
@@ -417,6 +461,14 @@ export function usePromptEditingSession({
     return session ? flushSession(session, hooksRef) : Promise.resolve();
   }, []);
 
+  const retry = useCallback((): Promise<void> => {
+    const session = sessionRef.current;
+    if (!session) return Promise.resolve();
+    return session.revisionConflict
+      ? settleSession(session, hooksRef, true)
+      : flushSession(session, hooksRef);
+  }, []);
+
   const flushPendingOnDispose = useCallback((): void => {
     const session = sessionRef.current;
     if (!session) return;
@@ -448,6 +500,7 @@ export function usePromptEditingSession({
     session.baselinePrompt = cloneTokens(nextPrompt);
     session.lastConfirmedRevision = config.revision;
     session.adoptedFailureSeq = null;
+    session.revisionConflict = false;
     notifyIfActive(session, hooksRef);
     return refresh && changed;
   }, []);
@@ -472,7 +525,7 @@ export function usePromptEditingSession({
     onChange,
     onBlur,
     flush,
-    retry: flush,
+    retry,
     flushPendingOnDispose,
     syncFromServer,
     acceptServerRevision,

@@ -480,6 +480,98 @@ describe("prompt editing session lifecycle", () => {
     expect(validations).toBe(1);
   });
 
+  test("external revision conflict blocks auto flush until explicit retry reloads latest baseline and unblocks generate", async () => {
+    const views = captureViews();
+    let config = makeConfig({ revision: 1, prompt: "A" });
+    const commitCalls: unknown[][] = [];
+    let configLoads = 0;
+    let validations = 0;
+    let submissions = 0;
+    installMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-conflict", type: "image" });
+      if (method === "Nodes.GetNodeConfig") {
+        configLoads += 1;
+        return structuredClone(config);
+      }
+      if (method === "Generation.ListModels") return [];
+      if (method === "Nodes.CommitPromptEdit") {
+        commitCalls.push(args);
+        const expectedRevision = Number(args[1]);
+        const finalPrompt = args[3] as PromptToken[];
+        if (expectedRevision !== config.revision) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        if (!promptTokensEqual(config.prompt, finalPrompt)) {
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: finalPrompt,
+          };
+        }
+        return structuredClone(config);
+      }
+      if (method === "Nodes.ValidateNodeConfig") {
+        validations += 1;
+        return { valid: true, errors: [], warnings: [] };
+      }
+      if (method === "Nodes.SubmitNodeTask") {
+        submissions += 1;
+        return {};
+      }
+      return [];
+    });
+
+    const rendered = await renderDock("node-conflict", views);
+    const view = [...views][0]!;
+    await waitFor(() => view.state.doc.textContent === "A", "initial prompt");
+    await insertEnd(view, "B");
+    // 外部配置先推进到新 revision
+    config = {
+      ...config,
+      revision: 2,
+      expected_revision: 2,
+      prompt: promptTokensFromText("X"),
+    };
+    const loadsBeforeFlush = configLoads;
+
+    await act(async () => {
+      rendered.byTestID<HTMLButtonElement>("configuration-generate").click();
+      await flushMicrotasks(4);
+    });
+    await waitFor(() => Boolean(rendered.queryTestID("retry-config-save")), "conflict failure shown");
+    expect(validations).toBe(0);
+    expect(submissions).toBe(0);
+    expect(commitCalls).toHaveLength(1);
+    expect(commitCalls[0]![1]).toBe(1);
+    expect(promptTokensPlainText(commitCalls[0]![2] as PromptToken[])).toBe("A");
+    expect(promptTokensPlainText(commitCalls[0]![3] as PromptToken[])).toBe("AB");
+    expect(configLoads).toBe(loadsBeforeFlush);
+    expect(rendered.byTestID("node-configuration-dock").dataset.configDirty).toBe("true");
+    expect(view.state.doc.textContent).toBe("AB");
+
+    await click(rendered.byTestID("retry-config-save"));
+    await waitFor(
+      () => rendered.queryTestID("retry-config-save") === null,
+      "conflict retry recovered",
+    );
+    expect(configLoads).toBe(loadsBeforeFlush + 1);
+    expect(commitCalls).toHaveLength(2);
+    expect(commitCalls[1]![1]).toBe(2);
+    expect(promptTokensPlainText(commitCalls[1]![2] as PromptToken[])).toBe("X");
+    expect(promptTokensPlainText(commitCalls[1]![3] as PromptToken[])).toBe("AB");
+    expect(config.revision).toBe(3);
+    expect(promptTokensPlainText(config.prompt)).toBe("AB");
+    expect(rendered.byTestID("node-configuration-dock").dataset.configDirty).toBe("false");
+
+    await act(async () => {
+      rendered.byTestID<HTMLButtonElement>("configuration-generate").click();
+      await flushMicrotasks(4);
+    });
+    await waitFor(() => submissions === 1, "generate unblocked after conflict retry");
+    expect(validations).toBe(1);
+  });
+
   test("rapid A -> B -> A switch queues new initial load after previous session settlement and adopts failed state", async () => {
     const views = captureViews();
     const configs: Record<string, NodeConfig> = {
