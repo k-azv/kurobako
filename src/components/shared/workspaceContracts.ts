@@ -112,7 +112,6 @@ export interface ConfigApplicationReceipt {
   commitSeq?: number;
   label: string;
   skippedSummary?: string;
-  undoScope?: "canvas" | "config";
   undoCommandID?: string;
 }
 
@@ -236,7 +235,7 @@ export interface CanvasOverlaySlotProps {
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;
-  undoNodeConfig: (nodeID: string) => Promise<boolean>;
+  undoProject: () => Promise<boolean>;
   closeCanvasLayer: () => void;
   registerPromptEditorFlush: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;

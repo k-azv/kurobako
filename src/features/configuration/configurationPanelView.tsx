@@ -775,7 +775,6 @@ export function ConfigurationDockShell({
         handleDockKeyDown(event, {
           dock,
           suspended,
-          readOnly,
           onUndo,
           pickerOpen,
           setPickerOpen,
@@ -813,7 +812,6 @@ function handleDockKeyDown(
   context: {
     dock: RefObject<HTMLElement | null>;
     suspended: boolean;
-    readOnly: boolean;
     onUndo?: () => Promise<void>;
     pickerOpen: boolean;
     setPickerOpen: Dispatch<SetStateAction<boolean>>;
@@ -847,7 +845,7 @@ function handleDockKeyDown(
     if (textEntry) return;
     event.preventDefault();
     event.stopPropagation();
-    if (!context.readOnly && context.onUndo) {
+    if (context.onUndo) {
       const session = context.sessionID.current;
       void context.onUndo().catch((cause) => {
         if (context.isCurrentSession(session)) {

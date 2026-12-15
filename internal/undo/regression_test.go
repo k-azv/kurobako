@@ -18,7 +18,7 @@ import (
 
 func intPtr(v int) *int { return &v }
 
-func TestUndoNodeConfigConcurrentClearProjectDoesNotPanic(t *testing.T) {
+func TestUndoConcurrentClearProjectDoesNotPanic(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "并发清栈")
@@ -40,7 +40,7 @@ func TestUndoNodeConfigConcurrentClearProjectDoesNotPanic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 锁定节点使 UndoNodeConfig 每次执行均返回可保留错误 ErrNodeLocked，触发失败回填路径
+	// 锁定节点使 Undo 每次执行均返回可保留错误 ErrNodeLocked，触发失败保留路径
 	now := time.Now().UnixMilli()
 	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 		SQL: `INSERT INTO generation_tasks(
@@ -76,7 +76,7 @@ func TestUndoNodeConfigConcurrentClearProjectDoesNotPanic(t *testing.T) {
 		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			_, _ = f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID)
+			_, _ = f.undo.Undo(f.ctx, proj.ID)
 		}()
 		go func() {
 			defer wg.Done()
@@ -88,9 +88,9 @@ func TestUndoNodeConfigConcurrentClearProjectDoesNotPanic(t *testing.T) {
 	if err := f.undo.ClearProject(f.ctx, proj.ID); err != nil {
 		t.Fatal(err)
 	}
-	res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID)
+	res, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || res.Applied {
-		t.Fatalf("after ClearProject UndoNodeConfig = %#v, err=%v", res, err)
+		t.Fatalf("after ClearProject Undo = %#v, err=%v", res, err)
 	}
 }
 
@@ -189,7 +189,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 槽位级三路逆向合入：配置添加独立素材 -> 画布新增连线 -> 撤销配置，新连线必须保留
+	// 1. 槽位级三路逆向合入：配置添加独立素材 -> 独立新增连线 -> 撤销配置，新连线必须保留
 	wireSrc, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -215,11 +215,13 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.undo.AddNodeReference(f.ctx, wireSrc.Node.ID, target.Node.ID); err != nil {
+	if err := f.nodes.AddNodeReference(f.ctx, wireSrc.Node.ID, target.Node.ID); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID); err != nil || !res.Applied {
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 		t.Fatalf("undo config ref add = %#v, err=%v", res, err)
+	} else if res.Kind != undo.KindEditConfig || res.TargetNodeID != target.Node.ID || !res.OpensConfig {
+		t.Fatalf("undo config ref add result = %#v", res)
 	}
 	gotNode, err := f.nodes.GetNode(f.ctx, target.Node.ID)
 	if err != nil {
@@ -244,7 +246,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		t.Fatal(err)
 	}
 	applied, err := f.undo.ApplyVersionConfig(f.ctx, target.Node.ID, "ver-cfg", beforeApply.Revision, "")
-	if err != nil || applied.UndoCommandID == "" || applied.UndoScope != undo.ScopeConfig {
+	if err != nil || applied.UndoCommandID == "" {
 		t.Fatalf("apply version config = %#v, err=%v", applied, err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, target.Node.ID, node.NodeConfigPatch{
@@ -252,7 +254,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID); err != nil || !res.Applied {
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied {
 		t.Fatalf("undo apply with edited prompt = %#v, err=%v", res, err)
 	}
 	afterPromptGuard, err := f.nodes.GetNodeConfig(f.ctx, target.Node.ID)
@@ -298,7 +300,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}
 	// 撤销切到 02、撤销修改 2.3 参数、撤销切到 2.3 -> 回到 H3 且 2.3 的暂存键应已清除
 	for range 3 {
-		if res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, vidNode.Node.ID); err != nil || !res.Applied {
+		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 			t.Fatalf("undo model stash chain = %#v, err=%v", res, err)
 		}
 	}
@@ -313,7 +315,8 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		t.Fatalf("undone model ParamStash leaked: %#v", restoredH3.ParamStash)
 	}
 
-	// 再切一次模型积累 ParamStash，然后切换节点类型为 image：旧配置栈应被清空，撤销类型切换应完整恢复 ParamStash
+	// 再切一次模型积累 ParamStash，然后切换节点类型为 image：类型切换不再清空旧配置撤销记录，
+	// 撤销类型切换应完整恢复 ParamStash，继续撤销仍可回退类型切换之前的配置编辑
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, vidNode.Node.ID, node.NodeConfigPatch{
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("MiniMax-Hailuo-2.3"),
@@ -323,8 +326,8 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if _, err := f.undo.ChangeNodeType(f.ctx, vidNode.Node.ID, "image"); err != nil {
 		t.Fatal(err)
 	}
-	if cfgUndo, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, vidNode.Node.ID); err != nil || cfgUndo.Applied {
-		t.Fatalf("config undo should be cleared after type change: %#v, err=%v", cfgUndo, err)
+	if state, err := f.undo.State(f.ctx, proj.ID); err != nil || state.NextKind != undo.KindChangeNodeType {
+		t.Fatalf("type change should be stack top: %#v, err=%v", state, err)
 	}
 	// 即便绕过栈直接调用 RestoreNodeConfigFields，也绝不允许把视频模型写回图片节点
 	if _, err := f.nodes.RestoreNodeConfigFields(f.ctx, vidNode.Node.ID, node.NodeConfigPatch{
@@ -335,6 +338,8 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindChangeNodeType {
 		t.Fatalf("undo change node type = %#v, err=%v", res, err)
+	} else if res.TargetNodeID != vidNode.Node.ID || !res.OpensConfig {
+		t.Fatalf("undo change node type target = %q opensConfig=%v", res.TargetNodeID, res.OpensConfig)
 	}
 	restoredVid, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
 	if err != nil {
@@ -342,6 +347,16 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}
 	if stashedH3 := restoredVid.ParamStash[node.ParamStashKey(provider.ID, "MiniMax-H3")]; stashedH3["resolution"] != "768P" {
 		t.Fatalf("ParamStash not restored after ChangeNodeType undo: %#v", restoredVid.ParamStash)
+	}
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
+		t.Fatalf("earlier config edit should remain reachable after type undo: %#v, err=%v", res, err)
+	}
+	afterPriorEditUndo, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterPriorEditUndo.ModelID != "MiniMax-H3" {
+		t.Fatalf("model after prior config undo = %q, want MiniMax-H3", afterPriorEditUndo.ModelID)
 	}
 }
 
@@ -456,26 +471,34 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 
 	// 2. 连续两次组合切换 ver-3 -> ver-2 -> ver-1，使用 UndoCommand 精准撤销两次应完整链式回退到 ver-3 + 初始草稿
 	sw1, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-2", true, d0.Revision, "[]")
-	if err != nil || sw1.UndoCommandID == "" || sw1.UndoScope != undo.ScopeCanvas {
+	if err != nil || sw1.UndoCommandID == "" {
 		t.Fatalf("sw1 = %#v, err=%v", sw1, err)
 	}
+	if state, err := f.undo.State(f.ctx, proj.ID); err != nil || state.HeadCommandID != sw1.UndoCommandID || state.NextKind != undo.KindSelectVersionWithConfig {
+		t.Fatalf("state after sw1 = %#v, err=%v", state, err)
+	}
 	sw2, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, sw1.ApplyResult.Config.Revision, "[]")
-	if err != nil || sw2.UndoCommandID == "" || sw2.UndoScope != undo.ScopeCanvas {
+	if err != nil || sw2.UndoCommandID == "" {
 		t.Fatalf("sw2 = %#v, err=%v", sw2, err)
 	}
 
 	// 若尝试用 sw1 的旧命令 ID 撤销（已被 sw2 压在下方），必须拒绝且不误弹 sw2
-	staleRes, err := f.undo.UndoCommand(f.ctx, proj.ID, sw1.UndoScope, cn.Node.ID, sw1.UndoCommandID)
+	staleRes, err := f.undo.UndoCommand(f.ctx, proj.ID, sw1.UndoCommandID)
 	if err != nil || staleRes.Applied || staleRes.NoticeCode != undo.NoticeSupersededByNewerEdit {
 		t.Fatalf("stale UndoCommand = %#v, err=%v", staleRes, err)
+	}
+	if state, err := f.undo.State(f.ctx, proj.ID); err != nil || state.HeadCommandID != sw2.UndoCommandID {
+		t.Fatalf("stale UndoCommand changed head: %#v, err=%v", state, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-1" {
 		t.Fatalf("stale UndoCommand mutated version: %q", got.SelectedVersionID)
 	}
 
 	// 精准撤销 sw2 -> 回到 ver-2 + 提示词二
-	if res, err := f.undo.UndoCommand(f.ctx, proj.ID, sw2.UndoScope, cn.Node.ID, sw2.UndoCommandID); err != nil || !res.Applied {
+	if res, err := f.undo.UndoCommand(f.ctx, proj.ID, sw2.UndoCommandID); err != nil || !res.Applied {
 		t.Fatalf("undo sw2 = %#v, err=%v", res, err)
+	} else if res.Kind != undo.KindSelectVersionWithConfig || res.TargetNodeID != cn.Node.ID || !res.OpensConfig {
+		t.Fatalf("undo sw2 result = %#v", res)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-2" {
 		t.Fatalf("after undo sw2 version = %q, want ver-2", got.SelectedVersionID)
@@ -485,7 +508,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	}
 
 	// 精准撤销 sw1 -> 链式回到 ver-3 + 初始草稿（即便 revision 已递增）
-	if res, err := f.undo.UndoCommand(f.ctx, proj.ID, sw1.UndoScope, cn.Node.ID, sw1.UndoCommandID); err != nil || !res.Applied {
+	if res, err := f.undo.UndoCommand(f.ctx, proj.ID, sw1.UndoCommandID); err != nil || !res.Applied {
 		t.Fatalf("undo sw1 = %#v, err=%v", res, err)
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.SelectedVersionID != "ver-3" {
@@ -507,7 +530,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	if err := f.assets.DeleteAsset(f.ctx, oldIndep.ID); err != nil {
 		t.Fatal(err)
 	}
-	resAtom, err := f.undo.UndoCommand(f.ctx, proj.ID, sw3.UndoScope, cn.Node.ID, sw3.UndoCommandID)
+	resAtom, err := f.undo.UndoCommand(f.ctx, proj.ID, sw3.UndoCommandID)
 	if !errors.Is(err, asset.ErrAssetNotFound) || resAtom.Applied {
 		t.Fatalf("atomic undo with deleted old asset = %#v, err=%v", resAtom, err)
 	}

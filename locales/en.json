@@ -832,10 +832,6 @@
   "@errUndoCommandIdRequired": {
     "description": "Validation error when calling UndoCommand without a command ID."
   },
-  "errUndoInvalidScope": "Invalid undo scope",
-  "@errUndoInvalidScope": {
-    "description": "Validation error when calling UndoCommand with an unrecognized scope."
-  },
   "undoKindMoveNodes": "Move nodes",
   "@undoKindMoveNodes": {
     "description": "Undo action label for moving nodes on the canvas."
@@ -875,6 +871,10 @@
   "undoKindSelectVersion": "Switch version",
   "@undoKindSelectVersion": {
     "description": "Undo action label for switching a node's selected generation version."
+  },
+  "undoKindSelectVersionWithConfig": "Switch version and apply config",
+  "@undoKindSelectVersionWithConfig": {
+    "description": "Undo action label for switching a node's selected generation version while applying its config."
   },
   "undoKindRenameNode": "Rename node",
   "@undoKindRenameNode": {

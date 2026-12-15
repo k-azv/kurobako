@@ -155,7 +155,6 @@ describe("saved prompt config application", () => {
                 expected_revision: Number(args[1]) + 1,
                 prompt: promptTokensFromText("保存提示词"),
                 undo_command_id: "cmd-prompt-1",
-                undo_scope: "config",
               };
               return structuredClone(config);
             }
@@ -190,7 +189,6 @@ describe("saved prompt config application", () => {
         nodeID: "node",
         commitSeq: 1,
         label: "已应用提示词「参考配置」",
-        undoScope: "config",
         undoCommandID: "cmd-prompt-1",
       },
     ]);
@@ -225,7 +223,6 @@ describe("saved prompt config application", () => {
               expected_revision: Number(args[1]) + 1,
               prompt: "保存提示词",
               undo_command_id: "cmd-prompt-reload",
-              undo_scope: "config",
             };
           }
           throw new Error(`unexpected call ${method}`);
@@ -255,7 +252,6 @@ describe("saved prompt config application", () => {
           nodeID: "node",
           commitSeq: 1,
           label: "已应用提示词「参考配置」",
-          undoScope: "config",
           undoCommandID: "cmd-prompt-reload",
         },
       },

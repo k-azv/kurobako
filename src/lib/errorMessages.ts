@@ -241,7 +241,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   remote_invalid_response: "errRemoteInvalidResponse",
   remote_business_error: "errRemoteBusinessError",
   undo_command_id_required: "errUndoCommandIdRequired",
-  undo_invalid_scope: "errUndoInvalidScope",
 };
 
 function intParam(params: ErrorParams, key: string): number {

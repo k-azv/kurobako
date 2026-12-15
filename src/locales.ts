@@ -1144,12 +1144,6 @@ export interface Messages {
    */
   errUndoCommandIdRequired(): string;
   /**
-   * Validation error when calling UndoCommand with an unrecognized scope.
-   *
-   * `Invalid undo scope`
-   */
-  errUndoInvalidScope(): string;
-  /**
    * Undo action label for moving nodes on the canvas.
    *
    * `Move nodes`
@@ -1209,6 +1203,12 @@ export interface Messages {
    * `Switch version`
    */
   undoKindSelectVersion(): string;
+  /**
+   * Undo action label for switching a node's selected generation version while applying its config.
+   *
+   * `Switch version and apply config`
+   */
+  undoKindSelectVersionWithConfig(): string;
   /**
    * Undo action label for renaming a node.
    *
@@ -7037,7 +7037,6 @@ const catalog = createCatalog<Messages>({
     "errRemoteRequestFailed": ["action"],
     "errRemoteBusinessError": [],
     "errUndoCommandIdRequired": [],
-    "errUndoInvalidScope": [],
     "undoKindMoveNodes": [],
     "undoKindCreateNode": [],
     "undoKindDeleteSelection": [],
@@ -7048,6 +7047,7 @@ const catalog = createCatalog<Messages>({
     "undoKindTextBody": [],
     "undoKindEditConfig": [],
     "undoKindSelectVersion": [],
+    "undoKindSelectVersionWithConfig": [],
     "undoKindRenameNode": [],
     "undoKindChangeNodeType": [],
     "undoNoticeAlreadyUndoneOrExpired": [],
@@ -8179,7 +8179,6 @@ const catalog = createCatalog<Messages>({
       "errRemoteRequestFailed": "{action, select, ping {Connectivity test failed. Check the server address and config} discover_models {Model discovery failed. Check the server address and config} fetch_voices {Failed to fetch voice list. Check the server address and config} other {Remote request failed. Check the server address and config}}",
       "errRemoteBusinessError": "Remote service returned an unexpected error. Please try again later",
       "errUndoCommandIdRequired": "Undo command ID is required",
-      "errUndoInvalidScope": "Invalid undo scope",
       "undoKindMoveNodes": "Move nodes",
       "undoKindCreateNode": "Create node",
       "undoKindDeleteSelection": "Delete canvas items",
@@ -8190,6 +8189,7 @@ const catalog = createCatalog<Messages>({
       "undoKindTextBody": "Edit text content",
       "undoKindEditConfig": "Edit node config",
       "undoKindSelectVersion": "Switch version",
+      "undoKindSelectVersionWithConfig": "Switch version and apply config",
       "undoKindRenameNode": "Rename node",
       "undoKindChangeNodeType": "Change node type",
       "undoNoticeAlreadyUndoneOrExpired": "This action has already been undone or has expired",
@@ -9320,7 +9320,6 @@ const catalog = createCatalog<Messages>({
       "errRemoteRequestFailed": "{action, select, ping {连通性测试失败，请检查服务地址与配置} discover_models {模型发现失败，请检查服务地址与配置} fetch_voices {音色列表请求失败，请检查服务地址与配置} other {远端请求失败，请检查服务地址与配置}}",
       "errRemoteBusinessError": "远端服务返回异常，请稍后重试",
       "errUndoCommandIdRequired": "缺少撤销命令标识",
-      "errUndoInvalidScope": "无效的撤销范围",
       "undoKindMoveNodes": "移动节点",
       "undoKindCreateNode": "创建节点",
       "undoKindDeleteSelection": "删除画布元素",
@@ -9331,6 +9330,7 @@ const catalog = createCatalog<Messages>({
       "undoKindTextBody": "编辑文本内容",
       "undoKindEditConfig": "编辑节点配置",
       "undoKindSelectVersion": "切换版本",
+      "undoKindSelectVersionWithConfig": "切换版本并应用配置",
       "undoKindRenameNode": "重命名节点",
       "undoKindChangeNodeType": "切换节点类型",
       "undoNoticeAlreadyUndoneOrExpired": "该操作已撤销或已失效",

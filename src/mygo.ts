@@ -11,7 +11,6 @@ export interface ApplyVersionConfigResult {
   skipped_unwired_text_count: number;
   skipped_unwired_text_names: string[];
   undo_command_id?: string;
-  undo_scope?: string;
 }
 
 /** ArchivedPromptToken 绑定所属容器的 slot_index；未随附件保存或缺失时 SlotIndex 为 -1（detached），文本 token 为 nil */
@@ -297,7 +296,6 @@ export interface NodeConfig {
   submit_errors?: ValidationIssue[];
   prompt_slot_issues?: Record<string, ValidationIssue>;
   undo_command_id?: string;
-  undo_scope?: string;
 }
 
 export interface NodeConfigPatch {
@@ -557,7 +555,6 @@ export interface SelectVersionResult {
   applied_config: boolean;
   apply_result?: ApplyVersionConfigResult;
   undo_command_id?: string;
-  undo_scope?: string;
 }
 
 export interface StackState {
@@ -565,6 +562,7 @@ export interface StackState {
   can_undo: boolean;
   depth: number;
   next_kind?: string;
+  head_command_id?: string;
 }
 
 export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
@@ -601,7 +599,8 @@ export interface UndoResult {
   notice_code?: string;
   notice_params?: UndoNoticeParams;
   command_id?: string;
-  scope?: string;
+  target_node_id?: string;
+  opens_config?: boolean;
   state: StackState;
 }
 
@@ -1010,11 +1009,8 @@ export const Undo = {
   undo(projectID: string): Promise<UndoResult> {
     return call("Undo.Undo", projectID);
   },
-  undoCommand(projectID: string, scope: string, nodeID: string, commandID: string): Promise<UndoResult> {
-    return call("Undo.UndoCommand", projectID, scope, nodeID, commandID);
-  },
-  undoNodeConfig(projectID: string, nodeID: string): Promise<UndoResult> {
-    return call("Undo.UndoNodeConfig", projectID, nodeID);
+  undoCommand(projectID: string, commandID: string): Promise<UndoResult> {
+    return call("Undo.UndoCommand", projectID, commandID);
   },
 } as const;
 

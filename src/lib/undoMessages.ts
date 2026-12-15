@@ -26,6 +26,8 @@ export function undoKindLabel(kind: string | undefined): string {
       return messages.undoKindEditConfig();
     case "select_version":
       return messages.undoKindSelectVersion();
+    case "select_version_with_config":
+      return messages.undoKindSelectVersionWithConfig();
     case "rename_node":
       return messages.undoKindRenameNode();
     case "change_node_type":

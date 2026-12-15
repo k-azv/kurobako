@@ -554,7 +554,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil || applied2.UndoCommandID == "" {
 		t.Fatalf("second apply = %#v, err=%v", applied2, err)
 	}
-	if _, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.ID); err != nil {
+	if _, err := f.undo.Undo(f.ctx, proj.ID); err != nil {
 		t.Fatalf("undo apply failed: %v", err)
 	}
 	afterUndo, err := f.nodes.GetNodeConfig(f.ctx, target.ID)

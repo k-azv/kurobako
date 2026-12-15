@@ -113,7 +113,6 @@ function createVersionHarness(options: HarnessOptions = {}) {
       applied_config: applyConfig,
       apply_result: applyConfig ? state.applyResult : undefined,
       undo_command_id: "cmd-atomic-switch",
-      undo_scope: "canvas",
     };
   };
   const ops = createCanvasVersionOperations({
@@ -249,7 +248,6 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
         skipped_unwired_text_count: 2,
         skipped_unwired_text_names: ["提示 A", "提示 B"],
         undo_command_id: "cmd-apply-1",
-        undo_scope: "config",
       }),
     });
     const skipNotice = "已跳过 1 项已删除参考（旧图）、2 项未连线文本输入（提示 A、提示 B）";
@@ -273,7 +271,6 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
         commitSeq: 1,
         label: `已应用 V2 配置（${skipNotice}）`,
         skippedSummary: skipNotice,
-        undoScope: "config",
         undoCommandID: "cmd-apply-1",
       },
     ]);
@@ -359,7 +356,6 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
     const reloadErr = createVersionHarness({
       initialApplyResult: makeApplyVersionResult(makeConfig({ revision: 2 }), {
         undo_command_id: "cmd-reload-1",
-        undo_scope: "config",
       }),
     });
     reloadErr.state.reloadError = new Error("画布读取失败");
@@ -381,7 +377,6 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
           versionID: "new-version",
           commitSeq: 1,
           label: "已应用 V2 配置",
-          undoScope: "config",
           undoCommandID: "cmd-reload-1",
         },
       },
@@ -436,7 +431,6 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         versionID: "new-version",
         commitSeq: 1,
         label: "已应用 V1 配置",
-        undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
       },
     ]);
@@ -515,7 +509,6 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const har = makeHar({ selected_version_id: "new-version", current_asset_id: "old-asset" });
     har.state.applyResult = makeApplyVersionResult(makeConfig({ revision: 10 }), {
       undo_command_id: "cmd-retry-1",
-      undo_scope: "config",
     });
     await expect(
       har.ops.retryVersionConfig("node", newVer, {
@@ -540,7 +533,6 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         versionID: "new-version",
         commitSeq: 1,
         label: "已应用 V1 配置",
-        undoScope: "config",
         undoCommandID: "cmd-retry-1",
       },
     ]);
@@ -709,7 +701,6 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         versionID: "new-version",
         commitSeq: 1,
         label: "已应用 V1 配置",
-        undoScope: "canvas",
         undoCommandID: "cmd-atomic-switch",
       },
     ]);
@@ -755,7 +746,6 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       applyVersionConfig: async () =>
         makeApplyVersionResult(makeConfig({ revision: 2 }), {
           undo_command_id: "cmd-seq",
-          undo_scope: "config",
         }),
       selectNodeVersionWithConfig: async (nodeID, versionID) => {
         selectedVersionID = versionID;
@@ -764,10 +754,8 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
           applied_config: true,
           apply_result: makeApplyVersionResult(makeConfig({ revision: 3 }), {
             undo_command_id: "cmd-switch-seq",
-            undo_scope: "config",
           }),
           undo_command_id: "cmd-switch-seq",
-          undo_scope: "config",
         };
       },
     });

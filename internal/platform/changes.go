@@ -12,6 +12,7 @@ const NodeResource = "node"
 const AssetResource = "asset"
 const TaskResource = "task"
 const LibraryResource = "library"
+const UndoResource = "undo"
 
 const ProviderResource = "provider"
 

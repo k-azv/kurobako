@@ -561,38 +561,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     });
   }, [projectID, queue, reloadCanvas, showNotice]);
 
-  const undoNodeConfig = useCallback(
-    async (targetNodeID: string): Promise<boolean> => {
-      try {
-        await canvasStore.getState().flushBeforeUndo();
-      } catch (cause) {
-        setError(errorMessage(cause));
-        throw cause;
-      }
-      return queue.enqueue(async () => {
-        let result: UndoResult;
-        try {
-          result = await api.undo.undoNodeConfig(projectID, targetNodeID);
-        } catch (cause) {
-          if (isMissingUndoAssetError(cause)) {
-            showNotice(activeMessages().canvasUndoAssetDeleted());
-            return false;
-          }
-          throw cause;
-        }
-        const notice = undoNoticeMessage(result.notice_code, result.notice_params);
-        if (!result.applied) {
-          if (notice) showNotice(notice);
-          return false;
-        }
-        await reloadCanvas(targetNodeID);
-        if (notice) showNotice(notice);
-        return true;
-      });
-    },
-    [projectID, queue, reloadCanvas, showNotice],
-  );
-
   const commitAggregateReferences = useCallback(
     async (sourceIDs: string[], targetID: string): Promise<void> => {
       await run(async () => {
@@ -1081,7 +1049,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     onTaskAction,
     onDismissTaskActionError,
     enqueueConfigWork: (work) => run(work, false),
-    undoNodeConfig,
+    undoProject: undo,
     closeCanvasLayer: anchor.closeCanvasLayer,
     registerPromptEditorFlush,
     onHighlightReferenceEdge: setHighlightedReferenceEdge,

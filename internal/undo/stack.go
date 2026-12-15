@@ -16,23 +16,19 @@ import (
 const DefaultMaxDepth = 100
 
 const (
-	ScopeCanvas = "canvas"
-	ScopeConfig = "config"
-)
-
-const (
-	KindMoveNodes       = "move_nodes"
-	KindCreateNode      = "create_node"
-	KindDeleteSelection = "delete_selection"
-	KindAddReference    = "add_reference"
-	KindAddReferences   = "add_references"
-	KindRemoveReference = "remove_reference"
-	KindNodeContent     = "node_content"
-	KindTextBody        = "text_body"
-	KindEditConfig      = "edit_config"
-	KindSelectVersion   = "select_version"
-	KindRenameNode      = "rename_node"
-	KindChangeNodeType  = "change_node_type"
+	KindMoveNodes               = "move_nodes"
+	KindCreateNode              = "create_node"
+	KindDeleteSelection         = "delete_selection"
+	KindAddReference            = "add_reference"
+	KindAddReferences           = "add_references"
+	KindRemoveReference         = "remove_reference"
+	KindNodeContent             = "node_content"
+	KindTextBody                = "text_body"
+	KindEditConfig              = "edit_config"
+	KindSelectVersion           = "select_version"
+	KindSelectVersionWithConfig = "select_version_with_config"
+	KindRenameNode              = "rename_node"
+	KindChangeNodeType          = "change_node_type"
 )
 
 const (
@@ -50,10 +46,11 @@ const (
 )
 
 type StackState struct {
-	ProjectID string `json:"project_id"`
-	CanUndo   bool   `json:"can_undo"`
-	Depth     int    `json:"depth"`
-	NextKind  string `json:"next_kind,omitempty"`
+	ProjectID     string `json:"project_id"`
+	CanUndo       bool   `json:"can_undo"`
+	Depth         int    `json:"depth"`
+	NextKind      string `json:"next_kind,omitempty"`
+	HeadCommandID string `json:"head_command_id,omitempty"`
 }
 
 type UndoNoticeParams struct {
@@ -69,7 +66,8 @@ type UndoResult struct {
 	NoticeCode   string            `json:"notice_code,omitempty"`
 	NoticeParams *UndoNoticeParams `json:"notice_params,omitempty"`
 	CommandID    string            `json:"command_id,omitempty"`
-	Scope        string            `json:"scope,omitempty"`
+	TargetNodeID string            `json:"target_node_id,omitempty"`
+	OpensConfig  bool              `json:"opens_config,omitempty"`
 	State        StackState        `json:"state"`
 }
 
@@ -77,6 +75,8 @@ type undoOutcome struct {
 	applied      bool
 	noticeCode   string
 	noticeParams *UndoNoticeParams
+	targetNodeID string
+	opensConfig  bool
 }
 
 type command interface {
@@ -85,16 +85,17 @@ type command interface {
 }
 
 type stackEntry struct {
-	id             string
-	commitRevision int
-	cmd            command
+	id  string
+	cmd command
 }
 
 type projectStack struct {
-	// execMu 串行化同一项目的 Undo 执行，避免并发撤销竞争栈顶同时不阻塞其他项目
-	execMu        sync.Mutex
-	entries       []stackEntry
-	configEntries map[string][]stackEntry
+	// execMu 串行化同一项目的可逆写入、入栈、撤销与重试保留；持久存活直到无在途执行且栈为空或被清空
+	execMu      sync.Mutex
+	activeExecs int
+	epoch       uint64
+	cleared     bool
+	entries     []stackEntry
 }
 
 type Service struct {
@@ -130,37 +131,94 @@ func (service *Service) CurrentRevision() uint64 {
 	return service.changes.CurrentRevision()
 }
 
-func (service *Service) stackFor(projectID string, create bool) *projectStack {
+// acquireProjectLock 在 service.mu 下登记活跃执行并锁定持久 execMu，使 ClearProject 无需阻塞等待该锁也能清空栈并推进 epoch
+func (service *Service) acquireProjectLock(projectID string, create bool) (*projectStack, uint64, func()) {
 	service.mu.Lock()
-	defer service.mu.Unlock()
 	if service.stacks == nil {
 		if !create {
-			return nil
+			service.mu.Unlock()
+			return nil, 0, func() {}
 		}
 		service.stacks = map[string]*projectStack{}
 	}
 	stack := service.stacks[projectID]
-	if stack == nil && create {
+	if stack == nil {
+		if !create {
+			service.mu.Unlock()
+			return nil, 0, func() {}
+		}
 		stack = &projectStack{}
 		service.stacks[projectID] = stack
 	}
-	return stack
+	stack.activeExecs++
+	service.mu.Unlock()
+
+	stack.execMu.Lock()
+
+	service.mu.Lock()
+	epoch := stack.epoch
+	stack.cleared = false
+	service.mu.Unlock()
+
+	return stack, epoch, func() {
+		stack.execMu.Unlock()
+		service.mu.Lock()
+		stack.activeExecs--
+		if stack.activeExecs == 0 && (stack.cleared || len(stack.entries) == 0) &&
+			service.stacks[projectID] == stack {
+			delete(service.stacks, projectID)
+		}
+		service.mu.Unlock()
+	}
 }
 
-func (service *Service) push(projectID string, cmd command) string {
-	if service == nil || projectID == "" || cmd == nil {
-		return ""
+func (service *Service) lockProjectForNode(ctx context.Context, nodeID string) (projectID string, stack *projectStack, epoch uint64, unlock func(), err error) {
+	projectID, err = service.nodes.NodeProjectID(ctx, nodeID)
+	if err != nil {
+		return "", nil, 0, nil, err
+	}
+	stack, epoch, unlock = service.acquireProjectLock(projectID, true)
+	return projectID, stack, epoch, unlock, nil
+}
+
+// runProjectUndoable 在项目串行锁内执行写入，且仅当最终栈状态变化时在释放锁后发布 UndoResource 事件
+func (service *Service) runProjectUndoable(projectID string, write func(stack *projectStack, epoch uint64) bool) {
+	stack, epoch, unlock := service.acquireProjectLock(projectID, true)
+	changed := false
+	defer func() {
+		if changed {
+			service.publishUndoChanged(projectID)
+		}
+	}()
+	defer unlock()
+	changed = write(stack, epoch)
+}
+
+func (service *Service) runNodeUndoable(ctx context.Context, nodeID string, write func(projectID string, stack *projectStack, epoch uint64) bool) error {
+	projectID, stack, epoch, unlock, err := service.lockProjectForNode(ctx, nodeID)
+	if err != nil {
+		return err
+	}
+	changed := false
+	defer func() {
+		if changed {
+			service.publishUndoChanged(projectID)
+		}
+	}()
+	defer unlock()
+	changed = write(projectID, stack, epoch)
+	return nil
+}
+
+func (service *Service) pushOnStack(projectID string, stack *projectStack, epoch uint64, cmd command) (string, bool) {
+	if service == nil || projectID == "" || stack == nil || cmd == nil {
+		return "", false
 	}
 	entry := stackEntry{id: rand.Text(), cmd: cmd}
 	service.mu.Lock()
 	defer service.mu.Unlock()
-	if service.stacks == nil {
-		service.stacks = map[string]*projectStack{}
-	}
-	stack := service.stacks[projectID]
-	if stack == nil {
-		stack = &projectStack{}
-		service.stacks[projectID] = stack
+	if service.stacks[projectID] != stack || stack.epoch != epoch {
+		return "", false
 	}
 	stack.entries = append(stack.entries, entry)
 	limit := service.maxDepth
@@ -170,58 +228,14 @@ func (service *Service) push(projectID string, cmd command) string {
 	if len(stack.entries) > limit {
 		stack.entries = append([]stackEntry(nil), stack.entries[len(stack.entries)-limit:]...)
 	}
-	return entry.id
+	return entry.id, true
 }
 
-func (service *Service) pushNodeConfig(projectID, nodeID string, commitRevision int, cmd command) string {
-	if service == nil || projectID == "" || nodeID == "" || cmd == nil {
-		return ""
-	}
-	entry := stackEntry{id: rand.Text(), commitRevision: commitRevision, cmd: cmd}
-	service.mu.Lock()
-	defer service.mu.Unlock()
-	if service.stacks == nil {
-		service.stacks = map[string]*projectStack{}
-	}
-	stack := service.stacks[projectID]
-	if stack == nil {
-		stack = &projectStack{}
-		service.stacks[projectID] = stack
-	}
-	if stack.configEntries == nil {
-		stack.configEntries = map[string][]stackEntry{}
-	}
-	entries := stack.configEntries[nodeID]
-	// 按数据库提交 revision 顺序插入，确保同节点并发提交后撤销栈仍严格遵守提交顺序
-	insertAt := len(entries)
-	if commitRevision > 0 {
-		for insertAt > 0 && entries[insertAt-1].commitRevision > commitRevision {
-			insertAt--
-		}
-	}
-	entries = append(entries, stackEntry{})
-	copy(entries[insertAt+1:], entries[insertAt:])
-	entries[insertAt] = entry
-	limit := service.maxDepth
-	if limit <= 0 {
-		limit = DefaultMaxDepth
-	}
-	if len(entries) > limit {
-		entries = append([]stackEntry(nil), entries[len(entries)-limit:]...)
-	}
-	stack.configEntries[nodeID] = entries
-	return entry.id
-}
-
-func (service *Service) clearNodeConfig(projectID, nodeID string) {
-	if service == nil || projectID == "" || nodeID == "" {
+func (service *Service) publishUndoChanged(projectID string) {
+	if service == nil || service.changes == nil {
 		return
 	}
-	service.mu.Lock()
-	if stack := service.stacks[projectID]; stack != nil && stack.configEntries != nil {
-		delete(stack.configEntries, nodeID)
-	}
-	service.mu.Unlock()
+	service.changes.Publish(platform.Change{Resource: platform.UndoResource, ID: projectID, Kind: "updated"})
 }
 
 func (service *Service) stateLocked(projectID string) StackState {
@@ -234,23 +248,7 @@ func (service *Service) stateLocked(projectID string) StackState {
 	state.CanUndo = true
 	state.Depth = len(stack.entries)
 	state.NextKind = top.cmd.kind()
-	return state
-}
-
-func (service *Service) nodeConfigStateLocked(projectID, nodeID string) StackState {
-	state := StackState{ProjectID: projectID}
-	stack := service.stacks[projectID]
-	if stack == nil || stack.configEntries == nil {
-		return state
-	}
-	entries := stack.configEntries[nodeID]
-	if len(entries) == 0 {
-		return state
-	}
-	top := entries[len(entries)-1]
-	state.CanUndo = true
-	state.Depth = len(entries)
-	state.NextKind = top.cmd.kind()
+	state.HeadCommandID = top.id
 	return state
 }
 
@@ -269,12 +267,20 @@ func (service *Service) ClearProject(_ context.Context, projectID string) error 
 		return platform.NewAppError("project_id_required", nil)
 	}
 	service.mu.Lock()
-	if stack := service.stacks[projectID]; stack != nil {
+	stack := service.stacks[projectID]
+	hadEntries := stack != nil && len(stack.entries) > 0
+	if stack != nil {
 		stack.entries = nil
-		stack.configEntries = nil
+		stack.epoch++
+		stack.cleared = true
+		if stack.activeExecs == 0 {
+			delete(service.stacks, projectID)
+		}
 	}
-	delete(service.stacks, projectID)
 	service.mu.Unlock()
+	if hadEntries {
+		service.publishUndoChanged(projectID)
+	}
 	return nil
 }
 
@@ -282,217 +288,131 @@ func (service *Service) Undo(ctx context.Context, projectID string) (UndoResult,
 	if projectID == "" {
 		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
-	stack := service.stackFor(projectID, false)
+	stack, epoch, unlock := service.acquireProjectLock(projectID, false)
 	if stack == nil {
-		return UndoResult{Applied: false, Scope: ScopeCanvas, State: StackState{ProjectID: projectID}}, nil
+		return UndoResult{State: StackState{ProjectID: projectID}}, nil
 	}
-
-	stack.execMu.Lock()
-	defer stack.execMu.Unlock()
+	stackChanged := false
+	defer func() {
+		if stackChanged {
+			service.publishUndoChanged(projectID)
+		}
+	}()
+	defer unlock()
 
 	service.mu.Lock()
-	if service.stacks[projectID] != stack || len(stack.entries) == 0 {
+	var (
+		entry stackEntry
+		found bool
+	)
+	if service.stacks[projectID] == stack && stack.epoch == epoch && len(stack.entries) > 0 {
+		entry = stack.entries[len(stack.entries)-1]
+		found = true
+	}
+	service.mu.Unlock()
+	if !found {
+		service.mu.Lock()
 		state := service.stateLocked(projectID)
 		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: ScopeCanvas, State: state}, nil
+		return UndoResult{State: state}, nil
 	}
-	topIndex := len(stack.entries) - 1
-	entry := stack.entries[topIndex]
-	stack.entries = stack.entries[:topIndex]
-	service.mu.Unlock()
 
 	outcome, err := entry.cmd.undo(ctx, service)
-	if err != nil {
-		service.mu.Lock()
-		if shouldRetainOnUndoError(err) && service.stacks[projectID] == stack {
-			stack.entries = append(stack.entries, entry)
-		}
-		state := service.stateLocked(projectID)
-		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: ScopeCanvas, State: state}, err
-	}
-
 	service.mu.Lock()
+	shouldPop := err == nil || !shouldRetainOnUndoError(err)
+	if shouldPop && service.stacks[projectID] == stack && stack.epoch == epoch &&
+		len(stack.entries) > 0 && stack.entries[len(stack.entries)-1].id == entry.id {
+		stack.entries = stack.entries[:len(stack.entries)-1]
+		stackChanged = true
+	}
 	state := service.stateLocked(projectID)
 	service.mu.Unlock()
-	return UndoResult{
-		Applied:      outcome.applied,
-		Kind:         entry.cmd.kind(),
-		NoticeCode:   outcome.noticeCode,
-		NoticeParams: outcome.noticeParams,
-		CommandID:    entry.id,
-		Scope:        ScopeCanvas,
-		State:        state,
-	}, nil
-}
-
-func (service *Service) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (UndoResult, error) {
-	if projectID == "" {
-		return UndoResult{}, platform.NewAppError("project_id_required", nil)
-	}
-	if nodeID == "" {
-		return UndoResult{}, platform.NewAppError("node_id_required", nil)
-	}
-	stack := service.stackFor(projectID, false)
-	if stack == nil {
-		return UndoResult{Applied: false, Scope: ScopeConfig, State: StackState{ProjectID: projectID}}, nil
-	}
-
-	stack.execMu.Lock()
-	defer stack.execMu.Unlock()
-
-	service.mu.Lock()
-	if service.stacks[projectID] != stack || stack.configEntries == nil {
-		state := service.nodeConfigStateLocked(projectID, nodeID)
-		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: ScopeConfig, State: state}, nil
-	}
-	entries := stack.configEntries[nodeID]
-	if len(entries) == 0 {
-		state := service.nodeConfigStateLocked(projectID, nodeID)
-		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: ScopeConfig, State: state}, nil
-	}
-	topIndex := len(entries) - 1
-	entry := entries[topIndex]
-	stack.configEntries[nodeID] = entries[:topIndex]
-	service.mu.Unlock()
-
-	outcome, err := entry.cmd.undo(ctx, service)
 	if err != nil {
-		service.mu.Lock()
-		// 仅在项目栈未被并发 ClearProject 摘除且 map 有效时回填，防止写入 nil map 触发 panic
-		if shouldRetainOnUndoError(err) && service.stacks[projectID] == stack && stack.configEntries != nil {
-			stack.configEntries[nodeID] = append(stack.configEntries[nodeID], entry)
-		}
-		state := service.nodeConfigStateLocked(projectID, nodeID)
-		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: ScopeConfig, State: state}, err
+		return UndoResult{Applied: false, State: state}, err
 	}
-
-	service.mu.Lock()
-	state := service.nodeConfigStateLocked(projectID, nodeID)
-	service.mu.Unlock()
 	return UndoResult{
 		Applied:      outcome.applied,
 		Kind:         entry.cmd.kind(),
 		NoticeCode:   outcome.noticeCode,
 		NoticeParams: outcome.noticeParams,
 		CommandID:    entry.id,
-		Scope:        ScopeConfig,
+		TargetNodeID: outcome.targetNodeID,
+		OpensConfig:  outcome.opensConfig,
 		State:        state,
 	}, nil
 }
 
-// 供应用配置提示条按命令标识与所属域原子校验并撤销目标命令；目标已非栈顶时绝不误弹其他编辑
-func (service *Service) UndoCommand(ctx context.Context, projectID, scope, nodeID, commandID string) (UndoResult, error) {
+// 供应用配置提示条按命令标识校验并撤销目标命令；仅当目标仍为项目唯一栈顶时才执行，绝不误弹其他编辑
+func (service *Service) UndoCommand(ctx context.Context, projectID, commandID string) (UndoResult, error) {
 	if projectID == "" {
 		return UndoResult{}, platform.NewAppError("project_id_required", nil)
 	}
 	if commandID == "" {
 		return UndoResult{}, platform.NewAppError("undo_command_id_required", nil)
 	}
-	if scope != ScopeCanvas && scope != ScopeConfig {
-		return UndoResult{}, platform.NewAppError("undo_invalid_scope", nil)
-	}
-	if scope == ScopeConfig && nodeID == "" {
-		return UndoResult{}, platform.NewAppError("node_id_required", nil)
-	}
-	stack := service.stackFor(projectID, false)
+	stack, epoch, unlock := service.acquireProjectLock(projectID, false)
 	if stack == nil {
 		return UndoResult{
 			Applied:    false,
-			Scope:      scope,
 			NoticeCode: NoticeAlreadyUndoneOrExpired,
 			State:      StackState{ProjectID: projectID},
 		}, nil
 	}
-
-	stack.execMu.Lock()
-	defer stack.execMu.Unlock()
-
-	stateLocked := func() StackState {
-		if scope == ScopeConfig {
-			return service.nodeConfigStateLocked(projectID, nodeID)
+	stackChanged := false
+	defer func() {
+		if stackChanged {
+			service.publishUndoChanged(projectID)
 		}
-		return service.stateLocked(projectID)
-	}
+	}()
+	defer unlock()
 
 	service.mu.Lock()
-	if service.stacks[projectID] != stack {
-		state := stateLocked()
+	if service.stacks[projectID] != stack || stack.epoch != epoch || len(stack.entries) == 0 {
+		state := service.stateLocked(projectID)
 		service.mu.Unlock()
 		return UndoResult{
-			Applied: false, Scope: scope, NoticeCode: NoticeAlreadyUndoneOrExpired, State: state,
+			Applied: false, NoticeCode: NoticeAlreadyUndoneOrExpired, State: state,
 		}, nil
 	}
-
-	var entries []stackEntry
-	if scope == ScopeConfig {
-		if stack.configEntries != nil {
-			entries = stack.configEntries[nodeID]
-		}
-	} else {
-		entries = stack.entries
-	}
-	if len(entries) == 0 {
-		state := stateLocked()
-		service.mu.Unlock()
-		return UndoResult{
-			Applied: false, Scope: scope, NoticeCode: NoticeAlreadyUndoneOrExpired, State: state,
-		}, nil
-	}
-	topIndex := len(entries) - 1
-	if entries[topIndex].id != commandID {
+	topIndex := len(stack.entries) - 1
+	entry := stack.entries[topIndex]
+	if entry.id != commandID {
 		noticeCode := NoticeAlreadyUndoneOrExpired
 		for index := range topIndex {
-			if entries[index].id == commandID {
+			if stack.entries[index].id == commandID {
 				noticeCode = NoticeSupersededByNewerEdit
 				break
 			}
 		}
-		state := stateLocked()
+		state := service.stateLocked(projectID)
 		service.mu.Unlock()
 		return UndoResult{
-			Applied: false, Scope: scope, NoticeCode: noticeCode, State: state,
+			Applied: false, NoticeCode: noticeCode, State: state,
 		}, nil
-	}
-
-	entry := entries[topIndex]
-	if scope == ScopeConfig {
-		stack.configEntries[nodeID] = entries[:topIndex]
-	} else {
-		stack.entries = entries[:topIndex]
 	}
 	service.mu.Unlock()
 
 	outcome, err := entry.cmd.undo(ctx, service)
-	if err != nil {
-		service.mu.Lock()
-		if shouldRetainOnUndoError(err) && service.stacks[projectID] == stack {
-			if scope == ScopeConfig {
-				if stack.configEntries != nil {
-					stack.configEntries[nodeID] = append(stack.configEntries[nodeID], entry)
-				}
-			} else {
-				stack.entries = append(stack.entries, entry)
-			}
-		}
-		state := stateLocked()
-		service.mu.Unlock()
-		return UndoResult{Applied: false, Scope: scope, State: state}, err
-	}
-
 	service.mu.Lock()
-	state := stateLocked()
+	shouldPop := err == nil || !shouldRetainOnUndoError(err)
+	if shouldPop && service.stacks[projectID] == stack && stack.epoch == epoch &&
+		len(stack.entries) > 0 && stack.entries[len(stack.entries)-1].id == entry.id {
+		stack.entries = stack.entries[:len(stack.entries)-1]
+		stackChanged = true
+	}
+	state := service.stateLocked(projectID)
 	service.mu.Unlock()
+	if err != nil {
+		return UndoResult{Applied: false, State: state}, err
+	}
 	return UndoResult{
 		Applied:      outcome.applied,
 		Kind:         entry.cmd.kind(),
 		NoticeCode:   outcome.noticeCode,
 		NoticeParams: outcome.noticeParams,
 		CommandID:    entry.id,
-		Scope:        scope,
+		TargetNodeID: outcome.targetNodeID,
+		OpensConfig:  outcome.opensConfig,
 		State:        state,
 	}, nil
 }

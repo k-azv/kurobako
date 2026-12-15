@@ -67,6 +67,7 @@ function renderDock(
   nodeID: string,
   options: {
     type?: "image" | "video";
+    activeTask?: ReturnType<typeof makeTaskSummary>;
     failureTask?: ReturnType<typeof makeTaskSummary> | null;
     onUndo?: () => Promise<void>;
   } = {},
@@ -78,6 +79,7 @@ function renderDock(
         projectID="project"
         anchor={makeDockAnchor(nodeID, options.type ?? "image")}
         suspended={false}
+        activeTask={options.activeTask}
         failureTask={options.failureTask ?? null}
         enqueue={(work) => work()}
         onUndo={options.onUndo}
@@ -712,6 +714,30 @@ describe("generate readiness surface", () => {
     await pressKey(dock, "z", { ctrlKey: true });
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "undo error shown");
     expect(view.byTestID("configuration-feedback").textContent).toContain("节点当前状态已变更，无法撤销");
+  });
+
+  test("keeps initial focus on the panel shell and undoes from a read-only shell without intercepting text entry", async () => {
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: "node-readonly-undo", type: "image" });
+      if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "提示词" });
+      if (method === "Generation.ListModels") return [];
+      return [];
+    });
+    const onUndo = mock(async () => {});
+    const view = await renderDock("node-readonly-undo", {
+      activeTask: makeTaskSummary({
+        id: "task-lock",
+        node_id: "node-readonly-undo",
+        status: "running",
+      }),
+      onUndo,
+    });
+    const dock = view.byTestID("node-configuration-dock");
+    await waitFor(() => dock.dataset.readOnly === "true", "read-only dock");
+    await waitFor(() => document.activeElement === dock, "initial focus stays on panel shell");
+
+    await pressKey(dock, "z", { ctrlKey: true });
+    await waitFor(() => onUndo.mock.calls.length === 1, "read-only shell undo");
   });
 
   test("keeps mutation error and action buttons visible after prompt edits until retried or cleared", async () => {

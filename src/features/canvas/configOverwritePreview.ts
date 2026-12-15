@@ -315,10 +315,6 @@ function formatAppliedMessage(result?: ApplyVersionConfigResult): string {
     : activeMessages().canvasConfigApplied();
 }
 
-function toUndoScope(value?: string): ConfigApplicationReceipt["undoScope"] {
-  return value === "canvas" || value === "config" ? value : undefined;
-}
-
 function formatVersionReceiptBaseLabel(
   versionNumber: number | undefined,
   hasUndo: boolean,
@@ -339,13 +335,10 @@ function buildVersionConfigReceipt(options: {
   versionID?: string;
   versionNumber: number | undefined;
   commitSeq: number;
-  source?: { undo_command_id?: string; undo_scope?: string };
-  fallbackScope?: ConfigApplicationReceipt["undoScope"];
+  source?: { undo_command_id?: string };
   applyResult?: ApplyVersionConfigResult;
 }): ConfigApplicationReceipt {
-  const { nodeID, versionID, versionNumber, commitSeq, source, fallbackScope, applyResult } =
-    options;
-  const undoScope = toUndoScope(source?.undo_scope) ?? fallbackScope;
+  const { nodeID, versionID, versionNumber, commitSeq, source, applyResult } = options;
   const undoCommandID = source?.undo_command_id || undefined;
   const skippedSummary = applyResult ? formatVersionApplyNotice(applyResult) : "";
   const baseLabel = formatVersionReceiptBaseLabel(versionNumber, Boolean(undoCommandID));
@@ -358,7 +351,6 @@ function buildVersionConfigReceipt(options: {
     commitSeq,
     label,
     ...(skippedSummary ? { skippedSummary } : {}),
-    ...(undoScope ? { undoScope } : {}),
     ...(undoCommandID ? { undoCommandID } : {}),
   };
 }
@@ -680,7 +672,6 @@ export function createCanvasVersionOperations(
         versionNumber: version.version_number,
         commitSeq,
         source: switched,
-        fallbackScope: "canvas",
         applyResult: switched.apply_result,
       });
       try {

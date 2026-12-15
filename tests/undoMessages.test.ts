@@ -17,6 +17,11 @@ const KIND_CASES: ReadonlyArray<{ kind: string; en: string; zh: string }> = [
   { kind: "text_body", en: "Edit text content", zh: "编辑文本内容" },
   { kind: "edit_config", en: "Edit node config", zh: "编辑节点配置" },
   { kind: "select_version", en: "Switch version", zh: "切换版本" },
+  {
+    kind: "select_version_with_config",
+    en: "Switch version and apply config",
+    zh: "切换版本并应用配置",
+  },
   { kind: "rename_node", en: "Rename node", zh: "重命名节点" },
   { kind: "change_node_type", en: "Change node type", zh: "切换节点类型" },
 ];

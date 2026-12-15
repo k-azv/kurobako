@@ -641,12 +641,8 @@ func (api undoAPI) Undo(ctx context.Context, projectID string) (undo.UndoResult,
 	return wireValue(api.service.Undo(ctx, projectID))
 }
 
-func (api undoAPI) UndoNodeConfig(ctx context.Context, projectID, nodeID string) (undo.UndoResult, error) {
-	return wireValue(api.service.UndoNodeConfig(ctx, projectID, nodeID))
-}
-
-func (api undoAPI) UndoCommand(ctx context.Context, projectID, scope, nodeID, commandID string) (undo.UndoResult, error) {
-	return wireValue(api.service.UndoCommand(ctx, projectID, scope, nodeID, commandID))
+func (api undoAPI) UndoCommand(ctx context.Context, projectID, commandID string) (undo.UndoResult, error) {
+	return wireValue(api.service.UndoCommand(ctx, projectID, commandID))
 }
 
 func (api undoAPI) State(ctx context.Context, projectID string) (undo.StackState, error) {

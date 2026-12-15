@@ -42,7 +42,7 @@ func TestUndoConfigSkipNoticeCodes(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID)
+		res, err := f.undo.Undo(f.ctx, proj.ID)
 		if err != nil || res.Applied || res.Kind != undo.KindEditConfig ||
 			res.NoticeCode != undo.NoticePromptEditedSkipped || res.NoticeParams != nil {
 			t.Fatalf("prompt edited undo = %#v, err=%v", res, err)
@@ -72,7 +72,7 @@ func TestUndoConfigSkipNoticeCodes(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID)
+		res, err := f.undo.Undo(f.ctx, proj.ID)
 		if err != nil || res.Applied || res.Kind != undo.KindEditConfig ||
 			res.NoticeCode != undo.NoticeConfigUnchangedOrEditedSkipped || res.NoticeParams != nil {
 			t.Fatalf("unchanged config undo = %#v, err=%v", res, err)
@@ -95,7 +95,7 @@ func TestUndoConfigSkipNoticeCodes(t *testing.T) {
 		if _, err := f.nodes.ChangeNodeType(f.ctx, target.Node.ID, "image"); err != nil {
 			t.Fatal(err)
 		}
-		res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, target.Node.ID)
+		res, err := f.undo.Undo(f.ctx, proj.ID)
 		if err != nil || res.Applied || res.Kind != undo.KindEditConfig ||
 			res.NoticeCode != undo.NoticeNodeTypeChangedSkipped || res.NoticeParams != nil {
 			t.Fatalf("type changed undo = %#v, err=%v", res, err)
@@ -107,14 +107,14 @@ func TestUndoCommandReportsExpiredNotice(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "失效命令")
-	res, err := f.undo.UndoCommand(f.ctx, proj.ID, undo.ScopeCanvas, "", "missing-command")
+	res, err := f.undo.UndoCommand(f.ctx, proj.ID, "missing-command")
 	if err != nil || res.Applied || res.NoticeCode != undo.NoticeAlreadyUndoneOrExpired || res.NoticeParams != nil {
 		t.Fatalf("missing stack command = %#v, err=%v", res, err)
 	}
 	if _, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	res, err = f.undo.UndoCommand(f.ctx, proj.ID, undo.ScopeCanvas, "", "missing-command")
+	res, err = f.undo.UndoCommand(f.ctx, proj.ID, "missing-command")
 	if err != nil || res.Applied || res.NoticeCode != undo.NoticeAlreadyUndoneOrExpired || res.NoticeParams != nil {
 		t.Fatalf("stale command = %#v, err=%v", res, err)
 	}

@@ -422,10 +422,6 @@ export function createCanvasAssetActions(
           await assertConfigPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeConfig);
           return api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
         });
-        const undoScope =
-          applied.undo_scope === "canvas" || applied.undo_scope === "config"
-            ? applied.undo_scope
-            : undefined;
         const undoCommandID = applied.undo_command_id || undefined;
         const commitSeq = allocateCommitSeq?.() ?? ++localCommitSeq;
         const receipt: ConfigApplicationReceipt = {
@@ -434,7 +430,6 @@ export function createCanvasAssetActions(
           label: undoCommandID
             ? activeMessages().canvasAppliedPromptNotice(prompt.name)
             : activeMessages().canvasPromptAlreadyUpToDate(prompt.name),
-          ...(undoScope ? { undoScope } : {}),
           ...(undoCommandID ? { undoCommandID } : {}),
         };
         try {

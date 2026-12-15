@@ -375,7 +375,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       versionApplyError: {
         id: "err-reload-1", kind: "reload-failed", nodeID: "node", versionID: "v1", versionNumber: 1,
         message: "Config saved, but canvas reload failed: timeout",
-        pendingReceipt: { nodeID: "node", versionID: "v1", label: "Applied", undoScope: "config", undoCommandID: "cmd-1" },
+        pendingReceipt: { nodeID: "node", versionID: "v1", label: "Applied", undoCommandID: "cmd-1" },
       },
       onRetryReload: async () => ({ ok: true, message: "" }),
     };

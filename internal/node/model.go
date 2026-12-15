@@ -96,7 +96,6 @@ type NodeConfig struct {
 	SubmitErrors       []generation.ValidationIssue          `json:"submit_errors,omitempty"`
 	PromptSlotIssues   map[string]generation.ValidationIssue `json:"prompt_slot_issues,omitempty"`
 	UndoCommandID      string                                `json:"undo_command_id,omitempty"`
-	UndoScope          string                                `json:"undo_scope,omitempty"`
 }
 
 // NodeConfigTransition 记录单次写作用域内配置提交前后的实际快照，供撤销栈构建精确逆操作

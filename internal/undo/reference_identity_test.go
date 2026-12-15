@@ -303,7 +303,7 @@ func TestUndoSwappedIdenticalIndependentSlotsBySlotIdentity(t *testing.T) {
 		t.Fatalf("swap ids = %#v, want %#v", afterSwap.References, originalIDs)
 	}
 
-	res, err := f.undo.UndoNodeConfig(ctx, proj.ID, canvasNode.Node.ID)
+	res, err := f.undo.Undo(ctx, proj.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo swap = %#v, err=%v", res, err)
 	}

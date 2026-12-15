@@ -448,7 +448,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
       nodeID: "node",
       versionID: "v1",
       label: "已应用 V1 配置",
-      undoScope: "config",
       undoCommandID: "cmd-1",
     };
     let reloadErr: VersionApplyError | null = null;
@@ -541,7 +540,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
       nodeID: "node",
       versionID: "v1",
       label: "已应用 V1 配置",
-      undoScope: "config",
       undoCommandID: "cmd-keep",
     };
     nextApply = async () => ({ status: "cancelled", message: "已取消应用配置" });
@@ -572,7 +570,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
         nodeID: "node",
         versionID: "v2",
         label: "已应用 V2 配置",
-        undoScope: "config",
         undoCommandID: "cmd-r2",
       },
     };
@@ -680,7 +677,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
         nodeID: "node",
         versionID: "v1",
         label: "已应用 V1 配置",
-        undoScope: "config",
         undoCommandID: "cmd-v1",
       },
     };
@@ -724,7 +720,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
           nodeID: "node",
           versionID: "v1",
           label: "已应用 V1 配置",
-          undoScope: "config",
           undoCommandID: "cmd-v1",
         },
       },
@@ -768,7 +763,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
         id: "r-prompt",
         nodeID: "node",
         label: "已应用提示词「测试」",
-        undoScope: "config",
         undoCommandID: "cmd-prompt",
       },
       undoingReceipt: false,
@@ -781,7 +775,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
         pendingReceipt: {
           nodeID: "node",
           label: "已应用提示词「测试」",
-          undoScope: "config",
           undoCommandID: "cmd-prompt",
         },
       },

@@ -345,7 +345,6 @@ export function useConfigOverwriteUi(options: {
       source: { kind: "receipt" | "error"; id: string },
     ): Promise<ViewerReceiptActionResult> => {
       const { nodeID, undoCommandID } = targetReceipt;
-      const scope = targetReceipt.undoScope ?? "config";
       if (!undoCommandID) {
         clearMatchingTarget(source);
         const message = undoNoticeMessage("already_undone_or_expired");
@@ -377,10 +376,10 @@ export function useConfigOverwriteUi(options: {
           return { ok: false, message };
         }
         const result = await queue.enqueue(async () => {
-          const undone = await api.undo.undoCommand(projectID, scope, nodeID, undoCommandID);
+          const undone = await api.undo.undoCommand(projectID, undoCommandID);
           clearMatchingTarget(source);
           if (undone.applied) {
-            await reloadCanvas(scope === "config" ? nodeID : undefined);
+            await reloadCanvas(undone.target_node_id || nodeID);
           }
           return undone;
         }, false);

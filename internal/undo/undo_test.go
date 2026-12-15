@@ -311,7 +311,7 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	}
 
 	// 撤销最后一次节点配置编辑（aspect_ratio）：应只恢复 aspect_ratio，绝不覆盖异步生成成果、版本或后续未触碰的 prompt
-	res, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID)
+	res, err := f.undo.Undo(f.ctx, proj.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo config = %#v, err=%v", res, err)
 	}
@@ -373,7 +373,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 
 	// 一次撤销同时回退版本指针与联动配置，且保留全部生成版本
 	res, err := f.undo.Undo(f.ctx, proj.ID)
-	if err != nil || !res.Applied || res.Kind != undo.KindSelectVersion {
+	if err != nil || !res.Applied || res.Kind != undo.KindSelectVersionWithConfig {
 		t.Fatalf("undo select version = %#v, err=%v", res, err)
 	}
 	gotNode, err := f.nodes.GetNode(f.ctx, cn.Node.ID)
@@ -387,7 +387,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 		t.Fatalf("config prompt after undo = %q, want 当前草稿提示词", config.Prompt)
 	}
 
-	// 耦合切换后若用户继续修改提示词，则纯提示词修改不入画布/配置栈且画布撤销降级为仅回退版本内容
+	// 耦合切换后若用户继续修改提示词，则纯提示词修改不入项目撤销栈且整体撤销降级为仅回退版本内容
 	configBeforeSecondSwitch, err := f.nodes.GetNodeConfig(f.ctx, cn.Node.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -400,13 +400,15 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if cfgRes, err := f.undo.UndoNodeConfig(f.ctx, proj.ID, cn.Node.ID); err != nil || cfgRes.Applied {
-		t.Fatalf("prompt-only edit should not push config undo: %#v, err=%v", cfgRes, err)
+	if state, err := f.undo.State(f.ctx, proj.ID); err != nil || state.Depth != 2 || state.NextKind != undo.KindSelectVersionWithConfig {
+		t.Fatalf("prompt-only edit should not push undo: %#v, err=%v", state, err)
 	}
-	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindSelectVersion {
+	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindSelectVersionWithConfig {
 		t.Fatalf("degraded undo select version = %#v, err=%v", res, err)
 	} else if res.NoticeCode != undo.NoticeVersionRestoredConfigSkipped || res.NoticeParams != nil {
 		t.Fatalf("degraded undo notice = %q %#v, want version_restored_config_skipped", res.NoticeCode, res.NoticeParams)
+	} else if res.TargetNodeID != cn.Node.ID || res.OpensConfig {
+		t.Fatalf("degraded undo target = %q opensConfig=%v", res.TargetNodeID, res.OpensConfig)
 	}
 	if gotNode, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); gotNode.SelectedVersionID != "ver-2" {
 		t.Fatalf("selected version after degraded undo = %q, want ver-2", gotNode.SelectedVersionID)

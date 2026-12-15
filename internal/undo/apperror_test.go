@@ -21,23 +21,14 @@ func TestUndoRequestErrorCodes(t *testing.T) {
 		{"state missing project", func() error { _, err := service.State(ctx, ""); return err }, "project_id_required"},
 		{"clear missing project", func() error { return service.ClearProject(ctx, "") }, "project_id_required"},
 		{"undo missing project", func() error { _, err := service.Undo(ctx, ""); return err }, "project_id_required"},
-		{"undo config missing node", func() error { _, err := service.UndoNodeConfig(ctx, "p", ""); return err }, "node_id_required"},
 		{"undo command missing project", func() error {
-			_, err := service.UndoCommand(ctx, "", undo.ScopeCanvas, "", "cmd")
+			_, err := service.UndoCommand(ctx, "", "cmd")
 			return err
 		}, "project_id_required"},
 		{"undo command missing id", func() error {
-			_, err := service.UndoCommand(ctx, "p", undo.ScopeCanvas, "", "")
+			_, err := service.UndoCommand(ctx, "p", "")
 			return err
 		}, "undo_command_id_required"},
-		{"undo command invalid scope", func() error {
-			_, err := service.UndoCommand(ctx, "p", "bad", "", "cmd")
-			return err
-		}, "undo_invalid_scope"},
-		{"undo command config missing node", func() error {
-			_, err := service.UndoCommand(ctx, "p", undo.ScopeConfig, "", "cmd")
-			return err
-		}, "node_id_required"},
 	} {
 		err := tc.call()
 		appErr, ok := platform.AsAppError(err)

@@ -56,17 +56,15 @@ const savedPrompt: SavedPrompt = {
 function mountCanvasWithUndo(options: {
   undoHandler: (
     projectID: string,
-    scope: string,
-    nodeID: string,
     commandID: string,
   ) => UndoResult | Promise<UndoResult>;
-  applyVersionUndo?: { id?: string; scope?: string };
+  applyVersionUndo?: { id?: string };
   applySkipped?: Partial<ApplyVersionConfigResult>;
   applyError?: () => Error | null;
   reloadError?: () => Error | null;
   configPrompt?: string;
-  switchVersionUndo?: { id?: string; scope?: string };
-  promptUndo?: { id?: string; scope?: string };
+  switchVersionUndo?: { id?: string };
+  promptUndo?: { id?: string };
   onSelectionAnchorChange?: (anchor: SelectedNodeAnchor | null) => void;
   extraNodes?: boolean;
 }) {
@@ -159,9 +157,6 @@ function mountCanvasWithUndo(options: {
             ...(options.applyVersionUndo?.id
               ? { undo_command_id: options.applyVersionUndo.id }
               : {}),
-            ...(options.applyVersionUndo?.scope
-              ? { undo_scope: options.applyVersionUndo.scope }
-              : {}),
           });
         }
         case "Nodes.SelectNodeVersionWithConfig":
@@ -172,24 +167,15 @@ function mountCanvasWithUndo(options: {
             ...(options.switchVersionUndo?.id
               ? { undo_command_id: options.switchVersionUndo.id }
               : {}),
-            ...(options.switchVersionUndo?.scope
-              ? { undo_scope: options.switchVersionUndo.scope }
-              : {}),
           };
         case "Nodes.ApplySavedPrompt":
           return makeConfig({
             revision: 6,
             prompt: "新提示词",
             ...(options.promptUndo?.id ? { undo_command_id: options.promptUndo.id } : {}),
-            ...(options.promptUndo?.scope ? { undo_scope: options.promptUndo.scope } : {}),
           });
         case "Undo.UndoCommand":
-          return options.undoHandler(
-            String(args[0]),
-            String(args[1]),
-            String(args[2]),
-            String(args[3]),
-          );
+          return options.undoHandler(String(args[0]), String(args[1]));
         default:
           return undefined;
       }
@@ -320,19 +306,16 @@ describe("ConfigApplyNotice", () => {
     const undoResponses: UndoResult[] = [
       {
         applied: true,
-        scope: "config",
         command_id: "cmd-ver-1",
         state: { project_id: "project", can_undo: false, depth: 0 },
       },
       {
         applied: false,
-        scope: "canvas",
         notice_code: "superseded_by_newer_edit",
         state: { project_id: "project", can_undo: true, depth: 2 },
       },
       {
         applied: true,
-        scope: "config",
         command_id: "cmd-prompt-1",
         notice_code: "restored_with_skipped",
         notice_params: { skipped_edges: 1 },
@@ -340,9 +323,9 @@ describe("ConfigApplyNotice", () => {
       },
     ];
     const harness = mountCanvasWithUndo({
-      applyVersionUndo: { id: "cmd-ver-1", scope: "config" },
-      switchVersionUndo: { id: "cmd-switch-1", scope: "canvas" },
-      promptUndo: { id: "cmd-prompt-1", scope: "config" },
+      applyVersionUndo: { id: "cmd-ver-1" },
+      switchVersionUndo: { id: "cmd-switch-1" },
+      promptUndo: { id: "cmd-prompt-1" },
       undoHandler: () => undoResponses.shift()!,
     });
     const view = await harness.ready();
@@ -363,7 +346,7 @@ describe("ConfigApplyNotice", () => {
       "default undo notice",
     );
     expect(harness.backend.calls.filter((entry) => entry.method === "Undo.UndoCommand")).toEqual([
-      { method: "Undo.UndoCommand", args: ["project", "config", "node-1", "cmd-ver-1"] },
+      { method: "Undo.UndoCommand", args: ["project", "cmd-ver-1"] },
     ]);
 
     const reloadsBeforeStale = harness.backend.calls.filter(
@@ -413,13 +396,13 @@ describe("ConfigApplyNotice", () => {
       "backend partial notice",
     );
     expect(harness.backend.calls.filter((entry) => entry.method === "Undo.UndoCommand")).toEqual([
-      { method: "Undo.UndoCommand", args: ["project", "config", "node-1", "cmd-ver-1"] },
-      { method: "Undo.UndoCommand", args: ["project", "canvas", "node-1", "cmd-switch-1"] },
-      { method: "Undo.UndoCommand", args: ["project", "config", "node-1", "cmd-prompt-1"] },
+      { method: "Undo.UndoCommand", args: ["project", "cmd-ver-1"] },
+      { method: "Undo.UndoCommand", args: ["project", "cmd-switch-1"] },
+      { method: "Undo.UndoCommand", args: ["project", "cmd-prompt-1"] },
     ]);
     expect(
       harness.backend.calls.filter(
-        (entry) => entry.method === "Undo.Undo" || entry.method === "Undo.UndoNodeConfig",
+        (entry) => entry.method === "Undo.Undo",
       ),
     ).toEqual([]);
   });
@@ -450,7 +433,7 @@ describe("ConfigApplyNotice", () => {
     const anchors: Array<SelectedNodeAnchor | null> = [];
     const undoA = Promise.withResolvers<UndoResult>();
     const harness = mountCanvasWithUndo({
-      applyVersionUndo: { id: "cmd-ver-1", scope: "config" },
+      applyVersionUndo: { id: "cmd-ver-1" },
       configPrompt: "已有提示词",
       onSelectionAnchorChange: (anchor) => anchors.push(anchor),
       undoHandler: () => undoA.promise,
@@ -568,7 +551,6 @@ describe("ConfigApplyNotice", () => {
     });
     undoA.resolve({
       applied: true,
-      scope: "config",
       command_id: "cmd-ver-1",
       state: { project_id: "project", can_undo: false, depth: 0 },
     });
@@ -580,12 +562,11 @@ describe("ConfigApplyNotice", () => {
     let applyFailure: Error | null = new Error('kurobako_err:{"code":"node_locked"}');
     let reloadFailure: Error | null = null;
     const harness = mountCanvasWithUndo({
-      applyVersionUndo: { id: "cmd-ver-2", scope: "config" },
+      applyVersionUndo: { id: "cmd-ver-2" },
       applyError: () => applyFailure,
       reloadError: () => reloadFailure,
       undoHandler: () => ({
         applied: true,
-        scope: "config",
         command_id: "cmd-ver-2",
         state: { project_id: "project", can_undo: false, depth: 0 },
       }),
@@ -710,7 +691,6 @@ describe("ConfigApplyNotice", () => {
       applyVersionUndo: {},
       undoHandler: () => ({
         applied: false,
-        scope: "config",
         state: { project_id: "project", can_undo: false, depth: 0 },
       }),
     });
@@ -758,12 +738,11 @@ describe("ConfigApplyNotice", () => {
     let reloadErrForNextCall: Error | null = null;
     const harness = mountCanvasWithUndo({
       extraNodes: true,
-      applyVersionUndo: { id: "cmd-cross", scope: "config" },
-      switchVersionUndo: { id: "cmd-switch-v2", scope: "canvas" },
+      applyVersionUndo: { id: "cmd-cross" },
+      switchVersionUndo: { id: "cmd-switch-v2" },
       reloadError: () => reloadErrForNextCall,
       undoHandler: () => ({
         applied: true,
-        scope: "config",
         command_id: "cmd-cross",
         state: { project_id: "project", can_undo: false, depth: 0 },
       }),
@@ -891,7 +870,7 @@ describe("ConfigApplyNotice", () => {
   test("dismisses receipt immediately on undo click even before IPC settles or fails, and skips exit fade under reduced motion", async () => {
     const undoGate = Promise.withResolvers<UndoResult>();
     const harness = mountCanvasWithUndo({
-      applyVersionUndo: { id: "cmd-imm", scope: "config" },
+      applyVersionUndo: { id: "cmd-imm" },
       undoHandler: () => undoGate.promise,
     });
     const view = await harness.ready();

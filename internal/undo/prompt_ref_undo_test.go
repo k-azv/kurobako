@@ -68,7 +68,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 		t.Fatalf("removed validation = %#v, err=%v", invalid, err)
 	}
 
-	res, err := f.undo.UndoNodeConfig(ctx, proj.ID, target.Node.ID)
+	res, err := f.undo.Undo(ctx, proj.ID)
 	if err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("undo config = %#v, err=%v", res, err)
 	}
@@ -168,7 +168,7 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 		t.Fatalf("applied validation = %#v, err=%v", invalid, err)
 	}
 
-	res, err := f.undo.UndoCommand(ctx, proj.ID, applied.UndoScope, target.Node.ID, applied.UndoCommandID)
+	res, err := f.undo.UndoCommand(ctx, proj.ID, applied.UndoCommandID)
 	if err != nil || !res.Applied {
 		t.Fatalf("UndoCommand = %#v, err=%v", res, err)
 	}

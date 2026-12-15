@@ -2842,20 +2842,6 @@ func (msgs Messages) ErrUndoCommandIdRequired() string {
 	return Catalog.Format(msgs.locale, "errUndoCommandIdRequired", nil)
 }
 
-// ErrUndoInvalidScope says "Invalid undo scope"
-// in the language the app shows.
-//
-// Validation error when calling UndoCommand with an unrecognized scope.
-func ErrUndoInvalidScope() string { return In(i18n.Locale()).ErrUndoInvalidScope() }
-
-// ErrUndoInvalidScope says "Invalid undo scope"
-// in the language of msgs.
-//
-// Validation error when calling UndoCommand with an unrecognized scope.
-func (msgs Messages) ErrUndoInvalidScope() string {
-	return Catalog.Format(msgs.locale, "errUndoInvalidScope", nil)
-}
-
 // UndoKindMoveNodes says "Move nodes"
 // in the language the app shows.
 //
@@ -2996,6 +2982,24 @@ func UndoKindSelectVersion() string { return In(i18n.Locale()).UndoKindSelectVer
 // Undo action label for switching a node's selected generation version.
 func (msgs Messages) UndoKindSelectVersion() string {
 	return Catalog.Format(msgs.locale, "undoKindSelectVersion", nil)
+}
+
+// UndoKindSelectVersionWithConfig says "Switch version and apply config"
+// in the language the app shows.
+//
+// Undo action label for switching a node's selected generation version
+// while applying its config.
+func UndoKindSelectVersionWithConfig() string {
+	return In(i18n.Locale()).UndoKindSelectVersionWithConfig()
+}
+
+// UndoKindSelectVersionWithConfig says "Switch version and apply config"
+// in the language of msgs.
+//
+// Undo action label for switching a node's selected generation version
+// while applying its config.
+func (msgs Messages) UndoKindSelectVersionWithConfig() string {
+	return Catalog.Format(msgs.locale, "undoKindSelectVersionWithConfig", nil)
 }
 
 // UndoKindRenameNode says "Rename node"

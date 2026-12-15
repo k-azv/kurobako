@@ -57,7 +57,6 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
         case "Nodes.ValidateNodeConfig":
           return { valid: true, errors: [], warnings: [] };
         case "Undo.Undo":
-        case "Undo.UndoNodeConfig":
         case "Undo.UndoCommand":
           return {
             applied: false,

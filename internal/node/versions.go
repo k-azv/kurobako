@@ -78,7 +78,6 @@ type ApplyVersionConfigResult struct {
 	SkippedUnwiredTextCount int        `json:"skipped_unwired_text_count"`
 	SkippedUnwiredTextNames []string   `json:"skipped_unwired_text_names"`
 	UndoCommandID           string     `json:"undo_command_id,omitempty"`
-	UndoScope               string     `json:"undo_scope,omitempty"`
 }
 
 func (service *Service) ListNodeVersions(ctx context.Context, nodeID string) ([]NodeVersion, error) {
@@ -149,18 +148,30 @@ func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, v
 		if !known || assetRecord.Kind != rule.ContentKind || assetRecord.ProjectID != current.ProjectID {
 			return platform.NewAppError("version_output_incompatible", nil)
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1 WHERE id=?",
 			Args: []any{assetRecord.ID, version.ID, nodeID},
-		}})
-		return err
+		}}); err != nil {
+			return err
+		}
+		updated := current
+		updated.CurrentAssetID = assetRecord.ID
+		updated.SelectedVersionID = version.ID
+		updated.TypeLocked = true
+		updated.TextBody = assetRecord.TextBody
+		if updated.Type == "text" {
+			updated.Media = nil
+		} else {
+			updated.Media = service.assets.Preview(assetRecord)
+		}
+		nodeRecord = updated
+		return nil
 	})
 	if err != nil {
 		return Node{}, NodeContentSnapshot{}, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	updated, err := service.GetNode(ctx, nodeID)
-	return updated, before, err
+	return nodeRecord, before, nil
 }
 
 func (service *Service) DeleteGenerationVersion(ctx context.Context, nodeID, versionID string) ([]NodeVersion, error) {
@@ -191,7 +202,6 @@ type SelectVersionResult struct {
 	AppliedConfig bool                      `json:"applied_config"`
 	ApplyResult   *ApplyVersionConfigResult `json:"apply_result,omitempty"`
 	UndoCommandID string                    `json:"undo_command_id,omitempty"`
-	UndoScope     string                    `json:"undo_scope,omitempty"`
 }
 
 func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (SelectVersionResult, error) {
@@ -248,17 +258,27 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
+		updated := current
+		updated.CurrentAssetID = assetRecord.ID
+		updated.SelectedVersionID = version.ID
+		updated.TypeLocked = true
+		updated.TextBody = assetRecord.TextBody
+		if updated.Type == "text" {
+			updated.Media = nil
+		} else {
+			updated.Media = service.assets.Preview(assetRecord)
+		}
+		if applyConfig && out.ApplyResult != nil {
+			cfg := out.ApplyResult.Config
+			updated.Config = &cfg
+		}
+		out.Node = updated
 		return nil
 	})
 	if err != nil {
 		return SelectVersionResult{}, NodeContentSnapshot{}, nil, err
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
-	updated, err := service.GetNode(ctx, nodeID)
-	if err != nil {
-		return SelectVersionResult{}, NodeContentSnapshot{}, nil, err
-	}
-	out.Node = updated
 	return out, beforeNode, transition, nil
 }
 
