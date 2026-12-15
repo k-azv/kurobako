@@ -35,7 +35,7 @@ interface PromptSession {
 }
 
 interface PromptSessionHooks {
-  readonly applyConfig: (config: NodeConfig, allowPromptReset: boolean) => boolean;
+  readonly applyConfig: (config: NodeConfig) => boolean;
   readonly formatError: (cause: unknown) => string;
   readonly waitForComposition: () => Promise<void>;
   readonly notify: () => void;
@@ -49,7 +49,7 @@ interface PromptHooksRef {
 export interface UsePromptEditingSessionOptions {
   nodeID: string;
   serverPrompt: PromptToken[];
-  applyConfig: (config: NodeConfig, allowPromptReset: boolean) => boolean;
+  applyConfig: (config: NodeConfig) => boolean;
   formatError: (cause: unknown) => string;
   waitForComposition: () => Promise<void>;
 }
@@ -163,7 +163,7 @@ function recordSessionFailure(
           session.value = cloneTokens(saved.prompt);
           session.error = null;
         }
-        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.applyConfig(saved);
         hooksRef.current.notify();
       }
       return saved;
@@ -200,7 +200,7 @@ function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Pro
         session.value = cloneTokens(saved.prompt);
       }
       if (hooksRef.current.isActive(session)) {
-        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.applyConfig(saved);
         hooksRef.current.notify();
       }
     } catch (cause) {
@@ -259,7 +259,7 @@ function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Pr
         session.value = cloneTokens(saved.prompt);
       }
       if (hooksRef.current.isActive(session)) {
-        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.applyConfig(saved);
         hooksRef.current.notify();
       }
     } catch (cause) {
