@@ -23,7 +23,7 @@
 - **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换不再清空该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedConfigRevision` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，缺失旧独立素材时整笔回滚，并支持链式撤销
-- **空媒体节点首填不产生替换撤销项**：`FillEmptyNodeFrom*` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 均不压栈，仅替换已有内容时登记撤销项
+- **空节点首填与已有内容替换均登记单条撤销项**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 在节点写锁内捕获提交前快照并记录 `node_content`，撤销后恢复为空节点（无生成版本时还原自动名称并解除类型锁，保留自定义名称）；显式替换已有内容同样恢复先前内容；原子创建带媒体节点仍仅压入单条 `create_node`
 - **批量引用单步撤销**：`AddNodeReferences` 只在实际新增非空时压入单条命令，撤销仅删除本次新增的边与槽位并保留连线前已有的同向边，净增为空不产生记录
 - **并发清栈与失败保留安全**：可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）保留原栈顶，非可重试错误弹出死项；`ClearProject` 与在途写入或撤销并发时不会写入已清空栈或触发 nil map
 

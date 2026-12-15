@@ -6,7 +6,7 @@
 
 `Migrations()` 版本 4 创建 `nodes`、`node_config`、`node_config_assets` 与 `node_references`，版本 7 为 `nodes` 增加 `name` 与 `name_is_auto`；`nodes` 保存当前素材、名称、可空 `selected_version_id` 与单调递增 `next_version_number`，`node_config` 保存配置 JSON 与单调递增 `revision`。类型为 `text`、`image`、`video`、`audio`
 
-`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。撤销无生成版本的首次填充时 `RestoreNodeContent` 可解除类型锁；`SetNodeContent` 置空 `selected_version_id` 并保留版本
+`SetNodeContent` 校验素材并固定类型；`ChangeNodeType` 只允许未固定节点，变化时同一事务删除独立素材槽位、重置默认配置、为保留连线重建带新 `id` 的槽位并递增 `revision`。撤销无生成版本的首次填充时 `RestoreNodeContent` 可解除类型锁，并在记录名称变化时还原快照保存的名称与 `name_is_auto`（自定义名称保持不变）；`SetNodeContent` 置空 `selected_version_id` 并保留版本
 
 ## 节点名称与自动命名
 
@@ -50,7 +50,7 @@
 
 `AddNodeReferencesCaptured`/`AddNodeReferences` 在单次写锁与事务内按传入顺序去重批量建引用；缺失或跨项目源混入有效源时整批回滚，自环与已存在边跳过。写入把已有实时边（含缺槽位边）与配置槽位按源 ID 去重合并后追加并重规范专职图片角色，`revision` 只加一次并发布单次通知；净增为空不写库不通知。`RemoveNodeReferences` 在同写锁与事务内删除指定边与槽位、重规范并单次递增 `revision`，边均不存在时不写库不通知；批量与单边接口一致，不受任务锁限制
 
-画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。空媒体节点首次填内容不记录替换撤销项，仅在设置前 `current_asset_id` 非空时记录可撤销替换
+画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。节点层 `FillEmptyNodeFrom*Captured`、`FillEmptyTextNode*Captured`、`SetNodeContentCaptured` 与 `SetNodeMediaFrom*Captured` 在节点写锁内捕获提交前 `NodeContentSnapshot`，供撤销服务将空节点首填与已有内容替换均登记为单条内容撤销项
 
 ## 跨项目 Blob 复用与资源库授权
 
