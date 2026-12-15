@@ -9,7 +9,7 @@ import subprocess
 import time
 from typing import Any
 
-from e2e import db, dom, fake_provider, media_fixtures
+from e2e import db, dom, fake_provider, media_fixtures, undo_flow
 from e2e.harness import Automation, SuiteContext, run_two_phase_suite, wait_for
 from e2e.remote_desktop import KEY_ENTER, RemoteDesktopSession
 
@@ -513,17 +513,10 @@ def _verify_config_dock_and_references(
     dom.click(automation, "[aria-label=断开文本引用]")
     dom.wait_edges_and_refs(automation, 1, {video: 1})
 
-    # 提示词历史撤销/重做不切换输入模式
-    dom.set_prompt(automation, "模式历史基准")
-    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准", "prompt base")
-    time.sleep(0.65)
-    dom.append_prompt(automation, "追加一")
-    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准追加一", "prompt append")
-    dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "z", control=True, focus=True)
-    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准", "prompt undo")
-    dom.press_key(automation, "[data-testid=node-configuration-dock] [data-testid=configuration-prompt-input]", "y", control=True, focus=True)
-    dom.wait_config(automation, video, lambda d: dom.config_prompt_text(d) == "模式历史基准追加一", "prompt redo")
-    assert dom.text_of(automation, ".configuration-mode-tabs button.is-active") == "全能参考"
+    # 提示词历史撤销/重做由编辑器本地处理且不切换输入模式，本地历史耗尽后继续 Ctrl+Z 不穿透至画布
+    undo_flow.verify_prompt_editor_local_undo_isolation(
+        automation, project, video, env, base_prompt="模式历史基准", appended_prompt="追加一", expected_mode_label="全能参考"
+    )
 
     # 模型切换暂存与恢复
     dom.click_text(automation, ".configuration-mode-tabs button", "文生视频")
@@ -693,6 +686,19 @@ def _verify_config_dock_and_references(
     dom.wait_config(automation, quota_v, lambda d: len(d["references"]) == 3, "full quota text node ref")
     dom.wait_edges_and_refs(automation, 3, {quota_v: 2}, check_config=False)
     assert f"{text}->{quota_v}" in dom.canvas_edges(automation), dom.canvas_edges(automation)
+    # 面板内通过画布节点拾取添加引用后，面板外框 Ctrl+Z 立即撤回本次引用且保留既有模式与槽位
+    dom.press_key(automation, "[data-testid=node-configuration-dock]", "z", control=True, focus=True)
+    dom.wait_edges_and_refs(automation, 2, {quota_v: 1}, check_config=False)
+    dom.wait_config(
+        automation,
+        quota_v,
+        lambda d: len(d["references"]) == 2 and d["input_mode"] == "first-last-frame"
+        and [s["role"] for s in d["references"]] == ["first_frame", "last_frame"]
+        and [s["asset_id"] for s in d["references"]] == [before_flf[1]["asset_id"], before_flf[0]["asset_id"]],
+        "picker node reference panel undo",
+    )
+    assert f"{text}->{quota_v}" not in dom.canvas_edges(automation) and f"{image}->{quota_v}" in dom.canvas_edges(automation)
+    wait_for(automation, "return document.querySelector('[data-testid=canvas-notice]')?.textContent.includes('添加连线');", "picker node reference undo notice")
     dom.close_config(automation)
     dom.node_context(automation, quota_v, "node-context-delete")
     dom.wait_selector(automation, f'[data-id="{quota_v}"]', "quota node cleanup", absent=True)
@@ -877,14 +883,9 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
     dom.wait_config(automation, gate, lambda d: d.get("input_mode") == "omni-reference", "gate omni")
     dom.wait_config_idle(automation)
 
-    db.set_config_save_failure(db_path, True)
     try:
-        dom.set_prompt(automation, "失败暂停期间提示词")
-        wait_for(
-            automation,
-            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');",
-            "save failure error",
-        )
+        # 参考本地上传写入失败：回收孤儿上传素材并显示保存失败，阻止生成提交
+        db.set_config_save_failure(db_path, True)
         dom.install_native_responses(automation, {"MediaFiles.ChooseMedia": str(replacement)})
         before_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
         dom.install_mygo_interceptor(automation, "__e2eHoldConfigWrite", "Nodes.UpdateNodeConfig")
@@ -892,11 +893,7 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
             _open_reference_picker(automation)
             dom.click(automation, "[data-testid=reference-tab-local]")
             dom.click(automation, ".reference-local-upload")
-            wait_for(
-                automation,
-                "return (window.__e2eHoldConfigWrite?.heldCalls?.length??0)>=1;",
-                "held node config write after local upload",
-            )
+            wait_for(automation, "return (window.__e2eHoldConfigWrite?.heldCalls?.length??0)>=1;", "held node config write after local upload")
             mid_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
             added_ids = mid_ids - before_ids
             assert len(added_ids) == 1, (before_ids, mid_ids)
@@ -905,17 +902,33 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         finally:
             dom.release_mygo_interceptor(automation, "__e2eHoldConfigWrite")
         assert observed_write["heldCalls"] and observed_write["heldCalls"][0]["method"] == "Nodes.UpdateNodeConfig", observed_write
-        wait_for(
-            automation,
-            "return !document.querySelector('[data-testid=reference-picker-dialog]') || !!document.querySelector('[data-testid=reference-picker-dialog] [role=alert]');",
-            "failed local reference upload feedback",
-        )
+        wait_for(automation, "const e=document.querySelector('[data-testid=configuration-feedback]');return Boolean(e&&e.textContent.includes('失败'));", "reference upload save failure feedback")
+        wait_for(automation, "return !document.querySelector('[data-testid=reference-picker-dialog]') || !!document.querySelector('[data-testid=reference-picker-dialog] [role=alert]');", "failed local reference upload feedback")
         if dom.exists(automation, "[data-testid=reference-picker-dialog]"):
             dom.press_escape(automation, "[data-testid=reference-picker-dialog]")
             dom.wait_selector(automation, "[data-testid=reference-picker-dialog]", "close picker after failed upload", absent=True)
-        # 节点配置写入失败时自动回收新增的孤儿上传素材，不残留悬空资产
         after_ids = {a["id"] for a in dom.mygo_call(automation, "Assets.ListProjectAssets", project)}
         assert added_asset_id not in after_ids and after_ids == before_ids, (added_asset_id, before_ids, after_ids)
+        dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
+        try:
+            dom.click(automation, "[aria-label=生成]")
+            time.sleep(0.25)
+        finally:
+            observed = dom.release_mygo_interceptor(automation, "__e2eGateSubmit")
+        assert "Nodes.SubmitNodeTask" not in observed["calls"] and not observed["heldCalls"], observed
+        dom.click(automation, "[data-testid=clear-mutation-error]")
+        dom.wait_selector(automation, "[data-testid=configuration-feedback]", "mutation error cleared", absent=True)
+        db.set_config_save_failure(db_path, False)
+        _open_reference_picker(automation)
+        dom.click(automation, "[data-testid=reference-tab-local]")
+        dom.click(automation, ".reference-local-upload")
+        dom.wait_config(automation, gate, lambda d: len(d["references"]) == 1, "upload reference after save recovery")
+        dom.wait_config_idle(automation)
+
+        # 提示词编辑会话保存失败：禁用生成与离开门禁，恢复后原位重试落盘
+        db.set_config_save_failure(db_path, True)
+        dom.set_prompt(automation, "失败暂停期间提示词")
+        wait_for(automation, "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');", "save failure error")
         wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===true&&g?.dataset.generateState==='invalid';", "save failure disables generate")
         dom.install_mygo_interceptor(automation, "__e2eGateSubmit", "Nodes.SubmitNodeTask")
         try:
@@ -938,44 +951,30 @@ def _verify_save_gates(automation: Automation, pid: int, project: str, db_path: 
         dom.wait_config(automation, gate, lambda d: dom.config_prompt_text(d) == "失败暂停期间提示词", "retry persists config")
         dom.click(automation, "[data-testid=retry-save]")
         dom.wait_for_saved(automation)
-        _open_reference_picker(automation)
-        dom.click(automation, "[data-testid=reference-tab-local]")
-        dom.click(automation, ".reference-local-upload")
-        dom.wait_config(automation, gate, lambda d: dom.config_prompt_text(d) == "失败暂停期间提示词" and len(d["references"]) == 1, "upload reference after recovery")
-        wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready after retry")
         dom.close_config(automation)
 
-        # Esc 卸载配置面板时仍保留失败草稿，等待卸载重试落盘结算后再验证两道保存门禁与恢复
+        # Esc 卸载配置面板时仍保留失败草稿，卸载重试会话落盘结算失败后阻断离开并可恢复
         dom.open_config(automation, gate)
         dom.wait_config_idle(automation)
         db.set_config_save_failure(db_path, True)
         dom.set_prompt(automation, "卸载门禁期间提示词")
-        wait_for(
-            automation,
-            "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');",
-            "save failure before unmount",
-        )
-        dom.install_mygo_interceptor(automation, "__e2eHoldUnmountWrite", "Nodes.UpdateNodeConfig")
+        wait_for(automation, "const e=document.querySelector('[data-testid=configuration-feedback]');return e&&e.textContent.includes('节点配置保存失败');", "save failure before unmount")
+        dom.install_mygo_interceptor(automation, "__e2eHoldUnmountWrite", "Nodes.CommitPromptEdit")
         try:
             dom.close_config(automation)
             wait_for(
                 automation,
                 "return (window.__e2eHoldUnmountWrite?.heldCalls?.length??0)>=1;",
-                "unmount config retry initiated",
+                "unmount prompt session retry initiated",
             )
             observed_unmount = dom.release_mygo_interceptor(automation, "__e2eHoldUnmountWrite")
         finally:
             dom.release_mygo_interceptor(automation, "__e2eHoldUnmountWrite")
-        assert observed_unmount["heldCalls"] and observed_unmount["heldCalls"][0]["method"] == "Nodes.UpdateNodeConfig", observed_unmount
+        assert observed_unmount["heldCalls"] and observed_unmount["heldCalls"][0]["method"] == "Nodes.CommitPromptEdit", observed_unmount
         assert automation.eval("try{await window.kurobakoFlushPending();return false;}catch{return true;}") is True
         dom.wait_selector(automation, "[data-testid=retry-detached-prompt-save]", "detached prompt error after Esc")
         dom.click(automation, "[data-testid=back-to-projects]")
-        wait_for(
-            automation,
-            "const s=document.querySelector('[data-testid=save-status]');const b=document.querySelector('[data-testid=back-to-projects]');"
-            "return s?.dataset.state==='error'&&b?.disabled===false;",
-            "detached failed config blocks back-to-projects",
-        )
+        wait_for(automation, "const s=document.querySelector('[data-testid=save-status]');const b=document.querySelector('[data-testid=back-to-projects]');return s?.dataset.state==='error'&&b?.disabled===false;", "detached failed config blocks back-to-projects")
         assert dom.exists(automation, "[data-testid=workspace]"), "detached failed config must block returning to projects"
         automation.menu("文件", "退出 Kurobako")
         time.sleep(0.5)
@@ -1028,7 +1027,7 @@ def _verify_generate_readiness(automation: Automation) -> None:
         lambda d: dom.config_prompt_text(d) == "就绪态提示词" and d["params"].get("duration") == "10",
         "readiness ready config",
     )
-    dom.wait_config_idle(automation)
+    wait_for(automation, "const d=document.querySelector('[data-testid=node-configuration-dock]');return d&&d.dataset.configSaving==='false';", "readiness config saving settled")
     wait_for(automation, "const g=document.querySelector('[data-testid=configuration-generate]');return g?.disabled===false&&g?.dataset.generateState==='ready';", "generate ready")
     assert not dom.exists(automation, "[data-testid=configuration-feedback]")
 
@@ -1055,6 +1054,7 @@ def _run_first(ctx: SuiteContext, automation: Automation, _w: int, pid: int, tem
     _verify_save_gates(automation, pid, project, db_path, Path(replacement))
     _verify_generate_readiness(automation)
     prompt_node = _verify_prompt_reference_lifecycle(ctx, automation, temp_path, discovery["media_provider_id"], env)
+    undo_flow.verify_prompt_editing_session_and_undo_notice(automation, project, env, discovery["media_provider_id"])
 
     # IME 组合输入结束在 flush 时落盘并跨重启一致
     dom.open_config(automation, video)
