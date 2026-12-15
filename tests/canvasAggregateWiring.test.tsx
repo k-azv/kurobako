@@ -39,6 +39,7 @@ function baseHandle(method: string, _args: unknown[]): unknown | undefined {
   if (method === "Nodes.ListNodeVersions") return [];
   if (method === "Nodes.GetNodeConfig") return makeConfig();
   if (method === "Nodes.UpdateNodeConfig") return makeConfig();
+  if (method === "Nodes.CommitPromptEdit") return makeConfig();
   return undefined;
 }
 
@@ -294,7 +295,7 @@ describe("canvas aggregate output port", () => {
       releaseWrite = resolve;
     });
     const { backend, view } = await mountCanvas(async (method, args) => {
-      if (method === "Nodes.UpdateNodeConfig") {
+      if (method === "Nodes.CommitPromptEdit") {
         order.push(method);
         await gate;
         return makeConfig();
@@ -343,7 +344,7 @@ describe("canvas aggregate output port", () => {
     );
 
     await flushMicrotasks(3);
-    expect(order).toEqual(["Nodes.UpdateNodeConfig"]);
+    expect(order).toEqual(["Nodes.CommitPromptEdit"]);
     expect(backend.calls.some((call) => call.method === "Nodes.AddNodeReferences")).toBe(false);
 
     releaseWrite();
@@ -351,13 +352,13 @@ describe("canvas aggregate output port", () => {
       () => backend.calls.some((call) => call.method === "Nodes.AddNodeReferences"),
       "batch write after config flush",
     );
-    expect(order).toEqual(["Nodes.UpdateNodeConfig", "Nodes.AddNodeReferences"]);
+    expect(order).toEqual(["Nodes.CommitPromptEdit", "Nodes.AddNodeReferences"]);
     expect(selectedNodeIDs()).toEqual(["node-a", "node-b", "node-c"]);
   });
 
   test("aborts the batch when the target config flush fails and keeps the pending input", async () => {
     const { backend, view } = await mountCanvas(async (method, args) => {
-      if (method === "Nodes.UpdateNodeConfig") throw new Error("提示词写入失败");
+      if (method === "Nodes.CommitPromptEdit") throw new Error("提示词写入失败");
       return baseHandle(method, args);
     });
 

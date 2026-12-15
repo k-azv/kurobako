@@ -828,6 +828,15 @@ export function createCanvasNodeActions(
       return;
     }
     void run(async () => {
+      const deletedNodeIDs = new Set(ids);
+      const survivingTargets = Array.from(
+        new Set(
+          selectedEdges
+            .map((edge) => edge.target)
+            .filter((targetID) => !deletedNodeIDs.has(targetID)),
+        ),
+      );
+      await Promise.all(survivingTargets.map((targetID) => flushEntityWriter(targetID)));
       await api.projects.deleteCanvasSelection(
         projectID,
         ids,
@@ -850,8 +859,9 @@ export function createCanvasNodeActions(
       return Promise.resolve();
     }
     return run(async () => {
+      await flushEntityWriter(target);
       const applyChange = connect ? api.nodes.addNodeReference : api.nodes.removeNodeReference;
-      await applyChange(source, target);
+      await enqueueEntityWrite(target, () => applyChange(source, target));
       await reloadCanvas();
     });
   };

@@ -15,9 +15,28 @@ import { constraintMessage } from "@/lib/catalogLabels";
 import { activeMessages } from "@/lib/i18n";
 import { promptTokensHaveContent } from "@/lib/promptTokens";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
+import type { TaskAction } from "@/lib/taskState";
 import { renderReferenceAdmissionReason, renderValidationIssue } from "@/lib/validationMessages";
 
 export type { SelectedNodeAnchor };
+
+export interface ValidationIssues {
+  configKey: string;
+  errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+}
+
+export const EMPTY_PARAMS: Record<string, string> = {};
+export const EMPTY_ROLE_KINDS: Record<string, string[]> = {};
+export const EMPTY_ROLES: string[] = [];
+export const EMPTY_TASK_ACTIONS: TaskAction[] = [];
+export const EMPTY_VALIDATION_ISSUES: ValidationIssues = {
+  configKey: "",
+  errors: [],
+  warnings: [],
+};
+
+export function ignoreTaskActionErrorDismiss(): void {}
 
 export interface FooterParameterGroup {
   key: string;

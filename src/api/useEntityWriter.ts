@@ -559,10 +559,7 @@ export function useEntityWriter<Value>({
   }, [entityID, notify, serverValue, valuesEqual]);
 
   useEffect(() => {
-    const unregisterInternal = registerEntityFlusher(
-      () => sessionRef.current!.entityID,
-      flush,
-    );
+    const unregisterInternal = registerEntityFlusher(() => sessionRef.current!.entityID, flush);
     const unregisterExternal = registerExitFlush?.(flush);
     return () => {
       unregisterInternal();

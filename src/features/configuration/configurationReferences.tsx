@@ -40,7 +40,7 @@ import {
   type ReferenceSlot,
   type RoleMetadata,
 } from "@/api/client";
-import { enqueueEntityWrite } from "@/api/useEntityWriter";
+import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { claimDomFileDrop } from "@/lib/fileDrop";
 import {
@@ -153,6 +153,7 @@ async function attachUploadedReference(
     await api.assets.deleteAsset(uploaded.id).catch(() => {});
   };
   try {
+    await flushEntityWriter(context.nodeID);
     return await enqueueEntityWrite(context.nodeID, async () => {
       if (!context.isStillWritable()) {
         await cleanup();
@@ -273,7 +274,7 @@ export interface UseNodeReferenceActionsOptions {
   configRef: RefObject<NodeConfig | undefined>;
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
-  applyConfig: (nextConfig: NodeConfig, allowPromptReset: boolean) => boolean;
+  applyConfig: (nextConfig: NodeConfig) => boolean;
   clearValidationIssues: () => void;
   setPendingMutations: Dispatch<SetStateAction<number>>;
   setError: Dispatch<SetStateAction<string>>;
@@ -406,6 +407,13 @@ export function useNodeReferenceActions({
       clearValidationIssues();
       setPendingMutations((count) => count + 1);
       try {
+        try {
+          await flushEntityWriter(nodeID);
+        } catch (cause) {
+          // 前排同链重排失败已中止本条命令并报告错误，不覆盖其重试入口
+          if (isReorder && chain.aborted) return;
+          throw cause;
+        }
         await enqueueEntityWrite(nodeID, async () => {
           if (isReorder && chain.aborted) {
             return undefined;
@@ -432,7 +440,7 @@ export function useNodeReferenceActions({
               return saved;
             }
             if (!configRef.current || saved.revision >= configRef.current.revision) {
-              applyConfig(saved, false);
+              applyConfig(saved);
               clearMutationErrorState();
               if (seq !== null) {
                 setPendingReorders((current) => removePendingReorder(current, seq));
@@ -649,7 +657,7 @@ export function useNodeReferenceActions({
             file,
           );
           if (!saved || !isCurrentSession(session)) return false;
-          applyConfig(saved, false);
+          applyConfig(saved);
           setError("");
           clearMutationErrorState();
           return true;
@@ -714,7 +722,7 @@ export function useNodeReferenceActions({
             path,
           );
           if (!saved || !isCurrentSession(session)) return false;
-          applyConfig(saved, false);
+          applyConfig(saved);
           setError("");
           clearMutationErrorState();
           return true;

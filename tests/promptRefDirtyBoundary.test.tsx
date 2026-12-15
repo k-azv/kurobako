@@ -77,6 +77,17 @@ describe("source rename keeps downstream prompt clean", () => {
           };
           return structuredClone(config);
         }
+        if (method === "Nodes.CommitPromptEdit") {
+          const finalPrompt = args[3] as NodeConfig["prompt"];
+          updates.push({ prompt: finalPrompt });
+          config = {
+            ...config,
+            revision: config.revision + 1,
+            expected_revision: config.revision + 1,
+            prompt: finalPrompt,
+          };
+          return structuredClone(config);
+        }
         if (method === "Generation.ListModels") return [];
         return [];
       },

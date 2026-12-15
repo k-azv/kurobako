@@ -461,6 +461,17 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
         };
         return structuredClone(config);
       }
+      if (method === "Nodes.CommitPromptEdit") {
+        const finalPrompt = args[3] as NodeConfig["prompt"];
+        savedPrompts.push(finalPrompt);
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: finalPrompt,
+        };
+        return structuredClone(config);
+      }
       return [];
     });
 
@@ -634,6 +645,17 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
           revision: config.revision + 1,
           expected_revision: config.revision + 1,
           ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
+        };
+        return structuredClone(config);
+      }
+      if (method === "Nodes.CommitPromptEdit") {
+        const finalPrompt = args[3] as NodeConfig["prompt"];
+        updates.push({ prompt: finalPrompt });
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: finalPrompt,
         };
         return structuredClone(config);
       }

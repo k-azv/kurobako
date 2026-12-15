@@ -1,9 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { registerEntityFlusher } from "@/api/useEntityWriter";
 import {
   importReferenceLocalPath,
   isReferenceAdmissionRejectionError,
   uploadReferenceBrowserFile,
 } from "@/features/configuration/configurationReferences";
+import { flushMicrotasks } from "./helpers/dom";
 import { makeAsset, makeConfig } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -526,5 +528,78 @@ describe("configuration reference pending uploads", () => {
     );
     expect(unlimitedRes?.revision).toBe(2);
     expect(admissionReqs[0]).toMatchObject({ reserved_pending_kinds: { image: 1 } });
+  });
+
+  test("flushes the target prompt session before attaching an uploaded reference", async () => {
+    const order: string[] = [];
+    const gate = Promise.withResolvers<void>();
+    const unregister = registerEntityFlusher(
+      () => "node-flush",
+      async () => {
+        order.push("flush");
+        await gate.promise;
+      },
+    );
+    try {
+      const initialConfig = readyConfig(1);
+      const plannedConfig = makeConfig({
+        revision: 1,
+        references: [
+          {
+            id: "slot-flush",
+            kind: "independent_asset",
+            source_node_id: "",
+            asset_id: "pending-flush",
+            role: "reference",
+          },
+        ],
+      });
+      const savedConfig = { ...plannedConfig, revision: 2, expected_revision: 2 };
+      Object.assign(globalThis, {
+        mygo: {
+          call: async (method: string) => {
+            if (method === "Nodes.AssessConfigReferenceAdmission") return { allowed: true };
+            if (method === "Assets.BeginPendingUpload") {
+              return makeAsset({ id: "pending-flush", kind: "image", name: "flush.png" });
+            }
+            if (method === "Assets.ImageUploadURL") return "http://127.0.0.1:4567/upload";
+            if (method === "Nodes.GetNodeConfig") return structuredClone(initialConfig);
+            if (method === "Nodes.PlanNodeConfigEdit") return structuredClone(plannedConfig);
+            if (method === "Nodes.UpdateNodeConfig") {
+              order.push("update");
+              return structuredClone(savedConfig);
+            }
+            throw new Error(`Unexpected call: ${method}`);
+          },
+          on: () => () => {},
+        },
+      });
+      globalThis.fetch = (async () =>
+        ({
+          ok: true,
+          json: async () => makeAsset({ id: "pending-flush", kind: "image", name: "flush.png" }),
+          text: async () => "",
+        }) as unknown as Response) as typeof fetch;
+
+      const pending = uploadReferenceBrowserFile(
+        {
+          nodeID: "node-flush",
+          projectID: "project",
+          config: initialConfig,
+          sourceTypes: {},
+          isStillWritable: () => true,
+        },
+        new File(["bytes"], "flush.png", { type: "image/png" }),
+      );
+      await flushMicrotasks(3);
+      expect(order).toEqual(["flush"]);
+      gate.resolve();
+      const result = await pending;
+      expect(result?.revision).toBe(2);
+      expect(order).toEqual(["flush", "update"]);
+    } finally {
+      gate.resolve();
+      unregister();
+    }
   });
 });

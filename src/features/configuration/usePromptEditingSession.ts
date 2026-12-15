@@ -1,0 +1,480 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { api, type NodeConfig, type PromptToken } from "@/api/client";
+import {
+  clearEntityWriteFailure,
+  enqueueEntityWrite,
+  getFailedEntityWrite,
+  nextEntityWriteSequence,
+  recordEntityWriteFailure,
+  registerEntityFlusher,
+  type FailedEntityWrite,
+} from "@/api/useEntityWriter";
+import { promptTokensEqual } from "@/lib/promptTokens";
+
+const PROMPT_DRAFT_DEBOUNCE_MS = 300;
+
+interface PromptInFlightSettle {
+  targetVersion: number;
+  promise: Promise<void>;
+}
+
+interface PromptSession {
+  readonly nodeID: string;
+  value: PromptToken[];
+  baselinePrompt: PromptToken[];
+  lastConfirmedRevision: number;
+  editVersion: number;
+  settledVersion: number;
+  draftSavedVersion: number;
+  error: string | null;
+  timer: ReturnType<typeof setTimeout> | null;
+  inFlightDraft: number;
+  inFlightSettle: PromptInFlightSettle | null;
+  adoptedFailureSeq: number | null;
+  disposed: boolean;
+}
+
+interface PromptSessionHooks {
+  readonly applyConfig: (config: NodeConfig, allowPromptReset: boolean) => boolean;
+  readonly formatError: (cause: unknown) => string;
+  readonly waitForComposition: () => Promise<void>;
+  readonly notify: () => void;
+  readonly isActive: (session: PromptSession) => boolean;
+}
+
+interface PromptHooksRef {
+  current: PromptSessionHooks;
+}
+
+export interface UsePromptEditingSessionOptions {
+  nodeID: string;
+  serverPrompt: PromptToken[];
+  applyConfig: (config: NodeConfig, allowPromptReset: boolean) => boolean;
+  formatError: (cause: unknown) => string;
+  waitForComposition: () => Promise<void>;
+}
+
+export interface PromptEditingSessionResult {
+  value: PromptToken[];
+  isDirty: boolean;
+  isSaving: boolean;
+  error: string | null;
+  onChange: (nextValue: PromptToken[]) => void;
+  onBlur: () => void;
+  flush: () => Promise<void>;
+  retry: () => Promise<void>;
+  flushPendingOnDispose: () => void;
+  syncFromServer: (config: NodeConfig, refresh: boolean) => boolean;
+  acceptServerRevision: (config: NodeConfig) => void;
+}
+
+function cloneTokens(tokens: readonly PromptToken[]): PromptToken[] {
+  return tokens.map((token) => ({ ...token }));
+}
+
+function clearDraftTimer(session: PromptSession): void {
+  if (session.timer === null) return;
+  clearTimeout(session.timer);
+  session.timer = null;
+}
+
+function failedValueTokens(failed: FailedEntityWrite | undefined): PromptToken[] | undefined {
+  return failed && Array.isArray(failed.value)
+    ? cloneTokens(failed.value as PromptToken[])
+    : undefined;
+}
+
+function adoptFailedSession(session: PromptSession, failed: FailedEntityWrite): void {
+  if (session.adoptedFailureSeq === failed.writeSeq) return;
+  const value = failedValueTokens(failed) ?? cloneTokens(session.value);
+  const baseline = Array.isArray(failed.baseline)
+    ? cloneTokens(failed.baseline as PromptToken[])
+    : cloneTokens(value);
+  const expectedRevision =
+    typeof failed.expectedRevision === "number"
+      ? failed.expectedRevision
+      : session.lastConfirmedRevision;
+  session.value = value;
+  session.baselinePrompt = baseline;
+  session.lastConfirmedRevision = expectedRevision;
+  session.error = failed.error;
+  session.editVersion = Math.max(session.editVersion, session.settledVersion + 1);
+  session.adoptedFailureSeq = failed.writeSeq;
+}
+
+function createPromptSession(nodeID: string, serverPrompt: PromptToken[]): PromptSession {
+  const session: PromptSession = {
+    nodeID,
+    value: cloneTokens(serverPrompt),
+    baselinePrompt: cloneTokens(serverPrompt),
+    lastConfirmedRevision: 0,
+    editVersion: 0,
+    settledVersion: 0,
+    draftSavedVersion: 0,
+    error: null,
+    timer: null,
+    inFlightDraft: 0,
+    inFlightSettle: null,
+    adoptedFailureSeq: null,
+    disposed: false,
+  };
+  const failed = getFailedEntityWrite(nodeID);
+  if (failed) adoptFailedSession(session, failed);
+  return session;
+}
+
+function notifyIfActive(session: PromptSession, hooksRef: PromptHooksRef): void {
+  if (hooksRef.current.isActive(session)) hooksRef.current.notify();
+}
+
+function recordSessionFailure(
+  session: PromptSession,
+  hooksRef: PromptHooksRef,
+  failure: {
+    writeSeq: number;
+    targetVersion: number;
+    baseline: PromptToken[];
+    expectedRevision: number;
+    error: string;
+  },
+): void {
+  const failureValue = cloneTokens(session.value);
+  recordEntityWriteFailure({
+    entityID: session.nodeID,
+    value: failureValue,
+    error: failure.error,
+    write: async (_entityID, value) => {
+      const finalTokens = Array.isArray(value)
+        ? cloneTokens(value as PromptToken[])
+        : cloneTokens(failureValue);
+      const saved = await api.nodes.commitPromptEdit(
+        session.nodeID,
+        failure.expectedRevision,
+        failure.baseline,
+        finalTokens,
+      );
+      if (hooksRef.current.isActive(session)) {
+        session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
+        session.baselinePrompt = cloneTokens(saved.prompt);
+        session.draftSavedVersion = Math.max(session.draftSavedVersion, failure.targetVersion);
+        session.settledVersion = Math.max(session.settledVersion, failure.targetVersion);
+        session.adoptedFailureSeq = null;
+        if (session.editVersion === failure.targetVersion) {
+          session.value = cloneTokens(saved.prompt);
+          session.error = null;
+        }
+        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.notify();
+      }
+      return saved;
+    },
+    formatError: hooksRef.current.formatError,
+    writeSeq: failure.writeSeq,
+    baseline: failure.baseline,
+    expectedRevision: failure.expectedRevision,
+  });
+}
+
+function runDraftAutoSave(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
+  clearDraftTimer(session);
+  const targetVersion = session.editVersion;
+  const targetValue = cloneTokens(session.value);
+  const writeSeq = nextEntityWriteSequence(session.nodeID);
+  session.inFlightDraft += 1;
+  notifyIfActive(session, hooksRef);
+  const task = enqueueEntityWrite(session.nodeID, async () => {
+    if (targetVersion <= session.draftSavedVersion || targetVersion <= session.settledVersion) {
+      return;
+    }
+    const expectedRevision = session.lastConfirmedRevision;
+    try {
+      const saved = await api.nodes.updateNodeConfig(session.nodeID, {
+        prompt: targetValue,
+        expected_revision: expectedRevision,
+      });
+      clearEntityWriteFailure(session.nodeID, writeSeq);
+      session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
+      session.draftSavedVersion = Math.max(session.draftSavedVersion, targetVersion);
+      session.error = null;
+      if (session.editVersion === targetVersion) {
+        session.value = cloneTokens(saved.prompt);
+      }
+      if (hooksRef.current.isActive(session)) {
+        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.notify();
+      }
+    } catch (cause) {
+      const formatted = hooksRef.current.formatError(cause);
+      session.error = formatted;
+      recordSessionFailure(session, hooksRef, {
+        writeSeq,
+        targetVersion,
+        baseline: cloneTokens(session.baselinePrompt),
+        expectedRevision,
+        error: formatted,
+      });
+      notifyIfActive(session, hooksRef);
+      throw cause;
+    }
+  }).catch(() => {});
+  return task.finally(() => {
+    session.inFlightDraft = Math.max(0, session.inFlightDraft - 1);
+    notifyIfActive(session, hooksRef);
+  });
+}
+
+function startOrJoinSettle(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
+  clearDraftTimer(session);
+  const targetVersion = session.editVersion;
+  const failed = getFailedEntityWrite(session.nodeID);
+  if (targetVersion === session.settledVersion && !session.error && !failed) {
+    return Promise.resolve();
+  }
+  const existing = session.inFlightSettle;
+  if (existing) {
+    if (existing.targetVersion >= targetVersion) return existing.promise;
+    return existing.promise.then(() => startOrJoinSettle(session, hooksRef));
+  }
+  const baseline = cloneTokens(session.baselinePrompt);
+  const finalValue = cloneTokens(session.value);
+  const writeSeq = nextEntityWriteSequence(session.nodeID);
+  const task = enqueueEntityWrite(session.nodeID, async () => {
+    // 排队等待前置草稿自动保存完成后读取最新 revision，避免乐观锁冲突
+    const expectedRevision = session.lastConfirmedRevision;
+    try {
+      const saved = await api.nodes.commitPromptEdit(
+        session.nodeID,
+        expectedRevision,
+        baseline,
+        finalValue,
+      );
+      clearEntityWriteFailure(session.nodeID, writeSeq);
+      session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, saved.revision);
+      session.baselinePrompt = cloneTokens(saved.prompt);
+      session.draftSavedVersion = Math.max(session.draftSavedVersion, targetVersion);
+      session.settledVersion = Math.max(session.settledVersion, targetVersion);
+      session.error = null;
+      session.adoptedFailureSeq = null;
+      if (session.editVersion === targetVersion) {
+        session.value = cloneTokens(saved.prompt);
+      }
+      if (hooksRef.current.isActive(session)) {
+        hooksRef.current.applyConfig(saved, false);
+        hooksRef.current.notify();
+      }
+    } catch (cause) {
+      const formatted = hooksRef.current.formatError(cause);
+      session.error = formatted;
+      recordSessionFailure(session, hooksRef, {
+        writeSeq,
+        targetVersion,
+        baseline,
+        expectedRevision,
+        error: formatted,
+      });
+      notifyIfActive(session, hooksRef);
+      throw cause;
+    }
+  });
+  const settlePromise = task.finally(() => {
+    if (session.inFlightSettle?.promise === settlePromise) session.inFlightSettle = null;
+  });
+  session.inFlightSettle = { targetVersion, promise: settlePromise };
+  return settlePromise;
+}
+
+function settleSession(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
+  return hooksRef.current.waitForComposition().then(() => startOrJoinSettle(session, hooksRef));
+}
+
+async function flushSession(session: PromptSession, hooksRef: PromptHooksRef): Promise<void> {
+  await settleSession(session, hooksRef);
+  while (
+    session.editVersion > session.settledVersion ||
+    session.error !== null ||
+    getFailedEntityWrite(session.nodeID) !== undefined
+  ) {
+    await startOrJoinSettle(session, hooksRef);
+  }
+}
+
+function disposePromptSession(session: PromptSession, hooksRef: PromptHooksRef): void {
+  if (session.disposed) return;
+  session.disposed = true;
+  clearDraftTimer(session);
+  if (
+    session.editVersion > session.settledVersion ||
+    session.error !== null ||
+    getFailedEntityWrite(session.nodeID) !== undefined
+  ) {
+    void startOrJoinSettle(session, hooksRef).catch(() => {});
+  }
+}
+
+export function usePromptEditingSession({
+  nodeID,
+  serverPrompt,
+  applyConfig,
+  formatError,
+  waitForComposition,
+}: UsePromptEditingSessionOptions): PromptEditingSessionResult {
+  const [, setTick] = useState(0);
+  const mountedRef = useRef(true);
+  const activeNodeIDRef = useRef(nodeID);
+  activeNodeIDRef.current = nodeID;
+  const sessionRef = useRef<PromptSession | null>(null);
+  if (sessionRef.current === null) {
+    sessionRef.current = createPromptSession(nodeID, serverPrompt);
+  }
+  const notify = useCallback((): void => {
+    if (mountedRef.current) setTick((tick) => tick + 1);
+  }, []);
+  const isActiveSession = useCallback((session: PromptSession): boolean => {
+    return (
+      mountedRef.current &&
+      !session.disposed &&
+      sessionRef.current === session &&
+      session.nodeID === activeNodeIDRef.current
+    );
+  }, []);
+  const hooksRef = useRef<PromptSessionHooks>({
+    applyConfig,
+    formatError,
+    waitForComposition,
+    notify,
+    isActive: isActiveSession,
+  });
+  hooksRef.current = {
+    applyConfig,
+    formatError,
+    waitForComposition,
+    notify,
+    isActive: isActiveSession,
+  };
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    const previous = sessionRef.current;
+    if (previous && previous.nodeID !== nodeID) {
+      disposePromptSession(previous, hooksRef);
+    }
+    if (!previous || previous.nodeID !== nodeID || previous.disposed) {
+      sessionRef.current = createPromptSession(nodeID, serverPrompt);
+      notify();
+    }
+    return () => {
+      const active = sessionRef.current;
+      if (active && active.nodeID === nodeID) {
+        disposePromptSession(active, hooksRef);
+      }
+    };
+  }, [nodeID, notify]);
+
+  useEffect(() => {
+    return registerEntityFlusher(
+      () => sessionRef.current?.nodeID ?? nodeID,
+      () => {
+        const session = sessionRef.current;
+        return session ? flushSession(session, hooksRef) : Promise.resolve();
+      },
+    );
+  }, [nodeID]);
+
+  const onChange = useCallback(
+    (nextValue: PromptToken[]): void => {
+      const session = sessionRef.current;
+      if (!session || session.disposed) return;
+      if (promptTokensEqual(session.value, nextValue)) return;
+      session.value = cloneTokens(nextValue);
+      session.editVersion += 1;
+      session.error = null;
+      clearDraftTimer(session);
+      const targetVersion = session.editVersion;
+      session.timer = setTimeout(() => {
+        session.timer = null;
+        if (session.disposed || session.editVersion !== targetVersion) return;
+        void runDraftAutoSave(session, hooksRef);
+      }, PROMPT_DRAFT_DEBOUNCE_MS);
+      notify();
+    },
+    [notify],
+  );
+
+  const onBlur = useCallback((): void => {
+    const session = sessionRef.current;
+    if (!session) return;
+    void settleSession(session, hooksRef).catch(() => {});
+  }, []);
+
+  const flush = useCallback((): Promise<void> => {
+    const session = sessionRef.current;
+    return session ? flushSession(session, hooksRef) : Promise.resolve();
+  }, []);
+
+  const flushPendingOnDispose = useCallback((): void => {
+    const session = sessionRef.current;
+    if (!session) return;
+    void startOrJoinSettle(session, hooksRef).catch(() => {});
+  }, []);
+
+  const syncFromServer = useCallback((config: NodeConfig, refresh: boolean): boolean => {
+    const session = sessionRef.current;
+    if (!session || session.nodeID !== activeNodeIDRef.current) return false;
+    const failed = getFailedEntityWrite(session.nodeID);
+    if (!refresh && failed) {
+      adoptFailedSession(session, failed);
+      notifyIfActive(session, hooksRef);
+      return false;
+    }
+    if (
+      session.inFlightSettle !== null ||
+      session.editVersion > session.settledVersion ||
+      session.error !== null ||
+      failed
+    ) {
+      return false;
+    }
+    const nextPrompt = cloneTokens(config.prompt);
+    const changed =
+      !promptTokensEqual(session.value, nextPrompt) ||
+      !promptTokensEqual(session.baselinePrompt, nextPrompt);
+    session.value = cloneTokens(nextPrompt);
+    session.baselinePrompt = cloneTokens(nextPrompt);
+    session.lastConfirmedRevision = config.revision;
+    session.adoptedFailureSeq = null;
+    notifyIfActive(session, hooksRef);
+    return refresh && changed;
+  }, []);
+
+  const acceptServerRevision = useCallback((config: NodeConfig): void => {
+    const session = sessionRef.current;
+    if (!session || session.nodeID !== activeNodeIDRef.current) return;
+    session.lastConfirmedRevision = Math.max(session.lastConfirmedRevision, config.revision);
+  }, []);
+
+  const current = sessionRef.current;
+  const switching = current.nodeID !== nodeID;
+  const preservedFailure = switching ? getFailedEntityWrite(nodeID) : undefined;
+  const switchingValue = failedValueTokens(preservedFailure);
+  return {
+    value: switching ? (switchingValue ?? serverPrompt) : current.value,
+    isDirty: switching
+      ? Boolean(preservedFailure)
+      : current.editVersion > current.settledVersion || current.error !== null,
+    isSaving: switching ? false : current.inFlightDraft > 0 || current.inFlightSettle !== null,
+    error: switching ? (preservedFailure?.error ?? null) : current.error,
+    onChange,
+    onBlur,
+    flush,
+    retry: flush,
+    flushPendingOnDispose,
+    syncFromServer,
+    acceptServerRevision,
+  };
+}

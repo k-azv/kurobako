@@ -387,6 +387,12 @@ describe("PromptEditor and NodeConfiguration integration", () => {
         config = { ...config, revision: config.revision + 1, prompt: patch.prompt ?? config.prompt };
         return structuredClone(config);
       }
+      if (method === "Nodes.CommitPromptEdit") {
+        const finalPrompt = args[3] as PromptToken[];
+        savedPrompts.push(promptTokensPlainText(finalPrompt));
+        config = { ...config, revision: config.revision + 1, prompt: finalPrompt };
+        return structuredClone(config);
+      }
       return [];
     });
     const rendered = await mountConfiguration("node-unmount");
@@ -422,6 +428,17 @@ describe("PromptEditor and NodeConfiguration integration", () => {
           ...configs[targetNodeID]!,
           revision: configs[targetNodeID]!.revision + 1,
           prompt: patch.prompt ?? configs[targetNodeID]!.prompt,
+        };
+        return structuredClone(configs[targetNodeID]!);
+      }
+      if (method === "Nodes.CommitPromptEdit") {
+        const targetNodeID = String(args[0]);
+        const finalPrompt = args[3] as PromptToken[];
+        saves.push({ nodeID: targetNodeID, patch: { prompt: finalPrompt } });
+        configs[targetNodeID] = {
+          ...configs[targetNodeID]!,
+          revision: configs[targetNodeID]!.revision + 1,
+          prompt: finalPrompt,
         };
         return structuredClone(configs[targetNodeID]!);
       }
@@ -483,6 +500,18 @@ describe("PromptEditor and NodeConfiguration integration", () => {
           revision: config.revision + 1,
           expected_revision: config.revision + 1,
           prompt: patch.prompt ?? config.prompt,
+        };
+        calls.push(`saved:${config.revision}:${promptTokensPlainText(config.prompt)}`);
+        return structuredClone(config);
+      }
+      if (method === "Nodes.CommitPromptEdit") {
+        const finalPrompt = args[3] as PromptToken[];
+        await saveGate.promise;
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: finalPrompt,
         };
         calls.push(`saved:${config.revision}:${promptTokensPlainText(config.prompt)}`);
         return structuredClone(config);

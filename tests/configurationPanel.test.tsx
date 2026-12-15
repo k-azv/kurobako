@@ -770,6 +770,16 @@ describe("generate readiness surface", () => {
         };
         return structuredClone(config);
       }
+      if (method === "Nodes.CommitPromptEdit") {
+        const finalPrompt = args[3] as NodeConfig["prompt"];
+        config = {
+          ...config,
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+          prompt: finalPrompt,
+        };
+        return structuredClone(config);
+      }
       return [];
     });
 

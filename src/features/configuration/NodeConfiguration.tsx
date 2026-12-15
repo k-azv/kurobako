@@ -26,15 +26,9 @@ import {
   type NodeConfig,
   type PromptToken,
   type TaskSummary,
-  type ValidationIssue,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
-import {
-  enqueueEntityWrite,
-  flushEntityWriter,
-  useEntityWriter,
-  type EntityWriterResult,
-} from "@/api/useEntityWriter";
+import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { isMissingNode } from "@/lib/errorMessages";
@@ -67,18 +61,29 @@ import {
   collectReferencedAssetKey,
   collectSourceTypes,
   configurationLayout,
+  EMPTY_PARAMS,
+  EMPTY_ROLE_KINDS,
+  EMPTY_ROLES,
+  EMPTY_TASK_ACTIONS,
+  EMPTY_VALIDATION_ISSUES,
   evaluateConfigReadiness,
   formatModelDisplay,
+  ignoreTaskActionErrorDismiss,
   matchesConfigModel,
   partitionFooterParametersForViewport,
   referenceQuotaEntries,
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
+  type ValidationIssues,
 } from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { usePromptReferences } from "./promptReferences";
 import { ReferencePicker } from "./ReferencePickerPanel";
+import {
+  usePromptEditingSession,
+  type PromptEditingSessionResult,
+} from "./usePromptEditingSession";
 
 export interface NodeConfigurationProps {
   nodeID: string;
@@ -100,25 +105,11 @@ export interface NodeConfigurationProps {
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
 }
 
-interface ValidationIssues {
-  configKey: string;
-  errors: ValidationIssue[];
-  warnings: ValidationIssue[];
-}
-
 interface TypeChangeRecovery {
   nodeType: string;
   reloadModels: boolean;
   reloadConfig: boolean;
 }
-
-const EMPTY_PARAMS: Record<string, string> = {};
-const EMPTY_ROLE_KINDS: Record<string, string[]> = {};
-const EMPTY_ROLES: string[] = [];
-const EMPTY_TASK_ACTIONS: TaskAction[] = [];
-const EMPTY_VALIDATION_ISSUES: ValidationIssues = { configKey: "", errors: [], warnings: [] };
-
-function ignoreTaskActionErrorDismiss(): void {}
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const {
@@ -238,52 +229,40 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   configRef.current = config;
   const activeNodeIDRef = useRef(nodeID);
   activeNodeIDRef.current = nodeID;
-  const promptWriterRef = useRef<EntityWriterResult<PromptToken[]> | null>(null);
+  const promptEditingRef = useRef<PromptEditingSessionResult | null>(null);
 
-  const applyConfig = useCallback((nextConfig: NodeConfig, allowPromptReset: boolean): boolean => {
+  const applyConfig = useCallback((nextConfig: NodeConfig): boolean => {
     const current = configRef.current;
     if (current && nextConfig.revision < current.revision) {
       return false;
     }
-    const previousPrompt = current?.prompt;
     configRef.current = nextConfig;
     setConfig(nextConfig);
-    if (
-      allowPromptReset &&
-      !promptWriterRef.current?.isDirty &&
-      previousPrompt !== undefined &&
-      !promptTokensEqual(previousPrompt, nextConfig.prompt)
-    ) {
-      setPromptResetEpoch((epoch) => epoch + 1);
-    }
     return true;
   }, []);
-
-  const writePrompt = useCallback(
-    async (targetNodeID: string, prompt: PromptToken[]): Promise<PromptToken[]> => {
-      const saved = await api.nodes.updateNodeConfig(targetNodeID, { prompt });
-      if (active.current && !nodeDeleted.current && activeNodeIDRef.current === targetNodeID) {
-        applyConfig(saved, false);
-      }
-      return saved.prompt;
-    },
-    [applyConfig],
-  );
 
   const formatWriterError = useCallback(
     (cause: unknown) => formatApiError(cause, "configuration", messages.panelSaveConfigFailed()),
     [messages],
   );
 
-  const promptWriter = useEntityWriter({
-    entityID: nodeID,
-    serverValue: config?.prompt ?? EMPTY_PROMPT_TOKENS,
-    write: writePrompt,
-    debounceMs: 300,
+  const promptEditing = usePromptEditingSession({
+    nodeID,
+    serverPrompt: config?.prompt ?? EMPTY_PROMPT_TOKENS,
+    applyConfig,
     formatError: formatWriterError,
-    isEqual: promptTokensEqual,
+    waitForComposition: () => promptEditorRef.current?.waitForComposition() ?? Promise.resolve(),
   });
-  promptWriterRef.current = promptWriter;
+  promptEditingRef.current = promptEditing;
+
+  const applyLocalConfig = useCallback(
+    (nextConfig: NodeConfig): boolean => {
+      const applied = applyConfig(nextConfig);
+      if (applied) promptEditingRef.current?.acceptServerRevision(nextConfig);
+      return applied;
+    },
+    [applyConfig],
+  );
 
   // 切节点渲染期保留旧编辑器会话可写上下文，待 useLayoutEffect 冲刷完旧 IME 文本后再切换
   const promptSessionRef = useRef({
@@ -291,7 +270,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     hasConfig: Boolean(config),
     readOnly,
     nodeDeleted: false,
-    value: promptWriter.value,
+    value: promptEditing.value,
   });
   if (promptSessionRef.current.nodeID === nodeID) {
     promptSessionRef.current = {
@@ -299,7 +278,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       hasConfig: Boolean(config),
       readOnly,
       nodeDeleted: nodeDeleted.current,
-      value: promptWriter.value,
+      value: promptEditing.value,
     };
   }
 
@@ -355,7 +334,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       const currentConfig = configRef.current;
       if (currentConfig && latestConfig.revision < currentConfig.revision) return;
       setNode(nodeRecord);
-      applyConfig(latestConfig, isRefresh);
+      applyConfig(latestConfig);
+      if (promptEditingRef.current?.syncFromServer(latestConfig, isRefresh)) {
+        setPromptResetEpoch((epoch) => epoch + 1);
+      }
       if (!isRefresh) setError("");
       clearValidationIssues();
 
@@ -388,30 +370,37 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       hasConfig: Boolean(configRef.current),
       readOnly: readOnlyRef.current,
       nodeDeleted: false,
-      value: promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
+      value: promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS,
     };
     return () => {
-      promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current?.flush().catch(() => {});
+      const editor = promptEditorRef.current;
+      if (editor) {
+        editor.flushPendingComposition();
+        editor.cancelPendingComposition();
+      }
+      promptEditingRef.current?.flushPendingOnDispose();
     };
   }, [nodeID]);
 
   useEffect(() => {
     active.current = true;
     const session = sessionID.current;
-    void loadNodeAndConfig(session, false, false).catch((cause) => {
+    void enqueueEntityWrite(nodeID, async () => {
+      if (!isCurrentSession(session)) return;
+      await loadNodeAndConfig(session, false, false);
+    }).catch((cause) => {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
     });
     return () => {
       active.current = false;
     };
-  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig]);
+  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig, nodeID]);
 
   useEffect(() => {
     const flushBeforeUnload = () => {
       promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current?.flush().catch(() => {});
+      void promptEditingRef.current?.flush().catch(() => {});
     };
     window.addEventListener("beforeunload", flushBeforeUnload);
     window.addEventListener("pagehide", flushBeforeUnload);
@@ -425,7 +414,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     if (!registerPromptEditorFlush) return;
     registerPromptEditorFlush(() => {
       promptEditorRef.current?.flushPendingComposition();
-      void promptWriterRef.current?.flush().catch(() => {});
+      void promptEditingRef.current?.flush().catch(() => {});
     });
     return () => registerPromptEditorFlush(null);
   }, [registerPromptEditorFlush]);
@@ -477,8 +466,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const effectiveConfig = useMemo(
-    () => (config ? { ...config, prompt: promptWriter.value } : undefined),
-    [promptWriter.value, config],
+    () => (config ? { ...config, prompt: promptEditing.value } : undefined),
+    [promptEditing.value, config],
   );
 
   const referenceKey = useMemo(
@@ -648,9 +637,11 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       const targetNodeID = nodeID;
       setPendingMutations((count) => count + 1);
       try {
+        await flushEntityWriter(targetNodeID);
         const saved = await enqueueEntityWrite(targetNodeID, () => mutation(targetNodeID));
         if (!isCurrentSession(expectedSession)) return saved;
-        applyConfig(saved, false);
+        applyConfig(saved);
+        promptEditingRef.current?.acceptServerRevision(saved);
         clearMutationErrorState();
         return saved;
       } catch (cause) {
@@ -682,13 +673,13 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         setError("");
         clearValidationIssues();
       }
-      promptWriterRef.current?.onChange(nextPrompt);
+      promptEditingRef.current?.onChange(nextPrompt);
     },
     [clearValidationIssues],
   );
 
   const flushPrompt = useCallback(() => {
-    promptWriterRef.current?.onBlur();
+    promptEditingRef.current?.onBlur();
   }, []);
 
   const changeModel = useCallback(
@@ -786,7 +777,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       }
       if (reloadConfig) {
         if (configResult.status === "fulfilled" && configResult.value !== null) {
-          applyConfig(configResult.value, true);
+          applyConfig(configResult.value);
+          if (promptEditingRef.current?.syncFromServer(configResult.value, true)) {
+            setPromptResetEpoch((epoch) => epoch + 1);
+          }
         } else if (configResult.status === "rejected") {
           stillReloadConfig = true;
           failureCause ??= configResult.reason;
@@ -824,8 +818,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       setPendingMutations((count) => count + 1);
       void (async () => {
         try {
-          promptEditorRef.current?.flushPendingComposition();
-          await promptWriterRef.current?.flush();
+          await flushEntityWriter(nodeID);
           if (!isCurrentSession(session)) return;
           await enqueueEntityWrite(nodeID, async () => {
             if (!isCurrentSession(session) || readOnlyRef.current) return;
@@ -841,7 +834,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             await runTypeSwitchRecovery(nodeID, changed.type, true, true, session);
           });
         } catch (cause) {
-          if (isCurrentSession(session) && !promptWriterRef.current?.error) {
+          if (isCurrentSession(session) && !promptEditingRef.current?.error) {
             reportMutationError(cause, session, () => changeNodeType(kind));
           }
         } finally {
@@ -890,7 +883,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     configRef,
     isTextReference,
     sourceTypes,
-    applyConfig,
+    applyConfig: applyLocalConfig,
     clearValidationIssues,
     setPendingMutations,
     setError,
@@ -953,70 +946,73 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     if (
       submittingRef.current ||
       taskLockedRef.current ||
-      promptWriterRef.current?.error ||
+      promptEditingRef.current?.error ||
       mutationErrorRef.current
     ) {
       return;
     }
     const session = sessionID.current;
-    promptEditorRef.current?.flushPendingComposition();
     submittingRef.current = true;
-    readOnlyRef.current = true;
-    submittingValidationRef.current = false;
-    setSubmitting(true);
-    setError("");
-    setValidationIssues(EMPTY_VALIDATION_ISSUES);
     try {
-      const uploadsSucceeded = await referenceActions.waitForPendingUploads();
+      await promptEditorRef.current?.waitForComposition();
       if (!isCurrentSession(session)) return;
-
+      readOnlyRef.current = true;
+      submittingValidationRef.current = false;
+      setSubmitting(true);
+      setError("");
+      setValidationIssues(EMPTY_VALIDATION_ISSUES);
       try {
-        await flushEntityWriter(nodeID);
-      } catch (cause) {
+        const uploadsSucceeded = await referenceActions.waitForPendingUploads();
         if (!isCurrentSession(session)) return;
-        if (!promptWriterRef.current?.error) {
-          setError(formatConfigurationError(cause));
-        }
-        return;
-      }
-      if (!isCurrentSession(session) || !uploadsSucceeded || mutationErrorRef.current) return;
 
-      submittingValidationRef.current = true;
-      const currentConfig = configRef.current;
-      if (!currentConfig) {
+        try {
+          await flushEntityWriter(nodeID);
+        } catch (cause) {
+          if (!isCurrentSession(session)) return;
+          if (!promptEditingRef.current?.error) {
+            setError(formatConfigurationError(cause));
+          }
+          return;
+        }
+        if (!isCurrentSession(session) || !uploadsSucceeded || mutationErrorRef.current) return;
+
+        submittingValidationRef.current = true;
+        const currentConfig = configRef.current;
+        if (!currentConfig) {
+          setValidationIssues({
+            configKey: buildValidationKey(
+              nodeID,
+              undefined,
+              promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS,
+              sources,
+            ),
+            errors: [{ severity: "error", code: "model_or_mode_unavailable", field: "model_id" }],
+            warnings: [],
+          });
+          return;
+        }
+        const promptValue = promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS;
+        const keyBefore = buildValidationKey(nodeID, currentConfig, promptValue, sources);
+        const result = await api.nodes.validateNodeConfig(nodeID, {});
+        if (!isCurrentSession(session)) return;
+        const keyAfter = buildValidationKey(
+          nodeID,
+          configRef.current,
+          promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS,
+          sources,
+        );
+        if (keyAfter !== keyBefore) return;
         setValidationIssues({
-          configKey: buildValidationKey(
-            nodeID,
-            undefined,
-            promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
-            sources,
-          ),
-          errors: [{ severity: "error", code: "model_or_mode_unavailable", field: "model_id" }],
-          warnings: [],
+          configKey: keyAfter,
+          errors: result.errors,
+          warnings: result.warnings,
         });
-        return;
+        if (!result.valid) return;
+        await api.nodes.submitNodeTask(nodeID);
+      } catch (cause) {
+        if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+        setError(formatApiError(cause, "submit"));
       }
-      const promptValue = promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS;
-      const keyBefore = buildValidationKey(nodeID, currentConfig, promptValue, sources);
-      const result = await api.nodes.validateNodeConfig(nodeID, {});
-      if (!isCurrentSession(session)) return;
-      const keyAfter = buildValidationKey(
-        nodeID,
-        configRef.current,
-        promptWriterRef.current?.value ?? EMPTY_PROMPT_TOKENS,
-        sources,
-      );
-      if (keyAfter !== keyBefore) return;
-      setValidationIssues({
-        configKey: keyAfter,
-        errors: result.errors,
-        warnings: result.warnings,
-      });
-      if (!result.valid) return;
-      await api.nodes.submitNodeTask(nodeID);
-    } catch (cause) {
-      if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
-      setError(formatApiError(cause, "submit"));
     } finally {
       submittingValidationRef.current = false;
       if (isCurrentSession(session)) {
@@ -1058,9 +1054,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [activeTask],
   );
 
-  const currentValidationKey = buildValidationKey(nodeID, config, promptWriter.value, sources);
+  const currentValidationKey = buildValidationKey(nodeID, config, promptEditing.value, sources);
   const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
-  const hasConfigFailure = Boolean(promptWriter.error) || Boolean(mutationError);
+  const hasConfigFailure = Boolean(promptEditing.error) || Boolean(mutationError);
   const readiness = useMemo(
     () =>
       evaluateConfigReadiness({
@@ -1112,8 +1108,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         audio={audio}
         suspended={suspended}
         readOnly={readOnly}
-        isDirty={promptWriter.isDirty}
-        isSaving={promptWriter.isSaving || hasPendingWrites}
+        isDirty={promptEditing.isDirty}
+        isSaving={promptEditing.isSaving || hasPendingWrites}
         hasFailure={hasConfigFailure}
         drawerTransition={drawerTransition}
         layout={layout}
@@ -1205,7 +1201,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
                 ref={promptEditorRef}
                 nodeID={nodeID}
                 resetKey={`${nodeID}:${promptResetEpoch}`}
-                value={promptWriter.value}
+                value={promptEditing.value}
                 references={promptReferences}
                 readOnly={readOnly}
                 disabled={!config}
@@ -1220,8 +1216,8 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
 
             <ConfigurationFeedback
               error={error || mutationError || invalidPromptRefReason}
-              saveError={promptWriter.error}
-              onRetrySave={() => void promptWriter.retry().catch(() => {})}
+              saveError={promptEditing.error}
+              onRetrySave={() => void promptEditing.retry().catch(() => {})}
               onRetryMutation={onRetryMutation}
               retryMutationLabel={
                 typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()

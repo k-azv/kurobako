@@ -55,18 +55,17 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       call: async (method: string, ...args: unknown[]) => {
         if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
         if (method === "Nodes.GetNodeConfig") return structuredClone(configs[String(args[0])]!);
-        if (method === "Nodes.UpdateNodeConfig") {
+        if (method === "Nodes.CommitPromptEdit") {
           const nodeID = String(args[0]);
-          const patch = args[1] as NodeConfigPatch;
-          saves.push({ nodeID, patch });
-          const next = {
+          const finalPrompt = args[3] as NodeConfig["prompt"];
+          saves.push({ nodeID, patch: { prompt: finalPrompt } });
+          configs[nodeID] = {
             ...configs[nodeID]!,
             revision: configs[nodeID]!.revision + 1,
             expected_revision: configs[nodeID]!.revision + 1,
-            ...(patch.prompt !== undefined ? { prompt: patch.prompt } : {}),
+            prompt: finalPrompt,
           };
-          configs[nodeID] = next;
-          return structuredClone(next);
+          return structuredClone(configs[nodeID]!);
         }
         if (method === "Generation.ListModels") return ((listModelsCalls += 1), []);
         return [];
@@ -138,17 +137,15 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         if (method === "Nodes.GetNode") return makeNode({ id: "node-retry", type: "video" });
         if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Generation.ListModels") return [];
-        if (method === "Nodes.UpdateNodeConfig") {
-          const patch = args[1] as NodeConfigPatch;
-          if (failNextSave) {
-            throw new Error("保存失败");
-          }
-          savedPrompts.push(promptTokensPlainText(patch.prompt ?? []));
+        if (method === "Nodes.CommitPromptEdit") {
+          if (failNextSave) throw new Error("保存失败");
+          const finalPrompt = args[3] as NodeConfig["prompt"];
+          savedPrompts.push(promptTokensPlainText(finalPrompt));
           config = {
             ...config,
             revision: config.revision + 1,
             expected_revision: config.revision + 1,
-            prompt: patch.prompt ?? config.prompt,
+            prompt: finalPrompt,
           };
           return structuredClone(config);
         }
