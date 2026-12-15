@@ -14,7 +14,6 @@
 | 根 [README.md](../README.md) | 项目用途、核心能力、基本用法与文档入口 | 模块契约、完整 API 清单、决策历史 |
 | [architecture.md](architecture.md) | 系统组成、模块边界、运行流程与扩展点 | 类型细节、内部实现、下级方法签名清单 |
 | [tech-stack.md](tech-stack.md) | 关键技术选择、用途与选型状态 | 使用教程、模块细节、ADR 论证 |
-| [demo.md](demo.md) | Demo 范围、验收条件与待确认事项 | 超出 Demo 的长期架构契约 |
 | 根 [GLOSSARY.md](../GLOSSARY.md) | 项目领域术语及统一定义 | 通用词典、实现细节与决策过程 |
 | [agents/domain.md](agents/domain.md) | Domain docs 的阅读和维护规则，以及术语和 ADR 的管理方式 | 具体业务实现、重复术语定义与 ADR 正文 |
 | [agents/issue-tracker.md](agents/issue-tracker.md) | 本地 issue tracker 目录约定与读写操作 | spec 正文与已发布 ticket 内容 |
@@ -27,7 +26,7 @@
 
 ## Writing rules
 
-- **描述当前事实**：普通技术文档只写当前实现与有效契约，历史归 Git/ADR；`demo.md` 与 `tech-stack.md` 须明确区分已实现与规划/待确认状态
+- **描述当前事实**：普通技术文档只写当前实现与有效契约，历史归 Git/ADR；`tech-stack.md` 须明确区分已实现与规划/待确认状态
 - **层级边界**：上级文档只写直接下级职责与主要行为，细节下沉至所属模块并链接关联
 - **One physical line per paragraph**：Markdown 一个自然段占一个物理行（代码块、表格与列表保留结构）
 - **示例可核实**：命令须实跑确认，代码片段须与当前编译/类型契约一致，未验证不得声称可运行

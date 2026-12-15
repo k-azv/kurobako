@@ -29,8 +29,6 @@
 
 大规模资源库列表虚拟滚动（千级素材规模下拟用 `@tanstack/react-virtual`）、长音频后端峰值（Peaks JSON）预提取、视频编辑引擎及搜索索引实现等，随对应阶段设计和实现确定
 
-当前阶段的模型服务接入事项见 [Demo 事项状态](demo.md#事项状态)
-
 ## 选型依据
 
 界面、画布及数据库的选择承接外部 `Kurobako` 交接材料中的 `05_技术决策与验证记录.md`；桌面与后端运行框架改用 [MyGo](https://github.com/egoist/mygo)，以单一 Go 二进制承载业务模块、任务调度、SQLite 访问、桌面生命周期与 CLI，并由系统 WebView 承载 React / React Flow 界面；OpenTelemetry / OTLP 承接已确认的可观测性设计。重要技术决策的背景、候选方案和取舍按项目 ADR 机制记录
