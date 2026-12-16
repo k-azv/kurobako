@@ -41,7 +41,7 @@
     "@wavesurfer/react": "^1.0.14",
     "@xyflow/react": "^12.12.1",
     "clsx": "^2.1.1",
-    "lucide-react": "^1.72.0",
+    "kubai-icons-react": "^0.24.2",
     "markdown-it": "^14.3.3",
     "motion": "^14.14.0",
     "mygo-runtime": "0.9.0",

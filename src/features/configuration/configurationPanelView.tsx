@@ -454,6 +454,7 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
           >
             <Icon
               size={12}
+              strokeWidth={1.5}
               aria-hidden="true"
               className={exceeded ? "opacity-100" : "opacity-70"}
             />

@@ -104,11 +104,7 @@ function VideoPlayer({
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          {playback.paused ? (
-            <Play size={17} fill="currentColor" />
-          ) : (
-            <Pause size={17} fill="currentColor" />
-          )}
+          {playback.paused ? <Play size={17} variant="fill" /> : <Pause size={17} variant="fill" />}
         </button>
         {playback.paused ? null : (
           <div

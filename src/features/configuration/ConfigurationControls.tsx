@@ -648,7 +648,11 @@ function DynamicOptionPopup({
           disabled={loading || readOnly || !providerAvailable}
           onClick={onRefresh}
         >
-          <RefreshCw className={loading ? "spin" : ""} size={12} />
+          <RefreshCw
+            className={loading ? "spin" : ""}
+            size={12}
+            trigger={loading ? "none" : "auto"}
+          />
         </button>
       </ComboboxSearch>
       <ComboboxStatus className="configuration-dynamic-status">{statusText}</ComboboxStatus>

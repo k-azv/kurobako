@@ -1,67 +1,146 @@
-export {
-  ArrowDown,
-  ArrowLeft,
-  ArrowRight,
-  ArrowUp,
-  ArrowUpRight,
-  AudioLines,
-  Bold,
-  Check,
-  ChevronDown,
-  ChevronRight,
-  ChevronUp,
-  CircleAlert,
-  CircleSlash2,
-  ClipboardPaste,
-  Copy,
-  Crosshair,
-  Download,
-  Ellipsis,
-  Eye,
-  FileText,
-  Film,
-  Folder,
-  FolderInput,
-  FolderOpen,
-  FolderPlus,
-  GripVertical,
-  Hand,
-  Heading1,
-  Image as ImageIcon,
-  ImagePlus,
-  Info,
-  Italic,
-  Layers3,
-  Library,
-  Link,
-  List,
-  ListOrdered,
-  ListTodo,
-  LoaderCircle,
-  Lock,
-  Maximize2,
-  Minus,
-  MousePointer2,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
-  Quote,
-  RefreshCw,
-  RotateCcw,
-  Scan,
-  Scissors,
-  Search,
-  Server,
-  Save,
-  Sparkles,
-  SlidersHorizontal,
-  Trash2,
-  Unplug,
-  Upload,
-  Volume1,
-  Volume2,
-  VolumeX,
-  Wifi,
-  X as XIcon,
-} from "lucide-react";
+import { forwardRef } from "react";
+import {
+  ArrowLeft as KubaiArrowLeft,
+  ArrowRight as KubaiArrowRight,
+  ArrowUp as KubaiArrowUp,
+  AudioLines as KubaiAudioLines,
+  Ban as KubaiBan,
+  Bold as KubaiBold,
+  Check as KubaiCheck,
+  ChevronDown as KubaiChevronDown,
+  ChevronRight as KubaiChevronRight,
+  ChevronUp as KubaiChevronUp,
+  CircleAlert as KubaiCircleAlert,
+  ClipboardPaste as KubaiClipboardPaste,
+  Copy as KubaiCopy,
+  Crosshair as KubaiCrosshair,
+  Cursor as KubaiCursor,
+  Download as KubaiDownload,
+  Eye as KubaiEye,
+  FileText as KubaiFileText,
+  Film as KubaiFilm,
+  Folder as KubaiFolder,
+  FolderInput as KubaiFolderInput,
+  FolderOpen as KubaiFolderOpen,
+  FolderPlus as KubaiFolderPlus,
+  Hand as KubaiHand,
+  Heading1 as KubaiHeading1,
+  Image as KubaiImage,
+  Info as KubaiInfo,
+  Italic as KubaiItalic,
+  Layers as KubaiLayers,
+  Library as KubaiLibrary,
+  Link as KubaiLink,
+  List as KubaiList,
+  ListOrdered as KubaiListOrdered,
+  ListTodo as KubaiListTodo,
+  LoaderCircle as KubaiLoaderCircle,
+  Lock as KubaiLock,
+  Minus as KubaiMinus,
+  MoreHorizontal as KubaiMoreHorizontal,
+  Pause as KubaiPause,
+  Pencil as KubaiPencil,
+  Play as KubaiPlay,
+  Plus as KubaiPlus,
+  Quote as KubaiQuote,
+  RotateCcw as KubaiRotateCcw,
+  Save as KubaiSave,
+  Scan as KubaiScan,
+  Scissors as KubaiScissors,
+  Search as KubaiSearch,
+  Server as KubaiServer,
+  Sliders as KubaiSliders,
+  Sync as KubaiSync,
+  Trash as KubaiTrash,
+  Unplug as KubaiUnplug,
+  Upload as KubaiUpload,
+  Volume1 as KubaiVolume1,
+  Volume2 as KubaiVolume2,
+  VolumeX as KubaiVolumeX,
+  Wifi as KubaiWifi,
+  X as KubaiX,
+  type KubaiIconComponent,
+  type KubaiIconProps,
+} from "kubai-icons-react/line";
+
+export type IconComponent = KubaiIconComponent;
+
+function withAutoTrigger(Icon: KubaiIconComponent, displayName?: string): IconComponent {
+  const Wrapped = forwardRef<SVGSVGElement, KubaiIconProps>(
+    ({ trigger = "auto", ...props }, ref) => <Icon ref={ref} trigger={trigger} {...props} />,
+  );
+  Wrapped.displayName = displayName ?? Icon.displayName;
+  return Wrapped;
+}
+
+export const ArrowLeft: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeft);
+export const ArrowRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowRight);
+export const ArrowUp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUp);
+export const AudioLines: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiAudioLines);
+export const Bold: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiBold);
+export const Check: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCheck);
+export const ChevronDown: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiChevronDown);
+export const ChevronRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiChevronRight);
+export const ChevronUp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiChevronUp);
+export const CircleAlert: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCircleAlert);
+export const CircleSlash2: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiBan,
+  "CircleSlash2",
+);
+export const ClipboardPaste: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiClipboardPaste);
+export const Copy: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCopy);
+export const Crosshair: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrosshair);
+export const Download: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiDownload);
+export const Ellipsis: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiMoreHorizontal,
+  "Ellipsis",
+);
+export const Eye: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEye);
+export const FileText: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFileText);
+export const Film: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFilm);
+export const Folder: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolder);
+export const FolderInput: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderInput);
+export const FolderOpen: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderOpen);
+export const FolderPlus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderPlus);
+export const Hand: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHand);
+export const Heading1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHeading1);
+export const ImageIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiImage, "ImageIcon");
+export const Info: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiInfo);
+export const Italic: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiItalic);
+export const Layers3: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLayers, "Layers3");
+export const Library: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLibrary);
+export const Link: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLink);
+export const List: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiList);
+export const ListOrdered: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiListOrdered);
+export const ListTodo: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiListTodo);
+export const LoaderCircle: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLoaderCircle);
+export const Lock: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiLock);
+export const Minus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiMinus);
+export const MousePointer2: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiCursor,
+  "MousePointer2",
+);
+export const Pause: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPause);
+export const Pencil: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPencil);
+export const Play: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlay);
+export const Plus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlus);
+export const Quote: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiQuote);
+export const RefreshCw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSync, "RefreshCw");
+export const RotateCcw: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiRotateCcw);
+export const Save: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSave);
+export const Scan: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScan);
+export const Scissors: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScissors);
+export const Search: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSearch);
+export const Server: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiServer);
+export const SlidersHorizontal: IconComponent = /* @__PURE__ */ withAutoTrigger(
+  KubaiSliders,
+  "SlidersHorizontal",
+);
+export const Trash2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTrash, "Trash2");
+export const Unplug: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiUnplug);
+export const Upload: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiUpload);
+export const Volume1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolume1);
+export const Volume2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolume2);
+export const VolumeX: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolumeX);
+export const Wifi: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiWifi);
+export const XIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiX, "XIcon");

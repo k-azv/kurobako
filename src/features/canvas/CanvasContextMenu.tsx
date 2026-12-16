@@ -8,7 +8,6 @@ import type {
   SetStateAction,
 } from "react";
 import type { Edge } from "@xyflow/react";
-import type { LucideIcon } from "lucide-react";
 import type { CanvasNode } from "@/api/client";
 import {
   Download,
@@ -20,6 +19,7 @@ import {
   Trash2,
   Unplug,
   Upload,
+  type IconComponent,
 } from "@/components/ui/icons";
 import {
   ContextMenu,
@@ -692,7 +692,7 @@ interface RenderNodeMenuItemsOptions {
   runAction: (handoffFocus: boolean, action: () => void) => void;
   onEditText: (nodeID: string) => void;
   onSaveLibrary: (nodeID: string) => void;
-  MediaIcon: LucideIcon;
+  MediaIcon: IconComponent;
   onPreview: (nodeID: string) => void;
   onMetadata: (nodeID: string) => void;
   taskLocked: boolean;

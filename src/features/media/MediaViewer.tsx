@@ -759,9 +759,9 @@ function MediaViewerStage({
             onClick={playback.toggle}
           >
             {playback.paused ? (
-              <Play size={17} fill="currentColor" />
+              <Play size={17} variant="fill" />
             ) : (
-              <Pause size={17} fill="currentColor" />
+              <Pause size={17} variant="fill" />
             )}
           </button>
           <MediaScrubber
@@ -867,11 +867,7 @@ function ViewerAudio({ setMediaElement, playback, origin, element, media }: View
         data-testid="viewer-audio-play"
         onClick={playback.toggle}
       >
-        {playback.paused ? (
-          <Play size={20} fill="currentColor" />
-        ) : (
-          <Pause size={20} fill="currentColor" />
-        )}
+        {playback.paused ? <Play size={20} variant="fill" /> : <Pause size={20} variant="fill" />}
       </button>
       <div
         className="media-viewer-waveform nodrag min-h-[76px] w-full cursor-pointer touch-none overflow-hidden"

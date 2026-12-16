@@ -140,9 +140,9 @@ function AudioPlayer({
             onDoubleClick={(event) => event.stopPropagation()}
           >
             {playback.paused ? (
-              <Play size={15} fill="currentColor" />
+              <Play size={15} variant="fill" />
             ) : (
-              <Pause size={15} fill="currentColor" />
+              <Pause size={15} variant="fill" />
             )}
           </button>
           <span className="grid min-w-0 flex-1 gap-px">

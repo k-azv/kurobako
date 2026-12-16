@@ -314,7 +314,7 @@ function AudioVersionTrackFrame({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
       >
-        {paused ? <Play size={11} fill="currentColor" /> : <Pause size={11} fill="currentColor" />}
+        {paused ? <Play size={11} variant="fill" /> : <Pause size={11} variant="fill" />}
       </button>
       <span
         className="audio-version-wave flex h-[18px] min-w-0 flex-1 items-center gap-[1.5px] overflow-hidden"
