@@ -78,6 +78,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			engine.mu.Unlock()
 			return ErrTaskEnginePaused
 		}
+		assets := service.assets
 		engine.mu.Unlock()
 		provider, ok := service.providerCopy(submission.ProviderID)
 		if !ok {
@@ -107,6 +108,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			},
 		}}
 		slots := map[int]bool{}
+		assetIDs := make([]string, 0, len(submission.Inputs))
 		for _, input := range submission.Inputs {
 			if input.AssetID == "" {
 				continue
@@ -118,28 +120,34 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			if strings.TrimSpace(input.Role) == "" || !validNodeKind(input.Kind) {
 				return fmt.Errorf("generation: invalid frozen input")
 			}
-			rows, err := service.store.Query(ctx, `SELECT project_id,kind,COALESCE(blob_id,'')
-				FROM project_assets WHERE id=?`, input.AssetID)
+			assetIDs = append(assetIDs, input.AssetID)
+		}
+		var assetRecords map[string]asset.AssetRecord
+		if len(assetIDs) > 0 {
+			if assets == nil {
+				return platform.NewAppError("asset_service_unavailable", nil)
+			}
+			assetRecords, err = assets.GetAssetRecords(ctx, assetIDs)
 			if err != nil {
 				return err
 			}
-			if len(rows.Values) != 1 || len(rows.Values[0]) != 3 {
+		}
+		for _, input := range submission.Inputs {
+			if input.AssetID == "" {
+				continue
+			}
+			record, ok := assetRecords[input.AssetID]
+			if !ok {
 				return fmt.Errorf("generation: frozen input asset not found: %s", input.AssetID)
 			}
-			projectID, projectOK := rows.Values[0][0].(string)
-			kind, kindOK := rows.Values[0][1].(string)
-			blobID, blobOK := rows.Values[0][2].(string)
-			if !projectOK || !kindOK || !blobOK {
-				return fmt.Errorf("generation: stored input asset has unexpected types")
-			}
-			if projectID != submission.ProjectID || kind != input.Kind {
+			if record.ProjectID != submission.ProjectID || record.Kind != input.Kind {
 				return fmt.Errorf("generation: frozen input does not match project or kind")
 			}
-			if kind == NodeKindText {
-				if blobID != "" || input.BlobID != "" {
+			if record.Kind == NodeKindText {
+				if record.BlobID != "" || input.BlobID != "" {
 					return fmt.Errorf("generation: text input cannot reference a blob")
 				}
-			} else if blobID == "" || input.BlobID != blobID {
+			} else if record.BlobID == "" || input.BlobID != record.BlobID {
 				return fmt.Errorf("generation: media input blob does not match asset")
 			}
 			statements = append(statements, sqlite.Statement{

@@ -7,7 +7,7 @@
 //   - 服务商存在非终态任务时禁止删除
 //
 // 装配约定：
-//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配，否则 Start 本身不报错，但任务收到输出进入归档阶段时会以 ErrOutcomeBuilderUnavailable 失败
+//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配，否则 Start 本身不报错，但含冻结输入的任务提交、执行请求构造或媒体归档会返回 asset_service_unavailable，成果归档会返回 ErrOutcomeBuilderUnavailable
 //
 // 公开业务入口集中在 Service（服务商 CRUD 与连通性探测、模型目录与动态选项、配置提交前校验、
 // 任务提交/查询/撤回/取消/刷新/放弃、引擎生命周期与恢复）；跨模块删除与迁移入口包括

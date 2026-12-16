@@ -179,24 +179,33 @@ func (service *Service) executionRequest(ctx context.Context, task taskRecord) (
 		InputMode: task.InputMode, Prompt: task.Prompt, Params: params,
 		Inputs: make([]ExecutionInput, 0, len(inputs)),
 	}
+	textAssetIDs := make([]string, 0, len(inputs))
+	for _, input := range inputs {
+		if input.Kind == NodeKindText {
+			textAssetIDs = append(textAssetIDs, input.AssetID)
+		}
+	}
+	var textAssets map[string]asset.AssetRecord
+	if len(textAssetIDs) > 0 {
+		textAssets, err = assets.GetAssetRecords(ctx, textAssetIDs)
+		if err != nil {
+			return ExecutionRequest{}, err
+		}
+	}
 	for _, input := range inputs {
 		executionInput := ExecutionInput{
 			SlotIndex: input.SlotIndex, Role: input.Role, Kind: input.Kind,
 			Name: input.Name, AssetID: input.AssetID, BlobID: input.BlobID,
 		}
 		if input.Kind == NodeKindText {
-			rows, err := service.store.Query(ctx, "SELECT text_body FROM project_assets WHERE id=?", input.AssetID)
-			if err != nil {
-				return ExecutionRequest{}, err
-			}
-			if len(rows.Values) == 0 {
+			record, ok := textAssets[input.AssetID]
+			if !ok {
 				return ExecutionRequest{}, fmt.Errorf("generation: text input not found")
 			}
-			body, ok := rows.Values[0][0].(string)
-			if !ok {
-				return ExecutionRequest{}, fmt.Errorf("generation: stored text input has unexpected type")
+			if record.Kind != NodeKindText {
+				return ExecutionRequest{}, fmt.Errorf("generation: text input has unexpected kind %q", record.Kind)
 			}
-			executionInput.Text = body
+			executionInput.Text = record.TextBody
 		} else if input.BlobID != "" {
 			blobID := input.BlobID
 			executionInput.Open = func(ctx context.Context) (io.ReadCloser, error) {
