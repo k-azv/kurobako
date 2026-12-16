@@ -111,6 +111,9 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 	if _, ok := rules[created.Type]; !ok {
 		return nil, platform.NewAppError("invalid_node_type", nil)
 	}
+	if created.SelectedVersionID != "" {
+		return nil, fmt.Errorf("node: new node cannot have selected version")
+	}
 	statements := []sqlite.Statement{insertNodeStatement(created)}
 	if created.Config == nil {
 		return statements, nil
@@ -122,6 +125,24 @@ func (service *Service) CreateNodeStatements(created Node) ([]sqlite.Statement, 
 		return nil, err
 	}
 	return append(statements, configStatements...), nil
+}
+
+func insertNodeStatement(nodeRecord Node) sqlite.Statement {
+	nextVersion := nodeRecord.NextVersionNumber
+	if nextVersion < 1 {
+		nextVersion = 1
+	}
+	return sqlite.Statement{
+		SQL: `INSERT INTO nodes(
+			id,project_id,type,name,name_is_auto,type_locked,
+			current_asset_id,next_version_number
+		) VALUES(?,?,?,?,?,?,NULLIF(?,''),?)`,
+		Args: []any{
+			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.Name,
+			nodeRecord.NameIsAuto, nodeRecord.TypeLocked,
+			nodeRecord.CurrentAssetID, nextVersion,
+		},
+	}
 }
 
 func (service *Service) CreateNode(ctx context.Context, projectID, kind string) (Node, error) {

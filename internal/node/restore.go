@@ -551,29 +551,6 @@ func uniqueStrings(values []string) []string {
 	return unique
 }
 
-func insertNodeStatement(nodeRecord Node) sqlite.Statement {
-	nextVersion := nodeRecord.NextVersionNumber
-	if nextVersion < 1 {
-		nextVersion = 1
-	}
-	return sqlite.Statement{
-		SQL: `INSERT INTO nodes(
-			id,project_id,type,name,name_is_auto,type_locked,
-			current_asset_id,selected_version_id,next_version_number
-		) VALUES(?,?,?,?,?,?,NULLIF(?,''),
-			CASE WHEN ?='' THEN NULL
-				WHEN EXISTS(SELECT 1 FROM generation_versions WHERE id=? AND node_id=?)
-				THEN ? ELSE NULL END,?)`,
-		Args: []any{
-			nodeRecord.ID, nodeRecord.ProjectID, nodeRecord.Type, nodeRecord.Name,
-			nodeRecord.NameIsAuto, nodeRecord.TypeLocked,
-			nodeRecord.CurrentAssetID, nodeRecord.SelectedVersionID,
-			nodeRecord.SelectedVersionID, nodeRecord.SelectedVersionID,
-			nodeRecord.SelectedVersionID, nextVersion,
-		},
-	}
-}
-
 func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error {
 	var result RestoreNodesResult
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {

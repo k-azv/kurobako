@@ -225,3 +225,38 @@ func TestGetNodeSerializesEmptyConfigCollectionsAsArraysAndObjects(t *testing.T)
 		}
 	}
 }
+
+func TestCreateNodeStatementsRejectsSelectedVersionAndWritesNull(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store, _, _, nodes, _ := newTestNodeStore(t)
+
+	invalid := node.NewNode("project-new", "image")
+	invalid.Name = "图片 1"
+	invalid.SelectedVersionID = "ver-1"
+	if _, err := nodes.CreateNodeStatements(invalid); err == nil {
+		t.Fatal("CreateNodeStatements accepted non-empty SelectedVersionID")
+	}
+
+	valid := node.NewNode("project-new", "image")
+	valid.Name = "图片 1"
+	statements, err := nodes.CreateNodeStatements(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stmt := range statements {
+		if strings.Contains(stmt.SQL, "generation_versions") {
+			t.Fatalf("CreateNodeStatements SQL should not query generation_versions: %s", stmt.SQL)
+		}
+	}
+	if _, err := store.Transaction(ctx, statements); err != nil {
+		t.Fatal(err)
+	}
+	got, err := nodes.GetNode(ctx, valid.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.SelectedVersionID != "" || got.NextVersionNumber != 1 {
+		t.Fatalf("created node = %#v, want empty SelectedVersionID and NextVersionNumber=1", got)
+	}
+}
