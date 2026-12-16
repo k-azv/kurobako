@@ -159,3 +159,75 @@ func TestTextAssetsAndBatchedSummaries(t *testing.T) {
 		}
 	}
 }
+
+func TestGetAssetRecordsWithoutMediaServer(t *testing.T) {
+	t.Parallel()
+	f := openMediaFixture(t)
+
+	textAsset, err := f.service.CreateText(f.ctx, "project-a", "文本正文")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mediaAsset, err := uploadImage(f.service, f.ctx, "project-a", "sample.png", "image/png", testkit.PNG(4, 3))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pendingAsset, err := f.service.BeginPendingUpload(f.ctx, "project-a", "image", "pending.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	failedAsset, err := f.service.BeginPendingUpload(f.ctx, "project-a", "image", "failed.png")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.FailPendingUpload(f.ctx, failedAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	nilMediaService := asset.New(f.store, nil, nil)
+	records, err := nilMediaService.GetAssetRecords(f.ctx, []string{
+		"", textAsset.ID, mediaAsset.ID, textAsset.ID, pendingAsset.ID, failedAsset.ID, "missing-id",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(records) != 4 {
+		t.Fatalf("len(records) = %d, want 4 (%#v)", len(records), records)
+	}
+	if got := records[textAsset.ID]; got.ProjectID != "project-a" || got.Kind != "text" ||
+		got.Status != asset.StatusReady || got.BlobID != "" || got.TextBody != "文本正文" {
+		t.Fatalf("text record = %#v", got)
+	}
+	if got := records[mediaAsset.ID]; got.ProjectID != "project-a" || got.Kind != "image" ||
+		got.Status != asset.StatusReady || got.BlobID != mediaAsset.BlobID || got.TextBody != "" {
+		t.Fatalf("media record = %#v", got)
+	}
+	if got := records[pendingAsset.ID]; got.Status != asset.StatusPending || got.BlobID != "" {
+		t.Fatalf("pending record = %#v", got)
+	}
+	if got := records[failedAsset.ID]; got.Status != asset.StatusFailed || got.BlobID != "" {
+		t.Fatalf("failed record = %#v", got)
+	}
+
+	count := platform.IDBatchSize + 1
+	stmts := make([]sqlite.Statement, 0, count)
+	ids := make([]string, 0, count)
+	for i := range count {
+		id := fmt.Sprintf("record-batch-%03d", i)
+		ids = append(ids, id)
+		stmts = append(stmts, sqlite.Statement{
+			SQL:  "INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at) VALUES(?,?,'text',?,?,1)",
+			Args: []any{id, "project-batch", "body-" + id, id},
+		})
+	}
+	if _, err := f.store.Transaction(f.ctx, stmts); err != nil {
+		t.Fatal(err)
+	}
+	batched, err := nilMediaService.GetAssetRecords(f.ctx, ids)
+	if err != nil || len(batched) != count {
+		t.Fatalf("batched GetAssetRecords = %d, err=%v", len(batched), err)
+	}
+	if got := batched[ids[count-1]]; got.ProjectID != "project-batch" || got.TextBody != "body-"+ids[count-1] {
+		t.Fatalf("batched last record = %#v", got)
+	}
+}

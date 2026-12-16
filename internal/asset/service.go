@@ -44,6 +44,15 @@ type AssetSummary struct {
 	Kind      string `json:"kind"`
 }
 
+type AssetRecord struct {
+	ID        string
+	ProjectID string
+	Kind      string
+	Status    string
+	BlobID    string
+	TextBody  string
+}
+
 type Blob struct {
 	ID           string  `json:"id"`
 	Kind         string  `json:"kind"`
@@ -359,6 +368,56 @@ func (service *Service) GetAssetSummaries(ctx context.Context, assetIDs []string
 		return nil, err
 	}
 	return summaries, nil
+}
+
+func (service *Service) GetAssetRecords(ctx context.Context, assetIDs []string) (map[string]AssetRecord, error) {
+	records := map[string]AssetRecord{}
+	ids := uniqueAssetIDs(assetIDs)
+	if len(ids) == 0 {
+		return records, nil
+	}
+	err := service.store.WithRead(ctx, func(ctx context.Context) error {
+		return platform.EachIDBatch(ids, func(batch []string) error {
+			args := make([]any, len(batch))
+			for index, id := range batch {
+				args[index] = id
+			}
+			rows, err := service.store.Query(ctx,
+				`SELECT id,project_id,kind,status,COALESCE(blob_id,''),text_body FROM project_assets WHERE id IN (`+platform.SQLPlaceholders(len(batch))+`)`,
+				args...,
+			)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows.Values {
+				if len(row) != 6 {
+					return fmt.Errorf("asset: expected 6 record columns, got %d", len(row))
+				}
+				id, idOK := row[0].(string)
+				projectID, projectOK := row[1].(string)
+				kind, kindOK := row[2].(string)
+				status, statusOK := row[3].(string)
+				blobID, blobOK := row[4].(string)
+				textBody, textOK := row[5].(string)
+				if !idOK || !projectOK || !kindOK || !statusOK || !blobOK || !textOK {
+					return fmt.Errorf("asset: stored record has unexpected column types")
+				}
+				records[id] = AssetRecord{
+					ID:        id,
+					ProjectID: projectID,
+					Kind:      kind,
+					Status:    status,
+					BlobID:    blobID,
+					TextBody:  textBody,
+				}
+			}
+			return nil
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return records, nil
 }
 
 func (service *Service) ListProjectAssets(ctx context.Context, projectID string) ([]Asset, error) {

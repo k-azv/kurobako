@@ -8,7 +8,7 @@
 
 `Blob` 保存不可变媒体字节流与受管相对路径，不归属单个项目；`ProjectAsset` 保存项目归属、名称与文本正文或 `blob_id`，同一 `blob_id` 可由多个素材显式持有。`ListProjectAssets` 仅返回 `ready` 媒体，文本经 `CreateText`、`GetAsset` 与 `EditText` 管理；媒体地址由当前进程的 `platform.MediaServer` 计算，不持久化访问 token
 
-`ReuseBlobInProjectStatements` 供跨模块单事务登记或复用同一 `blob_id` 的素材，`GetBlobs` 去重后按有界批次读取且不返回缺失标识。`BeginPendingUpload` 在写锁内插入 `pending` 素材并登记活跃状态；`CompletePendingUpload` 以唯一认领阻止并发提交，成功后单事务写入 `blobs` 并把素材置为 `ready`，失败置为 `failed`；`FailPendingUpload` 与 `CleanupFailedUpload` 分别置失败与删除占位。素材变化在提交后发布 `AssetResource`
+`ReuseBlobInProjectStatements` 供跨模块单事务登记或复用同一 `blob_id` 的素材，`GetBlobs` 去重后按有界批次读取且不返回缺失标识，`GetAssetRecords` 按有界批次只读 `project_assets` 核心字段与正文（不查 `blobs`、不依赖 `MediaServer`）。`BeginPendingUpload` 在写锁内插入 `pending` 素材并登记活跃状态；`CompletePendingUpload` 以唯一认领阻止并发提交，成功后单事务写入 `blobs` 并把素材置为 `ready`，失败置为 `failed`；`FailPendingUpload` 与 `CleanupFailedUpload` 分别置失败与删除占位。素材变化在提交后发布 `AssetResource`
 
 ## 媒体归档
 
