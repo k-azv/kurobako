@@ -151,12 +151,12 @@
 | 项目与画布 | 项目生命周期、画布节点组织与布局、选择与连线交互 | 调用节点模块完成节点操作，据节点引用呈现连线 |
 | 节点 | 节点身份与类型、当前内容关联、可编辑配置、节点引用、版本应用、生成请求准备与任务锁 | 调用素材管理设置内容，经生成模块提交任务与接入成果 |
 | 素材管理 | 底层 `Blob`、本项目素材（文本正文与受管媒体）、预览/另存与单跳 `Asset Metadata` | 为项目、生成、编辑与资源库提供 `Blob` 与素材读写 |
-| 生成与历史 | 服务商配置、双轨能力目录、任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与分级校验，经适配器执行生成并协调归档 |
+| 生成与历史 | 供应商配置与模型白名单、能力声明与校验、统一异步任务与冻结输入、调度恢复、归档协调与成功版本 | 向节点/配置提供目录、动态选项与求值校验，经协议与驱动执行生成并协调归档 |
 | 编辑与输出 | 片段顺序、时长、剪裁、预览与作品输出任务 | 复用素材管理媒体并调用媒体处理引擎 |
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
 | 资源库管理 | 项目与全局资源库素材条目与已保存提示词（含附件） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
 
-生成模块内部通过 `Driver`（`Submit`、`GetTask`、`Download`、`Cancel`、`StreamText`）隔离服务商差异，不操控画布或直接写他模块数据。服务商与模型采用双轨架构（[ADR 0004](adr/0004-dual-track-provider-and-generation-model.md)）：媒体生成（`image`/`video`/`audio`）仅支持内置原厂预设并按 `(preset_id, model_id)` 精确绑定；文本生成支持 4 种通用协议（`OpenAI Chat Completions`、`OpenAI Responses`、`Anthropic Messages`、`Google Gemini`）与官方/自定义服务商及远端/手填模型合并。模型按输入模式声明角色约束、模式级覆写与联动规则，生成模块提供目录查询与分级校验（允许保存、error 阻断提交）
+生成模块采用统一供应商注册表与驱动自声明能力架构（[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)）及统一异步任务引擎与防重扣费恢复模型（[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)），不操控画布或直接写他模块数据。所有模态共用同一套供应商配置与手动勾选白名单，自定义供应商支持在 4 套标准文本协议外按模态挂载已有媒体驱动；底层按协议方言与厂商驱动分层解耦并拆出独立 `LLM` 与媒体可选小接口，由驱动单点声明输入模式、参数与约束并由后端输出单一求值视图；对外统一按内部 `task_id` 异步流运作，内部通过 SQLite 唯一真源、分离式定时回查、显式提交证据与后端 `AllowedActions` 实现异常恢复、防重复扣费与文本流式体验
 
 跨模块回调均在启动装配时反转注入以维持无环依赖：生成归档调用节点模块注册的成果接入语句，素材删除调用各模块注册的只读 Usage Checker
 
@@ -386,6 +386,8 @@ flowchart TD
 - 自动化架构门禁：[deps_test.go](../internal/platform/deps_test.go)、[check-arch-gates.mjs](../scripts/check-arch-gates.mjs)、[check-i18n.mjs](../scripts/check-i18n.mjs)
 - 本地化边界决策：[ADR 0010](adr/0010-localize-business-contracts-at-frontend-boundary.md)
 - 统一项目撤销时间线决策：[ADR 0011](adr/0011-unified-project-undo-timeline.md)
+- 统一供应商注册表与能力声明架构决策：[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)
+- 统一异步任务引擎与异常恢复决策：[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)
 
 ## 参考依据
 
