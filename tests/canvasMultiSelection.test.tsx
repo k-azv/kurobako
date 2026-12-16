@@ -341,6 +341,8 @@ describe("canvas multi selection boundaries", () => {
     expect(member("node-left")?.dataset.multiSelected).toBe("true");
     expect(member("node-right")?.dataset.multiSelected).toBe("true");
     expect(member("node-mid")?.dataset.multiSelected).toBeUndefined();
+    expect(member("node-left")?.querySelector(".node-name-control")).not.toBeNull();
+    expect(member("node-right")?.querySelector(".node-name-control")).not.toBeNull();
 
     await shiftClickCard("node-right");
     await waitFor(() => selectedNodeIDs().length === 1, "back to single selection");
@@ -497,6 +499,13 @@ test("multi selected members suppress internal controls and handles through the 
   expect(css).toContain('.canvas-node[data-multi-selected="true"]');
   expect(css).toContain('.canvas-node[data-multi-selected="true"] .react-flow__handle');
   expect(css).toContain("pointer-events: none !important;");
+  const memberRule =
+    /\.canvas-node\[data-multi-selected="true"\]\s*:is\(([\s\S]*?)\)\s*\{([\s\S]*?)\}/.exec(css);
+  expect(memberRule).not.toBeNull();
+  expect(memberRule![1]).not.toContain("button:not(.node-name-trigger)");
+  expect(memberRule![1]).toContain("button");
+  expect(memberRule![1]).toContain(".node-name-control");
+  expect(memberRule![2]).toContain("pointer-events: none;");
 });
 
 function nodePosition(nodeID: string): { x: number; y: number } {

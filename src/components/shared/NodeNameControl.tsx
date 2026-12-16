@@ -131,7 +131,7 @@ function NodeNameEditor({ nodeID, initialValue }: NodeNameEditorProps): ReactEle
     <input
       ref={inputRef}
       type="text"
-      className="node-name-editor nodrag nowheel min-h-[22px] w-[180px] max-w-full rounded-xs border border-border-strong bg-panel px-1.5 py-px text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40"
+      className="node-name-editor nodrag nowheel block h-[20px] w-[180px] max-w-full rounded-xs border border-border-strong bg-panel px-1.5 py-px text-[11px] font-medium leading-[1.35] text-ink-primary focus:border-ink-primary/40"
       data-testid={`node-name-input-floating-${nodeID}`}
       aria-label={messages.sharedRenameNodeAriaLabel(initialValue)}
       value={value}

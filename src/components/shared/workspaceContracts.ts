@@ -79,6 +79,7 @@ export interface SelectedNodeAnchor {
   centerX: number;
   centerY: number;
   drawerBottom?: number;
+  nameTop?: number;
   bottomHudInset?: number;
 }
 

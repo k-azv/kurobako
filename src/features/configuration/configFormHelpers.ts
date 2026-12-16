@@ -111,8 +111,9 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   );
   const left = Math.min(Math.max(anchor.centerX, configurationMargin + halfWidth), maximumLeft);
   const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
+  const effectiveTop = Math.min(anchor.y, anchor.nameTop ?? anchor.y);
   const availableBelow = viewportHeight - effectiveBottom - configurationGap - bottomHudInset;
-  const availableAbove = anchor.y - configurationGap - configurationMargin;
+  const availableAbove = effectiveTop - configurationGap - configurationMargin;
   let placement: "above" | "below" | "viewport" = "below";
   if (availableBelow < configurationMinimumHeight) {
     placement = availableAbove > availableBelow ? "above" : "below";
@@ -133,7 +134,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
     const maximumBottom = Math.max(configurationMargin, viewportHeight - configurationMargin - 1);
     const minimumBottom = Math.min(bottomHudInset, maximumBottom);
     const bottom = Math.min(
-      Math.max(minimumBottom, viewportHeight - anchor.y + configurationGap),
+      Math.max(minimumBottom, viewportHeight - effectiveTop + configurationGap),
       maximumBottom,
     );
     return {

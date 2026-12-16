@@ -14,6 +14,9 @@ import type { DragSession } from "./canvasStore";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 
+// 6px 卡外间距 + 17px 静息单行名称高度；叠加 12px 面板间距后在 0.15x~2.5x 缩放内仍覆盖 20px 编辑输入框且切入重命名零跳动
+const NODE_NAME_TOP_CLEARANCE = 23;
+
 function sameAnchor(left: SelectedNodeAnchor | null, right: SelectedNodeAnchor | null): boolean {
   if (left === right) return true;
   if (!left || !right) return false;
@@ -24,6 +27,10 @@ function sameAnchor(left: SelectedNodeAnchor | null, right: SelectedNodeAnchor |
     Math.abs(left.y - right.y) < 0.25 &&
     Math.abs(left.width - right.width) < 0.25 &&
     Math.abs(left.height - right.height) < 0.25 &&
+    (left.nameTop === right.nameTop ||
+      (left.nameTop !== undefined &&
+        right.nameTop !== undefined &&
+        Math.abs(left.nameTop - right.nameTop) < 0.25)) &&
     (left.drawerBottom === right.drawerBottom ||
       (left.drawerBottom !== undefined &&
         right.drawerBottom !== undefined &&
@@ -47,7 +54,7 @@ function measureBottomHudInset(container: HTMLDivElement | null): number {
   return computeCanvasBottomHudInset(feedbackHeight);
 }
 
-function computeAnchor(options: {
+export function computeAnchor(options: {
   nodeID: string;
   container: HTMLDivElement | null;
   flow: FlowInstance | null;
@@ -70,6 +77,7 @@ function computeAnchor(options: {
     const height = (flowNode.measured?.height ?? flowNode.height ?? 126) * currentViewport.zoom;
     const posX = canvasRect.left + flowNode.position.x * currentViewport.zoom + currentViewport.x;
     const posY = canvasRect.top + flowNode.position.y * currentViewport.zoom + currentViewport.y;
+    const nameTop = posY - NODE_NAME_TOP_CLEARANCE * currentViewport.zoom;
     const drawerBottom =
       drawerHeight !== undefined ? posY + height + drawerHeight * currentViewport.zoom : undefined;
     return {
@@ -83,6 +91,7 @@ function computeAnchor(options: {
       bottom: posY + height,
       centerX: posX + width / 2,
       centerY: posY + height / 2,
+      nameTop,
       bottomHudInset,
       ...(drawerBottom !== undefined ? { drawerBottom } : {}),
     };
@@ -91,6 +100,8 @@ function computeAnchor(options: {
   const element = container.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`);
   if (!element) return null;
   const rect = element.getBoundingClientRect();
+  const zoom = flow?.getZoom() ?? (rect.width > 0 ? rect.width / 224 : 1);
+  const nameTop = rect.top - NODE_NAME_TOP_CLEARANCE * zoom;
   const drawerBottom =
     drawerHeight !== undefined
       ? (container
@@ -108,6 +119,7 @@ function computeAnchor(options: {
     bottom: rect.bottom,
     centerX: rect.left + rect.width / 2,
     centerY: rect.top + rect.height / 2,
+    nameTop,
     bottomHudInset,
     ...(drawerBottom !== undefined ? { drawerBottom } : {}),
   };

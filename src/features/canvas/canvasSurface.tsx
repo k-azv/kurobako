@@ -103,13 +103,15 @@ const canvasNodeTypes = {
 
 function isInteractiveNodeControl(target: EventTarget | null): boolean {
   if (!(target instanceof Element)) return false;
-  // 画布外置节点名称按钮允许单击穿透选中并展开生成面板，双击则由 NodeNameControl 拦截进入重命名
-  if (target.closest(".node-name-trigger")) return false;
   return Boolean(
     target.closest(
       "button,input,textarea,select,[role='slider'],[contenteditable='true'],.react-flow__handle,.react-flow__node .nodrag,.version-selector,.version-switch-dialog",
     ),
   );
+}
+
+function isNodeNameTrigger(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest(".node-name-trigger") !== null;
 }
 
 function isBlankCanvasTarget(target: EventTarget | null): boolean {
@@ -155,6 +157,21 @@ export function handleNodeClick(
   node: CanvasFlowNode,
 ): void {
   if (input.toolMode !== "select") return;
+  if (isNodeNameTrigger(event.target)) {
+    if (event.shiftKey || event.ctrlKey || event.metaKey) {
+      input.setConfigurationNode(null);
+      if (input.getExpandedVersionNodeID()) input.setExpandedVersionNodeID(null);
+      return;
+    }
+    if (input.configurationNode !== null && input.configurationNode !== node.id) {
+      input.setConfigurationNode(null);
+    }
+    const expandedVersionNodeID = input.getExpandedVersionNodeID();
+    if (expandedVersionNodeID && expandedVersionNodeID !== node.id) {
+      input.setExpandedVersionNodeID(null);
+    }
+    return;
+  }
   if (isInteractiveNodeControl(event.target)) return;
   if (input.getExpandedVersionNodeID()) {
     input.setExpandedVersionNodeID(null);
@@ -186,12 +203,7 @@ export function handleNodeDoubleClick(
 ): void {
   if (input.toolMode !== "select") return;
   if (event.shiftKey || event.ctrlKey || event.metaKey) return;
-  if (
-    isInteractiveNodeControl(event.target) ||
-    (event.target instanceof Element && event.target.closest(".node-name-trigger"))
-  ) {
-    return;
-  }
+  if (isInteractiveNodeControl(event.target)) return;
   input.setConfigurationNode(null);
   if (node.type === "text") {
     input.openTextEditor(node.id);

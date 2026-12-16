@@ -9,6 +9,7 @@ import {
   type SelectedNodeAnchor,
 } from "@/features/configuration/configFormHelpers";
 import { canvasFeedbackBottom, computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
+import { computeAnchor } from "@/features/canvas/useCanvasAnchor";
 import type { ModelCapabilities, Parameter } from "@/mygo";
 import { makeInputMode } from "./helpers/factories";
 
@@ -187,5 +188,167 @@ describe("configurationLayout bottom HUD reservation", () => {
       expect(layout.bottom!).toBeGreaterThanOrEqual(inset);
       expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 16);
     });
+  });
+
+  test("above placement clears the external name and edit input region", () => {
+    withViewport(() => {
+      const layout = configurationLayout(
+        anchor({ y: 800, bottom: 820, centerY: 813, nameTop: 770 }),
+      );
+      expect(layout.placement).toBe("above");
+      expect(layout.bottom).toBe(defaultViewport.height - 770 + 12);
+      expect(layout.bottom! + layout.maxHeight).toBe(defaultViewport.height - 16);
+    });
+  });
+
+  test("nameTop shrinking availableAbove flips above placement to below or viewport", () => {
+    const flipViewport = { width: 1280, height: 695 };
+    withViewport(() => {
+      const base = anchor({ y: 270, bottom: 396, centerX: 212, centerY: 333 });
+      expect(configurationLayout({ ...base, nameTop: 270 }).placement).toBe("above");
+      const layout = configurationLayout({ ...base, nameTop: 240 });
+      expect(layout.placement).toBe("below");
+      expect(layout.top).toBe(408);
+      expect(layout.top! + layout.maxHeight).toBe(flipViewport.height - canvasFeedbackBottom);
+    }, flipViewport);
+
+    const viewportFallback = { width: 1280, height: 560 };
+    withViewport(() => {
+      const base = anchor({ y: 50, bottom: 520, centerX: 212, centerY: 113 });
+      expect(configurationLayout({ ...base, nameTop: 50 }).placement).toBe("above");
+      const layout = configurationLayout({ ...base, nameTop: 20 });
+      expect(layout.placement).toBe("viewport");
+      expect(layout.top).toBe(16);
+      expect(layout.top! + layout.maxHeight).toBe(viewportFallback.height - canvasFeedbackBottom);
+    }, viewportFallback);
+  });
+});
+
+describe("canvas anchor nameTop calculation", () => {
+  const canvasRect = {
+    x: 50,
+    y: 40,
+    left: 50,
+    top: 40,
+    width: 1000,
+    height: 800,
+    right: 1050,
+    bottom: 840,
+    toJSON: () => ({}),
+  } as DOMRect;
+  const flowNode = {
+    id: "node-1",
+    type: "image",
+    position: { x: 100, y: 100 },
+    width: 224,
+    height: 126,
+    measured: { width: 224, height: 126 },
+  };
+
+  test.each([0.15, 1, 1.14, 2, 2.5])(
+    "flow coordinates subtract the 23px name clearance scaled by zoom=%s",
+    (zoom) => {
+      const anchor = computeAnchor({
+        nodeID: "node-1",
+        container: document.createElement("div"),
+        flow: {
+          getNode: (id: string) => (id === "node-1" ? flowNode : undefined),
+          getViewport: () => ({ x: 10, y: 20, zoom }),
+          getZoom: () => zoom,
+        } as never,
+        nodes: [],
+        fallbackType: null,
+        canvasRect,
+        drawerHeight: undefined,
+        bottomHudInset: 0,
+      });
+      expect(anchor?.y).toBeCloseTo(60 + 100 * zoom, 6);
+      expect(anchor?.nameTop).toBeCloseTo(60 + 77 * zoom, 6);
+    },
+  );
+
+  test.each([1, 1.14, 1.5, 2, 2.5])(
+    "above placement keeps the 20px rename editor clear at zoom=%s",
+    (zoom) => {
+      const previousWidth = window.innerWidth;
+      const previousHeight = window.innerHeight;
+      Object.assign(window, { innerWidth: 1280, innerHeight: 860 });
+      try {
+        const node = {
+          id: "node-1",
+          type: "video",
+          position: { x: 100, y: 800 / zoom },
+          width: 224,
+          height: 126,
+          measured: { width: 224, height: 126 },
+        };
+        const anchor = computeAnchor({
+          nodeID: "node-1",
+          container: document.createElement("div"),
+          flow: {
+            getNode: (id: string) => (id === "node-1" ? node : undefined),
+            getViewport: () => ({ x: 0, y: 0, zoom }),
+            getZoom: () => zoom,
+          } as never,
+          nodes: [],
+          fallbackType: null,
+          canvasRect: { ...canvasRect, top: 0, y: 0 } as DOMRect,
+          drawerHeight: undefined,
+          bottomHudInset: 0,
+        })!;
+        const layout = configurationLayout(anchor);
+        expect(layout.placement).toBe("above");
+        const nodeTop = 800;
+        const panelBottom = 860 - layout.bottom!;
+        const editorTop = nodeTop - 26 * zoom;
+        expect(panelBottom).toBeCloseTo(nodeTop - 23 * zoom - 12, 6);
+        expect(editorTop - panelBottom).toBeCloseTo(12 - 3 * zoom, 6);
+        expect(editorTop).toBeGreaterThan(panelBottom);
+      } finally {
+        Object.assign(window, { innerWidth: previousWidth, innerHeight: previousHeight });
+      }
+    },
+  );
+
+  test("DOM fallback uses flow zoom when available", () => {
+    const container = document.createElement("div");
+    const element = document.createElement("div");
+    element.className = "react-flow__node";
+    element.dataset.id = "node-1";
+    element.getBoundingClientRect = () =>
+      ({ x: 70, y: 200, left: 70, top: 200, width: 560, height: 315, right: 630, bottom: 515 }) as DOMRect;
+    container.append(element);
+    const anchor = computeAnchor({
+      nodeID: "node-1",
+      container,
+      flow: { getNode: () => undefined, getZoom: () => 2.5 } as never,
+      nodes: [],
+      fallbackType: "image",
+      canvasRect: null,
+      drawerHeight: undefined,
+      bottomHudInset: 0,
+    });
+    expect(anchor?.nameTop).toBe(200 - 23 * 2.5);
+  });
+
+  test("DOM fallback derives zoom from node width when flow is absent", () => {
+    const container = document.createElement("div");
+    const element = document.createElement("div");
+    element.className = "react-flow__node";
+    element.dataset.id = "node-1";
+    element.getBoundingClientRect = () =>
+      ({ x: 70, y: 200, left: 70, top: 200, width: 112, height: 63, right: 182, bottom: 263 }) as DOMRect;
+    container.append(element);
+    const anchor = computeAnchor({
+      nodeID: "node-1",
+      container,
+      flow: null,
+      nodes: [],
+      fallbackType: "image",
+      canvasRect: null,
+      drawerHeight: undefined,
+      bottomHudInset: 0,
+    });
+    expect(anchor?.nameTop).toBe(200 - 23 * 0.5);
   });
 });

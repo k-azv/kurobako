@@ -473,11 +473,12 @@ def _verify_config_dock_and_references(
     # 居中锚定与 <588px 窄底栏收缩
     geom = automation.eval(
         f"const n=document.querySelector('[data-id=\"{video}\"]').getBoundingClientRect(),"
-        "d=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();"
-        "return {w:d.width,vw:innerWidth,tg:d.top-n.bottom,bg:n.top-d.bottom,cg:Math.abs((d.left+d.width/2)-(n.left+n.width/2))};"
+        "dock=document.querySelector('[data-testid=node-configuration-dock]'),d=dock.getBoundingClientRect(),"
+        "z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"
+        "return {w:d.width,vw:innerWidth,tg:d.top-n.bottom,bg:n.top-d.bottom,cg:Math.abs((d.left+d.width/2)-(n.left+n.width/2)),placement:dock.dataset.placement,aboveGap:12+23*z};"
     )
     assert min(556, geom["vw"] - 32) <= geom["w"] <= geom["vw"] - 32 and geom["cg"] < 1.5, geom
-    assert abs(geom["tg"] - 12) < 1.5 or abs(geom["bg"] - 12) < 1.5, geom
+    assert abs((geom["bg"] if geom["placement"] == "above" else geom["tg"]) - (geom["aboveGap"] if geom["placement"] == "above" else 12)) < 1.5, geom
 
     dom.close_config(automation)
     for _ in range(6):

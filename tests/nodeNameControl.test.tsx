@@ -104,7 +104,7 @@ test("floating Enter saves explicit whitespace rename", async () => {
   expect(ctrl.saves).toEqual([{ nodeID: "node-a", name: "   ", restoreFocus: true }]);
 });
 
-test("floating name trigger allows single-click configuration open but blocks double-click viewer/editor", () => {
+test("floating name trigger single-click never opens configuration and reconciles other nodes' layers", () => {
   const trigger = document.createElement("button");
   trigger.className = "node-name-trigger";
   const body = document.createElement("div");
@@ -112,10 +112,15 @@ test("floating name trigger allows single-click configuration open but blocks do
   const noop = () => {};
   const setConfigurationNode = (val: string | null | ((cur: string | null) => string | null)) =>
     events.push(`set:${typeof val === "function" ? val(null) : val}`);
-  const props = {
-    getExpandedVersionNodeID: () => null,
-    setExpandedVersionNodeID: noop,
-    configurationNode: null,
+  const setExpandedVersionNodeID = (val: string | null | ((cur: string | null) => string | null)) =>
+    events.push(`expanded:${typeof val === "function" ? val(null) : val}`);
+  const makeProps = (
+    configurationNode: string | null,
+    expandedVersionNodeID: string | null = null,
+  ) => ({
+    getExpandedVersionNodeID: () => expandedVersionNodeID,
+    setExpandedVersionNodeID,
+    configurationNode,
     scheduleAnchor: noop,
     openTextEditor: (id: string) => events.push(`editor:${id}`),
     openViewer: (id: string) => events.push(`viewer:${id}`),
@@ -124,17 +129,39 @@ test("floating name trigger allows single-click configuration open but blocks do
     toolMode: "select" as const,
     nodesRef: { current: [] },
     selectOnlyNode: (id: string) => events.push(`select:${id}`),
-  };
-  const node = { id: "node-a", type: "text" } as never;
+  });
+  const nodeA = { id: "node-a", type: "text" } as never;
+  const nodeB = { id: "node-b", type: "image" } as never;
 
-  handleNodeClick(props, { target: trigger, detail: 1 } as never, node);
-  expect(events).toEqual(["config:node-a"]);
-  handleNodeClick(props, { target: trigger, detail: 2 } as never, node);
-  handleNodeDoubleClick(props, { target: trigger, detail: 2 } as never, node);
-  expect(events).toEqual(["config:node-a"]);
-  handleNodeClick(props, { target: body, detail: 2 } as never, node);
-  handleNodeDoubleClick(props, { target: body, detail: 2 } as never, node);
-  expect(events).toEqual(["config:node-a", "set:null", "editor:node-a"]);
+  handleNodeClick(makeProps(null), { target: trigger, detail: 1 } as never, nodeA);
+  expect(events).toEqual([]);
+
+  handleNodeClick(makeProps("node-a", "node-a"), { target: trigger, detail: 1 } as never, nodeA);
+  expect(events).toEqual([]);
+
+  handleNodeClick(makeProps("node-a", "node-a"), { target: trigger, detail: 1 } as never, nodeB);
+  expect(events).toEqual(["set:null", "expanded:null"]);
+
+  for (const modifier of ["shiftKey", "ctrlKey", "metaKey"] as const) {
+    events.length = 0;
+    handleNodeClick(
+      makeProps("node-a", "node-a"),
+      { target: trigger, detail: 1, [modifier]: true } as never,
+      nodeA,
+    );
+    expect(events).toEqual(["set:null", "expanded:null"]);
+  }
+
+  events.length = 0;
+  handleNodeClick(makeProps("node-a"), { target: trigger, detail: 2 } as never, nodeA);
+  handleNodeDoubleClick(makeProps("node-a"), { target: trigger, detail: 2 } as never, nodeA);
+  expect(events).toEqual([]);
+
+  handleNodeDoubleClick(makeProps(null), { target: trigger, detail: 2 } as never, nodeB);
+  expect(events).toEqual([]);
+
+  handleNodeDoubleClick(makeProps(null), { target: body, detail: 2 } as never, nodeA);
+  expect(events).toEqual(["set:null", "editor:node-a"]);
 });
 
 test("useCanvasNodeNaming closes deleted node editor on same-count snapshot swap and guards concurrent A/B save", async () => {

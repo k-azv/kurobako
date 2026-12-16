@@ -184,8 +184,10 @@ def _drag_node_multistep(automation: Automation, node_id: str, dx: float, dy: fl
     wait_for(
         automation,
         f"const n=document.querySelector('[data-id=\"{node_id}\"]').getBoundingClientRect(),"
-        "d=document.querySelector('[data-testid=node-configuration-dock]').getBoundingClientRect();"
-        "return Math.abs((d.left+d.width/2)-(n.left+n.width/2))<1.5&&(Math.abs((d.top-n.bottom)-12)<1.5||Math.abs((n.top-d.bottom)-12)<1.5);",
+        "dock=document.querySelector('[data-testid=node-configuration-dock]'),d=dock.getBoundingClientRect(),"
+        "z=Number(document.querySelector('[data-testid=\"workspace\"]').dataset.viewportZoom);"
+        "const gap=dock.dataset.placement==='above'?Math.abs((n.top-d.bottom)-(12+23*z)):Math.abs((d.top-n.bottom)-12);"
+        "return Math.abs((d.left+d.width/2)-(n.left+n.width/2))<1.5&&gap<1.5;",
         "configuration anchored after drag",
     )
 

@@ -148,7 +148,7 @@
 .ticket-canvas
   .canvas-node[data-multi-selected="true"]
   :is(
-    button:not(.node-name-trigger),
+    button,
     input,
     textarea,
     select,
@@ -156,6 +156,7 @@
     video,
     [contenteditable="true"],
     [role="slider"],
+    .node-name-control,
     .version-selector,
     .version-switch-dialog
   ) {
