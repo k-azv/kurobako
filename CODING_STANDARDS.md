@@ -38,10 +38,10 @@
 
 ## 三层测试分工与审查
 
-三层各自守卫边界，禁止高层重复穷举底层组合；不变量清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)，E2E 套件与隔离规则见 [scripts/README.md](scripts/README.md)：
+三层各自守卫边界，禁止高层重复穷举底层组合，坚持高信号克制粒度——少写低价值细粒度单测，不为凑覆盖率构造低概率人为 edge case 或机械穷举无效参数组合，优先经公开入口用跨模块集成测试与核心 E2E 闭环守住真实可观察行为；不变量清单见 [docs/agents/test-invariants.md](docs/agents/test-invariants.md)，E2E 套件与隔离规则见 [scripts/README.md](scripts/README.md)：
 
-- **Go（`internal/*_test.go`）**：测存储、事务、服务契约、撤销、并发状态机与 HTTP 驱动
-- **Bun（`tests/*.test.{ts,tsx}`）**：测前端状态、Hook、组件交互、校验边界与无障碍属性
+- **Go（`internal/*_test.go`）**：优先经服务公开入口与契约套件做跨模块集成验证，覆盖存储、事务、防漂移出站载荷、撤销、异常恢复与真实高危并发状态机
+- **Bun（`tests/*.test.{ts,tsx}`）**：严格克制，只保留真正具备状态复杂度的核心集成测试（如流式衔接、草稿/表单核心状态流、前端协调器与关键无障碍行为），不为静态渲染、简单禁用态或细碎分支编写低价值组件单测
 - **Linux 无头桌面 E2E（`scripts/e2e/suites/*.py`）**：只测真实 GTK/WebKitGTK、MyGo IPC、单实例锁与退出屏障、PipeWire 音视频、GSettings/RemoteDesktop、生产装配链路与 `en`/`zh-Hans`/`en-XA` 多语言启动和布局验收
 - 涉及前端界面、交互或文案的改动，代码与视觉审查须同步对照 [DESIGN.md](DESIGN.md) 核验意符自解释、系统状态可见性、最小惊讶、一致性与渐进式披露原则
 - 复杂功能或跨模块改动完成后，独立执行一次 `code-review`
