@@ -8,6 +8,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 )
 
@@ -700,6 +701,57 @@ func (service *Service) recordContentChange(
 		},
 	})
 	return pushed
+}
+
+// WithProjectExecLock 在 Level 0 项目串行锁内执行 commit；成功时在释放锁前仅对实际覆盖既有非空正文的生成登记一次 TextBodyRestore。
+func (service *Service) WithProjectExecLock(
+	projectID string,
+	fn func(record func(generation.TextOverwriteSnapshot)) error,
+) error {
+	if projectID == "" {
+		return platform.NewAppError("project_id_required", nil)
+	}
+	if fn == nil {
+		return nil
+	}
+	stack, epoch, unlock := service.acquireProjectLock(projectID, true)
+	var pending *generation.TextOverwriteSnapshot
+	record := func(snapshot generation.TextOverwriteSnapshot) {
+		if pending != nil {
+			return
+		}
+		copied := snapshot
+		pending = &copied
+	}
+	err := fn(record)
+	pushed := false
+	if err == nil && pending != nil && pending.HadPrevNonEmptyBody && pending.PrevTextBody != pending.NextTextBody {
+		_, pushed = service.pushOnStack(projectID, stack, epoch, textBodyCommand{
+			nodeID: pending.NodeID,
+			restore: node.TextBodyRestore{
+				PrevAssetID:               pending.PrevAssetID,
+				PrevSelectedVersionID:     pending.PrevSelectedVersionID,
+				PrevTypeLocked:            pending.PrevTypeLocked,
+				PrevTextBody:              pending.PrevTextBody,
+				CheckExpectedCurrent:      true,
+				ExpectedAssetID:           pending.NextAssetID,
+				ExpectedSelectedVersionID: pending.NextSelectedVersionID,
+				ExpectedTextBody:          pending.NextTextBody,
+			},
+		})
+	}
+	unlock()
+	if err == nil && pushed {
+		service.publishUndoChanged(projectID)
+	}
+	return err
+}
+
+func (service *Service) WithProjectUndoExecLock(
+	projectID string,
+	fn func(record func(generation.TextOverwriteSnapshot)) error,
+) error {
+	return service.WithProjectExecLock(projectID, fn)
 }
 
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {

@@ -274,7 +274,8 @@ func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled 
 }
 
 type EngineTestHooks struct {
-	OnTaskClaimed func(ctx context.Context, taskID, providerID string)
+	OnTaskClaimed          func(ctx context.Context, taskID, providerID string)
+	OnStreamBatchPublished func(TextStreamEvent)
 }
 
 type EngineOptions struct {
@@ -413,6 +414,26 @@ type TextOutcomePlan struct {
 	Statements    []sqlite.Statement
 	OutputAssetID string
 	Changes       []platform.Change
+	Overwrite     TextOverwriteSnapshot
+}
+
+type TextOverwriteSnapshot struct {
+	ProjectID             string
+	NodeID                string
+	HadPrevNonEmptyBody   bool
+	PrevAssetID           string
+	PrevTextBody          string
+	PrevSelectedVersionID string
+	PrevTypeLocked        bool
+	NextAssetID           string
+	NextTextBody          string
+	NextSelectedVersionID string
+	NextTypeLocked        bool
+}
+
+// TextOverwriteUndoCoordinator 在 Level 0 项目撤销串行边界内执行终态正文提交，并在释放 taskMu 与 WithWrite 后登记撤销记录。
+type TextOverwriteUndoCoordinator interface {
+	WithProjectExecLock(projectID string, fn func(record func(TextOverwriteSnapshot)) error) error
 }
 
 // 仅在调用方已持有 Store.WithWrite 时调用：只为该事务构建语句，不得自行开启事务或发布通知

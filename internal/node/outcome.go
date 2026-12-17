@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -23,16 +24,21 @@ type outcomeTarget struct {
 	name              string
 	currentAssetID    string
 	nextVersionNumber int
+	selectedVersionID string
+	typeLocked        bool
+	currentTextBody   string
 }
 
 func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID, nodeID, expectedKind string) (outcomeTarget, error) {
 	rows, err := builder.service.store.Query(ctx, `SELECT
-		project_id,type,name,COALESCE(current_asset_id,''),next_version_number
-		FROM nodes WHERE id=?`, nodeID)
+		n.project_id,n.type,n.name,COALESCE(n.current_asset_id,''),n.next_version_number,
+		COALESCE(n.selected_version_id,''),n.type_locked,COALESCE(a.text_body,'')
+		FROM nodes n LEFT JOIN project_assets a ON a.id=n.current_asset_id
+		WHERE n.id=?`, nodeID)
 	if err != nil {
 		return outcomeTarget{}, err
 	}
-	if len(rows.Values) != 1 || len(rows.Values[0]) != 5 {
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 8 {
 		return outcomeTarget{}, platform.NewAppError("node_not_found", nil)
 	}
 	storedProjectID, projectOK := rows.Values[0][0].(string)
@@ -40,7 +46,10 @@ func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID,
 	name, nameOK := rows.Values[0][2].(string)
 	currentAssetID, assetOK := rows.Values[0][3].(string)
 	nextVersion, versionOK := rows.Values[0][4].(int64)
-	if !projectOK || !kindOK || !nameOK || !assetOK || !versionOK {
+	selectedVersionID, selectedOK := rows.Values[0][5].(string)
+	typeLockedValue, lockedOK := rows.Values[0][6].(int64)
+	currentTextBody, textOK := rows.Values[0][7].(string)
+	if !projectOK || !kindOK || !nameOK || !assetOK || !versionOK || !selectedOK || !lockedOK || !textOK {
 		return outcomeTarget{}, fmt.Errorf("node: stored outcome target has unexpected types")
 	}
 	if storedProjectID != projectID || kind != expectedKind {
@@ -48,7 +57,8 @@ func (builder *OutcomeBuilder) loadOutcomeTarget(ctx context.Context, projectID,
 	}
 	return outcomeTarget{
 		projectID: storedProjectID, kind: kind, name: name, currentAssetID: currentAssetID,
-		nextVersionNumber: int(nextVersion),
+		nextVersionNumber: int(nextVersion), selectedVersionID: selectedVersionID,
+		typeLocked: typeLockedValue != 0, currentTextBody: currentTextBody,
 	}, nil
 }
 
@@ -93,5 +103,18 @@ func (builder *OutcomeBuilder) BuildTextOutcomeStatements(ctx context.Context, o
 		Statements:    statements,
 		OutputAssetID: assetID,
 		Changes:       changes,
+		Overwrite: generation.TextOverwriteSnapshot{
+			ProjectID:             target.projectID,
+			NodeID:                outcome.NodeID,
+			HadPrevNonEmptyBody:   strings.TrimSpace(target.currentTextBody) != "",
+			PrevAssetID:           target.currentAssetID,
+			PrevTextBody:          target.currentTextBody,
+			PrevSelectedVersionID: target.selectedVersionID,
+			PrevTypeLocked:        target.typeLocked,
+			NextAssetID:           assetID,
+			NextTextBody:          outcome.Body,
+			NextSelectedVersionID: "",
+			NextTypeLocked:        true,
+		},
 	}, nil
 }

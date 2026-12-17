@@ -231,6 +231,7 @@ func writeSSEChatStream(w http.ResponseWriter, body string) {
 		flusher.Flush()
 	}
 	_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+	_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
 	if flusher != nil {
 		flusher.Flush()
 	}

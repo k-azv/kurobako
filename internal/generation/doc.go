@@ -7,7 +7,8 @@
 //   - 服务商存在非终态任务时锁定站点/Base URL 与删除，单模型禁用、删除与同类型改绑不阻塞
 //
 // 装配约定：
-//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；含冻结输入素材的任务提交需要素材服务，成果归档构造器随执行管线接入
+//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；含冻结输入素材的任务提交需要素材服务
+//   - 文本流式覆写撤销由启动装配调用 AttachTextOverwriteCoordinator 注入 undo 服务；Close 在任务退出后关闭并排空 textStream hub
 //
 // 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、
 // 任务提交/查询/撤回/放弃与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块删除与迁移入口包括
@@ -19,5 +20,7 @@
 //   - MediaProtocol 仅暴露 Submit，不得触碰 FileUploader、预上传缓存或 submit_evidence；Provider 级可选能力为 Discoverer、Prober、FileUploader
 //   - ParamReader 是受控只读类型安全读取器，零死参数消费追踪严格限定在 Submit 阶段，ValidateExtra 使用非追踪实例
 //   - LLMProtocol 以 iter.Seq2 输出 EventTextDelta、EventReasoningDelta、EventKeepalive 与 EventDone 四类事件，不携带 temperature 与 top_p
+//   - 文本流按对外发布批次递增 seq 经独立 textStream 事件频道发布，不参与 resourceChanged revision；AttachTextTaskStream 与批次发布共用单任务会话锁，只返回已发布快照；终态必须先在 SQLite 落盘成功，再关闭会话、清空思考缓存并发布 closed，写库失败保持会话
+//   - 文本流式成功仅在正文非空且非 content_filter 时覆写原正文；length 仍成功并持久化 finish_reason，空输出/异常 EOF/错误保留原正文；既有非空正文覆写经 TextOverwriteUndoCoordinator 在 Level 0 锁内登记单条 text_body 撤销
 //   - 出站 HTTP 凭据作用域由 platform.WrapCredentialScopedClient 守卫，第三方 CDN 首跳与跨源重定向均剥离凭据
 package generation

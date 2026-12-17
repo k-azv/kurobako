@@ -213,6 +213,7 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 		return nil, err
 	}
 	undoService := undo.New(projects, nodes, assets, catalog, changes)
+	catalog.AttachTextOverwriteCoordinator(undoService)
 	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects, undoService))
 	if err := catalog.Start(ctx, options.Engine); err != nil {
 		cleanup()

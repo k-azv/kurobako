@@ -42,7 +42,7 @@
 
 `New` 接入 generation 服务与共享通知器；`CreateNodeStatements`（拒绝预设 `SelectedVersionID`）、`DeleteSelectionStatements`、`RestoreNodesStatements` 与 `DeleteProjectStatements` 返回 SQL 供调用方组合原子批次，`DeleteProjectStatements` 删除 `nodes` 并级联其余表
 
-`NewOutcomeStatementBuilder` 的 `OutcomeBuilder` 供 generation 在已持写作用域内构造语句：媒体成果携带预分配 `VersionID`，返回推进 `next_version_number` 的节点更新、版本号、归档主干名与 `node/updated`，不写版本表也不发素材通知；文本成果返回正文语句、`OutputAssetID`、素材通知与 `node/updated`。构造器不开启事务、不通知；归档主干名清洗非法字符并去除首尾空白与点，为空按归档瞬间界面语言回退类型前缀，落盘后不回改
+`NewOutcomeStatementBuilder` 的 `OutcomeBuilder` 供 generation 在已持写作用域内构造语句：媒体成果携带预分配 `VersionID`，返回推进 `next_version_number` 的节点更新、版本号、归档主干名与 `node/updated`，不写版本表也不发素材通知；文本成果返回正文语句、`OutputAssetID`、素材通知、`node/updated` 与覆写前 `TextOverwriteSnapshot`（含项目/节点 ID、覆盖前正文与非空判定、旧/新素材 ID、选用版本 ID 与类型锁），供文本成功提交在撤销边界登记 `text_body` 恢复而不由构造器自身写撤销栈。构造器不开启事务、不通知；归档主干名清洗非法字符并去除首尾空白与点，为空按归档瞬间界面语言回退类型前缀，落盘后不回改
 
 ## 节点引用
 

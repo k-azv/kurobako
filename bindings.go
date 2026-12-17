@@ -493,6 +493,10 @@ func (api generationAPI) AbandonTask(ctx context.Context, taskID string) (genera
 	return wireValue(api.service.AbandonTask(ctx, taskID))
 }
 
+func (api generationAPI) AttachTextTaskStream(ctx context.Context, taskID string) generation.TextStreamSnapshot {
+	return api.service.AttachTextTaskStream(taskID)
+}
+
 // ============================================================================
 // Assets
 // ============================================================================

@@ -39,6 +39,7 @@ type taskMutexEntry struct {
 type pendingCandidate struct {
 	id         string
 	providerID string
+	nodeKind   string
 }
 
 type taskEngine struct {
@@ -56,6 +57,8 @@ type taskEngine struct {
 	providerActive map[string]int
 	activeExec     map[string]*activeExecution
 	taskLocks      map[string]*taskMutexEntry
+	textStreams    map[string]*textStreamSession
+	textHub        *textStreamHub
 	dispatchNotify chan struct{}
 	dispatcherDone chan struct{}
 	wg             sync.WaitGroup
@@ -67,6 +70,8 @@ func newTaskEngine(service *Service) *taskEngine {
 		providerActive: map[string]int{},
 		activeExec:     map[string]*activeExecution{},
 		taskLocks:      map[string]*taskMutexEntry{},
+		textStreams:    map[string]*textStreamSession{},
+		textHub:        newTextStreamHub(),
 		dispatchNotify: make(chan struct{}, 1),
 	}
 }
@@ -149,6 +154,7 @@ func (service *Service) Start(ctx context.Context, options EngineOptions) error 
 	engine.started = true
 	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
+	engine.textHub.start(engine.options.Hooks)
 	engine.wg.Add(1)
 	go func() {
 		defer engine.wg.Done()
@@ -202,7 +208,7 @@ func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 	}
 	engine.mu.Unlock()
 
-	rows, err := engine.service.store.Query(ctx, `SELECT id,provider_id
+	rows, err := engine.service.store.Query(ctx, `SELECT id,provider_id,node_kind
 		FROM generation_tasks WHERE status=?
 		ORDER BY created_at ASC,id ASC LIMIT 64`, string(TaskStatusPending))
 	if err != nil || len(rows.Values) == 0 {
@@ -210,15 +216,16 @@ func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 	}
 	candidates := make([]pendingCandidate, 0, len(rows.Values))
 	for _, row := range rows.Values {
-		if len(row) != 2 {
+		if len(row) != 3 {
 			continue
 		}
 		id, idOK := row[0].(string)
 		providerID, providerOK := row[1].(string)
-		if !idOK || !providerOK || id == "" {
+		nodeKind, kindOK := row[2].(string)
+		if !idOK || !providerOK || !kindOK || id == "" {
 			continue
 		}
-		candidates = append(candidates, pendingCandidate{id: id, providerID: providerID})
+		candidates = append(candidates, pendingCandidate{id: id, providerID: providerID, nodeKind: nodeKind})
 	}
 	dispatched := false
 	for _, candidate := range candidates {
@@ -346,6 +353,10 @@ func (engine *taskEngine) runClaimedTask(
 	if hooks := engine.options.Hooks; hooks != nil && hooks.OnTaskClaimed != nil {
 		hooks.OnTaskClaimed(ctx, candidate.id, candidate.providerID)
 	}
+	if candidate.nodeKind == NodeKindText {
+		engine.runTextTask(ctx, candidate)
+		return
+	}
 	engine.settleUnwiredFailure(candidate.id)
 }
 
@@ -449,6 +460,7 @@ func (service *Service) Close() error {
 		<-done
 	}
 	engine.wg.Wait()
+	engine.textHub.close()
 	if service.requestHTTPClient != nil {
 		service.requestHTTPClient.CloseIdleConnections()
 	}

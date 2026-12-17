@@ -14,13 +14,16 @@
 
 `StackState` 暴露 `can_undo`、`depth`、`next_kind` 与 `head_command_id`；`UndoResult` 以稳定 `kind`、`notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）以及 `target_node_id` / `opens_config` 表达结构与导航语义，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接。逐命令目标定位：`edit_config`、`change_node_type` 定位目标节点并展开配置；`select_version_with_config` 仅在配置实际恢复或原本一致未跳过时展开配置；`select_version`、`node_content`、`text_body`、`rename_node`、`add_reference`、`add_references`、`remove_reference` 定位对应节点且不展开配置；`move_nodes` 定位首个移动节点；`delete_selection` 优先取实际恢复节点首项，仅恢复连线时回退更新目标节点首项；`create_node` 无目标节点
 
+生成模块在文本任务成功覆写既有非空正文时经 `WithProjectExecLock(projectID, fn)`（薄别名 `WithProjectUndoExecLock`）在 Level 0 项目执行串行锁内执行终态写库；generation 在释放 `taskMu` 与 SQLite 写事务后通过回调提交 `TextOverwriteSnapshot`，仅当覆盖前正文非空且提交后正文变化时，在解锁前压入 1 条 `text_body` 恢复命令（`node.TextBodyRestore` 携带 `CheckExpectedCurrent`、目标素材 ID、选用版本 ID 与最新正文基线，撤销时仍受现状校验保护），解锁后若有入栈则发布 `undo` 变更事件；首次空节点产出与失败路径不入撤销栈
+
 ## 核心不变量
 
 - **统一项目串行化与非阻塞清栈**：同一项目的可逆写入、入栈、`Undo`、`UndoCommand` 与可重试失败保留在项目级串行执行中依次进行，数据库提交顺序与入栈顺序一致；`ClearProject` 无需等待在途执行即可清空栈，并丢弃在途写入的迟到入栈
 - **提示词编辑会话按净变更入栈**：`CommitPromptEdit` 在同一项目串行锁内调用节点写锁，先持久化最终提示词再比较归一化基线与最终值，两者一致时不入栈也不发布 `undo` 事件；版本冲突返回 `ErrConfigRevisionConflict`，任务锁返回 `ErrNodeLocked` 且不改变栈
 - **最终状态可见性与事件时序**：`Undo` 与 `UndoCommand` 在执行命令期间只窥视栈顶，仅在成功或非可重试错误后弹出；`State` 与 `undo` 资源变更事件（`resource: "undo"`、`id: projectID`、`kind: "updated"`）只反映成功入栈、成功出栈或项目清空后的最终状态，事件在释放项目执行与状态锁后发布，可重试错误不会暴露暂时弹栈或迟到回填
 - **写锁内快照与提交后可读**：版本切换（仅切换与同步应用配置）在节点写锁内直接捕获本次提交的素材与版本标识作为现状校验基线，避免写锁释放后的异步生成完成污染 `ExpectedAssetID` / `ExpectedSelectedVersionID`；撤销恢复在事务提交后使用不随外部上下文取消的读取或锁内构造状态，已提交撤销不会因 `context.Canceled` 被错误保留在栈上
-- **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
+- **绝不覆盖后续异步生成成果**：内容替换、文本编辑、版本切换与文本流式生成覆写记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
+- **异步文本生成覆写遵循 Level 0 锁序**：`WithProjectExecLock` 在项目执行锁内调用生成终态提交，生成侧在释放 `taskMu` 与 `WithWrite` 后才回调登记 `text_body`，避免与 `Ctrl+Z` 形成锁反转；生成失败、空输出或首次空节点产出均不写撤销栈
 - **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换保留该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时要求传入 `expectedConfigRevision` 与非空 `expectedWireSignature` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，配置原本一致时无需写回但仍校验外部漂移（漂移时跳过配置恢复并返回 `version_restored_config_skipped`），缺失旧独立素材时整笔回滚，并支持链式撤销
@@ -31,5 +34,5 @@
 ## 公开入口与验证
 
 - `New(projects, nodes, assets, catalog, changes)`：构造服务并接入只读修订号查询 `CurrentRevision`
-- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`CommitPromptEdit` 经同一文件的 `Nodes` 服务暴露
+- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`CommitPromptEdit` 经同一文件的 `Nodes` 服务暴露；`WithProjectExecLock` / `WithProjectUndoExecLock` 供启动装配接入 `generation.AttachTextOverwriteCoordinator`
 - 验证：`CGO_ENABLED=0 go test ./internal/undo` 与 `bun run test:go:race`
