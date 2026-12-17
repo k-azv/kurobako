@@ -3628,6 +3628,30 @@ export interface Messages {
    */
   tasksActionErrorDismissTitle(): string;
   /**
+   * Inline light notice shown after the provider accepts cancellation before remote state is confirmed.
+   *
+   * `Cancellation accepted; remote status is not confirmed yet. Recheck to refresh`
+   */
+  tasksCancelNoticeAccepted(): string;
+  /**
+   * Inline light notice shown when cancel finds the remote task already completed and moves it to archiving.
+   *
+   * `Task already completed; its output will be archived instead`
+   */
+  tasksCancelNoticeAlreadyCompleted(): string;
+  /**
+   * Inline light notice shown when the remote task has left the cancellable stage and its latest status was refreshed.
+   *
+   * `Remote task can no longer be cancelled; status refreshed`
+   */
+  tasksCancelNoticeUnsupportedInState(): string;
+  /**
+   * Accessible label for dismissing a task cancellation outcome notice.
+   *
+   * `Dismiss cancellation notice`
+   */
+  tasksCancelNoticeDismissAriaLabel(): string;
+  /**
    * Recovery action button label on a failed task to focus the node and open its config panel.
    *
    * `Edit Config`
@@ -7781,6 +7805,10 @@ const catalog = createCatalog<Messages>({
     "tasksActionFailureNotice": ["action", "reason"],
     "tasksActionErrorDismissAriaLabel": ["action"],
     "tasksActionErrorDismissTitle": [],
+    "tasksCancelNoticeAccepted": [],
+    "tasksCancelNoticeAlreadyCompleted": [],
+    "tasksCancelNoticeUnsupportedInState": [],
+    "tasksCancelNoticeDismissAriaLabel": [],
     "tasksRecoveryEditConfig": [],
     "tasksRecoveryOpenProviders": [],
     "tasksFailureGuidanceAriaLabel": [],
@@ -8978,6 +9006,10 @@ const catalog = createCatalog<Messages>({
       "tasksActionFailureNotice": "{action} failed: {reason}",
       "tasksActionErrorDismissAriaLabel": "Dismiss {action} error",
       "tasksActionErrorDismissTitle": "Dismiss",
+      "tasksCancelNoticeAccepted": "Cancellation accepted; remote status is not confirmed yet. Recheck to refresh",
+      "tasksCancelNoticeAlreadyCompleted": "Task already completed; its output will be archived instead",
+      "tasksCancelNoticeUnsupportedInState": "Remote task can no longer be cancelled; status refreshed",
+      "tasksCancelNoticeDismissAriaLabel": "Dismiss cancellation notice",
       "tasksRecoveryEditConfig": "Edit Config",
       "tasksRecoveryOpenProviders": "Open Providers",
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
@@ -10174,6 +10206,10 @@ const catalog = createCatalog<Messages>({
       "tasksActionFailureNotice": "{action}失败：{reason}",
       "tasksActionErrorDismissAriaLabel": "关闭{action}失败提示",
       "tasksActionErrorDismissTitle": "关闭提示",
+      "tasksCancelNoticeAccepted": "取消请求已受理，远端状态尚未确认，请重新查询",
+      "tasksCancelNoticeAlreadyCompleted": "任务已完成，将改为归档产物",
+      "tasksCancelNoticeUnsupportedInState": "远端任务已不可取消，已刷新为最新状态",
+      "tasksCancelNoticeDismissAriaLabel": "关闭取消提示",
       "tasksRecoveryEditConfig": "修改配置",
       "tasksRecoveryOpenProviders": "打开供应商",
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",

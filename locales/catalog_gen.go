@@ -9376,6 +9376,74 @@ func (msgs Messages) TasksActionErrorDismissTitle() string {
 	return Catalog.Format(msgs.locale, "tasksActionErrorDismissTitle", nil)
 }
 
+// TasksCancelNoticeAccepted says "Cancellation accepted; remote status is not confirmed yet. Recheck to refresh"
+// in the language the app shows.
+//
+// Inline light notice shown after the provider accepts cancellation before
+// remote state is confirmed.
+func TasksCancelNoticeAccepted() string { return In(i18n.Locale()).TasksCancelNoticeAccepted() }
+
+// TasksCancelNoticeAccepted says "Cancellation accepted; remote status is not confirmed yet. Recheck to refresh"
+// in the language of msgs.
+//
+// Inline light notice shown after the provider accepts cancellation before
+// remote state is confirmed.
+func (msgs Messages) TasksCancelNoticeAccepted() string {
+	return Catalog.Format(msgs.locale, "tasksCancelNoticeAccepted", nil)
+}
+
+// TasksCancelNoticeAlreadyCompleted says "Task already completed; its output will be archived instead"
+// in the language the app shows.
+//
+// Inline light notice shown when cancel finds the remote task already
+// completed and moves it to archiving.
+func TasksCancelNoticeAlreadyCompleted() string {
+	return In(i18n.Locale()).TasksCancelNoticeAlreadyCompleted()
+}
+
+// TasksCancelNoticeAlreadyCompleted says "Task already completed; its output will be archived instead"
+// in the language of msgs.
+//
+// Inline light notice shown when cancel finds the remote task already
+// completed and moves it to archiving.
+func (msgs Messages) TasksCancelNoticeAlreadyCompleted() string {
+	return Catalog.Format(msgs.locale, "tasksCancelNoticeAlreadyCompleted", nil)
+}
+
+// TasksCancelNoticeUnsupportedInState says "Remote task can no longer be cancelled; status refreshed"
+// in the language the app shows.
+//
+// Inline light notice shown when the remote task has left the cancellable
+// stage and its latest status was refreshed.
+func TasksCancelNoticeUnsupportedInState() string {
+	return In(i18n.Locale()).TasksCancelNoticeUnsupportedInState()
+}
+
+// TasksCancelNoticeUnsupportedInState says "Remote task can no longer be cancelled; status refreshed"
+// in the language of msgs.
+//
+// Inline light notice shown when the remote task has left the cancellable
+// stage and its latest status was refreshed.
+func (msgs Messages) TasksCancelNoticeUnsupportedInState() string {
+	return Catalog.Format(msgs.locale, "tasksCancelNoticeUnsupportedInState", nil)
+}
+
+// TasksCancelNoticeDismissAriaLabel says "Dismiss cancellation notice"
+// in the language the app shows.
+//
+// Accessible label for dismissing a task cancellation outcome notice.
+func TasksCancelNoticeDismissAriaLabel() string {
+	return In(i18n.Locale()).TasksCancelNoticeDismissAriaLabel()
+}
+
+// TasksCancelNoticeDismissAriaLabel says "Dismiss cancellation notice"
+// in the language of msgs.
+//
+// Accessible label for dismissing a task cancellation outcome notice.
+func (msgs Messages) TasksCancelNoticeDismissAriaLabel() string {
+	return Catalog.Format(msgs.locale, "tasksCancelNoticeDismissAriaLabel", nil)
+}
+
 // TasksRecoveryEditConfig says "Edit Config"
 // in the language the app shows.
 //

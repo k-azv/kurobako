@@ -2,7 +2,11 @@ import { act, useState, type ComponentProps } from "react";
 import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
-import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import {
+  TaskActionErrorNotice,
+  TaskActionOutcomeNotice,
+  TaskFailureGuidance,
+} from "@/components/tasks/TaskFeedback";
 import { TaskListPopover, formatTaskSubmittedAt } from "@/features/workspace/TaskListPopover";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
 import { deriveProjectTaskView, taskStatusLabel } from "@/lib/taskState";
@@ -52,6 +56,7 @@ const listBase = {
   onOpenChange: () => {},
   pendingTaskActions: {},
   taskActionErrors: {},
+  taskActionNotices: {},
   taskListError: "",
   nodeProjection: new Map(),
   canvasReadState: "loading" as const,
@@ -65,6 +70,7 @@ async function renderList(
   const mocks = {
     onAction: mock(() => {}),
     onDismissActionError: mock(() => {}),
+    onDismissTaskActionNotice: mock(() => {}),
     onFocusNode: mock(() => {}),
     onEditConfig: mock(() => {}),
     onOpenProviders: mock(() => {}),
@@ -208,6 +214,79 @@ describe("TaskFeedback", () => {
         expect(onOpenProviders).toHaveBeenCalledTimes(1);
       } else absent(view, "task-failure-providers-1");
     }
+  });
+});
+
+describe("Task cancellation outcome notices", () => {
+  test("render each non-cancelled outcome in zh-Hans and en and dismiss", async () => {
+    const outcomes = [
+      [
+        "accepted",
+        "取消请求已受理，远端状态尚未确认，请重新查询",
+        "Cancellation accepted; remote status is not confirmed yet. Recheck to refresh",
+      ],
+      [
+        "already_completed",
+        "任务已完成，将改为归档产物",
+        "Task already completed; its output will be archived instead",
+      ],
+      [
+        "unsupported_in_state",
+        "远端任务已不可取消，已刷新为最新状态",
+        "Remote task can no longer be cancelled; status refreshed",
+      ],
+    ] as const;
+    const onDismiss = mock(() => {});
+    let view: RenderedView | null = null;
+    for (const [outcome, zh, en] of outcomes) {
+      await cleanupDom();
+      setLocaleForTest("zh-Hans");
+      view = await render(
+        <TaskActionOutcomeNotice
+          taskID="task-1"
+          notice={{ action: "cancel", outcome }}
+          onDismiss={onDismiss}
+        />,
+      );
+      const notice = view.byTestID("task-action-notice-task-1");
+      expect(notice.textContent).toContain(zh);
+      expect(notice.getAttribute("data-cancel-outcome")).toBe(outcome);
+      expect(notice.getAttribute("data-task-action")).toBe("cancel");
+      await act(async () => {
+        setLocaleForTest("en");
+      });
+      expect(view.byTestID("task-action-notice-task-1").textContent).toContain(en);
+      expect(view.byTestID("task-action-notice-dismiss-task-1").getAttribute("aria-label")).toBe(
+        "Dismiss cancellation notice",
+      );
+    }
+    await click(view!.byTestID("task-action-notice-dismiss-task-1"));
+    expect(onDismiss).toHaveBeenCalledWith("task-1");
+  });
+
+  test("task list renders notices on active and failed rows and dismisses per task", async () => {
+    const accepted = task("accepted", "queued", { status: "queued" });
+    const deleted = task("deleted", "failed", { status: "failed", error_code: "remote_deleted" });
+    const view = await renderList([accepted, deleted], {
+      taskActionNotices: {
+        accepted: { action: "cancel", outcome: "accepted" },
+        deleted: { action: "cancel", outcome: "unsupported_in_state" },
+      },
+    });
+    has(view, "task-action-notice-accepted", "取消请求已受理，远端状态尚未确认，请重新查询");
+    has(view, "task-action-notice-deleted", "远端任务已不可取消，已刷新为最新状态");
+    expect(view.queryTestID("task-failure-guidance-deleted")).not.toBeNull();
+    await click(view.byTestID("task-action-notice-dismiss-accepted"));
+    expect(view.onDismissTaskActionNotice).toHaveBeenCalledWith("accepted");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    has(view, "task-action-notice-accepted", "Cancellation accepted");
+    has(view, "task-action-notice-deleted", "Remote task can no longer be cancelled");
+    expect(view.byTestID("task-action-notice-dismiss-deleted").getAttribute("aria-label")).toBe(
+      "Dismiss cancellation notice",
+    );
   });
 });
 

@@ -1,14 +1,16 @@
-import { CircleAlert, XIcon } from "@/components/ui/icons";
+import { CircleAlert, Info, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   canRetryTaskAction,
   TASK_ACTION_LABELS,
+  taskActionNoticeMessage,
   taskFailureGuidance,
   useTaskErrorMessage,
   type TaskAction,
   type TaskActionFailure,
+  type TaskActionNotice,
   type TaskFailureRecoveryAction,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
@@ -79,6 +81,52 @@ export function TaskActionErrorNotice({
           <XIcon size={11} aria-hidden="true" />
         </Button>
       </span>
+    </div>
+  );
+}
+
+export interface TaskActionOutcomeNoticeProps {
+  taskID: string;
+  notice: TaskActionNotice;
+  compact?: boolean;
+  onDismiss: (taskID: string) => void;
+}
+
+export function TaskActionOutcomeNotice({
+  taskID,
+  notice,
+  compact = false,
+  onDismiss,
+}: TaskActionOutcomeNoticeProps): React.JSX.Element {
+  const { messages } = useLocale();
+  return (
+    <div
+      className={cn(
+        "flex min-w-0 items-start gap-1.5 rounded-sm bg-interactive-subtle px-2 py-[7px] text-[11px] leading-[1.45] text-ink-secondary",
+        compact && "rounded-xs px-[7px] py-1.5",
+      )}
+      data-testid={`task-action-notice-${taskID}`}
+      data-task-action={notice.action}
+      data-cancel-outcome={notice.outcome}
+      role="status"
+      onClick={(event) => event.stopPropagation()}
+    >
+      <Info className="mt-px flex-none text-status-running" size={12} aria-hidden="true" />
+      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+        {taskActionNoticeMessage(notice)}
+      </span>
+      <Button
+        className="size-6! p-0! text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
+        type="button"
+        variant="icon"
+        size="sm"
+        data-testid={`task-action-notice-dismiss-${taskID}`}
+        aria-label={messages.tasksCancelNoticeDismissAriaLabel()}
+        title={messages.tasksActionErrorDismissTitle()}
+        onClick={() => onDismiss(taskID)}
+      >
+        <XIcon size={11} aria-hidden="true" />
+      </Button>
     </div>
   );
 }

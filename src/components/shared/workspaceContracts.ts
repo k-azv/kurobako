@@ -9,7 +9,7 @@ import type {
 } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
-import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
+import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import type { MediaExportSnapshot } from "./mediaExport";
 
 export type CanvasReadState = "loading" | "ready" | "error";
@@ -258,6 +258,7 @@ export interface CanvasOverlaySlotProps {
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;
   configurationTaskActionErrorTask: TaskSummary | undefined;
+  configurationTaskActionNotice: TaskActionNotice | undefined;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   enqueueConfigWork: (work: () => Promise<void>) => Promise<void>;

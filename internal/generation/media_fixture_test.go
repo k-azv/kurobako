@@ -203,16 +203,20 @@ func (body *trackedTestBody) snapshot() (reads, closes int) {
 type mediaTestProtocol struct {
 	spec generation.MediaProtocolSpec
 
-	mu            sync.Mutex
-	submitFn      func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error)
-	pollFn        func(context.Context, generation.Connection, generation.RemoteHandle) (generation.PollResult, error)
-	downloadFn    func(context.Context, generation.Connection, generation.RemoteHandle) (*generation.ArtifactStream, error)
-	submitCalls   []generation.SubmitRequest
-	submitConns   []generation.Connection
-	pollCalls     []generation.RemoteHandle
-	pollConns     []generation.Connection
-	downloads     []generation.RemoteHandle
-	downloadConns []generation.Connection
+	mu               sync.Mutex
+	cancelCapability generation.CancelCapability
+	submitFn         func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error)
+	pollFn           func(context.Context, generation.Connection, generation.RemoteHandle) (generation.PollResult, error)
+	downloadFn       func(context.Context, generation.Connection, generation.RemoteHandle) (*generation.ArtifactStream, error)
+	cancelFn         func(context.Context, generation.Connection, generation.RemoteHandle) (generation.CancelResponse, error)
+	submitCalls      []generation.SubmitRequest
+	submitConns      []generation.Connection
+	pollCalls        []generation.RemoteHandle
+	pollConns        []generation.Connection
+	downloads        []generation.RemoteHandle
+	downloadConns    []generation.Connection
+	cancelCalls      []generation.RemoteHandle
+	cancelConns      []generation.Connection
 }
 
 func defaultMockMediaSpec() generation.MediaProtocolSpec {
@@ -257,6 +261,39 @@ func (protocol *mediaTestProtocol) setDownload(fn func(context.Context, generati
 	protocol.mu.Lock()
 	protocol.downloadFn = fn
 	protocol.mu.Unlock()
+}
+
+func (protocol *mediaTestProtocol) setCancelCapability(capability generation.CancelCapability) {
+	protocol.mu.Lock()
+	protocol.cancelCapability = capability
+	protocol.mu.Unlock()
+}
+
+func (protocol *mediaTestProtocol) setCancel(fn func(context.Context, generation.Connection, generation.RemoteHandle) (generation.CancelResponse, error)) {
+	protocol.mu.Lock()
+	protocol.cancelFn = fn
+	protocol.mu.Unlock()
+}
+
+func (protocol *mediaTestProtocol) CancelCapability() generation.CancelCapability {
+	protocol.mu.Lock()
+	defer protocol.mu.Unlock()
+	if protocol.cancelCapability == "" {
+		return generation.CancelCapabilityNone
+	}
+	return protocol.cancelCapability
+}
+
+func (protocol *mediaTestProtocol) Cancel(ctx context.Context, conn generation.Connection, handle generation.RemoteHandle) (generation.CancelResponse, error) {
+	protocol.mu.Lock()
+	protocol.cancelCalls = append(protocol.cancelCalls, handle)
+	protocol.cancelConns = append(protocol.cancelConns, conn)
+	fn := protocol.cancelFn
+	protocol.mu.Unlock()
+	if fn == nil {
+		return generation.CancelResponse{}, errors.New("unconfigured cancel")
+	}
+	return fn(ctx, conn, handle)
 }
 
 func (protocol *mediaTestProtocol) Submit(ctx context.Context, conn generation.Connection, req generation.SubmitRequest) (generation.SubmitOutcome, error) {
@@ -311,6 +348,21 @@ func (protocol *mediaTestProtocol) downloadCount() int {
 	protocol.mu.Lock()
 	defer protocol.mu.Unlock()
 	return len(protocol.downloads)
+}
+
+func (protocol *mediaTestProtocol) cancelCount() int {
+	protocol.mu.Lock()
+	defer protocol.mu.Unlock()
+	return len(protocol.cancelCalls)
+}
+
+func (protocol *mediaTestProtocol) lastCancelConn() generation.Connection {
+	protocol.mu.Lock()
+	defer protocol.mu.Unlock()
+	if len(protocol.cancelConns) == 0 {
+		return generation.Connection{}
+	}
+	return protocol.cancelConns[len(protocol.cancelConns)-1]
 }
 
 func (protocol *mediaTestProtocol) lastSubmitConn() generation.Connection {

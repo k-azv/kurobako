@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
@@ -228,7 +230,137 @@ func TestAbandonAndCloseReleaseLateMediaOnce(t *testing.T) {
 	})
 }
 
-// serial: 工单 25 恢复的刷新与远端过期测试将使用共享回环守卫，禁止并行执行
 func TestRefreshAwakensNonBlockingAndRemoteExpiry(t *testing.T) {
-	t.Skip("TODO(issue-25): restore manual RefreshTask wake, busy guard and remote expiry tests")
+	t.Parallel()
+	t.Run("refresh_bypasses_poll_schedule_and_archives", func(t *testing.T) {
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("queued")
+		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
+		f := newMiniMaxEnv(t, noBackgroundPollOptions())
+		provider := createMiniMaxProvider(t, f, "手动刷新", fake.URL(), "refresh-wake-key")
+		task := createProviderAndSubmit(t, f, "project", "video", provider.ID, "MiniMax-H3", "text-to-video", "手动刷新", nil)
+		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
+		})
+		if fake.Count("/v2/query/video_generation/") != 0 {
+			t.Fatalf("scheduled poll ran before manual refresh: %d", fake.Count("/v2/query/video_generation/"))
+		}
+		fake.SetTaskStatus(queued.RemoteTaskID, "succeeded")
+		type refreshOutcome struct {
+			summary generation.TaskSummary
+			err     error
+		}
+		done := make(chan refreshOutcome, 1)
+		go func() {
+			summary, err := f.catalog.RefreshTask(f.ctx, task.ID)
+			done <- refreshOutcome{summary: summary, err: err}
+		}()
+		select {
+		case outcome := <-done:
+			if outcome.err != nil || outcome.summary.Status != generation.TaskStatusArchiving ||
+				outcome.summary.RemoteTaskID != queued.RemoteTaskID || outcome.summary.ErrorCode != "" {
+				t.Fatalf("refresh = %#v err=%v", outcome.summary, outcome.err)
+			}
+		case <-waitDeadline(t):
+			t.Fatal("RefreshTask waited for the scheduled poll instead of waking immediately")
+		}
+		finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded
+		})
+		if finished.OutputAssetID == "" || finished.RemoteTaskID != queued.RemoteTaskID ||
+			countRows(t, f, "generation_versions") != 1 || countRows(t, f, "generation_task_inputs") != 0 ||
+			fake.Count("/v2/video_generation") != 1 || fake.Count("/v2/query/video_generation/") != 1 ||
+			fake.Count("/media/v2.mp4") != 1 {
+			t.Fatalf("finished=%#v submits=%d queries=%d media=%d", finished,
+				fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"), fake.Count("/media/v2.mp4"))
+		}
+	})
+
+	t.Run("refresh_during_archive_conflicts_without_remote_call", func(t *testing.T) {
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
+		archiveEntered, archiveRelease := make(chan struct{}), make(chan struct{})
+		var enteredOnce sync.Once
+		options := noBackgroundPollOptions()
+		options.Hooks = &generation.EngineTestHooks{
+			OnBeforeArchiveCommit: func(ctx context.Context, _ string) {
+				enteredOnce.Do(func() { close(archiveEntered) })
+				select {
+				case <-archiveRelease:
+				case <-ctx.Done():
+				}
+			},
+		}
+		f := newMiniMaxEnv(t, options)
+		release := gateReleaser(t, archiveRelease)
+		defer release()
+		provider := createMiniMaxProvider(t, f, "归档刷新冲突", fake.URL(), "refresh-archiving-key")
+		task := createProviderAndSubmit(t, f, "project", "video", provider.ID, "MiniMax-H3", "text-to-video", "归档中刷新", nil)
+		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
+		})
+		fake.SetTaskStatus(queued.RemoteTaskID, "succeeded")
+		if _, err := f.catalog.RefreshTask(f.ctx, task.ID); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-archiveEntered:
+		case <-waitDeadline(t):
+			t.Fatal("archive commit barrier did not fire")
+		}
+		queriesBefore := fake.Count("/v2/query/video_generation/")
+		mediaBefore := fake.Count("/media/v2.mp4")
+		archived := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusArchiving
+		})
+		if archived.OutputAssetID != "" || countRows(t, f, "generation_versions") != 0 {
+			t.Fatalf("archive committed past barrier: %#v", archived)
+		}
+		if _, err := f.catalog.RefreshTask(f.ctx, task.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
+			t.Fatalf("refresh during archive = %v, want task_state_conflict", err)
+		}
+		if fake.Count("/v2/query/video_generation/") != queriesBefore || fake.Count("/media/v2.mp4") != mediaBefore {
+			t.Fatalf("refresh during archive called remote: queries=%d->%d media=%d->%d",
+				queriesBefore, fake.Count("/v2/query/video_generation/"), mediaBefore, fake.Count("/media/v2.mp4"))
+		}
+		release()
+		finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded
+		})
+		if finished.OutputAssetID == "" || countRows(t, f, "generation_versions") != 1 ||
+			fake.Count("/v2/video_generation") != 1 || fake.Count("/media/v2.mp4") != mediaBefore {
+			t.Fatalf("finished=%#v submits=%d media=%d", finished,
+				fake.Count("/v2/video_generation"), fake.Count("/media/v2.mp4"))
+		}
+	})
+
+	t.Run("remote_expiry_marks_failed_and_unlocks", func(t *testing.T) {
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("queued")
+		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
+		f := newMiniMaxEnv(t, noBackgroundPollOptions())
+		provider := createMiniMaxProvider(t, f, "远端过期", fake.URL(), "refresh-expiry-key")
+		input := importTestImage(t, f.assets, "project", "expiry-input.png", 4, 4)
+		task := createProviderAndSubmit(t, f, "project", "video", provider.ID, "MiniMax-H3", "first-frame", "远端过期", []node.ReferenceSlot{
+			{Kind: "independent_asset", AssetID: input.ID, Role: "first_frame"},
+		})
+		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
+		})
+		fake.SetTaskStatus(queued.RemoteTaskID, "expired")
+		refreshed, err := f.catalog.RefreshTask(f.ctx, task.ID)
+		if err != nil || refreshed.Status != generation.TaskStatusFailed ||
+			refreshed.RemoteTaskID != queued.RemoteTaskID ||
+			refreshed.ErrorCode != "task_expired_or_not_found" || refreshed.FinishedAt == 0 ||
+			countRows(t, f, "generation_task_inputs") != 0 || countRows(t, f, "generation_versions") != 0 ||
+			fake.Count("/v2/video_generation") != 1 || fake.Count("/v2/query/video_generation/") != 1 ||
+			fake.Count("/media/v2.mp4") != 0 {
+			t.Fatalf("expired refresh = %#v err=%v queries=%d media=%d inputs=%d", refreshed, err,
+				fake.Count("/v2/query/video_generation/"), fake.Count("/media/v2.mp4"), countRows(t, f, "generation_task_inputs"))
+		}
+		nodeUnlockedAfterTask(t, f, task.NodeID)
+	})
 }
