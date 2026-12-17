@@ -706,6 +706,10 @@
   "@errTaskStateConflict": {
     "description": "Error when a task action conflicts with the task's current state."
   },
+  "errInvalidDecision": "Invalid stop decision",
+  "@errInvalidDecision": {
+    "description": "Error when resolving a stopped text task with an unsupported decision."
+  },
   "errTaskCannotCancel": "Task cannot be cancelled at this stage",
   "@errTaskCannotCancel": {
     "description": "Error when cancelling a task that is already terminal or non-cancellable."
@@ -3037,6 +3041,26 @@
   "tasksAbandonDialogDescription": "This only unlocks the node and stops local tracking. The remote task may continue running and incur charges",
   "@tasksAbandonDialogDescription": {
     "description": "Warning description in the abandon task dialog explaining remote billing and execution impact."
+  },
+  "tasksStopDecisionDialogTitle": "Keep the generated text?",
+  "@tasksStopDecisionDialogTitle": {
+    "description": "Title of the dialog asking whether to keep generated text over the current text node body."
+  },
+  "tasksStopDecisionDialogDescription": "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps the original text",
+  "@tasksStopDecisionDialogDescription": {
+    "description": "Explanation of overwrite and restore outcomes in the text stop decision dialog."
+  },
+  "tasksStopDecisionPreviewLabel": "Generated text preview",
+  "@tasksStopDecisionPreviewLabel": {
+    "description": "Label above the frozen generated text preview in the text stop decision dialog."
+  },
+  "tasksStopDecisionKeepButton": "Keep and overwrite",
+  "@tasksStopDecisionKeepButton": {
+    "description": "Primary button in the text stop decision dialog that writes the generated text over the existing node text."
+  },
+  "tasksStopDecisionRestoreButton": "Restore original",
+  "@tasksStopDecisionRestoreButton": {
+    "description": "Button in the text stop decision dialog that keeps the existing node text under the stopped task's current text body."
   },
   "tasksActionRetry": "Retry {action}",
   "@tasksActionRetry": {

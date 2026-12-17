@@ -2396,6 +2396,20 @@ func (msgs Messages) ErrTaskStateConflict() string {
 	return Catalog.Format(msgs.locale, "errTaskStateConflict", nil)
 }
 
+// ErrInvalidDecision says "Invalid stop decision"
+// in the language the app shows.
+//
+// Error when resolving a stopped text task with an unsupported decision.
+func ErrInvalidDecision() string { return In(i18n.Locale()).ErrInvalidDecision() }
+
+// ErrInvalidDecision says "Invalid stop decision"
+// in the language of msgs.
+//
+// Error when resolving a stopped text task with an unsupported decision.
+func (msgs Messages) ErrInvalidDecision() string {
+	return Catalog.Format(msgs.locale, "errInvalidDecision", nil)
+}
+
 // ErrTaskCannotCancel says "Task cannot be cancelled at this stage"
 // in the language the app shows.
 //
@@ -9314,6 +9328,90 @@ func TasksAbandonDialogDescription() string { return In(i18n.Locale()).TasksAban
 // and execution impact.
 func (msgs Messages) TasksAbandonDialogDescription() string {
 	return Catalog.Format(msgs.locale, "tasksAbandonDialogDescription", nil)
+}
+
+// TasksStopDecisionDialogTitle says "Keep the generated text?"
+// in the language the app shows.
+//
+// Title of the dialog asking whether to keep generated text over the
+// current text node body.
+func TasksStopDecisionDialogTitle() string { return In(i18n.Locale()).TasksStopDecisionDialogTitle() }
+
+// TasksStopDecisionDialogTitle says "Keep the generated text?"
+// in the language of msgs.
+//
+// Title of the dialog asking whether to keep generated text over the
+// current text node body.
+func (msgs Messages) TasksStopDecisionDialogTitle() string {
+	return Catalog.Format(msgs.locale, "tasksStopDecisionDialogTitle", nil)
+}
+
+// TasksStopDecisionDialogDescription says "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps…"
+// in the language the app shows.
+//
+// Explanation of overwrite and restore outcomes in the text stop decision
+// dialog.
+func TasksStopDecisionDialogDescription() string {
+	return In(i18n.Locale()).TasksStopDecisionDialogDescription()
+}
+
+// TasksStopDecisionDialogDescription says "The node already has text. Keep and overwrite writes the generated text to the node (Undo restores it); restore keeps…"
+// in the language of msgs.
+//
+// Explanation of overwrite and restore outcomes in the text stop decision
+// dialog.
+func (msgs Messages) TasksStopDecisionDialogDescription() string {
+	return Catalog.Format(msgs.locale, "tasksStopDecisionDialogDescription", nil)
+}
+
+// TasksStopDecisionPreviewLabel says "Generated text preview"
+// in the language the app shows.
+//
+// Label above the frozen generated text preview in the text stop decision
+// dialog.
+func TasksStopDecisionPreviewLabel() string { return In(i18n.Locale()).TasksStopDecisionPreviewLabel() }
+
+// TasksStopDecisionPreviewLabel says "Generated text preview"
+// in the language of msgs.
+//
+// Label above the frozen generated text preview in the text stop decision
+// dialog.
+func (msgs Messages) TasksStopDecisionPreviewLabel() string {
+	return Catalog.Format(msgs.locale, "tasksStopDecisionPreviewLabel", nil)
+}
+
+// TasksStopDecisionKeepButton says "Keep and overwrite"
+// in the language the app shows.
+//
+// Primary button in the text stop decision dialog that writes the generated
+// text over the existing node text.
+func TasksStopDecisionKeepButton() string { return In(i18n.Locale()).TasksStopDecisionKeepButton() }
+
+// TasksStopDecisionKeepButton says "Keep and overwrite"
+// in the language of msgs.
+//
+// Primary button in the text stop decision dialog that writes the generated
+// text over the existing node text.
+func (msgs Messages) TasksStopDecisionKeepButton() string {
+	return Catalog.Format(msgs.locale, "tasksStopDecisionKeepButton", nil)
+}
+
+// TasksStopDecisionRestoreButton says "Restore original"
+// in the language the app shows.
+//
+// Button in the text stop decision dialog that keeps the existing node text
+// under the stopped task's current text body.
+func TasksStopDecisionRestoreButton() string {
+	return In(i18n.Locale()).TasksStopDecisionRestoreButton()
+}
+
+// TasksStopDecisionRestoreButton says "Restore original"
+// in the language of msgs.
+//
+// Button in the text stop decision dialog that keeps the existing node text
+// under the stopped task's current text body.
+func (msgs Messages) TasksStopDecisionRestoreButton() string {
+	return Catalog.Format(msgs.locale, "tasksStopDecisionRestoreButton", nil)
 }
 
 // TasksActionRetry says "Retry {action}"

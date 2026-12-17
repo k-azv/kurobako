@@ -14,8 +14,8 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// StopTextTask 绑定随工单 27 接入后置 true，文本 running 才下发 stop 动作。
-const textStopActionEnabled = false
+// 文本 running 任务投影 stop 动作，由 StopTextTask 与 ResolveStoppedTextTask 承接裁决
+const textStopActionEnabled = true
 
 const taskColumns = `id,project_id,node_id,node_kind,status,provider_id,
 	model_id,input_mode,prompt,params_json,execution_snapshot_json,

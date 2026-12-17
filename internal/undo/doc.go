@@ -9,5 +9,5 @@
 //   - Undo 与 UndoCommand 仅在执行成功后于锁内弹出最终栈顶，可重试错误保留原栈顶
 //   - State 与 UndoResource 变更事件只暴露最终已提交的栈状态，事件在释放全部撤销锁后发布
 //   - 版本切换在节点写锁内捕获提交后的素材与版本快照，避免异步生成完成污染撤销基线
-//   - WithProjectExecLock 在 Level 0 项目串行锁内承接文本流式生成终态提交，仅对覆盖既有非空正文的成功写入登记单条 text_body 恢复命令，首次空节点产出与失败路径不入栈
+//   - WithProjectExecLock 在 Level 0 项目串行锁内承接文本流式生成终态提交（正常/length 成功与停止 keep），仅对覆盖既有非空正文的成功写入登记单条 text_body 恢复命令，首次空节点产出、restore 与失败路径不入栈
 package undo

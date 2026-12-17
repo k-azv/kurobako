@@ -236,6 +236,12 @@ export function createTextTaskStreamTracker(
             requestAttach();
             return;
           }
+          if (event.phase === "awaiting_decision") {
+            updateState({ ...current, status: "buffering", attached: false, reasoning: "" });
+            buffer = ordered.slice(index + 1);
+            requestAttach();
+            return;
+          }
           current = applyEvent(current, { ...event, seq });
           if (current.status === "closed") {
             closed = true;
@@ -260,6 +266,11 @@ export function createTextTaskStreamTracker(
       return;
     }
     if (seq <= state.seq) return;
+    if (event.phase === "awaiting_decision") {
+      updateState({ ...state, status: "buffering", attached: false, reasoning: "" });
+      requestAttach();
+      return;
+    }
     if (seq > state.seq + 1) {
       updateState({ ...state, status: "buffering", attached: false });
       buffer = [{ ...event, seq }];

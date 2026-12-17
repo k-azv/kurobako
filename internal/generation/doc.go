@@ -20,7 +20,8 @@
 //   - MediaProtocol 仅暴露 Submit，不得触碰 FileUploader、预上传缓存或 submit_evidence；Provider 级可选能力为 Discoverer、Prober、FileUploader
 //   - ParamReader 是受控只读类型安全读取器，零死参数消费追踪严格限定在 Submit 阶段，ValidateExtra 使用非追踪实例
 //   - LLMProtocol 以 iter.Seq2 输出 EventTextDelta、EventReasoningDelta、EventKeepalive 与 EventDone 四类事件，不携带 temperature 与 top_p
-//   - 文本流按对外发布批次递增 seq 经独立 textStream 事件频道发布，不参与 resourceChanged revision；AttachTextTaskStream 与批次发布共用单任务会话锁，只返回已发布快照；终态必须先在 SQLite 落盘成功，再关闭会话、清空思考缓存并发布 closed，写库失败保持会话
+//   - 文本流按对外发布批次递增 seq 经独立 textStream 事件频道发布，不参与 resourceChanged revision；AttachTextTaskStream 与批次发布共用单任务会话锁，awaiting_decision 返回冻结正文；终态必须先在 SQLite 落盘成功，再关闭会话、清空思考缓存并发布 closed，写库失败保持会话
+//   - 文本主动停止经单任务互斥锁内的内存 phase 门控与 SQLite status == 'running' CAS 串行裁决：StopTextTask 返回精确 5 态，awaiting_decision 仅允许幂等 Stop 返回冻结快照、ResolveStoppedTextTask 或 PauseForQuit 终态结算，迟到 EventDone/EOF/错误一律静默丢弃；写库失败不翻转 closed，keep 覆写既有非空正文登记单条 text_body 撤销，restore 与空节点不入栈
 //   - 文本流式成功仅在正文非空且非 content_filter 时覆写原正文；length 仍成功并持久化 finish_reason，空输出/异常 EOF/错误保留原正文；既有非空正文覆写经 TextOverwriteUndoCoordinator 在 Level 0 锁内登记单条 text_body 撤销
 //   - 出站 HTTP 凭据作用域由 platform.WrapCredentialScopedClient 守卫，第三方 CDN 首跳与跨源重定向均剥离凭据
 package generation

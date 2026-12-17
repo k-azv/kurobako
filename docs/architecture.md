@@ -203,7 +203,7 @@ flowchart TD
 
 ### 状态读取与变化通知
 
-状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号时幂等重调 attach 自愈
+状态同步采用“公开操作写入 → 完成后广播资源变化通知 → 界面按需读取”模式：所属模块维护权威状态，变更后发布通知，界面在首载、重连与收到对应资源通知时按需重读，不使用定时轮询。文本流式生成另走独立高频 `textStream` 事件频道（不递增全局 revision、不触发 `resourceChanged` 查询失效），前端仅经 [events.ts](../src/api/events.ts) 与 [textStream.ts](../src/api/textStream.ts) 受控订阅：先按 `seq` 缓冲事件再调用 `AttachTextTaskStream`，`attached: false` 丢缓冲读数据库 `text_body`，否则载入已发布快照并升序回放 `seq > snapshot_seq`，实时阶段仅应用 `seq > lastAppliedSeq` 并在跳号或收到 `phase === "awaiting_decision"` 时幂等重调 attach 自愈（等待态一律以 `frozen_text` 为权威预览）
 
 ## 数据与状态所有权
 
@@ -248,7 +248,7 @@ flowchart TD
 - **点击与浮层隔离**：单击节点主卡展开固定定位生成面板（不改变画布尺寸与镜头），单击外置名称仅更新选中态、不展开面板并同步关闭异节点已开面板与版本选择器，双击媒体打开共用查看器、双击文本打开 Markdown 编辑器；任务列表定位只居中选中，不自动展开生成面板
 - **读状态与任务锁投影**：画布以 `loading`/`ready`/`error` 区分初始状态；工作区同步每个节点的 `taskLocked` 与 `displayTask`，非终结任务期间拦截破坏性写入（删除、替换、拖入/粘贴媒体、资源库/提示词应用、文本暂存），保留拖动、选中、查看、播放与连线调整
 - **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
-- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，其余允许动作由对应后端绑定复核状态；越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
+- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接
 - **分层 `Escape` 与统一项目撤销**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` 均先冲刷待保存输入再调用同一项目撤销时间线，栈空时统一提示无可撤销操作，契约见 [undo](../internal/undo/README.md)

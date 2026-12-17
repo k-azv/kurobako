@@ -18,7 +18,34 @@ import (
 
 const maxTextImageBytes = 32 << 20
 
-var errTextTaskStateConflict = errors.New("generation: text task state changed")
+var (
+	errTextTaskStateConflict = errors.New("generation: text task state changed")
+	errTextStopClaimed       = errors.New("generation: text stream stop claimed")
+	ErrInvalidDecision       = platform.NewAppError("invalid_decision", nil)
+)
+
+type StopTextTaskOutcome string
+
+const (
+	StopTextAlreadyCompleted   StopTextTaskOutcome = "already_completed"
+	StopTextAlreadyTerminal    StopTextTaskOutcome = "already_terminal"
+	StopTextCancelledUnchanged StopTextTaskOutcome = "cancelled_unchanged"
+	StopTextCancelledSavedPart StopTextTaskOutcome = "cancelled_saved_partial"
+	StopTextAwaitingDecision   StopTextTaskOutcome = "awaiting_decision"
+)
+
+type StopTextTaskResult struct {
+	Outcome    StopTextTaskOutcome `json:"outcome"`
+	Task       TaskSummary         `json:"task"`
+	FrozenText string              `json:"frozen_text,omitempty"`
+}
+
+type StoppedTextDecision string
+
+const (
+	StoppedTextDecisionKeep    StoppedTextDecision = "keep"
+	StoppedTextDecisionRestore StoppedTextDecision = "restore"
+)
 
 func (service *Service) AttachTextOverwriteCoordinator(coordinator TextOverwriteUndoCoordinator) {
 	if service == nil {
@@ -246,6 +273,10 @@ func (engine *taskEngine) settleTextFailure(
 	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	unlock := engine.lockTask(record.ID)
+	if session != nil && !textStreamAllowsTerminalCommit(session) {
+		unlock()
+		return
+	}
 	var summary TaskSummary
 	changed := false
 	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
@@ -333,6 +364,10 @@ func (engine *taskEngine) commitTextSuccess(
 		dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		unlock := engine.lockTask(record.ID)
+		if !textStreamAllowsTerminalCommit(session) {
+			unlock()
+			return TextOverwriteSnapshot{}, errTextStopClaimed
+		}
 		builder := service.outcomeBuilderSnapshot()
 		if builder == nil {
 			unlock()
@@ -601,4 +636,376 @@ streamLoop:
 	}
 	cancelStream()
 	engine.finishTextTask(record, session, done, finish, streamErr)
+}
+
+func (service *Service) StopTextTask(ctx context.Context, taskID string) (StopTextTaskResult, error) {
+	if service == nil || service.store == nil || service.tasks == nil {
+		return StopTextTaskResult{}, ErrTaskNotFound
+	}
+	engine := service.tasks
+	unlock := engine.lockTask(taskID)
+	defer unlock()
+
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	record, err := service.loadTaskRecord(dbCtx, taskID)
+	if err != nil {
+		return StopTextTaskResult{}, err
+	}
+	if record.NodeKind != NodeKindText {
+		return StopTextTaskResult{}, fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, record.Status)
+	}
+	switch record.Status {
+	case TaskStatusSucceeded:
+		return StopTextTaskResult{Outcome: StopTextAlreadyCompleted, Task: service.presentTaskSummary(record)}, nil
+	case TaskStatusFailed, TaskStatusCancelled, TaskStatusAbandoned:
+		return StopTextTaskResult{Outcome: StopTextAlreadyTerminal, Task: service.presentTaskSummary(record)}, nil
+	case TaskStatusRunning:
+	default:
+		return StopTextTaskResult{}, fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, record.Status)
+	}
+
+	session := engine.textStreamFor(taskID)
+	if session == nil {
+		summary, err := service.settleStoppedTextUnchanged(taskID)
+		if err != nil {
+			return StopTextTaskResult{}, err
+		}
+		service.publishTask(summary, "updated", false)
+		return StopTextTaskResult{Outcome: StopTextCancelledUnchanged, Task: summary}, nil
+	}
+	var fullText string
+	session.mu.Lock()
+	switch session.phase {
+	case TextStreamPhaseAwaitingDecision:
+		frozen := session.frozenText
+		session.mu.Unlock()
+		return StopTextTaskResult{
+			Outcome: StopTextAwaitingDecision, Task: service.presentTaskSummary(record), FrozenText: frozen,
+		}, nil
+	case TextStreamPhaseClosed:
+		session.mu.Unlock()
+		latest, err := service.loadTaskRecord(dbCtx, taskID)
+		if err != nil {
+			return StopTextTaskResult{}, err
+		}
+		switch latest.Status {
+		case TaskStatusSucceeded:
+			return StopTextTaskResult{Outcome: StopTextAlreadyCompleted, Task: service.presentTaskSummary(latest)}, nil
+		case TaskStatusFailed, TaskStatusCancelled, TaskStatusAbandoned:
+			return StopTextTaskResult{Outcome: StopTextAlreadyTerminal, Task: service.presentTaskSummary(latest)}, nil
+		}
+		summary, err := service.settleStoppedTextUnchanged(taskID)
+		if err != nil {
+			return StopTextTaskResult{}, err
+		}
+		service.publishTask(summary, "updated", false)
+		return StopTextTaskResult{Outcome: StopTextCancelledUnchanged, Task: summary}, nil
+	case TextStreamPhaseStreaming:
+		var streamCancel context.CancelFunc
+		fullText, streamCancel = session.claimStopLocked()
+		session.mu.Unlock()
+		if streamCancel != nil {
+			streamCancel()
+		}
+	default:
+		session.mu.Unlock()
+		return StopTextTaskResult{}, fmt.Errorf("%w: %s has invalid text stream phase", ErrTaskStateConflict, taskID)
+	}
+
+	if strings.TrimSpace(fullText) == "" {
+		summary, err := service.settleStoppedTextUnchanged(taskID)
+		if err != nil {
+			return StopTextTaskResult{}, err
+		}
+		engine.closeAndDetachTextStream(session)
+		service.publishTask(summary, "updated", false)
+		return StopTextTaskResult{Outcome: StopTextCancelledUnchanged, Task: summary}, nil
+	}
+	awaiting, summary, changes, err := service.commitStoppedTextPartialOrAwait(taskID, fullText)
+	if err != nil {
+		return StopTextTaskResult{}, err
+	}
+	if awaiting {
+		engine.enterTextAwaitingDecision(session)
+		return StopTextTaskResult{
+			Outcome: StopTextAwaitingDecision, Task: service.presentTaskSummary(record), FrozenText: fullText,
+		}, nil
+	}
+	engine.closeAndDetachTextStream(session)
+	service.publishTextOutcome(summary, changes)
+	return StopTextTaskResult{Outcome: StopTextCancelledSavedPart, Task: summary}, nil
+}
+
+func (service *Service) ResolveStoppedTextTask(ctx context.Context, taskID string, decision StoppedTextDecision) (TaskSummary, error) {
+	if decision != StoppedTextDecisionKeep && decision != StoppedTextDecisionRestore {
+		return TaskSummary{}, ErrInvalidDecision
+	}
+	if service == nil || service.store == nil || service.tasks == nil {
+		return TaskSummary{}, ErrTaskNotFound
+	}
+	record, err := service.loadTaskRecord(ctx, taskID)
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	coordinator := service.textOverwriteCoordinatorSnapshot()
+	if decision == StoppedTextDecisionKeep && coordinator != nil {
+		var (
+			summary   TaskSummary
+			changes   []platform.Change
+			committed bool
+		)
+		err := coordinator.WithProjectExecLock(record.ProjectID, func(recordOverwrite func(TextOverwriteSnapshot)) error {
+			resolved, nodeChanges, overwrite, resolveErr := service.resolveStoppedTextTask(taskID, decision)
+			if resolveErr != nil {
+				return resolveErr
+			}
+			recordOverwrite(overwrite)
+			summary = resolved
+			changes = nodeChanges
+			committed = true
+			return nil
+		})
+		if err != nil {
+			return TaskSummary{}, err
+		}
+		if !committed {
+			return TaskSummary{}, ErrTaskStateConflict
+		}
+		service.publishTextOutcome(summary, changes)
+		return summary, nil
+	}
+	summary, changes, _, err := service.resolveStoppedTextTask(taskID, decision)
+	if err != nil {
+		return TaskSummary{}, err
+	}
+	service.publishTextOutcome(summary, changes)
+	return summary, nil
+}
+
+func (service *Service) resolveStoppedTextTask(taskID string, decision StoppedTextDecision) (TaskSummary, []platform.Change, TextOverwriteSnapshot, error) {
+	engine := service.tasks
+	unlock := engine.lockTask(taskID)
+	defer unlock()
+
+	session := engine.textStreamFor(taskID)
+	if session == nil {
+		return TaskSummary{}, nil, TextOverwriteSnapshot{}, fmt.Errorf("%w: %s has no active text stream", ErrTaskStateConflict, taskID)
+	}
+	session.mu.Lock()
+	if session.phase != TextStreamPhaseAwaitingDecision {
+		phase := session.phase
+		session.mu.Unlock()
+		return TaskSummary{}, nil, TextOverwriteSnapshot{}, fmt.Errorf("%w: %s text stream phase is %s", ErrTaskStateConflict, taskID, phase)
+	}
+	frozenText := session.frozenText
+	session.mu.Unlock()
+
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var (
+		summary   TaskSummary
+		changes   []platform.Change
+		overwrite TextOverwriteSnapshot
+	)
+	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
+		current, err := service.loadTaskRecord(writeCtx, taskID)
+		if err != nil {
+			return err
+		}
+		if current.NodeKind != NodeKindText || current.Status != TaskStatusRunning {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		now := time.Now().UnixMilli()
+		statements := make([]sqlite.Statement, 0, 6)
+		if decision == StoppedTextDecisionKeep {
+			builder := service.outcomeBuilderSnapshot()
+			if builder == nil {
+				return ErrOutcomeBuilderUnavailable
+			}
+			plan, err := builder.BuildTextOutcomeStatements(writeCtx, TextOutcome{
+				ProjectID: current.ProjectID,
+				NodeID:    current.NodeID,
+				Body:      frozenText,
+			})
+			if err != nil {
+				return err
+			}
+			if plan.OutputAssetID == "" {
+				return errors.New("generation: text outcome has no output asset")
+			}
+			statements = append(statements, plan.Statements...)
+			changes = append([]platform.Change{}, plan.Changes...)
+			overwrite = plan.Overwrite
+		}
+		statements = append(statements,
+			sqlite.Statement{
+				SQL: `DELETE FROM generation_task_inputs
+					WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND status='running')`,
+				Args: []any{taskID, taskID},
+			},
+			sqlite.Statement{
+				SQL: `UPDATE generation_tasks
+					SET status=?, next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+					WHERE id=? AND status='running'`,
+				Args: []any{string(TaskStatusCancelled), now, now, taskID},
+			},
+		)
+		results, err := service.store.Transaction(writeCtx, statements)
+		if err != nil {
+			return err
+		}
+		if len(results) < 2 || results[len(results)-1].Changes != 1 {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		current.Status = TaskStatusCancelled
+		current.NextPollAt = 0
+		current.PollFailCount = 0
+		current.FinishedAt = now
+		current.UpdatedAt = now
+		summary = service.presentTaskSummary(current)
+		return nil
+	})
+	if err != nil {
+		return TaskSummary{}, nil, TextOverwriteSnapshot{}, err
+	}
+	engine.closeAndDetachTextStream(session)
+	if decision != StoppedTextDecisionKeep {
+		changes = nil
+		overwrite = TextOverwriteSnapshot{}
+	}
+	return summary, changes, overwrite, nil
+}
+
+func (service *Service) settleStoppedTextUnchanged(taskID string) (TaskSummary, error) {
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var summary TaskSummary
+	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
+		current, err := service.loadTaskRecord(writeCtx, taskID)
+		if err != nil {
+			return err
+		}
+		if current.NodeKind != NodeKindText || current.Status != TaskStatusRunning {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		now := time.Now().UnixMilli()
+		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
+			{
+				SQL: `DELETE FROM generation_task_inputs
+					WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND status='running')`,
+				Args: []any{taskID, taskID},
+			},
+			{
+				SQL: `UPDATE generation_tasks
+					SET status=?, next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+					WHERE id=? AND status='running'`,
+				Args: []any{string(TaskStatusCancelled), now, now, taskID},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		if len(results) < 2 || results[1].Changes != 1 {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		current.Status = TaskStatusCancelled
+		current.NextPollAt = 0
+		current.PollFailCount = 0
+		current.FinishedAt = now
+		current.UpdatedAt = now
+		summary = service.presentTaskSummary(current)
+		return nil
+	})
+	return summary, err
+}
+
+func (service *Service) commitStoppedTextPartialOrAwait(taskID, fullText string) (bool, TaskSummary, []platform.Change, error) {
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var (
+		awaiting bool
+		summary  TaskSummary
+		changes  []platform.Change
+	)
+	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
+		current, err := service.loadTaskRecord(writeCtx, taskID)
+		if err != nil {
+			return err
+		}
+		if current.NodeKind != NodeKindText || current.Status != TaskStatusRunning {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		builder := service.outcomeBuilderSnapshot()
+		if builder == nil {
+			return ErrOutcomeBuilderUnavailable
+		}
+		plan, err := builder.BuildTextOutcomeStatements(writeCtx, TextOutcome{
+			ProjectID: current.ProjectID,
+			NodeID:    current.NodeID,
+			Body:      fullText,
+		})
+		if err != nil {
+			return err
+		}
+		if plan.Overwrite.HadPrevNonEmptyBody {
+			awaiting = true
+			return nil
+		}
+		if plan.OutputAssetID == "" {
+			return errors.New("generation: text outcome has no output asset")
+		}
+		now := time.Now().UnixMilli()
+		statements := append([]sqlite.Statement{}, plan.Statements...)
+		statements = append(statements,
+			sqlite.Statement{
+				SQL: `DELETE FROM generation_task_inputs
+					WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND status='running')`,
+				Args: []any{taskID, taskID},
+			},
+			sqlite.Statement{
+				SQL: `UPDATE generation_tasks
+					SET status=?, next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+					WHERE id=? AND status='running'`,
+				Args: []any{string(TaskStatusCancelled), now, now, taskID},
+			},
+		)
+		results, err := service.store.Transaction(writeCtx, statements)
+		if err != nil {
+			return err
+		}
+		if len(results) < 2 || results[len(results)-1].Changes != 1 {
+			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
+		}
+		current.Status = TaskStatusCancelled
+		current.NextPollAt = 0
+		current.PollFailCount = 0
+		current.FinishedAt = now
+		current.UpdatedAt = now
+		summary = service.presentTaskSummary(current)
+		changes = append([]platform.Change{}, plan.Changes...)
+		return nil
+	})
+	return awaiting, summary, changes, err
+}
+
+func (engine *taskEngine) enterTextAwaitingDecision(session *textStreamSession) {
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	if session.phase != TextStreamPhaseStreaming {
+		return
+	}
+	session.stopClaimed = true
+	session.stopFlushTimerLocked()
+	session.publishedReasoning.Reset()
+	session.pendingReasoning.Reset()
+	session.phase = TextStreamPhaseAwaitingDecision
+	session.publishedSeq++
+	engine.textHub.enqueue(TextStreamEvent{
+		TaskID:    session.taskID,
+		ProjectID: session.projectID,
+		NodeID:    session.nodeID,
+		Seq:       session.publishedSeq,
+		Phase:     TextStreamPhaseAwaitingDecision,
+	})
 }
