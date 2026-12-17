@@ -386,7 +386,7 @@ func TestEvaluatedNodeConfigFileUploaderRequired(t *testing.T) {
 		}
 		return provider
 	}
-	saveFor := func(provider generation.ProviderSummary) node.NodeConfig {
+	saveFor := func(provider generation.ProviderSummary) (node.NodeConfig, string) {
 		t.Helper()
 		target, err := nodes.CreateNode(ctx, "project", "image")
 		if err != nil {
@@ -405,9 +405,9 @@ func TestEvaluatedNodeConfigFileUploaderRequired(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return saved
+		return saved, target.ID
 	}
-	missing := saveFor(providerFor("缺上传账号", "upload-required"))
+	missing, missingNodeID := saveFor(providerFor("缺上传账号", "upload-required"))
 	if missing.Evaluated.CanSubmit || len(missing.Evaluated.InputPathIssues) != 1 {
 		t.Fatalf("missing uploader evaluated = %#v", missing.Evaluated)
 	}
@@ -417,7 +417,18 @@ func TestEvaluatedNodeConfigFileUploaderRequired(t *testing.T) {
 		!hasSubmitError(missing.Evaluated, "provider_file_uploader_required", "references") {
 		t.Fatalf("input path issue = %#v errors=%#v", issue, missing.Evaluated.SubmitErrors)
 	}
-	present := saveFor(providerFor("有上传账号", "upload-present"))
+	if _, err := nodes.SubmitNodeTask(ctx, missingNodeID); err == nil {
+		t.Fatal("missing uploader submit unexpectedly succeeded")
+	} else {
+		appErr := appErrorCode(t, err)
+		if appErr.Code != "config_validation_failed" ||
+			!hasAppErrorIssueWith(appErr, "provider_file_uploader_required", map[string]string{
+				"purpose": "test_upload", "kind": "image",
+			}) {
+			t.Fatalf("missing uploader submit err = %v", err)
+		}
+	}
+	present, _ := saveFor(providerFor("有上传账号", "upload-present"))
 	if !present.Evaluated.CanSubmit || len(present.Evaluated.InputPathIssues) != 0 ||
 		hasSubmitError(present.Evaluated, "provider_file_uploader_required", "") {
 		t.Fatalf("present uploader evaluated = %#v", present.Evaluated)

@@ -2,6 +2,7 @@ package generation_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -24,9 +25,9 @@ func TestGenerationTaskLifecycleQueries(t *testing.T) {
 		holdsLocks  bool
 		activeLocal int
 	}{
-		{generation.TaskStatusLocalQueued, true, 1}, {generation.TaskStatusSubmitting, true, 1},
+		{generation.TaskStatusPending, true, 1}, {generation.TaskStatusSubmitting, true, 1},
 		{generation.TaskStatusQueued, true, 1}, {generation.TaskStatusRunning, true, 1},
-		{generation.TaskStatusDownloadingArchiving, true, 1}, {generation.TaskStatusUncertain, true, 0},
+		{generation.TaskStatusArchiving, true, 1}, {generation.TaskStatusUncertain, true, 0},
 		{generation.TaskStatusSucceeded, false, 0}, {generation.TaskStatusFailed, false, 0},
 		{generation.TaskStatusCancelled, false, 0}, {generation.TaskStatusAbandoned, false, 0},
 	} {
@@ -55,25 +56,51 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 			columns[row[1].(string)] = true
 		}
 	}
-	if columns["frozen_inputs_json"] || columns["error_message"] {
-		t.Fatalf("legacy task columns remain: %#v", columns)
+	for _, legacy := range []string{"frozen_inputs_json", "error_message", "supports_cancel"} {
+		if columns[legacy] {
+			t.Fatalf("legacy task column %s remains: %#v", legacy, columns)
+		}
 	}
-	for _, name := range []string{"error_code", "error_params"} {
+	for _, name := range []string{
+		"execution_snapshot_json", "submit_evidence", "cancel_capability", "remote_meta_json",
+		"next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params",
+	} {
 		if !columns[name] {
 			t.Fatalf("generation_tasks missing %s column: %#v", name, columns)
 		}
 	}
-	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_tasks_node_nonterminal','generation_versions_task')`); len(objs.Values) != 3 {
+	schema := mustQuery(t, store, `SELECT group_concat(sql, '\n') FROM sqlite_master WHERE tbl_name IN ('generation_tasks','generation_task_inputs','generation_versions')`)
+	rawSchema, _ := schema.Values[0][0].(string)
+	for _, legacy := range []string{"local_queued", "downloading_archiving", "supports_cancel"} {
+		if strings.Contains(rawSchema, legacy) {
+			t.Fatalf("schema retains legacy token %s:\n%s", legacy, rawSchema)
+		}
+	}
+	wantIndexes := []string{
+		"generation_task_inputs", "generation_task_inputs_input_asset",
+		"generation_tasks_node_nonterminal", "generation_tasks_control_poll_due",
+		"generation_tasks_project_status", "generation_tasks_project_created",
+		"generation_tasks_node_status", "generation_tasks_provider_status",
+		"generation_versions_task",
+	}
+	if objs := mustQuery(t, store, `SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('generation_task_inputs','generation_task_inputs_input_asset','generation_tasks_node_nonterminal','generation_tasks_control_poll_due','generation_tasks_project_status','generation_tasks_project_created','generation_tasks_node_status','generation_tasks_provider_status','generation_versions_task')`); len(objs.Values) != len(wantIndexes) {
 		t.Fatalf("schema objects = %#v", objs.Values)
+	}
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('legacy-status','p','legacy-node','image','local_queued','provider','model','text-to-image',1,1)`,
+	}}); err == nil {
+		t.Fatal("legacy local_queued status was accepted")
 	}
 	mustExec(t, store,
 		sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('p','P',0,0,1,1,1)"},
 		sqlite.Statement{SQL: `INSERT INTO project_assets(id,project_id,kind,text_body,name,created_at) VALUES('text-asset','p','text','正文','正文',1),('output-asset','p','text','产出','产出',1)`},
 		sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-1','p','node-1','text','queued','provider','model','script',1,1)`},
 	)
-	row := mustQuery(t, store, `SELECT error_code,error_params FROM generation_tasks WHERE id='task-1'`).Values
-	if len(row) != 1 || len(row[0]) != 2 || row[0][0] != "" || row[0][1] != "{}" {
-		t.Fatalf("default task error columns = %#v", row)
+	row := mustQuery(t, store, `SELECT error_code,error_params,submit_evidence,cancel_capability,execution_snapshot_json,remote_meta_json,next_poll_at,poll_fail_count,finish_reason FROM generation_tasks WHERE id='task-1'`).Values
+	if len(row) != 1 || len(row[0]) != 9 || row[0][0] != "" || row[0][1] != "{}" ||
+		row[0][2] != "not_sent" || row[0][3] != "none" || row[0][4] != "{}" || row[0][5] != "{}" ||
+		row[0][6] != int64(0) || row[0][7] != int64(0) || row[0][8] != "" {
+		t.Fatalf("task default columns = %#v", row)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
 		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('task-2','p','node-1','text','running','provider','model','script',1,1)`,

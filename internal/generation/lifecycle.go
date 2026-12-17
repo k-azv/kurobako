@@ -29,9 +29,6 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 	if service == nil || service.tasks == nil {
 		return ErrTaskEngineNotStarted
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
 	engine := service.tasks
 	engine.mu.Lock()
 	if !engine.started || engine.closed {
@@ -39,21 +36,9 @@ func (service *Service) PauseForQuit(ctx context.Context, graceTimeout time.Dura
 		return ErrTaskEngineNotStarted
 	}
 	engine.paused = true
-	idle := engine.submittingIdle
 	engine.mu.Unlock()
-	if graceTimeout <= 0 || idle == nil {
-		return nil
-	}
-	timer := time.NewTimer(graceTimeout)
-	defer timer.Stop()
-	select {
-	case <-idle:
-		return nil
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	engine.WakeDispatch()
+	return nil
 }
 
 func (service *Service) ResumeFromQuit() {
@@ -68,8 +53,5 @@ func (service *Service) ResumeFromQuit() {
 	}
 	engine.paused = false
 	engine.mu.Unlock()
-	select {
-	case engine.notify <- struct{}{}:
-	default:
-	}
+	engine.WakeDispatch()
 }

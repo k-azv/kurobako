@@ -95,10 +95,7 @@ func TestGenerationAPIOpenProviderConfigFileUsesWhitelistAndInjectedOpener(t *te
 func TestAssemblyPublishesProviderTasksChangedOnCreateAndTerminal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	driver := &asmDriver{getFn: func(_ context.Context, id string) (generation.RemoteTask, error) {
-		return generation.RemoteTask{RemoteTaskID: id, Status: generation.RemoteStatusFailed}, nil
-	}}
-	s := openAppServices(t, withFastEngine, withMediaDriver("image-01", driver))
+	s := openAppServices(t, withFastEngine)
 	proj := must(s.projects.CreateProject(ctx, "事件项目"))(t)
 	prov := createMediaProvider(t, s, "事件账号")
 	cn := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
@@ -114,9 +111,12 @@ func TestAssemblyPublishesProviderTasksChangedOnCreateAndTerminal(t *testing.T) 
 	t.Cleanup(unsubscribe)
 
 	task := must(s.nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
-	waitTask(t, s.catalog, task.ID, func(status generation.TaskSummary) bool {
-		return status.Status == generation.TaskStatusFailed
+	failed := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusFailed
 	})
+	if failed.ErrorCode != generation.CodeExecutionDriverUnavailable || failed.SubmitEvidence != generation.SubmitEvidenceNotSent {
+		t.Fatalf("unwired failure = %#v", failed)
+	}
 	testkit.Eventually(t, 3*time.Second, "provider tasks_changed batch", func() bool {
 		mu.Lock()
 		defer mu.Unlock()

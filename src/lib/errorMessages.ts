@@ -231,7 +231,6 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   task_engine_paused: "errTaskEnginePaused",
   task_engine_not_started: "errTaskEngineNotStarted",
   execution_driver_unavailable: "errExecutionDriverUnavailable",
-  execution_driver_busy: "errExecutionDriverBusy",
   model_not_found: "errModelNotFound",
   model_disabled: "errModelDisabled",
   provider_file_uploader_required: "errProviderFileUploaderRequired",

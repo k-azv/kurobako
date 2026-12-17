@@ -288,9 +288,9 @@ func TestRestoreNodesStatementsPreservesStructuredPromptRef(t *testing.T) {
 
 func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	t.Parallel()
-	f := newTaskEngineFixture(t)
-	f.driver.output = testkit.PNG(6, 4)
-	release := gateReleaser(t, f.driver.release)
+	gate := newNodeClaimGate()
+	t.Cleanup(gate.releaseAll)
+	f := newTaskEngineFixtureOptions(t, hookOptions(gate), nil)
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
 		Name: "结构化引用提交", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 	})
@@ -314,21 +314,34 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if task.Status != generation.TaskStatusLocalQueued {
+	if task.Status != generation.TaskStatusPending {
 		t.Fatalf("task status = %s", task.Status)
 	}
+	waitNodeClaim(t, gate, task.ID)
 	// 任务未终结期间配置写入被拒绝，冻结输入不随后续编辑变化
 	if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
 		Prompt: &[]generation.PromptToken{{Type: generation.PromptTokenTypeText, Text: "并发写入"}},
 	}); !errors.Is(err, generation.ErrNodeLocked) {
 		t.Fatalf("concurrent config write err = %v", err)
 	}
-	release()
+	snapshot, _, status, _ := snapshotRow(t, f, task.ID)
+	if status != "submitting" || len(snapshot.Inputs) != 1 || snapshot.Inputs[0].AssetID != image.ID ||
+		len(snapshot.Prompt) != 1 || snapshot.Prompt[0].FallbackLabel != "submit-ref" {
+		t.Fatalf("frozen structured ref snapshot = %#v status=%s", snapshot, status)
+	}
+	if count := testkit.RowCount(t, f.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID); count != 1 {
+		t.Fatalf("frozen structured ref inputs = %d", count)
+	}
+	gate.release(task.ID)
 	finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
-		return s.Status == generation.TaskStatusSucceeded
+		return s.Status == generation.TaskStatusFailed
 	})
-	if finished.OutputAssetID == "" {
-		t.Fatalf("task = %#v", finished)
+	if finished.ErrorCode != generation.CodeExecutionDriverUnavailable {
+		t.Fatalf("unwired task = %#v", finished)
+	}
+	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
+		t.Fatalf("node stayed locked after task terminal: %v", err)
 	}
 }
 

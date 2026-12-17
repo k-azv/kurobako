@@ -1,14 +1,9 @@
 package node_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"mime"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -349,14 +344,10 @@ type taskEngineFixture struct {
 	nodes    *node.Service
 	catalog  *generation.Service
 	projects *project.Service
-	driver   *syncMediaDriver
 }
 
-func defaultEngineOptions() generation.TaskEngineOptions {
-	return generation.TaskEngineOptions{
-		MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
-		RequestTimeout: 5 * time.Second, CancelTimeout: 2 * time.Second, DownloadTimeout: 5 * time.Second,
-	}
+func defaultEngineOptions() generation.EngineOptions {
+	return generation.EngineOptions{GlobalSlotLimit: 4, PerProviderSlotLimit: 2}
 }
 
 func newTaskEngineFixture(t *testing.T) *taskEngineFixture {
@@ -366,18 +357,7 @@ func newTaskEngineFixture(t *testing.T) *taskEngineFixture {
 
 func newTaskEngineFixtureWith(t *testing.T, configure func(*generation.Service) error) *taskEngineFixture {
 	t.Helper()
-	driver := &syncMediaDriver{release: make(chan struct{})}
-	f := newTaskEngineFixtureBase(t, func(c *generation.Service) error {
-		if err := c.RegisterMediaDriver("minimax", "image-01", driver); err != nil {
-			return err
-		}
-		if configure != nil {
-			return configure(c)
-		}
-		return nil
-	})
-	f.driver = driver
-	return f
+	return newTaskEngineFixtureBase(t, configure)
 }
 
 func newTaskEngineFixtureBase(t *testing.T, configure func(*generation.Service) error) *taskEngineFixture {
@@ -385,22 +365,22 @@ func newTaskEngineFixtureBase(t *testing.T, configure func(*generation.Service) 
 	return newTaskEngineFixtureAt(t, "", "", "", defaultEngineOptions(), configure)
 }
 
-func newTaskEngineFixtureOptions(t *testing.T, options generation.TaskEngineOptions, configure func(*generation.Service) error) *taskEngineFixture {
+func newTaskEngineFixtureOptions(t *testing.T, options generation.EngineOptions, configure func(*generation.Service) error) *taskEngineFixture {
 	t.Helper()
 	return newTaskEngineFixtureAt(t, "", "", "", options, configure)
 }
 
-func newMiniMaxEnv(t *testing.T, options generation.TaskEngineOptions) *taskEngineFixture {
+func newMiniMaxEnv(t *testing.T, options generation.EngineOptions) *taskEngineFixture {
 	t.Helper()
 	return newTaskEngineFixtureAt(t, filepath.Join(t.TempDir(), "tasks.db"), filepath.Join(t.TempDir(), "media"), t.TempDir(), options, nil)
 }
 
-func newMiniMaxEnvAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.TaskEngineOptions) *taskEngineFixture {
+func newMiniMaxEnvAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.EngineOptions) *taskEngineFixture {
 	t.Helper()
 	return newTaskEngineFixtureAt(t, dbPath, mediaRoot, dataDir, options, nil)
 }
 
-func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.TaskEngineOptions, configure func(*generation.Service) error) *taskEngineFixture {
+func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.EngineOptions, configure func(*generation.Service) error) *taskEngineFixture {
 	t.Helper()
 	ctx := context.Background()
 	var store *platform.Store
@@ -594,330 +574,6 @@ func awaitEngineClose(t *testing.T, catalog *generation.Service, release func())
 	case <-waitDeadline(t):
 		t.Fatal("task engine close did not finish")
 	}
-}
-
-type trackedBody struct{ reads, closes atomic.Int64 }
-
-func (b *trackedBody) Read([]byte) (int, error) { b.reads.Add(1); return 0, io.EOF }
-func (b *trackedBody) Close() error             { b.closes.Add(1); return nil }
-
-type contextBody struct{ ctx context.Context }
-
-func (b *contextBody) Read([]byte) (int, error) { <-b.ctx.Done(); return 0, b.ctx.Err() }
-func (b *contextBody) Close() error             { return nil }
-
-type stubDriver struct{}
-
-func (stubDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
-	return generation.RemoteTask{}, nil
-}
-func (stubDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	return nil, nil
-}
-func (stubDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
-	return generation.CancelResult{}, nil
-}
-func (stubDriver) StreamText(context.Context, generation.Connection, generation.ExecutionRequest, func(string) error) error {
-	return nil
-}
-
-type syncMediaDriver struct {
-	stubDriver
-	release      chan struct{}
-	submitCount  atomic.Int64
-	output       []byte
-	name         string
-	mimeType     string
-	blockBody    bool
-	request      generation.ExecutionRequest
-	requestReady chan struct{}
-}
-
-func (d *syncMediaDriver) Submit(ctx context.Context, _ generation.Connection, req generation.ExecutionRequest) (generation.SubmitResult, error) {
-	d.submitCount.Add(1)
-	d.request = req
-	if d.requestReady != nil {
-		select {
-		case d.requestReady <- struct{}{}:
-		default:
-		}
-	}
-	select {
-	case <-d.release:
-	case <-ctx.Done():
-		return generation.SubmitResult{}, ctx.Err()
-	}
-	name, mimeType := d.name, d.mimeType
-	if name == "" {
-		name = "generated.png"
-	}
-	if mimeType == "" {
-		mimeType = "image/png"
-	}
-	var body io.ReadCloser = io.NopCloser(bytes.NewReader(d.output))
-	if d.blockBody {
-		body = &contextBody{ctx: ctx}
-	}
-	return generation.SubmitResult{Mode: generation.SubmitModeSyncMedia, Output: &generation.MediaOutput{Body: body, Name: name, MIMEType: mimeType}}, nil
-}
-
-type asyncMediaDriver struct {
-	stubDriver
-	mu                                        sync.Mutex
-	status                                    generation.RemoteStatus
-	output                                    []byte
-	outputName, outputMIME                    string
-	submitResult                              *generation.SubmitResult
-	submitCount, getTaskCount, downloadCount  atomic.Int64
-	cancelCount, remoteSeq                    atomic.Int64
-	downloadReady, downloadGate               chan struct{}
-	cancelReady, cancelGate                   chan struct{}
-	cancelAccepted                            bool
-	getTaskReady, getTaskGate                 chan struct{}
-	getTaskIgnoreCancel, downloadIgnoreCancel bool
-	getTaskWaitShort                          time.Duration
-	submitBlock, bodyBlock                    bool
-	submitPartial                             string
-	request                                   generation.ExecutionRequest
-	requests                                  []generation.ExecutionRequest
-}
-
-func (d *asyncMediaDriver) setStatus(status generation.RemoteStatus) {
-	d.mu.Lock()
-	d.status = status
-	d.mu.Unlock()
-}
-
-func (d *asyncMediaDriver) Submit(ctx context.Context, _ generation.Connection, req generation.ExecutionRequest) (generation.SubmitResult, error) {
-	d.submitCount.Add(1)
-	d.mu.Lock()
-	d.request = req
-	d.requests = append(d.requests, req)
-	d.mu.Unlock()
-	if d.submitBlock {
-		<-ctx.Done()
-		return generation.SubmitResult{RemoteTaskID: d.submitPartial}, ctx.Err()
-	}
-	if d.submitResult != nil {
-		return *d.submitResult, nil
-	}
-	return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: fmt.Sprintf("remote-%d", d.remoteSeq.Add(1)), Status: generation.RemoteStatusQueued}, nil
-}
-
-func (d *asyncMediaDriver) GetTask(ctx context.Context, _ generation.Connection, _ string) (generation.RemoteTask, error) {
-	d.getTaskCount.Add(1)
-	if d.getTaskReady != nil {
-		select {
-		case d.getTaskReady <- struct{}{}:
-		default:
-		}
-	}
-	if d.getTaskWaitShort > 0 {
-		if dl, ok := ctx.Deadline(); ok && time.Until(dl) <= d.getTaskWaitShort {
-			<-ctx.Done()
-		}
-	}
-	d.mu.Lock()
-	gate := d.getTaskGate
-	d.mu.Unlock()
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			if d.getTaskIgnoreCancel {
-				<-gate
-				break
-			}
-			return generation.RemoteTask{}, ctx.Err()
-		}
-	}
-	d.mu.Lock()
-	status := d.status
-	d.mu.Unlock()
-	return generation.RemoteTask{Status: status, Output: &generation.RemoteOutput{ID: "artifact"}}, nil
-}
-
-func (d *asyncMediaDriver) Download(ctx context.Context, _ generation.Connection, _ string, _ *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	d.downloadCount.Add(1)
-	if d.downloadReady != nil {
-		select {
-		case d.downloadReady <- struct{}{}:
-		default:
-		}
-	}
-	d.mu.Lock()
-	gate := d.downloadGate
-	d.mu.Unlock()
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			if d.downloadIgnoreCancel {
-				<-gate
-				break
-			}
-			return nil, ctx.Err()
-		}
-	}
-	if d.bodyBlock {
-		return &generation.MediaOutput{Body: &contextBody{ctx: ctx}, Name: d.outputName, MIMEType: d.outputMIME}, nil
-	}
-	name, mimeType := d.outputName, d.outputMIME
-	if name == "" {
-		name = "async.png"
-	}
-	if mimeType == "" {
-		mimeType = "image/png"
-	}
-	return &generation.MediaOutput{Body: io.NopCloser(bytes.NewReader(d.output)), Name: name, MIMEType: mimeType}, nil
-}
-
-func (d *asyncMediaDriver) Cancel(ctx context.Context, _ generation.Connection, _ string) (generation.CancelResult, error) {
-	d.cancelCount.Add(1)
-	if d.cancelReady != nil {
-		select {
-		case d.cancelReady <- struct{}{}:
-		default:
-		}
-	}
-	d.mu.Lock()
-	gate := d.cancelGate
-	d.mu.Unlock()
-	if gate != nil {
-		select {
-		case <-gate:
-		case <-ctx.Done():
-			return generation.CancelResult{}, ctx.Err()
-		}
-	}
-	return generation.CancelResult{Accepted: d.cancelAccepted}, nil
-}
-
-type httpMediaDriver struct {
-	stubDriver
-	server                                               *httptest.Server
-	client                                               *http.Client
-	submitCount, statusCount, downloadCount, cancelCount atomic.Int64
-	mu                                                   sync.Mutex
-	submitIDs, baseURLs                                  []string
-}
-
-func newHTTPMediaDriver(t *testing.T, handler http.HandlerFunc) *httpMediaDriver {
-	t.Helper()
-	d := &httpMediaDriver{client: platform.NewLoopbackHTTPClient(time.Second), server: httptest.NewServer(handler)}
-	t.Cleanup(d.server.Close)
-	return d
-}
-
-func (d *httpMediaDriver) doReq(ctx context.Context, conn generation.Connection, method, path string, extra map[string]string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, d.server.URL+path, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("X-Provider-ID", conn.ProviderID)
-	req.Header.Set("X-API-Key", conn.APIKey)
-	for k, v := range extra {
-		req.Header.Set(k, v)
-	}
-	return d.httpClient(conn).Do(req)
-}
-
-func (d *httpMediaDriver) Submit(ctx context.Context, conn generation.Connection, rec generation.ExecutionRequest) (generation.SubmitResult, error) {
-	d.submitCount.Add(1)
-	d.recordBaseURL(conn.BaseURL)
-	resp, err := d.doReq(ctx, conn, http.MethodPost, "/submit", map[string]string{"X-Task-ID": rec.TaskID})
-	if err != nil {
-		return generation.SubmitResult{}, err
-	}
-	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if strings.HasPrefix(mt, "image/") {
-		return generation.SubmitResult{Mode: generation.SubmitModeSyncMedia, Output: &generation.MediaOutput{Body: resp.Body, Name: "loopback.png", MIMEType: mt, Release: func() {}}}, nil
-	}
-	defer resp.Body.Close()
-	var p struct {
-		ID, Status string
-		Progress   float64
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
-		return generation.SubmitResult{}, err
-	}
-	d.mu.Lock()
-	d.submitIDs = append(d.submitIDs, p.ID)
-	d.mu.Unlock()
-	return generation.SubmitResult{Mode: generation.SubmitModeAsyncMedia, RemoteTaskID: p.ID, Status: generation.RemoteStatus(p.Status), Progress: p.Progress}, nil
-}
-
-func (d *httpMediaDriver) GetTask(ctx context.Context, conn generation.Connection, remoteID string) (generation.RemoteTask, error) {
-	d.statusCount.Add(1)
-	d.recordBaseURL(conn.BaseURL)
-	resp, err := d.doReq(ctx, conn, http.MethodGet, "/status?id="+remoteID, nil)
-	if err != nil {
-		return generation.RemoteTask{}, err
-	}
-	defer resp.Body.Close()
-	var p struct {
-		ID, Status string
-		Progress   float64
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
-		return generation.RemoteTask{}, err
-	}
-	if p.ID == "" {
-		p.ID = remoteID
-	}
-	return generation.RemoteTask{RemoteTaskID: p.ID, Status: generation.RemoteStatus(p.Status), Progress: p.Progress, Output: &generation.RemoteOutput{ID: remoteID}}, nil
-}
-
-func (d *httpMediaDriver) Download(ctx context.Context, conn generation.Connection, remoteID string, _ *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	d.downloadCount.Add(1)
-	d.recordBaseURL(conn.BaseURL)
-	resp, err := d.doReq(ctx, conn, http.MethodGet, "/download?id="+remoteID, nil)
-	if err != nil {
-		return nil, err
-	}
-	mt, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("download status %d", resp.StatusCode)
-	}
-	return &generation.MediaOutput{Body: resp.Body, Name: "loopback.png", MIMEType: mt, Release: func() {}}, nil
-}
-
-func (d *httpMediaDriver) Cancel(ctx context.Context, conn generation.Connection, remoteID string) (generation.CancelResult, error) {
-	d.cancelCount.Add(1)
-	resp, err := d.doReq(ctx, conn, http.MethodPost, "/cancel?id="+remoteID, nil)
-	if err != nil {
-		return generation.CancelResult{}, err
-	}
-	defer resp.Body.Close()
-	var p struct {
-		Accepted bool
-		Status   string
-		Progress float64
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&p); err != nil {
-		return generation.CancelResult{}, err
-	}
-	return generation.CancelResult{Accepted: p.Accepted, Status: generation.RemoteStatus(p.Status), Progress: p.Progress}, nil
-}
-
-func (d *httpMediaDriver) httpClient(conn generation.Connection) *http.Client {
-	if d.client != nil {
-		return d.client
-	}
-	return conn.Client
-}
-
-func (d *httpMediaDriver) submittedIDs() []string {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]string(nil), d.submitIDs...)
-}
-
-func (d *httpMediaDriver) recordBaseURL(baseURL string) {
-	d.mu.Lock()
-	d.baseURLs = append(d.baseURLs, baseURL)
-	d.mu.Unlock()
 }
 
 type libraryItemReaderFunc func(context.Context, string, string) (node.LibraryItemMedia, error)

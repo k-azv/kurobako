@@ -94,7 +94,7 @@ func optionsConnection(service *Service, provider Provider, remoteModelID string
 		BaseURL:    effectiveBaseURL(service.registry, provider),
 		APIKey:     provider.APIKey,
 		ModelID:    remoteModelID,
-		Client:     service.driverHTTPClient,
+		Client:     service.requestHTTPClient,
 	}
 }
 

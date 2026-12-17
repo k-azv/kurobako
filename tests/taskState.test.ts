@@ -7,7 +7,6 @@ import {
   deriveProjectTaskView,
   hasTaskLockedNode,
   nodeKindTaskTitle,
-  taskAllowedActions,
   taskFailureGuidance,
   taskNodeOverlayState,
   taskStatusLabel,
@@ -135,16 +134,6 @@ describe("taskState", () => {
     expect(fb("node-2").error).toBeUndefined();
     expect(canRetryTaskAction(terminal, failure)).toBe(false);
 
-    for (const [status, over, expected] of [
-      ["local_queued", {}, ["withdraw"]],
-      ["queued", { supports_cancel: true, remote_task_id: "remote-1" }, ["cancel"]],
-      ["uncertain", {}, ["abandon"]],
-      ["uncertain", { remote_task_id: "remote-1" }, ["refresh", "abandon"]],
-    ] as const)
-      expect(taskAllowedActions(ts("t1", "node", status, 1, undefined, over))).toEqual([
-        ...expected,
-      ]);
-
     const checkGuide = (code: string, kind: string, message: string, actions: string[]) =>
       expect(taskFailureGuidance(ts("failed", "node", "failed", 1, code))).toEqual({
         kind,
@@ -164,10 +153,12 @@ describe("taskState", () => {
 
     const retryErr: TaskActionFailure = { action: "cancel", message: "动作失败" };
     const queued = ts("queued", "node", "queued", 1, undefined, {
-      supports_cancel: true,
+      cancel_capability: "queued_only",
+      allowed_actions: ["cancel", "refresh", "abandon"],
       remote_task_id: "remote-1",
     });
     expect(canRetryTaskAction(queued, retryErr)).toBe(true);
+    expect(canRetryTaskAction(ts("pending", "node", "pending"), retryErr)).toBe(false);
     expect(canRetryTaskAction(ts("done", "node", "succeeded"), retryErr)).toBe(false);
     expect(canRetryTaskAction(undefined, retryErr)).toBe(false);
   });
@@ -177,10 +168,12 @@ describe("taskState", () => {
     expect(TASK_ACTION_LABELS).toMatchObject({
       withdraw: "Withdraw",
       cancel: "Cancel",
+      stop: "Stop",
       refresh: "Recheck",
       abandon: "Abandon",
+      open_settings: "Open Providers",
     });
-    expect(taskStatusLabel(ts("a", "node", "local_queued"))).toBe("Queued locally");
+    expect(taskStatusLabel(ts("a", "node", "pending"))).toBe("Queued locally");
     expect(taskStatusLabel(ts("b", "node", "queued"))).toBe("Queued remotely");
     expect(taskStatusLabel(ts("c", "node", "running", 1, undefined, { progress: 0.45 }))).toBe(
       "Generating · 45%",
@@ -202,9 +195,12 @@ describe("taskState", () => {
     expect(TASK_ACTION_LABELS).toMatchObject({
       withdraw: "撤回",
       cancel: "取消",
+      stop: "停止",
       refresh: "重新查询",
       abandon: "放弃跟踪",
+      open_settings: "打开供应商",
     });
+    expect(taskStatusLabel(ts("archiving-task", "node", "archiving"))).toBe("归档中");
     expect(taskStatusLabel(ts("i", "node", "running", 1, undefined, { progress: 0.45 }))).toBe(
       "生成中 · 45%",
     );

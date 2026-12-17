@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,16 +19,16 @@ import (
 type TaskStatus string
 
 const (
-	TaskStatusLocalQueued          TaskStatus = "local_queued"
-	TaskStatusSubmitting           TaskStatus = "submitting"
-	TaskStatusQueued               TaskStatus = "queued"
-	TaskStatusRunning              TaskStatus = "running"
-	TaskStatusDownloadingArchiving TaskStatus = "downloading_archiving"
-	TaskStatusUncertain            TaskStatus = "uncertain"
-	TaskStatusSucceeded            TaskStatus = "succeeded"
-	TaskStatusFailed               TaskStatus = "failed"
-	TaskStatusCancelled            TaskStatus = "cancelled"
-	TaskStatusAbandoned            TaskStatus = "abandoned"
+	TaskStatusPending    TaskStatus = "pending"
+	TaskStatusSubmitting TaskStatus = "submitting"
+	TaskStatusQueued     TaskStatus = "queued"
+	TaskStatusRunning    TaskStatus = "running"
+	TaskStatusArchiving  TaskStatus = "archiving"
+	TaskStatusUncertain  TaskStatus = "uncertain"
+	TaskStatusSucceeded  TaskStatus = "succeeded"
+	TaskStatusFailed     TaskStatus = "failed"
+	TaskStatusCancelled  TaskStatus = "cancelled"
+	TaskStatusAbandoned  TaskStatus = "abandoned"
 )
 
 type taskStatusClass uint8
@@ -40,17 +39,16 @@ const (
 	statusTerminal
 )
 
-// A task awaiting reconciliation still holds its locks, but it does not
-// count as active work when the application quits.
+// uncertain 仍持有节点锁，但不计入 ActiveLocalTaskCount。
 var taskStatuses = [...]struct {
 	status TaskStatus
 	class  taskStatusClass
 }{
-	{TaskStatusLocalQueued, statusActive},
+	{TaskStatusPending, statusActive},
 	{TaskStatusSubmitting, statusActive},
 	{TaskStatusQueued, statusActive},
 	{TaskStatusRunning, statusActive},
-	{TaskStatusDownloadingArchiving, statusActive},
+	{TaskStatusArchiving, statusActive},
 	{TaskStatusUncertain, statusUncertain},
 	{TaskStatusSucceeded, statusTerminal},
 	{TaskStatusFailed, statusTerminal},
@@ -83,30 +81,212 @@ func nonTerminalStatusList() string {
 func taskStatusSQL(classes ...taskStatusClass) string {
 	quoted := make([]string, 0, len(taskStatuses))
 	for _, entry := range taskStatuses {
-		if len(classes) == 0 || slices.Contains(classes, entry.class) {
+		if len(classes) == 0 || slicesContains(classes, entry.class) {
 			quoted = append(quoted, "'"+string(entry.status)+"'")
 		}
 	}
 	return strings.Join(quoted, ",")
 }
 
+func slicesContains(classes []taskStatusClass, target taskStatusClass) bool {
+	for _, class := range classes {
+		if class == target {
+			return true
+		}
+	}
+	return false
+}
+
+type SubmitEvidence string
+
+const (
+	SubmitEvidenceNotSent   SubmitEvidence = "not_sent"
+	SubmitEvidenceRejected  SubmitEvidence = "rejected"
+	SubmitEvidenceAccepted  SubmitEvidence = "accepted"
+	SubmitEvidenceAmbiguous SubmitEvidence = "ambiguous"
+)
+
+func validSubmitEvidence(evidence SubmitEvidence) bool {
+	switch evidence {
+	case SubmitEvidenceNotSent, SubmitEvidenceRejected, SubmitEvidenceAccepted, SubmitEvidenceAmbiguous:
+		return true
+	default:
+		return false
+	}
+}
+
+type TaskAllowedAction string
+
+const (
+	TaskActionWithdraw     TaskAllowedAction = "withdraw"
+	TaskActionCancel       TaskAllowedAction = "cancel"
+	TaskActionStop         TaskAllowedAction = "stop"
+	TaskActionRefresh      TaskAllowedAction = "refresh"
+	TaskActionAbandon      TaskAllowedAction = "abandon"
+	TaskActionOpenSettings TaskAllowedAction = "open_settings"
+)
+
+const (
+	CodeProviderMissing            = "provider_missing"
+	CodeExecutionDriverUnavailable = "execution_driver_unavailable"
+)
+
 type TaskSummary struct {
-	ID             string            `json:"id"`
-	ProjectID      string            `json:"project_id"`
-	NodeID         string            `json:"node_id"`
-	NodeKind       string            `json:"node_kind"`
-	ProviderID     string            `json:"provider_id"`
-	ModelID        string            `json:"model_id"`
-	Status         TaskStatus        `json:"status"`
-	RemoteTaskID   string            `json:"remote_task_id"`
-	SupportsCancel bool              `json:"supports_cancel"`
-	Progress       float64           `json:"progress"`
-	ErrorCode      string            `json:"error_code"`
-	ErrorParams    map[string]string `json:"error_params,omitempty"`
-	OutputAssetID  string            `json:"output_asset_id"`
-	CreatedAt      int64             `json:"created_at"`
-	UpdatedAt      int64             `json:"updated_at"`
-	FinishedAt     int64             `json:"finished_at"`
+	ID               string              `json:"id"`
+	ProjectID        string              `json:"project_id"`
+	NodeID           string              `json:"node_id"`
+	NodeKind         string              `json:"node_kind"`
+	ProviderID       string              `json:"provider_id"`
+	ModelID          string              `json:"model_id"`
+	Status           TaskStatus          `json:"status"`
+	SubmitEvidence   SubmitEvidence      `json:"submit_evidence"`
+	CancelCapability CancelCapability    `json:"cancel_capability"`
+	AllowedActions   []TaskAllowedAction `json:"allowed_actions"`
+	ProtectedMode    bool                `json:"protected_mode"`
+	RemoteTaskID     string              `json:"remote_task_id"`
+	Progress         float64             `json:"progress"`
+	FinishReason     string              `json:"finish_reason"`
+	ErrorCode        string              `json:"error_code"`
+	ErrorParams      map[string]string   `json:"error_params"`
+	OutputAssetID    string              `json:"output_asset_id"`
+	CreatedAt        int64               `json:"created_at"`
+	UpdatedAt        int64               `json:"updated_at"`
+	FinishedAt       int64               `json:"finished_at"`
+}
+
+type ExecutionSnapshot struct {
+	Version          int                         `json:"version"`
+	ProviderID       string                      `json:"provider_id"`
+	ProviderKind     string                      `json:"provider_kind"`
+	PresetID         string                      `json:"preset_id,omitempty"`
+	SiteID           string                      `json:"site_id,omitempty"`
+	EffectiveBaseURL string                      `json:"effective_base_url"`
+	ModelID          string                      `json:"model_id"`
+	Binding          string                      `json:"binding"`
+	NodeKind         string                      `json:"node_kind"`
+	InputMode        string                      `json:"input_mode"`
+	Params           map[string]string           `json:"params"`
+	Prompt           []asset.ArchivedPromptToken `json:"prompt,omitempty"`
+	Inputs           []FrozenInputDescriptor     `json:"inputs,omitempty"`
+	CancelCapability CancelCapability            `json:"cancel_capability"`
+	UploadPurposes   []string                    `json:"upload_purposes,omitempty"`
+	AllowedAuthHosts []string                    `json:"allowed_auth_hosts,omitempty"`
+	LLMCapabilities  *FrozenLLMCapabilities      `json:"llm_capabilities,omitempty"`
+}
+
+type FrozenInputDescriptor struct {
+	SlotIndex    int    `json:"slot_index"`
+	Role         string `json:"role"`
+	Kind         string `json:"kind"`
+	Name         string `json:"name,omitempty"`
+	AssetID      string `json:"asset_id,omitempty"`
+	BlobID       string `json:"blob_id,omitempty"`
+	MIMEType     string `json:"mime_type,omitempty"`
+	TextBody     string `json:"text_body,omitempty"`
+	SourceNodeID string `json:"source_node_id,omitempty"`
+}
+
+type FrozenLLMCapabilities struct {
+	SupportsReasoning bool `json:"supports_reasoning"`
+	SupportsImages    bool `json:"supports_images"`
+	MaxOutputTokens   int  `json:"max_output_tokens,omitempty"`
+}
+
+type PersistedRemoteMeta struct {
+	HandleMeta   map[string]string      `json:"handle_meta,omitempty"`
+	DirectOutput *PersistedDirectOutput `json:"direct_output,omitempty"`
+}
+
+type PersistedDirectOutput struct {
+	URL              string   `json:"url"`
+	Name             string   `json:"name,omitempty"`
+	MIMEType         string   `json:"mime_type,omitempty"`
+	AllowedAuthHosts []string `json:"allowed_auth_hosts,omitempty"`
+}
+
+type TaskRecord struct {
+	TaskSummary
+	InputMode     string
+	Prompt        []asset.ArchivedPromptToken
+	ParamsJSON    string
+	Snapshot      ExecutionSnapshot
+	RemoteMeta    PersistedRemoteMeta
+	NextPollAt    int64
+	PollFailCount int
+}
+
+func (record TaskRecord) HasRemoteLocator() bool {
+	if strings.TrimSpace(record.RemoteTaskID) != "" {
+		return true
+	}
+	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
+}
+
+// ProjectAllowedActions 是全仓唯一的 AllowedActions 权威投影入口。
+func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled bool) []TaskAllowedAction {
+	suspended := protectedMode || task.ErrorCode == CodeProviderMissing
+	switch task.Status {
+	case TaskStatusPending:
+		return []TaskAllowedAction{TaskActionWithdraw}
+	case TaskStatusSubmitting:
+		return []TaskAllowedAction{}
+	case TaskStatusQueued:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if task.CancelCapability == CancelCapabilityQueuedOnly || task.CancelCapability == CancelCapabilityActive {
+			return []TaskAllowedAction{TaskActionCancel, TaskActionRefresh, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
+	case TaskStatusRunning:
+		if task.NodeKind == NodeKindText {
+			if textStopEnabled {
+				return []TaskAllowedAction{TaskActionStop}
+			}
+			return []TaskAllowedAction{}
+		}
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if task.CancelCapability == CancelCapabilityActive {
+			return []TaskAllowedAction{TaskActionCancel, TaskActionRefresh, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
+	case TaskStatusArchiving:
+		if !task.HasRemoteLocator() {
+			return []TaskAllowedAction{}
+		}
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionAbandon}
+	case TaskStatusUncertain:
+		if suspended {
+			return []TaskAllowedAction{TaskActionOpenSettings, TaskActionAbandon}
+		}
+		if task.HasRemoteLocator() {
+			return []TaskAllowedAction{TaskActionRefresh, TaskActionAbandon}
+		}
+		return []TaskAllowedAction{TaskActionAbandon}
+	default:
+		return []TaskAllowedAction{}
+	}
+}
+
+type EngineTestHooks struct {
+	OnTaskClaimed func(ctx context.Context, taskID, providerID string)
+}
+
+type EngineOptions struct {
+	GlobalSlotLimit      int
+	PerProviderSlotLimit int
+	MaxPollWorkers       int
+	Now                  func() time.Time
+	After                func(time.Duration) <-chan time.Time
+	TextBatchInterval    time.Duration
+	CancelVerifyWindow   time.Duration
+	PollMaxFailCount     int
+	Hooks                *EngineTestHooks
 }
 
 // APIKey 不得写入任务记录或通知
@@ -141,27 +321,6 @@ type ExecutionInput struct {
 	Text      string
 	Open      func(context.Context) (io.ReadCloser, error)
 }
-
-type ExecutionRequest struct {
-	TaskID     string
-	ProjectID  string
-	NodeID     string
-	NodeKind   string
-	ProviderID string
-	ModelID    string
-	InputMode  string
-	Prompt     []asset.ArchivedPromptToken
-	Params     map[string]string
-	Inputs     []ExecutionInput
-}
-
-type SubmitMode string
-
-const (
-	SubmitModeAsyncMedia SubmitMode = "async_media"
-	SubmitModeSyncMedia  SubmitMode = "sync_media"
-	SubmitModeText       SubmitMode = "text"
-)
 
 type RemoteStatus string
 
@@ -205,82 +364,26 @@ func (operationErr *TaskError) Error() string {
 	return operationErr.Code
 }
 
-type RemoteOutput struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	MIMEType string            `json:"mime_type"`
-	Values   map[string]string `json:"values,omitempty"`
-}
-
-// 引擎在完整读取期间持有 Body 与 Release，读取结束后再释放响应生命周期
-type MediaOutput struct {
-	Body     io.ReadCloser
-	Name     string
-	MIMEType string
-	Release  func()
-}
-
-type SubmitResult struct {
-	Mode         SubmitMode
-	RemoteTaskID string
-	Status       RemoteStatus
-	Progress     float64
-	Output       *MediaOutput
-	Error        *TaskError
-}
-
-type RemoteTask struct {
-	RemoteTaskID string
-	Status       RemoteStatus
-	Progress     float64
-	Output       *RemoteOutput
-	Error        *TaskError
-}
-
-type CancelResult struct {
-	Accepted bool
-	Status   RemoteStatus
-	Progress float64
-	Error    *TaskError
-}
-
-type Driver interface {
-	Submit(context.Context, Connection, ExecutionRequest) (SubmitResult, error)
-	GetTask(context.Context, Connection, string) (RemoteTask, error)
-	Download(context.Context, Connection, string, *RemoteOutput) (*MediaOutput, error)
-	Cancel(context.Context, Connection, string) (CancelResult, error)
-	StreamText(context.Context, Connection, ExecutionRequest, func(string) error) error
-}
-
-type TaskEngineOptions struct {
-	MaxProviderTasks int
-	MaxGlobalTasks   int
-	PollInterval     time.Duration
-	RequestTimeout   time.Duration
-	CancelTimeout    time.Duration
-	DownloadTimeout  time.Duration
-}
-
 type FrozenInput struct {
-	SlotIndex int
-	Role      string
-	Kind      string
-	Name      string
-	AssetID   string
-	BlobID    string
+	SlotIndex    int
+	Role         string
+	Kind         string
+	Name         string
+	AssetID      string
+	BlobID       string
+	SourceNodeID string
 }
 
 type TaskSubmission struct {
-	ProjectID      string
-	NodeID         string
-	NodeKind       string
-	ProviderID     string
-	ModelID        string
-	InputMode      string
-	Prompt         []asset.ArchivedPromptToken
-	Params         map[string]string
-	Inputs         []FrozenInput
-	SupportsCancel bool
+	ProjectID  string
+	NodeID     string
+	NodeKind   string
+	ProviderID string
+	ModelID    string
+	InputMode  string
+	Prompt     []asset.ArchivedPromptToken
+	Params     map[string]string
+	Inputs     []FrozenInput
 }
 
 type MediaOutcome struct {
@@ -319,14 +422,12 @@ type OutcomeStatementBuilder interface {
 }
 
 var (
-	ErrNodeLocked                = platform.NewAppError("node_locked", nil)
-	ErrDriverUnavailable         = platform.NewAppError("execution_driver_unavailable", nil)
-	ErrDriverConflict            = platform.NewAppError("execution_driver_busy", nil)
-	ErrTaskNotFound              = platform.NewAppError("task_not_found", nil)
-	ErrTaskStateConflict         = platform.NewAppError("task_state_conflict", nil)
-	ErrTaskBusy                  = platform.NewAppError("task_busy", nil)
-	ErrTaskEngineNotStarted      = platform.NewAppError("task_engine_not_started", nil)
-	ErrTaskEnginePaused          = platform.NewAppError("task_engine_paused", nil)
-	ErrTaskCannotCancel          = platform.NewAppError("task_cannot_cancel", nil)
-	ErrOutcomeBuilderUnavailable = errors.New("generation: outcome builder unavailable")
+	ErrNodeLocked                 = platform.NewAppError("node_locked", nil)
+	ErrExecutionDriverUnavailable = platform.NewAppError(CodeExecutionDriverUnavailable, nil)
+	ErrTaskNotFound               = platform.NewAppError("task_not_found", nil)
+	ErrTaskStateConflict          = platform.NewAppError("task_state_conflict", nil)
+	ErrTaskEngineNotStarted       = platform.NewAppError("task_engine_not_started", nil)
+	ErrTaskEnginePaused           = platform.NewAppError("task_engine_paused", nil)
+	ErrModelDisabled              = platform.NewAppError("model_disabled", nil)
+	ErrOutcomeBuilderUnavailable  = errors.New("generation: outcome builder unavailable")
 )

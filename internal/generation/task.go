@@ -4,9 +4,9 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,23 +15,29 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-type taskRecord struct {
-	TaskSummary
-	InputMode  string
-	Prompt     []asset.ArchivedPromptToken
-	ParamsJSON string
-}
-
-var errTaskStale = errors.New("generation: task no longer expects this result")
+// StopTextTask 绑定随工单 27 接入后置 true，文本 running 才下发 stop 动作。
+const textStopActionEnabled = false
 
 const taskColumns = `id,project_id,node_id,node_kind,status,provider_id,
-	model_id,input_mode,prompt,params_json,remote_task_id,supports_cancel,
-	progress,error_code,error_params,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
+	model_id,input_mode,prompt,params_json,execution_snapshot_json,
+	submit_evidence,cancel_capability,remote_task_id,remote_meta_json,
+	next_poll_at,poll_fail_count,progress,finish_reason,error_code,
+	error_params,COALESCE(output_asset_id,''),created_at,updated_at,finished_at`
 
-// 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并入队调度
+func (service *Service) presentTaskSummary(record TaskRecord) TaskSummary {
+	summary := record.TaskSummary
+	summary.ProtectedMode = service.isReadOnlyProtected()
+	summary.AllowedActions = ProjectAllowedActions(record, summary.ProtectedMode, textStopActionEnabled)
+	if summary.ErrorParams == nil {
+		summary.ErrorParams = map[string]string{}
+	}
+	return summary
+}
+
+// 返回的回调必须在写作用域外、提交成功后调用一次，用于发布通知并唤醒调度
 func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmission) (TaskSummary, func(), error) {
-	if err := service.ready(); err != nil {
-		return TaskSummary{}, nil, err
+	if service == nil {
+		return TaskSummary{}, nil, fmt.Errorf("generation: task engine is unavailable")
 	}
 	if service.isReadOnlyProtected() {
 		return TaskSummary{}, nil, ErrProviderStoreProtected
@@ -42,22 +48,6 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 	if submission.ProjectID == "" || submission.NodeID == "" || !validNodeKind(submission.NodeKind) ||
 		submission.ProviderID == "" || submission.ModelID == "" || submission.InputMode == "" {
 		return TaskSummary{}, nil, fmt.Errorf("%w: incomplete task submission", ErrTaskStateConflict)
-	}
-	paramsJSON, err := json.Marshal(submission.Params)
-	if err != nil {
-		return TaskSummary{}, nil, err
-	}
-	promptJSON, err := asset.EncodeArchivedPromptTokens(submission.Prompt)
-	if err != nil {
-		return TaskSummary{}, nil, err
-	}
-	taskID := rand.Text()
-	now := time.Now().UnixMilli()
-	summary := TaskSummary{
-		ID: taskID, ProjectID: submission.ProjectID, NodeID: submission.NodeID,
-		NodeKind: submission.NodeKind, ProviderID: submission.ProviderID,
-		ModelID: submission.ModelID, Status: TaskStatusLocalQueued,
-		SupportsCancel: submission.SupportsCancel, CreatedAt: now, UpdatedAt: now,
 	}
 	engine := service.tasks
 	engine.mu.Lock()
@@ -71,7 +61,12 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 	}
 	engine.mu.Unlock()
 
-	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
+	var summary TaskSummary
+	var commit func()
+	err := service.store.WithWrite(ctx, func(writeCtx context.Context) error {
+		if service.isReadOnlyProtected() {
+			return ErrProviderStoreProtected
+		}
 		engine.mu.Lock()
 		if !engine.started || engine.closed {
 			engine.mu.Unlock()
@@ -83,96 +78,281 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 		}
 		assets := service.assets
 		engine.mu.Unlock()
+
 		provider, ok := service.providerCopy(submission.ProviderID)
 		if !ok {
-			return fmt.Errorf("%w: %s", ErrProviderNotFound, submission.ProviderID)
+			return platform.WrapAppError("provider_unavailable_reselect", nil, ErrProviderNotFound)
 		}
-		if _, ok := engine.driverFor(provider, submission.NodeKind, submission.ModelID); !ok {
-			return fmt.Errorf("%w: %s/%s", ErrDriverUnavailable, submission.ProviderID, submission.ModelID)
+		resolved, ok := findResolvedTaskModel(service.resolvedModels(provider), submission.ModelID)
+		if !ok {
+			return platform.WrapAppError("model_unavailable_reselect", nil, ErrModelNotFound)
 		}
-		locked, err := hasNonTerminalNodeTask(ctx, service.store, submission.NodeID)
+		if !resolved.view.Enabled {
+			return ErrModelDisabled
+		}
+		if resolved.view.BindingStatus != BindingStatusResolved {
+			return platform.WrapAppError("model_unavailable_reselect", nil, ErrModelNotFound)
+		}
+		if resolved.view.NodeKind != submission.NodeKind {
+			return ErrModelNodeKind
+		}
+		locked, err := hasNonTerminalNodeTask(writeCtx, service.store, submission.NodeID)
 		if err != nil {
 			return err
 		}
 		if locked {
 			return fmt.Errorf("%w: %s", ErrNodeLocked, submission.NodeID)
 		}
+		snapshot, descriptors, err := service.buildExecutionSnapshot(writeCtx, submission, provider, resolved, assets)
+		if err != nil {
+			return err
+		}
+		snapshotJSON, err := json.Marshal(snapshot)
+		if err != nil {
+			return err
+		}
+		paramsJSON, err := json.Marshal(snapshot.Params)
+		if err != nil {
+			return err
+		}
+		promptJSON, err := asset.EncodeArchivedPromptTokens(submission.Prompt)
+		if err != nil {
+			return err
+		}
+		taskID := rand.Text()
+		now := time.Now().UnixMilli()
 		statements := []sqlite.Statement{{
 			SQL: `INSERT INTO generation_tasks(
-				id,project_id,node_id,node_kind,status,provider_id,model_id,
-				input_mode,prompt,params_json,remote_task_id,supports_cancel,
-				progress,error_code,error_params,created_at,updated_at
-			) VALUES(?,?,?,?,?,?,?,?,?,?,'',?,0,'','{}',?,?)`,
+				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,
+				prompt,params_json,execution_snapshot_json,submit_evidence,cancel_capability,
+				remote_task_id,remote_meta_json,next_poll_at,poll_fail_count,progress,finish_reason,
+				error_code,error_params,output_asset_id,created_at,updated_at,finished_at
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,'','{}',0,0,0,'','','{}',NULL,?,?,0)`,
 			Args: []any{
 				taskID, submission.ProjectID, submission.NodeID, submission.NodeKind,
-				string(TaskStatusLocalQueued), submission.ProviderID, submission.ModelID,
-				submission.InputMode, promptJSON, string(paramsJSON),
-				submission.SupportsCancel, now, now,
+				string(TaskStatusPending), submission.ProviderID, submission.ModelID, submission.InputMode,
+				promptJSON, string(paramsJSON), string(snapshotJSON),
+				string(SubmitEvidenceNotSent), string(snapshot.CancelCapability),
+				now, now,
 			},
 		}}
-		slots := map[int]bool{}
-		assetIDs := make([]string, 0, len(submission.Inputs))
-		for _, input := range submission.Inputs {
-			if input.AssetID == "" {
-				continue
-			}
-			if input.SlotIndex < 0 || slots[input.SlotIndex] {
-				return fmt.Errorf("generation: invalid or duplicate frozen input slot %d", input.SlotIndex)
-			}
-			slots[input.SlotIndex] = true
-			if strings.TrimSpace(input.Role) == "" || !validNodeKind(input.Kind) {
-				return fmt.Errorf("generation: invalid frozen input")
-			}
-			assetIDs = append(assetIDs, input.AssetID)
+		for _, descriptor := range descriptors {
+			statements = append(statements, sqlite.Statement{
+				SQL: `INSERT INTO generation_task_inputs(
+					task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
+				) VALUES(?,?,?,?,?,?,NULLIF(?,''))`,
+				Args: []any{
+					taskID, descriptor.SlotIndex, descriptor.Role, descriptor.Kind,
+					descriptor.Name, descriptor.AssetID, descriptor.BlobID,
+				},
+			})
 		}
-		var assetRecords map[string]asset.AssetRecord
-		if len(assetIDs) > 0 {
-			if assets == nil {
-				return platform.NewAppError("asset_service_unavailable", nil)
-			}
-			assetRecords, err = assets.GetAssetRecords(ctx, assetIDs)
-			if err != nil {
-				return err
-			}
+		if _, err := service.store.Transaction(writeCtx, statements); err != nil {
+			return err
 		}
+		record := TaskRecord{TaskSummary: TaskSummary{
+			ID:               taskID,
+			ProjectID:        submission.ProjectID,
+			NodeID:           submission.NodeID,
+			NodeKind:         submission.NodeKind,
+			ProviderID:       submission.ProviderID,
+			ModelID:          submission.ModelID,
+			Status:           TaskStatusPending,
+			SubmitEvidence:   SubmitEvidenceNotSent,
+			CancelCapability: snapshot.CancelCapability,
+			AllowedActions:   []TaskAllowedAction{TaskActionWithdraw},
+			RemoteTaskID:     "",
+			Progress:         0,
+			FinishReason:     "",
+			ErrorCode:        "",
+			ErrorParams:      map[string]string{},
+			OutputAssetID:    "",
+			CreatedAt:        now,
+			UpdatedAt:        now,
+			FinishedAt:       0,
+		}}
+		summary = service.presentTaskSummary(record)
+		commit = func() {
+			service.publishTask(summary, "created", false)
+			engine.WakeDispatch()
+		}
+		return nil
+	})
+	if err != nil {
+		return TaskSummary{}, nil, err
+	}
+	return summary, commit, nil
+}
+
+func findResolvedTaskModel(models []resolvedProviderModel, modelID string) (resolvedProviderModel, bool) {
+	for _, resolved := range models {
+		if resolved.view.ModelID == modelID {
+			return resolved, true
+		}
+	}
+	return resolvedProviderModel{}, false
+}
+
+func (service *Service) buildExecutionSnapshot(
+	ctx context.Context,
+	submission TaskSubmission,
+	provider Provider,
+	resolved resolvedProviderModel,
+	assets *asset.Service,
+) (ExecutionSnapshot, []FrozenInputDescriptor, error) {
+	slots := map[int]bool{}
+	assetIDs := make([]string, 0, len(submission.Inputs))
+	for _, input := range submission.Inputs {
+		if input.AssetID == "" {
+			continue
+		}
+		if input.SlotIndex < 0 || slots[input.SlotIndex] {
+			return ExecutionSnapshot{}, nil, fmt.Errorf("generation: invalid or duplicate frozen input slot %d", input.SlotIndex)
+		}
+		slots[input.SlotIndex] = true
+		if strings.TrimSpace(input.Role) == "" || !validNodeKind(input.Kind) {
+			return ExecutionSnapshot{}, nil, fmt.Errorf("generation: invalid frozen input")
+		}
+		assetIDs = append(assetIDs, input.AssetID)
+	}
+	var assetRecords map[string]asset.AssetRecord
+	var blobs map[string]asset.Blob
+	if len(assetIDs) > 0 {
+		if assets == nil {
+			return ExecutionSnapshot{}, nil, platform.NewAppError("asset_service_unavailable", nil)
+		}
+		var err error
+		assetRecords, err = assets.GetAssetRecords(ctx, assetIDs)
+		if err != nil {
+			return ExecutionSnapshot{}, nil, err
+		}
+		blobIDs := make([]string, 0, len(assetIDs))
 		for _, input := range submission.Inputs {
 			if input.AssetID == "" {
 				continue
 			}
 			record, ok := assetRecords[input.AssetID]
 			if !ok {
-				return fmt.Errorf("generation: frozen input asset not found: %s", input.AssetID)
+				return ExecutionSnapshot{}, nil, fmt.Errorf("generation: frozen input asset not found: %s", input.AssetID)
 			}
 			if record.ProjectID != submission.ProjectID || record.Kind != input.Kind {
-				return fmt.Errorf("generation: frozen input does not match project or kind")
+				return ExecutionSnapshot{}, nil, fmt.Errorf("generation: frozen input does not match project or kind")
 			}
 			if record.Kind == NodeKindText {
 				if record.BlobID != "" || input.BlobID != "" {
-					return fmt.Errorf("generation: text input cannot reference a blob")
+					return ExecutionSnapshot{}, nil, fmt.Errorf("generation: text input cannot reference a blob")
 				}
-			} else if record.BlobID == "" || input.BlobID != record.BlobID {
-				return fmt.Errorf("generation: media input blob does not match asset")
+				continue
 			}
-			statements = append(statements, sqlite.Statement{
-				SQL: `INSERT INTO generation_task_inputs(
-					task_id,slot_index,role,kind,name,input_asset_id,input_blob_id
-				) VALUES(?,?,?,?,?,?,NULLIF(?,''))`,
-				Args: []any{
-					taskID, input.SlotIndex, input.Role, input.Kind, input.Name,
-					input.AssetID, input.BlobID,
-				},
-			})
+			if record.BlobID == "" || input.BlobID != record.BlobID {
+				return ExecutionSnapshot{}, nil, fmt.Errorf("generation: media input blob does not match asset")
+			}
+			blobIDs = append(blobIDs, input.BlobID)
 		}
-		_, err = service.store.Transaction(ctx, statements)
-		return err
-	})
-	if err != nil {
-		return TaskSummary{}, nil, err
+		if len(blobIDs) > 0 {
+			var err error
+			blobs, err = assets.GetBlobs(ctx, blobIDs)
+			if err != nil {
+				return ExecutionSnapshot{}, nil, err
+			}
+		}
 	}
-	return summary, func() {
-		service.publishTask(summary, "created", true)
-		engine.enqueue(taskID, submission.NodeID, submission.ProviderID)
-	}, nil
+	descriptors := make([]FrozenInputDescriptor, 0, len(submission.Inputs))
+	for _, input := range submission.Inputs {
+		if input.AssetID == "" {
+			continue
+		}
+		descriptor := FrozenInputDescriptor{
+			SlotIndex:    input.SlotIndex,
+			Role:         input.Role,
+			Kind:         input.Kind,
+			Name:         input.Name,
+			AssetID:      input.AssetID,
+			BlobID:       input.BlobID,
+			SourceNodeID: input.SourceNodeID,
+		}
+		record := assetRecords[input.AssetID]
+		if input.Kind == NodeKindText {
+			descriptor.TextBody = record.TextBody
+		} else if input.BlobID != "" {
+			descriptor.MIMEType = blobs[input.BlobID].MIMEType
+		}
+		descriptors = append(descriptors, descriptor)
+	}
+
+	resolvedNode := service.resolvedNodeModel(provider, resolved, submission.NodeKind)
+	cancelCapability := resolvedNode.CancelCapability
+	switch cancelCapability {
+	case CancelCapabilityQueuedOnly, CancelCapabilityActive:
+	default:
+		cancelCapability = CancelCapabilityNone
+	}
+	effectiveParams := EffectiveParamValues(resolvedNode.Capabilities, submission.InputMode, submission.Params)
+	if effectiveParams == nil {
+		effectiveParams = map[string]string{}
+	}
+	inputKinds := map[string]bool{}
+	for _, descriptor := range descriptors {
+		inputKinds[descriptor.Kind] = true
+	}
+	uploadPurposes := []string{}
+	seenPurpose := map[string]bool{}
+	for _, requirement := range resolvedNode.UploadSupport {
+		if requirement.Purpose == "" || seenPurpose[requirement.Purpose] {
+			continue
+		}
+		matched := false
+		for _, kind := range requirement.InputKinds {
+			if inputKinds[kind] {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			seenPurpose[requirement.Purpose] = true
+			uploadPurposes = append(uploadPurposes, requirement.Purpose)
+		}
+	}
+	allowedAuthHosts := []string{}
+	if resolved.media != nil && resolved.media.Protocol != nil {
+		allowedAuthHosts = slices.Clone(resolved.media.Protocol.Spec().AllowedAuthHosts)
+	}
+	var llmCapabilities *FrozenLLMCapabilities
+	if submission.NodeKind == NodeKindText && resolved.view.TextCapabilities != nil {
+		llmCapabilities = &FrozenLLMCapabilities{
+			SupportsReasoning: resolved.view.TextCapabilities.Reasoning,
+			SupportsImages:    resolved.view.TextCapabilities.Vision,
+			MaxOutputTokens:   resolved.view.TextCapabilities.MaxOutputTokens,
+		}
+	}
+	providerKind := "preset"
+	if provider.PresetID == "" {
+		providerKind = "custom"
+	}
+	binding := resolved.view.Binding
+	if binding == "" && resolved.media != nil {
+		binding = resolved.media.Binding.Raw
+	}
+	snapshot := ExecutionSnapshot{
+		Version:          1,
+		ProviderID:       provider.ID,
+		ProviderKind:     providerKind,
+		PresetID:         provider.PresetID,
+		SiteID:           provider.SiteID,
+		EffectiveBaseURL: effectiveBaseURL(service.registry, provider),
+		ModelID:          submission.ModelID,
+		Binding:          binding,
+		NodeKind:         submission.NodeKind,
+		InputMode:        submission.InputMode,
+		Params:           effectiveParams,
+		Prompt:           asset.CloneArchivedPromptTokens(submission.Prompt),
+		Inputs:           descriptors,
+		CancelCapability: cancelCapability,
+		UploadPurposes:   uploadPurposes,
+		AllowedAuthHosts: allowedAuthHosts,
+		LLMCapabilities:  llmCapabilities,
+	}
+	return snapshot, descriptors, nil
 }
 
 func (service *Service) GetTask(ctx context.Context, taskID string) (TaskSummary, error) {
@@ -183,7 +363,7 @@ func (service *Service) GetTask(ctx context.Context, taskID string) (TaskSummary
 	if err != nil {
 		return TaskSummary{}, err
 	}
-	return record.TaskSummary, nil
+	return service.presentTaskSummary(record), nil
 }
 
 func (service *Service) ListProjectTasks(ctx context.Context, projectID string) ([]TaskSummary, error) {
@@ -202,25 +382,49 @@ func (service *Service) ListProjectTasks(ctx context.Context, projectID string) 
 		if err != nil {
 			return nil, err
 		}
-		tasks = append(tasks, record.TaskSummary)
+		tasks = append(tasks, service.presentTaskSummary(record))
 	}
 	return tasks, nil
 }
 
-func (service *Service) loadTaskRecord(ctx context.Context, taskID string) (taskRecord, error) {
+func (service *Service) loadTaskRecord(ctx context.Context, taskID string) (TaskRecord, error) {
 	rows, err := service.store.Query(ctx, "SELECT "+taskColumns+" FROM generation_tasks WHERE id=?", taskID)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	if len(rows.Values) == 0 {
-		return taskRecord{}, fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
+		return TaskRecord{}, fmt.Errorf("%w: %s", ErrTaskNotFound, taskID)
 	}
 	return taskRecordFromRow(rows.Values[0])
 }
 
-func taskRecordFromRow(row []any) (taskRecord, error) {
-	if len(row) != 19 {
-		return taskRecord{}, fmt.Errorf("generation: task row has %d columns", len(row))
+func decodeTaskSnapshot(raw string) (ExecutionSnapshot, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return ExecutionSnapshot{}, nil
+	}
+	var snapshot ExecutionSnapshot
+	if err := json.Unmarshal([]byte(trimmed), &snapshot); err != nil {
+		return ExecutionSnapshot{}, fmt.Errorf("generation: stored task execution snapshot is invalid: %w", err)
+	}
+	return snapshot, nil
+}
+
+func decodeRemoteMeta(raw string) (PersistedRemoteMeta, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
+		return PersistedRemoteMeta{}, nil
+	}
+	var meta PersistedRemoteMeta
+	if err := json.Unmarshal([]byte(trimmed), &meta); err != nil {
+		return PersistedRemoteMeta{}, fmt.Errorf("generation: stored remote meta is invalid: %w", err)
+	}
+	return meta, nil
+}
+
+func taskRecordFromRow(row []any) (TaskRecord, error) {
+	if len(row) != 25 {
+		return TaskRecord{}, fmt.Errorf("generation: task row has %d columns", len(row))
 	}
 	text := func(index int) (string, error) {
 		value, ok := row[index].(string)
@@ -248,110 +452,174 @@ func taskRecordFromRow(row []any) (taskRecord, error) {
 	}
 	id, err := text(0)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	projectID, err := text(1)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	nodeID, err := text(2)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	nodeKind, err := text(3)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	status, err := text(4)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	providerID, err := text(5)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	modelID, err := text(6)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	inputMode, err := text(7)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	rawPrompt, err := text(8)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
 	prompt, err := asset.DecodeArchivedPromptTokens(rawPrompt)
 	if err != nil {
-		return taskRecord{}, fmt.Errorf("generation: stored task prompt is invalid: %w", err)
+		return TaskRecord{}, fmt.Errorf("generation: stored task prompt is invalid: %w", err)
 	}
 	paramsJSON, err := text(9)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	remoteTaskID, err := text(10)
+	rawSnapshot, err := text(10)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	supportsCancel, err := integer(11)
+	snapshot, err := decodeTaskSnapshot(rawSnapshot)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	progress, err := real(12)
+	rawEvidence, err := text(11)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	errorCode, err := text(13)
-	if err != nil {
-		return taskRecord{}, err
+	evidence := SubmitEvidence(rawEvidence)
+	if !validSubmitEvidence(evidence) {
+		return TaskRecord{}, fmt.Errorf("generation: stored task submit evidence %q is invalid", rawEvidence)
 	}
-	rawErrorParams, err := text(14)
+	rawCancelCapability, err := text(12)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
+	}
+	cancelCapability := CancelCapability(rawCancelCapability)
+	remoteTaskID, err := text(13)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	rawRemoteMeta, err := text(14)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	remoteMeta, err := decodeRemoteMeta(rawRemoteMeta)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	nextPollAt, err := integer(15)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	pollFailCount, err := integer(16)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	progress, err := real(17)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	finishReason, err := text(18)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	errorCode, err := text(19)
+	if err != nil {
+		return TaskRecord{}, err
+	}
+	rawErrorParams, err := text(20)
+	if err != nil {
+		return TaskRecord{}, err
 	}
 	errorParams, err := decodeTaskErrorParams(rawErrorParams)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	outputAssetID, err := text(15)
+	outputAssetID, err := text(21)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	createdAt, err := integer(16)
+	createdAt, err := integer(22)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	updatedAt, err := integer(17)
+	updatedAt, err := integer(23)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	finishedAt, err := integer(18)
+	finishedAt, err := integer(24)
 	if err != nil {
-		return taskRecord{}, err
+		return TaskRecord{}, err
 	}
-	return taskRecord{
+	if errorParams == nil {
+		errorParams = map[string]string{}
+	}
+	return TaskRecord{
 		TaskSummary: TaskSummary{
-			ID: id, ProjectID: projectID, NodeID: nodeID, NodeKind: nodeKind,
-			Status: TaskStatus(status), ProviderID: providerID, ModelID: modelID,
-			RemoteTaskID: remoteTaskID, SupportsCancel: supportsCancel != 0,
-			Progress: progress, ErrorCode: errorCode, ErrorParams: errorParams,
-			OutputAssetID: outputAssetID, CreatedAt: createdAt, UpdatedAt: updatedAt, FinishedAt: finishedAt,
+			ID:               id,
+			ProjectID:        projectID,
+			NodeID:           nodeID,
+			NodeKind:         nodeKind,
+			ProviderID:       providerID,
+			ModelID:          modelID,
+			Status:           TaskStatus(status),
+			SubmitEvidence:   evidence,
+			CancelCapability: cancelCapability,
+			AllowedActions:   []TaskAllowedAction{},
+			RemoteTaskID:     remoteTaskID,
+			Progress:         progress,
+			FinishReason:     finishReason,
+			ErrorCode:        errorCode,
+			ErrorParams:      errorParams,
+			OutputAssetID:    outputAssetID,
+			CreatedAt:        createdAt,
+			UpdatedAt:        updatedAt,
+			FinishedAt:       finishedAt,
 		},
-		InputMode: inputMode, Prompt: prompt, ParamsJSON: paramsJSON,
+		InputMode:     inputMode,
+		Prompt:        prompt,
+		ParamsJSON:    paramsJSON,
+		Snapshot:      snapshot,
+		RemoteMeta:    remoteMeta,
+		NextPollAt:    nextPollAt,
+		PollFailCount: int(pollFailCount),
 	}, nil
 }
 
 func decodeTaskErrorParams(raw string) (map[string]string, error) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
-		return nil, nil
+		return map[string]string{}, nil
 	}
 	var params map[string]string
 	if err := json.Unmarshal([]byte(trimmed), &params); err != nil {
 		return nil, fmt.Errorf("generation: stored task error params are invalid: %w", err)
 	}
-	return normalizeTaskErrorParams(params), nil
+	normalized := normalizeTaskErrorParams(params)
+	if normalized == nil {
+		return map[string]string{}, nil
+	}
+	return normalized, nil
 }
 
 func encodeTaskErrorParams(params map[string]string) string {
@@ -376,7 +644,7 @@ func normalizeTaskErrorParams(params map[string]string) map[string]string {
 }
 
 func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged bool) {
-	if service.changes == nil {
+	if service == nil || service.changes == nil {
 		return
 	}
 	batch := []platform.Change{{Resource: platform.TaskResource, ID: task.ID, Kind: kind}}
@@ -384,160 +652,11 @@ func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged b
 		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: task.NodeID, Kind: "updated"})
 	}
 	if kind == "created" || isTerminalStatus(task.Status) {
-		batch = append(batch, platform.Change{Resource: platform.ProviderResource, ID: task.ProviderID, Kind: "tasks_changed"})
-	}
-	service.changes.PublishBatch(batch...)
-}
-
-type taskStateUpdate struct {
-	Status        *TaskStatus
-	RemoteTaskID  *string
-	Progress      *float64
-	ErrorCode     *string
-	ErrorParams   *map[string]string
-	OutputAssetID *string
-	FinishedAt    *int64
-}
-
-func buildTaskStateBatch(current TaskSummary, update taskStateUpdate, updatedAt int64) ([]sqlite.Statement, TaskSummary) {
-	next := current
-	if update.Status != nil {
-		next.Status = *update.Status
-	}
-	if update.RemoteTaskID != nil {
-		next.RemoteTaskID = *update.RemoteTaskID
-	}
-	if update.Progress != nil {
-		next.Progress = *update.Progress
-	}
-	if update.ErrorCode != nil {
-		next.ErrorCode = *update.ErrorCode
-	}
-	if update.ErrorParams != nil {
-		next.ErrorParams = normalizeTaskErrorParams(*update.ErrorParams)
-	}
-	if update.OutputAssetID != nil {
-		next.OutputAssetID = *update.OutputAssetID
-	}
-	next.UpdatedAt = updatedAt
-	terminal := update.Status != nil && isTerminalStatus(*update.Status)
-	if terminal {
-		next.FinishedAt = updatedAt
-	} else if update.FinishedAt != nil {
-		next.FinishedAt = *update.FinishedAt
-	}
-
-	sets := make([]string, 0, 9)
-	args := make([]any, 0, 10)
-	if update.Status != nil {
-		sets = append(sets, "status=?")
-		args = append(args, string(next.Status))
-	}
-	if update.RemoteTaskID != nil {
-		sets = append(sets, "remote_task_id=?")
-		args = append(args, next.RemoteTaskID)
-	}
-	if update.Progress != nil {
-		sets = append(sets, "progress=?")
-		args = append(args, next.Progress)
-	}
-	if update.ErrorCode != nil {
-		sets = append(sets, "error_code=?")
-		args = append(args, next.ErrorCode)
-	}
-	if update.ErrorParams != nil {
-		sets = append(sets, "error_params=?")
-		args = append(args, encodeTaskErrorParams(next.ErrorParams))
-	}
-	if update.OutputAssetID != nil {
-		sets = append(sets, "output_asset_id=NULLIF(?,'')")
-		args = append(args, next.OutputAssetID)
-	}
-	sets = append(sets, "updated_at=?")
-	args = append(args, updatedAt)
-	if terminal || update.FinishedAt != nil {
-		sets = append(sets, "finished_at=?")
-		args = append(args, next.FinishedAt)
-	}
-	args = append(args, next.ID)
-	statements := []sqlite.Statement{{
-		SQL:  "UPDATE generation_tasks SET " + strings.Join(sets, ",") + " WHERE id=?",
-		Args: args,
-	}}
-	if terminal {
-		statements = append(statements, sqlite.Statement{
-			SQL: "DELETE FROM generation_task_inputs WHERE task_id=?", Args: []any{next.ID},
+		batch = append(batch, platform.Change{
+			Resource: platform.ProviderResource, ID: task.ProviderID, Kind: "tasks_changed",
 		})
 	}
-	return statements, next
-}
-
-func succeedTaskBatch(current TaskSummary, outputAssetID string, finishedAt int64) ([]sqlite.Statement, TaskSummary) {
-	status := TaskStatusSucceeded
-	remoteTaskID := current.RemoteTaskID
-	progress := 1.0
-	errorCode := ""
-	var errorParams map[string]string
-	return buildTaskStateBatch(current, taskStateUpdate{
-		Status: &status, RemoteTaskID: &remoteTaskID, Progress: &progress,
-		ErrorCode: &errorCode, ErrorParams: &errorParams, OutputAssetID: &outputAssetID,
-	}, finishedAt)
-}
-
-func (service *Service) setTaskStatus(ctx context.Context, taskID string, expected []TaskStatus, next TaskStatus, remoteTaskID, errorCode string, errorParams map[string]string, outputAssetID string, progress float64) (TaskSummary, error) {
-	errorParams = normalizeTaskErrorParams(errorParams)
-	var summary TaskSummary
-	changed := false
-	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		current, err := service.loadTaskRecord(ctx, taskID)
-		if err != nil {
-			return err
-		}
-		if len(expected) > 0 {
-			allowed := false
-			for _, status := range expected {
-				if current.Status == status {
-					allowed = true
-					break
-				}
-			}
-			if !allowed {
-				return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, current.Status)
-			}
-		}
-		now := time.Now().UnixMilli()
-		if remoteTaskID == "" {
-			remoteTaskID = current.RemoteTaskID
-		}
-		if outputAssetID == "" {
-			outputAssetID = current.OutputAssetID
-		}
-		if current.Status == next && current.RemoteTaskID == remoteTaskID &&
-			current.Progress == progress && current.ErrorCode == errorCode &&
-			maps.Equal(current.ErrorParams, errorParams) && current.OutputAssetID == outputAssetID {
-			summary = current.TaskSummary
-			return nil
-		}
-		finishedAt := int64(0)
-		statements, committed := buildTaskStateBatch(current.TaskSummary, taskStateUpdate{
-			Status: &next, RemoteTaskID: &remoteTaskID, Progress: &progress,
-			ErrorCode: &errorCode, ErrorParams: &errorParams, OutputAssetID: &outputAssetID,
-			FinishedAt: &finishedAt,
-		}, now)
-		if _, err := service.store.Transaction(ctx, statements); err != nil {
-			return err
-		}
-		summary = committed
-		changed = true
-		return nil
-	})
-	if err != nil {
-		return TaskSummary{}, err
-	}
-	if changed {
-		service.publishTask(summary, "updated", isTerminalStatus(next))
-	}
-	return summary, nil
+	service.changes.PublishBatch(batch...)
 }
 
 func hasNonTerminalNodeTask(ctx context.Context, store *platform.Store, nodeID string) (bool, error) {

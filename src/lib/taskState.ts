@@ -1,22 +1,22 @@
-import type { TaskStatus, TaskSummary } from "@/api/client";
+import type { TaskAllowedAction, TaskStatus, TaskSummary } from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 
 const NON_TERMINAL_TASK_STATUSES = [
-  "local_queued",
+  "pending",
   "submitting",
   "queued",
   "running",
-  "downloading_archiving",
+  "archiving",
   "uncertain",
 ] as const satisfies readonly TaskStatus[];
 
 const ACTIVE_TASK_STATUSES = [
-  "local_queued",
+  "pending",
   "submitting",
   "queued",
   "running",
-  "downloading_archiving",
+  "archiving",
 ] as const satisfies readonly TaskStatus[];
 
 const TERMINAL_TASK_STATUSES = [
@@ -30,7 +30,7 @@ type NonTerminalTaskStatus = (typeof NON_TERMINAL_TASK_STATUSES)[number];
 export type ActiveTaskStatus = (typeof ACTIVE_TASK_STATUSES)[number];
 export type TerminalTaskStatus = (typeof TERMINAL_TASK_STATUSES)[number];
 
-export type TaskAction = "withdraw" | "cancel" | "refresh" | "abandon";
+export type TaskAction = TaskAllowedAction;
 
 export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
   get withdraw() {
@@ -39,11 +39,17 @@ export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
   get cancel() {
     return activeMessages().tasksActionCancel();
   },
+  get stop() {
+    return activeMessages().tasksActionStop();
+  },
   get refresh() {
     return activeMessages().tasksActionRefresh();
   },
   get abandon() {
     return activeMessages().tasksActionAbandon();
+  },
+  get open_settings() {
+    return activeMessages().tasksActionOpenSettings();
   },
 };
 
@@ -193,8 +199,8 @@ export function taskProgressPercent(task: Pick<TaskSummary, "progress">): number
 export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">): string {
   const messages = activeMessages();
   switch (task.status) {
-    case "local_queued":
-      return messages.tasksStatusLocalQueued();
+    case "pending":
+      return messages.tasksStatusPending();
     case "submitting":
       return messages.tasksStatusSubmitting();
     case "queued":
@@ -205,7 +211,7 @@ export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">):
         ? messages.tasksStatusRunningProgress(percent)
         : messages.tasksStatusRunning();
     }
-    case "downloading_archiving":
+    case "archiving":
       return messages.tasksStatusArchiving();
     case "uncertain":
       return messages.tasksStatusUncertain();
@@ -223,7 +229,7 @@ export function taskStatusLabel(task: Pick<TaskSummary, "status" | "progress">):
 function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): string {
   const messages = activeMessages();
   switch (task.status) {
-    case "local_queued":
+    case "pending":
     case "queued":
       return messages.tasksNodeBadgeQueued();
     case "submitting":
@@ -234,7 +240,7 @@ function taskNodeBadgeLabel(task: Pick<TaskSummary, "status" | "progress">): str
         ? formatPercent(percent / 100)
         : messages.tasksStatusRunning();
     }
-    case "downloading_archiving":
+    case "archiving":
       return messages.tasksStatusArchiving();
     case "uncertain":
       return messages.tasksStatusUncertain();
@@ -254,11 +260,11 @@ export function taskNodeOverlayState(
     return null;
   }
   switch (task.status) {
-    case "local_queued":
+    case "pending":
     case "submitting":
     case "queued":
     case "running":
-    case "downloading_archiving":
+    case "archiving":
       return {
         tone: "active",
         badgeLabel: taskNodeBadgeLabel(task),
@@ -363,7 +369,10 @@ const CONNECTION_FAILURE_CODES = new Set([
   "remote_cancelled",
   "remote_deleted",
   "loopback_blocked",
-  "driver_unavailable",
+  "execution_driver_unavailable",
+  "local_queued_interrupted",
+  "text_interrupted_on_restart",
+  "sync_archive_interrupted",
   "provider_unavailable",
   "text_base_url_missing",
   "minimax_base_url_missing",
@@ -421,36 +430,11 @@ export function nodeKindTaskTitle(nodeKind: string): string {
   }
 }
 
-export function taskAllowedActions(task: TaskSummary): TaskAction[] {
-  switch (task.status) {
-    case "local_queued":
-      return ["withdraw"];
-    case "submitting":
-      return [];
-    case "queued":
-      if (task.supports_cancel) {
-        return ["cancel"];
-      }
-      return task.remote_task_id ? ["refresh", "abandon"] : ["abandon"];
-    case "running":
-      return task.remote_task_id ? ["refresh", "abandon"] : ["abandon"];
-    case "downloading_archiving":
-      return task.remote_task_id ? ["refresh", "abandon"] : [];
-    case "uncertain":
-      return task.remote_task_id ? ["refresh", "abandon"] : ["abandon"];
-    case "succeeded":
-    case "failed":
-    case "cancelled":
-    case "abandoned":
-      return [];
-  }
-}
-
 export function canRetryTaskAction(
   task: TaskSummary | undefined,
   failure: TaskActionFailure | undefined,
 ): boolean {
-  return Boolean(task && failure && taskAllowedActions(task).includes(failure.action));
+  return Boolean(task && failure && task.allowed_actions.includes(failure.action));
 }
 
 export function configurationTaskActionFeedback(

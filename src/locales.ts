@@ -994,17 +994,11 @@ export interface Messages {
    */
   errTaskEngineNotStarted(): string;
   /**
-   * Error when no execution driver is registered for the selected model.
+   * Error when the selected model execution service is unavailable.
    *
    * `Execution service for the selected model is unavailable`
    */
   errExecutionDriverUnavailable(): string;
-  /**
-   * Error when the execution driver encounters a registration or concurrency conflict.
-   *
-   * `Execution service for the selected model is busy. Please try again later`
-   */
-  errExecutionDriverBusy(): string;
   /**
    * Error when the selected model cannot be found under the provider.
    *
@@ -1306,7 +1300,13 @@ export interface Messages {
    */
   taskErrTextInterruptedOnRestart(): string;
   /**
-   * Persisted task error when a local_queued task is interrupted on app exit or restart
+   * Persisted task error when the unified execution service is not available.
+   *
+   * `This model's execution service is unavailable`
+   */
+  taskErrExecutionDriverUnavailable(): string;
+  /**
+   * Persisted task error when a pending task is interrupted on app exit or restart
    *
    * `The locally queued task was interrupted when the app closed or restarted`
    */
@@ -1318,7 +1318,7 @@ export interface Messages {
    */
   taskErrTextStreamInterrupted(): string;
   /**
-   * Persisted task error when a synchronous downloading_archiving task is interrupted on restart
+   * Persisted task error when a synchronous archiving task is interrupted on restart
    *
    * `Media archiving did not finish before the app restarted`
    */
@@ -1395,18 +1395,6 @@ export interface Messages {
    * `The remote task is still in progress; try again later`
    */
   taskErrRemoteTaskPending(): string;
-  /**
-   * Persisted task error when a driver returns an unsupported SubmitMode
-   *
-   * `The provider returned an unrecognized submission mode`
-   */
-  taskErrUnknownSubmitMode(): string;
-  /**
-   * Persisted task error when no registered driver matches the task provider and model
-   *
-   * `The execution driver is unavailable`
-   */
-  taskErrDriverUnavailable(): string;
   /**
    * Persisted task error when the task provider no longer exists during execution or recovery
    *
@@ -1737,42 +1725,6 @@ export interface Messages {
    * `Provider stream error: {detail}`
    */
   taskErrTextStreamErrorDetail(detail: string): string;
-  /**
-   * Persisted task error when GetTask is called on a text protocol driver
-   *
-   * `Text protocol drivers do not support task status queries`
-   */
-  taskErrUnsupportedTextGetTask(): string;
-  /**
-   * Persisted task error when Download is called on a text protocol driver
-   *
-   * `Text protocol drivers do not support file downloads`
-   */
-  taskErrUnsupportedTextDownload(): string;
-  /**
-   * Persisted task error when Cancel is called on a text protocol driver
-   *
-   * `Text protocol drivers do not support task cancellation`
-   */
-  taskErrUnsupportedTextCancel(): string;
-  /**
-   * Persisted task error when GetTask is called on a synchronous media driver
-   *
-   * `Synchronous generation models do not support remote status queries`
-   */
-  taskErrUnsupportedSyncGetTask(): string;
-  /**
-   * Persisted task error when Download is called on a synchronous media driver
-   *
-   * `Synchronous generation models do not support a separate download stage`
-   */
-  taskErrUnsupportedSyncDownload(): string;
-  /**
-   * Persisted task error when StreamText is called on a media driver
-   *
-   * `Media drivers do not support text streaming`
-   */
-  taskErrUnsupportedMediaTextStream(): string;
   /**
    * Persisted task error when the provider uses an unrecognized text protocol
    *
@@ -3394,11 +3346,23 @@ export interface Messages {
    */
   tasksActionAbandon(): string;
   /**
-   * Task status label in the task list when waiting in the local queue.
+   * Task action button label to stop a streaming text generation task.
+   *
+   * `Stop`
+   */
+  tasksActionStop(): string;
+  /**
+   * Task action button label in read-only protection mode to open provider settings.
+   *
+   * `Open Providers`
+   */
+  tasksActionOpenSettings(): string;
+  /**
+   * Task status label in the task list when waiting for local dispatch.
    *
    * `Queued locally`
    */
-  tasksStatusLocalQueued(): string;
+  tasksStatusPending(): string;
   /**
    * Task status label in the task list and node badge while submitting to the provider.
    *
@@ -7361,7 +7325,6 @@ const catalog = createCatalog<Messages>({
     "errTaskEnginePaused": [],
     "errTaskEngineNotStarted": [],
     "errExecutionDriverUnavailable": [],
-    "errExecutionDriverBusy": [],
     "errModelNotFound": [],
     "errRemoteLoopbackOnly": [],
     "errRemoteTimeout": [],
@@ -7412,6 +7375,7 @@ const catalog = createCatalog<Messages>({
     "nodeDefaultPrefixFallback": [],
     "nodeDefaultNumberedName": ["prefix", "sequence"],
     "taskErrTextInterruptedOnRestart": [],
+    "taskErrExecutionDriverUnavailable": [],
     "taskErrLocalQueuedInterrupted": [],
     "taskErrTextStreamInterrupted": [],
     "taskErrSyncArchiveInterrupted": [],
@@ -7427,8 +7391,6 @@ const catalog = createCatalog<Messages>({
     "taskErrRemoteDeleted": [],
     "taskErrRemoteTaskIncomplete": [],
     "taskErrRemoteTaskPending": [],
-    "taskErrUnknownSubmitMode": [],
-    "taskErrDriverUnavailable": [],
     "taskErrProviderUnavailable": [],
     "taskErrInvalidOutputMedia": [],
     "taskErrRequestFailed": [],
@@ -7484,12 +7446,6 @@ const catalog = createCatalog<Messages>({
     "taskErrTextStreamError": [],
     "taskErrTextStreamIncomplete": [],
     "taskErrTextStreamErrorDetail": ["detail"],
-    "taskErrUnsupportedTextGetTask": [],
-    "taskErrUnsupportedTextDownload": [],
-    "taskErrUnsupportedTextCancel": [],
-    "taskErrUnsupportedSyncGetTask": [],
-    "taskErrUnsupportedSyncDownload": [],
-    "taskErrUnsupportedMediaTextStream": [],
     "taskErrUnknownTextProtocol": [],
     "taskErrTextStreamSinkMissing": [],
     "taskErrTextRequestEncodeFailed": [],
@@ -7760,7 +7716,9 @@ const catalog = createCatalog<Messages>({
     "tasksActionCancel": [],
     "tasksActionRefresh": [],
     "tasksActionAbandon": [],
-    "tasksStatusLocalQueued": [],
+    "tasksActionStop": [],
+    "tasksActionOpenSettings": [],
+    "tasksStatusPending": [],
     "tasksStatusSubmitting": [],
     "tasksStatusRemoteQueued": [],
     "tasksStatusRunningProgress": ["percent"],
@@ -8561,7 +8519,6 @@ const catalog = createCatalog<Messages>({
       "errTaskEnginePaused": "App is preparing to quit; task operations are unavailable right now",
       "errTaskEngineNotStarted": "Task service is not ready yet. Please try again later",
       "errExecutionDriverUnavailable": "Execution service for the selected model is unavailable",
-      "errExecutionDriverBusy": "Execution service for the selected model is busy. Please try again later",
       "errModelNotFound": "Selected model is unavailable",
       "errRemoteLoopbackOnly": "Only local loopback server addresses are allowed",
       "errRemoteTimeout": "Request timed out. Check your network or server address",
@@ -8612,6 +8569,7 @@ const catalog = createCatalog<Messages>({
       "nodeDefaultPrefixFallback": "Node",
       "nodeDefaultNumberedName": "{prefix} {sequence}",
       "taskErrTextInterruptedOnRestart": "Text generation was interrupted when the app restarted; the existing text was kept",
+      "taskErrExecutionDriverUnavailable": "This model's execution service is unavailable",
       "taskErrLocalQueuedInterrupted": "The locally queued task was interrupted when the app closed or restarted",
       "taskErrTextStreamInterrupted": "The text generation stream was interrupted when the app restarted",
       "taskErrSyncArchiveInterrupted": "Media archiving did not finish before the app restarted",
@@ -8627,8 +8585,6 @@ const catalog = createCatalog<Messages>({
       "taskErrRemoteDeleted": "The remote task ended and was cleared just as cancellation ran",
       "taskErrRemoteTaskIncomplete": "The remote task did not complete generation",
       "taskErrRemoteTaskPending": "The remote task is still in progress; try again later",
-      "taskErrUnknownSubmitMode": "The provider returned an unrecognized submission mode",
-      "taskErrDriverUnavailable": "The execution driver is unavailable",
       "taskErrProviderUnavailable": "The provider is no longer available",
       "taskErrInvalidOutputMedia": "The generated media file is invalid or unsupported",
       "taskErrRequestFailed": "Generation request failed",
@@ -8684,12 +8640,6 @@ const catalog = createCatalog<Messages>({
       "taskErrTextStreamError": "The provider returned a stream error",
       "taskErrTextStreamIncomplete": "OpenAI Responses stream did not complete",
       "taskErrTextStreamErrorDetail": "Provider stream error: {detail}",
-      "taskErrUnsupportedTextGetTask": "Text protocol drivers do not support task status queries",
-      "taskErrUnsupportedTextDownload": "Text protocol drivers do not support file downloads",
-      "taskErrUnsupportedTextCancel": "Text protocol drivers do not support task cancellation",
-      "taskErrUnsupportedSyncGetTask": "Synchronous generation models do not support remote status queries",
-      "taskErrUnsupportedSyncDownload": "Synchronous generation models do not support a separate download stage",
-      "taskErrUnsupportedMediaTextStream": "Media drivers do not support text streaming",
       "taskErrUnknownTextProtocol": "Unknown text protocol",
       "taskErrTextStreamSinkMissing": "Text stream is missing an output receiver",
       "taskErrTextRequestEncodeFailed": "Failed to encode the text generation request",
@@ -8960,7 +8910,9 @@ const catalog = createCatalog<Messages>({
       "tasksActionCancel": "Cancel",
       "tasksActionRefresh": "Recheck",
       "tasksActionAbandon": "Abandon",
-      "tasksStatusLocalQueued": "Queued locally",
+      "tasksActionStop": "Stop",
+      "tasksActionOpenSettings": "Open Providers",
+      "tasksStatusPending": "Queued locally",
       "tasksStatusSubmitting": "Submitting",
       "tasksStatusRemoteQueued": "Queued remotely",
       "tasksStatusRunningProgress": "Generating · {percent}%",
@@ -9760,7 +9712,6 @@ const catalog = createCatalog<Messages>({
       "errTaskEnginePaused": "应用正在准备退出，暂时无法操作任务",
       "errTaskEngineNotStarted": "任务服务尚未就绪，请稍后重试",
       "errExecutionDriverUnavailable": "所选模型的执行服务不可用",
-      "errExecutionDriverBusy": "所选模型的执行服务正忙，请稍后重试",
       "errModelNotFound": "所选模型不可用",
       "errRemoteLoopbackOnly": "当前仅允许访问本机回环服务地址",
       "errRemoteTimeout": "请求超时，请检查网络或服务地址",
@@ -9811,6 +9762,7 @@ const catalog = createCatalog<Messages>({
       "nodeDefaultPrefixFallback": "节点",
       "nodeDefaultNumberedName": "{prefix} {sequence}",
       "taskErrTextInterruptedOnRestart": "文本生成因应用重启中断，已保留原正文",
+      "taskErrExecutionDriverUnavailable": "所选模型的执行服务不可用",
       "taskErrLocalQueuedInterrupted": "应用退出或重启，本地排队任务已中断",
       "taskErrTextStreamInterrupted": "应用重启，文本生成流已中断",
       "taskErrSyncArchiveInterrupted": "应用重启，同步媒体归档未完成",
@@ -9826,8 +9778,6 @@ const catalog = createCatalog<Messages>({
       "taskErrRemoteDeleted": "远端任务在取消瞬间已结束并被清理",
       "taskErrRemoteTaskIncomplete": "远端任务未能完成生成",
       "taskErrRemoteTaskPending": "远端任务尚未完成，请稍后重试",
-      "taskErrUnknownSubmitMode": "供应商返回未知提交模式",
-      "taskErrDriverUnavailable": "执行驱动不可用",
       "taskErrProviderUnavailable": "供应商已不可用",
       "taskErrInvalidOutputMedia": "生成的媒体文件无效或格式不受支持",
       "taskErrRequestFailed": "生成服务请求失败",
@@ -9883,12 +9833,6 @@ const catalog = createCatalog<Messages>({
       "taskErrTextStreamError": "供应商返回流错误",
       "taskErrTextStreamIncomplete": "OpenAI Responses 流未完成",
       "taskErrTextStreamErrorDetail": "供应商流错误：{detail}",
-      "taskErrUnsupportedTextGetTask": "文本协议驱动不支持任务查询",
-      "taskErrUnsupportedTextDownload": "文本协议驱动不支持文件下载",
-      "taskErrUnsupportedTextCancel": "文本协议驱动不支持任务取消",
-      "taskErrUnsupportedSyncGetTask": "同步生成模型不支持远端状态查询",
-      "taskErrUnsupportedSyncDownload": "同步生成模型不支持独立下载阶段",
-      "taskErrUnsupportedMediaTextStream": "媒体驱动不支持文本流式输出",
       "taskErrUnknownTextProtocol": "未知文本协议",
       "taskErrTextStreamSinkMissing": "文本流缺少输出接收器",
       "taskErrTextRequestEncodeFailed": "无法编码文本请求",
@@ -10159,7 +10103,9 @@ const catalog = createCatalog<Messages>({
       "tasksActionCancel": "取消",
       "tasksActionRefresh": "重新查询",
       "tasksActionAbandon": "放弃跟踪",
-      "tasksStatusLocalQueued": "本地排队中",
+      "tasksActionStop": "停止",
+      "tasksActionOpenSettings": "打开供应商",
+      "tasksStatusPending": "本地排队中",
       "tasksStatusSubmitting": "提交中",
       "tasksStatusRemoteQueued": "远端排队中",
       "tasksStatusRunningProgress": "生成中 · {percent}%",

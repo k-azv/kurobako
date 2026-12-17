@@ -19,7 +19,7 @@ type appServiceOptions struct {
 	DataDir          string
 	DBPath           string
 	MediaRoot        string
-	Engine           generation.TaskEngineOptions
+	Engine           generation.EngineOptions
 	RegisterRegistry func(*generation.Registry) error
 	OpenConfigPath   func(string) error
 	ConfigureService func(*generation.Service) error

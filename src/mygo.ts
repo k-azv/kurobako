@@ -119,6 +119,8 @@ export interface BuiltinMediaModelInfo {
   protocol_name: string;
 }
 
+export type CancelCapability = "none" | "queued_only" | "active";
+
 export interface Canvas {
   project: Project;
   nodes: CanvasNode[];
@@ -817,7 +819,11 @@ export interface StackState {
   head_command_id?: string;
 }
 
-export type TaskStatus = "local_queued" | "submitting" | "queued" | "running" | "downloading_archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
+export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
+
+export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "open_settings";
+
+export type TaskStatus = "pending" | "submitting" | "queued" | "running" | "archiving" | "uncertain" | "succeeded" | "failed" | "cancelled" | "abandoned";
 
 export interface TaskSummary {
   id: string;
@@ -827,11 +833,15 @@ export interface TaskSummary {
   provider_id: string;
   model_id: string;
   status: TaskStatus;
+  submit_evidence: SubmitEvidence;
+  cancel_capability: CancelCapability;
+  allowed_actions: TaskAllowedAction[];
+  protected_mode: boolean;
   remote_task_id: string;
-  supports_cancel: boolean;
   progress: number;
+  finish_reason: string;
   error_code: string;
-  error_params?: Record<string, string>;
+  error_params: Record<string, string>;
   output_asset_id: string;
   created_at: number;
   updated_at: number;

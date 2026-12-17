@@ -15,7 +15,7 @@ afterEach(async () => {
 
 const errorTask = (error_code: string, error_params?: Record<string, string>) => ({
   error_code,
-  error_params,
+  error_params: error_params ?? {},
 });
 
 describe("taskErrorMessage", () => {
@@ -99,6 +99,12 @@ describe("taskErrorMessage", () => {
       { detail: "context length exceeded" },
       "Provider stream error: context length exceeded",
       "供应商流错误：context length exceeded",
+    ],
+    [
+      "execution_driver_unavailable",
+      undefined,
+      "This model's execution service is unavailable",
+      "所选模型的执行服务不可用",
     ],
     [
       "empty_text_output",

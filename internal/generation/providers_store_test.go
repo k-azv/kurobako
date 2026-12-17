@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -545,7 +546,7 @@ func TestProviderTaskLockScopeAndAPIKeyModes(t *testing.T) {
 	}
 }
 
-func TestProviderRegistryCatalogAndTransitionalTaskDriver(t *testing.T) {
+func TestProviderRegistryCatalogAndUnwiredTaskSubmission(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	unloadedDir := t.TempDir()
@@ -575,7 +576,8 @@ func TestProviderRegistryCatalogAndTransitionalTaskDriver(t *testing.T) {
 			m3Info = model
 		}
 	}
-	if h3Info == nil || h3Info.Binding != "model/minimax/MiniMax-H3" || h3Info.BindingDisplayName != "MiniMax Video V2" ||
+	wantH3Binding := generation.ModelBinding("minimax", "MiniMax-H3").String()
+	if h3Info == nil || h3Info.Binding != wantH3Binding || h3Info.BindingDisplayName != "MiniMax Video V2" ||
 		h3Info.NodeKind != "video" || h3Info.CanConfigure || h3Info.TextCapabilities != nil {
 		t.Fatalf("H3 builtin info = %#v", h3Info)
 	}
@@ -587,14 +589,15 @@ func TestProviderRegistryCatalogAndTransitionalTaskDriver(t *testing.T) {
 		t.Fatalf("catalog sizes = %d/%d/%d", len(catalog.BuiltinMediaModels), len(catalog.MediaProtocols), len(catalog.LLMProtocols))
 	}
 	builtinH3 := catalog.BuiltinMediaModels[0]
-	if builtinH3.Binding != "model/minimax/MiniMax-H3" || builtinH3.ModelID != "MiniMax-H3" ||
-		builtinH3.NodeKind != "video" || builtinH3.ProtocolBinding != "protocol/minimax/video-v2" ||
+	if builtinH3.Binding != wantH3Binding || builtinH3.ModelID != "MiniMax-H3" ||
+		builtinH3.NodeKind != "video" || builtinH3.ProtocolBinding != generation.ProtocolBinding("minimax", "video-v2").String() ||
 		builtinH3.ProtocolName != "MiniMax Video V2" {
 		t.Fatalf("builtin model info = %#v", builtinH3)
 	}
 	foundVideoV2 := false
 	for _, protocol := range catalog.MediaProtocols {
-		if protocol.Binding == "protocol/minimax/video-v2" && protocol.DisplayName == "MiniMax Video V2" && protocol.NodeKind == "video" {
+		if protocol.Binding == generation.ProtocolBinding("minimax", "video-v2").String() &&
+			protocol.DisplayName == "MiniMax Video V2" && protocol.NodeKind == "video" {
 			foundVideoV2 = true
 		}
 	}
@@ -606,23 +609,32 @@ func TestProviderRegistryCatalogAndTransitionalTaskDriver(t *testing.T) {
 	}
 
 	store := newTaskStore(t)
-	engineService := newRegisteredService(t, store, testkit.NewChanges(t), t.TempDir())
+	changes := testkit.NewChanges(t)
+	engineService := newRegisteredService(t, store, changes, t.TempDir())
 	provider := mustCreateProvider(t, engineService, generation.CreateProviderInput{
-		Name: "无驱动账号", PresetID: "minimax", SiteID: "cn",
+		Name: "未接线账号", PresetID: "minimax", SiteID: "cn",
 		Models: []generation.ProviderModelInput{
 			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
 		},
 	})
-	noErr(t, engineService.Start(ctx, generation.TaskEngineOptions{
-		MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 10_000_000,
+	noErr(t, engineService.Start(ctx, generation.EngineOptions{
+		GlobalSlotLimit: 1, PerProviderSlotLimit: 1,
 	}))
 	t.Cleanup(func() { _ = engineService.Close() })
-	_, _, err := engineService.SubmitTask(ctx, generation.TaskSubmission{
+	summary, commit, err := engineService.SubmitTask(ctx, generation.TaskSubmission{
 		ProjectID: "project", NodeID: "node", NodeKind: generation.NodeKindVideo,
 		ProviderID: provider.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video",
-		Prompt: asset.ArchivedPromptTokensFromText("无驱动提交"),
+		Prompt: asset.ArchivedPromptTokensFromText("未接线提交"),
 	})
-	if !errors.Is(err, generation.ErrDriverUnavailable) || appErrorCode(t, err).Code != "execution_driver_unavailable" {
-		t.Fatalf("transitional submit err = %v", err)
+	noErr(t, err)
+	if summary.Status != generation.TaskStatusPending || summary.CancelCapability != generation.CancelCapabilityQueuedOnly {
+		t.Fatalf("submitted summary = %#v", summary)
 	}
+	commit()
+	testkit.Eventually(t, 3*time.Second, "unwired task failure", func() bool {
+		cur, err := engineService.GetTask(ctx, summary.ID)
+		return err == nil && cur.Status == generation.TaskStatusFailed &&
+			cur.SubmitEvidence == generation.SubmitEvidenceNotSent &&
+			cur.ErrorCode == generation.CodeExecutionDriverUnavailable
+	})
 }

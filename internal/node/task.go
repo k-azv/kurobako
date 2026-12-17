@@ -70,16 +70,7 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			return err
 		}
 		if !evaluated.Evaluated.CanSubmit {
-			issues := make([]platform.ErrorIssue, 0, len(evaluated.Evaluated.SubmitErrors))
-			for _, issue := range evaluated.Evaluated.SubmitErrors {
-				if issue.Severity != "error" {
-					continue
-				}
-				issues = append(issues, platform.ErrorIssue{
-					Code: issue.Code, Field: issue.Field, Params: maps.Clone(issue.Params),
-				})
-			}
-			return platform.NewValidationAppError(issues)
+			return submitPreflightError(evaluated)
 		}
 		prompt, err := archivePromptTokens(config.Prompt, plan.slotIndices, plan.labels)
 		if err != nil {
@@ -87,16 +78,15 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		}
 		var commit func()
 		summary, commit, err = service.catalog.SubmitTask(ctx, generation.TaskSubmission{
-			ProjectID:      record.ProjectID,
-			NodeID:         record.ID,
-			NodeKind:       record.Type,
-			ProviderID:     config.ProviderID,
-			ModelID:        config.ModelID,
-			InputMode:      config.InputMode,
-			Prompt:         prompt,
-			Params:         generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
-			Inputs:         plan.frozen,
-			SupportsCancel: evaluated.Resolved.SupportsCancel,
+			ProjectID:  record.ProjectID,
+			NodeID:     record.ID,
+			NodeKind:   record.Type,
+			ProviderID: config.ProviderID,
+			ModelID:    config.ModelID,
+			InputMode:  config.InputMode,
+			Prompt:     prompt,
+			Params:     generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
+			Inputs:     plan.frozen,
 		})
 		if err != nil {
 			return err
@@ -114,6 +104,39 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 	return summary, nil
 }
 
+func submitPreflightError(result evaluatedConfigResult) error {
+	if result.Evaluated.ProtectedMode || result.Resolved.ProtectedMode {
+		return generation.ErrProviderStoreProtected
+	}
+	switch result.Resolved.Status {
+	case generation.ResolvedModelStatusDisabled:
+		return generation.ErrModelDisabled
+	case generation.ResolvedModelStatusUnavailable:
+		if result.Resolved.ProviderID != "" {
+			if !result.Resolved.ProviderExists {
+				return platform.WrapAppError("provider_unavailable_reselect", nil, generation.ErrProviderNotFound)
+			}
+			if result.Resolved.ModelID != "" {
+				return platform.WrapAppError("model_unavailable_reselect", nil, generation.ErrModelNotFound)
+			}
+		}
+	case generation.ResolvedModelStatusAvailable:
+		if result.Resolved.NodeKindMismatch {
+			return generation.ErrModelNodeKind
+		}
+	}
+	issues := make([]platform.ErrorIssue, 0, len(result.Evaluated.SubmitErrors))
+	for _, issue := range result.Evaluated.SubmitErrors {
+		if issue.Severity != "error" {
+			continue
+		}
+		issues = append(issues, platform.ErrorIssue{
+			Code: issue.Code, Field: issue.Field, Params: maps.Clone(issue.Params),
+		})
+	}
+	return platform.NewValidationAppError(issues)
+}
+
 type frozenInputPlan struct {
 	frozen      []generation.FrozenInput
 	slotIndices map[string]int
@@ -122,13 +145,14 @@ type frozenInputPlan struct {
 
 func (service *Service) generationInputs(ctx context.Context, record Node, config storedNodeConfig) ([]generation.Input, frozenInputPlan, error) {
 	type resolvedSlot struct {
-		slotID string
-		role   string
-		kind   string
-		label  string
-		asset  asset.Asset
-		empty  bool
-		frozen bool
+		slotID       string
+		role         string
+		kind         string
+		label        string
+		asset        asset.Asset
+		empty        bool
+		frozen       bool
+		sourceNodeID string
 	}
 	sourceNames, err := service.sourceNodeNames(ctx, record)
 	if err != nil {
@@ -137,7 +161,8 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 	resolveNodeReference := func(reference NodeReference, role, slotID string) (resolvedSlot, error) {
 		resolved := resolvedSlot{
 			slotID: slotID, role: role, kind: reference.SourceType,
-			label: strings.TrimSpace(sourceNames[reference.SourceNodeID]),
+			label:        strings.TrimSpace(sourceNames[reference.SourceNodeID]),
+			sourceNodeID: reference.SourceNodeID,
 		}
 		assetRecord, empty, err := service.resolveNodeReferenceAsset(ctx, reference.CurrentAssetID)
 		if err != nil {
@@ -224,6 +249,7 @@ func (service *Service) generationInputs(ctx context.Context, record Node, confi
 		frozen = append(frozen, generation.FrozenInput{
 			SlotIndex: len(frozen), Role: slot.role, Kind: slot.kind,
 			Name: slot.asset.Name, AssetID: slot.asset.ID, BlobID: slot.asset.BlobID,
+			SourceNodeID: slot.sourceNodeID,
 		})
 	}
 	return inputs, frozenInputPlan{
