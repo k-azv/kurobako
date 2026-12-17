@@ -275,6 +275,8 @@ func TestGenerationTaskSchemaV9StartupRebuildAndPreserve(t *testing.T) {
 			},
 		})
 		mustOK(t, closeAssembledServices(s))
+		providers := []byte(`{"schema_version":1,"providers":[{"id":"provider-1","name":"恢复账号","preset_id":"minimax","site_id":"cn","api_key":"seed-key-value","models":[{"model_id":"MiniMax-H3","node_kind":"video","source":"builtin","enabled":true}],"created_at":1,"updated_at":1}]}`)
+		mustOK(t, os.WriteFile(filepath.Join(dataDir, "providers.json"), providers, 0o600))
 
 		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
 		restarted := openAppServicesAt(t, dataDir, dbPath)
@@ -286,14 +288,14 @@ func TestGenerationTaskSchemaV9StartupRebuildAndPreserve(t *testing.T) {
 			}) ||
 			task.ProtectedMode || task.RemoteTaskID != "remote-1" || task.Progress != 0.4 ||
 			task.FinishReason != "length" || task.ErrorCode != "" || len(task.ErrorParams) != 0 ||
-			task.CreatedAt != 100 || task.UpdatedAt != 100 || task.FinishedAt != 0 {
+			task.CreatedAt != 100 || task.UpdatedAt <= 100 || task.FinishedAt != 0 {
 			t.Fatalf("restored task = %#v", task)
 		}
 		rows := must(restarted.store.Query(ctx,
 			"SELECT execution_snapshot_json,remote_meta_json,next_poll_at,poll_fail_count FROM generation_tasks WHERE id='restored-task'"))(t)
 		if len(rows.Values) != 1 || rows.Values[0][0] != `{"version":1,"binding":"model/minimax/MiniMax-H3","cancel_capability":"queued_only"}` ||
 			rows.Values[0][1] != `{"handle_meta":{"region":"cn"}}` ||
-			rows.Values[0][2] != int64(1234) || rows.Values[0][3] != int64(2) {
+			rows.Values[0][2] != task.UpdatedAt+2000 || rows.Values[0][3] != int64(2) {
 			t.Fatalf("restored task payload = %#v", rows.Values)
 		}
 	})

@@ -164,6 +164,29 @@ func (service *Service) Start(ctx context.Context, options EngineOptions) error 
 	engine.starting = true
 	engine.options = normalizeEngineOptions(options)
 	engine.ctx, engine.cancel = context.WithCancel(ctx)
+	engine.mu.Unlock()
+
+	if err := engine.reconcileOnStartup(ctx, service.isReadOnlyProtected()); err != nil {
+		engine.mu.Lock()
+		engine.starting = false
+		if engine.cancel != nil {
+			engine.cancel()
+		}
+		engine.ctx, engine.cancel = nil, nil
+		engine.mu.Unlock()
+		return err
+	}
+
+	engine.mu.Lock()
+	if engine.closed {
+		if engine.cancel != nil {
+			engine.cancel()
+		}
+		engine.ctx, engine.cancel = nil, nil
+		engine.starting = false
+		engine.mu.Unlock()
+		return fmt.Errorf("generation: task engine is closed")
+	}
 	engine.started = true
 	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
@@ -259,8 +282,9 @@ func (engine *taskEngine) dispatchLoop() {
 }
 
 func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
+	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
-	if engine.closed || engine.paused || ctx.Err() != nil ||
+	if engine.closed || engine.paused || protected || ctx.Err() != nil ||
 		engine.globalActive >= engine.options.GlobalSlotLimit {
 		engine.mu.Unlock()
 		return false
@@ -317,9 +341,10 @@ func (engine *taskEngine) tryClaimSlotAndRegister(
 	taskID, providerID string,
 	initialStage execStage,
 ) (context.Context, *activeExecution, func(), bool) {
+	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	if engine.closed || engine.paused || engine.activeExec[taskID] != nil ||
+	if engine.closed || engine.paused || protected || engine.activeExec[taskID] != nil ||
 		engine.globalActive >= engine.options.GlobalSlotLimit ||
 		engine.providerActive[providerID] >= engine.options.PerProviderSlotLimit {
 		return nil, nil, nil, false
@@ -359,9 +384,10 @@ func (engine *taskEngine) registerExecLocked(
 
 // claimArchiveEntry 原子扫描归档队列：跳过在途任务与满槽供应商，避免单个满槽供应商造成队头阻塞
 func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *activeExecution, func(), bool) {
+	protected := engine.service.isReadOnlyProtected()
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	if engine.closed || engine.paused || engine.globalActive >= engine.options.GlobalSlotLimit {
+	if engine.closed || engine.paused || protected || engine.globalActive >= engine.options.GlobalSlotLimit {
 		return archiveEntry{}, nil, nil, nil, false
 	}
 	if len(engine.archiveQueue) == 0 {

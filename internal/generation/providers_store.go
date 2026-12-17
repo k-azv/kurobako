@@ -283,13 +283,44 @@ func newUUID() string {
 	return fmt.Sprintf("%x-%x-%x-%x-%x", bytes[0:4], bytes[4:6], bytes[6:8], bytes[8:10], bytes[10:16])
 }
 
+func providerIDSet(providers []*Provider) map[string]struct{} {
+	ids := make(map[string]struct{}, len(providers))
+	for _, provider := range providers {
+		if provider != nil && provider.ID != "" {
+			ids[provider.ID] = struct{}{}
+		}
+	}
+	return ids
+}
+
+func providerIDsRemoved(before, after map[string]struct{}) bool {
+	for id := range before {
+		if _, ok := after[id]; !ok {
+			return true
+		}
+	}
+	return false
+}
+
 func (service *Service) ReloadProviders(ctx context.Context) (ProvidersState, error) {
 	service.mu.Lock()
+	wasProtected := service.isReadOnlyProtectedLocked()
+	beforeIDs := providerIDSet(service.providers)
 	err := service.loadProvidersLocked()
 	status := service.storeStatus
+	afterIDs := providerIDSet(service.providers)
 	service.mu.Unlock()
 	if err != nil {
 		return ProvidersState{}, err
+	}
+	if service.tasks != nil {
+		if status != ProviderStoreStatusReadOnlyProtected &&
+			(wasProtected || status == ProviderStoreStatusRecoveredFromBackup || providerIDsRemoved(beforeIDs, afterIDs)) {
+			if recErr := service.tasks.reconcileProvidersRecovered(ctx); recErr != nil {
+				return ProvidersState{}, recErr
+			}
+		}
+		service.tasks.WakeDispatch()
 	}
 	state, err := service.GetProvidersState(ctx)
 	if err != nil {
@@ -302,16 +333,30 @@ func (service *Service) ReloadProviders(ctx context.Context) (ProvidersState, er
 }
 
 func (service *Service) ResetProvidersConfig(ctx context.Context) (ResetProvidersResult, error) {
-	var result ResetProvidersResult
-	err := service.withWrite(ctx, func(ctx context.Context) error {
+	var (
+		result       ResetProvidersResult
+		wasProtected bool
+		beforeIDs    map[string]struct{}
+	)
+	err := service.withWrite(ctx, func(writeCtx context.Context) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
+		wasProtected = service.isReadOnlyProtectedLocked()
+		beforeIDs = providerIDSet(service.providers)
 		var resetErr error
 		result, resetErr = service.resetProvidersConfigLocked()
 		return resetErr
 	})
 	if err != nil {
 		return ResetProvidersResult{}, err
+	}
+	if service.tasks != nil {
+		if !service.isReadOnlyProtected() && (wasProtected || providerIDsRemoved(beforeIDs, nil)) {
+			if recErr := service.tasks.reconcileProvidersRecovered(ctx); recErr != nil {
+				return ResetProvidersResult{}, recErr
+			}
+		}
+		service.tasks.WakeDispatch()
 	}
 	service.publishProvider("", "reset")
 	return result, nil

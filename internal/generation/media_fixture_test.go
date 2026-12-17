@@ -495,6 +495,7 @@ type mediaTestFixture struct {
 	clock    *mediaTestManualClock
 	provider generation.ProviderSummary
 
+	dataDir        string
 	options        generation.EngineOptions
 	baseURL        string
 	withUploader   bool
@@ -503,6 +504,15 @@ type mediaTestFixture struct {
 }
 
 func newMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *mediaTestFixture {
+	t.Helper()
+	fixture := prepareMediaTestFixture(t, configure)
+	if err := fixture.service.Start(fixture.ctx, fixture.options); err != nil {
+		t.Fatal(err)
+	}
+	return fixture
+}
+
+func prepareMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *mediaTestFixture {
 	t.Helper()
 	store := newTaskStore(t)
 	changes := testkit.NewChanges(t)
@@ -513,7 +523,7 @@ func newMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *media
 	clock := newTestManualClock()
 	fixture := &mediaTestFixture{
 		t: t, ctx: context.Background(), store: store, changes: changes, media: media,
-		assets: assets, service: service,
+		assets: assets, service: service, dataDir: dataDir,
 		protocol: &mediaTestProtocol{spec: defaultMockMediaSpec()},
 		uploader: &mediaTestUploader{},
 		builder:  &mediaTestOutcomeBuilder{},
@@ -577,9 +587,6 @@ func newMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *media
 	fixture.provider = provider
 	service.AttachAssets(assets)
 	service.AttachOutcomeStatementBuilder(fixture.builder)
-	if err := service.Start(fixture.ctx, fixture.options); err != nil {
-		t.Fatal(err)
-	}
 	t.Cleanup(func() { _ = service.Close() })
 	return fixture
 }

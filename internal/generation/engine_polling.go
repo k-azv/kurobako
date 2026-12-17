@@ -49,7 +49,7 @@ func (engine *taskEngine) controlLoop() {
 		if engine.ctx.Err() != nil {
 			return
 		}
-		if engine.isPaused() {
+		if engine.isPaused() || engine.service.isReadOnlyProtected() {
 			if !engine.waitControlSignal() {
 				return
 			}
@@ -208,12 +208,12 @@ func (engine *taskEngine) runPollWorker(taskID string) {
 		engine.mu.Unlock()
 		engine.signalPollDone()
 	}()
-	if engine.ctx.Err() != nil || engine.isPaused() {
+	if engine.ctx.Err() != nil || engine.isPaused() || engine.service.isReadOnlyProtected() {
 		return
 	}
 	unlock := engine.lockTask(taskID)
 	defer unlock()
-	if engine.ctx.Err() != nil || engine.isPaused() {
+	if engine.ctx.Err() != nil || engine.isPaused() || engine.service.isReadOnlyProtected() {
 		return
 	}
 	service := engine.service
@@ -248,6 +248,9 @@ func (engine *taskEngine) runPollWorker(taskID string) {
 		return
 	}
 	conn := service.mediaConnectionForRecord(record, provider, resolved)
+	if engine.service.isReadOnlyProtected() {
+		return
+	}
 	pollCtx, cancel := context.WithTimeout(engine.ctx, mediaPollTimeout)
 	result, pollErr := poller.Poll(pollCtx, conn, RemoteHandle{
 		ID:   record.RemoteTaskID,
@@ -476,6 +479,9 @@ func (engine *taskEngine) enqueueArchive(taskID, providerID string) {
 	if taskID == "" || providerID == "" {
 		return
 	}
+	if engine.service.isReadOnlyProtected() {
+		return
+	}
 	engine.mu.Lock()
 	if engine.closed || engine.paused || engine.archiveQueued[taskID] || engine.activeExec[taskID] != nil {
 		engine.mu.Unlock()
@@ -500,7 +506,7 @@ func (engine *taskEngine) archiveLoop() {
 		if engine.ctx.Err() != nil {
 			return
 		}
-		if engine.isPaused() {
+		if engine.isPaused() || engine.service.isReadOnlyProtected() {
 			if !engine.waitArchiveSignal() {
 				return
 			}
@@ -527,6 +533,10 @@ func (engine *taskEngine) archiveLoop() {
 }
 
 func (engine *taskEngine) seedArchiveQueue() {
+	if engine.ctx == nil || engine.ctx.Err() != nil || engine.isPaused() ||
+		engine.service.isReadOnlyProtected() {
+		return
+	}
 	rows, err := engine.service.store.Query(engine.ctx, `SELECT id,provider_id FROM generation_tasks
 		WHERE status='archiving' AND (remote_task_id != '' OR remote_meta_json LIKE '%"direct_output"%')
 		ORDER BY created_at ASC,id ASC LIMIT 64`)
@@ -557,6 +567,9 @@ func (engine *taskEngine) waitArchiveSignal() bool {
 
 func (engine *taskEngine) runArchiveTask(execCtx context.Context, exec *activeExecution, taskID string) {
 	service := engine.service
+	if service.isReadOnlyProtected() {
+		return
+	}
 	// 先登记取消句柄再载入状态，防止并发 Abandon 在载入与登记窗口间胜出后无法中断下载
 	unregister := engine.bindActiveDownload(taskID)
 	defer unregister()

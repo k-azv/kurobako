@@ -128,6 +128,10 @@ const (
 
 const (
 	CodeProviderMissing            = "provider_missing"
+	CodeLocalQueuedInterrupted     = "local_queued_interrupted"
+	CodeTextStreamInterrupted      = "text_stream_interrupted"
+	CodeTextInterruptedOnRestart   = "text_interrupted_on_restart"
+	CodeSubmitInterruptedUncertain = "submit_interrupted_uncertain"
 	CodeExecutionDriverUnavailable = "execution_driver_unavailable"
 	CodeDirectOutputURLExpired     = "direct_output_url_expired"
 	CodeInvalidOutputMedia         = "invalid_output_media"
