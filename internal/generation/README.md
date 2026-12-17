@@ -9,7 +9,7 @@
 
 [llm](llm/doc.go) 实现四套标准文本流式协议（`llm/openai_chat`、`llm/openai_responses`、`llm/anthropic_messages`、`llm/google_gemini`）与 `models.dev` 元数据装饰层：`Register` 一次性向全局 `Registry` 注册协议与 `TextMetadataLookup`；`Stream` 产出 `EventTextDelta`、`EventReasoningDelta`、`EventKeepalive` 与 `EventDone`，出站请求不携带 `temperature`/`top_p`，`ReasoningEnabled=false` 与 `ReasoningEffort=off` 分别对应省略推理字段与按厂商真实 API 语义构造的禁用载荷，未收到协议完成信号即遇 EOF 判不可重试 `stream_truncated`；共享客户端经平台凭据作用域守卫，拦截 2xx JSON 业务错误、区分 429 额度耗尽与限流并对 `APIKey` 脱敏；内嵌压缩快照 `llm/models_dev_snapshot.json.gz` 作为离线兜底，`RefreshAsync` 后台单飞刷新至应用数据目录独立缓存 `models_dev_cache.json`（损坏静默回退），`LookupTextModel` 按原始 ID → 去前缀 bare ID → 归一化 ID 三级匹配自动补全默认元数据
 
-维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、过渡期能力投影、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[provider_cache.go](provider_cache.go)、[model_catalog.go](model_catalog.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
+维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、过渡期能力投影、连通性与远端目录发现、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[provider_cache.go](provider_cache.go)、[model_catalog.go](model_catalog.go)、[connectivity.go](connectivity.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
 
 ## 供应商持久化存储与只读保护
 
@@ -25,7 +25,7 @@
 
 文件级校验通过但单条 `binding` 无法在 `Registry` 解析时不进入只读保护态，凭持久化 `node_kind` 软降级为 `binding_status: "unavailable"` 且 `binding_display_name` 回退原始 `binding`；`LoadProviders` 仍按文件级规则（`schema_version`、唯一 `id`/`name`/`model_id`、`preset_id` 与连接配置）校验。`UpdateProvider` 与 `EnableProviderModel` 仅对新增、改绑与从禁用重新启用的条目强制解析校验（非法返回 `provider_model_binding_invalid`，跨 `node_kind` 改绑返回 `provider_model_rebind_kind_mismatch`），未改动且保持原状的既有坏条目（无论 `enabled` 原值）原样放行，确保多条坏绑定可逐条修复或删除。`EnableProviderModel` 对显式禁用条目仅翻回 `enabled: true` 无损保留其余字段，对纯内置与有效远端快照写入启用项并广播 `provider` 变更，不受在途任务锁限制
 
-可重建缓存 `<dataDir>/provider_cache.json`（`schema_version == 1`，目录 `0700`、文件 `0600` 原子写）由单把互斥锁串行管理 `discovery` 与 `options` 双分区，供远端目录快照与动态选项后续接入且互不覆盖；`conn_fingerprint` 统一由 `Connection.Fingerprint()` 基于有效 `BaseURL` 与 `api_key` 计算且不存明文。缓存文件缺失、损坏或版本不符时静默清空重建，绝不触发主配置只读保护态；`LoadProviders` 加载缓存，`UpdateProvider` 仅在连接指纹变化时、`DeleteProvider` 删除供应商时与 `ResetProvidersConfig` 重置时清理对应缓存分区且缓存写失败不回滚主配置
+可重建缓存 `<dataDir>/provider_cache.json`（`schema_version == 1`，目录 `0700`、文件 `0600` 原子写）由单把互斥锁串行管理 `discovery` 与 `options` 双分区且互不覆盖；`conn_fingerprint` 统一由 `Connection.Fingerprint()` 基于有效 `BaseURL` 与 `api_key` 计算且不存明文。缓存文件缺失、损坏或版本不符时静默清空重建，绝不触发主配置只读保护态；`LoadProviders` 加载缓存，`UpdateProvider` 仅在连接指纹变化时、`DeleteProvider` 删除供应商时与 `ResetProvidersConfig` 重置时清理对应缓存分区且缓存写失败不回滚主配置
 
 ## 未终结任务保护
 
@@ -39,11 +39,11 @@
 
 [node_resolve.go](node_resolve.go) 提供节点侧只读模型状态端口：`StoreStatus` 暴露供应商存储状态，`ResolveModelForNode(providerID, modelID, expectedNodeKind)` 返回 `ResolvedNodeModel`（`available` / `disabled` / `unavailable` 三态、`ProtectedMode`、`ProviderExists`、展示名、`NodeKindMismatch`、统一 `Capabilities`、`UploadSupport`、`HasFileUploader` 与 `ExtraValidator`），`DefaultModelForKind(nodeKind)` 按供应商与解析顺序返回首个启用且绑定可解析的默认模型。保护态下两者均返回 `unavailable` 或不存在而不抛错，保证节点配置、版本历史与撤销在只读保护态下可读；文本模型能力投影为固定 `script` 模式（`Vision` 决定是否接受图片参考）与按需启用的 `reasoning_effort` 参数
 
-## 连通性探针与过渡发现
+## 连通性探针与预设远端发现
 
-`PingProvider` 收集预设 `Prober` 与已启用模型绑定协议实现的 `Prober`，按 `ProbeKey` 去重后通过平台受控 HTTP Client 探测；`PingProviderInput` 使用输入中的预设/站点/连接字段，`ReuseStoredAPIKey` 时仅在已保存供应商存在时复用其凭据并要求输入 `BaseURL` 合法。回环守卫下非 loopback 与跨源重定向由平台客户端拒绝或剥离凭据，结构化错误码沿用 `remote_*`
+`PingProvider(input PingProviderInput)` 在草稿态校验身份、连接地址与 `api_key_mode("stored" | "inline")`，不校验 `name`、在途任务锁、别名、文本覆写或半成品模型项；`"stored"` 要求已保存供应商存在并复用其凭据，`"inline"` 严格使用输入 `api_key`（清空 Key 即空凭据，绝不回退磁盘旧值）。探针收集预设自身厂商 `Prober` 与已启用模型 `binding` 解析出的媒体协议或 LLM 协议 `Prober`（自定义供应商不提供厂商探针且不借用 `Same as` 被引用厂商探针），按 `ProbeSpec().ProbeKey` 去重后以并发上限 `4`、单探针超时 `15s` 在锁外执行，按收集顺序返回 `PingResult{Status, Items}`（`passed`、`partial`、`failed`、`unsupported`；零探针返回 `unsupported`）；失败项携带经 API Key 脱敏的 `platform.AppErrorPayload`，回环守卫下非 loopback 探测保留平台错误码，跨源重定向凭据剥离由平台受控客户端守卫
 
-`DiscoverProviderModels` 仅调用预设 `Discoverer`（未配置时返回 `Supported = false` 与 `ReasonCode`），自定义供应商不暴露远端发现
+`DiscoverProviderModels(input DiscoverProviderModelsInput)` 仅面向实现 `ModelDiscoverer` 的预设，自定义供应商或未实现发现的预设直接返回 `Supported = false`。网络请求在锁外执行，写回前在同一服务锁临界区复核归属：已保存供应商连接指纹未漂移时合并部分失败快照（`Complete == false` 保留旧项并置 `complete: false`）或替换完整快照，写入 `provider_cache.json` 的 `discovery` 分区并按 `(provider_id, conn_fingerprint)` 校验后返回更新投影与广播 `provider` 变更，漂移则丢弃写盘并返回 `provider_config_changed`；未保存草稿或已修改未保存连接按 `(preset_id, conn_fingerprint)` 暂存于短时内存（TTL `10m`、最多 `32` 条 LRU）且不写盘，`CreateProvider` / `UpdateProvider` 落盘后按保存后的连接指纹自动将未勾选远端目录快照转正写入 `provider_cache.json` 并清除暂存，已勾选远端模型按 `source: "remote"` + `binding` 持久化（改绑自动转 `source: "manual"`）。`complete == true` 仅参与已启用 `source: "remote"` 条目缺失于快照时的纯计算 `stale` 投影，`builtin`、`manual` 与未启用条目不标失效
 
 ## 动态选项
 

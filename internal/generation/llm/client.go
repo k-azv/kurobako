@@ -559,6 +559,9 @@ func sanitizeProbeError(err error, apiKey string) error {
 	if err == nil {
 		return nil
 	}
+	if errors.Is(err, platform.ErrLoopbackOnly) {
+		return platform.ErrLoopbackOnly
+	}
 	message := sanitizeDetail(err.Error(), apiKey)
 	if message == "" {
 		return errors.New("llm probe failed")

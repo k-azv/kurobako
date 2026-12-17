@@ -67,6 +67,7 @@ func (service *Service) normalizeProviderModelsLocked(
 	presetID string,
 	inputs []ProviderModelInput,
 	existing []ModelEntry,
+	discovery *DiscoveryCacheEntry,
 ) ([]ModelEntry, error) {
 	builtins := map[string]PresetBuiltinModel{}
 	if presetID != "" {
@@ -82,6 +83,16 @@ func (service *Service) normalizeProviderModelsLocked(
 	for _, entry := range existing {
 		existingByID[entry.ModelID] = entry
 	}
+	discoveredBindings := map[string]string{}
+	if discovery != nil {
+		for _, discovered := range discovery.Models {
+			if discovered.ModelID != "" {
+				if _, exists := discoveredBindings[discovered.ModelID]; !exists {
+					discoveredBindings[discovered.ModelID] = discovered.Binding
+				}
+			}
+		}
+	}
 	seen := map[string]bool{}
 	result := make([]ModelEntry, 0, len(inputs))
 	for _, input := range inputs {
@@ -94,7 +105,7 @@ func (service *Service) normalizeProviderModelsLocked(
 		}
 		seen[modelID] = true
 		_, existed := existingByID[modelID]
-		entry, pureBuiltin, err := service.normalizeProviderModelInputLocked(input, modelID, builtins, existingByID)
+		entry, pureBuiltin, err := service.normalizeProviderModelInputLocked(input, modelID, builtins, existingByID, discoveredBindings)
 		if err != nil {
 			return nil, err
 		}
@@ -123,6 +134,7 @@ func (service *Service) normalizeProviderModelInputLocked(
 	modelID string,
 	builtins map[string]PresetBuiltinModel,
 	existingByID map[string]ModelEntry,
+	discoveredBindings map[string]string,
 ) (ModelEntry, bool, error) {
 	builtin, hasBuiltin := builtins[modelID]
 	existingEntry, existed := existingByID[modelID]
@@ -134,6 +146,9 @@ func (service *Service) normalizeProviderModelInputLocked(
 	}
 
 	inputBinding := strings.TrimSpace(input.Binding)
+	if inputBinding == "" && !existed && input.Source == ModelSourceRemote {
+		inputBinding = discoveredBindings[modelID]
+	}
 	inputKind := strings.TrimSpace(input.NodeKind)
 	inputAlias := strings.TrimSpace(input.Alias)
 	overrides := cloneTextOverrides(input.TextOverrides)
@@ -162,6 +177,11 @@ func (service *Service) normalizeProviderModelInputLocked(
 	rebound := existed && existingEffectiveBinding != effectiveBinding
 	if existed && existingEntry.Source == ModelSourceRemote && rebound {
 		source = ModelSourceManual
+	}
+	if !existed && source == ModelSourceRemote && effectiveBinding != "" {
+		if discoveredBinding := discoveredBindings[modelID]; discoveredBinding != "" && discoveredBinding != effectiveBinding {
+			source = ModelSourceManual
+		}
 	}
 	if !validModelSource(source) {
 		return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
