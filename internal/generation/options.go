@@ -22,7 +22,7 @@ func (service *Service) ListOptions(ctx context.Context, providerID, paramKey st
 	}
 	var target *resolvedProviderModel
 	var paramSpec ParamSpec
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if !resolved.view.Enabled || resolved.view.BindingStatus != BindingStatusResolved || resolved.media == nil {
 			continue
 		}

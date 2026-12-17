@@ -367,7 +367,7 @@ func promptRefIssue(token PromptToken, inputs []Input, acceptedSlots map[string]
 }
 
 func resolveWithinProvider(service *Service, provider Provider, modelID string) (ModelCapabilities, bool) {
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if resolved.view.ModelID != modelID {
 			continue
 		}

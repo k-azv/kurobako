@@ -15,9 +15,9 @@ import (
 )
 
 const (
-	providerPrimaryFile = "providers.json"
-	providerBackupFile  = "providers.json.bak"
-	providerCacheFile   = "provider_cache.json"
+	providerPrimaryFile   = "providers.json"
+	providerBackupFile    = "providers.json.bak"
+	providerCacheFileName = "provider_cache.json"
 )
 
 type providerFileState struct {
@@ -150,6 +150,9 @@ func (service *Service) LoadProviders() error {
 }
 
 func (service *Service) loadProvidersLocked() error {
+	if service.cache != nil {
+		service.cache.Load()
+	}
 	if service.dataDir == "" {
 		service.providers = []*Provider{}
 		service.storeStatus = ProviderStoreStatusReady
@@ -360,9 +363,9 @@ func (service *Service) resetProvidersConfigLocked() (ResetProvidersResult, erro
 		if err := os.Remove(filepath.Join(service.dataDir, providerBackupFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return ResetProvidersResult{}, err
 		}
-		if err := os.Remove(filepath.Join(service.dataDir, providerCacheFile)); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return ResetProvidersResult{}, err
-		}
+	}
+	if service.cache != nil {
+		_ = service.cache.ClearAll()
 	}
 	service.providers = []*Provider{}
 	service.storeStatus = ProviderStoreStatusReady

@@ -115,7 +115,7 @@ func (service *Service) collectProbes(provider Provider) []Prober {
 			}
 		}
 	}
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if !resolved.view.Enabled || resolved.view.BindingStatus != BindingStatusResolved {
 			continue
 		}
@@ -174,7 +174,7 @@ func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (
 		return DiscoverModelsResult{}, fmt.Errorf("%w: %s", ErrProviderNotFound, id)
 	}
 	enabledIDs := []string{}
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if resolved.view.Enabled {
 			enabledIDs = append(enabledIDs, resolved.view.ModelID)
 		}

@@ -917,6 +917,9 @@ export const Generation = {
   discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
     return call("Generation.DiscoverProviderModels", id);
   },
+  enableProviderModel(providerID: string, modelID: string): Promise<ProviderSummary> {
+    return call("Generation.EnableProviderModel", providerID, modelID);
+  },
   getProvidersState(): Promise<ProvidersState> {
     return call("Generation.GetProvidersState");
   },

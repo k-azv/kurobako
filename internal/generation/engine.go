@@ -116,7 +116,7 @@ func validLLMProtocolID(protocol string) bool {
 
 // effectiveLLMProtocol 解析文本模型绑定的标准 LLM 协议；生产执行引擎切换前仅供旧 Driver 桩派发
 func (service *Service) effectiveLLMProtocol(provider Provider, modelID string) string {
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if resolved.view.ModelID != modelID {
 			continue
 		}

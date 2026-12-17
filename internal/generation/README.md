@@ -9,7 +9,7 @@
 
 [llm](llm/doc.go) 实现四套标准文本流式协议（`llm/openai_chat`、`llm/openai_responses`、`llm/anthropic_messages`、`llm/google_gemini`）与 `models.dev` 元数据装饰层：`Register` 一次性向全局 `Registry` 注册协议与 `TextMetadataLookup`；`Stream` 产出 `EventTextDelta`、`EventReasoningDelta`、`EventKeepalive` 与 `EventDone`，出站请求不携带 `temperature`/`top_p`，`ReasoningEnabled=false` 与 `ReasoningEffort=off` 分别对应省略推理字段与按厂商真实 API 语义构造的禁用载荷，未收到协议完成信号即遇 EOF 判不可重试 `stream_truncated`；共享客户端经平台凭据作用域守卫，拦截 2xx JSON 业务错误、区分 429 额度耗尽与限流并对 `APIKey` 脱敏；内嵌压缩快照 `llm/models_dev_snapshot.json.gz` 作为离线兜底，`RefreshAsync` 后台单飞刷新至应用数据目录独立缓存 `models_dev_cache.json`（损坏静默回退），`LookupTextModel` 按原始 ID → 去前缀 bare ID → 归一化 ID 三级匹配自动补全默认元数据
 
-维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、过渡期能力投影、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[model_catalog.go](model_catalog.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
+维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、过渡期能力投影、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[provider_cache.go](provider_cache.go)、[model_catalog.go](model_catalog.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
 
 ## 供应商持久化存储与只读保护
 
@@ -21,6 +21,12 @@
 
 `CreateProvider` 校验名称、连接与模型后写盘；`UpdateProvider` 使用唯一权威 `api_key_mode`（`keep` / `replace` / `clear`），在打开 SQLite 写事务内查询未终结任务数；`DeleteProvider` 与写盘均发布 `platform.ProviderResource`，任一任务创建或进入终态时与任务事件同批发布 `provider/tasks_changed`
 
+单数组 `models` 中 `model_id` 在单供应商内唯一（重复返回 `provider_model_id_duplicate`），每条 `ModelEntry` 持久化 `model_id`、`node_kind`、`source`、`enabled` 与可选 `alias`、`binding`、指针型 `text_overrides`（`vision` / `reasoning` 为 `*bool`，`max_output_tokens` 为 `*int`）。仅 `source == "builtin"` 且未改绑、无别名、无覆写的纯内置条目在启用时落盘最小 `{ model_id, node_kind, source: "builtin", enabled: true }` 并由 `Registry` 实时解析默认 `binding`，取消勾选直接从数组移出；显式条目与升级后同名的手动条目保留 `source: "manual"` 与全部配置，关闭开关仅置 `enabled: false`；远端条目改绑自动转为 `source: "manual"`。`TextOverrides` 仅文本模型允许，三项全空落盘为 `nil` 且 `max_output_tokens <= 0` 返回 `provider_config_invalid`
+
+文件级校验通过但单条 `binding` 无法在 `Registry` 解析时不进入只读保护态，凭持久化 `node_kind` 软降级为 `binding_status: "unavailable"` 且 `binding_display_name` 回退原始 `binding`；`LoadProviders` 仍按文件级规则（`schema_version`、唯一 `id`/`name`/`model_id`、`preset_id` 与连接配置）校验。`UpdateProvider` 与 `EnableProviderModel` 仅对新增、改绑与从禁用重新启用的条目强制解析校验（非法返回 `provider_model_binding_invalid`，跨 `node_kind` 改绑返回 `provider_model_rebind_kind_mismatch`），未改动且保持原状的既有坏条目（无论 `enabled` 原值）原样放行，确保多条坏绑定可逐条修复或删除。`EnableProviderModel` 对显式禁用条目仅翻回 `enabled: true` 无损保留其余字段，对纯内置与有效远端快照写入启用项并广播 `provider` 变更，不受在途任务锁限制
+
+可重建缓存 `<dataDir>/provider_cache.json`（`schema_version == 1`，目录 `0700`、文件 `0600` 原子写）由单把互斥锁串行管理 `discovery` 与 `options` 双分区，供远端目录快照与动态选项后续接入且互不覆盖；`conn_fingerprint` 统一由 `Connection.Fingerprint()` 基于有效 `BaseURL` 与 `api_key` 计算且不存明文。缓存文件缺失、损坏或版本不符时静默清空重建，绝不触发主配置只读保护态；`LoadProviders` 加载缓存，`UpdateProvider` 仅在连接指纹变化时、`DeleteProvider` 删除供应商时与 `ResetProvidersConfig` 重置时清理对应缓存分区且缓存写失败不回滚主配置
+
 ## 未终结任务保护
 
 未终结状态为 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving`、`uncertain`。供应商存在未终结任务时仅锁定 `site_id`/`base_url` 修改（返回 `provider_locked`）与删除（返回 `provider_locked_delete`），改名、替换或清空 API Key 及模型增删改仍放行；`ProviderSummary.active_task_count` 实时查询任务表。`EnsureNodeWritable`/`EnsureNodesWritable` 在节点有未终结任务时返回 `ErrNodeLocked`；[node](../node/README.md#生成任务与锁) 的内容、配置与提交写入口调用它，连线与 `RenameNode` 不检查
@@ -29,7 +35,7 @@
 
 `RegistryCatalog` 聚合 `presets`（`supported_node_kinds` 固定按 `video / image / audio / text` 排序，`builtin_models` 携带完整内置模型与展示名）、全局 `builtin_media_models`、`media_protocols` 与 `llm_protocols`，前端通过 `GetRegistryCatalog` 渲染勾选目录与类型筛选
 
-`resolveProviderModels` 将预设内置模型与供应商显式 `models` 合并去重，按绑定解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `binding_status`、`binding_display_name`、文本能力视图与 `can_configure` / `can_delete`）；过渡期 `ListModels` 与 `ResolveProviderModel` 从同一解析结果投影仅含启用且已解析条目的 `ModelCapabilities`，并转换新 `Capabilities` 的参数、选项与约束。`ResolveProviderModel` 在 `nodeKind` 不匹配时返回 `ErrModelNodeKind`
+`resolveProviderModels` 按唯一优先级 `用户显式配置 > 预设内置定义 > 当前有效远端发现快照 > unavailable` 合并去重，按绑定解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `binding_status`、`binding_display_name`、`stale`、文本能力有效值合并指针覆写、`can_configure` 与 `can_delete`）；预设内置与远端发现同名时内置优先且不标 `stale`，仅完整远端快照缺失已启用 `source: "remote"` 条目时为 `stale: true`；删除仅移除用户显式条目并重走同一解析链（命中内置或有效远端快照且类型兼容时恢复为未勾选可选项）。过渡期 `ListModels` 与 `ResolveProviderModel` 从同一解析结果投影仅含启用且已解析条目的 `ModelCapabilities`，并转换新 `Capabilities` 的参数、选项与约束。`ResolveProviderModel` 在 `nodeKind` 不匹配时返回 `ErrModelNodeKind`
 
 ## 连通性探针与过渡发现
 

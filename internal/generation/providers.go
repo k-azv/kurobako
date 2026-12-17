@@ -349,6 +349,7 @@ type Service struct {
 	textHTTPClient   *http.Client
 
 	registry       *Registry
+	cache          *providerCache
 	providers      []*Provider
 	storeStatus    ProviderStoreStatus
 	recovery       *ProviderRecoveryNotice
@@ -370,6 +371,7 @@ func New(store *platform.Store, changes *platform.Changes, dataDir string) *Serv
 		driverHTTPClient: platform.NewHTTPClient(0),
 		textHTTPClient:   platform.NewHTTPClientWithResponseHeaderTimeout(60 * time.Second),
 		registry:         NewRegistry(),
+		cache:            newProviderCache(dataDir),
 		providers:        []*Provider{},
 		storeStatus:      ProviderStoreStatusReady,
 		registered:       map[string]string{},
@@ -490,7 +492,7 @@ func (service *Service) summarizeProvider(ctx context.Context, provider Provider
 }
 
 func (service *Service) summaryOf(provider Provider, activeTaskCount int) ProviderSummary {
-	models := resolveProviderModels(service.registry, provider)
+	models := service.resolvedModels(provider)
 	views := make([]ProviderModelView, 0, len(models))
 	for _, model := range models {
 		views = append(views, model.view)
@@ -638,6 +640,7 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		if err != nil {
 			return err
 		}
+		oldFingerprint := providerConnFingerprint(service.registry, *existing)
 		updated := cloneProvider(*existing)
 		updated.Name = name
 		updated.SiteID = siteID
@@ -659,6 +662,9 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		}
 		service.providers = next
 		service.clearRecoveryAfterPersistLocked()
+		if oldFingerprint != providerConnFingerprint(service.registry, updated) && service.cache != nil {
+			_ = service.cache.PurgeProvider(updated.ID)
+		}
 		updatedID = updated.ID
 		summary = service.summaryOf(updated, activeCount)
 		return nil
@@ -667,6 +673,92 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		return ProviderSummary{}, err
 	}
 	service.publishProvider(updatedID, "updated")
+	return summary, nil
+}
+
+// EnableProviderModel 供画布一键启用禁用模型：显式条目无损恢复，纯内置与有效远端快照写入启用项
+func (service *Service) EnableProviderModel(ctx context.Context, providerID, modelID string) (ProviderSummary, error) {
+	service.mu.Lock()
+	if service.isReadOnlyProtectedLocked() {
+		service.mu.Unlock()
+		return ProviderSummary{}, ErrProviderStoreProtected
+	}
+	existing := service.findLocked(providerID)
+	if existing == nil {
+		service.mu.Unlock()
+		return ProviderSummary{}, fmt.Errorf("%w: %s", ErrProviderNotFound, providerID)
+	}
+	activeCount, err := countNonTerminalProviderTasks(ctx, service.store, existing.ID)
+	if err != nil {
+		service.mu.Unlock()
+		return ProviderSummary{}, err
+	}
+	var target *resolvedProviderModel
+	for _, resolved := range service.resolvedModels(*existing) {
+		if resolved.view.ModelID == modelID {
+			candidate := resolved
+			target = &candidate
+			break
+		}
+	}
+	if target == nil {
+		service.mu.Unlock()
+		return ProviderSummary{}, fmt.Errorf("%w: %s", ErrModelNotFound, modelID)
+	}
+	if target.view.BindingStatus == BindingStatusUnavailable {
+		service.mu.Unlock()
+		return ProviderSummary{}, providerModelBindingInvalidError(fmt.Errorf("model %s binding unavailable", modelID))
+	}
+	if target.view.Enabled {
+		summary := service.summaryOf(*existing, activeCount)
+		service.mu.Unlock()
+		return summary, nil
+	}
+	updated := cloneProvider(*existing)
+	explicitIndex := -1
+	for index := range updated.Models {
+		if updated.Models[index].ModelID == modelID {
+			explicitIndex = index
+			break
+		}
+	}
+	if explicitIndex >= 0 {
+		updated.Models[explicitIndex].Enabled = true
+	} else if target.builtin != nil && target.isPureBuiltin {
+		updated.Models = append(updated.Models, ModelEntry{
+			ModelID:  modelID,
+			NodeKind: target.view.NodeKind,
+			Source:   ModelSourceBuiltin,
+			Enabled:  true,
+		})
+	} else {
+		updated.Models = append(updated.Models, ModelEntry{
+			ModelID:  modelID,
+			NodeKind: target.view.NodeKind,
+			Source:   ModelSourceRemote,
+			Enabled:  true,
+			Binding:  target.view.Binding,
+		})
+	}
+	updated.UpdatedAt = time.Now().UnixMilli()
+	next := make([]*Provider, 0, len(service.providers))
+	for _, current := range service.providers {
+		if current.ID == updated.ID {
+			clone := updated
+			next = append(next, &clone)
+			continue
+		}
+		next = append(next, current)
+	}
+	if err := service.persistProvidersLocked(next); err != nil {
+		service.mu.Unlock()
+		return ProviderSummary{}, err
+	}
+	service.providers = next
+	service.clearRecoveryAfterPersistLocked()
+	summary := service.summaryOf(updated, activeCount)
+	service.mu.Unlock()
+	service.publishProvider(providerID, "updated")
 	return summary, nil
 }
 
@@ -712,6 +804,9 @@ func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 		}
 		service.providers = next
 		service.clearRecoveryAfterPersistLocked()
+		if service.cache != nil {
+			_ = service.cache.PurgeProvider(id)
+		}
 		deleted = true
 		return nil
 	})

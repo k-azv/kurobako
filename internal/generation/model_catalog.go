@@ -93,6 +93,7 @@ func (service *Service) normalizeProviderModelsLocked(
 			return nil, ErrProviderModelIDDuplicate
 		}
 		seen[modelID] = true
+		_, existed := existingByID[modelID]
 		entry, pureBuiltin, err := service.normalizeProviderModelInputLocked(input, modelID, builtins, existingByID)
 		if err != nil {
 			return nil, err
@@ -107,6 +108,9 @@ func (service *Service) normalizeProviderModelsLocked(
 				Source:   ModelSourceBuiltin,
 				Enabled:  true,
 			})
+			continue
+		}
+		if !existed && entry.Source == ModelSourceRemote && !entry.Enabled {
 			continue
 		}
 		result = append(result, entry)
@@ -143,9 +147,6 @@ func (service *Service) normalizeProviderModelInputLocked(
 			source = ModelSourceManual
 		}
 	}
-	if !validModelSource(source) {
-		return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
-	}
 
 	existingEffectiveBinding := ""
 	if existed {
@@ -157,6 +158,13 @@ func (service *Service) normalizeProviderModelInputLocked(
 	effectiveBinding := inputBinding
 	if effectiveBinding == "" && source == ModelSourceBuiltin && hasBuiltin {
 		effectiveBinding = builtin.Binding
+	}
+	rebound := existed && existingEffectiveBinding != effectiveBinding
+	if existed && existingEntry.Source == ModelSourceRemote && rebound {
+		source = ModelSourceManual
+	}
+	if !validModelSource(source) {
+		return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
 	}
 
 	var derivedKind string
@@ -172,7 +180,6 @@ func (service *Service) normalizeProviderModelInputLocked(
 	}
 
 	reEnabled := existed && !existingEntry.Enabled && input.Enabled
-	rebound := existed && existingEffectiveBinding != effectiveBinding
 
 	nodeKind := inputKind
 	if nodeKind == "" {
@@ -250,9 +257,24 @@ func (service *Service) normalizeProviderModelInputLocked(
 	}, pureBuiltin, nil
 }
 
-func resolveProviderModels(reg *Registry, provider Provider) []resolvedProviderModel {
+func (service *Service) resolvedModels(provider Provider) []resolvedProviderModel {
+	return resolveProviderModels(service.registry, provider, service.activeDiscoveryFor(provider))
+}
+
+func resolveProviderModels(reg *Registry, provider Provider, activeDiscovery *DiscoveryCacheEntry) []resolvedProviderModel {
 	if reg == nil {
 		return []resolvedProviderModel{}
+	}
+	discoveryByID := map[string]DiscoveredModel{}
+	if activeDiscovery != nil {
+		for _, model := range activeDiscovery.Models {
+			if model.ModelID == "" {
+				continue
+			}
+			if _, exists := discoveryByID[model.ModelID]; !exists {
+				discoveryByID[model.ModelID] = model
+			}
+		}
 	}
 	explicitIndex := make(map[string]int, len(provider.Models))
 	for index, entry := range provider.Models {
@@ -261,18 +283,25 @@ func resolveProviderModels(reg *Registry, provider Provider) []resolvedProviderM
 		}
 	}
 	usedExplicit := make([]bool, len(provider.Models))
-	result := make([]resolvedProviderModel, 0, len(provider.Models))
+	seen := map[string]bool{}
+	result := make([]resolvedProviderModel, 0, len(provider.Models)+len(discoveryByID))
 	if provider.PresetID != "" {
 		if preset, ok := reg.Preset(provider.PresetID); ok {
 			for _, builtin := range preset.BuiltinModels {
 				builtinCopy := builtin
+				seen[builtinCopy.ModelID] = true
 				var explicit *ModelEntry
-				if index, exists := explicitIndex[builtin.ModelID]; exists {
+				if index, exists := explicitIndex[builtinCopy.ModelID]; exists {
 					entry := cloneModelEntry(provider.Models[index])
 					explicit = &entry
 					usedExplicit[index] = true
 				}
-				result = append(result, buildResolvedProviderModel(reg, provider, &builtinCopy, explicit))
+				var discovery *DiscoveredModel
+				if model, ok := discoveryByID[builtinCopy.ModelID]; ok {
+					copy := model
+					discovery = &copy
+				}
+				result = append(result, buildResolvedProviderModel(reg, &builtinCopy, explicit, discovery, activeDiscovery))
 			}
 		}
 	}
@@ -281,22 +310,47 @@ func resolveProviderModels(reg *Registry, provider Provider) []resolvedProviderM
 			continue
 		}
 		entryCopy := cloneModelEntry(entry)
-		result = append(result, buildResolvedProviderModel(reg, provider, nil, &entryCopy))
+		var discovery *DiscoveredModel
+		if model, ok := discoveryByID[entryCopy.ModelID]; ok {
+			copy := model
+			discovery = &copy
+		}
+		seen[entryCopy.ModelID] = true
+		result = append(result, buildResolvedProviderModel(reg, nil, &entryCopy, discovery, activeDiscovery))
+	}
+	if activeDiscovery != nil {
+		for _, model := range activeDiscovery.Models {
+			if model.ModelID == "" || seen[model.ModelID] {
+				continue
+			}
+			seen[model.ModelID] = true
+			modelCopy := model
+			result = append(result, buildResolvedProviderModel(reg, nil, nil, &modelCopy, activeDiscovery))
+		}
 	}
 	return result
 }
 
-func buildResolvedProviderModel(reg *Registry, provider Provider, builtin *PresetBuiltinModel, explicit *ModelEntry) resolvedProviderModel {
+func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, explicit *ModelEntry, discovery *DiscoveredModel, activeDiscovery *DiscoveryCacheEntry) resolvedProviderModel {
 	explicitPresent := explicit != nil
 	entry := ModelEntry{}
-	if explicitPresent {
+	switch {
+	case explicitPresent:
 		entry = cloneModelEntry(*explicit)
-	} else if builtin != nil {
+	case builtin != nil:
 		entry = ModelEntry{
 			ModelID:  builtin.ModelID,
 			NodeKind: builtin.NodeKind,
 			Source:   ModelSourceBuiltin,
 			Enabled:  false,
+		}
+	case discovery != nil:
+		entry = ModelEntry{
+			ModelID:  discovery.ModelID,
+			NodeKind: discovery.NodeKind,
+			Source:   ModelSourceRemote,
+			Enabled:  false,
+			Binding:  discovery.Binding,
 		}
 	}
 	if entry.ModelID == "" && builtin != nil {
@@ -320,6 +374,7 @@ func buildResolvedProviderModel(reg *Registry, provider Provider, builtin *Prese
 	isPureBuiltin := builtin != nil && entry.Source == ModelSourceBuiltin &&
 		(entry.Binding == "" || entry.Binding == builtin.Binding) &&
 		entry.Alias == "" && isEmptyTextOverrides(entry.TextOverrides)
+	inDiscovery := discovery != nil
 
 	view := ProviderModelView{
 		ModelID:       entry.ModelID,
@@ -329,7 +384,8 @@ func buildResolvedProviderModel(reg *Registry, provider Provider, builtin *Prese
 		Enabled:       explicitPresent && entry.Enabled,
 		Binding:       binding,
 		BindingStatus: BindingStatusUnavailable,
-		Stale:         false,
+		Stale: entry.Source == ModelSourceRemote && explicitPresent && entry.Enabled &&
+			activeDiscovery != nil && activeDiscovery.Complete && !inDiscovery,
 	}
 	resolved := resolvedProviderModel{
 		view:          view,
@@ -372,8 +428,16 @@ func buildResolvedProviderModel(reg *Registry, provider Provider, builtin *Prese
 	}
 
 	displayName := entry.Alias
+	if displayName == "" && entry.NodeKind == NodeKindText {
+		if meta, ok := reg.LookupTextModel(entry.ModelID); ok && strings.TrimSpace(meta.DisplayName) != "" {
+			displayName = strings.TrimSpace(meta.DisplayName)
+		}
+	}
 	if displayName == "" && builtin != nil {
 		displayName = strings.TrimSpace(builtin.DisplayName)
+	}
+	if displayName == "" && discovery != nil {
+		displayName = strings.TrimSpace(discovery.DisplayName)
 	}
 	if displayName == "" {
 		displayName = entry.ModelID
@@ -402,18 +466,11 @@ func buildResolvedProviderModel(reg *Registry, provider Provider, builtin *Prese
 		resolved.view.TextCapabilities = textCaps
 	}
 
-	canConfigure := false
-	switch {
-	case entry.NodeKind == NodeKindText:
-		canConfigure = true
-	case resolved.view.BindingStatus == BindingStatusUnavailable:
-		canConfigure = true
-	case explicitPresent && !isPureBuiltin:
-		canConfigure = true
-	}
+	canConfigure := entry.NodeKind == NodeKindText ||
+		resolved.view.BindingStatus == BindingStatusUnavailable ||
+		(explicitPresent && !isPureBuiltin)
 	resolved.view.CanConfigure = canConfigure
 	resolved.view.CanDelete = explicitPresent && !isPureBuiltin
-	_ = provider
 	return resolved
 }
 
@@ -599,7 +656,7 @@ func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]Mode
 	service.mu.RUnlock()
 	models := []ModelCapabilities{}
 	for _, provider := range providers {
-		for _, resolved := range resolveProviderModels(service.registry, provider) {
+		for _, resolved := range service.resolvedModels(provider) {
 			if resolved.view.NodeKind != nodeKind {
 				continue
 			}
@@ -622,7 +679,7 @@ func (service *Service) ResolveProviderModel(ctx context.Context, providerID, mo
 	if modelID == "" {
 		return ModelCapabilities{}, fmt.Errorf("%w: %q", ErrModelNotFound, modelID)
 	}
-	for _, resolved := range resolveProviderModels(service.registry, provider) {
+	for _, resolved := range service.resolvedModels(provider) {
 		if resolved.view.ModelID != modelID {
 			continue
 		}
@@ -662,7 +719,7 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 		builtinModels := make([]PresetBuiltinModelInfo, 0, len(preset.BuiltinModels))
 		for _, builtin := range preset.BuiltinModels {
 			builtinCopy := builtin
-			resolved := buildResolvedProviderModel(service.registry, Provider{PresetID: preset.ID, SiteID: preset.DefaultSiteID}, &builtinCopy, nil)
+			resolved := buildResolvedProviderModel(service.registry, &builtinCopy, nil, nil, nil)
 			displayName := resolved.view.DisplayName
 			if builtin.NodeKind == NodeKindText {
 				if meta, ok := service.registry.LookupTextModel(builtin.ModelID); ok && strings.TrimSpace(meta.DisplayName) != "" {

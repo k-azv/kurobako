@@ -443,6 +443,10 @@ func (api generationAPI) DeleteProvider(ctx context.Context, id string) error {
 	return wireError(api.service.DeleteProvider(ctx, id))
 }
 
+func (api generationAPI) EnableProviderModel(ctx context.Context, providerID, modelID string) (generation.ProviderSummary, error) {
+	return wireValue(api.service.EnableProviderModel(ctx, providerID, modelID))
+}
+
 // 过渡期连通性绑定：工单 19 原子切换为草稿级探针与新发现契约
 
 func (api generationAPI) PingProvider(ctx context.Context, id string) (generation.PingResult, error) {
