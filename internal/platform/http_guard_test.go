@@ -300,6 +300,8 @@ func TestCredentialScopeAllowsRules(t *testing.T) {
 		{"same_origin_case_fold", platform.CredentialScope{BaseURL: "https://api.example.com"}, "https://API.EXAMPLE.COM/x", true},
 		{"same_origin_other_scheme", platform.CredentialScope{BaseURL: "https://api.example.com"}, "http://api.example.com/x", false},
 		{"same_origin_other_port", platform.CredentialScope{BaseURL: "https://api.example.com"}, "https://api.example.com:8443/x", false},
+		{"same_origin_default_https_port", platform.CredentialScope{BaseURL: "https://api.example.com/v1"}, "https://api.example.com:443/x", true},
+		{"same_origin_default_http_port", platform.CredentialScope{BaseURL: "http://127.0.0.1"}, "http://127.0.0.1:80/x", true},
 		{"same_origin_loopback", platform.CredentialScope{BaseURL: "http://127.0.0.1:8080/v1"}, "http://127.0.0.1:8080/x", true},
 		{"same_origin_loopback_other_port", platform.CredentialScope{BaseURL: "http://127.0.0.1:8080/v1"}, "http://127.0.0.1:8081/x", false},
 		{"exact_host_https", platform.CredentialScope{AllowedHosts: []string{"cdn.example.com"}}, "https://cdn.example.com/a", true},

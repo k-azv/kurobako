@@ -171,9 +171,9 @@ func (scope CredentialScope) Allows(target *url.URL) bool {
 		return false
 	}
 	if base, err := url.Parse(strings.TrimSpace(scope.BaseURL)); err == nil {
-		baseScheme := strings.ToLower(base.Scheme)
-		if (baseScheme == "http" || baseScheme == "https") && base.Hostname() != "" &&
-			baseScheme == scheme && strings.EqualFold(base.Host, target.Host) {
+		baseScheme, baseHost, baseOK := normalizedOrigin(base)
+		targetScheme, targetHost, targetOK := normalizedOrigin(target)
+		if baseOK && targetOK && baseScheme == targetScheme && baseHost == targetHost {
 			return true
 		}
 	}
@@ -183,6 +183,31 @@ func (scope CredentialScope) Allows(target *url.URL) bool {
 		}
 	}
 	return false
+}
+
+func normalizedOrigin(parsed *url.URL) (string, string, bool) {
+	if parsed == nil {
+		return "", "", false
+	}
+	scheme := strings.ToLower(parsed.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", "", false
+	}
+	hostname := strings.ToLower(parsed.Hostname())
+	if hostname == "" {
+		return "", "", false
+	}
+	port := parsed.Port()
+	if (scheme == "http" && port == "80") || (scheme == "https" && port == "443") {
+		port = ""
+	}
+	if port != "" {
+		return scheme, net.JoinHostPort(hostname, port), true
+	}
+	if strings.Contains(hostname, ":") {
+		return scheme, "[" + hostname + "]", true
+	}
+	return scheme, hostname, true
 }
 
 func allowedHostMatches(rule string, target *url.URL) bool {
