@@ -111,7 +111,6 @@ func decodePromptPNG(t *testing.T, uri string) []byte {
 }
 
 func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetInitialV2Status("succeeded")
@@ -195,7 +194,6 @@ func TestSubmitNodeTaskFreezesPromptAndInputsFromSameRevision(t *testing.T) {
 }
 
 func TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetInitialV2Status("succeeded")
@@ -246,7 +244,6 @@ func TestSubmitNodeTaskSkipsEmptySlotWhenFreezingPromptRefs(t *testing.T) {
 }
 
 func TestSubmitNodeTaskSwappedFramesKeepOutboundOrderConsistent(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
@@ -313,7 +310,6 @@ func readTestAssetBytes(t *testing.T, f *taskEngineFixture, record asset.Asset) 
 }
 
 func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	f := newMiniMaxEnv(t, defaultEngineOptions())
@@ -366,9 +362,9 @@ func TestSubmitNodeTaskImageDriversCompilePromptReferences(t *testing.T) {
 }
 
 func TestSubmitNodeTaskTTSCompilesTextReferences(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetMediaBytes(nil, cachedTestAudio(t, ".mp3", "libmp3lame"), nil)
 	f := newMiniMaxEnv(t, defaultEngineOptions())
 	proj, _ := f.projects.CreateProject(f.ctx, "语音编译")
 	p := createMiniMaxProvider(t, f, "语音账号", fake.URL(), "tts-key")
@@ -398,7 +394,6 @@ func TestSubmitNodeTaskTTSCompilesTextReferences(t *testing.T) {
 }
 
 func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetMediaBytes(nil, cachedTestAudio(t, ".mp3", "libmp3lame"), nil)
@@ -416,7 +411,7 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 	}
 	prompt := []generation.PromptToken{promptTextToken("主风格，"), promptRefToken("slot-text")}
 
-	submitMusic := func(modelID, instrumental string, withExtra bool) generation.TaskSummary {
+	prepareMusic := func(modelID, instrumental string, withExtra bool) string {
 		target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "audio")
 		usedRefs := refs
 		if !withExtra {
@@ -428,7 +423,10 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 		if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {
 			t.Fatal(err)
 		}
-		return submitPromptTask(t, f, target.ID)
+		return target.ID
+	}
+	submitMusic := func(modelID, instrumental string, withExtra bool) generation.TaskSummary {
+		return submitPromptTask(t, f, prepareMusic(modelID, instrumental, withExtra))
 	}
 
 	if done := submitMusic("music-3.0", "true", true); done.Status != generation.TaskStatusSucceeded {
@@ -437,9 +435,14 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 	if done := submitMusic("music-3.0", "false", true); done.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("song submit = %#v", done)
 	}
-	if done := submitMusic("music-2.0", "false", false); done.Status != generation.TaskStatusFailed ||
-		done.ErrorCode != "music_lyrics_required_for_model" {
-		t.Fatalf("legacy missing lyrics = %#v", done)
+	missingTarget := prepareMusic("music-2.0", "false", false)
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, missingTarget); err == nil {
+		t.Fatal("legacy missing lyrics unexpectedly submitted")
+	} else {
+		appErr := appErrorCode(t, err)
+		if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "music_lyrics_required_for_model") {
+			t.Fatalf("legacy missing lyrics err = %v", appErr)
+		}
 	}
 	if done := submitMusic("music-2.0", "false", true); done.Status != generation.TaskStatusSucceeded {
 		t.Fatalf("legacy song submit = %#v", done)
@@ -565,7 +568,6 @@ func nodeTextPayloadPromptAndImages(t *testing.T, protocol string, raw []byte) (
 }
 
 func TestConcurrentConfigWriteDuringSubmitKeepsFrozenPrompt(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetInitialV2Status("succeeded")

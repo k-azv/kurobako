@@ -7,7 +7,7 @@
 //   - 服务商存在非终态任务时锁定站点/Base URL 与删除，单模型禁用、删除与同类型改绑不阻塞
 //
 // 装配约定：
-//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；含冻结输入素材的任务提交需要素材服务
+//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；媒体执行链路通过 PrepareMedia 与成果语句构造器原子归档，含冻结输入素材的任务提交需要素材服务
 //   - 文本流式覆写撤销由启动装配调用 AttachTextOverwriteCoordinator 注入 undo 服务；Close 在任务退出后关闭并排空 textStream hub
 //
 // 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、

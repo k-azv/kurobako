@@ -53,5 +53,6 @@ func (service *Service) ResumeFromQuit() {
 	}
 	engine.paused = false
 	engine.mu.Unlock()
+	engine.seedArchiveQueue()
 	engine.WakeDispatch()
 }

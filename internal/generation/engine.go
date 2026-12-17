@@ -45,34 +45,47 @@ type pendingCandidate struct {
 type taskEngine struct {
 	service *Service
 
-	mu             sync.Mutex
-	starting       bool
-	started        bool
-	closed         bool
-	paused         bool
-	ctx            context.Context
-	cancel         context.CancelFunc
-	options        EngineOptions
-	globalActive   int
-	providerActive map[string]int
-	activeExec     map[string]*activeExecution
-	taskLocks      map[string]*taskMutexEntry
-	textStreams    map[string]*textStreamSession
-	textHub        *textStreamHub
-	dispatchNotify chan struct{}
-	dispatcherDone chan struct{}
-	wg             sync.WaitGroup
+	mu              sync.Mutex
+	starting        bool
+	started         bool
+	closed          bool
+	paused          bool
+	ctx             context.Context
+	cancel          context.CancelFunc
+	options         EngineOptions
+	globalActive    int
+	providerActive  map[string]int
+	activeExec      map[string]*activeExecution
+	taskLocks       map[string]*taskMutexEntry
+	textStreams     map[string]*textStreamSession
+	textHub         *textStreamHub
+	dispatchNotify  chan struct{}
+	dispatcherDone  chan struct{}
+	controlWakeCh   chan struct{}
+	pollDoneCh      chan struct{}
+	archiveNotify   chan struct{}
+	pollInflight    map[string]bool
+	archiveQueue    []archiveEntry
+	archiveQueued   map[string]bool
+	activeDownloads map[string]context.CancelFunc
+	wg              sync.WaitGroup
 }
 
 func newTaskEngine(service *Service) *taskEngine {
 	return &taskEngine{
-		service:        service,
-		providerActive: map[string]int{},
-		activeExec:     map[string]*activeExecution{},
-		taskLocks:      map[string]*taskMutexEntry{},
-		textStreams:    map[string]*textStreamSession{},
-		textHub:        newTextStreamHub(),
-		dispatchNotify: make(chan struct{}, 1),
+		service:         service,
+		providerActive:  map[string]int{},
+		activeExec:      map[string]*activeExecution{},
+		taskLocks:       map[string]*taskMutexEntry{},
+		textStreams:     map[string]*textStreamSession{},
+		textHub:         newTextStreamHub(),
+		dispatchNotify:  make(chan struct{}, 1),
+		controlWakeCh:   make(chan struct{}, 1),
+		pollDoneCh:      make(chan struct{}, 1),
+		archiveNotify:   make(chan struct{}, 1),
+		pollInflight:    map[string]bool{},
+		archiveQueued:   map[string]bool{},
+		activeDownloads: map[string]context.CancelFunc{},
 	}
 }
 
@@ -155,10 +168,18 @@ func (service *Service) Start(ctx context.Context, options EngineOptions) error 
 	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
 	engine.textHub.start(engine.options.Hooks)
-	engine.wg.Add(1)
+	engine.wg.Add(3)
 	go func() {
 		defer engine.wg.Done()
 		engine.dispatchLoop()
+	}()
+	go func() {
+		defer engine.wg.Done()
+		engine.controlLoop()
+	}()
+	go func() {
+		defer engine.wg.Done()
+		engine.archiveLoop()
 	}()
 	engine.mu.Unlock()
 	engine.WakeDispatch()
@@ -171,14 +192,52 @@ func (engine *taskEngine) WakeDispatch() {
 	}
 	engine.mu.Lock()
 	closed := engine.closed
-	notify := engine.dispatchNotify
+	dispatchNotify := engine.dispatchNotify
+	controlWake := engine.controlWakeCh
+	archiveNotify := engine.archiveNotify
 	engine.mu.Unlock()
-	if closed || notify == nil {
+	if closed {
 		return
 	}
+	for _, notify := range []chan struct{}{dispatchNotify, controlWake, archiveNotify} {
+		if notify == nil {
+			continue
+		}
+		select {
+		case notify <- struct{}{}:
+		default:
+		}
+	}
+}
+
+func (engine *taskEngine) nowMs() int64 {
+	now := time.Now
+	if engine.options.Now != nil {
+		now = engine.options.Now
+	}
+	return now().UnixMilli()
+}
+
+func (engine *taskEngine) after(duration time.Duration) <-chan time.Time {
+	after := engine.options.After
+	if after == nil {
+		after = time.After
+	}
+	return after(duration)
+}
+
+func (engine *taskEngine) waitCtx(ctx context.Context, duration time.Duration) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if duration <= 0 {
+		return nil
+	}
 	select {
-	case notify <- struct{}{}:
-	default:
+	case <-engine.after(duration):
+		return ctx.Err()
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 
@@ -260,16 +319,20 @@ func (engine *taskEngine) tryClaimSlotAndRegister(
 ) (context.Context, *activeExecution, func(), bool) {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	if engine.closed || engine.paused {
-		return nil, nil, nil, false
-	}
-	if engine.activeExec[taskID] != nil {
-		return nil, nil, nil, false
-	}
-	if engine.globalActive >= engine.options.GlobalSlotLimit ||
+	if engine.closed || engine.paused || engine.activeExec[taskID] != nil ||
+		engine.globalActive >= engine.options.GlobalSlotLimit ||
 		engine.providerActive[providerID] >= engine.options.PerProviderSlotLimit {
 		return nil, nil, nil, false
 	}
+	ctx, exec, releaseSlot := engine.registerExecLocked(taskID, providerID, initialStage)
+	return ctx, exec, releaseSlot, true
+}
+
+// registerExecLocked 要求调用方持有 engine.mu 且已校验暂停/关闭/槽位与 activeExec
+func (engine *taskEngine) registerExecLocked(
+	taskID, providerID string,
+	initialStage execStage,
+) (context.Context, *activeExecution, func()) {
 	engine.globalActive++
 	engine.providerActive[providerID]++
 	ctx, cancel := context.WithCancel(engine.ctx)
@@ -291,7 +354,52 @@ func (engine *taskEngine) tryClaimSlotAndRegister(
 			engine.WakeDispatch()
 		})
 	}
-	return ctx, exec, releaseSlot, true
+	return ctx, exec, releaseSlot
+}
+
+// claimArchiveEntry 原子扫描归档队列：跳过在途任务与满槽供应商，避免单个满槽供应商造成队头阻塞
+func (engine *taskEngine) claimArchiveEntry() (archiveEntry, context.Context, *activeExecution, func(), bool) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if engine.closed || engine.paused || engine.globalActive >= engine.options.GlobalSlotLimit {
+		return archiveEntry{}, nil, nil, nil, false
+	}
+	if len(engine.archiveQueue) == 0 {
+		return archiveEntry{}, nil, nil, nil, false
+	}
+	kept := engine.archiveQueue[:0]
+	var claimedEntry archiveEntry
+	var claimedCtx context.Context
+	var claimedExec *activeExecution
+	var claimedRelease func()
+	for _, entry := range engine.archiveQueue {
+		if engine.activeExec[entry.taskID] != nil {
+			delete(engine.archiveQueued, entry.taskID)
+			continue
+		}
+		if claimedRelease == nil &&
+			engine.providerActive[entry.providerID] < engine.options.PerProviderSlotLimit {
+			claim := func() {
+				engine.forgetArchiveQueuedLocked(entry.taskID)
+				claimedEntry = entry
+				claimedCtx, claimedExec, claimedRelease = engine.registerExecLocked(
+					entry.taskID, entry.providerID, execStageArchivingRemote,
+				)
+			}
+			claim()
+			continue
+		}
+		kept = append(kept, entry)
+	}
+	engine.archiveQueue = kept
+	if claimedRelease == nil {
+		return archiveEntry{}, nil, nil, nil, false
+	}
+	return claimedEntry, claimedCtx, claimedExec, claimedRelease, true
+}
+
+func (engine *taskEngine) forgetArchiveQueuedLocked(taskID string) {
+	delete(engine.archiveQueued, taskID)
 }
 
 func (engine *taskEngine) transitionExecStage(
@@ -342,7 +450,7 @@ func (engine *taskEngine) runClaimedTask(
 	}()
 	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	now := time.Now().UnixMilli()
+	now := engine.nowMs()
 	results, err := engine.service.store.Transaction(dbCtx, []sqlite.Statement{{
 		SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND status=?`,
 		Args: []any{string(TaskStatusSubmitting), now, candidate.id, string(TaskStatusPending)},
@@ -355,6 +463,9 @@ func (engine *taskEngine) runClaimedTask(
 	}
 	if candidate.nodeKind == NodeKindText {
 		engine.runTextTask(ctx, candidate)
+		return
+	}
+	if engine.dispatchMediaTask(ctx, exec, releaseSlot, candidate.id) {
 		return
 	}
 	engine.settleUnwiredFailure(candidate.id)
@@ -374,7 +485,7 @@ func (engine *taskEngine) settleUnwiredFailure(taskID string) {
 		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
 			return nil
 		}
-		now := time.Now().UnixMilli()
+		now := engine.nowMs()
 		const match = `status='submitting' AND submit_evidence='not_sent'`
 		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 			{

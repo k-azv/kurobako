@@ -111,11 +111,11 @@ func TestAssemblyPublishesProviderTasksChangedOnCreateAndTerminal(t *testing.T) 
 	t.Cleanup(unsubscribe)
 
 	task := must(s.nodes.SubmitNodeTask(ctx, cn.Node.ID))(t)
-	failed := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusFailed
+	finished := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
 	})
-	if failed.ErrorCode != generation.CodeExecutionDriverUnavailable || failed.SubmitEvidence != generation.SubmitEvidenceNotSent {
-		t.Fatalf("unwired failure = %#v", failed)
+	if finished.OutputAssetID == "" || finished.SubmitEvidence != generation.SubmitEvidenceAccepted {
+		t.Fatalf("assembled archive = %#v", finished)
 	}
 	testkit.Eventually(t, 3*time.Second, "provider tasks_changed batch", func() bool {
 		mu.Lock()

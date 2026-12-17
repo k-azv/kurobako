@@ -611,8 +611,9 @@ func TestProviderRegistryCatalogAndUnwiredTaskSubmission(t *testing.T) {
 	store := newTaskStore(t)
 	changes := testkit.NewChanges(t)
 	engineService := newRegisteredService(t, store, changes, t.TempDir())
+	fake := testkit.NewMiniMaxFakeServer(t)
 	provider := mustCreateProvider(t, engineService, generation.CreateProviderInput{
-		Name: "未接线账号", PresetID: "minimax", SiteID: "cn",
+		Name: "未接线账号", PresetID: "minimax", BaseURL: fake.URL(),
 		Models: []generation.ProviderModelInput{
 			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
 		},
@@ -631,10 +632,9 @@ func TestProviderRegistryCatalogAndUnwiredTaskSubmission(t *testing.T) {
 		t.Fatalf("submitted summary = %#v", summary)
 	}
 	commit()
-	testkit.Eventually(t, 3*time.Second, "unwired task failure", func() bool {
+	testkit.Eventually(t, 3*time.Second, "task accepted by media engine", func() bool {
 		cur, err := engineService.GetTask(ctx, summary.ID)
-		return err == nil && cur.Status == generation.TaskStatusFailed &&
-			cur.SubmitEvidence == generation.SubmitEvidenceNotSent &&
-			cur.ErrorCode == generation.CodeExecutionDriverUnavailable
+		return err == nil && cur.Status == generation.TaskStatusQueued &&
+			cur.SubmitEvidence == generation.SubmitEvidenceAccepted && cur.RemoteTaskID != ""
 	})
 }

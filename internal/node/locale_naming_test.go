@@ -2,7 +2,12 @@ package node_test
 
 import (
 	"context"
+	"sync"
 	"testing"
+
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 func setNodeTestLocale(t *testing.T, tag string) {
@@ -106,7 +111,172 @@ func TestNodeDefaultNamesFollowLocaleAndFreeze(t *testing.T) {
 	}
 }
 
-// TODO(issue-24/26): restore archive stem and archived prompt fallback-label locale freeze tests
-// on the unified MediaProtocol/LLMProtocol engine:
-//   - TestArchiveStemFallbackFreezesLocaleAtArchive
-//   - TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission
+// serial: 修改全局界面语言存储，禁止并行执行
+func TestArchiveStemFallbackFreezesLocaleAtArchive(t *testing.T) {
+	for _, tc := range []struct {
+		tag, want, other string
+	}{
+		{tag: "en", want: "Image-V1.png", other: "zh-Hans"},
+		{tag: "zh-Hans", want: "图片-V1.png", other: "en"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			setNodeTestLocale(t, tc.tag)
+			fake := testkit.NewMiniMaxFakeServer(t)
+			fake.SetMediaBytes(testkit.PNG(7, 5), nil, nil)
+			gate := newNodeClaimGate()
+			t.Cleanup(gate.releaseAll)
+			f := newMiniMaxEnv(t, hookOptions(gate))
+			provider := createMiniMaxProvider(t, f, "语言归档-"+tc.tag, fake.URL(), "locale-stem-key")
+			summary := submitImageTask(t, f, provider.ID, "语言归档")
+			waitNodeClaim(t, gate, summary.ID)
+			if _, err := f.nodes.RenameNode(f.ctx, summary.NodeID, ".."); err != nil {
+				t.Fatal(err)
+			}
+			gate.release(summary.ID)
+			finished := waitForTask(t, f.catalog, summary.ID, func(s generation.TaskSummary) bool {
+				return s.Status == generation.TaskStatusSucceeded
+			})
+			archived, err := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
+			if err != nil || archived.Name != tc.want {
+				t.Fatalf("archived name = %q err=%v want=%q", archived.Name, err, tc.want)
+			}
+			testLocale.Store(tc.other)
+			preserved, err := f.assets.GetAsset(f.ctx, finished.OutputAssetID)
+			if err != nil || preserved.Name != tc.want {
+				t.Fatalf("archived name after locale switch = %#v err=%v", preserved, err)
+			}
+			if got, err := f.nodes.GetNode(f.ctx, summary.NodeID); err != nil || got.Name != ".." {
+				t.Fatalf("node name changed after locale switch = %#v err=%v", got, err)
+			}
+		})
+	}
+}
+
+// serial: 修改全局界面语言存储，禁止并行执行
+func TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission(t *testing.T) {
+	for _, tc := range []struct {
+		tag, wantLabel, other, otherLabel string
+	}{
+		{tag: "en", wantLabel: "Image 1", other: "zh-Hans", otherLabel: "图片 1"},
+		{tag: "zh-Hans", wantLabel: "图片 1", other: "en", otherLabel: "Image 1"},
+	} {
+		t.Run(tc.tag, func(t *testing.T) {
+			setNodeTestLocale(t, tc.tag)
+			fake := testkit.NewMiniMaxFakeServer(t)
+			fake.SetMediaBytes(testkit.PNG(6, 4), nil, nil)
+			entered := make(chan struct{}, 1)
+			release := make(chan struct{})
+			var gateOnce sync.Once
+			options := defaultEngineOptions()
+			options.Hooks = &generation.EngineTestHooks{
+				OnTaskClaimed: func(ctx context.Context, _ string, _ string) {
+					gateOnce.Do(func() {
+						select {
+						case entered <- struct{}{}:
+						default:
+						}
+						select {
+						case <-release:
+						case <-ctx.Done():
+						}
+					})
+				},
+			}
+			f := newMiniMaxEnv(t, options)
+			provider := createMiniMaxProvider(t, f, "回退标签-"+tc.tag, fake.URL(), "locale-label-key")
+			mechanical := importTestImage(t, f.assets, "project", "media-123.png", 6, 4)
+
+			prepare := func() (node.Node, string) {
+				target, err := f.nodes.CreateNode(f.ctx, "project", "image")
+				if err != nil {
+					t.Fatal(err)
+				}
+				config, err := f.nodes.GetNodeConfig(f.ctx, target.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
+				config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
+				config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
+				config.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: mechanical.ID, Role: "reference"}}
+				saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
+				if err != nil {
+					t.Fatal(err)
+				}
+				saved.Prompt = []generation.PromptToken{
+					{Type: generation.PromptTokenTypeText, Text: "使用 "},
+					{Type: generation.PromptTokenTypeRef, SlotID: saved.References[0].ID, FallbackLabel: ""},
+				}
+				if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, saved); err != nil {
+					t.Fatal(err)
+				}
+				return target, target.Name
+			}
+
+			target, defaultName := prepare()
+			if defaultName != tc.wantLabel {
+				t.Fatalf("target default name = %q, want %q", defaultName, tc.wantLabel)
+			}
+			first, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-entered:
+			case <-waitDeadline(t):
+				t.Fatal("first task did not reach claiming hook")
+			}
+			testLocale.Store(tc.other)
+			close(release)
+			firstDone := waitForTask(t, f.catalog, first.ID, func(s generation.TaskSummary) bool {
+				return s.Status == generation.TaskStatusSucceeded
+			})
+			firstMeta, err := f.assets.GetAssetMetadata(f.ctx, firstDone.OutputAssetID)
+			if err != nil || firstMeta == nil || len(firstMeta.Prompt) != 2 {
+				t.Fatalf("first metadata = %#v err=%v", firstMeta, err)
+			}
+			if firstMeta.Prompt[1].FallbackLabel != tc.wantLabel {
+				t.Fatalf("first archived fallback label = %q, want %q", firstMeta.Prompt[1].FallbackLabel, tc.wantLabel)
+			}
+			firstArchived, err := f.assets.GetAsset(f.ctx, firstDone.OutputAssetID)
+			if err != nil || firstArchived.Name != tc.wantLabel+"-V1.png" {
+				t.Fatalf("first archived asset = %#v err=%v", firstArchived, err)
+			}
+			if got, err := f.nodes.GetNode(f.ctx, target.ID); err != nil || got.Name != tc.wantLabel {
+				t.Fatalf("first node name after locale switch = %#v err=%v", got, err)
+			}
+
+			secondTarget, secondDefaultName := prepare()
+			if secondDefaultName != tc.otherLabel {
+				t.Fatalf("second default name = %q, want %q", secondDefaultName, tc.otherLabel)
+			}
+			second, err := f.nodes.SubmitNodeTask(f.ctx, secondTarget.ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			secondDone := waitForTask(t, f.catalog, second.ID, func(s generation.TaskSummary) bool {
+				return s.Status == generation.TaskStatusSucceeded
+			})
+			secondMeta, err := f.assets.GetAssetMetadata(f.ctx, secondDone.OutputAssetID)
+			if err != nil || secondMeta == nil || len(secondMeta.Prompt) != 2 {
+				t.Fatalf("second metadata = %#v err=%v", secondMeta, err)
+			}
+			if secondMeta.Prompt[1].FallbackLabel != tc.otherLabel {
+				t.Fatalf("second archived fallback label = %q, want %q", secondMeta.Prompt[1].FallbackLabel, tc.otherLabel)
+			}
+			secondArchived, err := f.assets.GetAsset(f.ctx, secondDone.OutputAssetID)
+			if err != nil || secondArchived.Name != tc.otherLabel+"-V1.png" {
+				t.Fatalf("second archived asset = %#v err=%v", secondArchived, err)
+			}
+			preservedMeta, err := f.assets.GetAssetMetadata(f.ctx, firstDone.OutputAssetID)
+			if err != nil || preservedMeta == nil || len(preservedMeta.Prompt) != 2 ||
+				preservedMeta.Prompt[1].FallbackLabel != tc.wantLabel {
+				t.Fatalf("first metadata changed after later submissions = %#v err=%v", preservedMeta, err)
+			}
+			preservedAsset, err := f.assets.GetAsset(f.ctx, firstDone.OutputAssetID)
+			if err != nil || preservedAsset.Name != tc.wantLabel+"-V1.png" {
+				t.Fatalf("first archived asset changed = %#v err=%v", preservedAsset, err)
+			}
+		})
+	}
+}

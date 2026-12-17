@@ -4,29 +4,36 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
+	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
 	"github.com/k-azv/kurobako/locales"
 )
 
-// TODO(issue-24/25/26/28): restore media polling, cancel, text stream and quit lifecycle assembly
-// tests after the unified execution drivers land:
+// TODO(issue-25/26/28): restore remaining assembly tests after cancel/refresh, text stream and quit lifecycle land:
 //   - TestQuitCancelDoesNotPauseScheduler
 //   - TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget
 //   - TestQuitDoesNotConfirmForOnlyUncertainTasks
 //   - TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask
-//   - TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState
-//   - TestAssembledServicesEnforceTaskAndLockWiring
 //   - TestAssembledTextStreamOutlastsMediaRequestTimeout
 //   - TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen
 //   - TestAssembledTextRestartConvergesUncommittedStreamToFailed
-//   - TestAssembledArchiveFailureRollsBackAndResumes
 
 func TestQuitConfirmationStatesActiveCountAndConsequence(t *testing.T) {
 	t.Parallel()
@@ -58,32 +65,31 @@ func TestQuitConfirmationStatesActiveCountAndConsequence(t *testing.T) {
 	}
 }
 
-func TestAssembledServicesSubmitTaskAndUnwiredFailure(t *testing.T) {
+func TestAssembledServicesSubmitTaskAndArchive(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := openAppServices(t, withFastEngine)
 	proj := must(s.projects.CreateProject(ctx, "装配任务"))(t)
-	node := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	nodeView := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
 	provider := createMediaProvider(t, s, "装配账号")
-	saveConfig(t, s, node.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "装配提交", nil)
+	saveConfig(t, s, nodeView.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "装配提交", nil)
 
 	rec := testkit.NewChangeRecorder(t, s.changes)
-	task := must(s.nodes.SubmitNodeTask(ctx, node.Node.ID))(t)
+	task := must(s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
 	if task.Status != generation.TaskStatusPending || task.SubmitEvidence != generation.SubmitEvidenceNotSent ||
 		task.CancelCapability != generation.CancelCapabilityNone || task.ProtectedMode ||
 		!slices.Equal(task.AllowedActions, []generation.TaskAllowedAction{generation.TaskActionWithdraw}) {
 		t.Fatalf("submitted task = %#v", task)
 	}
 	finished := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusFailed
+		return summary.Status == generation.TaskStatusSucceeded
 	})
-	if finished.SubmitEvidence != generation.SubmitEvidenceNotSent ||
-		finished.ErrorCode != generation.CodeExecutionDriverUnavailable ||
+	if finished.SubmitEvidence != generation.SubmitEvidenceAccepted || finished.OutputAssetID == "" ||
 		finished.FinishedAt == 0 || len(finished.AllowedActions) != 0 || len(finished.ErrorParams) != 0 {
-		t.Fatalf("unwired failure = %#v", finished)
+		t.Fatalf("completed task = %#v", finished)
 	}
 	got, err := (generationAPI{service: s.catalog}).GetTask(ctx, task.ID)
-	if err != nil || got.Status != generation.TaskStatusFailed || got.ErrorCode != generation.CodeExecutionDriverUnavailable {
+	if err != nil || got.Status != generation.TaskStatusSucceeded || got.OutputAssetID != finished.OutputAssetID {
 		t.Fatalf("generationAPI.GetTask = %#v, %v", got, err)
 	}
 	listed, err := (generationAPI{service: s.catalog}).ListProjectTasks(ctx, proj.ID)
@@ -100,7 +106,7 @@ func TestAssembledServicesSubmitTaskAndUnwiredFailure(t *testing.T) {
 		t.Fatalf("snapshot json = %s: %v", raw, err)
 	}
 	if snapshot.Version != 1 || snapshot.Binding != generation.ModelBinding("minimax", "image-01").String() ||
-		snapshot.EffectiveBaseURL != "https://api.minimaxi.com" || snapshot.ModelID != "image-01" ||
+		snapshot.EffectiveBaseURL != provider.EffectiveBaseURL || snapshot.ModelID != "image-01" ||
 		snapshot.NodeKind != generation.NodeKindImage || snapshot.InputMode != "text-to-image" ||
 		snapshot.CancelCapability != generation.CancelCapabilityNone {
 		t.Fatalf("snapshot = %#v", snapshot)
@@ -108,16 +114,19 @@ func TestAssembledServicesSubmitTaskAndUnwiredFailure(t *testing.T) {
 	if len(snapshot.Prompt) != 1 || snapshot.Params["aspect_ratio"] == "" {
 		t.Fatalf("snapshot params/prompt = %#v / %#v", snapshot.Params, snapshot.Prompt)
 	}
-	saveConfig(t, s, node.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "解锁后提交", nil)
+	if testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", task.ID) != 1 ||
+		testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 0 {
+		t.Fatal("assembled archive did not persist version or clean frozen inputs")
+	}
+	if nodeDetail := must(s.nodes.GetNode(ctx, nodeView.Node.ID))(t); nodeDetail.CurrentAssetID != finished.OutputAssetID || nodeDetail.SelectedVersionID == "" {
+		t.Fatalf("archived node = %#v", nodeDetail)
+	}
 	rec.WaitFor(t, 2*time.Second, "task updated event", func(change platform.Change) bool {
 		return change.Resource == platform.TaskResource && change.ID == task.ID && change.Kind == "updated"
 	})
 	rec.WaitFor(t, 2*time.Second, "provider tasks_changed event", func(change platform.Change) bool {
 		return change.Resource == platform.ProviderResource && change.ID == provider.ID && change.Kind == "tasks_changed"
 	})
-	if count := testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID); count != 0 {
-		t.Fatalf("terminal task retained %d frozen inputs", count)
-	}
 }
 
 func TestAssembledConfigValidationBlocksSubmitAndContinuesAfterFix(t *testing.T) {
@@ -125,11 +134,11 @@ func TestAssembledConfigValidationBlocksSubmitAndContinuesAfterFix(t *testing.T)
 	ctx := context.Background()
 	s := openAppServices(t, withFastEngine)
 	proj := must(s.projects.CreateProject(ctx, "装配校验"))(t)
-	node := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	nodeView := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
 	provider := createMediaProvider(t, s, "装配校验账号")
-	saveConfig(t, s, node.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "", nil)
+	saveConfig(t, s, nodeView.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "", nil)
 	rec := testkit.NewChangeRecorder(t, s.changes)
-	if _, err := s.nodes.SubmitNodeTask(ctx, node.Node.ID); err == nil {
+	if _, err := s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID); err == nil {
 		t.Fatal("blank prompt submit unexpectedly succeeded")
 	} else {
 		appErr, ok := platform.AsAppError(err)
@@ -144,13 +153,201 @@ func TestAssembledConfigValidationBlocksSubmitAndContinuesAfterFix(t *testing.T)
 	if events := rec.Snapshot(); len(events) != 0 {
 		t.Fatalf("rejected submit published events: %#v", events)
 	}
-	saveConfig(t, s, node.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "修正提示词", nil)
-	task, err := s.nodes.SubmitNodeTask(ctx, node.Node.ID)
+	saveConfig(t, s, nodeView.Node.ID, provider.ID, "image-01", generation.NodeKindImage, "text-to-image", "修正提示词", nil)
+	task, err := s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID)
 	if err != nil {
 		t.Fatalf("submit after fix: %v", err)
 	}
-	waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusFailed
+	finished := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
+	})
+	if finished.OutputAssetID == "" || testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", task.ID) != 1 {
+		t.Fatalf("submit after fix = %#v", finished)
+	}
+}
+
+func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	s := openAppServices(t, withFastEngine)
+	proj := must(s.projects.CreateProject(ctx, "装配锁项目"))(t)
+	source := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	target := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
+	in := mustImportPNG(t, s, proj.ID, "locked.png", 6, 4, 1)
+	rep := mustImportPNG(t, s, proj.ID, "rep.png", 6, 4, 2)
+	must(s.nodes.SetNodeContent(ctx, source.Node.ID, in.ID))(t)
+	mustOK(t, s.nodes.AddNodeReference(ctx, source.Node.ID, target.Node.ID))
+
+	prov := createMediaProviderAtURL(t, s, "装配锁账号", fake.URL())
+	model := s.catalog.ResolveModelForNode(ctx, prov.ID, "MiniMax-H3", generation.NodeKindVideo)
+	config := must(s.nodes.GetNodeConfig(ctx, target.Node.ID))(t)
+	config.ProviderID, config.ModelID, config.InputMode = prov.ID, "MiniMax-H3", "first-frame"
+	config.Prompt = generation.PromptTokensFromText("装配锁")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "first-frame")
+	config.References = []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: source.Node.ID, Role: "first_frame"}}
+	savedConfig := must(s.nodes.SaveNodeConfig(ctx, target.Node.ID, config))(t)
+	task := must(s.nodes.SubmitNodeTask(ctx, target.Node.ID))(t)
+	waitTask(t, s.catalog, task.ID, func(st generation.TaskSummary) bool {
+		return st.Status == generation.TaskStatusQueued && st.RemoteTaskID != ""
+	})
+
+	if err := s.projects.DeleteProject(ctx, proj.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
+		t.Fatalf("project deletion during task = %v", err)
+	}
+	if err := s.catalog.DeleteProvider(ctx, prov.ID); !errors.Is(err, generation.ErrProviderLocked) {
+		t.Fatalf("provider deletion during task = %v", err)
+	}
+	if _, err := s.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
+		ID: prov.ID, Name: prov.Name, SiteID: "", BaseURL: "https://example.com",
+		APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: allMiniMaxAssemblyModels(),
+	}); !errors.Is(err, generation.ErrProviderLocked) {
+		t.Fatalf("endpoint change during task = %v", err)
+	}
+	if _, err := s.nodes.SaveNodeConfig(ctx, target.Node.ID, savedConfig); !errors.Is(err, generation.ErrNodeLocked) {
+		t.Fatalf("config save during task = %v", err)
+	}
+	if res := must(s.assets.DeleteProjectAsset(ctx, in.ID, nil, false))(t); res.Deleted || res.BlockedTier != asset.UsageTierBlocking || res.Usages[0].Kind != "generation_task_input" {
+		t.Fatalf("frozen asset delete = %#v", res)
+	}
+	mustOK(t, s.nodes.RemoveNodeReference(ctx, source.Node.ID, target.Node.ID))
+	must(s.nodes.SetNodeContent(ctx, source.Node.ID, rep.ID))(t)
+	if del := must(s.assets.DeleteProjectAsset(ctx, in.ID, nil, false))(t); del.Deleted || del.BlockedTier != asset.UsageTierBlocking || del.Usages[0].Kind != "generation_task_input" {
+		t.Fatalf("frozen asset delete after wire removal = %#v", del)
+	}
+	if testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 1 {
+		t.Fatal("wire removal mutated frozen task inputs")
+	}
+	abandoned := must(s.catalog.AbandonTask(ctx, task.ID))(t)
+	if abandoned.Status != generation.TaskStatusAbandoned {
+		t.Fatalf("abandon = %#v", abandoned)
+	}
+	if testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 0 {
+		t.Fatal("abandon retained frozen inputs")
+	}
+	saveConfig(t, s, target.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "解锁", []node.ReferenceSlot{})
+	mustOK(t, s.assets.DeleteAsset(ctx, in.ID))
+	mustOK(t, s.catalog.DeleteProvider(ctx, prov.ID))
+	mustOK(t, s.projects.DeleteProject(ctx, proj.ID))
+	testkit.AssertForeignKeys(t, s.store)
+}
+
+func TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState(t *testing.T) {
+	t.Parallel()
+	if runAssemblyChild(t, "TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState") {
+		return
+	}
+	entered, canceled := make(chan struct{}, 1), make(chan struct{})
+	emergency := make(chan struct{})
+	var enterOnce, cancelOnce, emergentOnce sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/image_generation" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.Copy(io.Discard, r.Body)
+		enterOnce.Do(func() {
+			select {
+			case entered <- struct{}{}:
+			default:
+			}
+		})
+		select {
+		case <-r.Context().Done():
+		case <-emergency:
+		}
+		cancelOnce.Do(func() { close(canceled) })
+	}))
+	t.Cleanup(func() {
+		emergentOnce.Do(func() { close(emergency) })
+		srv.Close()
+	})
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	s := openAppServicesAt(t, dataDir, dbPath, withFastEngine)
+	prov := createMediaProviderAtURL(t, s, "关闭账号", srv.URL)
+	ctx := context.Background()
+	proj := must(s.projects.CreateProject(ctx, "关闭项目"))(t)
+	nodeView := must(s.projects.CreateCanvasNode(ctx, proj.ID, "image", 0, 0))(t)
+	input := mustImportPNG(t, s, proj.ID, "shutdown-in.png", 6, 4, 10)
+	saveConfig(t, s, nodeView.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "关闭等待",
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}})
+	app := &desktop{}
+	app.configure(s)
+	task, err := s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("worker did not reach blocked submit")
+	}
+	shutCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if err := app.shutdown(shutCtx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("worker did not observe shutdown cancellation")
+	}
+
+	reopened := testkit.OpenStoreAt(t, dbPath)
+	rows, err := reopened.Query(ctx, "SELECT status,submit_evidence,remote_task_id FROM generation_tasks WHERE id=?", task.ID)
+	if err != nil || len(rows.Values) != 1 || rows.Values[0][0] != "submitting" ||
+		rows.Values[0][1] != string(generation.SubmitEvidenceAmbiguous) || rows.Values[0][2] != "" {
+		t.Fatalf("persisted intermediate task = %#v, %v", rows.Values, err)
+	}
+	if testkit.RowCount(t, reopened, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 1 ||
+		testkit.RowCount(t, reopened, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", task.ID) != 0 {
+		t.Fatal("unexpected frozen inputs or versions after shutdown")
+	}
+	if _, err := reopened.Query(ctx, "SELECT 1"); err != nil {
+		t.Fatal(err)
+	}
+	testkit.AssertForeignKeys(t, reopened)
+}
+
+func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	t.Run("media_archive_rollback_to_uncertain", func(t *testing.T) {
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("succeeded")
+		fake.SetMediaBytes(nil, nil, cachedAssemblyMP4(t))
+		s := openAppServices(t, withFastEngine)
+		proj := must(s.projects.CreateProject(ctx, "媒体归档失败"))(t)
+		nodeView := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+		prov := createMediaProviderAtURL(t, s, "媒体归档账号", fake.URL())
+		saveConfig(t, s, nodeView.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "归档", nil)
+		rec := testkit.NewChangeRecorder(t, s.changes)
+		mustExec(t, s.store, sqlite.Statement{
+			SQL: `CREATE TRIGGER reject_media_archive BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject media archive'); END`,
+		})
+		task := must(s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
+		uncertain := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+			return summary.Status == generation.TaskStatusUncertain
+		})
+		if uncertain.RemoteTaskID == "" || uncertain.ErrorCode == "" ||
+			testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions") != 0 ||
+			len(managedFiles(t, s.media.Root())) != 0 || fake.Count("/v2/video_generation") != 1 {
+			t.Fatalf("failed media archive = %#v files=%v submits=%d", uncertain, managedFiles(t, s.media.Root()), fake.Count("/v2/video_generation"))
+		}
+		for _, ch := range rec.Snapshot() {
+			if ch.Resource == platform.AssetResource {
+				t.Fatalf("failed media archive published asset change: %#v", ch)
+			}
+		}
+		mustExec(t, s.store, sqlite.Statement{SQL: "DROP TRIGGER reject_media_archive"})
+	})
+
+	t.Run("refresh_recovery", func(t *testing.T) {
+		t.Skip("TODO(issue-25): restore RefreshTask recovery reusing the completed remote task")
 	})
 }
 
@@ -168,4 +365,32 @@ func TestAssembleAppServicesErrorPaths(t *testing.T) {
 	}); !errors.Is(err, wantErr) {
 		t.Fatalf("RegisterRegistry error = %v, want %v", err, wantErr)
 	}
+}
+
+var (
+	assemblyMP4Once sync.Once
+	assemblyMP4Data []byte
+	assemblyMP4Err  error
+)
+
+func cachedAssemblyMP4(t *testing.T) []byte {
+	t.Helper()
+	assemblyMP4Once.Do(func() {
+		dir, err := os.MkdirTemp("", "kurobako-assembly-mp4-*")
+		if err != nil {
+			assemblyMP4Err = err
+			return
+		}
+		defer os.RemoveAll(dir)
+		path := filepath.Join(dir, "sample.mp4")
+		if out, err := exec.Command("ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=size=16x16:rate=10", "-t", "0.2", "-c:v", "mpeg4", path).CombinedOutput(); err != nil {
+			assemblyMP4Err = fmt.Errorf("ffmpeg: %v %s", err, out)
+			return
+		}
+		assemblyMP4Data, assemblyMP4Err = os.ReadFile(path)
+	})
+	if assemblyMP4Err != nil {
+		t.Fatalf("cached assembly mp4: %v", assemblyMP4Err)
+	}
+	return assemblyMP4Data
 }

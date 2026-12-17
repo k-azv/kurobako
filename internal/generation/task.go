@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -120,7 +119,7 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 			return err
 		}
 		taskID := rand.Text()
-		now := time.Now().UnixMilli()
+		now := engine.nowMs()
 		statements := []sqlite.Statement{{
 			SQL: `INSERT INTO generation_tasks(
 				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,

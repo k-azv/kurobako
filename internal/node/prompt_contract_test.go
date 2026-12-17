@@ -291,8 +291,9 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	gate := newNodeClaimGate()
 	t.Cleanup(gate.releaseAll)
 	f := newTaskEngineFixtureOptions(t, hookOptions(gate), nil)
+	fake := testkit.NewMiniMaxFakeServer(t)
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "结构化引用提交", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
+		Name: "结构化引用提交", PresetID: "minimax", BaseURL: fake.URL(), Models: allMiniMaxTestModels(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -334,10 +335,10 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	}
 	gate.release(task.ID)
 	finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
-		return s.Status == generation.TaskStatusFailed
+		return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
 	})
-	if finished.ErrorCode != generation.CodeExecutionDriverUnavailable {
-		t.Fatalf("unwired task = %#v", finished)
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID == "" {
+		t.Fatalf("media task = %#v", finished)
 	}
 	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config); err != nil {

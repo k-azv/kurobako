@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"slices"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 )
@@ -25,7 +24,7 @@ func (service *Service) WithdrawTask(ctx context.Context, taskID string) (TaskSu
 		if !slices.Contains(actions, TaskActionWithdraw) {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, record.Status)
 		}
-		now := time.Now().UnixMilli()
+		now := service.tasks.nowMs()
 		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 			{
 				SQL: `DELETE FROM generation_task_inputs
@@ -74,7 +73,7 @@ func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSum
 		if !slices.Contains(actions, TaskActionAbandon) {
 			return fmt.Errorf("%w: %s is %s", ErrTaskStateConflict, taskID, record.Status)
 		}
-		now := time.Now().UnixMilli()
+		now := service.tasks.nowMs()
 		const match = `status IN ('queued','running','archiving','uncertain') AND node_kind != 'text'`
 		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
 			{
@@ -106,6 +105,7 @@ func (service *Service) AbandonTask(ctx context.Context, taskID string) (TaskSum
 		return TaskSummary{}, err
 	}
 	service.publishTask(summary, "updated", false)
+	service.tasks.cancelActiveDownload(taskID)
 	return summary, nil
 }
 

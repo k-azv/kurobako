@@ -101,8 +101,9 @@ func waitTaskStatus(t *testing.T, service *generation.Service, taskID string, pr
 
 func createTaskTestProvider(t *testing.T, service *generation.Service, name string) generation.ProviderSummary {
 	t.Helper()
+	fake := testkit.NewMiniMaxFakeServer(t)
 	provider, err := service.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name: name, PresetID: "minimax", SiteID: "cn", APIKey: "no-hol-secret-" + name,
+		Name: name, PresetID: "minimax", BaseURL: fake.URL(), APIKey: "no-hol-secret-" + name,
 		Models: []generation.ProviderModelInput{{
 			ModelID: "image-01", NodeKind: generation.NodeKindImage,
 			Source: generation.ModelSourceBuiltin, Enabled: true,
@@ -218,11 +219,11 @@ func TestDispatchNoHoLBlockingAndFullSlotsWithdraw(t *testing.T) {
 	gate.release(b1.ID)
 	for _, taskID := range []string{a1.ID, b1.ID} {
 		finished := waitTaskStatus(t, service, taskID, func(task generation.TaskSummary) bool {
-			return task.Status == generation.TaskStatusFailed
+			return task.Status == generation.TaskStatusFailed || task.Status == generation.TaskStatusSucceeded
 		})
-		if finished.SubmitEvidence != generation.SubmitEvidenceNotSent ||
-			finished.ErrorCode != generation.CodeExecutionDriverUnavailable || finished.FinishedAt == 0 {
-			t.Fatalf("unwired failure = %#v", finished)
+		if finished.SubmitEvidence != generation.SubmitEvidenceAccepted || finished.FinishedAt == 0 ||
+			finished.ErrorCode == generation.CodeExecutionDriverUnavailable {
+			t.Fatalf("terminal task = %#v", finished)
 		}
 	}
 	if count, err := service.ActiveLocalTaskCount(ctx); err != nil || count != 0 {
@@ -238,7 +239,7 @@ func TestDispatchNoHoLBlockingAndFullSlotsWithdraw(t *testing.T) {
 	gate.release(b3.ID)
 	for _, taskID := range []string{a3.ID, b3.ID} {
 		waitTaskStatus(t, service, taskID, func(task generation.TaskSummary) bool {
-			return task.Status == generation.TaskStatusFailed
+			return task.Status == generation.TaskStatusFailed || task.Status == generation.TaskStatusSucceeded
 		})
 	}
 	if rows := mustQuery(t, store, "SELECT COUNT(*) FROM generation_task_inputs"); rows.Values[0][0] != int64(0) {
@@ -285,12 +286,14 @@ func TestSubmitAndUnwiredEventsPublishProviderTasksChangedInBatch(t *testing.T) 
 	}
 	waitClaimed(t, gate, task.ID)
 	gate.release(task.ID)
+	archiving := receive()
 	updated := receive()
 	providerTerminal := receive()
-	if updated.Resource != platform.TaskResource || updated.ID != task.ID || updated.Kind != "updated" ||
+	if archiving.Resource != platform.TaskResource || archiving.ID != task.ID || archiving.Kind != "updated" ||
+		updated.Resource != platform.TaskResource || updated.ID != task.ID || updated.Kind != "updated" ||
 		providerTerminal.Resource != platform.ProviderResource || providerTerminal.ID != provider.ID ||
 		providerTerminal.Kind != "tasks_changed" || providerTerminal.Revision != updated.Revision+1 {
-		t.Fatalf("terminal batch = %#v / %#v", updated, providerTerminal)
+		t.Fatalf("terminal batch = %#v / %#v / %#v", archiving, updated, providerTerminal)
 	}
 }
 
