@@ -1046,10 +1046,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
         : keyedConfigReferences.find(({ id }) => id === activeSlot)?.slot,
     [activeSlot, keyedConfigReferences],
   );
-  const taskActions = useMemo(
-    () => activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS,
-    [activeTask],
-  );
+  const taskActions = activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS;
 
   const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
   const hasConfigFailure = Boolean(promptEditing.error) || Boolean(mutationError);
@@ -1080,12 +1077,9 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   );
 
   const audio = (node?.type ?? anchor.type) === "audio";
-  let onRetryMutation: (() => void) | undefined;
-  if (typeChangeRecovery) {
-    onRetryMutation = retryTypeChangeRecovery;
-  } else if (mutationError && hasRetryableMutation) {
-    onRetryMutation = () => mutationRetryRef.current?.();
-  }
+  const fallbackRetry =
+    mutationError && hasRetryableMutation ? () => mutationRetryRef.current?.() : undefined;
+  const onRetryMutation = typeChangeRecovery ? retryTypeChangeRecovery : fallbackRetry;
 
   return (
     <ConfigurationDockShell
@@ -1125,6 +1119,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
           <ConfigurationTaskFeedback
             activeTask={activeTask}
             latestTask={props.latestTask}
+            currentAssetID={node?.current_asset_id}
             failureTask={failureTask}
             taskActions={taskActions}
             pendingTaskAction={props.pendingTaskAction}

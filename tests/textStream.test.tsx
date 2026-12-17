@@ -524,5 +524,52 @@ describe("TextNode textStream UI", () => {
     expect(feedbackView.byTestID("text-length-hint").textContent).toContain(
       "输出达到长度上限，内容已截断",
     );
+    await feedbackView.unmount();
+
+    const superseded = makeTaskSummary({
+      id: "task-length-old",
+      node_id: "text-1",
+      node_kind: "text",
+      status: "succeeded",
+      finish_reason: "length",
+      output_asset_id: "asset-generated",
+    });
+    const undoneFeedbackView = await render(
+      <ConfigurationTaskFeedback
+        activeTask={undefined}
+        latestTask={superseded}
+        currentAssetID="asset-restored"
+        failureTask={null}
+        taskActions={[]}
+        pendingTaskAction={undefined}
+        onTaskAction={undefined}
+        taskActionError={undefined}
+        taskActionErrorTask={undefined}
+        taskActionNotice={undefined}
+        onTaskActionErrorDismiss={() => {}}
+        onTaskActionNoticeDismiss={() => {}}
+        onOpenProviders={() => {}}
+      />,
+    );
+    expect(undoneFeedbackView.queryTestID("text-length-hint")).toBeNull();
+    await undoneFeedbackView.unmount();
+
+    const undoneCardView = await render(
+      <ReactFlowProvider>
+        <TextDocumentContext
+          value={{ body: () => "原正文", change: () => {}, flush: () => {}, revision: () => 0 }}
+        >
+          <TextNode
+            id="text-1"
+            data={{
+              name: "文本 1",
+              currentAssetID: "asset-restored",
+              latestTask: superseded,
+            }}
+          />
+        </TextDocumentContext>
+      </ReactFlowProvider>,
+    );
+    expect(undoneCardView.queryTestID("text-length-hint")).toBeNull();
   });
 });

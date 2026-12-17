@@ -8,6 +8,7 @@ import {
 } from "@/api/textStream";
 import { activeMessages } from "@/lib/i18n";
 import { isMissingNode } from "@/lib/errorMessages";
+import { cn } from "@/lib/utils";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
@@ -23,6 +24,7 @@ export function TextNode({
     revision?: number;
     textBody?: string;
     name: string;
+    currentAssetID?: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
     latestTask?: TaskSummary | null;
@@ -96,8 +98,14 @@ export function TextNode({
   const streamedBody = streamedText.length > 0 ? streamedText : remoteBody;
   const body = stagedBody ?? streamedBody;
   const reasoning = textStreamReasoning(stream);
+  const latestTaskMatchesCurrent =
+    !data.latestTask?.output_asset_id ||
+    data.currentAssetID === undefined ||
+    data.currentAssetID === data.latestTask.output_asset_id;
   const lengthFinishReason =
-    data.latestTask?.status === "succeeded" ? data.latestTask.finish_reason : "";
+    data.latestTask?.status === "succeeded" && latestTaskMatchesCurrent
+      ? data.latestTask.finish_reason
+      : "";
 
   return (
     <NodeFrame
@@ -113,7 +121,13 @@ export function TextNode({
         ) : undefined
       }
     >
-      <div ref={holder} className="max-h-[188px] cursor-default overflow-hidden px-[18px] py-4">
+      <div
+        ref={holder}
+        className={cn(
+          "max-h-[188px] cursor-default overflow-hidden px-[18px]",
+          data.displayTask ? "pt-9 pb-4" : "py-4",
+        )}
+      >
         {reasoning ? (
           <TextReasoningBar
             reasoning={reasoning}

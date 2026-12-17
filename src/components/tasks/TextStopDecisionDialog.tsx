@@ -64,7 +64,7 @@ export function TextStopDecisionDialog({
             <CircleAlert size={18} />
           </span>
           <div className="min-w-0">
-            <DialogTitle className="mt-0 mb-[3px] text-base leading-[1.35] font-semibold">
+            <DialogTitle className="mt-0 mb-[3px] text-[15px] leading-[1.35] font-semibold text-ink-primary">
               {messages.tasksStopDecisionDialogTitle()}
             </DialogTitle>
             <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">

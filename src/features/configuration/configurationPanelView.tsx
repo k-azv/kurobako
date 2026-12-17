@@ -659,6 +659,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
 export interface ConfigurationTaskFeedbackProps {
   activeTask: TaskSummary | undefined;
   latestTask?: TaskSummary | null;
+  currentAssetID?: string;
   failureTask: TaskSummary | null;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
@@ -676,6 +677,7 @@ const EMPTY_ACTIONS: TaskAction[] = [];
 export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback({
   activeTask,
   latestTask,
+  currentAssetID,
   failureTask,
   taskActions,
   pendingTaskAction,
@@ -689,8 +691,14 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
 }: ConfigurationTaskFeedbackProps): ReactElement | null {
   const task = taskActionErrorTask ?? activeTask;
   const noticeTaskID = latestTask?.id;
+  const latestTaskMatchesCurrent =
+    !latestTask?.output_asset_id ||
+    currentAssetID === undefined ||
+    currentAssetID === latestTask.output_asset_id;
   const lengthHint =
-    latestTask?.status === "succeeded" && latestTask.finish_reason === "length" ? (
+    latestTask?.status === "succeeded" &&
+    latestTask.finish_reason === "length" &&
+    latestTaskMatchesCurrent ? (
       <TextLengthHint finishReason={latestTask.finish_reason} />
     ) : null;
   if (task) {

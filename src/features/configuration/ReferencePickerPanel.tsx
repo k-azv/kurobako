@@ -1007,7 +1007,7 @@ function AssetChoices({
             >
               {choice.kind === "text" ? (
                 <span
-                  className="grid size-full place-items-center font-mono text-base font-semibold text-ink-secondary"
+                  className="grid size-full place-items-center font-mono text-[15px] font-semibold text-ink-secondary"
                   aria-hidden="true"
                 >
                   T
