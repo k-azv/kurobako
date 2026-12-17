@@ -106,6 +106,8 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
     case "duration_1080p":
     case "unsupported_combination":
       return constraintMessage(issue.code);
+    case "image_aspect_ratio_required_without_prompt_enhanced":
+      return messages.validationImageAspectRatioRequiredWithoutPromptEnhanced();
     case "prompt_ref_invalid":
       switch (params.reason) {
         case "missing_slot_id":

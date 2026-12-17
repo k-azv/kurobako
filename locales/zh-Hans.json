@@ -1196,6 +1196,6 @@
   "panelParametersButtonLabel": "参数",
   "panelParamLockedTooltip": "已锁定：{source}",
   "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
-  "panelUseCustomValue": "使用“{value}”"
-
+  "panelUseCustomValue": "使用“{value}”",
+  "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比"
 }

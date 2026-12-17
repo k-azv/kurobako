@@ -7185,6 +7185,12 @@ export interface Messages {
    * `Use "{value}"`
    */
   panelUseCustomValue(value: string): string;
+  /**
+   * Validation error when disabling prompt enhancement requires an explicit aspect ratio instead of auto.
+   *
+   * `Specify an aspect ratio when prompt enhancement is disabled`
+   */
+  validationImageAspectRatioRequiredWithoutPromptEnhanced(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8392,6 +8398,7 @@ const catalog = createCatalog<Messages>({
     "panelParamLockedTooltip": ["source"],
     "panelOptionsRefreshFallback": [],
     "panelUseCustomValue": ["value"],
+    "validationImageAspectRatioRequiredWithoutPromptEnhanced": [],
   },
   messages: {
     "en": {
@@ -9592,6 +9599,7 @@ const catalog = createCatalog<Messages>({
       "panelParamLockedTooltip": "Locked: {source}",
       "panelOptionsRefreshFallback": "Refresh failed; using cached or built-in options",
       "panelUseCustomValue": "Use \"{value}\"",
+      "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -10791,6 +10799,7 @@ const catalog = createCatalog<Messages>({
       "panelParamLockedTooltip": "已锁定：{source}",
       "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
       "panelUseCustomValue": "使用“{value}”",
+      "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比",
     },
   },
 });

@@ -6151,6 +6151,9 @@
         "example": "my-voice-id"
       }
     }
-
+  },
+  "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
+  "@validationImageAspectRatioRequiredWithoutPromptEnhanced": {
+    "description": "Validation error when disabling prompt enhancement requires an explicit aspect ratio instead of auto."
   }
 }

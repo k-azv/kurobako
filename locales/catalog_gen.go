@@ -18435,3 +18435,21 @@ func PanelUseCustomValue(value string) string { return In(i18n.Locale()).PanelUs
 func (msgs Messages) PanelUseCustomValue(value string) string {
 	return Catalog.Format(msgs.locale, "panelUseCustomValue", map[string]any{"value": value})
 }
+
+// ValidationImageAspectRatioRequiredWithoutPromptEnhanced says "Specify an aspect ratio when prompt enhancement is disabled"
+// in the language the app shows.
+//
+// Validation error when disabling prompt enhancement requires an explicit
+// aspect ratio instead of auto.
+func ValidationImageAspectRatioRequiredWithoutPromptEnhanced() string {
+	return In(i18n.Locale()).ValidationImageAspectRatioRequiredWithoutPromptEnhanced()
+}
+
+// ValidationImageAspectRatioRequiredWithoutPromptEnhanced says "Specify an aspect ratio when prompt enhancement is disabled"
+// in the language of msgs.
+//
+// Validation error when disabling prompt enhancement requires an explicit
+// aspect ratio instead of auto.
+func (msgs Messages) ValidationImageAspectRatioRequiredWithoutPromptEnhanced() string {
+	return Catalog.Format(msgs.locale, "validationImageAspectRatioRequiredWithoutPromptEnhanced", nil)
+}
