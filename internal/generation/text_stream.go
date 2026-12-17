@@ -170,6 +170,7 @@ type textStreamSession struct {
 	pendingText        strings.Builder
 	pendingReasoning   strings.Builder
 	frozenText         string
+	stopFrozen         bool
 	flushScheduled     bool
 	flushStop          chan struct{}
 	flushGen           uint64
@@ -185,6 +186,27 @@ func (session *textStreamSession) stopFlushTimerLocked() {
 		close(session.flushStop)
 		session.flushStop = nil
 	}
+}
+
+// claimStopLocked 在 session.mu 内冻结首次完整正文并阻断后续流发布；写库失败重试沿用同一冻结快照
+func (session *textStreamSession) claimStopLocked() (string, context.CancelFunc) {
+	if !session.stopFrozen {
+		session.frozenText = session.publishedText.String() + session.pendingText.String()
+		session.stopFrozen = true
+	}
+	session.stopClaimed = true
+	session.stopFlushTimerLocked()
+	return session.frozenText, session.streamCancel
+}
+
+// textStreamAllowsTerminalCommit 在持有 taskMu 时复核内存 phase 门控，拦截 Stop/退出接管后的迟到终态写入
+func textStreamAllowsTerminalCommit(session *textStreamSession) bool {
+	if session == nil {
+		return false
+	}
+	session.mu.Lock()
+	defer session.mu.Unlock()
+	return session.phase == TextStreamPhaseStreaming && !session.stopClaimed
 }
 
 func (engine *taskEngine) scheduleTextFlushLocked(session *textStreamSession) {

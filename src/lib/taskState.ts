@@ -371,6 +371,7 @@ const CONNECTION_FAILURE_CODES = new Set([
   "loopback_blocked",
   "execution_driver_unavailable",
   "local_queued_interrupted",
+  "text_stream_interrupted",
   "text_interrupted_on_restart",
   "sync_archive_interrupted",
   "provider_unavailable",

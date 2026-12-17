@@ -225,6 +225,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   provider_endpoint_missing: "errProviderEndpointMissing",
   task_busy: "errTaskBusy",
   task_state_conflict: "errTaskStateConflict",
+  invalid_decision: "errInvalidDecision",
   task_cannot_cancel: "errTaskCannotCancel",
   task_not_found: "errTaskNotFound",
   task_no_remote_id: "errTaskNoRemoteId",

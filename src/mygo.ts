@@ -818,6 +818,16 @@ export interface StackState {
   head_command_id?: string;
 }
 
+export type StopTextTaskOutcome = "already_completed" | "already_terminal" | "cancelled_unchanged" | "cancelled_saved_partial" | "awaiting_decision";
+
+export interface StopTextTaskResult {
+  outcome: StopTextTaskOutcome;
+  task: TaskSummary;
+  frozen_text?: string;
+}
+
+export type StoppedTextDecision = "keep" | "restore";
+
 export type SubmitEvidence = "not_sent" | "rejected" | "accepted" | "ambiguous";
 
 export type TaskAllowedAction = "withdraw" | "cancel" | "stop" | "refresh" | "abandon" | "open_settings";
@@ -1104,6 +1114,12 @@ export const Generation = {
   },
   resetProvidersConfig(): Promise<ResetProvidersResult> {
     return call("Generation.ResetProvidersConfig");
+  },
+  resolveStoppedTextTask(taskID: string, decision: StoppedTextDecision): Promise<TaskSummary> {
+    return call("Generation.ResolveStoppedTextTask", taskID, decision);
+  },
+  stopTextTask(taskID: string): Promise<StopTextTaskResult> {
+    return call("Generation.StopTextTask", taskID);
   },
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);

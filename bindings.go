@@ -497,6 +497,14 @@ func (api generationAPI) AttachTextTaskStream(ctx context.Context, taskID string
 	return api.service.AttachTextTaskStream(taskID)
 }
 
+func (api generationAPI) StopTextTask(ctx context.Context, taskID string) (generation.StopTextTaskResult, error) {
+	return wireValue(api.service.StopTextTask(ctx, taskID))
+}
+
+func (api generationAPI) ResolveStoppedTextTask(ctx context.Context, taskID string, decision generation.StoppedTextDecision) (generation.TaskSummary, error) {
+	return wireValue(api.service.ResolveStoppedTextTask(ctx, taskID, decision))
+}
+
 // ============================================================================
 // Assets
 // ============================================================================

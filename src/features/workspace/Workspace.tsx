@@ -22,6 +22,10 @@ import { InputWell } from "@/components/ui/input-well";
 import { Surface } from "@/components/ui/surface";
 import { cn } from "@/lib/utils";
 import { TaskAbandonDialog, type TaskActionResult } from "@/components/tasks/TaskAbandonDialog";
+import {
+  TextStopDecisionDialog,
+  type StoppedTextDecision,
+} from "@/components/tasks/TextStopDecisionDialog";
 import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { activeMessages, useLocale } from "@/lib/i18n";
@@ -311,6 +315,13 @@ function WorkspaceContent({
         onClose={tasks.closeAbandonDialog}
         onRefresh={tasks.refreshAbandonTask}
         onConfirm={tasks.confirmAbandonTask}
+      />
+
+      <TextStopDecisionDialog
+        open={tasks.stopDecision !== null}
+        task={tasks.stopDecision?.task ?? null}
+        frozenText={tasks.stopDecision?.frozenText ?? ""}
+        onResolve={tasks.resolveStopDecision}
       />
     </main>
   );
@@ -882,6 +893,12 @@ interface UseWorkspaceTasksOptions {
   focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
 }
 
+interface TextStopDecisionState {
+  taskID: string;
+  task: TaskSummary;
+  frozenText: string;
+}
+
 interface WorkspaceTasksResult {
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
@@ -900,6 +917,8 @@ interface WorkspaceTasksResult {
   closeAbandonDialog: () => void;
   refreshAbandonTask: (taskID: string) => Promise<TaskActionResult>;
   confirmAbandonTask: (taskID: string) => Promise<TaskActionResult>;
+  stopDecision: TextStopDecisionState | null;
+  resolveStopDecision: (decision: StoppedTextDecision) => Promise<TaskActionResult>;
 }
 
 function useWorkspaceTasks({
@@ -922,6 +941,9 @@ function useWorkspaceTasks({
   const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskAction>>({});
   const [taskActionErrors, setTaskActionErrors] = useState<Record<string, TaskActionFailure>>({});
   const [abandonTaskID, setAbandonTaskID] = useState<string | null>(null);
+  const [stopDecision, setStopDecision] = useState<TextStopDecisionState | null>(null);
+  const stopDecisionRef = useRef(stopDecision);
+  stopDecisionRef.current = stopDecision;
   const inFlightRef = useRef(new Map<string, TaskAction>());
 
   const taskView = useMemo(
@@ -930,6 +952,36 @@ function useWorkspaceTasks({
   );
   const taskViewRef = useRef(taskView);
   taskViewRef.current = taskView;
+
+  const runningTextTaskKey = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.node_kind === "text" && task.status === "running")
+        .map((task) => task.id)
+        .sort()
+        .join("|"),
+    [tasks],
+  );
+
+  useEffect(() => {
+    if (!runningTextTaskKey) return;
+    let active = true;
+    for (const taskID of runningTextTaskKey.split("|")) {
+      void api.generation.attachTextTaskStream(taskID).then(
+        (snapshot) => {
+          if (!active || !snapshot.attached || snapshot.phase !== "awaiting_decision") return;
+          const task = tasksRef.current.find((item) => item.id === taskID);
+          if (!task) return;
+          const frozenText = snapshot.frozen_text ?? snapshot.text ?? "";
+          setStopDecision((current) => current ?? { taskID, task, frozenText });
+        },
+        () => {},
+      );
+    }
+    return () => {
+      active = false;
+    };
+  }, [projectID, runningTextTaskKey]);
 
   const abandonTask = useMemo(
     () =>
@@ -953,12 +1005,28 @@ function useWorkspaceTasks({
     });
   }, []);
 
+  const applyTaskResult = useCallback(
+    (updated: TaskSummary): TaskSummary => {
+      let effective = updated;
+      queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
+        const list = current ?? [];
+        const cached = list.find((item) => item.id === updated.id);
+        // 缓存已处于终态时拒绝被迟到的手动动作响应（如 archiving）倒退覆写
+        if (cached && isTerminalTaskStatus(cached.status)) {
+          effective = cached;
+          return current;
+        }
+        return cached
+          ? list.map((item) => (item.id === updated.id ? updated : item))
+          : [updated, ...list];
+      });
+      return effective;
+    },
+    [projectID, queryClient],
+  );
+
   const executeAction = useCallback(
-    async (action: TaskAction, taskID: string): Promise<TaskActionResult> => {
-      if (action === "stop" || action === "open_settings") {
-        return {};
-      }
-      const executable = action satisfies ExecutableTaskAction;
+    async (executable: ExecutableTaskAction, taskID: string): Promise<TaskActionResult> => {
       if (inFlightRef.current.has(taskID)) return {};
       const existing = tasksRef.current.find((value) => value.id === taskID);
       if (existing && !existing.allowed_actions.includes(executable)) {
@@ -974,20 +1042,7 @@ function useWorkspaceTasks({
       setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
       try {
         const updated = await runGenerationTaskAction(executable, taskID);
-        let effectiveTask = updated;
-        queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
-          const list = current ?? [];
-          const cached = list.find((item) => item.id === updated.id);
-          // 缓存已处于终态时拒绝被迟到的手动动作响应（如 archiving）倒退覆写
-          if (cached && isTerminalTaskStatus(cached.status)) {
-            effectiveTask = cached;
-            return current;
-          }
-          return cached
-            ? list.map((item) => (item.id === updated.id ? updated : item))
-            : [updated, ...list];
-        });
-        return { task: effectiveTask };
+        return { task: applyTaskResult(updated) };
       } catch (cause) {
         const message = formatApiError(cause, "task");
         setActionError(taskID, { action: executable, message });
@@ -998,7 +1053,64 @@ function useWorkspaceTasks({
         void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
       }
     },
-    [projectID, queryClient, setActionError],
+    [applyTaskResult, projectID, queryClient, setActionError],
+  );
+
+  const executeStopAction = useCallback(
+    async (taskID: string): Promise<TaskActionResult> => {
+      if (inFlightRef.current.has(taskID)) return {};
+      const existing = tasksRef.current.find((value) => value.id === taskID);
+      if (existing && !existing.allowed_actions.includes("stop")) {
+        const message = activeMessages().workspaceTaskActionStateStale(TASK_ACTION_LABELS.stop);
+        setActionError(taskID, { action: "stop", message });
+        return { error: message };
+      }
+      inFlightRef.current.set(taskID, "stop");
+      setActionError(taskID, undefined);
+      setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+      try {
+        const result = await api.generation.stopTextTask(taskID);
+        const effectiveTask = applyTaskResult(result.task);
+        if (result.outcome === "awaiting_decision") {
+          setStopDecision({
+            taskID,
+            task: result.task,
+            frozenText: result.frozen_text ?? "",
+          });
+        } else {
+          setStopDecision((current) => (current?.taskID === taskID ? null : current));
+        }
+        return { task: effectiveTask };
+      } catch (cause) {
+        const message = formatApiError(cause, "task");
+        setActionError(taskID, { action: "stop", message });
+        return { error: message };
+      } finally {
+        inFlightRef.current.delete(taskID);
+        setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
+        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+      }
+    },
+    [applyTaskResult, projectID, queryClient, setActionError],
+  );
+
+  const resolveStopDecision = useCallback(
+    async (decision: StoppedTextDecision): Promise<TaskActionResult> => {
+      const current = stopDecisionRef.current;
+      if (!current) return {};
+      const taskID = current.taskID;
+      try {
+        const updated = await api.generation.resolveStoppedTextTask(taskID, decision);
+        const effectiveTask = applyTaskResult(updated);
+        setStopDecision((existing) => (existing?.taskID === taskID ? null : existing));
+        return { task: effectiveTask };
+      } catch (cause) {
+        return { error: formatApiError(cause, "task") };
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
+      }
+    },
+    [applyTaskResult, projectID, queryClient],
   );
 
   const refetchTasks = tasksQuery.refetch;
@@ -1029,20 +1141,24 @@ function useWorkspaceTasks({
 
   const requestTaskAction = useCallback(
     (action: TaskAction, taskID: string) => {
-      if (action === "open_settings") {
-        openProvidersFromTask();
-        return;
+      switch (action) {
+        case "open_settings":
+          openProvidersFromTask();
+          return;
+        case "abandon":
+          setAbandonTaskID(taskID);
+          return;
+        case "stop":
+          void executeStopAction(taskID);
+          return;
+        case "withdraw":
+        case "cancel":
+        case "refresh":
+          void executeAction(action, taskID);
+          return;
       }
-      if (action === "abandon") {
-        setAbandonTaskID(taskID);
-        return;
-      }
-      if (action === "stop") {
-        return;
-      }
-      void executeAction(action, taskID);
     },
-    [executeAction, openProvidersFromTask],
+    [executeAction, executeStopAction, openProvidersFromTask],
   );
 
   const dismissTaskActionError = useCallback(
@@ -1103,5 +1219,7 @@ function useWorkspaceTasks({
     closeAbandonDialog,
     refreshAbandonTask,
     confirmAbandonTask,
+    stopDecision,
+    resolveStopDecision,
   };
 }

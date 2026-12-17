@@ -6,7 +6,7 @@ import {
   type TextStreamEventHub,
   type TextStreamSource,
 } from "@/api/events";
-import { createTextTaskStreamTracker, type TextStreamState } from "@/api/textStream";
+import { createTextTaskStreamTracker, textStreamDisplayText, type TextStreamState } from "@/api/textStream";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { TextDocumentContext } from "@/features/canvas/contexts";
 import { TextNode } from "@/features/canvas/nodes/TextNode";
@@ -263,6 +263,50 @@ describe("textStream tracker protocol", () => {
       text: "",
       seq: 3,
     });
+    tracker.dispose();
+  });
+
+  test("awaiting decision reattaches for authoritative frozen text and drops reasoning", async () => {
+    const fixture = makeTrackerFixture();
+    const tracker = createTextTaskStreamTracker({
+      taskID: "task-1",
+      subscribe: fixture.subscribe,
+      attach: fixture.attach,
+    });
+    tracker.start();
+    fixture.gates[0]!.resolve(
+      snapshot({ snapshot_seq: 1, text: "已发布", reasoning: "思考中" }),
+    );
+    await flushPromises();
+    expect(tracker.getState()).toMatchObject({
+      status: "attached",
+      phase: "streaming",
+      text: "已发布",
+      reasoning: "思考中",
+    });
+
+    fixture.emit(event(2, { phase: "awaiting_decision" }));
+    expect(fixture.attachCalls).toHaveLength(2);
+    expect(tracker.getState()).toMatchObject({ status: "buffering", attached: false, reasoning: "" });
+    fixture.gates[1]!.resolve(
+      snapshot({
+        phase: "awaiting_decision",
+        snapshot_seq: 2,
+        text: "已发布",
+        reasoning: "",
+        frozen_text: "已发布待确认尾部",
+      }),
+    );
+    await flushPromises();
+    expect(tracker.getState()).toMatchObject({
+      status: "attached",
+      attached: true,
+      phase: "awaiting_decision",
+      seq: 2,
+      reasoning: "",
+      frozenText: "已发布待确认尾部",
+    });
+    expect(textStreamDisplayText(tracker.getState())).toBe("已发布待确认尾部");
     tracker.dispose();
   });
 });
