@@ -583,11 +583,9 @@ def find_menu_item(node: Any, label: str) -> Any:
     return None
 
 
-def restore_from_tray(pid: int, automation: Automation | None = None, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
-    del automation
+def _open_tray_menu(pid: int, address: str | None) -> tuple[Any, Any, Any]:
     import dbus
 
-    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
     bus = dbus.bus.BusConnection(address) if address else dbus.SessionBus()
     try:
         dbus_obj = bus.get_object("org.freedesktop.DBus", "/org/freedesktop/DBus")
@@ -621,6 +619,41 @@ def restore_from_tray(pid: int, automation: Automation | None = None, *, label: 
             raise AssertionError("application tray item is not registered")
 
         menu_iface = dbus.Interface(bus.get_object(service, str(item["Menu"])), "com.canonical.dbusmenu")
+        return bus, menu_iface, dbus
+    except BaseException:
+        if address:
+            bus.close()
+        raise
+
+
+def _collect_menu_labels(node: Any, labels: list[str]) -> None:
+    _, props, children = node
+    label = str(props.get("label", ""))
+    if label:
+        labels.append(label)
+    for child in children:
+        _collect_menu_labels(child, labels)
+
+
+def tray_menu_labels(pid: int, bus_address: str | None = None) -> list[str]:
+    """读取应用托盘菜单标签，用于验证语言热重建而不触发菜单动作"""
+    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    bus, menu_iface, _ = _open_tray_menu(pid, address)
+    try:
+        _, layout = menu_iface.GetLayout(0, -1, [])
+        labels: list[str] = []
+        _collect_menu_labels(layout, labels)
+        return labels
+    finally:
+        if address:
+            bus.close()
+
+
+def restore_from_tray(pid: int, automation: Automation | None = None, *, label: str = "显示 Kurobako", bus_address: str | None = None) -> None:
+    del automation
+    address = bus_address or os.environ.get("DBUS_SESSION_BUS_ADDRESS")
+    bus, menu_iface, dbus = _open_tray_menu(pid, address)
+    try:
         _, layout = menu_iface.GetLayout(0, -1, [])
         target = find_menu_item(layout, label)
         if target is None:

@@ -16,6 +16,7 @@ from e2e.harness import (
     make_app_env,
     restore_from_tray,
     start_app,
+    tray_menu_labels,
     wait_for,
     wait_until,
     window_visible,
@@ -49,7 +50,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "tray_show": "Show Kurobako",
         "new_project": "New Project",
         "search_placeholder": "Search projects",
-        "providers": "Providers",
+        "settings": "Settings",
         "generate_aria": "Generate",
         "viewer_aria": "Media viewer",
         "quit_title": "Quit Kurobako?",
@@ -65,6 +66,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "tray_show": "显示 Kurobako",
         "new_project": "新建项目",
         "search_placeholder": "搜索项目名称",
+        "settings": "设置",
         "quit_title": "确认退出 Kurobako",
         "quit_buttons": ["取消", "确认退出"],
         "quit_message_2": QUIT_MESSAGE_ZH_2,
@@ -77,7 +79,7 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "tray_show": "[Šĥöŵ Ķûŕöƀåķö one two]",
         "new_project": "[Ñéŵ Þŕöĵéçţ one two]",
         "search_placeholder": "[Šéåŕçĥ þŕöĵéçţš one two]",
-        "providers": "[Þŕöṽîðéŕš one]",
+        "settings": "[Šéţţîñĝš one]",
         "generate_aria": "[Ĝéñéŕåţé one]",
         "viewer_aria": "[Ṁéðîå ṽîéŵéŕ one two]",
         "quit_title": "[Ǫûîţ Ķûŕöƀåķö? one two]",
@@ -130,6 +132,8 @@ const regions = [
 ];
 const controls = [
   "[data-testid=new-project-button]",
+  "[data-testid=open-settings-button]",
+  "[data-testid=workspace-settings-button]",
   "[data-testid=project-hud] button", "[data-testid=project-hud] a",
   "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
   "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
@@ -347,10 +351,15 @@ def _assert_core_ui(
     search_placeholder = automation.eval(
         "return document.querySelector('[data-testid=project-search-input]')?.placeholder ?? '';"
     )
-    if new_button != expected["new_project"] or search_placeholder != expected["search_placeholder"]:
+    settings_label = dom.text_of(automation, "[data-testid=open-settings-button]")
+    if (
+        new_button != expected["new_project"]
+        or search_placeholder != expected["search_placeholder"]
+        or settings_label != expected["settings"]
+    ):
         raise AssertionError(
-            f"{tag} home labels = ({new_button!r}, {search_placeholder!r}), "
-            f"want ({expected['new_project']!r}, {expected['search_placeholder']!r})"
+            f"{tag} home labels = ({new_button!r}, {search_placeholder!r}, {settings_label!r}), "
+            f"want ({expected['new_project']!r}, {expected['search_placeholder']!r}, {expected['settings']!r})"
         )
     if expected["pseudo"]:
         if not (new_button.startswith("[") and new_button.endswith("]")):
@@ -378,9 +387,23 @@ def _assert_core_ui(
     )
     dom.add_node(automation, "text")
     wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===2;", "two canvas nodes")
-    providers_label = dom.text_of(automation, "[data-testid=hud-providers-button]")
-    if providers_label != expected["providers"]:
-        raise AssertionError(f"{tag} providers button = {providers_label!r}, want {expected['providers']!r}")
+    workspace_settings = automation.eval(
+        "const el=document.querySelector('[data-testid=workspace-settings-button]');"
+        "if(!el)return null;"
+        "return {text:(el.textContent||'').trim(),aria:el.getAttribute('aria-label'),"
+        "title:el.getAttribute('title'),legacy:!!document.querySelector('[data-testid=hud-providers-button]')};"
+    )
+    if workspace_settings is None:
+        raise AssertionError(f"{tag} workspace settings button missing")
+    if (
+        workspace_settings["text"] != ""
+        or workspace_settings["aria"] != expected["settings"]
+        or workspace_settings["title"] != expected["settings"]
+        or workspace_settings["legacy"]
+    ):
+        raise AssertionError(
+            f"{tag} workspace settings button = {workspace_settings}, want label {expected['settings']!r} without visible text or legacy button"
+        )
     _assert_no_cjk(automation, f"{tag} canvas workspace")
     _assert_layout_clean(automation, f"{tag} canvas workspace")
 
@@ -565,7 +588,218 @@ def _run_locale(
                 session.close(graceful=False)
 
 
+def _wait_language_trigger(automation: Automation, label: str) -> None:
+    wait_for(
+        automation,
+        "const el=document.querySelector('[data-testid=settings-language-trigger]');"
+        f"return !!el && (el.textContent||'').trim()==={json.dumps(label)};",
+        f"settings language trigger {label}",
+    )
+
+
+def _select_settings_language(automation: Automation, option: str) -> None:
+    trigger = "[data-testid=settings-language-trigger]"
+    dom.wait_selector(automation, trigger, "settings language trigger", visible=True)
+    dom.click(automation, trigger)
+    option_selector = f"[data-testid=settings-language-option-{option}]"
+    dom.wait_selector(automation, option_selector, f"language option {option}", visible=True)
+    automation.eval(
+        f"const el=document.querySelector({json.dumps(option_selector)});"
+        "if(!el)throw new Error('missing language option');el.click();return true;"
+    )
+    wait_for(
+        automation,
+        "return !document.querySelector('[data-testid=settings-language-popup]');",
+        f"language option {option} popup close",
+    )
+
+
+def _wait_tray_labels(pid: int, bus_address: str, expected: list[str], label: str) -> None:
+    last: list[str] | Exception | None = None
+
+    def matches() -> bool:
+        nonlocal last
+        try:
+            last = tray_menu_labels(pid, bus_address)
+        except Exception as cause:
+            last = cause
+            return False
+        return last == expected
+
+    try:
+        wait_until(matches, label, timeout=10.0)
+    except AssertionError as cause:
+        raise AssertionError(f"{label}: tray labels = {last}, want {expected}") from cause
+
+
+def _verify_locale_persistence(ctx: SuiteContext) -> None:
+    with ctx.make_temp_dir(prefix="kb-i18n-persist-") as temp:
+        temp_path = Path(temp)
+        socket_path = temp_path / "automation.sock"
+        env = make_app_env(
+            os.environ.copy(),
+            temp_path / "config",
+            temp_path / "data",
+            socket_path,
+            extra=ctx.extra_env,
+        )
+        env.pop("MYGO_LOCALE", None)
+        env["LANG"] = "en_US.UTF-8"
+        env["LC_ALL"] = "en_US.UTF-8"
+        env.pop("LANGUAGE", None)
+        with isolated_desktop(temp_path, env):
+            bus_address = env["DBUS_SESSION_BUS_ADDRESS"]
+            session = start_app(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / "first.log",
+                wait_selector="[data-testid=project-list]",
+            )
+            try:
+                automation = session.automation
+                _assert_html_lang(automation, "en")
+                if dom.text_of(automation, "[data-testid=open-settings-button]") != "Settings":
+                    raise AssertionError("first launch settings entry is not localized to English")
+                if dom.text_of(automation, "[data-testid=new-project-button]") != "New Project":
+                    raise AssertionError("first launch new project button is not localized to English")
+                initial = dom.mygo_call(automation, "App.GetLocaleSettings")
+                if initial.get("chosen_locale") != "" or initial.get("effective_locale") != "en":
+                    raise AssertionError(f"first launch locale settings = {initial}")
+                _wait_tray_labels(
+                    session.pid,
+                    bus_address,
+                    ["Show Kurobako", "Quit Kurobako"],
+                    "first launch tray menu",
+                )
+
+                automation.eval(
+                    "document.querySelector('[data-testid=open-settings-button]').focus(); return true;"
+                )
+                dom.click(automation, "[data-testid=open-settings-button]")
+                dom.wait_selector(
+                    automation, "[data-testid=settings-modal]", "settings modal", visible=True
+                )
+                _wait_language_trigger(automation, "System")
+                _select_settings_language(automation, "zh-Hans")
+                wait_for(
+                    automation,
+                    "return document.documentElement.lang==='zh-Hans' && document.documentElement.dir==='ltr';",
+                    "live zh-Hans html lang",
+                )
+                wait_for(
+                    automation,
+                    "const modal=document.querySelector('[data-testid=settings-modal]');"
+                    "return !!modal && modal.textContent.includes('设置') && modal.textContent.includes('常规') && modal.textContent.includes('供应商');",
+                    "settings modal zh-Hans copy",
+                )
+                wait_for(
+                    automation,
+                    "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='新建项目'"
+                    " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='设置';",
+                    "project home live zh-Hans copy",
+                )
+                _wait_language_trigger(automation, "简体中文")
+                _wait_tray_labels(
+                    session.pid,
+                    bus_address,
+                    ["显示 Kurobako", "退出 Kurobako"],
+                    "first launch tray menu hot rebuilt to zh-Hans",
+                )
+
+                dom.press_escape(automation, "[data-testid=settings-modal]")
+                dom.wait_selector(
+                    automation,
+                    "[data-testid=settings-modal]",
+                    "settings modal closed",
+                    absent=True,
+                )
+                wait_for(
+                    automation,
+                    "return document.activeElement?.getAttribute('data-testid')==='open-settings-button';",
+                    "focus restored to settings entry",
+                )
+                automation.menu("文件", "退出 Kurobako")
+                wait_until(
+                    lambda: session.process.poll() is not None,
+                    "first launch quit through localized menu",
+                    timeout=10.0,
+                )
+                if session.process.returncode != 0:
+                    raise AssertionError(
+                        f"first launch exited with status {session.process.returncode}"
+                    )
+            finally:
+                session.close(graceful=False)
+
+            second = start_app(
+                ctx.app,
+                env,
+                socket_path,
+                temp_path / "second.log",
+                wait_selector="[data-testid=project-list]",
+            )
+            try:
+                automation = second.automation
+                _assert_html_lang(automation, "zh-Hans")
+                persisted = dom.mygo_call(automation, "App.GetLocaleSettings")
+                if (
+                    persisted.get("chosen_locale") != "zh-Hans"
+                    or persisted.get("effective_locale") != "zh-Hans"
+                ):
+                    raise AssertionError(f"second launch locale settings = {persisted}")
+                if dom.text_of(automation, "[data-testid=new-project-button]") != "新建项目":
+                    raise AssertionError("second launch new project button is not localized to zh-Hans")
+                if dom.text_of(automation, "[data-testid=open-settings-button]") != "设置":
+                    raise AssertionError("second launch settings entry is not localized to zh-Hans")
+
+                dom.click(automation, "[data-testid=open-settings-button]")
+                dom.wait_selector(
+                    automation, "[data-testid=settings-modal]", "settings modal", visible=True
+                )
+                _wait_language_trigger(automation, "简体中文")
+                _select_settings_language(automation, "system")
+                wait_for(
+                    automation,
+                    "return document.documentElement.lang==='en' && document.documentElement.dir==='ltr';",
+                    "system locale resolves to en",
+                )
+                _wait_language_trigger(automation, "System")
+                wait_for(
+                    automation,
+                    "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='New Project'"
+                    " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='Settings';",
+                    "project home switched back to English",
+                )
+                _wait_tray_labels(
+                    second.pid,
+                    bus_address,
+                    ["Show Kurobako", "Quit Kurobako"],
+                    "second launch tray menu hot rebuilt to English",
+                )
+                dom.press_escape(automation, "[data-testid=settings-modal]")
+                dom.wait_selector(
+                    automation,
+                    "[data-testid=settings-modal]",
+                    "settings modal closed",
+                    absent=True,
+                )
+                automation.menu("File", "Quit Kurobako")
+                wait_until(
+                    lambda: second.process.poll() is not None,
+                    "second launch quit through English menu",
+                    timeout=10.0,
+                )
+                if second.process.returncode != 0:
+                    raise AssertionError(
+                        f"second launch exited with status {second.process.returncode}"
+                    )
+            finally:
+                second.close(graceful=False)
+
+
 def run(ctx: SuiteContext) -> None:
     with FakeProviderServer(queued_markers=("queued task",)) as fake:
         for tag, expected in LOCALE_CASES.items():
             _run_locale(ctx, tag, expected, fake)
+    _verify_locale_persistence(ctx)

@@ -26,7 +26,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、顶栏列表、取消/放弃、退出二次确认与 `AC-13a`/`AC-13b` 恢复 |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
-| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷及原生弹窗取消路径、核心界面无硬编码中文与关键控件布局无裁切溢出 |
+| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷及原生弹窗取消路径、核心界面无硬编码中文与关键控件布局无裁切溢出，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -36,7 +36,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 | 模块 | 核心职责 |
 | --- | --- |
-| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、双进程编排 `run_two_phase_suite`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`；`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
+| [harness.py](e2e/harness.py) | 隔离 D-Bus 会话、`StatusNotifierWatcher` 子进程、无头 `mutter`、PipeWire 虚拟音频（`NULL_SINK_NAME = "kurobako-e2e-null"`）、`MYGO_AUTOMATION` 客户端、`AppSession`、双进程编排 `run_two_phase_suite`、托盘菜单标签查询 `tray_menu_labels`、`short_temp_dir`（校验 `sockaddr_un` 108 字节上限）与 `capture_scene`；`make_app_env` 默认注入 `MYGO_LOCALE=zh-Hans` 并允许通过 `extra` 或 `env_overrides` 单用例覆盖 |
 | [dom.py](e2e/dom.py) | 统一 DOM 查询、表单输入、ReactFlow 与 Tiptap 交互、右键菜单、文件拖放、原生文件对话框页面层桩与 `window.mygo.call` 只读断言原语 |
 | [fake_provider.py](e2e/fake_provider.py) | 并发安全的本地回环 `FakeProviderServer`，统一提供 MiniMax V1/V2 全媒体与文件路由、模型与音色发现及断网故障、4 类文本协议 SSE 流式响应与中断注入及可选 `/e2e/*` 路由 |
 | [media_fixtures.py](e2e/media_fixtures.py) | 最小合法 PNG/WAV 与 `ffmpeg` MP4 样本生成及逐字节导出校验 |
