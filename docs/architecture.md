@@ -284,15 +284,15 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带远端凭据的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
-关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发、排空前端与工作区保存。非系统结束保存失败则恢复调度并重显窗口；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
+关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程的无凭据提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
 
 业务逻辑不依赖 React 或窗口状态，供测试、CLI 与原生 UI 复用。后续 CLI 优先连用户数据目录本地套接字（UDS / Named Pipe），无实例时按需启动无窗口后台；后台运行期启动桌面直接复用端点拉起窗口，始终单 Go 进程持 DB 与调度器；纯 CLI 后台在任务与保存完成且调用方全断开后自动退出
 
 ### 任务调度与恢复边界
 
-生成模块持久化显式 10 态任务、冻结执行快照与冻结输入；调度循环按全局与单供应商 `activeSlots` 配额派发 FIFO `pending` 候选并跳过满槽供应商避免队头阻塞，文本任务分流至 LLM 协议流式执行器，其余未接线媒体分流点确定性落盘 `failed(not_sent, execution_driver_unavailable)`、清理冻结输入并释放槽位。文本流期间不写 SQLite，增量按 60ms 左右节流批次发布，`AttachTextTaskStream` 与发布共享单任务会话锁；终态严格落实先提交 SQLite 成功、再发布 `closed` 并清空思考缓存，`content_filter`、空输出、异常 EOF 与错误一律保留原正文，`length` 非空成功并持久化 `finish_reason`。任务创建与进入终态同批发布 `provider/tasks_changed`，`GetTask`/`ListProjectTasks` 返回后端单点投影的 `AllowedActions` 与保护态。详见 [generation 任务引擎](../internal/generation/README.md#任务引擎) 与 [node 生成任务与锁](../internal/node/README.md#生成任务与锁)
+生成模块持久化显式 10 态任务、冻结执行快照与冻结输入；调度循环按全局与单供应商 `activeSlots` 配额派发 FIFO `pending` 候选并跳过满槽供应商避免队头阻塞，文本任务分流至 LLM 协议流式执行器，其余未接线媒体分流点确定性落盘 `failed(not_sent, execution_driver_unavailable)`、清理冻结输入并释放槽位。文本流期间不写 SQLite，增量按 60ms 左右节流批次发布，`AttachTextTaskStream` 与发布共享单任务会话锁；终态严格落实先提交 SQLite 成功、再发布 `closed` 并清空思考缓存，`content_filter`、空输出、异常 EOF 与错误一律保留原正文，`length` 非空成功并持久化 `finish_reason`。任务创建与进入终态同批发布 `provider/tasks_changed`，`GetTask`/`ListProjectTasks` 返回后端单点投影的 `AllowedActions` 与保护态；启动恢复 4 级优先级矩阵与退出/撤销退出收敛见 [generation 启动与退出生命周期](../internal/generation/README.md#启动与退出生命周期)。详见 [generation 任务引擎](../internal/generation/README.md#任务引擎) 与 [node 生成任务与锁](../internal/node/README.md#生成任务与锁)
 
 ## 核心协作流程
 
