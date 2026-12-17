@@ -129,6 +129,15 @@ python3 scripts/smoke-mygo-dev.py
 
 脚本将项目复制到临时目录并复用已安装的 `node_modules`，在副本中移除生成绑定后使用 `CGO_ENABLED=0` 启动真实 `mygo dev`，临时配置使用可用回环端口并保留宿主 `5173`，同时复用 [harness.py](e2e/harness.py) 的隔离 D-Bus、托盘 Watcher 与无头 `mutter` 会话。检查先确认 `MYGO_GENERATE` 重新生成 [src/mygo.ts](../src/mygo.ts) 与 Vite 客户端页面，再确认桌面窗口渲染项目列表，最后通过应用菜单退出并验证会话子进程全部结束且端口释放
 
+## 开发期数据目录清空（仅 Linux）
+
+```sh
+python3 scripts/reset-dev-data.py --dry-run   # 仅预览将清理的受管条目与保留项
+python3 scripts/reset-dev-data.py             # 清空本机 Kurobako 受管数据
+```
+
+[reset-dev-data.py](reset-dev-data.py) 仅支持 Linux，严格对齐 Go `os.UserConfigDir()` 与 `mygo.App.SetName("Kurobako")`（`${XDG_CONFIG_HOME:-~/.config}/Kurobako`），并拒绝相对或受保护配置根；全流程基于 `openat2(RESOLVE_NO_SYMLINKS | RESOLVE_NO_XDEV)` 固定目录句柄与白名单受管条目执行（仅删除数据库、受管 `media/` 与供应商配置/缓存，保留用户无关文件），清理前通过非阻塞排他 `flock` 锁定并永久保留 `kurobako.lock` 与数据根目录以维持 [single_instance.go](../internal/platform/single_instance.go) 的单实例不变量，避免在生产代码中编写旧版清扫分支
+
 ## ocr 隔离运行
 
 每次使用独立临时 `HOME`，只将宿主登录目录 `~/.opencodereview/auth` 软链到临时配置目录。下面的预览命令可核对审查范围，实际审查使用相同参数执行 `ocr review` 并省略 `--preview`：
