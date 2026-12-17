@@ -460,7 +460,6 @@ export interface NodeConfig {
   input_mode: string;
   prompt: PromptToken[];
   params: Record<string, string>;
-  param_stash: Record<string, Record<string, string>>;
   references: ReferenceSlot[];
   evaluated: EvaluatedNodeConfig;
   prompt_slot_issues?: Record<string, ValidationIssue>;

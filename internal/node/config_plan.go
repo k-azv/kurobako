@@ -201,25 +201,33 @@ func (service *Service) applySwitchModelPlan(
 	if err != nil {
 		return NodeConfig{}, nil, err
 	}
-	caps := resolved.Capabilities
-	inputMode := selectSwitchModelInputMode(caps, config, planCtx.req.TargetModeID)
-	mode, modeFound := schemaModeSpec(caps, inputMode)
-	config.ParamStash[ParamStashKey(config.ProviderID, config.ModelID)] = cloneStringMap(config.Params)
-	stashed := config.ParamStash[ParamStashKey(resolved.ProviderID, resolved.ModelID)]
-	nextParams := resolveSwitchModelParams(config, caps, resolved.ProviderID, mode, modeFound, stashed)
-	config.ProviderID = resolved.ProviderID
-	config.ModelID = resolved.ModelID
-	config.InputMode = inputMode
-	config.Params = nextParams
-
 	kinds, err := service.resolveConfigReferenceKinds(ctx, config.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
 	if err != nil {
 		return NodeConfig{}, nil, err
 	}
-	if modeFound {
-		config.References = remapReferencesForMode(config.References, kinds, mode)
+	current := storedNodeConfig{
+		ProviderID: config.ProviderID,
+		ModelID:    config.ModelID,
+		InputMode:  config.InputMode,
+		Prompt:     config.Prompt,
+		Params:     cloneStringMap(config.Params),
+		References: config.References,
 	}
-	return config, kinds, nil
+	switched, err := applyCleanModelSwitch(current, resolved, kinds, planCtx.req.TargetModeID)
+	if err != nil {
+		return NodeConfig{}, nil, err
+	}
+	config.ProviderID = switched.ProviderID
+	config.ModelID = switched.ModelID
+	config.InputMode = switched.InputMode
+	config.Prompt = switched.Prompt
+	config.Params = switched.Params
+	config.References = switched.References
+	keptKinds, err := service.resolveConfigReferenceKinds(ctx, config.References, planCtx.req.SourceTypes, planCtx.linkedReferences)
+	if err != nil {
+		return NodeConfig{}, nil, err
+	}
+	return config, keptKinds, nil
 }
 
 func (service *Service) applyReorderReferencesPlan(
@@ -520,19 +528,7 @@ func (service *Service) resolveSelectableModel(ctx context.Context, nodeType, pr
 		return generation.ResolvedNodeModel{}, platform.NewAppError("generation_service_unavailable", nil)
 	}
 	resolved := service.catalog.ResolveModelForNode(ctx, providerID, modelID, nodeType)
-	if resolved.ProtectedMode {
-		return resolved, generation.ErrProviderStoreProtected
-	}
-	if !resolved.ProviderExists {
-		return resolved, platform.WrapAppError("provider_unavailable_reselect", nil, generation.ErrProviderNotFound)
-	}
-	if resolved.NodeKindMismatch {
-		return resolved, platform.WrapAppError("model_node_kind_mismatch", nil, generation.ErrModelNodeKind)
-	}
-	if resolved.Status != generation.ResolvedModelStatusAvailable {
-		return resolved, platform.WrapAppError("model_unavailable_reselect", nil, generation.ErrModelNotFound)
-	}
-	return resolved, nil
+	return resolved, modelSwitchTargetError(resolved)
 }
 
 func (service *Service) applyDedicatedImageRoleOrderForConfig(ctx context.Context, nodeType string, config *NodeConfig, kinds []string) error {

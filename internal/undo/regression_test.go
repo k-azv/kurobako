@@ -182,7 +182,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 	}
 }
 
-func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
+func TestUndoConfigSlotIsolationPromptGuardAndNodeType(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "配置隔离与暂存")
@@ -272,7 +272,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 		t.Fatalf("input mode not restored: %q", afterPromptGuard.InputMode)
 	}
 
-	// 3. 模型切换与节点类型切换完整恢复/清理 ParamStash，且类型切换清空旧配置栈阻止跨类型写回
+	// 3. 模型切换换框重置与单步撤销；类型切换保留旧配置记录并可由撤销字面恢复
 	vidNode, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "video", 240, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -302,30 +302,34 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	// 撤销切到 02、撤销修改 2.3 参数、撤销切到 2.3 -> 回到 H3 且 2.3 的暂存键应已清除
+	// 撤销切到 02、撤销修改 2.3 参数、撤销切到 2.3 -> 回到 H3 原参数（不跨模型继承）
 	for range 3 {
 		if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
-			t.Fatalf("undo model stash chain = %#v, err=%v", res, err)
+			t.Fatalf("undo model switch chain = %#v, err=%v", res, err)
 		}
 	}
 	restoredH3, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restoredH3.ModelID != "MiniMax-H3" {
-		t.Fatalf("model after stash undo = %q, want MiniMax-H3", restoredH3.ModelID)
-	}
-	if _, leaked := restoredH3.ParamStash[node.ParamStashKey(provider.ID, "MiniMax-Hailuo-2.3")]; leaked {
-		t.Fatalf("undone model ParamStash leaked: %#v", restoredH3.ParamStash)
+	if restoredH3.ModelID != "MiniMax-H3" || restoredH3.InputMode != "text-to-video" ||
+		restoredH3.Params["resolution"] != "768P" || restoredH3.Params["duration"] != "5" ||
+		restoredH3.Params["aspect_ratio"] != "16:9" {
+		t.Fatalf("config after model switch undo = %#v", restoredH3)
 	}
 
-	// 再切一次模型积累 ParamStash，然后切换节点类型为 image：类型切换不再清空旧配置撤销记录，
-	// 撤销类型切换应完整恢复 ParamStash，继续撤销仍可回退类型切换之前的配置编辑
+	// 再切一次模型，然后切换节点类型为 image：类型切换保留旧配置撤销记录，
+	// 撤销类型切换按字面恢复切换后的模型配置，继续撤销仍可回退到 H3 配置
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, vidNode.Node.ID, node.NodeConfigPatch{
 		ProviderID: strPtr(provider.ID),
 		ModelID:    strPtr("MiniMax-Hailuo-2.3"),
 	}); err != nil {
 		t.Fatal(err)
+	}
+	beforeTypeChange, err := f.nodes.GetNodeConfig(f.ctx, vidNode.Node.ID)
+	if err != nil || beforeTypeChange.ModelID != "MiniMax-Hailuo-2.3" ||
+		beforeTypeChange.Params["resolution"] != "768P" || beforeTypeChange.Params["duration"] != "6" {
+		t.Fatalf("config before type change = %#v, err=%v", beforeTypeChange, err)
 	}
 	if _, err := f.undo.ChangeNodeType(f.ctx, vidNode.Node.ID, "image"); err != nil {
 		t.Fatal(err)
@@ -349,8 +353,10 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stashedH3 := restoredVid.ParamStash[node.ParamStashKey(provider.ID, "MiniMax-H3")]; stashedH3["resolution"] != "768P" {
-		t.Fatalf("ParamStash not restored after ChangeNodeType undo: %#v", restoredVid.ParamStash)
+	if restoredVid.ModelID != "MiniMax-Hailuo-2.3" || restoredVid.InputMode != "text-to-video" ||
+		restoredVid.Params["resolution"] != "768P" || restoredVid.Params["duration"] != "6" ||
+		restoredVid.Params["prompt_optimizer"] != "false" {
+		t.Fatalf("config after type undo = %#v", restoredVid)
 	}
 	if res, err := f.undo.Undo(f.ctx, proj.ID); err != nil || !res.Applied || res.Kind != undo.KindEditConfig {
 		t.Fatalf("earlier config edit should remain reachable after type undo: %#v, err=%v", res, err)
@@ -359,8 +365,9 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if afterPriorEditUndo.ModelID != "MiniMax-H3" {
-		t.Fatalf("model after prior config undo = %q, want MiniMax-H3", afterPriorEditUndo.ModelID)
+	if afterPriorEditUndo.ModelID != "MiniMax-H3" || afterPriorEditUndo.InputMode != "text-to-video" ||
+		afterPriorEditUndo.Params["resolution"] != "768P" || afterPriorEditUndo.Params["duration"] != "5" {
+		t.Fatalf("config after prior model switch undo = %#v", afterPriorEditUndo)
 	}
 }
 

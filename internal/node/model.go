@@ -87,7 +87,6 @@ type NodeConfig struct {
 	InputMode          string                                `json:"input_mode"`
 	Prompt             []generation.PromptToken              `json:"prompt"`
 	Params             map[string]string                     `json:"params"`
-	ParamStash         map[string]map[string]string          `json:"param_stash"`
 	References         []ReferenceSlot                       `json:"references"`
 	Evaluated          EvaluatedNodeConfig                   `json:"evaluated"`
 	PromptSlotIssues   map[string]generation.ValidationIssue `json:"prompt_slot_issues,omitempty"`
@@ -123,13 +122,12 @@ type NodeContentSnapshot struct {
 
 // storedNodeConfig 是持久化在 node_config 表中的节点生成配置，不含派生的预览与校验诊断字段
 type storedNodeConfig struct {
-	ProviderID string                       `json:"provider_id"`
-	ModelID    string                       `json:"model_id"`
-	InputMode  string                       `json:"input_mode"`
-	Prompt     []generation.PromptToken     `json:"prompt"`
-	Params     map[string]string            `json:"params"`
-	ParamStash map[string]map[string]string `json:"param_stash"`
-	References []ReferenceSlot              `json:"references"`
+	ProviderID string                   `json:"provider_id"`
+	ModelID    string                   `json:"model_id"`
+	InputMode  string                   `json:"input_mode"`
+	Prompt     []generation.PromptToken `json:"prompt"`
+	Params     map[string]string        `json:"params"`
+	References []ReferenceSlot          `json:"references"`
 }
 
 type SavedPromptAttachmentRecipe struct {

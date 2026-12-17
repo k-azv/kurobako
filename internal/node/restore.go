@@ -524,8 +524,7 @@ func (service *Service) restoreAssets(ctx context.Context, assetIDs []string) (m
 func (service *Service) restorableConfig(ctx context.Context, candidate *restoreCandidate) bool {
 	config := candidate.config
 	if len(config.Prompt) > 0 ||
-		candidate.survivingIndependent > 0 ||
-		len(config.ParamStash) > 0 {
+		candidate.survivingIndependent > 0 {
 		return true
 	}
 	if service.catalog == nil {

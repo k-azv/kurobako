@@ -13,22 +13,20 @@ import (
 )
 
 type NodeConfigPatch struct {
-	ExpectedRevision   *int                         `json:"expected_revision,omitempty"`
-	ExpectedProviderID *string                      `json:"expected_provider_id,omitempty"`
-	ExpectedModelID    *string                      `json:"expected_model_id,omitempty"`
-	ProviderID         *string                      `json:"provider_id,omitempty"`
-	ModelID            *string                      `json:"model_id,omitempty"`
-	InputMode          *string                      `json:"input_mode,omitempty"`
-	Prompt             *[]generation.PromptToken    `json:"prompt,omitempty"`
-	Params             map[string]string            `json:"params,omitempty"`
-	DeleteParamKeys    []string                     `json:"delete_param_keys,omitempty"`
-	ReplaceParams      bool                         `json:"replace_params,omitempty"`
-	References         *[]ReferenceSlot             `json:"references,omitempty"`
-	ExpectedPrompt     *[]generation.PromptToken    `json:"-"`
-	ExpectedNodeType   string                       `json:"-"`
-	ParamStash         map[string]map[string]string `json:"-"`
-	DeleteStashKeys    []string                     `json:"-"`
-	ReferenceRestore   *ReferenceRestorePatch       `json:"-"`
+	ExpectedRevision   *int                      `json:"expected_revision,omitempty"`
+	ExpectedProviderID *string                   `json:"expected_provider_id,omitempty"`
+	ExpectedModelID    *string                   `json:"expected_model_id,omitempty"`
+	ProviderID         *string                   `json:"provider_id,omitempty"`
+	ModelID            *string                   `json:"model_id,omitempty"`
+	InputMode          *string                   `json:"input_mode,omitempty"`
+	Prompt             *[]generation.PromptToken `json:"prompt,omitempty"`
+	Params             map[string]string         `json:"params,omitempty"`
+	DeleteParamKeys    []string                  `json:"delete_param_keys,omitempty"`
+	ReplaceParams      bool                      `json:"replace_params,omitempty"`
+	References         *[]ReferenceSlot          `json:"references,omitempty"`
+	ExpectedPrompt     *[]generation.PromptToken `json:"-"`
+	ExpectedNodeType   string                    `json:"-"`
+	ReferenceRestore   *ReferenceRestorePatch    `json:"-"`
 }
 
 func (service *Service) UpdateNodeConfig(ctx context.Context, nodeID string, patch NodeConfigPatch) (NodeConfig, error) {
@@ -278,7 +276,7 @@ func (service *Service) planNodeConfigCommit(
 		preparedRecord.NodeReferences = nextRefs
 		assetsByID = loadedAssets
 		refsDiff = len(refStatements) > 0 || !slices.Equal(sanitizeReferenceSlots(config.References), nextConfig.References)
-	case patch.References != nil:
+	case patch.References != nil || !referenceSlotsEqual(config.References, nextConfig.References):
 		refStatements, nextRefs, loadedAssets, err := service.prepareConfigReferences(ctx, nodeID, target.projectID, nextConfig.References)
 		if err != nil {
 			return nil, storedNodeConfig{}, Node{}, nil, false, err
@@ -322,7 +320,6 @@ func (service *Service) applyNodeConfigPatch(
 		InputMode:  current.InputMode,
 		Prompt:     generation.ClonePromptTokens(current.Prompt),
 		Params:     cloneStringMap(current.Params),
-		ParamStash: cloneStash(current.ParamStash),
 		References: cloneReferenceSlots(current.References),
 	}
 	previousInputMode := current.InputMode
@@ -343,29 +340,24 @@ func (service *Service) applyNodeConfigPatch(
 			if err != nil {
 				return storedNodeConfig{}, err
 			}
-			caps := resolved.Capabilities
 			requestedMode := ""
 			if patch.InputMode != nil {
 				requestedMode = *patch.InputMode
 			}
-			currentView := nodeConfigFromStored(next)
-			inputMode := selectSwitchModelInputMode(caps, currentView, requestedMode)
-			mode, modeFound := schemaModeSpec(caps, inputMode)
-			next.ParamStash[ParamStashKey(next.ProviderID, next.ModelID)] = cloneStringMap(next.Params)
-			stashed := next.ParamStash[ParamStashKey(resolved.ProviderID, resolved.ModelID)]
-			next.Params = resolveSwitchModelParams(currentView, caps, resolved.ProviderID, mode, modeFound, stashed)
-			next.ProviderID = resolved.ProviderID
-			next.ModelID = resolved.ModelID
-			next.InputMode = inputMode
-			modelSwitched = true
-			if patch.References == nil && modeFound {
-				next.References = mergeLinkedReferencesIntoConfig(next.References, target.linkedReferences)
-				kinds, err := service.resolveConfigReferenceKinds(ctx, next.References, nil, target.linkedReferences)
-				if err != nil {
-					return storedNodeConfig{}, err
-				}
-				next.References = remapReferencesForMode(next.References, kinds, mode)
+			candidate := next
+			if patch.References == nil {
+				candidate.References = mergeLinkedReferencesIntoConfig(candidate.References, target.linkedReferences)
 			}
+			kinds, err := service.resolveConfigReferenceKinds(ctx, candidate.References, nil, target.linkedReferences)
+			if err != nil {
+				return storedNodeConfig{}, err
+			}
+			switched, err := applyCleanModelSwitch(candidate, resolved, kinds, requestedMode)
+			if err != nil {
+				return storedNodeConfig{}, err
+			}
+			next = switched
+			modelSwitched = true
 		} else {
 			if service.catalog != nil && providerID != "" && modelID != "" {
 				resolved := service.catalog.ResolveModelForNode(ctx, providerID, modelID, target.nodeType)
@@ -417,12 +409,6 @@ func (service *Service) applyNodeConfigPatch(
 		for key, value := range patch.Params {
 			next.Params[key] = value
 		}
-	}
-	for _, key := range patch.DeleteStashKeys {
-		delete(next.ParamStash, key)
-	}
-	for key, entry := range patch.ParamStash {
-		next.ParamStash[key] = cloneStringMap(entry)
 	}
 	if applyModelRules && service.catalog != nil && next.ProviderID != "" && next.ModelID != "" {
 		resolved := service.catalog.ResolveModelForNode(ctx, next.ProviderID, next.ModelID, target.nodeType)
@@ -727,24 +713,12 @@ func (service *Service) prepareReferenceRestoreStatements(
 }
 
 func nodeConfigEqual(left, right storedNodeConfig) bool {
-	if left.ProviderID != right.ProviderID ||
-		left.ModelID != right.ModelID ||
-		left.InputMode != right.InputMode ||
-		!generation.PromptTokensEqual(left.Prompt, right.Prompt) ||
-		!maps.Equal(left.Params, right.Params) ||
-		!slices.Equal(sanitizeReferenceSlots(left.References), sanitizeReferenceSlots(right.References)) {
-		return false
-	}
-	if len(left.ParamStash) != len(right.ParamStash) {
-		return false
-	}
-	for key, leftEntry := range left.ParamStash {
-		rightEntry, ok := right.ParamStash[key]
-		if !ok || !maps.Equal(leftEntry, rightEntry) {
-			return false
-		}
-	}
-	return true
+	return left.ProviderID == right.ProviderID &&
+		left.ModelID == right.ModelID &&
+		left.InputMode == right.InputMode &&
+		generation.PromptTokensEqual(left.Prompt, right.Prompt) &&
+		maps.Equal(left.Params, right.Params) &&
+		referenceSlotsEqual(left.References, right.References)
 }
 
 func (service *Service) prepareConfigReferences(

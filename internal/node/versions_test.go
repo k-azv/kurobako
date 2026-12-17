@@ -238,7 +238,6 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		config.ProviderID, config.ModelID, config.InputMode = pid, "MiniMax-H3-Image", "reference"
 		config.Prompt = promptTokens("当前草稿提示词")
 		config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
-		config.ParamStash = map[string]map[string]string{node.ParamStashKey(pid, "old-model"): {"resolution": "1K"}}
 		config.References = []node.ReferenceSlot{
 			{Kind: "node_reference", SourceNodeID: imgSrc.ID, Role: "reference"},
 			{Kind: "node_reference", SourceNodeID: txtSrc.ID, Role: "reference"},
@@ -282,7 +281,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
 			applied.Config.Revision != before.Revision+1 || promptText(applied.Config.Prompt) != "历史提示词" ||
-			!reflect.DeepEqual(applied.Config.ParamStash, before.ParamStash) || len(applied.Config.References) != 4 ||
+			len(applied.Config.References) != 4 ||
 			applied.Config.References[0].SourceNodeID != imgSrc.ID ||
 			applied.Config.References[1].SourceNodeID != txtSrc.ID ||
 			applied.Config.References[2].AssetID != "shared-blob-image" ||

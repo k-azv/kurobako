@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"maps"
 	"slices"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -813,8 +812,6 @@ func isPromptOnlyConfigPatch(patch node.NodeConfigPatch) bool {
 		patch.InputMode == nil &&
 		len(patch.Params) == 0 &&
 		len(patch.DeleteParamKeys) == 0 &&
-		len(patch.ParamStash) == 0 &&
-		len(patch.DeleteStashKeys) == 0 &&
 		patch.References == nil
 }
 
@@ -1148,32 +1145,6 @@ func buildConfigInversePatch(nodeType string, before, after node.NodeConfig) (no
 	if len(deleteKeys) > 0 {
 		slices.Sort(deleteKeys)
 		patch.DeleteParamKeys = deleteKeys
-		changed = true
-	}
-
-	restoreStash := map[string]map[string]string{}
-	for key, beforeEntry := range before.ParamStash {
-		if afterEntry, exists := after.ParamStash[key]; !exists || !maps.Equal(beforeEntry, afterEntry) {
-			cloned := make(map[string]string, len(beforeEntry))
-			for k, v := range beforeEntry {
-				cloned[k] = v
-			}
-			restoreStash[key] = cloned
-		}
-	}
-	var deleteStashKeys []string
-	for key := range after.ParamStash {
-		if _, exists := before.ParamStash[key]; !exists {
-			deleteStashKeys = append(deleteStashKeys, key)
-		}
-	}
-	if len(restoreStash) > 0 {
-		patch.ParamStash = restoreStash
-		changed = true
-	}
-	if len(deleteStashKeys) > 0 {
-		slices.Sort(deleteStashKeys)
-		patch.DeleteStashKeys = deleteStashKeys
 		changed = true
 	}
 

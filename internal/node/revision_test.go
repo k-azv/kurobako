@@ -25,7 +25,7 @@ func TestConfigDefaultsRevisionAndConfigPersistence(t *testing.T) {
 		config.ProviderName != "MiniMax 测试账号" || config.Evaluated.ModelStatus != node.ModelStatusAvailable ||
 		config.ModelID != "MiniMax-H3" || config.InputMode != "omni-reference" ||
 		config.Params["duration"] != "5" || config.Params["resolution"] != "768P" || config.Params["aspect_ratio"] != "16:9" ||
-		config.ParamStash == nil || config.References == nil || len(config.Evaluated.Warnings) != 0 {
+		config.References == nil || len(config.Evaluated.Warnings) != 0 {
 		t.Fatalf("default config = %#v", config)
 	}
 
@@ -40,23 +40,26 @@ func TestConfigDefaultsRevisionAndConfigPersistence(t *testing.T) {
 		t.Fatalf("stale save err = %v", err)
 	}
 	cur, _ := nodes.GetNodeConfig(ctx, video.ID)
-	key := node.ParamStashKey(cur.ProviderID, cur.ModelID)
-	cur.ParamStash[key] = map[string]string{"voice_id": "stashed-voice"}
+	cur.Params["duration"] = "8"
 	cur.Prompt = promptTokens("第二版镜头")
 	saved, _ = nodes.SaveNodeConfig(ctx, video.ID, cur)
 	reloaded, _ := nodes.GetNodeConfig(ctx, video.ID)
 	if saved.Revision != 2 || reloaded.Revision != 2 || promptText(reloaded.Prompt) != "第二版镜头" ||
-		reloaded.ParamStash[key]["voice_id"] != "stashed-voice" {
+		reloaded.Params["duration"] != "8" {
 		t.Fatalf("reloaded = %#v", reloaded)
 	}
 	rows, _ := store.Query(ctx, "SELECT config,revision FROM node_config WHERE node_id=?", video.ID)
 	raw := rows.Values[0][0].(string)
+	legacyStash := `"` + "param" + "_" + "stash" + `"`
+	if strings.Contains(raw, legacyStash) {
+		t.Fatalf("stored config contains forbidden legacy field %s: %s", legacyStash, raw)
+	}
 	for _, forbidden := range []string{`"revision"`, `"expected_revision"`, `"provider_name"`, `"errors"`, `"warnings"`, `"media"`} {
 		if strings.Contains(raw, forbidden) {
 			t.Fatalf("stored config contains view field %s: %s", forbidden, raw)
 		}
 	}
-	for _, req := range []string{`"provider_id"`, `"model_id"`, `"input_mode"`, `"param_stash"`, `"stashed-voice"`} {
+	for _, req := range []string{`"provider_id"`, `"model_id"`, `"input_mode"`, `"params"`} {
 		if !strings.Contains(raw, req) {
 			t.Fatalf("stored config missing %s: %s", req, raw)
 		}

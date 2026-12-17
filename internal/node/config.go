@@ -206,7 +206,6 @@ func (service *Service) loadNodeConfigSnapshot(ctx context.Context, id string) (
 func (service *Service) defaultNodeConfig(ctx context.Context, kind string) NodeConfig {
 	view := NodeConfig{
 		Params:     map[string]string{},
-		ParamStash: map[string]map[string]string{},
 		References: []ReferenceSlot{},
 		Evaluated:  emptyEvaluatedNodeConfig(),
 	}

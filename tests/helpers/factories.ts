@@ -179,7 +179,6 @@ export function makeConfig(overrides: NodeConfigOverrides = {}): NodeConfig {
     input_mode: "generate",
     prompt: typeof prompt === "string" ? promptTokensFromText(prompt) : (prompt ?? []),
     params: {},
-    param_stash: {},
     references: [],
     evaluated: evaluated ?? makeEvaluatedConfig(),
     ...rest,
@@ -283,7 +282,6 @@ export function makeTaskSummary(overrides: Partial<TaskSummary> = {}): TaskSumma
 function defaultRoleMetadata(role: string): { fixed: boolean } {
   return { fixed: role === "first_frame" || role === "last_frame" };
 }
-
 
 export function makeApplyVersionResult(
   configValue: NodeConfig = makeConfig({ revision: 2, prompt: "version prompt" }),

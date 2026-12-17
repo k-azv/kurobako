@@ -11,10 +11,6 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func ParamStashKey(providerID, modelID string) string {
-	return providerID + "|" + modelID
-}
-
 func assetReady(record asset.Asset) bool {
 	return record.Status == "" || record.Status == asset.StatusReady
 }
@@ -31,7 +27,6 @@ func storedConfigFromNodeConfig(config NodeConfig) storedNodeConfig {
 		InputMode:  config.InputMode,
 		Prompt:     generation.NormalizePromptTokens(config.Prompt),
 		Params:     cloneStringMap(config.Params),
-		ParamStash: cloneStash(config.ParamStash),
 		References: references,
 	}
 }
@@ -43,7 +38,6 @@ func nodeConfigFromStored(config storedNodeConfig) NodeConfig {
 		InputMode:  config.InputMode,
 		Prompt:     generation.ClonePromptTokens(config.Prompt),
 		Params:     cloneStringMap(config.Params),
-		ParamStash: cloneStash(config.ParamStash),
 		References: cloneReferenceSlots(config.References),
 	}
 	normalizeNodeConfig(&view)
@@ -57,7 +51,6 @@ func decodeNodeConfig(raw string) (storedNodeConfig, error) {
 	}
 	config.Prompt = generation.NormalizePromptTokens(config.Prompt)
 	config.Params = cloneStringMap(config.Params)
-	config.ParamStash = cloneStash(config.ParamStash)
 	config.References = append([]ReferenceSlot{}, config.References...)
 	return config, nil
 }
@@ -66,14 +59,6 @@ func cloneStringMap(values map[string]string) map[string]string {
 	clone := make(map[string]string, len(values))
 	for key, value := range values {
 		clone[key] = value
-	}
-	return clone
-}
-
-func cloneStash(values map[string]map[string]string) map[string]map[string]string {
-	clone := make(map[string]map[string]string, len(values))
-	for key, entry := range values {
-		clone[key] = cloneStringMap(entry)
 	}
 	return clone
 }
@@ -127,7 +112,6 @@ func cloneNodeConfig(config NodeConfig) NodeConfig {
 	}
 	clone.Prompt = generation.ClonePromptTokens(config.Prompt)
 	clone.Params = cloneStringMap(config.Params)
-	clone.ParamStash = cloneStash(config.ParamStash)
 	clone.References = cloneReferenceSlots(config.References)
 	clone.Evaluated = cloneEvaluatedNodeConfig(config.Evaluated)
 	if len(config.PromptSlotIssues) > 0 {
@@ -148,9 +132,6 @@ func normalizeNodeConfig(config *NodeConfig) {
 	}
 	if config.Params == nil {
 		config.Params = map[string]string{}
-	}
-	if config.ParamStash == nil {
-		config.ParamStash = map[string]map[string]string{}
 	}
 	if config.References == nil {
 		config.References = []ReferenceSlot{}
@@ -325,67 +306,4 @@ func reorderConfigReferences(references []ReferenceSlot, kinds []string, positio
 		references[position] = media[index].slot
 		kinds[position] = media[index].kind
 	}
-}
-
-func selectSwitchModelInputMode(caps generation.Capabilities, config NodeConfig, requested string) string {
-	if requested != "" {
-		if _, ok := schemaModeSpec(caps, requested); ok {
-			return requested
-		}
-	}
-	if _, ok := schemaModeSpec(caps, config.InputMode); ok {
-		return config.InputMode
-	}
-	if len(caps.Modes) > 0 {
-		return caps.Modes[0].ID
-	}
-	return ""
-}
-
-func resolveSwitchModelParams(config NodeConfig, caps generation.Capabilities, providerID string, mode generation.ModeSpec, modeFound bool, stashed map[string]string) map[string]string {
-	params := map[string]string{}
-	for _, parameter := range caps.Parameters {
-		override, overridden := mode.ParamOverrides[parameter.Key]
-		if !modeFound {
-			overridden = false
-		}
-		if overridden && (override.Hidden || override.Locked) {
-			if existing, ok := config.Params[parameter.Key]; ok {
-				params[parameter.Key] = existing
-			}
-			continue
-		}
-		options := parameter.Options
-		if overridden && len(override.Options) > 0 {
-			options = override.Options
-		}
-		if stashedValue, ok := stashed[parameter.Key]; ok && validConfigParameterValue(parameter, options, stashedValue) {
-			params[parameter.Key] = stashedValue
-			continue
-		}
-		if inherited, ok := config.Params[parameter.Key]; ok &&
-			validConfigParameterValue(parameter, options, inherited) &&
-			(!parameter.DynamicOptions || providerID == config.ProviderID) {
-			params[parameter.Key] = inherited
-			continue
-		}
-		defaultValue := parameter.Default
-		if overridden && override.Default != "" {
-			defaultValue = override.Default
-		}
-		params[parameter.Key] = defaultValue
-	}
-	return params
-}
-
-func validConfigParameterValue(parameter generation.ParamSpec, options []generation.ParamOption, value string) bool {
-	if value == "" {
-		return false
-	}
-	if slices.ContainsFunc(options, func(option generation.ParamOption) bool {
-		return option.Value == value
-	}) {
-		return true
-	}
-	return parameter.DynamicOptions || parameter.AllowCustomValue
 }
