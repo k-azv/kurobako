@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { render } from "./helpers/dom";
 import { VolumeControl } from "../src/components/shared/VolumeControl";
 import { Chip } from "../src/components/ui/chip";
+import { Dialog, DialogContent, DialogTitle } from "../src/components/ui/dialog";
 import { Divider } from "../src/components/ui/divider";
 import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
 import { MediaFrame } from "../src/components/ui/media-frame";
@@ -250,5 +251,33 @@ describe("UI primitives", () => {
     );
     expect(css).not.toContain(".volume-fill {");
     expect(css).not.toContain(".volume-track {");
+  });
+
+  test("Dialog renders nested dialog backdrops after the parent viewport in portal order", async () => {
+    const view = await render(
+      <Dialog open>
+        <DialogContent data-testid="dialog-outer">
+          <DialogTitle>Outer</DialogTitle>
+          <Dialog open>
+            <DialogContent data-testid="dialog-inner">
+              <DialogTitle>Inner</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </DialogContent>
+      </Dialog>,
+    );
+    expect(view.byTestID("dialog-outer")).toBeDefined();
+    expect(view.byTestID("dialog-inner")).toBeDefined();
+
+    const backdrops = Array.from(document.querySelectorAll(".ui-dialog-backdrop"));
+    const viewports = Array.from(document.querySelectorAll(".ui-dialog-viewport"));
+    expect(backdrops).toHaveLength(2);
+    expect(viewports).toHaveLength(2);
+    expect(
+      viewports[0]!.compareDocumentPosition(backdrops[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      backdrops[1]!.compareDocumentPosition(viewports[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

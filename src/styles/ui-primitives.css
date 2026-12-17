@@ -132,6 +132,7 @@
     transform: translateY(2px) scale(0.98);
   }
 
+  /* 嵌套弹窗与父弹窗的 Backdrop/Viewport 共用同一 z-index，靠 DOM 顺序叠放，保证嵌套遮罩盖住父弹窗且低于 Select/Menu 的 100 */
   .ui-dialog-backdrop {
     position: fixed;
     z-index: 90;
@@ -144,7 +145,7 @@
 
   .ui-dialog-viewport {
     position: fixed;
-    z-index: 91;
+    z-index: 90;
     inset: 0;
     display: grid;
     place-items: center;
@@ -158,7 +159,7 @@
     overflow: auto;
     border: 1px solid var(--border-subtle);
     border-radius: var(--corner-2xl);
-    background: var(--surface-glass-popover);
+    background: var(--surface-panel);
     box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
     color: var(--ink-primary);
     outline: none;
