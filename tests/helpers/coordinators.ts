@@ -43,6 +43,17 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           return { viewport: structuredClone(args[1] as Viewport) };
         case "Generation.ListProjectTasks":
           return structuredClone(tasks);
+        case "Generation.AttachTextTaskStream":
+          return {
+            attached: false,
+            task_id: String(args[0]),
+            node_id: "",
+            phase: "closed",
+            snapshot_seq: 0,
+            text: "",
+            reasoning: "",
+            started_at: 0,
+          };
         case "Generation.ListModels":
           return [];
         case "Generation.GetProvidersState":

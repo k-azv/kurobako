@@ -19,6 +19,7 @@ interface CanvasNodeData extends Record<string, unknown> {
   selectedVersionID: string;
   taskLocked?: boolean;
   displayTask?: TaskSummary | null;
+  latestTask?: TaskSummary | null;
 }
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;

@@ -1,4 +1,4 @@
-import { events, type Change } from "@/mygo";
+import { events, type Change, type TextStreamEvent } from "@/mygo";
 
 export interface ResourceChange extends Change {
   readonly revision: number;
@@ -6,6 +6,13 @@ export interface ResourceChange extends Change {
 
 export type ResourceChangeListener = (change: ResourceChange) => void;
 export type ResourceChangeSource = (listener: (change: Change) => void) => () => void;
+
+export type TextStreamListener = (event: TextStreamEvent) => void;
+export type TextStreamSource = (listener: TextStreamListener) => () => void;
+
+export interface TextStreamEventHub {
+  subscribe: (listener: TextStreamListener) => () => void;
+}
 
 export interface ResourceEventHub {
   subscribe: (listener: ResourceChangeListener) => () => void;
@@ -81,4 +88,61 @@ const defaultResourceEventHub = createResourceEventHub(
 
 export function subscribeResourceChanges(listener: ResourceChangeListener): () => void {
   return defaultResourceEventHub.subscribe(listener);
+}
+
+export function createTextStreamEventHub(
+  source: TextStreamSource,
+  getSourceKey?: () => unknown,
+): TextStreamEventHub {
+  const listeners = new Map<symbol, TextStreamListener>();
+  let unsubscribeSource: (() => void) | null = null;
+  let sourceKey: unknown;
+
+  const dispatch = (event: TextStreamEvent): void => {
+    for (const listener of Array.from(listeners.values())) {
+      listener(event);
+    }
+  };
+
+  return {
+    subscribe(listener: TextStreamListener): () => void {
+      const nextSourceKey = getSourceKey?.();
+      if (unsubscribeSource && getSourceKey && !Object.is(sourceKey, nextSourceKey)) {
+        const release = unsubscribeSource;
+        unsubscribeSource = null;
+        try {
+          release();
+        } catch {
+          // 旧测试运行时可能已卸载
+        }
+      }
+      if (!unsubscribeSource) {
+        sourceKey = nextSourceKey;
+        unsubscribeSource = source(dispatch);
+      }
+      const token = Symbol("text-stream-listener");
+      listeners.set(token, listener);
+      let active = true;
+      return () => {
+        if (!active) return;
+        active = false;
+        listeners.delete(token);
+        if (listeners.size === 0 && unsubscribeSource) {
+          const release = unsubscribeSource;
+          unsubscribeSource = null;
+          sourceKey = undefined;
+          release();
+        }
+      };
+    },
+  };
+}
+
+const defaultTextStreamEventHub = createTextStreamEventHub(
+  (listener) => events.textStream.on(listener),
+  () => (globalThis as { mygo?: unknown }).mygo,
+);
+
+export function subscribeTextStream(listener: TextStreamListener): () => void {
+  return defaultTextStreamEventHub.subscribe(listener);
 }

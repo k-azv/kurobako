@@ -29,8 +29,10 @@ import {
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
+import { textStreamReasoning, useTextTaskStream } from "@/api/textStream";
 import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
+import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { isMissingNode, parseAppError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
@@ -87,6 +89,7 @@ export interface NodeConfigurationProps {
   anchor: SelectedNodeAnchor;
   suspended: boolean;
   activeTask?: TaskSummary;
+  latestTask?: TaskSummary | null;
   failureTask: TaskSummary | null;
   taskActionError?: TaskActionFailure;
   taskActionErrorTask?: TaskSummary;
@@ -335,6 +338,23 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     },
     [applyConfig, isCurrentSession, loadSources, nodeID],
   );
+
+  const reloadAfterTextStream = useCallback(() => {
+    const session = sessionID.current;
+    if (!isCurrentSession(session)) return;
+    void loadNodeAndConfig(session, true).catch((cause) => {
+      if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+      setError(formatConfigurationError(cause));
+    });
+  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig]);
+
+  const activeTextTask =
+    activeTask?.node_kind === "text" && activeTask.status === "running" ? activeTask : null;
+  const textStream = useTextTaskStream({
+    taskID: activeTextTask?.id ?? null,
+    onFallbackToDatabase: reloadAfterTextStream,
+  });
+  const textStreamThinking = textStreamReasoning(textStream);
 
   useLayoutEffect(() => {
     sessionID.current += 1;
@@ -1103,6 +1123,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
 
           <ConfigurationTaskFeedback
             activeTask={activeTask}
+            latestTask={props.latestTask}
             failureTask={failureTask}
             taskActions={taskActions}
             pendingTaskAction={props.pendingTaskAction}
@@ -1112,6 +1133,13 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             onTaskActionErrorDismiss={onTaskActionErrorDismiss}
             onOpenProviders={onOpenProviders}
           />
+
+          {textStreamThinking ? (
+            <TextReasoningBar
+              reasoning={textStreamThinking}
+              active={textStream.status === "attached" && textStream.phase === "streaming"}
+            />
+          ) : null}
 
           <ConfigurationModelStatusBanner
             evaluated={evaluated}

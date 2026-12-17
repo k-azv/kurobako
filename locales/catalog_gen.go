@@ -18344,6 +18344,34 @@ func (msgs Messages) PanelUseCustomValue(value string) string {
 	return Catalog.Format(msgs.locale, "panelUseCustomValue", map[string]any{"value": value})
 }
 
+// TextReasoningLabel says "Thinking"
+// in the language the app shows.
+//
+// Label on the default-collapsed reasoning strip while a text task streams.
+func TextReasoningLabel() string { return In(i18n.Locale()).TextReasoningLabel() }
+
+// TextReasoningLabel says "Thinking"
+// in the language of msgs.
+//
+// Label on the default-collapsed reasoning strip while a text task streams.
+func (msgs Messages) TextReasoningLabel() string {
+	return Catalog.Format(msgs.locale, "textReasoningLabel", nil)
+}
+
+// TextLengthTruncatedHint says "Output reached the length limit and was truncated"
+// in the language the app shows.
+//
+// Light hint shown when a text task finishes with finish_reason length.
+func TextLengthTruncatedHint() string { return In(i18n.Locale()).TextLengthTruncatedHint() }
+
+// TextLengthTruncatedHint says "Output reached the length limit and was truncated"
+// in the language of msgs.
+//
+// Light hint shown when a text task finishes with finish_reason length.
+func (msgs Messages) TextLengthTruncatedHint() string {
+	return Catalog.Format(msgs.locale, "textLengthTruncatedHint", nil)
+}
+
 // ValidationImageAspectRatioRequiredWithoutPromptEnhanced says "Specify an aspect ratio when prompt enhancement is disabled"
 // in the language the app shows.
 //

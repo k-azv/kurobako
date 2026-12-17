@@ -1,9 +1,17 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { api, formatApiError, type TaskSummary } from "@/api/client";
+import {
+  isTextStreamActive,
+  textStreamDisplayText,
+  textStreamReasoning,
+  useTextTaskStream,
+} from "@/api/textStream";
 import { activeMessages } from "@/lib/i18n";
 import { isMissingNode } from "@/lib/errorMessages";
 import { NodeFrame } from "./NodeFrame";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
+import { TextLengthHint } from "@/components/shared/TextLengthHint";
+import { TextReasoningBar } from "@/components/shared/TextReasoningBar";
 import { EditingTextContext, TextDocumentContext } from "@/features/canvas/contexts";
 
 export function TextNode({
@@ -17,17 +25,40 @@ export function TextNode({
     name: string;
     taskLocked?: boolean;
     displayTask?: TaskSummary | null;
+    latestTask?: TaskSummary | null;
   };
 }): React.JSX.Element {
   const documents = useContext(TextDocumentContext);
   const editing = useContext(EditingTextContext);
   const holder = useRef<HTMLDivElement>(null);
+  const readRequest = useRef(0);
   const [entered, setEntered] = useState(false);
   const [remoteBody, setRemoteBody] = useState("");
   const [readError, setReadError] = useState("");
   const stagedBody = documents.body(id);
   const documentRevision = documents.revision(id);
-  const body = stagedBody ?? remoteBody;
+
+  const loadBody = useCallback(() => {
+    const request = ++readRequest.current;
+    void api.nodes
+      .getNode(id)
+      .then((nodeRecord) => {
+        if (readRequest.current !== request) return;
+        setRemoteBody(nodeRecord.text_body);
+        setReadError("");
+      })
+      .catch((cause) => {
+        if (readRequest.current !== request || isMissingNode(cause)) return;
+        setReadError(errorMessage(cause));
+      });
+  }, [id]);
+
+  useEffect(
+    () => () => {
+      readRequest.current += 1;
+    },
+    [id],
+  );
 
   useEffect(() => {
     if (entered) return;
@@ -46,24 +77,27 @@ export function TextNode({
 
   useEffect(() => {
     if (!entered || stagedBody !== undefined) return;
-    let active = true;
-    void api.nodes
-      .getNode(id)
-      .then((nodeRecord) => {
-        if (active) {
-          setRemoteBody(nodeRecord.text_body);
-          setReadError("");
-        }
-      })
-      .catch((cause) => {
-        if (active && !isMissingNode(cause)) {
-          setReadError(errorMessage(cause));
-        }
-      });
+    loadBody();
     return () => {
-      active = false;
+      readRequest.current += 1;
     };
-  }, [data.revision, documentRevision, entered, id, stagedBody]);
+  }, [data.revision, documentRevision, entered, id, loadBody, stagedBody]);
+
+  const activeTextTask =
+    data.displayTask?.node_kind === "text" && data.displayTask.status === "running"
+      ? data.displayTask
+      : null;
+  const stream = useTextTaskStream({
+    taskID: activeTextTask?.id ?? null,
+    onFallbackToDatabase: loadBody,
+  });
+  const streamingActive = isTextStreamActive(stream);
+  const streamedText = streamingActive ? textStreamDisplayText(stream) : "";
+  const streamedBody = streamedText.length > 0 ? streamedText : remoteBody;
+  const body = stagedBody ?? streamedBody;
+  const reasoning = textStreamReasoning(stream);
+  const lengthFinishReason =
+    data.latestTask?.status === "succeeded" ? data.latestTask.finish_reason : "";
 
   return (
     <NodeFrame
@@ -73,8 +107,20 @@ export function TextNode({
       hidden={editing === id}
       taskLocked={data.taskLocked}
       displayTask={data.displayTask}
+      afterCard={
+        lengthFinishReason ? (
+          <TextLengthHint finishReason={lengthFinishReason} className="mt-1.5 w-[224px]" />
+        ) : undefined
+      }
     >
       <div ref={holder} className="max-h-[188px] cursor-default overflow-hidden px-[18px] py-4">
+        {reasoning ? (
+          <TextReasoningBar
+            reasoning={reasoning}
+            active={stream.status === "attached" && stream.phase === "streaming"}
+            className="mb-2"
+          />
+        ) : null}
         <MarkdownPreview source={body} selectable={false} />
         {readError ? (
           <p

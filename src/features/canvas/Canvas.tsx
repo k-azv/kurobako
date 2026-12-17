@@ -433,6 +433,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     canvasStore.getState().applyTaskView({
       lockedNodeIDs: taskView.lockedNodeIDs,
       nodeDisplayTaskByNode: taskView.nodeDisplayTaskByNode,
+      latestTaskByNode: taskView.latestTaskByNode,
     });
   }, [taskView]);
 
@@ -1029,6 +1030,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const configurationActiveTask = configurationNode
     ? taskView.activeTaskByNode.get(configurationNode)
     : undefined;
+  const configurationLatestTask = configurationNode
+    ? taskView.latestTaskByNode.get(configurationNode)
+    : undefined;
   const configurationDisplayTask = configurationNode
     ? taskView.nodeDisplayTaskByNode.get(configurationNode)
     : undefined;
@@ -1112,6 +1116,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     dragging,
     configurationAnchorPending,
     configurationActiveTask,
+    configurationLatestTask,
     configurationFailureTask,
     configurationPendingTaskAction: configurationTaskFeedback.pendingAction,
     configurationTaskActionError: configurationTaskFeedback.error,

@@ -19,6 +19,7 @@ import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import {
@@ -640,6 +641,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
 
 export interface ConfigurationTaskFeedbackProps {
   activeTask: TaskSummary | undefined;
+  latestTask?: TaskSummary | null;
   failureTask: TaskSummary | null;
   taskActions: TaskAction[];
   pendingTaskAction: TaskAction | undefined;
@@ -654,6 +656,7 @@ const EMPTY_ACTIONS: TaskAction[] = [];
 
 export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback({
   activeTask,
+  latestTask,
   failureTask,
   taskActions,
   pendingTaskAction,
@@ -664,20 +667,32 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   onOpenProviders,
 }: ConfigurationTaskFeedbackProps): ReactElement | null {
   const task = taskActionErrorTask ?? activeTask;
+  const lengthHint =
+    latestTask?.status === "succeeded" && latestTask.finish_reason === "length" ? (
+      <TextLengthHint finishReason={latestTask.finish_reason} />
+    ) : null;
   if (task) {
     return (
-      <ConfigurationTaskBar
-        task={task}
-        taskActions={task === activeTask ? taskActions : EMPTY_ACTIONS}
-        pendingTaskAction={pendingTaskAction}
-        onTaskAction={onTaskAction}
-        taskActionError={taskActionError}
-        onTaskActionErrorDismiss={onTaskActionErrorDismiss}
-      />
+      <>
+        <ConfigurationTaskBar
+          task={task}
+          taskActions={task === activeTask ? taskActions : EMPTY_ACTIONS}
+          pendingTaskAction={pendingTaskAction}
+          onTaskAction={onTaskAction}
+          taskActionError={taskActionError}
+          onTaskActionErrorDismiss={onTaskActionErrorDismiss}
+        />
+        {lengthHint}
+      </>
     );
   }
-  if (!failureTask) return null;
-  return <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />;
+  if (!failureTask) return lengthHint;
+  return (
+    <>
+      <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
+      {lengthHint}
+    </>
+  );
 });
 
 export interface ConfigurationNoticeProps {

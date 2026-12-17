@@ -41,6 +41,7 @@ interface ActiveDragPosition {
 interface CanvasTaskView {
   readonly lockedNodeIDs: ReadonlySet<string>;
   readonly nodeDisplayTaskByNode: ReadonlyMap<string, TaskSummary>;
+  readonly latestTaskByNode?: ReadonlyMap<string, TaskSummary>;
 }
 
 type PreUndoFlushCallback = () => Promise<void> | void;
@@ -197,6 +198,7 @@ function reconcileNodes(
       (existing?.data.revision ?? 0) + (changedNodeID === record.node.id ? 1 : 0);
     const nextTaskLocked = taskView.lockedNodeIDs.has(record.node.id);
     const nextDisplayTask = taskView.nodeDisplayTaskByNode.get(record.node.id) ?? null;
+    const nextLatestTask = taskView.latestTaskByNode?.get(record.node.id) ?? null;
 
     const dataUnchanged =
       existing !== undefined &&
@@ -207,7 +209,8 @@ function reconcileNodes(
       existing.data.selectedVersionID === record.node.selected_version_id &&
       existing.data.revision === nextRevision &&
       Boolean(existing.data.taskLocked) === nextTaskLocked &&
-      (existing.data.displayTask ?? null) === nextDisplayTask;
+      (existing.data.displayTask ?? null) === nextDisplayTask &&
+      (existing.data.latestTask ?? null) === nextLatestTask;
 
     const layoutUnchanged =
       existing !== undefined &&
@@ -241,6 +244,7 @@ function reconcileNodes(
             revision: nextRevision,
             taskLocked: nextTaskLocked,
             displayTask: nextDisplayTask,
+            latestTask: nextLatestTask,
           },
       selected: existing?.selected ?? false,
     });

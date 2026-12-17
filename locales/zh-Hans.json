@@ -1191,5 +1191,7 @@
   "panelParamLockedTooltip": "已锁定：{source}",
   "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
   "panelUseCustomValue": "使用“{value}”",
+  "textReasoningLabel": "思考",
+  "textLengthTruncatedHint": "输出达到长度上限，内容已截断",
   "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比"
 }

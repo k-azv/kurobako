@@ -623,6 +623,39 @@ export const probe = (): unknown => [isMyGo(), locale(), direction(), onLocaleCh
     expect(inspectArchSource(typeReexportLocales, "src/lib/other.ts")).toEqual([]);
   });
 
+  test("[text-stream-restricted] blocks raw textStream access outside src/api/ with the same gate as resourceChanged", () => {
+    const memberAccess = `const stream = events.textStream;`;
+    const callAccess = `mygo.on("textStream", () => {});`;
+    const computedAccess = `const stream = events["textStream"];`;
+    expect(
+      inspectArchSource(memberAccess, "src/features/canvas/Bad.ts").some((msg) =>
+        msg.includes("[text-stream-restricted]"),
+      ),
+    ).toBe(true);
+    expect(
+      inspectArchSource(callAccess, "src/lib/bad.ts").some((msg) =>
+        msg.includes("[text-stream-restricted]"),
+      ),
+    ).toBe(true);
+    expect(
+      inspectArchSource(computedAccess, "src/components/shared/Bad.ts").some((msg) =>
+        msg.includes("[text-stream-restricted]"),
+      ),
+    ).toBe(true);
+    expect(
+      inspectArchSource(
+        `const stream = events.textStream; export const s = stream;`,
+        "src/api/textStream.ts",
+      ),
+    ).toEqual([]);
+    expect(
+      inspectArchSource(
+        `const resources = events.resourceChanged;`,
+        "src/features/canvas/Bad.ts",
+      ).some((msg) => msg.includes("[resource-changed-restricted]")),
+    ).toBe(true);
+  });
+
   test("[no-ui-emoji] blocks emoji in JSX text, string literals, and template literals", () => {
     const flagsEmoji = (source: string, file: string) =>
       inspectArchSource(source, file).some(

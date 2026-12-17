@@ -6128,6 +6128,14 @@
       }
     }
   },
+  "textReasoningLabel": "Thinking",
+  "@textReasoningLabel": {
+    "description": "Label on the default-collapsed reasoning strip while a text task streams."
+  },
+  "textLengthTruncatedHint": "Output reached the length limit and was truncated",
+  "@textLengthTruncatedHint": {
+    "description": "Light hint shown when a text task finishes with finish_reason length."
+  },
   "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
   "@validationImageAspectRatioRequiredWithoutPromptEnhanced": {
     "description": "Validation error when disabling prompt enhancement requires an explicit aspect ratio instead of auto."

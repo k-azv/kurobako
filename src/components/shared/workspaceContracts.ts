@@ -253,6 +253,7 @@ export interface CanvasOverlaySlotProps {
   dragging: boolean;
   configurationAnchorPending: boolean;
   configurationActiveTask: TaskSummary | undefined;
+  configurationLatestTask?: TaskSummary;
   configurationFailureTask: TaskSummary | null;
   configurationPendingTaskAction: TaskAction | undefined;
   configurationTaskActionError: TaskActionFailure | undefined;

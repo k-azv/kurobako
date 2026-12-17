@@ -7150,6 +7150,18 @@ export interface Messages {
    */
   panelUseCustomValue(value: string): string;
   /**
+   * Label on the default-collapsed reasoning strip while a text task streams.
+   *
+   * `Thinking`
+   */
+  textReasoningLabel(): string;
+  /**
+   * Light hint shown when a text task finishes with finish_reason length.
+   *
+   * `Output reached the length limit and was truncated`
+   */
+  textLengthTruncatedHint(): string;
+  /**
    * Validation error when disabling prompt enhancement requires an explicit aspect ratio instead of auto.
    *
    * `Specify an aspect ratio when prompt enhancement is disabled`
@@ -8356,6 +8368,8 @@ const catalog = createCatalog<Messages>({
     "panelParamLockedTooltip": ["source"],
     "panelOptionsRefreshFallback": [],
     "panelUseCustomValue": ["value"],
+    "textReasoningLabel": [],
+    "textLengthTruncatedHint": [],
     "validationImageAspectRatioRequiredWithoutPromptEnhanced": [],
   },
   messages: {
@@ -9551,6 +9565,8 @@ const catalog = createCatalog<Messages>({
       "panelParamLockedTooltip": "Locked: {source}",
       "panelOptionsRefreshFallback": "Refresh failed; using cached or built-in options",
       "panelUseCustomValue": "Use \"{value}\"",
+      "textReasoningLabel": "Thinking",
+      "textLengthTruncatedHint": "Output reached the length limit and was truncated",
       "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
     },
     "zh-Hans": {
@@ -10745,6 +10761,8 @@ const catalog = createCatalog<Messages>({
       "panelParamLockedTooltip": "已锁定：{source}",
       "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
       "panelUseCustomValue": "使用“{value}”",
+      "textReasoningLabel": "思考",
+      "textLengthTruncatedHint": "输出达到长度上限，内容已截断",
       "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比",
     },
   },

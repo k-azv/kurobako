@@ -8,6 +8,7 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -316,6 +317,10 @@ function TaskItem({
         >
           {taskError}
         </span>
+      ) : null}
+
+      {task.status === "succeeded" && task.finish_reason === "length" ? (
+        <TextLengthHint finishReason={task.finish_reason} />
       ) : null}
     </>
   );

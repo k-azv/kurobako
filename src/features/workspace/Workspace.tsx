@@ -88,6 +88,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           anchor={slot.selectedAnchor}
           suspended={slot.dragging || slot.configurationAnchorPending}
           activeTask={slot.configurationActiveTask}
+          latestTask={slot.configurationLatestTask}
           failureTask={slot.configurationFailureTask}
           taskActionError={slot.configurationTaskActionError}
           taskActionErrorTask={slot.configurationTaskActionErrorTask}

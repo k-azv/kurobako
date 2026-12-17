@@ -860,6 +860,30 @@ export interface TextOverrides {
   max_output_tokens?: number;
 }
 
+export interface TextStreamEvent {
+  task_id: string;
+  project_id: string;
+  node_id: string;
+  seq: number;
+  text_delta?: string;
+  reasoning_delta?: string;
+  phase: TextStreamPhase;
+}
+
+export type TextStreamPhase = "streaming" | "awaiting_decision" | "closed";
+
+export interface TextStreamSnapshot {
+  attached: boolean;
+  task_id: string;
+  node_id: string;
+  phase: TextStreamPhase;
+  snapshot_seq: number;
+  text: string;
+  reasoning: string;
+  started_at: number;
+  frozen_text?: string;
+}
+
 export interface UndoNoticeParams {
   skipped_nodes?: number;
   skipped_assets?: number;
@@ -1029,6 +1053,9 @@ export const Nodes = {
 export const Generation = {
   abandonTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.AbandonTask", taskID);
+  },
+  attachTextTaskStream(taskID: string): Promise<TextStreamSnapshot> {
+    return call("Generation.AttachTextTaskStream", taskID);
   },
   cancelTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.CancelTask", taskID);
@@ -1292,4 +1319,6 @@ export const Undo = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   resourceChanged: event<Change>("resourceChanged"),
+  /** TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision。 */
+  textStream: event<TextStreamEvent>("textStream"),
 } as const;
