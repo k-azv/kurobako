@@ -129,6 +129,17 @@ const (
 const (
 	CodeProviderMissing            = "provider_missing"
 	CodeExecutionDriverUnavailable = "execution_driver_unavailable"
+	CodeDirectOutputURLExpired     = "direct_output_url_expired"
+	CodeInvalidOutputMedia         = "invalid_output_media"
+	CodeSyncArchiveInterrupted     = "sync_archive_interrupted"
+)
+
+const (
+	codeProviderUnavailable  = "provider_unavailable"
+	codeTaskStateWriteFailed = "task_state_write_failed"
+	codeSyncArchiveFailed    = "sync_archive_failed"
+	codeRemoteTaskFailed     = "remote_task_failed"
+	codeRemoteTaskNotFound   = "remote_task_not_found"
 )
 
 type TaskSummary struct {
@@ -274,7 +285,10 @@ func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled 
 }
 
 type EngineTestHooks struct {
-	OnTaskClaimed func(ctx context.Context, taskID, providerID string)
+	OnTaskClaimed          func(ctx context.Context, taskID, providerID string)
+	OnBeforeAmbiguousWrite func(ctx context.Context, taskID string)
+	OnBeforeSubmitHTTP     func(ctx context.Context, taskID string)
+	OnBeforeArchiveCommit  func(ctx context.Context, taskID string)
 }
 
 type EngineOptions struct {
