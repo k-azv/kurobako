@@ -81,6 +81,16 @@
 - **素材与鉴权**：驱动绝不发送本地回环 URL；参考素材编码为 data URI 或上传为 `mm_file://{file_id}`，MIME 按文件头嗅探；请求经过 `platform.NewHTTPClient`，仅同源接口带 Bearer，跨源下载与重定向不带认证头并脱敏 `APIKey`；响应超限返回 `response_too_large`
 - **错误分类**：兼容 V1 `base_resp` 与 V2 `OaiError`；上传前/提交前拦截与明确 4xx/业务拒收返回 `Retryable: false`，主提交后网络、超时、5xx 与暂态错误返回 `Retryable: true` 进入 `uncertain`；`408` 映射 `request_timeout`，404 或 `invalid task_id` 映射 `RemoteStatusNotFound`，无法解析的引用返回不可重试 `prompt_ref_unsupported_model`；已知错误码只记录稳定 `Code`，`401`/`402`/`403`/`422`/`429`/`5xx` 与 `400` 以外的 `4xx` 不携带 `detail`，仅临时故障、请求参数无效（含 `400` 请求参数被拒）与远端业务错误可携带脱敏上游 `detail` 参数
 
+## MiniMax 厂商包
+
+[minimax](minimax/doc.go) 是面向统一契约的独立媒体厂商子包，通过 `Register(reg *generation.Registry, opts Options)` 单点注册 `video-v1`、`video-v2`、`image`、`image-v1`、`tts` 与 `music` 六套调用粒度协议、20 个内置媒体模型及 `minimax` 预设（`cn`/`intl` 站点、`MiniMax-M3.1-Flash` 与 `MiniMax-M3` 默认绑定 `llm/openai_chat`，附带账号级 `Prober` 与 `FileUploader`）；[models.go](minimax/models.go) 以纯数据声明能力，协议内零 `req.ModelID` 分支以支持 `Same as` 重命名模型
+
+H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 `extra.prompt_expansion_mode`；`MiniMax-H3-Image` 文生图发出 `disable_prompt_enhanced`，`reference` 模式通过 `ParamOverrides` 隐藏且 `ValidateExtra` 在关闭增强且画幅自适应时要求有效 `aspect_ratio`；TTS 动态 `voice_id` 由 `POST /v1/get_voice` 合并去重并允许手输自定义音色，音乐模型通过 `ValidateExtra` 校验歌词与风格前置条件
+
+同步图片与音频协议在远端返回下载 URL 时直接返回 `DirectOutput{URL}` 而不在 `Submit` 下载；`video-v2` 优先消费 `FileUploader` 填充的 `mm_file://` 引用，缺失时降级 Base64 data URI 并限制 64 MiB 请求体，取消能力为 `queued_only` 且 `Cancel` 先 `Poll` 核验四态；错误按 `FailureNotSent`、`FailureRejected`、`FailureFileExpired`、`FailureDirectURLExpired` 与 `FailureUnknown` 分类
+
+[uploader.go](minimax/uploader.go) 的 `FileUploader` 将 `mm_file://<file_id>` 缓存于 `<dataDir>/minimax_upload_cache.json`（目录 `0700`、文件 `0600` 原子写，6 天 TTL，键为 `(provider_id, conn_fingerprint, blob_id, purpose)` 长度前缀键），损坏静默清空重建，`Invalidate` 按 `expectedRef` 比较后删除；[conformance_test.go](minimax/conformance_test.go) 全量接入 `conformance.RunVendorSuite` 并覆盖六套协议与全部模型出站断言
+
 ## 启动恢复与退出协作
 
 应用在迁移与孤立归档清理后调用 `Start`。`Start` 固定注册表，依次执行文本专项恢复与通用恢复扫描，两阶段各有独立写事务且仅在有语句时开启；无匹配或无可写语句时保持原状且不通知。第一阶段失败不进入第二阶段；第二阶段回滚不撤销第一阶段已提交状态与通知；任一阶段失败中止启动
