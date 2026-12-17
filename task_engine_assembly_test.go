@@ -26,7 +26,7 @@ import (
 	"github.com/k-azv/kurobako/locales"
 )
 
-// TODO(issue-25/26/28): restore remaining assembly tests after cancel/refresh, text stream and quit lifecycle land:
+// TODO(issue-26/28): restore remaining assembly tests after text stream and quit lifecycle land:
 //   - TestQuitCancelDoesNotPauseScheduler
 //   - TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget
 //   - TestQuitDoesNotConfirmForOnlyUncertainTasks
