@@ -24,6 +24,8 @@
 
 `NewLoopbackHTTPClient`、`NewHTTPClient`、`NewHTTPClientWithResponseHeaderTimeout` 与 `InstallLoopbackGuard` 安装的客户端共用跳转校验，启用守卫时拒绝跳出 loopback 的重定向；跳转链中任意一跳与初始请求的主机或协议不同时，后续每一跳移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key` 与 `Cookie`。`KUROBAKO_LOOPBACK_ONLY=1` 可启用构造客户端时的默认守卫
 
+`CredentialScope{BaseURL, AllowedHosts}` 与 `WrapCredentialScopedClient`（见 [http_guard.go](http_guard.go)）为动态下载 URL 首跳与跨源重定向提供凭据作用域守卫：同源（规范化 scheme + host:port）自动允许，`AllowedHosts` 仅放行 HTTPS 域名且通配符按点号边界匹配，拒绝 `*`、无点号后缀与带路径/凭据规则；包装客户端返回浅拷贝并清空 `Jar`，首跳 `RoundTrip` 对作用域外或已剥离链克隆请求并移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key`、`Cookie`、`Proxy-Authorization`，`CheckRedirect` 在任意跳离开作用域或首跳 origin 后永久锁定剥离态，跳回源站或事后写入 `CookieJar` 也不恢复凭据
+
 ## 资源变化
 
 `Changes` 同时向进程内订阅者与前端 MyGo 事件 `resourceChanged` 发布 `Change`，业务操作只在持久化成功后调用 `Publish` 或 `PublishBatch`（单次加锁并去重）。资源常量包括 `ProjectResource`、`CanvasLayoutResource`（见 [画布节点](../project/README.md#画布节点)）、`NodeResource`、`AssetResource`、`LibraryResource` 与 `TaskResource`

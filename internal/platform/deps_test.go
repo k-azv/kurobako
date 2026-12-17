@@ -2,6 +2,7 @@ package platform_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"go/parser"
 	"go/token"
 	"os"
@@ -23,19 +24,36 @@ func repoRoot(t *testing.T) string {
 	return root
 }
 
-func TestModuleDependencies(test *testing.T) {
-	test.Parallel()
-	cmd := exec.Command("go", "list", "-json", "./...")
-	cmd.Dir = repoRoot(test)
-	out, err := cmd.Output()
-	if err != nil {
-		test.Fatal(err)
+type listedPackage struct {
+	ImportPath   string
+	Imports      []string
+	TestImports  []string
+	XTestImports []string
+}
+
+const (
+	modulePrefix     = "github.com/k-azv/kurobako"
+	internalPrefix   = modulePrefix + "/internal/"
+	generationPrefix = internalPrefix + "generation"
+)
+
+func checkModuleDependencies(packages []listedPackage) []string {
+	failures := []string{}
+	addFailure := func(format string, args ...any) {
+		failures = append(failures, fmt.Sprintf(format, args...))
 	}
-	const modulePrefix = "github.com/k-azv/kurobako"
-	const internalPrefix = modulePrefix + "/internal/"
 	allowedLocalesImporters := map[string]bool{
 		modulePrefix:                    true,
 		modulePrefix + "/internal/node": true,
+	}
+	for _, pkg := range packages {
+		for _, imports := range [][]string{pkg.Imports, pkg.TestImports, pkg.XTestImports} {
+			for _, imp := range imports {
+				if imp == modulePrefix+"/locales" && !allowedLocalesImporters[pkg.ImportPath] {
+					addFailure("forbidden locales dependency %s -> %s", pkg.ImportPath, imp)
+				}
+			}
+		}
 	}
 	allowed := map[string]string{
 		"platform": "", "testkit": "platform", "asset": "platform",
@@ -44,37 +62,150 @@ func TestModuleDependencies(test *testing.T) {
 		"edit": "asset platform", "search": "project node asset platform",
 		"undo": "project node asset generation platform",
 	}
-	dec := json.NewDecoder(strings.NewReader(string(out)))
-	for dec.More() {
-		var projectID struct {
-			ImportPath   string
-			Imports      []string
-			TestImports  []string
-			XTestImports []string
-		}
-		if err := dec.Decode(&projectID); err != nil {
-			test.Fatal(err)
-		}
-		for _, imports := range [][]string{projectID.Imports, projectID.TestImports, projectID.XTestImports} {
-			for _, imp := range imports {
-				if imp == modulePrefix+"/locales" && !allowedLocalesImporters[projectID.ImportPath] {
-					test.Errorf("forbidden locales dependency %s -> %s", projectID.ImportPath, imp)
-				}
-			}
-		}
-		if !strings.HasPrefix(projectID.ImportPath, internalPrefix) {
+	for _, pkg := range packages {
+		if !strings.HasPrefix(pkg.ImportPath, internalPrefix) {
 			continue
 		}
-		from := strings.Split(strings.TrimPrefix(projectID.ImportPath, internalPrefix), "/")[0]
-		for _, imp := range projectID.Imports {
+		from := strings.Split(strings.TrimPrefix(pkg.ImportPath, internalPrefix), "/")[0]
+		for _, imp := range pkg.Imports {
 			if !strings.HasPrefix(imp, internalPrefix) {
 				continue
 			}
 			to := strings.Split(strings.TrimPrefix(imp, internalPrefix), "/")[0]
 			if from != to && !strings.Contains(" "+allowed[from]+" ", " "+to+" ") {
-				test.Errorf("forbidden dependency %s -> %s", from, to)
+				addFailure("forbidden dependency %s -> %s", from, to)
 			}
 		}
+	}
+	llmPrefix := generationPrefix + "/llm"
+	conformancePrefix := generationPrefix + "/conformance"
+	generationSubpackage := func(imp string) (string, bool) {
+		if !strings.HasPrefix(imp, generationPrefix+"/") {
+			return "", false
+		}
+		return strings.TrimPrefix(imp, generationPrefix+"/"), true
+	}
+	for _, pkg := range packages {
+		for _, imp := range pkg.Imports {
+			rel, isSubpackage := generationSubpackage(imp)
+			switch {
+			case pkg.ImportPath == generationPrefix && isSubpackage:
+				addFailure("generation core root %s must not import generation subpackage %s", pkg.ImportPath, imp)
+			case (pkg.ImportPath == llmPrefix || strings.HasPrefix(pkg.ImportPath, llmPrefix+"/")) && isSubpackage &&
+				imp != generationPrefix && imp != llmPrefix && !strings.HasPrefix(imp, llmPrefix+"/"):
+				addFailure("llm package %s must not import generation implementation package %s", pkg.ImportPath, imp)
+			case isMediaVendorPackage(pkg.ImportPath) && isSubpackage && imp != generationPrefix:
+				owner := strings.Split(rel, "/")[0]
+				vendor := mediaVendorOf(pkg.ImportPath)
+				if owner != vendor {
+					addFailure("media vendor package %s must not import generation subpackage %s", pkg.ImportPath, imp)
+				}
+			}
+			if imp == conformancePrefix || strings.HasPrefix(imp, conformancePrefix+"/") {
+				addFailure("production package %s must not import conformance package %s", pkg.ImportPath, imp)
+			}
+			if pkg.ImportPath != modulePrefix && isSubpackage {
+				owner := strings.Split(rel, "/")[0]
+				if owner != "conformance" {
+					allowedSelf := pkg.ImportPath == generationPrefix+"/"+owner || strings.HasPrefix(pkg.ImportPath, generationPrefix+"/"+owner+"/")
+					if !allowedSelf {
+						addFailure("package %s must not import implementation subpackage %s", pkg.ImportPath, imp)
+					}
+				}
+			}
+		}
+	}
+	return failures
+}
+
+func mediaVendorOf(importPath string) string {
+	if !strings.HasPrefix(importPath, generationPrefix+"/") {
+		return ""
+	}
+	return strings.Split(strings.TrimPrefix(importPath, generationPrefix+"/"), "/")[0]
+}
+
+func isMediaVendorPackage(importPath string) bool {
+	vendor := mediaVendorOf(importPath)
+	return vendor != "" && vendor != "llm" && vendor != "conformance"
+}
+
+func TestModuleDependencies(test *testing.T) {
+	test.Parallel()
+	cmd := exec.Command("go", "list", "-json", "./...")
+	cmd.Dir = repoRoot(test)
+	out, err := cmd.Output()
+	if err != nil {
+		test.Fatal(err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(out)))
+	packages := []listedPackage{}
+	for dec.More() {
+		var pkg listedPackage
+		if err := dec.Decode(&pkg); err != nil {
+			test.Fatal(err)
+		}
+		packages = append(packages, pkg)
+	}
+	for _, failure := range checkModuleDependencies(packages) {
+		test.Error(failure)
+	}
+}
+
+func TestModuleDependencyRules(t *testing.T) {
+	t.Parallel()
+	nodePackage := internalPrefix + "node"
+	projectPackage := internalPrefix + "project"
+	llmPrefix := generationPrefix + "/llm"
+	vendorPrefix := generationPrefix + "/minimax"
+	otherVendorPrefix := generationPrefix + "/othervendor"
+	conformancePrefix := generationPrefix + "/conformance"
+	base := []listedPackage{
+		{ImportPath: modulePrefix, Imports: []string{generationPrefix, llmPrefix, vendorPrefix}},
+		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
+		{ImportPath: llmPrefix, Imports: []string{generationPrefix, internalPrefix + "platform", internalPrefix + "asset"}},
+		{ImportPath: vendorPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
+		{ImportPath: vendorPrefix + "/sub", Imports: []string{generationPrefix, vendorPrefix}},
+		{ImportPath: llmPrefix + "/sub", Imports: []string{generationPrefix, llmPrefix}},
+		{ImportPath: nodePackage, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}, TestImports: []string{conformancePrefix}},
+		{ImportPath: conformancePrefix, Imports: []string{generationPrefix, internalPrefix + "platform"}},
+	}
+	if failures := checkModuleDependencies(base); len(failures) != 0 {
+		t.Fatalf("allowed synthetic graph failed: %v", failures)
+	}
+	cases := []struct {
+		name string
+		want string
+		pkg  listedPackage
+	}{
+		{"G1 root imports llm", "generation core root", listedPackage{ImportPath: generationPrefix, Imports: []string{llmPrefix}}},
+		{"G1 root imports vendor", "generation core root", listedPackage{ImportPath: generationPrefix, Imports: []string{vendorPrefix}}},
+		{"G2 llm imports vendor", "llm package", listedPackage{ImportPath: llmPrefix, Imports: []string{vendorPrefix}}},
+		{"G2 llm imports conformance", "llm package", listedPackage{ImportPath: llmPrefix, Imports: []string{conformancePrefix}}},
+		{"G3 vendor imports llm", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{llmPrefix}}},
+		{"G3 vendor imports other vendor", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{otherVendorPrefix}}},
+		{"G3 vendor imports conformance", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{conformancePrefix}}},
+		{"G4 node imports conformance", "must not import conformance package", listedPackage{ImportPath: nodePackage, Imports: []string{conformancePrefix}}},
+		{"G5 node imports llm", "must not import implementation subpackage", listedPackage{ImportPath: nodePackage, Imports: []string{llmPrefix}}},
+		{"G5 project imports vendor", "must not import implementation subpackage", listedPackage{ImportPath: projectPackage, Imports: []string{vendorPrefix}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			packages := append([]listedPackage(nil), base...)
+			packages = append(packages, tc.pkg)
+			failures := checkModuleDependencies(packages)
+			found := false
+			for _, failure := range failures {
+				if strings.Contains(failure, tc.want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Fatalf("expected failure containing %q, got %v", tc.want, failures)
+			}
+		})
 	}
 }
 
@@ -152,6 +283,18 @@ func TestNoCGO(t *testing.T) {
 	}
 }
 
+func assertPackageDocGo(t *testing.T, root, relativePackage string) {
+	t.Helper()
+	docPath := filepath.Join(root, "internal", relativePackage, "doc.go")
+	file, err := parser.ParseFile(token.NewFileSet(), docPath, nil, parser.ParseComments)
+	if err != nil {
+		t.Fatalf("解析 %s: %v", docPath, err)
+	}
+	if file.Doc == nil || strings.TrimSpace(file.Doc.Text()) == "" {
+		t.Errorf("领域包 internal/%s 缺少非空 doc.go 包注释", relativePackage)
+	}
+}
+
 func TestDomainPackageDocGo(t *testing.T) {
 	t.Parallel()
 	root := repoRoot(t)
@@ -159,14 +302,21 @@ func TestDomainPackageDocGo(t *testing.T) {
 	for _, domain := range domains {
 		t.Run(domain, func(t *testing.T) {
 			t.Parallel()
-			docPath := filepath.Join(root, "internal", domain, "doc.go")
-			file, err := parser.ParseFile(token.NewFileSet(), docPath, nil, parser.ParseComments)
-			if err != nil {
-				t.Fatalf("解析 %s: %v", docPath, err)
-			}
-			if file.Doc == nil || strings.TrimSpace(file.Doc.Text()) == "" {
-				t.Errorf("领域包 internal/%s 缺少非空 doc.go 包注释", domain)
-			}
+			assertPackageDocGo(t, root, domain)
+		})
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "internal", "generation"))
+	if err != nil {
+		t.Fatalf("read internal/generation: %v", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
+			continue
+		}
+		relative := "generation/" + entry.Name()
+		t.Run(relative, func(t *testing.T) {
+			t.Parallel()
+			assertPackageDocGo(t, root, relative)
 		})
 	}
 }
