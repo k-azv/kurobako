@@ -1,0 +1,562 @@
+package llm
+
+import (
+	"bytes"
+	"compress/gzip"
+	"context"
+	_ "embed"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/platform"
+)
+
+//go:embed models_dev_snapshot.json.gz
+var modelsDevSnapshotGzip []byte
+
+const (
+	modelsDevCacheFileName   = "models_dev_cache.json"
+	modelsDevCacheTTL        = 24 * time.Hour
+	modelsDevFetchTimeout    = 15 * time.Second
+	modelsDevMaxResponseSize = 64 << 20
+)
+
+type compactTextModel struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Vision          bool   `json:"vision"`
+	Reasoning       bool   `json:"reasoning"`
+	MaxOutputTokens int    `json:"max_output_tokens"`
+}
+
+type modelsDevCacheFile struct {
+	FetchedAt string                      `json:"fetched_at,omitempty"`
+	Models    map[string]compactTextModel `json:"models"`
+}
+
+type modelsDevIndex struct {
+	exact      map[string]compactTextModel
+	normalized map[string]compactTextModel
+}
+
+// ModelsDevCatalog 提供 3 级确定性文本模型元数据匹配并允许后台原子替换内存索引
+type ModelsDevCatalog struct {
+	mu           sync.RWMutex
+	index        *modelsDevIndex
+	fetchedAt    time.Time
+	dataDir      string
+	httpClient   *http.Client
+	modelsDevURL string
+	now          func() time.Time
+
+	refreshMu   sync.Mutex
+	refreshDone chan struct{}
+}
+
+// NewModelsDevCatalog 解析内嵌快照并尝试加载独立缓存 <dataDir>/models_dev_cache.json
+// 缓存缺失或损坏时静默保留内嵌快照
+func NewModelsDevCatalog(dataDir string) *ModelsDevCatalog {
+	return newModelsDevCatalog(Options{DataDir: dataDir})
+}
+
+func newModelsDevCatalog(opts Options) *ModelsDevCatalog {
+	modelsDevURL := strings.TrimSpace(opts.ModelsDevURL)
+	if modelsDevURL == "" {
+		modelsDevURL = defaultModelsDevURL
+	}
+	now := opts.Now
+	if now == nil {
+		now = time.Now
+	}
+	catalog := &ModelsDevCatalog{
+		dataDir:      opts.DataDir,
+		httpClient:   opts.HTTPClient,
+		modelsDevURL: modelsDevURL,
+		now:          now,
+	}
+	models := loadEmbeddedModelsDevSnapshot()
+	if cacheModels, fetchedAt, ok := readModelsDevCache(opts.DataDir); ok {
+		models = cacheModels
+		catalog.fetchedAt = parseModelsDevFetchedAt(fetchedAt)
+	}
+	catalog.index = buildModelsDevIndex(models)
+	return catalog
+}
+
+// RefreshAsync 在后台单飞拉取 models.dev 并静默忽略任何失败，永不阻塞调用方
+func (catalog *ModelsDevCatalog) RefreshAsync(ctx context.Context) {
+	if catalog == nil {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	go func() {
+		_ = catalog.Refresh(ctx)
+	}()
+}
+
+// Refresh 同步执行单飞刷新；24h 内缓存有效时跳过网络请求
+func (catalog *ModelsDevCatalog) Refresh(ctx context.Context) error {
+	if catalog == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	catalog.refreshMu.Lock()
+	if done := catalog.refreshDone; done != nil {
+		catalog.refreshMu.Unlock()
+		select {
+		case <-done:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	done := make(chan struct{})
+	catalog.refreshDone = done
+	catalog.refreshMu.Unlock()
+
+	err := catalog.refreshOnce(ctx)
+
+	catalog.refreshMu.Lock()
+	catalog.refreshDone = nil
+	close(done)
+	catalog.refreshMu.Unlock()
+	return err
+}
+
+func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
+	now := catalog.now()
+	catalog.mu.RLock()
+	fetchedAt := catalog.fetchedAt
+	catalog.mu.RUnlock()
+	if !fetchedAt.IsZero() && now.Sub(fetchedAt) < modelsDevCacheTTL {
+		return nil
+	}
+	providers, err := catalog.fetchModelsDev(ctx)
+	if err != nil {
+		return err
+	}
+	models := compactModelsDevModels(providers)
+	if len(models) == 0 {
+		return fmt.Errorf("llm: models.dev returned no text models")
+	}
+	index := buildModelsDevIndex(models)
+	if err := writeModelsDevCache(catalog.dataDir, modelsDevCacheFile{
+		FetchedAt: now.UTC().Format(time.RFC3339),
+		Models:    models,
+	}); err != nil {
+		return err
+	}
+	catalog.mu.Lock()
+	catalog.index = index
+	catalog.fetchedAt = now.UTC()
+	catalog.mu.Unlock()
+	return nil
+}
+
+type modelsDevProvider struct {
+	Models map[string]modelsDevModel `json:"models"`
+}
+
+type modelsDevModel struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Reasoning  bool   `json:"reasoning"`
+	Attachment bool   `json:"attachment"`
+	Modalities *struct {
+		Input  []string `json:"input"`
+		Output []string `json:"output"`
+	} `json:"modalities"`
+	Limit *struct {
+		Output int `json:"output"`
+	} `json:"limit"`
+}
+
+func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string]modelsDevProvider, error) {
+	client := catalog.httpClient
+	var closeIdle func()
+	if client == nil {
+		created := platform.NewHTTPClient(modelsDevFetchTimeout)
+		client = created
+		closeIdle = created.CloseIdleConnections
+	}
+	if closeIdle != nil {
+		defer closeIdle()
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, modelsDevFetchTimeout)
+	defer cancel()
+	request, err := http.NewRequestWithContext(fetchCtx, http.MethodGet, catalog.modelsDevURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	request.Header.Set("Accept", "application/json")
+	request.Header.Set("User-Agent", llmUserAgent)
+	scoped := platform.WrapCredentialScopedClient(client, platform.CredentialScope{BaseURL: catalog.modelsDevURL})
+	response, err := scoped.Do(request)
+	if err != nil {
+		return nil, err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
+		return nil, fmt.Errorf("llm: models.dev refresh status %d", response.StatusCode)
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, modelsDevMaxResponseSize))
+	if err != nil {
+		return nil, err
+	}
+	var providers map[string]modelsDevProvider
+	if err := json.Unmarshal(data, &providers); err != nil {
+		return nil, err
+	}
+	return providers, nil
+}
+
+var modelsDevFirstPartyProviders = map[string]int{
+	"openai": 0, "anthropic": 1, "google": 2, "deepseek": 3, "minimax": 4,
+	"alibaba": 5, "qwen": 6, "zhipu": 7, "z-ai": 8, "xai": 9, "mistral": 10,
+	"moonshotai": 11, "moonshotai-cn": 12,
+}
+
+func modelsDevProviderPriority(providerID string) int {
+	if rank, ok := modelsDevFirstPartyProviders[strings.ToLower(strings.TrimSpace(providerID))]; ok {
+		return rank
+	}
+	return len(modelsDevFirstPartyProviders)
+}
+
+func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]compactTextModel {
+	providerIDs := make([]string, 0, len(providers))
+	for providerID := range providers {
+		providerIDs = append(providerIDs, providerID)
+	}
+	sort.Slice(providerIDs, func(left, right int) bool {
+		leftRank := modelsDevProviderPriority(providerIDs[left])
+		rightRank := modelsDevProviderPriority(providerIDs[right])
+		if leftRank != rightRank {
+			return leftRank < rightRank
+		}
+		return providerIDs[left] < providerIDs[right]
+	})
+	winner := map[string]compactTextModel{}
+	for _, providerID := range providerIDs {
+		provider := providers[providerID]
+		modelKeys := make([]string, 0, len(provider.Models))
+		for modelKey := range provider.Models {
+			modelKeys = append(modelKeys, modelKey)
+		}
+		sort.Strings(modelKeys)
+		for _, modelKey := range modelKeys {
+			model := provider.Models[modelKey]
+			modelID := strings.TrimSpace(model.ID)
+			if modelID == "" {
+				modelID = strings.TrimSpace(modelKey)
+			}
+			if modelID == "" || !isTextOutputModel(modelID, model) {
+				continue
+			}
+			lowerID := strings.ToLower(modelID)
+			if _, exists := winner[lowerID]; exists {
+				continue
+			}
+			name := strings.TrimSpace(model.Name)
+			if name == "" {
+				name = modelID
+			}
+			maxOutput := 0
+			if model.Limit != nil {
+				maxOutput = model.Limit.Output
+			}
+			winner[lowerID] = compactTextModel{
+				ID:              modelID,
+				Name:            name,
+				Vision:          modelVision(model),
+				Reasoning:       model.Reasoning,
+				MaxOutputTokens: maxOutput,
+			}
+		}
+	}
+	models := make(map[string]compactTextModel, len(winner))
+	for _, model := range winner {
+		models[model.ID] = model
+	}
+	return models
+}
+
+func isTextOutputModel(modelID string, model modelsDevModel) bool {
+	if model.Modalities != nil && len(model.Modalities.Output) > 0 {
+		hasText := false
+		for _, output := range model.Modalities.Output {
+			if strings.EqualFold(strings.TrimSpace(output), "text") {
+				hasText = true
+				break
+			}
+		}
+		if !hasText {
+			return false
+		}
+	}
+	lowerID := strings.ToLower(modelID)
+	return !strings.Contains(lowerID, "embedding") && !strings.Contains(lowerID, "moderation")
+}
+
+func modelVision(model modelsDevModel) bool {
+	if model.Modalities != nil && model.Modalities.Input != nil {
+		for _, input := range model.Modalities.Input {
+			if strings.EqualFold(strings.TrimSpace(input), "image") {
+				return true
+			}
+		}
+		return false
+	}
+	return model.Attachment
+}
+
+func writeModelsDevCache(dataDir string, file modelsDevCacheFile) error {
+	dataDir = strings.TrimSpace(dataDir)
+	if dataDir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dataDir, 0o700); err != nil {
+		return err
+	}
+	encoded, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	temp, err := os.CreateTemp(dataDir, ".models_dev_cache-*.tmp")
+	if err != nil {
+		return err
+	}
+	tempName := temp.Name()
+	cleanup := func() {
+		_ = temp.Close()
+		_ = os.Remove(tempName)
+	}
+	if err := temp.Chmod(0o600); err != nil {
+		cleanup()
+		return err
+	}
+	if _, err := temp.Write(encoded); err != nil {
+		cleanup()
+		return err
+	}
+	if err := temp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := temp.Close(); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	if err := os.Rename(tempName, filepath.Join(dataDir, modelsDevCacheFileName)); err != nil {
+		_ = os.Remove(tempName)
+		return err
+	}
+	return nil
+}
+
+func (catalog *ModelsDevCatalog) LookupTextModel(modelID string) (generation.TextModelMetadata, bool) {
+	catalog.mu.RLock()
+	index := catalog.index
+	catalog.mu.RUnlock()
+	if index == nil {
+		return generation.TextModelMetadata{}, false
+	}
+	return index.lookup(modelID)
+}
+
+func (index *modelsDevIndex) lookup(modelID string) (generation.TextModelMetadata, bool) {
+	id := strings.ToLower(strings.TrimSpace(modelID))
+	if id == "" {
+		return generation.TextModelMetadata{}, false
+	}
+	if model, ok := index.exact[id]; ok {
+		return textMetadataOf(model), true
+	}
+	bare := stripModelIDPrefixes(id)
+	if bare == "" {
+		return generation.TextModelMetadata{}, false
+	}
+	if model, ok := index.exact[bare]; ok {
+		return textMetadataOf(model), true
+	}
+	if model, ok := index.normalized[normalizeModelID(bare)]; ok {
+		return textMetadataOf(model), true
+	}
+	return generation.TextModelMetadata{}, false
+}
+
+func textMetadataOf(model compactTextModel) generation.TextModelMetadata {
+	return generation.TextModelMetadata{
+		DisplayName:     model.Name,
+		Vision:          model.Vision,
+		Reasoning:       model.Reasoning,
+		MaxOutputTokens: model.MaxOutputTokens,
+	}
+}
+
+func buildModelsDevIndex(models map[string]compactTextModel) *modelsDevIndex {
+	exact := make(map[string]compactTextModel, len(models))
+	for key, model := range models {
+		id := strings.ToLower(strings.TrimSpace(model.ID))
+		if id == "" {
+			id = strings.ToLower(strings.TrimSpace(key))
+		}
+		if id == "" {
+			continue
+		}
+		exact[id] = model
+	}
+	ids := make([]string, 0, len(exact))
+	for id := range exact {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(left, right int) bool {
+		if len(ids[left]) != len(ids[right]) {
+			return len(ids[left]) < len(ids[right])
+		}
+		return ids[left] < ids[right]
+	})
+	normalized := make(map[string]compactTextModel, len(exact))
+	for _, id := range ids {
+		key := normalizeModelID(id)
+		if key == "" {
+			continue
+		}
+		if _, exists := normalized[key]; exists {
+			continue
+		}
+		normalized[key] = exact[id]
+	}
+	return &modelsDevIndex{exact: exact, normalized: normalized}
+}
+
+func stripModelIDPrefixes(id string) string {
+	for {
+		if strings.HasPrefix(id, "models/") {
+			id = strings.TrimPrefix(id, "models/")
+			continue
+		}
+		if index := strings.IndexByte(id, '/'); index >= 0 {
+			id = id[index+1:]
+			continue
+		}
+		return id
+	}
+}
+
+func normalizeModelID(id string) string {
+	id = strings.ToLower(strings.TrimSpace(id))
+	if index := strings.IndexByte(id, ':'); index > 0 {
+		id = id[:index]
+	}
+	if index := strings.LastIndexByte(id, '@'); index > 0 {
+		id = id[:index]
+	}
+	for {
+		trimmed, ok := stripModelIDDateSuffix(id)
+		if !ok {
+			break
+		}
+		id = trimmed
+	}
+	return strings.NewReplacer(".", "-", "_", "-").Replace(id)
+}
+
+func stripModelIDDateSuffix(id string) (string, bool) {
+	if len(id) >= 9 && id[len(id)-9] == '-' && allDigits(id[len(id)-8:]) {
+		return id[:len(id)-9], true
+	}
+	if len(id) >= 11 && id[len(id)-11] == '-' {
+		tail := id[len(id)-10:]
+		if tail[4] == '-' && tail[7] == '-' && allDigits(tail[:4]) && allDigits(tail[5:7]) && allDigits(tail[8:]) {
+			return id[:len(id)-11], true
+		}
+	}
+	return id, false
+}
+
+func allDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for index := 0; index < len(value); index++ {
+		if value[index] < '0' || value[index] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func loadEmbeddedModelsDevSnapshot() map[string]compactTextModel {
+	reader, err := gzip.NewReader(bytes.NewReader(modelsDevSnapshotGzip))
+	if err != nil {
+		return nil
+	}
+	defer reader.Close()
+	data, err := io.ReadAll(reader)
+	if err != nil {
+		return nil
+	}
+	var file modelsDevCacheFile
+	if err := json.Unmarshal(data, &file); err != nil || !validModelsDevFile(&file) {
+		return nil
+	}
+	return file.Models
+}
+
+func readModelsDevCache(dataDir string) (map[string]compactTextModel, string, bool) {
+	dataDir = strings.TrimSpace(dataDir)
+	if dataDir == "" {
+		return nil, "", false
+	}
+	data, err := os.ReadFile(filepath.Join(dataDir, modelsDevCacheFileName))
+	if err != nil {
+		return nil, "", false
+	}
+	var file modelsDevCacheFile
+	if err := json.Unmarshal(data, &file); err != nil || !validModelsDevFile(&file) {
+		return nil, "", false
+	}
+	return file.Models, strings.TrimSpace(file.FetchedAt), true
+}
+
+func validModelsDevFile(file *modelsDevCacheFile) bool {
+	if file == nil || len(file.Models) == 0 {
+		return false
+	}
+	if strings.TrimSpace(file.FetchedAt) != "" {
+		if _, err := time.Parse(time.RFC3339, strings.TrimSpace(file.FetchedAt)); err != nil {
+			return false
+		}
+	}
+	for key, model := range file.Models {
+		if strings.TrimSpace(model.ID) == "" && strings.TrimSpace(key) == "" {
+			return false
+		}
+		if strings.TrimSpace(model.Name) == "" || model.MaxOutputTokens < 0 {
+			return false
+		}
+	}
+	return true
+}
+
+func parseModelsDevFetchedAt(value string) time.Time {
+	parsed, err := time.Parse(time.RFC3339, strings.TrimSpace(value))
+	if err != nil {
+		return time.Time{}
+	}
+	return parsed
+}

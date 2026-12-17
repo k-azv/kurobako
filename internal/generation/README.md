@@ -6,6 +6,8 @@
 
 [conformance](conformance/doc.go) 是仅允许测试导入的共享驱动器，无独立 build tag，默认随 `bun run test:go` 在纯内存与回环 HTTP 上运行：`RunVendorSuite` 执行 Registry 与 Schema 自检、`ModelPayloadChecks`/`ProtocolPayloadChecks` 漏登记硬拦截、`Submit` 阶段 `ParamReader` 未读与未声明读取检查、`Validate-Submit` 一致、`InvalidExtraCases`、出站载荷断言、重定向凭据守卫及中英文出站请求体逐字节一致；`RunLLMSuite` 强制每条 `llm/*` 协议登记夹具并覆盖四类流事件、`stream_truncated`、`MaxOutputTokens <= 0` 兜底、思考开关载荷、多模态图片输入、429 额度与限流分类、只读 `Prober`、凭据守卫及可选 `MetadataChecks`
 
+[llm](llm/doc.go) 实现四套标准文本流式协议（`llm/openai_chat`、`llm/openai_responses`、`llm/anthropic_messages`、`llm/google_gemini`）与 `models.dev` 元数据装饰层：`Register` 一次性向全局 `Registry` 注册协议与 `TextMetadataLookup`；`Stream` 产出 `EventTextDelta`、`EventReasoningDelta`、`EventKeepalive` 与 `EventDone`，出站请求不携带 `temperature`/`top_p`，`ReasoningEnabled=false` 与 `ReasoningEffort=off` 分别对应省略推理字段与按厂商真实 API 语义构造的禁用载荷，未收到协议完成信号即遇 EOF 判不可重试 `stream_truncated`；共享客户端经平台凭据作用域守卫，拦截 2xx JSON 业务错误、区分 429 额度耗尽与限流并对 `APIKey` 脱敏；内嵌压缩快照 `llm/models_dev_snapshot.json.gz` 作为离线兜底，`RefreshAsync` 后台单飞刷新至应用数据目录独立缓存 `models_dev_cache.json`（损坏静默回退），`LookupTextModel` 按原始 ID → 去前缀 bare ID → 归一化 ID 三级匹配自动补全默认元数据
+
 维护双轨服务商配置、模型能力目录、动态选项缓存、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[catalog.go](catalog.go)、[options_cache.go](options_cache.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
 
 ## 服务商配置
