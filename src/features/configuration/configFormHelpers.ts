@@ -1,58 +1,28 @@
 import type {
   ConfigReferenceAdmission,
-  InputMode,
-  ModelCapabilities,
+  ModelSummary,
   Node,
   NodeConfig,
-  Parameter,
-  ParameterOption,
-  PromptToken,
   ReferenceSlot,
   ValidationIssue,
 } from "@/api/client";
 import type { SelectedNodeAnchor } from "@/components/shared/workspaceContracts";
-import { constraintMessage } from "@/lib/catalogLabels";
 import { activeMessages } from "@/lib/i18n";
-import { promptTokensHaveContent } from "@/lib/promptTokens";
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import type { TaskAction } from "@/lib/taskState";
 import { renderReferenceAdmissionReason, renderValidationIssue } from "@/lib/validationMessages";
 
 export type { SelectedNodeAnchor };
 
-export interface ValidationIssues {
-  configKey: string;
-  errors: ValidationIssue[];
-  warnings: ValidationIssue[];
-}
-
-export const EMPTY_PARAMS: Record<string, string> = {};
 export const EMPTY_ROLE_KINDS: Record<string, string[]> = {};
 export const EMPTY_ROLES: string[] = [];
 export const EMPTY_TASK_ACTIONS: TaskAction[] = [];
-export const EMPTY_VALIDATION_ISSUES: ValidationIssues = {
-  configKey: "",
-  errors: [],
-  warnings: [],
-};
 
 export function ignoreTaskActionErrorDismiss(): void {}
 
-export interface FooterParameterGroup {
-  key: string;
-  parameters: Parameter[];
-}
-
-export interface FooterParameterPartition {
-  inlineParams: Parameter[];
-  moreGroups: FooterParameterGroup[];
-}
-
 /** 底栏稳定基准宽度；模型名与常规参数数量不改变该宽度 */
 export const footerBaseWidth = 640;
-const footerCompactMaxViewportWidth = 760;
 
-const footerCommonGroupKey = "common";
 const configurationGap = 12;
 const configurationMargin = 16;
 const configurationMinimumHeight = 220;
@@ -66,34 +36,12 @@ export interface ConfigurationDockLayout {
   placement: "above" | "below" | "viewport";
 }
 
-export function partitionFooterParameters(
-  model: ModelCapabilities,
-  mode: InputMode,
-  compact: boolean,
-): FooterParameterPartition {
-  const effective = effectiveParameters(model, mode);
-  const regular = effective.filter((parameter) => !parameter.advanced);
-  const advanced = effective.filter((parameter) => parameter.advanced);
-  return {
-    inlineParams: compact ? [] : regular,
-    moreGroups: groupMoreParameters(compact ? regular : [], advanced),
-  };
-}
-
 export function footerMaxWidth(viewportWidth: number, margin = 16): number {
   return Math.max(1, viewportWidth - margin * 2);
 }
 
 export function footerDockWidth(viewportWidth: number, margin = 16): number {
   return Math.min(footerMaxWidth(viewportWidth, margin), footerBaseWidth);
-}
-
-export function partitionFooterParametersForViewport(
-  model: ModelCapabilities,
-  mode: InputMode,
-  viewportWidth: number,
-): FooterParameterPartition {
-  return partitionFooterParameters(model, mode, viewportWidth <= footerCompactMaxViewportWidth);
 }
 
 export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDockLayout {
@@ -159,57 +107,13 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   };
 }
 
-function groupMoreParameters(common: Parameter[], advanced: Parameter[]): FooterParameterGroup[] {
-  const groups: FooterParameterGroup[] = [];
-  const push = (key: string, parameters: Parameter[]) => {
-    if (!parameters.length) return;
-    const existing = groups.find((group) => group.key === key);
-    if (existing) existing.parameters.push(...parameters);
-    else groups.push({ key, parameters: [...parameters] });
-  };
-  push(footerCommonGroupKey, common);
-  for (const parameter of advanced) {
-    push(parameter.group?.trim() || footerCommonGroupKey, [parameter]);
-  }
-  return groups;
+export function modelKey(model: ModelSummary): string {
+  return `${model.provider_id}\u0000${model.model_id}`;
 }
 
-function effectiveParameters(model: ModelCapabilities, mode: InputMode): Parameter[] {
-  const effective: Parameter[] = [];
-  for (const parameter of model.parameters) {
-    const override = mode.parameter_overrides[parameter.key];
-    if (override?.disabled) continue;
-    effective.push({
-      ...parameter,
-      options: override && override.options.length ? override.options : parameter.options,
-      default: override?.default || parameter.default,
-    });
-  }
-  return effective;
-}
-
-export function modelKey(model: ModelCapabilities): string {
-  return `${model.provider_id}\u0000${model.id}`;
-}
-
-export function matchesConfigModel(
-  config: Pick<NodeConfig, "provider_id" | "model_id">,
-  providerID: string,
-  modelID: string,
-): boolean {
-  return config.provider_id === providerID && config.model_id === modelID;
-}
-
-// ---- Config Readiness & Parameter Constraints ----
+// ---- Config Readiness ----
 
 type GenerateButtonState = "ready" | "busy" | "incomplete" | "invalid";
-
-export type ParameterDiagnosticSeverity = "none" | "warning" | "invalid";
-
-export interface ParameterDiagnostic {
-  severity: ParameterDiagnosticSeverity;
-  message?: string;
-}
 
 export interface ConfigReadiness {
   state: GenerateButtonState;
@@ -217,30 +121,17 @@ export interface ConfigReadiness {
   reason: string;
   modelUnavailable: boolean;
   modelReason: string;
-  parameterStates: Record<string, ParameterDiagnostic>;
-  moreParametersSeverity: ParameterDiagnosticSeverity;
   warnings: string[];
-}
-
-export interface ParameterResolution {
-  options: ParameterOption[];
-  disabled: boolean;
-  diagnostic: ParameterDiagnostic;
-  hint: string;
 }
 
 export interface ConfigReadinessInput {
   config: NodeConfig | undefined;
-  model: ModelCapabilities | undefined;
-  mode: InputMode | undefined;
   readOnly: boolean;
   submitting: boolean;
   hasPendingWrites?: boolean;
   hasConfigFailure: boolean;
+  promptEmpty: boolean;
   textSlotCount: number;
-  moreParamKeys: readonly string[];
-  validationIssues: { configKey: string; errors: ValidationIssue[]; warnings: ValidationIssue[] };
-  currentConfigKey: string;
   invalidPromptRefReason?: string;
 }
 
@@ -251,296 +142,113 @@ const incompleteCodes = new Set([
   "prompt_required",
 ]);
 
-function issueText(issue: ValidationIssue): string {
-  return renderValidationIssue(issue);
-}
-
-function parameterByKey(model: ModelCapabilities, key: string): Parameter | undefined {
-  return model.parameters.find((parameter) => parameter.key === key);
-}
-
-function modeOptions(
-  model: ModelCapabilities,
-  mode: InputMode,
-  parameter: Parameter,
-): ParameterOption[] {
-  const override = mode.parameter_overrides[parameter.key];
-  if (!override) return parameter.options;
-  if (override.options.length) return override.options;
-  return parameter.options;
-}
-
-export function effectiveParameterValue(
-  model: ModelCapabilities,
-  mode: InputMode,
-  params: Record<string, string>,
-  key: string,
-): string {
-  const override = mode.parameter_overrides[key];
-  if (override?.disabled && override.default !== "") return override.default;
-  const value = params[key];
-  if (value !== undefined && value.trim() !== "") return value;
-  const parameter = parameterByKey(model, key);
-  if (!parameter) return "";
-  if (override && override.default !== "") return override.default;
-  return parameter.default;
-}
-
-export function resolveParameterConstraints(
-  model: ModelCapabilities,
-  mode: InputMode,
-  parameter: Parameter,
-  params: Record<string, string>,
-): ParameterResolution {
-  const override = mode.parameter_overrides[parameter.key];
-  const modeDisabled = override?.disabled === true;
-  const baseOptions = modeOptions(model, mode, parameter);
-  const targetValue = effectiveParameterValue(model, mode, params, parameter.key);
-  let constraintDisabled = false;
-  let allowed: string[] | undefined;
-  let violationMessage = "";
-  let warningMessage = "";
-  let hint = "";
-
-  // 与 Go ValidateConfig 的约束循环一致：warning 级约束只提示，不裁剪选项也不禁用控件
-  for (const constraint of model.constraints) {
-    if (constraint.target_param !== parameter.key) continue;
-    const whenValue = effectiveParameterValue(model, mode, params, constraint.when_param);
-    if (!constraint.when_values.includes(whenValue)) continue;
-    const message = constraintMessage(constraint.code);
-    if (constraint.severity === "warning") {
-      hint ||= message;
-      if (
-        constraint.disabled ||
-        constraint.allowed_values.length === 0 ||
-        !constraint.allowed_values.includes(targetValue)
-      ) {
-        warningMessage ||= message;
-      }
-      continue;
-    }
-    hint ||= message;
-    if (constraint.disabled) {
-      constraintDisabled = true;
-      violationMessage ||= message;
-      continue;
-    }
-    if (constraint.allowed_values.length === 0) {
-      allowed = [];
-      violationMessage ||= message;
-      continue;
-    }
-    allowed =
-      allowed === undefined
-        ? [...constraint.allowed_values]
-        : allowed.filter((value) => constraint.allowed_values.includes(value));
-    if (!constraint.allowed_values.includes(targetValue)) {
-      violationMessage ||= message;
-    }
-  }
-
-  let valueInvalid = false;
-  if (!modeDisabled) {
-    // 与 Go ValidateConfig 一致：仅跳过空白值，非空值按原样匹配选项与布尔值
-    const rawValue = params[parameter.key] ?? "";
-    if (rawValue.trim() !== "") {
-      if (parameter.kind === "toggle") {
-        valueInvalid = rawValue !== "true" && rawValue !== "false";
-      } else if (parameter.kind !== "dynamic_option") {
-        valueInvalid = !baseOptions.some((option) => option.value === rawValue);
-      }
-    }
-  }
-
-  const allowedEmpty = allowed !== undefined && allowed.length === 0;
-  const allowedExcludesTarget =
-    allowed !== undefined && allowed.length > 0 && !allowed.includes(targetValue);
-  let diagnostic: ParameterDiagnostic = { severity: "none" };
-  if (constraintDisabled || allowedEmpty || allowedExcludesTarget || valueInvalid) {
-    diagnostic = {
-      severity: "invalid",
-      message:
-        violationMessage ||
-        (valueInvalid
-          ? renderValidationIssue({
-              code: "parameter_value_invalid",
-              params: {
-                param: parameter.key,
-                kind: parameter.kind === "toggle" ? "toggle" : "select",
-              },
-            })
-          : constraintMessage(undefined)),
-    };
-  } else if (warningMessage) {
-    diagnostic = { severity: "warning", message: warningMessage };
-  }
-
-  return {
-    options:
-      allowed === undefined
-        ? baseOptions
-        : baseOptions.filter((option) => allowed.includes(option.value)),
-    disabled: modeDisabled || constraintDisabled || allowedEmpty,
-    diagnostic,
-    hint,
-  };
-}
-
 function applyPromptOverride(
   issues: readonly ValidationIssue[],
   promptEmpty: boolean,
   textSlotCount: number,
 ): ValidationIssue[] {
+  const hadPromptRequired = issues.some((issue) => issue.code === "prompt_required");
   const kept = issues.filter((issue) => issue.code !== "prompt_required");
-  const promptRequired =
-    promptEmpty &&
-    (textSlotCount === 0 || issues.some((issue) => issue.code === "prompt_required"));
+  const promptRequired = promptEmpty && (textSlotCount === 0 || hadPromptRequired);
   if (!promptRequired) return kept;
-  return [
-    ...kept,
-    {
-      severity: "error",
-      code: "prompt_required",
-      field: "prompt",
-    },
-  ];
+  return [...kept, { severity: "error", code: "prompt_required", field: "prompt" }];
 }
 
 function dedupe(messages: readonly string[]): string[] {
   return [...new Set(messages)];
 }
 
-interface ParameterDiagnostics {
-  states: Record<string, ParameterDiagnostic>;
-  warnings: string[];
-}
-
-function computeParameterDiagnostics(
-  config: NodeConfig,
-  model: ModelCapabilities,
-  mode: InputMode,
-): ParameterDiagnostics {
-  const states: Record<string, ParameterDiagnostic> = {};
-  const warnings: string[] = [];
-  for (const parameter of model.parameters) {
-    const resolution = resolveParameterConstraints(model, mode, parameter, config.params);
-    states[parameter.key] = resolution.diagnostic;
-    if (resolution.diagnostic.severity === "warning") {
-      warnings.push(resolution.diagnostic.message ?? "");
+function modelStatusIssue(config: NodeConfig): ValidationIssue | undefined {
+  const evaluated = config.evaluated;
+  if (evaluated.protected_mode) {
+    return { severity: "error", code: "provider_store_protected", field: "provider_id" };
+  }
+  if (evaluated.model_status === "disabled") {
+    return { severity: "error", code: "model_disabled", field: "model_id" };
+  }
+  if (evaluated.model_status === "unavailable") {
+    if (!config.provider_id) {
+      return { severity: "error", code: "provider_required", field: "provider_id" };
     }
+    if (!config.model_id) {
+      return { severity: "error", code: "model_required", field: "model_id" };
+    }
+    const providerIssue = evaluated.submit_errors.find(
+      (issue) => issue.code === "provider_unavailable" || issue.code === "provider_required",
+    );
+    return (
+      providerIssue ?? {
+        severity: "error",
+        code: "model_unavailable",
+        field: "model_id",
+      }
+    );
   }
-  return { states, warnings };
-}
-
-function modelAvailability(config: NodeConfig): { unavailable: boolean; reason: string } {
-  if (!config.provider_available && config.provider_id !== "") {
-    return { unavailable: true, reason: renderValidationIssue({ code: "provider_unavailable" }) };
-  }
-  if (!config.model_available && config.model_id !== "") {
-    return { unavailable: true, reason: renderValidationIssue({ code: "model_unavailable" }) };
-  }
-  return { unavailable: false, reason: "" };
+  return undefined;
 }
 
 export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigReadiness {
   const {
     config,
-    model,
-    mode,
     readOnly,
     submitting,
     hasPendingWrites = false,
     hasConfigFailure,
+    promptEmpty,
     textSlotCount,
-    moreParamKeys,
-    validationIssues,
-    currentConfigKey,
     invalidPromptRefReason = "",
   } = input;
-
-  const diagnostics =
-    config && model && mode ? computeParameterDiagnostics(config, model, mode) : undefined;
-  const parameterStates = diagnostics?.states ?? {};
-  const availability = config ? modelAvailability(config) : { unavailable: false, reason: "" };
-  const activeValidationWarnings =
-    validationIssues.configKey === currentConfigKey ? validationIssues.warnings : [];
-  const warnings = dedupe(
-    [
-      ...(config?.warnings ?? []).map(renderValidationIssue),
-      ...(diagnostics?.warnings ?? []),
-      ...activeValidationWarnings.map(renderValidationIssue),
-    ].filter((message) => message !== ""),
+  const messages = activeMessages();
+  const evaluated = config?.evaluated;
+  const warnings = dedupe((evaluated?.warnings ?? []).map(renderValidationIssue));
+  const statusIssue = config ? modelStatusIssue(config) : undefined;
+  const modelUnavailable = Boolean(
+    statusIssue ||
+    evaluated?.protected_mode ||
+    (evaluated && evaluated.model_status !== "available"),
   );
+  const modelReason = statusIssue ? renderValidationIssue(statusIssue) : "";
 
-  const invalidReasons: string[] = [];
-  const incompleteReasons: string[] = [];
   let state: GenerateButtonState = "ready";
   let reason = "";
+  const invalidReasons: string[] = [];
+  const incompleteReasons: string[] = [];
 
-  const messages = activeMessages();
   if (readOnly) {
     state = "busy";
     reason = submitting ? messages.panelStatusSubmitting() : messages.panelStatusTaskRunning();
   } else if (hasPendingWrites) {
     state = "busy";
     reason = messages.panelStatusSyncingConfig();
-  } else if (!config) {
+  } else if (!config || !evaluated) {
     state = "incomplete";
     reason = renderReferenceAdmissionReason({ reason_code: "not_loaded" });
   } else if (hasConfigFailure) {
     state = "invalid";
     reason = messages.panelStatusSaveFailedRetry();
   } else {
-    if (config.provider_id === "")
-      incompleteReasons.push(
-        issueText({ severity: "error", code: "provider_required", field: "provider_id" }),
-      );
-    else if (!config.provider_available)
-      invalidReasons.push(
-        issueText({ severity: "error", code: "provider_unavailable", field: "provider_id" }),
-      );
-    if (config.model_id === "")
-      incompleteReasons.push(
-        issueText({ severity: "error", code: "model_required", field: "model_id" }),
-      );
-    else if (!config.model_available)
-      invalidReasons.push(
-        issueText({ severity: "error", code: "model_unavailable", field: "model_id" }),
-      );
-    if (model && !mode)
-      invalidReasons.push(
-        issueText({ severity: "error", code: "input_mode_invalid", field: "input_mode" }),
-      );
-
-    const promptEmpty = !promptTokensHaveContent(config.prompt);
-    let submitErrors: ValidationIssue[];
-    if (config.submit_errors !== undefined) {
-      submitErrors = applyPromptOverride(config.submit_errors, promptEmpty, textSlotCount);
-    } else if (config.provider_available && config.model_available) {
-      submitErrors = applyPromptOverride([], promptEmpty, textSlotCount);
-    } else {
-      submitErrors = [];
-    }
-    if (config.errors?.length) {
-      invalidReasons.push(...config.errors.map(renderValidationIssue));
-    }
-
+    const submitErrors = applyPromptOverride(
+      evaluated.submit_errors ?? [],
+      promptEmpty,
+      textSlotCount,
+    );
+    if (statusIssue) invalidReasons.push(renderValidationIssue(statusIssue));
     for (const issue of submitErrors) {
-      const text = issueText(issue);
+      const text = renderValidationIssue(issue);
       if (incompleteCodes.has(issue.code)) incompleteReasons.push(text);
       else invalidReasons.push(text);
     }
-
-    if (invalidPromptRefReason) {
-      invalidReasons.push(invalidPromptRefReason);
+    if (invalidPromptRefReason) invalidReasons.push(invalidPromptRefReason);
+    if (
+      !evaluated.can_submit &&
+      (evaluated.submit_errors?.length ?? 0) === 0 &&
+      invalidReasons.length === 0 &&
+      incompleteReasons.length === 0
+    ) {
+      invalidReasons.push(modelReason || renderValidationIssue({ code: "model_unavailable" }));
     }
-
-    if (validationIssues.configKey === currentConfigKey && validationIssues.errors.length > 0) {
-      invalidReasons.push(...validationIssues.errors.map(renderValidationIssue));
-    }
-
-    const uniqueInvalid = dedupe(invalidReasons.filter((message) => message !== ""));
-    const uniqueIncomplete = dedupe(incompleteReasons.filter((message) => message !== ""));
+    const uniqueInvalid = dedupe(invalidReasons.filter(Boolean));
+    const uniqueIncomplete = dedupe(incompleteReasons.filter(Boolean));
     if (uniqueInvalid.length > 0) {
       state = "invalid";
       reason = uniqueInvalid[0] ?? "";
@@ -550,24 +258,12 @@ export function evaluateConfigReadiness(input: ConfigReadinessInput): ConfigRead
     }
   }
 
-  let moreParametersSeverity: ParameterDiagnosticSeverity = "none";
-  for (const key of moreParamKeys) {
-    const severity = parameterStates[key]?.severity ?? "none";
-    if (severity === "invalid") {
-      moreParametersSeverity = "invalid";
-      break;
-    }
-    if (severity === "warning") moreParametersSeverity = "warning";
-  }
-
   return {
     state,
     disabled: state !== "ready",
     reason,
-    modelUnavailable: availability.unavailable,
-    modelReason: availability.reason,
-    parameterStates,
-    moreParametersSeverity,
+    modelUnavailable,
+    modelReason,
     warnings,
   };
 }
@@ -758,22 +454,6 @@ function isReferenceMediaKind(kind: string): kind is ReferenceMediaKind {
   return (referenceMediaKinds as readonly string[]).includes(kind);
 }
 
-export function buildValidationKey(
-  nodeID: string,
-  config: NodeConfig | undefined,
-  promptValue: readonly PromptToken[],
-  sources: Record<string, Node>,
-): string {
-  const sourceSummary = Object.values(sources)
-    .map(
-      (source) =>
-        `${source.id}:${source.current_asset_id}:${source.type}:${source.text_body.trim().length}`,
-    )
-    .sort()
-    .join("|");
-  return [nodeID, config?.revision ?? 0, JSON.stringify(promptValue), sourceSummary].join("\u0000");
-}
-
 export function collectReferencedAssetKey(
   node: Node | undefined,
   config: NodeConfig | undefined,
@@ -854,26 +534,39 @@ export function adjustReservedKinds(
   return next;
 }
 
-export function formatModelDisplay(
-  config: NodeConfig | undefined,
-  model: ModelCapabilities | undefined,
-): { name: string; provider: string } {
+export function formatModelDisplay(config: NodeConfig | undefined): {
+  name: string;
+  provider: string;
+} {
   const messages = activeMessages();
   const selectModel = messages.panelSelectModel();
   if (!config || (!config.model_id && !config.provider_id)) {
     return { name: selectModel, provider: "" };
   }
-  if (!config.provider_available) {
+  const evaluated = config.evaluated;
+  const name = evaluated.model_display_name || config.model_id || selectModel;
+  if (evaluated.protected_mode) {
+    return { name, provider: messages.panelProviderProtectedShort() };
+  }
+  if (evaluated.model_status === "disabled") {
+    return { name, provider: messages.panelModelDisabledShort() };
+  }
+  if (evaluated.model_status === "unavailable") {
+    if (!config.provider_id) {
+      return { name: config.model_id || selectModel, provider: "" };
+    }
+    if (!config.model_id) {
+      return { name: selectModel, provider: messages.panelModelUnavailableShort() };
+    }
+    const providerMissing = (evaluated.submit_errors ?? []).some(
+      (issue) => issue.code === "provider_unavailable" || issue.code === "provider_required",
+    );
     return {
-      name: config.model_id || selectModel,
-      provider: messages.panelProviderUnavailableShort(),
+      name,
+      provider: providerMissing
+        ? messages.panelProviderUnavailableShort()
+        : messages.panelModelUnavailableShort(),
     };
   }
-  if (!model || !config.model_available) {
-    return {
-      name: config.model_id || selectModel,
-      provider: messages.panelModelUnavailableShort(),
-    };
-  }
-  return { name: model.label, provider: model.provider_name };
+  return { name, provider: evaluated.provider_name };
 }

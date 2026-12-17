@@ -5,16 +5,17 @@ import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { setLocaleForTest } from "@/lib/i18n";
-import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
+import type { EvaluatedMode, NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeConfig,
+  makeEvaluatedConfig,
   makeMediaPreview,
+  makeModelSummary,
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
@@ -53,8 +54,8 @@ const anchorFor = (nodeID: string) => ({
   centerY: 180,
 });
 
-function videoModelWithModes(): ModelCapabilities {
-  const firstLast: InputMode = {
+function videoModes(): EvaluatedMode[] {
+  const firstLast: EvaluatedMode = {
     id: "first-last-frame",
     roles: {
       first_frame: ["image"],
@@ -72,9 +73,8 @@ function videoModelWithModes(): ModelCapabilities {
     },
     limits: { image: 2 },
     max_total_media: 2,
-    parameter_overrides: {},
   };
-  const omni: InputMode = {
+  const omni: EvaluatedMode = {
     id: "omni-reference",
     roles: {
       reference: ["image", "video", "audio", "text"],
@@ -85,9 +85,8 @@ function videoModelWithModes(): ModelCapabilities {
     role_rules: {},
     limits: { image: 9, video: 3, audio: 3 },
     max_total_media: 12,
-    parameter_overrides: {},
   };
-  const textOnly: InputMode = {
+  const textOnly: EvaluatedMode = {
     id: "text-to-video",
     roles: {
       reference: ["text"],
@@ -98,25 +97,19 @@ function videoModelWithModes(): ModelCapabilities {
     role_rules: {},
     limits: {},
     max_total_media: 0,
-    parameter_overrides: {},
   };
-  return {
-    provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "minimax",
-    protocol: "minimax_video_v2",
-    id: "model",
-    label: "视频模型",
-    node_kind: "video",
-    supports_cancel: false,
-    modes: [firstLast, omni, textOnly],
-    parameters: [],
-    constraints: [],
-  };
+  return [firstLast, omni, textOnly];
 }
 
+const videoSummary = makeModelSummary({
+  provider_id: "provider",
+  provider_name: "服务商",
+  model_id: "model",
+  display_name: "视频模型",
+  node_kind: "video",
+});
+
 function installMygoMock(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
-  resetConfigurationCaches();
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const globals = globalThis as Record<string, unknown>;
   const previous = globals.mygo;
@@ -132,7 +125,6 @@ function installMygoMock(call: (method: string, ...args: unknown[]) => Promise<u
   registerCleanup(async () => {
     await act(async () => flushAllEntityWriters());
     await settle();
-    resetConfigurationCaches();
     if (previous === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previous;
   });
@@ -148,7 +140,7 @@ function installMygoMock(call: (method: string, ...args: unknown[]) => Promise<u
 describe("NodeConfiguration prompt mention UX and sync", () => {
   test("cross-highlights slot, text capsule, and incoming canvas edge; live rename causes zero dirty write; slot removal and mode incompatibility block submit", async () => {
     const views = captureViews();
-    const model = videoModelWithModes();
+    const modes = videoModes();
     const edgeHighlights: Array<HighlightedReferenceEdge | null> = [];
     const updates: NodeConfigPatch[] = [];
 
@@ -156,6 +148,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     let textBody = "冷雨霓虹街道";
     let config: NodeConfig = makeConfig({
       input_mode: "first-last-frame",
+      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "text", text: "让" },
         { type: "ref", slot_id: "slot-first", fallback_label: "主角正脸" },
@@ -189,7 +182,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     });
 
     const bus = installMygoMock(async (method, ...args) => {
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [videoSummary];
       if (method === "Nodes.GetNode") {
         const id = String(args[0]);
         if (id === "source-hero") {
@@ -395,12 +388,13 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
   test("drag-reordering keeps named pills literal while unnamed fallback ordinals recompute, and flushes pending mention before external action", async () => {
     const views = captureViews();
-    const model = videoModelWithModes();
+    const modes = videoModes();
     let flushFn: (() => void) | null = null;
     const savedPrompts: Array<NodeConfigPatch["prompt"]> = [];
 
     let config: NodeConfig = makeConfig({
       input_mode: "omni-reference",
+      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "ref", slot_id: "slot-unnamed-1", fallback_label: "图片 1" },
         { type: "text", text: " 和 " },
@@ -447,7 +441,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     });
 
     const bus = installMygoMock(async (method, ...args) => {
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [videoSummary];
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
       if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {
@@ -580,10 +574,11 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
   });
   test("runtime locale switch updates unnamed mechanical labels and invalid ref fallbacks without overwriting uncommitted input or writing config", async () => {
     const views = captureViews();
-    const model = videoModelWithModes();
+    const modes = videoModes();
     const updates: NodeConfigPatch[] = [];
     let config: NodeConfig = makeConfig({
       input_mode: "omni-reference",
+      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "ref", slot_id: "slot-clip-1", fallback_label: "图片 1" },
         { type: "text", text: " " },
@@ -634,7 +629,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     });
 
     installMygoMock(async (method, ...args) => {
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [videoSummary];
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
       if (method === "Nodes.GetNodeConfig") return structuredClone(config);
       if (method === "Nodes.UpdateNodeConfig") {

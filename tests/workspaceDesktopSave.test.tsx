@@ -360,14 +360,11 @@ describe("Workspace task DOM integration", () => {
     );
     const methods = () => backend.calls.map((entry) => entry.method);
     expect(methods()).toContain("Nodes.GetNodeConfig");
-    expect(methods()).not.toContain("Nodes.ValidateNodeConfig");
     expect(methods()).not.toContain("Nodes.SubmitNodeTask");
 
     await click(view.byTestID<HTMLButtonElement>("configuration-generate"));
     await flushMicrotasks(2);
-    const validateIndex = methods().indexOf("Nodes.ValidateNodeConfig");
-    expect(validateIndex).toBeGreaterThan(-1);
-    expect(methods().indexOf("Nodes.SubmitNodeTask")).toBeGreaterThan(validateIndex);
+    expect(methods()).toContain("Nodes.SubmitNodeTask");
   });
 
   test("task locate keeps the list and focus while projection is unready, then closes on a hit", async () => {

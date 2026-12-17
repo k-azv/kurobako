@@ -131,11 +131,7 @@ describe("createAppQueryClient & fetchWithTopicFreshness", () => {
 
       invalidated.length = 0;
       dispatchChange({ resource: "provider", id: "prov-1", kind: "updated", revision: 3 });
-      expect(invalidated).toEqual([
-        JSON.stringify(queryKeys.providers.state()),
-        JSON.stringify(["providers", "models"]),
-        JSON.stringify(["providers", "options"]),
-      ]);
+      expect(invalidated).toEqual([JSON.stringify(queryKeys.providers.all)]);
     } finally {
       unsub();
       client.clear();

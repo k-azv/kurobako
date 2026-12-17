@@ -1,13 +1,6 @@
 import { describe, expect, mock, spyOn, test } from "bun:test";
-import { act, useState } from "react";
+import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import {
-  ConfigurationOptionsProvider,
-  getCachedModels,
-  loadModelsCached,
-  ParameterControl,
-  resetConfigurationCaches,
-} from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import {
   ConfigurationFeedback,
@@ -24,19 +17,20 @@ import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrderin
 import { promptTokensPlainText } from "@/lib/promptTokens";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import {
-  events,
   Generation,
   type DynamicOptionsResult,
-  type ModelCapabilities,
+  type EvaluatedParam,
   type NodeConfigPatch,
   type NodeConfig,
-  type Parameter,
 } from "@/mygo";
 import { click, pressKey, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeConfig,
+  makeEvaluatedConfig,
+  makeEvaluatedParam,
   makeInputMode,
+  makeModelSummary,
   makeNode,
   makeTaskSummary,
   nodeReferenceSlot,
@@ -47,26 +41,24 @@ import { useZhLocale } from "./helpers/zhLocale";
 useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
-  resetConfigurationCaches();
   const globals = globalThis as Record<string, unknown>;
   const previousMygo = globals.mygo;
   globals.mygo = { call, on: () => () => {} };
   registerCleanup(async () => {
     await act(async () => flushAllEntityWriters());
-    resetConfigurationCaches();
     if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previousMygo;
   });
 }
 
-function makeDockAnchor(nodeID: string, type: "image" | "video" = "image") {
+function makeDockAnchor(nodeID: string, type: "image" | "video" | "audio" | "text" = "image") {
   return { nodeID, type, x: 100, y: 100, width: 240, height: 160, right: 340, bottom: 260, centerX: 220, centerY: 180 };
 }
 
 function renderDock(
   nodeID: string,
   options: {
-    type?: "image" | "video";
+    type?: "image" | "video" | "audio" | "text";
     activeTask?: ReturnType<typeof makeTaskSummary>;
     failureTask?: ReturnType<typeof makeTaskSummary> | null;
     onUndo?: () => Promise<void>;
@@ -89,92 +81,6 @@ function renderDock(
     </SettingsModalProvider>,
   );
 }
-
-describe("configuration options & dynamic voice labels", () => {
-  test("voice labels survive model switches and catalogue reloads, with a placeholder for a cold provider", async () => {
-    const voice: Parameter = {
-      key: "voice_id",
-      kind: "dynamic_option",
-      default: "voice-b",
-      options: [],
-      advanced: false,
-      dynamic_options: true,
-    };
-    const subscribe = spyOn(events.resourceChanged, "on").mockReturnValue(() => {});
-    const providerB = Promise.withResolvers<DynamicOptionsResult>();
-    const listOptions = spyOn(Generation, "listOptions").mockImplementation((providerID) =>
-      providerID === "b"
-        ? providerB.promise
-        : Promise.resolve({
-            options: [{ value: "voice-a", label: "服务商 A 音色" }],
-            from_cache: true,
-            cached_at: 0,
-          }),
-    );
-    registerCleanup(() => (listOptions.mockRestore(), subscribe.mockRestore()));
-
-    const nodeFor = (providerID: string, modelID: string, parameter: Parameter) => (
-      <ConfigurationOptionsProvider>
-        <ParameterControl
-          key={`${providerID}:${modelID}:voice_id`}
-          providerID={providerID}
-          modelID={modelID}
-          parameter={parameter}
-          value={`voice-${providerID}`}
-          model={{
-            id: modelID,
-            label: "语音模型",
-            provider_id: providerID,
-            provider_name: `服务商 ${providerID}`,
-            preset_id: "",
-            protocol: "",
-            node_kind: "audio",
-            supports_cancel: false,
-            modes: [makeInputMode()],
-            parameters: [parameter],
-            constraints: [],
-          }}
-          mode={makeInputMode()}
-          params={{}}
-          parameterState={{ severity: "none" }}
-          suspended={false}
-          readOnly={false}
-          onChange={() => {}}
-        />
-      </ConfigurationOptionsProvider>
-    );
-    const view = await render(nodeFor("a", "turbo", voice));
-    const check = async (
-      providerID: string,
-      modelID: string,
-      parameter: Parameter,
-      expected: string,
-    ) => {
-      await view.rerender(nodeFor(providerID, modelID, parameter));
-      expect(view.container.querySelector("[data-dynamic-value]")?.textContent).toBe(expected);
-    };
-    expect(view.container.querySelector("[data-dynamic-value]")?.textContent).toBe("服务商 A 音色");
-    await check("a", "hd", { ...voice, options: [] }, "服务商 A 音色");
-    await check("a", "hd", { ...voice, options: [] }, "服务商 A 音色");
-    expect(listOptions.mock.calls).toEqual([["a", "voice_id", false]]);
-
-    await check("b", "hd", voice, "加载中");
-    await check("b", "hd", { ...voice, options: [] }, "加载中");
-    await act(async () =>
-      providerB.resolve({
-        options: [{ value: "voice-b", label: "服务商 B 音色" }],
-        from_cache: false,
-        cached_at: 0,
-      }),
-    );
-    expect(view.container.querySelector("[data-dynamic-value]")?.textContent).toBe("服务商 B 音色");
-    await check("a", "turbo", voice, "服务商 A 音色");
-    expect(listOptions.mock.calls).toEqual([
-      ["a", "voice_id", false],
-      ["b", "voice_id", false],
-    ]);
-  });
-});
 
 describe("configuration reference origins & entry", () => {
   const linkSelector = '[role="img"][aria-label="画布连线引用"]';
@@ -372,7 +278,6 @@ describe("configuration task bar & failure guidance", () => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID });
       if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "失败后重试" });
       if (method === "Generation.ListModels") return [];
-      if (method === "Nodes.ValidateNodeConfig") return (calls.push("validate"), { valid: true, errors: [], warnings: [] });
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), {});
       throw new Error(`Unexpected call: ${method}`);
     });
@@ -399,49 +304,27 @@ describe("configuration task bar & failure guidance", () => {
     expect(calls).toEqual([]);
 
     await click(view.byTestID<HTMLButtonElement>("configuration-generate"));
-    await waitFor(() => calls.length === 2, "validate and submit");
-    expect(calls).toEqual(["validate", "submit"]);
+    await waitFor(() => calls.length === 1, "submit");
+    expect(calls).toEqual(["submit"]);
   });
 });
 
 describe("generate readiness surface", () => {
   test("disabled generate button exposes state and a reachable darkroom tooltip", async () => {
-    resetConfigurationCaches();
-    const fast: Parameter = {
-      key: "fast_pretreatment",
-      kind: "toggle",
-      default: "true",
-      options: [
-        { value: "true", label: "开启" },
-        { value: "false", label: "关闭" },
-      ],
-      advanced: true,
-      dynamic_options: false,
-    };
-    const promptOptimizer: Parameter = {
-      ...fast,
-      key: "prompt_optimizer",
-      default: "false",
-    };
-    const model: ModelCapabilities = {
-      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
-      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
-      modes: [makeInputMode()], parameters: [fast, promptOptimizer],
-      constraints: [{
-        when_param: "fast_pretreatment", when_values: ["true"], target_param: "prompt_optimizer",
-        allowed_values: ["true"], disabled: false, code: "fast_pretreatment_requires_optimizer", severity: "warning",
-      }],
-    };
     const nodeID = "node-readiness";
     installMockMygo(async (method) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
       if (method === "Nodes.GetNodeConfig") {
         return makeConfig({
           prompt: "",
-          submit_errors: [{ severity: "error", code: "prompt_required", field: "prompt" }],
+          evaluated: makeEvaluatedConfig({
+            can_submit: false,
+            submit_errors: [{ severity: "error", code: "prompt_required", field: "prompt" }],
+            warnings: [{ severity: "warning", code: "duration_2k", field: "params.duration" }],
+          }),
         });
       }
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [];
       throw new Error(`Unexpected call: ${method}`);
     });
 
@@ -449,7 +332,7 @@ describe("generate readiness surface", () => {
 
     await waitFor(() => Boolean(view.queryTestID("configuration-warning")), "warning strip");
     expect(view.byTestID("configuration-warning").textContent).toContain(
-      "快速预处理仅在提示词优化开启时生效",
+      "2K 分辨率下时长仅支持 5、8、10 秒",
     );
     expect(view.byTestID("configuration-warning").getAttribute("role")).toBe("status");
     expect(view.queryTestID("configuration-feedback")).toBeNull();
@@ -507,193 +390,319 @@ describe("generate readiness surface", () => {
     await empty.unmount();
 
     const warning = await render(
-      <ConfigurationWarningStrip warnings={["快速预处理仅在提示词优化开启时生效"]} />,
+      <ConfigurationWarningStrip warnings={["2K 分辨率下时长仅支持 5、8、10 秒"]} />,
     );
     expect(warning.queryTestID("configuration-warning")).not.toBeNull();
     expect(warning.byTestID("configuration-warning").getAttribute("role")).toBe("status");
-    expect(warning.container.textContent).toContain("快速预处理仅在提示词优化开启时生效");
+    expect(warning.container.textContent).toContain("2K 分辨率下时长仅支持 5、8、10 秒");
     expect(warning.queryTestID("configuration-feedback")).toBeNull();
   });
 
-  test("selecting a valid option to replace an out-of-constraint fallback keeps the chosen value", async () => {
-    const duration: Parameter = {
-      key: "duration", kind: "select", default: "5",
-      options: [{ value: "5" }, { value: "8" }, { value: "10" }, { value: "15" }],
-      advanced: false, dynamic_options: false,
-    };
-    const resolution: Parameter = {
-      key: "resolution", kind: "select", default: "768P",
-      options: [{ value: "768P" }, { value: "2K" }],
-      advanced: false, dynamic_options: false,
-    };
-    const mode = makeInputMode();
-    const model: ModelCapabilities = {
-      id: "MiniMax-H3", label: "MiniMax-H3", provider_id: "provider", provider_name: "MiniMax",
-      preset_id: "minimax", protocol: "", node_kind: "video", supports_cancel: false,
-      modes: [mode], parameters: [duration, resolution],
-      constraints: [{
-        when_param: "resolution", when_values: ["2K"], target_param: "duration",
-        allowed_values: ["5", "8", "10"], disabled: false, code: "duration_2k", severity: "error",
-      }],
-    };
-    const recorded: string[] = [];
-    function Harness() {
-      const [params, setParams] = useState<Record<string, string>>({
-        duration: "5",
-        resolution: "768P",
+  test("image and video footer shows one summary capsule and syncs auto-snapped parameters from evaluated", async () => {
+    const duration = (value: string): EvaluatedParam =>
+      makeEvaluatedParam({
+        key: "duration",
+        kind: "select",
+        placement: "popover",
+        group: "output_spec",
+        effective_value: value,
+        default_value: "5",
+        options: [
+          { value: "5", disabled: false },
+          { value: "8", disabled: false },
+          { value: "10", disabled: false },
+          { value: "15", disabled: false },
+        ],
       });
-      return (
-        <div>
-          <button
-            type="button"
-            data-testid="enter-conflict"
-            onClick={() => setParams({ duration: "15", resolution: "2K" })}
-          >
-            conflict
-          </button>
-          <ParameterControl
-            parameter={duration}
-            value={params.duration ?? "5"}
-            model={model}
-            mode={mode}
-            params={params}
-            parameterState={
-              params.duration === "15" && params.resolution === "2K"
-                ? { severity: "invalid", message: "2K 分辨率不支持 15 秒时长" }
-                : { severity: "none" }
-            }
-            providerID="provider"
-            modelID="MiniMax-H3"
-            suspended={false}
-            readOnly={false}
-            onChange={(nextValue) => {
-              recorded.push(nextValue);
-              setParams((current) => ({ ...current, duration: nextValue }));
-            }}
-          />
-        </div>
-      );
-    }
-
-    const view = await render(<Harness />);
-    await click(view.byTestID("enter-conflict"));
-    const trigger = view.container.querySelector<HTMLElement>('[aria-label="时长"]')!;
-    expect(trigger.textContent).toContain("15 秒");
-
-    await act(async () => {
-      trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
-      trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
+    const resolution = (value: string): EvaluatedParam =>
+      makeEvaluatedParam({
+        key: "resolution",
+        kind: "select",
+        placement: "popover",
+        group: "output_spec",
+        effective_value: value,
+        default_value: "768P",
+        options: [
+          { value: "768P", disabled: false },
+          { value: "2K", disabled: false },
+        ],
+      });
+    const aspect = makeEvaluatedParam({
+      key: "aspect_ratio",
+      kind: "select",
+      placement: "popover",
+      group: "output_spec",
+      effective_value: "16:9",
+      default_value: "16:9",
+      options: [{ value: "16:9", disabled: false }],
     });
+    const buildConfig = (resolutionValue: string, durationValue: string): NodeConfig =>
+      makeConfig({
+        provider_id: "provider",
+        model_id: "model",
+        input_mode: "text-to-video",
+        prompt: "镜头推进",
+        params: { resolution: resolutionValue, duration: durationValue, aspect_ratio: "16:9" },
+        evaluated: makeEvaluatedConfig({
+          provider_name: "供应商",
+          model_display_name: "MiniMax-H3-Max",
+          active_mode: "text-to-video",
+          modes: [makeInputMode({ id: "text-to-video" })],
+          parameters: [aspect, resolution(resolutionValue), duration(durationValue)],
+          summary_items: [
+            { param_key: "aspect_ratio", value: "16:9", locked: false },
+            { param_key: "resolution", value: resolutionValue, locked: false },
+            { param_key: "duration", value: durationValue, locked: false },
+          ],
+        }),
+      });
+    const nodeID = "node-summary";
+    let config = buildConfig("768P", "15");
+    const patches: NodeConfigPatch[] = [];
+    installMockMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "video" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") {
+        return [makeModelSummary({ provider_id: "provider", model_id: "model", display_name: "MiniMax-H3-Max", node_kind: "video" })];
+      }
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        patches.push(structuredClone(patch));
+        config = {
+          ...buildConfig("2K", "10"),
+          revision: config.revision + 1,
+          expected_revision: config.revision + 1,
+        };
+        return structuredClone(config);
+      }
+      throw new Error(`Unexpected call: ${method}`);
+    });
+
+    const view = await renderDock(nodeID, { type: "video" });
+    const trigger = () => view.byTestID("configuration-parameters-trigger");
+    await waitFor(() => trigger().textContent?.includes("16:9 · 768P · 15 秒"), "summary capsule");
+    expect(view.queryTestID("configuration-footer")?.querySelectorAll('[aria-label="分辨率"]')).toHaveLength(0);
+
+    await click(trigger());
+    await waitFor(() => Boolean(view.queryTestID("configuration-parameter-popover")), "parameter popover");
+    const resolutionTrigger = () =>
+      document.querySelector<HTMLButtonElement>('[aria-label="分辨率"]')!;
+    await click(resolutionTrigger());
     await waitFor(
-      () =>
-        [...document.querySelectorAll('[role="option"]')].some(
-          (item) => item.textContent?.trim() === "10 秒",
-        ),
-      "10s option rendered",
+      () => [...document.querySelectorAll<HTMLElement>('[role="option"]')].some((item) => item.textContent === "2K"),
+      "2K option",
     );
-    const option10 = [...document.querySelectorAll<HTMLElement>('[role="option"]')].find(
-      (item) => item.textContent?.trim() === "10 秒",
-    )!;
-    await act(async () => {
-      option10.dispatchEvent(
-        new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", button: 0 }),
-      );
-      option10.click();
+    await click([...document.querySelectorAll<HTMLElement>('[role="option"]')].find((item) => item.textContent === "2K")!);
+    await waitFor(() => patches.length === 1, "resolution patched");
+    expect(patches[0]).toMatchObject({
+      params: { resolution: "2K" },
+      expected_provider_id: "provider",
+      expected_model_id: "model",
     });
-    expect(recorded).toEqual(["10"]);
-    expect(trigger.textContent).toContain("10 秒");
+    await waitFor(() => trigger().textContent?.includes("16:9 · 2K · 10 秒"), "snapped summary");
+    expect(
+      document.querySelector<HTMLButtonElement>('[aria-label="时长"]')?.textContent,
+    ).toContain("10 秒");
   });
 
-  test("loadModelsCached rejects stale normal or forceRefresh responses and resolves consumers with latest list", async () => {
-    const slowFirst = Promise.withResolvers<ModelCapabilities[]>();
-    const fastSecond = Promise.withResolvers<ModelCapabilities[]>();
-    let calls = 0;
-    installMockMygo(async (method) => {
-      if (method !== "Generation.ListModels") return [];
-      calls += 1;
-      return calls === 1 ? slowFirst.promise : fastSecond.promise;
+  test("audio footer renders primary searchable capsule, custom IDs, unknown values and popover settings", async () => {
+    const voice = (value: string): EvaluatedParam =>
+      makeEvaluatedParam({
+        key: "voice_id",
+        kind: "searchable_select",
+        placement: "primary",
+        effective_value: value,
+        default_value: value,
+        dynamic_options: true,
+        allow_custom_value: true,
+        options: [],
+      });
+    const format = makeEvaluatedParam({
+      key: "audio_format",
+      kind: "select",
+      placement: "popover",
+      group: "output_spec",
+      effective_value: "mp3",
+      default_value: "mp3",
+      options: [
+        { value: "mp3", disabled: false },
+        { value: "wav", disabled: false },
+      ],
     });
+    const buildConfig = (voiceValue: string): NodeConfig =>
+      makeConfig({
+        provider_id: "provider",
+        model_id: "tts-model",
+        input_mode: "tts",
+        prompt: "你好世界",
+        params: { voice_id: voiceValue, audio_format: "mp3" },
+        evaluated: makeEvaluatedConfig({
+          provider_name: "供应商",
+          model_display_name: "speech-2.8-turbo",
+          active_mode: "tts",
+          modes: [makeInputMode({ id: "tts", roles: { reference: ["text"] } })],
+          parameters: [voice(voiceValue), format],
+        }),
+      });
+    const nodeID = "node-audio";
+    let config = buildConfig("custom-existing");
+    const listOptions = spyOn(Generation, "listOptions").mockImplementation(
+      (_providerID, _modelID, _paramKey, refresh): Promise<DynamicOptionsResult> =>
+        Promise.resolve({
+          options: [{ value: "voice-a", label: "音色 A" }],
+          source: refresh ? "remote" : "cache",
+          cached_at: 1,
+          allow_custom_value: true,
+        }),
+    );
+    const patches: NodeConfigPatch[] = [];
+    installMockMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "audio" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") {
+        return [makeModelSummary({ provider_id: "provider", model_id: "tts-model", display_name: "speech-2.8-turbo", node_kind: "audio" })];
+      }
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        patches.push(structuredClone(patch));
+        config = { ...buildConfig("custom-clone"), revision: config.revision + 1, expected_revision: config.revision + 1 };
+        return structuredClone(config);
+      }
+      throw new Error(`Unexpected call: ${method}`);
+    });
+    registerCleanup(() => listOptions.mockRestore());
 
-    const staleModel: ModelCapabilities = {
-      id: "stale-model",
-      label: "旧模型",
-      provider_id: "p1",
-      provider_name: "P1",
-      preset_id: "",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [],
-      parameters: [],
-      constraints: [],
+    const view = await renderDock(nodeID, { type: "audio" });
+    const voiceTrigger = () => view.byTestID("configuration-dynamic-voice_id");
+    await waitFor(
+      () => voiceTrigger().querySelector("[data-dynamic-value]")?.textContent === "custom-existing",
+      "unknown custom value displayed verbatim",
+    );
+    expect(listOptions).toHaveBeenCalledWith("provider", "tts-model", "voice_id", false);
+
+    await click(voiceTrigger());
+    await waitFor(() => Boolean(view.queryTestID("dynamic-option-popover")), "voice popover");
+    const search = () => document.querySelector<HTMLInputElement>('[aria-label="搜索音色"]')!;
+    const setSearchValue = async (value: string) => {
+      await act(async () => {
+        const input = search();
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+        setter?.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
     };
-    const freshModel: ModelCapabilities = { ...staleModel, id: "fresh-model", label: "新模型" };
+    await setSearchValue("custom-clone");
+    await waitFor(() => Boolean(view.queryTestID("configuration-use-custom-value")), "custom action");
+    expect(view.byTestID("configuration-use-custom-value").textContent).toBe("使用“custom-clone”");
+    await click(view.byTestID("configuration-use-custom-value"));
+    await waitFor(() => patches.length === 1, "custom voice patched");
+    expect(patches[0]).toMatchObject({ params: { voice_id: "custom-clone" } });
+    await waitFor(
+      () => voiceTrigger().querySelector("[data-dynamic-value]")?.textContent === "custom-clone",
+      "custom value reflected",
+    );
 
-    const p1 = loadModelsCached("video", false);
-    const p2 = loadModelsCached("video", true);
-    fastSecond.resolve([freshModel]);
-    expect((await p2).map((model) => model.id)).toEqual(["fresh-model"]);
-
-    slowFirst.resolve([staleModel]);
-    expect((await p1).map((model) => model.id)).toEqual(["fresh-model"]);
-    expect(getCachedModels("video")?.map((model) => model.id)).toEqual(["fresh-model"]);
+    await click(view.byTestID("configuration-parameters-trigger"));
+    await waitFor(() => Boolean(view.queryTestID("configuration-parameter-popover")), "audio settings popover");
+    expect(
+      view.byTestID("configuration-parameter-popover").querySelector('[aria-label="音频格式"]'),
+    ).not.toBeNull();
   });
 
-  test("re-partitions inline footer parameters when viewportWidth crosses 760px", async () => {
-    resetConfigurationCaches();
-    const previousInnerWidth = window.innerWidth;
-    Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: 1000 });
-    registerCleanup(() => {
-      resetConfigurationCaches();
-      Object.defineProperty(window, "innerWidth", {
-        configurable: true,
-        writable: true,
-        value: previousInnerWidth,
+  test("text footer shows a reasoning capsule only when evaluated projects one", async () => {
+    const nodeID = "node-text-reasoning";
+    const reasoning = makeEvaluatedParam({
+      key: "reasoning_effort",
+      kind: "select",
+      placement: "primary",
+      group: "generation",
+      effective_value: "off",
+      default_value: "off",
+      options: [
+        { value: "off", disabled: false },
+        { value: "low", disabled: false },
+        { value: "medium", disabled: false },
+        { value: "high", disabled: false },
+      ],
+    });
+    const makeTextConfig = (parameters: EvaluatedParam[]) =>
+      makeConfig({
+        provider_id: "provider",
+        model_id: "text-model",
+        input_mode: "script",
+        prompt: "写一段",
+        evaluated: makeEvaluatedConfig({
+          provider_name: "供应商",
+          model_display_name: "文本模型",
+          active_mode: "script",
+          modes: [makeInputMode({ id: "script", roles: { reference: ["text"] } })],
+          parameters,
+        }),
       });
-    });
-
-    const ratioParam: Parameter = {
-      key: "aspect_ratio", kind: "select", default: "16:9",
-      options: [{ value: "16:9" }], advanced: false, dynamic_options: false,
-    };
-    const model: ModelCapabilities = {
-      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
-      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
-      modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
-    };
+    let config = makeTextConfig([reasoning]);
     installMockMygo(async (method) => {
-      if (method === "Nodes.GetNode") return makeNode({ id: "node-resize", type: "image" });
-      if (method === "Nodes.GetNodeConfig") return makeConfig({ prompt: "提示词" });
-      if (method === "Generation.ListModels") return [model];
-      return [];
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "text" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+      if (method === "Generation.ListModels") {
+        return [makeModelSummary({ provider_id: "provider", model_id: "text-model", display_name: "文本模型", node_kind: "text" })];
+      }
+      throw new Error(`Unexpected call: ${method}`);
     });
 
-    const view = await renderDock("node-resize");
-
+    const view = await renderDock(nodeID, { type: "text" });
     await waitFor(
-      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')),
-      "inline param at wide viewport",
+      () => Boolean(view.container.querySelector('[aria-label="推理强度"]')),
+      "reasoning capsule shown",
     );
-    expect(view.queryTestID("configuration-more-trigger")).toBeNull();
+    expect(view.queryTestID("configuration-parameters-trigger")).toBeNull();
+    expect(
+      [...view.container.querySelectorAll('[role="combobox"]')].some(
+        (element) => element.getAttribute("aria-label") === "推理强度",
+      ),
+    ).toBe(true);
+    await view.unmount();
 
-    await act(async () => {
-      window.innerWidth = 700;
-      window.dispatchEvent(new Event("resize"));
+    config = makeTextConfig([]);
+    const plain = await renderDock(nodeID, { type: "text" });
+    await waitFor(
+      () => plain.byTestID("configuration-model-trigger").textContent?.includes("文本模型") ?? false,
+      "plain text model loaded",
+    );
+    expect(plain.queryTestID("configuration-parameters-trigger")).toBeNull();
+    expect(plain.container.querySelector('[aria-label="推理强度"]')).toBeNull();
+  });
+
+  test("model trigger reads evaluated status for disabled models missing from ListModels", async () => {
+    const nodeID = "node-disabled-model";
+    installMockMygo(async (method) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "video" });
+      if (method === "Nodes.GetNodeConfig") {
+        return makeConfig({
+          provider_id: "provider",
+          provider_name: "供应商 X",
+          model_id: "disabled-model",
+          input_mode: "text-to-video",
+          prompt: "镜头",
+          evaluated: makeEvaluatedConfig({
+            model_status: "disabled",
+            provider_name: "供应商 X",
+            model_display_name: "禁用模型",
+            can_submit: false,
+            submit_errors: [{ severity: "error", code: "model_disabled", field: "model_id" }],
+          }),
+        });
+      }
+      if (method === "Generation.ListModels") return [];
+      throw new Error(`Unexpected call: ${method}`);
     });
-    await waitFor(
-      () => Boolean(view.queryTestID("configuration-more-trigger")),
-      "more trigger at compact viewport",
-    );
-    expect(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')).toBeNull();
 
-    await act(async () => {
-      window.innerWidth = 900;
-      window.dispatchEvent(new Event("resize"));
-    });
-    await waitFor(
-      () => Boolean(view.byTestID("configuration-footer").querySelector('[aria-label="宽高比"]')),
-      "inline param restored on widen",
-    );
+    const view = await renderDock(nodeID, { type: "video" });
+    const trigger = view.byTestID("configuration-model-trigger");
+    await waitFor(() => (trigger.textContent?.includes("禁用模型") && trigger.textContent?.includes("已禁用")) ?? false, "disabled trigger");
+    expect(trigger.getAttribute("data-unavailable")).toBe("true");
+    const generate = view.byTestID<HTMLButtonElement>("configuration-generate");
+    await waitFor(() => generate.disabled, "generate disabled");
+    expect(generate.title).toContain("所选模型已停用");
   });
 
   test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {
@@ -741,24 +750,34 @@ describe("generate readiness surface", () => {
   });
 
   test("keeps mutation error and action buttons visible after prompt edits until retried or cleared", async () => {
-    resetConfigurationCaches();
     const nodeID = "node-mutation-prompt";
-    const ratioParam: Parameter = {
-      key: "aspect_ratio", kind: "select", default: "16:9",
-      options: [{ value: "16:9" }, { value: "1:1" }],
-      advanced: false, dynamic_options: false,
-    };
-    const model: ModelCapabilities = {
-      id: "model", label: "图片模型", provider_id: "provider", provider_name: "服务商",
-      preset_id: "", protocol: "", node_kind: "image", supports_cancel: false,
-      modes: [makeInputMode()], parameters: [ratioParam], constraints: [],
-    };
-    let config: NodeConfig = makeConfig({ prompt: "初始提示词", params: { aspect_ratio: "16:9" } });
+    const ratioParam = (value: string): EvaluatedParam =>
+      makeEvaluatedParam({
+        key: "aspect_ratio",
+        kind: "select",
+        placement: "popover",
+        group: "output_spec",
+        effective_value: value,
+        default_value: "16:9",
+        options: [
+          { value: "16:9", disabled: false },
+          { value: "1:1", disabled: false },
+        ],
+      });
+    const buildConfig = (value: string): NodeConfig =>
+      makeConfig({
+        prompt: "初始提示词",
+        params: { aspect_ratio: value },
+        evaluated: makeEvaluatedConfig({
+          parameters: [ratioParam(value)],
+        }),
+      });
+    let config: NodeConfig = buildConfig("16:9");
     let failParamUpdate = true;
     installMockMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "image" });
       if (method === "Nodes.GetNodeConfig") return structuredClone(config);
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [];
       if (method === "Nodes.UpdateNodeConfig") {
         const patch = args[1] as NodeConfigPatch;
         if (patch.params && failParamUpdate) throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
@@ -767,6 +786,9 @@ describe("generate readiness surface", () => {
           revision: config.revision + 1,
           prompt: patch.prompt ?? config.prompt,
           params: patch.params ? { ...config.params, ...patch.params } : config.params,
+          evaluated: makeEvaluatedConfig({
+            parameters: [ratioParam(patch.params?.aspect_ratio ?? config.params.aspect_ratio ?? "16:9")],
+          }),
         };
         return structuredClone(config);
       }
@@ -789,7 +811,14 @@ describe("generate readiness surface", () => {
     await waitFor(() => !generateButton().disabled, "initial generate ready");
 
     const selectRatio = async (label: string) => {
-      const trigger = view.container.querySelector<HTMLElement>('[aria-label="宽高比"]')!;
+      if (!view.queryTestID("configuration-parameter-popover")) {
+        await click(view.byTestID("configuration-parameters-trigger"));
+        await waitFor(
+          () => Boolean(document.querySelector('[aria-label="宽高比"]')),
+          "ratio control",
+        );
+      }
+      const trigger = document.querySelector<HTMLElement>('[aria-label="宽高比"]')!;
       await act(async () => {
         trigger.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }));
         trigger.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
@@ -831,7 +860,6 @@ describe("generate readiness surface", () => {
       await act(async () => flushAllEntityWriters());
     };
 
-    // 非提示词参数变更失败，随后编辑提示词并成功保存提示词
     await selectRatio("1:1");
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "mutation error shown");
     expect(generateButton().disabled).toBe(true);
@@ -845,7 +873,6 @@ describe("generate readiness surface", () => {
     expect(generateButton().disabled).toBe(true);
     expect(generateButton().dataset.generateState).toBe("invalid");
 
-    // 点击重试成功后解除锁定并保留新提示词
     failParamUpdate = false;
     await click(view.byTestID("retry-mutation-error"));
     await waitFor(
@@ -856,7 +883,6 @@ describe("generate readiness surface", () => {
     expect(config.params.aspect_ratio).toBe("1:1");
     expect(promptTokensPlainText(config.prompt)).toBe("编辑后的新提示词");
 
-    // 再次失败并编辑提示词后，点击清除也可解除锁定
     failParamUpdate = true;
     await selectRatio("16:9");
     await waitFor(() => Boolean(view.queryTestID("configuration-feedback")), "second mutation error");
@@ -876,22 +902,19 @@ describe("generate readiness surface", () => {
     const mountConfig = async ({
       nodeID,
       nodeType,
-      model,
       config,
     }: {
       nodeID: string;
       nodeType: "text" | "audio" | "image";
-      model: ModelCapabilities;
       config: NodeConfig;
     }) => {
-      resetConfigurationCaches();
       const globals = globalThis as Record<string, unknown>;
       const previousMygo = globals.mygo;
       globals.mygo = {
         call: async (method: string) => {
           if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: nodeType });
           if (method === "Nodes.GetNodeConfig") return structuredClone(config);
-          if (method === "Generation.ListModels") return [model];
+          if (method === "Generation.ListModels") return [];
           throw new Error(`Unexpected call: ${method}`);
         },
         on: () => () => {},
@@ -899,7 +922,6 @@ describe("generate readiness surface", () => {
       const restore = () => {
         if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
         else globals.mygo = previousMygo;
-        resetConfigurationCaches();
       };
       const view = await render(
         <SettingsModalProvider>
@@ -929,28 +951,20 @@ describe("generate readiness surface", () => {
       return { view, restore };
     };
 
-    // 1. 单模式 + 带参考配额（含超配额 .is-exceeded）：隐藏模式行，配额对齐摆放在参考槽位行右侧
-    const textSingleModel: ModelCapabilities = {
-      id: "MiniMax-M3",
-      label: "MiniMax-M3",
-      provider_id: "prov-text",
-      provider_name: "TestLLM",
-      preset_id: "",
-      protocol: "openai_chat",
-      node_kind: "text",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "script", })],
-      parameters: [],
-      constraints: [],
-    };
     const textSession = await mountConfig({
       nodeID: "node-single-quota",
       nodeType: "text",
-      model: textSingleModel,
       config: makeConfig({
         provider_id: "prov-text",
+        provider_name: "TestLLM",
         model_id: "MiniMax-M3",
         input_mode: "script",
+        evaluated: makeEvaluatedConfig({
+          provider_name: "TestLLM",
+          model_display_name: "MiniMax-M3",
+          active_mode: "script",
+          modes: [makeInputMode({ id: "script" })],
+        }),
         reference_admission: {
           ready: true,
           kinds: {
@@ -990,28 +1004,20 @@ describe("generate readiness surface", () => {
       textSession.restore();
     }
 
-    // 2. 单模式 + 无参考配额（通用规则同样适用于音频 TTS 模型）：顶部不渲染模式行，也不渲染配额
-    const ttsSingleModel: ModelCapabilities = {
-      id: "speech-2.8-turbo",
-      label: "speech-2.8-turbo",
-      provider_id: "prov-audio",
-      provider_name: "MiniMax",
-      preset_id: "minimax",
-      protocol: "",
-      node_kind: "audio",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "tts", })],
-      parameters: [],
-      constraints: [],
-    };
     const audioSession = await mountConfig({
       nodeID: "node-single-no-quota",
       nodeType: "audio",
-      model: ttsSingleModel,
       config: makeConfig({
         provider_id: "prov-audio",
+        provider_name: "MiniMax",
         model_id: "speech-2.8-turbo",
         input_mode: "tts",
+        evaluated: makeEvaluatedConfig({
+          provider_name: "MiniMax",
+          model_display_name: "speech-2.8-turbo",
+          active_mode: "tts",
+          modes: [makeInputMode({ id: "tts" })],
+        }),
         reference_admission: { ready: true, kinds: {} },
       }),
     });
@@ -1031,31 +1037,23 @@ describe("generate readiness surface", () => {
       audioSession.restore();
     }
 
-    // 3. 多模式（modes.length > 1）：保持顶部模式行（左侧模式切换 + 右侧配额），参考区不重复渲染配额
-    const multiModeImageModel: ModelCapabilities = {
-      id: "image-01",
-      label: "image-01",
-      provider_id: "prov-img",
-      provider_name: "MiniMax",
-      preset_id: "minimax",
-      protocol: "",
-      node_kind: "image",
-      supports_cancel: false,
-      modes: [
-        makeInputMode({ id: "text-to-image", }),
-        makeInputMode({ id: "reference", }),
-      ],
-      parameters: [],
-      constraints: [],
-    };
     const multiSession = await mountConfig({
       nodeID: "node-multi-mode",
       nodeType: "image",
-      model: multiModeImageModel,
       config: makeConfig({
         provider_id: "prov-img",
+        provider_name: "MiniMax",
         model_id: "image-01",
         input_mode: "reference",
+        evaluated: makeEvaluatedConfig({
+          provider_name: "MiniMax",
+          model_display_name: "image-01",
+          active_mode: "reference",
+          modes: [
+            makeInputMode({ id: "text-to-image" }),
+            makeInputMode({ id: "reference" }),
+          ],
+        }),
         reference_admission: {
           ready: true,
           kinds: {

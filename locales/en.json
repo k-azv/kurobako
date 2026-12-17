@@ -738,10 +738,6 @@
   "@errModelNotFound": {
     "description": "Error when the selected model cannot be found under the provider."
   },
-  "errVoiceListEmpty": "No voices returned by the provider",
-  "@errVoiceListEmpty": {
-    "description": "Error when refreshing MiniMax voice options returns an empty list."
-  },
   "errRemoteLoopbackOnly": "Only local loopback server addresses are allowed",
   "@errRemoteLoopbackOnly": {
     "description": "Error when an outbound request is blocked by loopback-only network restriction."
@@ -1794,18 +1790,6 @@
   "@catalogParamAspectRatio": {
     "description": "Model parameter label for output aspect ratio."
   },
-  "catalogParamPromptOptimizer": "Prompt Optimizer",
-  "@catalogParamPromptOptimizer": {
-    "description": "Model parameter label for prompt optimization toggle."
-  },
-  "catalogParamFastPretreatment": "Fast Pretreatment",
-  "@catalogParamFastPretreatment": {
-    "description": "Model parameter label for fast prompt pretreatment toggle."
-  },
-  "catalogParamAigcWatermark": "AIGC Watermark",
-  "@catalogParamAigcWatermark": {
-    "description": "Model parameter label for embedding an AIGC watermark."
-  },
   "catalogParamVoiceId": "Voice",
   "@catalogParamVoiceId": {
     "description": "Model parameter label for selecting a TTS voice."
@@ -1814,22 +1798,6 @@
   "@catalogParamSpeed": {
     "description": "Model parameter label for speech playback speed."
   },
-  "catalogParamEmotion": "Emotion",
-  "@catalogParamEmotion": {
-    "description": "Model parameter label for speech emotion."
-  },
-  "catalogParamFormat": "Format",
-  "@catalogParamFormat": {
-    "description": "Model parameter label for audio output format."
-  },
-  "catalogParamEnglishNormalization": "English Normalization",
-  "@catalogParamEnglishNormalization": {
-    "description": "Model parameter label for English text normalization in TTS."
-  },
-  "catalogParamInstrumental": "Instrumental",
-  "@catalogParamInstrumental": {
-    "description": "Model parameter label for instrumental-only music generation toggle."
-  },
   "catalogParamSampleRate": "Sample Rate",
   "@catalogParamSampleRate": {
     "description": "Model parameter label for audio sample rate."
@@ -1837,10 +1805,6 @@
   "catalogParamBitrate": "Bitrate",
   "@catalogParamBitrate": {
     "description": "Model parameter label for audio bitrate."
-  },
-  "catalogParamTemperature": "Temperature",
-  "@catalogParamTemperature": {
-    "description": "Model parameter label for text sampling temperature."
   },
   "catalogOptionOn": "On",
   "@catalogOptionOn": {
@@ -1867,38 +1831,6 @@
       }
     }
   },
-  "catalogVoiceMaleQnQingse": "Youthful Male",
-  "@catalogVoiceMaleQnQingse": {
-    "description": "Display name for built-in voice preset male-qn-qingse."
-  },
-  "catalogVoiceFemaleShaonv": "Young Female",
-  "@catalogVoiceFemaleShaonv": {
-    "description": "Display name for built-in voice preset female-shaonv."
-  },
-  "catalogVoiceFemaleYujie": "Mature Female",
-  "@catalogVoiceFemaleYujie": {
-    "description": "Display name for built-in voice preset female-yujie."
-  },
-  "catalogVoiceMaleQnJingying": "Elite Male",
-  "@catalogVoiceMaleQnJingying": {
-    "description": "Display name for built-in voice preset male-qn-jingying."
-  },
-  "catalogVoicePresenterMale": "Male Presenter",
-  "@catalogVoicePresenterMale": {
-    "description": "Display name for built-in voice preset presenter_male."
-  },
-  "catalogVoicePresenterFemale": "Female Presenter",
-  "@catalogVoicePresenterFemale": {
-    "description": "Display name for built-in voice preset presenter_female."
-  },
-  "catalogVoiceAudiobookMale1": "Audiobook Male 1",
-  "@catalogVoiceAudiobookMale1": {
-    "description": "Display name for built-in voice preset audiobook_male_1."
-  },
-  "catalogVoiceAudiobookFemale1": "Audiobook Female 1",
-  "@catalogVoiceAudiobookFemale1": {
-    "description": "Display name for built-in voice preset audiobook_female_1."
-  },
   "catalogConstraintDuration2k": "Duration at 2K is limited to 5, 8, or 10s",
   "@catalogConstraintDuration2k": {
     "description": "Parameter constraint message when 2K resolution restricts allowed video durations."
@@ -1906,10 +1838,6 @@
   "catalogConstraintDuration1080p": "Duration at 1080P is limited to 6s",
   "@catalogConstraintDuration1080p": {
     "description": "Parameter constraint message when 1080P resolution restricts allowed video duration."
-  },
-  "catalogConstraintFastPretreatmentRequiresOptimizer": "Fast Pretreatment only applies when Prompt Optimizer is on",
-  "@catalogConstraintFastPretreatmentRequiresOptimizer": {
-    "description": "Warning constraint message when Fast Pretreatment is enabled without Prompt Optimizer."
   },
   "catalogConstraintUnsupportedCombination": "Parameter combination is not supported by this model",
   "@catalogConstraintUnsupportedCombination": {
@@ -4262,14 +4190,6 @@
   "@panelNodeTypeLockedTitle": {
     "description": "Tooltip title for the node type selector when the node type is locked."
   },
-  "panelMoreParameters": "More parameters",
-  "@panelMoreParameters": {
-    "description": "Accessible label, tooltip, and popover header for the extra parameters menu."
-  },
-  "panelSearchVoicesAriaLabel": "Search voices",
-  "@panelSearchVoicesAriaLabel": {
-    "description": "Accessible label for the dynamic voice option search input."
-  },
   "panelSearchParameterAriaLabel": "Search {label}",
   "@panelSearchParameterAriaLabel": {
     "description": "Accessible label for searching dynamic parameter options.",
@@ -4301,10 +4221,6 @@
   "panelNoMatchingOptions": "No matching options",
   "@panelNoMatchingOptions": {
     "description": "Empty state message when searching dynamic parameter options returns no matches."
-  },
-  "panelVoiceRefreshFallback": "Refresh failed; using cached voices",
-  "@panelVoiceRefreshFallback": {
-    "description": "Helper notice when refreshing dynamic voice options fails and cached voices remain displayed."
   },
   "panelLoading": "Loading...",
   "@panelLoading": {
@@ -5987,5 +5903,135 @@
   "providersModelTagThinking": "Thinking",
   "@providersModelTagThinking": {
     "description": "Capability badge for text models supporting thinking."
+  },
+  "catalogParamAudioFormat": "Audio format",
+  "@catalogParamAudioFormat": {
+    "description": "Label for the audio format parameter."
+  },
+  "catalogParamVolume": "Volume",
+  "@catalogParamVolume": {
+    "description": "Label for the audio volume parameter."
+  },
+  "catalogParamPitch": "Pitch",
+  "@catalogParamPitch": {
+    "description": "Label for the audio pitch parameter."
+  },
+  "catalogParamReasoningEffort": "Reasoning",
+  "@catalogParamReasoningEffort": {
+    "description": "Label for the text reasoning effort parameter."
+  },
+  "catalogOptionReasoningOff": "Off",
+  "@catalogOptionReasoningOff": {
+    "description": "Option label for reasoning effort off."
+  },
+  "catalogOptionReasoningLow": "Low",
+  "@catalogOptionReasoningLow": {
+    "description": "Option label for reasoning effort low."
+  },
+  "catalogOptionReasoningMedium": "Medium",
+  "@catalogOptionReasoningMedium": {
+    "description": "Option label for reasoning effort medium."
+  },
+  "catalogOptionReasoningHigh": "High",
+  "@catalogOptionReasoningHigh": {
+    "description": "Option label for reasoning effort high."
+  },
+  "catalogLockFollowFirstFrame": "Follow first frame",
+  "@catalogLockFollowFirstFrame": {
+    "description": "Lock source label when the first frame media controls a parameter."
+  },
+  "catalogLockFollowFirstLastFrame": "Follow first & last frame",
+  "@catalogLockFollowFirstLastFrame": {
+    "description": "Lock source label when first and last frame media control a parameter."
+  },
+  "validationModelDisabled": "The selected model is disabled. Enable it or choose another model.",
+  "@validationModelDisabled": {
+    "description": "Validation message when the selected model is disabled."
+  },
+  "validationProviderFileUploaderRequired": "The current provider does not support the required file pre-upload for this reference media.",
+  "@validationProviderFileUploaderRequired": {
+    "description": "Validation message when the provider lacks a required file uploader."
+  },
+  "validationProviderStorageProtected": "Provider settings are in read-only protected mode. Open Settings to resolve.",
+  "@validationProviderStorageProtected": {
+    "description": "Validation message when provider configuration is in read-only protected mode."
+  },
+  "errModelDisabled": "The selected model is disabled. Enable it and try again.",
+  "@errModelDisabled": {
+    "description": "Error when submitting with a disabled model."
+  },
+  "errProviderFileUploaderRequired": "The current provider does not support required file pre-upload.",
+  "@errProviderFileUploaderRequired": {
+    "description": "Error when the provider lacks a required file uploader."
+  },
+  "panelModelDisabledShort": "Disabled",
+  "@panelModelDisabledShort": {
+    "description": "Short model status label for a disabled model."
+  },
+  "panelProviderProtectedShort": "Protected",
+  "@panelProviderProtectedShort": {
+    "description": "Short provider status label for read-only protected mode."
+  },
+  "panelModelDisabledNotice": "The current model is disabled",
+  "@panelModelDisabledNotice": {
+    "description": "Generation panel notice for a disabled model."
+  },
+  "panelModelEnableAction": "Enable",
+  "@panelModelEnableAction": {
+    "description": "Generation panel action to enable the disabled model in place."
+  },
+  "panelModelUnavailableNotice": "The current model is no longer available",
+  "@panelModelUnavailableNotice": {
+    "description": "Generation panel notice for an unavailable model."
+  },
+  "panelModelReselectAction": "Choose model",
+  "@panelModelReselectAction": {
+    "description": "Generation panel action to choose another model."
+  },
+  "panelProviderProtectedNotice": "Provider configuration is in read-only protected mode. Your config and versions are preserved.",
+  "@panelProviderProtectedNotice": {
+    "description": "Generation panel notice for read-only protected provider storage."
+  },
+  "panelOpenProviderSettingsAction": "Settings → Providers",
+  "@panelOpenProviderSettingsAction": {
+    "description": "Generation panel action opening provider settings."
+  },
+  "panelParametersSummaryAriaLabel": "Generation parameters: {summary}",
+  "@panelParametersSummaryAriaLabel": {
+    "description": "Accessible label for the generation parameters summary capsule.",
+    "placeholders": {
+      "summary": {
+        "type": "String",
+        "example": "16:9 · 1080P · 6s"
+      }
+    }
+  },
+  "panelParametersButtonLabel": "Parameters",
+  "@panelParametersButtonLabel": {
+    "description": "Label for the generation parameters popover trigger."
+  },
+  "panelParamLockedTooltip": "Locked: {source}",
+  "@panelParamLockedTooltip": {
+    "description": "Tooltip explaining a locked parameter source.",
+    "placeholders": {
+      "source": {
+        "type": "String",
+        "example": "Follow first frame"
+      }
+    }
+  },
+  "panelOptionsRefreshFallback": "Refresh failed; using cached or built-in options",
+  "@panelOptionsRefreshFallback": {
+    "description": "Notice when dynamic option refresh fails and cached or built-in options are used."
+  },
+  "panelUseCustomValue": "Use \"{value}\"",
+  "@panelUseCustomValue": {
+    "description": "Action item to use the typed custom value in a searchable option picker.",
+    "placeholders": {
+      "value": {
+        "type": "String",
+        "example": "my-voice-id"
+      }
+    }
   }
 }

@@ -1,15 +1,17 @@
 import {
+  forwardRef,
   memo,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ButtonHTMLAttributes,
   type Dispatch,
+  type ReactElement,
   type RefObject,
   type SetStateAction,
 } from "react";
-import { ArrowUp, ChevronDown, LoaderCircle, Server } from "@/components/ui/icons";
+import { ArrowUp, ChevronDown, LoaderCircle, Lock, Server, Settings } from "@/components/ui/icons";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -27,16 +29,19 @@ import {
 } from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { type InputMode, type ModelCapabilities, type Node, type NodeConfig } from "@/api/client";
-import { ConfigurationSelect, MoreParameters, ParameterControl } from "./ConfigurationControls";
 import {
-  modelKey,
-  type ConfigReadiness,
-  type FooterParameterPartition,
-  type ParameterDiagnostic,
-} from "./configFormHelpers";
-
-const NONE_PARAMETER_DIAGNOSTIC: ParameterDiagnostic = { severity: "none" };
+  type EvaluatedNodeConfig,
+  type EvaluatedParam,
+  type ModelSummary,
+  type Node,
+} from "@/api/client";
+import {
+  ConfigurationParameterPopover,
+  ConfigurationSelect,
+  ParameterControl,
+} from "./ConfigurationControls";
+import { lockSourceLabel, parameterOptionLabel } from "@/lib/catalogLabels";
+import { modelKey, type ConfigReadiness } from "./configFormHelpers";
 
 interface ModelOption {
   key: string;
@@ -60,8 +65,7 @@ interface ConfigurationModelPickerProps {
   modelUnavailable: boolean;
   modelReason: string;
   onOpenProviders: () => void;
-  models: ModelCapabilities[];
-  config?: NodeConfig;
+  models: ModelSummary[];
   providerID?: string;
   modelID?: string;
   changeModel: (providerID: string, modelID: string) => void;
@@ -87,7 +91,6 @@ function buildModelGroups(
     : [];
   const providerGroups = new Map<string, ModelOption[]>();
   for (const option of visible) {
-    // 当前模型置顶后必须从原服务商分组移除，否则同一 listbox 内会出现重复选项
     if (pinned && option.key === pinned.key) continue;
     const group = providerGroups.get(option.providerName);
     if (group) group.push(option);
@@ -194,7 +197,6 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   modelReason,
   onOpenProviders,
   models,
-  config,
   providerID,
   modelID,
   changeModel,
@@ -207,16 +209,16 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
     if (readOnly || suspended) setModelPopoverOpen(false);
   }, [readOnly, setModelPopoverOpen, suspended]);
 
-  const currentProviderID = providerID ?? config?.provider_id ?? "";
-  const currentModelID = modelID ?? config?.model_id ?? "";
+  const currentProviderID = providerID ?? "";
+  const currentModelID = modelID ?? "";
   const options = useMemo(
     () =>
       models.map((model) => ({
         key: modelKey(model),
-        label: model.label,
+        label: model.display_name || model.model_id,
         providerID: model.provider_id,
         providerName: model.provider_name,
-        modelID: model.id,
+        modelID: model.model_id,
       })),
     [models],
   );
@@ -327,25 +329,6 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   );
 });
 
-export function useViewportSize(): { width: number; height: number } {
-  const [size, setSize] = useState(() => ({
-    width: window.innerWidth,
-    height: window.innerHeight,
-  }));
-  useEffect(() => {
-    const handleResize = () => {
-      setSize((current) =>
-        current.width === window.innerWidth && current.height === window.innerHeight
-          ? current
-          : { width: window.innerWidth, height: window.innerHeight },
-      );
-    };
-    window.addEventListener("resize", handleResize);
-    return () => window.removeEventListener("resize", handleResize);
-  }, []);
-  return size;
-}
-
 export interface ConfigurationFooterProps {
   audio?: boolean;
   modelPopoverOpen: boolean;
@@ -355,26 +338,21 @@ export interface ConfigurationFooterProps {
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
   onOpenProviders: () => void;
-  models: ModelCapabilities[];
+  models: ModelSummary[];
   changeModel: (providerID: string, modelID: string) => void;
   node: Node | undefined;
   changeNodeType: (kind: string) => void;
-  footerParameters: FooterParameterPartition;
+  evaluated: EvaluatedNodeConfig | undefined;
   providerID: string;
   modelID: string;
-  params: Record<string, string>;
-  model: ModelCapabilities | undefined;
-  mode: InputMode | undefined;
-  parameterStates: Record<string, ParameterDiagnostic>;
+  changeParameter: (key: string, value: string) => void;
   readiness: ConfigReadiness;
   readinessStatusID: string;
-  changeParameter: (key: string, value: string) => void;
   generate: () => Promise<void>;
   submitting: boolean;
 }
 
 interface GenerateControlProps {
-  flushLeft?: boolean;
   readiness: ConfigReadiness;
   readinessStatusID: string;
   submitting: boolean;
@@ -382,17 +360,14 @@ interface GenerateControlProps {
 }
 
 function GenerateControl({
-  flushLeft = false,
   readiness,
   readinessStatusID,
   submitting,
   generate,
 }: GenerateControlProps): React.JSX.Element {
   const { messages } = useLocale();
-  const slotClass = cn(
-    "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none",
-    flushLeft ? "ml-0" : "ml-auto",
-  );
+  const slotClass =
+    "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none ml-auto";
   const button = (
     <button
       className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-canvas transition-[background-color,scale] duration-160 ease-optical enabled:hover:bg-accent-hover enabled:hover:scale-[1.03] disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-canvas data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
@@ -437,6 +412,89 @@ function GenerateControl({
   );
 }
 
+function summaryItemLabel(
+  item: EvaluatedNodeConfig["summary_items"][number],
+  parameters: EvaluatedParam[],
+): string {
+  const parameter = parameters.find((candidate) => candidate.key === item.param_key);
+  if (parameter) {
+    return parameterOptionLabel(parameter, {
+      value: item.value,
+      fallback_label: item.fallback_label,
+    });
+  }
+  return item.fallback_label?.trim() || item.value;
+}
+
+function summaryLockSource(
+  item: EvaluatedNodeConfig["summary_items"][number],
+  parameters: EvaluatedParam[],
+): string {
+  const parameter = parameters.find((candidate) => candidate.key === item.param_key);
+  if (!parameter) return "";
+  return lockSourceLabel(
+    parameter.lock_source_code,
+    parameter.lock_source_fallback_label || parameter.lock_source_label,
+  );
+}
+
+interface ParametersTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {
+  summaryItems: EvaluatedNodeConfig["summary_items"];
+  parameters: EvaluatedParam[];
+  showSummary: boolean;
+}
+
+const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
+  function ParametersTrigger(
+    { summaryItems, parameters, showSummary, className, ...buttonProps },
+    ref,
+  ): ReactElement {
+    const { messages } = useLocale();
+    const summaryText = summaryItems
+      .map((item) => summaryItemLabel(item, parameters))
+      .filter(Boolean)
+      .join(" · ");
+    const lockedItem = summaryItems.find((item) => item.locked);
+    const lockText = lockedItem ? summaryLockSource(lockedItem, parameters) : "";
+    const label = showSummary && summaryText ? summaryText : messages.panelParametersButtonLabel();
+    return (
+      <button
+        {...buttonProps}
+        ref={ref}
+        className={cn(
+          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+          className,
+        )}
+        data-testid="configuration-parameters-trigger"
+        type="button"
+        aria-label={
+          showSummary && summaryText
+            ? messages.panelParametersSummaryAriaLabel(summaryText)
+            : messages.panelParametersButtonLabel()
+        }
+        title={lockedItem && lockText ? messages.panelParamLockedTooltip(lockText) : label}
+      >
+        {showSummary && summaryText ? (
+          <span className="min-w-0 truncate tabular-nums">{summaryText}</span>
+        ) : (
+          <>
+            <Settings size={13} aria-hidden="true" />
+            <span>{messages.panelParametersButtonLabel()}</span>
+          </>
+        )}
+        {lockedItem ? (
+          <Lock
+            size={11}
+            aria-hidden="true"
+            className="flex-none text-ink-muted"
+            data-testid="configuration-summary-lock"
+          />
+        ) : null}
+      </button>
+    );
+  },
+);
+
 export const ConfigurationFooter = memo(function ConfigurationFooter({
   audio = false,
   modelPopoverOpen,
@@ -450,16 +508,12 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   changeModel,
   node,
   changeNodeType,
-  footerParameters,
+  evaluated,
   providerID,
   modelID,
-  params,
-  model,
-  mode,
-  parameterStates,
+  changeParameter,
   readiness,
   readinessStatusID,
-  changeParameter,
   generate,
   submitting,
 }: ConfigurationFooterProps): React.JSX.Element {
@@ -473,7 +527,42 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   const nodeTypeItems = node?.type_locked
     ? nodeTypes.filter((item) => item.value === node.type)
     : nodeTypes;
-  const hasMore = Boolean(model && mode && footerParameters.moreGroups.length > 0);
+  const nodeType = node?.type ?? (audio ? "audio" : "");
+  const parameters = evaluated?.parameters ?? [];
+  const primaryParameters = parameters.filter((parameter) => parameter.placement === "primary");
+  const popoverParameters = parameters.filter((parameter) => parameter.placement !== "primary");
+  const summaryItems = evaluated?.summary_items ?? [];
+  const showSummary = nodeType === "image" || nodeType === "video";
+  const showSummaryCapsule =
+    showSummary && (summaryItems.length > 0 || popoverParameters.length > 0);
+  const showAudioSettings = nodeType === "audio" && popoverParameters.length > 0;
+  const showPrimaryParameters = nodeType === "audio" || nodeType === "text";
+  let summaryCapsule: ReactElement | null = null;
+  if (showSummaryCapsule) {
+    const trigger = (
+      <ParametersTrigger
+        summaryItems={summaryItems}
+        parameters={parameters}
+        showSummary={showSummary}
+        disabled={parametersReadOnly || suspended}
+      />
+    );
+    summaryCapsule =
+      popoverParameters.length > 0 ? (
+        <ConfigurationParameterPopover
+          parameters={popoverParameters}
+          providerID={providerID}
+          modelID={modelID}
+          suspended={suspended}
+          readOnly={parametersReadOnly}
+          onChange={changeParameter}
+          trigger={trigger}
+        />
+      ) : (
+        trigger
+      );
+  }
+
   return (
     <div
       className="configuration-footer flex min-w-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap max-[760px]:gap-1"
@@ -521,18 +610,12 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         changeModel={changeModel}
       />
 
-      {model && mode
-        ? footerParameters.inlineParams.map((parameter) => (
+      {showPrimaryParameters
+        ? primaryParameters.map((parameter) => (
             <ParameterControl
               key={`${providerID}:${modelID}:${parameter.key}`}
               layout="footer"
-              audio={audio}
               parameter={parameter}
-              value={params[parameter.key] ?? parameter.default}
-              model={model}
-              mode={mode}
-              params={params}
-              parameterState={parameterStates[parameter.key] ?? NONE_PARAMETER_DIAGNOSTIC}
               providerID={providerID}
               modelID={modelID}
               suspended={suspended}
@@ -542,26 +625,28 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
           ))
         : null}
 
-      {model && mode ? (
-        <MoreParameters
-          audio={audio}
-          groups={footerParameters.moreGroups}
-          modelName={modelDisplay.name}
-          model={model}
-          mode={mode}
-          params={params}
-          parameterStates={parameterStates}
-          moreParametersSeverity={readiness.moreParametersSeverity}
+      {summaryCapsule}
+
+      {showAudioSettings ? (
+        <ConfigurationParameterPopover
+          parameters={popoverParameters}
           providerID={providerID}
           modelID={modelID}
           suspended={suspended}
           readOnly={parametersReadOnly}
           onChange={changeParameter}
+          trigger={
+            <ParametersTrigger
+              summaryItems={[]}
+              parameters={parameters}
+              showSummary={false}
+              disabled={parametersReadOnly || suspended}
+            />
+          }
         />
       ) : null}
 
       <GenerateControl
-        flushLeft={audio && hasMore}
         readiness={readiness}
         readinessStatusID={readinessStatusID}
         submitting={submitting}

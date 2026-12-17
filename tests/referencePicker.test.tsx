@@ -6,19 +6,20 @@ import {
   createAppQueryClient,
   queryKeys,
 } from "@/api/queries";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ReferencePicker, ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import type { AssetItem, CanvasNode, ConfigReferenceAdmission, ModelCapabilities } from "@/mygo";
+import type { AssetItem, CanvasNode, ConfigReferenceAdmission } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
 import {
   makeAsset,
   makeCanvasNode,
   makeConfig,
+  makeEvaluatedConfig,
   makeInputMode,
   makeMediaPreview,
+  makeModelSummary,
   makeNode,
 } from "./helpers/factories";
 import { registerCleanup } from "./setup";
@@ -665,11 +666,23 @@ describe("reference picker", () => {
   });
 
   test("keeps + enabled at 2/2 full media quota and links canvas text node via AddPickerNodeReference", async () => {
-    resetConfigurationCaches();
     const pickerCalls: Array<[string, string]> = [];
+    const pickerModes = [
+      makeInputMode({
+        id: "first-last-frame",
+        roles: { first_frame: ["image"], last_frame: ["image"], reference: ["text"] },
+        limits: { image: 2 },
+      }),
+    ];
     const config = makeConfig({
       revision: 3,
       input_mode: "first-last-frame",
+      evaluated: makeEvaluatedConfig({
+        provider_name: "MiniMax",
+        model_display_name: "MiniMax-H3",
+        active_mode: "first-last-frame",
+        modes: pickerModes,
+      }),
       reference_admission: fullAdm({
         image: { used: 2, has_limit: true, limit: 2, role_available: false },
         video: { accepted: false, role_available: false },
@@ -700,25 +713,13 @@ describe("reference picker", () => {
       current_asset_id: "text-asset-1",
       text_body: "雨夜航拍镜头",
     });
-    const model: ModelCapabilities = {
-      id: "MiniMax-H3",
-      label: "MiniMax-H3",
+    const modelSummary = makeModelSummary({
       provider_id: "provider-1",
       provider_name: "MiniMax",
-      preset_id: "minimax",
-      protocol: "",
+      model_id: "MiniMax-H3",
+      display_name: "MiniMax-H3",
       node_kind: "video",
-      supports_cancel: true,
-      modes: [
-        makeInputMode({
-          id: "first-last-frame",
-          roles: { first_frame: ["image"], last_frame: ["image"], reference: ["text"] },
-          limits: { image: 2 },
-        }),
-      ],
-      parameters: [],
-      constraints: [],
-    };
+    });
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
     globals.mygo = {
@@ -729,7 +730,7 @@ describe("reference picker", () => {
             : makeNode({ id: "node-full", type: "video", name: "视频节点" });
         }
         if (method === "Nodes.GetNodeConfig") return config;
-        if (method === "Generation.ListModels") return [model];
+        if (method === "Generation.ListModels") return [modelSummary];
         if (method === "Projects.GetCanvas") {
           return {
             nodes: [

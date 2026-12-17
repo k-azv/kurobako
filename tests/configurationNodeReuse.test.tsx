@@ -2,19 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensPlainText } from "@/lib/promptTokens";
-import type { ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
+import type { NodeConfigPatch, NodeConfig } from "@/mygo";
 import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
 import {
   independentReferenceSlot,
   makeAsset,
   makeConfig,
+  makeEvaluatedConfig,
+  makeEvaluatedParam,
   makeInputMode,
   makeMediaPreview,
+  makeModelSummary,
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
@@ -40,7 +42,6 @@ function captureEditorViews() {
 
 describe("NodeConfiguration node reuse and debounced prompt persistence", () => {
   test("reuses one TipTap EditorView across node switches and flushes previous node prompt", async () => {
-    resetConfigurationCaches();
     const views = captureEditorViews();
     const configs: Record<string, NodeConfig> = {
       "node-a": makeConfig({ prompt: "节点A初始" }),
@@ -75,7 +76,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const nodeElement = (nodeID: string) => (
@@ -125,7 +125,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("retains local prompt on save failure and recovers via in-place retry", async () => {
-    resetConfigurationCaches();
     const views = captureEditorViews();
     let config = makeConfig({ prompt: "初始" });
     let failNextSave = true;
@@ -156,7 +155,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const rendered = await render(
@@ -212,26 +210,12 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       reason: "",
       modelUnavailable: false,
       modelReason: "",
-      parameterStates: {},
-      moreParametersSeverity: "none" as const,
       warnings: [],
     };
-    const baseModel: ModelCapabilities = {
-      id: "m1",
-      label: "模型",
-      provider_id: "p1",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "image",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "text-to-image", })],
-      parameters: [],
-      constraints: [],
-    };
+    const baseModes = [makeInputMode({ id: "text-to-image" })];
     const singleModeView = await render(
       <ConfigurationModeRow
-        model={baseModel}
+        modes={baseModes}
         inputMode="text-to-image"
         hasConfig
         readOnly={false}
@@ -245,10 +229,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
 
     const multiModeView = await render(
       <ConfigurationModeRow
-        model={{
-          ...baseModel,
-          modes: [...baseModel.modes, makeInputMode({ id: "reference", })],
-        }}
+        modes={[...baseModes, makeInputMode({ id: "reference" })]}
         inputMode="text-to-image"
         hasConfig
         readOnly={false}
@@ -264,7 +245,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("passes latest expected_revision when replacing references via slot edit or asset picker", async () => {
-    resetConfigurationCaches();
     const refSlot = independentReferenceSlot("asset-1", "reference", makeMediaPreview());
     const addedSlot = independentReferenceSlot("asset-2", "reference", makeMediaPreview());
     let config = makeConfig({
@@ -286,19 +266,19 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         },
       },
     });
-    const model = {
-      id: "model",
-      label: "模型",
+    const modelSummary = makeModelSummary({
       provider_id: "provider",
       provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
+      model_id: "model",
+      display_name: "模型",
       node_kind: "video",
-      supports_cancel: false,
+    });
+    config.evaluated = makeEvaluatedConfig({
+      provider_name: "服务商",
+      model_display_name: "模型",
+      active_mode: "reference",
       modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-      parameters: [],
-      constraints: [],
-    };
+    });
     const patches: NodeConfigPatch[] = [];
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
@@ -307,7 +287,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
         if (method === "Nodes.GetNode") return makeNode({ id: "node-ref", type: "video" });
         if (method === "Nodes.GetNodeConfig") return structuredClone(config);
         if (method === "Nodes.ListProjectNodeSummaries") return [];
-        if (method === "Generation.ListModels") return [model];
+        if (method === "Generation.ListModels") return [modelSummary];
         if (method === "Assets.ListProjectAssets") {
           return [makeAsset({ id: "asset-2", kind: "image", name: "候选图.png" })];
         }
@@ -337,7 +317,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const rendered = await render(
@@ -389,7 +368,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("guards config revision monotonically, lifts deletedSources on restored, and rejects out-of-order loadSources", async () => {
-    resetConfigurationCaches();
     let listener: ((change: { resource: string; kind: string; id?: string }) => void) | undefined;
     const staleConfigGate = Promise.withResolvers<NodeConfig>();
     const slowSourceGate = Promise.withResolvers<ReturnType<typeof makeNode>>();
@@ -444,7 +422,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(
@@ -536,58 +513,55 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("disables old controls during model switch, sends expected provider/model, and blocks generate on mutationError until cleared", async () => {
-    resetConfigurationCaches();
     const modelSwitchGate = Promise.withResolvers<void>();
     let failParamWrite = true;
     const patches: NodeConfigPatch[] = [];
 
-    const modelA: ModelCapabilities = {
-      id: "model-a",
-      label: "模型 A",
+    const durationParam = (value: string) =>
+      makeEvaluatedParam({
+        key: "duration",
+        kind: "select",
+        placement: "popover",
+        group: "common",
+        effective_value: value,
+        default_value: "5",
+        options: [
+          { value: "5", disabled: false },
+          { value: "10", disabled: false },
+        ],
+      });
+    const modesA = [makeInputMode({ id: "mode-a" }), makeInputMode({ id: "mode-a-alt" })];
+    const modesB = [makeInputMode({ id: "mode-b" }), makeInputMode({ id: "mode-b-alt" })];
+    const modelA = makeModelSummary({
       provider_id: "prov-a",
       provider_name: "服务商 A",
-      preset_id: "",
-      protocol: "",
+      model_id: "model-a",
+      display_name: "模型 A",
       node_kind: "video",
-      supports_cancel: false,
-      modes: [
-        makeInputMode({ id: "mode-a", }),
-        makeInputMode({ id: "mode-a-alt", }),
-      ],
-      parameters: [
-        {
-          key: "duration",
-          kind: "select",
-          default: "5",
-          options: [
-            { value: "5", label: "5" },
-            { value: "10", label: "10" },
-          ],
-          advanced: false,
-          dynamic_options: false,
-        },
-      ],
-      constraints: [],
-    };
-    const modelB: ModelCapabilities = {
-      ...modelA,
-      id: "model-b",
-      label: "模型 B",
+    });
+    const modelB = makeModelSummary({
       provider_id: "prov-b",
       provider_name: "服务商 B",
-      modes: [
-        makeInputMode({ id: "mode-b", }),
-        makeInputMode({ id: "mode-b-alt", }),
-      ],
-    };
+      model_id: "model-b",
+      display_name: "模型 B",
+      node_kind: "video",
+    });
 
     let config = makeConfig({
       revision: 1,
       provider_id: "prov-a",
+      provider_name: "服务商 A",
       model_id: "model-a",
       input_mode: "mode-a",
       prompt: "提示词",
       params: { duration: "5" },
+      evaluated: makeEvaluatedConfig({
+        provider_name: "服务商 A",
+        model_display_name: "模型 A",
+        active_mode: "mode-a",
+        modes: modesA,
+        parameters: [durationParam("5")],
+      }),
     });
 
     const globals = globalThis as Record<string, unknown>;
@@ -606,8 +580,16 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
               ...config,
               revision: config.revision + 1,
               provider_id: "prov-b",
+              provider_name: "服务商 B",
               model_id: "model-b",
               input_mode: "mode-b",
+              evaluated: makeEvaluatedConfig({
+                provider_name: "服务商 B",
+                model_display_name: "模型 B",
+                active_mode: "mode-b",
+                modes: modesB,
+                parameters: [durationParam("5")],
+              }),
             };
             return structuredClone(config);
           }
@@ -618,7 +600,15 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
             ...config,
             revision: config.revision + 1,
             ...(patch.input_mode ? { input_mode: patch.input_mode } : {}),
-            ...(patch.params ? { params: { ...config.params, ...patch.params } } : {}),
+            ...(patch.params
+              ? {
+                  params: { ...config.params, ...patch.params },
+                  evaluated: makeEvaluatedConfig({
+                    ...config.evaluated,
+                    parameters: [durationParam(patch.params.duration ?? config.params.duration ?? "5")],
+                  }),
+                }
+              : {}),
           };
           return structuredClone(config);
         }
@@ -629,7 +619,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(
@@ -662,8 +651,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     const modeBtn = () =>
       view.byTestID("configuration-mode-tabs").querySelector<HTMLButtonElement>("button")!;
-    const paramTrigger = () =>
-      view.container.querySelector<HTMLButtonElement>('[aria-label="时长"]')!;
+    const openParameters = async () => {
+      await click(view.byTestID("configuration-parameters-trigger"));
+      await waitFor(
+        () => Boolean(document.querySelector('[aria-label="时长"]')),
+        "parameter popover",
+      );
+    };
 
     await waitFor(() => !generateBtn().disabled, "ready");
 
@@ -674,8 +668,8 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       "model popover",
     );
     await click(document.querySelector<HTMLElement>('[data-model-id="model-b"]')!);
-    await waitFor(() => modeBtn().disabled && paramTrigger().hasAttribute("data-disabled") || paramTrigger().getAttribute("aria-disabled") === "true" || (paramTrigger() as HTMLButtonElement).disabled, "controls disabled during model switch");
-    expect(modeBtn().disabled).toBe(true);
+    await waitFor(() => modeBtn().disabled, "mode tabs disabled during model switch");
+    expect(view.byTestID<HTMLButtonElement>("configuration-parameters-trigger").disabled).toBe(true);
 
     await act(async () => modelSwitchGate.resolve());
     await waitFor(() => modeBtn().textContent === "mode-b" && !modeBtn().disabled, "model switched");
@@ -689,9 +683,9 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     // 参数写入失败设置 mutationError 阻塞生成，清除/重试恢复
-    await act(async () => {
-      paramTrigger().click();
-    });
+    await openParameters();
+    const durationTrigger = () => document.querySelector<HTMLButtonElement>('[aria-label="时长"]')!;
+    await click(durationTrigger());
     await waitFor(
       () =>
         [...document.querySelectorAll<HTMLElement>('[role="option"]')].some(
@@ -723,22 +717,15 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("changeNodeType serializes on entity queue and supports independent partial recovery retry", async () => {
-    resetConfigurationCaches();
     let failConfigFetchOnce = true;
     const calls: string[] = [];
-    const imageModel: ModelCapabilities = {
-      id: "img-m",
-      label: "图片模型",
+    const imageModel = makeModelSummary({
       provider_id: "p",
       provider_name: "P",
-      preset_id: "",
-      protocol: "",
+      model_id: "img-m",
+      display_name: "图片模型",
       node_kind: "image",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "t2i", })],
-      parameters: [],
-      constraints: [],
-    };
+    });
     let currentType = "video";
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
@@ -754,9 +741,16 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           return makeConfig({
             revision: currentType === "image" ? 2 : 1,
             provider_id: "p",
+            provider_name: "P",
             model_id: "img-m",
             input_mode: "t2i",
             prompt: "切换后提示词",
+            evaluated: makeEvaluatedConfig({
+              provider_name: "P",
+              model_display_name: "图片模型",
+              active_mode: "t2i",
+              modes: [makeInputMode({ id: "t2i" })],
+            }),
           });
         }
         if (method === "Generation.ListModels") {
@@ -773,7 +767,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(
@@ -830,7 +823,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("waits for in-flight uploads before generate and enforces reserved upload quota on rapid drops", async () => {
-    resetConfigurationCaches();
     const originalFetch = globalThis.fetch;
     const uploadGate = Promise.withResolvers<void>();
     const submitted = Promise.withResolvers<void>();
@@ -894,7 +886,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           };
           return structuredClone(config);
         }
-        if (method === "Nodes.ValidateNodeConfig") return { valid: true, errors: [], warnings: [] };
         if (method === "Nodes.SubmitNodeTask") return (submitted.resolve(), {});
         throw new Error(`Unexpected call: ${method}`);
       },
@@ -912,7 +903,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       globalThis.fetch = originalFetch;
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(
@@ -982,7 +972,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
   });
 
   test("aborts generate and preserves error when awaited upload fails, then clears via dismiss", async () => {
-    resetConfigurationCaches();
     const originalFetch = globalThis.fetch;
     const uploadGate = Promise.withResolvers<void>();
     const calls: string[] = [];
@@ -1036,7 +1025,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       globalThis.fetch = originalFetch;
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(
@@ -1086,7 +1074,6 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     await act(async () => uploadGate.resolve());
 
     await waitFor(() => Boolean(view.queryTestID("clear-mutation-error")), "upload failure shown");
-    expect(calls).not.toContain("Nodes.ValidateNodeConfig");
     expect(calls).not.toContain("Nodes.SubmitNodeTask");
     expect(generateBtn().disabled).toBe(true);
 

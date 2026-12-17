@@ -2,7 +2,9 @@ import { afterEach, describe, expect, test } from "bun:test";
 import {
   catalogModeLabel,
   constraintMessage,
+  isStandardParameterKey,
   libraryInputModeLabel,
+  lockSourceLabel,
   mediaKindLabel,
   parameterGroupLabel,
   parameterLabel,
@@ -74,12 +76,19 @@ describe("catalogLabels bilingual rendering", () => {
     expect(validationKindLabel("unknown")).toBe("该类型素材");
   });
 
-  test("renders parameter labels, groups, options, voices, and constraints in en and zh-Hans", () => {
+  test("renders standard parameter labels, fallback labels, options, locks, and constraints in en and zh-Hans", () => {
     setLocaleForTest("en");
     expect(parameterLabel("duration")).toBe("Duration");
     expect(parameterLabel("aspect_ratio")).toBe("Aspect Ratio");
     expect(parameterLabel("voice_id")).toBe("Voice");
+    expect(parameterLabel("audio_format")).toBe("Audio format");
+    expect(parameterLabel("volume")).toBe("Volume");
+    expect(parameterLabel("pitch")).toBe("Pitch");
+    expect(parameterLabel("reasoning_effort")).toBe("Reasoning");
+    expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion")).toBe("Prompt Expansion");
     expect(parameterLabel("unknown_key")).toBe("unknown_key");
+    expect(isStandardParameterKey("reasoning_effort")).toBe(true);
+    expect(isStandardParameterKey("prompt_expansion_mode")).toBe(false);
     expect(parameterGroupLabel("common")).toBe("Common");
     expect(parameterGroupLabel("")).toBe("Common");
     expect(parameterGroupLabel("expression")).toBe("Expression");
@@ -88,7 +97,7 @@ describe("catalogLabels bilingual rendering", () => {
     expect(parameterGroupLabel("generation")).toBe("Generation");
     expect(parameterGroupLabel("custom.group")).toBe("custom.group");
 
-    const toggle = { key: "prompt_optimizer", kind: "toggle" };
+    const toggle = { key: "disable_prompt_enhanced", kind: "toggle" };
     expect(parameterOptionLabel(toggle, { value: "true" })).toBe("On");
     expect(parameterOptionLabel(toggle, { value: "false" })).toBe("Off");
     expect(
@@ -106,23 +115,55 @@ describe("catalogLabels bilingual rendering", () => {
     );
     expect(
       parameterOptionLabel(
-        { key: "voice_id", kind: "dynamic_option" },
-        { value: "male-qn-qingse" },
+        { key: "reasoning_effort", kind: "select" },
+        { value: "off" },
       ),
-    ).toBe("Youthful Male");
+    ).toBe("Off");
     expect(
       parameterOptionLabel(
-        { key: "voice_id", kind: "dynamic_option" },
-        { value: "remote-voice", label: "Custom Voice" },
+        { key: "reasoning_effort", kind: "select" },
+        { value: "low" },
+      ),
+    ).toBe("Low");
+    expect(
+      parameterOptionLabel(
+        { key: "reasoning_effort", kind: "select" },
+        { value: "medium" },
+      ),
+    ).toBe("Medium");
+    expect(
+      parameterOptionLabel(
+        { key: "reasoning_effort", kind: "select" },
+        { value: "high" },
+      ),
+    ).toBe("High");
+    expect(
+      parameterOptionLabel(
+        { key: "voice_id", kind: "searchable_select" },
+        { value: "male-qn-qingse", fallback_label: "Youth Male" },
+      ),
+    ).toBe("Youth Male");
+    expect(
+      parameterOptionLabel(
+        { key: "voice_id", kind: "searchable_select" },
+        { value: "remote-voice", label: "Custom Voice", fallback_label: "Fallback" },
       ),
     ).toBe("Custom Voice");
     expect(
-      parameterOptionLabel({ key: "voice_id", kind: "dynamic_option" }, { value: "remote-voice" }),
+      parameterOptionLabel(
+        { key: "voice_id", kind: "searchable_select" },
+        { value: "remote-voice" },
+      ),
     ).toBe("remote-voice");
+    expect(lockSourceLabel("follow_first_frame", "Follow first frame")).toBe("Follow first frame");
+    expect(lockSourceLabel("follow_first_last_frame", "Follow first last frame")).toBe(
+      "Follow first & last frame",
+    );
+    expect(lockSourceLabel("custom_lock", "Custom Source")).toBe("Custom Source");
     expect(constraintMessage("duration_2k")).toBe("Duration at 2K is limited to 5, 8, or 10s");
     expect(constraintMessage("duration_1080p")).toBe("Duration at 1080P is limited to 6s");
     expect(constraintMessage("fast_pretreatment_requires_optimizer")).toBe(
-      "Fast Pretreatment only applies when Prompt Optimizer is on",
+      "Parameter combination is not supported by this model",
     );
     expect(constraintMessage("unknown")).toBe(
       "Parameter combination is not supported by this model",
@@ -132,6 +173,11 @@ describe("catalogLabels bilingual rendering", () => {
     expect(parameterLabel("duration")).toBe("时长");
     expect(parameterLabel("aspect_ratio")).toBe("宽高比");
     expect(parameterLabel("voice_id")).toBe("音色");
+    expect(parameterLabel("audio_format")).toBe("音频格式");
+    expect(parameterLabel("volume")).toBe("音量");
+    expect(parameterLabel("pitch")).toBe("音调");
+    expect(parameterLabel("reasoning_effort")).toBe("推理强度");
+    expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion")).toBe("Prompt Expansion");
     expect(parameterGroupLabel("common")).toBe("常用参数");
     expect(parameterGroupLabel("expression")).toBe("表达与优化");
     expect(parameterGroupLabel("generate_optimization")).toBe("生成优化");
@@ -149,14 +195,23 @@ describe("catalogLabels bilingual rendering", () => {
       "10 秒",
     );
     expect(
-      parameterOptionLabel({ key: "voice_id", kind: "dynamic_option" }, { value: "female-yujie" }),
-    ).toBe("御姐音色");
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "off" }),
+    ).toBe("关闭");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "high" }),
+    ).toBe("高");
+    expect(
+      parameterOptionLabel(
+        { key: "voice_id", kind: "searchable_select" },
+        { value: "female-yujie", fallback_label: "Mature Female" },
+      ),
+    ).toBe("Mature Female");
+    expect(lockSourceLabel("follow_first_frame", "Follow first frame")).toBe("跟随首帧");
+    expect(lockSourceLabel("follow_first_last_frame", "Follow first last frame")).toBe("跟随首尾帧");
+    expect(lockSourceLabel("custom_lock", "自定义来源")).toBe("自定义来源");
     expect(constraintMessage("duration_2k")).toBe("2K 分辨率下时长仅支持 5、8、10 秒");
     expect(constraintMessage("duration_1080p")).toBe("1080P 分辨率下时长仅支持 6 秒");
-    expect(constraintMessage("fast_pretreatment_requires_optimizer")).toBe(
-      "快速预处理仅在提示词优化开启时生效",
-    );
+    expect(constraintMessage("fast_pretreatment_requires_optimizer")).toBe("参数组合不受当前模型支持");
     expect(constraintMessage("unknown")).toBe("参数组合不受当前模型支持");
   });
-
 });

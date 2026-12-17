@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { InputMode, ModelCapabilities, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import type { EvaluatedMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import { evaluateConfigReadiness } from "@/features/configuration/configFormHelpers";
 import {
   buildPromptReferences,
@@ -12,6 +12,7 @@ import { setLocaleForTest } from "@/lib/i18n";
 import {
   independentReferenceSlot,
   makeConfig,
+  makeEvaluatedConfig,
   makeMediaPreview,
   makeNode,
   nodeReferenceSlot,
@@ -20,7 +21,7 @@ import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
 
-function makeOmniMode(): InputMode {
+function makeOmniMode(): EvaluatedMode {
   return {
     id: "omni-reference",
     roles: {
@@ -32,11 +33,10 @@ function makeOmniMode(): InputMode {
     role_rules: {},
     limits: { image: 2, video: 1, audio: 1 },
     max_total_media: 2,
-    parameter_overrides: {},
   };
 }
 
-function makeFirstLastMode(): InputMode {
+function makeFirstLastMode(): EvaluatedMode {
   return {
     id: "first-last-frame",
     roles: {
@@ -55,23 +55,6 @@ function makeFirstLastMode(): InputMode {
     },
     limits: { image: 2 },
     max_total_media: 2,
-    parameter_overrides: {},
-  };
-}
-
-function makeVideoModel(modes: InputMode[]): ModelCapabilities {
-  return {
-    provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "minimax",
-    protocol: "minimax_video_v2",
-    id: "model",
-    label: "模型",
-    node_kind: "video",
-    supports_cancel: false,
-    modes,
-    parameters: [],
-    constraints: [],
   };
 }
 
@@ -321,19 +304,22 @@ describe("promptReferences model", () => {
 
     const reason = firstInvalidPromptRefReason([missingToken], refs.bySlotID);
     expect(reason).not.toBe("");
-    const model = makeVideoModel([mode]);
-    const config = makeConfig({ input_mode: mode.id, prompt: [missingToken] });
+    const config = makeConfig({
+      input_mode: mode.id,
+      prompt: [missingToken],
+      evaluated: makeEvaluatedConfig({
+        active_mode: mode.id,
+        modes: [mode],
+        can_submit: true,
+      }),
+    });
     const readiness = evaluateConfigReadiness({
       config,
-      model,
-      mode,
       readOnly: false,
       submitting: false,
       hasConfigFailure: false,
+      promptEmpty: false,
       textSlotCount: 0,
-      moreParamKeys: [],
-      validationIssues: { configKey: "k", errors: [], warnings: [] },
-      currentConfigKey: "k",
       invalidPromptRefReason: reason,
     });
     expect(readiness.state).toBe("invalid");

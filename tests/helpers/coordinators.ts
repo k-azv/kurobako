@@ -95,8 +95,6 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
             skipped: [],
           };
         }
-        case "Nodes.ValidateNodeConfig":
-          return { valid: true, errors: [], warnings: [] };
         case "Undo.State":
           return { project_id: project.id, can_undo: false, depth: 0 };
         case "Undo.Undo":

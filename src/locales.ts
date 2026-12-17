@@ -1012,12 +1012,6 @@ export interface Messages {
    */
   errModelNotFound(): string;
   /**
-   * Error when refreshing MiniMax voice options returns an empty list.
-   *
-   * `No voices returned by the provider`
-   */
-  errVoiceListEmpty(): string;
-  /**
    * Error when an outbound request is blocked by loopback-only network restriction.
    *
    * `Only local loopback server addresses are allowed`
@@ -2272,24 +2266,6 @@ export interface Messages {
    */
   catalogParamAspectRatio(): string;
   /**
-   * Model parameter label for prompt optimization toggle.
-   *
-   * `Prompt Optimizer`
-   */
-  catalogParamPromptOptimizer(): string;
-  /**
-   * Model parameter label for fast prompt pretreatment toggle.
-   *
-   * `Fast Pretreatment`
-   */
-  catalogParamFastPretreatment(): string;
-  /**
-   * Model parameter label for embedding an AIGC watermark.
-   *
-   * `AIGC Watermark`
-   */
-  catalogParamAigcWatermark(): string;
-  /**
    * Model parameter label for selecting a TTS voice.
    *
    * `Voice`
@@ -2302,30 +2278,6 @@ export interface Messages {
    */
   catalogParamSpeed(): string;
   /**
-   * Model parameter label for speech emotion.
-   *
-   * `Emotion`
-   */
-  catalogParamEmotion(): string;
-  /**
-   * Model parameter label for audio output format.
-   *
-   * `Format`
-   */
-  catalogParamFormat(): string;
-  /**
-   * Model parameter label for English text normalization in TTS.
-   *
-   * `English Normalization`
-   */
-  catalogParamEnglishNormalization(): string;
-  /**
-   * Model parameter label for instrumental-only music generation toggle.
-   *
-   * `Instrumental`
-   */
-  catalogParamInstrumental(): string;
-  /**
    * Model parameter label for audio sample rate.
    *
    * `Sample Rate`
@@ -2337,12 +2289,6 @@ export interface Messages {
    * `Bitrate`
    */
   catalogParamBitrate(): string;
-  /**
-   * Model parameter label for text sampling temperature.
-   *
-   * `Temperature`
-   */
-  catalogParamTemperature(): string;
   /**
    * Label for enabled boolean toggle parameter option.
    *
@@ -2374,54 +2320,6 @@ export interface Messages {
    */
   catalogOptionDurationSeconds(seconds: number): string;
   /**
-   * Display name for built-in voice preset male-qn-qingse.
-   *
-   * `Youthful Male`
-   */
-  catalogVoiceMaleQnQingse(): string;
-  /**
-   * Display name for built-in voice preset female-shaonv.
-   *
-   * `Young Female`
-   */
-  catalogVoiceFemaleShaonv(): string;
-  /**
-   * Display name for built-in voice preset female-yujie.
-   *
-   * `Mature Female`
-   */
-  catalogVoiceFemaleYujie(): string;
-  /**
-   * Display name for built-in voice preset male-qn-jingying.
-   *
-   * `Elite Male`
-   */
-  catalogVoiceMaleQnJingying(): string;
-  /**
-   * Display name for built-in voice preset presenter_male.
-   *
-   * `Male Presenter`
-   */
-  catalogVoicePresenterMale(): string;
-  /**
-   * Display name for built-in voice preset presenter_female.
-   *
-   * `Female Presenter`
-   */
-  catalogVoicePresenterFemale(): string;
-  /**
-   * Display name for built-in voice preset audiobook_male_1.
-   *
-   * `Audiobook Male 1`
-   */
-  catalogVoiceAudiobookMale1(): string;
-  /**
-   * Display name for built-in voice preset audiobook_female_1.
-   *
-   * `Audiobook Female 1`
-   */
-  catalogVoiceAudiobookFemale1(): string;
-  /**
    * Parameter constraint message when 2K resolution restricts allowed video durations.
    *
    * `Duration at 2K is limited to 5, 8, or 10s`
@@ -2433,12 +2331,6 @@ export interface Messages {
    * `Duration at 1080P is limited to 6s`
    */
   catalogConstraintDuration1080p(): string;
-  /**
-   * Warning constraint message when Fast Pretreatment is enabled without Prompt Optimizer.
-   *
-   * `Fast Pretreatment only applies when Prompt Optimizer is on`
-   */
-  catalogConstraintFastPretreatmentRequiresOptimizer(): string;
   /**
    * Fallback constraint violation message when no specific constraint rule message is matched.
    *
@@ -4954,18 +4846,6 @@ export interface Messages {
    */
   panelNodeTypeLockedTitle(): string;
   /**
-   * Accessible label, tooltip, and popover header for the extra parameters menu.
-   *
-   * `More parameters`
-   */
-  panelMoreParameters(): string;
-  /**
-   * Accessible label for the dynamic voice option search input.
-   *
-   * `Search voices`
-   */
-  panelSearchVoicesAriaLabel(): string;
-  /**
    * Accessible label for searching dynamic parameter options.
    *
    * `Search {label}`
@@ -4995,12 +4875,6 @@ export interface Messages {
    * `No matching options`
    */
   panelNoMatchingOptions(): string;
-  /**
-   * Helper notice when refreshing dynamic voice options fails and cached voices remain displayed.
-   *
-   * `Refresh failed; using cached voices`
-   */
-  panelVoiceRefreshFallback(): string;
   /**
    * Loading label shown in dynamic parameter controls before options arrive.
    *
@@ -7017,6 +6891,174 @@ export interface Messages {
    * `Thinking`
    */
   providersModelTagThinking(): string;
+  /**
+   * Label for the audio format parameter.
+   *
+   * `Audio format`
+   */
+  catalogParamAudioFormat(): string;
+  /**
+   * Label for the audio volume parameter.
+   *
+   * `Volume`
+   */
+  catalogParamVolume(): string;
+  /**
+   * Label for the audio pitch parameter.
+   *
+   * `Pitch`
+   */
+  catalogParamPitch(): string;
+  /**
+   * Label for the text reasoning effort parameter.
+   *
+   * `Reasoning`
+   */
+  catalogParamReasoningEffort(): string;
+  /**
+   * Option label for reasoning effort off.
+   *
+   * `Off`
+   */
+  catalogOptionReasoningOff(): string;
+  /**
+   * Option label for reasoning effort low.
+   *
+   * `Low`
+   */
+  catalogOptionReasoningLow(): string;
+  /**
+   * Option label for reasoning effort medium.
+   *
+   * `Medium`
+   */
+  catalogOptionReasoningMedium(): string;
+  /**
+   * Option label for reasoning effort high.
+   *
+   * `High`
+   */
+  catalogOptionReasoningHigh(): string;
+  /**
+   * Lock source label when the first frame media controls a parameter.
+   *
+   * `Follow first frame`
+   */
+  catalogLockFollowFirstFrame(): string;
+  /**
+   * Lock source label when first and last frame media control a parameter.
+   *
+   * `Follow first & last frame`
+   */
+  catalogLockFollowFirstLastFrame(): string;
+  /**
+   * Validation message when the selected model is disabled.
+   *
+   * `The selected model is disabled. Enable it or choose another model.`
+   */
+  validationModelDisabled(): string;
+  /**
+   * Validation message when the provider lacks a required file uploader.
+   *
+   * `The current provider does not support the required file pre-upload for this reference media.`
+   */
+  validationProviderFileUploaderRequired(): string;
+  /**
+   * Validation message when provider configuration is in read-only protected mode.
+   *
+   * `Provider settings are in read-only protected mode. Open Settings to resolve.`
+   */
+  validationProviderStorageProtected(): string;
+  /**
+   * Error when submitting with a disabled model.
+   *
+   * `The selected model is disabled. Enable it and try again.`
+   */
+  errModelDisabled(): string;
+  /**
+   * Error when the provider lacks a required file uploader.
+   *
+   * `The current provider does not support required file pre-upload.`
+   */
+  errProviderFileUploaderRequired(): string;
+  /**
+   * Short model status label for a disabled model.
+   *
+   * `Disabled`
+   */
+  panelModelDisabledShort(): string;
+  /**
+   * Short provider status label for read-only protected mode.
+   *
+   * `Protected`
+   */
+  panelProviderProtectedShort(): string;
+  /**
+   * Generation panel notice for a disabled model.
+   *
+   * `The current model is disabled`
+   */
+  panelModelDisabledNotice(): string;
+  /**
+   * Generation panel action to enable the disabled model in place.
+   *
+   * `Enable`
+   */
+  panelModelEnableAction(): string;
+  /**
+   * Generation panel notice for an unavailable model.
+   *
+   * `The current model is no longer available`
+   */
+  panelModelUnavailableNotice(): string;
+  /**
+   * Generation panel action to choose another model.
+   *
+   * `Choose model`
+   */
+  panelModelReselectAction(): string;
+  /**
+   * Generation panel notice for read-only protected provider storage.
+   *
+   * `Provider configuration is in read-only protected mode. Your config and versions are preserved.`
+   */
+  panelProviderProtectedNotice(): string;
+  /**
+   * Generation panel action opening provider settings.
+   *
+   * `Settings → Providers`
+   */
+  panelOpenProviderSettingsAction(): string;
+  /**
+   * Accessible label for the generation parameters summary capsule.
+   *
+   * `Generation parameters: {summary}`
+   */
+  panelParametersSummaryAriaLabel(summary: string): string;
+  /**
+   * Label for the generation parameters popover trigger.
+   *
+   * `Parameters`
+   */
+  panelParametersButtonLabel(): string;
+  /**
+   * Tooltip explaining a locked parameter source.
+   *
+   * `Locked: {source}`
+   */
+  panelParamLockedTooltip(source: string): string;
+  /**
+   * Notice when dynamic option refresh fails and cached or built-in options are used.
+   *
+   * `Refresh failed; using cached or built-in options`
+   */
+  panelOptionsRefreshFallback(): string;
+  /**
+   * Action item to use the typed custom value in a searchable option picker.
+   *
+   * `Use "{value}"`
+   */
+  panelUseCustomValue(value: string): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -7195,7 +7237,6 @@ const catalog = createCatalog<Messages>({
     "errExecutionDriverUnavailable": [],
     "errExecutionDriverBusy": [],
     "errModelNotFound": [],
-    "errVoiceListEmpty": [],
     "errRemoteLoopbackOnly": [],
     "errRemoteTimeout": [],
     "errRemoteConnectionFailed": [],
@@ -7405,34 +7446,17 @@ const catalog = createCatalog<Messages>({
     "catalogParamDuration": [],
     "catalogParamResolution": [],
     "catalogParamAspectRatio": [],
-    "catalogParamPromptOptimizer": [],
-    "catalogParamFastPretreatment": [],
-    "catalogParamAigcWatermark": [],
     "catalogParamVoiceId": [],
     "catalogParamSpeed": [],
-    "catalogParamEmotion": [],
-    "catalogParamFormat": [],
-    "catalogParamEnglishNormalization": [],
-    "catalogParamInstrumental": [],
     "catalogParamSampleRate": [],
     "catalogParamBitrate": [],
-    "catalogParamTemperature": [],
     "catalogOptionOn": [],
     "catalogOptionOff": [],
     "catalogOptionAdaptive": [],
     "catalogOptionAuto": [],
     "catalogOptionDurationSeconds": ["seconds"],
-    "catalogVoiceMaleQnQingse": [],
-    "catalogVoiceFemaleShaonv": [],
-    "catalogVoiceFemaleYujie": [],
-    "catalogVoiceMaleQnJingying": [],
-    "catalogVoicePresenterMale": [],
-    "catalogVoicePresenterFemale": [],
-    "catalogVoiceAudiobookMale1": [],
-    "catalogVoiceAudiobookFemale1": [],
     "catalogConstraintDuration2k": [],
     "catalogConstraintDuration1080p": [],
-    "catalogConstraintFastPretreatmentRequiresOptimizer": [],
     "catalogConstraintUnsupportedCombination": [],
     "validationProviderRequired": [],
     "validationProviderUnavailable": [],
@@ -7852,14 +7876,11 @@ const catalog = createCatalog<Messages>({
     "panelGenerateAction": [],
     "panelNodeTypeLabel": [],
     "panelNodeTypeLockedTitle": [],
-    "panelMoreParameters": [],
-    "panelSearchVoicesAriaLabel": [],
     "panelSearchParameterAriaLabel": ["label"],
     "panelSearchPlaceholder": [],
     "panelRefreshParameterAriaLabel": ["label"],
     "panelRefreshTitle": [],
     "panelNoMatchingOptions": [],
-    "panelVoiceRefreshFallback": [],
     "panelLoading": [],
     "panelDynamicOptionsRefreshed": ["count", "label"],
     "panelDynamicOptionsMatched": ["count", "label"],
@@ -8196,6 +8217,34 @@ const catalog = createCatalog<Messages>({
     "providersModelOverrideDefaultPlaceholder": [],
     "providersModelTagVision": [],
     "providersModelTagThinking": [],
+    "catalogParamAudioFormat": [],
+    "catalogParamVolume": [],
+    "catalogParamPitch": [],
+    "catalogParamReasoningEffort": [],
+    "catalogOptionReasoningOff": [],
+    "catalogOptionReasoningLow": [],
+    "catalogOptionReasoningMedium": [],
+    "catalogOptionReasoningHigh": [],
+    "catalogLockFollowFirstFrame": [],
+    "catalogLockFollowFirstLastFrame": [],
+    "validationModelDisabled": [],
+    "validationProviderFileUploaderRequired": [],
+    "validationProviderStorageProtected": [],
+    "errModelDisabled": [],
+    "errProviderFileUploaderRequired": [],
+    "panelModelDisabledShort": [],
+    "panelProviderProtectedShort": [],
+    "panelModelDisabledNotice": [],
+    "panelModelEnableAction": [],
+    "panelModelUnavailableNotice": [],
+    "panelModelReselectAction": [],
+    "panelProviderProtectedNotice": [],
+    "panelOpenProviderSettingsAction": [],
+    "panelParametersSummaryAriaLabel": ["summary"],
+    "panelParametersButtonLabel": [],
+    "panelParamLockedTooltip": ["source"],
+    "panelOptionsRefreshFallback": [],
+    "panelUseCustomValue": ["value"],
   },
   messages: {
     "en": {
@@ -8367,7 +8416,6 @@ const catalog = createCatalog<Messages>({
       "errExecutionDriverUnavailable": "Execution service for the selected model is unavailable",
       "errExecutionDriverBusy": "Execution service for the selected model is busy. Please try again later",
       "errModelNotFound": "Selected model is unavailable",
-      "errVoiceListEmpty": "No voices returned by the provider",
       "errRemoteLoopbackOnly": "Only local loopback server addresses are allowed",
       "errRemoteTimeout": "Request timed out. Check your network or server address",
       "errRemoteConnectionFailed": "Unable to connect to the server address",
@@ -8577,34 +8625,17 @@ const catalog = createCatalog<Messages>({
       "catalogParamDuration": "Duration",
       "catalogParamResolution": "Resolution",
       "catalogParamAspectRatio": "Aspect Ratio",
-      "catalogParamPromptOptimizer": "Prompt Optimizer",
-      "catalogParamFastPretreatment": "Fast Pretreatment",
-      "catalogParamAigcWatermark": "AIGC Watermark",
       "catalogParamVoiceId": "Voice",
       "catalogParamSpeed": "Speed",
-      "catalogParamEmotion": "Emotion",
-      "catalogParamFormat": "Format",
-      "catalogParamEnglishNormalization": "English Normalization",
-      "catalogParamInstrumental": "Instrumental",
       "catalogParamSampleRate": "Sample Rate",
       "catalogParamBitrate": "Bitrate",
-      "catalogParamTemperature": "Temperature",
       "catalogOptionOn": "On",
       "catalogOptionOff": "Off",
       "catalogOptionAdaptive": "Adaptive",
       "catalogOptionAuto": "Auto",
       "catalogOptionDurationSeconds": "{seconds}s",
-      "catalogVoiceMaleQnQingse": "Youthful Male",
-      "catalogVoiceFemaleShaonv": "Young Female",
-      "catalogVoiceFemaleYujie": "Mature Female",
-      "catalogVoiceMaleQnJingying": "Elite Male",
-      "catalogVoicePresenterMale": "Male Presenter",
-      "catalogVoicePresenterFemale": "Female Presenter",
-      "catalogVoiceAudiobookMale1": "Audiobook Male 1",
-      "catalogVoiceAudiobookFemale1": "Audiobook Female 1",
       "catalogConstraintDuration2k": "Duration at 2K is limited to 5, 8, or 10s",
       "catalogConstraintDuration1080p": "Duration at 1080P is limited to 6s",
-      "catalogConstraintFastPretreatmentRequiresOptimizer": "Fast Pretreatment only applies when Prompt Optimizer is on",
       "catalogConstraintUnsupportedCombination": "Parameter combination is not supported by this model",
       "validationProviderRequired": "No provider selected",
       "validationProviderUnavailable": "Previous provider is unavailable; select another model",
@@ -9024,14 +9055,11 @@ const catalog = createCatalog<Messages>({
       "panelGenerateAction": "Generate",
       "panelNodeTypeLabel": "Node type",
       "panelNodeTypeLockedTitle": "Node type locked",
-      "panelMoreParameters": "More parameters",
-      "panelSearchVoicesAriaLabel": "Search voices",
       "panelSearchParameterAriaLabel": "Search {label}",
       "panelSearchPlaceholder": "Search",
       "panelRefreshParameterAriaLabel": "Refresh {label}",
       "panelRefreshTitle": "Refresh",
       "panelNoMatchingOptions": "No matching options",
-      "panelVoiceRefreshFallback": "Refresh failed; using cached voices",
       "panelLoading": "Loading...",
       "panelDynamicOptionsRefreshed": "{count, plural, one {Refreshed: # {label} option} other {Refreshed: # {label} options}}",
       "panelDynamicOptionsMatched": "{count, plural, one {# matching {label} option} other {# matching {label} options}}",
@@ -9368,6 +9396,34 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideDefaultPlaceholder": "Default",
       "providersModelTagVision": "Image input",
       "providersModelTagThinking": "Thinking",
+      "catalogParamAudioFormat": "Audio format",
+      "catalogParamVolume": "Volume",
+      "catalogParamPitch": "Pitch",
+      "catalogParamReasoningEffort": "Reasoning",
+      "catalogOptionReasoningOff": "Off",
+      "catalogOptionReasoningLow": "Low",
+      "catalogOptionReasoningMedium": "Medium",
+      "catalogOptionReasoningHigh": "High",
+      "catalogLockFollowFirstFrame": "Follow first frame",
+      "catalogLockFollowFirstLastFrame": "Follow first & last frame",
+      "validationModelDisabled": "The selected model is disabled. Enable it or choose another model.",
+      "validationProviderFileUploaderRequired": "The current provider does not support the required file pre-upload for this reference media.",
+      "validationProviderStorageProtected": "Provider settings are in read-only protected mode. Open Settings to resolve.",
+      "errModelDisabled": "The selected model is disabled. Enable it and try again.",
+      "errProviderFileUploaderRequired": "The current provider does not support required file pre-upload.",
+      "panelModelDisabledShort": "Disabled",
+      "panelProviderProtectedShort": "Protected",
+      "panelModelDisabledNotice": "The current model is disabled",
+      "panelModelEnableAction": "Enable",
+      "panelModelUnavailableNotice": "The current model is no longer available",
+      "panelModelReselectAction": "Choose model",
+      "panelProviderProtectedNotice": "Provider configuration is in read-only protected mode. Your config and versions are preserved.",
+      "panelOpenProviderSettingsAction": "Settings → Providers",
+      "panelParametersSummaryAriaLabel": "Generation parameters: {summary}",
+      "panelParametersButtonLabel": "Parameters",
+      "panelParamLockedTooltip": "Locked: {source}",
+      "panelOptionsRefreshFallback": "Refresh failed; using cached or built-in options",
+      "panelUseCustomValue": "Use \"{value}\"",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -9538,7 +9594,6 @@ const catalog = createCatalog<Messages>({
       "errExecutionDriverUnavailable": "所选模型的执行服务不可用",
       "errExecutionDriverBusy": "所选模型的执行服务正忙，请稍后重试",
       "errModelNotFound": "所选模型不可用",
-      "errVoiceListEmpty": "音色列表为空",
       "errRemoteLoopbackOnly": "当前仅允许访问本机回环服务地址",
       "errRemoteTimeout": "请求超时，请检查网络或服务地址",
       "errRemoteConnectionFailed": "无法连接到服务地址",
@@ -9748,43 +9803,26 @@ const catalog = createCatalog<Messages>({
       "catalogParamDuration": "时长",
       "catalogParamResolution": "分辨率",
       "catalogParamAspectRatio": "宽高比",
-      "catalogParamPromptOptimizer": "提示词优化",
-      "catalogParamFastPretreatment": "快速预处理",
-      "catalogParamAigcWatermark": "AIGC 水印",
       "catalogParamVoiceId": "音色",
       "catalogParamSpeed": "语速",
-      "catalogParamEmotion": "情感",
-      "catalogParamFormat": "格式",
-      "catalogParamEnglishNormalization": "英文规范化",
-      "catalogParamInstrumental": "纯音乐",
       "catalogParamSampleRate": "采样率",
       "catalogParamBitrate": "比特率",
-      "catalogParamTemperature": "温度",
       "catalogOptionOn": "开启",
       "catalogOptionOff": "关闭",
       "catalogOptionAdaptive": "自适应",
       "catalogOptionAuto": "自动",
       "catalogOptionDurationSeconds": "{seconds} 秒",
-      "catalogVoiceMaleQnQingse": "青涩青年音色",
-      "catalogVoiceFemaleShaonv": "少女音色",
-      "catalogVoiceFemaleYujie": "御姐音色",
-      "catalogVoiceMaleQnJingying": "精英青年音色",
-      "catalogVoicePresenterMale": "男性主持人",
-      "catalogVoicePresenterFemale": "女性主持人",
-      "catalogVoiceAudiobookMale1": "有声书男声 1",
-      "catalogVoiceAudiobookFemale1": "有声书女声 1",
       "catalogConstraintDuration2k": "2K 分辨率下时长仅支持 5、8、10 秒",
       "catalogConstraintDuration1080p": "1080P 分辨率下时长仅支持 6 秒",
-      "catalogConstraintFastPretreatmentRequiresOptimizer": "快速预处理仅在提示词优化开启时生效",
       "catalogConstraintUnsupportedCombination": "参数组合不受当前模型支持",
-      "validationProviderRequired": "尚未选择服务商",
-      "validationProviderUnavailable": "原服务商不可用，请重新选择模型",
+      "validationProviderRequired": "尚未选择供应商",
+      "validationProviderUnavailable": "原供应商不可用，请重新选择模型",
       "validationModelRequired": "尚未选择模型",
-      "validationModelUnavailable": "所选模型在当前服务商下不可用",
+      "validationModelUnavailable": "所选模型在当前供应商下不可用",
       "validationNodeKindRequired": "缺少节点类型",
       "validationNodeKindMismatch": "所选模型与节点类型不匹配",
       "validationInputModeInvalid": "所选模型不支持该输入模式",
-      "validationModelOrModeUnavailable": "请选择可用的服务商与模型",
+      "validationModelOrModeUnavailable": "请选择可用的供应商与模型",
       "validationInputRoleInvalid": "参考素材 {slot} 不支持用作{role}",
       "validationInputRoleUnsupported": "参考素材 {slot} 的用途不受当前输入模式支持",
       "validationInputKindIncompatible": "参考素材 {slot}（{kind}）不能用作{role}",
@@ -10169,7 +10207,7 @@ const catalog = createCatalog<Messages>({
       "panelStatusSyncingConfig": "正在同步节点配置",
       "panelStatusSaveFailedRetry": "配置保存失败，请先重试保存",
       "panelSelectModel": "选择模型",
-      "panelProviderUnavailableShort": "服务商不可用",
+      "panelProviderUnavailableShort": "供应商不可用",
       "panelModelUnavailableShort": "模型不可用",
       "panelDisconnectTextRef": "断开文本引用",
       "panelUnnamedTextNode": "文本节点",
@@ -10185,9 +10223,9 @@ const catalog = createCatalog<Messages>({
       "panelModelStatusNone": "没有可用的模型",
       "panelModelStatusMatched": "{count, plural, other {找到 # 个模型}}",
       "panelModelStatusAvailable": "{count, plural, other {# 个可用模型}}",
-      "panelManageProviders": "管理服务商",
+      "panelManageProviders": "管理供应商",
       "panelSearchModelsAriaLabel": "搜索模型",
-      "panelSearchModelsPlaceholder": "搜索模型或服务商",
+      "panelSearchModelsPlaceholder": "搜索模型或供应商",
       "panelModelsEmpty": "还没有可用的模型",
       "panelSearchNoMatches": "没有匹配的搜索结果",
       "panelModelTriggerAriaLabel": "模型 {name}",
@@ -10195,14 +10233,11 @@ const catalog = createCatalog<Messages>({
       "panelGenerateAction": "生成",
       "panelNodeTypeLabel": "节点类型",
       "panelNodeTypeLockedTitle": "节点类型已锁定",
-      "panelMoreParameters": "更多参数",
-      "panelSearchVoicesAriaLabel": "搜索音色",
       "panelSearchParameterAriaLabel": "搜索{label}",
       "panelSearchPlaceholder": "搜索",
       "panelRefreshParameterAriaLabel": "刷新{label}",
       "panelRefreshTitle": "刷新",
       "panelNoMatchingOptions": "没有匹配的选项",
-      "panelVoiceRefreshFallback": "刷新失败，已使用缓存音色",
       "panelLoading": "加载中",
       "panelDynamicOptionsRefreshed": "{count, plural, other {刷新完成，# 个可用{label}}}",
       "panelDynamicOptionsMatched": "{count, plural, other {找到 # 个匹配{label}}}",
@@ -10539,6 +10574,34 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideDefaultPlaceholder": "默认",
       "providersModelTagVision": "图片输入",
       "providersModelTagThinking": "思考",
+      "catalogParamAudioFormat": "音频格式",
+      "catalogParamVolume": "音量",
+      "catalogParamPitch": "音调",
+      "catalogParamReasoningEffort": "推理强度",
+      "catalogOptionReasoningOff": "关闭",
+      "catalogOptionReasoningLow": "低",
+      "catalogOptionReasoningMedium": "中",
+      "catalogOptionReasoningHigh": "高",
+      "catalogLockFollowFirstFrame": "跟随首帧",
+      "catalogLockFollowFirstLastFrame": "跟随首尾帧",
+      "validationModelDisabled": "所选模型已停用，请先启用或重新选择模型",
+      "validationProviderFileUploaderRequired": "当前供应商不支持此参考媒体所需的文件预上传能力",
+      "validationProviderStorageProtected": "供应商配置处于只读保护模式，请前往设置处理",
+      "errModelDisabled": "所选模型已停用，请先启用后再试",
+      "errProviderFileUploaderRequired": "当前供应商不支持所需的文件预上传能力",
+      "panelModelDisabledShort": "已禁用",
+      "panelProviderProtectedShort": "只读保护",
+      "panelModelDisabledNotice": "当前模型已禁用",
+      "panelModelEnableAction": "启用",
+      "panelModelUnavailableNotice": "当前模型不可用，请重新选择模型",
+      "panelModelReselectAction": "选择模型",
+      "panelProviderProtectedNotice": "供应商配置处于只读保护模式，原有配置与历史版本均已保留",
+      "panelOpenProviderSettingsAction": "前往设置 → 供应商",
+      "panelParametersSummaryAriaLabel": "生成参数：{summary}",
+      "panelParametersButtonLabel": "参数",
+      "panelParamLockedTooltip": "已锁定：{source}",
+      "panelOptionsRefreshFallback": "刷新失败，已回退使用缓存或内置选项",
+      "panelUseCustomValue": "使用“{value}”",
     },
   },
 });

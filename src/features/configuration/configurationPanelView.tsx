@@ -21,7 +21,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
-import { api, type ModelCapabilities, type Node, type TaskSummary } from "@/api/client";
+import { api, type EvaluatedMode, type Node, type TaskSummary } from "@/api/client";
 import {
   useSettingsModal,
   type SettingsModalHandle,
@@ -469,15 +469,15 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
 });
 
 export function inlineConfigurationQuota(
-  model: ModelCapabilities | undefined,
+  modes: readonly EvaluatedMode[] | undefined,
   quotaEntries: ReferenceQuotaEntry[],
 ): ReactNode {
-  if ((model?.modes.length ?? 0) > 1 || !quotaEntries.length) return null;
+  if ((modes?.length ?? 0) > 1 || !quotaEntries.length) return null;
   return <ConfigurationQuota entries={quotaEntries} />;
 }
 
 export interface ConfigurationModeRowProps {
-  model: ModelCapabilities | undefined;
+  modes: readonly EvaluatedMode[] | undefined;
   inputMode: string | undefined;
   hasConfig: boolean;
   readOnly: boolean;
@@ -487,7 +487,7 @@ export interface ConfigurationModeRowProps {
 }
 
 export const ConfigurationModeRow = memo(function ConfigurationModeRow({
-  model,
+  modes: evaluatedModes,
   inputMode,
   hasConfig,
   readOnly,
@@ -496,7 +496,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   quotaEntries,
 }: ConfigurationModeRowProps): ReactElement | null {
   const { messages } = useLocale();
-  const modes = model?.modes ?? [];
+  const modes = evaluatedModes ?? [];
   if (modes.length <= 1) return null;
   return (
     <div

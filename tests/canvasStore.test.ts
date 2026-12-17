@@ -388,7 +388,7 @@ describe("canvasStore", () => {
 
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.projects.all));
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.library.all));
-    expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.providers.state()));
+    expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.providers.all));
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.tasks.all));
 
     // 所有订阅取消后自动释放底层订阅
@@ -835,9 +835,7 @@ describe("canvasStore", () => {
     invalidated.length = 0;
     emitter.emit?.({ resource: "provider", id: "prov-1", kind: "updated", revision: 6 } as Change);
     expect(invalidated.map((item) => item.key)).toEqual([
-      JSON.stringify(queryKeys.providers.state()),
-      JSON.stringify(["providers", "models"]),
-      JSON.stringify(["providers", "options"]),
+      JSON.stringify(queryKeys.providers.all),
     ]);
 
     unsubBridge();

@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
-import type { InputMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
+import type { EvaluatedMode, Node, PromptToken, ReferenceSlot } from "@/api/client";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { PromptEditor } from "@/features/configuration/PromptEditor";
 import { buildPromptReferences } from "@/features/configuration/promptReferences";
@@ -37,7 +37,7 @@ function captureViews() {
   return views;
 }
 
-function firstLastMode(): InputMode {
+function firstLastMode(): EvaluatedMode {
   return {
     id: "first-last-frame",
     roles: {
@@ -56,11 +56,10 @@ function firstLastMode(): InputMode {
     },
     limits: { image: 2 },
     max_total_media: 2,
-    parameter_overrides: {},
   };
 }
 
-function omniMode(): InputMode {
+function omniMode(): EvaluatedMode {
   return {
     id: "omni-reference",
     roles: {
@@ -72,7 +71,6 @@ function omniMode(): InputMode {
     role_rules: {},
     limits: { image: 9, video: 3, audio: 3 },
     max_total_media: 12,
-    parameter_overrides: {},
   };
 }
 

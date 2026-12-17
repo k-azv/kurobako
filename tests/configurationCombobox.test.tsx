@@ -1,21 +1,12 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { act, useState } from "react";
-import {
-  ConfigurationOptionsProvider,
-  ParameterControl,
-} from "@/features/configuration/ConfigurationControls";
+import { ParameterControl } from "@/features/configuration/ConfigurationControls";
 import { ConfigurationModelPicker } from "@/features/configuration/configurationFooter";
+import { EnsureQueryClientProvider } from "@/api/queries";
 import { hasOpenEscapeLayer } from "@/lib/uiTargets";
-import {
-  events,
-  Generation,
-  type DynamicOptionsResult,
-  type ModelCapabilities,
-  type NodeConfig,
-  type Parameter,
-} from "@/mygo";
+import { Generation, type DynamicOptionsResult, type EvaluatedParam, type ModelSummary } from "@/mygo";
 import { click, pressKey, render, setInput, waitFor } from "./helpers/dom";
-import { makeConfig, makeInputMode } from "./helpers/factories";
+import { makeEvaluatedParam, makeModelSummary } from "./helpers/factories";
 import { registerCleanup } from "./setup";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -24,23 +15,19 @@ useZhLocale();
 const model = (
   provider_id: string,
   provider_name: string,
-  id: string,
-  label: string,
-): ModelCapabilities => ({
-  id,
-  label,
-  provider_id,
-  provider_name,
-  preset_id: "",
-  protocol: "",
-  node_kind: "video",
-  supports_cancel: false,
-  modes: [],
-  parameters: [],
-  constraints: [],
-});
+  model_id: string,
+  display_name: string,
+): ModelSummary =>
+  makeModelSummary({
+    provider_id,
+    provider_name,
+    model_id,
+    display_name,
+    node_kind: "video",
+  });
+
 const liveText = (selector: string) =>
-  (document.querySelector(selector)?.textContent ?? "").replace(/\u2060/g, "");
+  (document.querySelector(selector)?.textContent ?? "").replace(/⁠/g, "");
 const optionRows = () => [...document.querySelectorAll<HTMLElement>('[role="option"]')];
 const groupLabels = () =>
   [...document.querySelectorAll<HTMLElement>('[role="group"]')].map(
@@ -56,18 +43,14 @@ const waitClosed = (
 
 async function renderModelPicker({
   models,
-  current = makeConfig({
-    revision: 0,
-    provider_id: "provider-a",
-    provider_name: "",
-    model_id: "alpha",
-    input_mode: "",
-  }),
+  providerID = "provider-a",
+  modelID = "alpha",
   onOpenProviders = () => {},
   changeModel = () => {},
 }: {
-  models: ModelCapabilities[];
-  current?: NodeConfig;
+  models: ModelSummary[];
+  providerID?: string;
+  modelID?: string;
   onOpenProviders?: () => void;
   changeModel?: (providerID: string, modelID: string) => void;
 }) {
@@ -80,20 +63,20 @@ async function renderModelPicker({
     setSuspended = setSuspendedState;
     setReadOnly = setReadOnlyState;
     const cur = models.find(
-      (candidate) =>
-        candidate.provider_id === current.provider_id && candidate.id === current.model_id,
+      (candidate) => candidate.provider_id === providerID && candidate.model_id === modelID,
     );
     return (
       <ConfigurationModelPicker
         modelPopoverOpen={open}
         setModelPopoverOpen={setOpen}
         readOnly={readOnlyNow}
-        modelDisplay={{ name: cur?.label ?? current.model_id, provider: cur?.provider_name ?? "" }}
+        modelDisplay={{ name: cur?.display_name ?? modelID, provider: cur?.provider_name ?? "" }}
         modelUnavailable={false}
         modelReason=""
         onOpenProviders={onOpenProviders}
         models={models}
-        config={current}
+        providerID={providerID}
+        modelID={modelID}
         changeModel={changeModel}
         suspended={suspendedNow}
       />
@@ -105,6 +88,19 @@ async function renderModelPicker({
     await waitFor(() => Boolean(view.queryTestID("configuration-model-popover")), "model popover");
   };
   return { ...view, open, setSuspended, setReadOnly };
+}
+
+function dynamicOptions(
+  options: { value: string; label?: string; fallback_label?: string }[],
+  overrides: Partial<DynamicOptionsResult> = {},
+): DynamicOptionsResult {
+  return {
+    options,
+    source: "remote",
+    cached_at: 1,
+    allow_custom_value: true,
+    ...overrides,
+  };
 }
 
 describe("configuration comboboxes", () => {
@@ -204,47 +200,36 @@ describe("configuration comboboxes", () => {
     expect(picker.byTestID<HTMLButtonElement>("configuration-model-trigger").disabled).toBe(true);
   });
 
-  test("voice combobox filters, announces status, selects by keyboard and preserves refresh fallback", async () => {
-    const voice: Parameter = {
+  test("searchable dynamic parameter filters, refreshes, degrades, accepts custom IDs and preserves unknown values", async () => {
+    const voice: EvaluatedParam = makeEvaluatedParam({
       key: "voice_id",
-      kind: "dynamic_option",
-      default: "voice-a",
-      options: [],
-      advanced: false,
+      kind: "searchable_select",
+      placement: "primary",
+      effective_value: "voice-a",
+      default_value: "voice-a",
       dynamic_options: true,
-    };
-    const subscribe = spyOn(events.resourceChanged, "on").mockReturnValue(() => {});
+      allow_custom_value: true,
+      options: [{ value: "voice-a", label: "内置 A", disabled: false }],
+    });
     const firstLoad = Promise.withResolvers<DynamicOptionsResult>();
     const refreshLoad = Promise.withResolvers<DynamicOptionsResult>();
     const listOptions = spyOn(Generation, "listOptions").mockImplementation(
-      (_providerID, _key, refresh) => (refresh ? refreshLoad.promise : firstLoad.promise),
+      (_providerID, _modelID, _paramKey, refresh) => (refresh ? refreshLoad.promise : firstLoad.promise),
     );
     const onChange = spyOn({ onChange: () => {} }, "onChange");
-    registerCleanup(() => (listOptions.mockRestore(), subscribe.mockRestore()));
-    const voiceMode = makeInputMode();
-    const voiceModel: ModelCapabilities = {
-      ...model("provider-a", "服务商 A", "model-a", "模型 A"),
-      node_kind: "audio",
-      modes: [voiceMode],
-      parameters: [voice],
-    };
+    registerCleanup(() => listOptions.mockRestore());
 
     const view = await render(
-      <ConfigurationOptionsProvider>
+      <EnsureQueryClientProvider>
         <ParameterControl
           providerID="provider-a"
           modelID="model-a"
           parameter={voice}
-          value="voice-a"
-          model={voiceModel}
-          mode={voiceMode}
-          params={{}}
-          parameterState={{ severity: "none" }}
           suspended={false}
           readOnly={false}
           onChange={onChange}
         />
-      </ConfigurationOptionsProvider>,
+      </EnsureQueryClientProvider>,
     );
 
     const openVoice = async () => click(view.byTestID("configuration-dynamic-voice_id"));
@@ -255,14 +240,12 @@ describe("configuration comboboxes", () => {
     expect(status()).toBe("加载中");
 
     await act(async () =>
-      firstLoad.resolve({
-        options: [
+      firstLoad.resolve(
+        dynamicOptions([
           { value: "voice-a", label: "音色 A" },
           { value: "voice-b", label: "音色 B" },
-        ],
-        from_cache: false,
-        cached_at: 0,
-      }),
+        ]),
+      ),
     );
     expect(status()).toBe("2 个可用音色");
     await waitFor(() => document.activeElement === voiceSearch(), "voice search focus");
@@ -284,27 +267,93 @@ describe("configuration comboboxes", () => {
     await click(view.byTestID("refresh-options-button"));
     expect(status()).toBe("加载中");
     await act(async () =>
-      refreshLoad.resolve({
-        options: [{ value: "voice-a", label: "音色 A" }],
-        from_cache: true,
-        cached_at: 0,
-        refresh_error: "时间线读取超时",
-      }),
+      refreshLoad.resolve(
+        dynamicOptions([{ value: "voice-a", label: "音色 A" }], {
+          source: "cache",
+          refresh_error: { code: "request_timeout" },
+        }),
+      ),
     );
     expect(status()).toBe("刷新完成，1 个可用音色");
     expect(view.byTestID("configuration-option-note").textContent).toBe(
-      "刷新失败，已使用缓存音色",
+      "刷新失败，已回退使用缓存或内置选项",
     );
-    expect(listOptions).toHaveBeenCalledWith("provider-a", "voice_id", true);
+    expect(listOptions).toHaveBeenCalledWith("provider-a", "model-a", "voice_id", true);
+    expect(listOptions).toHaveBeenCalledWith("provider-a", "model-a", "voice_id", false);
 
-    await click(optionRows().find((row) => row.textContent?.includes("音色 A"))!);
-    expect(onChange).toHaveBeenLastCalledWith("voice-a");
-    await waitClosed(view, "dynamic-option-popover", "voice popover closed after click");
+    await setInput(voiceSearch(), "custom-clone-id");
+    const customAction = view.byTestID("configuration-use-custom-value");
+    expect(customAction.textContent).toBe("使用“custom-clone-id”");
+    await click(customAction);
+    expect(onChange).toHaveBeenLastCalledWith("custom-clone-id");
+    await waitClosed(view, "dynamic-option-popover", "custom value closes popover");
 
     await openVoice();
     await waitFor(() => Boolean(voiceSearch()), "voice search reopened");
     await pressKey(voiceSearch(), "Escape");
     await waitClosed(view, "dynamic-option-popover", "voice popover closed on Escape");
     expect(document.activeElement).toBe(view.byTestID("configuration-dynamic-voice_id"));
+  });
+
+  test("displays unknown selected custom value verbatim and isolates option caches across models", async () => {
+    const voice = (value: string): EvaluatedParam =>
+      makeEvaluatedParam({
+        key: "voice_id",
+        kind: "searchable_select",
+        placement: "primary",
+        effective_value: value,
+        default_value: value,
+        dynamic_options: true,
+        allow_custom_value: true,
+        options: [],
+      });
+    const listOptions = spyOn(Generation, "listOptions").mockImplementation(
+      (_providerID, modelID) =>
+        Promise.resolve(
+          dynamicOptions([{ value: `${modelID}-voice`, label: `${modelID} 音色` }]),
+        ),
+    );
+    registerCleanup(() => listOptions.mockRestore());
+
+    const view = await render(
+      <EnsureQueryClientProvider>
+        <ParameterControl
+          providerID="provider-a"
+          modelID="model-a"
+          parameter={voice("custom-unknown")}
+          suspended={false}
+          readOnly={false}
+          onChange={() => {}}
+        />
+      </EnsureQueryClientProvider>,
+    );
+    await waitFor(
+      () =>
+        view.container.querySelector("[data-dynamic-value]")?.textContent === "custom-unknown",
+      "unknown custom value shown verbatim",
+    );
+    expect(listOptions).toHaveBeenCalledWith("provider-a", "model-a", "voice_id", false);
+
+    await view.rerender(
+      <EnsureQueryClientProvider>
+        <ParameterControl
+          providerID="provider-a"
+          modelID="model-b"
+          parameter={voice("model-b-voice")}
+          suspended={false}
+          readOnly={false}
+          onChange={() => {}}
+        />
+      </EnsureQueryClientProvider>,
+    );
+    await waitFor(
+      () =>
+        view.container.querySelector("[data-dynamic-value]")?.textContent === "model-b 音色",
+      "second model loaded its own options",
+    );
+    expect(listOptions.mock.calls).toEqual([
+      ["provider-a", "model-a", "voice_id", false],
+      ["provider-a", "model-b", "voice_id", false],
+    ]);
   });
 });
