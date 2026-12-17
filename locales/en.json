@@ -5979,5 +5979,111 @@
   "providersModelTagThinking": "Thinking",
   "@providersModelTagThinking": {
     "description": "Capability badge for text models supporting thinking."
+  },
+  "providersPingNoProbeSaveAllowed": "No probe available · Save allowed",
+  "@providersPingNoProbeSaveAllowed": {
+    "description": "Ping capsule shown when a draft has no available probe and saving is still allowed."
+  },
+  "providersPingUnsupportedSaveAllowed": "{count} unsupported · Save allowed",
+  "@providersPingUnsupportedSaveAllowed": {
+    "description": "Ping capsule shown when all collected probes are unsupported and saving is still allowed.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "providersPingAllPassed": "Connected",
+  "@providersPingAllPassed": {
+    "description": "Ping capsule shown when every probe passed and none are unsupported."
+  },
+  "providersPingSummary": "{passed} passed · {failed} failed",
+  "@providersPingSummary": {
+    "description": "Ping capsule summary for mixed passed and failed probe results.",
+    "placeholders": {
+      "passed": {
+        "type": "int",
+        "example": "1"
+      },
+      "failed": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "providersPingExpandAriaLabel": "Toggle probe details",
+  "@providersPingExpandAriaLabel": {
+    "description": "Accessible label for toggling the expandable probe item list."
+  },
+  "providersDiscoveryRefreshAriaLabel": "Refresh remote model catalog",
+  "@providersDiscoveryRefreshAriaLabel": {
+    "description": "Accessible label for refreshing the remote model catalog of a preset provider."
+  },
+  "providersDiscoveryUpdatedNotice": "Model catalog updated",
+  "@providersDiscoveryUpdatedNotice": {
+    "description": "Notice shown after a remote model catalog refresh completes."
+  },
+  "providersModelStaleBadge": "Stale",
+  "@providersModelStaleBadge": {
+    "description": "Badge shown on an enabled remote model missing from the latest complete catalog."
+  },
+  "providersModelStaleTooltip": "Not in latest catalog",
+  "@providersModelStaleTooltip": {
+    "description": "Tooltip explaining the stale badge on a remote model."
+  },
+  "providersPingTesting": "Testing…",
+  "@providersPingTesting": {
+    "description": "Loading label of the connection test button."
+  },
+  "providersPingPassedCount": "{count} passed",
+  "@providersPingPassedCount": {
+    "description": "Ping summary fragment for passed probes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "providersPingFailedCount": "{count} failed",
+  "@providersPingFailedCount": {
+    "description": "Ping summary fragment for failed probes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "providersPingUnsupportedCount": "{count} unsupported",
+  "@providersPingUnsupportedCount": {
+    "description": "Ping summary fragment for unsupported probes.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "1"
+      }
+    }
+  },
+  "providersPingItemPassed": "Passed",
+  "@providersPingItemPassed": {
+    "description": "Status label of a passed probe item."
+  },
+  "providersPingItemFailed": "Failed",
+  "@providersPingItemFailed": {
+    "description": "Status label of a failed probe item."
+  },
+  "providersPingItemUnsupported": "Unsupported",
+  "@providersPingItemUnsupported": {
+    "description": "Status label of an unsupported probe item."
+  },
+  "providersDiscoveryRefreshLabel": "Refresh catalog",
+  "@providersDiscoveryRefreshLabel": {
+    "description": "Visible label of the remote model catalog refresh button."
+  },
+  "providersDiscoveryRefreshing": "Refreshing…",
+  "@providersDiscoveryRefreshing": {
+    "description": "Loading label while the remote model catalog refresh is in flight."
   }
 }

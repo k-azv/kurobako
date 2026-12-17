@@ -21,7 +21,21 @@ export interface AppErrorPayload {
 
 const APP_ERROR_PREFIX = "kurobako_err:";
 
+function parseErrorPayloadRecord(record: Record<string, unknown>): AppErrorPayload | null {
+  if (typeof record.code !== "string" || record.code.trim() === "") return null;
+  const payload: AppErrorPayload = { code: record.code.trim() };
+  const params = parseErrorParams(record.params);
+  if (params) payload.params = params;
+  const issues = parseErrorIssues(record.issues);
+  if (issues) payload.issues = issues;
+  return payload;
+}
+
 export function parseAppError(error: unknown): AppErrorPayload | null {
+  if (typeof error === "object" && error !== null && !(error instanceof Error)) {
+    if (Array.isArray(error)) return null;
+    return parseErrorPayloadRecord(error as Record<string, unknown>);
+  }
   let text = "";
   if (error instanceof Error) text = error.message.trim();
   else if (typeof error === "string") text = error.trim();
@@ -36,14 +50,7 @@ export function parseAppError(error: unknown): AppErrorPayload | null {
     return null;
   }
   if (decoded === null || typeof decoded !== "object" || Array.isArray(decoded)) return null;
-  const record = decoded as Record<string, unknown>;
-  if (typeof record.code !== "string" || record.code.trim() === "") return null;
-  const payload: AppErrorPayload = { code: record.code.trim() };
-  const params = parseErrorParams(record.params);
-  if (params) payload.params = params;
-  const issues = parseErrorIssues(record.issues);
-  if (issues) payload.issues = issues;
-  return payload;
+  return parseErrorPayloadRecord(decoded as Record<string, unknown>);
 }
 
 function parseErrorParams(value: unknown): Record<string, string> | undefined {
@@ -239,6 +246,18 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   remote_service_unavailable: "errRemoteServiceUnavailable",
   remote_invalid_response: "errRemoteInvalidResponse",
   remote_business_error: "errRemoteBusinessError",
+  auth_failed: "errRemoteAuthFailed",
+  credential_plan_mismatch: "errRemoteAuthFailed",
+  insufficient_balance: "errRemoteInsufficientBalance",
+  permission_denied: "errRemotePermissionDenied",
+  music_permission_denied: "errRemotePermissionDenied",
+  rate_limited: "errRemoteRateLimited",
+  request_timeout: "errRemoteTimeout",
+  transport_error: "errRemoteConnectionFailed",
+  loopback_blocked: "errRemoteLoopbackOnly",
+  invalid_response: "errRemoteInvalidResponse",
+  remote_server_error: "errRemoteServiceUnavailable",
+  remote_cancelled: "errRemoteCanceled",
   undo_command_id_required: "errUndoCommandIdRequired",
 };
 

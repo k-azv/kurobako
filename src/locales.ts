@@ -7005,6 +7005,114 @@ export interface Messages {
    * `Thinking`
    */
   providersModelTagThinking(): string;
+  /**
+   * Ping capsule shown when a draft has no available probe and saving is still allowed.
+   *
+   * `No probe available · Save allowed`
+   */
+  providersPingNoProbeSaveAllowed(): string;
+  /**
+   * Ping capsule shown when all collected probes are unsupported and saving is still allowed.
+   *
+   * `{count} unsupported · Save allowed`
+   */
+  providersPingUnsupportedSaveAllowed(count: number): string;
+  /**
+   * Ping capsule shown when every probe passed and none are unsupported.
+   *
+   * `Connected`
+   */
+  providersPingAllPassed(): string;
+  /**
+   * Ping capsule summary for mixed passed and failed probe results.
+   *
+   * `{passed} passed · {failed} failed`
+   */
+  providersPingSummary(passed: number, failed: number): string;
+  /**
+   * Accessible label for toggling the expandable probe item list.
+   *
+   * `Toggle probe details`
+   */
+  providersPingExpandAriaLabel(): string;
+  /**
+   * Accessible label for refreshing the remote model catalog of a preset provider.
+   *
+   * `Refresh remote model catalog`
+   */
+  providersDiscoveryRefreshAriaLabel(): string;
+  /**
+   * Notice shown after a remote model catalog refresh completes.
+   *
+   * `Model catalog updated`
+   */
+  providersDiscoveryUpdatedNotice(): string;
+  /**
+   * Badge shown on an enabled remote model missing from the latest complete catalog.
+   *
+   * `Stale`
+   */
+  providersModelStaleBadge(): string;
+  /**
+   * Tooltip explaining the stale badge on a remote model.
+   *
+   * `Not in latest catalog`
+   */
+  providersModelStaleTooltip(): string;
+  /**
+   * Loading label of the connection test button.
+   *
+   * `Testing…`
+   */
+  providersPingTesting(): string;
+  /**
+   * Ping summary fragment for passed probes.
+   *
+   * `{count} passed`
+   */
+  providersPingPassedCount(count: number): string;
+  /**
+   * Ping summary fragment for failed probes.
+   *
+   * `{count} failed`
+   */
+  providersPingFailedCount(count: number): string;
+  /**
+   * Ping summary fragment for unsupported probes.
+   *
+   * `{count} unsupported`
+   */
+  providersPingUnsupportedCount(count: number): string;
+  /**
+   * Status label of a passed probe item.
+   *
+   * `Passed`
+   */
+  providersPingItemPassed(): string;
+  /**
+   * Status label of a failed probe item.
+   *
+   * `Failed`
+   */
+  providersPingItemFailed(): string;
+  /**
+   * Status label of an unsupported probe item.
+   *
+   * `Unsupported`
+   */
+  providersPingItemUnsupported(): string;
+  /**
+   * Visible label of the remote model catalog refresh button.
+   *
+   * `Refresh catalog`
+   */
+  providersDiscoveryRefreshLabel(): string;
+  /**
+   * Loading label while the remote model catalog refresh is in flight.
+   *
+   * `Refreshing…`
+   */
+  providersDiscoveryRefreshing(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8182,6 +8290,24 @@ const catalog = createCatalog<Messages>({
     "providersModelOverrideDefaultPlaceholder": [],
     "providersModelTagVision": [],
     "providersModelTagThinking": [],
+    "providersPingNoProbeSaveAllowed": [],
+    "providersPingUnsupportedSaveAllowed": ["count"],
+    "providersPingAllPassed": [],
+    "providersPingSummary": ["passed", "failed"],
+    "providersPingExpandAriaLabel": [],
+    "providersDiscoveryRefreshAriaLabel": [],
+    "providersDiscoveryUpdatedNotice": [],
+    "providersModelStaleBadge": [],
+    "providersModelStaleTooltip": [],
+    "providersPingTesting": [],
+    "providersPingPassedCount": ["count"],
+    "providersPingFailedCount": ["count"],
+    "providersPingUnsupportedCount": ["count"],
+    "providersPingItemPassed": [],
+    "providersPingItemFailed": [],
+    "providersPingItemUnsupported": [],
+    "providersDiscoveryRefreshLabel": [],
+    "providersDiscoveryRefreshing": [],
   },
   messages: {
     "en": {
@@ -9352,6 +9478,24 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideDefaultPlaceholder": "Default",
       "providersModelTagVision": "Image input",
       "providersModelTagThinking": "Thinking",
+      "providersPingNoProbeSaveAllowed": "No probe available · Save allowed",
+      "providersPingUnsupportedSaveAllowed": "{count} unsupported · Save allowed",
+      "providersPingAllPassed": "Connected",
+      "providersPingSummary": "{passed} passed · {failed} failed",
+      "providersPingExpandAriaLabel": "Toggle probe details",
+      "providersDiscoveryRefreshAriaLabel": "Refresh remote model catalog",
+      "providersDiscoveryUpdatedNotice": "Model catalog updated",
+      "providersModelStaleBadge": "Stale",
+      "providersModelStaleTooltip": "Not in latest catalog",
+      "providersPingTesting": "Testing…",
+      "providersPingPassedCount": "{count} passed",
+      "providersPingFailedCount": "{count} failed",
+      "providersPingUnsupportedCount": "{count} unsupported",
+      "providersPingItemPassed": "Passed",
+      "providersPingItemFailed": "Failed",
+      "providersPingItemUnsupported": "Unsupported",
+      "providersDiscoveryRefreshLabel": "Refresh catalog",
+      "providersDiscoveryRefreshing": "Refreshing…",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -10521,6 +10665,24 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideDefaultPlaceholder": "默认",
       "providersModelTagVision": "图片输入",
       "providersModelTagThinking": "思考",
+      "providersPingNoProbeSaveAllowed": "无可用探测项 · 可直接保存",
+      "providersPingUnsupportedSaveAllowed": "{count} 项不支持探测 · 可直接保存",
+      "providersPingAllPassed": "已连接",
+      "providersPingSummary": "{passed} 项通过 · {failed} 项失败",
+      "providersPingExpandAriaLabel": "展开或收起探测明细",
+      "providersDiscoveryRefreshAriaLabel": "刷新远端模型目录",
+      "providersDiscoveryUpdatedNotice": "模型目录已更新",
+      "providersModelStaleBadge": "失效",
+      "providersModelStaleTooltip": "不在最新目录中",
+      "providersPingTesting": "测试中…",
+      "providersPingPassedCount": "{count} 项通过",
+      "providersPingFailedCount": "{count} 项失败",
+      "providersPingUnsupportedCount": "{count} 项不支持",
+      "providersPingItemPassed": "通过",
+      "providersPingItemFailed": "失败",
+      "providersPingItemUnsupported": "不支持探测",
+      "providersDiscoveryRefreshLabel": "刷新目录",
+      "providersDiscoveryRefreshing": "刷新中…",
     },
   },
 });

@@ -1,7 +1,11 @@
 import type {
   BindingStatus,
   CreateProviderInput,
+  DiscoverModelsResult,
+  DiscoverProviderModelsInput,
+  DraftAPIKeyMode,
   ModelSource,
+  PingProviderInput,
   PresetBuiltinModelInfo,
   PresetInfo,
   ProviderConfigFileTarget,
@@ -428,6 +432,114 @@ export function buildUpdateProviderInput(draft: ProviderDraft): UpdateProviderIn
     ...(apiKeyMode === "replace" ? { api_key: apiKey } : {}),
     models: providerModelInputs(draft),
   };
+}
+
+function draftAPIKeyFields(draft: ProviderDraft): {
+  api_key_mode: DraftAPIKeyMode;
+  api_key?: string;
+} {
+  const typedKey = draft.apiKey.trim();
+  if (draft.id && draft.hasSavedAPIKey && !draft.clearSavedAPIKey && typedKey === "") {
+    return { api_key_mode: "stored" };
+  }
+  return { api_key_mode: "inline", api_key: typedKey };
+}
+
+export function buildPingProviderInput(draft: ProviderDraft): PingProviderInput {
+  return {
+    ...(draft.id ? { provider_id: draft.id } : {}),
+    preset_id: draft.presetID,
+    site_id: draft.presetID ? draft.siteID : "",
+    base_url: draft.baseURL.trim(),
+    ...draftAPIKeyFields(draft),
+    models: draft.models.map((model) => ({
+      model_id: model.model_id,
+      node_kind: model.node_kind,
+      binding: model.binding,
+      enabled: model.enabled,
+    })),
+  };
+}
+
+export function buildDiscoverProviderModelsInput(
+  draft: ProviderDraft,
+): DiscoverProviderModelsInput {
+  return {
+    ...(draft.id ? { provider_id: draft.id } : {}),
+    preset_id: draft.presetID,
+    site_id: draft.presetID ? draft.siteID : "",
+    base_url: draft.baseURL.trim(),
+    ...draftAPIKeyFields(draft),
+  };
+}
+
+export function draftPingSignature(draft: ProviderDraft): string {
+  return JSON.stringify({
+    id: draft.id,
+    presetID: draft.presetID,
+    siteID: draft.siteID,
+    baseURL: draft.baseURL,
+    apiKey: draft.apiKey,
+    clearSavedAPIKey: draft.clearSavedAPIKey,
+    hasSavedAPIKey: draft.hasSavedAPIKey,
+    models: draft.models.map((model) => [
+      model.model_id,
+      model.node_kind,
+      model.binding,
+      model.enabled,
+    ]),
+  });
+}
+
+export function draftDiscoveryConnectionSignature(draft: ProviderDraft): string {
+  return JSON.stringify({
+    id: draft.id,
+    presetID: draft.presetID,
+    siteID: draft.siteID,
+    baseURL: draft.baseURL,
+    apiKey: draft.apiKey,
+    clearSavedAPIKey: draft.clearSavedAPIKey,
+    hasSavedAPIKey: draft.hasSavedAPIKey,
+  });
+}
+
+export function mergeDraftModelsFromDiscovery(
+  models: readonly ProviderDraftModel[],
+  result: DiscoverModelsResult,
+): ProviderDraftModel[] {
+  if (!result.supported) return models.map(cloneDraftModel);
+  const viewsByID = new Map(result.models.map((view) => [view.model_id, view]));
+  const seenIDs = new Set(models.map((model) => model.model_id));
+  const merged = models.map((model) => {
+    if (model.source !== "remote") {
+      return model.stale ? { ...model, stale: false } : cloneDraftModel(model);
+    }
+    const view = viewsByID.get(model.model_id);
+    let stale = false;
+    if (model.enabled && result.complete) {
+      if (view) {
+        stale = view.source === "remote" ? view.stale : false;
+      } else {
+        stale = true;
+      }
+    }
+    if (stale === model.stale) return cloneDraftModel(model);
+    return { ...cloneDraftModel(model), stale };
+  });
+  for (const view of result.models) {
+    if (view.source !== "remote" || view.can_delete || view.enabled || seenIDs.has(view.model_id)) {
+      continue;
+    }
+    merged.push(
+      draftModelFromView({
+        ...view,
+        enabled: false,
+        stale: false,
+      }),
+    );
+    seenIDs.add(view.model_id);
+  }
+  return merged;
 }
 
 export function providerOpenConfigTarget(

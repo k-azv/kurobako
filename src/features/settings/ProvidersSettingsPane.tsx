@@ -449,6 +449,7 @@ export function ProvidersSettingsPane({
   } else if (activeDraft) {
     rightPane = (
       <ProviderDetailForm
+        key={activeDraft.key}
         draft={activeDraft}
         catalog={catalog}
         activeTaskCount={activeTaskCount}

@@ -1,11 +1,14 @@
 import { useState, type JSX } from "react";
 import {
   AudioLines,
+  Check,
   Ellipsis,
   FileText,
   Film,
   ImageIcon,
+  LoaderCircle,
   Plus,
+  RefreshCw,
   SlidersHorizontal,
   Trash2,
 } from "@/components/ui/icons";
@@ -13,7 +16,8 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
-import type { RegistryCatalog } from "@/api/client";
+import { formatApiError } from "@/api/client";
+import type { DiscoverModelsResult, RegistryCatalog } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ProviderModelModal } from "./ProviderModelModal";
@@ -29,7 +33,9 @@ export interface ProviderModelsSectionProps {
   models: readonly ProviderDraftModel[];
   catalog: RegistryCatalog | undefined;
   presetID: string;
+  supportsDiscovery: boolean;
   disabled: boolean;
+  onRefreshDiscovery: () => Promise<DiscoverModelsResult>;
   onToggleModel: (modelID: string, enabled: boolean) => void;
   onUpsertModel: (model: ProviderDraftModel) => void;
   onDeleteModel: (modelID: string) => void;
@@ -60,7 +66,9 @@ export function ProviderModelsSection({
   models,
   catalog,
   presetID,
+  supportsDiscovery,
   disabled,
+  onRefreshDiscovery,
   onToggleModel,
   onUpsertModel,
   onDeleteModel,
@@ -68,9 +76,27 @@ export function ProviderModelsSection({
   const { messages } = useLocale();
   const [typeFilter, setTypeFilter] = useState<ModelKindFilter>("all");
   const [modal, setModal] = useState<ModalState | null>(null);
+  const [discovering, setDiscovering] = useState(false);
+  const [discoveryNotice, setDiscoveryNotice] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
   const enabledCount = models.filter((model) => model.enabled).length;
   const filtered =
     typeFilter === "all" ? models : models.filter((model) => model.node_kind === typeFilter);
+
+  const runDiscovery = async (): Promise<void> => {
+    if (discovering) return;
+    setDiscovering(true);
+    setDiscoveryError(null);
+    setDiscoveryNotice(false);
+    try {
+      const result = await onRefreshDiscovery();
+      if (result.supported) setDiscoveryNotice(true);
+    } catch (cause) {
+      setDiscoveryError(formatApiError(cause, "provider"));
+    } finally {
+      setDiscovering(false);
+    }
+  };
 
   const kindLabel = (kind: ModelKindFilter): string => {
     switch (kind) {
@@ -117,17 +143,64 @@ export function ProviderModelsSection({
             {messages.providersModelCount(enabledCount)}
           </span>
         </div>
-        <Button
-          data-testid="providers-add-model-button"
-          type="button"
-          size="sm"
-          disabled={disabled}
-          onClick={openAddModal}
-        >
-          <Plus size={13} aria-hidden="true" />
-          {messages.providersAddModelButton()}
-        </Button>
+        <div className="flex items-center gap-1.5">
+          {supportsDiscovery ? (
+            <Button
+              data-testid="providers-discovery-refresh-button"
+              type="button"
+              size="sm"
+              variant="secondary"
+              disabled={disabled || discovering}
+              aria-label={messages.providersDiscoveryRefreshAriaLabel()}
+              title={messages.providersDiscoveryRefreshAriaLabel()}
+              onClick={() => void runDiscovery()}
+            >
+              {discovering ? (
+                <LoaderCircle className="spin" size={13} aria-hidden="true" />
+              ) : (
+                <RefreshCw size={13} aria-hidden="true" />
+              )}
+              {discovering
+                ? messages.providersDiscoveryRefreshing()
+                : messages.providersDiscoveryRefreshLabel()}
+            </Button>
+          ) : null}
+          <Button
+            data-testid="providers-add-model-button"
+            type="button"
+            size="sm"
+            disabled={disabled}
+            onClick={openAddModal}
+          >
+            <Plus size={13} aria-hidden="true" />
+            {messages.providersAddModelButton()}
+          </Button>
+        </div>
       </header>
+
+      {discoveryNotice || discoveryError ? (
+        <div className="flex flex-col gap-1">
+          {discoveryNotice ? (
+            <span
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-status-done"
+              data-testid="providers-discovery-notice"
+              role="status"
+            >
+              <Check size={12} aria-hidden="true" />
+              {messages.providersDiscoveryUpdatedNotice()}
+            </span>
+          ) : null}
+          {discoveryError ? (
+            <p
+              className="m-0 text-[11px] leading-normal text-status-failed"
+              data-testid="providers-discovery-error"
+              role="alert"
+            >
+              {discoveryError}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
 
       <div
         className="flex min-w-0 gap-1 rounded-pill border border-border-subtle bg-input p-[3px]"
@@ -208,6 +281,16 @@ export function ProviderModelsSection({
                         </span>
                       ) : null}
                       {capabilityTags}
+                      {model.stale ? (
+                        <Chip
+                          data-testid={`provider-model-stale-${model.model_id}`}
+                          size="xs"
+                          title={messages.providersModelStaleTooltip()}
+                          variant="danger"
+                        >
+                          {messages.providersModelStaleBadge()}
+                        </Chip>
+                      ) : null}
                       {unavailable ? (
                         <Chip
                           variant="danger"

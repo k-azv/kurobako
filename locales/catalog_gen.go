@@ -17971,3 +17971,281 @@ func ProvidersModelTagThinking() string { return In(i18n.Locale()).ProvidersMode
 func (msgs Messages) ProvidersModelTagThinking() string {
 	return Catalog.Format(msgs.locale, "providersModelTagThinking", nil)
 }
+
+// ProvidersPingNoProbeSaveAllowed says "No probe available · Save allowed"
+// in the language the app shows.
+//
+// Ping capsule shown when a draft has no available probe and saving is
+// still allowed.
+func ProvidersPingNoProbeSaveAllowed() string {
+	return In(i18n.Locale()).ProvidersPingNoProbeSaveAllowed()
+}
+
+// ProvidersPingNoProbeSaveAllowed says "No probe available · Save allowed"
+// in the language of msgs.
+//
+// Ping capsule shown when a draft has no available probe and saving is
+// still allowed.
+func (msgs Messages) ProvidersPingNoProbeSaveAllowed() string {
+	return Catalog.Format(msgs.locale, "providersPingNoProbeSaveAllowed", nil)
+}
+
+// ProvidersPingUnsupportedSaveAllowed says "{count} unsupported · Save allowed"
+// in the language the app shows.
+//
+// Ping capsule shown when all collected probes are unsupported and saving
+// is still allowed.
+func ProvidersPingUnsupportedSaveAllowed(count int) string {
+	return In(i18n.Locale()).ProvidersPingUnsupportedSaveAllowed(count)
+}
+
+// ProvidersPingUnsupportedSaveAllowed says "{count} unsupported · Save allowed"
+// in the language of msgs.
+//
+// Ping capsule shown when all collected probes are unsupported and saving
+// is still allowed.
+func (msgs Messages) ProvidersPingUnsupportedSaveAllowed(count int) string {
+	return Catalog.Format(msgs.locale, "providersPingUnsupportedSaveAllowed", map[string]any{"count": count})
+}
+
+// ProvidersPingAllPassed says "Connected"
+// in the language the app shows.
+//
+// Ping capsule shown when every probe passed and none are unsupported.
+func ProvidersPingAllPassed() string { return In(i18n.Locale()).ProvidersPingAllPassed() }
+
+// ProvidersPingAllPassed says "Connected"
+// in the language of msgs.
+//
+// Ping capsule shown when every probe passed and none are unsupported.
+func (msgs Messages) ProvidersPingAllPassed() string {
+	return Catalog.Format(msgs.locale, "providersPingAllPassed", nil)
+}
+
+// ProvidersPingSummary says "{passed} passed · {failed} failed"
+// in the language the app shows.
+//
+// Ping capsule summary for mixed passed and failed probe results.
+func ProvidersPingSummary(passed int, failed int) string {
+	return In(i18n.Locale()).ProvidersPingSummary(passed, failed)
+}
+
+// ProvidersPingSummary says "{passed} passed · {failed} failed"
+// in the language of msgs.
+//
+// Ping capsule summary for mixed passed and failed probe results.
+func (msgs Messages) ProvidersPingSummary(passed int, failed int) string {
+	return Catalog.Format(msgs.locale, "providersPingSummary", map[string]any{"passed": passed, "failed": failed})
+}
+
+// ProvidersPingExpandAriaLabel says "Toggle probe details"
+// in the language the app shows.
+//
+// Accessible label for toggling the expandable probe item list.
+func ProvidersPingExpandAriaLabel() string { return In(i18n.Locale()).ProvidersPingExpandAriaLabel() }
+
+// ProvidersPingExpandAriaLabel says "Toggle probe details"
+// in the language of msgs.
+//
+// Accessible label for toggling the expandable probe item list.
+func (msgs Messages) ProvidersPingExpandAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersPingExpandAriaLabel", nil)
+}
+
+// ProvidersDiscoveryRefreshAriaLabel says "Refresh remote model catalog"
+// in the language the app shows.
+//
+// Accessible label for refreshing the remote model catalog of a preset
+// provider.
+func ProvidersDiscoveryRefreshAriaLabel() string {
+	return In(i18n.Locale()).ProvidersDiscoveryRefreshAriaLabel()
+}
+
+// ProvidersDiscoveryRefreshAriaLabel says "Refresh remote model catalog"
+// in the language of msgs.
+//
+// Accessible label for refreshing the remote model catalog of a preset
+// provider.
+func (msgs Messages) ProvidersDiscoveryRefreshAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersDiscoveryRefreshAriaLabel", nil)
+}
+
+// ProvidersDiscoveryUpdatedNotice says "Model catalog updated"
+// in the language the app shows.
+//
+// Notice shown after a remote model catalog refresh completes.
+func ProvidersDiscoveryUpdatedNotice() string {
+	return In(i18n.Locale()).ProvidersDiscoveryUpdatedNotice()
+}
+
+// ProvidersDiscoveryUpdatedNotice says "Model catalog updated"
+// in the language of msgs.
+//
+// Notice shown after a remote model catalog refresh completes.
+func (msgs Messages) ProvidersDiscoveryUpdatedNotice() string {
+	return Catalog.Format(msgs.locale, "providersDiscoveryUpdatedNotice", nil)
+}
+
+// ProvidersModelStaleBadge says "Stale"
+// in the language the app shows.
+//
+// Badge shown on an enabled remote model missing from the latest complete
+// catalog.
+func ProvidersModelStaleBadge() string { return In(i18n.Locale()).ProvidersModelStaleBadge() }
+
+// ProvidersModelStaleBadge says "Stale"
+// in the language of msgs.
+//
+// Badge shown on an enabled remote model missing from the latest complete
+// catalog.
+func (msgs Messages) ProvidersModelStaleBadge() string {
+	return Catalog.Format(msgs.locale, "providersModelStaleBadge", nil)
+}
+
+// ProvidersModelStaleTooltip says "Not in latest catalog"
+// in the language the app shows.
+//
+// Tooltip explaining the stale badge on a remote model.
+func ProvidersModelStaleTooltip() string { return In(i18n.Locale()).ProvidersModelStaleTooltip() }
+
+// ProvidersModelStaleTooltip says "Not in latest catalog"
+// in the language of msgs.
+//
+// Tooltip explaining the stale badge on a remote model.
+func (msgs Messages) ProvidersModelStaleTooltip() string {
+	return Catalog.Format(msgs.locale, "providersModelStaleTooltip", nil)
+}
+
+// ProvidersPingTesting says "Testing…"
+// in the language the app shows.
+//
+// Loading label of the connection test button.
+func ProvidersPingTesting() string { return In(i18n.Locale()).ProvidersPingTesting() }
+
+// ProvidersPingTesting says "Testing…"
+// in the language of msgs.
+//
+// Loading label of the connection test button.
+func (msgs Messages) ProvidersPingTesting() string {
+	return Catalog.Format(msgs.locale, "providersPingTesting", nil)
+}
+
+// ProvidersPingPassedCount says "{count} passed"
+// in the language the app shows.
+//
+// Ping summary fragment for passed probes.
+func ProvidersPingPassedCount(count int) string {
+	return In(i18n.Locale()).ProvidersPingPassedCount(count)
+}
+
+// ProvidersPingPassedCount says "{count} passed"
+// in the language of msgs.
+//
+// Ping summary fragment for passed probes.
+func (msgs Messages) ProvidersPingPassedCount(count int) string {
+	return Catalog.Format(msgs.locale, "providersPingPassedCount", map[string]any{"count": count})
+}
+
+// ProvidersPingFailedCount says "{count} failed"
+// in the language the app shows.
+//
+// Ping summary fragment for failed probes.
+func ProvidersPingFailedCount(count int) string {
+	return In(i18n.Locale()).ProvidersPingFailedCount(count)
+}
+
+// ProvidersPingFailedCount says "{count} failed"
+// in the language of msgs.
+//
+// Ping summary fragment for failed probes.
+func (msgs Messages) ProvidersPingFailedCount(count int) string {
+	return Catalog.Format(msgs.locale, "providersPingFailedCount", map[string]any{"count": count})
+}
+
+// ProvidersPingUnsupportedCount says "{count} unsupported"
+// in the language the app shows.
+//
+// Ping summary fragment for unsupported probes.
+func ProvidersPingUnsupportedCount(count int) string {
+	return In(i18n.Locale()).ProvidersPingUnsupportedCount(count)
+}
+
+// ProvidersPingUnsupportedCount says "{count} unsupported"
+// in the language of msgs.
+//
+// Ping summary fragment for unsupported probes.
+func (msgs Messages) ProvidersPingUnsupportedCount(count int) string {
+	return Catalog.Format(msgs.locale, "providersPingUnsupportedCount", map[string]any{"count": count})
+}
+
+// ProvidersPingItemPassed says "Passed"
+// in the language the app shows.
+//
+// Status label of a passed probe item.
+func ProvidersPingItemPassed() string { return In(i18n.Locale()).ProvidersPingItemPassed() }
+
+// ProvidersPingItemPassed says "Passed"
+// in the language of msgs.
+//
+// Status label of a passed probe item.
+func (msgs Messages) ProvidersPingItemPassed() string {
+	return Catalog.Format(msgs.locale, "providersPingItemPassed", nil)
+}
+
+// ProvidersPingItemFailed says "Failed"
+// in the language the app shows.
+//
+// Status label of a failed probe item.
+func ProvidersPingItemFailed() string { return In(i18n.Locale()).ProvidersPingItemFailed() }
+
+// ProvidersPingItemFailed says "Failed"
+// in the language of msgs.
+//
+// Status label of a failed probe item.
+func (msgs Messages) ProvidersPingItemFailed() string {
+	return Catalog.Format(msgs.locale, "providersPingItemFailed", nil)
+}
+
+// ProvidersPingItemUnsupported says "Unsupported"
+// in the language the app shows.
+//
+// Status label of an unsupported probe item.
+func ProvidersPingItemUnsupported() string { return In(i18n.Locale()).ProvidersPingItemUnsupported() }
+
+// ProvidersPingItemUnsupported says "Unsupported"
+// in the language of msgs.
+//
+// Status label of an unsupported probe item.
+func (msgs Messages) ProvidersPingItemUnsupported() string {
+	return Catalog.Format(msgs.locale, "providersPingItemUnsupported", nil)
+}
+
+// ProvidersDiscoveryRefreshLabel says "Refresh catalog"
+// in the language the app shows.
+//
+// Visible label of the remote model catalog refresh button.
+func ProvidersDiscoveryRefreshLabel() string {
+	return In(i18n.Locale()).ProvidersDiscoveryRefreshLabel()
+}
+
+// ProvidersDiscoveryRefreshLabel says "Refresh catalog"
+// in the language of msgs.
+//
+// Visible label of the remote model catalog refresh button.
+func (msgs Messages) ProvidersDiscoveryRefreshLabel() string {
+	return Catalog.Format(msgs.locale, "providersDiscoveryRefreshLabel", nil)
+}
+
+// ProvidersDiscoveryRefreshing says "Refreshing…"
+// in the language the app shows.
+//
+// Loading label while the remote model catalog refresh is in flight.
+func ProvidersDiscoveryRefreshing() string { return In(i18n.Locale()).ProvidersDiscoveryRefreshing() }
+
+// ProvidersDiscoveryRefreshing says "Refreshing…"
+// in the language of msgs.
+//
+// Loading label while the remote model catalog refresh is in flight.
+func (msgs Messages) ProvidersDiscoveryRefreshing() string {
+	return Catalog.Format(msgs.locale, "providersDiscoveryRefreshing", nil)
+}
