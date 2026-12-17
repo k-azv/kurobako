@@ -162,9 +162,6 @@ describe("catalogLabels bilingual rendering", () => {
     expect(lockSourceLabel("custom_lock", "Custom Source")).toBe("Custom Source");
     expect(constraintMessage("duration_2k")).toBe("Duration at 2K is limited to 5, 8, or 10s");
     expect(constraintMessage("duration_1080p")).toBe("Duration at 1080P is limited to 6s");
-    expect(constraintMessage("fast_pretreatment_requires_optimizer")).toBe(
-      "Parameter combination is not supported by this model",
-    );
     expect(constraintMessage("unknown")).toBe(
       "Parameter combination is not supported by this model",
     );
@@ -211,7 +208,6 @@ describe("catalogLabels bilingual rendering", () => {
     expect(lockSourceLabel("custom_lock", "自定义来源")).toBe("自定义来源");
     expect(constraintMessage("duration_2k")).toBe("2K 分辨率下时长仅支持 5、8、10 秒");
     expect(constraintMessage("duration_1080p")).toBe("1080P 分辨率下时长仅支持 6 秒");
-    expect(constraintMessage("fast_pretreatment_requires_optimizer")).toBe("参数组合不受当前模型支持");
     expect(constraintMessage("unknown")).toBe("参数组合不受当前模型支持");
   });
 });

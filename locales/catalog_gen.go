@@ -4490,20 +4490,6 @@ func (msgs Messages) TaskErrUnknownTextProtocol() string {
 	return Catalog.Format(msgs.locale, "taskErrUnknownTextProtocol", nil)
 }
 
-// TaskErrTextStreamSinkMissing says "Text stream is missing an output receiver"
-// in the language the app shows.
-//
-// Persisted task error when StreamText is invoked with a nil emit callback
-func TaskErrTextStreamSinkMissing() string { return In(i18n.Locale()).TaskErrTextStreamSinkMissing() }
-
-// TaskErrTextStreamSinkMissing says "Text stream is missing an output receiver"
-// in the language of msgs.
-//
-// Persisted task error when StreamText is invoked with a nil emit callback
-func (msgs Messages) TaskErrTextStreamSinkMissing() string {
-	return Catalog.Format(msgs.locale, "taskErrTextStreamSinkMissing", nil)
-}
-
 // TaskErrTextRequestEncodeFailed says "Failed to encode the text generation request"
 // in the language the app shows.
 //
@@ -4552,22 +4538,6 @@ func TaskErrEmptyInput() string { return In(i18n.Locale()).TaskErrEmptyInput() }
 // image inputs
 func (msgs Messages) TaskErrEmptyInput() string {
 	return Catalog.Format(msgs.locale, "taskErrEmptyInput", nil)
-}
-
-// TaskErrInvalidTemperature says "Invalid temperature parameter"
-// in the language the app shows.
-//
-// Persisted task error when the temperature parameter is not a valid finite
-// number
-func TaskErrInvalidTemperature() string { return In(i18n.Locale()).TaskErrInvalidTemperature() }
-
-// TaskErrInvalidTemperature says "Invalid temperature parameter"
-// in the language of msgs.
-//
-// Persisted task error when the temperature parameter is not a valid finite
-// number
-func (msgs Messages) TaskErrInvalidTemperature() string {
-	return Catalog.Format(msgs.locale, "taskErrInvalidTemperature", nil)
 }
 
 // TaskErrTextBaseUrlMissing says "Text service URL is not configured"
@@ -5058,24 +5028,6 @@ func (msgs Messages) TaskErrModelMaxReferenceImages(max int) string {
 	return Catalog.Format(msgs.locale, "taskErrModelMaxReferenceImages", map[string]any{"max": max})
 }
 
-// TaskErrImageAspectRatioRequiredWithoutOptimizer says "Select a specific aspect ratio instead of Auto when prompt optimization is turned off"
-// in the language the app shows.
-//
-// Persisted task error when MiniMax-H3-Image is submitted with auto aspect
-// ratio and prompt optimization disabled
-func TaskErrImageAspectRatioRequiredWithoutOptimizer() string {
-	return In(i18n.Locale()).TaskErrImageAspectRatioRequiredWithoutOptimizer()
-}
-
-// TaskErrImageAspectRatioRequiredWithoutOptimizer says "Select a specific aspect ratio instead of Auto when prompt optimization is turned off"
-// in the language of msgs.
-//
-// Persisted task error when MiniMax-H3-Image is submitted with auto aspect
-// ratio and prompt optimization disabled
-func (msgs Messages) TaskErrImageAspectRatioRequiredWithoutOptimizer() string {
-	return Catalog.Format(msgs.locale, "taskErrImageAspectRatioRequiredWithoutOptimizer", nil)
-}
-
 // TaskErrVideoFirstLastFrameUnsupported says "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02"
 // in the language the app shows.
 //
@@ -5092,24 +5044,6 @@ func TaskErrVideoFirstLastFrameUnsupported() string {
 // unsupported MiniMax v1 video model
 func (msgs Messages) TaskErrVideoFirstLastFrameUnsupported() string {
 	return Catalog.Format(msgs.locale, "taskErrVideoFirstLastFrameUnsupported", nil)
-}
-
-// TaskErrVideoFirstLastFrame512pUnsupported says "First-and-last-frame video generation does not support 512P resolution"
-// in the language the app shows.
-//
-// Persisted task error when first-last-frame video generation selects 512P
-// resolution
-func TaskErrVideoFirstLastFrame512pUnsupported() string {
-	return In(i18n.Locale()).TaskErrVideoFirstLastFrame512pUnsupported()
-}
-
-// TaskErrVideoFirstLastFrame512pUnsupported says "First-and-last-frame video generation does not support 512P resolution"
-// in the language of msgs.
-//
-// Persisted task error when first-last-frame video generation selects 512P
-// resolution
-func (msgs Messages) TaskErrVideoFirstLastFrame512pUnsupported() string {
-	return Catalog.Format(msgs.locale, "taskErrVideoFirstLastFrame512pUnsupported", nil)
 }
 
 // TaskErrVideoFirstFrameLimitExceeded says "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images …"
@@ -6674,34 +6608,6 @@ func SharedActionBack() string { return In(i18n.Locale()).SharedActionBack() }
 // Generic back/dismiss button label in confirmation dialogs.
 func (msgs Messages) SharedActionBack() string {
 	return Catalog.Format(msgs.locale, "sharedActionBack", nil)
-}
-
-// SharedActionRemove says "Remove"
-// in the language the app shows.
-//
-// Generic remove button tooltip.
-func SharedActionRemove() string { return In(i18n.Locale()).SharedActionRemove() }
-
-// SharedActionRemove says "Remove"
-// in the language of msgs.
-//
-// Generic remove button tooltip.
-func (msgs Messages) SharedActionRemove() string {
-	return Catalog.Format(msgs.locale, "sharedActionRemove", nil)
-}
-
-// SharedActionAdd says "Add"
-// in the language the app shows.
-//
-// Generic add button label.
-func SharedActionAdd() string { return In(i18n.Locale()).SharedActionAdd() }
-
-// SharedActionAdd says "Add"
-// in the language of msgs.
-//
-// Generic add button label.
-func (msgs Messages) SharedActionAdd() string {
-	return Catalog.Format(msgs.locale, "sharedActionAdd", nil)
 }
 
 // SharedActionOpen says "Open"
@@ -9644,20 +9550,6 @@ func (msgs Messages) ProvidersListAriaLabel() string {
 	return Catalog.Format(msgs.locale, "providersListAriaLabel", nil)
 }
 
-// ProvidersNewButton says "New"
-// in the language the app shows.
-//
-// Compact button label in the provider sidebar to create a new provider.
-func ProvidersNewButton() string { return In(i18n.Locale()).ProvidersNewButton() }
-
-// ProvidersNewButton says "New"
-// in the language of msgs.
-//
-// Compact button label in the provider sidebar to create a new provider.
-func (msgs Messages) ProvidersNewButton() string {
-	return Catalog.Format(msgs.locale, "providersNewButton", nil)
-}
-
 // ProvidersLockedAriaLabel says "Active generation tasks in progress"
 // in the language the app shows.
 //
@@ -9700,34 +9592,6 @@ func ProvidersEmptyList() string { return In(i18n.Locale()).ProvidersEmptyList()
 // Empty state text when no providers have been configured.
 func (msgs Messages) ProvidersEmptyList() string {
 	return Catalog.Format(msgs.locale, "providersEmptyList", nil)
-}
-
-// ProvidersConfirmDelete says "Confirm Delete"
-// in the language the app shows.
-//
-// Second-click confirmation label on the delete provider button.
-func ProvidersConfirmDelete() string { return In(i18n.Locale()).ProvidersConfirmDelete() }
-
-// ProvidersConfirmDelete says "Confirm Delete"
-// in the language of msgs.
-//
-// Second-click confirmation label on the delete provider button.
-func (msgs Messages) ProvidersConfirmDelete() string {
-	return Catalog.Format(msgs.locale, "providersConfirmDelete", nil)
-}
-
-// ProvidersRefreshingStatus says "Refreshing provider status..."
-// in the language the app shows.
-//
-// Status message while refreshing a provider's task lock state.
-func ProvidersRefreshingStatus() string { return In(i18n.Locale()).ProvidersRefreshingStatus() }
-
-// ProvidersRefreshingStatus says "Refreshing provider status..."
-// in the language of msgs.
-//
-// Status message while refreshing a provider's task lock state.
-func (msgs Messages) ProvidersRefreshingStatus() string {
-	return Catalog.Format(msgs.locale, "providersRefreshingStatus", nil)
 }
 
 // ProvidersFieldName says "Name"
@@ -9850,36 +9714,6 @@ func (msgs Messages) ProvidersValidationNameRequired() string {
 	return Catalog.Format(msgs.locale, "providersValidationNameRequired", nil)
 }
 
-// ProvidersSavedNotice says "Provider saved"
-// in the language the app shows.
-//
-// Success notice after creating or updating a provider.
-func ProvidersSavedNotice() string { return In(i18n.Locale()).ProvidersSavedNotice() }
-
-// ProvidersSavedNotice says "Provider saved"
-// in the language of msgs.
-//
-// Success notice after creating or updating a provider.
-func (msgs Messages) ProvidersSavedNotice() string {
-	return Catalog.Format(msgs.locale, "providersSavedNotice", nil)
-}
-
-// ProvidersFieldSite says "Service Site"
-// in the language the app shows.
-//
-// Field label and accessible group label for selecting a preset provider
-// site.
-func ProvidersFieldSite() string { return In(i18n.Locale()).ProvidersFieldSite() }
-
-// ProvidersFieldSite says "Service Site"
-// in the language of msgs.
-//
-// Field label and accessible group label for selecting a preset provider
-// site.
-func (msgs Messages) ProvidersFieldSite() string {
-	return Catalog.Format(msgs.locale, "providersFieldSite", nil)
-}
-
 // ProvidersApiKeyKeepPlaceholder says "Leave blank to keep current API key"
 // in the language the app shows.
 //
@@ -9958,22 +9792,6 @@ func (msgs Messages) ProvidersClearSavedApiKey() string {
 	return Catalog.Format(msgs.locale, "providersClearSavedApiKey", nil)
 }
 
-// ProvidersRemoveModelAriaLabel says "Remove model {model}"
-// in the language the app shows.
-//
-// Accessible label for removing a manually added model chip.
-func ProvidersRemoveModelAriaLabel(model string) string {
-	return In(i18n.Locale()).ProvidersRemoveModelAriaLabel(model)
-}
-
-// ProvidersRemoveModelAriaLabel says "Remove model {model}"
-// in the language of msgs.
-//
-// Accessible label for removing a manually added model chip.
-func (msgs Messages) ProvidersRemoveModelAriaLabel(model string) string {
-	return Catalog.Format(msgs.locale, "providersRemoveModelAriaLabel", map[string]any{"model": model})
-}
-
 // ProvidersModelsEmpty says "No models"
 // in the language the app shows.
 //
@@ -10000,36 +9818,6 @@ func ProvidersModelsHeading() string { return In(i18n.Locale()).ProvidersModelsH
 // Section heading for the provider's model list.
 func (msgs Messages) ProvidersModelsHeading() string {
 	return Catalog.Format(msgs.locale, "providersModelsHeading", nil)
-}
-
-// ProvidersFetchModelsButton says "Fetch Models"
-// in the language the app shows.
-//
-// Button label to discover models from the remote LLM endpoint.
-func ProvidersFetchModelsButton() string { return In(i18n.Locale()).ProvidersFetchModelsButton() }
-
-// ProvidersFetchModelsButton says "Fetch Models"
-// in the language of msgs.
-//
-// Button label to discover models from the remote LLM endpoint.
-func (msgs Messages) ProvidersFetchModelsButton() string {
-	return Catalog.Format(msgs.locale, "providersFetchModelsButton", nil)
-}
-
-// ProvidersFetchModelsHint says "Save connection settings to fetch models"
-// in the language the app shows.
-//
-// Helper text shown when model discovery is disabled until connection
-// settings are saved.
-func ProvidersFetchModelsHint() string { return In(i18n.Locale()).ProvidersFetchModelsHint() }
-
-// ProvidersFetchModelsHint says "Save connection settings to fetch models"
-// in the language of msgs.
-//
-// Helper text shown when model discovery is disabled until connection
-// settings are saved.
-func (msgs Messages) ProvidersFetchModelsHint() string {
-	return Catalog.Format(msgs.locale, "providersFetchModelsHint", nil)
 }
 
 // CanvasUndoAssetDeleted says "Asset was deleted; cannot undo"
@@ -10466,22 +10254,6 @@ func CanvasUnrecognizedMediaType() string { return In(i18n.Locale()).CanvasUnrec
 // identified.
 func (msgs Messages) CanvasUnrecognizedMediaType() string {
 	return Catalog.Format(msgs.locale, "canvasUnrecognizedMediaType", nil)
-}
-
-// CanvasVersionMissingMetadata says "Generation version is missing asset metadata"
-// in the language the app shows.
-//
-// Error message when previewing config overwrite for a version without
-// metadata.
-func CanvasVersionMissingMetadata() string { return In(i18n.Locale()).CanvasVersionMissingMetadata() }
-
-// CanvasVersionMissingMetadata says "Generation version is missing asset metadata"
-// in the language of msgs.
-//
-// Error message when previewing config overwrite for a version without
-// metadata.
-func (msgs Messages) CanvasVersionMissingMetadata() string {
-	return Catalog.Format(msgs.locale, "canvasVersionMissingMetadata", nil)
 }
 
 // CanvasVersionApplySkipped says "Skipped {details}"
@@ -16538,24 +16310,6 @@ func ViewerMetaModelRetiredNotice() string { return In(i18n.Locale()).ViewerMeta
 // current catalog.
 func (msgs Messages) ViewerMetaModelRetiredNotice() string {
 	return Catalog.Format(msgs.locale, "viewerMetaModelRetiredNotice", nil)
-}
-
-// ViewerMetaDurationSeconds says "{value}s"
-// in the language the app shows.
-//
-// Formatted numeric duration parameter value with seconds unit in Asset
-// Metadata.
-func ViewerMetaDurationSeconds(value string) string {
-	return In(i18n.Locale()).ViewerMetaDurationSeconds(value)
-}
-
-// ViewerMetaDurationSeconds says "{value}s"
-// in the language of msgs.
-//
-// Formatted numeric duration parameter value with seconds unit in Asset
-// Metadata.
-func (msgs Messages) ViewerMetaDurationSeconds(value string) string {
-	return Catalog.Format(msgs.locale, "viewerMetaDurationSeconds", map[string]any{"value": value})
 }
 
 // ViewerMetaParamsParseError says "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy"

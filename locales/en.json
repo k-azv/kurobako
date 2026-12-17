@@ -1392,10 +1392,6 @@
   "@taskErrUnknownTextProtocol": {
     "description": "Persisted task error when the provider uses an unrecognized text protocol"
   },
-  "taskErrTextStreamSinkMissing": "Text stream is missing an output receiver",
-  "@taskErrTextStreamSinkMissing": {
-    "description": "Persisted task error when StreamText is invoked with a nil emit callback"
-  },
   "taskErrTextRequestEncodeFailed": "Failed to encode the text generation request",
   "@taskErrTextRequestEncodeFailed": {
     "description": "Persisted task error when marshaling the outbound text generation JSON payload fails"
@@ -1407,10 +1403,6 @@
   "taskErrEmptyInput": "Both text and image inputs are empty",
   "@taskErrEmptyInput": {
     "description": "Persisted task error when a text generation task has neither text nor image inputs"
-  },
-  "taskErrInvalidTemperature": "Invalid temperature parameter",
-  "@taskErrInvalidTemperature": {
-    "description": "Persisted task error when the temperature parameter is not a valid finite number"
   },
   "taskErrTextBaseUrlMissing": "Text service URL is not configured",
   "@taskErrTextBaseUrlMissing": {
@@ -1550,17 +1542,9 @@
       }
     }
   },
-  "taskErrImageAspectRatioRequiredWithoutOptimizer": "Select a specific aspect ratio instead of Auto when prompt optimization is turned off",
-  "@taskErrImageAspectRatioRequiredWithoutOptimizer": {
-    "description": "Persisted task error when MiniMax-H3-Image is submitted with auto aspect ratio and prompt optimization disabled"
-  },
   "taskErrVideoFirstLastFrameUnsupported": "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02",
   "@taskErrVideoFirstLastFrameUnsupported": {
     "description": "Persisted task error when first-last-frame input mode is submitted on an unsupported MiniMax v1 video model"
-  },
-  "taskErrVideoFirstLastFrame512pUnsupported": "First-and-last-frame video generation does not support 512P resolution",
-  "@taskErrVideoFirstLastFrame512pUnsupported": {
-    "description": "Persisted task error when first-last-frame video generation selects 512P resolution"
   },
   "taskErrVideoFirstFrameLimitExceeded": "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images are supported}}",
   "@taskErrVideoFirstFrameLimitExceeded": {
@@ -2091,14 +2075,6 @@
   "sharedActionBack": "Back",
   "@sharedActionBack": {
     "description": "Generic back/dismiss button label in confirmation dialogs."
-  },
-  "sharedActionRemove": "Remove",
-  "@sharedActionRemove": {
-    "description": "Generic remove button tooltip."
-  },
-  "sharedActionAdd": "Add",
-  "@sharedActionAdd": {
-    "description": "Generic add button label."
   },
   "sharedActionOpen": "Open",
   "@sharedActionOpen": {
@@ -3144,10 +3120,6 @@
   "@providersListAriaLabel": {
     "description": "Accessible label for the sidebar list of configured providers."
   },
-  "providersNewButton": "New",
-  "@providersNewButton": {
-    "description": "Compact button label in the provider sidebar to create a new provider."
-  },
   "providersLockedAriaLabel": "Active generation tasks in progress",
   "@providersLockedAriaLabel": {
     "description": "Accessible label for the lock badge on a provider with running generation tasks."
@@ -3165,14 +3137,6 @@
   "providersEmptyList": "No providers yet",
   "@providersEmptyList": {
     "description": "Empty state text when no providers have been configured."
-  },
-  "providersConfirmDelete": "Confirm Delete",
-  "@providersConfirmDelete": {
-    "description": "Second-click confirmation label on the delete provider button."
-  },
-  "providersRefreshingStatus": "Refreshing provider status...",
-  "@providersRefreshingStatus": {
-    "description": "Status message while refreshing a provider's task lock state."
   },
   "providersFieldName": "Name",
   "@providersFieldName": {
@@ -3206,14 +3170,6 @@
   "@providersValidationNameRequired": {
     "description": "Client-side validation error when saving a provider with an empty name."
   },
-  "providersSavedNotice": "Provider saved",
-  "@providersSavedNotice": {
-    "description": "Success notice after creating or updating a provider."
-  },
-  "providersFieldSite": "Service Site",
-  "@providersFieldSite": {
-    "description": "Field label and accessible group label for selecting a preset provider site."
-  },
   "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
   "@providersApiKeyKeepPlaceholder": {
     "description": "API key input placeholder when editing a provider that already has a stored API key."
@@ -3234,16 +3190,6 @@
   "@providersClearSavedApiKey": {
     "description": "Compact button label inside the API key input to clear the stored API key."
   },
-  "providersRemoveModelAriaLabel": "Remove model {model}",
-  "@providersRemoveModelAriaLabel": {
-    "description": "Accessible label for removing a manually added model chip.",
-    "placeholders": {
-      "model": {
-        "type": "String",
-        "example": "gpt-4o"
-      }
-    }
-  },
   "providersModelsEmpty": "No models",
   "@providersModelsEmpty": {
     "description": "Empty state text inside a manual or discovered model group."
@@ -3251,14 +3197,6 @@
   "providersModelsHeading": "Models",
   "@providersModelsHeading": {
     "description": "Section heading for the provider's model list."
-  },
-  "providersFetchModelsButton": "Fetch Models",
-  "@providersFetchModelsButton": {
-    "description": "Button label to discover models from the remote LLM endpoint."
-  },
-  "providersFetchModelsHint": "Save connection settings to fetch models",
-  "@providersFetchModelsHint": {
-    "description": "Helper text shown when model discovery is disabled until connection settings are saved."
   },
   "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
   "@canvasUndoAssetDeleted": {
@@ -3437,10 +3375,6 @@
   "canvasUnrecognizedMediaType": "Unrecognized media type",
   "@canvasUnrecognizedMediaType": {
     "description": "Error message when dropping or pasting a file whose media kind cannot be identified."
-  },
-  "canvasVersionMissingMetadata": "Generation version is missing asset metadata",
-  "@canvasVersionMissingMetadata": {
-    "description": "Error message when previewing config overwrite for a version without metadata."
   },
   "canvasVersionApplySkipped": "Skipped {details}",
   "@canvasVersionApplySkipped": {
@@ -5561,16 +5495,6 @@
   "viewerMetaModelRetiredNotice": "Model unlisted: not found in the current catalog, raw IDs preserved",
   "@viewerMetaModelRetiredNotice": {
     "description": "Degradation notice in Asset Metadata when the model is missing from the current catalog."
-  },
-  "viewerMetaDurationSeconds": "{value}s",
-  "@viewerMetaDurationSeconds": {
-    "description": "Formatted numeric duration parameter value with seconds unit in Asset Metadata.",
-    "placeholders": {
-      "value": {
-        "type": "String",
-        "example": "5"
-      }
-    }
   },
   "viewerMetaParamsParseError": "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy",
   "@viewerMetaParamsParseError": {

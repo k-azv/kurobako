@@ -1750,12 +1750,6 @@ export interface Messages {
    */
   taskErrUnknownTextProtocol(): string;
   /**
-   * Persisted task error when StreamText is invoked with a nil emit callback
-   *
-   * `Text stream is missing an output receiver`
-   */
-  taskErrTextStreamSinkMissing(): string;
-  /**
    * Persisted task error when marshaling the outbound text generation JSON payload fails
    *
    * `Failed to encode the text generation request`
@@ -1773,12 +1767,6 @@ export interface Messages {
    * `Both text and image inputs are empty`
    */
   taskErrEmptyInput(): string;
-  /**
-   * Persisted task error when the temperature parameter is not a valid finite number
-   *
-   * `Invalid temperature parameter`
-   */
-  taskErrInvalidTemperature(): string;
   /**
    * Persisted task error when the text provider has no configured endpoint URL
    *
@@ -1960,23 +1948,11 @@ export interface Messages {
    */
   taskErrModelMaxReferenceImages(max: number): string;
   /**
-   * Persisted task error when MiniMax-H3-Image is submitted with auto aspect ratio and prompt optimization disabled
-   *
-   * `Select a specific aspect ratio instead of Auto when prompt optimization is turned off`
-   */
-  taskErrImageAspectRatioRequiredWithoutOptimizer(): string;
-  /**
    * Persisted task error when first-last-frame input mode is submitted on an unsupported MiniMax v1 video model
    *
    * `This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02`
    */
   taskErrVideoFirstLastFrameUnsupported(): string;
-  /**
-   * Persisted task error when first-last-frame video generation selects 512P resolution
-   *
-   * `First-and-last-frame video generation does not support 512P resolution`
-   */
-  taskErrVideoFirstLastFrame512pUnsupported(): string;
   /**
    * Persisted task error when more than the allowed number of first-frame images are attached
    *
@@ -2571,18 +2547,6 @@ export interface Messages {
    * `Back`
    */
   sharedActionBack(): string;
-  /**
-   * Generic remove button tooltip.
-   *
-   * `Remove`
-   */
-  sharedActionRemove(): string;
-  /**
-   * Generic add button label.
-   *
-   * `Add`
-   */
-  sharedActionAdd(): string;
   /**
    * Generic open menu item label.
    *
@@ -3730,12 +3694,6 @@ export interface Messages {
    */
   providersListAriaLabel(): string;
   /**
-   * Compact button label in the provider sidebar to create a new provider.
-   *
-   * `New`
-   */
-  providersNewButton(): string;
-  /**
    * Accessible label for the lock badge on a provider with running generation tasks.
    *
    * `Active generation tasks in progress`
@@ -3753,18 +3711,6 @@ export interface Messages {
    * `No providers yet`
    */
   providersEmptyList(): string;
-  /**
-   * Second-click confirmation label on the delete provider button.
-   *
-   * `Confirm Delete`
-   */
-  providersConfirmDelete(): string;
-  /**
-   * Status message while refreshing a provider's task lock state.
-   *
-   * `Refreshing provider status...`
-   */
-  providersRefreshingStatus(): string;
   /**
    * Field label for the provider display name.
    *
@@ -3814,18 +3760,6 @@ export interface Messages {
    */
   providersValidationNameRequired(): string;
   /**
-   * Success notice after creating or updating a provider.
-   *
-   * `Provider saved`
-   */
-  providersSavedNotice(): string;
-  /**
-   * Field label and accessible group label for selecting a preset provider site.
-   *
-   * `Service Site`
-   */
-  providersFieldSite(): string;
-  /**
    * API key input placeholder when editing a provider that already has a stored API key.
    *
    * `Leave blank to keep current API key`
@@ -3856,12 +3790,6 @@ export interface Messages {
    */
   providersClearSavedApiKey(): string;
   /**
-   * Accessible label for removing a manually added model chip.
-   *
-   * `Remove model {model}`
-   */
-  providersRemoveModelAriaLabel(model: string): string;
-  /**
    * Empty state text inside a manual or discovered model group.
    *
    * `No models`
@@ -3873,18 +3801,6 @@ export interface Messages {
    * `Models`
    */
   providersModelsHeading(): string;
-  /**
-   * Button label to discover models from the remote LLM endpoint.
-   *
-   * `Fetch Models`
-   */
-  providersFetchModelsButton(): string;
-  /**
-   * Helper text shown when model discovery is disabled until connection settings are saved.
-   *
-   * `Save connection settings to fetch models`
-   */
-  providersFetchModelsHint(): string;
   /**
    * Notice shown when an undo operation cannot proceed because the referenced media asset was deleted.
    *
@@ -4047,12 +3963,6 @@ export interface Messages {
    * `Unrecognized media type`
    */
   canvasUnrecognizedMediaType(): string;
-  /**
-   * Error message when previewing config overwrite for a version without metadata.
-   *
-   * `Generation version is missing asset metadata`
-   */
-  canvasVersionMissingMetadata(): string;
   /**
    * Summary clause listing skipped archived references when applying a version or prompt config.
    *
@@ -6418,12 +6328,6 @@ export interface Messages {
    */
   viewerMetaModelRetiredNotice(): string;
   /**
-   * Formatted numeric duration parameter value with seconds unit in Asset Metadata.
-   *
-   * `{value}s`
-   */
-  viewerMetaDurationSeconds(value: string): string;
-  /**
    * Error alert shown in Asset Metadata when params_json cannot be parsed as a JSON object.
    *
    * `Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy`
@@ -7540,11 +7444,9 @@ const catalog = createCatalog<Messages>({
     "taskErrTextStreamIncomplete": [],
     "taskErrTextStreamErrorDetail": ["detail"],
     "taskErrUnknownTextProtocol": [],
-    "taskErrTextStreamSinkMissing": [],
     "taskErrTextRequestEncodeFailed": [],
     "taskErrTextRequestBuildFailed": [],
     "taskErrEmptyInput": [],
-    "taskErrInvalidTemperature": [],
     "taskErrTextBaseUrlMissing": [],
     "taskErrGeminiModelIdEmpty": [],
     "taskErrStreamTruncated": [],
@@ -7575,9 +7477,7 @@ const catalog = createCatalog<Messages>({
     "taskErrMusicPromptOrLyricsMissing": [],
     "taskErrImagePromptMissing": [],
     "taskErrModelMaxReferenceImages": ["max"],
-    "taskErrImageAspectRatioRequiredWithoutOptimizer": [],
     "taskErrVideoFirstLastFrameUnsupported": [],
-    "taskErrVideoFirstLastFrame512pUnsupported": [],
     "taskErrVideoFirstFrameLimitExceeded": ["max"],
     "taskErrVideoLastFrameLimitExceeded": ["max"],
     "taskErrVideoFirstFrameMissing": [],
@@ -7677,8 +7577,6 @@ const catalog = createCatalog<Messages>({
     "sharedActionRetry": [],
     "sharedActionUndo": [],
     "sharedActionBack": [],
-    "sharedActionRemove": [],
-    "sharedActionAdd": [],
     "sharedActionOpen": [],
     "sharedActionRename": [],
     "sharedStateLoading": [],
@@ -7870,12 +7768,9 @@ const catalog = createCatalog<Messages>({
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
     "providersListAriaLabel": [],
-    "providersNewButton": [],
     "providersLockedAriaLabel": [],
     "providersModelCount": ["count"],
     "providersEmptyList": [],
-    "providersConfirmDelete": [],
-    "providersRefreshingStatus": [],
     "providersFieldName": [],
     "providersTestConnection": [],
     "providersRevertSaved": [],
@@ -7884,18 +7779,13 @@ const catalog = createCatalog<Messages>({
     "providersDirtyContinue": [],
     "providersDirtyDiscard": [],
     "providersValidationNameRequired": [],
-    "providersSavedNotice": [],
-    "providersFieldSite": [],
     "providersApiKeyKeepPlaceholder": [],
     "providersApiKeyEnterPlaceholder": [],
     "providersShowApiKey": [],
     "providersHideApiKey": [],
     "providersClearSavedApiKey": [],
-    "providersRemoveModelAriaLabel": ["model"],
     "providersModelsEmpty": [],
     "providersModelsHeading": [],
-    "providersFetchModelsButton": [],
-    "providersFetchModelsHint": [],
     "canvasUndoAssetDeleted": [],
     "canvasNothingToUndo": [],
     "canvasUndidNodeAction": ["node", "action"],
@@ -7923,7 +7813,6 @@ const catalog = createCatalog<Messages>({
     "canvasFallbackMediaAssetName": ["kind"],
     "canvasNoGenerationInfoToSave": [],
     "canvasUnrecognizedMediaType": [],
-    "canvasVersionMissingMetadata": [],
     "canvasVersionApplySkipped": ["details"],
     "canvasVersionApplySkippedRemoved": ["count"],
     "canvasVersionApplySkippedUnwiredText": ["count"],
@@ -8318,7 +8207,6 @@ const catalog = createCatalog<Messages>({
     "viewerMetaProviderDeletedNotice": [],
     "viewerMetaModelRetired": [],
     "viewerMetaModelRetiredNotice": [],
-    "viewerMetaDurationSeconds": ["value"],
     "viewerMetaParamsParseError": [],
     "viewerMetaApplyConfig": [],
     "viewerMetaSectionPrompt": [],
@@ -8749,11 +8637,9 @@ const catalog = createCatalog<Messages>({
       "taskErrTextStreamIncomplete": "OpenAI Responses stream did not complete",
       "taskErrTextStreamErrorDetail": "Provider stream error: {detail}",
       "taskErrUnknownTextProtocol": "Unknown text protocol",
-      "taskErrTextStreamSinkMissing": "Text stream is missing an output receiver",
       "taskErrTextRequestEncodeFailed": "Failed to encode the text generation request",
       "taskErrTextRequestBuildFailed": "Failed to construct the text generation request",
       "taskErrEmptyInput": "Both text and image inputs are empty",
-      "taskErrInvalidTemperature": "Invalid temperature parameter",
       "taskErrTextBaseUrlMissing": "Text service URL is not configured",
       "taskErrGeminiModelIdEmpty": "Gemini model ID cannot be empty",
       "taskErrStreamTruncated": "Text stream ended before the completion signal",
@@ -8784,9 +8670,7 @@ const catalog = createCatalog<Messages>({
       "taskErrMusicPromptOrLyricsMissing": "Enter a music style prompt or provide lyrics from a connected text node",
       "taskErrImagePromptMissing": "Image generation prompt is missing",
       "taskErrModelMaxReferenceImages": "{max, plural, one {This model supports at most # reference image} other {This model supports at most # reference images}}",
-      "taskErrImageAspectRatioRequiredWithoutOptimizer": "Select a specific aspect ratio instead of Auto when prompt optimization is turned off",
       "taskErrVideoFirstLastFrameUnsupported": "This model does not support first-and-last-frame video generation; switch to MiniMax-Hailuo-02",
-      "taskErrVideoFirstLastFrame512pUnsupported": "First-and-last-frame video generation does not support 512P resolution",
       "taskErrVideoFirstFrameLimitExceeded": "{max, plural, one {At most # first-frame reference image is supported} other {At most # first-frame reference images are supported}}",
       "taskErrVideoLastFrameLimitExceeded": "{max, plural, one {At most # last-frame reference image is supported} other {At most # last-frame reference images are supported}}",
       "taskErrVideoFirstFrameMissing": "First-frame image-to-video requires a first-frame image",
@@ -8886,8 +8770,6 @@ const catalog = createCatalog<Messages>({
       "sharedActionRetry": "Retry",
       "sharedActionUndo": "Undo",
       "sharedActionBack": "Back",
-      "sharedActionRemove": "Remove",
-      "sharedActionAdd": "Add",
       "sharedActionOpen": "Open",
       "sharedActionRename": "Rename",
       "sharedStateLoading": "Loading...",
@@ -9079,12 +8961,9 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
       "providersListAriaLabel": "Provider list",
-      "providersNewButton": "New",
       "providersLockedAriaLabel": "Active generation tasks in progress",
       "providersModelCount": "{count, plural, one {# enabled} other {# enabled}}",
       "providersEmptyList": "No providers yet",
-      "providersConfirmDelete": "Confirm Delete",
-      "providersRefreshingStatus": "Refreshing provider status...",
       "providersFieldName": "Name",
       "providersTestConnection": "Test Connection",
       "providersRevertSaved": "Revert to saved config",
@@ -9093,18 +8972,13 @@ const catalog = createCatalog<Messages>({
       "providersDirtyContinue": "Keep Editing",
       "providersDirtyDiscard": "Discard Changes",
       "providersValidationNameRequired": "Enter a provider name",
-      "providersSavedNotice": "Provider saved",
-      "providersFieldSite": "Service Site",
       "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
       "providersApiKeyEnterPlaceholder": "Enter API key",
       "providersShowApiKey": "Show API key",
       "providersHideApiKey": "Hide API key",
       "providersClearSavedApiKey": "Clear",
-      "providersRemoveModelAriaLabel": "Remove model {model}",
       "providersModelsEmpty": "No models",
       "providersModelsHeading": "Models",
-      "providersFetchModelsButton": "Fetch Models",
-      "providersFetchModelsHint": "Save connection settings to fetch models",
       "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
       "canvasNothingToUndo": "Nothing to undo",
       "canvasUndidNodeAction": "Undid: {node} · {action}",
@@ -9132,7 +9006,6 @@ const catalog = createCatalog<Messages>({
       "canvasFallbackMediaAssetName": "{kind} asset",
       "canvasNoGenerationInfoToSave": "This node has no generation info to save",
       "canvasUnrecognizedMediaType": "Unrecognized media type",
-      "canvasVersionMissingMetadata": "Generation version is missing asset metadata",
       "canvasVersionApplySkipped": "Skipped {details}",
       "canvasVersionApplySkippedRemoved": "{count, plural, one {# deleted reference} other {# deleted references}}",
       "canvasVersionApplySkippedUnwiredText": "{count, plural, one {# unlinked text input} other {# unlinked text inputs}}",
@@ -9527,7 +9400,6 @@ const catalog = createCatalog<Messages>({
       "viewerMetaProviderDeletedNotice": "Provider deleted: model name unavailable, raw IDs preserved",
       "viewerMetaModelRetired": "Model unlisted",
       "viewerMetaModelRetiredNotice": "Model unlisted: not found in the current catalog, raw IDs preserved",
-      "viewerMetaDurationSeconds": "{value}s",
       "viewerMetaParamsParseError": "Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy",
       "viewerMetaApplyConfig": "Apply Config",
       "viewerMetaSectionPrompt": "Prompt",
@@ -9957,11 +9829,9 @@ const catalog = createCatalog<Messages>({
       "taskErrTextStreamIncomplete": "OpenAI Responses 流未完成",
       "taskErrTextStreamErrorDetail": "供应商流错误：{detail}",
       "taskErrUnknownTextProtocol": "未知文本协议",
-      "taskErrTextStreamSinkMissing": "文本流缺少输出接收器",
       "taskErrTextRequestEncodeFailed": "无法编码文本请求",
       "taskErrTextRequestBuildFailed": "无法构造文本请求",
       "taskErrEmptyInput": "文本与图片输入均为空",
-      "taskErrInvalidTemperature": "temperature 参数无效",
       "taskErrTextBaseUrlMissing": "未配置文本服务地址",
       "taskErrGeminiModelIdEmpty": "Gemini 模型标识不能为空",
       "taskErrStreamTruncated": "文本流在完成信号前中断",
@@ -9992,9 +9862,7 @@ const catalog = createCatalog<Messages>({
       "taskErrMusicPromptOrLyricsMissing": "请填写音乐风格提示词或通过文本节点连线提供歌词",
       "taskErrImagePromptMissing": "缺少图片生成提示词",
       "taskErrModelMaxReferenceImages": "{max, plural, other {当前型号最多支持 # 张参考图片}}",
-      "taskErrImageAspectRatioRequiredWithoutOptimizer": "关闭提示词优化时需选择具体宽高比，不能使用自动比例",
       "taskErrVideoFirstLastFrameUnsupported": "当前型号不支持首尾帧图生视频，请切换至 MiniMax-Hailuo-02",
-      "taskErrVideoFirstLastFrame512pUnsupported": "首尾帧图生视频不支持 512P 分辨率",
       "taskErrVideoFirstFrameLimitExceeded": "{max, plural, other {首帧参考图片最多支持 # 张}}",
       "taskErrVideoLastFrameLimitExceeded": "{max, plural, other {尾帧参考图片最多支持 # 张}}",
       "taskErrVideoFirstFrameMissing": "首帧图生视频缺少首帧图片",
@@ -10094,8 +9962,6 @@ const catalog = createCatalog<Messages>({
       "sharedActionRetry": "重试",
       "sharedActionUndo": "撤销",
       "sharedActionBack": "返回",
-      "sharedActionRemove": "移除",
-      "sharedActionAdd": "添加",
       "sharedActionOpen": "打开",
       "sharedActionRename": "重命名",
       "sharedStateLoading": "加载中…",
@@ -10287,12 +10153,9 @@ const catalog = createCatalog<Messages>({
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
       "providersListAriaLabel": "供应商列表",
-      "providersNewButton": "新建",
       "providersLockedAriaLabel": "有进行中的生成任务",
       "providersModelCount": "{count, plural, other {# 已启用}}",
       "providersEmptyList": "暂无供应商",
-      "providersConfirmDelete": "确认删除",
-      "providersRefreshingStatus": "正在刷新供应商状态…",
       "providersFieldName": "名称",
       "providersTestConnection": "测试连接",
       "providersRevertSaved": "还原已保存配置",
@@ -10301,18 +10164,13 @@ const catalog = createCatalog<Messages>({
       "providersDirtyContinue": "继续编辑",
       "providersDirtyDiscard": "放弃修改",
       "providersValidationNameRequired": "请填写供应商名称",
-      "providersSavedNotice": "供应商已保存",
-      "providersFieldSite": "服务站点",
       "providersApiKeyKeepPlaceholder": "留空则保留当前 API Key",
       "providersApiKeyEnterPlaceholder": "输入 API Key",
       "providersShowApiKey": "显示 API Key",
       "providersHideApiKey": "隐藏 API Key",
       "providersClearSavedApiKey": "清除",
-      "providersRemoveModelAriaLabel": "移除模型 {model}",
       "providersModelsEmpty": "暂无模型",
       "providersModelsHeading": "模型",
-      "providersFetchModelsButton": "拉取模型",
-      "providersFetchModelsHint": "保存连接配置后可拉取模型",
       "canvasUndoAssetDeleted": "素材已删除，无法撤销",
       "canvasNothingToUndo": "没有可撤销的操作",
       "canvasUndidNodeAction": "已撤销：{node} · {action}",
@@ -10340,7 +10198,6 @@ const catalog = createCatalog<Messages>({
       "canvasFallbackMediaAssetName": "{kind}素材",
       "canvasNoGenerationInfoToSave": "该节点没有可保存的生成信息",
       "canvasUnrecognizedMediaType": "无法识别媒体类型",
-      "canvasVersionMissingMetadata": "生成版本缺少素材元数据",
       "canvasVersionApplySkipped": "已跳过 {details}",
       "canvasVersionApplySkippedRemoved": "{count, plural, other {# 项已删除参考}}",
       "canvasVersionApplySkippedUnwiredText": "{count, plural, other {# 项未连线文本输入}}",
@@ -10735,7 +10592,6 @@ const catalog = createCatalog<Messages>({
       "viewerMetaProviderDeletedNotice": "已删除供应商：暂时无法解析模型名称，原始标识已保留",
       "viewerMetaModelRetired": "模型已下架",
       "viewerMetaModelRetiredNotice": "模型已下架：当前模型目录中没有该模型，原始标识已保留",
-      "viewerMetaDurationSeconds": "{value} 秒",
       "viewerMetaParamsParseError": "参数 JSON 无法解析，可展开原始信息查看和复制",
       "viewerMetaApplyConfig": "应用配置",
       "viewerMetaSectionPrompt": "提示词",
