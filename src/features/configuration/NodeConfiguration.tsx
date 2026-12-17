@@ -18,7 +18,7 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   api,
   formatApiError,
@@ -47,6 +47,7 @@ import {
   ConfigurationDockShell,
   ConfigurationFeedback,
   ConfigurationModeRow,
+  ConfigurationModelStatusBanner,
   ConfigurationNotice,
   ConfigurationPromptWell,
   ConfigurationTaskFeedback,
@@ -131,6 +132,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const nodeNames = useContext(NodeNameContext);
   const { messages, locale } = useLocale();
   const readinessStatusID = useId();
+  const queryClient = useQueryClient();
 
   const dock = useRef<HTMLElement>(null);
   const promptEditorRef = useRef<PromptEditorHandle>(null);
@@ -169,6 +171,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
   const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
+  const [enablingModel, setEnablingModel] = useState(false);
 
   const mutationRetryRef = useRef<(() => void) | null>(null);
   const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
@@ -196,6 +199,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     setSubmitting(false);
     setPendingMutations(0);
     setPendingModelSwitchCount(0);
+    setEnablingModel(false);
     mutationRetryRef.current = null;
     resetUploadTrackingRef.current(false);
     resetPendingReordersRef.current();
@@ -705,6 +709,44 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     [runConfigMutation],
   );
 
+  const enableDisabledModel = useCallback(() => {
+    const session = sessionID.current;
+    const currentConfig = configRef.current;
+    if (!currentConfig || enablingModel) return;
+    const providerID = currentConfig.provider_id;
+    const modelID = currentConfig.model_id;
+    if (!providerID || !modelID) return;
+    setError("");
+    clearMutationErrorState();
+    setEnablingModel(true);
+    void (async () => {
+      try {
+        await flushEntityWriter(nodeID);
+        if (!isCurrentSession(session)) return;
+        await api.generation.enableProviderModel(providerID, modelID);
+        if (!isCurrentSession(session)) return;
+        await queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+        await enqueueEntityWrite(nodeID, async () => {
+          if (!isCurrentSession(session)) return;
+          await loadNodeAndConfig(session, true);
+        });
+      } catch (cause) {
+        if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+        setError(formatConfigurationError(cause));
+      } finally {
+        if (isCurrentSession(session)) setEnablingModel(false);
+      }
+    })();
+  }, [
+    clearMutationErrorState,
+    closeIfMissingNode,
+    enablingModel,
+    isCurrentSession,
+    loadNodeAndConfig,
+    nodeID,
+    queryClient,
+  ]);
+
   const runTypeSwitchRecovery = useCallback(
     async (targetNodeID: string, targetType: string, reloadConfig: boolean, session: number) => {
       if (!reloadConfig) {
@@ -1069,6 +1111,18 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             taskActionErrorTask={props.taskActionErrorTask}
             onTaskActionErrorDismiss={onTaskActionErrorDismiss}
             onOpenProviders={onOpenProviders}
+          />
+
+          <ConfigurationModelStatusBanner
+            evaluated={evaluated}
+            hasSelectedModel={Boolean(config?.provider_id || config?.model_id)}
+            enablingModel={enablingModel}
+            onEnableModel={enableDisabledModel}
+            onOpenProviders={onOpenProviders}
+            onReselectModel={() => {
+              if (models.length === 0) onOpenProviders();
+              else setModelPopoverOpen(true);
+            }}
           />
 
           <ConfigurationModeRow

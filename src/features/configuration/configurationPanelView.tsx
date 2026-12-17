@@ -21,7 +21,13 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
-import { api, type EvaluatedMode, type Node, type TaskSummary } from "@/api/client";
+import {
+  api,
+  type EvaluatedMode,
+  type EvaluatedNodeConfig,
+  type Node,
+  type TaskSummary,
+} from "@/api/client";
 import {
   useSettingsModal,
   type SettingsModalHandle,
@@ -404,6 +410,100 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
           </p>
         ))}
       </div>
+    </div>
+  );
+});
+
+export interface ConfigurationModelStatusBannerProps {
+  evaluated: EvaluatedNodeConfig | undefined;
+  hasSelectedModel: boolean;
+  enablingModel: boolean;
+  onOpenProviders: () => void;
+  onReselectModel: () => void;
+  onEnableModel: () => void;
+}
+
+export const ConfigurationModelStatusBanner = memo(function ConfigurationModelStatusBanner({
+  evaluated,
+  hasSelectedModel,
+  enablingModel,
+  onOpenProviders,
+  onReselectModel,
+  onEnableModel,
+}: ConfigurationModelStatusBannerProps): ReactElement | null {
+  const { messages } = useLocale();
+  if (!evaluated) return null;
+  let variant: "protected" | "disabled" | "unavailable";
+  if (evaluated.protected_mode) {
+    variant = "protected";
+  } else if (evaluated.model_status === "disabled") {
+    variant = "disabled";
+  } else if (evaluated.model_status === "unavailable" && hasSelectedModel) {
+    variant = "unavailable";
+  } else {
+    return null;
+  }
+  const warning = variant !== "unavailable";
+  let notice: string;
+  if (variant === "protected") {
+    notice = messages.panelProviderProtectedNotice();
+  } else if (variant === "disabled") {
+    notice = messages.panelModelDisabledNotice();
+  } else {
+    notice = messages.panelModelUnavailableNotice();
+  }
+  let action: { testId: string; label: string; onClick: () => void };
+  if (variant === "protected") {
+    action = {
+      testId: "configuration-open-providers-protected",
+      label: messages.panelOpenProviderSettingsAction(),
+      onClick: onOpenProviders,
+    };
+  } else if (variant === "disabled") {
+    action = {
+      testId: "configuration-enable-model",
+      label: messages.panelModelEnableAction(),
+      onClick: onEnableModel,
+    };
+  } else {
+    action = {
+      testId: "configuration-reselect-model",
+      label: messages.panelModelReselectAction(),
+      onClick: onReselectModel,
+    };
+  }
+  return (
+    <div
+      className={cn(
+        "configuration-model-status-banner flex min-w-0 items-center gap-[7px] rounded-sm px-2.5 py-[7px] text-xs leading-[1.45] select-text ring-1 ring-inset",
+        warning
+          ? "bg-status-warning-soft text-ink-secondary ring-status-warning-border"
+          : "bg-status-failed-soft text-status-failed ring-status-failed-border",
+      )}
+      data-testid="configuration-model-status-banner"
+      data-model-status={variant}
+      role="status"
+    >
+      <CircleAlert
+        className={cn("flex-none", warning ? "text-status-warning" : "text-status-failed")}
+        size={13}
+        aria-hidden="true"
+      />
+      <span className="min-w-0 flex-1">{notice}</span>
+      <Button
+        className="configuration-model-status-action h-6! flex-none gap-1! bg-interactive-rest! px-2! text-[11px]! text-ink-primary! shadow-none! hover:bg-interactive-hover!"
+        data-testid={action.testId}
+        disabled={variant === "disabled" && enablingModel}
+        size="sm"
+        type="button"
+        variant="secondary"
+        onClick={action.onClick}
+      >
+        {variant === "disabled" && enablingModel ? (
+          <LoaderCircle className="spin" size={11} aria-hidden="true" />
+        ) : null}
+        <span>{action.label}</span>
+      </Button>
     </div>
   );
 });

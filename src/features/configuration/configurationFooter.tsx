@@ -62,6 +62,7 @@ interface ConfigurationModelPickerProps {
   readOnly: boolean;
   suspended: boolean;
   modelDisplay: { name: string; provider: string };
+  modelStatus?: string;
   modelUnavailable: boolean;
   modelReason: string;
   onOpenProviders: () => void;
@@ -193,6 +194,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
   readOnly,
   suspended,
   modelDisplay,
+  modelStatus,
   modelUnavailable,
   modelReason,
   onOpenProviders,
@@ -211,6 +213,20 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
 
   const currentProviderID = providerID ?? "";
   const currentModelID = modelID ?? "";
+  const disabledModel = modelStatus === "disabled";
+  const unavailableModel = !disabledModel && (modelStatus === "unavailable" || modelUnavailable);
+  let modelStatusAttr: "disabled" | "unavailable" | undefined;
+  if (disabledModel) {
+    modelStatusAttr = "disabled";
+  } else if (unavailableModel) {
+    modelStatusAttr = "unavailable";
+  }
+  let providerClass = "text-ink-muted";
+  if (disabledModel) {
+    providerClass = "text-status-warning opacity-80";
+  } else if (unavailableModel) {
+    providerClass = "text-status-failed opacity-80";
+  }
   const options = useMemo(
     () =>
       models.map((model) => ({
@@ -261,11 +277,13 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
       <ComboboxTrigger
         className={cn(
           "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-pill! border-0! bg-interactive-rest! px-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
-          modelUnavailable &&
+          disabledModel && "text-status-warning! ring-1 ring-inset ring-status-warning-border",
+          unavailableModel &&
             "is-invalid text-status-failed! ring-1 ring-inset ring-status-failed-border",
         )}
         data-testid="configuration-model-trigger"
-        data-unavailable={modelUnavailable ? "true" : undefined}
+        data-unavailable={disabledModel || unavailableModel ? "true" : undefined}
+        data-model-status={modelStatusAttr}
         title={modelReason || undefined}
         aria-label={
           modelDisplay.provider
@@ -292,7 +310,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
             <span
               className={cn(
                 "configuration-model-provider min-w-[40px] max-w-none flex-[0_1_auto] truncate",
-                modelUnavailable ? "text-status-failed opacity-80" : "text-ink-muted",
+                providerClass,
               )}
             >
               {modelDisplay.provider}
@@ -537,6 +555,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
     showSummary && (summaryItems.length > 0 || popoverParameters.length > 0);
   const showAudioSettings = nodeType === "audio" && popoverParameters.length > 0;
   const showPrimaryParameters = nodeType === "audio" || nodeType === "text";
+  const modelStatus = evaluated?.protected_mode ? "unavailable" : evaluated?.model_status;
   let summaryCapsule: ReactElement | null = null;
   if (showSummaryCapsule) {
     const trigger = (
@@ -601,6 +620,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         readOnly={readOnly}
         suspended={suspended}
         modelDisplay={modelDisplay}
+        modelStatus={modelStatus}
         modelUnavailable={readiness.modelUnavailable}
         modelReason={readiness.modelReason}
         onOpenProviders={onOpenProviders}
