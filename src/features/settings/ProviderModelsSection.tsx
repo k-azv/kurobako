@@ -130,7 +130,7 @@ export function ProviderModelsSection({
   const addNodeKind = typeFilter === "all" ? "video" : typeFilter;
 
   return (
-    <section className="flex min-h-0 flex-col gap-2.5" data-testid="provider-models-section">
+    <section className="flex shrink-0 flex-col gap-2.5" data-testid="provider-models-section">
       <header className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <h4 className="m-0 text-[13px] font-semibold text-ink-primary">
@@ -234,7 +234,7 @@ export function ProviderModelsSection({
           {messages.providersModelsEmpty()}
         </p>
       ) : (
-        <div className="overflow-hidden rounded-lg border border-border-subtle bg-base">
+        <div className="shrink-0 overflow-hidden rounded-lg border border-border-subtle bg-base">
           {filtered.map((model, index) => {
             const displayName = model.display_name || model.model_id;
             const capabilityTags: JSX.Element[] = [];
@@ -347,7 +347,10 @@ export function ProviderModelsSection({
                       </MenuContent>
                     </Menu>
                   ) : null}
-                  <span className="mx-0.5 h-4 w-px flex-none bg-border-subtle" aria-hidden="true" />
+                  <span
+                    className={cn("mx-0.5 h-4 w-px flex-none", hasActions && "bg-border-subtle")}
+                    aria-hidden="true"
+                  />
                   <Switch
                     checked={model.enabled}
                     disabled={disabled}

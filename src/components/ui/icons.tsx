@@ -17,6 +17,7 @@ import {
   Cursor as KubaiCursor,
   Download as KubaiDownload,
   Eye as KubaiEye,
+  EyeOff as KubaiEyeOff,
   FileText as KubaiFileText,
   Film as KubaiFilm,
   Folder as KubaiFolder,
@@ -98,6 +99,7 @@ export const Ellipsis: IconComponent = /* @__PURE__ */ withAutoTrigger(
   "Ellipsis",
 );
 export const Eye: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEye);
+export const EyeOff: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEyeOff);
 export const FileText: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFileText);
 export const Film: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFilm);
 export const Folder: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolder);

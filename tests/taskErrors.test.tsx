@@ -98,13 +98,13 @@ describe("taskErrorMessage", () => {
       "text_stream_error_detail",
       { detail: "context length exceeded" },
       "Provider stream error: context length exceeded",
-      "服务商流错误：context length exceeded",
+      "供应商流错误：context length exceeded",
     ],
     [
       "empty_text_output",
       undefined,
       "The provider returned no text content",
-      "服务商未返回文本内容",
+      "供应商未返回文本内容",
     ],
     [
       "some_future_error_code",

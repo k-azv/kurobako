@@ -187,7 +187,7 @@ describe("shared component bilingual rendering and live locale updates", () => {
     expectText(dialog, "放弃跟踪生成任务？", "先重新查询状态");
     expectText(notice.byTestID("task-action-error-task-1"), "取消失败：busy");
     expect(notice.byTestID("task-action-error-retry-task-1").textContent).toBe("重试取消");
-    expectText(guidance.byTestID("task-failure-guidance-task-1"), "检查服务商的 API Key 与连接信息后重新提交");
-    expect(guidance.byTestID("task-failure-providers-task-1").textContent).toBe("打开服务商");
+    expectText(guidance.byTestID("task-failure-guidance-task-1"), "检查供应商的 API Key 与连接信息后重新提交");
+    expect(guidance.byTestID("task-failure-providers-task-1").textContent).toBe("打开供应商");
   });
 });

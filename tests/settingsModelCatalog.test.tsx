@@ -35,7 +35,7 @@ const catalog: RegistryCatalog = {
           display_name: "MiniMax-H3",
           node_kind: "video",
           binding: "model/minimax/MiniMax-H3",
-          binding_display_name: "MiniMax-H3",
+          binding_display_name: "MiniMax Video V2",
           can_configure: false,
         },
         {
@@ -43,7 +43,7 @@ const catalog: RegistryCatalog = {
           display_name: "MiniMax-H3-Image",
           node_kind: "image",
           binding: "model/minimax/MiniMax-H3-Image",
-          binding_display_name: "MiniMax-H3-Image",
+          binding_display_name: "MiniMax Image H3",
           can_configure: false,
         },
         {
@@ -391,7 +391,7 @@ describe("settings model catalog", () => {
           .getAttribute("aria-checked"),
       ).toBe("false");
     }
-    expect(view.byTestID("provider-enabled-model-count").textContent).toBe("0 个模型");
+    expect(view.byTestID("provider-enabled-model-count").textContent).toBe("0 已启用");
     const filters = Array.from(
       document.querySelectorAll<HTMLElement>('[data-testid^="provider-model-filter-"]'),
     );
@@ -423,7 +423,7 @@ describe("settings model catalog", () => {
     await click(view.byTestID("provider-model-filter-all"));
     await click(view.byTestID("provider-model-switch-MiniMax-H3"));
     await waitFor(
-      () => view.byTestID("provider-enabled-model-count").textContent === "1 个模型",
+      () => view.byTestID("provider-enabled-model-count").textContent === "1 已启用",
       "enabled count",
     );
     await click(view.byTestID("providers-save-button"));
@@ -558,7 +558,7 @@ describe("settings model catalog", () => {
           display_name: "我的 H3",
           alias: "我的 H3",
           enabled: true,
-          binding_display_name: "MiniMax-H3",
+          binding_display_name: "MiniMax Video V2",
           can_configure: true,
           can_delete: true,
         },
@@ -683,6 +683,8 @@ describe("settings model catalog", () => {
     const llmLabel = view.byTestID("provider-model-modal-binding-select").textContent ?? "";
     expect(llmLabel).toContain("OpenAI Chat");
     const maxInput = view.byTestID<HTMLInputElement>("provider-model-modal-max-output");
+    expect(maxInput.type).toBe("text");
+    expect(maxInput.getAttribute("inputmode")).toBe("numeric");
     expect(maxInput.placeholder).toBe("默认");
     for (const label of ["8K", "16K", "32K", "64K", "128K"]) {
       expect(view.byTestID("provider-model-modal").textContent).toContain(label);

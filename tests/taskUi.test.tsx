@@ -166,11 +166,11 @@ describe("TaskFeedback", () => {
     absent(errView, "task-action-error-retry-1");
     expect(errView.queryTestID("task-action-error-dismiss-1")).not.toBeNull();
 
-    const apiMsg = "检查服务商的 API Key 与连接信息后重新提交";
+    const apiMsg = "检查供应商的 API Key 与连接信息后重新提交";
     for (const [code, params, detail, guide, prov, config] of [
       ["model_max_reference_images", { max: "16" }, "当前型号最多支持 16 张参考图片", "检查提示词、输入模式与参考素材配额后重新提交", false, true],
       ["auth_failed", {}, "鉴权失败或 API Key 无效", apiMsg, true, true],
-      ["request_timeout", {}, "远端请求超时", "检查服务商连接或稍后重新提交", false, true],
+      ["request_timeout", {}, "远端请求超时", "检查供应商连接或稍后重新提交", false, true],
       ["auth_failed", {}, "鉴权失败或 API Key 无效", apiMsg, true, false],
     ] as const) {
       await cleanupDom();

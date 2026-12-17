@@ -509,15 +509,14 @@ export function ProviderModelModal({
                         className="w-[116px] text-right"
                         inputClassName="text-right tabular-nums"
                         radius="md"
-                        type="number"
-                        min={1}
+                        type="text"
                         inputMode="numeric"
                         data-testid="provider-model-modal-max-output"
                         value={maxOutput}
                         placeholder={messages.providersModelOverrideDefaultPlaceholder()}
                         disabled={disabled}
                         onChange={(event) => {
-                          setMaxOutput(event.target.value);
+                          setMaxOutput(event.target.value.replace(/\D+/g, ""));
                           setMaxOutputTouched(true);
                         }}
                       />
@@ -584,7 +583,7 @@ export function ProviderModelModal({
                             className={cn(
                               "size-3 flex-none rounded-full border",
                               selected
-                                ? "border-accent-primary bg-accent-primary"
+                                ? "border-accent bg-accent"
                                 : "border-border-strong bg-transparent",
                             )}
                             aria-hidden="true"

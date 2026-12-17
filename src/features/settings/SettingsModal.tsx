@@ -30,6 +30,20 @@ export function SettingsModal({
   const { messages } = useLocale();
   const sectionTitle =
     section === "general" ? messages.settingsNavGeneral() : messages.settingsNavProviders();
+  const closeButton = (
+    <Button
+      className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+      data-testid="settings-close-button"
+      type="button"
+      variant="icon"
+      size="sm"
+      aria-label={messages.settingsCloseAriaLabel()}
+      title={messages.sharedActionClose()}
+      onClick={onClose}
+    >
+      <XIcon size={15} aria-hidden="true" />
+    </Button>
+  );
 
   return (
     <DialogContent
@@ -65,30 +79,25 @@ export function SettingsModal({
           {messages.settingsNavProviders()}
         </button>
       </nav>
-      <section className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
-        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
-          <h2 className="m-0 truncate text-[15px] font-semibold text-ink-primary">
-            {sectionTitle}
-          </h2>
-          <Button
-            className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
-            data-testid="settings-close-button"
-            type="button"
-            variant="icon"
-            size="sm"
-            aria-label={messages.settingsCloseAriaLabel()}
-            title={messages.sharedActionClose()}
-            onClick={onClose}
-          >
-            <XIcon size={15} aria-hidden="true" />
-          </Button>
-        </header>
+      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
         {section === "general" ? (
-          <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[22px] pt-5 pb-6">
-            <GeneralSettingsPane />
-          </div>
+          <>
+            <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
+              <h2 className="m-0 truncate text-[15px] font-semibold text-ink-primary">
+                {sectionTitle}
+              </h2>
+              {closeButton}
+            </header>
+            <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[22px] pt-5 pb-6">
+              <GeneralSettingsPane />
+            </div>
+          </>
         ) : (
-          <ProvidersSettingsPane targetProviderId={targetProviderId} />
+          <>
+            <h2 className="sr-only">{sectionTitle}</h2>
+            <ProvidersSettingsPane targetProviderId={targetProviderId} />
+            <div className="absolute top-[14px] right-[18px] z-10">{closeButton}</div>
+          </>
         )}
       </section>
     </DialogContent>

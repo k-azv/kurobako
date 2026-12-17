@@ -339,7 +339,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
 
       modelSpy.mockResolvedValue([]);
       const states: Array<[string, () => Promise<{ status: "ready"; providers: (typeof provider)[] }>]> = [
-        ["已删除服务商", async () => ({ status: "ready" as const, providers: [] })],
+        ["已删除供应商", async () => ({ status: "ready" as const, providers: [] })],
         ["模型已下架", async () => ({ status: "ready" as const, providers: [provider] })],
         ["目录查询失败", async () => Promise.reject(new Error("catalog unavailable"))],
       ];

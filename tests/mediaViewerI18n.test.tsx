@@ -282,7 +282,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(view.byTestID("viewer-copy-prompt").textContent).toBe("Copied");
       await switchLocale("zh-Hans");
       expectAttr(panel(), "aria-label", "生成信息");
-      expectText(view.byTestID("viewer-metadata-facts"), "模型", "服务商", "输入模式", "参考生成");
+      expectText(view.byTestID("viewer-metadata-facts"), "模型", "供应商", "输入模式", "参考生成");
       expectText(view.byTestID("viewer-parameter-duration"), "5 秒");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "自适应");
       expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "开启");
@@ -318,14 +318,14 @@ describe("media viewer and metadata bilingual rendering", () => {
       const unrecorded = await renderPanel({ ...baseMeta, provider_id: "", input_mode: "" });
       facts(unrecorded, "Provider not recorded", "Model name unavailable", "Input mode not recorded");
       await switchLocale("zh-Hans");
-      facts(unrecorded, "未记录服务商", "无法解析模型名称", "未记录输入模式");
+      facts(unrecorded, "未记录供应商", "无法解析模型名称", "未记录输入模式");
       await switchLocale("en");
       const deleted = await renderPanel(baseMeta);
       facts(deleted, "Deleted provider", "Model unavailable");
       expect(degradation(deleted)).toBe("Provider deleted: model name unavailable, raw IDs preserved");
       await switchLocale("zh-Hans");
-      facts(deleted, "已删除服务商", "模型随之不可用");
-      expect(degradation(deleted)).toBe("已删除服务商：暂时无法解析模型名称，原始标识已保留");
+      facts(deleted, "已删除供应商", "模型随之不可用");
+      expect(degradation(deleted)).toBe("已删除供应商：暂时无法解析模型名称，原始标识已保留");
       await switchLocale("en");
       providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
       const retired = await renderPanel(baseMeta);
@@ -342,7 +342,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(degradation(lookupFailed)).toBe("Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved");
       await switchLocale("zh-Hans");
       facts(lookupFailed, "目录查询失败");
-      expect(degradation(lookupFailed)).toBe("服务商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留");
+      expect(degradation(lookupFailed)).toBe("供应商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留");
       await switchLocale("en");
       providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
       modelSpy.mockResolvedValue([]);

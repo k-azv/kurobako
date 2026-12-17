@@ -143,16 +143,16 @@ describe("generate readiness", () => {
     });
     expect([missingProvider.state, missingProvider.reason]).toEqual([
       "incomplete",
-      "尚未选择服务商",
+      "尚未选择供应商",
     ]);
 
     const deletedProvider = readiness({
       config: makeConfig({ prompt: "提示词", provider_available: false }),
     });
     expect(deletedProvider.state).toBe("invalid");
-    expect(deletedProvider.reason).toBe("原服务商不可用，请重新选择模型");
+    expect(deletedProvider.reason).toBe("原供应商不可用，请重新选择模型");
     expect(deletedProvider.modelUnavailable).toBe(true);
-    expect(deletedProvider.modelReason).toBe("原服务商不可用，请重新选择模型");
+    expect(deletedProvider.modelReason).toBe("原供应商不可用，请重新选择模型");
 
     const missingModel = readiness({ config: makeConfig({ prompt: "提示词", model_id: "" }) });
     expect([missingModel.state, missingModel.reason]).toEqual(["incomplete", "尚未选择模型"]);
@@ -162,10 +162,10 @@ describe("generate readiness", () => {
     });
     expect([unavailable.state, unavailable.reason]).toEqual([
       "invalid",
-      "所选模型在当前服务商下不可用",
+      "所选模型在当前供应商下不可用",
     ]);
     expect(unavailable.modelUnavailable).toBe(true);
-    expect(unavailable.modelReason).toBe("所选模型在当前服务商下不可用");
+    expect(unavailable.modelReason).toBe("所选模型在当前供应商下不可用");
   });
 
   test("invalid when the loaded model no longer exposes the config input mode", () => {

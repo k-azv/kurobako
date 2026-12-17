@@ -424,8 +424,8 @@ export function ProvidersSettingsPane({
         data-testid="providers-protection-details"
       >
         <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-base p-3.5">
-          <span className="text-[13px] font-semibold text-ink-primary">
-            {messages.providersReadOnlyBannerTitle()}
+          <span className="text-xs font-medium text-ink-secondary">
+            {messages.providersProtectionDetailsHint()}
           </span>
           {(protection?.files ?? []).map((file) => (
             <div
@@ -507,7 +507,7 @@ export function ProvidersSettingsPane({
 
       {stateError ? (
         <p
-          className="m-0 flex-none border-b border-status-failed-border bg-status-failed-soft px-[18px] py-2 text-xs text-status-failed"
+          className="m-0 flex-none border-b border-status-failed-border bg-status-failed-soft py-2 pr-[56px] pl-[18px] text-xs text-status-failed"
           data-testid="providers-state-error"
           role="alert"
         >
@@ -597,63 +597,64 @@ export function ProvidersSettingsPane({
           </div>
         </aside>
 
-        {rightPane}
-      </div>
-
-      {resetBackups !== null ? (
-        <div
-          className="fixed bottom-4 left-1/2 z-80 flex w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-start gap-2.5 rounded-lg border border-border-strong bg-glass-hud px-3.5 py-3 shadow-hud-pill"
-          data-testid="providers-reset-toast"
-          role="status"
-        >
-          <span className="mt-0.5 grid size-5 flex-none place-items-center rounded-full bg-status-done-soft text-status-done">
-            <Check size={12} aria-hidden="true" />
-          </span>
-          <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="text-[13px] font-semibold text-ink-primary">
-              {messages.providersResetSuccessToast()}
-            </span>
-            {resetBackups.map((backup, index) => (
-              <div key={backup.path} className="flex items-center justify-between gap-2">
-                <span
-                  className="min-w-0 flex-1 font-mono text-[11px] break-all text-ink-secondary select-text"
-                  data-testid={`providers-reset-toast-path-${index}`}
-                >
-                  {backup.path}
+        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+          {rightPane}
+          {resetBackups !== null ? (
+            <div
+              className="absolute right-4 bottom-5 z-80 flex w-[min(460px,calc(100%-32px))] items-start gap-2.5 rounded-lg border border-border-strong bg-glass-hud px-3.5 py-3 shadow-hud-pill"
+              data-testid="providers-reset-toast"
+              role="status"
+            >
+              <span className="mt-0.5 grid size-5 flex-none place-items-center rounded-full bg-status-done-soft text-status-done">
+                <Check size={12} aria-hidden="true" />
+              </span>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <span className="text-[13px] font-semibold text-ink-primary">
+                  {messages.providersResetSuccessToast()}
                 </span>
-                <Button
-                  className="size-6! flex-none p-0!"
-                  data-testid={`providers-reset-toast-copy-${index}`}
-                  type="button"
-                  variant="icon"
-                  size="sm"
-                  aria-label={messages.libraryActionCopy()}
-                  title={messages.libraryActionCopy()}
-                  onClick={() => copyResetBackup(backup.path, index)}
-                >
-                  {copiedBackupIndex === index ? (
-                    <Check size={12} aria-hidden="true" />
-                  ) : (
-                    <Copy size={12} aria-hidden="true" />
-                  )}
-                </Button>
+                {resetBackups.map((backup, index) => (
+                  <div key={backup.path} className="flex items-center justify-between gap-2">
+                    <span
+                      className="min-w-0 flex-1 font-mono text-[11px] break-all text-ink-secondary select-text"
+                      data-testid={`providers-reset-toast-path-${index}`}
+                    >
+                      {backup.path}
+                    </span>
+                    <Button
+                      className="size-6! flex-none p-0!"
+                      data-testid={`providers-reset-toast-copy-${index}`}
+                      type="button"
+                      variant="icon"
+                      size="sm"
+                      aria-label={messages.libraryActionCopy()}
+                      title={messages.libraryActionCopy()}
+                      onClick={() => copyResetBackup(backup.path, index)}
+                    >
+                      {copiedBackupIndex === index ? (
+                        <Check size={12} aria-hidden="true" />
+                      ) : (
+                        <Copy size={12} aria-hidden="true" />
+                      )}
+                    </Button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-          <Button
-            className="size-6! flex-none bg-transparent! p-0! text-ink-muted! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
-            data-testid="providers-reset-toast-dismiss"
-            type="button"
-            variant="icon"
-            size="sm"
-            aria-label={messages.sharedActionClose()}
-            title={messages.sharedActionClose()}
-            onClick={() => setResetBackups(null)}
-          >
-            <XIcon size={13} aria-hidden="true" />
-          </Button>
+              <Button
+                className="size-6! flex-none bg-transparent! p-0! text-ink-muted! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+                data-testid="providers-reset-toast-dismiss"
+                type="button"
+                variant="icon"
+                size="sm"
+                aria-label={messages.sharedActionClose()}
+                title={messages.sharedActionClose()}
+                onClick={() => setResetBackups(null)}
+              >
+                <XIcon size={13} aria-hidden="true" />
+              </Button>
+            </div>
+          ) : null}
         </div>
-      ) : null}
+      </div>
 
       <Dialog open={pendingGuard !== null} onOpenChange={(next) => !next && setPendingGuard(null)}>
         <DialogContent

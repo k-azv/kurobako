@@ -116,7 +116,7 @@ export function ProviderPickerView({
       data-testid="providers-picker"
       onKeyDown={handleEscape}
     >
-      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle px-[18px]">
+      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[56px] pl-[18px]">
         <div className="flex min-w-0 items-center gap-2">
           <Button
             className="size-[30px]! flex-none bg-transparent! p-0! text-ink-secondary! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"

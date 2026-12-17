@@ -75,7 +75,7 @@ export function ProviderProtectionBanner({
   return (
     <>
       <div
-        className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft px-[18px] py-3"
+        className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft py-3 pr-[56px] pl-[18px]"
         data-testid="providers-protection-banner"
         role="alert"
       >

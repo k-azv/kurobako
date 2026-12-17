@@ -1666,13 +1666,13 @@
       }
     }
   },
-  "catalogSiteCn": "Mainland China",
+  "catalogSiteCn": "China",
   "@catalogSiteCn": {
-    "description": "Display name for the Mainland China preset site."
+    "description": "Display name for the China preset site."
   },
-  "catalogSiteIntl": "International",
+  "catalogSiteIntl": "Global",
   "@catalogSiteIntl": {
-    "description": "Display name for the International preset site."
+    "description": "Display name for the Global preset site."
   },
   "catalogModeTextToImage": "Text to Image",
   "@catalogModeTextToImage": {
@@ -3200,9 +3200,9 @@
   "@providersLockedAriaLabel": {
     "description": "Accessible label for the lock badge on a provider with running generation tasks."
   },
-  "providersModelCount": "{count, plural, one {# model} other {# models}}",
+  "providersModelCount": "{count, plural, one {# enabled} other {# enabled}}",
   "@providersModelCount": {
-    "description": "Model count summary shown under a provider entry in the sidebar.",
+    "description": "Enabled model count shown next to the Models heading.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -3270,9 +3270,17 @@
   "@providersApiKeyEnterPlaceholder": {
     "description": "API key input placeholder when no API key is currently stored."
   },
-  "providersClearSavedApiKey": "Clear saved API key",
+  "providersShowApiKey": "Show API key",
+  "@providersShowApiKey": {
+    "description": "Accessible label and tooltip for revealing the API key input."
+  },
+  "providersHideApiKey": "Hide API key",
+  "@providersHideApiKey": {
+    "description": "Accessible label and tooltip for hiding the API key input."
+  },
+  "providersClearSavedApiKey": "Clear",
   "@providersClearSavedApiKey": {
-    "description": "Checkbox label to remove the currently stored API key on save."
+    "description": "Compact button label inside the API key input to clear the stored API key."
   },
   "providersRemoveModelAriaLabel": "Remove model {model}",
   "@providersRemoveModelAriaLabel": {
@@ -3288,7 +3296,7 @@
   "@providersModelsEmpty": {
     "description": "Empty state text inside a manual or discovered model group."
   },
-  "providersModelsHeading": "Available Models",
+  "providersModelsHeading": "Models",
   "@providersModelsHeading": {
     "description": "Section heading for the provider's model list."
   },
@@ -5793,6 +5801,10 @@
   "providersReadOnlyBannerBody": "Config writes and new task submissions are paused; the original files remain untouched",
   "@providersReadOnlyBannerBody": {
     "description": "Body of the read-only protection banner explaining the paused operations."
+  },
+  "providersProtectionDetailsHint": "Review the config files and parse errors below",
+  "@providersProtectionDetailsHint": {
+    "description": "Subtext above the protected config file list in the read-only provider details pane."
   },
   "providersActionReload": "Reload",
   "@providersActionReload": {

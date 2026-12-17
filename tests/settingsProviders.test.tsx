@@ -37,7 +37,7 @@ const baseCatalog: RegistryCatalog = {
           display_name: "MiniMax-H3",
           node_kind: "video",
           binding: "model/minimax/MiniMax-H3",
-          binding_display_name: "MiniMax-H3",
+          binding_display_name: "MiniMax Video V2",
           can_configure: false,
         },
         {
@@ -45,7 +45,7 @@ const baseCatalog: RegistryCatalog = {
           display_name: "MiniMax-H3-Image",
           node_kind: "image",
           binding: "model/minimax/MiniMax-H3-Image",
-          binding_display_name: "MiniMax-H3-Image",
+          binding_display_name: "MiniMax Image H3",
           can_configure: false,
         },
       ],
@@ -87,7 +87,7 @@ const baseModel = (overrides: Partial<ProviderModelView> = {}): ProviderModelVie
   enabled: true,
   binding: "model/minimax/MiniMax-H3",
   binding_status: "resolved",
-  binding_display_name: "MiniMax-H3",
+  binding_display_name: "MiniMax Video V2",
   stale: false,
   can_configure: false,
   can_delete: false,
@@ -112,7 +112,7 @@ const providerA = makeProvider({
       node_kind: "image",
       enabled: false,
       binding: "model/minimax/MiniMax-H3-Image",
-      binding_display_name: "MiniMax-H3-Image",
+      binding_display_name: "MiniMax Image H3",
     }),
   ],
 });
@@ -379,6 +379,8 @@ describe("providers settings pane", () => {
 
     expect(view.byTestID("provider-active-tasks-badge").textContent).toContain("2 个任务进行中");
     expect(view.byTestID<HTMLInputElement>("providers-base-url-input").disabled).toBe(true);
+    expect(view.byTestID("provider-site-cn").textContent).toBe("国内站");
+    expect(view.byTestID("provider-site-intl").textContent).toBe("国际站");
     expect(view.byTestID<HTMLButtonElement>("provider-site-intl").disabled).toBe(true);
     expect(view.byTestID<HTMLButtonElement>("providers-delete-button").disabled).toBe(true);
     expect(view.byTestID<HTMLButtonElement>("providers-delete-button").title).toContain(
@@ -387,7 +389,20 @@ describe("providers settings pane", () => {
     expect(view.queryTestID("providers-confirm-same-account")).toBeNull();
     expect(view.byTestID<HTMLInputElement>("providers-name-input").disabled).toBe(false);
     expect(view.byTestID<HTMLInputElement>("providers-api-key-input").disabled).toBe(false);
-    expect(view.byTestID("provider-models-section").textContent).toContain("1 个模型");
+    const clearKeyButton = view.byTestID("providers-clear-api-key");
+    expect(clearKeyButton.textContent?.trim()).toBe("清除");
+    expect(clearKeyButton.closest(".ui-input-well")).not.toBeNull();
+    const keyVisibilityToggle = view.byTestID("providers-toggle-key-visibility");
+    expect(keyVisibilityToggle.getAttribute("aria-label")).toBe("显示 API Key");
+    await click(keyVisibilityToggle);
+    await waitFor(
+      () =>
+        view.byTestID("providers-toggle-key-visibility").getAttribute("aria-label") ===
+        "隐藏 API Key",
+      "key visibility toggle label",
+    );
+    expect(view.byTestID<HTMLInputElement>("providers-api-key-input").type).toBe("text");
+    expect(view.byTestID("provider-models-section").textContent).toContain("1 已启用");
 
     await setInput(view.byTestID("providers-name-input"), "MiniMax 国内改名");
     await setInput(view.byTestID("providers-api-key-input"), "sk-replacement-key");
@@ -449,6 +464,7 @@ describe("providers settings pane", () => {
     const view = await mountSettingsHost();
     await openProviders(view);
     expect(view.queryTestID("providers-empty-state")).not.toBeNull();
+    expect(view.byTestID("providers-empty-state").textContent).toContain("暂无供应商");
 
     await click(view.byTestID("providers-add-button"));
     await waitFor(() => view.queryTestID("providers-picker") !== null, "picker open");
@@ -505,7 +521,7 @@ describe("providers settings pane", () => {
     await click(view.byTestID("providers-picker-preset-minimax"));
     await waitFor(() => view.queryTestID("provider-detail-form") !== null, "preset draft form");
     expect(view.byTestID<HTMLInputElement>("providers-name-input").value).toBe("MiniMax");
-    expect(view.byTestID("provider-enabled-model-count").textContent).toBe("0 个模型");
+    expect(view.byTestID("provider-enabled-model-count").textContent).toBe("0 已启用");
     expect(
       view.byTestID<HTMLButtonElement>("provider-model-switch-MiniMax-H3").getAttribute(
         "aria-checked",
@@ -619,6 +635,9 @@ describe("providers settings pane", () => {
     expect(banner.textContent).toContain("打开配置文件");
     expect(banner.textContent).toContain("复制给 Agent");
     expect(banner.textContent).toContain("重置配置");
+    const protectionDetails = view.byTestID("providers-protection-details");
+    expect(protectionDetails.textContent).not.toContain("无法读取供应商配置 · 只读保护态");
+    expect(protectionDetails.textContent).toContain("核对以下配置文件与解析错误");
     expect(view.byTestID("providers-protection-file-primary").textContent).toContain(
       "invalid JSON: unexpected end",
     );

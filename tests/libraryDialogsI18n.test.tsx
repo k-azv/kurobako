@@ -210,7 +210,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     expect(dialog.querySelector('[data-testid="saved-prompt-provider-status"]')?.getAttribute("data-warning")).toBeNull();
     expect(dialog.textContent).not.toMatch(CJK);
     await switchLocale("zh-Hans");
-    expectText(dialog, "服务商读取失败", "未记录模型", "参考生成", "参考图片");
+    expectText(dialog, "供应商读取失败", "未记录模型", "参考生成", "参考图片");
     expect(view.byRole("button", "关闭提示词详情")).not.toBeNull();
     expectText(dialog, "复制", "关闭");
     await view.unmount();
@@ -223,7 +223,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     expect(removedDialog.querySelector('[data-testid="saved-prompt-provider-status"]')?.getAttribute("data-warning")).toBe("true");
     expect(Array.from(removedDialog.querySelectorAll("button")).find((button) => button.textContent?.trim() === "Copy")).toBeUndefined();
     await switchLocale("zh-Hans");
-    expectText(removedDialog, "原服务商已移除（应用后需重新选型）", "空提示词");
+    expectText(removedDialog, "原供应商已移除（应用后需重新选型）", "空提示词");
   });
 
   test("text preview, delete confirmation, and asset usage dialogs switch locales live", async () => {

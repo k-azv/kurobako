@@ -154,11 +154,11 @@ describe("taskState", () => {
     checkGuide("model_max_reference_images", "input", "检查提示词、输入模式与参考素材配额后重新提交", [
       "edit-config",
     ]);
-    checkGuide("auth_failed", "credential", "检查服务商的 API Key 与连接信息后重新提交", [
+    checkGuide("auth_failed", "credential", "检查供应商的 API Key 与连接信息后重新提交", [
       "providers",
       "edit-config",
     ]);
-    checkGuide("request_timeout", "connection", "检查服务商连接或稍后重新提交", ["edit-config"]);
+    checkGuide("request_timeout", "connection", "检查供应商连接或稍后重新提交", ["edit-config"]);
     checkGuide("unknown", "unknown", "检查当前配置后重新提交", ["edit-config"]);
     expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 
@@ -212,7 +212,7 @@ describe("taskState", () => {
       badgeLabel: "待确认",
     });
     expect(taskFailureGuidance(ts("k", "node", "failed", 1, "auth_failed"))?.message).toBe(
-      "检查服务商的 API Key 与连接信息后重新提交",
+      "检查供应商的 API Key 与连接信息后重新提交",
     );
     expect(nodeKindTaskTitle("video")).toBe("视频节点");
   });

@@ -20,8 +20,8 @@ afterEach(() => {
 describe("catalogLabels bilingual rendering", () => {
   test("renders preset sites, input modes, roles, and media kinds in en and zh-Hans", () => {
     setLocaleForTest("en");
-    expect(siteLabel("cn")).toBe("Mainland China");
-    expect(siteLabel("intl")).toBe("International");
+    expect(siteLabel("cn")).toBe("China");
+    expect(siteLabel("intl")).toBe("Global");
     expect(siteLabel("custom")).toBe("custom");
     expect(catalogModeLabel("text-to-image")).toBe("Text to Image");
     expect(catalogModeLabel("reference")).toBe("Reference to Image");
@@ -53,7 +53,7 @@ describe("catalogLabels bilingual rendering", () => {
     expect(validationKindLabel("unknown")).toBe("Unknown media");
 
     setLocaleForTest("zh-Hans");
-    expect(siteLabel("cn")).toBe("中国大陆");
+    expect(siteLabel("cn")).toBe("国内站");
     expect(siteLabel("intl")).toBe("国际站");
     expect(catalogModeLabel("reference")).toBe("参考生图");
     expect(catalogModeLabel("tts")).toBe("语音合成");

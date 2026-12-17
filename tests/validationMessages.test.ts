@@ -101,19 +101,19 @@ describe("validationMessages bilingual rendering", () => {
     );
 
     setLocaleForTest("zh-Hans");
-    expect(renderValidationIssue({ code: "provider_required" })).toBe("尚未选择服务商");
+    expect(renderValidationIssue({ code: "provider_required" })).toBe("尚未选择供应商");
     expect(renderValidationIssue({ code: "provider_unavailable" })).toBe(
-      "原服务商不可用，请重新选择模型",
+      "原供应商不可用，请重新选择模型",
     );
     expect(renderValidationIssue({ code: "model_required" })).toBe("尚未选择模型");
     expect(renderValidationIssue({ code: "model_unavailable" })).toBe(
-      "所选模型在当前服务商下不可用",
+      "所选模型在当前供应商下不可用",
     );
     expect(renderValidationIssue({ code: "node_kind_required" })).toBe("缺少节点类型");
     expect(renderValidationIssue({ code: "node_kind_mismatch" })).toBe("所选模型与节点类型不匹配");
     expect(renderValidationIssue({ code: "input_mode_invalid" })).toBe("所选模型不支持该输入模式");
     expect(renderValidationIssue({ code: "model_or_mode_unavailable" })).toBe(
-      "请选择可用的服务商与模型",
+      "请选择可用的供应商与模型",
     );
     expect(
       renderValidationIssue({

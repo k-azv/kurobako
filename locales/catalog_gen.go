@@ -5398,30 +5398,30 @@ func (msgs Messages) TaskErrOmniMaxReferenceMedia(max int) string {
 	return Catalog.Format(msgs.locale, "taskErrOmniMaxReferenceMedia", map[string]any{"max": max})
 }
 
-// CatalogSiteCn says "Mainland China"
+// CatalogSiteCn says "China"
 // in the language the app shows.
 //
-// Display name for the Mainland China preset site.
+// Display name for the China preset site.
 func CatalogSiteCn() string { return In(i18n.Locale()).CatalogSiteCn() }
 
-// CatalogSiteCn says "Mainland China"
+// CatalogSiteCn says "China"
 // in the language of msgs.
 //
-// Display name for the Mainland China preset site.
+// Display name for the China preset site.
 func (msgs Messages) CatalogSiteCn() string {
 	return Catalog.Format(msgs.locale, "catalogSiteCn", nil)
 }
 
-// CatalogSiteIntl says "International"
+// CatalogSiteIntl says "Global"
 // in the language the app shows.
 //
-// Display name for the International preset site.
+// Display name for the Global preset site.
 func CatalogSiteIntl() string { return In(i18n.Locale()).CatalogSiteIntl() }
 
-// CatalogSiteIntl says "International"
+// CatalogSiteIntl says "Global"
 // in the language of msgs.
 //
-// Display name for the International preset site.
+// Display name for the Global preset site.
 func (msgs Messages) CatalogSiteIntl() string {
 	return Catalog.Format(msgs.locale, "catalogSiteIntl", nil)
 }
@@ -9828,16 +9828,16 @@ func (msgs Messages) ProvidersLockedAriaLabel() string {
 	return Catalog.Format(msgs.locale, "providersLockedAriaLabel", nil)
 }
 
-// ProvidersModelCount says "{count, plural, one {# model} other {# models}}"
+// ProvidersModelCount says "{count, plural, one {# enabled} other {# enabled}}"
 // in the language the app shows.
 //
-// Model count summary shown under a provider entry in the sidebar.
+// Enabled model count shown next to the Models heading.
 func ProvidersModelCount(count int) string { return In(i18n.Locale()).ProvidersModelCount(count) }
 
-// ProvidersModelCount says "{count, plural, one {# model} other {# models}}"
+// ProvidersModelCount says "{count, plural, one {# enabled} other {# enabled}}"
 // in the language of msgs.
 //
-// Model count summary shown under a provider entry in the sidebar.
+// Enabled model count shown next to the Models heading.
 func (msgs Messages) ProvidersModelCount(count int) string {
 	return Catalog.Format(msgs.locale, "providersModelCount", map[string]any{"count": count})
 }
@@ -10068,16 +10068,46 @@ func (msgs Messages) ProvidersApiKeyEnterPlaceholder() string {
 	return Catalog.Format(msgs.locale, "providersApiKeyEnterPlaceholder", nil)
 }
 
-// ProvidersClearSavedApiKey says "Clear saved API key"
+// ProvidersShowApiKey says "Show API key"
 // in the language the app shows.
 //
-// Checkbox label to remove the currently stored API key on save.
-func ProvidersClearSavedApiKey() string { return In(i18n.Locale()).ProvidersClearSavedApiKey() }
+// Accessible label and tooltip for revealing the API key input.
+func ProvidersShowApiKey() string { return In(i18n.Locale()).ProvidersShowApiKey() }
 
-// ProvidersClearSavedApiKey says "Clear saved API key"
+// ProvidersShowApiKey says "Show API key"
 // in the language of msgs.
 //
-// Checkbox label to remove the currently stored API key on save.
+// Accessible label and tooltip for revealing the API key input.
+func (msgs Messages) ProvidersShowApiKey() string {
+	return Catalog.Format(msgs.locale, "providersShowApiKey", nil)
+}
+
+// ProvidersHideApiKey says "Hide API key"
+// in the language the app shows.
+//
+// Accessible label and tooltip for hiding the API key input.
+func ProvidersHideApiKey() string { return In(i18n.Locale()).ProvidersHideApiKey() }
+
+// ProvidersHideApiKey says "Hide API key"
+// in the language of msgs.
+//
+// Accessible label and tooltip for hiding the API key input.
+func (msgs Messages) ProvidersHideApiKey() string {
+	return Catalog.Format(msgs.locale, "providersHideApiKey", nil)
+}
+
+// ProvidersClearSavedApiKey says "Clear"
+// in the language the app shows.
+//
+// Compact button label inside the API key input to clear the stored API
+// key.
+func ProvidersClearSavedApiKey() string { return In(i18n.Locale()).ProvidersClearSavedApiKey() }
+
+// ProvidersClearSavedApiKey says "Clear"
+// in the language of msgs.
+//
+// Compact button label inside the API key input to clear the stored API
+// key.
 func (msgs Messages) ProvidersClearSavedApiKey() string {
 	return Catalog.Format(msgs.locale, "providersClearSavedApiKey", nil)
 }
@@ -10112,13 +10142,13 @@ func (msgs Messages) ProvidersModelsEmpty() string {
 	return Catalog.Format(msgs.locale, "providersModelsEmpty", nil)
 }
 
-// ProvidersModelsHeading says "Available Models"
+// ProvidersModelsHeading says "Models"
 // in the language the app shows.
 //
 // Section heading for the provider's model list.
 func ProvidersModelsHeading() string { return In(i18n.Locale()).ProvidersModelsHeading() }
 
-// ProvidersModelsHeading says "Available Models"
+// ProvidersModelsHeading says "Models"
 // in the language of msgs.
 //
 // Section heading for the provider's model list.
@@ -17306,6 +17336,24 @@ func ProvidersReadOnlyBannerBody() string { return In(i18n.Locale()).ProvidersRe
 // Body of the read-only protection banner explaining the paused operations.
 func (msgs Messages) ProvidersReadOnlyBannerBody() string {
 	return Catalog.Format(msgs.locale, "providersReadOnlyBannerBody", nil)
+}
+
+// ProvidersProtectionDetailsHint says "Review the config files and parse errors below"
+// in the language the app shows.
+//
+// Subtext above the protected config file list in the read-only provider
+// details pane.
+func ProvidersProtectionDetailsHint() string {
+	return In(i18n.Locale()).ProvidersProtectionDetailsHint()
+}
+
+// ProvidersProtectionDetailsHint says "Review the config files and parse errors below"
+// in the language of msgs.
+//
+// Subtext above the protected config file list in the read-only provider
+// details pane.
+func (msgs Messages) ProvidersProtectionDetailsHint() string {
+	return Catalog.Format(msgs.locale, "providersProtectionDetailsHint", nil)
 }
 
 // ProvidersActionReload says "Reload"

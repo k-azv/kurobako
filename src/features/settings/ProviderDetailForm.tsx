@@ -5,13 +5,13 @@ import {
   ChevronRight,
   CircleAlert,
   Eye,
+  EyeOff,
   Lock,
   LoaderCircle,
   Minus,
   RotateCcw,
   Trash2,
   Wifi,
-  XIcon,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -73,7 +73,7 @@ function pingVariantFor(passed: number, failed: number): "done" | "danger" | "wa
 
 function segmentButtonClass(active: boolean): string {
   return cn(
-    "h-[28px] min-w-0 flex-1 cursor-pointer truncate rounded-pill border-0 px-2.5 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+    "h-[28px] shrink-0 cursor-pointer whitespace-nowrap rounded-pill border-0 px-2.5 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
     active
       ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
       : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
@@ -255,7 +255,7 @@ export function ProviderDetailForm({
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel"
       data-testid="provider-detail-form"
     >
-      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle px-[18px]">
+      <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[56px] pl-[18px]">
         <div className="flex min-w-0 items-center gap-2">
           <h3
             className="m-0 truncate text-[15px] font-semibold text-ink-primary"
@@ -310,64 +310,72 @@ export function ProviderDetailForm({
                 </span>
               ) : null}
             </span>
-            <div className="flex min-w-0 items-center gap-1.5">
-              <InputWell
-                className="min-w-0 flex-1"
-                radius="md"
-                data-testid="providers-api-key-input"
-                type={showKey ? "text" : "password"}
-                autoComplete="off"
-                value={draft.apiKey}
-                placeholder={
-                  draft.hasSavedAPIKey && !draft.clearSavedAPIKey
-                    ? messages.providersApiKeyKeepPlaceholder()
-                    : messages.providersApiKeyEnterPlaceholder()
-                }
-                disabled={busy}
-                trailing={
+            <InputWell
+              className="min-w-0"
+              radius="md"
+              data-testid="providers-api-key-input"
+              type={showKey ? "text" : "password"}
+              autoComplete="off"
+              value={draft.apiKey}
+              placeholder={
+                draft.hasSavedAPIKey && !draft.clearSavedAPIKey
+                  ? messages.providersApiKeyKeepPlaceholder()
+                  : messages.providersApiKeyEnterPlaceholder()
+              }
+              disabled={busy}
+              trailing={
+                <span className="flex flex-none items-center gap-1">
                   <button
                     className="grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
                     data-testid="providers-toggle-key-visibility"
                     type="button"
-                    aria-label="API Key"
-                    title="API Key"
+                    aria-label={
+                      showKey ? messages.providersHideApiKey() : messages.providersShowApiKey()
+                    }
+                    title={
+                      showKey ? messages.providersHideApiKey() : messages.providersShowApiKey()
+                    }
                     disabled={busy}
                     onClick={() => setShowKey((current) => !current)}
                   >
-                    <Eye size={14} aria-hidden="true" />
+                    {showKey ? (
+                      <EyeOff size={14} aria-hidden="true" />
+                    ) : (
+                      <Eye size={14} aria-hidden="true" />
+                    )}
                   </button>
-                }
-                onChange={(event) =>
-                  onChange({ ...draft, apiKey: event.target.value, clearSavedAPIKey: false })
-                }
-              />
-              {draft.hasSavedAPIKey ? (
-                <Button
-                  className={cn(
-                    "flex-none",
-                    draft.clearSavedAPIKey &&
-                      "border-status-failed-border! bg-status-failed-soft! text-status-failed!",
-                  )}
-                  data-testid="providers-clear-api-key"
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  aria-pressed={draft.clearSavedAPIKey}
-                  disabled={busy}
-                  title={messages.providersClearSavedApiKey()}
-                  onClick={() =>
-                    onChange({
-                      ...draft,
-                      apiKey: "",
-                      clearSavedAPIKey: !draft.clearSavedAPIKey,
-                    })
-                  }
-                >
-                  <XIcon size={12} aria-hidden="true" />
-                  {messages.providersClearSavedApiKey()}
-                </Button>
-              ) : null}
-            </div>
+                  {draft.hasSavedAPIKey ? (
+                    <Button
+                      className={cn(
+                        "h-6! flex-none px-1.5! text-[11px]!",
+                        draft.clearSavedAPIKey
+                          ? "border-status-failed-border! bg-status-failed-soft! text-status-failed!"
+                          : "text-ink-muted! hover:not-disabled:text-ink-primary!",
+                      )}
+                      data-testid="providers-clear-api-key"
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      aria-pressed={draft.clearSavedAPIKey}
+                      disabled={busy}
+                      title={messages.providersClearSavedApiKey()}
+                      onClick={() =>
+                        onChange({
+                          ...draft,
+                          apiKey: "",
+                          clearSavedAPIKey: !draft.clearSavedAPIKey,
+                        })
+                      }
+                    >
+                      {messages.providersClearSavedApiKey()}
+                    </Button>
+                  ) : null}
+                </span>
+              }
+              onChange={(event) =>
+                onChange({ ...draft, apiKey: event.target.value, clearSavedAPIKey: false })
+              }
+            />
           </div>
         </div>
 
