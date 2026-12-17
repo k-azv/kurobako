@@ -85,9 +85,21 @@ func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appSe
 	return services
 }
 
+var assemblyEngineClockOrigin = time.Now()
+
 func withFastEngine(opts *appServiceOptions) {
-	opts.Engine = generation.EngineOptions{
-		GlobalSlotLimit: 4, PerProviderSlotLimit: 4,
+	opts.Engine.GlobalSlotLimit, opts.Engine.PerProviderSlotLimit = 4, 4
+	opts.Engine.Now = func() time.Time {
+		return assemblyEngineClockOrigin.Add(time.Since(assemblyEngineClockOrigin) * 20)
+	}
+	opts.Engine.After = func(duration time.Duration) <-chan time.Time {
+		if duration > 0 {
+			duration /= 20
+		}
+		if duration < time.Millisecond {
+			duration = time.Millisecond
+		}
+		return time.After(duration)
 	}
 }
 
@@ -158,8 +170,14 @@ func mustImportPNG(t *testing.T, services *appServices, projectID, name string, 
 
 func createMediaProvider(t *testing.T, services *appServices, name string) generation.ProviderSummary {
 	t.Helper()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	return createMediaProviderAtURL(t, services, name, fake.URL())
+}
+
+func createMediaProviderAtURL(t *testing.T, services *appServices, name, baseURL string) generation.ProviderSummary {
+	t.Helper()
 	return must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name: name, PresetID: "minimax", SiteID: "cn", APIKey: "assembly-media-key",
+		Name: name, PresetID: "minimax", BaseURL: baseURL, APIKey: "assembly-media-key",
 		Models: allMiniMaxAssemblyModels(),
 	}))(t)
 }
