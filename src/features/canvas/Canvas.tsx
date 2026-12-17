@@ -48,6 +48,7 @@ import {
   type ProjectTaskView,
   type TaskAction,
   type TaskActionFailure,
+  type TaskActionNotice,
 } from "@/lib/taskState";
 import {
   blocksCanvasSpaceShortcut,
@@ -103,6 +104,7 @@ export interface CanvasProps {
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   onTaskAction: (action: TaskAction, taskID: string) => Promise<void> | void;
   onDismissTaskActionError: (taskID: string) => void;
   onMove: (_event: MouseEvent | TouchEvent | null, value: Viewport) => void;
@@ -195,6 +197,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     taskView,
     pendingTaskActions,
     taskActionErrors,
+    taskActionNotices,
     onTaskAction,
     onDismissTaskActionError,
     onMove,
@@ -1044,6 +1047,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     pendingTaskActions,
     taskActionErrors,
   );
+  const configurationTaskActionNotice = configurationTaskFeedback.task
+    ? taskActionNotices[configurationTaskFeedback.task.id]
+    : undefined;
 
   const detachedPromptFailures = useMemo(() => {
     const entries = Object.values(failedEntityWrites);
@@ -1123,6 +1129,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     configurationTaskActionErrorTask: configurationTaskFeedback.error
       ? configurationTaskFeedback.task
       : undefined,
+    configurationTaskActionNotice,
     onTaskAction,
     onDismissTaskActionError,
     enqueueConfigWork: (work) => run(work, false),

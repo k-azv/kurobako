@@ -41,7 +41,7 @@ import {
   promptTokensEqual,
   promptTokensHaveContent,
 } from "@/lib/promptTokens";
-import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
+import type { TaskAction, TaskActionFailure, TaskActionNotice } from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import { formatConfigurationError } from "./ConfigurationControls";
 import { ConfigurationFooter } from "./configurationFooter";
@@ -93,6 +93,7 @@ export interface NodeConfigurationProps {
   failureTask: TaskSummary | null;
   taskActionError?: TaskActionFailure;
   taskActionErrorTask?: TaskSummary;
+  taskActionNotice?: TaskActionNotice;
   onTaskActionErrorDismiss?: (taskID: string) => void;
   pendingTaskAction?: TaskAction;
   onTaskAction?: (action: TaskAction, taskID: string) => Promise<void> | void;
@@ -1130,7 +1131,9 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             onTaskAction={props.onTaskAction}
             taskActionError={props.taskActionError}
             taskActionErrorTask={props.taskActionErrorTask}
+            taskActionNotice={props.taskActionNotice}
             onTaskActionErrorDismiss={onTaskActionErrorDismiss}
+            onTaskActionNoticeDismiss={onTaskActionErrorDismiss}
             onOpenProviders={onOpenProviders}
           />
 

@@ -469,8 +469,8 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	waitForTask(t, f.catalog, cn.ID, func(s generation.TaskSummary) bool {
 		return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
 	})
-	if _, err := f.catalog.CancelTask(f.ctx, cn.ID); err == nil {
-		t.Fatal("CancelTask on V1 unexpectedly succeeded")
+	if _, err := f.catalog.CancelTask(f.ctx, cn.ID); !errors.Is(err, generation.ErrTaskStateConflict) {
+		t.Fatalf("CancelTask on V1 = %v, want task_state_conflict", err)
 	}
 	if _, err := f.catalog.AbandonTask(f.ctx, cn.ID); err != nil {
 		t.Fatalf("AbandonTask on V1 = %v", err)
@@ -572,12 +572,13 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 	t.Parallel()
 	t.Run("cancel_scenarios", func(t *testing.T) {
-		t.Skip("TODO(issue-25): restore cancel verification scenarios on CancelTask implementation")
 		t.Parallel()
 		fake := testkit.NewMiniMaxFakeServer(t)
 		fake.SetInitialV2Status("queued")
 		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
-		f := newMiniMaxEnv(t, defaultEngineOptions())
+		options := defaultEngineOptions()
+		options.After = func(time.Duration) <-chan time.Time { return make(chan time.Time) }
+		f := newMiniMaxEnv(t, options)
 		proj, _ := f.projects.CreateProject(f.ctx, "取消全场景")
 		p := createMiniMaxProvider(t, f, "MiniMax Cancel", fake.URL(), "cancel-secret")
 		refImg := importTestImage(t, f.assets, proj.ID, "locked.png", 6, 6)
@@ -608,8 +609,12 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		if del, _ := f.assets.DeleteProjectAsset(f.ctx, refImg.ID, nil, false); del.Deleted || del.BlockedTier != 1 {
 			t.Fatalf("locked asset del = %#v", del)
 		}
-		if c1, err := f.catalog.CancelTask(f.ctx, q1.ID); err != nil || c1.Status != generation.TaskStatusCancelled || fake.Count("/v2/video_generation/") != 1 {
-			t.Fatalf("cancel1 = %#v, err=%v", c1, err)
+		if c1, err := f.catalog.CancelTask(f.ctx, q1.ID); err != nil || c1.Outcome != generation.CancelOutcomeCancelled ||
+			c1.Task.Status != generation.TaskStatusCancelled || c1.Task.FinishedAt == 0 ||
+			fake.Count("/v2/video_generation/") != 1 || fake.Count("/v2/video_generation") != 1 ||
+			countRows(t, f, "generation_task_inputs") != 0 {
+			t.Fatalf("cancel1 = %#v, err=%v deletes=%d submits=%d", c1, err,
+				fake.Count("/v2/video_generation/"), fake.Count("/v2/video_generation"))
 		}
 		d1.References, d1.InputMode = nil, "text-to-video"
 		if _, err := f.nodes.SaveNodeConfig(f.ctx, n1, d1); err != nil {
@@ -619,32 +624,69 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 			t.Fatalf("delete after cancel = %v", err)
 		}
 
+		deletesAfterQ1 := fake.Count("/v2/video_generation/")
+		if deletesAfterQ1 != 1 {
+			t.Fatalf("q1 deletes = %d", deletesAfterQ1)
+		}
 		for _, st := range []string{"running", "succeeded"} {
 			_, q := submitQueued(false)
-			testkit.Eventually(t, 2*time.Second, "poll "+q.RemoteTaskID, func() bool { return fake.Count("/v2/query/video_generation/"+q.RemoteTaskID) > 0 })
 			fake.SetTaskStatus(q.RemoteTaskID, st)
-			_, _ = f.catalog.CancelTask(f.ctx, q.ID)
-			if fake.Count("/v2/video_generation/") != 1 {
-				t.Fatalf("sent DELETE for %s", st)
+			cancelResult, err := f.catalog.CancelTask(f.ctx, q.ID)
+			if err != nil {
+				t.Fatalf("cancel %s err=%v", st, err)
 			}
-			fake.SetTaskStatus(q.RemoteTaskID, "succeeded")
+			switch st {
+			case "running":
+				if cancelResult.Outcome != generation.CancelOutcomeUnsupportedInState ||
+					cancelResult.Task.Status != generation.TaskStatusRunning ||
+					cancelResult.Task.FinishedAt != 0 || cancelResult.Task.RemoteTaskID != q.RemoteTaskID {
+					t.Fatalf("running cancel = %#v", cancelResult)
+				}
+				fake.SetTaskStatus(q.RemoteTaskID, "succeeded")
+				refreshed, err := f.catalog.RefreshTask(f.ctx, q.ID)
+				if err != nil || refreshed.Status != generation.TaskStatusArchiving {
+					t.Fatalf("running refresh = %#v err=%v", refreshed, err)
+				}
+			case "succeeded":
+				if cancelResult.Outcome != generation.CancelOutcomeAlreadyCompleted ||
+					cancelResult.Task.Status != generation.TaskStatusArchiving {
+					t.Fatalf("completed cancel = %#v", cancelResult)
+				}
+			}
+			if fake.Count("/v2/video_generation/") != deletesAfterQ1 {
+				t.Fatalf("sent DELETE for %s: deletes=%d", st, fake.Count("/v2/video_generation/"))
+			}
 			if done := waitForTask(t, f.catalog, q.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded }); done.OutputAssetID == "" {
-				t.Fatalf("%s archive failed", st)
+				t.Fatalf("%s archive failed: %#v", st, done)
 			}
+		}
+		if fake.Count("/v2/video_generation") != 3 {
+			t.Fatalf("submits = %d", fake.Count("/v2/video_generation"))
 		}
 
 		opts := defaultEngineOptions()
-		opts.CancelVerifyWindow = 120 * time.Millisecond
+		opts.CancelVerifyWindow = 500 * time.Millisecond
 		tf := newMiniMaxEnv(t, opts)
 		tp := createMiniMaxProvider(t, tf, "Timeout", fake.URL(), "timeout-secret")
 		t4 := submitVideoTask(t, tf, tp.ID, "MiniMax-H3")
 		waitForTask(t, tf.catalog, t4.ID, func(s generation.TaskSummary) bool {
 			return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
 		})
-		fake.SetFault("/v2/video_generation/", testkit.MiniMaxFault{Delay: 500 * time.Millisecond})
-		_, _ = tf.catalog.CancelTask(tf.ctx, t4.ID)
-		if u := waitForTask(t, tf.catalog, t4.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain }); u.RemoteTaskID == "" {
-			t.Fatalf("uncertain missing remote id")
+		fake.SetFault("/v2/query/video_generation/", testkit.MiniMaxFault{
+			Status: http.StatusOK, Body: `{"task_id":"queued","status":"queued"}`,
+		})
+		fake.SetFault("/v2/video_generation/", testkit.MiniMaxFault{
+			Status: http.StatusOK, Body: `{"task_id":"queued","status":"queued"}`,
+		})
+		deletesBeforeTimeout := fake.Count("/v2/video_generation/")
+		c4, err := tf.catalog.CancelTask(tf.ctx, t4.ID)
+		if err != nil || c4.Outcome != generation.CancelOutcomeAccepted ||
+			c4.Task.Status != generation.TaskStatusUncertain || c4.Task.ErrorCode != "cancel_timeout" {
+			t.Fatalf("timeout cancel = %#v err=%v", c4, err)
+		}
+		if u := waitForTask(t, tf.catalog, t4.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain }); u.RemoteTaskID == "" ||
+			u.ErrorCode != "cancel_timeout" || fake.Count("/v2/video_generation/") != deletesBeforeTimeout+1 {
+			t.Fatalf("uncertain=%#v deletes=%d", u, fake.Count("/v2/video_generation/"))
 		}
 	})
 

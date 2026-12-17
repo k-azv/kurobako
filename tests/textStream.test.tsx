@@ -486,9 +486,11 @@ describe("TextNode textStream UI", () => {
         view={deriveProjectTaskView([succeeded], new Set())}
         pendingTaskActions={{}}
         taskActionErrors={{}}
+        taskActionNotices={{}}
         taskListError=""
         onAction={() => {}}
         onDismissActionError={() => {}}
+        onDismissTaskActionNotice={() => {}}
         onDismiss={() => {}}
         onClearFinished={() => {}}
         onFocusNode={() => {}}
@@ -513,7 +515,9 @@ describe("TextNode textStream UI", () => {
         onTaskAction={undefined}
         taskActionError={undefined}
         taskActionErrorTask={undefined}
+        taskActionNotice={undefined}
         onTaskActionErrorDismiss={() => {}}
+        onTaskActionNoticeDismiss={() => {}}
         onOpenProviders={() => {}}
       />,
     );

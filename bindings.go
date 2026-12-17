@@ -481,7 +481,7 @@ func (api generationAPI) WithdrawTask(ctx context.Context, taskID string) (gener
 	return wireValue(api.service.WithdrawTask(ctx, taskID))
 }
 
-func (api generationAPI) CancelTask(ctx context.Context, taskID string) (generation.TaskSummary, error) {
+func (api generationAPI) CancelTask(ctx context.Context, taskID string) (generation.CancelTaskResult, error) {
 	return wireValue(api.service.CancelTask(ctx, taskID))
 }
 

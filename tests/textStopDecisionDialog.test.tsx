@@ -224,6 +224,7 @@ describe("text stop decision dialog", () => {
         onTaskAction={onTaskAction}
         taskActionError={undefined}
         onTaskActionErrorDismiss={() => {}}
+        onTaskActionNoticeDismiss={() => {}}
       />,
     );
     const stopButton = view.byTestID("dock-task-action-stop");

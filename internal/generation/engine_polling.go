@@ -3,6 +3,7 @@ package generation
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"maps"
 	"strings"
 	"time"
@@ -346,6 +347,10 @@ func pollResultErrorCode(err error, fallback string) (string, map[string]string)
 	if err == nil {
 		return fallback, nil
 	}
+	var taskErr *TaskError
+	if errors.As(err, &taskErr) && taskErr == nil {
+		return fallback, nil
+	}
 	code, params := taskErrorCodeParams(err)
 	if fallback != "" && (code == "" || code == "request_failed") {
 		code = fallback
@@ -354,31 +359,48 @@ func pollResultErrorCode(err error, fallback string) (string, map[string]string)
 }
 
 func (engine *taskEngine) applyPollCompleted(record TaskRecord, result PollResult) {
-	meta := mergeRemoteMeta(record.RemoteMeta, result.UpdatedMeta)
+	engine.completeArchivingTask(
+		record,
+		[]TaskStatus{TaskStatusQueued, TaskStatusRunning},
+		result.Progress,
+		result.UpdatedMeta,
+	)
+}
+
+func (engine *taskEngine) completeArchivingTask(
+	record TaskRecord,
+	expectedStatuses []TaskStatus,
+	progress float64,
+	updatedMeta map[string]string,
+) (TaskSummary, bool) {
+	meta := mergeRemoteMeta(record.RemoteMeta, updatedMeta)
 	encodedMeta, err := json.Marshal(meta)
 	if err != nil {
-		return
+		return TaskSummary{}, false
 	}
-	progress := record.Progress
-	if result.Progress > 0 {
-		progress = clampProgress(result.Progress)
+	nextProgress := record.Progress
+	if progress > 0 {
+		nextProgress = clampProgress(progress)
 	}
 	now := engine.nowMs()
+	where, whereArgs := statusInClause(expectedStatuses)
+	args := []any{
+		string(TaskStatusArchiving), string(SubmitEvidenceAccepted), string(encodedMeta),
+		nextProgress, now, record.ID,
+	}
+	args = append(args, whereArgs...)
 	stmt := sqlite.Statement{
 		SQL: `UPDATE generation_tasks
 			SET status=?, submit_evidence=?, remote_meta_json=?, progress=?, next_poll_at=0,
 				poll_fail_count=0, error_code='', error_params='{}', updated_at=?
-			WHERE id=? AND status IN ('queued','running')`,
-		Args: []any{
-			string(TaskStatusArchiving), string(SubmitEvidenceAccepted), string(encodedMeta),
-			progress, now, record.ID,
-		},
+			WHERE id=? AND status IN (` + where + `)`,
+		Args: args,
 	}
-	_, ok := engine.runTaskMutation(record, []sqlite.Statement{stmt}, 0, true, func(rec *TaskRecord) {
+	summary, ok := engine.runTaskMutation(record, []sqlite.Statement{stmt}, 0, true, func(rec *TaskRecord) {
 		rec.Status = TaskStatusArchiving
 		rec.SubmitEvidence = SubmitEvidenceAccepted
 		rec.RemoteMeta = meta
-		rec.Progress = progress
+		rec.Progress = nextProgress
 		rec.NextPollAt = 0
 		rec.PollFailCount = 0
 		rec.ErrorCode = ""
@@ -386,9 +408,10 @@ func (engine *taskEngine) applyPollCompleted(record TaskRecord, result PollResul
 		rec.UpdatedAt = now
 	})
 	if !ok {
-		return
+		return TaskSummary{}, false
 	}
 	engine.enqueueArchive(record.ID, record.ProviderID)
+	return summary, true
 }
 
 func (engine *taskEngine) applyPollProgress(record TaskRecord, result PollResult) {
@@ -534,15 +557,19 @@ func (engine *taskEngine) waitArchiveSignal() bool {
 
 func (engine *taskEngine) runArchiveTask(execCtx context.Context, exec *activeExecution, taskID string) {
 	service := engine.service
+	// 先登记取消句柄再载入状态，防止并发 Abandon 在载入与登记窗口间胜出后无法中断下载
+	unregister := engine.bindActiveDownload(taskID)
+	defer unregister()
 	unlock := engine.lockTask(taskID)
 	record, err := service.loadTaskRecord(execCtx, taskID)
 	if err != nil || record.Status != TaskStatusArchiving || !record.HasRemoteLocator() {
 		unlock()
 		return
 	}
-	unregister := engine.bindActiveDownload(taskID)
 	unlock()
-	defer unregister()
+	if execCtx.Err() != nil {
+		return
+	}
 	if strings.TrimSpace(record.RemoteTaskID) == "" && record.RemoteMeta.DirectOutput != nil {
 		resolved, _, resolveErr := service.mediaProtocolForSnapshot(record.Snapshot)
 		if resolveErr != nil {

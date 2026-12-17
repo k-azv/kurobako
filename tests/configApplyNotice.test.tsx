@@ -209,6 +209,7 @@ function mountCanvasWithUndo(options: {
       taskView={emptyTaskView}
       pendingTaskActions={{}}
       taskActionErrors={{}}
+      taskActionNotices={{}}
       onTaskAction={() => {}}
       onDismissTaskActionError={() => {}}
       onMove={() => {}}

@@ -1,4 +1,4 @@
-import type { TaskAllowedAction, TaskStatus, TaskSummary } from "@/api/client";
+import type { CancelOutcome, TaskAllowedAction, TaskStatus, TaskSummary } from "@/api/client";
 import { formatPercent } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
 
@@ -56,6 +56,34 @@ export const TASK_ACTION_LABELS: Record<TaskAction, string> = {
 export interface TaskActionFailure {
   action: TaskAction;
   message: string;
+}
+
+export interface TaskActionNotice {
+  action: "cancel";
+  outcome: Exclude<CancelOutcome, "cancelled">;
+}
+
+export function taskActionNoticeForCancel(outcome: CancelOutcome): TaskActionNotice | undefined {
+  switch (outcome) {
+    case "cancelled":
+      return undefined;
+    case "accepted":
+    case "already_completed":
+    case "unsupported_in_state":
+      return { action: "cancel", outcome };
+  }
+}
+
+export function taskActionNoticeMessage(notice: TaskActionNotice): string {
+  const messages = activeMessages();
+  switch (notice.outcome) {
+    case "accepted":
+      return messages.tasksCancelNoticeAccepted();
+    case "already_completed":
+      return messages.tasksCancelNoticeAlreadyCompleted();
+    case "unsupported_in_state":
+      return messages.tasksCancelNoticeUnsupportedInState();
+  }
 }
 
 type TaskFailureGuidanceKind = "input" | "credential" | "connection" | "unknown";

@@ -330,14 +330,14 @@ func TestMediaPollErrorsReachThresholdAndStopPolling(t *testing.T) {
 	if delta := firstRecord.NextPollAt - fixture.clock.NowMs(); delta != 30000 {
 		t.Fatalf("backoff cap = %d, want 30000", delta)
 	}
-	fixture.clock.Advance(30 * time.Second)
+	fixture.advanceToNextPoll(summary.ID)
 	secondRecord := fixture.waitTaskRecord(summary.ID, func(record generation.TaskRecord) bool {
 		return record.PollFailCount == 2
 	})
 	if delta := secondRecord.NextPollAt - fixture.clock.NowMs(); delta != 4000 {
 		t.Fatalf("fail=2 backoff = %d, want 4000", delta)
 	}
-	fixture.clock.Advance(4 * time.Second)
+	fixture.advanceToNextPoll(summary.ID)
 	final := fixture.waitTaskStatus(summary.ID, func(task generation.TaskSummary) bool {
 		return task.Status == generation.TaskStatusUncertain
 	})
@@ -403,7 +403,7 @@ func TestMediaControlLoopNoHeadOfLineBlocking(t *testing.T) {
 	fixture.waitTaskStatus(taskB.ID, func(task generation.TaskSummary) bool {
 		return task.Status == generation.TaskStatusQueued && task.RemoteTaskID == "remote-b"
 	})
-	fixture.clock.Advance(2 * time.Second)
+	fixture.advanceToNextPoll(taskA.ID)
 	select {
 	case <-aEntered:
 	case <-time.After(3 * time.Second):
@@ -417,7 +417,7 @@ func TestMediaControlLoopNoHeadOfLineBlocking(t *testing.T) {
 	fixture.waitTaskStatus(taskB.ID, func(task generation.TaskSummary) bool {
 		return task.Status == generation.TaskStatusRunning && task.Progress == 0.3
 	})
-	fixture.clock.Advance(2 * time.Second)
+	fixture.advanceToNextPoll(taskB.ID)
 	fixture.waitTaskStatus(taskB.ID, func(task generation.TaskSummary) bool {
 		return task.Progress == 0.6
 	})
@@ -517,7 +517,7 @@ func TestMediaArchiveQueueWaitsForSlotsAndSkipsBlockedProvider(t *testing.T) {
 	fixture.waitTaskStatus(b1.ID, func(task generation.TaskSummary) bool {
 		return task.Status == generation.TaskStatusQueued && task.RemoteTaskID == "remote-b1"
 	})
-	fixture.clock.Advance(2 * time.Second)
+	fixture.advanceToNextPoll(a2.ID)
 	select {
 	case <-a2PollEntered:
 	case <-time.After(3 * time.Second):

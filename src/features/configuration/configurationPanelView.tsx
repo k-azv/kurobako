@@ -18,7 +18,11 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import {
+  TaskActionErrorNotice,
+  TaskActionOutcomeNotice,
+  TaskFailureGuidance,
+} from "@/components/tasks/TaskFeedback";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
@@ -49,6 +53,7 @@ import {
   useTaskErrorMessage,
   type TaskAction,
   type TaskActionFailure,
+  type TaskActionNotice,
 } from "@/lib/taskState";
 import {
   hasBlockingOverlay,
@@ -72,7 +77,9 @@ export interface ConfigurationTaskBarProps {
   pendingTaskAction: TaskAction | undefined;
   onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
   taskActionError?: TaskActionFailure;
+  taskActionNotice?: TaskActionNotice;
   onTaskActionErrorDismiss: (taskID: string) => void;
+  onTaskActionNoticeDismiss: (taskID: string) => void;
 }
 
 export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
@@ -81,7 +88,9 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
   pendingTaskAction,
   onTaskAction,
   taskActionError,
+  taskActionNotice,
   onTaskActionErrorDismiss,
+  onTaskActionNoticeDismiss,
 }: ConfigurationTaskBarProps): ReactElement {
   const taskError = useTaskErrorMessage(task);
   return (
@@ -151,6 +160,14 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
             void onTaskAction?.(action, taskID);
           }}
           onDismiss={onTaskActionErrorDismiss}
+        />
+      ) : null}
+      {!taskActionError && taskActionNotice ? (
+        <TaskActionOutcomeNotice
+          compact
+          taskID={task.id}
+          notice={taskActionNotice}
+          onDismiss={onTaskActionNoticeDismiss}
         />
       ) : null}
     </Surface>
@@ -648,7 +665,9 @@ export interface ConfigurationTaskFeedbackProps {
   onTaskAction: ((action: TaskAction, taskID: string) => Promise<void> | void) | undefined;
   taskActionError: TaskActionFailure | undefined;
   taskActionErrorTask: TaskSummary | undefined;
+  taskActionNotice: TaskActionNotice | undefined;
   onTaskActionErrorDismiss: (taskID: string) => void;
+  onTaskActionNoticeDismiss: (taskID: string) => void;
   onOpenProviders: () => void;
 }
 
@@ -663,15 +682,19 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
   onTaskAction,
   taskActionError,
   taskActionErrorTask,
+  taskActionNotice,
   onTaskActionErrorDismiss,
+  onTaskActionNoticeDismiss,
   onOpenProviders,
 }: ConfigurationTaskFeedbackProps): ReactElement | null {
   const task = taskActionErrorTask ?? activeTask;
+  const noticeTaskID = latestTask?.id;
   const lengthHint =
     latestTask?.status === "succeeded" && latestTask.finish_reason === "length" ? (
       <TextLengthHint finishReason={latestTask.finish_reason} />
     ) : null;
   if (task) {
+    const matchingNotice = noticeTaskID === task.id ? taskActionNotice : undefined;
     return (
       <>
         <ConfigurationTaskBar
@@ -680,16 +703,36 @@ export const ConfigurationTaskFeedback = memo(function ConfigurationTaskFeedback
           pendingTaskAction={pendingTaskAction}
           onTaskAction={onTaskAction}
           taskActionError={taskActionError}
+          taskActionNotice={matchingNotice}
           onTaskActionErrorDismiss={onTaskActionErrorDismiss}
+          onTaskActionNoticeDismiss={onTaskActionNoticeDismiss}
         />
+        {taskActionNotice && noticeTaskID && noticeTaskID !== task.id ? (
+          <TaskActionOutcomeNotice
+            taskID={noticeTaskID}
+            notice={taskActionNotice}
+            onDismiss={onTaskActionNoticeDismiss}
+          />
+        ) : null}
         {lengthHint}
       </>
     );
   }
-  if (!failureTask) return lengthHint;
+  const standaloneNotice =
+    taskActionNotice && noticeTaskID ? (
+      <TaskActionOutcomeNotice
+        taskID={noticeTaskID}
+        notice={taskActionNotice}
+        onDismiss={onTaskActionNoticeDismiss}
+      />
+    ) : null;
+  if (!failureTask && !standaloneNotice) return lengthHint;
   return (
     <>
-      <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
+      {standaloneNotice}
+      {failureTask ? (
+        <TaskFailureGuidance compact task={failureTask} onOpenProviders={onOpenProviders} />
+      ) : null}
       {lengthHint}
     </>
   );

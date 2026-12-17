@@ -570,7 +570,49 @@ func TestArchiveFailureRollsBackAndRefreshReusesRemoteTask(t *testing.T) {
 	})
 
 	t.Run("refresh_reuses_remote_task", func(t *testing.T) {
-		t.Skip("TODO(issue-25): restore RefreshTask recovery reusing the persisted remote task")
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("succeeded")
+		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
+		f := newMiniMaxEnv(t, defaultEngineOptions())
+		provider := createMiniMaxProvider(t, f, "刷新复用", fake.URL(), "refresh-reuse-key")
+		input := importTestImage(t, f.assets, "project", "refresh-input.png", 3, 3)
+		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+			SQL: `CREATE TEMP TRIGGER reject_success BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject'); END`,
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		task := submitNodeConfigTask(t, f, "project", "video", provider.ID, "MiniMax-H3", "first-frame", "刷新复用", nil,
+			[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "first_frame"}})
+		uncertain := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusUncertain
+		})
+		if uncertain.RemoteTaskID == "" || uncertain.SubmitEvidence != generation.SubmitEvidenceAccepted ||
+			fake.Count("/v2/video_generation") != 1 || countRows(t, f, "generation_task_inputs") != 1 {
+			t.Fatalf("uncertain = %#v submits=%d inputs=%d", uncertain, fake.Count("/v2/video_generation"), countRows(t, f, "generation_task_inputs"))
+		}
+		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "DROP TRIGGER reject_success"}}); err != nil {
+			t.Fatal(err)
+		}
+		refreshed, err := f.catalog.RefreshTask(f.ctx, task.ID)
+		if err != nil || refreshed.Status != generation.TaskStatusArchiving || refreshed.ErrorCode != "" ||
+			refreshed.RemoteTaskID != uncertain.RemoteTaskID {
+			t.Fatalf("refresh = %#v err=%v", refreshed, err)
+		}
+		finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded
+		})
+		if finished.OutputAssetID == "" || finished.OutputAssetID == refreshed.OutputAssetID ||
+			countRows(t, f, "generation_versions") != 1 || countRows(t, f, "generation_task_inputs") != 0 ||
+			fake.Count("/v2/video_generation") != 1 || fake.Count("/v2/query/video_generation/") == 0 ||
+			countRows(t, f, "project_assets") != 2 {
+			t.Fatalf("finished=%#v submits=%d queries=%d assets=%d",
+				finished, fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"), countRows(t, f, "project_assets"))
+		}
+		nodeAfter, err := f.nodes.GetNode(f.ctx, task.NodeID)
+		if err != nil || nodeAfter.CurrentAssetID != finished.OutputAssetID {
+			t.Fatalf("node after refresh = %#v err=%v", nodeAfter, err)
+		}
 	})
 }
 
@@ -768,6 +810,7 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
 			return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
 		})
+		oldPath := os.Getenv("PATH")
 		toolDir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(toolDir, "ffprobe"), []byte("#!/bin/sh\necho 'permission denied' >&2\nexit 1\n"), 0o700); err != nil {
 			t.Fatal(err)
@@ -785,6 +828,27 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		if _, err := f.nodes.SetNodeContent(f.ctx, task.NodeID, input.ID); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("tool failure released node: %v", err)
 		}
-		// TODO(issue-25): 恢复 PATH 修复后通过 RefreshTask 重下归档并复用同一远端任务的断言
+		t.Setenv("PATH", oldPath)
+		refreshed, err := f.catalog.RefreshTask(f.ctx, task.ID)
+		if err != nil || refreshed.Status != generation.TaskStatusArchiving || refreshed.RemoteTaskID != queued.RemoteTaskID {
+			t.Fatalf("refresh after PATH repair = %#v err=%v", refreshed, err)
+		}
+		finished := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded
+		})
+		if finished.OutputAssetID == "" || finished.RemoteTaskID != queued.RemoteTaskID ||
+			countRows(t, f, "generation_task_inputs") != 0 || countRows(t, f, "generation_versions") != 1 ||
+			countRows(t, f, "project_assets") != 2 || fake.Count("/v2/video_generation") != 1 ||
+			fake.Count("/v2/query/video_generation/") < 2 {
+			t.Fatalf("recovered=%#v submits=%d queries=%d assets=%d", finished,
+				fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"), countRows(t, f, "project_assets"))
+		}
+		config, err := f.nodes.GetNodeConfig(f.ctx, task.NodeID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, task.NodeID, config); err != nil {
+			t.Fatalf("recovered task kept node locked: %v", err)
+		}
 	})
 }

@@ -26,7 +26,7 @@ import (
 	"github.com/k-azv/kurobako/locales"
 )
 
-// TODO(issue-25/26/28): restore remaining assembly tests after cancel/refresh, text stream and quit lifecycle land:
+// TODO(issue-26/28): restore remaining assembly tests after text stream and quit lifecycle land:
 //   - TestQuitCancelDoesNotPauseScheduler
 //   - TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget
 //   - TestQuitDoesNotConfirmForOnlyUncertainTasks
@@ -347,7 +347,50 @@ func TestAssembledArchiveFailureRollsBackAndResumes(t *testing.T) {
 	})
 
 	t.Run("refresh_recovery", func(t *testing.T) {
-		t.Skip("TODO(issue-25): restore RefreshTask recovery reusing the completed remote task")
+		t.Parallel()
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("succeeded")
+		fake.SetMediaBytes(nil, nil, cachedAssemblyMP4(t))
+		s := openAppServices(t, withFastEngine)
+		proj := must(s.projects.CreateProject(ctx, "媒体刷新恢复"))(t)
+		nodeView := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+		prov := createMediaProviderAtURL(t, s, "媒体刷新账号", fake.URL())
+		saveConfig(t, s, nodeView.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "刷新", nil)
+		mustExec(t, s.store, sqlite.Statement{
+			SQL: `CREATE TEMP TRIGGER reject_refresh_success BEFORE UPDATE OF status ON generation_tasks WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject refresh'); END`,
+		})
+		task := must(s.nodes.SubmitNodeTask(ctx, nodeView.Node.ID))(t)
+		uncertain := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+			return summary.Status == generation.TaskStatusUncertain
+		})
+		if uncertain.RemoteTaskID == "" || fake.Count("/v2/video_generation") != 1 ||
+			testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions") != 0 ||
+			len(managedFiles(t, s.media.Root())) != 0 {
+			t.Fatalf("failed initial archive = %#v files=%v submits=%d",
+				uncertain, managedFiles(t, s.media.Root()), fake.Count("/v2/video_generation"))
+		}
+		mustExec(t, s.store, sqlite.Statement{SQL: "DROP TRIGGER reject_refresh_success"})
+		refreshed, err := s.catalog.RefreshTask(ctx, task.ID)
+		if err != nil || refreshed.Status != generation.TaskStatusArchiving || refreshed.ErrorCode != "" ||
+			refreshed.RemoteTaskID != uncertain.RemoteTaskID {
+			t.Fatalf("refresh = %#v err=%v", refreshed, err)
+		}
+		finished := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+			return summary.Status == generation.TaskStatusSucceeded
+		})
+		if finished.OutputAssetID == "" || finished.RemoteTaskID != uncertain.RemoteTaskID ||
+			testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions WHERE task_id=?", task.ID) != 1 ||
+			testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", task.ID) != 0 ||
+			fake.Count("/v2/video_generation") != 1 || fake.Count("/v2/query/video_generation/") == 0 ||
+			len(managedFiles(t, s.media.Root())) != 1 {
+			t.Fatalf("recovered = %#v submits=%d queries=%d versions=%d files=%v",
+				finished, fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"),
+				testkit.RowCount(t, s.store, "SELECT COUNT(*) FROM generation_versions"), managedFiles(t, s.media.Root()))
+		}
+		detail := must(s.nodes.GetNode(ctx, nodeView.Node.ID))(t)
+		if detail.CurrentAssetID != finished.OutputAssetID || detail.SelectedVersionID == "" {
+			t.Fatalf("node detail = %#v", detail)
+		}
 	})
 }
 

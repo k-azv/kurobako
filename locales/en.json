@@ -3100,6 +3100,22 @@
   "@tasksActionErrorDismissTitle": {
     "description": "Tooltip title for dismissing a task action failure notice."
   },
+  "tasksCancelNoticeAccepted": "Cancellation accepted; remote status is not confirmed yet. Recheck to refresh",
+  "@tasksCancelNoticeAccepted": {
+    "description": "Inline light notice shown after the provider accepts cancellation before remote state is confirmed."
+  },
+  "tasksCancelNoticeAlreadyCompleted": "Task already completed; its output will be archived instead",
+  "@tasksCancelNoticeAlreadyCompleted": {
+    "description": "Inline light notice shown when cancel finds the remote task already completed and moves it to archiving."
+  },
+  "tasksCancelNoticeUnsupportedInState": "Remote task can no longer be cancelled; status refreshed",
+  "@tasksCancelNoticeUnsupportedInState": {
+    "description": "Inline light notice shown when the remote task has left the cancellable stage and its latest status was refreshed."
+  },
+  "tasksCancelNoticeDismissAriaLabel": "Dismiss cancellation notice",
+  "@tasksCancelNoticeDismissAriaLabel": {
+    "description": "Accessible label for dismissing a task cancellation outcome notice."
+  },
   "tasksRecoveryEditConfig": "Edit Config",
   "@tasksRecoveryEditConfig": {
     "description": "Recovery action button label on a failed task to focus the node and open its config panel."

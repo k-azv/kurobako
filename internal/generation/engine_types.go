@@ -140,6 +140,7 @@ const (
 	codeSyncArchiveFailed    = "sync_archive_failed"
 	codeRemoteTaskFailed     = "remote_task_failed"
 	codeRemoteTaskNotFound   = "remote_task_not_found"
+	codeCancelTimeout        = "cancel_timeout"
 )
 
 type TaskSummary struct {
@@ -163,6 +164,11 @@ type TaskSummary struct {
 	CreatedAt        int64               `json:"created_at"`
 	UpdatedAt        int64               `json:"updated_at"`
 	FinishedAt       int64               `json:"finished_at"`
+}
+
+type CancelTaskResult struct {
+	Outcome CancelOutcome `json:"outcome"`
+	Task    TaskSummary   `json:"task"`
 }
 
 type ExecutionSnapshot struct {

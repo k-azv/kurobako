@@ -26,7 +26,14 @@ import {
   TextStopDecisionDialog,
   type StoppedTextDecision,
 } from "@/components/tasks/TextStopDecisionDialog";
-import { api, formatApiError, type Project, type TaskSummary, type Viewport } from "@/api/client";
+import {
+  api,
+  formatApiError,
+  type CancelTaskResult,
+  type Project,
+  type TaskSummary,
+  type Viewport,
+} from "@/api/client";
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
@@ -49,9 +56,11 @@ import {
   TASK_ACTION_LABELS,
   deriveProjectTaskView,
   isTerminalTaskStatus,
+  taskActionNoticeForCancel,
   type ProjectTaskView,
   type TaskAction,
   type TaskActionFailure,
+  type TaskActionNotice,
 } from "@/lib/taskState";
 import { TaskListPopover } from "./TaskListPopover";
 
@@ -96,6 +105,7 @@ function renderWorkspaceOverlays(slot: CanvasOverlaySlotProps): React.JSX.Elemen
           failureTask={slot.configurationFailureTask}
           taskActionError={slot.configurationTaskActionError}
           taskActionErrorTask={slot.configurationTaskActionErrorTask}
+          taskActionNotice={slot.configurationTaskActionNotice}
           onTaskActionErrorDismiss={slot.onDismissTaskActionError}
           pendingTaskAction={slot.configurationPendingTaskAction}
           onTaskAction={slot.onTaskAction}
@@ -299,6 +309,7 @@ function WorkspaceContent({
           onFocusNode={focusLibraryNode}
           pendingTaskActions={tasks.pendingTaskActions}
           taskActionErrors={tasks.taskActionErrors}
+          taskActionNotices={tasks.taskActionNotices}
           onTaskAction={tasks.requestTaskAction}
           onDismissTaskActionError={tasks.dismissTaskActionError}
           onMove={handleViewportMove}
@@ -352,9 +363,11 @@ function WorkspaceHudRight({
           view={tasks.taskView}
           pendingTaskActions={tasks.pendingTaskActions}
           taskActionErrors={tasks.taskActionErrors}
+          taskActionNotices={tasks.taskActionNotices}
           taskListError={tasks.taskListError}
           onAction={tasks.requestTaskAction}
           onDismissActionError={tasks.dismissTaskActionError}
+          onDismissTaskActionNotice={tasks.dismissTaskActionError}
           onDismiss={tasks.dismissTask}
           onClearFinished={tasks.clearFinishedTasks}
           onFocusNode={tasks.focusTaskNode}
@@ -870,19 +883,23 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
 
 type ExecutableTaskAction = Exclude<TaskAction, "stop" | "open_settings">;
 
-function runGenerationTaskAction(
+type GenerationTaskActionResult =
+  | { kind: "task"; task: TaskSummary }
+  | { kind: "cancel"; result: CancelTaskResult };
+
+async function runGenerationTaskAction(
   action: ExecutableTaskAction,
   taskID: string,
-): Promise<TaskSummary> {
+): Promise<GenerationTaskActionResult> {
   switch (action) {
     case "withdraw":
-      return api.generation.withdrawTask(taskID);
+      return { kind: "task", task: await api.generation.withdrawTask(taskID) };
     case "cancel":
-      return api.generation.cancelTask(taskID);
+      return { kind: "cancel", result: await api.generation.cancelTask(taskID) };
     case "refresh":
-      return api.generation.refreshTask(taskID);
+      return { kind: "task", task: await api.generation.refreshTask(taskID) };
     case "abandon":
-      return api.generation.abandonTask(taskID);
+      return { kind: "task", task: await api.generation.abandonTask(taskID) };
   }
 }
 
@@ -903,6 +920,7 @@ interface WorkspaceTasksResult {
   taskView: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskListError: string;
   refreshOnOpen: () => void;
   requestTaskAction: (action: TaskAction, taskID: string) => void;
@@ -940,6 +958,7 @@ function useWorkspaceTasks({
   const [dismissedTaskIDs, setDismissedTaskIDs] = useState<Set<string>>(() => new Set());
   const [pendingTaskActions, setPendingTaskActions] = useState<Record<string, TaskAction>>({});
   const [taskActionErrors, setTaskActionErrors] = useState<Record<string, TaskActionFailure>>({});
+  const [taskActionNotices, setTaskActionNotices] = useState<Record<string, TaskActionNotice>>({});
   const [abandonTaskID, setAbandonTaskID] = useState<string | null>(null);
   const [stopDecision, setStopDecision] = useState<TextStopDecisionState | null>(null);
   const stopDecisionRef = useRef(stopDecision);
@@ -1025,6 +1044,16 @@ function useWorkspaceTasks({
     [projectID, queryClient],
   );
 
+  const setActionNotice = useCallback((taskID: string, notice: TaskActionNotice | undefined) => {
+    setTaskActionNotices((current) => {
+      if (!notice && !(taskID in current)) return current;
+      const next = { ...current };
+      if (notice) next[taskID] = notice;
+      else delete next[taskID];
+      return next;
+    });
+  }, []);
+
   const executeAction = useCallback(
     async (executable: ExecutableTaskAction, taskID: string): Promise<TaskActionResult> => {
       if (inFlightRef.current.has(taskID)) return {};
@@ -1039,13 +1068,19 @@ function useWorkspaceTasks({
 
       inFlightRef.current.set(taskID, executable);
       setActionError(taskID, undefined);
+      setActionNotice(taskID, undefined);
       setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
       try {
-        const updated = await runGenerationTaskAction(executable, taskID);
+        const outcome = await runGenerationTaskAction(executable, taskID);
+        const updated = outcome.kind === "cancel" ? outcome.result.task : outcome.task;
+        if (outcome.kind === "cancel") {
+          setActionNotice(taskID, taskActionNoticeForCancel(outcome.result.outcome));
+        }
         return { task: applyTaskResult(updated) };
       } catch (cause) {
         const message = formatApiError(cause, "task");
         setActionError(taskID, { action: executable, message });
+        setActionNotice(taskID, undefined);
         return { error: message };
       } finally {
         inFlightRef.current.delete(taskID);
@@ -1053,7 +1088,7 @@ function useWorkspaceTasks({
         void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
       }
     },
-    [applyTaskResult, projectID, queryClient, setActionError],
+    [applyTaskResult, projectID, queryClient, setActionError, setActionNotice],
   );
 
   const executeStopAction = useCallback(
@@ -1067,6 +1102,7 @@ function useWorkspaceTasks({
       }
       inFlightRef.current.set(taskID, "stop");
       setActionError(taskID, undefined);
+      setActionNotice(taskID, undefined);
       setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
       try {
         const result = await api.generation.stopTextTask(taskID);
@@ -1091,7 +1127,7 @@ function useWorkspaceTasks({
         void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.project(projectID) });
       }
     },
-    [applyTaskResult, projectID, queryClient, setActionError],
+    [applyTaskResult, projectID, queryClient, setActionError, setActionNotice],
   );
 
   const resolveStopDecision = useCallback(
@@ -1164,8 +1200,9 @@ function useWorkspaceTasks({
   const dismissTaskActionError = useCallback(
     (taskID: string) => {
       setActionError(taskID, undefined);
+      setActionNotice(taskID, undefined);
     },
-    [setActionError],
+    [setActionError, setActionNotice],
   );
 
   const dismissTask = useCallback((taskID: string) => {
@@ -1205,6 +1242,7 @@ function useWorkspaceTasks({
     taskView,
     pendingTaskActions,
     taskActionErrors,
+    taskActionNotices,
     taskListError: tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "",
     refreshOnOpen,
     requestTaskAction,

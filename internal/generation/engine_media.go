@@ -25,6 +25,7 @@ import (
 
 const (
 	mediaDBTimeout       = 10 * time.Second
+	mediaCancelTimeout   = 30 * time.Second
 	preUploadTimeout     = 2 * time.Minute
 	submitRequestTimeout = 5 * time.Minute
 )
@@ -333,8 +334,17 @@ func (engine *taskEngine) archiveDirectURL(
 		return
 	}
 	unregister := engine.bindActiveDownload(record.ID)
-	unlock()
 	defer unregister()
+	current, loadErr := engine.service.loadTaskRecord(downloadCtx, record.ID)
+	if loadErr != nil || current.Status != TaskStatusArchiving || !current.HasRemoteLocator() {
+		unlock()
+		return
+	}
+	archiving = current
+	unlock()
+	if downloadCtx.Err() != nil {
+		return
+	}
 	engine.downloadDirectURLAndArchive(downloadCtx, archiving, resolved, persisted)
 }
 

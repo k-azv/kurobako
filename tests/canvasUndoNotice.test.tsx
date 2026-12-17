@@ -119,6 +119,7 @@ async function mountUndoCanvasDirect(options: {
       taskView={deriveProjectTaskView([], new Set<string>())}
       pendingTaskActions={{}}
       taskActionErrors={{}}
+      taskActionNotices={{}}
       onTaskAction={() => {}}
       onDismissTaskActionError={() => {}}
       onMove={() => {}}

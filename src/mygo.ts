@@ -121,6 +121,13 @@ export interface BuiltinMediaModelInfo {
 
 export type CancelCapability = "none" | "queued_only" | "active";
 
+export type CancelOutcome = "cancelled" | "accepted" | "already_completed" | "unsupported_in_state";
+
+export interface CancelTaskResult {
+  outcome: CancelOutcome;
+  task: TaskSummary;
+}
+
 export interface Canvas {
   project: Project;
   nodes: CanvasNode[];
@@ -1067,7 +1074,7 @@ export const Generation = {
   attachTextTaskStream(taskID: string): Promise<TextStreamSnapshot> {
     return call("Generation.AttachTextTaskStream", taskID);
   },
-  cancelTask(taskID: string): Promise<TaskSummary> {
+  cancelTask(taskID: string): Promise<CancelTaskResult> {
     return call("Generation.CancelTask", taskID);
   },
   createProvider(input: CreateProviderInput): Promise<ProviderSummary> {

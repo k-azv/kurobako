@@ -254,6 +254,7 @@ describe("configuration task bar & failure guidance", () => {
         onTaskAction={onTaskAction}
         taskActionError={{ action: "refresh", message: "远端状态暂不可用" }}
         onTaskActionErrorDismiss={onDismiss}
+        onTaskActionNoticeDismiss={onDismiss}
       />,
     );
     expect(view.byTestID("task-action-error-task-1").textContent).toContain(

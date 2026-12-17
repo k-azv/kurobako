@@ -7,7 +7,11 @@ import {
   LoaderCircle,
   XIcon,
 } from "@/components/ui/icons";
-import { TaskActionErrorNotice, TaskFailureGuidance } from "@/components/tasks/TaskFeedback";
+import {
+  TaskActionErrorNotice,
+  TaskActionOutcomeNotice,
+  TaskFailureGuidance,
+} from "@/components/tasks/TaskFeedback";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -28,6 +32,7 @@ import {
   type ProjectTaskView,
   type TaskAction,
   type TaskActionFailure,
+  type TaskActionNotice,
 } from "@/lib/taskState";
 import type { TaskSummary } from "@/api/client";
 import type {
@@ -41,9 +46,11 @@ export interface TaskListPopoverProps {
   view: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskListError: string;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
+  onDismissTaskActionNotice: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onClearFinished: () => void;
   onFocusNode: (nodeID: string) => void;
@@ -59,9 +66,11 @@ export function TaskListPopover({
   view,
   pendingTaskActions,
   taskActionErrors,
+  taskActionNotices,
   taskListError,
   onAction,
   onDismissActionError,
+  onDismissTaskActionNotice,
   onDismiss,
   onClearFinished,
   onFocusNode,
@@ -168,8 +177,10 @@ export function TaskListPopover({
           view,
           pendingTaskActions,
           taskActionErrors,
+          taskActionNotices,
           onAction,
           onDismissActionError,
+          onDismissTaskActionNotice,
           onDismiss,
           onFocusNode,
           nodeProjection,
@@ -186,8 +197,10 @@ interface TaskItemProps {
   task: TaskSummary;
   pendingAction: TaskAction | undefined;
   taskActionError: TaskActionFailure | undefined;
+  taskActionNotice: TaskActionNotice | undefined;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
+  onDismissTaskActionNotice: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
@@ -215,8 +228,10 @@ function TaskItem({
   task,
   pendingAction,
   taskActionError,
+  taskActionNotice,
   onAction,
   onDismissActionError,
+  onDismissTaskActionNotice,
   onDismiss,
   onFocusNode,
   nodeProjection,
@@ -370,8 +385,10 @@ function TaskItem({
         task={task}
         pendingAction={pendingAction}
         taskActionError={taskActionError}
+        taskActionNotice={taskActionNotice}
         onAction={onAction}
         onDismissActionError={onDismissActionError}
+        onDismissTaskActionNotice={onDismissTaskActionNotice}
         onEditConfig={nodeRemoved ? undefined : onEditConfig}
         onOpenProviders={onOpenProviders}
       />
@@ -455,8 +472,10 @@ interface TaskItemFeedbackProps {
   task: TaskSummary;
   pendingAction: TaskAction | undefined;
   taskActionError: TaskActionFailure | undefined;
+  taskActionNotice: TaskActionNotice | undefined;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
+  onDismissTaskActionNotice: (taskID: string) => void;
   onEditConfig: ((nodeID: string) => void) | undefined;
   onOpenProviders: () => void;
 }
@@ -465,14 +484,26 @@ function TaskItemFeedback({
   task,
   pendingAction,
   taskActionError,
+  taskActionNotice,
   onAction,
   onDismissActionError,
+  onDismissTaskActionNotice,
   onEditConfig,
   onOpenProviders,
 }: TaskItemFeedbackProps): React.JSX.Element | null {
-  if (!taskActionError && task.status !== "failed") return null;
+  if (!taskActionError && !taskActionNotice && task.status !== "failed") return null;
   return (
     <>
+      {taskActionNotice ? (
+        <div className="px-2.5 pb-2">
+          <TaskActionOutcomeNotice
+            compact
+            taskID={task.id}
+            notice={taskActionNotice}
+            onDismiss={onDismissTaskActionNotice}
+          />
+        </div>
+      ) : null}
       {taskActionError ? (
         <div className="px-2.5 pb-2">
           <TaskActionErrorNotice
@@ -528,8 +559,10 @@ interface RenderTaskListBodyProps {
   view: ProjectTaskView;
   pendingTaskActions: Readonly<Record<string, TaskAction>>;
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
+  taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
+  onDismissTaskActionNotice: (taskID: string) => void;
   onDismiss: (taskID: string) => void;
   onFocusNode: (nodeID: string) => void;
   nodeProjection: CanvasNodeProjectionMap;
@@ -543,8 +576,10 @@ function renderTaskListBody({
   view,
   pendingTaskActions,
   taskActionErrors,
+  taskActionNotices,
   onAction,
   onDismissActionError,
+  onDismissTaskActionNotice,
   onDismiss,
   onFocusNode,
   nodeProjection,
@@ -577,8 +612,10 @@ function renderTaskListBody({
                   task={task}
                   pendingAction={pendingTaskActions[task.id]}
                   taskActionError={taskActionErrors[task.id]}
+                  taskActionNotice={taskActionNotices[task.id]}
                   onAction={onAction}
                   onDismissActionError={onDismissActionError}
+                  onDismissTaskActionNotice={onDismissTaskActionNotice}
                   onDismiss={onDismiss}
                   onFocusNode={onFocusNode}
                   nodeProjection={nodeProjection}
@@ -621,8 +658,10 @@ function renderTaskListBody({
                       task={task}
                       pendingAction={pendingTaskActions[task.id]}
                       taskActionError={taskActionErrors[task.id]}
+                      taskActionNotice={taskActionNotices[task.id]}
                       onAction={onAction}
                       onDismissActionError={onDismissActionError}
+                      onDismissTaskActionNotice={onDismissTaskActionNotice}
                       onDismiss={onDismiss}
                       onFocusNode={onFocusNode}
                       nodeProjection={nodeProjection}
