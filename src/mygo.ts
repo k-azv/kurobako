@@ -4,6 +4,13 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+/** AppErrorPayload 是跨 IPC 传输的脱敏结构化错误载荷 */
+export interface AppErrorPayload {
+  code: string;
+  params?: Record<string, string>;
+  issues?: ErrorIssue[];
+}
+
 export interface ApplyVersionConfigResult {
   config: NodeConfig;
   skipped_removed_count: number;
@@ -188,10 +195,28 @@ export interface DeletedReferenceSnapshot {
 }
 
 export interface DiscoverModelsResult {
-  models: string[];
-  discovered_models: string[];
   supported: boolean;
-  reason_code?: string;
+  complete: boolean;
+  models: ProviderModelView[];
+  cached_at: number;
+}
+
+export interface DiscoverProviderModelsInput {
+  provider_id?: string;
+  preset_id: string;
+  site_id: string;
+  base_url: string;
+  api_key_mode: DraftAPIKeyMode;
+  api_key?: string;
+}
+
+export type DraftAPIKeyMode = "stored" | "inline";
+
+export interface DraftModelBindingInput {
+  model_id?: string;
+  node_kind?: string;
+  binding?: string;
+  enabled: boolean;
 }
 
 export interface DynamicOptionsResult {
@@ -199,6 +224,12 @@ export interface DynamicOptionsResult {
   from_cache: boolean;
   cached_at: number;
   refresh_error?: string;
+}
+
+export interface ErrorIssue {
+  code: string;
+  field?: string;
+  params?: Record<string, string>;
 }
 
 export interface Folder {
@@ -400,19 +431,29 @@ export interface ParameterOverride {
   default: string;
 }
 
+export interface PingProbeItem {
+  probe_key: string;
+  label: string;
+  status: PingStatus;
+  error?: AppErrorPayload;
+}
+
 export interface PingProviderInput {
-  provider_id: string;
+  provider_id?: string;
   preset_id: string;
   site_id: string;
   base_url: string;
-  api_key: string;
-  reuse_stored_api_key: boolean;
+  api_key_mode: DraftAPIKeyMode;
+  api_key?: string;
+  models: DraftModelBindingInput[];
 }
 
 export interface PingResult {
-  ok: boolean;
-  discovery_supported: boolean;
+  status: PingStatus;
+  items: PingProbeItem[];
 }
+
+export type PingStatus = "passed" | "partial" | "failed" | "unsupported";
 
 export interface PlanNodeConfigEditRequest {
   operation: string;
@@ -914,8 +955,8 @@ export const Generation = {
   deleteProvider(id: string): Promise<void> {
     return call("Generation.DeleteProvider", id);
   },
-  discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
-    return call("Generation.DiscoverProviderModels", id);
+  discoverProviderModels(input: DiscoverProviderModelsInput): Promise<DiscoverModelsResult> {
+    return call("Generation.DiscoverProviderModels", input);
   },
   enableProviderModel(providerID: string, modelID: string): Promise<ProviderSummary> {
     return call("Generation.EnableProviderModel", providerID, modelID);
@@ -941,11 +982,8 @@ export const Generation = {
   openProviderConfigFile(target: ProviderConfigFileTarget): Promise<void> {
     return call("Generation.OpenProviderConfigFile", target);
   },
-  pingProvider(id: string): Promise<PingResult> {
-    return call("Generation.PingProvider", id);
-  },
-  pingProviderInput(input: PingProviderInput): Promise<PingResult> {
-    return call("Generation.PingProviderInput", input);
+  pingProvider(input: PingProviderInput): Promise<PingResult> {
+    return call("Generation.PingProvider", input);
   },
   refreshTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.RefreshTask", taskID);

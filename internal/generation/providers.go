@@ -348,17 +348,19 @@ type Service struct {
 	driverHTTPClient *http.Client
 	textHTTPClient   *http.Client
 
-	registry       *Registry
-	cache          *providerCache
-	providers      []*Provider
-	storeStatus    ProviderStoreStatus
-	recovery       *ProviderRecoveryNotice
-	protection     *ProviderProtectionInfo
-	registered     map[string]string
-	assets         *asset.Service
-	tasks          *taskEngine
-	outcomeMu      sync.RWMutex
-	outcomeBuilder OutcomeStatementBuilder
+	registry           *Registry
+	cache              *providerCache
+	providers          []*Provider
+	stagedDiscovery    map[stagedDiscoveryKey]stagedDiscoveryEntry
+	stagedDiscoverySeq uint64
+	storeStatus        ProviderStoreStatus
+	recovery           *ProviderRecoveryNotice
+	protection         *ProviderProtectionInfo
+	registered         map[string]string
+	assets             *asset.Service
+	tasks              *taskEngine
+	outcomeMu          sync.RWMutex
+	outcomeBuilder     OutcomeStatementBuilder
 }
 
 // New 仅构造内存态服务；providers.json 必须由调用方在 Registry 注册并 Freeze 后显式 LoadProviders
@@ -562,18 +564,24 @@ func (service *Service) CreateProvider(ctx context.Context, input CreateProvider
 		if err != nil {
 			return err
 		}
-		models, err := service.normalizeProviderModelsLocked(presetID, input.Models, nil)
+		apiKey := strings.TrimSpace(input.APIKey)
+		nowTime := time.Now()
+		connFingerprint := providerConnFingerprint(service.registry, Provider{
+			PresetID: presetID, SiteID: siteID, BaseURL: baseURL, APIKey: apiKey,
+		})
+		discovery := service.stagedDiscoverySnapshotLocked(presetID, connFingerprint, nowTime)
+		models, err := service.normalizeProviderModelsLocked(presetID, input.Models, nil, discovery)
 		if err != nil {
 			return err
 		}
-		now := time.Now().UnixMilli()
+		now := nowTime.UnixMilli()
 		provider := &Provider{
 			ID:        rand.Text(),
 			Name:      name,
 			PresetID:  presetID,
 			SiteID:    siteID,
 			BaseURL:   baseURL,
-			APIKey:    strings.TrimSpace(input.APIKey),
+			APIKey:    apiKey,
 			Models:    models,
 			CreatedAt: now,
 			UpdatedAt: now,
@@ -586,6 +594,7 @@ func (service *Service) CreateProvider(ctx context.Context, input CreateProvider
 		}
 		service.providers = next
 		service.clearRecoveryAfterPersistLocked()
+		service.promoteStagedDiscoveryLocked(*provider, nowTime)
 		createdID = provider.ID
 		summary = service.summaryOf(*provider, 0)
 		return nil
@@ -636,18 +645,34 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		if activeCount > 0 && (siteID != existing.SiteID || baseURL != existing.BaseURL) {
 			return ErrProviderLocked
 		}
-		models, err := service.normalizeProviderModelsLocked(existing.PresetID, input.Models, existing.Models)
+		oldFingerprint := providerConnFingerprint(service.registry, *existing)
+		newFingerprint := providerConnFingerprint(service.registry, Provider{
+			ID: existing.ID, PresetID: existing.PresetID, SiteID: siteID, BaseURL: baseURL, APIKey: apiKey,
+		})
+		nowTime := time.Now()
+		var discovery *DiscoveryCacheEntry
+		if existing.PresetID != "" {
+			if newFingerprint == oldFingerprint {
+				if service.cache != nil {
+					if entry, ok := service.cache.GetDiscovery(existing.ID, newFingerprint); ok {
+						discovery = &entry
+					}
+				}
+			} else {
+				discovery = service.stagedDiscoverySnapshotLocked(existing.PresetID, newFingerprint, nowTime)
+			}
+		}
+		models, err := service.normalizeProviderModelsLocked(existing.PresetID, input.Models, existing.Models, discovery)
 		if err != nil {
 			return err
 		}
-		oldFingerprint := providerConnFingerprint(service.registry, *existing)
 		updated := cloneProvider(*existing)
 		updated.Name = name
 		updated.SiteID = siteID
 		updated.BaseURL = baseURL
 		updated.APIKey = apiKey
 		updated.Models = models
-		updated.UpdatedAt = time.Now().UnixMilli()
+		updated.UpdatedAt = nowTime.UnixMilli()
 		next := make([]*Provider, 0, len(service.providers))
 		for _, current := range service.providers {
 			if current.ID == updated.ID {
@@ -662,9 +687,10 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 		}
 		service.providers = next
 		service.clearRecoveryAfterPersistLocked()
-		if oldFingerprint != providerConnFingerprint(service.registry, updated) && service.cache != nil {
+		if oldFingerprint != newFingerprint && service.cache != nil {
 			_ = service.cache.PurgeProvider(updated.ID)
 		}
+		service.promoteStagedDiscoveryLocked(updated, nowTime)
 		updatedID = updated.ID
 		summary = service.summaryOf(updated, activeCount)
 		return nil

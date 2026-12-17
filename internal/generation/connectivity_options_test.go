@@ -30,23 +30,25 @@ func TestTransitionalPingDiscoveryAndOptions(t *testing.T) {
 			{ModelID: "speech-2.8-turbo", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceBuiltin, Enabled: true},
 		},
 	})
-	if result, err := service.PingProvider(ctx, provider.ID); err != nil || !result.OK {
+	pingInput := generation.PingProviderInput{
+		ProviderID: provider.ID, PresetID: "minimax", BaseURL: fake.URL(),
+		APIKeyMode: generation.DraftAPIKeyModeStored,
+	}
+	if result, err := service.PingProvider(ctx, pingInput); err != nil || result.Status != generation.PingStatusPassed ||
+		len(result.Items) != 1 || result.Items[0].ProbeKey != "minimax:account" {
 		t.Fatalf("ping = %#v, %v", result, err)
 	}
 	if len(fake.Requests("/v1/get_voice")) != 1 || fake.Requests("/v1/get_voice")[0].Auth != "Bearer ping-key-978921" {
 		t.Fatalf("ping requests = %#v", fake.Requests("/v1/get_voice"))
 	}
-	if result, err := service.PingProviderInput(ctx, generation.PingProviderInput{
-		ProviderID: provider.ID, PresetID: "minimax", BaseURL: fake.URL(), ReuseStoredAPIKey: true,
-	}); err != nil || !result.OK {
-		t.Fatalf("stored-value ping = %#v, %v", result, err)
-	}
-	if _, err := service.PingProviderInput(ctx, generation.PingProviderInput{
-		PresetID: "minimax", BaseURL: fake.URL(), ReuseStoredAPIKey: true,
+	if _, err := service.PingProvider(ctx, generation.PingProviderInput{
+		PresetID: "minimax", SiteID: "cn", APIKeyMode: generation.DraftAPIKeyModeStored,
 	}); !errors.Is(err, generation.ErrInvalidProviderConfig) || appErrorCode(t, err).Code != "provider_reuse_key_requires_saved" {
-		t.Fatalf("reuse without provider err = %v", err)
+		t.Fatalf("stored without provider err = %v", err)
 	}
-	if _, err := service.PingProviderInput(ctx, generation.PingProviderInput{PresetID: "minimax", SiteID: "moon"}); !errors.Is(err, generation.ErrInvalidProviderConfig) ||
+	if _, err := service.PingProvider(ctx, generation.PingProviderInput{
+		PresetID: "minimax", SiteID: "moon", APIKeyMode: generation.DraftAPIKeyModeInline,
+	}); !errors.Is(err, generation.ErrInvalidProviderConfig) ||
 		appErrorCode(t, err).Code != "provider_invalid_site" {
 		t.Fatalf("invalid site err = %v", err)
 	}
@@ -69,10 +71,11 @@ func TestTransitionalPingDiscoveryAndOptions(t *testing.T) {
 		t.Fatalf("missing provider options err = %v", err)
 	}
 
-	discover, err := service.DiscoverProviderModels(ctx, provider.ID)
+	discover, err := service.DiscoverProviderModels(ctx, generation.DiscoverProviderModelsInput{
+		PresetID: "minimax", SiteID: "cn", APIKeyMode: generation.DraftAPIKeyModeInline,
+	})
 	noErr(t, err)
-	if discover.Supported || discover.ReasonCode != "discovery_unsupported" ||
-		!slices.Equal(discover.Models, []string{"MiniMax-H3", "speech-2.8-turbo"}) {
+	if discover.Supported || discover.Complete || len(discover.Models) != 0 || discover.CachedAt != 0 {
 		t.Fatalf("discover = %#v", discover)
 	}
 
@@ -88,8 +91,15 @@ func TestTransitionalPingDiscoveryAndOptions(t *testing.T) {
 			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
 		},
 	})
-	if result, err := service.PingProvider(ctx, failingProvider.ID); err == nil || result.OK {
-		t.Fatalf("failing ping = %#v, err=%v", result, err)
+	failingPing, err := service.PingProvider(ctx, generation.PingProviderInput{
+		ProviderID: failingProvider.ID, PresetID: "minimax", BaseURL: failing.URL,
+		APIKeyMode: generation.DraftAPIKeyModeStored,
+	})
+	noErr(t, err)
+	if failingPing.Status != generation.PingStatusFailed || len(failingPing.Items) != 1 ||
+		failingPing.Items[0].Status != generation.PingStatusFailed || failingPing.Items[0].Error == nil ||
+		failingPing.Items[0].Error.Code != "auth_failed" {
+		t.Fatalf("failing ping = %#v", failingPing)
 	}
 	external := mustCreateProvider(t, service, generation.CreateProviderInput{
 		Name: "外网账号", PresetID: "minimax", BaseURL: "https://example.com", APIKey: "x",
@@ -97,8 +107,14 @@ func TestTransitionalPingDiscoveryAndOptions(t *testing.T) {
 			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
 		},
 	})
-	if _, err := service.PingProvider(ctx, external.ID); !errors.Is(err, platform.ErrLoopbackOnly) {
-		t.Fatalf("loopback guard err = %v", err)
+	externalPing, err := service.PingProvider(ctx, generation.PingProviderInput{
+		ProviderID: external.ID, PresetID: "minimax", BaseURL: "https://example.com",
+		APIKeyMode: generation.DraftAPIKeyModeStored,
+	})
+	noErr(t, err)
+	if externalPing.Status != generation.PingStatusFailed || len(externalPing.Items) != 1 ||
+		externalPing.Items[0].Error == nil || externalPing.Items[0].Error.Code != platform.ErrLoopbackOnly.Code {
+		t.Fatalf("loopback ping = %#v", externalPing)
 	}
 }
 

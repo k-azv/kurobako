@@ -447,18 +447,14 @@ func (api generationAPI) EnableProviderModel(ctx context.Context, providerID, mo
 	return wireValue(api.service.EnableProviderModel(ctx, providerID, modelID))
 }
 
-// 过渡期连通性绑定：工单 19 原子切换为草稿级探针与新发现契约
+// 连通性测试与预设远端发现
 
-func (api generationAPI) PingProvider(ctx context.Context, id string) (generation.PingResult, error) {
-	return wireValue(api.service.PingProvider(ctx, id))
+func (api generationAPI) PingProvider(ctx context.Context, input generation.PingProviderInput) (generation.PingResult, error) {
+	return wireValue(api.service.PingProvider(ctx, input))
 }
 
-func (api generationAPI) PingProviderInput(ctx context.Context, input generation.PingProviderInput) (generation.PingResult, error) {
-	return wireValue(api.service.PingProviderInput(ctx, input))
-}
-
-func (api generationAPI) DiscoverProviderModels(ctx context.Context, id string) (generation.DiscoverModelsResult, error) {
-	return wireValue(api.service.DiscoverProviderModels(ctx, id))
+func (api generationAPI) DiscoverProviderModels(ctx context.Context, input generation.DiscoverProviderModelsInput) (generation.DiscoverModelsResult, error) {
+	return wireValue(api.service.DiscoverProviderModels(ctx, input))
 }
 
 // 模型目录与动态选项

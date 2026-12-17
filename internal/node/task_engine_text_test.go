@@ -528,7 +528,10 @@ func TestTextLoopbackGuardRejectsNonLoopbackProvider(t *testing.T) {
 	t.Cleanup(func() { platform.SetLoopbackGuard(orig) })
 
 	f, p := newTextFixture(t, "https://loopback-guard.invalid", generation.ProtocolOpenAIChat, "guard-follow", false)
-	if _, err := f.catalog.PingProvider(f.ctx, p.ID); !errors.Is(err, platform.ErrLoopbackOnly) {
+	if _, err := f.catalog.PingProvider(f.ctx, generation.PingProviderInput{
+		ProviderID: p.ID, PresetID: p.PresetID, SiteID: p.SiteID, BaseURL: p.BaseURL,
+		APIKeyMode: generation.DraftAPIKeyModeStored,
+	}); !errors.Is(err, platform.ErrLoopbackOnly) {
 		t.Fatalf("guarded ping error = %v", err)
 	}
 	target, _ := f.nodes.CreateNode(f.ctx, "project", "text")

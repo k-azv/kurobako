@@ -54,6 +54,24 @@ func NewValidationAppError(issues []ErrorIssue) *AppError {
 	return &AppError{Code: CodeConfigValidate, Issues: cloneErrorIssues(issues)}
 }
 
+// AppErrorPayload 是跨 IPC 传输的脱敏结构化错误载荷
+type AppErrorPayload struct {
+	Code   string            `json:"code"`
+	Params map[string]string `json:"params,omitempty"`
+	Issues []ErrorIssue      `json:"issues,omitempty"`
+}
+
+func (err *AppError) Payload() *AppErrorPayload {
+	if err == nil || strings.TrimSpace(err.Code) == "" {
+		return nil
+	}
+	return &AppErrorPayload{
+		Code:   err.Code,
+		Params: cloneErrorParams(err.Params),
+		Issues: cloneErrorIssues(err.Issues),
+	}
+}
+
 func AsAppError(err error) (*AppError, bool) {
 	var appErr *AppError
 	if !errors.As(err, &appErr) || appErr == nil {
