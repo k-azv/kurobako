@@ -433,7 +433,9 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 						mediaCopy := mediaResolved
 						resolved.media = &mediaCopy
 						resolved.view.BindingStatus = BindingStatusResolved
-						resolved.view.BindingDisplayName = mediaBindingDisplayName(mediaResolved)
+						preferProtocol := parsed.Kind == BindingKindModel && mediaResolved.BuiltinModel != nil &&
+							entry.ModelID == mediaResolved.BuiltinModel.ModelID
+						resolved.view.BindingDisplayName = mediaBindingDisplayName(mediaResolved, preferProtocol)
 					}
 				}
 			}
@@ -494,8 +496,8 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 	return resolved
 }
 
-func mediaBindingDisplayName(resolved ResolvedMediaBinding) string {
-	if resolved.BuiltinModel != nil {
+func mediaBindingDisplayName(resolved ResolvedMediaBinding, preferProtocol bool) string {
+	if !preferProtocol && resolved.BuiltinModel != nil {
 		if name := strings.TrimSpace(resolved.BuiltinModel.DisplayName); name != "" {
 			return name
 		}
@@ -505,6 +507,12 @@ func mediaBindingDisplayName(resolved ResolvedMediaBinding) string {
 		if name := strings.TrimSpace(protocol.Spec().DisplayName); name != "" {
 			return name
 		}
+	}
+	if resolved.BuiltinModel != nil {
+		if name := strings.TrimSpace(resolved.BuiltinModel.DisplayName); name != "" {
+			return name
+		}
+		return resolved.BuiltinModel.ModelID
 	}
 	if name := strings.TrimSpace(resolved.DisplayName); name != "" {
 		return name

@@ -128,7 +128,7 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	}
 	h3, ok := findModelView(created, "MiniMax-H3")
 	if !ok || !h3.Enabled || h3.Binding != "model/minimax/MiniMax-H3" || h3.BindingStatus != generation.BindingStatusResolved ||
-		h3.CanConfigure || h3.CanDelete {
+		h3.BindingDisplayName != "MiniMax Video V2" || h3.CanConfigure || h3.CanDelete {
 		t.Fatalf("H3 view = %#v", h3)
 	}
 	imageOff, ok := findModelView(created, "image-01")
@@ -280,6 +280,25 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	}
 }
 
+func TestModelCatalogBindingDisplayNameForSelfBuiltinAndSameAsReference(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t, nil, t.TempDir())
+	created := mustCreateProvider(t, service, generation.CreateProviderInput{
+		Name: "展示名验证", PresetID: "minimax", SiteID: "cn", APIKey: "key-display",
+		Models: []generation.ProviderModelInput{
+			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
+			{ModelID: "relay-h3-max", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceManual, Enabled: true,
+				Alias: "中转 H3 Max", Binding: generation.ModelBinding("minimax", "MiniMax-H3-Max").String()},
+		},
+	})
+	if self, ok := findModelView(created, "MiniMax-H3"); !ok || self.BindingDisplayName != "MiniMax Video V2" {
+		t.Fatalf("self builtin view = %#v", self)
+	}
+	if ref, ok := findModelView(created, "relay-h3-max"); !ok || ref.BindingDisplayName != "MiniMax-H3-Max" {
+		t.Fatalf("same-as reference view = %#v", ref)
+	}
+}
+
 func TestModelCatalogManualEntrySurvivesBuiltinUpgrade(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
@@ -293,6 +312,7 @@ func TestModelCatalogManualEntrySurvivesBuiltinUpgrade(t *testing.T) {
 	})
 	view, ok := findModelView(created, "MiniMax-H3")
 	if !ok || view.Source != generation.ModelSourceManual || view.DisplayName != "中转 H3" ||
+		view.BindingDisplayName != "MiniMax Video V2" ||
 		!view.Enabled || !view.CanDelete || view.BindingStatus != generation.BindingStatusResolved {
 		t.Fatalf("manual builtin-named view = %#v", view)
 	}

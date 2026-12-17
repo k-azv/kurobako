@@ -68,7 +68,7 @@ func TestProviderStoreCRUDAtomicWriteAndBackupRotation(t *testing.T) {
 	h3, ok := findModelView(summary, "MiniMax-H3")
 	if !ok || !h3.Enabled || h3.NodeKind != generation.NodeKindVideo || h3.Source != generation.ModelSourceBuiltin ||
 		h3.Binding != "model/minimax/MiniMax-H3" || h3.BindingStatus != generation.BindingStatusResolved ||
-		h3.BindingDisplayName != "MiniMax-H3" || h3.CanConfigure || h3.CanDelete {
+		h3.BindingDisplayName != "MiniMax Video V2" || h3.CanConfigure || h3.CanDelete {
 		t.Fatalf("H3 view = %#v", h3)
 	}
 	m3, ok := findModelView(summary, "MiniMax-M3")
@@ -575,7 +575,7 @@ func TestProviderRegistryCatalogAndTransitionalTaskDriver(t *testing.T) {
 			m3Info = model
 		}
 	}
-	if h3Info == nil || h3Info.Binding != "model/minimax/MiniMax-H3" || h3Info.BindingDisplayName != "MiniMax-H3" ||
+	if h3Info == nil || h3Info.Binding != "model/minimax/MiniMax-H3" || h3Info.BindingDisplayName != "MiniMax Video V2" ||
 		h3Info.NodeKind != "video" || h3Info.CanConfigure || h3Info.TextCapabilities != nil {
 		t.Fatalf("H3 builtin info = %#v", h3Info)
 	}
