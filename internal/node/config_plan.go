@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -124,7 +123,7 @@ func (service *Service) assessConfigAdmissionForTarget(
 	linked []NodeReference,
 	kind string,
 	reservedKinds map[string]int,
-) (ConfigReferenceAdmissionResult, []string, generation.InputMode, error) {
+) (ConfigReferenceAdmissionResult, []string, generation.ModeSpec, error) {
 	result, _, kinds, mode, err := service.assessConfigAdmissionDecision(
 		ctx, nodeType, config, sourceTypes, linked, kind, reservedKinds,
 	)
@@ -139,22 +138,22 @@ func (service *Service) assessConfigAdmissionDecision(
 	linked []NodeReference,
 	kind string,
 	reservedKinds map[string]int,
-) (ConfigReferenceAdmissionResult, *platform.AppError, []string, generation.InputMode, error) {
+) (ConfigReferenceAdmissionResult, *platform.AppError, []string, generation.ModeSpec, error) {
 	notLoaded := ConfigReferenceAdmissionResult{Allowed: false, ReasonCode: admissionReasonNotLoaded}
-	model, resolved, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
+	resolved, ok, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
 	if err != nil {
-		return ConfigReferenceAdmissionResult{}, nil, nil, generation.InputMode{}, err
+		return ConfigReferenceAdmissionResult{}, nil, nil, generation.ModeSpec{}, err
 	}
-	if !resolved || model.NodeKind != nodeType {
-		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.InputMode{}, nil
+	if !ok || resolved.NodeKind != nodeType {
+		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.ModeSpec{}, nil
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok {
-		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.InputMode{}, nil
+		return notLoaded, platform.NewAppError("node_config_not_loaded", nil), nil, generation.ModeSpec{}, nil
 	}
 	kinds, err := service.resolveConfigReferenceKinds(ctx, config.References, sourceTypes, linked)
 	if err != nil {
-		return ConfigReferenceAdmissionResult{}, nil, nil, generation.InputMode{}, err
+		return ConfigReferenceAdmissionResult{}, nil, nil, generation.ModeSpec{}, err
 	}
 	inputs := make([]generation.Input, len(config.References))
 	for index, slot := range config.References {
@@ -171,14 +170,14 @@ func (service *Service) applySwitchInputModePlan(
 	planCtx plannedEditContext,
 ) (NodeConfig, []string, error) {
 	config.InputMode = planCtx.req.TargetModeID
-	model, modelResolved, err := service.resolveConfigModel(ctx, planCtx.nodeType, config.ProviderID, config.ModelID)
+	resolved, modelResolved, err := service.resolveConfigModel(ctx, planCtx.nodeType, config.ProviderID, config.ModelID)
 	if err != nil {
 		return NodeConfig{}, nil, err
 	}
 	if !modelResolved {
 		return config, nil, nil
 	}
-	mode, ok := referenceInputMode(model, planCtx.req.TargetModeID)
+	mode, ok := schemaModeSpec(resolved.Capabilities, planCtx.req.TargetModeID)
 	if !ok {
 		return config, nil, nil
 	}
@@ -198,17 +197,18 @@ func (service *Service) applySwitchModelPlan(
 	if service.catalog == nil {
 		return NodeConfig{}, nil, platform.NewAppError("generation_service_unavailable", nil)
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, planCtx.req.ProviderID, planCtx.req.ModelID, planCtx.nodeType)
+	resolved, err := service.resolveSelectableModel(ctx, planCtx.nodeType, planCtx.req.ProviderID, planCtx.req.ModelID)
 	if err != nil {
-		return NodeConfig{}, nil, switchModelResolveError(err)
+		return NodeConfig{}, nil, err
 	}
-	inputMode := selectSwitchModelInputMode(model, config, planCtx.req.TargetModeID)
-	mode, modeFound := referenceInputMode(model, inputMode)
+	caps := resolved.Capabilities
+	inputMode := selectSwitchModelInputMode(caps, config, planCtx.req.TargetModeID)
+	mode, modeFound := schemaModeSpec(caps, inputMode)
 	config.ParamStash[ParamStashKey(config.ProviderID, config.ModelID)] = cloneStringMap(config.Params)
-	stashed := config.ParamStash[ParamStashKey(model.ProviderID, model.ID)]
-	nextParams := resolveSwitchModelParams(config, model, mode, modeFound, stashed)
-	config.ProviderID = model.ProviderID
-	config.ModelID = model.ID
+	stashed := config.ParamStash[ParamStashKey(resolved.ProviderID, resolved.ModelID)]
+	nextParams := resolveSwitchModelParams(config, caps, resolved.ProviderID, mode, modeFound, stashed)
+	config.ProviderID = resolved.ProviderID
+	config.ModelID = resolved.ModelID
 	config.InputMode = inputMode
 	config.Params = nextParams
 
@@ -491,35 +491,56 @@ func (service *Service) finishConfigEditPlan(ctx context.Context, nodeType strin
 		}
 		inputs[index] = generation.Input{Kind: kinds[index], Role: slot.Role, SlotID: slot.ID, Empty: empty}
 	}
-	if err := service.populateConfigDiagnostics(ctx, nodeType, &config, inputs); err != nil {
+	result, err := service.evaluateConfig(ctx, nodeType, storedConfigFromNodeConfig(config), inputs)
+	if err != nil {
 		return NodeConfig{}, err
 	}
+	admission := result.Admission
+	config.ProviderName = result.ProviderName
+	config.OrderedImageMode = result.OrderedImageMode
+	config.ReferenceAdmission = &admission
+	config.PromptSlotIssues = result.PromptSlotIssues
+	config.Evaluated = result.Evaluated
 	return config, nil
 }
 
-func (service *Service) resolveConfigModel(ctx context.Context, nodeType, providerID, modelID string) (generation.ModelCapabilities, bool, error) {
+func (service *Service) resolveConfigModel(ctx context.Context, nodeType, providerID, modelID string) (generation.ResolvedNodeModel, bool, error) {
 	if service.catalog == nil || providerID == "" || modelID == "" {
-		return generation.ModelCapabilities{}, false, nil
+		return generation.ResolvedNodeModel{}, false, nil
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, providerID, modelID, nodeType)
-	switch {
-	case err == nil:
-		return model, true, nil
-	case errors.Is(err, generation.ErrProviderNotFound),
-		errors.Is(err, generation.ErrModelNotFound),
-		errors.Is(err, generation.ErrModelNodeKind):
-		return generation.ModelCapabilities{}, false, nil
-	default:
-		return generation.ModelCapabilities{}, false, err
+	resolved := service.catalog.ResolveModelForNode(ctx, providerID, modelID, nodeType)
+	if resolved.ProtectedMode || resolved.Status != generation.ResolvedModelStatusAvailable || resolved.NodeKindMismatch {
+		return resolved, false, nil
 	}
+	return resolved, true, nil
+}
+
+func (service *Service) resolveSelectableModel(ctx context.Context, nodeType, providerID, modelID string) (generation.ResolvedNodeModel, error) {
+	if service.catalog == nil {
+		return generation.ResolvedNodeModel{}, platform.NewAppError("generation_service_unavailable", nil)
+	}
+	resolved := service.catalog.ResolveModelForNode(ctx, providerID, modelID, nodeType)
+	if resolved.ProtectedMode {
+		return resolved, generation.ErrProviderStoreProtected
+	}
+	if !resolved.ProviderExists {
+		return resolved, platform.WrapAppError("provider_unavailable_reselect", nil, generation.ErrProviderNotFound)
+	}
+	if resolved.NodeKindMismatch {
+		return resolved, platform.WrapAppError("model_node_kind_mismatch", nil, generation.ErrModelNodeKind)
+	}
+	if resolved.Status != generation.ResolvedModelStatusAvailable {
+		return resolved, platform.WrapAppError("model_unavailable_reselect", nil, generation.ErrModelNotFound)
+	}
+	return resolved, nil
 }
 
 func (service *Service) applyDedicatedImageRoleOrderForConfig(ctx context.Context, nodeType string, config *NodeConfig, kinds []string) error {
-	model, resolved, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
-	if err != nil || !resolved {
+	resolved, ok, err := service.resolveConfigModel(ctx, nodeType, config.ProviderID, config.ModelID)
+	if err != nil || !ok {
 		return err
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok || len(dedicatedImageRoleOrder(mode)) == 0 {
 		return nil
 	}

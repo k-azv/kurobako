@@ -51,22 +51,32 @@ func TestTransitionalPingDiscoveryAndOptions(t *testing.T) {
 		t.Fatalf("invalid site err = %v", err)
 	}
 
-	offline, err := service.ListOptions(ctx, provider.ID, "voice_id", false)
+	offline, err := service.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "voice_id", false)
 	noErr(t, err)
-	if offline.FromCache || offline.CachedAt != 0 || !slices.Contains(optionValuesOf(offline), "male-qn-qingse") || offline.Options[0].Label != "Youth Male" {
+	if offline.Source != generation.DynamicOptionsSourceBuiltin || offline.CachedAt != 0 || !offline.AllowCustomValue ||
+		!slices.Contains(optionValuesOf(offline), "male-qn-qingse") || offline.Options[0].FallbackLabel != "Youth Male" {
 		t.Fatalf("offline options = %#v", offline)
 	}
-	refreshed, err := service.ListOptions(ctx, provider.ID, "voice_id", true)
+	refreshed, err := service.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "voice_id", true)
 	noErr(t, err)
-	if refreshed.FromCache || !slices.Equal(optionValuesOf(refreshed), []string{"sys-a", "clone-b"}) ||
-		refreshed.Options[0].Label != "系统 A" || refreshed.Options[1].Label != "克隆 B" {
+	if refreshed.Source != generation.DynamicOptionsSourceRemote || !slices.Equal(optionValuesOf(refreshed), []string{"sys-a", "clone-b"}) ||
+		refreshed.Options[0].Label != "系统 A" || refreshed.Options[1].Label != "克隆 B" || !refreshed.AllowCustomValue {
 		t.Fatalf("refreshed options = %#v", refreshed)
 	}
-	if _, err := service.ListOptions(ctx, provider.ID, "emotion", false); !errors.Is(err, generation.ErrUnsupportedOptions) {
+	cached, err := service.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "voice_id", false)
+	noErr(t, err)
+	if cached.Source != generation.DynamicOptionsSourceCache || cached.CachedAt == 0 ||
+		!slices.Equal(optionValuesOf(cached), []string{"sys-a", "clone-b"}) {
+		t.Fatalf("cached options = %#v", cached)
+	}
+	if _, err := service.ListOptions(ctx, provider.ID, "speech-2.8-turbo", "emotion", false); !errors.Is(err, generation.ErrUnsupportedOptions) {
 		t.Fatalf("unsupported option err = %v", err)
 	}
-	if _, err := service.ListOptions(ctx, "missing", "voice_id", false); !errors.Is(err, generation.ErrProviderNotFound) {
+	if _, err := service.ListOptions(ctx, "missing", "speech-2.8-turbo", "voice_id", false); !errors.Is(err, generation.ErrProviderNotFound) {
 		t.Fatalf("missing provider options err = %v", err)
+	}
+	if _, err := service.ListOptions(ctx, provider.ID, "missing-model", "voice_id", false); !errors.Is(err, generation.ErrModelNotFound) {
+		t.Fatalf("missing model options err = %v", err)
 	}
 
 	discover, err := service.DiscoverProviderModels(ctx, provider.ID)

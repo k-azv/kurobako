@@ -13,7 +13,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 	t.Parallel()
 	t.Run("explicit_zero_limit", func(t *testing.T) {
 		t.Parallel()
-		mode := generation.InputMode{
+		mode := generation.ModeSpec{
 			ID:        "zero-limit",
 			Roles:     map[string][]string{"reference": {"image"}},
 			RoleRules: map[string]generation.RoleRule{"reference": {Kinds: []string{"image"}}},
@@ -35,7 +35,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 
 	t.Run("dedicated_image_order_absent_vs_zero_limit", func(t *testing.T) {
 		t.Parallel()
-		mode := generation.InputMode{
+		mode := generation.ModeSpec{
 			ID:    "first-last-frame",
 			Roles: map[string][]string{"first_frame": {"image"}, "last_frame": {"image"}},
 		}
@@ -74,7 +74,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 				ruleBeta:  generation.RoleRule{Kinds: []string{"image"}, Max: 1, ExclusiveWith: []string{"alpha"}},
 			},
 		} {
-			mode := generation.InputMode{
+			mode := generation.ModeSpec{
 				ID:        tc.name,
 				Roles:     map[string][]string{"alpha": {"image"}, "beta": {"image"}},
 				RoleRules: map[string]generation.RoleRule{"alpha": tc.ruleAlpha, "beta": tc.ruleBeta},
@@ -93,7 +93,7 @@ func TestReferenceAdmissionSyntheticRules(t *testing.T) {
 
 	t.Run("empty_rule_kinds_semantics", func(t *testing.T) {
 		t.Parallel()
-		mode := generation.InputMode{
+		mode := generation.ModeSpec{
 			ID:        "empty-rule-kinds",
 			Roles:     map[string][]string{"reference": {"image"}},
 			RoleRules: map[string]generation.RoleRule{"reference": {Kinds: nil, Max: 4}},
@@ -113,13 +113,13 @@ func TestRemapReferencesForModeSyntheticRules(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
-		mode generation.InputMode
+		mode generation.ModeSpec
 		refs []ReferenceSlot
 		want []string
 	}{
 		{
 			name: "exclusive_roles",
-			mode: generation.InputMode{
+			mode: generation.ModeSpec{
 				ID:    "exclusive",
 				Roles: map[string][]string{"alpha": {"image"}, "beta": {"image"}, "gamma": {"image"}, "reference": {"text", "image"}},
 				RoleRules: map[string]generation.RoleRule{
@@ -137,7 +137,7 @@ func TestRemapReferencesForModeSyntheticRules(t *testing.T) {
 		},
 		{
 			name: "required_roles_first",
-			mode: generation.InputMode{
+			mode: generation.ModeSpec{
 				ID:    "required-first",
 				Roles: map[string][]string{"alpha": {"image"}, "beta": {"image"}, "reference": {"text", "image"}},
 				RoleRules: map[string]generation.RoleRule{
@@ -154,7 +154,7 @@ func TestRemapReferencesForModeSyntheticRules(t *testing.T) {
 		},
 		{
 			name: "keeps_role_when_none_fits",
-			mode: generation.InputMode{
+			mode: generation.ModeSpec{
 				ID:    "hero-only",
 				Roles: map[string][]string{"hero": {"image"}, "reference": {"text", "image"}},
 				RoleRules: map[string]generation.RoleRule{

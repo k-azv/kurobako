@@ -112,10 +112,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, prov.ID, "MiniMax-H3-Image", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, prov.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 
 	proj := f.createProject(t, "黄金归档恢复")
 	target, err := f.nodes.CreateNode(f.ctx, proj.ID, "image")
@@ -173,7 +170,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	config.ProviderID = prov.ID
 	config.ModelID = "MiniMax-H3-Image"
 	config.InputMode = "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.References = append(config.References,
 		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
 		node.ReferenceSlot{Kind: "independent_asset", AssetID: imgDual.ID, Role: "reference"},
@@ -516,7 +513,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, applied.Config); err != nil {
 		t.Fatalf("config with orphan refs should remain saveable: %v", err)
 	}
-	validation, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	validation, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || validation.Valid {
 		t.Fatalf("expected invalid validation for orphan refs: %#v, err=%v", validation, err)
 	}

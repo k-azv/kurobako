@@ -372,11 +372,10 @@ func seedRemoteTask(t *testing.T, stack *recoveryStack) seededRemote {
 	input, err := stack.assets.ImportImageFile(stack.ctx, projID, testkit.WritePNG(t, "", "reference.png", 6, 4))
 	noErr(t, err)
 	p := mediaProviderFromService(t, stack.catalog)
-	model, err := stack.catalog.ResolveProviderModel(stack.ctx, p.ID, "image-01", generation.NodeKindImage)
-	noErr(t, err)
+	resolved := stack.catalog.ResolveModelForNode(stack.ctx, p.ID, "image-01", generation.NodeKindImage)
 	prompt := "重启后接回原成果"
 	_, err = stack.nodes.SaveNodeConfig(stack.ctx, nodeID, node.NodeConfig{
-		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: generation.PromptTokensFromText(prompt), Params: generation.DefaultParams(model, "reference"),
+		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: generation.PromptTokensFromText(prompt), Params: generation.DefaultParamValues(resolved.Capabilities, "reference"),
 		References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}},
 	})
 	noErr(t, err)

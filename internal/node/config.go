@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -209,102 +208,23 @@ func (service *Service) defaultNodeConfig(ctx context.Context, kind string) Node
 		Params:     map[string]string{},
 		ParamStash: map[string]map[string]string{},
 		References: []ReferenceSlot{},
-		Errors:     []generation.ValidationIssue{},
-		Warnings:   []generation.ValidationIssue{},
+		Evaluated:  emptyEvaluatedNodeConfig(),
 	}
 	if service.catalog == nil {
 		return view
 	}
-	models, err := service.catalog.ListModels(ctx, kind)
-	if err != nil || len(models) == 0 {
+	resolved, ok := service.catalog.DefaultModelForKind(ctx, kind)
+	if !ok {
 		return view
 	}
-	model := models[0]
-	view.ProviderID = model.ProviderID
-	view.ProviderName = model.ProviderName
-	view.ProviderAvailable = true
-	view.ModelID = model.ID
-	view.ModelAvailable = true
-	if len(model.Modes) > 0 {
-		view.InputMode = model.Modes[0].ID
+	view.ProviderID = resolved.ProviderID
+	view.ProviderName = resolved.ProviderName
+	view.ModelID = resolved.ModelID
+	if len(resolved.Capabilities.Modes) > 0 {
+		view.InputMode = resolved.Capabilities.Modes[0].ID
 	}
-	view.Params = generation.DefaultParams(model, view.InputMode)
+	view.Params = generation.DefaultParamValues(resolved.Capabilities, view.InputMode)
 	return view
-}
-
-func (service *Service) populateConfigDiagnostics(ctx context.Context, nodeType string, view *NodeConfig, inputs []generation.Input) error {
-	view.OrderedImageMode = false
-	view.ReferenceAdmission = nil
-	view.Errors = []generation.ValidationIssue{}
-	view.Warnings = []generation.ValidationIssue{}
-	view.SubmitErrors = nil
-	view.PromptSlotIssues = nil
-	if service.catalog == nil {
-		return nil
-	}
-	view.ProviderAvailable = false
-	view.ProviderName = ""
-	view.ModelAvailable = false
-	admission := ConfigReferenceAdmission{
-		Ready: false,
-		Kinds: map[string]ConfigReferenceKindAdmission{},
-	}
-	if view.ProviderID != "" {
-		summary, err := service.catalog.ProviderSummaryByID(ctx, view.ProviderID)
-		switch {
-		case err == nil:
-			view.ProviderAvailable = true
-			view.ProviderName = summary.Name
-			if view.ModelID != "" {
-				if model, resolveErr := service.catalog.ResolveProviderModel(ctx, view.ProviderID, view.ModelID, ""); resolveErr == nil {
-					view.ModelAvailable = true
-					if model.NodeKind == nodeType {
-						if mode, ok := referenceInputMode(model, view.InputMode); ok {
-							view.OrderedImageMode = len(dedicatedImageRoleOrder(mode)) > 0
-							admission = buildConfigReferenceAdmission(mode, inputs)
-							view.PromptSlotIssues = generation.PromptRefSlotIssues(inputs, mode)
-						}
-					}
-				}
-			}
-		case errors.Is(err, generation.ErrProviderNotFound):
-		default:
-			return err
-		}
-	}
-	view.ReferenceAdmission = &admission
-	result, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
-		ProviderID: view.ProviderID,
-		ModelID:    view.ModelID,
-		NodeKind:   nodeType,
-		InputMode:  view.InputMode,
-		Prompt:     view.Prompt,
-		Params:     view.Params,
-		Inputs:     inputs,
-		ForSubmit:  false,
-	})
-	if err != nil {
-		return err
-	}
-	view.Errors = append(view.Errors, result.Errors...)
-	view.Warnings = append(view.Warnings, result.Warnings...)
-	submitResult, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
-		ProviderID: view.ProviderID,
-		ModelID:    view.ModelID,
-		NodeKind:   nodeType,
-		InputMode:  view.InputMode,
-		Prompt:     view.Prompt,
-		Params:     view.Params,
-		Inputs:     inputs,
-		ForSubmit:  true,
-	})
-	if err != nil {
-		return err
-	}
-	for _, issue := range submitResult.Errors {
-		view.SubmitErrors = append(view.SubmitErrors, issue)
-	}
-	return nil
 }
 
 func (service *Service) completeConfigViewWithAssets(ctx context.Context, record Node, config storedNodeConfig, revision int, exists bool, pendingAssets map[string]asset.Asset) (NodeConfig, error) {
@@ -429,9 +349,23 @@ func (service *Service) completeConfigViewWithAssets(ctx context.Context, record
 		}
 		inputs = append(inputs, generation.Input{Kind: kind, Role: slot.Role, SlotID: slot.ID, Empty: empty})
 	}
-	if err := service.populateConfigDiagnostics(ctx, record.Type, &view, inputs); err != nil {
+	if service.catalog == nil {
+		view.Evaluated = emptyEvaluatedNodeConfig()
+		view.OrderedImageMode = false
+		view.ReferenceAdmission = nil
+		view.PromptSlotIssues = nil
+		return view, nil
+	}
+	result, err := service.evaluateConfig(ctx, record.Type, storedConfigFromNodeConfig(view), inputs)
+	if err != nil {
 		return view, err
 	}
+	admission := result.Admission
+	view.ProviderName = result.ProviderName
+	view.OrderedImageMode = result.OrderedImageMode
+	view.ReferenceAdmission = &admission
+	view.PromptSlotIssues = result.PromptSlotIssues
+	view.Evaluated = result.Evaluated
 	return view, nil
 }
 
@@ -496,16 +430,9 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 		beforeSnapshot := configSnapshotForUndo(beforeConfig, target.linkedReferences, currentRevision)
 
 		if service.catalog != nil && config.ProviderID != "" && config.ModelID != "" {
-			model, resolveErr := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, "")
-			switch {
-			case resolveErr == nil:
-				if model.NodeKind != nodeType {
-					return platform.NewAppError("model_node_kind_mismatch", nil)
-				}
-			case errors.Is(resolveErr, generation.ErrProviderNotFound), errors.Is(resolveErr, generation.ErrModelNotFound):
-				// 失效的服务商或已移除模型仍允许保存节点生成配置
-			default:
-				return resolveErr
+			resolved := service.catalog.ResolveModelForNode(ctx, config.ProviderID, config.ModelID, nodeType)
+			if !resolved.ProtectedMode && resolved.NodeKindMismatch {
+				return platform.NewAppError("model_node_kind_mismatch", nil)
 			}
 		}
 

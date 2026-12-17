@@ -219,7 +219,7 @@ func TestGetNodeSerializesEmptyConfigCollectionsAsArraysAndObjects(t *testing.T)
 		t.Fatal(err)
 	}
 	payload := string(raw)
-	for _, want := range []string{`"references":[]`, `"errors":[]`, `"warnings":[]`, `"params":{}`, `"param_stash":{}`} {
+	for _, want := range []string{`"references":[]`, `"evaluated":{`, `"modes":[]`, `"parameters":[]`, `"summary_items":[]`, `"input_path_issues":[]`, `"submit_errors":[]`, `"warnings":[]`, `"params":{}`, `"param_stash":{}`} {
 		if !strings.Contains(payload, want) {
 			t.Fatalf("GetNode JSON missing %s: %s", want, payload)
 		}

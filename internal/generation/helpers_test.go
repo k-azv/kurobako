@@ -144,13 +144,6 @@ func textProvider(t *testing.T, s *generation.Service, name, presetID, protocol,
 	return mustCreateProvider(t, s, in)
 }
 
-func mustModel(t *testing.T, s *generation.Service, providerID, modelID, nodeKind string) generation.ModelCapabilities {
-	t.Helper()
-	model, err := s.ResolveProviderModel(context.Background(), providerID, modelID, nodeKind)
-	noErr(t, err)
-	return model
-}
-
 func assertChangesMatch(t *testing.T, got, want []platform.Change) {
 	t.Helper()
 	filtered := make([]platform.Change, 0, len(got))

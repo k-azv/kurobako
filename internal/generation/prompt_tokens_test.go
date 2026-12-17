@@ -65,18 +65,22 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
 	media := mediaProvider(t, service)
-	h3, err := service.ResolveProviderModel(ctx, media.ID, "MiniMax-H3", generation.NodeKindVideo)
-	noErr(t, err)
+	h3 := service.ResolveModelForNode(ctx, media.ID, "MiniMax-H3", generation.NodeKindVideo)
 
 	ref := func(slotID string) generation.PromptToken {
 		return generation.PromptToken{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}
 	}
-	req := func(mode string, prompt []generation.PromptToken, inputs []generation.Input) generation.ValidationRequest {
-		return generation.ValidationRequest{
-			ProviderID: media.ID, ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo,
-			InputMode: mode, Prompt: prompt, Params: generation.DefaultParams(h3, mode),
-			Inputs: inputs, ForSubmit: true,
+	validate := func(mode string, prompt []generation.PromptToken, inputs []generation.Input, forSubmit bool) generation.ValidationResult {
+		issues := generation.ValidateSchemaInputs(
+			h3.Capabilities, mode, prompt, inputs, generation.DefaultParamValues(h3.Capabilities, mode), forSubmit,
+		)
+		errors := []generation.ValidationIssue{}
+		for _, issue := range issues {
+			if issue.Severity != "warning" {
+				errors = append(errors, issue)
+			}
 		}
+		return generation.ValidationResult{Valid: len(errors) == 0, Errors: errors}
 	}
 	image := func(slotID string, empty bool) generation.Input {
 		return generation.Input{Kind: "image", Role: "reference", SlotID: slotID, Empty: empty}
@@ -104,49 +108,29 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 	}
 
 	t.Run("valid ref", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}))
-		if err != nil || !res.Valid {
-			t.Fatalf("valid ref = %#v, %v", res, err)
+		res := validate("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}, true)
+		if !res.Valid {
+			t.Fatalf("valid ref = %#v", res)
 		}
 	})
 	t.Run("missing slot id", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("")}, []generation.Input{image("slot-1", false)}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "missing_slot_id")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("")}, []generation.Input{image("slot-1", false)}, true), "missing_slot_id")
 	})
 	t.Run("unknown slot id", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "missing_slot")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)}, true), "missing_slot")
 	})
 	t.Run("empty input", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", true)}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "empty")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", true)}, true), "empty")
 	})
 	t.Run("mode incompatible role", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("first-frame", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "unavailable_in_mode")
+		requireInvalid(t, validate("first-frame", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}, true), "unavailable_in_mode")
 	})
 	t.Run("over kind limit", func(t *testing.T) {
 		inputs := make([]generation.Input, 11)
 		for index := range inputs {
 			inputs[index] = image("slot-"+string(rune('a'+index)), false)
 		}
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-a")}, inputs))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "unavailable_in_mode")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("slot-a")}, inputs, true), "unavailable_in_mode")
 	})
 	t.Run("over total media limit", func(t *testing.T) {
 		inputs := make([]generation.Input, 0, 13)
@@ -157,27 +141,19 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 			inputs = append(inputs, generation.Input{Kind: "video", Role: "reference", SlotID: "slot-v"})
 		}
 		inputs = append(inputs, generation.Input{Kind: "audio", Role: "reference", SlotID: "slot-x"})
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-a")}, inputs))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "unavailable_in_mode")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("slot-a")}, inputs, true), "unavailable_in_mode")
 	})
 	t.Run("over role max", func(t *testing.T) {
 		inputs := []generation.Input{
 			{Kind: "image", Role: "first_frame", SlotID: "slot-1"},
 			{Kind: "image", Role: "first_frame", SlotID: "slot-2"},
 		}
-		res, err := service.ValidateConfig(ctx, req("first-frame", []generation.PromptToken{ref("slot-1")}, inputs))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "unavailable_in_mode")
+		requireInvalid(t, validate("first-frame", []generation.PromptToken{ref("slot-1")}, inputs, true), "unavailable_in_mode")
 	})
 	t.Run("valid ref satisfies prompt requirement", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}))
-		if err != nil || !res.Valid {
-			t.Fatalf("valid ref alone = %#v, %v", res, err)
+		res := validate("omni-reference", []generation.PromptToken{ref("slot-1")}, []generation.Input{image("slot-1", false)}, true)
+		if !res.Valid {
+			t.Fatalf("valid ref alone = %#v", res)
 		}
 		for _, issue := range res.Errors {
 			if issue.Code == "prompt_required" {
@@ -186,19 +162,9 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 		}
 	})
 	t.Run("invalid ref still reports prompt_ref_invalid", func(t *testing.T) {
-		res, err := service.ValidateConfig(ctx, req("omni-reference", []generation.PromptToken{ref("gone")}, nil))
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "missing_slot")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("gone")}, nil, true), "missing_slot")
 	})
 	t.Run("config mode also flags invalid refs", func(t *testing.T) {
-		request := req("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)})
-		request.ForSubmit = false
-		res, err := service.ValidateConfig(ctx, request)
-		if err != nil {
-			t.Fatal(err)
-		}
-		requireInvalid(t, res, "missing_slot")
+		requireInvalid(t, validate("omni-reference", []generation.PromptToken{ref("gone")}, []generation.Input{image("slot-1", false)}, false), "missing_slot")
 	})
 }

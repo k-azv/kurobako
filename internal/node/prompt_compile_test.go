@@ -40,13 +40,10 @@ func savePromptConfig(
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, configNodeKind(t, f, nodeID))
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, configNodeKind(t, f, nodeID))
 	config.ProviderID, config.ModelID, config.InputMode = providerID, modelID, mode
 	config.References, config.Prompt = refs, prompt
-	config.Params = generation.DefaultParams(model, mode)
+	config.Params = generation.DefaultParamValues(model.Capabilities, mode)
 	saved, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, config)
 	if err != nil {
 		t.Fatal(err)

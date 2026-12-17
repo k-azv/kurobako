@@ -11,17 +11,14 @@ import (
 
 func saveStructuredConfig(t *testing.T, f *configPlanFixture, providerID, nodeID, mode string, prompt []generation.PromptToken) node.NodeConfig {
 	t.Helper()
-	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, providerID, "image-01", generation.NodeKindImage)
 	config, err := f.nodes.GetNodeConfig(f.ctx, nodeID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	config.ProviderID, config.ModelID, config.InputMode = providerID, "image-01", mode
 	config.Prompt = prompt
-	config.Params = generation.DefaultParams(model, mode)
+	config.Params = generation.DefaultParamValues(model.Capabilities, mode)
 	saved, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, config)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +115,7 @@ func TestPromptRefValidationBlocksSubmitButAllowsSave(t *testing.T) {
 	prompt := []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
 	config := saveStructuredConfig(t, f, provider.ID, target.ID, "reference", prompt)
 
-	valid, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	valid, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || !valid.Valid {
 		t.Fatalf("valid prompt config = %#v, err=%v", valid, err)
 	}
@@ -134,7 +131,7 @@ func TestPromptRefValidationBlocksSubmitButAllowsSave(t *testing.T) {
 	if !generation.PromptTokensEqual(removed.Prompt, prompt) {
 		t.Fatalf("slot removal dropped prompt refs: %#v", removed.Prompt)
 	}
-	invalid, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	invalid, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || invalid.Valid || !hasValidationCode(invalid, "prompt_ref_invalid") {
 		t.Fatalf("removed slot validation = %#v, err=%v", invalid, err)
 	}
@@ -159,7 +156,7 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 		saveStructuredConfig(t, f, provider.ID, target.ID, "reference", []generation.PromptToken{
 			{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "空源"},
 		})
-		result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		result, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
 			t.Fatalf("empty source validation = %#v, err=%v", result, err)
 		}
@@ -199,7 +196,7 @@ func TestPromptRefInvalidForEmptySourceAndModeSwitch(t *testing.T) {
 		if switched.InputMode != "text-to-image" {
 			t.Fatalf("input mode = %q", switched.InputMode)
 		}
-		result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		result, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
 			t.Fatalf("mode switch validation = %#v, err=%v", result, err)
 		}
@@ -229,7 +226,7 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	if err != nil || !removed || snapshot.SlotID != slotID {
 		t.Fatalf("remove snapshot = %#v removed=%v err=%v", snapshot, removed, err)
 	}
-	result, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	result, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || result.Valid || !hasValidationCode(result, "prompt_ref_invalid") {
 		t.Fatalf("after removal validation = %#v, err=%v", result, err)
 	}
@@ -243,7 +240,7 @@ func TestPromptRefUndoRestoringSlotRevivesReference(t *testing.T) {
 	if len(restored.Prompt) != 1 || restored.Prompt[0].SlotID != slotID {
 		t.Fatalf("prompt ref changed across undo: %#v", restored.Prompt)
 	}
-	result, err = f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	result, err = validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || !result.Valid {
 		t.Fatalf("restored reference validation = %#v, err=%v", result, err)
 	}

@@ -50,8 +50,8 @@ func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 			t.Fatalf("omni-reference ordered = %#v / %#v, err=%v", notOrdered, rel2, err)
 		}
 
-		model, _ := f.catalog.ResolveProviderModel(ctx, reloaded.ProviderID, reloaded.ModelID, generation.NodeKindVideo)
-		paramsJSON, _ := json.Marshal(generation.DefaultParams(model, "first-last-frame"))
+		model := f.catalog.ResolveModelForNode(ctx, reloaded.ProviderID, reloaded.ModelID, generation.NodeKindVideo)
+		paramsJSON, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "first-last-frame"))
 		blobAsset := importTestImage(t, f.assets, "source-project", "ordered-saved-prompt.png", 6, 4)
 		f.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
@@ -320,8 +320,8 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 		}
 		d.InputMode, d.References[0].Role = "first-frame", "first_frame"
 		saved, err := nodes.SaveNodeConfig(ctx, target.ID, d)
-		if err != nil || saved.Revision != d.Revision+1 || len(saved.Errors) != 0 ||
-			len(saved.Warnings) != 0 || saved.References[0].Role != "first_frame" {
+		if err != nil || saved.Revision != d.Revision+1 || saved.Evaluated.ModelStatus != node.ModelStatusAvailable ||
+			len(saved.Evaluated.Warnings) != 0 || saved.References[0].Role != "first_frame" {
 			t.Fatalf("empty reference saved = %#v, err=%v", saved, err)
 		}
 		saved.ModelID, saved.InputMode = "MiniMax-Hailuo-02", "text-to-video"
@@ -411,7 +411,7 @@ func TestConfigPersistenceIndependentMediaAndText(t *testing.T) {
 		td.Prompt = promptTokens("扩写第三镜")
 		td.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: replacement.ID, Role: "reference"}}
 		ts, err := nodes.SaveNodeConfig(ctx, txtNode.ID, td)
-		if err != nil || !generation.PromptTokensEqual(ts.Prompt, td.Prompt) || len(ts.References) != 1 || len(ts.Warnings) != 0 {
+		if err != nil || !generation.PromptTokensEqual(ts.Prompt, td.Prompt) || len(ts.References) != 1 || len(ts.Evaluated.Warnings) != 0 {
 			t.Fatalf("saved text config = %#v, err=%v", ts, err)
 		}
 	})
@@ -430,20 +430,17 @@ func TestConfigViewSubmitErrors(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)
 	provider := createValProvider(t, f.catalog, "提交诊断账号")
-	model, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	target := f.createNode(t, "video")
 	config, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
 	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "MiniMax-H3", "text-to-video"
 	config.Prompt = promptTokens("")
-	config.Params = generation.DefaultParams(model, "text-to-video")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "text-to-video")
 	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(saved.Errors) != 0 || !hasSubmitErrorCode(saved.SubmitErrors, "prompt_required") {
+	if !hasSubmitErrorCode(saved.Evaluated.SubmitErrors, "prompt_required") {
 		t.Fatalf("empty prompt config = %#v", saved)
 	}
 
@@ -458,7 +455,7 @@ func TestConfigViewSubmitErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(blank.Errors) != 0 || !hasSubmitErrorCode(blank.SubmitErrors, "prompt_required") {
+	if !hasSubmitErrorCode(blank.Evaluated.SubmitErrors, "prompt_required") {
 		t.Fatalf("blank text config = %#v", blank)
 	}
 	if len(blank.References) != 1 {
@@ -476,7 +473,7 @@ func TestConfigViewSubmitErrors(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(filled.Errors) != 0 || len(filled.SubmitErrors) != 0 || len(filled.PromptSlotIssues) != 0 {
+	if len(filled.Evaluated.SubmitErrors) != 0 || len(filled.PromptSlotIssues) != 0 {
 		t.Fatalf("filled text config = %#v", filled)
 	}
 
@@ -496,10 +493,7 @@ func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndConfig(t *testin
 
 	// 按 internal/node/README.md 契约，空源节点连线在草稿期保留槽位、参考准入占位与角色：
 	// 首尾帧模式下 2 条空图片连线已占满 2/2，视图配额、AssessConfigReferenceAdmission 与 PlanNodeConfigEdit 保持同一口径拒绝新增图片
-	videoModel, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	videoModel := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
 	videoTarget := f.createNode(t, "video")
 	emptyImg1 := f.createNode(t, "image")
 	emptyImg2 := f.createNode(t, "image")
@@ -514,7 +508,7 @@ func TestEmptyWiresOccupySlotQuotaConsistentlyAcrossAdmissionAndConfig(t *testin
 		t.Fatal(err)
 	}
 	vd.ProviderID, vd.ModelID, vd.InputMode = provider.ID, "MiniMax-H3", "first-last-frame"
-	vd.Params = generation.DefaultParams(videoModel, "first-last-frame")
+	vd.Params = generation.DefaultParamValues(videoModel.Capabilities, "first-last-frame")
 	vd.References[0].Role = "first_frame"
 	vd.References[1].Role = "last_frame"
 	vd, err = f.nodes.SaveNodeConfig(f.ctx, videoTarget.ID, vd)

@@ -9,13 +9,13 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-func referenceInputMode(model generation.ModelCapabilities, modeID string) (generation.InputMode, bool) {
-	for _, mode := range model.Modes {
+func schemaModeSpec(caps generation.Capabilities, modeID string) (generation.ModeSpec, bool) {
+	for _, mode := range caps.Modes {
 		if mode.ID == modeID {
 			return mode, true
 		}
 	}
-	return generation.InputMode{}, false
+	return generation.ModeSpec{}, false
 }
 
 func referenceRoleExclusive(role string, counts map[string]int, rules map[string]generation.RoleRule) bool {
@@ -36,7 +36,7 @@ func exceedsConfigRoleMax(role string, roleCounts map[string]int, rules map[stri
 	return ok && rule.Max > 0 && roleCounts[role]+1 > rule.Max
 }
 
-func applyDedicatedImageRoleOrder(references []ReferenceSlot, kinds []string, mode generation.InputMode) []ReferenceSlot {
+func applyDedicatedImageRoleOrder(references []ReferenceSlot, kinds []string, mode generation.ModeSpec) []ReferenceSlot {
 	remapped := cloneReferenceSlots(references)
 	roles := dedicatedImageRoleOrder(mode)
 	if len(roles) == 0 {
@@ -64,7 +64,7 @@ func applyDedicatedImageRoleOrder(references []ReferenceSlot, kinds []string, mo
 	return remapped
 }
 
-func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode generation.InputMode) []ReferenceSlot {
+func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode generation.ModeSpec) []ReferenceSlot {
 	if len(dedicatedImageRoleOrder(mode)) > 0 {
 		return applyDedicatedImageRoleOrder(references, kinds, mode)
 	}
@@ -122,7 +122,7 @@ func remapReferencesForMode(references []ReferenceSlot, kinds []string, mode gen
 	return remapped
 }
 
-func canAssignConfigRole(role, kind string, mode generation.InputMode, roleCounts map[string]int) bool {
+func canAssignConfigRole(role, kind string, mode generation.ModeSpec, roleCounts map[string]int) bool {
 	roleKnown, kindCompatible := configRoleCompatible(role, kind, mode, true)
 	if !roleKnown || !kindCompatible {
 		return false
@@ -133,7 +133,7 @@ func canAssignConfigRole(role, kind string, mode generation.InputMode, roleCount
 	return !referenceRoleExclusive(role, roleCounts, mode.RoleRules)
 }
 
-func configRoleCompatible(role, kind string, mode generation.InputMode, enforceRuleKinds bool) (roleKnown, kindCompatible bool) {
+func configRoleCompatible(role, kind string, mode generation.ModeSpec, enforceRuleKinds bool) (roleKnown, kindCompatible bool) {
 	kinds, ok := mode.Roles[role]
 	if !ok {
 		return false, false
@@ -171,7 +171,7 @@ func isReferenceMediaKind(kind string) bool {
 	return kind == "image" || kind == "video" || kind == "audio"
 }
 
-func buildConfigReferenceAdmission(mode generation.InputMode, inputs []generation.Input) ConfigReferenceAdmission {
+func buildConfigReferenceAdmission(mode generation.ModeSpec, inputs []generation.Input) ConfigReferenceAdmission {
 	acceptedSet := map[string]bool{}
 	for _, kinds := range mode.Roles {
 		for _, kind := range kinds {
@@ -282,7 +282,7 @@ func evaluateReferenceAdmissionResult(admission ConfigReferenceAdmission, kind s
 	return ConfigReferenceAdmissionResult{Allowed: true, Role: kindAdmission.DefaultRole}, nil
 }
 
-func dedicatedImageRoleOrder(mode generation.InputMode) []string {
+func dedicatedImageRoleOrder(mode generation.ModeSpec) []string {
 	if slices.Contains(mode.Roles["reference"], "image") {
 		return nil
 	}

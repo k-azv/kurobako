@@ -399,16 +399,16 @@ func (service *Service) RestoreNodesStatements(ctx context.Context, projectID st
 
 			var (
 				checkMode  bool
-				activeMode generation.InputMode
+				activeMode generation.ModeSpec
 				roleCounts map[string]int
 				kindCounts map[string]int
 			)
-			model, resolved, err := service.resolveConfigModel(ctx, targetKind, config.ProviderID, config.ModelID)
+			resolved, ok, err := service.resolveConfigModel(ctx, targetKind, config.ProviderID, config.ModelID)
 			if err != nil {
 				return err
 			}
-			if resolved {
-				if mode, ok := referenceInputMode(model, config.InputMode); ok {
+			if ok {
+				if mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode); ok {
 					checkMode = true
 					activeMode = mode
 					roleCounts, kindCounts = service.countConfigReferences(ctx, Node{
@@ -531,11 +531,11 @@ func (service *Service) restorableConfig(ctx context.Context, candidate *restore
 	if service.catalog == nil {
 		return len(config.Params) > 0 && config.ProviderID != ""
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, "")
-	if err != nil {
+	resolved := service.catalog.ResolveModelForNode(ctx, config.ProviderID, config.ModelID, "")
+	if resolved.ProtectedMode || resolved.Status == generation.ResolvedModelStatusUnavailable {
 		return len(config.Params) > 0 && config.ProviderID != ""
 	}
-	return !maps.Equal(config.Params, generation.DefaultParams(model, config.InputMode))
+	return !maps.Equal(config.Params, generation.DefaultParamValues(resolved.Capabilities, config.InputMode))
 }
 
 func uniqueStrings(values []string) []string {

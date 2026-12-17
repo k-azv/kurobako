@@ -299,10 +299,6 @@ func (api nodesAPI) CommitPromptEdit(ctx context.Context, nodeID string, expecte
 	return wireValue(api.service.CommitPromptEdit(ctx, nodeID, expectedRevision, baselinePrompt, finalPrompt))
 }
 
-func (api nodesAPI) ValidateNodeConfig(ctx context.Context, nodeID string, patch node.NodeConfigPatch) (generation.ValidationResult, error) {
-	return wireValue(api.service.ValidateNodeConfig(ctx, nodeID, patch))
-}
-
 func (api nodesAPI) PlanNodeConfigEdit(ctx context.Context, nodeID string, req node.PlanNodeConfigEditRequest) (node.NodeConfig, error) {
 	return wireValue(api.service.PlanNodeConfigEdit(ctx, nodeID, req))
 }
@@ -467,16 +463,12 @@ func (api generationAPI) DiscoverProviderModels(ctx context.Context, id string) 
 
 // 模型目录与动态选项
 
-func (api generationAPI) ListModels(ctx context.Context, nodeKind string) ([]generation.ModelCapabilities, error) {
+func (api generationAPI) ListModels(ctx context.Context, nodeKind string) ([]generation.ModelSummary, error) {
 	return wireValue(api.service.ListModels(ctx, nodeKind))
 }
 
-func (api generationAPI) ResolveProviderModel(ctx context.Context, providerID, modelID, nodeKind string) (generation.ModelCapabilities, error) {
-	return wireValue(api.service.ResolveProviderModel(ctx, providerID, modelID, nodeKind))
-}
-
-func (api generationAPI) ListOptions(ctx context.Context, providerID, paramKey string, refresh bool) (generation.DynamicOptionsResult, error) {
-	return wireValue(api.service.ListOptions(ctx, providerID, paramKey, refresh))
+func (api generationAPI) ListOptions(ctx context.Context, providerID, modelID, paramKey string, refresh bool) (generation.DynamicOptionsResult, error) {
+	return wireValue(api.service.ListOptions(ctx, providerID, modelID, paramKey, refresh))
 }
 
 // 任务查询与控制

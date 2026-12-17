@@ -270,23 +270,12 @@ def _submit_queued_task(
         const projectID = {json.dumps(project_id)};
         const providerID = {json.dumps(provider_id)};
         const prompt = {json.dumps(prompt)};
-        const model = await window.mygo.call("Generation.ResolveProviderModel", providerID, "MiniMax-H3-Max", "video");
-        const mode = model.modes.find((item) => item.id === "text-to-video") || model.modes[0];
-        const params = {{}};
-        for (const parameter of model.parameters) {{
-          const override = (mode.parameter_overrides || {{}})[parameter.key];
-          if (override && override.disabled) continue;
-          const value = (override && override.default) || parameter.default || "";
-          if (value !== "") params[parameter.key] = value;
-        }}
         const created = await window.mygo.call("Projects.CreateCanvasNode", projectID, "video", {180 + index * 280}, 420);
         await window.mygo.call("Nodes.UpdateNodeConfig", created.node.id, {{
           provider_id: providerID,
           model_id: "MiniMax-H3-Max",
           input_mode: "text-to-video",
           prompt: [{{ type: "text", text: prompt }}],
-          params,
-          replace_params: true,
         }});
         const task = await window.mygo.call("Nodes.SubmitNodeTask", created.node.id);
         return task.id;

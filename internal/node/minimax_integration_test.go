@@ -39,11 +39,8 @@ func submitConfigAndWait(
 		_ = f.nodes.AddNodeReference(f.ctx, srcID, c.ID)
 	}
 	if params == nil {
-		m, err := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, kind)
-		if err != nil {
-			t.Fatal(err)
-		}
-		params = generation.DefaultParams(m, mode)
+		m := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, kind)
+		params = generation.DefaultParamValues(m.Capabilities, mode)
 	}
 	d, _ := f.nodes.GetNodeConfig(f.ctx, c.ID)
 	d.ProviderID, d.ModelID, d.InputMode, d.Params, d.References = providerID, modelID, mode, params, refs
@@ -62,11 +59,8 @@ func submitConfigAndWait(
 
 func paramsWith(t *testing.T, f *taskEngineFixture, pid, modelID, kind, mode string, kv ...string) map[string]string {
 	t.Helper()
-	m, err := f.catalog.ResolveProviderModel(f.ctx, pid, modelID, kind)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p := generation.DefaultParams(m, mode)
+	m := f.catalog.ResolveModelForNode(f.ctx, pid, modelID, kind)
+	p := generation.DefaultParamValues(m.Capabilities, mode)
 	for i := 0; i < len(kv); i += 2 {
 		p[kv[i]] = kv[i+1]
 	}
@@ -112,9 +106,9 @@ func TestMiniMaxAll20ModelsResolvedAndSubmittable(t *testing.T) {
 		{"music-2.0", generation.NodeKindAudio, false},
 	} {
 		t.Run("resolve/"+item.id, func(t *testing.T) {
-			m, err := f.catalog.ResolveProviderModel(f.ctx, p.ID, item.id, item.kind)
-			if err != nil || m.SupportsCancel != item.cancel {
-				t.Fatalf("resolve %s = %#v, err=%v", item.id, m.SupportsCancel, err)
+			m := f.catalog.ResolveModelForNode(f.ctx, p.ID, item.id, item.kind)
+			if m.Status != generation.ResolvedModelStatusAvailable || m.SupportsCancel != item.cancel {
+				t.Fatalf("resolve %s = %#v", item.id, m)
 			}
 		})
 	}
@@ -264,7 +258,7 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 	proj, _ := f.projects.CreateProject(f.ctx, "TTS项目")
 	p := createMiniMaxProvider(t, f, "MiniMax TTS", fake.URL(), "tts-secret")
 
-	refreshed, err := f.catalog.ListOptions(f.ctx, p.ID, "voice_id", true)
+	refreshed, err := f.catalog.ListOptions(f.ctx, p.ID, "speech-2.8-turbo", "voice_id", true)
 	var ids []string
 	for _, opt := range refreshed.Options {
 		ids = append(ids, opt.Value)
@@ -273,10 +267,10 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 		t.Fatalf("voice options = %v, err=%v", ids, err)
 	}
 	restarted := generation.New(nil, nil, dataDir)
-	persisted, err := restarted.ListOptions(f.ctx, p.ID, "voice_id", false)
+	persisted, err := restarted.ListOptions(f.ctx, p.ID, "speech-2.8-turbo", "voice_id", false)
 	fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusServiceUnavailable, Body: "offline"})
-	offline, err2 := restarted.ListOptions(f.ctx, p.ID, "voice_id", true)
-	if err != nil || !persisted.FromCache || persisted.CachedAt != refreshed.CachedAt || err2 != nil || !offline.FromCache || offline.RefreshError == "" {
+	offline, err2 := restarted.ListOptions(f.ctx, p.ID, "speech-2.8-turbo", "voice_id", true)
+	if err != nil || persisted.Source != generation.DynamicOptionsSourceCache || persisted.CachedAt != refreshed.CachedAt || err2 != nil || offline.Source != generation.DynamicOptionsSourceCache || offline.RefreshError == nil {
 		t.Fatalf("cache persisted=%#v offline=%#v err=%v/%v", persisted, offline, err, err2)
 	}
 

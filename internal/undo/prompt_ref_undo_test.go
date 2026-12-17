@@ -34,18 +34,15 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 		t.Fatalf("config slots = %#v, err=%v", config.References, err)
 	}
 	slotID := config.References[0].ID
-	model, err := f.catalog.ResolveProviderModel(ctx, provider.ID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(ctx, provider.ID, "image-01", generation.NodeKindImage)
 	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.Prompt = []generation.PromptToken{{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}}
 	saved, err := f.nodes.SaveNodeConfig(ctx, target.Node.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if valid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{}); err != nil || !valid.Valid {
+	if valid, err := validateNodeConfigStored(t, ctx, f.nodes, target.Node.ID); err != nil || !valid.Valid {
 		t.Fatalf("initial validation = %#v, err=%v", valid, err)
 	}
 
@@ -63,7 +60,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 	if _, err := f.nodes.SaveNodeConfig(ctx, target.Node.ID, removed); err != nil {
 		t.Fatalf("invalid ref must stay saveable: %v", err)
 	}
-	invalid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	invalid, err := validateNodeConfigStored(t, ctx, f.nodes, target.Node.ID)
 	if err != nil || invalid.Valid || !hasPromptRefIssue(invalid) {
 		t.Fatalf("removed validation = %#v, err=%v", invalid, err)
 	}
@@ -79,7 +76,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 	if len(restored.Prompt) != 1 || restored.Prompt[0].SlotID != slotID {
 		t.Fatalf("prompt ref not revived: %#v", restored.Prompt)
 	}
-	valid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	valid, err := validateNodeConfigStored(t, ctx, f.nodes, target.Node.ID)
 	if err != nil || !valid.Valid {
 		t.Fatalf("revived validation = %#v, err=%v", valid, err)
 	}
@@ -125,12 +122,9 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 		t.Fatalf("initial config = %#v, err=%v", config, err)
 	}
 	beforeSlotID := config.References[0].ID
-	model, err := f.catalog.ResolveProviderModel(ctx, provider.ID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(ctx, provider.ID, "image-01", generation.NodeKindImage)
 	config.ProviderID, config.ModelID, config.InputMode = provider.ID, "image-01", "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.Prompt = []generation.PromptToken{
 		{Type: generation.PromptTokenTypeText, Text: "原配置 "},
 		{Type: generation.PromptTokenTypeRef, SlotID: beforeSlotID, FallbackLabel: "原图"},
@@ -163,7 +157,7 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 		applied.Prompt[0].SlotID != applied.References[0].ID || applied.Prompt[1].FallbackLabel != "未勾选参考" {
 		t.Fatalf("applied = %#v", applied)
 	}
-	invalid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	invalid, err := validateNodeConfigStored(t, ctx, f.nodes, target.Node.ID)
 	if err != nil || invalid.Valid || !hasPromptRefIssue(invalid) {
 		t.Fatalf("applied validation = %#v, err=%v", invalid, err)
 	}
@@ -177,7 +171,7 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 		len(restored.Prompt) != 2 || restored.Prompt[1].SlotID != beforeSlotID {
 		t.Fatalf("restored config = %#v, err=%v", restored, err)
 	}
-	valid, err := f.nodes.ValidateNodeConfig(ctx, target.Node.ID, node.NodeConfigPatch{})
+	valid, err := validateNodeConfigStored(t, ctx, f.nodes, target.Node.ID)
 	if err != nil || !valid.Valid {
 		t.Fatalf("restored validation = %#v, err=%v", valid, err)
 	}
