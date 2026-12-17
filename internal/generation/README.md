@@ -37,6 +37,8 @@
 
 `resolveProviderModels` 按唯一优先级 `用户显式配置 > 预设内置定义 > 当前有效远端发现快照 > unavailable` 合并去重，按绑定解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `binding_status`、`binding_display_name`、`stale`、文本能力有效值合并指针覆写、`can_configure` 与 `can_delete`）；预设内置与远端发现同名时内置优先且不标 `stale`，仅完整远端快照缺失已启用 `source: "remote"` 条目时为 `stale: true`；删除仅移除用户显式条目并重走同一解析链（命中内置或有效远端快照且类型兼容时恢复为未勾选可选项）。过渡期 `ListModels` 与 `ResolveProviderModel` 从同一解析结果投影仅含启用且已解析条目的 `ModelCapabilities`，并转换新 `Capabilities` 的参数、选项与约束。`ResolveProviderModel` 在 `nodeKind` 不匹配时返回 `ErrModelNodeKind`
 
+[node_resolve.go](node_resolve.go) 提供节点侧只读模型状态端口：`StoreStatus` 暴露供应商存储状态，`ResolveModelForNode(providerID, modelID, expectedNodeKind)` 返回 `ResolvedNodeModel`（`available` / `disabled` / `unavailable` 三态、`ProtectedMode`、`ProviderExists`、展示名、`NodeKindMismatch`、统一 `Capabilities`、`UploadSupport`、`HasFileUploader` 与 `ExtraValidator`），`DefaultModelForKind(nodeKind)` 按供应商与解析顺序返回首个启用且绑定可解析的默认模型。保护态下两者均返回 `unavailable` 或不存在而不抛错，保证节点配置、版本历史与撤销在只读保护态下可读；文本模型能力投影为固定 `script` 模式（`Vision` 决定是否接受图片参考）与按需启用的 `reasoning_effort` 参数
+
 ## 连通性探针与过渡发现
 
 `PingProvider` 收集预设 `Prober` 与已启用模型绑定协议实现的 `Prober`，按 `ProbeKey` 去重后通过平台受控 HTTP Client 探测；`PingProviderInput` 使用输入中的预设/站点/连接字段，`ReuseStoredAPIKey` 时仅在已保存供应商存在时复用其凭据并要求输入 `BaseURL` 合法。回环守卫下非 loopback 与跨源重定向由平台客户端拒绝或剥离凭据，结构化错误码沿用 `remote_*`
