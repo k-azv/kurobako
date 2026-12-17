@@ -193,7 +193,15 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 		gate := newNodeClaimGate()
 		t.Cleanup(gate.releaseAll)
 		f := newTaskEngineFixtureOptions(t, hookOptions(gate), nil)
-		p := createValProvider(t, f.catalog, "快照与冻结账号")
+		fake := testkit.NewMiniMaxFakeServer(t)
+		fake.SetInitialV2Status("succeeded")
+		fake.SetMediaBytes(nil, nil, cachedTestMP4(t))
+		p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
+			Name: "快照与冻结账号", PresetID: "minimax", BaseURL: fake.URL(), Models: allMiniMaxTestModels(),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
 		src, emptySrc, target := func() (node.Node, node.Node, node.Node) {
 			s, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 			e, _ := f.nodes.CreateNode(f.ctx, "project", "image")
@@ -224,7 +232,9 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 			t.Fatalf("frozen replacement = %#v", rows.Values)
 		}
 		gate.release(sub1.ID)
-		waitForTask(t, f.catalog, sub1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
+		waitForTask(t, f.catalog, sub1.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
+		})
 
 		// Mix empty + full wire in omni-reference: only full wire is frozen
 		c2, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
@@ -246,7 +256,9 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 			t.Fatalf("frozen mixed = %#v", rows.Values)
 		}
 		gate.release(sub2.ID)
-		waitForTask(t, f.catalog, sub2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
+		waitForTask(t, f.catalog, sub2.ID, func(s generation.TaskSummary) bool {
+			return s.Status == generation.TaskStatusSucceeded || s.Status == generation.TaskStatusFailed
+		})
 	})
 }
 

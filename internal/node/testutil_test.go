@@ -346,8 +346,25 @@ type taskEngineFixture struct {
 	projects *project.Service
 }
 
+var testEngineClockOrigin = time.Now()
+
+// defaultEngineOptions 用 20 倍虚拟时钟加速既有集成测试的轮询与退避，保持时间比例一致
 func defaultEngineOptions() generation.EngineOptions {
-	return generation.EngineOptions{GlobalSlotLimit: 4, PerProviderSlotLimit: 2}
+	return generation.EngineOptions{
+		GlobalSlotLimit: 4, PerProviderSlotLimit: 2,
+		Now: func() time.Time {
+			return testEngineClockOrigin.Add(time.Since(testEngineClockOrigin) * 20)
+		},
+		After: func(duration time.Duration) <-chan time.Time {
+			if duration > 0 {
+				duration = duration / 20
+			}
+			if duration < time.Millisecond {
+				duration = time.Millisecond
+			}
+			return time.After(duration)
+		},
+	}
 }
 
 func newTaskEngineFixture(t *testing.T) *taskEngineFixture {

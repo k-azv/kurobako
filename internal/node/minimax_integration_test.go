@@ -15,13 +15,14 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
 func createMiniMaxProvider(t *testing.T, f *taskEngineFixture, name, baseURL, apiKey string) generation.ProviderSummary {
 	t.Helper()
 	p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: name, PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), BaseURL: baseURL, APIKey: apiKey,
+		Name: name, PresetID: "minimax", Models: allMiniMaxTestModels(), BaseURL: baseURL, APIKey: apiKey,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -57,6 +58,39 @@ func submitConfigAndWait(
 	})
 }
 
+func submitConfigExpectValidationError(
+	t *testing.T, f *taskEngineFixture, projectID, kind, providerID, modelID, mode, prompt string,
+	params map[string]string, refs []node.ReferenceSlot,
+) (string, *platform.AppError) {
+	t.Helper()
+	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
+	if params == nil {
+		m := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, kind)
+		params = generation.DefaultParamValues(m.Capabilities, mode)
+	}
+	d, _ := f.nodes.GetNodeConfig(f.ctx, c.ID)
+	d.ProviderID, d.ModelID, d.InputMode, d.Params, d.References = providerID, modelID, mode, params, refs
+	d.Prompt = promptTokens(prompt)
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, d); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.SubmitNodeTask(f.ctx, c.ID); err == nil {
+		t.Fatal("SubmitNodeTask unexpectedly succeeded")
+	} else {
+		return c.ID, appErrorCode(t, err)
+	}
+	return c.ID, &platform.AppError{}
+}
+
+func hasAppErrorIssueField(appErr *platform.AppError, code, field string) bool {
+	for _, issue := range appErr.Issues {
+		if issue.Code == code && issue.Field == field {
+			return true
+		}
+	}
+	return false
+}
+
 func paramsWith(t *testing.T, f *taskEngineFixture, pid, modelID, kind, mode string, kv ...string) map[string]string {
 	t.Helper()
 	m := f.catalog.ResolveModelForNode(f.ctx, pid, modelID, kind)
@@ -68,7 +102,6 @@ func paramsWith(t *testing.T, f *taskEngineFixture, pid, modelID, kind, mode str
 }
 
 func TestMiniMaxAll20ModelsResolvedAndSubmittable(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetUseDownloadURL(true)
@@ -133,7 +166,6 @@ func TestMiniMaxAll20ModelsResolvedAndSubmittable(t *testing.T) {
 }
 
 func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetMediaBytes(testkit.PNG(10, 8), nil, nil)
@@ -142,7 +174,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 	p := createMiniMaxProvider(t, f, "MiniMax 图片", fake.URL(), "img-key-01")
 
 	_, t2i := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "image-01", "text-to-image", "雨夜街角",
-		paramsWith(t, f, p.ID, "image-01", "image", "text-to-image", "prompt_optimizer", "true", "aigc_watermark", "true"), nil)
+		paramsWith(t, f, p.ID, "image-01", "image", "text-to-image", "prompt_optimizer", "true"), nil)
 	if a, _ := f.assets.GetAsset(f.ctx, t2i.OutputAssetID); a.Width != 10 || a.Height != 8 {
 		t.Fatalf("t2i asset = %#v", a)
 	}
@@ -178,7 +210,7 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 	}
 
 	reqs := fake.Requests("/v1/image_generation")
-	if len(reqs) != 3 || reqs[0].Auth != "Bearer img-key-01" || reqs[0].JSON["prompt_optimizer"] != true || reqs[0].JSON["aigc_watermark"] != true {
+	if len(reqs) != 3 || reqs[0].Auth != "Bearer img-key-01" || reqs[0].JSON["prompt_optimizer"] != true {
 		t.Fatalf("reqs[0] = %#v", reqs)
 	}
 	for _, idx := range []int{1, 2} {
@@ -193,23 +225,23 @@ func TestMiniMaxImage01AndLiveEndToEnd(t *testing.T) {
 }
 
 func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	f := newMiniMaxEnv(t, defaultEngineOptions())
 	proj, _ := f.projects.CreateProject(f.ctx, "H3图片")
 	p := createMiniMaxProvider(t, f, "MiniMax H3", fake.URL(), "h3-secret")
 
-	_, blocked := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "自动比例拦截",
-		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "prompt_optimizer", "false", "aspect_ratio", "auto"), nil)
-	if blocked.Status != generation.TaskStatusFailed || fake.Count("/v1/images/") != 0 || blocked.ErrorCode != "image_aspect_ratio_required_without_optimizer" {
-		t.Fatalf("blocked = %#v", blocked)
+	_, blockedErr := submitConfigExpectValidationError(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "自动比例拦截",
+		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "disable_prompt_enhanced", "true", "aspect_ratio", "auto"), nil)
+	if blockedErr.Code != "config_validation_failed" || !hasAppErrorIssue(blockedErr, "image_aspect_ratio_required_without_prompt_enhanced") ||
+		fake.Count("/v1/images/") != 0 || countRows(t, f, "generation_tasks") != 0 {
+		t.Fatalf("blocked = %#v hits=%d", blockedErr, fake.Count("/v1/images/"))
 	}
 
 	fake.SetUseDownloadURL(true)
 	fake.SetMediaBytes(testkit.PNG(16, 9), nil, nil)
 	_, gen := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "text-to-image", "雪山晨雾",
-		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "prompt_optimizer", "false", "aspect_ratio", "16:9", "resolution", "2K", "aigc_watermark", "true"), nil)
+		paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "text-to-image", "disable_prompt_enhanced", "true", "aspect_ratio", "16:9", "resolution", "2K"), nil)
 	if a, _ := f.assets.GetAsset(f.ctx, gen.OutputAssetID); a.Width != 16 || a.Height != 9 {
 		t.Fatalf("gen asset = %#v", a)
 	}
@@ -223,7 +255,7 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 		fake.SetUseDownloadURL(tc.useURL)
 		fake.SetMediaBytes(testkit.PNG(tc.w, tc.h), nil, nil)
 		_, edit := submitConfigAndWait(t, f, proj.ID, "image", p.ID, "MiniMax-H3-Image", "reference", "多图融合",
-			paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "reference", "prompt_optimizer", "false", "aspect_ratio", "auto"),
+			paramsWith(t, f, p.ID, "MiniMax-H3-Image", "image", "reference", "aspect_ratio", "auto"),
 			[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: img1.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: img2.ID, Role: "reference"}})
 		a, _ := f.assets.GetAsset(f.ctx, edit.OutputAssetID)
 		meta, _ := f.assets.GetAssetMetadata(f.ctx, edit.OutputAssetID)
@@ -250,7 +282,6 @@ func TestMiniMaxH3ImageEndToEndAndPreSubmitChecks(t *testing.T) {
 }
 
 func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{
@@ -271,6 +302,7 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 		t.Fatalf("voice options = %v, err=%v", ids, err)
 	}
 	restarted := generation.New(nil, nil, dataDir)
+	registerNodeTestRegistry(t, restarted, dataDir)
 	persisted, err := restarted.ListOptions(f.ctx, p.ID, "speech-2.8-turbo", "voice_id", false)
 	fake.SetFault("/v1/get_voice", testkit.MiniMaxFault{Status: http.StatusServiceUnavailable, Body: "offline"})
 	offline, err2 := restarted.ListOptions(f.ctx, p.ID, "speech-2.8-turbo", "voice_id", true)
@@ -298,7 +330,7 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 			refs, links = []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}}, []string{txtNode.ID}
 		}
 		_, done := submitConfigAndWait(t, f, proj.ID, "audio", p.ID, tc.id, "tts", "欢迎使用",
-			paramsWith(t, f, p.ID, tc.id, "audio", "tts", "voice_id", "sys-1", "format", tc.format, "emotion", tc.emotion, "english_normalization", tc.eng),
+			paramsWith(t, f, p.ID, tc.id, "audio", "tts", "voice_id", "sys-1", "audio_format", tc.format, "emotion", tc.emotion, "english_normalization", tc.eng),
 			refs, links...)
 		out, _ := f.assets.GetAsset(f.ctx, done.OutputAssetID)
 		meta, _ := f.assets.GetAssetMetadata(f.ctx, done.OutputAssetID)
@@ -317,7 +349,6 @@ func TestMiniMaxTTSEndToEndAndListOptionsCache(t *testing.T) {
 }
 
 func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetMediaBytes(nil, cachedTestAudio(t, ".mp3", "libmp3lame"), nil)
@@ -355,11 +386,10 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 		}
 	}
 	hitsBefore := fake.Count("/v1/music_generation")
-	if d := runMusic("music-2.0", "Pop", "false", false); d.Status != generation.TaskStatusFailed || d.ErrorCode != "music_lyrics_required_for_model" {
-		t.Fatalf("m2 no lyrics = %#v", d)
-	}
-	if d := runMusic("music-2.0", "Pop", "true", true); d.Status != generation.TaskStatusFailed || d.ErrorCode != "music_instrumental_unsupported" {
-		t.Fatalf("m2 inst = %#v", d)
+	_, m2Err := submitConfigExpectValidationError(t, f, proj.ID, "audio", p.ID, "music-2.0", "music", "Pop",
+		paramsWith(t, f, p.ID, "music-2.0", "audio", "music"), nil)
+	if m2Err.Code != "config_validation_failed" || !hasAppErrorIssue(m2Err, "music_lyrics_required_for_model") {
+		t.Fatalf("m2 no lyrics err = %v", m2Err)
 	}
 	if fake.Count("/v1/music_generation") != hitsBefore {
 		t.Fatal("music-2.0 invalid submits hit server")
@@ -394,7 +424,6 @@ func TestMiniMaxMusicEndToEndAndPolicyErrors(t *testing.T) {
 }
 
 func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetInitialV1Status("Success")
@@ -427,10 +456,12 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	}
 
 	hitsBefore := fake.Count("/v1/video_generation")
-	if _, b := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "512P拦截",
+	_, bErr := submitConfigExpectValidationError(t, f, proj.ID, "video", p.ID, "MiniMax-Hailuo-02", "first-last-frame", "512P拦截",
 		paramsWith(t, f, p.ID, "MiniMax-Hailuo-02", "video", "first-last-frame", "resolution", "512P"),
-		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}}); fake.Count("/v1/video_generation") != hitsBefore || b.ErrorCode != "video_first_last_frame_512p_unsupported" {
-		t.Fatalf("512P block = %#v", b)
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: firstImg.ID, Role: "first_frame"}, {Kind: "independent_asset", AssetID: lastImg.ID, Role: "last_frame"}})
+	if bErr.Code != "config_validation_failed" || !hasAppErrorIssueField(bErr, "parameter_value_invalid", "params.resolution") ||
+		fake.Count("/v1/video_generation") != hitsBefore {
+		t.Fatalf("512P block = %#v hits=%d", bErr, fake.Count("/v1/video_generation"))
 	}
 
 	fake.SetInitialV1Status("Queueing")
@@ -452,7 +483,6 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 }
 
 func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	fake := testkit.NewMiniMaxFakeServer(t)
 	fake.SetInitialV2Status("succeeded")
@@ -467,17 +497,24 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 	txtNode, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
 	_, _ = f.nodes.UpdateTextNodeBody(f.ctx, txtNode.ID, "胶片质感")
 
-	if _, b1 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
-		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video", "aspect_ratio", "adaptive"), nil); b1.ErrorCode != "video_adaptive_ratio_requires_media" {
+	_, b1 := submitConfigExpectValidationError(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "text-to-video", "自适应拦截",
+		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "text-to-video", "aspect_ratio", "adaptive"), nil)
+	if b1.Code != "config_validation_failed" || !hasAppErrorIssueField(b1, "parameter_value_invalid", "params.aspect_ratio") {
 		t.Fatalf("b1 = %#v", b1)
 	}
-	if _, b2 := submitConfigAndWait(t, f, proj.ID, "video", p.ID, "MiniMax-H3-Lite", "omni-reference", "Lite拦截",
+	_, b2 := submitConfigExpectValidationError(t, f, proj.ID, "video", p.ID, "MiniMax-H3-Lite", "omni-reference", "Lite拦截",
 		paramsWith(t, f, p.ID, "MiniMax-H3-Lite", "video", "omni-reference", "aspect_ratio", "adaptive"),
-		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"}}); b2.ErrorCode != "video_h3_lite_omni_adaptive_unsupported" {
+		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"}})
+	if b2.Code != "config_validation_failed" || !hasAppErrorIssueField(b2, "parameter_value_invalid", "params.aspect_ratio") {
 		t.Fatalf("b2 = %#v", b2)
 	}
-	if fake.Count("/v1/files/upload") != 0 || fake.Count("/v2/video_generation") != 0 {
-		t.Fatal("pre-submit blocks hit server")
+	_, b3 := submitConfigExpectValidationError(t, f, proj.ID, "video", p.ID, "MiniMax-H3", "omni-reference", "无媒体自适应拦截",
+		paramsWith(t, f, p.ID, "MiniMax-H3", "video", "omni-reference", "aspect_ratio", "adaptive"), nil)
+	if b3.Code != "config_validation_failed" || !hasAppErrorIssue(b3, "video_adaptive_ratio_requires_media") {
+		t.Fatalf("b3 = %#v", b3)
+	}
+	if fake.Count("/v1/files/upload") != 0 || fake.Count("/v2/video_generation") != 0 || countRows(t, f, "generation_tasks") != 0 {
+		t.Fatal("pre-submit blocks hit server or created tasks")
 	}
 
 	for _, sc := range []struct {
@@ -496,8 +533,8 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 			{Kind: "node_reference", SourceNodeID: txtNode.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: refImg.ID, Role: "reference"},
 			{Kind: "independent_asset", AssetID: refVid.ID, Role: "reference"}, {Kind: "independent_asset", AssetID: refAud.ID, Role: "reference"},
 		}, []string{txtNode.ID}},
-		{false, "MiniMax-H3-Max", "text-to-video", "优化开", paramsWith(t, f, p.ID, "MiniMax-H3-Max", "video", "text-to-video", "prompt_optimizer", "true", "aspect_ratio", "9:16"), nil, nil},
-		{false, "MiniMax-H3-Max", "text-to-video", "优化关", paramsWith(t, f, p.ID, "MiniMax-H3-Max", "video", "text-to-video", "prompt_optimizer", "false", "aspect_ratio", "1:1"), nil, nil},
+		{false, "MiniMax-H3-Max", "text-to-video", "优化开", paramsWith(t, f, p.ID, "MiniMax-H3-Max", "video", "text-to-video", "prompt_expansion_mode", "balanced", "aspect_ratio", "9:16"), nil, nil},
+		{false, "MiniMax-H3-Max", "text-to-video", "优化关", paramsWith(t, f, p.ID, "MiniMax-H3-Max", "video", "text-to-video", "prompt_expansion_mode", "disabled", "aspect_ratio", "1:1"), nil, nil},
 	} {
 		fake.SetWrapV2Query(sc.wrap)
 		_, done := submitConfigAndWait(t, f, proj.ID, "video", p.ID, sc.model, sc.mode, sc.prompt, sc.params, sc.refs, sc.links...)
@@ -511,7 +548,7 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 		}
 	}
 	reqs := fake.Requests("/v2/video_generation")
-	if fake.Count("/v1/files/upload") != 6 || len(reqs) != 6 || reqs[1].JSON["ratio"] != "adaptive" || reqs[2].JSON["ratio"] != "adaptive" ||
+	if fake.Count("/v1/files/upload") != 4 || len(reqs) != 6 || reqs[1].JSON["ratio"] != "adaptive" || reqs[2].JSON["ratio"] != "adaptive" ||
 		reqs[4].JSON["extra"].(map[string]any)["prompt_expansion_mode"] != "balanced" ||
 		reqs[5].JSON["extra"].(map[string]any)["prompt_expansion_mode"] != "disabled" {
 		t.Fatalf("v2 uploads=%d reqs=%d", fake.Count("/v1/files/upload"), len(reqs))
@@ -533,9 +570,9 @@ func TestMiniMaxV2H3EndToEndAndPreUploadChecks(t *testing.T) {
 }
 
 func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	t.Run("cancel_scenarios", func(t *testing.T) {
+		t.Skip("TODO(issue-25): restore cancel verification scenarios on CancelTask implementation")
 		t.Parallel()
 		fake := testkit.NewMiniMaxFakeServer(t)
 		fake.SetInitialV2Status("queued")
@@ -661,7 +698,6 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 }
 
 func TestMiniMaxDownloadSecurityAndMIMEMismatch(t *testing.T) {
-	t.Skip("TODO(issue-24): restore MiniMax integration tests on new MediaProtocol engine")
 	t.Parallel()
 	validPNG, wavBytes, mp4Bytes := testkit.PNG(6, 6), testkit.MinimalWAV(), cachedTestMP4(t)
 	var secondAuth, firstAuth, scenario atomic.Value

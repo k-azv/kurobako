@@ -144,9 +144,10 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	gate := newNodeClaimGate()
 	t.Cleanup(gate.releaseAll)
 	f := newTaskEngineFixtureOptions(t, hookOptions(gate), nil)
+	fake := testkit.NewMiniMaxFakeServer(t)
 	const apiKey = "snapshot-api-key-secret"
 	provider, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "快照账号", PresetID: "minimax", SiteID: "cn", APIKey: apiKey,
+		Name: "快照账号", PresetID: "minimax", BaseURL: fake.URL(), APIKey: apiKey,
 		Models: []generation.ProviderModelInput{{
 			ModelID: "image-01", NodeKind: generation.NodeKindImage,
 			Source: generation.ModelSourceBuiltin, Enabled: true,
@@ -177,8 +178,8 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	}
 	model := f.catalog.ResolveModelForNode(ctx, provider.ID, "image-01", generation.NodeKindImage)
 	if snapshot.Version != 1 || snapshot.ProviderID != provider.ID || snapshot.ProviderKind != "preset" ||
-		snapshot.PresetID != "minimax" || snapshot.SiteID != "cn" ||
-		snapshot.EffectiveBaseURL != "https://api.minimaxi.com" || snapshot.ModelID != "image-01" ||
+		snapshot.PresetID != "minimax" || snapshot.SiteID != "" ||
+		snapshot.EffectiveBaseURL != fake.URL() || snapshot.ModelID != "image-01" ||
 		snapshot.Binding != generation.ModelBinding("minimax", "image-01").String() ||
 		snapshot.NodeKind != generation.NodeKindImage || snapshot.InputMode != "text-to-image" ||
 		snapshot.CancelCapability != generation.CancelCapabilityNone || snapshot.LLMCapabilities != nil {
@@ -196,7 +197,7 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	}
 
 	disabled, err := f.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: provider.ID, Name: provider.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		ID: provider.ID, Name: provider.Name, BaseURL: fake.URL(), APIKeyMode: generation.UpdateAPIKeyModeKeep,
 		Models: []generation.ProviderModelInput{{
 			ModelID: "image-01", NodeKind: generation.NodeKindImage,
 			Source: generation.ModelSourceBuiltin, Enabled: false,
@@ -210,7 +211,7 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 	}
 	reboundBinding := generation.ProtocolBinding("minimax", "image").String()
 	rebound, err := f.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: provider.ID, Name: provider.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		ID: provider.ID, Name: provider.Name, BaseURL: fake.URL(), APIKeyMode: generation.UpdateAPIKeyModeKeep,
 		Models: []generation.ProviderModelInput{{
 			ModelID: "image-01", NodeKind: generation.NodeKindImage,
 			Source: generation.ModelSourceManual, Enabled: true, Binding: reboundBinding,
@@ -223,7 +224,7 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 		t.Fatalf("rebound model view = %#v", view)
 	}
 	removed, err := f.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: provider.ID, Name: provider.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		ID: provider.ID, Name: provider.Name, BaseURL: fake.URL(), APIKeyMode: generation.UpdateAPIKeyModeKeep,
 		Models: []generation.ProviderModelInput{},
 	})
 	if err != nil {
@@ -243,11 +244,10 @@ func TestSubmitSnapshotFreezeAndModelMutationUnblocked(t *testing.T) {
 
 	gate.release(task.ID)
 	finished := waitForTask(t, f.catalog, task.ID, func(summary generation.TaskSummary) bool {
-		return summary.Status == generation.TaskStatusFailed
+		return summary.Status == generation.TaskStatusSucceeded || summary.Status == generation.TaskStatusFailed
 	})
-	if finished.SubmitEvidence != generation.SubmitEvidenceNotSent ||
-		finished.ErrorCode != generation.CodeExecutionDriverUnavailable {
-		t.Fatalf("unwired failure = %#v", finished)
+	if finished.Status != generation.TaskStatusSucceeded || finished.OutputAssetID == "" {
+		t.Fatalf("media task = %#v", finished)
 	}
 	saveImageConfig(t, f, target.ID, provider.ID, "image-01", "text-to-image", "解锁后保存", nil)
 }

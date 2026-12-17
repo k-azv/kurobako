@@ -131,7 +131,63 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 
 func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 	t.Parallel()
-	t.Skip("TODO(issue-24): restore generation version lifecycle test on unified MediaProtocol engine")
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetMediaBytes(testkit.PNG(8, 5), nil, nil)
+	f := newMiniMaxEnv(t, defaultEngineOptions())
+	provider := createMiniMaxProvider(t, f, "版本删除账号", fake.URL(), "version-key")
+	c, err := f.nodes.CreateNode(f.ctx, "project", "image")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
+	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
+		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("版本历史"),
+		Params: generation.DefaultParamValues(model.Capabilities, "text-to-image"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	s1, err := f.nodes.SubmitNodeTask(f.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d1 := waitForTask(t, f.catalog, s1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+	s2, err := f.nodes.SubmitNodeTask(f.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d2 := waitForTask(t, f.catalog, s2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+
+	vers, err := f.nodes.ListNodeVersions(f.ctx, c.ID)
+	if err != nil || len(vers) != 2 {
+		t.Fatalf("versions = %#v err=%v", vers, err)
+	}
+	v1, v2 := vers[0], vers[1]
+	if _, err := f.nodes.DeleteGenerationVersion(f.ctx, c.ID, v2.ID); !errors.Is(err, node.ErrCannotDeleteSelectedVersion) {
+		t.Fatalf("delete selected = %v", err)
+	}
+	rem, err := f.nodes.DeleteGenerationVersion(f.ctx, c.ID, v1.ID)
+	if err != nil || len(rem) != 1 || rem[0].ID != v2.ID || !rem[0].Selected {
+		t.Fatalf("remaining = %#v, err=%v", rem, err)
+	}
+	detail, _ := f.nodes.GetNode(f.ctx, c.ID)
+	if detail.NextVersionNumber != 3 || detail.SelectedVersionID != v2.ID || detail.CurrentAssetID != d2.OutputAssetID || detail.VersionCount != 1 {
+		t.Fatalf("node after delete = %#v", detail)
+	}
+	if _, err := f.assets.GetAsset(f.ctx, d1.OutputAssetID); err != nil {
+		t.Fatalf("deleted output asset gone: %v", err)
+	}
+	if meta, err := f.assets.GetAssetMetadata(f.ctx, d1.OutputAssetID); err != nil || meta == nil {
+		t.Fatalf("deleted version metadata = %#v, %v", meta, err)
+	}
+	s3, err := f.nodes.SubmitNodeTask(f.ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d3 := waitForTask(t, f.catalog, s3.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+	vers, _ = f.nodes.ListNodeVersions(f.ctx, c.ID)
+	if len(vers) != 2 || vers[0].VersionNumber != 2 || vers[1].VersionNumber != 3 || vers[1].OutputAssetID != d3.OutputAssetID || !vers[1].Selected {
+		t.Fatalf("versions after V3 = %#v", vers)
+	}
 }
 
 func TestApplyVersionConfigToConfigRules(t *testing.T) {
