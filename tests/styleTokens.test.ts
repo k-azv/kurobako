@@ -555,6 +555,30 @@ export function UiPrimitive(): React.JSX.Element {
     expect(violations[0]).toContain("src/lib/");
   });
 
+  test("[no-cross-feature-import] allows App to mount settings and blocks cross-feature imports into or out of settings", () => {
+    const appComposition = `import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";\nexport const Root = SettingsModalProvider;`;
+    expect(inspectArchSource(appComposition, "src/App.tsx")).toEqual([]);
+
+    const sharedContextUse = `import { useSettingsModalActions } from "@/components/shared/settingsModalContext";\nexport const useHook = useSettingsModalActions;`;
+    expect(inspectArchSource(sharedContextUse, "src/features/projects/projectHomeToolbar.tsx")).toEqual(
+      [],
+    );
+
+    const featureIntoFeature = `import { SettingsModal } from "@/features/settings/SettingsModal";\nexport const Panel = SettingsModal;`;
+    expect(
+      inspectArchSource(featureIntoFeature, "src/features/projects/ProjectHome.tsx").some((msg) =>
+        msg.includes("[no-cross-feature-import]"),
+      ),
+    ).toBe(true);
+
+    const settingsIntoOtherFeature = `import { Canvas } from "@/features/canvas/Canvas";\nexport const CanvasRef = Canvas;`;
+    expect(
+      inspectArchSource(settingsIntoOtherFeature, "src/features/settings/SettingsModal.tsx").some(
+        (msg) => msg.includes("[no-cross-feature-import]"),
+      ),
+    ).toBe(true);
+  });
+
   test("[mygo-only-in-api] allows locale symbols only in src/lib/i18n.ts and keeps locales values behind it", () => {
     const i18nOk = `
 import { direction, isMyGo, locale, onLocaleChange } from "mygo-runtime";

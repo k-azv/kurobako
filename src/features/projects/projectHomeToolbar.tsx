@@ -1,28 +1,28 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type FormEvent } from "react";
-import { LoaderCircle, Plus, Search, Server, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, Plus, Search, Settings, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
-import { useProviderManagerActions } from "@/components/shared/providerManagerContext";
+import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { useLocale } from "@/lib/i18n";
 
 type ActiveMessages = ReturnType<typeof useLocale>["messages"];
 
-function ProjectProviderButton() {
-  const { openProviderManager } = useProviderManagerActions();
+function ProjectSettingsButton() {
+  const { openSettings } = useSettingsModalActions();
   const { messages } = useLocale();
   return (
     <Button
       className="h-[33px]! shrink-0 gap-1.5! bg-interactive-rest! px-3.5! text-xs! font-medium! whitespace-nowrap! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
-      data-testid="open-providers-button"
+      data-testid="open-settings-button"
       type="button"
       variant="secondary"
       size="md"
-      onClick={() => openProviderManager()}
+      onClick={() => openSettings({ section: "general" })}
     >
-      <Server size={14} />
-      {messages.projectsProvidersButton()}
+      <Settings size={14} aria-hidden="true" />
+      {messages.settingsTitle()}
     </Button>
   );
 }
@@ -175,7 +175,7 @@ export function renderProjectHeader({
         />
       </search>
       <div className="flex flex-none items-center gap-2">
-        <ProjectProviderButton />
+        <ProjectSettingsButton />
         <Button
           className="h-[33px]! shrink-0 gap-1! px-[11px]! text-[11px]! whitespace-nowrap! [&_svg]:size-[13px]"
           data-testid="new-project-button"

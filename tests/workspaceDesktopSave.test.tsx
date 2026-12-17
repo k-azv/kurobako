@@ -491,14 +491,16 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     const backend = createWorkspaceBackend({ project });
     const view = await mountWorkspace({ mygo: backend.mygo, project });
 
-    const providers = view.byTestID("hud-providers-button");
+    const settingsButton = view.byTestID("workspace-settings-button");
     const back = view.byTestID("back-to-projects");
     const nameInput = view.byTestID<HTMLInputElement>("project-name");
     const saveStatus = view.byTestID("save-status");
     const trigger = view.byTestID("task-list-trigger");
     const idleChip = view.byTestID("task-summary-idle");
 
-    expect(providers.textContent).toBe("服务商");
+    expect(settingsButton.textContent).toBe("");
+    expect(settingsButton.getAttribute("aria-label")).toBe("设置");
+    expect(settingsButton.getAttribute("title")).toBe("设置");
     expect(back.getAttribute("aria-label")).toBe("返回项目列表");
     expect(nameInput.getAttribute("aria-label")).toBe("项目名称");
     expect(saveStatus.textContent).toBe("已保存");
@@ -511,7 +513,8 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     await act(async () => {
       setLocaleForTest("en");
     });
-    expect(providers.textContent).toBe("Providers");
+    expect(settingsButton.getAttribute("aria-label")).toBe("Settings");
+    expect(settingsButton.getAttribute("title")).toBe("Settings");
     expect(back.getAttribute("aria-label")).toBe("Back to projects");
     expect(nameInput.getAttribute("aria-label")).toBe("Project name");
     expect(saveStatus.textContent).toBe("Saved");
@@ -522,7 +525,7 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     await act(async () => {
       setLocaleForTest("zh-Hans");
     });
-    expect(providers.textContent).toBe("服务商");
+    expect(settingsButton.getAttribute("aria-label")).toBe("设置");
     expect(view.byTestID("task-list-popover").textContent).toContain("暂无任务记录");
   });
 

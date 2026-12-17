@@ -82,6 +82,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   submit_failed: "errSubmitFailed",
   configuration_operation_failed: "errConfigurationOperationFailed",
   provider_operation_failed: "errProviderOperationFailed",
+  locale_unsupported: "errLocaleUnsupported",
   media_operation_failed: "errMediaOperationFailed",
   read_text_failed: "errReadTextFailed",
   project_id_required: "errProjectIdRequired",

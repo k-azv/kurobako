@@ -136,6 +136,12 @@ export interface Messages {
    */
   errProviderOperationFailed(): string;
   /**
+   * Error when choosing an interface language outside the supported catalog whitelist.
+   *
+   * `Unsupported interface language`
+   */
+  errLocaleUnsupported(): string;
+  /**
    * Fallback error message for media operations on canvas.
    *
    * `Media operation failed. Please try again`
@@ -3322,6 +3328,54 @@ export interface Messages {
    */
   sharedPresetCatalogMissingSite(): string;
   /**
+   * Title of the application settings modal and label of its project home and workspace entry buttons.
+   *
+   * `Settings`
+   */
+  settingsTitle(): string;
+  /**
+   * Accessible label for the close button of the application settings modal.
+   *
+   * `Close settings`
+   */
+  settingsCloseAriaLabel(): string;
+  /**
+   * Accessible label for the primary navigation inside the application settings modal.
+   *
+   * `Settings sections`
+   */
+  settingsNavAriaLabel(): string;
+  /**
+   * Label of the General section in the settings navigation and its pane heading.
+   *
+   * `General`
+   */
+  settingsNavGeneral(): string;
+  /**
+   * Label of the Providers section in the settings navigation and its pane heading.
+   *
+   * `Providers`
+   */
+  settingsNavProviders(): string;
+  /**
+   * Label of the interface language preference row in the General settings section.
+   *
+   * `Language`
+   */
+  settingsLanguageLabel(): string;
+  /**
+   * First item in the interface language menu that follows the operating system language.
+   *
+   * `System`
+   */
+  settingsLanguageSystem(): string;
+  /**
+   * Temporary placeholder shown in the Providers settings section until provider management lands.
+   *
+   * `Provider management will appear here`
+   */
+  settingsProvidersPlaceholder(): string;
+  /**
    * Accessible label for the project cards grid section on the home screen.
    *
    * `Project list`
@@ -3406,12 +3460,6 @@ export interface Messages {
    */
   projectsCardMenuAriaLabel(name: string): string;
   /**
-   * Header button label on the project home screen to open provider settings.
-   *
-   * `Providers`
-   */
-  projectsProvidersButton(): string;
-  /**
    * Accessible label for closing the create project dialog.
    *
    * `Close new project dialog`
@@ -3483,12 +3531,6 @@ export interface Messages {
    * `Saved prompt "{name}" to Library`
    */
   workspaceSavedPromptToLibrary(name: string): string;
-  /**
-   * HUD button label in the workspace top bar to open provider settings.
-   *
-   * `Providers`
-   */
-  workspaceProvidersButton(): string;
   /**
    * Accessible label and tooltip for returning from the workspace to the project list.
    *
@@ -6905,6 +6947,7 @@ const catalog = createCatalog<Messages>({
     "errSubmitFailed": [],
     "errConfigurationOperationFailed": [],
     "errProviderOperationFailed": [],
+    "errLocaleUnsupported": [],
     "errMediaOperationFailed": [],
     "errReadTextFailed": [],
     "errProjectIdRequired": [],
@@ -7436,6 +7479,14 @@ const catalog = createCatalog<Messages>({
     "sharedPromptRefInvalidFallback": [],
     "sharedPresetCatalogEmptySiteId": [],
     "sharedPresetCatalogMissingSite": [],
+    "settingsTitle": [],
+    "settingsCloseAriaLabel": [],
+    "settingsNavAriaLabel": [],
+    "settingsNavGeneral": [],
+    "settingsNavProviders": [],
+    "settingsLanguageLabel": [],
+    "settingsLanguageSystem": [],
+    "settingsProvidersPlaceholder": [],
     "projectsListAriaLabel": [],
     "projectsLoading": [],
     "projectsEmptyTitle": [],
@@ -7450,7 +7501,6 @@ const catalog = createCatalog<Messages>({
     "projectsAssetCount": ["count"],
     "projectsCardMeta": ["nodes", "assets"],
     "projectsCardMenuAriaLabel": ["name"],
-    "projectsProvidersButton": [],
     "projectsCreateCloseAriaLabel": [],
     "projectsNamePlaceholder": [],
     "projectsNameAriaLabel": [],
@@ -7463,7 +7513,6 @@ const catalog = createCatalog<Messages>({
     "workspaceSavedAssetToLibrary": ["name"],
     "workspaceSavedPromptToDestination": ["name", "destination"],
     "workspaceSavedPromptToLibrary": ["name"],
-    "workspaceProvidersButton": [],
     "workspaceBackToProjects": [],
     "workspaceProjectNameAriaLabel": [],
     "workspaceSavePending": [],
@@ -8053,6 +8102,7 @@ const catalog = createCatalog<Messages>({
       "errSubmitFailed": "Failed to submit generation task. Please try again",
       "errConfigurationOperationFailed": "Generation config operation failed",
       "errProviderOperationFailed": "Provider operation failed",
+      "errLocaleUnsupported": "Unsupported interface language",
       "errMediaOperationFailed": "Media operation failed. Please try again",
       "errReadTextFailed": "Failed to read text content",
       "errProjectIdRequired": "Project ID is required",
@@ -8584,6 +8634,14 @@ const catalog = createCatalog<Messages>({
       "sharedPromptRefInvalidFallback": "Invalid reference",
       "sharedPresetCatalogEmptySiteId": "Preset catalog contains an empty site ID",
       "sharedPresetCatalogMissingSite": "Preset catalog is missing sites",
+      "settingsTitle": "Settings",
+      "settingsCloseAriaLabel": "Close settings",
+      "settingsNavAriaLabel": "Settings sections",
+      "settingsNavGeneral": "General",
+      "settingsNavProviders": "Providers",
+      "settingsLanguageLabel": "Language",
+      "settingsLanguageSystem": "System",
+      "settingsProvidersPlaceholder": "Provider management will appear here",
       "projectsListAriaLabel": "Project list",
       "projectsLoading": "Loading projects...",
       "projectsEmptyTitle": "No projects yet",
@@ -8598,7 +8656,6 @@ const catalog = createCatalog<Messages>({
       "projectsAssetCount": "{count, plural, one {# asset} other {# assets}}",
       "projectsCardMeta": "{nodes} · {assets}",
       "projectsCardMenuAriaLabel": "Menu for project {name}",
-      "projectsProvidersButton": "Providers",
       "projectsCreateCloseAriaLabel": "Close new project dialog",
       "projectsNamePlaceholder": "Project name",
       "projectsNameAriaLabel": "Project name",
@@ -8611,7 +8668,6 @@ const catalog = createCatalog<Messages>({
       "workspaceSavedAssetToLibrary": "Saved \"{name}\" to Library",
       "workspaceSavedPromptToDestination": "Saved prompt \"{name}\" to {destination}",
       "workspaceSavedPromptToLibrary": "Saved prompt \"{name}\" to Library",
-      "workspaceProvidersButton": "Providers",
       "workspaceBackToProjects": "Back to projects",
       "workspaceProjectNameAriaLabel": "Project name",
       "workspaceSavePending": "Saving...",
@@ -9200,6 +9256,7 @@ const catalog = createCatalog<Messages>({
       "errSubmitFailed": "生成任务提交失败，请重试",
       "errConfigurationOperationFailed": "生成配置操作失败",
       "errProviderOperationFailed": "服务商操作失败",
+      "errLocaleUnsupported": "不支持该界面语言",
       "errMediaOperationFailed": "媒体操作失败，请重试",
       "errReadTextFailed": "读取正文失败",
       "errProjectIdRequired": "缺少项目标识",
@@ -9731,6 +9788,14 @@ const catalog = createCatalog<Messages>({
       "sharedPromptRefInvalidFallback": "已失效参考",
       "sharedPresetCatalogEmptySiteId": "预设目录包含空站点标识",
       "sharedPresetCatalogMissingSite": "预设目录缺少站点",
+      "settingsTitle": "设置",
+      "settingsCloseAriaLabel": "关闭设置",
+      "settingsNavAriaLabel": "设置分区",
+      "settingsNavGeneral": "常规",
+      "settingsNavProviders": "供应商",
+      "settingsLanguageLabel": "界面语言",
+      "settingsLanguageSystem": "跟随系统",
+      "settingsProvidersPlaceholder": "供应商配置将在此显示",
       "projectsListAriaLabel": "项目列表",
       "projectsLoading": "正在读取项目",
       "projectsEmptyTitle": "还没有项目",
@@ -9745,7 +9810,6 @@ const catalog = createCatalog<Messages>({
       "projectsAssetCount": "{count, plural, other {# 素材}}",
       "projectsCardMeta": "{nodes} · {assets}",
       "projectsCardMenuAriaLabel": "项目 {name} 菜单",
-      "projectsProvidersButton": "服务商",
       "projectsCreateCloseAriaLabel": "关闭新建项目",
       "projectsNamePlaceholder": "项目名称",
       "projectsNameAriaLabel": "项目名称",
@@ -9758,7 +9822,6 @@ const catalog = createCatalog<Messages>({
       "workspaceSavedAssetToLibrary": "已保存「{name}」到资源库",
       "workspaceSavedPromptToDestination": "已保存提示词「{name}」到{destination}",
       "workspaceSavedPromptToLibrary": "已保存提示词「{name}」到资源库",
-      "workspaceProvidersButton": "服务商",
       "workspaceBackToProjects": "返回项目列表",
       "workspaceProjectNameAriaLabel": "项目名称",
       "workspaceSavePending": "待保存",

@@ -23,6 +23,7 @@ import {
   FolderInput as KubaiFolderInput,
   FolderOpen as KubaiFolderOpen,
   FolderPlus as KubaiFolderPlus,
+  Globe as KubaiGlobe,
   Hand as KubaiHand,
   Heading1 as KubaiHeading1,
   Image as KubaiImage,
@@ -49,6 +50,7 @@ import {
   Scissors as KubaiScissors,
   Search as KubaiSearch,
   Server as KubaiServer,
+  Settings as KubaiSettings,
   Sliders as KubaiSliders,
   Sync as KubaiSync,
   Trash as KubaiTrash,
@@ -102,6 +104,7 @@ export const Folder: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolder
 export const FolderInput: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderInput);
 export const FolderOpen: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderOpen);
 export const FolderPlus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiFolderPlus);
+export const Globe: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiGlobe);
 export const Hand: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHand);
 export const Heading1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiHeading1);
 export const ImageIcon: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiImage, "ImageIcon");
@@ -132,6 +135,7 @@ export const Scan: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScan);
 export const Scissors: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiScissors);
 export const Search: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSearch);
 export const Server: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiServer);
+export const Settings: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiSettings);
 export const SlidersHorizontal: IconComponent = /* @__PURE__ */ withAutoTrigger(
   KubaiSliders,
   "SlidersHorizontal",

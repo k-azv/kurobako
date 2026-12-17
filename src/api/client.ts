@@ -1,4 +1,5 @@
 import {
+  App,
   Assets,
   Generation,
   Library,
@@ -15,6 +16,7 @@ export type * from "@/mygo";
 export { formatApiError } from "@/lib/errorMessages";
 
 export const api = {
+  app: App,
   assets: Assets,
   generation: Generation,
   library: Library,

@@ -94,6 +94,10 @@
   "@errProviderOperationFailed": {
     "description": "Fallback error message for provider management operations."
   },
+  "errLocaleUnsupported": "Unsupported interface language",
+  "@errLocaleUnsupported": {
+    "description": "Error when choosing an interface language outside the supported catalog whitelist."
+  },
   "errMediaOperationFailed": "Media operation failed. Please try again",
   "@errMediaOperationFailed": {
     "description": "Fallback error message for media operations on canvas."
@@ -2729,6 +2733,38 @@
   "@sharedPresetCatalogMissingSite": {
     "description": "Startup error message when preset_catalog.json defines no sites."
   },
+  "settingsTitle": "Settings",
+  "@settingsTitle": {
+    "description": "Title of the application settings modal and label of its project home and workspace entry buttons."
+  },
+  "settingsCloseAriaLabel": "Close settings",
+  "@settingsCloseAriaLabel": {
+    "description": "Accessible label for the close button of the application settings modal."
+  },
+  "settingsNavAriaLabel": "Settings sections",
+  "@settingsNavAriaLabel": {
+    "description": "Accessible label for the primary navigation inside the application settings modal."
+  },
+  "settingsNavGeneral": "General",
+  "@settingsNavGeneral": {
+    "description": "Label of the General section in the settings navigation and its pane heading."
+  },
+  "settingsNavProviders": "Providers",
+  "@settingsNavProviders": {
+    "description": "Label of the Providers section in the settings navigation and its pane heading."
+  },
+  "settingsLanguageLabel": "Language",
+  "@settingsLanguageLabel": {
+    "description": "Label of the interface language preference row in the General settings section."
+  },
+  "settingsLanguageSystem": "System",
+  "@settingsLanguageSystem": {
+    "description": "First item in the interface language menu that follows the operating system language."
+  },
+  "settingsProvidersPlaceholder": "Provider management will appear here",
+  "@settingsProvidersPlaceholder": {
+    "description": "Temporary placeholder shown in the Providers settings section until provider management lands."
+  },
   "projectsListAriaLabel": "Project list",
   "@projectsListAriaLabel": {
     "description": "Accessible label for the project cards grid section on the home screen."
@@ -2831,10 +2867,6 @@
       }
     }
   },
-  "projectsProvidersButton": "Providers",
-  "@projectsProvidersButton": {
-    "description": "Header button label on the project home screen to open provider settings."
-  },
   "projectsCreateCloseAriaLabel": "Close new project dialog",
   "@projectsCreateCloseAriaLabel": {
     "description": "Accessible label for closing the create project dialog."
@@ -2914,10 +2946,6 @@
         "example": "Opening shot"
       }
     }
-  },
-  "workspaceProvidersButton": "Providers",
-  "@workspaceProvidersButton": {
-    "description": "HUD button label in the workspace top bar to open provider settings."
   },
   "workspaceBackToProjects": "Back to projects",
   "@workspaceBackToProjects": {

@@ -25,6 +25,10 @@ import { isTerminalTaskStatus } from "@/lib/taskState";
 notifyManager.setScheduler(queueMicrotask);
 
 export const queryKeys = {
+  app: {
+    all: ["app"] as const,
+    localeSettings: () => ["app", "locale-settings"] as const,
+  },
   projects: {
     all: ["projects"] as const,
     list: () => ["projects", "list"] as const,

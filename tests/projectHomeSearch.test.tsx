@@ -397,7 +397,7 @@ describe("project home bilingual localization and live switching", () => {
     ]);
     const list = home.byTestID("project-list");
     const searchInput = home.byTestID<HTMLInputElement>("project-search-input");
-    const providersButton = home.byTestID("open-providers-button");
+    const settingsButton = home.byTestID("open-settings-button");
     const newButton = home.byTestID("new-project-button");
     const openButton = home.byTestID("open-project-alpha");
     const meta = home.byTestID("project-card-meta");
@@ -405,7 +405,7 @@ describe("project home bilingual localization and live switching", () => {
 
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(searchInput.placeholder).toBe("搜索项目名称");
-    expect(providersButton.textContent).toBe("服务商");
+    expect(settingsButton.textContent).toBe("设置");
     expect(newButton.textContent).toBe("新建项目");
     expect(openButton.getAttribute("aria-label")).toBe("打开项目 Alpha");
     expect(meta.textContent).toBe("4 节点 · 7 素材");
@@ -436,7 +436,7 @@ describe("project home bilingual localization and live switching", () => {
     await click(closeButton);
     expect(list.getAttribute("aria-label")).toBe("Project list");
     expect(searchInput.placeholder).toBe("Search projects");
-    expect(providersButton.textContent).toBe("Providers");
+    expect(settingsButton.textContent).toBe("Settings");
     expect(newButton.textContent).toBe("New Project");
     expect(openButton.getAttribute("aria-label")).toBe("Open project Alpha");
     expect(meta.textContent).toBe("4 nodes · 7 assets");

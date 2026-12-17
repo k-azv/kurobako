@@ -106,3 +106,12 @@ export function SelectItem({
     </SelectPrimitive.Item>
   );
 }
+
+export function SelectSeparator({
+  className,
+  ...props
+}: Omit<ComponentProps<typeof SelectPrimitive.Separator>, "className"> & {
+  className?: string;
+}): React.JSX.Element {
+  return <SelectPrimitive.Separator {...props} className={cn("ui-select-separator", className)} />;
+}

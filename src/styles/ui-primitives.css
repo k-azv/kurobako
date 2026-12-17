@@ -576,6 +576,12 @@
     color: var(--status-done);
   }
 
+  .ui-select-separator {
+    height: 1px;
+    margin: 4px 6px;
+    background: var(--border-subtle);
+  }
+
   .ui-tabs {
     display: grid;
     gap: 12px;

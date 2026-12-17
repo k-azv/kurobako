@@ -14,7 +14,7 @@ import {
   CircleAlert,
   LoaderCircle,
   RotateCcw,
-  Server,
+  Settings,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Divider } from "@/components/ui/divider";
@@ -30,6 +30,7 @@ import {
   useProviderManagerActions,
   type OpenProviderManagerOptions,
 } from "@/components/shared/providerManagerContext";
+import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
   CanvasNodeProjectionMap,
@@ -186,8 +187,9 @@ function WorkspaceContent({
   project: Project;
   onBack: () => void;
 }): React.JSX.Element {
-  useLocale();
+  const { messages } = useLocale();
   const { openProviderManager } = useProviderManagerActions();
+  const { openSettings } = useSettingsModalActions();
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
   const [canvasReadState, setCanvasReadState] = useState<CanvasReadState>("loading");
@@ -268,7 +270,6 @@ function WorkspaceContent({
           onRetry={save.retrySave}
         />
         <WorkspaceHudRight
-          openProviderManager={openProviderManager}
           taskListOpen={taskListOpen}
           onTaskListOpenChange={handleTaskListOpenChange}
           tasks={tasks}
@@ -276,6 +277,17 @@ function WorkspaceContent({
           canvasReadState={canvasReadState}
         />
       </div>
+
+      <button
+        className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full border-0 bg-glass-hud p-0 text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary max-[760px]:left-3"
+        data-testid="workspace-settings-button"
+        type="button"
+        aria-label={messages.settingsTitle()}
+        title={messages.settingsTitle()}
+        onClick={() => openSettings({ section: "general" })}
+      >
+        <Settings size={17} aria-hidden="true" />
+      </button>
 
       <section className="absolute inset-0 overflow-hidden bg-canvas">
         <Canvas
@@ -310,7 +322,6 @@ function WorkspaceContent({
 }
 
 interface WorkspaceHudRightProps {
-  openProviderManager: () => void;
   taskListOpen: boolean;
   onTaskListOpenChange: (open: boolean) => void;
   tasks: WorkspaceTasksResult;
@@ -319,27 +330,14 @@ interface WorkspaceHudRightProps {
 }
 
 function WorkspaceHudRight({
-  openProviderManager,
   taskListOpen,
   onTaskListOpenChange,
   tasks,
   nodeProjection,
   canvasReadState,
 }: WorkspaceHudRightProps): React.JSX.Element {
-  const { messages } = useLocale();
   return (
     <div className="pointer-events-none flex flex-none items-center gap-2 max-[480px]:ml-auto">
-      <Button
-        className="pointer-events-auto h-[30px]! shrink-0 gap-1.5! bg-interactive-rest! px-3! text-xs! font-normal! whitespace-nowrap! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
-        data-testid="hud-providers-button"
-        type="button"
-        variant="secondary"
-        size="md"
-        onClick={() => openProviderManager()}
-      >
-        <Server size={13} />
-        {messages.workspaceProvidersButton()}
-      </Button>
       <VolumeControl variant="horizontal" testID="hud-volume" />
       <div className="hud-pill pointer-events-auto flex min-h-[38px] items-center">
         <TaskListPopover

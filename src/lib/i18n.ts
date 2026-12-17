@@ -29,7 +29,11 @@ function detectInitialLocale(): string {
 }
 
 function detectInitialDirection(): LocaleDirection {
-  return isMyGo() ? direction() : "ltr";
+  return safeRuntimeDirection();
+}
+
+function safeRuntimeDirection(): LocaleDirection {
+  return isMyGo() && direction() === "rtl" ? "rtl" : "ltr";
 }
 
 function createSnapshot(localeTag: string, dir: LocaleDirection): LocaleSnapshot {
@@ -49,7 +53,7 @@ syncDocument(snapshot);
 if (isMyGo()) {
   onLocaleChange((nextLocale, nextDirection) => {
     if (testLocaleOverride !== null) return;
-    applyLocale(nextLocale, nextDirection);
+    applyLocale(nextLocale, nextDirection === "rtl" ? "rtl" : "ltr");
   });
 }
 
@@ -83,7 +87,16 @@ export function activeMessages(): Messages {
   return snapshot.messages;
 }
 
-// 仅供测试切换界面语言与验证运行期更新，不提供应用内切换 UI
+export function syncEffectiveLocale(effectiveLocale: string): void {
+  if (!effectiveLocale || snapshot.locale === effectiveLocale) return;
+  const nextDir = safeRuntimeDirection();
+  if (testLocaleOverride !== null) {
+    testLocaleOverride = { locale: effectiveLocale, direction: nextDir };
+  }
+  applyLocale(effectiveLocale, nextDir);
+}
+
+// 仅供测试切换界面语言与验证运行期更新
 export function setLocaleForTest(localeTag: string, dir: LocaleDirection = "ltr"): void {
   testLocaleOverride = { locale: localeTag, direction: dir };
   applyLocale(localeTag, dir);

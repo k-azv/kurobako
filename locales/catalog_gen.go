@@ -360,6 +360,22 @@ func (msgs Messages) ErrProviderOperationFailed() string {
 	return Catalog.Format(msgs.locale, "errProviderOperationFailed", nil)
 }
 
+// ErrLocaleUnsupported says "Unsupported interface language"
+// in the language the app shows.
+//
+// Error when choosing an interface language outside the supported catalog
+// whitelist.
+func ErrLocaleUnsupported() string { return In(i18n.Locale()).ErrLocaleUnsupported() }
+
+// ErrLocaleUnsupported says "Unsupported interface language"
+// in the language of msgs.
+//
+// Error when choosing an interface language outside the supported catalog
+// whitelist.
+func (msgs Messages) ErrLocaleUnsupported() string {
+	return Catalog.Format(msgs.locale, "errLocaleUnsupported", nil)
+}
+
 // ErrMediaOperationFailed says "Media operation failed. Please try again"
 // in the language the app shows.
 //
@@ -8576,6 +8592,132 @@ func (msgs Messages) SharedPresetCatalogMissingSite() string {
 	return Catalog.Format(msgs.locale, "sharedPresetCatalogMissingSite", nil)
 }
 
+// SettingsTitle says "Settings"
+// in the language the app shows.
+//
+// Title of the application settings modal and label of its project home and
+// workspace entry buttons.
+func SettingsTitle() string { return In(i18n.Locale()).SettingsTitle() }
+
+// SettingsTitle says "Settings"
+// in the language of msgs.
+//
+// Title of the application settings modal and label of its project home and
+// workspace entry buttons.
+func (msgs Messages) SettingsTitle() string {
+	return Catalog.Format(msgs.locale, "settingsTitle", nil)
+}
+
+// SettingsCloseAriaLabel says "Close settings"
+// in the language the app shows.
+//
+// Accessible label for the close button of the application settings modal.
+func SettingsCloseAriaLabel() string { return In(i18n.Locale()).SettingsCloseAriaLabel() }
+
+// SettingsCloseAriaLabel says "Close settings"
+// in the language of msgs.
+//
+// Accessible label for the close button of the application settings modal.
+func (msgs Messages) SettingsCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "settingsCloseAriaLabel", nil)
+}
+
+// SettingsNavAriaLabel says "Settings sections"
+// in the language the app shows.
+//
+// Accessible label for the primary navigation inside the application
+// settings modal.
+func SettingsNavAriaLabel() string { return In(i18n.Locale()).SettingsNavAriaLabel() }
+
+// SettingsNavAriaLabel says "Settings sections"
+// in the language of msgs.
+//
+// Accessible label for the primary navigation inside the application
+// settings modal.
+func (msgs Messages) SettingsNavAriaLabel() string {
+	return Catalog.Format(msgs.locale, "settingsNavAriaLabel", nil)
+}
+
+// SettingsNavGeneral says "General"
+// in the language the app shows.
+//
+// Label of the General section in the settings navigation and its pane
+// heading.
+func SettingsNavGeneral() string { return In(i18n.Locale()).SettingsNavGeneral() }
+
+// SettingsNavGeneral says "General"
+// in the language of msgs.
+//
+// Label of the General section in the settings navigation and its pane
+// heading.
+func (msgs Messages) SettingsNavGeneral() string {
+	return Catalog.Format(msgs.locale, "settingsNavGeneral", nil)
+}
+
+// SettingsNavProviders says "Providers"
+// in the language the app shows.
+//
+// Label of the Providers section in the settings navigation and its pane
+// heading.
+func SettingsNavProviders() string { return In(i18n.Locale()).SettingsNavProviders() }
+
+// SettingsNavProviders says "Providers"
+// in the language of msgs.
+//
+// Label of the Providers section in the settings navigation and its pane
+// heading.
+func (msgs Messages) SettingsNavProviders() string {
+	return Catalog.Format(msgs.locale, "settingsNavProviders", nil)
+}
+
+// SettingsLanguageLabel says "Language"
+// in the language the app shows.
+//
+// Label of the interface language preference row in the General settings
+// section.
+func SettingsLanguageLabel() string { return In(i18n.Locale()).SettingsLanguageLabel() }
+
+// SettingsLanguageLabel says "Language"
+// in the language of msgs.
+//
+// Label of the interface language preference row in the General settings
+// section.
+func (msgs Messages) SettingsLanguageLabel() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageLabel", nil)
+}
+
+// SettingsLanguageSystem says "System"
+// in the language the app shows.
+//
+// First item in the interface language menu that follows the operating
+// system language.
+func SettingsLanguageSystem() string { return In(i18n.Locale()).SettingsLanguageSystem() }
+
+// SettingsLanguageSystem says "System"
+// in the language of msgs.
+//
+// First item in the interface language menu that follows the operating
+// system language.
+func (msgs Messages) SettingsLanguageSystem() string {
+	return Catalog.Format(msgs.locale, "settingsLanguageSystem", nil)
+}
+
+// SettingsProvidersPlaceholder says "Provider management will appear here"
+// in the language the app shows.
+//
+// Temporary placeholder shown in the Providers settings section until
+// provider management lands.
+func SettingsProvidersPlaceholder() string { return In(i18n.Locale()).SettingsProvidersPlaceholder() }
+
+// SettingsProvidersPlaceholder says "Provider management will appear here"
+// in the language of msgs.
+//
+// Temporary placeholder shown in the Providers settings section until
+// provider management lands.
+func (msgs Messages) SettingsProvidersPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsProvidersPlaceholder", nil)
+}
+
 // ProjectsListAriaLabel says "Project list"
 // in the language the app shows.
 //
@@ -8784,20 +8926,6 @@ func (msgs Messages) ProjectsCardMenuAriaLabel(name string) string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuAriaLabel", map[string]any{"name": name})
 }
 
-// ProjectsProvidersButton says "Providers"
-// in the language the app shows.
-//
-// Header button label on the project home screen to open provider settings.
-func ProjectsProvidersButton() string { return In(i18n.Locale()).ProjectsProvidersButton() }
-
-// ProjectsProvidersButton says "Providers"
-// in the language of msgs.
-//
-// Header button label on the project home screen to open provider settings.
-func (msgs Messages) ProjectsProvidersButton() string {
-	return Catalog.Format(msgs.locale, "projectsProvidersButton", nil)
-}
-
 // ProjectsCreateCloseAriaLabel says "Close new project dialog"
 // in the language the app shows.
 //
@@ -8984,20 +9112,6 @@ func WorkspaceSavedPromptToLibrary(name string) string {
 // destination label.
 func (msgs Messages) WorkspaceSavedPromptToLibrary(name string) string {
 	return Catalog.Format(msgs.locale, "workspaceSavedPromptToLibrary", map[string]any{"name": name})
-}
-
-// WorkspaceProvidersButton says "Providers"
-// in the language the app shows.
-//
-// HUD button label in the workspace top bar to open provider settings.
-func WorkspaceProvidersButton() string { return In(i18n.Locale()).WorkspaceProvidersButton() }
-
-// WorkspaceProvidersButton says "Providers"
-// in the language of msgs.
-//
-// HUD button label in the workspace top bar to open provider settings.
-func (msgs Messages) WorkspaceProvidersButton() string {
-	return Catalog.Format(msgs.locale, "workspaceProvidersButton", nil)
 }
 
 // WorkspaceBackToProjects says "Back to projects"
