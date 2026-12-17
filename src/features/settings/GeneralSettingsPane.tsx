@@ -91,8 +91,10 @@ export function GeneralSettingsPane(): React.JSX.Element {
             aria-labelledby={languageLabelId}
             disabled={!settings || mutation.isPending}
           >
-            <Globe size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-            <span>{currentLabel}</span>
+            <span className="inline-flex min-w-0 items-center gap-[7px]">
+              <Globe size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+              <span className="truncate">{currentLabel}</span>
+            </span>
           </SelectTrigger>
           <SelectContent
             align="end"
