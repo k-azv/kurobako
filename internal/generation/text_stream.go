@@ -306,18 +306,6 @@ func (engine *taskEngine) flushTextForTerminal(session *textStreamSession) (stri
 	return session.publishedText.String(), true
 }
 
-func (engine *taskEngine) registerTextStream(session *textStreamSession) {
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	if engine.closed {
-		return
-	}
-	if engine.textStreams == nil {
-		engine.textStreams = map[string]*textStreamSession{}
-	}
-	engine.textStreams[session.taskID] = session
-}
-
 func (engine *taskEngine) discardTextStream(session *textStreamSession) {
 	if session == nil {
 		return

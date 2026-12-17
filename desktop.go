@@ -234,7 +234,7 @@ func (a *desktop) quitFinalizeBudget() time.Duration {
 	if a.quitFinalizeTimeout > 0 {
 		return a.quitFinalizeTimeout
 	}
-	return 10 * time.Second
+	return 12 * time.Second
 }
 
 func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting bool, err error) {
@@ -269,7 +269,7 @@ func (a *desktop) attemptQuit(ctx context.Context, sessionEnding bool) (quitting
 	}
 	finalizeCtx, cancelFinalize := context.WithTimeout(ctx, a.quitFinalizeBudget())
 	defer cancelFinalize()
-	const graceTimeout = 1500 * time.Millisecond
+	const graceTimeout = 4 * time.Second
 	graceCtx, cancelGrace := context.WithCancel(finalizeCtx)
 	pauseErr := a.catalog.PauseForQuit(graceCtx, graceTimeout)
 	cancelGrace()

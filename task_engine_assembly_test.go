@@ -26,15 +26,6 @@ import (
 	"github.com/k-azv/kurobako/locales"
 )
 
-// TODO(issue-26/28): restore remaining assembly tests after text stream and quit lifecycle land:
-//   - TestQuitCancelDoesNotPauseScheduler
-//   - TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget
-//   - TestQuitDoesNotConfirmForOnlyUncertainTasks
-//   - TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask
-//   - TestAssembledTextStreamOutlastsMediaRequestTimeout
-//   - TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen
-//   - TestAssembledTextRestartConvergesUncommittedStreamToFailed
-
 func TestQuitConfirmationStatesActiveCountAndConsequence(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -415,6 +406,209 @@ var (
 	assemblyMP4Data []byte
 	assemblyMP4Err  error
 )
+
+func TestQuitCancelDoesNotPauseScheduler(t *testing.T) {
+	t.Parallel()
+	if runAssemblyChild(t, "TestQuitCancelDoesNotPauseScheduler") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	s := openAppServices(t, withFastEngine)
+	app := &desktop{}
+	app.configure(s)
+	t.Cleanup(func() { _ = app.shutdown(context.Background()) })
+
+	proj := must(s.projects.CreateProject(ctx, "退出取消"))(t)
+	prov := createMediaProviderAtURL(t, s, "退出取消账号", fake.URL())
+	first := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveConfig(t, s, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消确认期间的任务", nil)
+	t1 := must(s.nodes.SubmitNodeTask(ctx, first.Node.ID))(t)
+	waitTask(t, s.catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	confirmedCount := -1
+	app.confirmQuit = func(active int) (bool, error) {
+		confirmedCount = active
+		return false, nil
+	}
+	if quitting, err := app.attemptQuit(ctx, false); quitting || err != nil || confirmedCount != 1 || app.quitPending || app.allowQuit {
+		t.Fatalf("canceled quit = (%v, %v), count=%d pending=%v allow=%v", quitting, err, confirmedCount, app.quitPending, app.allowQuit)
+	}
+	second := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
+	saveConfig(t, s, second.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "取消确认后仍需派发", nil)
+	t2 := must(s.nodes.SubmitNodeTask(ctx, second.Node.ID))(t)
+	waitTask(t, s.catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+}
+
+func TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget(t *testing.T) {
+	t.Parallel()
+	if runAssemblyChild(t, "TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	s := openAppServices(t, withFastEngine)
+	app := &desktop{}
+	app.configure(s)
+	const budget = 250 * time.Millisecond
+	app.quitFinalizeTimeout = budget
+	proj := must(s.projects.CreateProject(ctx, "确认耗时"))(t)
+	prov := createMediaProviderAtURL(t, s, "确认耗时账号", fake.URL())
+	node := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveConfig(t, s, node.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "确认耗时任务", nil)
+	task := must(s.nodes.SubmitNodeTask(ctx, node.Node.ID))(t)
+	waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	var (
+		saveCtxErr   error
+		saveDeadline time.Duration
+	)
+	app.coordinator = platform.NewQuitCoordinator(s.store, s.changes, func(saveCtx context.Context) error {
+		saveCtxErr = saveCtx.Err()
+		if deadline, ok := saveCtx.Deadline(); ok {
+			saveDeadline = time.Until(deadline)
+		}
+		return errors.New("probe save failed")
+	}, s.catalog, s.media)
+	app.confirmQuit = func(int) (bool, error) {
+		timer := time.NewTimer(budget + 150*time.Millisecond)
+		defer timer.Stop()
+		<-timer.C
+		return true, nil
+	}
+	quitting, err := app.attemptQuit(ctx, false)
+	if quitting || !errors.Is(err, platform.ErrQuitSaveFailed) {
+		t.Fatalf("probe quit = (%v, %v)", quitting, err)
+	}
+	if saveCtxErr != nil || saveDeadline < budget/2 {
+		t.Fatalf("save context err=%v remaining=%v, want remaining > %v", saveCtxErr, saveDeadline, budget/2)
+	}
+	if app.quitPending || app.allowQuit {
+		t.Fatalf("quit state after failed save = pending=%v allow=%v", app.quitPending, app.allowQuit)
+	}
+}
+
+func TestQuitDoesNotConfirmForOnlyUncertainTasks(t *testing.T) {
+	t.Parallel()
+	if runAssemblyChild(t, "TestQuitDoesNotConfirmForOnlyUncertainTasks") {
+		return
+	}
+	ctx := context.Background()
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetFault("/v2/video_generation", testkit.MiniMaxFault{
+		Status: http.StatusServiceUnavailable, Body: `{"error":{"message":"unavailable"}}`,
+	})
+	s := openAppServices(t, withFastEngine)
+	app := &desktop{}
+	app.configure(s)
+	proj := must(s.projects.CreateProject(ctx, "待确认退出"))(t)
+	prov := createMediaProviderAtURL(t, s, "待确认账号", fake.URL())
+	node := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveConfig(t, s, node.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "待确认任务", nil)
+	task := must(s.nodes.SubmitNodeTask(ctx, node.Node.ID))(t)
+	uncertain := waitTask(t, s.catalog, task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusUncertain
+	})
+	if uncertain.RemoteTaskID != "" {
+		t.Fatalf("uncertain task has remote id %q", uncertain.RemoteTaskID)
+	}
+	if count, err := s.catalog.ActiveLocalTaskCount(ctx); err != nil || count != 0 {
+		t.Fatalf("ActiveLocalTaskCount = %d, %v", count, err)
+	}
+	confirmCalls := 0
+	app.confirmQuit = func(int) (bool, error) {
+		confirmCalls++
+		return false, nil
+	}
+	if quitting, err := app.attemptQuit(ctx, false); err != nil || !quitting || confirmCalls != 0 || app.quitPending || !app.allowQuit {
+		t.Fatalf("uncertain-only quit = (%v, %v), confirms=%d", quitting, err, confirmCalls)
+	}
+}
+
+func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(t *testing.T) {
+	t.Parallel()
+	if runAssemblyChild(t, "TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask") {
+		return
+	}
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	dbPath := filepath.Join(dataDir, "kurobako.db")
+	fake := testkit.NewMiniMaxFakeServer(t)
+	fake.SetInitialV2Status("queued")
+	fake.SetMediaBytes(nil, nil, cachedAssemblyMP4(t))
+	s := openAppServicesAt(t, dataDir, dbPath, withFastEngine)
+	app := &desktop{}
+	app.configure(s)
+
+	proj := must(s.projects.CreateProject(ctx, "保存失败恢复"))(t)
+	prov := createMediaProviderAtURL(t, s, "保存失败账号", fake.URL())
+	first := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
+	saveConfig(t, s, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "退出恢复任务", nil)
+	t1 := must(s.nodes.SubmitNodeTask(ctx, first.Node.ID))(t)
+	waitTask(t, s.catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	confirmCalls := 0
+	pausedDuringSave := false
+	app.confirmQuit = func(int) (bool, error) {
+		confirmCalls++
+		return true, nil
+	}
+	app.coordinator = platform.NewQuitCoordinator(s.store, s.changes, func(saveCtx context.Context) error {
+		_, _, submitErr := s.catalog.SubmitTask(saveCtx, generation.TaskSubmission{
+			ProjectID: proj.ID, NodeID: first.Node.ID, NodeKind: generation.NodeKindVideo,
+			ProviderID: prov.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video",
+		})
+		pausedDuringSave = errors.Is(submitErr, generation.ErrTaskEnginePaused)
+		return errors.New("flush pending failed")
+	}, s.catalog, s.media)
+	if quitting, err := app.attemptQuit(ctx, false); quitting || !errors.Is(err, platform.ErrQuitSaveFailed) ||
+		!pausedDuringSave || confirmCalls != 1 || app.quitPending || app.allowQuit {
+		t.Fatalf("save failure quit = (%v, %v) paused=%v confirms=%d", quitting, err, pausedDuringSave, confirmCalls)
+	}
+	if _, err := s.projects.CreateProject(ctx, "恢复后写入"); err != nil {
+		t.Fatalf("database not writable after save failure: %v", err)
+	}
+	second := must(s.projects.CreateCanvasNode(ctx, proj.ID, "video", 240, 0))(t)
+	saveConfig(t, s, second.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "恢复后继续派发", nil)
+	t2 := must(s.nodes.SubmitNodeTask(ctx, second.Node.ID))(t)
+	waitTask(t, s.catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued && summary.RemoteTaskID != ""
+	})
+
+	submitsBeforeRestart := fake.Count("/v2/video_generation")
+	if err := closeAssembledServices(s); err != nil {
+		t.Fatal(err)
+	}
+	fake.CompleteQueued()
+	restarted := openAppServicesAt(t, dataDir, dbPath, withFastEngine)
+	r1 := waitTask(t, restarted.catalog, t1.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
+	})
+	r2 := waitTask(t, restarted.catalog, t2.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusSucceeded
+	})
+	if r1.OutputAssetID == "" || r2.OutputAssetID == "" ||
+		r1.RemoteTaskID == "" || r2.RemoteTaskID == "" ||
+		fake.Count("/v2/video_generation") != submitsBeforeRestart ||
+		fake.Count("/v2/query/video_generation/") == 0 {
+		t.Fatalf("recovered tasks = %#v / %#v submits=%d queries=%d",
+			r1, r2, fake.Count("/v2/video_generation"), fake.Count("/v2/query/video_generation/"))
+	}
+	if detail := must(restarted.nodes.GetNode(ctx, first.Node.ID))(t); detail.CurrentAssetID != r1.OutputAssetID {
+		t.Fatalf("recovered node = %#v", detail)
+	}
+	saveConfig(t, restarted, first.Node.ID, prov.ID, "MiniMax-H3", generation.NodeKindVideo, "text-to-video", "恢复后已解锁", nil)
+}
 
 func cachedAssemblyMP4(t *testing.T) []byte {
 	t.Helper()

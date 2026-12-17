@@ -538,6 +538,10 @@ func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingCand
 	if record.Status != TaskStatusSubmitting || record.NodeKind != NodeKindText {
 		return
 	}
+	if ctx.Err() != nil {
+		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
+		return
+	}
 	snapshot := record.Snapshot
 	if snapshot.ProviderID == "" {
 		snapshot.ProviderID = record.ProviderID
@@ -590,25 +594,22 @@ func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingCand
 		ModelID:    modelID,
 		Client:     service.textHTTPClient,
 	}
-	streamBaseCtx, err := engine.transitionExecStage(record.ID, execStageTextStreaming, false)
+	session := &textStreamSession{
+		taskID:    record.ID,
+		projectID: record.ProjectID,
+		nodeID:    record.NodeID,
+		startedAt: engine.nowMillis(),
+		phase:     TextStreamPhaseStreaming,
+	}
+	streamCtx, cancelStream, err := engine.beginTextStreaming(record.ID, session)
 	if err != nil {
-		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: "text_stream_interrupted"}, "")
+		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
-	streamCtx, cancelStream := context.WithCancel(streamBaseCtx)
-	session := &textStreamSession{
-		taskID:       record.ID,
-		projectID:    record.ProjectID,
-		nodeID:       record.NodeID,
-		startedAt:    engine.nowMillis(),
-		phase:        TextStreamPhaseStreaming,
-		streamCancel: cancelStream,
-	}
-	engine.registerTextStream(session)
 	if !engine.markTextRunning(record) {
 		engine.discardTextStream(session)
 		cancelStream()
-		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: "text_stream_interrupted"}, "")
+		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
 		return
 	}
 	defer cancelStream()

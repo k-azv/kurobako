@@ -452,6 +452,36 @@ func (engine *taskEngine) transitionExecStage(
 	return nextCtx, nil
 }
 
+// beginTextStreaming 在同一把 engine.mu 内完成执行阶段切换与会话登记，杜绝 PauseForQuit 快照漏掉刚启动的文本流
+func (engine *taskEngine) beginTextStreaming(
+	taskID string,
+	session *textStreamSession,
+) (context.Context, context.CancelFunc, error) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if engine.closed || engine.paused {
+		return nil, nil, ErrTaskEnginePaused
+	}
+	exec := engine.activeExec[taskID]
+	if exec == nil {
+		return nil, nil, ErrTaskEnginePaused
+	}
+	nextCtx, nextCancel := context.WithCancel(engine.ctx)
+	oldCancel := exec.cancel
+	exec.stage = execStageTextStreaming
+	exec.cancel = nextCancel
+	if oldCancel != nil {
+		oldCancel()
+	}
+	streamCtx, streamCancel := context.WithCancel(nextCtx)
+	session.streamCancel = streamCancel
+	if engine.textStreams == nil {
+		engine.textStreams = map[string]*textStreamSession{}
+	}
+	engine.textStreams[taskID] = session
+	return streamCtx, streamCancel, nil
+}
+
 func (engine *taskEngine) unregisterExec(taskID string, exec *activeExecution) {
 	engine.mu.Lock()
 	if engine.activeExec[taskID] == exec {
@@ -462,6 +492,24 @@ func (engine *taskEngine) unregisterExec(taskID string, exec *activeExecution) {
 	}
 	close(exec.done)
 	engine.mu.Unlock()
+}
+
+func (engine *taskEngine) cancelExec(exec *activeExecution) {
+	if exec == nil {
+		return
+	}
+	engine.mu.Lock()
+	cancel := exec.cancel
+	engine.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (engine *taskEngine) isExecActive(taskID string) bool {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	return engine.activeExec[taskID] != nil
 }
 
 func (engine *taskEngine) runClaimedTask(
@@ -487,6 +535,10 @@ func (engine *taskEngine) runClaimedTask(
 	if hooks := engine.options.Hooks; hooks != nil && hooks.OnTaskClaimed != nil {
 		hooks.OnTaskClaimed(ctx, candidate.id, candidate.providerID)
 	}
+	if ctx.Err() != nil || engine.isPaused() || engine.isClosed() {
+		engine.settleClaimedBeforeStart(candidate.id, candidate.nodeKind)
+		return
+	}
 	if candidate.nodeKind == NodeKindText {
 		engine.runTextTask(ctx, candidate)
 		return
@@ -495,6 +547,20 @@ func (engine *taskEngine) runClaimedTask(
 		return
 	}
 	engine.settleUnwiredFailure(candidate.id)
+}
+
+func (engine *taskEngine) settleClaimedBeforeStart(taskID, nodeKind string) {
+	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
+	defer cancel()
+	record, err := engine.service.loadTaskRecord(readCtx, taskID)
+	if err != nil {
+		return
+	}
+	if nodeKind == NodeKindText {
+		engine.settleTextFailure(record, nil, TaskStatusSubmitting, TaskError{Code: CodeTextStreamInterrupted}, "")
+		return
+	}
+	engine.settleSubmitFailure(record, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
 }
 
 func (engine *taskEngine) settleUnwiredFailure(taskID string) {

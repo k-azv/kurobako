@@ -48,19 +48,21 @@ type submitSuccess struct {
 }
 
 func (engine *taskEngine) dispatchMediaTask(
-	ctx context.Context,
+	_ context.Context,
 	exec *activeExecution,
 	releaseSlot func(),
 	taskID string,
 ) bool {
-	record, err := engine.service.loadTaskRecord(ctx, taskID)
+	readCtx, cancel := context.WithTimeout(context.Background(), mediaDBTimeout)
+	record, err := engine.service.loadTaskRecord(readCtx, taskID)
+	cancel()
 	if err != nil {
 		return true
 	}
 	if record.NodeKind == NodeKindText {
 		return false
 	}
-	engine.executeMediaTask(ctx, exec, releaseSlot, record)
+	engine.executeMediaTask(context.Background(), exec, releaseSlot, record)
 	return true
 }
 
@@ -103,14 +105,18 @@ func (engine *taskEngine) executeMediaSubmit(
 		conn := service.mediaConnectionForRecord(record, provider, resolved)
 		preCtx, err := engine.transitionExecStage(record.ID, execStagePreUpload, false)
 		if err != nil {
-			engine.settleSubmitFailure(record, SubmitEvidenceNotSent, transitionTaskError(err))
+			engine.settleSubmitFailure(record, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
 			return nil, false
 		}
 		preCtx, preCancel := context.WithTimeout(preCtx, preUploadTimeout)
 		uploader, uploaded, err = engine.preUploadMedia(preCtx, record, protocol, conn)
 		preCancel()
 		if err != nil {
-			engine.settleSubmitFailure(record, SubmitEvidenceNotSent, err)
+			if engine.isPaused() {
+				engine.settleSubmitFailure(record, SubmitEvidenceNotSent, &TaskError{Code: CodeLocalQueuedInterrupted})
+			} else {
+				engine.settleSubmitFailure(record, SubmitEvidenceNotSent, err)
+			}
 			return nil, false
 		}
 		inputs, err := engine.submitMediaInputs(record, uploaded)
@@ -120,7 +126,7 @@ func (engine *taskEngine) executeMediaSubmit(
 		}
 		ambCtx, err := engine.transitionExecStage(record.ID, execStageAmbiguous, false)
 		if err != nil {
-			engine.settleSubmitFailure(record, SubmitEvidenceNotSent, transitionTaskError(err))
+			engine.settleSubmitFailure(record, SubmitEvidenceNotSent, pauseAwareSubmitError(engine, err))
 			return nil, false
 		}
 		if hooks := engine.options.Hooks; hooks != nil && hooks.OnBeforeAmbiguousWrite != nil {
@@ -154,6 +160,10 @@ func (engine *taskEngine) executeMediaSubmit(
 		outcome, submitErr := protocol.Submit(submitCtx, conn, request)
 		submitCancel()
 		if submitErr != nil {
+			if exec != nil && exec.graceExp.Load() {
+				engine.settleSubmitUncertain(record, &TaskError{Code: CodeSubmitInterruptedUncertain})
+				return nil, false
+			}
 			disposition, taskErr := classifySubmitError(submitErr)
 			switch disposition {
 			case FailureNotSent:
@@ -279,9 +289,23 @@ func (engine *taskEngine) archiveDirectBody(
 			_ = body.Close()
 		}
 	}()
+	if exec != nil && exec.graceExp.Load() {
+		engine.settleTerminalTask(
+			record, []TaskStatus{TaskStatusSubmitting}, TaskStatusFailed,
+			SubmitEvidenceAccepted, CodeSyncArchiveInterrupted, nil,
+		)
+		return
+	}
 	archiveCtx, err := engine.transitionExecStage(record.ID, execStageArchivingBody, true)
 	if err != nil {
 		engine.settleSubmitUncertain(record, transitionTaskError(err))
+		return
+	}
+	if exec != nil && exec.graceExp.Load() {
+		engine.settleTerminalTask(
+			record, []TaskStatus{TaskStatusSubmitting}, TaskStatusFailed,
+			SubmitEvidenceAccepted, CodeSyncArchiveInterrupted, nil,
+		)
 		return
 	}
 	archiving, ok := engine.markArchiving(record, PersistedRemoteMeta{})
@@ -735,8 +759,14 @@ func (engine *taskEngine) archiveStreamAndCommit(
 		return err
 	}
 	defer prepared.Release()
+	if err := downloadCtx.Err(); err != nil {
+		return err
+	}
 	if hooks := engine.options.Hooks; hooks != nil && hooks.OnBeforeArchiveCommit != nil {
 		hooks.OnBeforeArchiveCommit(downloadCtx, task.ID)
+	}
+	if err := downloadCtx.Err(); err != nil {
+		return err
 	}
 	unlock := engine.lockTask(task.ID)
 	defer unlock()
@@ -1111,6 +1141,13 @@ func transitionTaskError(err error) error {
 		return &TaskError{Code: "task_engine_paused", Retryable: false}
 	}
 	return &TaskError{Code: "task_engine_closed", Retryable: false}
+}
+
+func pauseAwareSubmitError(engine *taskEngine, err error) error {
+	if engine.isPaused() || errors.Is(err, ErrTaskEnginePaused) {
+		return &TaskError{Code: CodeLocalQueuedInterrupted}
+	}
+	return transitionTaskError(err)
 }
 
 func parseRetryAfterHeader(header http.Header, nowMs int64) time.Duration {
