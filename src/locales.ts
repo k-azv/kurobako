@@ -1408,6 +1408,18 @@ export interface Messages {
    */
   taskErrProviderUnavailable(): string;
   /**
+   * Persisted task status note when a recovered remote task references a provider missing from the current configuration
+   *
+   * `The provider for this task no longer exists; open Settings or abandon the task`
+   */
+  taskErrProviderMissing(): string;
+  /**
+   * Persisted task error when a direct output URL returns 403, 404, or 410
+   *
+   * `The direct output download link has expired`
+   */
+  taskErrDirectOutputUrlExpired(): string;
+  /**
    * Persisted task error when archiving the generated media rejects the file as corrupted or unsupported
    *
    * `The generated media file is invalid or unsupported`
@@ -7471,6 +7483,8 @@ const catalog = createCatalog<Messages>({
     "taskErrRemoteTaskIncomplete": [],
     "taskErrRemoteTaskPending": [],
     "taskErrProviderUnavailable": [],
+    "taskErrProviderMissing": [],
+    "taskErrDirectOutputUrlExpired": [],
     "taskErrInvalidOutputMedia": [],
     "taskErrRequestFailed": [],
     "taskErrUnknown": [],
@@ -8678,6 +8692,8 @@ const catalog = createCatalog<Messages>({
       "taskErrRemoteTaskIncomplete": "The remote task did not complete generation",
       "taskErrRemoteTaskPending": "The remote task is still in progress; try again later",
       "taskErrProviderUnavailable": "The provider is no longer available",
+      "taskErrProviderMissing": "The provider for this task no longer exists; open Settings or abandon the task",
+      "taskErrDirectOutputUrlExpired": "The direct output download link has expired",
       "taskErrInvalidOutputMedia": "The generated media file is invalid or unsupported",
       "taskErrRequestFailed": "Generation request failed",
       "taskErrUnknown": "Generation failed with an unknown error",
@@ -9884,6 +9900,8 @@ const catalog = createCatalog<Messages>({
       "taskErrRemoteTaskIncomplete": "远端任务未能完成生成",
       "taskErrRemoteTaskPending": "远端任务尚未完成，请稍后重试",
       "taskErrProviderUnavailable": "供应商已不可用",
+      "taskErrProviderMissing": "该任务的原供应商已不存在，请打开设置或放弃任务",
+      "taskErrDirectOutputUrlExpired": "直出结果下载链接已过期",
       "taskErrInvalidOutputMedia": "生成的媒体文件无效或格式不受支持",
       "taskErrRequestFailed": "生成服务请求失败",
       "taskErrUnknown": "生成失败，发生未知错误",

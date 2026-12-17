@@ -1048,6 +1048,14 @@
   "@taskErrProviderUnavailable": {
     "description": "Persisted task error when the task provider no longer exists during execution or recovery"
   },
+  "taskErrProviderMissing": "The provider for this task no longer exists; open Settings or abandon the task",
+  "@taskErrProviderMissing": {
+    "description": "Persisted task status note when a recovered remote task references a provider missing from the current configuration"
+  },
+  "taskErrDirectOutputUrlExpired": "The direct output download link has expired",
+  "@taskErrDirectOutputUrlExpired": {
+    "description": "Persisted task error when a direct output URL returns 403, 404, or 410"
+  },
   "taskErrInvalidOutputMedia": "The generated media file is invalid or unsupported",
   "@taskErrInvalidOutputMedia": {
     "description": "Persisted task error when archiving the generated media rejects the file as corrupted or unsupported"

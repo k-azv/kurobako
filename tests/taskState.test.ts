@@ -148,6 +148,9 @@ describe("taskState", () => {
       "edit-config",
     ]);
     checkGuide("request_timeout", "connection", "检查供应商连接或稍后重新提交", ["edit-config"]);
+    checkGuide("direct_output_url_expired", "connection", "检查供应商连接或稍后重新提交", [
+      "edit-config",
+    ]);
     checkGuide("unknown", "unknown", "检查当前配置后重新提交", ["edit-config"]);
     expect(taskFailureGuidance(ts("running", "node", "running"))).toBeNull();
 

@@ -113,6 +113,18 @@ describe("taskErrorMessage", () => {
       "供应商未返回文本内容",
     ],
     [
+      "provider_missing",
+      undefined,
+      "The provider for this task no longer exists; open Settings or abandon the task",
+      "该任务的原供应商已不存在，请打开设置或放弃任务",
+    ],
+    [
+      "direct_output_url_expired",
+      undefined,
+      "The direct output download link has expired",
+      "直出结果下载链接已过期",
+    ],
+    [
       "some_future_error_code",
       undefined,
       "Generation failed with an unknown error",

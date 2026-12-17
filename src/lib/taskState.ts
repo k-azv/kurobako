@@ -403,6 +403,7 @@ const CONNECTION_FAILURE_CODES = new Set([
   "text_interrupted_on_restart",
   "sync_archive_interrupted",
   "provider_unavailable",
+  "direct_output_url_expired",
   "text_base_url_missing",
   "minimax_base_url_missing",
 ]);

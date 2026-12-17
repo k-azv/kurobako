@@ -3558,6 +3558,36 @@ func (msgs Messages) TaskErrProviderUnavailable() string {
 	return Catalog.Format(msgs.locale, "taskErrProviderUnavailable", nil)
 }
 
+// TaskErrProviderMissing says "The provider for this task no longer exists; open Settings or abandon the task"
+// in the language the app shows.
+//
+// Persisted task status note when a recovered remote task references a
+// provider missing from the current configuration
+func TaskErrProviderMissing() string { return In(i18n.Locale()).TaskErrProviderMissing() }
+
+// TaskErrProviderMissing says "The provider for this task no longer exists; open Settings or abandon the task"
+// in the language of msgs.
+//
+// Persisted task status note when a recovered remote task references a
+// provider missing from the current configuration
+func (msgs Messages) TaskErrProviderMissing() string {
+	return Catalog.Format(msgs.locale, "taskErrProviderMissing", nil)
+}
+
+// TaskErrDirectOutputUrlExpired says "The direct output download link has expired"
+// in the language the app shows.
+//
+// Persisted task error when a direct output URL returns 403, 404, or 410
+func TaskErrDirectOutputUrlExpired() string { return In(i18n.Locale()).TaskErrDirectOutputUrlExpired() }
+
+// TaskErrDirectOutputUrlExpired says "The direct output download link has expired"
+// in the language of msgs.
+//
+// Persisted task error when a direct output URL returns 403, 404, or 410
+func (msgs Messages) TaskErrDirectOutputUrlExpired() string {
+	return Catalog.Format(msgs.locale, "taskErrDirectOutputUrlExpired", nil)
+}
+
 // TaskErrInvalidOutputMedia says "The generated media file is invalid or unsupported"
 // in the language the app shows.
 //
