@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import type {
-  ModelCapabilities,
   NodeConfigPatch,
   NodeConfig,
   PlanNodeConfigEditRequest,
@@ -14,8 +12,10 @@ import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom
 import {
   independentReferenceSlot,
   makeConfig,
+  makeEvaluatedConfig,
   makeInputMode,
   makeMediaPreview,
+  makeModelSummary,
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
@@ -25,13 +25,11 @@ import { useZhLocale } from "./helpers/zhLocale";
 useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
-  resetConfigurationCaches();
   const globals = globalThis as Record<string, unknown>;
   const previousMygo = globals.mygo;
   globals.mygo = { call, on: () => () => {} };
   registerCleanup(async () => {
     await act(async () => flushAllEntityWriters());
-    resetConfigurationCaches();
     if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previousMygo;
   });
@@ -193,23 +191,27 @@ describe("reference slot drag reorder & transitions", () => {
       window.getComputedStyle = origGetComputedStyle;
     });
 
+    initialConfig = {
+      ...initialConfig,
+      evaluated: makeEvaluatedConfig({
+        ...initialConfig.evaluated,
+        provider_name: initialConfig.provider_name,
+        model_display_name: "视频模型",
+        active_mode: initialConfig.input_mode,
+        modes: [mode],
+      }),
+    };
     let config = structuredClone(initialConfig);
     let updateCalls = 0;
     let planCalls = 0;
     let getConfigCalls = 0;
-    const model: ModelCapabilities = {
-      id: config.model_id,
-      label: "视频模型",
+    const modelSummary = makeModelSummary({
       provider_id: config.provider_id,
       provider_name: config.provider_name,
-      preset_id: "minimax",
-      protocol: "",
+      model_id: config.model_id,
+      display_name: "视频模型",
       node_kind: "video",
-      supports_cancel: false,
-      modes: [mode],
-      parameters: [],
-      constraints: [],
-    };
+    });
     installMockMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: String(args[0]), type: "video" });
       if (method === "Nodes.ChangeNodeType") {
@@ -227,7 +229,7 @@ describe("reference slot drag reorder & transitions", () => {
         }
         return makeConfig({ prompt: "其他节点", input_mode: mode.id, references: [] });
       }
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [modelSummary];
       if (method === "Nodes.PlanNodeConfigEdit") {
         await hooks?.onPlanEdit?.();
         planCalls += 1;

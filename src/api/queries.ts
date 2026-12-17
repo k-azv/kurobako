@@ -50,8 +50,8 @@ export const queryKeys = {
     state: () => ["providers", "state"] as const,
     catalog: () => ["providers", "catalog"] as const,
     models: (nodeKind: string) => ["providers", "models", nodeKind] as const,
-    options: (providerID: string, paramKey: string) =>
-      ["providers", "options", providerID, paramKey] as const,
+    options: (providerID: string, modelID: string, paramKey: string) =>
+      ["providers", "options", providerID, modelID, paramKey] as const,
   },
   tasks: {
     all: ["tasks"] as const,
@@ -169,10 +169,11 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       return;
     case "provider":
       bumpTopicEpoch("providers");
-      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.state() });
-      if (change.kind === "tasks_changed") return;
-      void queryClient.invalidateQueries({ queryKey: ["providers", "models"] });
-      void queryClient.invalidateQueries({ queryKey: ["providers", "options"] });
+      if (change.kind === "tasks_changed") {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.providers.state() });
+        return;
+      }
+      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
       return;
     case "task":
       bumpTopicEpoch("tasks");

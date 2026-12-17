@@ -22,10 +22,10 @@ func TestConfigDefaultsRevisionAndConfigPersistence(t *testing.T) {
 	video, _ := nodes.CreateNode(ctx, "project", "video")
 	config, _ := nodes.GetNodeConfig(ctx, video.ID)
 	if config.Revision != 0 || config.ExpectedRevision != 0 ||
-		config.ProviderName != "MiniMax 测试账号" || !config.ProviderAvailable ||
-		config.ModelID != "MiniMax-H3" || !config.ModelAvailable || config.InputMode != "omni-reference" ||
+		config.ProviderName != "MiniMax 测试账号" || config.Evaluated.ModelStatus != node.ModelStatusAvailable ||
+		config.ModelID != "MiniMax-H3" || config.InputMode != "omni-reference" ||
 		config.Params["duration"] != "5" || config.Params["resolution"] != "768P" || config.Params["aspect_ratio"] != "16:9" ||
-		config.ParamStash == nil || config.References == nil || len(config.Errors) != 0 || len(config.Warnings) != 0 {
+		config.ParamStash == nil || config.References == nil || len(config.Evaluated.Warnings) != 0 {
 		t.Fatalf("default config = %#v", config)
 	}
 
@@ -87,8 +87,8 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		_ = catalog.DeleteProvider(ctx, saved.ProviderID)
 
 		unavail, _ := nodes.GetNodeConfig(ctx, txt.ID)
-		if unavail.ProviderAvailable || unavail.ModelAvailable || unavail.ProviderID != saved.ProviderID ||
-			unavail.ModelID != saved.ModelID || len(unavail.Errors) == 0 {
+		if unavail.Evaluated.ModelStatus != node.ModelStatusUnavailable || unavail.ProviderID != saved.ProviderID ||
+			unavail.ModelID != saved.ModelID || len(unavail.Evaluated.SubmitErrors) == 0 {
 			t.Fatalf("deleted provider view = %#v", unavail)
 		}
 		unavail.Prompt = promptTokens("仍可保存")
@@ -103,7 +103,7 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, generation.New(nil, nil, ""))
 		img, _ := nodes.CreateNode(ctx, "project", "image")
 		d, _ := nodes.GetNodeConfig(ctx, img.ID)
-		if d.Revision != 0 || d.ProviderID != "" || d.ProviderAvailable || !hasConfigIssue(d.Errors, "provider_required") {
+		if d.Revision != 0 || d.ProviderID != "" || d.Evaluated.ModelStatus != node.ModelStatusUnavailable || !hasConfigIssue(d.Evaluated.SubmitErrors, "provider_required") {
 			t.Fatalf("unconfigured config = %#v", d)
 		}
 		d.Prompt = promptTokens("空服务商草稿")

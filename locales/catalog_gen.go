@@ -2512,20 +2512,6 @@ func (msgs Messages) ErrModelNotFound() string {
 	return Catalog.Format(msgs.locale, "errModelNotFound", nil)
 }
 
-// ErrVoiceListEmpty says "No voices returned by the provider"
-// in the language the app shows.
-//
-// Error when refreshing MiniMax voice options returns an empty list.
-func ErrVoiceListEmpty() string { return In(i18n.Locale()).ErrVoiceListEmpty() }
-
-// ErrVoiceListEmpty says "No voices returned by the provider"
-// in the language of msgs.
-//
-// Error when refreshing MiniMax voice options returns an empty list.
-func (msgs Messages) ErrVoiceListEmpty() string {
-	return Catalog.Format(msgs.locale, "errVoiceListEmpty", nil)
-}
-
 // ErrRemoteLoopbackOnly says "Only local loopback server addresses are allowed"
 // in the language the app shows.
 //
@@ -5862,48 +5848,6 @@ func (msgs Messages) CatalogParamAspectRatio() string {
 	return Catalog.Format(msgs.locale, "catalogParamAspectRatio", nil)
 }
 
-// CatalogParamPromptOptimizer says "Prompt Optimizer"
-// in the language the app shows.
-//
-// Model parameter label for prompt optimization toggle.
-func CatalogParamPromptOptimizer() string { return In(i18n.Locale()).CatalogParamPromptOptimizer() }
-
-// CatalogParamPromptOptimizer says "Prompt Optimizer"
-// in the language of msgs.
-//
-// Model parameter label for prompt optimization toggle.
-func (msgs Messages) CatalogParamPromptOptimizer() string {
-	return Catalog.Format(msgs.locale, "catalogParamPromptOptimizer", nil)
-}
-
-// CatalogParamFastPretreatment says "Fast Pretreatment"
-// in the language the app shows.
-//
-// Model parameter label for fast prompt pretreatment toggle.
-func CatalogParamFastPretreatment() string { return In(i18n.Locale()).CatalogParamFastPretreatment() }
-
-// CatalogParamFastPretreatment says "Fast Pretreatment"
-// in the language of msgs.
-//
-// Model parameter label for fast prompt pretreatment toggle.
-func (msgs Messages) CatalogParamFastPretreatment() string {
-	return Catalog.Format(msgs.locale, "catalogParamFastPretreatment", nil)
-}
-
-// CatalogParamAigcWatermark says "AIGC Watermark"
-// in the language the app shows.
-//
-// Model parameter label for embedding an AIGC watermark.
-func CatalogParamAigcWatermark() string { return In(i18n.Locale()).CatalogParamAigcWatermark() }
-
-// CatalogParamAigcWatermark says "AIGC Watermark"
-// in the language of msgs.
-//
-// Model parameter label for embedding an AIGC watermark.
-func (msgs Messages) CatalogParamAigcWatermark() string {
-	return Catalog.Format(msgs.locale, "catalogParamAigcWatermark", nil)
-}
-
 // CatalogParamVoiceId says "Voice"
 // in the language the app shows.
 //
@@ -5932,64 +5876,6 @@ func (msgs Messages) CatalogParamSpeed() string {
 	return Catalog.Format(msgs.locale, "catalogParamSpeed", nil)
 }
 
-// CatalogParamEmotion says "Emotion"
-// in the language the app shows.
-//
-// Model parameter label for speech emotion.
-func CatalogParamEmotion() string { return In(i18n.Locale()).CatalogParamEmotion() }
-
-// CatalogParamEmotion says "Emotion"
-// in the language of msgs.
-//
-// Model parameter label for speech emotion.
-func (msgs Messages) CatalogParamEmotion() string {
-	return Catalog.Format(msgs.locale, "catalogParamEmotion", nil)
-}
-
-// CatalogParamFormat says "Format"
-// in the language the app shows.
-//
-// Model parameter label for audio output format.
-func CatalogParamFormat() string { return In(i18n.Locale()).CatalogParamFormat() }
-
-// CatalogParamFormat says "Format"
-// in the language of msgs.
-//
-// Model parameter label for audio output format.
-func (msgs Messages) CatalogParamFormat() string {
-	return Catalog.Format(msgs.locale, "catalogParamFormat", nil)
-}
-
-// CatalogParamEnglishNormalization says "English Normalization"
-// in the language the app shows.
-//
-// Model parameter label for English text normalization in TTS.
-func CatalogParamEnglishNormalization() string {
-	return In(i18n.Locale()).CatalogParamEnglishNormalization()
-}
-
-// CatalogParamEnglishNormalization says "English Normalization"
-// in the language of msgs.
-//
-// Model parameter label for English text normalization in TTS.
-func (msgs Messages) CatalogParamEnglishNormalization() string {
-	return Catalog.Format(msgs.locale, "catalogParamEnglishNormalization", nil)
-}
-
-// CatalogParamInstrumental says "Instrumental"
-// in the language the app shows.
-//
-// Model parameter label for instrumental-only music generation toggle.
-func CatalogParamInstrumental() string { return In(i18n.Locale()).CatalogParamInstrumental() }
-
-// CatalogParamInstrumental says "Instrumental"
-// in the language of msgs.
-//
-// Model parameter label for instrumental-only music generation toggle.
-func (msgs Messages) CatalogParamInstrumental() string {
-	return Catalog.Format(msgs.locale, "catalogParamInstrumental", nil)
-}
-
 // CatalogParamSampleRate says "Sample Rate"
 // in the language the app shows.
 //
@@ -6016,20 +5902,6 @@ func CatalogParamBitrate() string { return In(i18n.Locale()).CatalogParamBitrate
 // Model parameter label for audio bitrate.
 func (msgs Messages) CatalogParamBitrate() string {
 	return Catalog.Format(msgs.locale, "catalogParamBitrate", nil)
-}
-
-// CatalogParamTemperature says "Temperature"
-// in the language the app shows.
-//
-// Model parameter label for text sampling temperature.
-func CatalogParamTemperature() string { return In(i18n.Locale()).CatalogParamTemperature() }
-
-// CatalogParamTemperature says "Temperature"
-// in the language of msgs.
-//
-// Model parameter label for text sampling temperature.
-func (msgs Messages) CatalogParamTemperature() string {
-	return Catalog.Format(msgs.locale, "catalogParamTemperature", nil)
 }
 
 // CatalogOptionOn says "On"
@@ -6104,118 +5976,6 @@ func (msgs Messages) CatalogOptionDurationSeconds(seconds int) string {
 	return Catalog.Format(msgs.locale, "catalogOptionDurationSeconds", map[string]any{"seconds": seconds})
 }
 
-// CatalogVoiceMaleQnQingse says "Youthful Male"
-// in the language the app shows.
-//
-// Display name for built-in voice preset male-qn-qingse.
-func CatalogVoiceMaleQnQingse() string { return In(i18n.Locale()).CatalogVoiceMaleQnQingse() }
-
-// CatalogVoiceMaleQnQingse says "Youthful Male"
-// in the language of msgs.
-//
-// Display name for built-in voice preset male-qn-qingse.
-func (msgs Messages) CatalogVoiceMaleQnQingse() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceMaleQnQingse", nil)
-}
-
-// CatalogVoiceFemaleShaonv says "Young Female"
-// in the language the app shows.
-//
-// Display name for built-in voice preset female-shaonv.
-func CatalogVoiceFemaleShaonv() string { return In(i18n.Locale()).CatalogVoiceFemaleShaonv() }
-
-// CatalogVoiceFemaleShaonv says "Young Female"
-// in the language of msgs.
-//
-// Display name for built-in voice preset female-shaonv.
-func (msgs Messages) CatalogVoiceFemaleShaonv() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceFemaleShaonv", nil)
-}
-
-// CatalogVoiceFemaleYujie says "Mature Female"
-// in the language the app shows.
-//
-// Display name for built-in voice preset female-yujie.
-func CatalogVoiceFemaleYujie() string { return In(i18n.Locale()).CatalogVoiceFemaleYujie() }
-
-// CatalogVoiceFemaleYujie says "Mature Female"
-// in the language of msgs.
-//
-// Display name for built-in voice preset female-yujie.
-func (msgs Messages) CatalogVoiceFemaleYujie() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceFemaleYujie", nil)
-}
-
-// CatalogVoiceMaleQnJingying says "Elite Male"
-// in the language the app shows.
-//
-// Display name for built-in voice preset male-qn-jingying.
-func CatalogVoiceMaleQnJingying() string { return In(i18n.Locale()).CatalogVoiceMaleQnJingying() }
-
-// CatalogVoiceMaleQnJingying says "Elite Male"
-// in the language of msgs.
-//
-// Display name for built-in voice preset male-qn-jingying.
-func (msgs Messages) CatalogVoiceMaleQnJingying() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceMaleQnJingying", nil)
-}
-
-// CatalogVoicePresenterMale says "Male Presenter"
-// in the language the app shows.
-//
-// Display name for built-in voice preset presenter_male.
-func CatalogVoicePresenterMale() string { return In(i18n.Locale()).CatalogVoicePresenterMale() }
-
-// CatalogVoicePresenterMale says "Male Presenter"
-// in the language of msgs.
-//
-// Display name for built-in voice preset presenter_male.
-func (msgs Messages) CatalogVoicePresenterMale() string {
-	return Catalog.Format(msgs.locale, "catalogVoicePresenterMale", nil)
-}
-
-// CatalogVoicePresenterFemale says "Female Presenter"
-// in the language the app shows.
-//
-// Display name for built-in voice preset presenter_female.
-func CatalogVoicePresenterFemale() string { return In(i18n.Locale()).CatalogVoicePresenterFemale() }
-
-// CatalogVoicePresenterFemale says "Female Presenter"
-// in the language of msgs.
-//
-// Display name for built-in voice preset presenter_female.
-func (msgs Messages) CatalogVoicePresenterFemale() string {
-	return Catalog.Format(msgs.locale, "catalogVoicePresenterFemale", nil)
-}
-
-// CatalogVoiceAudiobookMale1 says "Audiobook Male 1"
-// in the language the app shows.
-//
-// Display name for built-in voice preset audiobook_male_1.
-func CatalogVoiceAudiobookMale1() string { return In(i18n.Locale()).CatalogVoiceAudiobookMale1() }
-
-// CatalogVoiceAudiobookMale1 says "Audiobook Male 1"
-// in the language of msgs.
-//
-// Display name for built-in voice preset audiobook_male_1.
-func (msgs Messages) CatalogVoiceAudiobookMale1() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceAudiobookMale1", nil)
-}
-
-// CatalogVoiceAudiobookFemale1 says "Audiobook Female 1"
-// in the language the app shows.
-//
-// Display name for built-in voice preset audiobook_female_1.
-func CatalogVoiceAudiobookFemale1() string { return In(i18n.Locale()).CatalogVoiceAudiobookFemale1() }
-
-// CatalogVoiceAudiobookFemale1 says "Audiobook Female 1"
-// in the language of msgs.
-//
-// Display name for built-in voice preset audiobook_female_1.
-func (msgs Messages) CatalogVoiceAudiobookFemale1() string {
-	return Catalog.Format(msgs.locale, "catalogVoiceAudiobookFemale1", nil)
-}
-
 // CatalogConstraintDuration2k says "Duration at 2K is limited to 5, 8, or 10s"
 // in the language the app shows.
 //
@@ -6248,24 +6008,6 @@ func CatalogConstraintDuration1080p() string {
 // video duration.
 func (msgs Messages) CatalogConstraintDuration1080p() string {
 	return Catalog.Format(msgs.locale, "catalogConstraintDuration1080p", nil)
-}
-
-// CatalogConstraintFastPretreatmentRequiresOptimizer says "Fast Pretreatment only applies when Prompt Optimizer is on"
-// in the language the app shows.
-//
-// Warning constraint message when Fast Pretreatment is enabled without
-// Prompt Optimizer.
-func CatalogConstraintFastPretreatmentRequiresOptimizer() string {
-	return In(i18n.Locale()).CatalogConstraintFastPretreatmentRequiresOptimizer()
-}
-
-// CatalogConstraintFastPretreatmentRequiresOptimizer says "Fast Pretreatment only applies when Prompt Optimizer is on"
-// in the language of msgs.
-//
-// Warning constraint message when Fast Pretreatment is enabled without
-// Prompt Optimizer.
-func (msgs Messages) CatalogConstraintFastPretreatmentRequiresOptimizer() string {
-	return Catalog.Format(msgs.locale, "catalogConstraintFastPretreatmentRequiresOptimizer", nil)
 }
 
 // CatalogConstraintUnsupportedCombination says "Parameter combination is not supported by this model"
@@ -12804,36 +12546,6 @@ func (msgs Messages) PanelNodeTypeLockedTitle() string {
 	return Catalog.Format(msgs.locale, "panelNodeTypeLockedTitle", nil)
 }
 
-// PanelMoreParameters says "More parameters"
-// in the language the app shows.
-//
-// Accessible label, tooltip, and popover header for the extra parameters
-// menu.
-func PanelMoreParameters() string { return In(i18n.Locale()).PanelMoreParameters() }
-
-// PanelMoreParameters says "More parameters"
-// in the language of msgs.
-//
-// Accessible label, tooltip, and popover header for the extra parameters
-// menu.
-func (msgs Messages) PanelMoreParameters() string {
-	return Catalog.Format(msgs.locale, "panelMoreParameters", nil)
-}
-
-// PanelSearchVoicesAriaLabel says "Search voices"
-// in the language the app shows.
-//
-// Accessible label for the dynamic voice option search input.
-func PanelSearchVoicesAriaLabel() string { return In(i18n.Locale()).PanelSearchVoicesAriaLabel() }
-
-// PanelSearchVoicesAriaLabel says "Search voices"
-// in the language of msgs.
-//
-// Accessible label for the dynamic voice option search input.
-func (msgs Messages) PanelSearchVoicesAriaLabel() string {
-	return Catalog.Format(msgs.locale, "panelSearchVoicesAriaLabel", nil)
-}
-
 // PanelSearchParameterAriaLabel says "Search {label}"
 // in the language the app shows.
 //
@@ -12908,22 +12620,6 @@ func PanelNoMatchingOptions() string { return In(i18n.Locale()).PanelNoMatchingO
 // matches.
 func (msgs Messages) PanelNoMatchingOptions() string {
 	return Catalog.Format(msgs.locale, "panelNoMatchingOptions", nil)
-}
-
-// PanelVoiceRefreshFallback says "Refresh failed; using cached voices"
-// in the language the app shows.
-//
-// Helper notice when refreshing dynamic voice options fails and cached
-// voices remain displayed.
-func PanelVoiceRefreshFallback() string { return In(i18n.Locale()).PanelVoiceRefreshFallback() }
-
-// PanelVoiceRefreshFallback says "Refresh failed; using cached voices"
-// in the language of msgs.
-//
-// Helper notice when refreshing dynamic voice options fails and cached
-// voices remain displayed.
-func (msgs Messages) PanelVoiceRefreshFallback() string {
-	return Catalog.Format(msgs.locale, "panelVoiceRefreshFallback", nil)
 }
 
 // PanelLoading says "Loading..."
@@ -18328,4 +18024,414 @@ func ProvidersDiscoveryRefreshing() string { return In(i18n.Locale()).ProvidersD
 // Loading label while the remote model catalog refresh is in flight.
 func (msgs Messages) ProvidersDiscoveryRefreshing() string {
 	return Catalog.Format(msgs.locale, "providersDiscoveryRefreshing", nil)
+}
+
+// CatalogParamAudioFormat says "Audio format"
+// in the language the app shows.
+//
+// Label for the audio format parameter.
+func CatalogParamAudioFormat() string { return In(i18n.Locale()).CatalogParamAudioFormat() }
+
+// CatalogParamAudioFormat says "Audio format"
+// in the language of msgs.
+//
+// Label for the audio format parameter.
+func (msgs Messages) CatalogParamAudioFormat() string {
+	return Catalog.Format(msgs.locale, "catalogParamAudioFormat", nil)
+}
+
+// CatalogParamVolume says "Volume"
+// in the language the app shows.
+//
+// Label for the audio volume parameter.
+func CatalogParamVolume() string { return In(i18n.Locale()).CatalogParamVolume() }
+
+// CatalogParamVolume says "Volume"
+// in the language of msgs.
+//
+// Label for the audio volume parameter.
+func (msgs Messages) CatalogParamVolume() string {
+	return Catalog.Format(msgs.locale, "catalogParamVolume", nil)
+}
+
+// CatalogParamPitch says "Pitch"
+// in the language the app shows.
+//
+// Label for the audio pitch parameter.
+func CatalogParamPitch() string { return In(i18n.Locale()).CatalogParamPitch() }
+
+// CatalogParamPitch says "Pitch"
+// in the language of msgs.
+//
+// Label for the audio pitch parameter.
+func (msgs Messages) CatalogParamPitch() string {
+	return Catalog.Format(msgs.locale, "catalogParamPitch", nil)
+}
+
+// CatalogParamReasoningEffort says "Reasoning"
+// in the language the app shows.
+//
+// Label for the text reasoning effort parameter.
+func CatalogParamReasoningEffort() string { return In(i18n.Locale()).CatalogParamReasoningEffort() }
+
+// CatalogParamReasoningEffort says "Reasoning"
+// in the language of msgs.
+//
+// Label for the text reasoning effort parameter.
+func (msgs Messages) CatalogParamReasoningEffort() string {
+	return Catalog.Format(msgs.locale, "catalogParamReasoningEffort", nil)
+}
+
+// CatalogOptionReasoningOff says "Off"
+// in the language the app shows.
+//
+// Option label for reasoning effort off.
+func CatalogOptionReasoningOff() string { return In(i18n.Locale()).CatalogOptionReasoningOff() }
+
+// CatalogOptionReasoningOff says "Off"
+// in the language of msgs.
+//
+// Option label for reasoning effort off.
+func (msgs Messages) CatalogOptionReasoningOff() string {
+	return Catalog.Format(msgs.locale, "catalogOptionReasoningOff", nil)
+}
+
+// CatalogOptionReasoningLow says "Low"
+// in the language the app shows.
+//
+// Option label for reasoning effort low.
+func CatalogOptionReasoningLow() string { return In(i18n.Locale()).CatalogOptionReasoningLow() }
+
+// CatalogOptionReasoningLow says "Low"
+// in the language of msgs.
+//
+// Option label for reasoning effort low.
+func (msgs Messages) CatalogOptionReasoningLow() string {
+	return Catalog.Format(msgs.locale, "catalogOptionReasoningLow", nil)
+}
+
+// CatalogOptionReasoningMedium says "Medium"
+// in the language the app shows.
+//
+// Option label for reasoning effort medium.
+func CatalogOptionReasoningMedium() string { return In(i18n.Locale()).CatalogOptionReasoningMedium() }
+
+// CatalogOptionReasoningMedium says "Medium"
+// in the language of msgs.
+//
+// Option label for reasoning effort medium.
+func (msgs Messages) CatalogOptionReasoningMedium() string {
+	return Catalog.Format(msgs.locale, "catalogOptionReasoningMedium", nil)
+}
+
+// CatalogOptionReasoningHigh says "High"
+// in the language the app shows.
+//
+// Option label for reasoning effort high.
+func CatalogOptionReasoningHigh() string { return In(i18n.Locale()).CatalogOptionReasoningHigh() }
+
+// CatalogOptionReasoningHigh says "High"
+// in the language of msgs.
+//
+// Option label for reasoning effort high.
+func (msgs Messages) CatalogOptionReasoningHigh() string {
+	return Catalog.Format(msgs.locale, "catalogOptionReasoningHigh", nil)
+}
+
+// CatalogLockFollowFirstFrame says "Follow first frame"
+// in the language the app shows.
+//
+// Lock source label when the first frame media controls a parameter.
+func CatalogLockFollowFirstFrame() string { return In(i18n.Locale()).CatalogLockFollowFirstFrame() }
+
+// CatalogLockFollowFirstFrame says "Follow first frame"
+// in the language of msgs.
+//
+// Lock source label when the first frame media controls a parameter.
+func (msgs Messages) CatalogLockFollowFirstFrame() string {
+	return Catalog.Format(msgs.locale, "catalogLockFollowFirstFrame", nil)
+}
+
+// CatalogLockFollowFirstLastFrame says "Follow first & last frame"
+// in the language the app shows.
+//
+// Lock source label when first and last frame media control a parameter.
+func CatalogLockFollowFirstLastFrame() string {
+	return In(i18n.Locale()).CatalogLockFollowFirstLastFrame()
+}
+
+// CatalogLockFollowFirstLastFrame says "Follow first & last frame"
+// in the language of msgs.
+//
+// Lock source label when first and last frame media control a parameter.
+func (msgs Messages) CatalogLockFollowFirstLastFrame() string {
+	return Catalog.Format(msgs.locale, "catalogLockFollowFirstLastFrame", nil)
+}
+
+// ValidationModelDisabled says "The selected model is disabled. Enable it or choose another model."
+// in the language the app shows.
+//
+// Validation message when the selected model is disabled.
+func ValidationModelDisabled() string { return In(i18n.Locale()).ValidationModelDisabled() }
+
+// ValidationModelDisabled says "The selected model is disabled. Enable it or choose another model."
+// in the language of msgs.
+//
+// Validation message when the selected model is disabled.
+func (msgs Messages) ValidationModelDisabled() string {
+	return Catalog.Format(msgs.locale, "validationModelDisabled", nil)
+}
+
+// ValidationProviderFileUploaderRequired says "The current provider does not support the required file pre-upload for this reference media."
+// in the language the app shows.
+//
+// Validation message when the provider lacks a required file uploader.
+func ValidationProviderFileUploaderRequired() string {
+	return In(i18n.Locale()).ValidationProviderFileUploaderRequired()
+}
+
+// ValidationProviderFileUploaderRequired says "The current provider does not support the required file pre-upload for this reference media."
+// in the language of msgs.
+//
+// Validation message when the provider lacks a required file uploader.
+func (msgs Messages) ValidationProviderFileUploaderRequired() string {
+	return Catalog.Format(msgs.locale, "validationProviderFileUploaderRequired", nil)
+}
+
+// ValidationProviderStorageProtected says "Provider settings are in read-only protected mode. Open Settings to resolve."
+// in the language the app shows.
+//
+// Validation message when provider configuration is in read-only protected
+// mode.
+func ValidationProviderStorageProtected() string {
+	return In(i18n.Locale()).ValidationProviderStorageProtected()
+}
+
+// ValidationProviderStorageProtected says "Provider settings are in read-only protected mode. Open Settings to resolve."
+// in the language of msgs.
+//
+// Validation message when provider configuration is in read-only protected
+// mode.
+func (msgs Messages) ValidationProviderStorageProtected() string {
+	return Catalog.Format(msgs.locale, "validationProviderStorageProtected", nil)
+}
+
+// ErrModelDisabled says "The selected model is disabled. Enable it and try again."
+// in the language the app shows.
+//
+// Error when submitting with a disabled model.
+func ErrModelDisabled() string { return In(i18n.Locale()).ErrModelDisabled() }
+
+// ErrModelDisabled says "The selected model is disabled. Enable it and try again."
+// in the language of msgs.
+//
+// Error when submitting with a disabled model.
+func (msgs Messages) ErrModelDisabled() string {
+	return Catalog.Format(msgs.locale, "errModelDisabled", nil)
+}
+
+// ErrProviderFileUploaderRequired says "The current provider does not support required file pre-upload."
+// in the language the app shows.
+//
+// Error when the provider lacks a required file uploader.
+func ErrProviderFileUploaderRequired() string {
+	return In(i18n.Locale()).ErrProviderFileUploaderRequired()
+}
+
+// ErrProviderFileUploaderRequired says "The current provider does not support required file pre-upload."
+// in the language of msgs.
+//
+// Error when the provider lacks a required file uploader.
+func (msgs Messages) ErrProviderFileUploaderRequired() string {
+	return Catalog.Format(msgs.locale, "errProviderFileUploaderRequired", nil)
+}
+
+// PanelModelDisabledShort says "Disabled"
+// in the language the app shows.
+//
+// Short model status label for a disabled model.
+func PanelModelDisabledShort() string { return In(i18n.Locale()).PanelModelDisabledShort() }
+
+// PanelModelDisabledShort says "Disabled"
+// in the language of msgs.
+//
+// Short model status label for a disabled model.
+func (msgs Messages) PanelModelDisabledShort() string {
+	return Catalog.Format(msgs.locale, "panelModelDisabledShort", nil)
+}
+
+// PanelProviderProtectedShort says "Protected"
+// in the language the app shows.
+//
+// Short provider status label for read-only protected mode.
+func PanelProviderProtectedShort() string { return In(i18n.Locale()).PanelProviderProtectedShort() }
+
+// PanelProviderProtectedShort says "Protected"
+// in the language of msgs.
+//
+// Short provider status label for read-only protected mode.
+func (msgs Messages) PanelProviderProtectedShort() string {
+	return Catalog.Format(msgs.locale, "panelProviderProtectedShort", nil)
+}
+
+// PanelModelDisabledNotice says "The current model is disabled"
+// in the language the app shows.
+//
+// Generation panel notice for a disabled model.
+func PanelModelDisabledNotice() string { return In(i18n.Locale()).PanelModelDisabledNotice() }
+
+// PanelModelDisabledNotice says "The current model is disabled"
+// in the language of msgs.
+//
+// Generation panel notice for a disabled model.
+func (msgs Messages) PanelModelDisabledNotice() string {
+	return Catalog.Format(msgs.locale, "panelModelDisabledNotice", nil)
+}
+
+// PanelModelEnableAction says "Enable"
+// in the language the app shows.
+//
+// Generation panel action to enable the disabled model in place.
+func PanelModelEnableAction() string { return In(i18n.Locale()).PanelModelEnableAction() }
+
+// PanelModelEnableAction says "Enable"
+// in the language of msgs.
+//
+// Generation panel action to enable the disabled model in place.
+func (msgs Messages) PanelModelEnableAction() string {
+	return Catalog.Format(msgs.locale, "panelModelEnableAction", nil)
+}
+
+// PanelModelUnavailableNotice says "The current model is no longer available"
+// in the language the app shows.
+//
+// Generation panel notice for an unavailable model.
+func PanelModelUnavailableNotice() string { return In(i18n.Locale()).PanelModelUnavailableNotice() }
+
+// PanelModelUnavailableNotice says "The current model is no longer available"
+// in the language of msgs.
+//
+// Generation panel notice for an unavailable model.
+func (msgs Messages) PanelModelUnavailableNotice() string {
+	return Catalog.Format(msgs.locale, "panelModelUnavailableNotice", nil)
+}
+
+// PanelModelReselectAction says "Choose model"
+// in the language the app shows.
+//
+// Generation panel action to choose another model.
+func PanelModelReselectAction() string { return In(i18n.Locale()).PanelModelReselectAction() }
+
+// PanelModelReselectAction says "Choose model"
+// in the language of msgs.
+//
+// Generation panel action to choose another model.
+func (msgs Messages) PanelModelReselectAction() string {
+	return Catalog.Format(msgs.locale, "panelModelReselectAction", nil)
+}
+
+// PanelProviderProtectedNotice says "Provider configuration is in read-only protected mode. Your config and versions are preserved."
+// in the language the app shows.
+//
+// Generation panel notice for read-only protected provider storage.
+func PanelProviderProtectedNotice() string { return In(i18n.Locale()).PanelProviderProtectedNotice() }
+
+// PanelProviderProtectedNotice says "Provider configuration is in read-only protected mode. Your config and versions are preserved."
+// in the language of msgs.
+//
+// Generation panel notice for read-only protected provider storage.
+func (msgs Messages) PanelProviderProtectedNotice() string {
+	return Catalog.Format(msgs.locale, "panelProviderProtectedNotice", nil)
+}
+
+// PanelOpenProviderSettingsAction says "Settings → Providers"
+// in the language the app shows.
+//
+// Generation panel action opening provider settings.
+func PanelOpenProviderSettingsAction() string {
+	return In(i18n.Locale()).PanelOpenProviderSettingsAction()
+}
+
+// PanelOpenProviderSettingsAction says "Settings → Providers"
+// in the language of msgs.
+//
+// Generation panel action opening provider settings.
+func (msgs Messages) PanelOpenProviderSettingsAction() string {
+	return Catalog.Format(msgs.locale, "panelOpenProviderSettingsAction", nil)
+}
+
+// PanelParametersSummaryAriaLabel says "Generation parameters: {summary}"
+// in the language the app shows.
+//
+// Accessible label for the generation parameters summary capsule.
+func PanelParametersSummaryAriaLabel(summary string) string {
+	return In(i18n.Locale()).PanelParametersSummaryAriaLabel(summary)
+}
+
+// PanelParametersSummaryAriaLabel says "Generation parameters: {summary}"
+// in the language of msgs.
+//
+// Accessible label for the generation parameters summary capsule.
+func (msgs Messages) PanelParametersSummaryAriaLabel(summary string) string {
+	return Catalog.Format(msgs.locale, "panelParametersSummaryAriaLabel", map[string]any{"summary": summary})
+}
+
+// PanelParametersButtonLabel says "Parameters"
+// in the language the app shows.
+//
+// Label for the generation parameters popover trigger.
+func PanelParametersButtonLabel() string { return In(i18n.Locale()).PanelParametersButtonLabel() }
+
+// PanelParametersButtonLabel says "Parameters"
+// in the language of msgs.
+//
+// Label for the generation parameters popover trigger.
+func (msgs Messages) PanelParametersButtonLabel() string {
+	return Catalog.Format(msgs.locale, "panelParametersButtonLabel", nil)
+}
+
+// PanelParamLockedTooltip says "Locked: {source}"
+// in the language the app shows.
+//
+// Tooltip explaining a locked parameter source.
+func PanelParamLockedTooltip(source string) string {
+	return In(i18n.Locale()).PanelParamLockedTooltip(source)
+}
+
+// PanelParamLockedTooltip says "Locked: {source}"
+// in the language of msgs.
+//
+// Tooltip explaining a locked parameter source.
+func (msgs Messages) PanelParamLockedTooltip(source string) string {
+	return Catalog.Format(msgs.locale, "panelParamLockedTooltip", map[string]any{"source": source})
+}
+
+// PanelOptionsRefreshFallback says "Refresh failed; using cached or built-in options"
+// in the language the app shows.
+//
+// Notice when dynamic option refresh fails and cached or built-in options
+// are used.
+func PanelOptionsRefreshFallback() string { return In(i18n.Locale()).PanelOptionsRefreshFallback() }
+
+// PanelOptionsRefreshFallback says "Refresh failed; using cached or built-in options"
+// in the language of msgs.
+//
+// Notice when dynamic option refresh fails and cached or built-in options
+// are used.
+func (msgs Messages) PanelOptionsRefreshFallback() string {
+	return Catalog.Format(msgs.locale, "panelOptionsRefreshFallback", nil)
+}
+
+// PanelUseCustomValue says "Use \"{value}\""
+// in the language the app shows.
+//
+// Action item to use the typed custom value in a searchable option picker.
+func PanelUseCustomValue(value string) string { return In(i18n.Locale()).PanelUseCustomValue(value) }
+
+// PanelUseCustomValue says "Use \"{value}\""
+// in the language of msgs.
+//
+// Action item to use the typed custom value in a searchable option picker.
+func (msgs Messages) PanelUseCustomValue(value string) string {
+	return Catalog.Format(msgs.locale, "panelUseCustomValue", map[string]any{"value": value})
 }

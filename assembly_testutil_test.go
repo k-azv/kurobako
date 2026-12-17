@@ -298,13 +298,13 @@ func saveConfig(
 ) node.NodeConfig {
 	t.Helper()
 	ctx := context.Background()
-	model := must(services.catalog.ResolveProviderModel(ctx, providerID, modelID, kind))(t)
+	model := services.catalog.ResolveModelForNode(ctx, providerID, modelID, kind)
 	current := must(services.nodes.GetNodeConfig(ctx, nodeID))(t)
 	current.ProviderID = providerID
 	current.ModelID = modelID
 	current.InputMode = mode
 	current.Prompt = generation.PromptTokensFromText(prompt)
-	current.Params = generation.DefaultParams(model, mode)
+	current.Params = generation.DefaultParamValues(model.Capabilities, mode)
 	for _, ov := range paramOverrides {
 		maps.Copy(current.Params, ov)
 	}

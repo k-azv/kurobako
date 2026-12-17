@@ -24,10 +24,7 @@ func TestPreviewConfigOverwriteVersionAndSavedPrompt(t *testing.T) {
 		t.Fatalf("providers = %#v, err=%v", providerState, err)
 	}
 	pid := providerState.Providers[0].ID
-	model, err := catalog.ResolveProviderModel(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
 
 	target, err := nodes.CreateNode(ctx, "project", "image")
 	if err != nil {
@@ -50,7 +47,7 @@ func TestPreviewConfigOverwriteVersionAndSavedPrompt(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.ProviderID, config.ModelID, config.InputMode = pid, "MiniMax-H3-Image", "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.Prompt = promptTokens("当前草稿")
 	config.References = append(config.References, node.ReferenceSlot{
 		Kind: "independent_asset", AssetID: oldIndep.ID, Role: "reference",
@@ -320,10 +317,7 @@ func TestApplyEntriesRejectStaleWireSignatureAndEmptySignature(t *testing.T) {
 		t.Fatalf("providers = %#v, err=%v", providerState, err)
 	}
 	pid := providerState.Providers[0].ID
-	model, err := catalog.ResolveProviderModel(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
 	target, err := nodes.CreateNode(ctx, "project", "image")
 	if err != nil {
 		t.Fatal(err)
@@ -345,14 +339,14 @@ func TestApplyEntriesRejectStaleWireSignatureAndEmptySignature(t *testing.T) {
 		t.Fatal(err)
 	}
 	config.ProviderID, config.ModelID, config.InputMode = pid, "MiniMax-H3-Image", "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.Prompt = promptTokens("当前提示词")
 	savedConfig, err := nodes.SaveNodeConfig(ctx, target.ID, config)
 	if err != nil {
 		t.Fatal(err)
 	}
 	output := importTestImage(t, assets, "project", "version-out.png", 4, 4)
-	paramsJSON, _ := json.Marshal(generation.DefaultParams(model, "reference"))
+	paramsJSON, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "reference"))
 	if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 		AssetID: output.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-H3-Image",
 		InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("版本提示词"),

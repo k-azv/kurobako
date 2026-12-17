@@ -19,7 +19,9 @@ import {
   makeApplyVersionResult,
   makeCanvasNode,
   makeConfig,
+  makeEvaluatedConfig,
   makeInputMode,
+  makeModelSummary,
   makeMediaPreview,
   makeNode,
   makeProject,
@@ -100,20 +102,20 @@ function mountCanvasWithUndo(options: {
     expected_revision: 5,
     input_mode: "reference",
     prompt: options.configPrompt ?? "",
+    evaluated: makeEvaluatedConfig({
+      provider_name: "供应商",
+      model_display_name: "模型",
+      active_mode: "reference",
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
+    }),
   });
-  const model = {
-    id: "model",
-    label: "模型",
+  const model = makeModelSummary({
     provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "",
-    protocol: "",
+    provider_name: "供应商",
+    model_id: "model",
+    display_name: "模型",
     node_kind: "video",
-    supports_cancel: false,
-    modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-    parameters: [],
-    constraints: [],
-  };
+  });
 
   let getCanvasHandler: (() => Promise<unknown>) | undefined;
   let headCommandID = "";
@@ -128,8 +130,6 @@ function mountCanvasWithUndo(options: {
       switch (method) {
         case "Generation.ListModels":
           return [model];
-        case "Generation.ResolveProviderModel":
-          return model;
         case "Nodes.ListNodeVersions":
           return String(args[0]) === "node-2" ? [ver21, ver22] : [ver1, ver2];
         case "Assets.GetAssetMetadata":

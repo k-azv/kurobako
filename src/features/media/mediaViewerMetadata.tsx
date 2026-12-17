@@ -23,10 +23,7 @@ import {
   api,
   formatApiError,
   type AssetMetadata,
-  type InputMode,
   type MediaPreview,
-  type ModelCapabilities,
-  type Parameter,
   type ProviderSummary,
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
@@ -44,6 +41,7 @@ import type {
 import { APPLY_FEEDBACK_SHORT_TTL_MS } from "@/lib/configOverwrite";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import {
+  isStandardParameterKey,
   libraryInputModeLabel,
   mediaKindLabel,
   parameterLabel,
@@ -61,7 +59,6 @@ type GenerationCatalogState =
   | {
       readonly status: "ready";
       readonly providers: ProviderSummary[];
-      readonly models: ModelCapabilities[];
     }
   | { readonly status: "error" };
 
@@ -69,7 +66,6 @@ interface GenerationInfo {
   readonly provider: string;
   readonly model: string;
   readonly inputMode: string;
-  readonly modelCapabilities: ModelCapabilities | null;
   readonly notice: string;
 }
 
@@ -92,7 +88,7 @@ const EMPTY_PREVIEWS: Record<string, MediaPreview> = {};
 
 function useGenerationCatalog(
   metadata: AssetMetadata | null,
-  kind: ViewerMedia["kind"],
+  _kind: ViewerMedia["kind"],
 ): GenerationCatalogState {
   const enabled = Boolean(metadata);
   const providersQuery = useQuery({
@@ -100,24 +96,18 @@ function useGenerationCatalog(
     queryFn: () => api.generation.getProvidersState(),
     enabled,
   });
-  const modelsQuery = useQuery({
-    queryKey: queryKeys.providers.models(kind),
-    queryFn: () => api.generation.listModels(kind),
-    enabled,
-  });
 
   return useMemo(() => {
     if (!enabled) return { status: "idle" };
-    if (providersQuery.data && modelsQuery.data) {
+    if (providersQuery.data) {
       return {
         status: "ready",
         providers: providersQuery.data.providers,
-        models: modelsQuery.data,
       };
     }
-    if (providersQuery.isError || modelsQuery.isError) return { status: "error" };
+    if (providersQuery.isError) return { status: "error" };
     return { status: "loading" };
-  }, [enabled, modelsQuery.data, modelsQuery.isError, providersQuery.data, providersQuery.isError]);
+  }, [enabled, providersQuery.data, providersQuery.isError]);
 }
 
 function resolveGenerationInfo(
@@ -129,7 +119,6 @@ function resolveGenerationInfo(
       provider: "",
       model: "",
       inputMode: "",
-      modelCapabilities: null,
       notice: "",
     };
   }
@@ -144,7 +133,6 @@ function resolveGenerationInfo(
         ? messages.viewerMetaModelUnresolved()
         : messages.viewerMetaModelUnrecorded(),
       inputMode,
-      modelCapabilities: null,
       notice: "",
     };
   }
@@ -153,7 +141,6 @@ function resolveGenerationInfo(
       provider: messages.viewerMetaCatalogLookupFailed(),
       model: messages.viewerMetaCatalogLookupFailed(),
       inputMode,
-      modelCapabilities: null,
       notice: messages.viewerMetaCatalogErrorNotice(),
     };
   }
@@ -162,7 +149,6 @@ function resolveGenerationInfo(
       provider: messages.viewerMetaProviderLoading(),
       model: messages.viewerMetaModelLoading(),
       inputMode,
-      modelCapabilities: null,
       notice: "",
     };
   }
@@ -173,7 +159,6 @@ function resolveGenerationInfo(
       provider: messages.viewerMetaProviderDeleted(),
       model: messages.viewerMetaModelUnavailableWithProvider(),
       inputMode,
-      modelCapabilities: null,
       notice: messages.viewerMetaProviderDeletedNotice(),
     };
   }
@@ -182,67 +167,53 @@ function resolveGenerationInfo(
       provider: provider.name,
       model: messages.viewerMetaModelUnrecorded(),
       inputMode,
-      modelCapabilities: null,
       notice: "",
     };
   }
 
-  const model = catalog.models.find(
-    (value) => value.provider_id === metadata.provider_id && value.id === metadata.model_id,
-  );
+  const model = provider.models.find((value) => value.model_id === metadata.model_id);
   if (!model) {
     return {
       provider: provider.name,
       model: messages.viewerMetaModelRetired(),
       inputMode,
-      modelCapabilities: null,
       notice: messages.viewerMetaModelRetiredNotice(),
     };
   }
   return {
     provider: provider.name,
-    model: model.label || model.id,
+    model: model.display_name || model.model_id,
     inputMode,
-    modelCapabilities: model,
     notice: "",
   };
 }
 
-function resolveParameterRows(
-  metadata: AssetMetadata | null,
-  model: ModelCapabilities | null,
-): ParametersResult {
+function resolveParameterRows(metadata: AssetMetadata | null): ParametersResult {
   if (!metadata) return { ok: true, rows: [] };
   const parsed = parseParams(metadata.params_json);
   if (!parsed.ok) return parsed;
-  if (!model) {
-    return {
-      ok: true,
-      rows: Object.entries(parsed.values).map(([key, value]) => {
-        const rawValue = parameterValueText(value);
-        return { key, label: key, value: rawValue, rawValue };
-      }),
-    };
-  }
-
-  const mode = model.modes.find((value) => value.id === metadata.input_mode);
-  const definitions = mergeParameterDefinitions(model.parameters, mode);
+  const messages = activeMessages();
   const rows: ParameterSpecificationRow[] = [];
-  const used = new Set<string>();
-  for (const definition of definitions) {
-    if (!Object.hasOwn(parsed.values, definition.key)) continue;
-    const rawValue = parameterValueText(parsed.values[definition.key]);
-    rows.push({
-      key: definition.key,
-      label: parameterLabel(definition.key),
-      value: readableParameterValue(definition, rawValue),
-      rawValue,
-    });
-    used.add(definition.key);
-  }
   for (const [key, value] of Object.entries(parsed.values)) {
-    if (used.has(key)) continue;
     const rawValue = parameterValueText(value);
+    if (key === "format") {
+      rows.push({
+        key,
+        label: messages.catalogParamAudioFormat(),
+        value: parameterOptionLabel({ key: "audio_format" }, { value: rawValue }),
+        rawValue,
+      });
+      continue;
+    }
+    if (isStandardParameterKey(key)) {
+      rows.push({
+        key,
+        label: parameterLabel(key),
+        value: parameterOptionLabel({ key }, { value: rawValue }),
+        rawValue,
+      });
+      continue;
+    }
     rows.push({ key, label: key, value: rawValue, rawValue });
   }
   return { ok: true, rows };
@@ -254,25 +225,6 @@ function prettyParams(value: string): string {
   } catch {
     return value || "{}";
   }
-}
-
-function mergeParameterDefinitions(parameters: Parameter[], mode: InputMode | undefined) {
-  return parameters.map((parameter) => {
-    const override = mode?.parameter_overrides[parameter.key];
-    return {
-      ...parameter,
-      options: override?.options.length ? override.options : parameter.options,
-      default: override?.default || parameter.default,
-    };
-  });
-}
-
-function readableParameterValue(parameter: Parameter, rawValue: string) {
-  if (parameter.key === "duration" && /^\d+$/.test(rawValue)) {
-    return activeMessages().viewerMetaDurationSeconds(rawValue);
-  }
-  const option = parameter.options.find((candidate) => candidate.value === rawValue);
-  return parameterOptionLabel(parameter, option ?? { value: rawValue });
 }
 
 function parseParams(value: string): ParsedParams {
@@ -344,10 +296,7 @@ function MetadataPanelContent({
     () => resolveGenerationInfo(metadata, catalog),
     [catalog, locale, metadata],
   );
-  const parameters = useMemo(
-    () => resolveParameterRows(metadata, generation.modelCapabilities),
-    [generation.modelCapabilities, locale, metadata],
-  );
+  const parameters = useMemo(() => resolveParameterRows(metadata), [locale, metadata]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [highlightedSlotIndex, setHighlightedSlotIndex] = useState<number | null>(null);

@@ -29,12 +29,9 @@ func createValProvider(t *testing.T, catalog *generation.Service, name string) g
 func saveValVideoConfig(t *testing.T, nodes *node.Service, catalog *generation.Service, nodeID, pid, mode, prompt string) node.NodeConfig {
 	t.Helper()
 	ctx := context.Background()
-	model, err := catalog.ResolveProviderModel(ctx, pid, "MiniMax-H3", generation.NodeKindVideo)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3", generation.NodeKindVideo)
 	c, _ := nodes.GetNodeConfig(ctx, nodeID)
-	c.ProviderID, c.ModelID, c.InputMode, c.Params = pid, "MiniMax-H3", mode, generation.DefaultParams(model, mode)
+	c.ProviderID, c.ModelID, c.InputMode, c.Params = pid, "MiniMax-H3", mode, generation.DefaultParamValues(model.Capabilities, mode)
 	c.Prompt = promptTokens(prompt)
 	saved, err := nodes.SaveNodeConfig(ctx, nodeID, c)
 	if err != nil {
@@ -43,19 +40,21 @@ func saveValVideoConfig(t *testing.T, nodes *node.Service, catalog *generation.S
 	return saved
 }
 
-func TestValidateNodeConfigReportsUnavailableModelOrMode(t *testing.T) {
+func TestEvaluatedConfigReportsUnavailableModelOrMode(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)
 	p := createValProvider(t, f.catalog, "预校验不可用账号")
 	target := f.createNode(t, "video")
 
 	for _, tc := range []struct {
-		name   string
-		mutate func(*node.NodeConfig)
+		name      string
+		mutate    func(*node.NodeConfig)
+		wantCode  string
+		wantField string
 	}{
-		{"provider_missing", func(c *node.NodeConfig) { c.ProviderID = "" }},
-		{"model_missing", func(c *node.NodeConfig) { c.ModelID = "missing-model" }},
-		{"input_mode_missing", func(c *node.NodeConfig) { c.InputMode = "missing-mode" }},
+		{"provider_missing", func(c *node.NodeConfig) { c.ProviderID = "" }, "provider_required", "provider_id"},
+		{"model_missing", func(c *node.NodeConfig) { c.ModelID = "missing-model" }, "model_unavailable", "model_id"},
+		{"input_mode_missing", func(c *node.NodeConfig) { c.InputMode = "missing-mode" }, "input_mode_invalid", "input_mode"},
 	} {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
@@ -64,10 +63,10 @@ func TestValidateNodeConfigReportsUnavailableModelOrMode(t *testing.T) {
 			if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, saved); err != nil {
 				t.Fatal(err)
 			}
-			res, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+			res, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 			if err != nil || res.Valid || len(res.Errors) != 1 ||
-				res.Errors[0].Code != "model_or_mode_unavailable" ||
-				res.Errors[0].Field != "model_id" || len(res.Errors[0].Params) != 0 || len(res.Warnings) != 0 {
+				res.Errors[0].Code != tc.wantCode || res.Errors[0].Field != tc.wantField ||
+				len(res.Errors[0].Params) != 0 || len(res.Warnings) != 0 {
 				t.Fatalf("unavailable validation = %#v, err=%v", res, err)
 			}
 		})
@@ -77,14 +76,14 @@ func TestValidateNodeConfigReportsUnavailableModelOrMode(t *testing.T) {
 		t.Parallel()
 		_, _, _, nodes, _ := newTestNodeStoreWithCatalog(t, nil)
 		c, _ := nodes.CreateNode(context.Background(), "project", "video")
-		if _, err := nodes.ValidateNodeConfig(context.Background(), c.ID, node.NodeConfigPatch{}); err == nil ||
-			appErrorCode(t, err).Code != "generation_service_unavailable" {
-			t.Fatalf("catalog-less validation err = %v", err)
+		res, err := validateNodeConfigStored(t, context.Background(), nodes, c.ID)
+		if err != nil || res.Valid {
+			t.Fatalf("catalog-less validation = %#v, err=%v", res, err)
 		}
 	})
 }
 
-func TestValidateNodeConfigReadsSourceContentRealtime(t *testing.T) {
+func TestEvaluatedConfigReadsSourceContentRealtime(t *testing.T) {
 	t.Parallel()
 	f := newConfigPlanFixture(t)
 	p := createValProvider(t, f.catalog, "素材回退预校验账号")
@@ -95,27 +94,27 @@ func TestValidateNodeConfigReadsSourceContentRealtime(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	res, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	res, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || res.Valid || len(res.Errors) != 1 || res.Errors[0].Code != "prompt_required" {
 		t.Fatalf("empty source validation = %#v, err=%v", res, err)
 	}
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "有效台词"); err != nil {
 		t.Fatal(err)
 	}
-	res, err = f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	res, err = validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || !res.Valid || len(res.Errors) != 0 {
 		t.Fatalf("filled source validation = %#v, err=%v", res, err)
 	}
 	if _, err := f.nodes.UpdateTextNodeBody(f.ctx, src.ID, " \t\n "); err != nil {
 		t.Fatal(err)
 	}
-	res, err = f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+	res, err = validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 	if err != nil || res.Valid || len(res.Errors) != 1 || res.Errors[0].Code != "prompt_required" {
 		t.Fatalf("blank source validation = %#v, err=%v", res, err)
 	}
 }
 
-func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
+func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 	t.Parallel()
 	t.Run("blank_text_and_stale_after_preflight", func(t *testing.T) {
 		t.Parallel()
@@ -127,12 +126,12 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 
 		// valid text preflight -> mutate to blank -> submit rejected
 		_, _ = f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "有效台词")
-		res, _ := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, _ := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if !res.Valid {
 			t.Fatalf("valid preflight = %#v", res)
 		}
 		_, _ = f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "\t \n ")
-		res, _ = f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, _ = validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if res.Valid || len(res.Errors) != 1 || res.Errors[0].Code != "prompt_required" {
 			t.Fatalf("blank text preflight = %#v", res)
 		}
@@ -159,10 +158,10 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 		p := createValProvider(t, f.catalog, "首尾帧校验账号")
 		src, target := f.createNode(t, "image"), f.createNode(t, "video")
 		lastFrame := f.importImage(t, "effective-last-frame.png")
-		model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
+		model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
 		_, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "first-last-frame", Prompt: promptTokens("保留有效尾帧"),
-			Params: generation.DefaultParams(model, "first-last-frame"),
+			Params: generation.DefaultParamValues(model.Capabilities, "first-last-frame"),
 			References: []node.ReferenceSlot{
 				{Kind: "node_reference", SourceNodeID: src.ID, Role: "first_frame"},
 				{Kind: "independent_asset", AssetID: lastFrame.ID, Role: "last_frame"},
@@ -171,7 +170,7 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, _ := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, _ := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if res.Valid || len(res.Errors) != 1 || res.Errors[0].Code != "role_required" {
 			t.Fatalf("empty first frame = %#v", res)
 		}
@@ -210,7 +209,7 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 		}
 		saveValVideoConfig(t, f.nodes, f.catalog, target.ID, p.ID, "first-frame", "沿用最新首帧")
 		_ = f.nodes.AddNodeReference(f.ctx, src.ID, target.ID)
-		res, _ := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, _ := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if !res.Valid {
 			t.Fatalf("preflight = %#v", res)
 		}
@@ -250,7 +249,7 @@ func TestValidateNodeConfigAndSubmitInputRules(t *testing.T) {
 	})
 }
 
-func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
+func TestEvaluatedConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 	t.Parallel()
 	t.Run("asset_read_failure_propagates", func(t *testing.T) {
 		t.Parallel()
@@ -259,10 +258,10 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		target, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 		src, _ := f.nodes.CreateNode(f.ctx, "project", "text")
 		ref, _ := f.nodes.UpdateTextNodeBody(f.ctx, src.ID, "正文")
-		model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
+		model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 		_, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: promptTokens("读取真实素材"),
-			Params:     generation.DefaultParams(model, "reference"),
+			Params:     generation.DefaultParamValues(model.Capabilities, "reference"),
 			References: []node.ReferenceSlot{{Kind: "node_reference", SourceNodeID: src.ID, Role: "reference"}},
 		})
 		if err != nil {
@@ -271,7 +270,7 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{SQL: "UPDATE project_assets SET text_body=x'00' WHERE id=?", Args: []any{ref.CurrentAssetID}}}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{}); err == nil ||
+		if _, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID); err == nil ||
 			!strings.Contains(err.Error(), "stored row has unexpected column types") {
 			t.Fatalf("preflight read err = %v", err)
 		}
@@ -300,7 +299,7 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		}}); err != nil {
 			t.Fatal(err)
 		}
-		res, err := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, err := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		afterRows, _ := f.store.Query(f.ctx, "SELECT config,revision FROM node_config WHERE node_id=?", target.ID)
 		if err != nil || !res.Valid || !reflect.DeepEqual(beforeRows.Values, afterRows.Values) || published.Load() != 0 {
 			t.Fatalf("locked preflight res=%#v published=%d err=%v", res, published.Load(), err)
@@ -309,7 +308,7 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 			appErrorCode(t, err).Code != "node_locked" {
 			t.Fatalf("locked submit err = %v", err)
 		}
-		if _, err := f.nodes.ValidateNodeConfig(f.ctx, "missing-node", node.NodeConfigPatch{}); err == nil ||
+		if _, err := validateNodeConfigStored(t, f.ctx, f.nodes, "missing-node"); err == nil ||
 			appErrorCode(t, err).Code != "node_not_found" {
 			t.Fatalf("missing node err = %v", err)
 		}
@@ -325,8 +324,8 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		release := gateReleaser(t, driver.release)
 		p := createValProvider(t, f.catalog, "警告预校验账号")
 		target, _ := f.nodes.CreateNode(f.ctx, "project", "video")
-		model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
-		params := generation.DefaultParams(model, "text-to-video")
+		model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
+		params := generation.DefaultParamValues(model.Capabilities, "text-to-video")
 		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
 		_, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, node.NodeConfig{
 			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头缓慢推进"), Params: params,
@@ -334,7 +333,7 @@ func TestValidateNodeConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, _ := f.nodes.ValidateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{})
+		res, _ := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
 		if !res.Valid || len(res.Warnings) == 0 {
 			t.Fatalf("warning preflight = %#v", res)
 		}

@@ -13,7 +13,7 @@ import (
 
 func strPtr(value string) *string { return &value }
 
-func TestUpdateAndValidateNodeConfig(t *testing.T) {
+func TestUpdateNodeConfigAndEvaluatedView(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	store, assets, _, service, catalog := newTestNodeStore(t)
@@ -35,7 +35,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	validation, err := service.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{})
+	validation, err := validateNodeConfigStored(t, ctx, service, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,25 +43,28 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 		t.Fatalf("empty prompt validation = %#v, want invalid", validation)
 	}
 
-	// 纯规则干跑校验带提示词的 patch：有效且不落盘
-	dryRun, err := service.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
-		ProviderID: strPtr(provider.ID),
-		ModelID:    strPtr("image-01"),
-		InputMode:  strPtr("text"),
-		Prompt:     promptTokensPtr("清晨雨后的街道"),
+	// 纯规划视图校验候选配置：有效且不落盘
+	candidate := beforeConfig
+	candidate.ProviderID = provider.ID
+	candidate.ModelID = "image-01"
+	candidate.InputMode = "text-to-image"
+	candidate.Prompt = promptTokens("清晨雨后的街道")
+	dryRun, err := service.PlanNodeConfigEdit(ctx, target.ID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditRefreshView,
+		Config:    candidate,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dryRun.Valid {
-		t.Fatalf("dryRun validation = %#v, want valid", dryRun)
+	if !dryRun.Evaluated.CanSubmit {
+		t.Fatalf("planned validation = %#v, want submittable", dryRun.Evaluated)
 	}
 	afterDryRun, err := service.GetNodeConfig(ctx, target.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if afterDryRun.Revision != beforeConfig.Revision || !generation.PromptTokensEqual(afterDryRun.Prompt, beforeConfig.Prompt) {
-		t.Fatalf("ValidateNodeConfig mutated stored config: before=%#v after=%#v", beforeConfig, afterDryRun)
+		t.Fatalf("PlanNodeConfigEdit mutated stored config: before=%#v after=%#v", beforeConfig, afterDryRun)
 	}
 
 	// 直接提交配置（无需 ExpectedRevision 往返），验证参数合并与删除键
@@ -277,7 +280,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 		t.Fatalf("unslotted wire not merged before mode remap: %#v", switchedMode.References)
 	}
 
-	// 4. ValidateNodeConfig 与 SubmitNodeTask 共用真实源节点素材，不回退到过期的 slot.AssetID
+	// 4. 配置求值与 SubmitNodeTask 共用真实源节点素材，不回退到过期的 slot.AssetID
 	imgAsset, err := assets.ImportImageFile(ctx, "project-1", testkit.WritePNG(t, "", "frame.png", 4, 4))
 	if err != nil {
 		t.Fatal(err)
@@ -285,15 +288,21 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	staleSlot := []node.ReferenceSlot{{
 		Kind: "node_reference", SourceNodeID: imgSrc.ID, AssetID: imgAsset.ID, Role: "first_frame",
 	}}
-	valEmpty, err := service.ValidateNodeConfig(ctx, wireTarget.ID, node.NodeConfigPatch{
-		Prompt:     promptTokensPtr("测试"),
-		References: &staleSlot,
+	valCandidate, err := service.GetNodeConfig(ctx, wireTarget.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	valCandidate.Prompt = promptTokens("测试")
+	valCandidate.References = staleSlot
+	valEmpty, err := service.PlanNodeConfigEdit(ctx, wireTarget.ID, node.PlanNodeConfigEditRequest{
+		Operation: node.ConfigEditRefreshView,
+		Config:    valCandidate,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if valEmpty.Valid {
-		t.Fatalf("ValidateNodeConfig should reject empty upstream node despite stale slot.AssetID: %#v", valEmpty)
+	if valEmpty.Evaluated.CanSubmit {
+		t.Fatalf("planned evaluation should reject empty upstream node despite stale slot.AssetID: %#v", valEmpty.Evaluated)
 	}
 
 	// 5. DeleteSelectionStatements 过滤不存在的 extraEdges；RestoreNodesStatements 跳过角色容量冲突连线

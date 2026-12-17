@@ -2,8 +2,11 @@ import type {
   ApplyVersionConfigResult,
   Asset,
   CanvasNode,
-  InputMode,
+  EvaluatedMode,
+  EvaluatedNodeConfig,
+  EvaluatedParam,
   MediaPreview,
+  ModelSummary,
   Node,
   NodeConfig,
   NodeVersion,
@@ -98,24 +101,87 @@ export type NodeConfigOverrides = Omit<Partial<NodeConfig>, "prompt"> & {
   prompt?: string | PromptToken[];
 };
 
+export function makeInputMode(overrides: Partial<EvaluatedMode> = {}): EvaluatedMode {
+  const roles = overrides.roles ?? {};
+  const defaultRoleMeta = Object.fromEntries(
+    Object.keys(roles).map((role) => [role, defaultRoleMetadata(role)]),
+  );
+  return {
+    id: "generate",
+    roles,
+    role_rules: {},
+    role_meta: overrides.role_meta ?? defaultRoleMeta,
+    limits: {},
+    ...overrides,
+  };
+}
+
+export function makeEvaluatedParam(overrides: Partial<EvaluatedParam> = {}): EvaluatedParam {
+  const value = overrides.effective_value ?? "value";
+  return {
+    key: "parameter",
+    kind: "select",
+    placement: "popover",
+    group: "common",
+    effective_value: value,
+    default_value: overrides.default_value ?? value,
+    locked: false,
+    disabled: false,
+    options: [],
+    dynamic_options: false,
+    allow_custom_value: false,
+    severity: "none",
+    ...overrides,
+  };
+}
+
+export function makeEvaluatedConfig(
+  overrides: Partial<EvaluatedNodeConfig> = {},
+): EvaluatedNodeConfig {
+  return {
+    model_status: "available",
+    protected_mode: false,
+    provider_name: "供应商",
+    model_display_name: "模型",
+    active_mode: "generate",
+    modes: [makeInputMode()],
+    parameters: [],
+    summary_items: [],
+    input_path_issues: [],
+    submit_errors: [],
+    warnings: [],
+    can_submit: true,
+    ...overrides,
+  };
+}
+
+export function makeModelSummary(overrides: Partial<ModelSummary> = {}): ModelSummary {
+  return {
+    provider_id: "provider",
+    provider_name: "供应商",
+    model_id: "model",
+    display_name: "模型",
+    node_kind: "image",
+    binding_display_name: "Binding",
+    ...overrides,
+  };
+}
+
 export function makeConfig(overrides: NodeConfigOverrides = {}): NodeConfig {
-  const { prompt, ...rest } = overrides;
+  const { prompt, evaluated, ...rest } = overrides;
   const revision = overrides.revision ?? 1;
   return {
     revision,
     expected_revision: overrides.expected_revision ?? revision,
     provider_id: "provider",
-    provider_name: "服务商",
-    provider_available: true,
+    provider_name: "供应商",
     model_id: "model",
-    model_available: true,
     input_mode: "generate",
     prompt: typeof prompt === "string" ? promptTokensFromText(prompt) : (prompt ?? []),
     params: {},
     param_stash: {},
     references: [],
-    errors: [],
-    warnings: [],
+    evaluated: evaluated ?? makeEvaluatedConfig(),
     ...rest,
   };
 }
@@ -218,21 +284,6 @@ function defaultRoleMetadata(role: string): { fixed: boolean } {
   return { fixed: role === "first_frame" || role === "last_frame" };
 }
 
-export function makeInputMode(overrides: Partial<InputMode> = {}): InputMode {
-  const roles = overrides.roles ?? {};
-  const defaultRoleMeta = Object.fromEntries(
-    Object.keys(roles).map((role) => [role, defaultRoleMetadata(role)]),
-  );
-  return {
-    id: "generate",
-    roles,
-    role_rules: {},
-    role_meta: overrides.role_meta ?? defaultRoleMeta,
-    limits: {},
-    parameter_overrides: {},
-    ...overrides,
-  };
-}
 
 export function makeApplyVersionResult(
   configValue: NodeConfig = makeConfig({ revision: 2, prompt: "version prompt" }),

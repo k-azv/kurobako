@@ -33,8 +33,8 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 	in2 := importTestImage(t, f.assets, "project", "second.png", 2, 3)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "参考图", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 	c, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3-Image", generation.NodeKindImage)
-	params := generation.DefaultParams(m, "reference")
+	m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "MiniMax-H3-Image", generation.NodeKindImage)
+	params := generation.DefaultParamValues(m.Capabilities, "reference")
 	params["resolution"] = "2K"
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "MiniMax-H3-Image", InputMode: "reference", Prompt: promptTokens("两张参考图"), Params: params,
@@ -241,8 +241,8 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	rel2 := gateReleaser(t, dl2Gate)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "版本回环", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 	rec, _ := f.nodes.CreateNode(f.ctx, "project", "image")
-	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	wantParams := generation.DefaultParams(m, "text-to-image")
+	m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
+	wantParams := generation.DefaultParamValues(m.Capabilities, "text-to-image")
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, rec.ID, node.NodeConfig{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("两个版本"), Params: wantParams}); err != nil {
 		t.Fatal(err)
 	}

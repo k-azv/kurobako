@@ -26,6 +26,7 @@ type ResolvedNodeModel struct {
 	UploadSupport    []UploadRequirement
 	HasFileUploader  func(purpose string) bool
 	ExtraValidator   ExtraValidator
+	SupportsCancel   bool
 }
 
 func (service *Service) StoreStatus() ProviderStoreStatus {
@@ -139,6 +140,9 @@ func (service *Service) resolvedNodeModel(provider Provider, resolved resolvedPr
 		model.UploadSupport = cloneUploadRequirements(spec.UploadSupport)
 		if validator, ok := resolved.media.Protocol.(ExtraValidator); ok {
 			model.ExtraValidator = validator
+		}
+		if canceller, ok := resolved.media.Protocol.(TaskCanceller); ok && canceller.CancelCapability() != CancelCapabilityNone {
+			model.SupportsCancel = true
 		}
 	}
 	if provider.PresetID != "" {

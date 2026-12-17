@@ -199,7 +199,7 @@ flowchart TD
 
 #### 媒体节点配置实现
 
-节点模块持久化 `provider_id`、`model_id`、输入模式、参数与有序参考槽位，经生成模块能力目录完成准入推导与分级校验（见 [generation](../internal/generation/README.md)、[node 生成配置](../internal/node/README.md#生成配置)）。跨模型/服务商切换保留提示词、参考槽位与连线（兼容时自动重映射角色），继承有效通用参数，并按 `(provider_id, model_id)` 暂存专属参数（含 `voice_id`）供切回恢复；底栏与「更多参数」交互见 [canvas-workspace 更多参数](../.impeccable/surfaces/canvas-workspace.md#更多参数)
+节点模块持久化 `provider_id`、`model_id`、输入模式、参数与有序参考槽位，经生成模块能力目录完成准入推导与分级校验，节点配置读取统一内嵌后端单一求值视图 `evaluated`（见 [generation](../internal/generation/README.md)、[node 生成配置](../internal/node/README.md#生成配置)）。跨模型/服务商切换保留提示词、参考槽位与连线（兼容时自动重映射角色），继承有效通用参数，并按 `(provider_id, model_id)` 暂存专属参数（含 `voice_id`）供切回恢复；底栏与参数弹框交互见 [canvas-workspace 参数弹框](../.impeccable/surfaces/canvas-workspace.md#参数弹框)
 
 ### 状态读取与变化通知
 

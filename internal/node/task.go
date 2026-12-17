@@ -61,30 +61,20 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 		if !exists {
 			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
 		}
-		model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
-		if err != nil {
-			return err
-		}
 		inputs, plan, err := service.generationInputs(ctx, record, config)
 		if err != nil {
 			return err
 		}
-		result, err := service.catalog.ValidateConfig(ctx, generation.ValidationRequest{
-			ProviderID: config.ProviderID,
-			ModelID:    config.ModelID,
-			NodeKind:   record.Type,
-			InputMode:  config.InputMode,
-			Prompt:     config.Prompt,
-			Params:     config.Params,
-			Inputs:     inputs,
-			ForSubmit:  true,
-		})
+		evaluated, err := service.evaluateConfig(ctx, record.Type, config, inputs)
 		if err != nil {
 			return err
 		}
-		if !result.Valid {
-			issues := make([]platform.ErrorIssue, 0, len(result.Errors))
-			for _, issue := range result.Errors {
+		if !evaluated.Evaluated.CanSubmit {
+			issues := make([]platform.ErrorIssue, 0, len(evaluated.Evaluated.SubmitErrors))
+			for _, issue := range evaluated.Evaluated.SubmitErrors {
+				if issue.Severity != "error" {
+					continue
+				}
 				issues = append(issues, platform.ErrorIssue{
 					Code: issue.Code, Field: issue.Field, Params: maps.Clone(issue.Params),
 				})
@@ -104,9 +94,9 @@ func (service *Service) SubmitNodeTask(ctx context.Context, id string) (summary 
 			ModelID:        config.ModelID,
 			InputMode:      config.InputMode,
 			Prompt:         prompt,
-			Params:         generation.EffectiveParams(model, config.InputMode, config.Params),
+			Params:         generation.EffectiveParamValues(evaluated.Resolved.Capabilities, config.InputMode, config.Params),
 			Inputs:         plan.frozen,
-			SupportsCancel: model.SupportsCancel,
+			SupportsCancel: evaluated.Resolved.SupportsCancel,
 		})
 		if err != nil {
 			return err

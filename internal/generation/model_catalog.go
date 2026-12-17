@@ -520,207 +520,52 @@ func mediaBindingDisplayName(resolved ResolvedMediaBinding, preferProtocol bool)
 	return resolved.Binding.String()
 }
 
-func (service *Service) modelCapabilitiesFor(provider Provider, resolved resolvedProviderModel) (ModelCapabilities, bool) {
-	if !resolved.view.Enabled || resolved.view.BindingStatus != BindingStatusResolved {
-		return ModelCapabilities{}, false
-	}
-	if resolved.view.NodeKind == NodeKindText {
-		protocolID := ""
-		if parsed, err := ParseBinding(resolved.view.Binding); err == nil && parsed.Kind == BindingKindLLM {
-			protocolID = parsed.Target
-		}
-		return textTransitionalCapabilities(provider, resolved, protocolID), true
-	}
-	if resolved.media == nil {
-		return ModelCapabilities{}, false
-	}
-	caps := resolved.media.Capabilities
-	model := ModelCapabilities{
-		ID:             resolved.view.ModelID,
-		Label:          resolved.view.DisplayName,
-		ProviderID:     provider.ID,
-		ProviderName:   provider.Name,
-		PresetID:       provider.PresetID,
-		Protocol:       "",
-		NodeKind:       resolved.view.NodeKind,
-		SupportsCancel: false,
-		Modes:          make([]InputMode, 0, len(caps.Modes)),
-		Parameters:     make([]Parameter, 0, len(caps.Parameters)),
-		Constraints:    make([]ParameterConstraint, 0, len(caps.Constraints)),
-	}
-	if canceller, ok := resolved.media.Protocol.(TaskCanceller); ok && canceller.CancelCapability() != CancelCapabilityNone {
-		model.SupportsCancel = true
-	}
-	for _, mode := range caps.Modes {
-		converted := InputMode{
-			ID:                 mode.ID,
-			Roles:              map[string][]string{},
-			RoleRules:          map[string]RoleRule{},
-			RoleMeta:           map[string]RoleMetadata{},
-			Limits:             map[string]int{},
-			MaxTotalMedia:      mode.MaxTotalMedia,
-			ParameterOverrides: map[string]ParameterOverride{},
-		}
-		for role, kinds := range mode.Roles {
-			converted.Roles[role] = slices.Clone(kinds)
-		}
-		for role, rule := range mode.RoleRules {
-			rule.Kinds = slices.Clone(rule.Kinds)
-			rule.ExclusiveWith = slices.Clone(rule.ExclusiveWith)
-			converted.RoleRules[role] = rule
-		}
-		for role, meta := range mode.RoleMeta {
-			converted.RoleMeta[role] = meta
-		}
-		for kind, limit := range mode.Limits {
-			converted.Limits[kind] = limit
-		}
-		for key, override := range mode.ParamOverrides {
-			converted.ParameterOverrides[key] = ParameterOverride{
-				Disabled: override.Hidden || override.Locked,
-				Options:  convertParamOptions(override.Options),
-				Default:  override.Default,
-			}
-		}
-		model.Modes = append(model.Modes, converted)
-	}
-	for _, parameter := range caps.Parameters {
-		kind := string(parameter.Kind)
-		switch parameter.Kind {
-		case ParamKindSearchableSelect:
-			kind = "dynamic_option"
-		case ParamKindSelect:
-			kind = "select"
-		case ParamKindToggle:
-			kind = "toggle"
-		}
-		placement := parameter.Placement
-		if placement != ParamPlacementPrimary {
-			placement = ParamPlacementPopover
-		}
-		options := convertParamOptions(parameter.Options)
-		if parameter.Kind == ParamKindSearchableSelect && parameter.DynamicOptions {
-			options = []ParameterOption{}
-		}
-		model.Parameters = append(model.Parameters, Parameter{
-			Key:            parameter.Key,
-			Kind:           kind,
-			Options:        options,
-			Default:        parameter.Default,
-			Advanced:       placement != ParamPlacementPrimary,
-			Group:          parameter.Group,
-			DynamicOptions: parameter.DynamicOptions,
-		})
-	}
-	for _, constraint := range caps.Constraints {
-		model.Constraints = append(model.Constraints, ParameterConstraint{
-			WhenParam:     constraint.WhenParam,
-			WhenValues:    slices.Clone(constraint.WhenValues),
-			TargetParam:   constraint.TargetParam,
-			AllowedValues: slices.Clone(constraint.AllowedValues),
-			Disabled:      constraint.Disabled,
-			Code:          constraint.Code,
-			Params:        cloneParams(constraint.Params),
-			Severity:      constraint.Severity,
-		})
-	}
-	return model, true
+// ModelSummary 是轻量模型选择器摘要，不携带参数与约束规则表
+type ModelSummary struct {
+	ProviderID         string `json:"provider_id"`
+	ProviderName       string `json:"provider_name"`
+	ModelID            string `json:"model_id"`
+	DisplayName        string `json:"display_name"`
+	NodeKind           string `json:"node_kind"`
+	BindingDisplayName string `json:"binding_display_name"`
 }
 
-func convertParamOptions(options []ParamOption) []ParameterOption {
-	result := make([]ParameterOption, 0, len(options))
-	for _, option := range options {
-		label := option.Label
-		if label == "" {
-			label = option.FallbackLabel
-		}
-		result = append(result, ParameterOption{Value: option.Value, Label: label})
-	}
-	return result
-}
-
-func textTransitionalCapabilities(provider Provider, resolved resolvedProviderModel, protocolID string) ModelCapabilities {
-	roles := map[string][]string{"reference": {"text", "image"}}
-	roleMeta := map[string]RoleMetadata{"reference": {Fixed: false}}
-	mode := InputMode{
-		ID:                 "script",
-		Roles:              roles,
-		RoleRules:          map[string]RoleRule{},
-		RoleMeta:           roleMeta,
-		Limits:             map[string]int{"image": 5},
-		ParameterOverrides: map[string]ParameterOverride{},
-	}
-	return ModelCapabilities{
-		ID:             resolved.view.ModelID,
-		Label:          resolved.view.DisplayName,
-		ProviderID:     provider.ID,
-		ProviderName:   provider.Name,
-		PresetID:       provider.PresetID,
-		Protocol:       protocolID,
-		NodeKind:       NodeKindText,
-		SupportsCancel: false,
-		Modes:          []InputMode{mode},
-		Parameters: []Parameter{{
-			Key:      "temperature",
-			Kind:     "select",
-			Options:  []ParameterOption{{Value: "0.3"}, {Value: "0.7"}, {Value: "1.0"}},
-			Default:  "0.7",
-			Advanced: true,
-			Group:    ParameterGroupGeneration,
-		}},
-		Constraints: []ParameterConstraint{},
-	}
-}
-
-func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {
+func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelSummary, error) {
 	if err := service.ready(); err != nil {
 		return nil, err
 	}
 	service.mu.RLock()
+	if service.isReadOnlyProtectedLocked() {
+		service.mu.RUnlock()
+		return []ModelSummary{}, ctx.Err()
+	}
 	providers := make([]Provider, 0, len(service.providers))
 	for _, provider := range service.providers {
 		providers = append(providers, cloneProvider(*provider))
 	}
 	service.mu.RUnlock()
-	models := []ModelCapabilities{}
+	models := []ModelSummary{}
 	for _, provider := range providers {
 		for _, resolved := range service.resolvedModels(provider) {
-			if resolved.view.NodeKind != nodeKind {
+			if resolved.view.NodeKind != nodeKind || !resolved.view.Enabled ||
+				resolved.view.BindingStatus != BindingStatusResolved {
 				continue
 			}
-			if model, ok := service.modelCapabilitiesFor(provider, resolved); ok {
-				models = append(models, model)
+			displayName := resolved.view.DisplayName
+			if displayName == "" {
+				displayName = resolved.view.ModelID
 			}
+			models = append(models, ModelSummary{
+				ProviderID:         provider.ID,
+				ProviderName:       provider.Name,
+				ModelID:            resolved.view.ModelID,
+				DisplayName:        displayName,
+				NodeKind:           resolved.view.NodeKind,
+				BindingDisplayName: resolved.view.BindingDisplayName,
+			})
 		}
 	}
 	return models, ctx.Err()
-}
-
-func (service *Service) ResolveProviderModel(ctx context.Context, providerID, modelID, nodeKind string) (ModelCapabilities, error) {
-	if err := service.ready(); err != nil {
-		return ModelCapabilities{}, err
-	}
-	provider, ok := service.providerCopy(providerID)
-	if !ok {
-		return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrProviderNotFound, providerID)
-	}
-	if modelID == "" {
-		return ModelCapabilities{}, fmt.Errorf("%w: %q", ErrModelNotFound, modelID)
-	}
-	for _, resolved := range service.resolvedModels(provider) {
-		if resolved.view.ModelID != modelID {
-			continue
-		}
-		model, ok := service.modelCapabilitiesFor(provider, resolved)
-		if !ok {
-			continue
-		}
-		if nodeKind != "" && nodeKind != model.NodeKind {
-			return ModelCapabilities{}, fmt.Errorf("%w: %s/%s", ErrModelNodeKind, modelID, nodeKind)
-		}
-		return model, ctx.Err()
-	}
-	return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrModelNotFound, modelID)
 }
 
 func (service *Service) RegistryCatalog() RegistryCatalog {

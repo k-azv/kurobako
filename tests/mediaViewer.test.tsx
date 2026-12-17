@@ -15,8 +15,8 @@ import {
   Assets,
   Generation,
   type AssetMetadata,
-  type ModelCapabilities,
   type NodeVersion,
+  type ProviderModelView,
 } from "@/mygo";
 import {
   cleanupDom,
@@ -26,7 +26,7 @@ import {
   render,
   type RenderedView,
 } from "./helpers/dom";
-import { makeInputMode, makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
+import { makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
 import { installFakeClock } from "./helpers/fakeTimers";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -48,7 +48,7 @@ const ver = (id: string, num: number, ok = true): NodeVersion =>
     media: ok ? preview(`版本 ${num}`) : undefined,
   });
 const paramsJson =
-  '{"duration":"5","aspect_ratio":"adaptive","prompt_optimizer":"true","custom_flag":"精确值"}';
+  '{"duration":"5","aspect_ratio":"adaptive","format":"mp3","prompt_optimizer":"true","custom_flag":"精确值"}';
 const meta = (overrides: Partial<AssetMetadata> = {}): AssetMetadata => ({
   asset_id: "asset-1",
   project_id: "project",
@@ -61,37 +61,18 @@ const meta = (overrides: Partial<AssetMetadata> = {}): AssetMetadata => ({
   inputs: [],
   ...overrides,
 });
-const opt = (value: string, label = value) => ({ value, label });
-const param = (key: string, _label: string, kind: string, ...options: ReturnType<typeof opt>[]) => ({
-  key,
-  kind,
-  options,
-  default: options[0]?.value ?? "",
-  advanced: false,
-  dynamic_options: false,
-});
-const arOverride = { disabled: false, default: "adaptive", options: [opt("adaptive", "自适应")] };
-const catalogModel = (): ModelCapabilities => ({
-  id: "model-1",
-  label: "海螺视频 2.3",
-  provider_id: "provider-1",
-  provider_name: "MiniMax 主账号",
-  preset_id: "minimax",
-  protocol: "",
+const catalogModel = (): ProviderModelView => ({
+  model_id: "model-1",
+  display_name: "海螺视频 2.3",
   node_kind: "video",
-  supports_cancel: true,
-  modes: [
-    makeInputMode({
-      id: "reference",
-      parameter_overrides: { aspect_ratio: arOverride },
-    }),
-  ],
-  parameters: [
-    param("duration", "时长", "select", opt("5"), opt("10")),
-    param("aspect_ratio", "画面比例", "select", opt("16:9", "横屏"), opt("9:16", "竖屏")),
-    param("prompt_optimizer", "提示词优化", "toggle", opt("true", "开启"), opt("false", "关闭")),
-  ],
-  constraints: [],
+  source: "builtin",
+  enabled: true,
+  binding: "model/minimax/MiniMax-Hailuo-2.3",
+  binding_status: "resolved",
+  binding_display_name: "MiniMax-Hailuo-2.3",
+  stale: false,
+  can_configure: true,
+  can_delete: false,
 });
 const appliedOk = async () => ({ status: "applied" as const, message: "" });
 const switchFlow = {
@@ -281,6 +262,15 @@ describe("MetadataPanel catalog and raw JSON", () => {
     preset_id: "minimax",
     site_id: "cn",
     effective_base_url: "https://api.minimaxi.com",
+    models: [catalogModel()],
+  });
+  const retiredProvider = makeProvider({
+    id: "provider-1",
+    name: "MiniMax 主账号",
+    preset_id: "minimax",
+    site_id: "cn",
+    effective_base_url: "https://api.minimaxi.com",
+    models: [],
   });
   const basePanel = {
     previews: {},
@@ -296,7 +286,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
 
   test("renders readable facts, merged parameters, copies raw JSON, and distinguishes degraded states", async () => {
     const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [provider] });
-    const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([catalogModel()]);
     let copied = "";
     const clip = { writeText: async (text: string) => void (copied = text) };
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: clip });
@@ -310,7 +299,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
       expect(facts()).not.toContain("model-1");
       has(view, "viewer-parameter-duration", "5 秒");
       has(view, "viewer-parameter-aspect_ratio", "自适应");
-      has(view, "viewer-parameter-prompt_optimizer", "开启");
+      has(view, "viewer-parameter-format", "音频格式");
+      has(view, "viewer-parameter-format", "mp3");
+      has(view, "viewer-parameter-prompt_optimizer", "prompt_optimizer");
+      has(view, "viewer-parameter-prompt_optimizer", "true");
       has(view, "viewer-parameter-custom_flag", "精确值");
       expect(view.byTestID("viewer-raw-info")).toHaveProperty("open", false);
 
@@ -337,10 +329,9 @@ describe("MetadataPanel catalog and raw JSON", () => {
         if (!malformed) has(panel, "viewer-copy-raw-json", "已复制");
       }
 
-      modelSpy.mockResolvedValue([]);
       const states: Array<[string, () => Promise<{ status: "ready"; providers: (typeof provider)[] }>]> = [
         ["已删除供应商", async () => ({ status: "ready" as const, providers: [] })],
-        ["模型已下架", async () => ({ status: "ready" as const, providers: [provider] })],
+        ["模型已下架", async () => ({ status: "ready" as const, providers: [retiredProvider] })],
         ["目录查询失败", async () => Promise.reject(new Error("catalog unavailable"))],
       ];
       for (const [label, fn] of states) {
@@ -350,12 +341,10 @@ describe("MetadataPanel catalog and raw JSON", () => {
         has(degraded, "viewer-metadata-degradation", label);
       }
 
-      // 双目录已有缓存时，后台刷新失败仍保留已加载的可读名称与参数标签
+      // 供应商目录已有缓存时，后台刷新失败仍保留已加载的可读名称与参数标签
       const cachedClient = createAppQueryClient();
       cachedClient.setQueryData(queryKeys.providers.state(), { status: "ready", providers: [provider] });
-      cachedClient.setQueryData(queryKeys.providers.models("video"), [catalogModel()]);
       providerSpy.mockRejectedValue(new Error("background refresh failed"));
-      modelSpy.mockResolvedValue([catalogModel()]);
       await cleanupDom();
       const cachedView = await render(
         <QueryClientProvider client={cachedClient}>
@@ -371,7 +360,6 @@ describe("MetadataPanel catalog and raw JSON", () => {
     } finally {
       Reflect.deleteProperty(navigator, "clipboard");
       providerSpy.mockRestore();
-      modelSpy.mockRestore();
     }
   });
 

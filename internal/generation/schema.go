@@ -224,7 +224,7 @@ func ValidateSchemaInputs(caps Capabilities, modeID string, prompt []PromptToken
 			mediaTotal++
 		}
 	}
-	acceptedSlots := acceptedPromptRefSlots(inputs, inputModeView(mode))
+	acceptedSlots := acceptedPromptRefSlots(inputs, mode)
 	for _, token := range prompt {
 		if token.Type != PromptTokenTypeRef {
 			continue
@@ -335,7 +335,7 @@ func ValidateSchemaInputs(caps Capabilities, modeID string, prompt []PromptToken
 		if len(constraint.ModeIDs) > 0 && !slices.Contains(constraint.ModeIDs, modeID) {
 			continue
 		}
-		whenValue := effectiveSchemaParamValue(caps, mode, params, constraint.WhenParam)
+		whenValue := EffectiveSchemaParamValue(caps, mode, params, constraint.WhenParam)
 		if !slices.Contains(constraint.WhenValues, whenValue) {
 			continue
 		}
@@ -353,7 +353,7 @@ func ValidateSchemaInputs(caps Capabilities, modeID string, prompt []PromptToken
 			continue
 		}
 		if len(constraint.AllowedValues) > 0 {
-			targetValue := effectiveSchemaParamValue(caps, mode, params, constraint.TargetParam)
+			targetValue := EffectiveSchemaParamValue(caps, mode, params, constraint.TargetParam)
 			if slices.Contains(constraint.AllowedValues, targetValue) {
 				continue
 			}
@@ -363,14 +363,7 @@ func ValidateSchemaInputs(caps Capabilities, modeID string, prompt []PromptToken
 	return issues
 }
 
-func inputModeView(mode ModeSpec) InputMode {
-	return InputMode{
-		ID: mode.ID, Roles: mode.Roles, RoleRules: mode.RoleRules, RoleMeta: mode.RoleMeta,
-		Limits: mode.Limits, MaxTotalMedia: mode.MaxTotalMedia,
-	}
-}
-
-func effectiveSchemaParamValue(caps Capabilities, mode ModeSpec, params map[string]string, key string) string {
+func EffectiveSchemaParamValue(caps Capabilities, mode ModeSpec, params map[string]string, key string) string {
 	if override, ok := mode.ParamOverrides[key]; ok {
 		if override.Hidden {
 			return ""

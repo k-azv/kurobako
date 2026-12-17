@@ -2,7 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { EditorView } from "@tiptap/pm/view";
 import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensPlainText } from "@/lib/promptTokens";
@@ -28,7 +27,6 @@ function captureEditorViews() {
 
 describe("source rename keeps downstream prompt clean", () => {
   test("refreshing a renamed source never marks the prompt dirty or writes config", async () => {
-    resetConfigurationCaches();
     const views = captureEditorViews();
     const globals = globalThis as Record<string, unknown>;
     const previousMygo = globals.mygo;
@@ -99,7 +97,6 @@ describe("source rename keeps downstream prompt clean", () => {
     registerCleanup(() => {
       if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = previousMygo;
-      resetConfigurationCaches();
     });
 
     const view = await render(

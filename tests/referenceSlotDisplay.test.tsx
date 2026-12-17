@@ -2,18 +2,18 @@ import { describe, expect, mock, test } from "bun:test";
 import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { ConfigurationTextReferences } from "@/features/configuration/configurationPanelView";
 import { SortableReferenceSlot } from "@/features/configuration/configurationReferences";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrdering";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
-import type { ModelCapabilities } from "@/mygo";
 import {
   independentReferenceSlot,
   makeConfig,
+  makeEvaluatedConfig,
   makeInputMode,
   makeMediaPreview,
+  makeModelSummary,
   makeNode,
   nodeReferenceSlot,
 } from "./helpers/factories";
@@ -24,7 +24,6 @@ import { useZhLocale } from "./helpers/zhLocale";
 useZhLocale();
 
 function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
-  resetConfigurationCaches();
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const globals = globalThis as Record<string, unknown>;
   const previousMygo = globals.mygo;
@@ -41,7 +40,6 @@ function installMockMygo(call: (method: string, ...args: unknown[]) => Promise<u
   };
   registerCleanup(async () => {
     await act(async () => flushAllEntityWriters());
-    resetConfigurationCaches();
     if (previousMygo === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previousMygo;
   });
@@ -289,26 +287,21 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
     let textSourceName = "旧词";
     const updateCalls: unknown[] = [];
 
-    const model: ModelCapabilities = {
-      id: "MiniMax-H3",
-      label: "MiniMax-H3",
+    const modes = [
+      makeInputMode({
+        id: "omni-reference",
+        roles: { reference: ["text", "image", "video", "audio"] },
+        role_meta: { reference: { fixed: false } },
+        limits: { image: 10, video: 5, audio: 5 },
+      }),
+    ];
+    const modelSummary = makeModelSummary({
       provider_id: "provider-minimax",
       provider_name: "MiniMax",
-      preset_id: "minimax",
-      protocol: "",
+      model_id: "MiniMax-H3",
+      display_name: "MiniMax-H3",
       node_kind: "video",
-      supports_cancel: true,
-      modes: [
-        makeInputMode({
-          id: "omni-reference",
-          roles: { reference: ["text", "image", "video", "audio"] },
-          role_meta: { reference: { fixed: false } },
-          limits: { image: 10, video: 5, audio: 5 },
-        }),
-      ],
-      parameters: [],
-      constraints: [],
-    };
+    });
 
     const mockBus = installMockMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") {
@@ -337,9 +330,15 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
       }
       if (method === "Nodes.GetNodeConfig") {
         return makeConfig({
-          provider_id: model.provider_id,
-          model_id: model.id,
+          provider_id: "provider-minimax",
+          model_id: "MiniMax-H3",
           input_mode: "omni-reference",
+          evaluated: makeEvaluatedConfig({
+            provider_name: "MiniMax",
+            model_display_name: "MiniMax-H3",
+            active_mode: "omni-reference",
+            modes,
+          }),
           references: [
             nodeReferenceSlot(
               imageSourceID,
@@ -351,7 +350,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
           ],
         });
       }
-      if (method === "Generation.ListModels") return [model];
+      if (method === "Generation.ListModels") return [modelSummary];
       if (method === "Nodes.UpdateNodeConfig") {
         updateCalls.push(args);
         throw new Error("UpdateNodeConfig must not be called on source rename");

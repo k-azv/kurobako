@@ -832,9 +832,9 @@ func TestAssembledConfigValidateAndFreezeSmoke(t *testing.T) {
 
 	nAPI, gAPI, pAPI := nodesAPI{service: s.nodes}, generationAPI{service: s.catalog}, projectsAPI{service: s.projects}
 	_ = must(pAPI.CreateCanvasNode(ctx, proj.ID, "image", 10, 10))(t)
-	val, err := nAPI.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{})
-	if err != nil || val.Valid || val.Errors[0].Code != "prompt_required" {
-		t.Fatalf("blank text validate = %#v, %v", val, err)
+	val, err := nAPI.GetNodeConfig(ctx, target.ID)
+	if err != nil || val.Evaluated.CanSubmit || len(val.Evaluated.SubmitErrors) == 0 || val.Evaluated.SubmitErrors[0].Code != "prompt_required" {
+		t.Fatalf("blank text evaluated = %#v, %v", val.Evaluated, err)
 	}
 	rec := testkit.NewChangeRecorder(t, s.changes)
 	if _, err := nAPI.SubmitNodeTask(ctx, target.ID); err == nil {

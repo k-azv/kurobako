@@ -3,6 +3,7 @@ import { activeMessages } from "@/lib/i18n";
 export interface ParameterOptionLike {
   value: string;
   label?: string;
+  fallback_label?: string;
 }
 
 export interface ParameterLike {
@@ -147,7 +148,25 @@ export function parameterGroupLabel(groupKey: string): string {
   }
 }
 
-export function parameterLabel(key: string): string {
+const STANDARD_PARAMETER_KEYS = new Set([
+  "aspect_ratio",
+  "resolution",
+  "duration",
+  "voice_id",
+  "speed",
+  "volume",
+  "pitch",
+  "audio_format",
+  "sample_rate",
+  "bitrate",
+  "reasoning_effort",
+]);
+
+export function isStandardParameterKey(key: string): boolean {
+  return STANDARD_PARAMETER_KEYS.has(key);
+}
+
+export function parameterLabel(key: string, fallbackLabel?: string): string {
   const messages = activeMessages();
   switch (key) {
     case "duration":
@@ -156,56 +175,24 @@ export function parameterLabel(key: string): string {
       return messages.catalogParamResolution();
     case "aspect_ratio":
       return messages.catalogParamAspectRatio();
-    case "prompt_optimizer":
-      return messages.catalogParamPromptOptimizer();
-    case "fast_pretreatment":
-      return messages.catalogParamFastPretreatment();
-    case "aigc_watermark":
-      return messages.catalogParamAigcWatermark();
     case "voice_id":
       return messages.catalogParamVoiceId();
     case "speed":
       return messages.catalogParamSpeed();
-    case "emotion":
-      return messages.catalogParamEmotion();
-    case "format":
-      return messages.catalogParamFormat();
-    case "english_normalization":
-      return messages.catalogParamEnglishNormalization();
-    case "instrumental":
-      return messages.catalogParamInstrumental();
+    case "volume":
+      return messages.catalogParamVolume();
+    case "pitch":
+      return messages.catalogParamPitch();
+    case "audio_format":
+      return messages.catalogParamAudioFormat();
     case "sample_rate":
       return messages.catalogParamSampleRate();
     case "bitrate":
       return messages.catalogParamBitrate();
-    case "temperature":
-      return messages.catalogParamTemperature();
+    case "reasoning_effort":
+      return messages.catalogParamReasoningEffort();
     default:
-      return key;
-  }
-}
-
-function builtinVoiceLabel(value: string): string | undefined {
-  const messages = activeMessages();
-  switch (value) {
-    case "male-qn-qingse":
-      return messages.catalogVoiceMaleQnQingse();
-    case "female-shaonv":
-      return messages.catalogVoiceFemaleShaonv();
-    case "female-yujie":
-      return messages.catalogVoiceFemaleYujie();
-    case "male-qn-jingying":
-      return messages.catalogVoiceMaleQnJingying();
-    case "presenter_male":
-      return messages.catalogVoicePresenterMale();
-    case "presenter_female":
-      return messages.catalogVoicePresenterFemale();
-    case "audiobook_male_1":
-      return messages.catalogVoiceAudiobookMale1();
-    case "audiobook_female_1":
-      return messages.catalogVoiceAudiobookFemale1();
-    default:
-      return undefined;
+      return fallbackLabel?.trim() || key;
   }
 }
 
@@ -222,10 +209,19 @@ export function parameterOptionLabel(
   if (parameter.key === "duration" && /^\d+$/.test(value)) {
     return messages.catalogOptionDurationSeconds(Number.parseInt(value, 10));
   }
-  if (parameter.key === "voice_id") {
-    const builtin = builtinVoiceLabel(value);
-    if (builtin !== undefined) return builtin;
-    return option.label?.trim() || value;
+  if (parameter.key === "reasoning_effort") {
+    switch (value) {
+      case "off":
+        return messages.catalogOptionReasoningOff();
+      case "low":
+        return messages.catalogOptionReasoningLow();
+      case "medium":
+        return messages.catalogOptionReasoningMedium();
+      case "high":
+        return messages.catalogOptionReasoningHigh();
+      default:
+        break;
+    }
   }
   switch (value) {
     case "adaptive":
@@ -235,22 +231,32 @@ export function parameterOptionLabel(
     default:
       break;
   }
-  if (parameter.kind === "dynamic_option") {
-    return option.label?.trim() || value;
-  }
-  return value;
+  return option.label?.trim() || option.fallback_label?.trim() || value;
 }
 
-export function constraintMessage(code: string | undefined): string {
+export function constraintMessage(
+  code: string | undefined,
+  _params?: Readonly<Record<string, string>>,
+): string {
   const messages = activeMessages();
   switch (code) {
     case "duration_2k":
       return messages.catalogConstraintDuration2k();
     case "duration_1080p":
       return messages.catalogConstraintDuration1080p();
-    case "fast_pretreatment_requires_optimizer":
-      return messages.catalogConstraintFastPretreatmentRequiresOptimizer();
     default:
       return messages.catalogConstraintUnsupportedCombination();
+  }
+}
+
+export function lockSourceLabel(code?: string, fallbackLabel?: string): string {
+  const messages = activeMessages();
+  switch (code) {
+    case "follow_first_frame":
+      return messages.catalogLockFollowFirstFrame();
+    case "follow_first_last_frame":
+      return messages.catalogLockFollowFirstLastFrame();
+    default:
+      return fallbackLabel?.trim() || code?.trim() || "";
   }
 }

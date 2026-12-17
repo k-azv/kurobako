@@ -7,7 +7,6 @@ import {
   getFailedEntityWrite,
   retryFailedEntityWrites,
 } from "@/api/useEntityWriter";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensEqual, promptTokensFromText, promptTokensPlainText } from "@/lib/promptTokens";
@@ -56,7 +55,6 @@ function captureViews() {
 }
 
 function installMygo(call: (method: string, ...args: unknown[]) => Promise<unknown>) {
-  resetConfigurationCaches();
   const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const globals = globalThis as Record<string, unknown>;
   const previous = globals.mygo;
@@ -74,7 +72,6 @@ function installMygo(call: (method: string, ...args: unknown[]) => Promise<unkno
       await flushAllEntityWriters().catch(() => {});
     });
     await settle();
-    resetConfigurationCaches();
     if (previous === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previous;
   });
@@ -337,10 +334,6 @@ describe("prompt editing session lifecycle", () => {
         };
         return structuredClone(config);
       }
-      if (method === "Nodes.ValidateNodeConfig") {
-        order.push(`validate:${committedPrompt}`);
-        return { valid: true, errors: [], warnings: [] };
-      }
       if (method === "Nodes.SubmitNodeTask") {
         order.push("submit");
         return {};
@@ -372,7 +365,7 @@ describe("prompt editing session lifecycle", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => order.includes("submit"), "submitted after composition");
-    expect(order).toEqual(["commit:初拼音", "validate:初拼音", "submit"]);
+    expect(order).toEqual(["commit:初拼音", "submit"]);
     expect(view.state.doc.textContent).toBe("初拼音");
   });
 
@@ -425,7 +418,6 @@ describe("prompt editing session lifecycle", () => {
     let config = makeConfig({ revision: 1, prompt: "A" });
     let failCommit = true;
     const commits: unknown[][] = [];
-    let validations = 0;
     let submissions = 0;
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-fail", type: "image" });
@@ -443,10 +435,6 @@ describe("prompt editing session lifecycle", () => {
         };
         return structuredClone(config);
       }
-      if (method === "Nodes.ValidateNodeConfig") {
-        validations += 1;
-        return { valid: true, errors: [], warnings: [] };
-      }
       if (method === "Nodes.SubmitNodeTask") {
         submissions += 1;
         return {};
@@ -463,7 +451,6 @@ describe("prompt editing session lifecycle", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => Boolean(rendered.queryTestID("retry-config-save")), "save error shown");
-    expect(validations).toBe(0);
     expect(submissions).toBe(0);
     expect(editorView.state.doc.textContent).toBe("AB");
     expect(commits).toHaveLength(1);
@@ -482,7 +469,6 @@ describe("prompt editing session lifecycle", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => submissions === 1, "generate unblocked after retry");
-    expect(validations).toBe(1);
   });
 
   test("external revision conflict blocks auto flush until explicit retry reloads latest baseline and unblocks generate", async () => {
@@ -490,7 +476,6 @@ describe("prompt editing session lifecycle", () => {
     let config = makeConfig({ revision: 1, prompt: "A" });
     const commitCalls: unknown[][] = [];
     let configLoads = 0;
-    let validations = 0;
     let submissions = 0;
     installMygo(async (method, ...args) => {
       if (method === "Nodes.GetNode") return makeNode({ id: "node-conflict", type: "image" });
@@ -515,10 +500,6 @@ describe("prompt editing session lifecycle", () => {
           };
         }
         return structuredClone(config);
-      }
-      if (method === "Nodes.ValidateNodeConfig") {
-        validations += 1;
-        return { valid: true, errors: [], warnings: [] };
       }
       if (method === "Nodes.SubmitNodeTask") {
         submissions += 1;
@@ -545,7 +526,6 @@ describe("prompt editing session lifecycle", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => Boolean(rendered.queryTestID("retry-config-save")), "conflict failure shown");
-    expect(validations).toBe(0);
     expect(submissions).toBe(0);
     expect(commitCalls).toHaveLength(1);
     expect(commitCalls[0]![1]).toBe(1);
@@ -574,7 +554,6 @@ describe("prompt editing session lifecycle", () => {
       await flushMicrotasks(4);
     });
     await waitFor(() => submissions === 1, "generate unblocked after conflict retry");
-    expect(validations).toBe(1);
   });
 
   test("detached conflict auto flush keeps old revision and only explicit retry reloads latest prompt", async () => {

@@ -155,8 +155,8 @@ func newTextFixture(t *testing.T, url, protocol, modelID string, preset bool) (*
 
 func saveTextConfigFor(t *testing.T, f *taskEngineFixture, nodeID, providerID, modelID string) {
 	t.Helper()
-	m, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, generation.NodeKindText)
-	params := generation.DefaultParams(m, "script")
+	m := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, generation.NodeKindText)
+	params := generation.DefaultParamValues(m.Capabilities, "script")
 	params["temperature"] = "0.3"
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, nodeID, node.NodeConfig{ProviderID: providerID, ModelID: modelID, InputMode: "script", Prompt: promptTokens("生成旁白"), Params: params}); err != nil {
 		t.Fatal(err)

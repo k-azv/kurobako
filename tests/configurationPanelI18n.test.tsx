@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { act, useState } from "react";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { MoreParameters } from "@/features/configuration/ConfigurationControls";
+import { ConfigurationParameterPopover } from "@/features/configuration/ConfigurationControls";
 import { SortableReferenceSlot } from "@/features/configuration/configurationReferences";
 import { setLocaleForTest } from "@/lib/i18n";
-import type { InputMode, ModelCapabilities, Parameter } from "@/mygo";
+import type { EvaluatedParam } from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
-import { makeInputMode, makeMediaPreview, nodeReferenceSlot } from "./helpers/factories";
+import { makeEvaluatedParam, makeMediaPreview, nodeReferenceSlot } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -14,60 +14,55 @@ useZhLocale();
 const noop = () => {};
 
 describe("generation panel bilingual rendering", () => {
-  test("more parameters popover localizes headers, groups, and parameter controls on live switch", async () => {
-    const promptOptimizer: Parameter = {
-      key: "prompt_optimizer",
-      kind: "toggle",
-      default: "false",
-      options: [{ value: "true" }, { value: "false" }],
-      advanced: true,
-      group: "expression",
-      dynamic_options: false,
-    };
-    const format: Parameter = {
-      key: "format",
+  test("parameter popover localizes headers, groups, and parameter controls on live switch", async () => {
+    const expansion: EvaluatedParam = makeEvaluatedParam({
+      key: "prompt_expansion_mode",
       kind: "select",
-      default: "mp3",
-      options: [{ value: "mp3" }, { value: "wav" }],
-      advanced: true,
+      placement: "popover",
+      group: "expression",
+      fallback_label: "Prompt Expansion",
+      effective_value: "balanced",
+      default_value: "balanced",
+      options: [
+        { value: "disabled", disabled: false },
+        { value: "balanced", disabled: false },
+        { value: "quality", disabled: false },
+      ],
+    });
+    const format: EvaluatedParam = makeEvaluatedParam({
+      key: "audio_format",
+      kind: "select",
+      placement: "popover",
       group: "output_spec",
-      dynamic_options: false,
-    };
-    const mode: InputMode = makeInputMode({ id: "tts" });
-    const model: ModelCapabilities = {
-      id: "model",
-      label: "Speech Model",
-      provider_id: "provider",
-      provider_name: "Provider",
-      preset_id: "",
-      protocol: "",
-      node_kind: "audio",
-      supports_cancel: false,
-      modes: [mode],
-      parameters: [promptOptimizer, format],
-      constraints: [],
-    };
-    const groups = [
-      { key: "expression", parameters: [promptOptimizer] },
-      { key: "output_spec", parameters: [format] },
-    ];
+      effective_value: "mp3",
+      default_value: "mp3",
+      options: [
+        { value: "mp3", disabled: false },
+        { value: "wav", disabled: false },
+      ],
+    });
     function Harness() {
-      const [params, setParams] = useState({ prompt_optimizer: "false", format: "mp3" });
+      const [params, setParams] = useState<Record<string, string>>({
+        prompt_expansion_mode: "balanced",
+        audio_format: "mp3",
+      });
+      const parameters = [expansion, format].map((parameter) => ({
+        ...parameter,
+        effective_value: params[parameter.key] ?? parameter.effective_value,
+      }));
       return (
-        <MoreParameters
-          audio
-          groups={groups}
-          modelName="speech-02-hd"
-          model={model}
-          mode={mode}
-          params={params}
-          parameterStates={{}}
-          moreParametersSeverity="none"
+        <ConfigurationParameterPopover
+          parameters={parameters}
           providerID="provider"
           modelID="model"
           suspended={false}
           readOnly={false}
           onChange={(key, value) => setParams((current) => ({ ...current, [key]: value }))}
+          trigger={
+            <button type="button" data-testid="configuration-parameters-trigger">
+              参数
+            </button>
+          }
         />
       );
     }
@@ -75,49 +70,38 @@ describe("generation panel bilingual rendering", () => {
       setLocaleForTest("en");
     });
     const view = await render(<Harness />);
-    const trigger = view.byTestID("configuration-more-trigger");
-    expect(trigger.getAttribute("aria-label")).toBe("More parameters");
-    expect(trigger.getAttribute("title")).toBe("More parameters");
+    const trigger = view.byTestID("configuration-parameters-trigger");
     await click(trigger);
     await flushMicrotasks();
-    const popover = view.byTestID("configuration-more-popover");
-    expect(popover.querySelector("header")?.textContent).toContain("More parameters");
+    const popover = view.byTestID("configuration-parameter-popover");
+    expect(popover.querySelector("header")?.textContent).toContain("Parameters");
     expect(
       [...popover.querySelectorAll('[data-testid="configuration-more-group-title"]')].map(
         (element) => element.textContent,
       ),
     ).toEqual(["Expression", "Output Specs"]);
     expect(
-      popover
-        .querySelector<HTMLButtonElement>(
-          '[data-parameter-key="prompt_optimizer"] [role="switch"]',
-        )
-        ?.getAttribute("aria-label"),
-    ).toBe("Prompt Optimizer");
+      popover.querySelector('[data-testid="configuration-more-label-prompt_expansion_mode"]')?.textContent,
+    ).toBe("Prompt Expansion");
     expect(
-      popover.querySelector('[data-testid="configuration-more-label-format"]')?.textContent,
-    ).toBe("Format");
+      popover.querySelector('[data-testid="configuration-more-label-audio_format"]')?.textContent,
+    ).toBe("Audio format");
 
     await act(async () => {
       setLocaleForTest("zh-Hans");
     });
-    expect(trigger.getAttribute("aria-label")).toBe("更多参数");
-    expect(popover.querySelector("header")?.textContent).toContain("更多参数");
+    expect(popover.querySelector("header")?.textContent).toContain("参数");
     expect(
       [...popover.querySelectorAll('[data-testid="configuration-more-group-title"]')].map(
         (element) => element.textContent,
       ),
     ).toEqual(["表达与优化", "输出规格"]);
     expect(
-      popover
-        .querySelector<HTMLButtonElement>(
-          '[data-parameter-key="prompt_optimizer"] [role="switch"]',
-        )
-        ?.getAttribute("aria-label"),
-    ).toBe("提示词优化");
+      popover.querySelector('[data-testid="configuration-more-label-prompt_expansion_mode"]')?.textContent,
+    ).toBe("Prompt Expansion");
     expect(
-      popover.querySelector('[data-testid="configuration-more-label-format"]')?.textContent,
-    ).toBe("格式");
+      popover.querySelector('[data-testid="configuration-more-label-audio_format"]')?.textContent,
+    ).toBe("音频格式");
   });
 
   test("reference slots localize captions, role labels, and accessible actions while truncating fixed role captions", async () => {

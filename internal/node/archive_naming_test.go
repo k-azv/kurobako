@@ -179,7 +179,7 @@ func TestSyncArchiveKeepsIndependentAssetAndMetadataInputNames(t *testing.T) {
 		t.Fatalf("manually imported name = %q", manual.Name)
 	}
 
-	summary := submitReferenceTask(t, f, provider.ID, generation.ModelCapabilities{}, input.ID, "使用参考")
+	summary := submitReferenceTask(t, f, provider.ID, generation.ResolvedNodeModel{}, input.ID, "使用参考")
 	release()
 	finished := waitForTask(t, f.catalog, summary.ID, func(s generation.TaskSummary) bool {
 		return s.Status == generation.TaskStatusSucceeded
@@ -217,14 +217,11 @@ func TestArchiveFallbackLabelHumanizesMechanicalFilename(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, provider.ID, "image-01", generation.NodeKindImage)
 	config.ProviderID = provider.ID
 	config.ModelID = "image-01"
 	config.InputMode = "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: mechanical.ID, Role: "reference"}}
 	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {

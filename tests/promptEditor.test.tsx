@@ -3,7 +3,6 @@ import { TextSelection } from "@tiptap/pm/state";
 import { EditorView } from "@tiptap/pm/view";
 import { act, createRef } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
@@ -98,7 +97,6 @@ function installMygo(call: (method: string, ...args: unknown[]) => Promise<unkno
     await settle();
     if (previous === undefined) Reflect.deleteProperty(globals, "mygo");
     else globals.mygo = previous;
-    resetConfigurationCaches();
   });
 }
 
@@ -516,10 +514,6 @@ describe("PromptEditor and NodeConfiguration integration", () => {
         calls.push(`saved:${config.revision}:${promptTokensPlainText(config.prompt)}`);
         return structuredClone(config);
       }
-      if (method === "Nodes.ValidateNodeConfig") {
-        calls.push(`validate:${promptTokensPlainText(config.prompt)}`);
-        return { valid: true, errors: [], warnings: [] };
-      }
       if (method === "Nodes.SubmitNodeTask") return (calls.push("submit"), submitted.resolve(), {});
       throw new Error(`Unexpected call: ${method}`);
     });
@@ -545,7 +539,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
       saveGate.resolve();
       await submitted.promise;
     });
-    expect(calls).toEqual(["saved:2:旧提示词完成", "validate:旧提示词完成", "submit"]);
+    expect(calls).toEqual(["saved:2:旧提示词完成", "submit"]);
     expect(input.textContent).toBe("旧提示词完成");
   });
 

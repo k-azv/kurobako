@@ -83,7 +83,7 @@ describe("validationMessages bilingual rendering", () => {
         code: "parameter_value_invalid",
         params: { param: "prompt_optimizer", kind: "toggle" },
       }),
-    ).toBe("Prompt Optimizer only supports On or Off");
+    ).toBe("prompt_optimizer only supports On or Off");
     expect(
       renderValidationIssue({
         code: "parameter_value_invalid",
@@ -166,7 +166,7 @@ describe("validationMessages bilingual rendering", () => {
         code: "parameter_value_invalid",
         params: { param: "prompt_optimizer", kind: "toggle" },
       }),
-    ).toBe("提示词优化只支持开启或关闭");
+    ).toBe("prompt_optimizer只支持开启或关闭");
     expect(
       renderValidationIssue({
         code: "parameter_value_invalid",

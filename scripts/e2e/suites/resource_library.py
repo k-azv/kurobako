@@ -780,12 +780,12 @@ def _verify_cross_project_b(
     wait_selector(automation, "[data-testid=library-modal]", "library closes on apply", absent=True)
     wait_config(automation, prompt_target, lambda d: config_prompt_text(d) == "跨项目复用镜头提示词", "prompt overwritten")
     applied = get_config(automation, prompt_target)
-    assert applied["provider_id"] == provider_primary and applied["provider_available"] is False and len(applied["references"]) == 1, applied
+    assert applied["provider_id"] == provider_primary and applied["evaluated"]["model_status"] == "unavailable" and len(applied["references"]) == 1, applied
     wait_for(
         automation,
         "const t=document.querySelector('[data-testid=configuration-model-trigger]'),g=document.querySelector('[data-testid=configuration-generate]');"
         "return !document.querySelector('[data-testid=configuration-feedback]')&&t?.dataset.unavailable==='true'&&"
-        "t.textContent.includes('服务商不可用')&&g?.disabled===true&&g?.dataset.generateState==='invalid';",
+        "t.textContent.includes('供应商不可用')&&g?.disabled===true&&g?.dataset.generateState==='invalid';",
         "deleted provider unavailable state",
     )
     click(automation, "[data-testid=configuration-model-trigger]")

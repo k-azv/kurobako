@@ -31,7 +31,6 @@ MANAGED_EXACT_FILES = frozenset(
         "kurobako.db-journal",
         "providers.json",
         "providers.json.bak",
-        "provider_options.json",
         "provider_cache.json",
         "models_dev_cache.json",
         "provider_uploads_cache.json",
@@ -40,7 +39,6 @@ MANAGED_EXACT_FILES = frozenset(
 MANAGED_FILE_PREFIXES = (
     "providers.json.corrupt.",
     ".providers.json.tmp-",
-    ".provider_options.json.tmp-",
     ".provider_cache.json.tmp-",
     ".models_dev_cache.json.tmp-",
     ".provider_uploads_cache.json.tmp-",

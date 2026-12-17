@@ -18,30 +18,31 @@ import {
   type DragStartEvent,
 } from "@dnd-kit/core";
 import { sortableKeyboardCoordinates } from "@dnd-kit/sortable";
+import { useQuery } from "@tanstack/react-query";
 import {
   api,
   formatApiError,
-  type ModelCapabilities,
   type Node,
   type NodeConfig,
   type PromptToken,
   type TaskSummary,
 } from "@/api/client";
 import { subscribeResourceChanges } from "@/api/events";
+import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { enqueueEntityWrite, flushEntityWriter } from "@/api/useEntityWriter";
 import { NodeNameContext } from "@/components/shared/NodeNameControl";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
-import { isMissingNode } from "@/lib/errorMessages";
+import { isMissingNode, parseAppError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
-import { EMPTY_PROMPT_TOKENS, promptTokensEqual } from "@/lib/promptTokens";
-import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
 import {
-  ConfigurationOptionsProvider,
-  formatConfigurationError,
-  getCachedModels,
-  loadModelsCached,
-} from "./ConfigurationControls";
-import { ConfigurationFooter, useViewportSize } from "./configurationFooter";
+  EMPTY_PROMPT_TOKENS,
+  promptTokensEqual,
+  promptTokensHaveContent,
+} from "@/lib/promptTokens";
+import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
+import { renderValidationIssue } from "@/lib/validationMessages";
+import { formatConfigurationError } from "./ConfigurationControls";
+import { ConfigurationFooter } from "./configurationFooter";
 import {
   ConfigurationDockShell,
   ConfigurationFeedback,
@@ -57,25 +58,19 @@ import {
 import { ConfigurationReferences, useNodeReferenceActions } from "./configurationReferences";
 import { projectReferenceSlots } from "./referenceSlotOrdering";
 import {
-  buildValidationKey,
   collectReferencedAssetKey,
   collectSourceTypes,
   configurationLayout,
-  EMPTY_PARAMS,
   EMPTY_ROLE_KINDS,
   EMPTY_ROLES,
   EMPTY_TASK_ACTIONS,
-  EMPTY_VALIDATION_ISSUES,
   evaluateConfigReadiness,
   formatModelDisplay,
   ignoreTaskActionErrorDismiss,
-  matchesConfigModel,
-  partitionFooterParametersForViewport,
   referenceQuotaEntries,
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
-  type ValidationIssues,
 } from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { usePromptReferences } from "./promptReferences";
@@ -107,11 +102,18 @@ export interface NodeConfigurationProps {
 
 interface TypeChangeRecovery {
   nodeType: string;
-  reloadModels: boolean;
   reloadConfig: boolean;
 }
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
+  return (
+    <EnsureQueryClientProvider>
+      <NodeConfigurationContent {...props} />
+    </EnsureQueryClientProvider>
+  );
+}
+
+function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
   const {
     nodeID,
     projectID,
@@ -154,9 +156,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [node, setNode] = useState<Node>();
   const [config, setConfig] = useState<NodeConfig>();
   const [promptResetEpoch, setPromptResetEpoch] = useState(0);
-  const [models, setModels] = useState<ModelCapabilities[]>(
-    () => getCachedModels(anchor.type) ?? [],
-  );
   const [sources, setSources] = useState<Record<string, Node>>({});
   const [pickerOpen, setPickerOpen] = useState(false);
   const [modelPopoverOpen, setModelPopoverOpen] = useState(false);
@@ -164,15 +163,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const [mutationError, setMutationError] = useState("");
   const [typeChangeRecovery, setTypeChangeRecovery] = useState<TypeChangeRecovery | null>(null);
   const [notice, setNotice] = useState("");
-  const [validationIssues, setValidationIssues] =
-    useState<ValidationIssues>(EMPTY_VALIDATION_ISSUES);
   const drawerTransition = useDrawerTransition(nodeID, anchor.bottom, anchor.drawerBottom);
   const [dropHover, setDropHover] = useState(false);
   const [activeSlot, setActiveSlot] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [pendingMutations, setPendingMutations] = useState(0);
   const [pendingModelSwitchCount, setPendingModelSwitchCount] = useState(0);
-  const { width: viewportWidth } = useViewportSize();
 
   const mutationRetryRef = useRef<(() => void) | null>(null);
   const [hasRetryableMutation, setHasRetryableMutation] = useState(false);
@@ -187,7 +183,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setNode(undefined);
     setConfig(undefined);
     setPromptResetEpoch(0);
-    setModels(getCachedModels(anchor.type) ?? []);
     setSources({});
     setPickerOpen(false);
     setModelPopoverOpen(false);
@@ -196,7 +191,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     setHasRetryableMutation(false);
     setTypeChangeRecovery(null);
     setNotice("");
-    setValidationIssues(EMPTY_VALIDATION_ISSUES);
     setDropHover(false);
     setActiveSlot(null);
     setSubmitting(false);
@@ -216,14 +210,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     (session: number) => active.current && !nodeDeleted.current && sessionID.current === session,
     [],
   );
-
-  const clearValidationIssues = useCallback(() => {
-    setValidationIssues((current) =>
-      current.errors.length || current.warnings.length || current.configKey
-        ? EMPTY_VALIDATION_ISSUES
-        : current,
-    );
-  }, []);
 
   const configRef = useRef(config);
   configRef.current = config;
@@ -324,8 +310,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const loadNodeAndConfig = useCallback(
-    async (session: number, forceModels: boolean, isRefresh: boolean) => {
-      const modelsPromise = loadModelsCached(anchor.type, forceModels);
+    async (session: number, isRefresh: boolean) => {
       const [nodeRecord, latestConfig] = await Promise.all([
         api.nodes.getNode(nodeID),
         api.nodes.getNodeConfig(nodeID),
@@ -339,21 +324,12 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         setPromptResetEpoch((epoch) => epoch + 1);
       }
       if (!isRefresh) setError("");
-      clearValidationIssues();
-
       const sourceIDs = latestConfig.references
         .filter((slot) => slot.kind === "node_reference")
         .map((slot) => slot.source_node_id);
       void loadSources(sourceIDs, session);
-
-      const resolvedModels =
-        nodeRecord.type === anchor.type
-          ? await modelsPromise
-          : await loadModelsCached(nodeRecord.type, forceModels);
-      if (!isCurrentSession(session)) return;
-      setModels(resolvedModels);
     },
-    [anchor.type, applyConfig, clearValidationIssues, isCurrentSession, loadSources, nodeID],
+    [applyConfig, isCurrentSession, loadSources, nodeID],
   );
 
   useLayoutEffect(() => {
@@ -387,7 +363,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     const session = sessionID.current;
     void enqueueEntityWrite(nodeID, async () => {
       if (!isCurrentSession(session)) return;
-      await loadNodeAndConfig(session, false, false);
+      await loadNodeAndConfig(session, false);
     }).catch((cause) => {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
@@ -520,11 +496,10 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           return next;
         });
       }
-      const forceModels = change.resource === "provider";
       void enqueueEntityWrite(nodeID, async () => {
         if (!isCurrentSession(session)) return;
         try {
-          await loadNodeAndConfig(session, forceModels, true);
+          await loadNodeAndConfig(session, true);
         } catch (cause) {
           if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
           setError(formatConfigurationError(cause));
@@ -541,28 +516,19 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     referencedAssetKey,
   ]);
 
-  const model = useMemo(
-    () =>
-      config
-        ? models.find((candidate) =>
-            matchesConfigModel(config, candidate.provider_id, candidate.id),
-          )
-        : undefined,
-    [models, config],
-  );
+  const nodeType = node?.type ?? anchor.type;
+  const modelsQuery = useQuery({
+    queryKey: queryKeys.providers.models(nodeType),
+    queryFn: () => fetchWithTopicFreshness("providers", () => api.generation.listModels(nodeType)),
+  });
+  const models = useMemo(() => modelsQuery.data ?? [], [modelsQuery.data]);
+  const evaluated = config?.evaluated;
   const mode = useMemo(
-    () => model?.modes.find((candidate) => candidate.id === config?.input_mode),
-    [model, config?.input_mode],
+    () => evaluated?.modes.find((candidate) => candidate.id === config?.input_mode),
+    [evaluated, config?.input_mode],
   );
   const layout = configurationLayout(anchor);
-  const footerParameters = useMemo(
-    () =>
-      model && mode
-        ? partitionFooterParametersForViewport(model, mode, viewportWidth)
-        : { inlineParams: [], moreGroups: [] },
-    [mode, model, viewportWidth],
-  );
-  const modelDisplay = useMemo(() => formatModelDisplay(config, model), [config, locale, model]);
+  const modelDisplay = useMemo(() => formatModelDisplay(config), [config, locale]);
 
   const sourceTypes = useMemo(() => collectSourceTypes(node, sources), [node, sources]);
 
@@ -633,7 +599,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       if (!isCurrentSession(expectedSession) || readOnlyRef.current) return undefined;
       setError("");
       clearMutationErrorState();
-      clearValidationIssues();
       const targetNodeID = nodeID;
       setPendingMutations((count) => count + 1);
       try {
@@ -653,30 +618,19 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         }
       }
     },
-    [
-      applyConfig,
-      clearMutationErrorState,
-      clearValidationIssues,
-      isCurrentSession,
-      nodeID,
-      reportMutationError,
-    ],
+    [applyConfig, clearMutationErrorState, isCurrentSession, nodeID, reportMutationError],
   );
 
-  const editPrompt = useCallback(
-    (nextPrompt: PromptToken[]) => {
-      const promptSession = promptSessionRef.current;
-      if (!promptSession.hasConfig || promptSession.nodeDeleted || promptSession.readOnly) return;
-      if (promptTokensEqual(promptSession.value, nextPrompt)) return;
-      promptSession.value = nextPrompt;
-      if (active.current && activeNodeIDRef.current === promptSession.nodeID) {
-        setError("");
-        clearValidationIssues();
-      }
-      promptEditingRef.current?.onChange(nextPrompt);
-    },
-    [clearValidationIssues],
-  );
+  const editPrompt = useCallback((nextPrompt: PromptToken[]) => {
+    const promptSession = promptSessionRef.current;
+    if (!promptSession.hasConfig || promptSession.nodeDeleted || promptSession.readOnly) return;
+    if (promptTokensEqual(promptSession.value, nextPrompt)) return;
+    promptSession.value = nextPrompt;
+    if (active.current && activeNodeIDRef.current === promptSession.nodeID) {
+      setError("");
+    }
+    promptEditingRef.current?.onChange(nextPrompt);
+  }, []);
 
   const flushPrompt = useCallback(() => {
     promptEditingRef.current?.onBlur();
@@ -686,7 +640,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     (providerID: string, modelID: string) => {
       const session = sessionID.current;
       const nextModel = models.find(
-        (candidate) => candidate.provider_id === providerID && candidate.id === modelID,
+        (candidate) => candidate.provider_id === providerID && candidate.model_id === modelID,
       );
       if (!configRef.current || !nextModel || readOnlyRef.current) return;
       setPendingModelSwitchCount((count) => count + 1);
@@ -713,7 +667,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     (nextModeID: string) => {
       const session = sessionID.current;
       const currentConfig = configRef.current;
-      if (!currentConfig || !model || readOnlyRef.current) return;
+      if (!currentConfig || readOnlyRef.current) return;
       const expectedProviderID = currentConfig.provider_id;
       const expectedModelID = currentConfig.model_id;
       void runConfigMutation(
@@ -727,7 +681,7 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         () => changeInputMode(nextModeID),
       ).catch(() => {});
     },
-    [model, runConfigMutation],
+    [runConfigMutation],
   );
 
   const changeParameter = useCallback(
@@ -752,57 +706,32 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   );
 
   const runTypeSwitchRecovery = useCallback(
-    async (
-      targetNodeID: string,
-      targetType: string,
-      reloadModels: boolean,
-      reloadConfig: boolean,
-      session: number,
-    ) => {
-      const [modelsResult, configResult] = await Promise.allSettled([
-        reloadModels ? loadModelsCached(targetType) : Promise.resolve(null),
-        reloadConfig ? api.nodes.getNodeConfig(targetNodeID) : Promise.resolve(null),
-      ]);
-      if (!isCurrentSession(session)) return;
-      let stillReloadModels = false;
-      let stillReloadConfig = false;
-      let failureCause: unknown = null;
-      if (reloadModels) {
-        if (modelsResult.status === "fulfilled" && modelsResult.value !== null) {
-          setModels(modelsResult.value);
-        } else if (modelsResult.status === "rejected") {
-          stillReloadModels = true;
-          failureCause ??= modelsResult.reason;
-        }
+    async (targetNodeID: string, targetType: string, reloadConfig: boolean, session: number) => {
+      if (!reloadConfig) {
+        setTypeChangeRecovery(null);
+        setError("");
+        clearMutationErrorState();
+        return;
       }
-      if (reloadConfig) {
-        if (configResult.status === "fulfilled" && configResult.value !== null) {
-          applyConfig(configResult.value);
-          if (promptEditingRef.current?.syncFromServer(configResult.value, true)) {
-            setPromptResetEpoch((epoch) => epoch + 1);
-          }
-        } else if (configResult.status === "rejected") {
-          stillReloadConfig = true;
-          failureCause ??= configResult.reason;
+      try {
+        const latest = await api.nodes.getNodeConfig(targetNodeID);
+        if (!isCurrentSession(session)) return;
+        applyConfig(latest);
+        if (promptEditingRef.current?.syncFromServer(latest, true)) {
+          setPromptResetEpoch((epoch) => epoch + 1);
         }
-      }
-      if (stillReloadModels || stillReloadConfig) {
-        if (closeIfMissingNode(failureCause)) return;
+        setTypeChangeRecovery(null);
+        setError("");
+        clearMutationErrorState();
+      } catch (failureCause) {
+        if (!isCurrentSession(session) || closeIfMissingNode(failureCause)) return;
         const message = formatConfigurationError(failureCause);
-        setTypeChangeRecovery({
-          nodeType: targetType,
-          reloadModels: stillReloadModels,
-          reloadConfig: stillReloadConfig,
-        });
+        setTypeChangeRecovery({ nodeType: targetType, reloadConfig: true });
         setError(message);
         setMutationError(message);
         setHasRetryableMutation(false);
         mutationRetryRef.current = null;
-        return;
       }
-      setTypeChangeRecovery(null);
-      setError("");
-      clearMutationErrorState();
     },
     [applyConfig, clearMutationErrorState, closeIfMissingNode, isCurrentSession],
   );
@@ -814,7 +743,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       setError("");
       clearMutationErrorState();
       setTypeChangeRecovery(null);
-      clearValidationIssues();
       setPendingMutations((count) => count + 1);
       void (async () => {
         try {
@@ -828,10 +756,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
             abortNodeReorders();
             if (!isCurrentSession(session)) return;
             setNode(changed);
-            setModels([]);
             configRef.current = undefined;
             setConfig(undefined);
-            await runTypeSwitchRecovery(nodeID, changed.type, true, true, session);
+            await runTypeSwitchRecovery(nodeID, changed.type, true, session);
           });
         } catch (cause) {
           if (isCurrentSession(session) && !promptEditingRef.current?.error) {
@@ -846,7 +773,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     },
     [
       clearMutationErrorState,
-      clearValidationIssues,
       isCurrentSession,
       node,
       nodeID,
@@ -858,11 +784,11 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   const retryTypeChangeRecovery = useCallback(() => {
     if (!typeChangeRecovery || readOnlyRef.current) return;
     const session = sessionID.current;
-    const { nodeType, reloadModels, reloadConfig } = typeChangeRecovery;
+    const { nodeType, reloadConfig } = typeChangeRecovery;
     setError("");
     setPendingMutations((count) => count + 1);
     void enqueueEntityWrite(nodeID, () =>
-      runTypeSwitchRecovery(nodeID, nodeType, reloadModels, reloadConfig, session),
+      runTypeSwitchRecovery(nodeID, nodeType, reloadConfig, session),
     )
       .catch((cause) => reportMutationError(cause, session))
       .finally(() => {
@@ -884,7 +810,6 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     isTextReference,
     sourceTypes,
     applyConfig: applyLocalConfig,
-    clearValidationIssues,
     setPendingMutations,
     setError,
     setNotice,
@@ -960,11 +885,9 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
       submittingValidationRef.current = false;
       setSubmitting(true);
       setError("");
-      setValidationIssues(EMPTY_VALIDATION_ISSUES);
       try {
         const uploadsSucceeded = await referenceActions.waitForPendingUploads();
         if (!isCurrentSession(session)) return;
-
         try {
           await flushEntityWriter(nodeID);
         } catch (cause) {
@@ -975,40 +898,44 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
           return;
         }
         if (!isCurrentSession(session) || !uploadsSucceeded || mutationErrorRef.current) return;
-
         submittingValidationRef.current = true;
         const currentConfig = configRef.current;
         if (!currentConfig) {
-          setValidationIssues({
-            configKey: buildValidationKey(
-              nodeID,
-              undefined,
-              promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS,
-              sources,
-            ),
-            errors: [{ severity: "error", code: "model_or_mode_unavailable", field: "model_id" }],
-            warnings: [],
-          });
+          setError(renderValidationIssue({ code: "model_or_mode_unavailable" }));
+          return;
+        }
+        if (invalidPromptRefReason) {
+          setError(invalidPromptRefReason);
           return;
         }
         const promptValue = promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS;
-        const keyBefore = buildValidationKey(nodeID, currentConfig, promptValue, sources);
-        const result = await api.nodes.validateNodeConfig(nodeID, {});
-        if (!isCurrentSession(session)) return;
-        const keyAfter = buildValidationKey(
-          nodeID,
-          configRef.current,
-          promptEditingRef.current?.value ?? EMPTY_PROMPT_TOKENS,
-          sources,
-        );
-        if (keyAfter !== keyBefore) return;
-        setValidationIssues({
-          configKey: keyAfter,
-          errors: result.errors,
-          warnings: result.warnings,
-        });
-        if (!result.valid) return;
-        await api.nodes.submitNodeTask(nodeID);
+        const promptEmpty = !promptTokensHaveContent(promptValue);
+        const currentEvaluated = currentConfig.evaluated;
+        if (!currentEvaluated?.can_submit) {
+          const firstIssue = currentEvaluated?.submit_errors?.[0];
+          if (firstIssue) setError(renderValidationIssue(firstIssue));
+          else if (promptEmpty) {
+            setError(renderValidationIssue({ code: "prompt_required" }));
+          }
+          return;
+        }
+        try {
+          await api.nodes.submitNodeTask(nodeID);
+        } catch (cause) {
+          if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
+          const payload = parseAppError(cause);
+          setError(formatApiError(cause, "submit"));
+          if (payload?.code === "config_validation_failed") {
+            void enqueueEntityWrite(nodeID, async () => {
+              if (!isCurrentSession(session)) return;
+              try {
+                await loadNodeAndConfig(session, true);
+              } catch {
+                // 配置重拉失败保留提交错误反馈，不覆盖用户可见原因
+              }
+            }).catch(() => {});
+          }
+        }
       } catch (cause) {
         if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
         setError(formatApiError(cause, "submit"));
@@ -1020,7 +947,14 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
         setSubmitting(false);
       }
     }
-  }, [closeIfMissingNode, isCurrentSession, nodeID, referenceActions, sources]);
+  }, [
+    closeIfMissingNode,
+    invalidPromptRefReason,
+    isCurrentSession,
+    loadNodeAndConfig,
+    nodeID,
+    referenceActions,
+  ]);
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -1054,41 +988,31 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
     [activeTask],
   );
 
-  const currentValidationKey = buildValidationKey(nodeID, config, promptEditing.value, sources);
   const hasPendingWrites = pendingMutations > 0 || pendingUploads > 0;
   const hasConfigFailure = Boolean(promptEditing.error) || Boolean(mutationError);
+  const promptEmpty = !promptTokensHaveContent(promptEditing.value);
   const readiness = useMemo(
     () =>
       evaluateConfigReadiness({
         config: effectiveConfig,
-        model,
-        mode,
         readOnly,
         submitting,
         hasPendingWrites,
         hasConfigFailure,
+        promptEmpty,
         textSlotCount: textSlots.length,
-        moreParamKeys: footerParameters.moreGroups.flatMap((group) =>
-          group.parameters.map((parameter) => parameter.key),
-        ),
-        validationIssues,
-        currentConfigKey: currentValidationKey,
         invalidPromptRefReason,
       }),
     [
-      currentValidationKey,
       effectiveConfig,
-      footerParameters.moreGroups,
       hasConfigFailure,
       hasPendingWrites,
       invalidPromptRefReason,
       locale,
-      mode,
-      model,
+      promptEmpty,
       readOnly,
       submitting,
       textSlots.length,
-      validationIssues,
     ],
   );
 
@@ -1101,175 +1025,169 @@ export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
   }
 
   return (
-    <ConfigurationOptionsProvider>
-      <ConfigurationDockShell
-        dock={dock}
-        nodeID={nodeID}
-        audio={audio}
-        suspended={suspended}
-        readOnly={readOnly}
-        isDirty={promptEditing.isDirty}
-        isSaving={promptEditing.isSaving || hasPendingWrites}
-        hasFailure={hasConfigFailure}
-        drawerTransition={drawerTransition}
-        layout={layout}
-        anchorCenterX={anchor.centerX}
-        readOnlyRef={readOnlyRef}
-        suspendedRef={suspendedRef}
-        sessionID={sessionID}
-        isCurrentSession={isCurrentSession}
-        pickerOpen={pickerOpen}
-        setPickerOpen={setPickerOpen}
-        modelPopoverOpen={modelPopoverOpen}
-        setModelPopoverOpen={setModelPopoverOpen}
-        closeCanvasLayerRef={closeCanvasLayerRef}
-        restoreDockFocus={restoreDockFocus}
-        onUndo={onUndo}
-        addBrowserFile={referenceActions.addBrowserFile}
-        addLocalPath={referenceActions.addLocalPath}
-        addLocalPathRef={referenceActions.addLocalPathRef}
-        setError={setError}
-      >
-        {({ onOpenProviders }) => (
-          <>
-            <span id={readinessStatusID} className="sr-only" aria-live="polite">
-              {readiness.reason}
-            </span>
+    <ConfigurationDockShell
+      dock={dock}
+      nodeID={nodeID}
+      audio={audio}
+      suspended={suspended}
+      readOnly={readOnly}
+      isDirty={promptEditing.isDirty}
+      isSaving={promptEditing.isSaving || hasPendingWrites}
+      hasFailure={hasConfigFailure}
+      drawerTransition={drawerTransition}
+      layout={layout}
+      anchorCenterX={anchor.centerX}
+      readOnlyRef={readOnlyRef}
+      suspendedRef={suspendedRef}
+      sessionID={sessionID}
+      isCurrentSession={isCurrentSession}
+      pickerOpen={pickerOpen}
+      setPickerOpen={setPickerOpen}
+      modelPopoverOpen={modelPopoverOpen}
+      setModelPopoverOpen={setModelPopoverOpen}
+      closeCanvasLayerRef={closeCanvasLayerRef}
+      restoreDockFocus={restoreDockFocus}
+      onUndo={onUndo}
+      addBrowserFile={referenceActions.addBrowserFile}
+      addLocalPath={referenceActions.addLocalPath}
+      addLocalPathRef={referenceActions.addLocalPathRef}
+      setError={setError}
+    >
+      {({ onOpenProviders }) => (
+        <>
+          <span id={readinessStatusID} className="sr-only" aria-live="polite">
+            {readiness.reason}
+          </span>
 
-            <ConfigurationTaskFeedback
-              activeTask={activeTask}
-              failureTask={failureTask}
-              taskActions={taskActions}
-              pendingTaskAction={props.pendingTaskAction}
-              onTaskAction={props.onTaskAction}
-              taskActionError={props.taskActionError}
-              taskActionErrorTask={props.taskActionErrorTask}
-              onTaskActionErrorDismiss={onTaskActionErrorDismiss}
-              onOpenProviders={onOpenProviders}
-            />
+          <ConfigurationTaskFeedback
+            activeTask={activeTask}
+            failureTask={failureTask}
+            taskActions={taskActions}
+            pendingTaskAction={props.pendingTaskAction}
+            onTaskAction={props.onTaskAction}
+            taskActionError={props.taskActionError}
+            taskActionErrorTask={props.taskActionErrorTask}
+            onTaskActionErrorDismiss={onTaskActionErrorDismiss}
+            onOpenProviders={onOpenProviders}
+          />
 
-            <ConfigurationModeRow
-              model={model}
-              inputMode={config?.input_mode}
-              hasConfig={Boolean(config)}
-              readOnly={readOnly || pendingModelSwitch}
-              readiness={readiness}
-              changeInputMode={changeInputMode}
-              quotaEntries={quotaEntries}
-            />
+          <ConfigurationModeRow
+            modes={evaluated?.modes}
+            inputMode={config?.input_mode}
+            hasConfig={Boolean(config)}
+            readOnly={readOnly || pendingModelSwitch}
+            readiness={readiness}
+            changeInputMode={changeInputMode}
+            quotaEntries={quotaEntries}
+          />
 
-            <ConfigurationReferences
-              dropHover={dropHover}
-              readOnly={readOnly}
-              setDropHover={setDropHover}
-              addBrowserFile={referenceActions.addBrowserFile}
-              addLocalPath={referenceActions.addLocalPath}
-              active={active}
-              nodeDeleted={nodeDeleted}
-              setError={setError}
-              setPickerOpen={setPickerOpen}
-              mediaSlots={mediaSlots}
-              sensors={sensors}
-              dragStart={dragStart}
-              dragEnd={dragEnd}
-              setActiveSlot={setActiveSlot}
-              slotKind={slotKind}
-              suspended={suspended}
-              roles={roles}
-              roleKinds={roleKinds}
-              roleMeta={mode?.role_meta}
+          <ConfigurationReferences
+            dropHover={dropHover}
+            readOnly={readOnly}
+            setDropHover={setDropHover}
+            addBrowserFile={referenceActions.addBrowserFile}
+            addLocalPath={referenceActions.addLocalPath}
+            active={active}
+            nodeDeleted={nodeDeleted}
+            setError={setError}
+            setPickerOpen={setPickerOpen}
+            mediaSlots={mediaSlots}
+            sensors={sensors}
+            dragStart={dragStart}
+            dragEnd={dragEnd}
+            setActiveSlot={setActiveSlot}
+            slotKind={slotKind}
+            suspended={suspended}
+            roles={roles}
+            roleKinds={roleKinds}
+            roleMeta={mode?.role_meta}
+            sources={sources}
+            nameFor={nodeNames.nameFor}
+            highlightedSlotID={highlightedSlotID}
+            orderedImageMode={orderedImageMode}
+            changeReferenceRole={referenceActions.changeReferenceRole}
+            removeReferenceSlot={referenceActions.removeReferenceSlot}
+            activeSlotValue={activeSlotValue}
+            trailing={inlineConfigurationQuota(evaluated?.modes, quotaEntries)}
+          />
+
+          <ConfigurationPromptWell>
+            <ConfigurationTextReferences
+              slots={textSlots}
               sources={sources}
               nameFor={nodeNames.nameFor}
               highlightedSlotID={highlightedSlotID}
-              orderedImageMode={orderedImageMode}
-              changeReferenceRole={referenceActions.changeReferenceRole}
-              removeReferenceSlot={referenceActions.removeReferenceSlot}
-              activeSlotValue={activeSlotValue}
-              trailing={inlineConfigurationQuota(model, quotaEntries)}
-            />
-
-            <ConfigurationPromptWell>
-              <ConfigurationTextReferences
-                slots={textSlots}
-                sources={sources}
-                nameFor={nodeNames.nameFor}
-                highlightedSlotID={highlightedSlotID}
-                readOnly={readOnly}
-                onRemove={referenceActions.removeTextReference}
-              />
-              <PromptEditor
-                ref={promptEditorRef}
-                nodeID={nodeID}
-                resetKey={`${nodeID}:${promptResetEpoch}`}
-                value={promptEditing.value}
-                references={promptReferences}
-                readOnly={readOnly}
-                disabled={!config}
-                onChange={editPrompt}
-                onBlur={flushPrompt}
-                onHighlightSlot={setHighlightedSlotID}
-              />
-            </ConfigurationPromptWell>
-
-            <ConfigurationNotice noticeText={notice} onClose={() => setNotice("")} />
-            <ConfigurationWarningStrip warnings={readiness.warnings} />
-
-            <ConfigurationFeedback
-              error={error || mutationError || invalidPromptRefReason}
-              saveError={promptEditing.error}
-              onRetrySave={() => void promptEditing.retry().catch(() => {})}
-              onRetryMutation={onRetryMutation}
-              retryMutationLabel={
-                typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
-              }
-              onDismissError={mutationError ? clearMutationError : undefined}
-            />
-
-            <ConfigurationFooter
-              audio={audio}
-              modelPopoverOpen={modelPopoverOpen}
-              setModelPopoverOpen={setModelPopoverOpen}
               readOnly={readOnly}
-              parametersReadOnly={readOnly || pendingModelSwitch}
-              suspended={suspended}
-              modelDisplay={modelDisplay}
-              onOpenProviders={onOpenProviders}
-              models={models}
-              changeModel={changeModel}
-              node={node}
-              changeNodeType={changeNodeType}
-              footerParameters={footerParameters}
-              providerID={config?.provider_id ?? ""}
-              modelID={config?.model_id ?? ""}
-              params={config?.params ?? EMPTY_PARAMS}
-              model={model}
-              mode={mode}
-              parameterStates={readiness.parameterStates}
-              readiness={readiness}
-              readinessStatusID={readinessStatusID}
-              changeParameter={changeParameter}
-              generate={generate}
-              submitting={submitting}
+              onRemove={referenceActions.removeTextReference}
             />
+            <PromptEditor
+              ref={promptEditorRef}
+              nodeID={nodeID}
+              resetKey={`${nodeID}:${promptResetEpoch}`}
+              value={promptEditing.value}
+              references={promptReferences}
+              readOnly={readOnly}
+              disabled={!config}
+              onChange={editPrompt}
+              onBlur={flushPrompt}
+              onHighlightSlot={setHighlightedSlotID}
+            />
+          </ConfigurationPromptWell>
 
-            <ReferencePicker
-              open={pickerOpen}
-              suspended={suspended}
-              projectID={projectID}
-              currentNodeID={nodeID}
-              referencedNodeIDs={referencedNodeIDs}
-              referenceAdmission={referenceAdmission}
-              reservedKinds={reservedUploadKinds}
-              resolveCloseFocus={resolvePickerCloseFocus}
-              onOpenChange={setPickerOpen}
-              onChoose={referenceActions.addAsset}
-              onChooseCanvasNode={referenceActions.addCanvasNodeReference}
-              onChooseLibraryItem={referenceActions.addLibraryItem}
-              onChoosePath={referenceActions.addLocalPath}
-            />
-          </>
-        )}
-      </ConfigurationDockShell>
-    </ConfigurationOptionsProvider>
+          <ConfigurationNotice noticeText={notice} onClose={() => setNotice("")} />
+          <ConfigurationWarningStrip warnings={readiness.warnings} />
+
+          <ConfigurationFeedback
+            error={error || mutationError || invalidPromptRefReason}
+            saveError={promptEditing.error}
+            onRetrySave={() => void promptEditing.retry().catch(() => {})}
+            onRetryMutation={onRetryMutation}
+            retryMutationLabel={
+              typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
+            }
+            onDismissError={mutationError ? clearMutationError : undefined}
+          />
+
+          <ConfigurationFooter
+            audio={audio}
+            modelPopoverOpen={modelPopoverOpen}
+            setModelPopoverOpen={setModelPopoverOpen}
+            readOnly={readOnly}
+            parametersReadOnly={readOnly || pendingModelSwitch}
+            suspended={suspended}
+            modelDisplay={modelDisplay}
+            onOpenProviders={onOpenProviders}
+            models={models}
+            changeModel={changeModel}
+            node={node}
+            changeNodeType={changeNodeType}
+            evaluated={evaluated}
+            providerID={config?.provider_id ?? ""}
+            modelID={config?.model_id ?? ""}
+            readiness={readiness}
+            readinessStatusID={readinessStatusID}
+            changeParameter={changeParameter}
+            generate={generate}
+            submitting={submitting}
+          />
+
+          <ReferencePicker
+            open={pickerOpen}
+            suspended={suspended}
+            projectID={projectID}
+            currentNodeID={nodeID}
+            referencedNodeIDs={referencedNodeIDs}
+            referenceAdmission={referenceAdmission}
+            reservedKinds={reservedUploadKinds}
+            resolveCloseFocus={resolvePickerCloseFocus}
+            onOpenChange={setPickerOpen}
+            onChoose={referenceActions.addAsset}
+            onChooseCanvasNode={referenceActions.addCanvasNodeReference}
+            onChooseLibraryItem={referenceActions.addLibraryItem}
+            onChoosePath={referenceActions.addLocalPath}
+          />
+        </>
+      )}
+    </ConfigurationDockShell>
   );
 }

@@ -5,9 +5,9 @@ import { MediaViewer, MediaViewerStageMenu, type ViewerStageMenuState } from "@/
 import { MetadataPanel } from "@/features/media/mediaViewerMetadata";
 import * as mediaOrigin from "@/lib/mediaOrigin";
 import { resetLocaleForTest, setLocaleForTest } from "@/lib/i18n";
-import { Assets, Generation, type AssetMetadata, type ModelCapabilities, type NodeVersion } from "@/mygo";
+import { Assets, Generation, type AssetMetadata, type NodeVersion } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, pressKey, render, type RenderedView } from "./helpers/dom";
-import { makeInputMode, makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
+import { makeMediaPreview, makeProvider, makeVersion } from "./helpers/factories";
 
 afterEach(async () => {
   await act(async () => {
@@ -230,25 +230,22 @@ describe("media viewer and metadata bilingual rendering", () => {
 
   test("MetadataPanel localizes facts, parameters, prompt refs, raw info, and direct inputs live", async () => {
     setLocaleForTest("en");
-    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com" });
-    const option = (value: string, label = value) => ({ value, label });
-    const parameter = (key: string, kind: string, ...options: ReturnType<typeof option>[]) => ({ key, kind, options, default: options[0]?.value ?? "", advanced: false, dynamic_options: false });
-    const model: ModelCapabilities = {
-      id: "model-1", label: "Hailuo Video 2.3", provider_id: "provider-1", provider_name: "MiniMax Main", preset_id: "minimax",
-      protocol: "", node_kind: "video", supports_cancel: true,
-      modes: [makeInputMode({ id: "reference", parameter_overrides: { aspect_ratio: { disabled: false, default: "adaptive", options: [option("adaptive", "自适应")] } } })],
-      parameters: [parameter("duration", "select", option("5"), option("10")), parameter("aspect_ratio", "select", option("16:9"), option("9:16")), parameter("prompt_optimizer", "toggle", option("true"), option("false"))],
-      constraints: [],
-    };
+    const provider = makeProvider({
+      id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com",
+      models: [{
+        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true,
+        binding: "model/minimax/MiniMax-Hailuo-2.3", binding_status: "resolved", binding_display_name: "MiniMax-Hailuo-2.3",
+        stale: false, can_configure: true, can_delete: false,
+      }],
+    });
     const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [provider] });
-    const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([model]);
     const copied: string[] = [];
     const originalClipboard = navigator.clipboard;
     Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (text: string) => void copied.push(text) } });
     const metadata: AssetMetadata = {
       ...baseMeta,
       prompt: [{ type: "text", text: "Shot " }, { type: "ref", slot_index: 0, fallback_label: "old" }, { type: "text", text: " with " }, { type: "ref", slot_index: -1, fallback_label: "" }],
-      params_json: JSON.stringify({ duration: "5", aspect_ratio: "adaptive", prompt_optimizer: "true", custom_flag: "精确值" }),
+      params_json: JSON.stringify({ duration: "5", aspect_ratio: "adaptive", format: "mp3", prompt_optimizer: "true", custom_flag: "精确值" }),
       inputs: [
         { slot_index: 0, role: "reference", kind: "image", name: "Hero shot.png", input_asset_id: "img-1", input_blob_id: "blob-1", removed: false },
         { slot_index: 1, role: "reference", kind: "image", name: "", input_asset_id: "img-2", input_blob_id: "blob-2", removed: true },
@@ -263,7 +260,8 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-metadata-facts"), "Model", "Provider", "Input Mode", "MiniMax Main", "Hailuo Video 2.3", "Reference Generation");
       expectText(view.byTestID("viewer-parameter-duration"), "5s");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "Adaptive");
-      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "On");
+      expectText(view.byTestID("viewer-parameter-format"), "Audio format", "mp3");
+      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "prompt_optimizer", "true");
       expectText(view.byTestID("viewer-parameter-custom_flag"), "精确值");
       expect(view.byTestID("viewer-prompt-ref-0").textContent).toBe("@Hero shot");
       const invalidRef = view.byTestID("viewer-prompt-ref-invalid");
@@ -285,7 +283,8 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-metadata-facts"), "模型", "供应商", "输入模式", "参考生成");
       expectText(view.byTestID("viewer-parameter-duration"), "5 秒");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "自适应");
-      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "开启");
+      expectText(view.byTestID("viewer-parameter-format"), "音频格式", "mp3");
+      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "prompt_optimizer", "true");
       expect(panel().querySelector("caption")?.textContent).toBe("生成参数");
       expect(view.byTestID("viewer-prompt-ref-invalid").textContent).toBe("@已失效参考");
       expectAttr(view.byTestID("viewer-copy-prompt"), "aria-label", "复制提示词");
@@ -297,15 +296,21 @@ describe("media viewer and metadata bilingual rendering", () => {
     } finally {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: originalClipboard });
       providerSpy.mockRestore();
-      modelSpy.mockRestore();
     }
   });
 
   test("MetadataPanel localizes degraded catalog states, parse errors, and empty states", async () => {
     setLocaleForTest("en");
-    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com" });
+    const provider = makeProvider({
+      id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com",
+      models: [{
+        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true,
+        binding: "model/minimax/MiniMax-Hailuo-2.3", binding_status: "resolved", binding_display_name: "MiniMax-Hailuo-2.3",
+        stale: false, can_configure: true, can_delete: false,
+      }],
+    });
+    const retiredProvider = makeProvider({ id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com", models: [] });
     const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [] });
-    const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([]);
     const renderPanel = async (metadata: AssetMetadata) => {
       await cleanupDom();
       const view = await render(<MetadataPanel metadata={metadata} previews={{}} error="" kind="video" />);
@@ -327,7 +332,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       facts(deleted, "已删除供应商", "模型随之不可用");
       expect(degradation(deleted)).toBe("已删除供应商：暂时无法解析模型名称，原始标识已保留");
       await switchLocale("en");
-      providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
+      providerSpy.mockResolvedValue({ status: "ready", providers: [retiredProvider] });
       const retired = await renderPanel(baseMeta);
       facts(retired, "Model unlisted");
       expect(degradation(retired)).toBe("Model unlisted: not found in the current catalog, raw IDs preserved");
@@ -336,7 +341,6 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(degradation(retired)).toBe("模型已下架：当前模型目录中没有该模型，原始标识已保留");
       await switchLocale("en");
       providerSpy.mockRejectedValue(new Error("catalog unavailable"));
-      modelSpy.mockRejectedValue(new Error("catalog unavailable"));
       const lookupFailed = await renderPanel(baseMeta);
       facts(lookupFailed, "Catalog lookup failed");
       expect(degradation(lookupFailed)).toBe("Failed to look up provider and model catalog; readable names are unavailable, raw IDs preserved");
@@ -345,7 +349,6 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(degradation(lookupFailed)).toBe("供应商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留");
       await switchLocale("en");
       providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
-      modelSpy.mockResolvedValue([]);
       const malformed = await renderPanel({ ...baseMeta, model_id: "", prompt: [], params_json: '{"duration":"5","broken":', inputs: [] });
       facts(malformed, "Model not recorded");
       expect(malformed.byTestID("viewer-params-error").textContent).toBe("Unable to parse parameter JSON. Expand Raw Info / JSON below to view or copy");
@@ -361,7 +364,6 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(emptyParams.byTestID("viewer-metadata-panel"), "未记录参数");
     } finally {
       providerSpy.mockRestore();
-      modelSpy.mockRestore();
     }
   });
 

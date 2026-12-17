@@ -257,14 +257,11 @@ func prepareFallbackLabelTarget(t *testing.T, f *taskEngineFixture, providerID, 
 	if err != nil {
 		return node.Node{}, err
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, providerID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		return node.Node{}, err
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, providerID, "image-01", generation.NodeKindImage)
 	config.ProviderID = providerID
 	config.ModelID = "image-01"
 	config.InputMode = "reference"
-	config.Params = generation.DefaultParams(model, "reference")
+	config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 	config.References = []node.ReferenceSlot{{Kind: "independent_asset", AssetID: assetID, Role: "reference"}}
 	saved, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, config)
 	if err != nil {

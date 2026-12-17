@@ -9,7 +9,7 @@
 
 [llm](llm/doc.go) 实现四套标准文本流式协议（`llm/openai_chat`、`llm/openai_responses`、`llm/anthropic_messages`、`llm/google_gemini`）与 `models.dev` 元数据装饰层：`Register` 一次性向全局 `Registry` 注册协议与 `TextMetadataLookup`；`Stream` 产出 `EventTextDelta`、`EventReasoningDelta`、`EventKeepalive` 与 `EventDone`，出站请求不携带 `temperature`/`top_p`，`ReasoningEnabled=false` 与 `ReasoningEffort=off` 分别对应省略推理字段与按厂商真实 API 语义构造的禁用载荷，未收到协议完成信号即遇 EOF 判不可重试 `stream_truncated`；共享客户端经平台凭据作用域守卫，拦截 2xx JSON 业务错误、区分 429 额度耗尽与限流并对 `APIKey` 脱敏；内嵌压缩快照 `llm/models_dev_snapshot.json.gz` 作为离线兜底，`RefreshAsync` 后台单飞刷新至应用数据目录独立缓存 `models_dev_cache.json`（损坏静默回退），`LookupTextModel` 按原始 ID → 去前缀 bare ID → 归一化 ID 三级匹配自动补全默认元数据
 
-维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、过渡期能力投影、连通性与远端目录发现、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[provider_cache.go](provider_cache.go)、[model_catalog.go](model_catalog.go)、[connectivity.go](connectivity.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
+维护单一 `generation.Service` 内的注册表、供应商持久化存储与只读保护、节点模型状态解析端口、动态选项缓存、连通性与远端目录发现、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[providers_store.go](providers_store.go)、[provider_cache.go](provider_cache.go)、[model_catalog.go](model_catalog.go)、[node_resolve.go](node_resolve.go)、[options_service.go](options_service.go)、[connectivity.go](connectivity.go)、[catalog.go](catalog.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
 
 ## 供应商持久化存储与只读保护
 
@@ -25,7 +25,7 @@
 
 文件级校验通过但单条 `binding` 无法在 `Registry` 解析时不进入只读保护态，凭持久化 `node_kind` 软降级为 `binding_status: "unavailable"` 且 `binding_display_name` 回退原始 `binding`；`LoadProviders` 仍按文件级规则（`schema_version`、唯一 `id`/`name`/`model_id`、`preset_id` 与连接配置）校验。`UpdateProvider` 与 `EnableProviderModel` 仅对新增、改绑与从禁用重新启用的条目强制解析校验（非法返回 `provider_model_binding_invalid`，跨 `node_kind` 改绑返回 `provider_model_rebind_kind_mismatch`），未改动且保持原状的既有坏条目（无论 `enabled` 原值）原样放行，确保多条坏绑定可逐条修复或删除。`EnableProviderModel` 对显式禁用条目仅翻回 `enabled: true` 无损保留其余字段，对纯内置与有效远端快照写入启用项并广播 `provider` 变更，不受在途任务锁限制
 
-可重建缓存 `<dataDir>/provider_cache.json`（`schema_version == 1`，目录 `0700`、文件 `0600` 原子写）由单把互斥锁串行管理 `discovery` 与 `options` 双分区且互不覆盖；`conn_fingerprint` 统一由 `Connection.Fingerprint()` 基于有效 `BaseURL` 与 `api_key` 计算且不存明文。缓存文件缺失、损坏或版本不符时静默清空重建，绝不触发主配置只读保护态；`LoadProviders` 加载缓存，`UpdateProvider` 仅在连接指纹变化时、`DeleteProvider` 删除供应商时与 `ResetProvidersConfig` 重置时清理对应缓存分区且缓存写失败不回滚主配置
+可重建缓存 `<dataDir>/provider_cache.json`（`schema_version == 1`，目录 `0700`、文件 `0600` 原子写）由单把互斥锁串行管理 `discovery` 与 `options` 双分区且互不覆盖：`discovery` 按供应商保存远端目录快照，`options` 以 `providerID + "\x00" + modelID + "\x00" + paramKey` 为键并保存 `conn_fingerprint + "|" + binding.Raw` 的选项指纹，确保单模型改绑协议后旧缓存立即失效且在途旧刷新回包写盘前被拒收；`conn_fingerprint` 统一由 `Connection.Fingerprint()` 基于有效 `BaseURL` 与 `api_key` 计算且不存明文。缓存文件缺失、损坏或版本不符时静默清空重建，绝不触发主配置只读保护态；`LoadProviders` 加载缓存，`UpdateProvider` 仅在连接指纹变化时、`DeleteProvider` 删除供应商时与 `ResetProvidersConfig` 重置时清理对应缓存分区且缓存写失败不回滚主配置
 
 ## 未终结任务保护
 
@@ -35,7 +35,7 @@
 
 `RegistryCatalog` 聚合 `presets`（`supported_node_kinds` 固定按 `video / image / audio / text` 排序，`builtin_models` 携带完整内置模型与展示名）、全局 `builtin_media_models`、`media_protocols` 与 `llm_protocols`，前端通过 `GetRegistryCatalog` 渲染勾选目录与类型筛选
 
-`resolveProviderModels` 按唯一优先级 `用户显式配置 > 预设内置定义 > 当前有效远端发现快照 > unavailable` 合并去重，按绑定解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `binding_status`、`binding_display_name`、`stale`、文本能力有效值合并指针覆写、`can_configure` 与 `can_delete`）；媒体条目的 `binding_display_name` 在条目 `model_id` 与其绑定的内置媒体模型 `model_id` 一致时展示底层 `MediaProtocol` 展示名，以 `Same as` 引用其他内置模型时展示被引用内置模型的展示名；预设内置与远端发现同名时内置优先且不标 `stale`，仅完整远端快照缺失已启用 `source: "remote"` 条目时为 `stale: true`；删除仅移除用户显式条目并重走同一解析链（命中内置或有效远端快照且类型兼容时恢复为未勾选可选项）。过渡期 `ListModels` 与 `ResolveProviderModel` 从同一解析结果投影仅含启用且已解析条目的 `ModelCapabilities`，并转换新 `Capabilities` 的参数、选项与约束。`ResolveProviderModel` 在 `nodeKind` 不匹配时返回 `ErrModelNodeKind`
+`resolveProviderModels` 按唯一优先级 `用户显式配置 > 预设内置定义 > 当前有效远端发现快照 > unavailable` 合并去重，按绑定解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 或 `llm/<protocol>`，生成 `ProviderModelView`（含 `binding_status`、`binding_display_name`、`stale`、文本能力有效值合并指针覆写、`can_configure` 与 `can_delete`）；媒体条目的 `binding_display_name` 在条目 `model_id` 与其绑定的内置媒体模型 `model_id` 一致时展示底层 `MediaProtocol` 展示名，以 `Same as` 引用其他内置模型时展示被引用内置模型的展示名；预设内置与远端发现同名时内置优先且不标 `stale`，仅完整远端快照缺失已启用 `source: "remote"` 条目时为 `stale: true`；删除仅移除用户显式条目并重走同一解析链（命中内置或有效远端快照且类型兼容时恢复为未勾选可选项）。`ListModels(nodeKind)` 仅返回已启用且绑定可解析、类型匹配的轻量 `ModelSummary{provider_id, provider_name, model_id, display_name, node_kind, binding_display_name}`，不携带模式、参数或约束规则表；只读保护态下返回空切片与 `nil` 错误
 
 [node_resolve.go](node_resolve.go) 提供节点侧只读模型状态端口：`StoreStatus` 暴露供应商存储状态，`ResolveModelForNode(providerID, modelID, expectedNodeKind)` 返回 `ResolvedNodeModel`（`available` / `disabled` / `unavailable` 三态、`ProtectedMode`、`ProviderExists`、展示名、`NodeKindMismatch`、统一 `Capabilities`、`UploadSupport`、`HasFileUploader` 与 `ExtraValidator`），`DefaultModelForKind(nodeKind)` 按供应商与解析顺序返回首个启用且绑定可解析的默认模型。保护态下两者均返回 `unavailable` 或不存在而不抛错，保证节点配置、版本历史与撤销在只读保护态下可读；文本模型能力投影为固定 `script` 模式（`Vision` 决定是否接受图片参考）与按需启用的 `reasoning_effort` 参数
 
@@ -47,12 +47,12 @@
 
 ## 动态选项
 
-`ListOptions` 在供应商已启用且绑定已解析的模型中取第一个实现 `DynamicOptionSource` 的媒体协议，校验参数声明 `DynamicOptions`；`refresh == false` 返回 Schema `ParamSpec.Options` 离线兜底，`refresh == true` 直接调用 `ListOptions(ctx, conn, modelID, paramKey)` 并转换远端标签，不使用本地磁盘缓存
+`ListOptions(ctx, providerID, modelID, paramKey, refresh)`（[options_service.go](options_service.go)）按 `(provider_id, model_id)` 经统一绑定解析定位目标媒体协议并断言 `DynamicOptionSource`，校验参数声明 `DynamicOptions`，以含 `binding.Raw` 的选项指纹查询 `provider_cache.json` 的 `options` 分区；只读保护态返回 `provider_store_protected`，供应商或模型不存在返回 `provider_not_found` / `model_not_found`，参数不支持或协议未实现返回 `provider_dynamic_options_unsupported`。`refresh == false` 命中缓存返回 `source: "cache"`，否则返回 Schema `ParamSpec.Options` 兜底 `source: "builtin"`；`refresh == true` 在无内存锁与 SQLite 写锁状态下调用远端 `ListOptions(ctx, conn, remoteModelID, paramKey)`，失败或返回空列表时携带结构化 `refresh_error` 平滑降级为 `cache` 或 `builtin`，成功后在 `service.mu -> cache.mu` 锁序内复核供应商、绑定与选项指纹一致再写回缓存（过期响应不覆盖新缓存）；结果包含 `allow_custom_value`，开启该标志的参数在 `ValidateSchemaInputs` 中放行任意非空字符串
 
 ## 分级校验
 
 
-`ValidateConfig` 是面向 [node](../node/README.md#生成任务与锁) 的服务层分级校验，返回 `ValidationResult`；`Errors` 阻断提交，`Warnings` 仅提示。问题以 `ValidationIssue{Severity, Code, Field, Params}` 返回，不携带展示文案；覆盖服务商/模型可用性、节点类型、输入模式、参考类型与角色兼容、互斥、角色与媒体上限、必填角色与提示词、参数取值与 `ParameterConstraint`。`ParameterConstraint` 以稳定 `Code` 与可选 `Params` 声明规则，违反时直接以该 `Code` 产出问题；参数不可用、角色引用与限制等问题在 `Params` 中携带稳定标识（如 `slot`、`role`、`kind`、`param`、`count`、`limit`）
+`ValidateSchemaInputs(caps, modeID, prompt, inputs, params, forSubmit)` 是 [node](../node/README.md#生成任务与锁) 求值与提交共用的 Schema 分级校验纯函数，问题以 `ValidationIssue{Severity, Code, Field, Params}` 返回，不携带展示文案；覆盖输入模式、参考类型与角色兼容、互斥、角色与媒体上限、必填角色与提示词、参数取值、跨参数 `ParamConstraint` 与自定义值放行。`ParamConstraint` 以稳定 `Code` 与可选 `Params` 声明规则，违反时直接以该 `Code` 产出问题；`EffectiveSchemaParamValue` 计算模式覆写与锁定后的有效参数值供约束判断与自动吸附共用；协议高阶校验由 `ExtraValidator.ValidateExtra` 承担
 
 `Prompt` 为 `[]PromptToken`；引用 token 仅在 `Inputs` 含同一 `slot_id`、输入非空且被当前模式接受时有效，否则返回 `prompt_ref_invalid`（`Params.reason` 区分 `missing_slot_id`、`empty`、`missing_slot`、`unavailable_in_mode`）；`PromptRefSlotIssues` 返回按 `slot_id` 索引的同类结构化问题映射。失效引用不阻断保存与重载，但阻断提交。配置校验按槽位检查，提交校验跳过 `Input.Empty` 空白连线。`Disabled` 参数不参与取值校验，非空 `Default` 优先作为跨参数规则生效值；`toggle` 只接受 `true`/`false`，`dynamic_option` 接受非空值，`ForSubmit` 为假时跳过必填检查
 

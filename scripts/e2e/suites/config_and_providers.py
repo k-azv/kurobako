@@ -756,8 +756,7 @@ def _verify_config_dock_and_references(
         observed = dom.release_mygo_interceptor(automation, "__e2eSubmit")
     finally:
         dom.release_mygo_interceptor(automation, "__e2eSubmit")
-    assert "Nodes.ValidateNodeConfig" in observed["calls"] and "Nodes.SubmitNodeTask" in observed["calls"], observed
-    assert observed["calls"].index("Nodes.ValidateNodeConfig") < observed["calls"].index("Nodes.SubmitNodeTask"), observed
+    assert "Nodes.SubmitNodeTask" in observed["calls"], observed
     dom.click(automation, "[aria-label=断开文本引用]")
     dom.wait_edges_and_refs(automation, 1, {video: 1}, check_config=False)
     dom.wait_config(automation, video, lambda d: len(d["references"]) == 6, "cleanup text ref")

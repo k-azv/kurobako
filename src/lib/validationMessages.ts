@@ -36,6 +36,12 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
       return messages.validationModelRequired();
     case "model_unavailable":
       return messages.validationModelUnavailable();
+    case "model_disabled":
+      return messages.validationModelDisabled();
+    case "provider_file_uploader_required":
+      return messages.validationProviderFileUploaderRequired();
+    case "provider_store_protected":
+      return messages.validationProviderStorageProtected();
     case "node_kind_required":
       return messages.validationNodeKindRequired();
     case "node_kind_mismatch":
@@ -98,7 +104,6 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
       return constraintMessage(params.constraint_code ?? params.constraint);
     case "duration_2k":
     case "duration_1080p":
-    case "fast_pretreatment_requires_optimizer":
     case "unsupported_combination":
       return constraintMessage(issue.code);
     case "prompt_ref_invalid":

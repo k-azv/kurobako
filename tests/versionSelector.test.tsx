@@ -11,7 +11,6 @@ import {
   type ExpandedVersionStoreState,
 } from "@/features/canvas/contexts";
 import { createCanvasPlaybackCoordinator } from "@/features/canvas/usePlaybackLifecycle";
-import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import {
@@ -866,7 +865,6 @@ describe("version selector deletion, feedback, and switch preview", () => {
   });
 
   test("toggles CSS top/bottom drawer transition on audio drawer open/resize and disables it on canvas pan", async () => {
-    resetConfigurationCaches();
     const globals = globalThis as Record<string, unknown>;
     const prevMygo = globals.mygo;
     globals.mygo = {
@@ -878,7 +876,6 @@ describe("version selector deletion, feedback, and switch preview", () => {
       on: () => () => {},
     };
     registerCleanup(() => {
-      resetConfigurationCaches();
       if (prevMygo === undefined) Reflect.deleteProperty(globals, "mygo");
       else globals.mygo = prevMygo;
     });

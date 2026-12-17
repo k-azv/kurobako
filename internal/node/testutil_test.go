@@ -495,10 +495,10 @@ func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind
 		providerID = p.ID
 	}
 	c, _ := f.nodes.CreateNode(f.ctx, projectID, kind)
-	model, _ := f.catalog.ResolveProviderModel(f.ctx, providerID, modelID, kind)
+	model := f.catalog.ResolveModelForNode(f.ctx, providerID, modelID, kind)
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: providerID, ModelID: modelID, InputMode: mode, Prompt: promptTokens(prompt),
-		Params: generation.DefaultParams(model, mode), References: refs,
+		Params: generation.DefaultParamValues(model.Capabilities, mode), References: refs,
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +519,7 @@ func submitVideoTask(t *testing.T, f *taskEngineFixture, providerID, modelID str
 	return createProviderAndSubmit(t, f, "project", "video", providerID, modelID, "text-to-video", "取消测试", nil)
 }
 
-func setupReferenceFixture(t *testing.T, f *taskEngineFixture) (generation.ProviderSummary, asset.Asset, generation.ModelCapabilities) {
+func setupReferenceFixture(t *testing.T, f *taskEngineFixture) (generation.ProviderSummary, asset.Asset, generation.ResolvedNodeModel) {
 	t.Helper()
 	p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
 		Name: "参考测试账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
@@ -528,14 +528,11 @@ func setupReferenceFixture(t *testing.T, f *taskEngineFixture) (generation.Provi
 		t.Fatal(err)
 	}
 	input := importTestImage(t, f.assets, "project", "ref-input.png", 2, 2)
-	m, err := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	return p, input, m
 }
 
-func submitReferenceTask(t *testing.T, f *taskEngineFixture, providerID string, _ generation.ModelCapabilities, inputID, prompt string) generation.TaskSummary {
+func submitReferenceTask(t *testing.T, f *taskEngineFixture, providerID string, _ generation.ResolvedNodeModel, inputID, prompt string) generation.TaskSummary {
 	t.Helper()
 	return createProviderAndSubmit(t, f, "project", "image", providerID, "image-01", "reference", prompt,
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: inputID, Role: "reference"}})

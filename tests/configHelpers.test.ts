@@ -4,99 +4,22 @@ import {
   footerBaseWidth,
   footerDockWidth,
   footerMaxWidth,
-  partitionFooterParameters,
-  partitionFooterParametersForViewport,
   type SelectedNodeAnchor,
 } from "@/features/configuration/configFormHelpers";
 import { canvasFeedbackBottom, computeCanvasBottomHudInset } from "@/lib/canvasHudLayout";
 import { computeAnchor } from "@/features/canvas/useCanvasAnchor";
-import type { ModelCapabilities, Parameter } from "@/mygo";
-import { makeInputMode } from "./helpers/factories";
 
-const opt = (value: string) => [{ value }];
-const param = (key: string, def: string, extra?: Partial<Parameter>): Parameter => ({
-  key,
-  kind: "select",
-  options: [opt(def)[0]!, opt("alternate")[0]!],
-  default: def,
-  advanced: false,
-  dynamic_options: key === "voice_id",
-  ...extra,
-});
-const footerModel = (): ModelCapabilities => ({
-  id: "video",
-  label: "video",
-  provider_id: "minimax",
-  provider_name: "MiniMax",
-  preset_id: "",
-  protocol: "",
-  node_kind: "video",
-  supports_cancel: false,
-  modes: [
-    makeInputMode({
-      id: "text-to-video",
-      roles: { reference: ["text", "image", "video", "audio"] },
-      parameter_overrides: {
-        h2: {
-          disabled: false,
-          options: [{ value: "x" }, { value: "y" }],
-          default: "y",
-        },
-        h3: { disabled: false, options: [], default: "z" },
-        gone: { disabled: true, options: [], default: "" },
-      },
-    }),
-  ],
-  parameters: [
-    param("h1", "a", { options: opt("a") }),
-    param("h2", "c", { options: opt("c") }),
-    param("emotion", "calm", { options: opt("calm"), advanced: true, group: "expression" }),
-    param("h3", "d", { options: opt("d") }),
-    param("h4", "f", { options: opt("f") }),
-    param("format", "mp3", { options: opt("mp3"), advanced: true, group: "output_spec" }),
-    param("gone", "x", { options: opt("x") }),
-  ],
-  constraints: [],
-});
-const groupKeys = ({ moreGroups }: ReturnType<typeof partitionFooterParameters>) =>
-  moreGroups.map((group) => [group.key, group.parameters.map((value) => value.key)] as const);
+const widthCases: Array<readonly [number, number | undefined, number, number | undefined]> = [
+  [1280, undefined, footerBaseWidth, 1248],
+  [761, undefined, footerBaseWidth, undefined],
+  [760, undefined, footerBaseWidth, undefined],
+  [640, undefined, 608, undefined],
+  [500, undefined, 468, 468],
+  [20, 16, 1, 1],
+];
 
-describe("configFormHelpers footer partitioning", () => {
-  const gExpr = ["expression", ["emotion"]] as const;
-  const gFmt = ["output_spec", ["format"]] as const;
-  const gCom = ["common", ["h1", "h2", "h3", "h4"]] as const;
-  test.each([
-    [761, ["h1", "h2", "h3", "h4"], [gExpr, gFmt]],
-    [760, [], [gCom, gExpr, gFmt]],
-  ] as const)("partitions parameters at %ipx", (width, expectedInline, expectedGroups) => {
-    const target = footerModel();
-    const result = partitionFooterParametersForViewport(target, target.modes[0]!, width);
-    expect(result.inlineParams.map((value) => value.key)).toEqual([...expectedInline]);
-    expect(groupKeys(result)).toEqual(
-      expectedGroups.map(([label, keys]) => [label, [...keys]] as const),
-    );
-    const h2 = result.inlineParams[1] ?? result.moreGroups[0]?.parameters[1];
-    expect(h2?.default).toBe("y");
-    expect(h2?.options.map((option) => option.value)).toEqual(["x", "y"]);
-    if (width > 760) expect(result.inlineParams[2]?.default).toBe("z");
-  });
-
-  test("falls back to common group for ungrouped advanced params and keeps dock widths independent", () => {
-    const target = footerModel();
-    target.parameters.push(param("temperature", "0.7", { advanced: true }));
-    const result = partitionFooterParameters(target, target.modes[0]!, false);
-    expect(result.inlineParams.map((value) => value.key)).toEqual(["h1", "h2", "h3", "h4"]);
-    expect(groupKeys(result)).toEqual([gExpr, gFmt, ["common", ["temperature"]]]);
-  });
-
-  test.each([
-    [1280, undefined, footerBaseWidth, 1248],
-    [761, undefined, footerBaseWidth, undefined],
-    [760, undefined, footerBaseWidth, undefined],
-    [640, undefined, 608, undefined],
-    [500, undefined, 468, 468],
-    [20, 16, 1, 1],
-  ] as const)("computes viewport-independent dock widths (%i)", (viewport, margin, dock, max) => {
+describe("configFormHelpers dock widths", () => {
+  test.each(widthCases)("computes viewport-independent dock widths (%i)", (viewport, margin, dock, max) => {
     expect(footerDockWidth(viewport, margin)).toBe(dock);
     if (max !== undefined) expect(footerMaxWidth(viewport, margin)).toBe(max);
   });

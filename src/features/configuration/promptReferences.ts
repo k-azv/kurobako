@@ -1,5 +1,11 @@
 import { useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import type { InputMode, Node, PromptToken, ReferenceSlot, ValidationIssue } from "@/api/client";
+import type {
+  EvaluatedMode,
+  Node,
+  PromptToken,
+  ReferenceSlot,
+  ValidationIssue,
+} from "@/api/client";
 import type { HighlightedReferenceEdge } from "@/components/shared/workspaceContracts";
 import { mediaKindLabel, roleLabel as catalogRoleLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
@@ -43,7 +49,7 @@ export interface PromptRefResolvedState {
 }
 
 export interface BuildPromptReferencesOptions extends ReferenceDisplayNameOptions {
-  mode?: InputMode;
+  mode?: EvaluatedMode;
   promptSlotIssues?: Record<string, ValidationIssue>;
 }
 
@@ -276,7 +282,7 @@ export interface UsePromptReferencesOptions {
   sources: Record<string, Node>;
   nameFor?: (sourceNodeID: string) => string | undefined;
   slotKind: (slot: ReferenceSlot) => string;
-  mode?: InputMode;
+  mode?: EvaluatedMode;
   promptSlotIssues?: Record<string, ValidationIssue>;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
 }

@@ -12,7 +12,9 @@ import {
   makeApplyVersionResult,
   makeCanvasNode,
   makeConfig,
+  makeEvaluatedConfig,
   makeInputMode,
+  makeModelSummary,
   makeMediaPreview,
   makeNode,
   makeProject,
@@ -48,20 +50,24 @@ function mountReceiptCanvas(options: ReceiptHarnessOptions = {}) {
   });
   const ver1 = makeVersion({ id: "ver-1", node_id: "node-1", version_number: 1, selected: true });
   const ver2 = makeVersion({ id: "ver-2", node_id: "node-1", version_number: 2, selected: false });
-  const config = makeConfig({ revision: 5, expected_revision: 5, input_mode: "reference" });
-  const model = {
-    id: "model",
-    label: "模型",
+  const config = makeConfig({
+    revision: 5,
+    expected_revision: 5,
+    input_mode: "reference",
+    evaluated: makeEvaluatedConfig({
+      provider_name: "供应商",
+      model_display_name: "模型",
+      active_mode: "reference",
+      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
+    }),
+  });
+  const model = makeModelSummary({
     provider_id: "provider",
-    provider_name: "服务商",
-    preset_id: "",
-    protocol: "",
+    provider_name: "供应商",
+    model_id: "model",
+    display_name: "模型",
     node_kind: "video",
-    supports_cancel: false,
-    modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-    parameters: [],
-    constraints: [],
-  };
+  });
   const canvasNodes = [makeCanvasNode({ node })];
   let getCanvasHandler: (() => Promise<unknown>) | undefined;
   let headCommandID = "";
@@ -74,8 +80,6 @@ function mountReceiptCanvas(options: ReceiptHarnessOptions = {}) {
       switch (method) {
         case "Generation.ListModels":
           return [model];
-        case "Generation.ResolveProviderModel":
-          return model;
         case "Nodes.ListNodeVersions":
           return [ver1, ver2];
         case "Nodes.GetNodeConfig":

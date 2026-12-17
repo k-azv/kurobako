@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -244,20 +243,11 @@ func (service *Service) resolvePickerReferenceRole(ctx context.Context, target N
 	if config.ProviderID == "" || config.ModelID == "" {
 		return "", platform.NewAppError("node_config_not_loaded", nil)
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, target.Type)
+	resolved, err := service.resolveSelectableModel(ctx, target.Type, config.ProviderID, config.ModelID)
 	if err != nil {
-		switch {
-		case errors.Is(err, generation.ErrProviderNotFound):
-			return "", platform.WrapAppError("provider_unavailable_reselect", nil, err)
-		case errors.Is(err, generation.ErrModelNotFound):
-			return "", platform.WrapAppError("model_unavailable_reselect", nil, err)
-		case errors.Is(err, generation.ErrModelNodeKind):
-			return "", platform.WrapAppError("model_node_kind_mismatch", nil, err)
-		default:
-			return "", err
-		}
+		return "", err
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok {
 		return "", platform.NewAppError("input_mode_unsupported", nil)
 	}
@@ -336,11 +326,11 @@ func (service *Service) referenceRole(ctx context.Context, targetType string, co
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return fallback
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, targetType)
-	if err != nil {
+	resolved, ok, err := service.resolveConfigModel(ctx, targetType, config.ProviderID, config.ModelID)
+	if err != nil || !ok {
 		return fallback
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok {
 		return fallback
 	}
@@ -696,11 +686,11 @@ func (service *Service) normalizeDedicatedImageRoleOrder(ctx context.Context, re
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
-	if err != nil {
+	resolved, ok, err := service.resolveConfigModel(ctx, record.Type, config.ProviderID, config.ModelID)
+	if err != nil || !ok {
 		return
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok {
 		return
 	}

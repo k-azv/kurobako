@@ -275,7 +275,6 @@ export interface UseNodeReferenceActionsOptions {
   isTextReference: (slot: ReferenceSlot) => boolean;
   sourceTypes: Record<string, string>;
   applyConfig: (nextConfig: NodeConfig) => boolean;
-  clearValidationIssues: () => void;
   setPendingMutations: Dispatch<SetStateAction<number>>;
   setError: Dispatch<SetStateAction<string>>;
   setNotice: Dispatch<SetStateAction<string>>;
@@ -328,7 +327,6 @@ export function useNodeReferenceActions({
   isTextReference,
   sourceTypes,
   applyConfig,
-  clearValidationIssues,
   setPendingMutations,
   setError,
   setNotice,
@@ -404,7 +402,6 @@ export function useNodeReferenceActions({
       }
       setError("");
       clearMutationErrorState();
-      clearValidationIssues();
       setPendingMutations((count) => count + 1);
       try {
         try {
@@ -475,7 +472,6 @@ export function useNodeReferenceActions({
     [
       applyConfig,
       clearMutationErrorState,
-      clearValidationIssues,
       isCurrentSession,
       isTextReference,
       nodeID,

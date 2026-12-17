@@ -81,9 +81,7 @@ type NodeConfig struct {
 	ExpectedRevision   int                                   `json:"expected_revision"`
 	ProviderID         string                                `json:"provider_id"`
 	ProviderName       string                                `json:"provider_name"`
-	ProviderAvailable  bool                                  `json:"provider_available"`
 	ModelID            string                                `json:"model_id"`
-	ModelAvailable     bool                                  `json:"model_available"`
 	OrderedImageMode   bool                                  `json:"ordered_image_mode,omitempty"`
 	ReferenceAdmission *ConfigReferenceAdmission             `json:"reference_admission,omitempty"`
 	InputMode          string                                `json:"input_mode"`
@@ -91,9 +89,7 @@ type NodeConfig struct {
 	Params             map[string]string                     `json:"params"`
 	ParamStash         map[string]map[string]string          `json:"param_stash"`
 	References         []ReferenceSlot                       `json:"references"`
-	Errors             []generation.ValidationIssue          `json:"errors"`
-	Warnings           []generation.ValidationIssue          `json:"warnings"`
-	SubmitErrors       []generation.ValidationIssue          `json:"submit_errors,omitempty"`
+	Evaluated          EvaluatedNodeConfig                   `json:"evaluated"`
 	PromptSlotIssues   map[string]generation.ValidationIssue `json:"prompt_slot_issues,omitempty"`
 	UndoCommandID      string                                `json:"undo_command_id,omitempty"`
 }

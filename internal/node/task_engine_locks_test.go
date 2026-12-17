@@ -91,7 +91,7 @@ func TestLoopbackSixStatesHoldEveryNodeWriteBoundary(t *testing.T) {
 	}
 	input := importTestImage(t, f.assets, "project", "state-input.png", 2, 2)
 	other := importTestImage(t, f.assets, "project", "state-other.png", 3, 2)
-	model, _ := f.catalog.ResolveProviderModel(f.ctx, fillPID, "image-01", generation.NodeKindImage)
+	model := f.catalog.ResolveModelForNode(f.ctx, fillPID, "image-01", generation.NodeKindImage)
 	filler := submitImageTask(t, f, fillPID, "占满槽位")
 	waitForTask(t, f.catalog, filler.ID, func(c generation.TaskSummary) bool { return c.Status == generation.TaskStatusQueued })
 

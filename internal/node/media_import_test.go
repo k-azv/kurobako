@@ -512,6 +512,8 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 			t.Fatalf("models = %d, err=%v", len(models), err)
 		}
 		model := models[0]
+		resolved := catalog.ResolveModelForNode(ctx, model.ProviderID, model.ModelID, "image")
+		inputMode := resolved.Capabilities.Modes[0].ID
 		if err := catalog.DeleteProvider(ctx, model.ProviderID); err != nil {
 			t.Fatal(err)
 		}
@@ -519,7 +521,7 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 		f.nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
 				ID: "prompt", Scope: "global", NodeKind: "image",
-				ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
+				ProviderID: model.ProviderID, ModelID: model.ModelID, InputMode: inputMode,
 				Prompt: asset.ArchivedPromptTokensFromText("保留的提示词"), ParamsJSON: `{"resolution":"1K"}`,
 			}, nil
 		}))
@@ -527,8 +529,8 @@ func TestPrepareNodeFromSavedPromptStatementsRejectsInvalidInput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if created.Config == nil || created.Config.ProviderAvailable || created.Config.ModelAvailable ||
-			!hasConfigIssue(created.Config.Errors, "provider_unavailable") {
+		if created.Config == nil || created.Config.Evaluated.ModelStatus != node.ModelStatusUnavailable ||
+			!hasConfigIssue(created.Config.Evaluated.SubmitErrors, "provider_unavailable") {
 			t.Fatalf("diagnostics = %#v", created.Config)
 		}
 	})

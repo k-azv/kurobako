@@ -4,6 +4,12 @@ import { call, event } from "mygo-runtime";
 
 // ---- Types ----
 
+export interface AppError {
+  code: string;
+  params?: Record<string, string>;
+  issues?: ErrorIssue[];
+}
+
 /** AppErrorPayload 是跨 IPC 传输的脱敏结构化错误载荷 */
 export interface AppErrorPayload {
   code: string;
@@ -270,16 +276,80 @@ export interface DraftModelBindingInput {
 }
 
 export interface DynamicOptionsResult {
-  options: ParameterOption[];
-  from_cache: boolean;
+  options: ParamOption[];
+  source: string;
   cached_at: number;
-  refresh_error?: string;
+  refresh_error?: AppError;
+  allow_custom_value: boolean;
 }
 
 export interface ErrorIssue {
   code: string;
   field?: string;
   params?: Record<string, string>;
+}
+
+export interface EvaluatedMode {
+  id: string;
+  roles: Record<string, string[]>;
+  role_rules: Record<string, RoleRule>;
+  role_meta: Record<string, RoleMetadata>;
+  limits: Record<string, number>;
+  max_total_media?: number;
+}
+
+export interface EvaluatedNodeConfig {
+  model_status: string;
+  protected_mode: boolean;
+  provider_name: string;
+  model_display_name: string;
+  active_mode: string;
+  modes: EvaluatedMode[];
+  parameters: EvaluatedParam[];
+  summary_items: EvaluatedSummaryItem[];
+  input_path_issues: ValidationIssue[];
+  submit_errors: ValidationIssue[];
+  warnings: ValidationIssue[];
+  can_submit: boolean;
+}
+
+export interface EvaluatedParam {
+  key: string;
+  kind: ParamKind;
+  placement: ParamPlacement;
+  group: string;
+  fallback_label?: string;
+  effective_value: string;
+  value?: string;
+  default_value: string;
+  locked: boolean;
+  lock_source_code?: string;
+  lock_source_fallback_label?: string;
+  lock_source_label?: string;
+  disabled: boolean;
+  disabled_reason_code?: string;
+  disabled_reason_params?: Record<string, string>;
+  options: EvaluatedParamOption[];
+  dynamic_options: boolean;
+  allow_custom_value: boolean;
+  severity: string;
+  issues?: ValidationIssue[];
+}
+
+export interface EvaluatedParamOption {
+  value: string;
+  label?: string;
+  fallback_label?: string;
+  disabled: boolean;
+  disabled_reason_code?: string;
+  disabled_reason_params?: Record<string, string>;
+}
+
+export interface EvaluatedSummaryItem {
+  param_key: string;
+  value: string;
+  fallback_label?: string;
+  locked: boolean;
 }
 
 export interface Folder {
@@ -303,16 +373,6 @@ export interface ImportLibraryMediaInput {
 export interface ImportNodeMediaResult {
   node: Node;
   previous_asset_id: string;
-}
-
-export interface InputMode {
-  id: string;
-  roles: Record<string, string[]>;
-  role_rules: Record<string, RoleRule>;
-  role_meta: Record<string, RoleMetadata>;
-  limits: Record<string, number>;
-  max_total_media?: number;
-  parameter_overrides: Record<string, ParameterOverride>;
 }
 
 export interface LLMProtocolInfo {
@@ -360,21 +420,17 @@ export interface MediaProtocolInfo {
   node_kind: string;
 }
 
-export interface ModelCapabilities {
-  id: string;
-  label: string;
+export type ModelSource = "builtin" | "remote" | "manual";
+
+/** ModelSummary 是轻量模型选择器摘要，不携带参数与约束规则表 */
+export interface ModelSummary {
   provider_id: string;
   provider_name: string;
-  preset_id: string;
-  protocol: string;
+  model_id: string;
+  display_name: string;
   node_kind: string;
-  supports_cancel: boolean;
-  modes: InputMode[];
-  parameters: Parameter[];
-  constraints: ParameterConstraint[];
+  binding_display_name: string;
 }
-
-export type ModelSource = "builtin" | "remote" | "manual";
 
 export interface Node {
   config?: NodeConfig;
@@ -398,9 +454,7 @@ export interface NodeConfig {
   expected_revision: number;
   provider_id: string;
   provider_name: string;
-  provider_available: boolean;
   model_id: string;
-  model_available: boolean;
   ordered_image_mode?: boolean;
   reference_admission?: ConfigReferenceAdmission;
   input_mode: string;
@@ -408,9 +462,7 @@ export interface NodeConfig {
   params: Record<string, string>;
   param_stash: Record<string, Record<string, string>>;
   references: ReferenceSlot[];
-  errors: ValidationIssue[];
-  warnings: ValidationIssue[];
-  submit_errors?: ValidationIssue[];
+  evaluated: EvaluatedNodeConfig;
   prompt_slot_issues?: Record<string, ValidationIssue>;
   undo_command_id?: string;
 }
@@ -448,38 +500,17 @@ export interface NodeVersion {
   media?: MediaPreview;
 }
 
-export interface Parameter {
-  key: string;
-  kind: string;
-  options: ParameterOption[];
-  default: string;
-  advanced: boolean;
-  group?: string;
-  dynamic_options: boolean;
-}
+export type ParamKind = "select" | "toggle" | "searchable_select";
 
-export interface ParameterConstraint {
-  when_param: string;
-  when_values: string[];
-  target_param: string;
-  allowed_values: string[];
-  disabled: boolean;
-  code: string;
-  params?: Record<string, string>;
-  severity: string;
-}
-
-/** ParameterOption 仅以 Value 作为稳定选项标识；Label 只为远端动态选项（如服务商音色名）保留 */
-export interface ParameterOption {
+export interface ParamOption {
   value: string;
+  /** 上游动态返回的可读展示名（如远端音色名） */
   label?: string;
+  /** Schema 静态私有选项回退展示名 */
+  fallback_label?: string;
 }
 
-export interface ParameterOverride {
-  disabled: boolean;
-  options: ParameterOption[];
-  default: string;
-}
+export type ParamPlacement = "primary" | "popover";
 
 export interface PingProbeItem {
   probe_key: string;
@@ -858,12 +889,6 @@ export interface ValidationIssue {
   params?: Record<string, string>;
 }
 
-export interface ValidationResult {
-  valid: boolean;
-  errors: ValidationIssue[];
-  warnings: ValidationIssue[];
-}
-
 export interface Viewport {
   x: number;
   y: number;
@@ -990,9 +1015,6 @@ export const Nodes = {
   updateTextNodeBody(id: string, body: string): Promise<Node> {
     return call("Nodes.UpdateTextNodeBody", id, body);
   },
-  validateNodeConfig(nodeID: string, patch: NodeConfigPatch): Promise<ValidationResult> {
-    return call("Nodes.ValidateNodeConfig", nodeID, patch);
-  },
 } as const;
 
 export const Generation = {
@@ -1023,11 +1045,11 @@ export const Generation = {
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
   },
-  listModels(nodeKind: string): Promise<ModelCapabilities[]> {
+  listModels(nodeKind: string): Promise<ModelSummary[]> {
     return call("Generation.ListModels", nodeKind);
   },
-  listOptions(providerID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
-    return call("Generation.ListOptions", providerID, paramKey, refresh);
+  listOptions(providerID: string, modelID: string, paramKey: string, refresh: boolean): Promise<DynamicOptionsResult> {
+    return call("Generation.ListOptions", providerID, modelID, paramKey, refresh);
   },
   listProjectTasks(projectID: string): Promise<TaskSummary[]> {
     return call("Generation.ListProjectTasks", projectID);
@@ -1046,9 +1068,6 @@ export const Generation = {
   },
   resetProvidersConfig(): Promise<ResetProvidersResult> {
     return call("Generation.ResetProvidersConfig");
-  },
-  resolveProviderModel(providerID: string, modelID: string, nodeKind: string): Promise<ModelCapabilities> {
-    return call("Generation.ResolveProviderModel", providerID, modelID, nodeKind);
   },
   updateProvider(input: UpdateProviderInput): Promise<ProviderSummary> {
     return call("Generation.UpdateProvider", input);

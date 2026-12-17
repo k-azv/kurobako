@@ -3,7 +3,6 @@ package node
 import (
 	"crypto/rand"
 	"encoding/json"
-	"errors"
 	"slices"
 	"strings"
 
@@ -130,9 +129,7 @@ func cloneNodeConfig(config NodeConfig) NodeConfig {
 	clone.Params = cloneStringMap(config.Params)
 	clone.ParamStash = cloneStash(config.ParamStash)
 	clone.References = cloneReferenceSlots(config.References)
-	clone.Errors = cloneValidationIssues(config.Errors)
-	clone.Warnings = cloneValidationIssues(config.Warnings)
-	clone.SubmitErrors = cloneValidationIssues(config.SubmitErrors)
+	clone.Evaluated = cloneEvaluatedNodeConfig(config.Evaluated)
 	if len(config.PromptSlotIssues) > 0 {
 		clone.PromptSlotIssues = make(map[string]generation.ValidationIssue, len(config.PromptSlotIssues))
 		for slotID, issue := range config.PromptSlotIssues {
@@ -158,11 +155,35 @@ func normalizeNodeConfig(config *NodeConfig) {
 	if config.References == nil {
 		config.References = []ReferenceSlot{}
 	}
-	if config.Errors == nil {
-		config.Errors = []generation.ValidationIssue{}
+	normalizeEvaluatedNodeConfig(&config.Evaluated)
+}
+
+func normalizeEvaluatedNodeConfig(evaluated *EvaluatedNodeConfig) {
+	if evaluated.Modes == nil {
+		evaluated.Modes = []EvaluatedMode{}
 	}
-	if config.Warnings == nil {
-		config.Warnings = []generation.ValidationIssue{}
+	if evaluated.Parameters == nil {
+		evaluated.Parameters = []EvaluatedParam{}
+	}
+	for index := range evaluated.Parameters {
+		if evaluated.Parameters[index].Options == nil {
+			evaluated.Parameters[index].Options = []EvaluatedParamOption{}
+		}
+		if evaluated.Parameters[index].Severity == "" {
+			evaluated.Parameters[index].Severity = "none"
+		}
+	}
+	if evaluated.SummaryItems == nil {
+		evaluated.SummaryItems = []EvaluatedSummaryItem{}
+	}
+	if evaluated.InputPathIssues == nil {
+		evaluated.InputPathIssues = []generation.ValidationIssue{}
+	}
+	if evaluated.SubmitErrors == nil {
+		evaluated.SubmitErrors = []generation.ValidationIssue{}
+	}
+	if evaluated.Warnings == nil {
+		evaluated.Warnings = []generation.ValidationIssue{}
 	}
 }
 
@@ -269,15 +290,11 @@ func mediaPreviewKind(media *asset.MediaPreview) string {
 // preparePlannedConfig 克隆前端传入的未提交编辑态并清空派生诊断字段，准备重新规划
 func preparePlannedConfig(req PlanNodeConfigEditRequest) NodeConfig {
 	config := cloneNodeConfig(req.Config)
-	config.ProviderAvailable = false
 	config.ProviderName = ""
-	config.ModelAvailable = false
 	config.OrderedImageMode = false
 	config.ReferenceAdmission = nil
-	config.Errors = []generation.ValidationIssue{}
-	config.Warnings = []generation.ValidationIssue{}
-	config.SubmitErrors = nil
 	config.PromptSlotIssues = nil
+	config.Evaluated = emptyEvaluatedNodeConfig()
 	return config
 }
 
@@ -310,33 +327,36 @@ func reorderConfigReferences(references []ReferenceSlot, kinds []string, positio
 	}
 }
 
-func selectSwitchModelInputMode(model generation.ModelCapabilities, config NodeConfig, requested string) string {
+func selectSwitchModelInputMode(caps generation.Capabilities, config NodeConfig, requested string) string {
 	if requested != "" {
-		if _, ok := referenceInputMode(model, requested); ok {
+		if _, ok := schemaModeSpec(caps, requested); ok {
 			return requested
 		}
 	}
-	if _, ok := referenceInputMode(model, config.InputMode); ok {
+	if _, ok := schemaModeSpec(caps, config.InputMode); ok {
 		return config.InputMode
 	}
-	if len(model.Modes) > 0 {
-		return model.Modes[0].ID
+	if len(caps.Modes) > 0 {
+		return caps.Modes[0].ID
 	}
 	return ""
 }
 
-func resolveSwitchModelParams(config NodeConfig, model generation.ModelCapabilities, mode generation.InputMode, modeFound bool, stashed map[string]string) map[string]string {
+func resolveSwitchModelParams(config NodeConfig, caps generation.Capabilities, providerID string, mode generation.ModeSpec, modeFound bool, stashed map[string]string) map[string]string {
 	params := map[string]string{}
-	for _, parameter := range model.Parameters {
-		override, overridden := mode.ParameterOverrides[parameter.Key]
-		if modeFound && overridden && override.Disabled {
+	for _, parameter := range caps.Parameters {
+		override, overridden := mode.ParamOverrides[parameter.Key]
+		if !modeFound {
+			overridden = false
+		}
+		if overridden && (override.Hidden || override.Locked) {
 			if existing, ok := config.Params[parameter.Key]; ok {
 				params[parameter.Key] = existing
 			}
 			continue
 		}
 		options := parameter.Options
-		if modeFound && overridden && len(override.Options) > 0 {
+		if overridden && len(override.Options) > 0 {
 			options = override.Options
 		}
 		if stashedValue, ok := stashed[parameter.Key]; ok && validConfigParameterValue(parameter, options, stashedValue) {
@@ -345,12 +365,12 @@ func resolveSwitchModelParams(config NodeConfig, model generation.ModelCapabilit
 		}
 		if inherited, ok := config.Params[parameter.Key]; ok &&
 			validConfigParameterValue(parameter, options, inherited) &&
-			(!parameter.DynamicOptions || model.ProviderID == config.ProviderID) {
+			(!parameter.DynamicOptions || providerID == config.ProviderID) {
 			params[parameter.Key] = inherited
 			continue
 		}
 		defaultValue := parameter.Default
-		if modeFound && overridden && override.Default != "" {
+		if overridden && override.Default != "" {
 			defaultValue = override.Default
 		}
 		params[parameter.Key] = defaultValue
@@ -358,27 +378,14 @@ func resolveSwitchModelParams(config NodeConfig, model generation.ModelCapabilit
 	return params
 }
 
-func validConfigParameterValue(parameter generation.Parameter, options []generation.ParameterOption, value string) bool {
+func validConfigParameterValue(parameter generation.ParamSpec, options []generation.ParamOption, value string) bool {
 	if value == "" {
 		return false
 	}
-	if len(options) == 0 {
-		return parameter.DynamicOptions
-	}
-	return slices.ContainsFunc(options, func(option generation.ParameterOption) bool {
+	if slices.ContainsFunc(options, func(option generation.ParamOption) bool {
 		return option.Value == value
-	})
-}
-
-func switchModelResolveError(err error) error {
-	switch {
-	case errors.Is(err, generation.ErrProviderNotFound):
-		return platform.WrapAppError("provider_unavailable_reselect", nil, err)
-	case errors.Is(err, generation.ErrModelNotFound):
-		return platform.WrapAppError("model_unavailable_reselect", nil, err)
-	case errors.Is(err, generation.ErrModelNodeKind):
-		return platform.WrapAppError("model_node_kind_mismatch", nil, err)
-	default:
-		return err
+	}) {
+		return true
 	}
+	return parameter.DynamicOptions || parameter.AllowCustomValue
 }

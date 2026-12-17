@@ -144,13 +144,10 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	model, err := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	if err != nil {
-		t.Fatal(err)
-	}
+	model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens("版本历史"),
-		Params: generation.DefaultParams(model, "text-to-image"),
+		Params: generation.DefaultParamValues(model.Capabilities, "text-to-image"),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +201,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		providerState, _ := catalog.GetProvidersState(ctx)
 		providers := providerState.Providers
 		pid := providers[0].ID
-		model, _ := catalog.ResolveProviderModel(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
+		model := catalog.ResolveModelForNode(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
 		target, err := nodes.CreateNode(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
@@ -240,7 +237,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 		config.ProviderID, config.ModelID, config.InputMode = pid, "MiniMax-H3-Image", "reference"
 		config.Prompt = promptTokens("当前草稿提示词")
-		config.Params = generation.DefaultParams(model, "reference")
+		config.Params = generation.DefaultParamValues(model.Capabilities, "reference")
 		config.ParamStash = map[string]map[string]string{node.ParamStashKey(pid, "old-model"): {"resolution": "1K"}}
 		config.References = []node.ReferenceSlot{
 			{Kind: "node_reference", SourceNodeID: imgSrc.ID, Role: "reference"},
@@ -262,7 +259,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 		output := importTestImage(t, assets, "project", "metadata-output.png", 6, 4)
 		indep := importTestImage(t, assets, "project", "metadata-independent.png", 6, 4)
-		paramsJSON, _ := json.Marshal(generation.DefaultParams(model, "reference"))
+		paramsJSON, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "reference"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: output.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-H3-Image",
 			InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("历史提示词"), ParamsJSON: string(paramsJSON),
@@ -311,14 +308,14 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		providers := providerState.Providers
 		pid := providers[0].ID
 
-		mVideo, _ := catalog.ResolveProviderModel(ctx, pid, "MiniMax-Hailuo-02", generation.NodeKindVideo)
+		mVideo := catalog.ResolveModelForNode(ctx, pid, "MiniMax-Hailuo-02", generation.NodeKindVideo)
 		tv, err := nodes.CreateNode(ctx, "project", "video")
 		if err != nil {
 			t.Fatal(err)
 		}
 		inImg := importTestImage(t, assets, "project", "multi-role.png", 6, 4)
 		outVid := importTestVideoMP4(t, assets, "project", "out.mp4")
-		pjVid, _ := json.Marshal(generation.DefaultParams(mVideo, "first-last-frame"))
+		pjVid, _ := json.Marshal(generation.DefaultParamValues(mVideo.Capabilities, "first-last-frame"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: outVid.ID, ProjectID: "project", ProviderID: pid, ModelID: "MiniMax-Hailuo-02",
 			InputMode: "first-last-frame", Prompt: asset.ArchivedPromptTokensFromText("首尾帧"), ParamsJSON: string(pjVid),
@@ -331,12 +328,12 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 		insertVersion(t, store, tv.ID, "v-same", 1, outVid.ID, 100)
 		apSame, err := nodes.ApplyVersionConfig(ctx, tv.ID, "v-same", 0, "[]", "")
-		if err != nil || len(apSame.Config.Errors) != 0 || len(apSame.Config.References) != 2 ||
+		if err != nil || len(apSame.Config.Evaluated.SubmitErrors) != 0 || len(apSame.Config.References) != 2 ||
 			apSame.Config.References[0].Role != "first_frame" || apSame.Config.References[1].Role != "last_frame" {
 			t.Fatalf("same-blob roles = %#v, err=%v", apSame, err)
 		}
 
-		mImg, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
+		mImg := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
 		ti, err := nodes.CreateNode(ctx, "project", "image")
 		if err != nil {
 			t.Fatal(err)
@@ -344,7 +341,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		i1 := importTestImage(t, assets, "project", "oq-1.png", 6, 4)
 		i2 := importTestImage(t, assets, "project", "oq-2.png", 6, 4)
 		oi := importTestImage(t, assets, "project", "oq-out.png", 6, 4)
-		pjImg, _ := json.Marshal(generation.DefaultParams(mImg, "reference"))
+		pjImg, _ := json.Marshal(generation.DefaultParamValues(mImg.Capabilities, "reference"))
 		if err := assets.RecordAssetMetadata(ctx, asset.AssetMetadata{
 			AssetID: oi.ID, ProjectID: "project", ProviderID: pid, ModelID: "image-01",
 			InputMode: "reference", Prompt: asset.ArchivedPromptTokensFromText("超配额"), ParamsJSON: string(pjImg),
@@ -357,7 +354,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 		insertVersion(t, store, ti.ID, "v-oq", 1, oi.ID, 100)
 		apOQ, err := nodes.ApplyVersionConfig(ctx, ti.ID, "v-oq", 0, "[]", "")
-		if err != nil || len(apOQ.Config.Errors) == 0 || len(apOQ.Config.References) != 2 {
+		if err != nil || len(apOQ.Config.Evaluated.SubmitErrors) == 0 || len(apOQ.Config.References) != 2 {
 			t.Fatalf("over-quota config = %#v, err=%v", apOQ, err)
 		}
 		if _, err := nodes.SubmitNodeTask(ctx, ti.ID); err == nil || testkit.RowCount(t, store, "SELECT COUNT(*) FROM generation_tasks") != 0 {
@@ -594,8 +591,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		providerState, _ := catalog.GetProvidersState(ctx)
 		providers := providerState.Providers
 		pid := providers[0].ID
-		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
-		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
+		model := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
+		pj, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "text"))
 
 		target, err := nodes.CreateNode(ctx, "project", "image")
 		if err != nil {
@@ -720,8 +717,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		providerState, _ := catalog.GetProvidersState(ctx)
 		providers := providerState.Providers
 		pid := providers[0].ID
-		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
-		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
+		model := catalog.ResolveModelForNode(ctx, pid, "image-01", generation.NodeKindImage)
+		pj, _ := json.Marshal(generation.DefaultParamValues(model.Capabilities, "text"))
 
 		target, err := nodes.CreateNode(ctx, "project", "image")
 		if err != nil {
@@ -766,8 +763,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		providerState, _ := catalog.GetProvidersState(ctx)
 		providers := providerState.Providers
 		pid := providers[0].ID
-		mVid, _ := catalog.ResolveProviderModel(ctx, pid, "video-01", generation.NodeKindVideo)
-		pjVid, _ := json.Marshal(generation.DefaultParams(mVid, "omni-reference"))
+		mVid := catalog.ResolveModelForNode(ctx, pid, "video-01", generation.NodeKindVideo)
+		pjVid, _ := json.Marshal(generation.DefaultParamValues(mVid.Capabilities, "omni-reference"))
 
 		// 两个独立资产共享同一个 BlobID（如版本回放或跨节点复用同一 Blob）
 		assetA := importTestImage(t, assets, "project", "shared-a.png", 6, 4)

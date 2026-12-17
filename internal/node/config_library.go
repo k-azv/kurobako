@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"errors"
 	"strconv"
 
 	"github.com/k-azv/kurobako/internal/asset"
@@ -98,20 +97,11 @@ func (service *Service) validateConfigLibraryReference(ctx context.Context, reco
 	if service.catalog == nil || config.ProviderID == "" || config.ModelID == "" {
 		return nil
 	}
-	model, err := service.catalog.ResolveProviderModel(ctx, config.ProviderID, config.ModelID, record.Type)
+	resolved, err := service.resolveSelectableModel(ctx, record.Type, config.ProviderID, config.ModelID)
 	if err != nil {
-		switch {
-		case errors.Is(err, generation.ErrProviderNotFound):
-			return platform.WrapAppError("provider_unavailable_reselect", nil, err)
-		case errors.Is(err, generation.ErrModelNotFound):
-			return platform.WrapAppError("model_unavailable_reselect", nil, err)
-		case errors.Is(err, generation.ErrModelNodeKind):
-			return platform.WrapAppError("model_node_kind_mismatch", nil, err)
-		default:
-			return err
-		}
+		return err
 	}
-	mode, ok := referenceInputMode(model, config.InputMode)
+	mode, ok := schemaModeSpec(resolved.Capabilities, config.InputMode)
 	if !ok {
 		return platform.NewAppError("input_mode_unsupported", nil)
 	}

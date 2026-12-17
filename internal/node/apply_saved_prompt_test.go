@@ -167,23 +167,25 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 		catalog := newTestGeneration(t)
 		models, _ := catalog.ListModels(ctx, "image")
 		model := models[0]
+		resolved := catalog.ResolveModelForNode(ctx, model.ProviderID, model.ModelID, "image")
+		inputMode := resolved.Capabilities.Modes[0].ID
 		_ = catalog.DeleteProvider(ctx, model.ProviderID)
 		_, assets, _, nodes, _ := newTestNodeStoreWithCatalog(t, catalog)
 		source := importTestImage(t, assets, "source-project", "deleted-provider.png", 7, 3)
 		nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 			return node.SavedPromptRecipe{
 				ID: "prompt", Scope: "global", NodeKind: "image",
-				ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
+				ProviderID: model.ProviderID, ModelID: model.ModelID, InputMode: inputMode,
 				Prompt: asset.ArchivedPromptTokensFromText("保留的提示词"), ParamsJSON: `{"resolution":"1K"}`,
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "附件", BlobID: source.BlobID}},
 			}, nil
 		}))
 		target, _ := nodes.CreateNode(ctx, "target-project", "image")
 		applied, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt")
-		if err != nil || applied.ProviderAvailable || applied.ModelAvailable ||
+		if err != nil || applied.Evaluated.ModelStatus != node.ModelStatusUnavailable ||
 			promptText(applied.Prompt) != "保留的提示词" || applied.Params["resolution"] != "1K" ||
 			len(applied.References) != 1 || applied.References[0].Media == nil ||
-			!hasConfigIssue(applied.Errors, "provider_unavailable") {
+			!hasConfigIssue(applied.Evaluated.SubmitErrors, "provider_unavailable") {
 			t.Fatalf("deleted provider applied = %#v, err=%v", applied, err)
 		}
 	})
@@ -226,7 +228,7 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 		return node.SavedPromptRecipe{
 			ID: "prompt-remap", Scope: "global", NodeKind: "video",
-			ProviderID: model.ProviderID, ModelID: model.ID, InputMode: inputMode,
+			ProviderID: model.ProviderID, ModelID: model.ModelID, InputMode: inputMode,
 			Prompt: []asset.ArchivedPromptToken{
 				asset.NewArchivedTextToken("合成 "),
 				asset.NewArchivedRefToken(0, "图A"),
@@ -277,7 +279,7 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 			t.Fatalf("detached ref slot_id %s collided with live reference", detached.SlotID)
 		}
 	}
-	validation, err := nodes.ValidateNodeConfig(ctx, target.ID, node.NodeConfigPatch{})
+	validation, err := validateNodeConfigStored(t, ctx, nodes, target.ID)
 	if err != nil || validation.Valid || !hasValidationCode(validation, "prompt_ref_invalid") {
 		t.Fatalf("expected prompt_ref_invalid validation error, got %#v, err=%v", validation, err)
 	}
@@ -301,7 +303,7 @@ func TestCreateNodeFromSavedPromptRemapsSlotsAndDetachedRefBlocksSubmit(t *testi
 	nodes.AttachSavedPrompts(savedPromptReaderFunc(func(context.Context, string, string) (node.SavedPromptRecipe, error) {
 		return node.SavedPromptRecipe{
 			ID: "prompt-create", Scope: "global", NodeKind: "image",
-			ProviderID: model.ProviderID, ModelID: model.ID, InputMode: model.Modes[0].ID,
+			ProviderID: model.ProviderID, ModelID: model.ModelID, InputMode: "text-to-image",
 			Prompt: []asset.ArchivedPromptToken{
 				asset.NewArchivedRefToken(0, "参考一"),
 				asset.NewArchivedTextToken(" + "),
@@ -337,13 +339,13 @@ func TestCreateNodeFromSavedPromptRemapsSlotsAndDetachedRefBlocksSubmit(t *testi
 		created.Config.Prompt[3].FallbackLabel != "已移除视频" {
 		t.Fatalf("created.Config.Prompt = %#v", created.Config.Prompt)
 	}
-	if len(created.Config.SubmitErrors) == 0 {
+	if len(created.Config.Evaluated.SubmitErrors) == 0 {
 		t.Fatalf("expected submit error on created node config, got %#v", created.Config)
 	}
 	if _, err := store.Transaction(ctx, statements); err != nil {
 		t.Fatal(err)
 	}
-	validation, err := nodes.ValidateNodeConfig(ctx, created.ID, node.NodeConfigPatch{})
+	validation, err := validateNodeConfigStored(t, ctx, nodes, created.ID)
 	if err != nil || validation.Valid || !hasValidationCode(validation, "prompt_ref_invalid") {
 		t.Fatalf("expected prompt_ref_invalid on created node, got %#v, err=%v", validation, err)
 	}

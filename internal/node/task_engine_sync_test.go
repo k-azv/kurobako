@@ -78,8 +78,8 @@ func TestLoopbackSyncImageDeliversResponseBodyDirectly(t *testing.T) {
 	_ = b.Close()
 	detail, _ := f.nodes.GetNode(f.ctx, task.NodeID)
 	meta, _ := f.assets.GetAssetMetadata(f.ctx, fin.OutputAssetID)
-	model, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
-	wantParams, gotParams := generation.DefaultParams(model, "text-to-image"), map[string]string{}
+	model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
+	wantParams, gotParams := generation.DefaultParamValues(model.Capabilities, "text-to-image"), map[string]string{}
 	_ = json.Unmarshal([]byte(meta.ParamsJSON), &gotParams)
 	rows, _ := f.store.Query(f.ctx, `SELECT provider_id,model_id,input_mode,prompt FROM generation_tasks WHERE id=?`, task.ID)
 	storedTaskPrompt, decodeErr := asset.DecodeArchivedPromptTokens(rows.Values[0][3].(string))
@@ -133,12 +133,12 @@ func TestSubmitRejectionsAndWarnings(t *testing.T) {
 		rel := gateReleaser(t, d.release)
 		c, _ := f.nodes.CreateNode(f.ctx, "project", "video")
 		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "警告", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
-		m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
-		params := generation.DefaultParams(m, "text-to-video")
+		m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
+		params := generation.DefaultParamValues(m.Capabilities, "text-to-video")
 		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
 		saved, _ := f.nodes.SaveNodeConfig(f.ctx, c.ID, node.NodeConfig{ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头推进"), Params: params})
-		if !hasConfigIssueWithParams(saved.Warnings, generation.ConstraintCodeFastPretreatmentRequiresOptimizer, nil) {
-			t.Fatalf("warnings = %#v", saved.Warnings)
+		if !hasConfigIssueWithParams(saved.Evaluated.Warnings, generation.ConstraintCodeFastPretreatmentRequiresOptimizer, nil) {
+			t.Fatalf("warnings = %#v", saved.Evaluated.Warnings)
 		}
 		s, _ := f.nodes.SubmitNodeTask(f.ctx, c.ID)
 		rel()
@@ -168,10 +168,10 @@ func TestSubmitCallbackRunsOutsideWriteScope(t *testing.T) {
 	target, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	in := importTestImage(t, f.assets, proj.ID, "input.png", 2, 2)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "回调", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
-	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
+	m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	if _, err := f.nodes.SaveNodeConfig(f.ctx, target.Node.ID, node.NodeConfig{
 		ProviderID: p.ID, ModelID: "image-01", InputMode: "reference", Prompt: promptTokens("回调顺序"),
-		Params: generation.DefaultParams(m, "reference"), References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}},
+		Params: generation.DefaultParamValues(m.Capabilities, "reference"), References: []node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -238,9 +238,9 @@ func TestSubmitFailureDoesNotNotifyOrDispatch(t *testing.T) {
 	target, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 0, 0)
 	sentinel, _ := f.projects.CreateCanvasNode(f.ctx, proj.ID, "image", 240, 0)
 	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "失败", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
-	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
+	m := f.catalog.ResolveModelForNode(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	for _, it := range []struct{ id, prompt string }{{target.Node.ID, "失败"}, {sentinel.Node.ID, "哨兵"}} {
-		if _, err := f.nodes.SaveNodeConfig(f.ctx, it.id, node.NodeConfig{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens(it.prompt), Params: generation.DefaultParams(m, "text-to-image")}); err != nil {
+		if _, err := f.nodes.SaveNodeConfig(f.ctx, it.id, node.NodeConfig{ProviderID: p.ID, ModelID: "image-01", InputMode: "text-to-image", Prompt: promptTokens(it.prompt), Params: generation.DefaultParamValues(m.Capabilities, "text-to-image")}); err != nil {
 			t.Fatal(err)
 		}
 	}
