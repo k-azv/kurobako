@@ -135,11 +135,180 @@ func validateRedirect(request *http.Request, via []*http.Request, requireLoopbac
 		return ErrLoopbackOnly
 	}
 	if len(via) > 0 && redirectChainLeftOrigin(request, via) {
-		for _, name := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Cookie"} {
-			request.Header.Del(name)
-		}
+		stripSensitiveCredentialHeaders(request.Header)
 	}
 	return nil
+}
+
+var sensitiveCredentialHeaderNames = [...]string{
+	"Authorization",
+	"X-Api-Key",
+	"X-Goog-Api-Key",
+	"Cookie",
+	"Proxy-Authorization",
+}
+
+func stripSensitiveCredentialHeaders(header http.Header) {
+	for _, name := range sensitiveCredentialHeaderNames {
+		header.Del(name)
+	}
+}
+
+// CredentialScope 定义允许携带敏感认证头（Authorization / X-Api-Key / X-Goog-Api-Key / Cookie / Proxy-Authorization）的出站边界
+// BaseURL 同源自动允许；AllowedHosts 为额外显式声明的官方域名，仅放行 HTTPS 且通配符须满足点号边界
+type CredentialScope struct {
+	BaseURL      string
+	AllowedHosts []string
+}
+
+// Allows 判断目标 URL 是否落入凭据允许作用域；第三方 CDN 或非法地址返回 false
+func (scope CredentialScope) Allows(target *url.URL) bool {
+	if target == nil || target.Hostname() == "" {
+		return false
+	}
+	scheme := strings.ToLower(target.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if base, err := url.Parse(strings.TrimSpace(scope.BaseURL)); err == nil {
+		baseScheme := strings.ToLower(base.Scheme)
+		if (baseScheme == "http" || baseScheme == "https") && base.Hostname() != "" &&
+			baseScheme == scheme && strings.EqualFold(base.Host, target.Host) {
+			return true
+		}
+	}
+	for _, rule := range scope.AllowedHosts {
+		if allowedHostMatches(rule, target) {
+			return true
+		}
+	}
+	return false
+}
+
+func allowedHostMatches(rule string, target *url.URL) bool {
+	rule = strings.TrimSpace(rule)
+	if rule == "" || strings.ContainsAny(rule, "/\\@?#:") || strings.Contains(rule, "://") {
+		return false
+	}
+	if strings.HasPrefix(rule, "*.") {
+		suffix := strings.ToLower(rule[2:])
+		if !validAllowedHostname(suffix) || !strings.EqualFold(target.Scheme, "https") {
+			return false
+		}
+		host := strings.ToLower(target.Hostname())
+		return strings.HasSuffix(host, "."+suffix) && len(host) > len(suffix)+1
+	}
+	if strings.Contains(rule, "*") || !strings.EqualFold(target.Scheme, "https") {
+		return false
+	}
+	host := strings.ToLower(rule)
+	return validAllowedHostname(host) && strings.EqualFold(target.Hostname(), host)
+}
+
+func validAllowedHostname(host string) bool {
+	if host == "" || len(host) > 253 || !strings.Contains(host, ".") {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if label == "" || len(label) > 63 {
+			return false
+		}
+		for index := 0; index < len(label); index++ {
+			ch := label[index]
+			isAlnum := (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9')
+			if !isAlnum && ch != '-' {
+				return false
+			}
+			if ch == '-' && (index == 0 || index == len(label)-1) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// WrapCredentialScopedClient 返回浅拷贝并包裹首跳凭据剥离 Transport 与跨作用域重定向守卫的 *http.Client
+// 不修改入参 base，兼容生产客户端、loopback 客户端与单元测试 mock RoundTripper；清空 Jar 避免 Cookie 越过作用域
+func WrapCredentialScopedClient(base *http.Client, scope CredentialScope) *http.Client {
+	if base == nil {
+		base = &http.Client{}
+	}
+	inner := base.Transport
+	if inner == nil {
+		inner = http.DefaultTransport
+	}
+	cloned := *base
+	cloned.Jar = nil
+	cloned.Transport = &credentialScopeTransport{base: inner, scope: scope}
+	cloned.CheckRedirect = func(request *http.Request, via []*http.Request) error {
+		return guardCredentialScopedRedirect(scope, request, via)
+	}
+	return &cloned
+}
+
+type credentialScopeTransport struct {
+	base  http.RoundTripper
+	scope CredentialScope
+}
+
+func (transport *credentialScopeTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	if request == nil || request.URL == nil {
+		return transport.base.RoundTrip(request)
+	}
+	if !transport.scope.Allows(request.URL) || credentialsStripped(request.Context()) {
+		cloned := request.Clone(request.Context())
+		stripSensitiveCredentialHeaders(cloned.Header)
+		return transport.base.RoundTrip(cloned)
+	}
+	return transport.base.RoundTrip(request)
+}
+
+func (transport *credentialScopeTransport) CloseIdleConnections() {
+	if closer, ok := transport.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+type credentialsStrippedContextKey struct{}
+
+func credentialsStripped(ctx context.Context) bool {
+	stripped, _ := ctx.Value(credentialsStrippedContextKey{}).(bool)
+	return stripped
+}
+
+// 原地改写请求上下文：net/http 在重定向链中以 reqs[0].ctx 派生后续请求，改写 via[0] 才可跨跳持久锁定已剥离态
+func markCredentialsStripped(request *http.Request) {
+	if request == nil || credentialsStripped(request.Context()) {
+		return
+	}
+	*request = *request.WithContext(context.WithValue(request.Context(), credentialsStrippedContextKey{}, true))
+}
+
+func guardCredentialScopedRedirect(scope CredentialScope, request *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return fmt.Errorf("platform: stopped after 10 redirects")
+	}
+	if LoopbackGuardEnabled() && !IsLoopbackURL(request.URL.String()) {
+		return ErrLoopbackOnly
+	}
+	if len(via) > 0 && (redirectChainLeftOrigin(request, via) || redirectChainLeftScope(scope, request, via)) {
+		stripSensitiveCredentialHeaders(request.Header)
+		markCredentialsStripped(request)
+		markCredentialsStripped(via[0])
+	}
+	return nil
+}
+
+func redirectChainLeftScope(scope CredentialScope, request *http.Request, via []*http.Request) bool {
+	if request == nil || !scope.Allows(request.URL) {
+		return true
+	}
+	for _, previous := range via {
+		if previous == nil || !scope.Allows(previous.URL) {
+			return true
+		}
+	}
+	return false
 }
 
 // 一旦跳转离开初始 origin，即便后续跳回也继续剥离凭据
