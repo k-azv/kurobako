@@ -23,7 +23,7 @@ func TestUndoConcurrentClearProjectDoesNotPanic(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "并发清栈")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "保护异步成果")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func TestUndoConfigSlotIsolationPromptGuardNodeTypeAndParamStash(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "配置隔离与暂存")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -369,7 +369,7 @@ func TestUndoRemoveReferenceRecalculatesDedicatedImageRoles(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "首尾帧连线撤销重排")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -429,7 +429,7 @@ func TestUndoVersionSwitchAtomicChainedAndTargetedCommand(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "组合版本原子与精准撤销")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)

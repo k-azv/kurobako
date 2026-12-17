@@ -78,7 +78,7 @@ func TestUndoAddPickerNodeReference(t *testing.T) {
 	f := newUndoFixture(t)
 	ctx := context.Background()
 	if _, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: generation.PresetMiniMax, SiteID: "cn",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(),
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestUndoSwappedIdenticalIndependentSlotsBySlotIdentity(t *testing.T) {
 	ctx := context.Background()
 	proj := f.createProject(t, "同素材槽位交换")
 	provider, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)

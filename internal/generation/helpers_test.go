@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -34,9 +36,25 @@ func appErrorCode(t *testing.T, err error) *platform.AppError {
 	return appErr
 }
 
+func registerTestRegistry(t *testing.T, reg *generation.Registry, dataDir string) {
+	t.Helper()
+	_, err := llm.Register(reg, llm.Options{DataDir: dataDir})
+	noErr(t, err)
+	noErr(t, minimax.Register(reg, minimax.Options{DataDir: dataDir}))
+	noErr(t, reg.Freeze())
+}
+
+func newRegisteredService(t *testing.T, store *platform.Store, changes *platform.Changes, dataDir string) *generation.Service {
+	t.Helper()
+	service := generation.New(store, changes, dataDir)
+	registerTestRegistry(t, service.Registry(), dataDir)
+	noErr(t, service.LoadProviders())
+	return service
+}
+
 func newTestService(t *testing.T, store *platform.Store, dataDir string) *generation.Service {
 	t.Helper()
-	return generation.New(store, testkit.NewChanges(t), dataDir)
+	return newRegisteredService(t, store, testkit.NewChanges(t), dataDir)
 }
 
 func newTaskStore(t *testing.T) *platform.Store {
@@ -81,20 +99,89 @@ func mustUpdateProvider(t *testing.T, s *generation.Service, in generation.Updat
 	return out
 }
 
+func enabledPresetModels(s *generation.Service, presetID string) []generation.ProviderModelInput {
+	catalog := s.RegistryCatalog()
+	for _, preset := range catalog.Presets {
+		if preset.ID != presetID {
+			continue
+		}
+		models := make([]generation.ProviderModelInput, 0, len(preset.BuiltinModels))
+		for _, model := range preset.BuiltinModels {
+			models = append(models, generation.ProviderModelInput{
+				ModelID:  model.ModelID,
+				NodeKind: model.NodeKind,
+				Source:   generation.ModelSourceBuiltin,
+				Enabled:  true,
+			})
+		}
+		return models
+	}
+	return nil
+}
+
 func mediaProvider(t *testing.T, s *generation.Service) generation.ProviderSummary {
 	t.Helper()
 	return mustCreateProvider(t, s, generation.CreateProviderInput{
-		Name: "MiniMax 主账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "test-api-key-0123456789",
+		Name: "MiniMax 主账号", PresetID: "minimax", SiteID: "cn", APIKey: "test-api-key-0123456789",
+		Models: enabledPresetModels(s, "minimax"),
 	})
 }
 
 func textProvider(t *testing.T, s *generation.Service, name, presetID, protocol, baseURL string) generation.ProviderSummary {
 	t.Helper()
 	in := generation.CreateProviderInput{
-		Name: name, Track: generation.TrackText, PresetID: presetID, Protocol: protocol, BaseURL: baseURL, APIKey: "text-api-key-0123456789",
+		Name: name, PresetID: presetID, BaseURL: baseURL, APIKey: "text-api-key-0123456789",
 	}
-	if presetID == "minimax" {
-		in.SiteID = "cn"
+	if presetID != "" {
+		in.Models = enabledPresetModels(s, presetID)
+	} else {
+		in.Models = []generation.ProviderModelInput{{
+			ModelID: "manual-alpha", NodeKind: generation.NodeKindText,
+			Source: generation.ModelSourceManual, Enabled: true,
+			Binding: "llm/" + protocol,
+		}}
 	}
 	return mustCreateProvider(t, s, in)
+}
+
+func mustModel(t *testing.T, s *generation.Service, providerID, modelID, nodeKind string) generation.ModelCapabilities {
+	t.Helper()
+	model, err := s.ResolveProviderModel(context.Background(), providerID, modelID, nodeKind)
+	noErr(t, err)
+	return model
+}
+
+func assertChangesMatch(t *testing.T, got, want []platform.Change) {
+	t.Helper()
+	filtered := make([]platform.Change, 0, len(got))
+	for _, change := range got {
+		if change.Resource == platform.ProviderResource {
+			if change.Kind != "tasks_changed" || change.ID == "" {
+				t.Fatalf("unexpected provider change = %#v", change)
+			}
+			continue
+		}
+		filtered = append(filtered, change)
+	}
+	if len(filtered) != len(want) {
+		t.Fatalf("events = %#v, want %#v", filtered, want)
+	}
+	var prevRev uint64
+	for index := range want {
+		if filtered[index].Resource != want[index].Resource || filtered[index].ID != want[index].ID ||
+			filtered[index].Kind != want[index].Kind || filtered[index].Revision <= prevRev {
+			t.Fatalf("events = %#v, want %#v (monotonic revision)", filtered, want)
+		}
+		prevRev = filtered[index].Revision
+	}
+}
+
+func nonProviderChanges(changes []platform.Change) []platform.Change {
+	filtered := make([]platform.Change, 0, len(changes))
+	for _, change := range changes {
+		if change.Resource != platform.ProviderResource {
+			filtered = append(filtered, change)
+		}
+	}
+	return filtered
 }

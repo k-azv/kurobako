@@ -1,18 +1,10 @@
 package generation
 
 import (
-	"context"
-	"fmt"
-	"slices"
 	"sort"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/platform"
-)
-
-const (
-	TrackMedia = "media"
-	TrackText  = "text"
 )
 
 const (
@@ -130,130 +122,23 @@ func DefaultParams(model ModelCapabilities, modeID string) map[string]string {
 	return params
 }
 
-func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelCapabilities, error) {
-	if err := service.ready(); err != nil {
-		return nil, err
-	}
-	providers := service.providerCopies()
-	models := []ModelCapabilities{}
-	for _, provider := range providers {
-		models = append(models, service.capabilitiesFor(provider, nodeKind)...)
-	}
-	return models, ctx.Err()
-}
-
-func (service *Service) ResolveProviderModel(ctx context.Context, providerID, modelID, nodeKind string) (ModelCapabilities, error) {
-	if err := service.ready(); err != nil {
-		return ModelCapabilities{}, err
-	}
-	provider, ok := service.providerCopy(providerID)
-	if !ok {
-		return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrProviderNotFound, providerID)
-	}
-	if modelID == "" {
-		return ModelCapabilities{}, fmt.Errorf("%w: %q", ErrModelNotFound, modelID)
-	}
-	for _, kind := range nodeKinds {
-		for _, model := range service.capabilitiesFor(provider, kind) {
-			if model.ID != modelID {
-				continue
-			}
-			if nodeKind != "" && nodeKind != kind {
-				return ModelCapabilities{}, fmt.Errorf("%w: %s/%s", ErrModelNodeKind, modelID, nodeKind)
-			}
-			return model, ctx.Err()
-		}
-	}
-	return ModelCapabilities{}, fmt.Errorf("%w: %s", ErrModelNotFound, modelID)
-}
-
-func (service *Service) capabilitiesFor(provider Provider, nodeKind string) []ModelCapabilities {
-	if provider.Track == TrackMedia {
-		if provider.PresetID != PresetMiniMax {
-			return nil
-		}
-		if nodeKind == NodeKindText {
-			ids := textModelIDs(provider)
-			models := make([]ModelCapabilities, 0, len(ids))
-			for _, id := range ids {
-				models = append(models, newCapabilities(provider, textPresetModel(id), ProtocolOpenAIChat))
-			}
-			return models
-		}
-		models := []ModelCapabilities{}
-		for _, preset := range minimaxPresetModels() {
-			if preset.Kind == nodeKind {
-				models = append(models, newCapabilities(provider, preset, ""))
-			}
-		}
-		return models
-	}
-	if provider.Track != TrackText || nodeKind != NodeKindText {
-		return nil
-	}
-	ids := textModelIDs(provider)
-	models := make([]ModelCapabilities, 0, len(ids))
-	for _, id := range ids {
-		models = append(models, newCapabilities(provider, textPresetModel(id), provider.Protocol))
-	}
-	return models
-}
-
-func newCapabilities(provider Provider, preset presetModel, protocol string) ModelCapabilities {
-	if preset.Modes == nil {
-		preset.Modes = []InputMode{}
-	}
-	if preset.Parameters == nil {
-		preset.Parameters = []Parameter{}
-	}
-	if preset.Constraints == nil {
-		preset.Constraints = []ParameterConstraint{}
-	}
-	return ModelCapabilities{
-		ID:             preset.ID,
-		Label:          preset.ID,
-		ProviderID:     provider.ID,
-		ProviderName:   provider.Name,
-		PresetID:       provider.PresetID,
-		Protocol:       protocol,
-		NodeKind:       preset.Kind,
-		SupportsCancel: preset.SupportsCancel,
-		Modes:          preset.Modes,
-		Parameters:     preset.Parameters,
-		Constraints:    preset.Constraints,
-	}
-}
-
-func textModelIDs(provider Provider) []string {
-	ids := []string{}
-	if provider.PresetID == PresetMiniMax {
-		ids = append(ids, minimaxTextModelIDs...)
-	}
-	ids = append(ids, provider.ManualModels...)
-	ids = append(ids, provider.DiscoveredModels...)
-	return uniqueStrings(ids)
-}
-
-func providerModelIDs(provider Provider) []string {
-	if provider.Track == TrackText {
-		return textModelIDs(provider)
-	}
-	ids := []string{}
-	for _, preset := range minimaxPresetModels() {
-		ids = append(ids, preset.ID)
-	}
-	ids = append(ids, minimaxTextModelIDs...)
-	return uniqueStrings(ids)
-}
-
 func uniqueStrings(values []string) []string {
 	result := make([]string, 0, len(values))
 	for _, value := range values {
 		value = strings.TrimSpace(value)
-		if value == "" || slices.Contains(result, value) {
+		if value == "" {
 			continue
 		}
-		result = append(result, value)
+		duplicate := false
+		for _, existing := range result {
+			if existing == value {
+				duplicate = true
+				break
+			}
+		}
+		if !duplicate {
+			result = append(result, value)
+		}
 	}
 	return result
 }
@@ -277,7 +162,12 @@ func parameterByKey(model ModelCapabilities, key string) (Parameter, bool) {
 }
 
 func validNodeKind(kind string) bool {
-	return slices.Contains(nodeKinds, kind)
+	for _, candidate := range nodeKinds {
+		if candidate == kind {
+			return true
+		}
+	}
+	return false
 }
 
 var ErrModelNodeKind = platform.NewAppError("model_node_kind_mismatch", nil)

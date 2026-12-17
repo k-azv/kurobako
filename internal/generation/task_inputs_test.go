@@ -42,6 +42,7 @@ func newTaskInputTestService(t *testing.T, attachAssets bool) (*Service, *platfo
 	store := testkit.OpenStore(t, append(asset.Migrations(), Migrations()...)...)
 	changes := testkit.NewChanges(t)
 	service := New(store, changes, "")
+	registerInternalTestRegistry(t, service)
 	var assetService *asset.Service
 	if attachAssets {
 		// 显式传入 nil MediaServer，验证冻结输入校验与文本读取不依赖媒体回环服务
@@ -50,7 +51,7 @@ func newTaskInputTestService(t *testing.T, attachAssets bool) (*Service, *platfo
 	}
 	mustOK(t, service.RegisterMediaDriver("minimax", "image-01", noopTaskDriver{}))
 	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name: "Frozen Input Test", Track: TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "Frozen Input Test", PresetID: "minimax", SiteID: "cn",
 	})
 	mustOK(t, err)
 	mustOK(t, service.Start(ctx, TaskEngineOptions{

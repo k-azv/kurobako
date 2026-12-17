@@ -4,8 +4,8 @@ import { join } from "node:path";
 import { act } from "react";
 import { InlineNameInput } from "@/features/library/InlineNameInput";
 import { ProjectHome } from "@/features/projects/ProjectHome";
-import { useProviderManager } from "@/components/shared/providerManagerContext";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import type { Project } from "@/mygo";
 import {
   FOCUS_MODALITY_ATTR,
@@ -166,18 +166,23 @@ async function mountProviderTrigger(): Promise<() => Promise<void>> {
     Reflect.deleteProperty(globalThis, "mygo");
   });
   const call = async (method: string) => {
-    if (method === "Generation.ListProviders") return [provider()];
+    if (method === "Generation.GetProvidersState") {
+      return { status: "ready", providers: [provider()] };
+    }
+    if (method === "Generation.GetRegistryCatalog") {
+      return { presets: [], builtin_media_models: [], media_protocols: [], llm_protocols: [] };
+    }
     throw new Error(`unexpected call ${method}`);
   };
   Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
   function Entry() {
-    const { openProviderManager } = useProviderManager();
-    return <button onClick={() => openProviderManager()}>打开服务商</button>;
+    const { openSettings } = useSettingsModalActions();
+    return <button onClick={() => openSettings({ section: "providers" })}>打开服务商</button>;
   }
   const view = await render(
-    <ProviderManagerProvider>
+    <SettingsModalProvider>
       <Entry />
-    </ProviderManagerProvider>,
+    </SettingsModalProvider>,
   );
   return async () => {
     await view.unmount();
@@ -185,7 +190,7 @@ async function mountProviderTrigger(): Promise<() => Promise<void>> {
 }
 
 const dirtyDialogOpen = () =>
-  document.querySelector<HTMLElement>('[data-testid="provider-dirty-dialog"]') !== null;
+  document.querySelector<HTMLElement>('[data-testid="providers-dirty-dialog"]') !== null;
 const activeTestID = () => document.activeElement?.getAttribute("data-testid");
 
 describe("focus modality in dialogs and inline rename", () => {
@@ -195,17 +200,17 @@ describe("focus modality in dialogs and inline rename", () => {
     const trigger = document.querySelector("button")!;
     await mouseClick(trigger);
     await waitFor(
-      () => document.querySelector('[data-testid="provider-manager-dialog"]') !== null,
-      "provider manager open",
+      () => document.querySelector('[data-testid="settings-providers-pane"]') !== null,
+      "settings providers pane open",
     );
-    const name = document.querySelector<HTMLInputElement>('[data-testid="provider-name-input"]')!;
+    const name = document.querySelector<HTMLInputElement>('[data-testid="providers-name-input"]')!;
     await setInput(name, "未保存的名称");
-    const newButton = document.querySelector<HTMLElement>('[data-testid="provider-new-button"]')!;
+    const newButton = document.querySelector<HTMLElement>('[data-testid="providers-add-button"]')!;
     await mouseClick(newButton);
     await waitFor(dirtyDialogOpen, "dirty dialog open");
 
     expect(modality()).toBe("pointer");
-    expect(activeTestID()).toBe("provider-dirty-continue");
+    expect(activeTestID()).toBe("providers-dirty-continue");
 
     await pressKey(document.activeElement!, "Escape");
     await flushMicrotasks();
@@ -215,7 +220,7 @@ describe("focus modality in dialogs and inline rename", () => {
     await mouseClick(newButton);
     await waitFor(dirtyDialogOpen, "dirty dialog reopen");
     expect(modality()).toBe("pointer");
-    expect(activeTestID()).toBe("provider-dirty-continue");
+    expect(activeTestID()).toBe("providers-dirty-continue");
     await pressKey(document.activeElement!, "Tab");
     expect(modality()).toBe("keyboard");
     await unmount();
@@ -238,9 +243,9 @@ describe("focus modality in dialogs and inline rename", () => {
     };
     Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <ProjectHome />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
     await waitFor(
       () => document.querySelector('[data-testid="project-list"]') !== null,

@@ -22,7 +22,13 @@ func newRestoreFixture(t *testing.T) *restoreFixture {
 	t.Helper()
 	f := newProjectFixture(t)
 	if _, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "恢复测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "恢复测试账号", PresetID: "minimax", SiteID: "cn",
+		Models: []generation.ProviderModelInput{
+			{ModelID: "image-01", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceBuiltin, Enabled: true},
+			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
+			{ModelID: "speech-2.8-turbo", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceBuiltin, Enabled: true},
+			{ModelID: "MiniMax-M3", NodeKind: generation.NodeKindText, Source: generation.ModelSourceBuiltin, Enabled: true},
+		},
 	}); err != nil {
 		t.Fatal(err)
 	}

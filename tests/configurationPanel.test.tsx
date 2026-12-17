@@ -22,7 +22,7 @@ import {
 } from "@/features/configuration/configurationReferences";
 import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrdering";
 import { promptTokensPlainText } from "@/lib/promptTokens";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import {
   events,
   Generation,
@@ -73,7 +73,7 @@ function renderDock(
   } = {},
 ) {
   return render(
-    <ProviderManagerProvider>
+    <SettingsModalProvider>
       <NodeConfiguration
         nodeID={nodeID}
         projectID="project"
@@ -86,7 +86,7 @@ function renderDock(
         close={() => {}}
         closeCanvasLayer={() => {}}
       />
-    </ProviderManagerProvider>,
+    </SettingsModalProvider>,
   );
 }
 
@@ -902,7 +902,7 @@ describe("generate readiness surface", () => {
         resetConfigurationCaches();
       };
       const view = await render(
-        <ProviderManagerProvider>
+        <SettingsModalProvider>
           <NodeConfiguration
             nodeID={nodeID}
             projectID="project"
@@ -924,7 +924,7 @@ describe("generate readiness surface", () => {
             close={() => {}}
             closeCanvasLayer={() => {}}
           />
-        </ProviderManagerProvider>,
+        </SettingsModalProvider>,
       );
       return { view, restore };
     };

@@ -147,6 +147,8 @@ func openRecoveryStack(t *testing.T, dataDir string, start bool, configure func(
 	changes := testkit.NewChanges(t)
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, dataDir)
+	registerTestRegistry(t, catalog.Registry(), dataDir)
+	noErr(t, catalog.LoadProviders())
 	nodes := node.New(store, assets, changes, catalog)
 	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
 	catalog.AttachAssets(assets)
@@ -427,7 +429,11 @@ func TestStartupReconcilesInterruptedTextAndUnidentifiedTasks(t *testing.T) {
 		t.Parallel()
 		stack := openRecoveryStack(t, t.TempDir(), false, nil)
 		tp := mustCreateProvider(t, stack.catalog, generation.CreateProviderInput{
-			Name: "恢复文本账号", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1/v1",
+			Name: "恢复文本账号", BaseURL: "http://127.0.0.1:1/v1",
+			Models: []generation.ProviderModelInput{{
+				ModelID: "text-model", NodeKind: generation.NodeKindText,
+				Source: generation.ModelSourceManual, Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+			}},
 		})
 		noErr(t, stack.catalog.RegisterTextDriver(generation.ProtocolOpenAIChat, &recoveryDriver{}))
 		for _, s := range []taskSeed{
@@ -652,7 +658,11 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 		dlNodeID := stack.newImageNode(t, projID)
 		mp := mediaProviderFromService(t, stack.catalog)
 		tp := mustCreateProvider(t, stack.catalog, generation.CreateProviderInput{
-			Name: "混合恢复文本账号", Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat, BaseURL: "http://127.0.0.1:1/v1",
+			Name: "混合恢复文本账号", BaseURL: "http://127.0.0.1:1/v1",
+			Models: []generation.ProviderModelInput{{
+				ModelID: "text-model", NodeKind: generation.NodeKindText,
+				Source: generation.ModelSourceManual, Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+			}},
 		})
 		drv := &recoveryDriver{
 			downloadBody: testkit.PNG(5, 3),
@@ -685,8 +695,9 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 			seedTask(t, stack, projID, s)
 		}
 		phase1IDs := []string{"phase1-a", "phase1-b", "phase1-late"}
-		lastP1Idx := 2*len(phase1IDs) - 1
-		rec := &phaseRecorder{t: t, ctx: stack.ctx, store: stack.store, captureAt: map[int]bool{0: true, lastP1Idx: true, 2 * len(phase1IDs): true}, snapshots: map[int]dbSnapshot{}}
+		lastP1Idx := 3*len(phase1IDs) - 1
+		firstP2Idx := 3 * len(phase1IDs)
+		rec := &phaseRecorder{t: t, ctx: stack.ctx, store: stack.store, captureAt: map[int]bool{0: true, lastP1Idx: true, firstP2Idx: true}, snapshots: map[int]dbSnapshot{}}
 		t.Cleanup(stack.changes.Subscribe(rec.record))
 
 		noErr(t, stack.catalog.Start(stack.ctx, generation.TaskEngineOptions{
@@ -696,7 +707,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 
 		// 阶段 1 通知发出时阶段 1 已提交而阶段 2 尚未改写
 		rec.mu.Lock()
-		first, lastP1, second, events := rec.snapshots[0], rec.snapshots[lastP1Idx], rec.snapshots[2*len(phase1IDs)], slices.Clone(rec.events)
+		first, lastP1, second, events := rec.snapshots[0], rec.snapshots[lastP1Idx], rec.snapshots[firstP2Idx], slices.Clone(rec.events)
 		rec.mu.Unlock()
 		p1At := first.tasks["phase1-a"].UpdatedAt
 		for _, snap := range []dbSnapshot{first, lastP1} {
@@ -724,10 +735,11 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 			platform.Change{Resource: platform.TaskResource, ID: "phase2-media-archiving", Kind: "updated"}, platform.Change{Resource: platform.NodeResource, ID: "node-phase2-media-archiving", Kind: "updated"},
 			platform.Change{Resource: platform.TaskResource, ID: "phase2-media-submitting", Kind: "updated"}, platform.Change{Resource: platform.TaskResource, ID: "phase2-remote-submitting", Kind: "updated"},
 		)
-		if len(events) < len(wantEvents) {
+		taskEvents := nonProviderChanges(events)
+		if len(taskEvents) < len(wantEvents) {
 			t.Fatalf("events = %#v, want prefix %#v", events, wantEvents)
 		}
-		assertChangesMatch(t, events[:len(wantEvents)], wantEvents)
+		assertChangesMatch(t, taskEvents[:len(wantEvents)], wantEvents)
 
 		p2At := second.tasks["phase2-media-local"].UpdatedAt
 		for id, code := range map[string]string{
@@ -897,6 +909,7 @@ func TestStartupRecoveryTwoPhaseBoundaryAC13(t *testing.T) {
 func mediaProviderFromService(t *testing.T, s *generation.Service) generation.ProviderSummary {
 	t.Helper()
 	return mustCreateProvider(t, s, generation.CreateProviderInput{
-		Name: "媒体账号-" + t.Name(), Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "媒体账号-" + t.Name(), PresetID: "minimax", SiteID: "cn",
+		Models: enabledPresetModels(s, "minimax"),
 	})
 }

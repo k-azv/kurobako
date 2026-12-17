@@ -142,15 +142,17 @@ func (service *Service) driverConnection(task taskRecord) (Driver, Connection, e
 
 func (service *Service) connectionFor(provider Provider, task taskRecord) Connection {
 	client := service.driverHTTPClient
+	protocol := ""
 	if task.NodeKind == NodeKindText {
 		client = service.textHTTPClient
+		protocol = service.effectiveLLMProtocol(provider, task.ModelID)
 	}
 	return Connection{
 		ProviderID: provider.ID,
 		PresetID:   provider.PresetID,
 		SiteID:     provider.SiteID,
-		Protocol:   providerProtocol(provider, task.NodeKind),
-		BaseURL:    effectiveBaseURL(provider),
+		Protocol:   protocol,
+		BaseURL:    effectiveBaseURL(service.registry, provider),
 		APIKey:     provider.APIKey,
 		ModelID:    task.ModelID,
 		Client:     client,

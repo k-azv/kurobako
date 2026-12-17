@@ -16,23 +16,26 @@ import (
 )
 
 type appServiceOptions struct {
-	DataDir         string
-	DBPath          string
-	MediaRoot       string
-	Engine          generation.TaskEngineOptions
-	RegisterDrivers func(*generation.Service) error
+	DataDir          string
+	DBPath           string
+	MediaRoot        string
+	Engine           generation.TaskEngineOptions
+	RegisterRegistry func(*generation.Registry) error
+	OpenConfigPath   func(string) error
+	ConfigureService func(*generation.Service) error
 }
 
 type appServices struct {
-	store     *platform.Store
-	media     *platform.MediaServer
-	changes   *platform.Changes
-	assets    *asset.Service
-	catalog   *generation.Service
-	nodes     *node.Service
-	projects  *project.Service
-	libraries *library.Service
-	undo      *undo.Service
+	store          *platform.Store
+	media          *platform.MediaServer
+	changes        *platform.Changes
+	assets         *asset.Service
+	catalog        *generation.Service
+	nodes          *node.Service
+	projects       *project.Service
+	libraries      *library.Service
+	undo           *undo.Service
+	openConfigPath func(string) error
 }
 
 func appMigrations() []platform.Migration {
@@ -166,6 +169,26 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	changes := platform.NewChanges()
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, options.DataDir)
+	if options.RegisterRegistry != nil {
+		if err := options.RegisterRegistry(catalog.Registry()); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
+	if err := catalog.Registry().Freeze(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if err := catalog.LoadProviders(); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if options.ConfigureService != nil {
+		if err := options.ConfigureService(catalog); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
 	nodes := node.New(store, assets, changes, catalog)
 	if err := nodes.ReconcileConfigAssetIndex(ctx); err != nil {
 		cleanup()
@@ -191,12 +214,6 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	}
 	undoService := undo.New(projects, nodes, assets, catalog, changes)
 	media.SetUploadHandler(newMediaUploadHandler(assets, nodes, projects, undoService))
-	if options.RegisterDrivers != nil {
-		if err := options.RegisterDrivers(catalog); err != nil {
-			cleanup()
-			return nil, err
-		}
-	}
 	if err := catalog.Start(ctx, options.Engine); err != nil {
 		cleanup()
 		return nil, err
@@ -204,6 +221,6 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	return &appServices{
 		store: store, media: media, changes: changes, assets: assets,
 		catalog: catalog, nodes: nodes, projects: projects, libraries: libraries,
-		undo: undoService,
+		undo: undoService, openConfigPath: options.OpenConfigPath,
 	}, nil
 }

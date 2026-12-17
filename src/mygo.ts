@@ -93,6 +93,19 @@ export interface AssetUsage {
   output_name: string;
 }
 
+export type BindingStatus = "resolved" | "unavailable";
+
+export interface BuiltinMediaModelInfo {
+  binding: string;
+  vendor_id: string;
+  vendor_name: string;
+  model_id: string;
+  display_name: string;
+  node_kind: string;
+  protocol_binding: string;
+  protocol_name: string;
+}
+
 export interface Canvas {
   project: Project;
   nodes: CanvasNode[];
@@ -150,16 +163,13 @@ export interface CreateFolderInput {
   name: string;
 }
 
-/** CreateProviderInput configures a new provider instance. */
 export interface CreateProviderInput {
   name: string;
-  track: string;
   preset_id: string;
   site_id: string;
-  protocol: string;
   base_url: string;
   api_key: string;
-  manual_models: string[];
+  models: ProviderModelInput[];
 }
 
 export interface DeleteAssetResult {
@@ -177,7 +187,6 @@ export interface DeletedReferenceSnapshot {
   slot_id?: string;
 }
 
-/** DiscoverModelsResult reports remote model discovery state. */
 export interface DiscoverModelsResult {
   models: string[];
   discovered_models: string[];
@@ -225,6 +234,11 @@ export interface InputMode {
   parameter_overrides: Record<string, ParameterOverride>;
 }
 
+export interface LLMProtocolInfo {
+  binding: string;
+  display_name: string;
+}
+
 export interface LibrarySnapshot {
   folders: Folder[];
   asset_items: AssetItem[];
@@ -256,6 +270,15 @@ export interface MediaPreview {
   has_metadata: boolean;
 }
 
+export interface MediaProtocolInfo {
+  binding: string;
+  vendor_id: string;
+  vendor_name: string;
+  protocol_id: string;
+  display_name: string;
+  node_kind: string;
+}
+
 export interface ModelCapabilities {
   id: string;
   label: string;
@@ -269,6 +292,8 @@ export interface ModelCapabilities {
   parameters: Parameter[];
   constraints: ParameterConstraint[];
 }
+
+export type ModelSource = "builtin" | "remote" | "manual";
 
 export interface Node {
   config?: NodeConfig;
@@ -375,16 +400,10 @@ export interface ParameterOverride {
   default: string;
 }
 
-/**
- * PingProviderInput tests an unsaved provider draft. ReuseStoredAPIKey reads
- * only the saved credential and uses every other field from this input.
- */
 export interface PingProviderInput {
   provider_id: string;
-  track: string;
   preset_id: string;
   site_id: string;
-  protocol: string;
   base_url: string;
   api_key: string;
   reuse_stored_api_key: boolean;
@@ -418,6 +437,32 @@ export interface Position {
   z_index: number;
 }
 
+export interface PresetBuiltinModelInfo {
+  model_id: string;
+  display_name: string;
+  node_kind: string;
+  binding: string;
+  binding_display_name: string;
+  can_configure: boolean;
+  text_capabilities?: TextCapabilitiesView;
+}
+
+export interface PresetInfo {
+  id: string;
+  name: string;
+  default_site_id: string;
+  sites: PresetSiteInfo[];
+  default_base_url: string;
+  supports_discovery: boolean;
+  supported_node_kinds: string[];
+  builtin_models: PresetBuiltinModelInfo[];
+}
+
+export interface PresetSiteInfo {
+  id: string;
+  base_url: string;
+}
+
 export interface Project {
   id: string;
   name: string;
@@ -443,24 +488,86 @@ export interface PromptToken {
   fallback_label?: string;
 }
 
-/** ProviderSummary is the redacted provider view returned to the interface. */
+export interface ProviderConfigBackupFile {
+  file_id: string;
+  path: string;
+}
+
+export interface ProviderConfigFileTarget {
+  kind: string;
+  file_id?: string;
+}
+
+export interface ProviderModelInput {
+  model_id: string;
+  node_kind: string;
+  source: ModelSource;
+  enabled: boolean;
+  alias?: string;
+  binding?: string;
+  text_overrides?: TextOverrides;
+}
+
+export interface ProviderModelView {
+  model_id: string;
+  display_name: string;
+  alias?: string;
+  node_kind: string;
+  source: ModelSource;
+  enabled: boolean;
+  binding: string;
+  binding_status: BindingStatus;
+  binding_display_name: string;
+  stale: boolean;
+  can_configure: boolean;
+  can_delete: boolean;
+  text_capabilities?: TextCapabilitiesView;
+}
+
+export interface ProviderProtectionFile {
+  file_id: string;
+  target: string;
+  path: string;
+  exists: boolean;
+  parse_error?: string;
+}
+
+export interface ProviderProtectionInfo {
+  config_path: string;
+  backup_path: string;
+  files: ProviderProtectionFile[];
+}
+
+export interface ProviderRecoveryNotice {
+  event_id: string;
+  corrupt_backup_path: string;
+  corrupt_file_id: string;
+  recovered_at: number;
+}
+
+export type ProviderStoreStatus = "ready" | "recovered_from_backup" | "read_only_protected";
+
 export interface ProviderSummary {
   id: string;
   name: string;
-  track: string;
   preset_id: string;
   site_id: string;
-  protocol: string;
   base_url: string;
+  effective_base_url: string;
   has_api_key: boolean;
   api_key_masked: string;
-  effective_base_url: string;
-  manual_models: string[];
-  discovered_models: string[];
-  models: string[];
-  locked_by_tasks: boolean;
+  active_task_count: number;
+  supports_discovery: boolean;
+  models: ProviderModelView[];
   created_at: number;
   updated_at: number;
+}
+
+export interface ProvidersState {
+  status: ProviderStoreStatus;
+  providers: ProviderSummary[];
+  recovery?: ProviderRecoveryNotice;
+  protection?: ProviderProtectionInfo;
 }
 
 export interface ReferenceSlot {
@@ -470,6 +577,18 @@ export interface ReferenceSlot {
   asset_id: string;
   role: string;
   media?: MediaPreview;
+}
+
+export interface RegistryCatalog {
+  presets: PresetInfo[];
+  builtin_media_models: BuiltinMediaModelInfo[];
+  media_protocols: MediaProtocolInfo[];
+  llm_protocols: LLMProtocolInfo[];
+}
+
+export interface ResetProvidersResult {
+  backups: ProviderConfigBackupFile[];
+  state: ProvidersState;
 }
 
 export interface RestoreCanvasNode {
@@ -597,6 +716,19 @@ export interface TaskSummary {
   finished_at: number;
 }
 
+export interface TextCapabilitiesView {
+  vision: boolean;
+  reasoning: boolean;
+  max_output_tokens: number;
+  overrides?: TextOverrides;
+}
+
+export interface TextOverrides {
+  vision?: boolean;
+  reasoning?: boolean;
+  max_output_tokens?: number;
+}
+
 export interface UndoNoticeParams {
   skipped_nodes?: number;
   skipped_assets?: number;
@@ -615,24 +747,17 @@ export interface UndoResult {
   state: StackState;
 }
 
-/**
- * UpdateProviderInput replaces provider fields. KeepAPIKey retains the stored
- * credential; ClearAPIKey removes it; a non-empty APIKey replaces it. An
- * APIKey change while non-terminal tasks exist requires ConfirmSameAccount.
- */
+export type UpdateAPIKeyMode = "keep" | "replace" | "clear";
+
 export interface UpdateProviderInput {
   id: string;
   name: string;
-  track: string;
-  preset_id: string;
+  preset_id?: string;
   site_id: string;
-  protocol: string;
   base_url: string;
-  api_key: string;
-  keep_api_key: boolean;
-  clear_api_key: boolean;
-  manual_models: string[];
-  confirm_same_account: boolean;
+  api_key_mode: UpdateAPIKeyMode;
+  api_key?: string;
+  models: ProviderModelInput[];
 }
 
 export interface ValidationIssue {
@@ -792,17 +917,14 @@ export const Generation = {
   discoverProviderModels(id: string): Promise<DiscoverModelsResult> {
     return call("Generation.DiscoverProviderModels", id);
   },
-  getProviderSummary(id: string): Promise<ProviderSummary> {
-    return call("Generation.GetProviderSummary", id);
+  getProvidersState(): Promise<ProvidersState> {
+    return call("Generation.GetProvidersState");
+  },
+  getRegistryCatalog(): Promise<RegistryCatalog> {
+    return call("Generation.GetRegistryCatalog");
   },
   getTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.GetTask", taskID);
-  },
-  hasNonTerminalProviderTasks(providerID: string): Promise<boolean> {
-    return call("Generation.HasNonTerminalProviderTasks", providerID);
-  },
-  hasProvider(id: string): Promise<boolean> {
-    return call("Generation.HasProvider", id);
   },
   listModels(nodeKind: string): Promise<ModelCapabilities[]> {
     return call("Generation.ListModels", nodeKind);
@@ -813,8 +935,8 @@ export const Generation = {
   listProjectTasks(projectID: string): Promise<TaskSummary[]> {
     return call("Generation.ListProjectTasks", projectID);
   },
-  listProviders(): Promise<ProviderSummary[]> {
-    return call("Generation.ListProviders");
+  openProviderConfigFile(target: ProviderConfigFileTarget): Promise<void> {
+    return call("Generation.OpenProviderConfigFile", target);
   },
   pingProvider(id: string): Promise<PingResult> {
     return call("Generation.PingProvider", id);
@@ -824,6 +946,12 @@ export const Generation = {
   },
   refreshTask(taskID: string): Promise<TaskSummary> {
     return call("Generation.RefreshTask", taskID);
+  },
+  reloadProviders(): Promise<ProvidersState> {
+    return call("Generation.ReloadProviders");
+  },
+  resetProvidersConfig(): Promise<ResetProvidersResult> {
+    return call("Generation.ResetProvidersConfig");
   },
   resolveProviderModel(providerID: string, modelID: string, nodeKind: string): Promise<ModelCapabilities> {
     return call("Generation.ResolveProviderModel", providerID, modelID, nodeKind);

@@ -484,7 +484,8 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	}
 
 	prov, _ := s.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "装配锁账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "original-assembled-key",
+		Name: "装配锁账号", PresetID: "minimax", SiteID: "cn", APIKey: "original-assembled-key",
+		Models: allMiniMaxAssemblyModels(),
 	})
 	saveConfig(t, s, target.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "装配锁",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: in.ID, Role: "reference"}})
@@ -498,20 +499,20 @@ func TestAssembledServicesEnforceTaskAndLockWiring(t *testing.T) {
 	if err := s.catalog.DeleteProvider(ctx, prov.ID); !errors.Is(err, generation.ErrProviderLocked) {
 		t.Fatalf("provider deletion during task = %v", err)
 	}
+	state, _ := s.catalog.GetProvidersState(ctx)
+	modelsInput := make([]generation.ProviderModelInput, 0, len(state.Providers[0].Models))
+	_ = modelsInput
 	if _, err := s.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: prov.ID, Name: prov.Name, Track: generation.TrackMedia, PresetID: prov.PresetID, SiteID: prov.SiteID, APIKey: "rotated-key",
-	}); !errors.Is(err, generation.ErrProviderKeyConfirmation) {
-		t.Fatalf("rotation without confirmation = %v", err)
-	}
-	if _, err := s.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: prov.ID, Name: prov.Name, Track: generation.TrackMedia, PresetID: prov.PresetID, SiteID: prov.SiteID, APIKey: "rotated-key", ConfirmSameAccount: true,
+		ID: prov.ID, Name: prov.Name, SiteID: prov.SiteID, APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "rotated-key",
+		Models: allMiniMaxAssemblyModels(),
 	}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("rotated key while task active = %v", err)
 	}
 	if _, err := s.catalog.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: prov.ID, Name: prov.Name, Track: generation.TrackMedia, PresetID: prov.PresetID, SiteID: prov.SiteID, BaseURL: "http://127.0.0.1:9", KeepAPIKey: true,
+		ID: prov.ID, Name: prov.Name, SiteID: "intl", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: allMiniMaxAssemblyModels(),
 	}); !errors.Is(err, generation.ErrProviderLocked) {
-		t.Fatalf("endpoint change during task = %v", err)
+		t.Fatalf("site change during task = %v", err)
 	}
 
 	// 断开连线并替换源节点内容后，冻结任务输入仍阻止删除原素材直到 Abandon
@@ -883,8 +884,8 @@ func TestAssembleAppServicesErrorPaths(t *testing.T) {
 	wantErr := errors.New("register fail")
 	if _, err := assembleAppServices(ctx, appServiceOptions{
 		DataDir: dir, DBPath: filepath.Join(dir, "k.db"),
-		RegisterDrivers: func(*generation.Service) error { return wantErr },
+		RegisterRegistry: func(*generation.Registry) error { return wantErr },
 	}); !errors.Is(err, wantErr) {
-		t.Fatalf("RegisterDrivers error = %v, want %v", err, wantErr)
+		t.Fatalf("RegisterRegistry error = %v, want %v", err, wantErr)
 	}
 }

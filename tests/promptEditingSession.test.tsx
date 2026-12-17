@@ -9,7 +9,7 @@ import {
 } from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensEqual, promptTokensFromText, promptTokensPlainText } from "@/lib/promptTokens";
 import type { NodeConfig, NodeConfigPatch, PromptToken } from "@/mygo";
 import {
@@ -102,7 +102,7 @@ const anchorFor = (nodeID: string) => ({
 
 function dockElement(nodeID: string) {
   return (
-    <ProviderManagerProvider>
+    <SettingsModalProvider>
       <NodeConfiguration
         nodeID={nodeID}
         projectID="project"
@@ -113,7 +113,7 @@ function dockElement(nodeID: string) {
         close={() => {}}
         closeCanvasLayer={() => {}}
       />
-    </ProviderManagerProvider>
+    </SettingsModalProvider>
   );
 }
 
@@ -855,7 +855,7 @@ describe("prompt editing session lifecycle", () => {
     });
     let undoCount = 0;
     const rendered = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-local-undo"
           projectID="project"
@@ -869,7 +869,7 @@ describe("prompt editing session lifecycle", () => {
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
     registerCleanup(settle);
     await waitFor(() => views.size >= 1, "editor ready");

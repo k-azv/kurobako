@@ -250,7 +250,7 @@ func (service *Service) populateConfigDiagnostics(ctx context.Context, nodeType 
 		Kinds: map[string]ConfigReferenceKindAdmission{},
 	}
 	if view.ProviderID != "" {
-		summary, err := service.catalog.GetProviderSummary(ctx, view.ProviderID)
+		summary, err := service.catalog.ProviderSummaryByID(ctx, view.ProviderID)
 		switch {
 		case err == nil:
 			view.ProviderAvailable = true

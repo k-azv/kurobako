@@ -8,7 +8,7 @@ export interface OpenSettingsOptions {
   onClose?: () => void;
 }
 
-interface SettingsModalHandle {
+export interface SettingsModalHandle {
   isOpen: boolean;
   openSettings: (options?: OpenSettingsOptions) => void;
   closeSettings: () => void;
@@ -30,7 +30,32 @@ export const SettingsModalActionsContext = createContext<SettingsModalActionsCon
 
 export const SettingsModalOpenContext = createContext(false);
 
+export interface SettingsLeaveGuard {
+  /** 当前分区干净时直接调用 proceed()；存在未保存草稿时弹确认框，确认放弃后再调用 proceed() */
+  guardLeave: (proceed: () => void) => void;
+}
+
+type RegisterSettingsLeaveGuard = (guard: SettingsLeaveGuard) => () => void;
+
+export const SettingsLeaveGuardContext = createContext<RegisterSettingsLeaveGuard>(() => () => {});
+
+export function useRegisterSettingsLeaveGuard(): RegisterSettingsLeaveGuard {
+  return useContext(SettingsLeaveGuardContext);
+}
+
 /** 仅订阅稳定操作句柄，避免模态开关触发宿主重渲染 */
+export function useSettingsModal(): SettingsModalHandle {
+  const isOpen = useContext(SettingsModalOpenContext);
+  const actions = useSettingsModalActions();
+  return useMemo(
+    () => ({
+      isOpen,
+      ...actions,
+    }),
+    [actions, isOpen],
+  );
+}
+
 export function useSettingsModalActions(): SettingsModalActions {
   const { openForOwner, closeForOwner, releaseOwner } = useContext(SettingsModalActionsContext);
   const owner = useMemo(() => Symbol("settings-modal-owner"), []);

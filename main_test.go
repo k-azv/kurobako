@@ -45,7 +45,7 @@ func TestGenerateClientWithoutPackagedResources(t *testing.T) {
 	if !bytes.Equal(generated, want) {
 		t.Errorf("generated client differs from src/mygo.ts:\n%s", generated)
 	}
-	for _, name := range []string{"kurobako.db", "providers.json", "provider_options.json", "media"} {
+	for _, name := range []string{"kurobako.db", "providers.json", "provider_cache.json", "media"} {
 		if _, err := os.Stat(filepath.Join(configHome, "Kurobako", name)); !errors.Is(err, os.ErrNotExist) {
 			t.Errorf("generation unexpectedly created %s: %v", name, err)
 		}

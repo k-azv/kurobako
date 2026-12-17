@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
 import type { Project } from "@/api/client";
 import { ProjectHome } from "@/features/projects/ProjectHome";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { Workspace } from "@/features/workspace/Workspace";
 import { installDesktopContextMenuFallback } from "@/lib/desktopContextMenu";
@@ -45,17 +44,15 @@ export function App(): React.JSX.Element {
   return (
     <MotionConfig reducedMotion="user">
       <SettingsModalProvider>
-        <ProviderManagerProvider>
-          {openProject ? (
-            <Workspace key={openProject.id} project={openProject} onBack={handleReturnToProjects} />
-          ) : (
-            <ProjectHome
-              searchQuery={projectSearchQuery}
-              onSearchQueryChange={setProjectSearchQuery}
-              onOpenProject={setOpenProject}
-            />
-          )}
-        </ProviderManagerProvider>
+        {openProject ? (
+          <Workspace key={openProject.id} project={openProject} onBack={handleReturnToProjects} />
+        ) : (
+          <ProjectHome
+            searchQuery={projectSearchQuery}
+            onSearchQueryChange={setProjectSearchQuery}
+            onOpenProject={setOpenProject}
+          />
+        )}
       </SettingsModalProvider>
     </MotionConfig>
   );

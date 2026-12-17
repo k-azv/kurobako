@@ -33,6 +33,9 @@ func (service *Service) SubmitTask(ctx context.Context, submission TaskSubmissio
 	if err := service.ready(); err != nil {
 		return TaskSummary{}, nil, err
 	}
+	if service.isReadOnlyProtected() {
+		return TaskSummary{}, nil, ErrProviderStoreProtected
+	}
 	if service.store == nil || service.tasks == nil {
 		return TaskSummary{}, nil, fmt.Errorf("generation: task engine is unavailable")
 	}
@@ -373,12 +376,17 @@ func normalizeTaskErrorParams(params map[string]string) map[string]string {
 }
 
 func (service *Service) publishTask(task TaskSummary, kind string, nodeChanged bool) {
-	if service.changes != nil {
-		service.changes.Publish(platform.Change{Resource: platform.TaskResource, ID: task.ID, Kind: kind})
-		if nodeChanged {
-			service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: task.NodeID, Kind: "updated"})
-		}
+	if service.changes == nil {
+		return
 	}
+	batch := []platform.Change{{Resource: platform.TaskResource, ID: task.ID, Kind: kind}}
+	if nodeChanged {
+		batch = append(batch, platform.Change{Resource: platform.NodeResource, ID: task.NodeID, Kind: "updated"})
+	}
+	if kind == "created" || isTerminalStatus(task.Status) {
+		batch = append(batch, platform.Change{Resource: platform.ProviderResource, ID: task.ProviderID, Kind: "tasks_changed"})
+	}
+	service.changes.PublishBatch(batch...)
 }
 
 type taskStateUpdate struct {

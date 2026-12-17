@@ -6,7 +6,7 @@ import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { PromptEditor, type PromptEditorHandle } from "@/features/configuration/PromptEditor";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import type { NodeConfigPatch, NodeConfig, PromptToken } from "@/mygo";
 import {
   promptTokensDisplayText,
@@ -137,7 +137,7 @@ async function mountPrompt(initial: { value: string | PromptToken[]; resetKey: s
 
 async function mountConfiguration(nodeID: string) {
   const rendered = await render(
-    <ProviderManagerProvider>
+    <SettingsModalProvider>
       <NodeConfiguration
         nodeID={nodeID}
         projectID="project"
@@ -148,7 +148,7 @@ async function mountConfiguration(nodeID: string) {
         close={() => {}}
         closeCanvasLayer={() => {}}
       />
-    </ProviderManagerProvider>,
+    </SettingsModalProvider>,
   );
   registerCleanup(settle);
   return rendered;
@@ -446,7 +446,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
     });
 
     const nodeElement = (nodeID: string) => (
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID={nodeID}
           projectID="project"
@@ -457,7 +457,7 @@ describe("PromptEditor and NodeConfiguration integration", () => {
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>
+      </SettingsModalProvider>
     );
 
     const rendered = await render(nodeElement("node-a"));

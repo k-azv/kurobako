@@ -139,7 +139,7 @@ func TestDeleteGenerationVersionKeepsCounterAndOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "版本删除账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "版本删除账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +201,8 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, catalog := newTestNodeStore(t)
-		providers, _ := catalog.ListProviders(ctx)
+		providerState, _ := catalog.GetProvidersState(ctx)
+		providers := providerState.Providers
 		pid := providers[0].ID
 		model, _ := catalog.ResolveProviderModel(ctx, pid, "MiniMax-H3-Image", generation.NodeKindImage)
 		target, err := nodes.CreateNode(ctx, "project", "image")
@@ -306,7 +307,8 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, catalog := newTestNodeStore(t)
-		providers, _ := catalog.ListProviders(ctx)
+		providerState, _ := catalog.GetProvidersState(ctx)
+		providers := providerState.Providers
 		pid := providers[0].ID
 
 		mVideo, _ := catalog.ResolveProviderModel(ctx, pid, "MiniMax-Hailuo-02", generation.NodeKindVideo)
@@ -589,7 +591,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, catalog := newTestNodeStore(t)
-		providers, _ := catalog.ListProviders(ctx)
+		providerState, _ := catalog.GetProvidersState(ctx)
+		providers := providerState.Providers
 		pid := providers[0].ID
 		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
 		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
@@ -725,7 +728,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, catalog := newTestNodeStore(t)
-		providers, _ := catalog.ListProviders(ctx)
+		providerState, _ := catalog.GetProvidersState(ctx)
+		providers := providerState.Providers
 		pid := providers[0].ID
 		model, _ := catalog.ResolveProviderModel(ctx, pid, "image-01", generation.NodeKindImage)
 		pj, _ := json.Marshal(generation.DefaultParams(model, "text"))
@@ -770,7 +774,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		t.Parallel()
 		ctx := context.Background()
 		store, assets, _, nodes, catalog := newTestNodeStore(t)
-		providers, _ := catalog.ListProviders(ctx)
+		providerState, _ := catalog.GetProvidersState(ctx)
+		providers := providerState.Providers
 		pid := providers[0].ID
 		mVid, _ := catalog.ResolveProviderModel(ctx, pid, "video-01", generation.NodeKindVideo)
 		pjVid, _ := json.Marshal(generation.DefaultParams(mVid, "omni-reference"))

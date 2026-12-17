@@ -302,10 +302,11 @@ func TestPlanConfigSwitchModelAndParams(t *testing.T) {
 		t.Parallel()
 		f := newConfigPlanFixture(t)
 		target := f.createNode(t, "audio")
-		providers, _ := f.catalog.ListProviders(f.ctx)
+		providerState, _ := f.catalog.GetProvidersState(f.ctx)
+		providers := providerState.Providers
 		provA := providers[0]
 		provB, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-			Name: "第二账号", Track: generation.TrackMedia, PresetID: generation.PresetMiniMax, SiteID: "cn",
+			Name: "第二账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 		})
 		if err != nil {
 			t.Fatal(err)

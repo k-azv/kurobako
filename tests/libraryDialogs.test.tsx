@@ -316,9 +316,9 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string) => {
-          if (method === "Generation.ListProviders") {
+          if (method === "Generation.GetProvidersState") {
             if (failProviders) throw new Error("provider lookup failed");
-            return [makeProvider({ id: "other-provider", name: "其他服务商" })];
+            return { status: "ready", providers: [makeProvider({ id: "other-provider", name: "其他服务商" })] };
           }
           throw new Error(`unexpected call ${method}`);
         },
@@ -359,7 +359,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string) => {
-          if (method === "Generation.ListProviders") return [];
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           throw new Error(`unexpected call ${method}`);
         },
         on: () => () => {},
@@ -420,8 +420,8 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string) => {
-          if (method === "Generation.ListProviders") {
-            return [makeProvider({ id: "provider-long", name: longProviderName })];
+          if (method === "Generation.GetProvidersState") {
+            return { status: "ready", providers: [makeProvider({ id: "provider-long", name: longProviderName })] };
           }
           throw new Error(`unexpected call ${method}`);
         },
@@ -527,7 +527,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string) => {
-          if (method === "Generation.ListProviders") return [];
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           throw new Error(`unexpected call ${method}`);
         },
         on: () => () => {},

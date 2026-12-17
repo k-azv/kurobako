@@ -172,12 +172,13 @@ func TestCancelDuringOrdinaryQueryReturnsRunningAndContinuesPolling(t *testing.T
 	store := testkit.OpenStore(t, append(asset.Migrations(), Migrations()...)...)
 	changes := testkit.NewChanges(t)
 	service := New(store, changes, "")
+	registerInternalTestRegistry(t, service)
 	service.AttachAssets(asset.New(store, changes, testkit.NewMediaServer(t)))
 	builder := &t6OutcomeBuilder{}
 	service.AttachOutcomeStatementBuilder(builder)
 	driver := &cancelTestDriver{client: platform.NewLoopbackHTTPClient(2 * time.Second), server: srv}
 	mustOK(t, service.RegisterMediaDriver("minimax", "image-01", driver))
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{Name: "T6 回环账号", Track: TrackMedia, PresetID: "minimax", SiteID: "cn"})
+	provider, err := service.CreateProvider(ctx, CreateProviderInput{Name: "T6 回环账号", PresetID: "minimax", SiteID: "cn"})
 	mustOK(t, err)
 	mustOK(t, service.Start(ctx, TaskEngineOptions{
 		MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: 40 * time.Millisecond,

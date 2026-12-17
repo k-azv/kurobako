@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,8 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -67,6 +70,14 @@ func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appSe
 			opt(&cfg)
 		}
 	}
+	if cfg.RegisterRegistry == nil {
+		cfg.RegisterRegistry = func(reg *generation.Registry) error {
+			if _, err := llm.Register(reg, llm.Options{DataDir: cfg.DataDir}); err != nil {
+				return err
+			}
+			return minimax.Register(reg, minimax.Options{DataDir: cfg.DataDir})
+		}
+	}
 	services := must(assembleAppServices(context.Background(), cfg))(t)
 	var closeOnce sync.Once
 	t.Cleanup(func() {
@@ -84,8 +95,8 @@ func withFastEngine(opts *appServiceOptions) {
 
 func withMediaDriver(modelID string, driver generation.Driver) func(*appServiceOptions) {
 	return func(opts *appServiceOptions) {
-		prev := opts.RegisterDrivers
-		opts.RegisterDrivers = func(catalog *generation.Service) error {
+		prev := opts.ConfigureService
+		opts.ConfigureService = func(catalog *generation.Service) error {
 			if prev != nil {
 				if err := prev(catalog); err != nil {
 					return err
@@ -96,16 +107,124 @@ func withMediaDriver(modelID string, driver generation.Driver) func(*appServiceO
 	}
 }
 
+type assemblyTextDriver struct{}
+
+func (assemblyTextDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
+	return generation.SubmitResult{Mode: generation.SubmitModeText}, nil
+}
+func (assemblyTextDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
+	return generation.RemoteTask{}, errors.New("unsupported text get task")
+}
+func (assemblyTextDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
+	return nil, errors.New("unsupported text download")
+}
+func (assemblyTextDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
+	return generation.CancelResult{}, errors.New("unsupported text cancel")
+}
+func (assemblyTextDriver) StreamText(ctx context.Context, conn generation.Connection, _ generation.ExecutionRequest, emit func(string) error) error {
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(conn.BaseURL, "/")+"/chat/completions", strings.NewReader(`{"stream":true}`))
+	if err != nil {
+		return err
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if conn.APIKey != "" {
+		request.Header.Set("Authorization", "Bearer "+conn.APIKey)
+	}
+	client := conn.Client
+	if client == nil {
+		client = platform.NewHTTPClient(0)
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return err
+	}
+	defer response.Body.Close()
+	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		return fmt.Errorf("text loopback status %d", response.StatusCode)
+	}
+	scanner := bufio.NewScanner(response.Body)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if !strings.HasPrefix(line, "data: ") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data: "))
+		if data == "[DONE]" {
+			return nil
+		}
+		var event struct {
+			Choices []struct {
+				Delta struct {
+					Content string `json:"content"`
+				} `json:"delta"`
+				FinishReason string `json:"finish_reason"`
+			} `json:"choices"`
+		}
+		if err := json.Unmarshal([]byte(data), &event); err != nil {
+			return err
+		}
+		for _, choice := range event.Choices {
+			if choice.Delta.Content != "" {
+				if err := emit(choice.Delta.Content); err != nil {
+					return err
+				}
+			}
+			if choice.FinishReason != "" {
+				return nil
+			}
+		}
+	}
+	if err := scanner.Err(); err != nil {
+		return err
+	}
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return errors.New("text stream ended without terminator")
+}
+
 func withTextDrivers(opts *appServiceOptions) {
-	prev := opts.RegisterDrivers
-	opts.RegisterDrivers = func(catalog *generation.Service) error {
+	prev := opts.ConfigureService
+	opts.ConfigureService = func(catalog *generation.Service) error {
 		if prev != nil {
 			if err := prev(catalog); err != nil {
 				return err
 			}
 		}
-		return generation.RegisterTextDrivers(catalog)
+		for _, protocol := range []string{
+			generation.ProtocolOpenAIChat, generation.ProtocolOpenAIResponses,
+			generation.ProtocolAnthropicMessages, generation.ProtocolGoogleGemini,
+		} {
+			if err := catalog.RegisterTextDriver(protocol, assemblyTextDriver{}); err != nil {
+				return err
+			}
+		}
+		return nil
 	}
+}
+
+func allMiniMaxAssemblyModels() []generation.ProviderModelInput {
+	entries := []struct{ id, kind string }{
+		{"MiniMax-H3", generation.NodeKindVideo}, {"MiniMax-H3-Max", generation.NodeKindVideo},
+		{"MiniMax-H3-Lite", generation.NodeKindVideo}, {"MiniMax-H3-Highspeed", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-02", generation.NodeKindVideo}, {"MiniMax-Hailuo-2.3", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-2.3-Fast", generation.NodeKindVideo},
+		{"MiniMax-H3-Image", generation.NodeKindImage}, {"image-01", generation.NodeKindImage},
+		{"image-01-live", generation.NodeKindImage},
+		{"speech-2.8-turbo", generation.NodeKindAudio}, {"speech-2.8-hd", generation.NodeKindAudio},
+		{"speech-2.6-turbo", generation.NodeKindAudio}, {"speech-2.6-hd", generation.NodeKindAudio},
+		{"speech-02-turbo", generation.NodeKindAudio}, {"speech-02-hd", generation.NodeKindAudio},
+		{"music-3.0", generation.NodeKindAudio}, {"music-2.6", generation.NodeKindAudio},
+		{"music-2.5", generation.NodeKindAudio}, {"music-2.0", generation.NodeKindAudio},
+		{"MiniMax-M3.1-Flash", generation.NodeKindText}, {"MiniMax-M3", generation.NodeKindText},
+	}
+	models := make([]generation.ProviderModelInput, 0, len(entries))
+	for _, entry := range entries {
+		models = append(models, generation.ProviderModelInput{
+			ModelID: entry.id, NodeKind: entry.kind, Source: generation.ModelSourceBuiltin, Enabled: true,
+		})
+	}
+	return models
 }
 
 // runAssemblyChild 在独立子进程中隔离会修改 mygo.App 全局钩子的测试
@@ -152,7 +271,8 @@ func mustImportPNG(t *testing.T, services *appServices, projectID, name string, 
 func createMediaProvider(t *testing.T, services *appServices, name string) generation.ProviderSummary {
 	t.Helper()
 	return must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name: name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "assembly-media-key",
+		Name: name, PresetID: "minimax", SiteID: "cn", APIKey: "assembly-media-key",
+		Models: allMiniMaxAssemblyModels(),
 	}))(t)
 }
 
@@ -160,8 +280,11 @@ func createTextProvider(t *testing.T, services *appServices, name, baseURL strin
 	t.Helper()
 	const modelID = "assembly-text"
 	p := must(services.catalog.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name: name, Track: generation.TrackText, Protocol: generation.ProtocolOpenAIChat,
-		BaseURL: baseURL, APIKey: "assembly-text-key", ManualModels: []string{modelID},
+		Name: name, BaseURL: baseURL, APIKey: "assembly-text-key",
+		Models: []generation.ProviderModelInput{{
+			ModelID: modelID, NodeKind: generation.NodeKindText,
+			Source: generation.ModelSourceManual, Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+		}},
 	}))(t)
 	return p, modelID
 }

@@ -3,8 +3,6 @@ package generation
 import (
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,118 +14,331 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
-// Provider is the persisted provider record stored in providers.json. APIKey
-// is used only for outbound HTTP requests in this package and is never
-// returned to the frontend unmasked through a service binding.
+const ProviderConfigSchemaVersion = 1
+
+type ModelSource string
+
+const (
+	ModelSourceBuiltin ModelSource = "builtin"
+	ModelSourceRemote  ModelSource = "remote"
+	ModelSourceManual  ModelSource = "manual"
+)
+
+type BindingStatus string
+
+const (
+	BindingStatusResolved    BindingStatus = "resolved"
+	BindingStatusUnavailable BindingStatus = "unavailable"
+)
+
+type TextOverrides struct {
+	Vision          *bool `json:"vision,omitempty"`
+	Reasoning       *bool `json:"reasoning,omitempty"`
+	MaxOutputTokens *int  `json:"max_output_tokens,omitempty"`
+}
+
+func cloneTextOverrides(overrides *TextOverrides) *TextOverrides {
+	if overrides == nil {
+		return nil
+	}
+	cloned := &TextOverrides{
+		Vision:          cloneBoolPointer(overrides.Vision),
+		Reasoning:       cloneBoolPointer(overrides.Reasoning),
+		MaxOutputTokens: cloneIntPointer(overrides.MaxOutputTokens),
+	}
+	if cloned.Vision == nil && cloned.Reasoning == nil && cloned.MaxOutputTokens == nil {
+		return nil
+	}
+	return cloned
+}
+
+func cloneBoolPointer(value *bool) *bool {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+func cloneIntPointer(value *int) *int {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
+}
+
+// ModelEntry 是 providers.json 中的单条模型配置；pure builtin 条目省略 binding 由 Registry 实时解析
+type ModelEntry struct {
+	ModelID       string         `json:"model_id"`
+	NodeKind      string         `json:"node_kind"`
+	Source        ModelSource    `json:"source"`
+	Enabled       bool           `json:"enabled"`
+	Alias         string         `json:"alias,omitempty"`
+	Binding       string         `json:"binding,omitempty"`
+	TextOverrides *TextOverrides `json:"text_overrides,omitempty"`
+}
+
+func cloneModelEntry(entry ModelEntry) ModelEntry {
+	entry.TextOverrides = cloneTextOverrides(entry.TextOverrides)
+	return entry
+}
+
+func cloneModelEntries(entries []ModelEntry) []ModelEntry {
+	if entries == nil {
+		return []ModelEntry{}
+	}
+	cloned := make([]ModelEntry, len(entries))
+	for index, entry := range entries {
+		cloned[index] = cloneModelEntry(entry)
+	}
+	return cloned
+}
+
+type ProviderModelInput struct {
+	ModelID       string         `json:"model_id"`
+	NodeKind      string         `json:"node_kind"`
+	Source        ModelSource    `json:"source"`
+	Enabled       bool           `json:"enabled"`
+	Alias         string         `json:"alias,omitempty"`
+	Binding       string         `json:"binding,omitempty"`
+	TextOverrides *TextOverrides `json:"text_overrides,omitempty"`
+}
+
+type TextCapabilitiesView struct {
+	Vision          bool           `json:"vision"`
+	Reasoning       bool           `json:"reasoning"`
+	MaxOutputTokens int            `json:"max_output_tokens"`
+	Overrides       *TextOverrides `json:"overrides,omitempty"`
+}
+
+type ProviderModelView struct {
+	ModelID            string                `json:"model_id"`
+	DisplayName        string                `json:"display_name"`
+	Alias              string                `json:"alias,omitempty"`
+	NodeKind           string                `json:"node_kind"`
+	Source             ModelSource           `json:"source"`
+	Enabled            bool                  `json:"enabled"`
+	Binding            string                `json:"binding"`
+	BindingStatus      BindingStatus         `json:"binding_status"`
+	BindingDisplayName string                `json:"binding_display_name"`
+	Stale              bool                  `json:"stale"`
+	CanConfigure       bool                  `json:"can_configure"`
+	CanDelete          bool                  `json:"can_delete"`
+	TextCapabilities   *TextCapabilitiesView `json:"text_capabilities,omitempty"`
+}
+
+// Provider 是 providers.json 中的权威供应商记录；APIKey 仅用于出站请求，绝不通过绑定明文返回
 type Provider struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	Track            string   `json:"track"`
-	PresetID         string   `json:"preset_id"`
-	SiteID           string   `json:"site_id"`
-	Protocol         string   `json:"protocol"`
-	BaseURL          string   `json:"base_url"`
-	APIKey           string   `json:"api_key"`
-	ManualModels     []string `json:"manual_models"`
-	DiscoveredModels []string `json:"discovered_models"`
-	CreatedAt        int64    `json:"created_at"`
-	UpdatedAt        int64    `json:"updated_at"`
+	ID        string       `json:"id"`
+	Name      string       `json:"name"`
+	PresetID  string       `json:"preset_id,omitempty"`
+	SiteID    string       `json:"site_id,omitempty"`
+	BaseURL   string       `json:"base_url,omitempty"`
+	APIKey    string       `json:"api_key,omitempty"`
+	Models    []ModelEntry `json:"models,omitempty"`
+	CreatedAt int64        `json:"created_at"`
+	UpdatedAt int64        `json:"updated_at"`
 }
 
-// ProviderSummary is the redacted provider view returned to the interface.
+func cloneProvider(provider Provider) Provider {
+	provider.Models = cloneModelEntries(provider.Models)
+	return provider
+}
+
+type ProviderConfigFile struct {
+	SchemaVersion int        `json:"schema_version"`
+	Providers     []Provider `json:"providers"`
+}
+
+type ProviderStoreStatus string
+
+const (
+	ProviderStoreStatusReady               ProviderStoreStatus = "ready"
+	ProviderStoreStatusRecoveredFromBackup ProviderStoreStatus = "recovered_from_backup"
+	ProviderStoreStatusReadOnlyProtected   ProviderStoreStatus = "read_only_protected"
+)
+
+type ProvidersState struct {
+	Status     ProviderStoreStatus     `json:"status"`
+	Providers  []ProviderSummary       `json:"providers"`
+	Recovery   *ProviderRecoveryNotice `json:"recovery,omitempty"`
+	Protection *ProviderProtectionInfo `json:"protection,omitempty"`
+}
+
+type ProviderRecoveryNotice struct {
+	EventID           string `json:"event_id"`
+	CorruptBackupPath string `json:"corrupt_backup_path"`
+	CorruptFileID     string `json:"corrupt_file_id"`
+	RecoveredAt       int64  `json:"recovered_at"`
+}
+
+func cloneRecoveryNotice(notice *ProviderRecoveryNotice) *ProviderRecoveryNotice {
+	if notice == nil {
+		return nil
+	}
+	cloned := *notice
+	return &cloned
+}
+
+type ProviderProtectionInfo struct {
+	ConfigPath string                   `json:"config_path"`
+	BackupPath string                   `json:"backup_path"`
+	Files      []ProviderProtectionFile `json:"files"`
+}
+
+type ProviderProtectionFile struct {
+	FileID     string `json:"file_id"`
+	Target     string `json:"target"`
+	Path       string `json:"path"`
+	Exists     bool   `json:"exists"`
+	ParseError string `json:"parse_error,omitempty"`
+}
+
+func cloneProtectionInfo(info *ProviderProtectionInfo) *ProviderProtectionInfo {
+	if info == nil {
+		return nil
+	}
+	cloned := *info
+	cloned.Files = append([]ProviderProtectionFile{}, info.Files...)
+	return &cloned
+}
+
+type ProviderConfigBackupFile struct {
+	FileID string `json:"file_id"`
+	Path   string `json:"path"`
+}
+
+type ResetProvidersResult struct {
+	Backups []ProviderConfigBackupFile `json:"backups"`
+	State   ProvidersState             `json:"state"`
+}
+
+type ProviderConfigFileTarget struct {
+	Kind   string `json:"kind"`
+	FileID string `json:"file_id,omitempty"`
+}
+
 type ProviderSummary struct {
-	ID               string   `json:"id"`
-	Name             string   `json:"name"`
-	Track            string   `json:"track"`
-	PresetID         string   `json:"preset_id"`
-	SiteID           string   `json:"site_id"`
-	Protocol         string   `json:"protocol"`
-	BaseURL          string   `json:"base_url"`
-	HasAPIKey        bool     `json:"has_api_key"`
-	APIKeyMasked     string   `json:"api_key_masked"`
-	EffectiveBaseURL string   `json:"effective_base_url"`
-	ManualModels     []string `json:"manual_models"`
-	DiscoveredModels []string `json:"discovered_models"`
-	Models           []string `json:"models"`
-	LockedByTasks    bool     `json:"locked_by_tasks"`
-	CreatedAt        int64    `json:"created_at"`
-	UpdatedAt        int64    `json:"updated_at"`
+	ID                string              `json:"id"`
+	Name              string              `json:"name"`
+	PresetID          string              `json:"preset_id"`
+	SiteID            string              `json:"site_id"`
+	BaseURL           string              `json:"base_url"`
+	EffectiveBaseURL  string              `json:"effective_base_url"`
+	HasAPIKey         bool                `json:"has_api_key"`
+	APIKeyMasked      string              `json:"api_key_masked"`
+	ActiveTaskCount   int                 `json:"active_task_count"`
+	SupportsDiscovery bool                `json:"supports_discovery"`
+	Models            []ProviderModelView `json:"models"`
+	CreatedAt         int64               `json:"created_at"`
+	UpdatedAt         int64               `json:"updated_at"`
 }
 
-// CreateProviderInput configures a new provider instance.
+type UpdateAPIKeyMode string
+
+const (
+	UpdateAPIKeyModeKeep    UpdateAPIKeyMode = "keep"
+	UpdateAPIKeyModeReplace UpdateAPIKeyMode = "replace"
+	UpdateAPIKeyModeClear   UpdateAPIKeyMode = "clear"
+)
+
 type CreateProviderInput struct {
-	Name         string   `json:"name"`
-	Track        string   `json:"track"`
-	PresetID     string   `json:"preset_id"`
-	SiteID       string   `json:"site_id"`
-	Protocol     string   `json:"protocol"`
-	BaseURL      string   `json:"base_url"`
-	APIKey       string   `json:"api_key"`
-	ManualModels []string `json:"manual_models"`
+	Name     string               `json:"name"`
+	PresetID string               `json:"preset_id"`
+	SiteID   string               `json:"site_id"`
+	BaseURL  string               `json:"base_url"`
+	APIKey   string               `json:"api_key"`
+	Models   []ProviderModelInput `json:"models"`
 }
 
-// UpdateProviderInput replaces provider fields. KeepAPIKey retains the stored
-// credential; ClearAPIKey removes it; a non-empty APIKey replaces it. An
-// APIKey change while non-terminal tasks exist requires ConfirmSameAccount.
 type UpdateProviderInput struct {
-	ID                 string   `json:"id"`
-	Name               string   `json:"name"`
-	Track              string   `json:"track"`
-	PresetID           string   `json:"preset_id"`
-	SiteID             string   `json:"site_id"`
-	Protocol           string   `json:"protocol"`
-	BaseURL            string   `json:"base_url"`
-	APIKey             string   `json:"api_key"`
-	KeepAPIKey         bool     `json:"keep_api_key"`
-	ClearAPIKey        bool     `json:"clear_api_key"`
-	ManualModels       []string `json:"manual_models"`
-	ConfirmSameAccount bool     `json:"confirm_same_account"`
+	ID         string               `json:"id"`
+	Name       string               `json:"name"`
+	PresetID   string               `json:"preset_id,omitempty"`
+	SiteID     string               `json:"site_id"`
+	BaseURL    string               `json:"base_url"`
+	APIKeyMode UpdateAPIKeyMode     `json:"api_key_mode"`
+	APIKey     string               `json:"api_key,omitempty"`
+	Models     []ProviderModelInput `json:"models"`
 }
 
-// PingProviderInput tests an unsaved provider draft. ReuseStoredAPIKey reads
-// only the saved credential and uses every other field from this input.
-type PingProviderInput struct {
-	ProviderID        string `json:"provider_id"`
-	Track             string `json:"track"`
-	PresetID          string `json:"preset_id"`
-	SiteID            string `json:"site_id"`
-	Protocol          string `json:"protocol"`
-	BaseURL           string `json:"base_url"`
-	APIKey            string `json:"api_key"`
-	ReuseStoredAPIKey bool   `json:"reuse_stored_api_key"`
+type RegistryCatalog struct {
+	Presets            []PresetInfo            `json:"presets"`
+	BuiltinMediaModels []BuiltinMediaModelInfo `json:"builtin_media_models"`
+	MediaProtocols     []MediaProtocolInfo     `json:"media_protocols"`
+	LLMProtocols       []LLMProtocolInfo       `json:"llm_protocols"`
 }
 
-// DiscoverModelsResult reports remote model discovery state.
-type DiscoverModelsResult struct {
-	Models           []string `json:"models"`
-	DiscoveredModels []string `json:"discovered_models"`
-	Supported        bool     `json:"supported"`
-	ReasonCode       string   `json:"reason_code,omitempty"`
+type PresetInfo struct {
+	ID                 string                   `json:"id"`
+	Name               string                   `json:"name"`
+	DefaultSiteID      string                   `json:"default_site_id"`
+	Sites              []PresetSiteInfo         `json:"sites"`
+	DefaultBaseURL     string                   `json:"default_base_url"`
+	SupportsDiscovery  bool                     `json:"supports_discovery"`
+	SupportedNodeKinds []string                 `json:"supported_node_kinds"`
+	BuiltinModels      []PresetBuiltinModelInfo `json:"builtin_models"`
+}
+
+type PresetSiteInfo struct {
+	ID      string `json:"id"`
+	BaseURL string `json:"base_url"`
+}
+
+type PresetBuiltinModelInfo struct {
+	ModelID            string                `json:"model_id"`
+	DisplayName        string                `json:"display_name"`
+	NodeKind           string                `json:"node_kind"`
+	Binding            string                `json:"binding"`
+	BindingDisplayName string                `json:"binding_display_name"`
+	CanConfigure       bool                  `json:"can_configure"`
+	TextCapabilities   *TextCapabilitiesView `json:"text_capabilities,omitempty"`
+}
+
+type BuiltinMediaModelInfo struct {
+	Binding         string `json:"binding"`
+	VendorID        string `json:"vendor_id"`
+	VendorName      string `json:"vendor_name"`
+	ModelID         string `json:"model_id"`
+	DisplayName     string `json:"display_name"`
+	NodeKind        string `json:"node_kind"`
+	ProtocolBinding string `json:"protocol_binding"`
+	ProtocolName    string `json:"protocol_name"`
+}
+
+type MediaProtocolInfo struct {
+	Binding     string `json:"binding"`
+	VendorID    string `json:"vendor_id"`
+	VendorName  string `json:"vendor_name"`
+	ProtocolID  string `json:"protocol_id"`
+	DisplayName string `json:"display_name"`
+	NodeKind    string `json:"node_kind"`
+}
+
+type LLMProtocolInfo struct {
+	Binding     string `json:"binding"`
+	DisplayName string `json:"display_name"`
 }
 
 var (
-	// ErrProviderNotFound reports an unknown provider identifier.
-	ErrProviderNotFound = platform.NewAppError("provider_not_found", nil)
-	// ErrProviderNameConflict reports a duplicate display name.
-	ErrProviderNameConflict = platform.NewAppError("provider_name_conflict", nil)
-	// ErrProviderLocked reports a forbidden change while tasks are non-terminal.
-	ErrProviderLocked = platform.NewAppError("provider_locked", nil)
-	// ErrProviderKeyConfirmation reports a credential change without the
-	// same-account confirmation required during non-terminal tasks.
-	ErrProviderKeyConfirmation = platform.NewAppError("provider_key_confirmation_required", nil)
-	// ErrModelNotFound reports an unknown model identifier.
-	ErrModelNotFound = platform.NewAppError("model_not_found", nil)
-	// ErrProviderChanged reports a connection change during a remote call.
-	ErrProviderChanged = platform.NewAppError("provider_config_changed", nil)
-	// ErrUnsupportedOptions reports a dynamic option key without support.
-	ErrUnsupportedOptions = platform.NewAppError("provider_dynamic_options_unsupported", nil)
-	// ErrInvalidProviderConfig reports invalid provider fields.
-	ErrInvalidProviderConfig = platform.NewAppError("provider_config_invalid", nil)
+	ErrProviderNotFound                = platform.NewAppError("provider_not_found", nil)
+	ErrProviderNameConflict            = platform.NewAppError("provider_name_conflict", nil)
+	ErrProviderLocked                  = platform.NewAppError("provider_locked", nil)
+	ErrModelNotFound                   = platform.NewAppError("model_not_found", nil)
+	ErrProviderChanged                 = platform.NewAppError("provider_config_changed", nil)
+	ErrUnsupportedOptions              = platform.NewAppError("provider_dynamic_options_unsupported", nil)
+	ErrInvalidProviderConfig           = platform.NewAppError("provider_config_invalid", nil)
+	ErrProviderStoreProtected          = platform.NewAppError("provider_store_protected", nil)
+	ErrProviderIdentityImmutable       = platform.NewAppError("provider_identity_immutable", nil)
+	ErrProviderConfigFileForbidden     = platform.NewAppError("provider_config_file_forbidden", nil)
+	ErrProviderModelIDDuplicate        = platform.NewAppError("provider_model_id_duplicate", nil)
+	ErrProviderModelBindingInvalid     = platform.NewAppError("provider_model_binding_invalid", nil)
+	ErrProviderModelRebindKindMismatch = platform.NewAppError("provider_model_rebind_kind_mismatch", nil)
 )
 
-// Service owns provider configuration, the capability catalog, validation and
-// dynamic option caching. Provider data lives in the application user data
-// directory, never in the project database.
+// Service owns the single generation runtime: registry, providers.json store,
+// capability catalog, task engine and dynamic option queries.
 type Service struct {
 	mu               sync.RWMutex
 	store            *platform.Store
@@ -137,20 +348,19 @@ type Service struct {
 	driverHTTPClient *http.Client
 	textHTTPClient   *http.Client
 
-	providers []*Provider
-	options   map[string]map[string]optionCacheEntry
-	assets    *asset.Service
-	tasks     *taskEngine
-
+	registry       *Registry
+	providers      []*Provider
+	storeStatus    ProviderStoreStatus
+	recovery       *ProviderRecoveryNotice
+	protection     *ProviderProtectionInfo
+	registered     map[string]string
+	assets         *asset.Service
+	tasks          *taskEngine
 	outcomeMu      sync.RWMutex
 	outcomeBuilder OutcomeStatementBuilder
-
-	loadErr    error
-	optionsErr error
 }
 
-// New loads provider and option state from dataDir. An empty dataDir keeps all
-// state in memory and touches no files.
+// New 仅构造内存态服务；providers.json 必须由调用方在 Registry 注册并 Freeze 后显式 LoadProviders
 func New(store *platform.Store, changes *platform.Changes, dataDir string) *Service {
 	service := &Service{
 		store:            store,
@@ -158,23 +368,24 @@ func New(store *platform.Store, changes *platform.Changes, dataDir string) *Serv
 		dataDir:          dataDir,
 		httpClient:       platform.NewHTTPClient(20 * time.Second),
 		driverHTTPClient: platform.NewHTTPClient(0),
-		textHTTPClient:   platform.NewHTTPClientWithResponseHeaderTimeout(textResponseHeaderTimeout),
-		options:          map[string]map[string]optionCacheEntry{},
+		textHTTPClient:   platform.NewHTTPClientWithResponseHeaderTimeout(60 * time.Second),
+		registry:         NewRegistry(),
+		providers:        []*Provider{},
+		storeStatus:      ProviderStoreStatusReady,
+		registered:       map[string]string{},
 	}
 	service.tasks = newTaskEngine(service)
-	if err := service.loadProviders(); err != nil {
-		service.loadErr = err
-	}
-	if err := service.loadOptions(); err != nil {
-		service.optionsErr = err
-	}
 	return service
 }
 
-func (service *Service) ready() error {
-	if service.loadErr != nil {
-		return fmt.Errorf("generation: load providers: %w", service.loadErr)
+func (service *Service) Registry() *Registry {
+	if service == nil {
+		return NewRegistry()
 	}
+	return service.registry
+}
+
+func (service *Service) ready() error {
 	return nil
 }
 
@@ -192,77 +403,190 @@ func (service *Service) publishProvider(id, kind string) {
 	service.changes.Publish(platform.Change{Resource: platform.ProviderResource, ID: id, Kind: kind})
 }
 
-// ListProviders returns every configured provider with task locks resolved.
-func (service *Service) ListProviders(ctx context.Context) ([]ProviderSummary, error) {
-	if err := service.ready(); err != nil {
-		return nil, err
+func (service *Service) publishProviderBatch(changes ...platform.Change) {
+	if service.changes == nil {
+		return
 	}
-	providers := service.providerCopies()
+	service.changes.PublishBatch(changes...)
+}
+
+func invalidProviderConfigError(code string) error {
+	return platform.WrapAppError(code, nil, ErrInvalidProviderConfig)
+}
+
+func providerModelBindingInvalidError(cause error) error {
+	return platform.WrapAppError("provider_model_binding_invalid", nil, cause)
+}
+
+func providerModelRebindMismatchError() error {
+	return platform.WrapAppError("provider_model_rebind_kind_mismatch", nil, ErrInvalidProviderConfig)
+}
+
+func (service *Service) isReadOnlyProtectedLocked() bool {
+	return service.storeStatus == ProviderStoreStatusReadOnlyProtected
+}
+
+func (service *Service) isReadOnlyProtected() bool {
+	service.mu.RLock()
+	defer service.mu.RUnlock()
+	return service.isReadOnlyProtectedLocked()
+}
+
+func (service *Service) clearRecoveryAfterPersistLocked() {
+	if service.storeStatus == ProviderStoreStatusRecoveredFromBackup {
+		service.storeStatus = ProviderStoreStatusReady
+	}
+	if service.recovery != nil {
+		service.recovery = nil
+	}
+}
+
+func (service *Service) GetProvidersState(ctx context.Context) (ProvidersState, error) {
+	service.mu.RLock()
+	status := service.storeStatus
+	providers := make([]Provider, 0, len(service.providers))
+	if !service.isReadOnlyProtectedLocked() {
+		for _, provider := range service.providers {
+			providers = append(providers, cloneProvider(*provider))
+		}
+	}
+	recovery := cloneRecoveryNotice(service.recovery)
+	protection := cloneProtectionInfo(service.protection)
+	service.mu.RUnlock()
+
 	summaries := make([]ProviderSummary, 0, len(providers))
 	for _, provider := range providers {
-		summary, err := service.summaryFor(ctx, provider)
+		summary, err := service.summarizeProvider(ctx, provider)
 		if err != nil {
-			return nil, err
+			return ProvidersState{}, err
 		}
 		summaries = append(summaries, summary)
 	}
-	return summaries, ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return ProvidersState{}, err
+	}
+	return ProvidersState{
+		Status:     status,
+		Providers:  summaries,
+		Recovery:   recovery,
+		Protection: protection,
+	}, nil
 }
 
-// GetProviderSummary returns one provider with task locks resolved.
-func (service *Service) GetProviderSummary(ctx context.Context, id string) (ProviderSummary, error) {
-	if err := service.ready(); err != nil {
-		return ProviderSummary{}, err
-	}
+func (service *Service) ProviderSummaryByID(ctx context.Context, id string) (ProviderSummary, error) {
 	provider, ok := service.providerCopy(id)
 	if !ok {
 		return ProviderSummary{}, fmt.Errorf("%w: %s", ErrProviderNotFound, id)
 	}
-	return service.summaryFor(ctx, provider)
+	return service.summarizeProvider(ctx, provider)
 }
 
-// HasProvider reports whether the identifier is configured.
-func (service *Service) HasProvider(_ context.Context, id string) bool {
-	if id == "" || service.ready() != nil {
+func (service *Service) summarizeProvider(ctx context.Context, provider Provider) (ProviderSummary, error) {
+	activeCount, err := countNonTerminalProviderTasks(ctx, service.store, provider.ID)
+	if err != nil {
+		return ProviderSummary{}, err
+	}
+	return service.summaryOf(provider, activeCount), nil
+}
+
+func (service *Service) summaryOf(provider Provider, activeTaskCount int) ProviderSummary {
+	models := resolveProviderModels(service.registry, provider)
+	views := make([]ProviderModelView, 0, len(models))
+	for _, model := range models {
+		views = append(views, model.view)
+	}
+	return ProviderSummary{
+		ID:                provider.ID,
+		Name:              provider.Name,
+		PresetID:          provider.PresetID,
+		SiteID:            provider.SiteID,
+		BaseURL:           provider.BaseURL,
+		EffectiveBaseURL:  effectiveBaseURL(service.registry, provider),
+		HasAPIKey:         provider.APIKey != "",
+		APIKeyMasked:      maskAPIKey(provider.APIKey),
+		ActiveTaskCount:   activeTaskCount,
+		SupportsDiscovery: service.presetSupportsDiscovery(provider.PresetID),
+		Models:            views,
+		CreatedAt:         provider.CreatedAt,
+		UpdatedAt:         provider.UpdatedAt,
+	}
+}
+
+func (service *Service) presetSupportsDiscovery(presetID string) bool {
+	if presetID == "" {
 		return false
 	}
-	service.mu.RLock()
-	defer service.mu.RUnlock()
-	return service.findLocked(id) != nil
+	preset, ok := service.registry.Preset(presetID)
+	return ok && preset.Discoverer != nil
 }
 
-// HasNonTerminalProviderTasks reports whether any task still owns the provider.
-func (service *Service) HasNonTerminalProviderTasks(ctx context.Context, providerID string) (bool, error) {
-	return HasNonTerminalProviderTasks(ctx, service.store, providerID)
+func countNonTerminalProviderTasks(ctx context.Context, store *platform.Store, providerID string) (int, error) {
+	if store == nil || providerID == "" {
+		return 0, nil
+	}
+	rows, err := store.Query(ctx, `SELECT COUNT(*) FROM generation_tasks
+		WHERE provider_id=? AND status IN (`+nonTerminalStatusList()+`)`, providerID)
+	if err != nil {
+		return 0, err
+	}
+	if len(rows.Values) != 1 || len(rows.Values[0]) != 1 {
+		return 0, fmt.Errorf("generation: expected one provider task count row")
+	}
+	count, ok := rows.Values[0][0].(int64)
+	if !ok {
+		return 0, fmt.Errorf("generation: provider task count has type %T", rows.Values[0][0])
+	}
+	return int(count), nil
 }
 
-// CreateProvider validates and persists a new provider.
 func (service *Service) CreateProvider(ctx context.Context, input CreateProviderInput) (ProviderSummary, error) {
 	var summary ProviderSummary
 	var createdID string
 	err := service.withWrite(ctx, func(ctx context.Context) error {
-		if err := service.ready(); err != nil {
-			return err
-		}
 		service.mu.Lock()
 		defer service.mu.Unlock()
-		now := time.Now().UnixMilli()
-		provider := &Provider{ID: rand.Text(), CreatedAt: now, UpdatedAt: now}
-		if err := service.applyProviderFields(provider, input.Name, input.Track, input.PresetID, input.SiteID, input.Protocol, input.BaseURL, input.APIKey, input.ManualModels); err != nil {
+		if service.isReadOnlyProtectedLocked() {
+			return ErrProviderStoreProtected
+		}
+		name := strings.TrimSpace(input.Name)
+		if name == "" {
+			return invalidProviderConfigError("provider_name_required")
+		}
+		if service.nameTakenLocked(name, "") {
+			return fmt.Errorf("%w: %s", ErrProviderNameConflict, name)
+		}
+		presetID := strings.TrimSpace(input.PresetID)
+		siteID, baseURL, err := service.resolveProviderConnectionLocked(presetID, input.SiteID, input.BaseURL)
+		if err != nil {
 			return err
 		}
-		if service.nameTakenLocked(provider.Name, "") {
-			return fmt.Errorf("%w: %s", ErrProviderNameConflict, provider.Name)
+		models, err := service.normalizeProviderModelsLocked(presetID, input.Models, nil)
+		if err != nil {
+			return err
 		}
-		next := append(service.providerPointersLocked(), provider)
+		now := time.Now().UnixMilli()
+		provider := &Provider{
+			ID:        rand.Text(),
+			Name:      name,
+			PresetID:  presetID,
+			SiteID:    siteID,
+			BaseURL:   baseURL,
+			APIKey:    strings.TrimSpace(input.APIKey),
+			Models:    models,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		next := make([]*Provider, 0, len(service.providers)+1)
+		next = append(next, service.providers...)
+		next = append(next, provider)
 		if err := service.persistProvidersLocked(next); err != nil {
 			return err
 		}
 		service.providers = next
+		service.clearRecoveryAfterPersistLocked()
 		createdID = provider.ID
-		var err error
-		summary, err = service.summaryFor(ctx, *provider)
-		return err
+		summary = service.summaryOf(*provider, 0)
+		return nil
 	})
 	if err != nil {
 		return ProviderSummary{}, err
@@ -271,63 +595,57 @@ func (service *Service) CreateProvider(ctx context.Context, input CreateProvider
 	return summary, nil
 }
 
-// UpdateProvider validates and persists provider changes.
 func (service *Service) UpdateProvider(ctx context.Context, input UpdateProviderInput) (ProviderSummary, error) {
 	var summary ProviderSummary
 	var updatedID string
 	err := service.withWrite(ctx, func(ctx context.Context) error {
-		if err := service.ready(); err != nil {
-			return err
-		}
 		service.mu.Lock()
 		defer service.mu.Unlock()
+		if service.isReadOnlyProtectedLocked() {
+			return ErrProviderStoreProtected
+		}
 		existing := service.findLocked(input.ID)
 		if existing == nil {
 			return fmt.Errorf("%w: %s", ErrProviderNotFound, input.ID)
 		}
-		if input.KeepAPIKey && input.ClearAPIKey {
-			return platform.WrapAppError("provider_key_keep_and_clear", nil, ErrInvalidProviderConfig)
+		requestedPresetID := strings.TrimSpace(input.PresetID)
+		if requestedPresetID != "" && requestedPresetID != existing.PresetID {
+			return ErrProviderIdentityImmutable
 		}
-		updated := *existing
-		updated.ManualModels = append([]string(nil), existing.ManualModels...)
-		updated.DiscoveredModels = append([]string(nil), existing.DiscoveredModels...)
-		updated.UpdatedAt = time.Now().UnixMilli()
-		apiKey := input.APIKey
-		switch {
-		case input.KeepAPIKey:
-			apiKey = existing.APIKey
-		case input.ClearAPIKey:
-			apiKey = ""
-		case strings.TrimSpace(input.APIKey) == "":
-			apiKey = existing.APIKey
+		name := strings.TrimSpace(input.Name)
+		if name == "" {
+			return invalidProviderConfigError("provider_name_required")
 		}
-		if err := service.applyProviderFields(&updated, input.Name, input.Track, input.PresetID, input.SiteID, input.Protocol, input.BaseURL, apiKey, input.ManualModels); err != nil {
-			return err
+		if service.nameTakenLocked(name, existing.ID) {
+			return fmt.Errorf("%w: %s", ErrProviderNameConflict, name)
 		}
-		if service.nameTakenLocked(updated.Name, updated.ID) {
-			return fmt.Errorf("%w: %s", ErrProviderNameConflict, updated.Name)
-		}
-		locked, err := HasNonTerminalProviderTasks(ctx, service.store, updated.ID)
+		siteID, baseURL, err := service.resolveProviderConnectionLocked(existing.PresetID, input.SiteID, input.BaseURL)
 		if err != nil {
 			return err
 		}
-		endpointChanged := providerEndpointChanged(*existing, updated)
-		keyChanged := existing.APIKey != updated.APIKey
-		if locked && endpointChanged {
-			return platform.WrapAppError("provider_locked_update", nil, ErrProviderLocked)
+		apiKey, err := updateAPIKey(existing.APIKey, input.APIKeyMode, input.APIKey)
+		if err != nil {
+			return err
 		}
-		if locked && keyChanged && !input.ConfirmSameAccount {
-			return platform.WrapAppError("provider_key_confirmation_required", nil, ErrProviderKeyConfirmation)
+		activeCount, err := countNonTerminalProviderTasks(ctx, service.store, existing.ID)
+		if err != nil {
+			return err
 		}
-		if endpointChanged {
-			updated.DiscoveredModels = nil
+		if activeCount > 0 && (siteID != existing.SiteID || baseURL != existing.BaseURL) {
+			return ErrProviderLocked
 		}
+		models, err := service.normalizeProviderModelsLocked(existing.PresetID, input.Models, existing.Models)
+		if err != nil {
+			return err
+		}
+		updated := cloneProvider(*existing)
+		updated.Name = name
+		updated.SiteID = siteID
+		updated.BaseURL = baseURL
+		updated.APIKey = apiKey
+		updated.Models = models
+		updated.UpdatedAt = time.Now().UnixMilli()
 		next := make([]*Provider, 0, len(service.providers))
-		nextOptions := service.options
-		optionsChanged := providerFingerprint(*existing) != providerFingerprint(updated)
-		if optionsChanged {
-			nextOptions = withoutProviderOptions(service.options, updated.ID)
-		}
 		for _, current := range service.providers {
 			if current.ID == updated.ID {
 				copy := updated
@@ -340,14 +658,9 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 			return err
 		}
 		service.providers = next
-		service.options = nextOptions
-		if optionsChanged {
-			_ = persistOptions(service.dataDir, nextOptions)
-		}
+		service.clearRecoveryAfterPersistLocked()
 		updatedID = updated.ID
-		// Reuse the lock state read before commit so a committed update cannot
-		// fail on a second task query.
-		summary = service.summary(updated, locked)
+		summary = service.summaryOf(updated, activeCount)
 		return nil
 	})
 	if err != nil {
@@ -357,23 +670,35 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 	return summary, nil
 }
 
-// DeleteProvider removes a provider unless a task still depends on it.
+func updateAPIKey(existing string, mode UpdateAPIKeyMode, inputKey string) (string, error) {
+	switch mode {
+	case UpdateAPIKeyModeKeep:
+		return existing, nil
+	case UpdateAPIKeyModeReplace:
+		return strings.TrimSpace(inputKey), nil
+	case UpdateAPIKeyModeClear:
+		return "", nil
+	default:
+		return "", invalidProviderConfigError("provider_config_invalid")
+	}
+}
+
 func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 	var deleted bool
 	err := service.withWrite(ctx, func(ctx context.Context) error {
-		if err := service.ready(); err != nil {
-			return err
-		}
 		service.mu.Lock()
 		defer service.mu.Unlock()
+		if service.isReadOnlyProtectedLocked() {
+			return ErrProviderStoreProtected
+		}
 		if service.findLocked(id) == nil {
 			return fmt.Errorf("%w: %s", ErrProviderNotFound, id)
 		}
-		locked, err := HasNonTerminalProviderTasks(ctx, service.store, id)
+		activeCount, err := countNonTerminalProviderTasks(ctx, service.store, id)
 		if err != nil {
 			return err
 		}
-		if locked {
+		if activeCount > 0 {
 			return platform.WrapAppError("provider_locked_delete", nil, ErrProviderLocked)
 		}
 		next := make([]*Provider, 0, len(service.providers))
@@ -382,13 +707,11 @@ func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 				next = append(next, provider)
 			}
 		}
-		nextOptions := withoutProviderOptions(service.options, id)
 		if err := service.persistProvidersLocked(next); err != nil {
 			return err
 		}
 		service.providers = next
-		service.options = nextOptions
-		_ = persistOptions(service.dataDir, nextOptions)
+		service.clearRecoveryAfterPersistLocked()
 		deleted = true
 		return nil
 	})
@@ -401,72 +724,60 @@ func (service *Service) DeleteProvider(ctx context.Context, id string) error {
 	return nil
 }
 
-func (service *Service) applyProviderFields(provider *Provider, name, track, presetID, siteID, protocol, baseURL, apiKey string, manualModels []string) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return platform.WrapAppError("provider_name_required", nil, ErrInvalidProviderConfig)
-	}
-	track = strings.TrimSpace(track)
+// resolveProviderConnectionLocked 校验预设/自定义站点与覆盖 BaseURL，并返回规范化后的连接字段
+func (service *Service) resolveProviderConnectionLocked(presetID, siteID, baseURL string) (string, string, error) {
 	presetID = strings.TrimSpace(presetID)
 	siteID = strings.TrimSpace(siteID)
-	protocol = strings.TrimSpace(protocol)
 	baseURL = strings.TrimSpace(baseURL)
-	switch track {
-	case TrackMedia:
-		if presetID != PresetMiniMax {
-			return platform.WrapAppError("provider_media_preset_required", nil, ErrInvalidProviderConfig)
+	if presetID != "" {
+		preset, ok := service.registry.Preset(presetID)
+		if !ok {
+			return "", "", invalidProviderConfigError("provider_invalid_preset")
 		}
-		if protocol != "" {
-			return platform.WrapAppError("provider_media_preset_no_protocol", nil, ErrInvalidProviderConfig)
-		}
-		if _, ok := minimaxSite(siteID); !ok {
-			return platform.WrapAppError("provider_invalid_site", nil, ErrInvalidProviderConfig)
-		}
-		for _, modelID := range manualModels {
-			if strings.TrimSpace(modelID) != "" {
-				return platform.WrapAppError("provider_media_preset_no_manual_models", nil, ErrInvalidProviderConfig)
+		if baseURL != "" {
+			if siteID != "" {
+				return "", "", invalidProviderConfigError("provider_config_invalid")
 			}
-		}
-		manualModels = nil
-	case TrackText:
-		if presetID != "" && presetID != PresetMiniMax {
-			return platform.WrapAppError("provider_invalid_preset", nil, ErrInvalidProviderConfig)
-		}
-		if presetID == PresetMiniMax {
-			if _, ok := minimaxSite(siteID); !ok {
-				return platform.WrapAppError("provider_invalid_site", nil, ErrInvalidProviderConfig)
+			normalized, err := normalizeBaseURL(baseURL)
+			if err != nil {
+				return "", "", err
 			}
-		} else if siteID != "" {
-			return platform.WrapAppError("provider_custom_no_site", nil, ErrInvalidProviderConfig)
+			return "", normalized, nil
 		}
-		if !validTextProtocol(protocol) {
-			return platform.WrapAppError("provider_invalid_protocol", nil, ErrInvalidProviderConfig)
+		if siteID != "" {
+			if _, ok := presetSite(preset, siteID); !ok {
+				return "", "", invalidProviderConfigError("provider_invalid_site")
+			}
+			return siteID, "", nil
 		}
-	default:
-		return platform.WrapAppError("provider_invalid_track", nil, ErrInvalidProviderConfig)
+		if len(preset.Sites) > 1 {
+			if preset.DefaultSiteID == "" {
+				return "", "", invalidProviderConfigError("provider_invalid_site")
+			}
+			return preset.DefaultSiteID, "", nil
+		}
+		return "", "", nil
 	}
-	normalizedBaseURL, err := normalizeBaseURL(baseURL)
+	if siteID != "" {
+		return "", "", invalidProviderConfigError("provider_custom_no_site")
+	}
+	if baseURL == "" {
+		return "", "", invalidProviderConfigError("provider_base_url_required")
+	}
+	normalized, err := normalizeBaseURL(baseURL)
 	if err != nil {
-		return err
+		return "", "", err
 	}
-	if track == TrackText && presetID == "" && normalizedBaseURL == "" {
-		return platform.WrapAppError("provider_base_url_required", nil, ErrInvalidProviderConfig)
+	return "", normalized, nil
+}
+
+func presetSite(preset Preset, siteID string) (PresetSite, bool) {
+	for _, site := range preset.Sites {
+		if site.ID == siteID {
+			return site, true
+		}
 	}
-	provider.Name = name
-	provider.Track = track
-	provider.PresetID = presetID
-	provider.SiteID = siteID
-	provider.Protocol = protocol
-	provider.BaseURL = normalizedBaseURL
-	provider.APIKey = strings.TrimSpace(apiKey)
-	provider.ManualModels = uniqueStrings(manualModels)
-	if provider.ManualModels == nil {
-		provider.ManualModels = []string{}
-	}
-	if provider.DiscoveredModels == nil {
-		provider.DiscoveredModels = []string{}
-	}
-	return nil
+	return PresetSite{}, false
 }
 
 func normalizeBaseURL(value string) (string, error) {
@@ -475,29 +786,21 @@ func normalizeBaseURL(value string) (string, error) {
 	}
 	parsed, err := url.Parse(value)
 	if err != nil {
-		return "", platform.WrapAppError("provider_base_url_invalid", nil, ErrInvalidProviderConfig)
+		return "", invalidProviderConfigError("provider_base_url_invalid")
 	}
 	if parsed.User != nil {
-		return "", platform.WrapAppError("provider_base_url_has_userinfo", nil, ErrInvalidProviderConfig)
+		return "", invalidProviderConfigError("provider_base_url_has_userinfo")
 	}
 	if parsed.Scheme != "http" && parsed.Scheme != "https" {
-		return "", platform.WrapAppError("provider_base_url_scheme", nil, ErrInvalidProviderConfig)
+		return "", invalidProviderConfigError("provider_base_url_scheme")
 	}
 	if parsed.Hostname() == "" {
-		return "", platform.WrapAppError("provider_base_url_missing_host", nil, ErrInvalidProviderConfig)
+		return "", invalidProviderConfigError("provider_base_url_missing_host")
 	}
 	if parsed.RawQuery != "" || parsed.Fragment != "" {
-		return "", platform.WrapAppError("provider_base_url_has_query_or_fragment", nil, ErrInvalidProviderConfig)
+		return "", invalidProviderConfigError("provider_base_url_has_query_or_fragment")
 	}
 	return strings.TrimRight(value, "/"), nil
-}
-
-func providerEndpointChanged(left, right Provider) bool {
-	return left.Track != right.Track ||
-		left.PresetID != right.PresetID ||
-		left.SiteID != right.SiteID ||
-		left.Protocol != right.Protocol ||
-		left.BaseURL != right.BaseURL
 }
 
 func (service *Service) nameTakenLocked(name, exceptID string) bool {
@@ -528,28 +831,6 @@ func (service *Service) providerCopy(id string) (Provider, bool) {
 	return cloneProvider(*provider), true
 }
 
-func (service *Service) providerCopies() []Provider {
-	service.mu.RLock()
-	defer service.mu.RUnlock()
-	providers := make([]Provider, 0, len(service.providers))
-	for _, provider := range service.providers {
-		providers = append(providers, cloneProvider(*provider))
-	}
-	return providers
-}
-
-func (service *Service) providerPointersLocked() []*Provider {
-	next := make([]*Provider, 0, len(service.providers)+1)
-	next = append(next, service.providers...)
-	return next
-}
-
-func cloneProvider(provider Provider) Provider {
-	provider.ManualModels = append([]string{}, provider.ManualModels...)
-	provider.DiscoveredModels = append([]string{}, provider.DiscoveredModels...)
-	return provider
-}
-
 func maskAPIKey(key string) string {
 	if key == "" {
 		return ""
@@ -560,84 +841,32 @@ func maskAPIKey(key string) string {
 	return key[:4] + "********" + key[len(key)-4:]
 }
 
-func effectiveBaseURL(provider Provider) string {
+func effectiveBaseURL(registry *Registry, provider Provider) string {
 	if provider.BaseURL != "" {
 		return provider.BaseURL
 	}
-	if provider.PresetID == PresetMiniMax {
-		if site, ok := minimaxSite(provider.SiteID); ok {
+	if provider.PresetID == "" || registry == nil {
+		return ""
+	}
+	preset, ok := registry.Preset(provider.PresetID)
+	if !ok {
+		return ""
+	}
+	if provider.SiteID != "" {
+		if site, ok := presetSite(preset, provider.SiteID); ok {
 			return site.BaseURL
 		}
 	}
-	return ""
-}
-
-func providerFingerprint(provider Provider) string {
-	hash := sha256.New()
-	for _, part := range []string{
-		provider.PresetID,
-		provider.SiteID,
-		provider.Protocol,
-		effectiveBaseURL(provider),
-		provider.APIKey,
-	} {
-		_, _ = fmt.Fprintf(hash, "%d:%s\n", len(part), part)
+	if preset.DefaultBaseURL != "" {
+		return preset.DefaultBaseURL
 	}
-	return hex.EncodeToString(hash.Sum(nil))
-}
-
-func (service *Service) summaryFor(ctx context.Context, provider Provider) (ProviderSummary, error) {
-	locked, err := HasNonTerminalProviderTasks(ctx, service.store, provider.ID)
-	if err != nil {
-		return ProviderSummary{}, err
-	}
-	return service.summary(provider, locked), nil
-}
-
-func (service *Service) summary(provider Provider, locked bool) ProviderSummary {
-	return ProviderSummary{
-		ID:               provider.ID,
-		Name:             provider.Name,
-		Track:            provider.Track,
-		PresetID:         provider.PresetID,
-		SiteID:           provider.SiteID,
-		Protocol:         provider.Protocol,
-		BaseURL:          provider.BaseURL,
-		HasAPIKey:        provider.APIKey != "",
-		APIKeyMasked:     maskAPIKey(provider.APIKey),
-		EffectiveBaseURL: effectiveBaseURL(provider),
-		ManualModels:     append([]string{}, provider.ManualModels...),
-		DiscoveredModels: append([]string{}, provider.DiscoveredModels...),
-		Models:           providerModelIDs(provider),
-		LockedByTasks:    locked,
-		CreatedAt:        provider.CreatedAt,
-		UpdatedAt:        provider.UpdatedAt,
-	}
-}
-
-func versionedBase(base, version string) string {
-	trimmed := strings.TrimRight(strings.TrimSpace(base), "/")
-	if trimmed == "" {
-		return ""
-	}
-	suffix := "/" + version
-	if parsed, err := url.Parse(trimmed); err == nil {
-		if strings.HasSuffix(strings.TrimRight(parsed.Path, "/"), suffix) {
-			return trimmed
+	if preset.DefaultSiteID != "" {
+		if site, ok := presetSite(preset, preset.DefaultSiteID); ok {
+			return site.BaseURL
 		}
-	} else if strings.HasSuffix(trimmed, suffix) {
-		return trimmed
 	}
-	return trimmed + suffix
-}
-
-func protocolBase(provider Provider) string {
-	return protocolEndpointBase(provider.PresetID, effectiveBaseURL(provider))
-}
-
-func protocolEndpointBase(presetID, baseURL string) string {
-	if presetID == PresetMiniMax {
-		return versionedBase(baseURL, "v1")
+	if len(preset.Sites) == 1 {
+		return preset.Sites[0].BaseURL
 	}
-	return strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	return ""
 }

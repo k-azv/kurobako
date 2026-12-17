@@ -9,7 +9,7 @@ import {
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ReferencePicker, ReferencePickerPanel } from "@/features/configuration/ReferencePickerPanel";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import type { AssetItem, CanvasNode, ConfigReferenceAdmission, ModelCapabilities } from "@/mygo";
 import { click, render, setInput, waitFor } from "./helpers/dom";
@@ -754,7 +754,7 @@ describe("reference picker", () => {
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-full"
           projectID="project"
@@ -776,7 +776,7 @@ describe("reference picker", () => {
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     const addBtn = view.byTestID<HTMLButtonElement>("reference-slot-add");

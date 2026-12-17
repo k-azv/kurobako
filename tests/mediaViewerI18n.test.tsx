@@ -230,7 +230,7 @@ describe("media viewer and metadata bilingual rendering", () => {
 
   test("MetadataPanel localizes facts, parameters, prompt refs, raw info, and direct inputs live", async () => {
     setLocaleForTest("en");
-    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", track: "media", preset_id: "minimax", site_id: "cn", models: ["model-1"] });
+    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com" });
     const option = (value: string, label = value) => ({ value, label });
     const parameter = (key: string, kind: string, ...options: ReturnType<typeof option>[]) => ({ key, kind, options, default: options[0]?.value ?? "", advanced: false, dynamic_options: false });
     const model: ModelCapabilities = {
@@ -240,7 +240,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       parameters: [parameter("duration", "select", option("5"), option("10")), parameter("aspect_ratio", "select", option("16:9"), option("9:16")), parameter("prompt_optimizer", "toggle", option("true"), option("false"))],
       constraints: [],
     };
-    const providerSpy = spyOn(Generation, "listProviders").mockResolvedValue([provider]);
+    const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [provider] });
     const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([model]);
     const copied: string[] = [];
     const originalClipboard = navigator.clipboard;
@@ -303,8 +303,8 @@ describe("media viewer and metadata bilingual rendering", () => {
 
   test("MetadataPanel localizes degraded catalog states, parse errors, and empty states", async () => {
     setLocaleForTest("en");
-    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", track: "media", preset_id: "minimax", site_id: "cn", models: ["model-1"] });
-    const providerSpy = spyOn(Generation, "listProviders").mockResolvedValue([]);
+    const provider = makeProvider({ id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com" });
+    const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [] });
     const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([]);
     const renderPanel = async (metadata: AssetMetadata) => {
       await cleanupDom();
@@ -327,7 +327,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       facts(deleted, "已删除服务商", "模型随之不可用");
       expect(degradation(deleted)).toBe("已删除服务商：暂时无法解析模型名称，原始标识已保留");
       await switchLocale("en");
-      providerSpy.mockResolvedValue([provider]);
+      providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
       const retired = await renderPanel(baseMeta);
       facts(retired, "Model unlisted");
       expect(degradation(retired)).toBe("Model unlisted: not found in the current catalog, raw IDs preserved");
@@ -344,7 +344,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       facts(lookupFailed, "目录查询失败");
       expect(degradation(lookupFailed)).toBe("服务商与模型目录查询失败，暂时无法解析可读名称，原始标识已保留");
       await switchLocale("en");
-      providerSpy.mockResolvedValue([provider]);
+      providerSpy.mockResolvedValue({ status: "ready", providers: [provider] });
       modelSpy.mockResolvedValue([]);
       const malformed = await renderPanel({ ...baseMeta, model_id: "", prompt: [], params_json: '{"duration":"5","broken":', inputs: [] });
       facts(malformed, "Model not recorded");

@@ -6,7 +6,6 @@ import {
   fetchWithTopicFreshness,
   queryKeys,
 } from "@/api/queries";
-import { makeTaskSummary } from "./helpers/factories";
 
 const originalOnLineDescriptor = Object.getOwnPropertyDescriptor(Navigator.prototype, "onLine");
 
@@ -107,40 +106,66 @@ describe("createAppQueryClient & fetchWithTopicFreshness", () => {
     }
   });
 
-  test("bumps providers epoch when active provider lock signature changes in task cache", async () => {
+  test("routes provider/tasks_changed to providers.state only and keeps task events isolated", async () => {
     const client = createAppQueryClient();
-    const hub = createResourceEventHub(() => () => {});
+    let dispatchChange!: (change: ResourceChange) => void;
+    const hub = createResourceEventHub((listener) => {
+      dispatchChange = (change) => listener(change);
+      return () => {};
+    });
     const unsub = bridgeResourceChangesToQueries(client, hub.subscribe);
+    const invalidated: string[] = [];
+    const orig = client.invalidateQueries.bind(client);
+    client.invalidateQueries = ((filters: { queryKey?: readonly unknown[] }) => {
+      if (filters.queryKey) invalidated.push(JSON.stringify(filters.queryKey));
+      return orig(filters);
+    }) as typeof client.invalidateQueries;
 
     try {
-      const runningTask = makeTaskSummary({
-        id: "t-lock",
-        project_id: "p-lock",
-        provider_id: "prov-1",
-        status: "running",
+      dispatchChange({ resource: "task", id: "task-1", kind: "created", revision: 1 });
+      expect(invalidated).toEqual([JSON.stringify(queryKeys.tasks.all)]);
+
+      invalidated.length = 0;
+      dispatchChange({ resource: "provider", id: "prov-1", kind: "tasks_changed", revision: 2 });
+      expect(invalidated).toEqual([JSON.stringify(queryKeys.providers.state())]);
+
+      invalidated.length = 0;
+      dispatchChange({ resource: "provider", id: "prov-1", kind: "updated", revision: 3 });
+      expect(invalidated).toEqual([
+        JSON.stringify(queryKeys.providers.state()),
+        JSON.stringify(["providers", "models"]),
+        JSON.stringify(["providers", "options"]),
+      ]);
+    } finally {
+      unsub();
+      client.clear();
+    }
+  });
+
+  test("re-fetches provider state when tasks_changed arrives while a fetch is in flight", async () => {
+    const client = createAppQueryClient();
+    let dispatchChange!: (change: ResourceChange) => void;
+    const hub = createResourceEventHub((listener) => {
+      dispatchChange = (change) => listener(change);
+      return () => {};
+    });
+    const unsub = bridgeResourceChangesToQueries(client, hub.subscribe);
+    try {
+      const firstGate = Promise.withResolvers<string>();
+      let calls = 0;
+      const promise = client.fetchQuery({
+        queryKey: queryKeys.providers.state(),
+        queryFn: () =>
+          fetchWithTopicFreshness("providers", async () => {
+            calls += 1;
+            if (calls === 1) return firstGate.promise;
+            return "fresh-state";
+          }),
       });
-      const succeededTask = makeTaskSummary({
-        id: "t-lock",
-        project_id: "p-lock",
-        provider_id: "prov-1",
-        status: "succeeded",
-      });
-
-      client.setQueryData(queryKeys.tasks.project("p-lock"), [runningTask]);
-
-      const firstProviderGate = Promise.withResolvers<string[]>();
-      let providerCalls = 0;
-      const providerFetch = fetchWithTopicFreshness("providers", async () => {
-        providerCalls += 1;
-        if (providerCalls === 1) return firstProviderGate.promise;
-        return ["unlocked-providers"];
-      });
-
-      client.setQueryData(queryKeys.tasks.project("p-lock"), [succeededTask]);
-      firstProviderGate.resolve(["locked-providers"]);
-
-      await expect(providerFetch).resolves.toEqual(["unlocked-providers"]);
-      expect(providerCalls).toBe(2);
+      dispatchChange({ resource: "provider", id: "prov-1", kind: "tasks_changed", revision: 2 });
+      firstGate.resolve("stale-state");
+      await expect(promise).resolves.toBe("fresh-state");
+      expect(calls).toBe(2);
     } finally {
       unsub();
       client.clear();

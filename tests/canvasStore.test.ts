@@ -388,7 +388,7 @@ describe("canvasStore", () => {
 
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.projects.all));
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.library.all));
-    expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.providers.all));
+    expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.providers.state()));
     expect(invalidatedKeys).toContain(JSON.stringify(queryKeys.tasks.all));
 
     // 所有订阅取消后自动释放底层订阅
@@ -774,7 +774,7 @@ describe("canvasStore", () => {
     queryClient.setQueryData(queryKeys.assets.metadata("asset-1"), { id: "asset-1" });
     queryClient.setQueryData(queryKeys.assets.previews(["asset-1", "asset-2"]), {});
     queryClient.setQueryData(queryKeys.assets.previews(["asset-3"]), {});
-    queryClient.setQueryData(queryKeys.providers.list(), []);
+    queryClient.setQueryData(queryKeys.providers.state(), { status: "ready", providers: [] });
     queryClient.setQueryData(queryKeys.providers.models("image"), []);
     queryClient.setQueryData(queryKeys.tasks.project("p1"), [
       makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.2 }),
@@ -803,30 +803,41 @@ describe("canvasStore", () => {
     expect(invalidated.some((item) => item.key === JSON.stringify(queryKeys.assets.metadata("asset-1")))).toBe(true);
     expect(invalidated.some((item) => item.key === JSON.stringify(["assets", "previews"]) && item.matchedPreviews)).toBe(true);
 
-    // task/updated 进度更新不失效 providers.list() 或 providers.models()
+    // task/updated 进度更新只失效 tasks.all
     invalidated.length = 0;
     emitter.emit?.({ resource: "task", id: "t1", kind: "updated", revision: 3 } as Change);
     expect(invalidated.map((item) => item.key)).toEqual([JSON.stringify(queryKeys.tasks.all)]);
 
-    // 进度变化（锁签名未变）不触发 providers.list() 失效
+    // 进度和任务终态都不再经任务缓存旁路失效供应商查询，由 provider/tasks_changed 精准驱动
     invalidated.length = 0;
     queryClient.setQueryData(queryKeys.tasks.project("p1"), [
       makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "running", progress: 0.6 }),
     ]);
     expect(invalidated).toEqual([]);
-
-    // 任务终态导致锁签名变化时，仅失效 providers.list() 而不失效 providers.models()
     queryClient.setQueryData(queryKeys.tasks.project("p1"), [
       makeTaskSummary({ id: "t1", provider_id: "prov-1", status: "succeeded", progress: 1 }),
     ]);
-    expect(invalidated.map((item) => item.key)).toEqual([JSON.stringify(queryKeys.providers.list())]);
+    expect(invalidated).toEqual([]);
 
-    // task/created 仅失效 tasks.all 与 providers.list()
+    // task/created 仅失效 tasks.all
     invalidated.length = 0;
     emitter.emit?.({ resource: "task", id: "t2", kind: "created", revision: 4 } as Change);
+    expect(invalidated.map((item) => item.key)).toEqual([JSON.stringify(queryKeys.tasks.all)]);
+
+    // provider/tasks_changed 仅失效 providers.state()
+    invalidated.length = 0;
+    emitter.emit?.({ resource: "provider", id: "prov-1", kind: "tasks_changed", revision: 5 } as Change);
     expect(invalidated.map((item) => item.key)).toEqual([
-      JSON.stringify(queryKeys.tasks.all),
-      JSON.stringify(queryKeys.providers.list()),
+      JSON.stringify(queryKeys.providers.state()),
+    ]);
+
+    // 普通 provider 配置变更失效状态、模型选择器与动态选项
+    invalidated.length = 0;
+    emitter.emit?.({ resource: "provider", id: "prov-1", kind: "updated", revision: 6 } as Change);
+    expect(invalidated.map((item) => item.key)).toEqual([
+      JSON.stringify(queryKeys.providers.state()),
+      JSON.stringify(["providers", "models"]),
+      JSON.stringify(["providers", "options"]),
     ]);
 
     unsubBridge();

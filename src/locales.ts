@@ -850,29 +850,17 @@ export interface Messages {
    */
   errProviderNotFound(): string;
   /**
-   * Generic error when a provider is locked by non-terminal generation tasks.
+   * Error when changing provider site or Base URL while non-terminal tasks exist.
    *
-   * `Provider has unfinished tasks and cannot be modified`
+   * `Active tasks are in progress; cannot change the provider site or Base URL`
    */
   errProviderLocked(): string;
-  /**
-   * Error when editing provider endpoint settings while non-terminal tasks exist.
-   *
-   * `Cannot change provider site, protocol, or connection settings while tasks are in progress`
-   */
-  errProviderLockedUpdate(): string;
   /**
    * Error when deleting a provider while non-terminal tasks exist.
    *
    * `Cannot delete provider while tasks are in progress`
    */
   errProviderLockedDelete(): string;
-  /**
-   * Error when rotating a provider API key with active tasks without same-account confirmation.
-   *
-   * `Confirm that the new API key belongs to the same account while tasks are in progress`
-   */
-  errProviderKeyConfirmationRequired(): string;
   /**
    * Error when provider config changed concurrently during model discovery or option refresh.
    *
@@ -892,29 +880,11 @@ export interface Messages {
    */
   errProviderConfigInvalid(): string;
   /**
-   * Validation error when both KeepAPIKey and ClearAPIKey are set.
-   *
-   * `Cannot keep and clear the API key at the same time`
-   */
-  errProviderKeyKeepAndClear(): string;
-  /**
    * Validation error when provider display name is blank.
    *
    * `Provider name cannot be empty`
    */
   errProviderNameRequired(): string;
-  /**
-   * Validation error when a media provider does not select an official preset.
-   *
-   * `Media providers must use an official preset`
-   */
-  errProviderMediaPresetRequired(): string;
-  /**
-   * Validation error when a media preset specifies a text protocol.
-   *
-   * `Media presets do not take a text protocol`
-   */
-  errProviderMediaPresetNoProtocol(): string;
   /**
    * Validation error when the selected preset service site is invalid.
    *
@@ -922,15 +892,9 @@ export interface Messages {
    */
   errProviderInvalidSite(): string;
   /**
-   * Validation error when manual models are supplied for a media preset.
+   * Validation error when an unknown preset ID is provided.
    *
-   * `Media presets do not accept manual models`
-   */
-  errProviderMediaPresetNoManualModels(): string;
-  /**
-   * Validation error when an unknown official preset ID is provided.
-   *
-   * `Select a valid official preset`
+   * `Select a valid preset`
    */
   errProviderInvalidPreset(): string;
   /**
@@ -940,21 +904,9 @@ export interface Messages {
    */
   errProviderCustomNoSite(): string;
   /**
-   * Validation error when an invalid text protocol is specified.
+   * Validation error when a custom provider has no Base URL.
    *
-   * `Select a valid protocol`
-   */
-  errProviderInvalidProtocol(): string;
-  /**
-   * Validation error when an invalid provider track type is specified.
-   *
-   * `Select a valid provider type`
-   */
-  errProviderInvalidTrack(): string;
-  /**
-   * Validation error when a custom text provider has no Base URL.
-   *
-   * `Custom text providers require a Base URL`
+   * `Custom providers require a Base URL`
    */
   errProviderBaseUrlRequired(): string;
   /**
@@ -2494,48 +2446,6 @@ export interface Messages {
    */
   catalogConstraintUnsupportedCombination(): string;
   /**
-   * Status notice when testing a provider connection succeeds.
-   *
-   * `Connection test succeeded`
-   */
-  providerStatusPingSuccess(): string;
-  /**
-   * Status notice when provider ping succeeds on a text protocol whose /models endpoint is unsupported.
-   *
-   * `Service reachable, but this endpoint does not support model discovery; enter model IDs manually`
-   */
-  providerStatusPingReachableNoDiscovery(): string;
-  /**
-   * Fallback error message when a provider ping returns ok=false without a specific error.
-   *
-   * `Connection failed`
-   */
-  providerStatusPingFailed(): string;
-  /**
-   * Notice when model discovery is requested on a media preset provider.
-   *
-   * `Official media presets use fixed models and do not support discovery`
-   */
-  providerStatusDiscoveryUnsupportedMediaPreset(): string;
-  /**
-   * Notice when a text provider endpoint returns 404, 405, or 501 for model discovery.
-   *
-   * `This protocol endpoint does not support listing models; enter model IDs manually`
-   */
-  providerStatusDiscoveryUnsupportedEndpoint(): string;
-  /**
-   * Notice when model discovery succeeds but returns an empty model list.
-   *
-   * `No models returned by this protocol; enter model IDs manually`
-   */
-  providerStatusDiscoveryEmptyList(): string;
-  /**
-   * Status notice shown after successfully discovering models from a provider.
-   *
-   * `{count, plural, one {Fetched # model} other {Fetched # models}}`
-   */
-  providerStatusDiscoverySuccess(count: number): string;
-  /**
    * Validation error when no provider is selected in node configuration.
    *
    * `No provider selected`
@@ -3316,18 +3226,6 @@ export interface Messages {
    */
   sharedPromptRefInvalidFallback(): string;
   /**
-   * Startup error message when preset_catalog.json defines a site with an empty ID.
-   *
-   * `Preset catalog contains an empty site ID`
-   */
-  sharedPresetCatalogEmptySiteId(): string;
-  /**
-   * Startup error message when preset_catalog.json defines no sites.
-   *
-   * `Preset catalog is missing sites`
-   */
-  sharedPresetCatalogMissingSite(): string;
-  /**
    * Title of the application settings modal and label of its project home and workspace entry buttons.
    *
    * `Settings`
@@ -3369,12 +3267,6 @@ export interface Messages {
    * `System`
    */
   settingsLanguageSystem(): string;
-  /**
-   * Temporary placeholder shown in the Providers settings section until provider management lands.
-   *
-   * `Provider management will appear here`
-   */
-  settingsProvidersPlaceholder(): string;
   /**
    * Accessible label for the project cards grid section on the home screen.
    *
@@ -3892,35 +3784,11 @@ export interface Messages {
    */
   tasksFailureTechnicalDetails(): string;
   /**
-   * Title of the provider manager dialog.
-   *
-   * `Providers`
-   */
-  providersDialogTitle(): string;
-  /**
-   * Subtitle describing the purpose of the provider manager dialog.
-   *
-   * `Configure provider connections, API keys, and available models`
-   */
-  providersDialogDescription(): string;
-  /**
-   * Accessible label for closing the provider manager dialog.
-   *
-   * `Close provider settings`
-   */
-  providersCloseAriaLabel(): string;
-  /**
    * Accessible label for the sidebar list of configured providers.
    *
    * `Provider list`
    */
   providersListAriaLabel(): string;
-  /**
-   * Sidebar header above the configured providers list.
-   *
-   * `Configured`
-   */
-  providersListConfiguredHeading(): string;
   /**
    * Compact button label in the provider sidebar to create a new provider.
    *
@@ -3934,18 +3802,6 @@ export interface Messages {
    */
   providersLockedAriaLabel(): string;
   /**
-   * Track label for media generation providers in the sidebar and segmented switch.
-   *
-   * `Media`
-   */
-  providersTrackMedia(): string;
-  /**
-   * Track label for LLM text providers in the segmented switch.
-   *
-   * `LLM`
-   */
-  providersTrackText(): string;
-  /**
    * Model count summary shown under a provider entry in the sidebar.
    *
    * `{count, plural, one {# model} other {# models}}`
@@ -3957,18 +3813,6 @@ export interface Messages {
    * `No providers yet`
    */
   providersEmptyList(): string;
-  /**
-   * Editor panel heading when editing an existing provider.
-   *
-   * `Edit Provider`
-   */
-  providersEditHeading(): string;
-  /**
-   * Editor panel heading when creating a new provider.
-   *
-   * `New Provider`
-   */
-  providersCreateHeading(): string;
   /**
    * Second-click confirmation label on the delete provider button.
    *
@@ -3987,18 +3831,6 @@ export interface Messages {
    * `Name`
    */
   providersFieldName(): string;
-  /**
-   * Placeholder example in the provider name input when the Media track is selected.
-   *
-   * `e.g. MiniMax Media`
-   */
-  providersNamePlaceholderMedia(): string;
-  /**
-   * Placeholder example in the provider name input when the LLM track is selected.
-   *
-   * `e.g. OpenAI Primary`
-   */
-  providersNamePlaceholderText(): string;
   /**
    * Button label to test connectivity and credentials for the provider form.
    *
@@ -4042,65 +3874,17 @@ export interface Messages {
    */
   providersValidationNameRequired(): string;
   /**
-   * Client-side validation error when changing the API key of a locked provider without same-account confirmation.
-   *
-   * `Confirm the new API key belongs to the same account before changing it`
-   */
-  providersValidationConfirmSameAccount(): string;
-  /**
    * Success notice after creating or updating a provider.
    *
    * `Provider saved`
    */
   providersSavedNotice(): string;
   /**
-   * Error notice when trying to fetch models while connection settings have unsaved changes.
-   *
-   * `Save connection settings before fetching models`
-   */
-  providersDiscoverSaveFirst(): string;
-  /**
    * Field label and accessible group label for selecting a preset provider site.
    *
    * `Service Site`
    */
   providersFieldSite(): string;
-  /**
-   * Field label for selecting preset vs custom service type.
-   *
-   * `Service Type`
-   */
-  providersFieldServiceType(): string;
-  /**
-   * Accessible label for the segmented control choosing LLM preset vs custom.
-   *
-   * `LLM service type`
-   */
-  providersLlmServiceTypeAriaLabel(): string;
-  /**
-   * Segmented button label for configuring a custom LLM provider endpoint.
-   *
-   * `Custom`
-   */
-  providersPresetCustom(): string;
-  /**
-   * Field label and accessible select label for choosing the LLM API protocol.
-   *
-   * `API Protocol`
-   */
-  providersFieldProtocol(): string;
-  /**
-   * Accessible label for the segmented control switching between Media and LLM tracks.
-   *
-   * `Provider category`
-   */
-  providersTrackAriaLabel(): string;
-  /**
-   * Short summary next to the preset name for official media providers.
-   *
-   * `Built-in image, video, and audio models`
-   */
-  providersMediaBuiltInDesc(): string;
   /**
    * API key input placeholder when editing a provider that already has a stored API key.
    *
@@ -4119,12 +3903,6 @@ export interface Messages {
    * `Clear saved API key`
    */
   providersClearSavedApiKey(): string;
-  /**
-   * Checkbox label requiring confirmation that a replacement API key belongs to the same account while tasks are running.
-   *
-   * `Confirm the new API key belongs to the same account`
-   */
-  providersConfirmSameAccountLabel(): string;
   /**
    * Accessible label for removing a manually added model chip.
    *
@@ -4155,24 +3933,6 @@ export interface Messages {
    * `Save connection settings to fetch models`
    */
   providersFetchModelsHint(): string;
-  /**
-   * Placeholder text for the manual model ID input.
-   *
-   * `Enter model ID and press Enter`
-   */
-  providersManualModelPlaceholder(): string;
-  /**
-   * Subheading for models added manually by the user.
-   *
-   * `Added manually`
-   */
-  providersModelsManualHeading(): string;
-  /**
-   * Subheading for models discovered from the remote provider endpoint.
-   *
-   * `Fetched remotely`
-   */
-  providersModelsDiscoveredHeading(): string;
   /**
    * Notice shown when an undo operation cannot proceed because the referenced media asset was deleted.
    *
@@ -6915,6 +6675,198 @@ export interface Messages {
    * `Canvas reloaded`
    */
   viewerMetaCanvasReloaded(): string;
+  /**
+   * Error when a write or task submission is rejected in read-only protected mode.
+   *
+   * `Provider configuration is read-only because the config files are damaged`
+   */
+  errProviderStoreProtected(): string;
+  /**
+   * Error when an update attempts to change a provider preset identity.
+   *
+   * `Provider preset identity cannot be changed`
+   */
+  errProviderIdentityImmutable(): string;
+  /**
+   * Error when a config file target is outside the whitelist or invalid.
+   *
+   * `This config file cannot be opened`
+   */
+  errProviderConfigFileForbidden(): string;
+  /**
+   * Error when two models under one provider share the same model ID.
+   *
+   * `Model ID already exists under this provider`
+   */
+  errProviderModelIdDuplicate(): string;
+  /**
+   * Error when a model binding syntax is invalid or points to an unregistered target.
+   *
+   * `Invalid model binding or target is not available`
+   */
+  errProviderModelBindingInvalid(): string;
+  /**
+   * Error when rebinding a model to a binding of a different node kind.
+   *
+   * `Model can only be rebound within the same node kind`
+   */
+  errProviderModelRebindKindMismatch(): string;
+  /**
+   * Title of the read-only protection banner shown when provider config files are damaged.
+   *
+   * `Unable to read provider config · Read-only protection`
+   */
+  providersReadOnlyBannerTitle(): string;
+  /**
+   * Body of the read-only protection banner explaining the paused operations.
+   *
+   * `Config writes and new task submissions are paused; the original files remain untouched`
+   */
+  providersReadOnlyBannerBody(): string;
+  /**
+   * Button label to reload provider config from disk.
+   *
+   * `Reload`
+   */
+  providersActionReload(): string;
+  /**
+   * Button label to open the provider config file in the system default app.
+   *
+   * `Open config file`
+   */
+  providersActionOpenConfig(): string;
+  /**
+   * Button label to copy a structured repair prompt for an external agent.
+   *
+   * `Copy for Agent`
+   */
+  providersActionCopyForAgent(): string;
+  /**
+   * Feedback label shown briefly after copying to the clipboard.
+   *
+   * `Copied`
+   */
+  providersActionCopied(): string;
+  /**
+   * Button label to reset damaged provider config files.
+   *
+   * `Reset config`
+   */
+  providersActionResetConfig(): string;
+  /**
+   * Title of the confirmation dialog for resetting provider config.
+   *
+   * `Reset provider config?`
+   */
+  providersResetConfirmTitle(): string;
+  /**
+   * Body of the reset confirmation dialog explaining the corrupt backups.
+   *
+   * `This creates a clean config to restore normal use. Original broken files will be backed up:`
+   */
+  providersResetConfirmBody(): string;
+  /**
+   * Toast prefix shown after resetting provider config with the corrupt backup paths.
+   *
+   * `Config reset. Original files backed up to:`
+   */
+  providersResetSuccessToast(): string;
+  /**
+   * Label for a corrupt config backup path shown in the reset dialog or toast.
+   *
+   * `Corrupt file backup`
+   */
+  providersResetCorruptBackupLabel(): string;
+  /**
+   * Title of the root notice shown after automatic recovery from providers.json.bak.
+   *
+   * `Provider config restored from backup`
+   */
+  providersRecoveryRestoredTitle(): string;
+  /**
+   * Body of the root notice shown after automatic recovery from backup.
+   *
+   * `The damaged main file was archived separately`
+   */
+  providersRecoveryRestoredBody(): string;
+  /**
+   * Button label to open the Providers section from the recovery notice.
+   *
+   * `Open Settings`
+   */
+  providersRecoveryOpenSettings(): string;
+  /**
+   * Button label to start adding a provider from the providers rail.
+   *
+   * `Add Provider`
+   */
+  providersAddButton(): string;
+  /**
+   * Title of the inline provider preset picker view.
+   *
+   * `Add Provider`
+   */
+  providersPickerTitle(): string;
+  /**
+   * Search input placeholder in the provider picker view.
+   *
+   * `Search providers…`
+   */
+  providersPickerSearchPlaceholder(): string;
+  /**
+   * Button label to create a custom provider from the picker.
+   *
+   * `Custom Provider`
+   */
+  providersPickerCustomButton(): string;
+  /**
+   * Fallback action shown when preset search has no matches.
+   *
+   * `Add as custom provider`
+   */
+  providersPickerEmptyFallback(): string;
+  /**
+   * Accessible label for the back button in the provider picker.
+   *
+   * `Back`
+   */
+  providersPickerBackAriaLabel(): string;
+  /**
+   * Label of the All filter in the provider picker and model filters.
+   *
+   * `All`
+   */
+  providersFilterAll(): string;
+  /**
+   * Badge showing the number of active generation tasks locking the provider.
+   *
+   * `{count, plural, one {# task in progress} other {# tasks in progress}}`
+   */
+  providersActiveTasksBadge(count: number): string;
+  /**
+   * Segment label for a custom Base URL override on a preset provider.
+   *
+   * `Custom`
+   */
+  providersBaseUrlCustomOption(): string;
+  /**
+   * Button label to reset a custom Base URL override back to the preset site.
+   *
+   * `Reset`
+   */
+  providersBaseUrlResetAction(): string;
+  /**
+   * Title of the confirmation dialog for deleting a provider.
+   *
+   * `Delete provider?`
+   */
+  providersDeleteConfirmTitle(): string;
+  /**
+   * Body of the delete provider confirmation dialog.
+   *
+   * `Deleting removes its models; existing canvas node configs are kept`
+   */
+  providersDeleteConfirmBody(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -7067,22 +7019,14 @@ const catalog = createCatalog<Messages>({
     "errProviderNameConflict": [],
     "errProviderNotFound": [],
     "errProviderLocked": [],
-    "errProviderLockedUpdate": [],
     "errProviderLockedDelete": [],
-    "errProviderKeyConfirmationRequired": [],
     "errProviderConfigChanged": [],
     "errProviderDynamicOptionsUnsupported": [],
     "errProviderConfigInvalid": [],
-    "errProviderKeyKeepAndClear": [],
     "errProviderNameRequired": [],
-    "errProviderMediaPresetRequired": [],
-    "errProviderMediaPresetNoProtocol": [],
     "errProviderInvalidSite": [],
-    "errProviderMediaPresetNoManualModels": [],
     "errProviderInvalidPreset": [],
     "errProviderCustomNoSite": [],
-    "errProviderInvalidProtocol": [],
-    "errProviderInvalidTrack": [],
     "errProviderBaseUrlRequired": [],
     "errProviderBaseUrlInvalid": [],
     "errProviderBaseUrlHasUserinfo": [],
@@ -7340,13 +7284,6 @@ const catalog = createCatalog<Messages>({
     "catalogConstraintDuration1080p": [],
     "catalogConstraintFastPretreatmentRequiresOptimizer": [],
     "catalogConstraintUnsupportedCombination": [],
-    "providerStatusPingSuccess": [],
-    "providerStatusPingReachableNoDiscovery": [],
-    "providerStatusPingFailed": [],
-    "providerStatusDiscoveryUnsupportedMediaPreset": [],
-    "providerStatusDiscoveryUnsupportedEndpoint": [],
-    "providerStatusDiscoveryEmptyList": [],
-    "providerStatusDiscoverySuccess": ["count"],
     "validationProviderRequired": [],
     "validationProviderUnavailable": [],
     "validationModelRequired": [],
@@ -7477,8 +7414,6 @@ const catalog = createCatalog<Messages>({
     "sharedMediaErrorNotAllowed": ["fallback"],
     "sharedPromptRefFallback": [],
     "sharedPromptRefInvalidFallback": [],
-    "sharedPresetCatalogEmptySiteId": [],
-    "sharedPresetCatalogMissingSite": [],
     "settingsTitle": [],
     "settingsCloseAriaLabel": [],
     "settingsNavAriaLabel": [],
@@ -7486,7 +7421,6 @@ const catalog = createCatalog<Messages>({
     "settingsNavProviders": [],
     "settingsLanguageLabel": [],
     "settingsLanguageSystem": [],
-    "settingsProvidersPlaceholder": [],
     "projectsListAriaLabel": [],
     "projectsLoading": [],
     "projectsEmptyTitle": [],
@@ -7573,24 +7507,14 @@ const catalog = createCatalog<Messages>({
     "tasksRecoveryOpenProviders": [],
     "tasksFailureGuidanceAriaLabel": [],
     "tasksFailureTechnicalDetails": [],
-    "providersDialogTitle": [],
-    "providersDialogDescription": [],
-    "providersCloseAriaLabel": [],
     "providersListAriaLabel": [],
-    "providersListConfiguredHeading": [],
     "providersNewButton": [],
     "providersLockedAriaLabel": [],
-    "providersTrackMedia": [],
-    "providersTrackText": [],
     "providersModelCount": ["count"],
     "providersEmptyList": [],
-    "providersEditHeading": [],
-    "providersCreateHeading": [],
     "providersConfirmDelete": [],
     "providersRefreshingStatus": [],
     "providersFieldName": [],
-    "providersNamePlaceholderMedia": [],
-    "providersNamePlaceholderText": [],
     "providersTestConnection": [],
     "providersRevertSaved": [],
     "providersDirtyTitle": [],
@@ -7598,28 +7522,16 @@ const catalog = createCatalog<Messages>({
     "providersDirtyContinue": [],
     "providersDirtyDiscard": [],
     "providersValidationNameRequired": [],
-    "providersValidationConfirmSameAccount": [],
     "providersSavedNotice": [],
-    "providersDiscoverSaveFirst": [],
     "providersFieldSite": [],
-    "providersFieldServiceType": [],
-    "providersLlmServiceTypeAriaLabel": [],
-    "providersPresetCustom": [],
-    "providersFieldProtocol": [],
-    "providersTrackAriaLabel": [],
-    "providersMediaBuiltInDesc": [],
     "providersApiKeyKeepPlaceholder": [],
     "providersApiKeyEnterPlaceholder": [],
     "providersClearSavedApiKey": [],
-    "providersConfirmSameAccountLabel": [],
     "providersRemoveModelAriaLabel": ["model"],
     "providersModelsEmpty": [],
     "providersModelsHeading": [],
     "providersFetchModelsButton": [],
     "providersFetchModelsHint": [],
-    "providersManualModelPlaceholder": [],
-    "providersModelsManualHeading": [],
-    "providersModelsDiscoveredHeading": [],
     "canvasUndoAssetDeleted": [],
     "canvasNothingToUndo": [],
     "canvasUndidNodeAction": ["node", "action"],
@@ -8077,6 +7989,38 @@ const catalog = createCatalog<Messages>({
     "viewerMetaApplySuccess": [],
     "viewerMetaApplyFailed": [],
     "viewerMetaCanvasReloaded": [],
+    "errProviderStoreProtected": [],
+    "errProviderIdentityImmutable": [],
+    "errProviderConfigFileForbidden": [],
+    "errProviderModelIdDuplicate": [],
+    "errProviderModelBindingInvalid": [],
+    "errProviderModelRebindKindMismatch": [],
+    "providersReadOnlyBannerTitle": [],
+    "providersReadOnlyBannerBody": [],
+    "providersActionReload": [],
+    "providersActionOpenConfig": [],
+    "providersActionCopyForAgent": [],
+    "providersActionCopied": [],
+    "providersActionResetConfig": [],
+    "providersResetConfirmTitle": [],
+    "providersResetConfirmBody": [],
+    "providersResetSuccessToast": [],
+    "providersResetCorruptBackupLabel": [],
+    "providersRecoveryRestoredTitle": [],
+    "providersRecoveryRestoredBody": [],
+    "providersRecoveryOpenSettings": [],
+    "providersAddButton": [],
+    "providersPickerTitle": [],
+    "providersPickerSearchPlaceholder": [],
+    "providersPickerCustomButton": [],
+    "providersPickerEmptyFallback": [],
+    "providersPickerBackAriaLabel": [],
+    "providersFilterAll": [],
+    "providersActiveTasksBadge": ["count"],
+    "providersBaseUrlCustomOption": [],
+    "providersBaseUrlResetAction": [],
+    "providersDeleteConfirmTitle": [],
+    "providersDeleteConfirmBody": [],
   },
   messages: {
     "en": {
@@ -8221,24 +8165,16 @@ const catalog = createCatalog<Messages>({
       "errAssetServiceUnavailable": "Asset service is temporarily unavailable. Please try again later",
       "errProviderNameConflict": "Provider name already exists",
       "errProviderNotFound": "Provider not found or unavailable",
-      "errProviderLocked": "Provider has unfinished tasks and cannot be modified",
-      "errProviderLockedUpdate": "Cannot change provider site, protocol, or connection settings while tasks are in progress",
+      "errProviderLocked": "Active tasks are in progress; cannot change the provider site or Base URL",
       "errProviderLockedDelete": "Cannot delete provider while tasks are in progress",
-      "errProviderKeyConfirmationRequired": "Confirm that the new API key belongs to the same account while tasks are in progress",
       "errProviderConfigChanged": "Provider config has changed. Please try again",
       "errProviderDynamicOptionsUnsupported": "Dynamic options are not supported for this model or parameter",
       "errProviderConfigInvalid": "Invalid provider config",
-      "errProviderKeyKeepAndClear": "Cannot keep and clear the API key at the same time",
       "errProviderNameRequired": "Provider name cannot be empty",
-      "errProviderMediaPresetRequired": "Media providers must use an official preset",
-      "errProviderMediaPresetNoProtocol": "Media presets do not take a text protocol",
       "errProviderInvalidSite": "Select a valid service site",
-      "errProviderMediaPresetNoManualModels": "Media presets do not accept manual models",
-      "errProviderInvalidPreset": "Select a valid official preset",
+      "errProviderInvalidPreset": "Select a valid preset",
       "errProviderCustomNoSite": "Custom providers do not use a preset site",
-      "errProviderInvalidProtocol": "Select a valid protocol",
-      "errProviderInvalidTrack": "Select a valid provider type",
-      "errProviderBaseUrlRequired": "Custom text providers require a Base URL",
+      "errProviderBaseUrlRequired": "Custom providers require a Base URL",
       "errProviderBaseUrlInvalid": "Invalid Base URL",
       "errProviderBaseUrlHasUserinfo": "Base URL cannot contain user info",
       "errProviderBaseUrlScheme": "Base URL must use http or https",
@@ -8495,13 +8431,6 @@ const catalog = createCatalog<Messages>({
       "catalogConstraintDuration1080p": "Duration at 1080P is limited to 6s",
       "catalogConstraintFastPretreatmentRequiresOptimizer": "Fast Pretreatment only applies when Prompt Optimizer is on",
       "catalogConstraintUnsupportedCombination": "Parameter combination is not supported by this model",
-      "providerStatusPingSuccess": "Connection test succeeded",
-      "providerStatusPingReachableNoDiscovery": "Service reachable, but this endpoint does not support model discovery; enter model IDs manually",
-      "providerStatusPingFailed": "Connection failed",
-      "providerStatusDiscoveryUnsupportedMediaPreset": "Official media presets use fixed models and do not support discovery",
-      "providerStatusDiscoveryUnsupportedEndpoint": "This protocol endpoint does not support listing models; enter model IDs manually",
-      "providerStatusDiscoveryEmptyList": "No models returned by this protocol; enter model IDs manually",
-      "providerStatusDiscoverySuccess": "{count, plural, one {Fetched # model} other {Fetched # models}}",
       "validationProviderRequired": "No provider selected",
       "validationProviderUnavailable": "Previous provider is unavailable; select another model",
       "validationModelRequired": "No model selected",
@@ -8632,8 +8561,6 @@ const catalog = createCatalog<Messages>({
       "sharedMediaErrorNotAllowed": "{fallback}: Playback permission denied",
       "sharedPromptRefFallback": "Reference",
       "sharedPromptRefInvalidFallback": "Invalid reference",
-      "sharedPresetCatalogEmptySiteId": "Preset catalog contains an empty site ID",
-      "sharedPresetCatalogMissingSite": "Preset catalog is missing sites",
       "settingsTitle": "Settings",
       "settingsCloseAriaLabel": "Close settings",
       "settingsNavAriaLabel": "Settings sections",
@@ -8641,7 +8568,6 @@ const catalog = createCatalog<Messages>({
       "settingsNavProviders": "Providers",
       "settingsLanguageLabel": "Language",
       "settingsLanguageSystem": "System",
-      "settingsProvidersPlaceholder": "Provider management will appear here",
       "projectsListAriaLabel": "Project list",
       "projectsLoading": "Loading projects...",
       "projectsEmptyTitle": "No projects yet",
@@ -8728,24 +8654,14 @@ const catalog = createCatalog<Messages>({
       "tasksRecoveryOpenProviders": "Open Providers",
       "tasksFailureGuidanceAriaLabel": "Generation failure recovery suggestions",
       "tasksFailureTechnicalDetails": "Technical details",
-      "providersDialogTitle": "Providers",
-      "providersDialogDescription": "Configure provider connections, API keys, and available models",
-      "providersCloseAriaLabel": "Close provider settings",
       "providersListAriaLabel": "Provider list",
-      "providersListConfiguredHeading": "Configured",
       "providersNewButton": "New",
       "providersLockedAriaLabel": "Active generation tasks in progress",
-      "providersTrackMedia": "Media",
-      "providersTrackText": "LLM",
       "providersModelCount": "{count, plural, one {# model} other {# models}}",
       "providersEmptyList": "No providers yet",
-      "providersEditHeading": "Edit Provider",
-      "providersCreateHeading": "New Provider",
       "providersConfirmDelete": "Confirm Delete",
       "providersRefreshingStatus": "Refreshing provider status...",
       "providersFieldName": "Name",
-      "providersNamePlaceholderMedia": "e.g. MiniMax Media",
-      "providersNamePlaceholderText": "e.g. OpenAI Primary",
       "providersTestConnection": "Test Connection",
       "providersRevertSaved": "Revert to saved config",
       "providersDirtyTitle": "Discard unsaved changes?",
@@ -8753,28 +8669,16 @@ const catalog = createCatalog<Messages>({
       "providersDirtyContinue": "Keep Editing",
       "providersDirtyDiscard": "Discard Changes",
       "providersValidationNameRequired": "Enter a provider name",
-      "providersValidationConfirmSameAccount": "Confirm the new API key belongs to the same account before changing it",
       "providersSavedNotice": "Provider saved",
-      "providersDiscoverSaveFirst": "Save connection settings before fetching models",
       "providersFieldSite": "Service Site",
-      "providersFieldServiceType": "Service Type",
-      "providersLlmServiceTypeAriaLabel": "LLM service type",
-      "providersPresetCustom": "Custom",
-      "providersFieldProtocol": "API Protocol",
-      "providersTrackAriaLabel": "Provider category",
-      "providersMediaBuiltInDesc": "Built-in image, video, and audio models",
       "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
       "providersApiKeyEnterPlaceholder": "Enter API key",
       "providersClearSavedApiKey": "Clear saved API key",
-      "providersConfirmSameAccountLabel": "Confirm the new API key belongs to the same account",
       "providersRemoveModelAriaLabel": "Remove model {model}",
       "providersModelsEmpty": "No models",
       "providersModelsHeading": "Available Models",
       "providersFetchModelsButton": "Fetch Models",
       "providersFetchModelsHint": "Save connection settings to fetch models",
-      "providersManualModelPlaceholder": "Enter model ID and press Enter",
-      "providersModelsManualHeading": "Added manually",
-      "providersModelsDiscoveredHeading": "Fetched remotely",
       "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
       "canvasNothingToUndo": "Nothing to undo",
       "canvasUndidNodeAction": "Undid: {node} · {action}",
@@ -9232,6 +9136,38 @@ const catalog = createCatalog<Messages>({
       "viewerMetaApplySuccess": "Config applied",
       "viewerMetaApplyFailed": "Failed to apply config",
       "viewerMetaCanvasReloaded": "Canvas reloaded",
+      "errProviderStoreProtected": "Provider configuration is read-only because the config files are damaged",
+      "errProviderIdentityImmutable": "Provider preset identity cannot be changed",
+      "errProviderConfigFileForbidden": "This config file cannot be opened",
+      "errProviderModelIdDuplicate": "Model ID already exists under this provider",
+      "errProviderModelBindingInvalid": "Invalid model binding or target is not available",
+      "errProviderModelRebindKindMismatch": "Model can only be rebound within the same node kind",
+      "providersReadOnlyBannerTitle": "Unable to read provider config · Read-only protection",
+      "providersReadOnlyBannerBody": "Config writes and new task submissions are paused; the original files remain untouched",
+      "providersActionReload": "Reload",
+      "providersActionOpenConfig": "Open config file",
+      "providersActionCopyForAgent": "Copy for Agent",
+      "providersActionCopied": "Copied",
+      "providersActionResetConfig": "Reset config",
+      "providersResetConfirmTitle": "Reset provider config?",
+      "providersResetConfirmBody": "This creates a clean config to restore normal use. Original broken files will be backed up:",
+      "providersResetSuccessToast": "Config reset. Original files backed up to:",
+      "providersResetCorruptBackupLabel": "Corrupt file backup",
+      "providersRecoveryRestoredTitle": "Provider config restored from backup",
+      "providersRecoveryRestoredBody": "The damaged main file was archived separately",
+      "providersRecoveryOpenSettings": "Open Settings",
+      "providersAddButton": "Add Provider",
+      "providersPickerTitle": "Add Provider",
+      "providersPickerSearchPlaceholder": "Search providers…",
+      "providersPickerCustomButton": "Custom Provider",
+      "providersPickerEmptyFallback": "Add as custom provider",
+      "providersPickerBackAriaLabel": "Back",
+      "providersFilterAll": "All",
+      "providersActiveTasksBadge": "{count, plural, one {# task in progress} other {# tasks in progress}}",
+      "providersBaseUrlCustomOption": "Custom",
+      "providersBaseUrlResetAction": "Reset",
+      "providersDeleteConfirmTitle": "Delete provider?",
+      "providersDeleteConfirmBody": "Deleting removes its models; existing canvas node configs are kept",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -9375,24 +9311,16 @@ const catalog = createCatalog<Messages>({
       "errAssetServiceUnavailable": "素材服务暂不可用，请稍后重试",
       "errProviderNameConflict": "服务商名称已存在",
       "errProviderNotFound": "服务商不存在或不可用",
-      "errProviderLocked": "服务商仍有关联的未终结任务，暂时无法操作",
-      "errProviderLockedUpdate": "存在未终结任务时不能修改服务商站点、协议或连接配置",
+      "errProviderLocked": "存在进行中的任务，无法修改站点或 Base URL",
       "errProviderLockedDelete": "存在未终结任务时不能删除服务商",
-      "errProviderKeyConfirmationRequired": "存在未终结任务时轮换密钥需要确认仍为同一账号",
       "errProviderConfigChanged": "服务商配置已变更，请重试",
       "errProviderDynamicOptionsUnsupported": "当前模型不支持动态选项",
       "errProviderConfigInvalid": "服务商配置无效",
-      "errProviderKeyKeepAndClear": "不能同时保留并清除密钥",
       "errProviderNameRequired": "服务商名称不能为空",
-      "errProviderMediaPresetRequired": "媒体服务商只能使用官方预设",
-      "errProviderMediaPresetNoProtocol": "媒体官方预设不声明文本协议",
       "errProviderInvalidSite": "请选择有效的服务站点",
-      "errProviderMediaPresetNoManualModels": "媒体官方预设不接受手动模型",
-      "errProviderInvalidPreset": "请选择有效的官方预设",
+      "errProviderInvalidPreset": "请选择有效的预设",
       "errProviderCustomNoSite": "自定义服务商不使用预设站点",
-      "errProviderInvalidProtocol": "请选择有效的协议",
-      "errProviderInvalidTrack": "请选择有效的服务商类型",
-      "errProviderBaseUrlRequired": "自定义文本服务商必须填写 Base URL",
+      "errProviderBaseUrlRequired": "自定义供应商必须填写 Base URL",
       "errProviderBaseUrlInvalid": "Base URL 无效",
       "errProviderBaseUrlHasUserinfo": "Base URL 不能包含用户信息",
       "errProviderBaseUrlScheme": "Base URL 只允许 http 或 https",
@@ -9649,13 +9577,6 @@ const catalog = createCatalog<Messages>({
       "catalogConstraintDuration1080p": "1080P 分辨率下时长仅支持 6 秒",
       "catalogConstraintFastPretreatmentRequiresOptimizer": "快速预处理仅在提示词优化开启时生效",
       "catalogConstraintUnsupportedCombination": "参数组合不受当前模型支持",
-      "providerStatusPingSuccess": "连通性测试成功",
-      "providerStatusPingReachableNoDiscovery": "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
-      "providerStatusPingFailed": "连接失败",
-      "providerStatusDiscoveryUnsupportedMediaPreset": "媒体官方预设不支持模型发现，使用固定官方模型",
-      "providerStatusDiscoveryUnsupportedEndpoint": "该协议端点不支持模型列表，可直接手动填写模型标识",
-      "providerStatusDiscoveryEmptyList": "该协议未返回模型列表，可直接手动填写模型标识",
-      "providerStatusDiscoverySuccess": "{count, plural, other {已拉取 # 个模型}}",
       "validationProviderRequired": "尚未选择服务商",
       "validationProviderUnavailable": "原服务商不可用，请重新选择模型",
       "validationModelRequired": "尚未选择模型",
@@ -9786,8 +9707,6 @@ const catalog = createCatalog<Messages>({
       "sharedMediaErrorNotAllowed": "{fallback}：播放权限不足",
       "sharedPromptRefFallback": "参考",
       "sharedPromptRefInvalidFallback": "已失效参考",
-      "sharedPresetCatalogEmptySiteId": "预设目录包含空站点标识",
-      "sharedPresetCatalogMissingSite": "预设目录缺少站点",
       "settingsTitle": "设置",
       "settingsCloseAriaLabel": "关闭设置",
       "settingsNavAriaLabel": "设置分区",
@@ -9795,7 +9714,6 @@ const catalog = createCatalog<Messages>({
       "settingsNavProviders": "供应商",
       "settingsLanguageLabel": "界面语言",
       "settingsLanguageSystem": "跟随系统",
-      "settingsProvidersPlaceholder": "供应商配置将在此显示",
       "projectsListAriaLabel": "项目列表",
       "projectsLoading": "正在读取项目",
       "projectsEmptyTitle": "还没有项目",
@@ -9882,24 +9800,14 @@ const catalog = createCatalog<Messages>({
       "tasksRecoveryOpenProviders": "打开服务商",
       "tasksFailureGuidanceAriaLabel": "生成失败恢复建议",
       "tasksFailureTechnicalDetails": "查看技术详情",
-      "providersDialogTitle": "服务商",
-      "providersDialogDescription": "配置服务商连接、API Key 与可用模型",
-      "providersCloseAriaLabel": "关闭服务商管理",
       "providersListAriaLabel": "服务商列表",
-      "providersListConfiguredHeading": "已配置",
       "providersNewButton": "新建",
       "providersLockedAriaLabel": "有进行中的生成任务",
-      "providersTrackMedia": "媒体",
-      "providersTrackText": "LLM",
       "providersModelCount": "{count, plural, other {# 个模型}}",
       "providersEmptyList": "暂无服务商",
-      "providersEditHeading": "编辑服务商",
-      "providersCreateHeading": "新建服务商",
       "providersConfirmDelete": "确认删除",
       "providersRefreshingStatus": "正在刷新服务商状态…",
       "providersFieldName": "名称",
-      "providersNamePlaceholderMedia": "例如 MiniMax 媒体账号",
-      "providersNamePlaceholderText": "例如 OpenAI 主账号",
       "providersTestConnection": "测试连接",
       "providersRevertSaved": "还原已保存配置",
       "providersDirtyTitle": "放弃未保存的修改？",
@@ -9907,28 +9815,16 @@ const catalog = createCatalog<Messages>({
       "providersDirtyContinue": "继续编辑",
       "providersDirtyDiscard": "放弃修改",
       "providersValidationNameRequired": "请填写服务商名称",
-      "providersValidationConfirmSameAccount": "更换 API Key 前请确认仍属于同一账号",
       "providersSavedNotice": "服务商已保存",
-      "providersDiscoverSaveFirst": "请先保存连接配置后再拉取模型",
       "providersFieldSite": "服务站点",
-      "providersFieldServiceType": "服务类型",
-      "providersLlmServiceTypeAriaLabel": "LLM 服务类型",
-      "providersPresetCustom": "自定义",
-      "providersFieldProtocol": "接口协议",
-      "providersTrackAriaLabel": "服务商分类",
-      "providersMediaBuiltInDesc": "内置图片、视频、音频模型",
       "providersApiKeyKeepPlaceholder": "留空则保留当前 API Key",
       "providersApiKeyEnterPlaceholder": "输入 API Key",
       "providersClearSavedApiKey": "清除已保存的 API Key",
-      "providersConfirmSameAccountLabel": "确认新 API Key 仍属于同一账号",
       "providersRemoveModelAriaLabel": "移除模型 {model}",
       "providersModelsEmpty": "暂无模型",
       "providersModelsHeading": "可用模型",
       "providersFetchModelsButton": "拉取模型",
       "providersFetchModelsHint": "保存连接配置后可拉取模型",
-      "providersManualModelPlaceholder": "输入模型 ID，回车添加",
-      "providersModelsManualHeading": "手动添加",
-      "providersModelsDiscoveredHeading": "远端拉取",
       "canvasUndoAssetDeleted": "素材已删除，无法撤销",
       "canvasNothingToUndo": "没有可撤销的操作",
       "canvasUndidNodeAction": "已撤销：{node} · {action}",
@@ -10386,6 +10282,38 @@ const catalog = createCatalog<Messages>({
       "viewerMetaApplySuccess": "已应用配置",
       "viewerMetaApplyFailed": "应用配置失败",
       "viewerMetaCanvasReloaded": "已重新读取画布",
+      "errProviderStoreProtected": "供应商配置文件已损坏，当前处于只读保护态",
+      "errProviderIdentityImmutable": "供应商的预设身份创建后不可更改",
+      "errProviderConfigFileForbidden": "无法打开该配置文件",
+      "errProviderModelIdDuplicate": "同一供应商下模型 ID 已存在",
+      "errProviderModelBindingInvalid": "模型绑定无效或目标不可用",
+      "errProviderModelRebindKindMismatch": "模型仅允许在同一节点类型内改绑",
+      "providersReadOnlyBannerTitle": "无法读取供应商配置 · 只读保护态",
+      "providersReadOnlyBannerBody": "已暂停配置写入与新任务提交，原文件未被覆盖",
+      "providersActionReload": "重新加载",
+      "providersActionOpenConfig": "打开配置文件",
+      "providersActionCopyForAgent": "复制给 Agent",
+      "providersActionCopied": "已复制",
+      "providersActionResetConfig": "重置配置",
+      "providersResetConfirmTitle": "重置供应商配置？",
+      "providersResetConfirmBody": "将创建空白配置以恢复正常使用，原损坏文件将备份至：",
+      "providersResetSuccessToast": "已重置配置，原文件已备份至：",
+      "providersResetCorruptBackupLabel": "损坏文件备份",
+      "providersRecoveryRestoredTitle": "已从备份恢复供应商配置",
+      "providersRecoveryRestoredBody": "损坏的主文件已另行留档",
+      "providersRecoveryOpenSettings": "打开设置",
+      "providersAddButton": "添加供应商",
+      "providersPickerTitle": "添加供应商",
+      "providersPickerSearchPlaceholder": "搜索供应商…",
+      "providersPickerCustomButton": "自定义供应商",
+      "providersPickerEmptyFallback": "添加为自定义供应商",
+      "providersPickerBackAriaLabel": "返回",
+      "providersFilterAll": "全部",
+      "providersActiveTasksBadge": "{count, plural, other {# 个任务进行中}}",
+      "providersBaseUrlCustomOption": "自定义",
+      "providersBaseUrlResetAction": "重置",
+      "providersDeleteConfirmTitle": "删除供应商？",
+      "providersDeleteConfirmBody": "删除后将无法使用其模型，已有画布节点配置会保留",
     },
   },
 });

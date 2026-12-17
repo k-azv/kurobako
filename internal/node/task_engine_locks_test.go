@@ -77,7 +77,7 @@ func TestLoopbackSixStatesHoldEveryNodeWriteBoundary(t *testing.T) {
 	}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", driver) })
 	releaseSub, releaseDL := gateReleaser(t, submittingGate), gateReleaser(t, downloadGate)
 	addProv := func(name, mode string) string {
-		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: name, PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		modesMu.Lock()
 		modes[p.ID] = mode
 		modesMu.Unlock()

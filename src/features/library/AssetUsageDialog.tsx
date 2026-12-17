@@ -467,8 +467,8 @@ function SavedPromptDetailDialogContent({
   }, [clearCopyTimer, prompt]);
 
   const providersQuery = useQuery({
-    queryKey: queryKeys.providers.list(),
-    queryFn: () => api.generation.listProviders(),
+    queryKey: queryKeys.providers.state(),
+    queryFn: () => api.generation.getProvidersState(),
     enabled: Boolean(prompt),
   });
 
@@ -482,7 +482,7 @@ function SavedPromptDetailDialogContent({
     if (providersQuery.isError) {
       return { text: messages.libraryProviderLoadFailed(), removed: false };
     }
-    const providers = providersQuery.data;
+    const providers = providersQuery.data?.providers;
     if (!providers) {
       return { text: messages.libraryProviderLoading(), removed: false };
     }

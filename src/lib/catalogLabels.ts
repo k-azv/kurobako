@@ -10,17 +10,6 @@ export interface ParameterLike {
   kind?: string;
 }
 
-export interface ProviderPingStatusLike {
-  ok: boolean;
-  discovery_supported: boolean;
-}
-
-export interface ProviderDiscoveryStatusLike {
-  supported: boolean;
-  reason_code?: string;
-  discovered_models: readonly string[];
-}
-
 export function siteLabel(siteID: string): string {
   const messages = activeMessages();
   switch (siteID) {
@@ -263,28 +252,5 @@ export function constraintMessage(code: string | undefined): string {
       return messages.catalogConstraintFastPretreatmentRequiresOptimizer();
     default:
       return messages.catalogConstraintUnsupportedCombination();
-  }
-}
-
-export function providerPingMessage(result: ProviderPingStatusLike, track: string): string {
-  const messages = activeMessages();
-  if (!result.ok) return messages.providerStatusPingFailed();
-  if (track === "media" || result.discovery_supported) return messages.providerStatusPingSuccess();
-  return messages.providerStatusPingReachableNoDiscovery();
-}
-
-export function providerDiscoveryMessage(result: ProviderDiscoveryStatusLike): string {
-  const messages = activeMessages();
-  if (result.supported) {
-    return messages.providerStatusDiscoverySuccess(result.discovered_models.length);
-  }
-  switch (result.reason_code) {
-    case "media_preset_unsupported":
-      return messages.providerStatusDiscoveryUnsupportedMediaPreset();
-    case "empty_list":
-      return messages.providerStatusDiscoveryEmptyList();
-    case "endpoint_unsupported":
-    default:
-      return messages.providerStatusDiscoveryUnsupportedEndpoint();
   }
 }

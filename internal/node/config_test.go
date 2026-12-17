@@ -264,8 +264,9 @@ func TestGetNodeConfigConcurrencyAndViewFailure(t *testing.T) {
 		ctx := context.Background()
 		dataDir := t.TempDir()
 		setupCat := generation.New(nil, nil, dataDir)
+		registerNodeTestRegistry(t, setupCat, dataDir)
 		p, _ := setupCat.CreateProvider(ctx, generation.CreateProviderInput{
-			Name: "视图失败账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+			Name: "视图失败账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 		})
 		store := testkit.OpenStore(t, allNodeMigrations()...)
 		if _, err := store.Transaction(ctx, []sqlite.Statement{{SQL: "ALTER TABLE generation_tasks RENAME TO unavailable_generation_tasks"}}); err != nil {

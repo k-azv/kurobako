@@ -7,7 +7,7 @@ import { ConfigurationTextReferences } from "@/features/configuration/configurat
 import { SortableReferenceSlot } from "@/features/configuration/configurationReferences";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { keyReferenceSlots } from "@/features/configuration/referenceSlotOrdering";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import type { ModelCapabilities } from "@/mygo";
 import {
   independentReferenceSlot,
@@ -360,7 +360,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID={targetID}
           projectID="project"
@@ -384,7 +384,7 @@ describe("ConfigurationTextReferences zero-redundancy tooltips and live rename s
           close={mock(() => {})}
           closeCanvasLayer={mock(() => {})}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     await waitFor(

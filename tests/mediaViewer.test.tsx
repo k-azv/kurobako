@@ -278,10 +278,9 @@ describe("MetadataPanel catalog and raw JSON", () => {
   const provider = makeProvider({
     id: "provider-1",
     name: "MiniMax 主账号",
-    track: "media",
     preset_id: "minimax",
     site_id: "cn",
-    models: ["model-1"],
+    effective_base_url: "https://api.minimaxi.com",
   });
   const basePanel = {
     previews: {},
@@ -296,7 +295,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
   };
 
   test("renders readable facts, merged parameters, copies raw JSON, and distinguishes degraded states", async () => {
-    const providerSpy = spyOn(Generation, "listProviders").mockResolvedValue([provider]);
+    const providerSpy = spyOn(Generation, "getProvidersState").mockResolvedValue({ status: "ready", providers: [provider] });
     const modelSpy = spyOn(Generation, "listModels").mockResolvedValue([catalogModel()]);
     let copied = "";
     const clip = { writeText: async (text: string) => void (copied = text) };
@@ -339,9 +338,9 @@ describe("MetadataPanel catalog and raw JSON", () => {
       }
 
       modelSpy.mockResolvedValue([]);
-      const states: Array<[string, () => Promise<(typeof provider)[]>]> = [
-        ["已删除服务商", async () => []],
-        ["模型已下架", async () => [provider]],
+      const states: Array<[string, () => Promise<{ status: "ready"; providers: (typeof provider)[] }>]> = [
+        ["已删除服务商", async () => ({ status: "ready" as const, providers: [] })],
+        ["模型已下架", async () => ({ status: "ready" as const, providers: [provider] })],
         ["目录查询失败", async () => Promise.reject(new Error("catalog unavailable"))],
       ];
       for (const [label, fn] of states) {
@@ -353,7 +352,7 @@ describe("MetadataPanel catalog and raw JSON", () => {
 
       // 双目录已有缓存时，后台刷新失败仍保留已加载的可读名称与参数标签
       const cachedClient = createAppQueryClient();
-      cachedClient.setQueryData(queryKeys.providers.list(), [provider]);
+      cachedClient.setQueryData(queryKeys.providers.state(), { status: "ready", providers: [provider] });
       cachedClient.setQueryData(queryKeys.providers.models("video"), [catalogModel()]);
       providerSpy.mockRejectedValue(new Error("background refresh failed"));
       modelSpy.mockResolvedValue([catalogModel()]);

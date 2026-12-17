@@ -32,7 +32,7 @@ func TestCancelRejectsUnsupportedAndRunningTasksWithoutRemoteCall(t *testing.T) 
 			t.Parallel()
 			d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: cachedTestMP4(t)}
 			f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", tc.modelID, d) })
-			p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "禁取消", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+			p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "禁取消", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 			task := submitVideoTask(t, f, p.ID, tc.modelID)
 			waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 			if tc.running {
@@ -129,7 +129,7 @@ func TestCancelCallerCancellationAndTimeoutKeepWorker(t *testing.T) {
 			RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
 		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
 		rel := gateReleaser(t, d.cancelGate)
-		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "等待", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "等待", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
 		waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 		cCtx, cancelCaller := context.WithCancel(f.ctx)
@@ -154,7 +154,7 @@ func TestCancelCallerCancellationAndTimeoutKeepWorker(t *testing.T) {
 			MaxProviderTasks: 2, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
 			RequestTimeout: time.Second, CancelTimeout: 250 * time.Millisecond, DownloadTimeout: time.Second,
 		}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
-		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "超时", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "超时", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
 		queued := waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 		cCtx, cancel := context.WithTimeout(f.ctx, 30*time.Millisecond)
@@ -205,7 +205,7 @@ func TestExpiredCancelDoesNotInterruptInFlightStatusQuery(t *testing.T) {
 		RequestTimeout: time.Second, CancelTimeout: 80 * time.Millisecond, DownloadTimeout: time.Second,
 	}, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
 	rel1, rel2 := gateReleaser(t, firstGate), gateReleaser(t, secondGate)
-	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "过期取消", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "过期取消", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 	task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
 	<-firstEntered
 	if s, err := f.catalog.CancelTask(f.ctx, task.ID); !errors.Is(err, context.DeadlineExceeded) || s.ID != "" || d.cancelCount.Load() != 0 {

@@ -1,5 +1,5 @@
 import { createElement } from "react";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { Workspace } from "@/features/workspace/Workspace";
 import type { CanvasNode, NodeConfig, Project, TaskSummary, Viewport } from "@/mygo";
 import { registerCleanup } from "../setup";
@@ -45,6 +45,10 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
           return structuredClone(tasks);
         case "Generation.ListModels":
           return [];
+        case "Generation.GetProvidersState":
+          return { status: "ready", providers: [] };
+        case "Generation.GetRegistryCatalog":
+          return { presets: [], builtin_media_models: [], media_protocols: [], llm_protocols: [] };
         case "Assets.RegisterMediaOrigin":
           return undefined;
         case "Nodes.GetNode": {
@@ -105,7 +109,7 @@ export async function mountWorkspace(options: {
   let view: RenderedView;
   try {
     view = await render(
-      createElement(ProviderManagerProvider, null, createElement(Workspace, { project, onBack })),
+      createElement(SettingsModalProvider, null, createElement(Workspace, { project, onBack })),
     );
   } catch (cause) {
     unregisterMygo();

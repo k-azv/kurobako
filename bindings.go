@@ -22,10 +22,10 @@ func wireError(err error) error {
 	return platform.WireError(err)
 }
 
-func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service) {
+func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service, openConfigPath func(string) error) {
 	mygo.BindAs("App", newAppAPI(mygoLocaleBackend{}))
 	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
-	mygo.BindAs("Generation", generationAPI{service: catalog})
+	mygo.BindAs("Generation", generationAPI{service: catalog, openConfigPath: openConfigPath})
 	mygo.BindAs("Assets", assetsAPI{service: assets})
 	mygo.BindAs("MediaFiles", files)
 	mygo.BindAs("Projects", projectsAPI{service: projects, undo: undoService})
@@ -395,10 +395,41 @@ func (api nodesAPI) SubmitNodeTask(ctx context.Context, id string) (generation.T
 // ============================================================================
 
 type generationAPI struct {
-	service *generation.Service
+	service        *generation.Service
+	openConfigPath func(string) error
 }
 
-// 服务商管理与连通性探测
+// 注册表目录、供应商持久化与保护态恢复
+
+func (api generationAPI) GetRegistryCatalog(ctx context.Context) generation.RegistryCatalog {
+	return api.service.RegistryCatalog()
+}
+
+func (api generationAPI) GetProvidersState(ctx context.Context) (generation.ProvidersState, error) {
+	return wireValue(api.service.GetProvidersState(ctx))
+}
+
+func (api generationAPI) ReloadProviders(ctx context.Context) (generation.ProvidersState, error) {
+	return wireValue(api.service.ReloadProviders(ctx))
+}
+
+func (api generationAPI) ResetProvidersConfig(ctx context.Context) (generation.ResetProvidersResult, error) {
+	return wireValue(api.service.ResetProvidersConfig(ctx))
+}
+
+func (api generationAPI) OpenProviderConfigFile(ctx context.Context, target generation.ProviderConfigFileTarget) error {
+	if api.service == nil {
+		return wireError(generation.ErrProviderConfigFileForbidden)
+	}
+	path, err := api.service.ResolveConfigFileTarget(target)
+	if err != nil {
+		return wireError(err)
+	}
+	if api.openConfigPath == nil {
+		return wireError(generation.ErrProviderConfigFileForbidden)
+	}
+	return wireError(api.openConfigPath(path))
+}
 
 func (api generationAPI) CreateProvider(ctx context.Context, input generation.CreateProviderInput) (generation.ProviderSummary, error) {
 	return wireValue(api.service.CreateProvider(ctx, input))
@@ -412,21 +443,7 @@ func (api generationAPI) DeleteProvider(ctx context.Context, id string) error {
 	return wireError(api.service.DeleteProvider(ctx, id))
 }
 
-func (api generationAPI) ListProviders(ctx context.Context) ([]generation.ProviderSummary, error) {
-	return wireValue(api.service.ListProviders(ctx))
-}
-
-func (api generationAPI) GetProviderSummary(ctx context.Context, id string) (generation.ProviderSummary, error) {
-	return wireValue(api.service.GetProviderSummary(ctx, id))
-}
-
-func (api generationAPI) HasProvider(ctx context.Context, id string) bool {
-	return api.service.HasProvider(ctx, id)
-}
-
-func (api generationAPI) HasNonTerminalProviderTasks(ctx context.Context, providerID string) (bool, error) {
-	return wireValue(api.service.HasNonTerminalProviderTasks(ctx, providerID))
-}
+// 过渡期连通性绑定：工单 19 原子切换为草稿级探针与新发现契约
 
 func (api generationAPI) PingProvider(ctx context.Context, id string) (generation.PingResult, error) {
 	return wireValue(api.service.PingProvider(ctx, id))

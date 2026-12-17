@@ -1,39 +1,22 @@
-import {
-  createContext,
-  useCallback,
-  useContext,
-  useMemo,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useCallback, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { EnsureQueryClientProvider } from "@/api/queries";
 import { Dialog } from "@/components/ui/dialog";
 import {
+  SettingsLeaveGuardContext,
   SettingsModalActionsContext,
   SettingsModalOpenContext,
   type OpenSettingsOptions,
+  type SettingsLeaveGuard,
   type SettingsSection,
 } from "@/components/shared/settingsModalContext";
 import { isConnectedFocusable } from "@/lib/focus";
+import { ProviderRecoveryNotice } from "./ProviderRecoveryNotice";
 import { SettingsModal } from "./SettingsModal";
 
-export interface SettingsLeaveGuard {
-  /** 当前分区干净时直接调用 proceed()；存在未保存草稿时弹确认框，确认放弃后再调用 proceed() */
-  guardLeave: (proceed: () => void) => void;
-}
+export { useRegisterSettingsLeaveGuard } from "@/components/shared/settingsModalContext";
 
 export interface SettingsModalProviderProps {
   children: ReactNode;
-}
-
-type RegisterSettingsLeaveGuard = (guard: SettingsLeaveGuard) => () => void;
-
-const SettingsLeaveGuardContext = createContext<RegisterSettingsLeaveGuard>(() => () => {});
-
-export function useRegisterSettingsLeaveGuard(): RegisterSettingsLeaveGuard {
-  return useContext(SettingsLeaveGuardContext);
 }
 
 export function SettingsModalProvider({ children }: SettingsModalProviderProps): ReactElement {
@@ -167,6 +150,7 @@ export function SettingsModalProvider({ children }: SettingsModalProviderProps):
         <SettingsModalOpenContext.Provider value={open}>
           <SettingsLeaveGuardContext.Provider value={registerLeaveGuard}>
             {children}
+            <ProviderRecoveryNotice />
             <Dialog key={dialogEpoch} open={open} onOpenChange={(next) => !next && requestClose()}>
               <SettingsModal
                 key={sessionEpoch}
@@ -174,7 +158,6 @@ export function SettingsModalProvider({ children }: SettingsModalProviderProps):
                 targetProviderId={targetProviderId}
                 onSectionChange={changeSection}
                 onClose={requestClose}
-                registerLeaveGuard={registerLeaveGuard}
                 finalFocus={resolveFinalFocus}
               />
             </Dialog>

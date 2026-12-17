@@ -2114,34 +2114,20 @@ func (msgs Messages) ErrProviderNotFound() string {
 	return Catalog.Format(msgs.locale, "errProviderNotFound", nil)
 }
 
-// ErrProviderLocked says "Provider has unfinished tasks and cannot be modified"
+// ErrProviderLocked says "Active tasks are in progress; cannot change the provider site or Base URL"
 // in the language the app shows.
 //
-// Generic error when a provider is locked by non-terminal generation tasks.
+// Error when changing provider site or Base URL while non-terminal tasks
+// exist.
 func ErrProviderLocked() string { return In(i18n.Locale()).ErrProviderLocked() }
 
-// ErrProviderLocked says "Provider has unfinished tasks and cannot be modified"
+// ErrProviderLocked says "Active tasks are in progress; cannot change the provider site or Base URL"
 // in the language of msgs.
 //
-// Generic error when a provider is locked by non-terminal generation tasks.
+// Error when changing provider site or Base URL while non-terminal tasks
+// exist.
 func (msgs Messages) ErrProviderLocked() string {
 	return Catalog.Format(msgs.locale, "errProviderLocked", nil)
-}
-
-// ErrProviderLockedUpdate says "Cannot change provider site, protocol, or connection settings while tasks are in progress"
-// in the language the app shows.
-//
-// Error when editing provider endpoint settings while non-terminal tasks
-// exist.
-func ErrProviderLockedUpdate() string { return In(i18n.Locale()).ErrProviderLockedUpdate() }
-
-// ErrProviderLockedUpdate says "Cannot change provider site, protocol, or connection settings while tasks are in progress"
-// in the language of msgs.
-//
-// Error when editing provider endpoint settings while non-terminal tasks
-// exist.
-func (msgs Messages) ErrProviderLockedUpdate() string {
-	return Catalog.Format(msgs.locale, "errProviderLockedUpdate", nil)
 }
 
 // ErrProviderLockedDelete says "Cannot delete provider while tasks are in progress"
@@ -2156,24 +2142,6 @@ func ErrProviderLockedDelete() string { return In(i18n.Locale()).ErrProviderLock
 // Error when deleting a provider while non-terminal tasks exist.
 func (msgs Messages) ErrProviderLockedDelete() string {
 	return Catalog.Format(msgs.locale, "errProviderLockedDelete", nil)
-}
-
-// ErrProviderKeyConfirmationRequired says "Confirm that the new API key belongs to the same account while tasks are in progress"
-// in the language the app shows.
-//
-// Error when rotating a provider API key with active tasks without
-// same-account confirmation.
-func ErrProviderKeyConfirmationRequired() string {
-	return In(i18n.Locale()).ErrProviderKeyConfirmationRequired()
-}
-
-// ErrProviderKeyConfirmationRequired says "Confirm that the new API key belongs to the same account while tasks are in progress"
-// in the language of msgs.
-//
-// Error when rotating a provider API key with active tasks without
-// same-account confirmation.
-func (msgs Messages) ErrProviderKeyConfirmationRequired() string {
-	return Catalog.Format(msgs.locale, "errProviderKeyConfirmationRequired", nil)
 }
 
 // ErrProviderConfigChanged says "Provider config has changed. Please try again"
@@ -2224,20 +2192,6 @@ func (msgs Messages) ErrProviderConfigInvalid() string {
 	return Catalog.Format(msgs.locale, "errProviderConfigInvalid", nil)
 }
 
-// ErrProviderKeyKeepAndClear says "Cannot keep and clear the API key at the same time"
-// in the language the app shows.
-//
-// Validation error when both KeepAPIKey and ClearAPIKey are set.
-func ErrProviderKeyKeepAndClear() string { return In(i18n.Locale()).ErrProviderKeyKeepAndClear() }
-
-// ErrProviderKeyKeepAndClear says "Cannot keep and clear the API key at the same time"
-// in the language of msgs.
-//
-// Validation error when both KeepAPIKey and ClearAPIKey are set.
-func (msgs Messages) ErrProviderKeyKeepAndClear() string {
-	return Catalog.Format(msgs.locale, "errProviderKeyKeepAndClear", nil)
-}
-
 // ErrProviderNameRequired says "Provider name cannot be empty"
 // in the language the app shows.
 //
@@ -2250,40 +2204,6 @@ func ErrProviderNameRequired() string { return In(i18n.Locale()).ErrProviderName
 // Validation error when provider display name is blank.
 func (msgs Messages) ErrProviderNameRequired() string {
 	return Catalog.Format(msgs.locale, "errProviderNameRequired", nil)
-}
-
-// ErrProviderMediaPresetRequired says "Media providers must use an official preset"
-// in the language the app shows.
-//
-// Validation error when a media provider does not select an official
-// preset.
-func ErrProviderMediaPresetRequired() string {
-	return In(i18n.Locale()).ErrProviderMediaPresetRequired()
-}
-
-// ErrProviderMediaPresetRequired says "Media providers must use an official preset"
-// in the language of msgs.
-//
-// Validation error when a media provider does not select an official
-// preset.
-func (msgs Messages) ErrProviderMediaPresetRequired() string {
-	return Catalog.Format(msgs.locale, "errProviderMediaPresetRequired", nil)
-}
-
-// ErrProviderMediaPresetNoProtocol says "Media presets do not take a text protocol"
-// in the language the app shows.
-//
-// Validation error when a media preset specifies a text protocol.
-func ErrProviderMediaPresetNoProtocol() string {
-	return In(i18n.Locale()).ErrProviderMediaPresetNoProtocol()
-}
-
-// ErrProviderMediaPresetNoProtocol says "Media presets do not take a text protocol"
-// in the language of msgs.
-//
-// Validation error when a media preset specifies a text protocol.
-func (msgs Messages) ErrProviderMediaPresetNoProtocol() string {
-	return Catalog.Format(msgs.locale, "errProviderMediaPresetNoProtocol", nil)
 }
 
 // ErrProviderInvalidSite says "Select a valid service site"
@@ -2300,32 +2220,16 @@ func (msgs Messages) ErrProviderInvalidSite() string {
 	return Catalog.Format(msgs.locale, "errProviderInvalidSite", nil)
 }
 
-// ErrProviderMediaPresetNoManualModels says "Media presets do not accept manual models"
+// ErrProviderInvalidPreset says "Select a valid preset"
 // in the language the app shows.
 //
-// Validation error when manual models are supplied for a media preset.
-func ErrProviderMediaPresetNoManualModels() string {
-	return In(i18n.Locale()).ErrProviderMediaPresetNoManualModels()
-}
-
-// ErrProviderMediaPresetNoManualModels says "Media presets do not accept manual models"
-// in the language of msgs.
-//
-// Validation error when manual models are supplied for a media preset.
-func (msgs Messages) ErrProviderMediaPresetNoManualModels() string {
-	return Catalog.Format(msgs.locale, "errProviderMediaPresetNoManualModels", nil)
-}
-
-// ErrProviderInvalidPreset says "Select a valid official preset"
-// in the language the app shows.
-//
-// Validation error when an unknown official preset ID is provided.
+// Validation error when an unknown preset ID is provided.
 func ErrProviderInvalidPreset() string { return In(i18n.Locale()).ErrProviderInvalidPreset() }
 
-// ErrProviderInvalidPreset says "Select a valid official preset"
+// ErrProviderInvalidPreset says "Select a valid preset"
 // in the language of msgs.
 //
-// Validation error when an unknown official preset ID is provided.
+// Validation error when an unknown preset ID is provided.
 func (msgs Messages) ErrProviderInvalidPreset() string {
 	return Catalog.Format(msgs.locale, "errProviderInvalidPreset", nil)
 }
@@ -2344,44 +2248,16 @@ func (msgs Messages) ErrProviderCustomNoSite() string {
 	return Catalog.Format(msgs.locale, "errProviderCustomNoSite", nil)
 }
 
-// ErrProviderInvalidProtocol says "Select a valid protocol"
+// ErrProviderBaseUrlRequired says "Custom providers require a Base URL"
 // in the language the app shows.
 //
-// Validation error when an invalid text protocol is specified.
-func ErrProviderInvalidProtocol() string { return In(i18n.Locale()).ErrProviderInvalidProtocol() }
-
-// ErrProviderInvalidProtocol says "Select a valid protocol"
-// in the language of msgs.
-//
-// Validation error when an invalid text protocol is specified.
-func (msgs Messages) ErrProviderInvalidProtocol() string {
-	return Catalog.Format(msgs.locale, "errProviderInvalidProtocol", nil)
-}
-
-// ErrProviderInvalidTrack says "Select a valid provider type"
-// in the language the app shows.
-//
-// Validation error when an invalid provider track type is specified.
-func ErrProviderInvalidTrack() string { return In(i18n.Locale()).ErrProviderInvalidTrack() }
-
-// ErrProviderInvalidTrack says "Select a valid provider type"
-// in the language of msgs.
-//
-// Validation error when an invalid provider track type is specified.
-func (msgs Messages) ErrProviderInvalidTrack() string {
-	return Catalog.Format(msgs.locale, "errProviderInvalidTrack", nil)
-}
-
-// ErrProviderBaseUrlRequired says "Custom text providers require a Base URL"
-// in the language the app shows.
-//
-// Validation error when a custom text provider has no Base URL.
+// Validation error when a custom provider has no Base URL.
 func ErrProviderBaseUrlRequired() string { return In(i18n.Locale()).ErrProviderBaseUrlRequired() }
 
-// ErrProviderBaseUrlRequired says "Custom text providers require a Base URL"
+// ErrProviderBaseUrlRequired says "Custom providers require a Base URL"
 // in the language of msgs.
 //
-// Validation error when a custom text provider has no Base URL.
+// Validation error when a custom provider has no Base URL.
 func (msgs Messages) ErrProviderBaseUrlRequired() string {
 	return Catalog.Format(msgs.locale, "errProviderBaseUrlRequired", nil)
 }
@@ -6410,122 +6286,6 @@ func (msgs Messages) CatalogConstraintUnsupportedCombination() string {
 	return Catalog.Format(msgs.locale, "catalogConstraintUnsupportedCombination", nil)
 }
 
-// ProviderStatusPingSuccess says "Connection test succeeded"
-// in the language the app shows.
-//
-// Status notice when testing a provider connection succeeds.
-func ProviderStatusPingSuccess() string { return In(i18n.Locale()).ProviderStatusPingSuccess() }
-
-// ProviderStatusPingSuccess says "Connection test succeeded"
-// in the language of msgs.
-//
-// Status notice when testing a provider connection succeeds.
-func (msgs Messages) ProviderStatusPingSuccess() string {
-	return Catalog.Format(msgs.locale, "providerStatusPingSuccess", nil)
-}
-
-// ProviderStatusPingReachableNoDiscovery says "Service reachable, but this endpoint does not support model discovery; enter model IDs manually"
-// in the language the app shows.
-//
-// Status notice when provider ping succeeds on a text protocol whose
-// /models endpoint is unsupported.
-func ProviderStatusPingReachableNoDiscovery() string {
-	return In(i18n.Locale()).ProviderStatusPingReachableNoDiscovery()
-}
-
-// ProviderStatusPingReachableNoDiscovery says "Service reachable, but this endpoint does not support model discovery; enter model IDs manually"
-// in the language of msgs.
-//
-// Status notice when provider ping succeeds on a text protocol whose
-// /models endpoint is unsupported.
-func (msgs Messages) ProviderStatusPingReachableNoDiscovery() string {
-	return Catalog.Format(msgs.locale, "providerStatusPingReachableNoDiscovery", nil)
-}
-
-// ProviderStatusPingFailed says "Connection failed"
-// in the language the app shows.
-//
-// Fallback error message when a provider ping returns ok=false without a
-// specific error.
-func ProviderStatusPingFailed() string { return In(i18n.Locale()).ProviderStatusPingFailed() }
-
-// ProviderStatusPingFailed says "Connection failed"
-// in the language of msgs.
-//
-// Fallback error message when a provider ping returns ok=false without a
-// specific error.
-func (msgs Messages) ProviderStatusPingFailed() string {
-	return Catalog.Format(msgs.locale, "providerStatusPingFailed", nil)
-}
-
-// ProviderStatusDiscoveryUnsupportedMediaPreset says "Official media presets use fixed models and do not support discovery"
-// in the language the app shows.
-//
-// Notice when model discovery is requested on a media preset provider.
-func ProviderStatusDiscoveryUnsupportedMediaPreset() string {
-	return In(i18n.Locale()).ProviderStatusDiscoveryUnsupportedMediaPreset()
-}
-
-// ProviderStatusDiscoveryUnsupportedMediaPreset says "Official media presets use fixed models and do not support discovery"
-// in the language of msgs.
-//
-// Notice when model discovery is requested on a media preset provider.
-func (msgs Messages) ProviderStatusDiscoveryUnsupportedMediaPreset() string {
-	return Catalog.Format(msgs.locale, "providerStatusDiscoveryUnsupportedMediaPreset", nil)
-}
-
-// ProviderStatusDiscoveryUnsupportedEndpoint says "This protocol endpoint does not support listing models; enter model IDs manually"
-// in the language the app shows.
-//
-// Notice when a text provider endpoint returns 404, 405, or 501 for model
-// discovery.
-func ProviderStatusDiscoveryUnsupportedEndpoint() string {
-	return In(i18n.Locale()).ProviderStatusDiscoveryUnsupportedEndpoint()
-}
-
-// ProviderStatusDiscoveryUnsupportedEndpoint says "This protocol endpoint does not support listing models; enter model IDs manually"
-// in the language of msgs.
-//
-// Notice when a text provider endpoint returns 404, 405, or 501 for model
-// discovery.
-func (msgs Messages) ProviderStatusDiscoveryUnsupportedEndpoint() string {
-	return Catalog.Format(msgs.locale, "providerStatusDiscoveryUnsupportedEndpoint", nil)
-}
-
-// ProviderStatusDiscoveryEmptyList says "No models returned by this protocol; enter model IDs manually"
-// in the language the app shows.
-//
-// Notice when model discovery succeeds but returns an empty model list.
-func ProviderStatusDiscoveryEmptyList() string {
-	return In(i18n.Locale()).ProviderStatusDiscoveryEmptyList()
-}
-
-// ProviderStatusDiscoveryEmptyList says "No models returned by this protocol; enter model IDs manually"
-// in the language of msgs.
-//
-// Notice when model discovery succeeds but returns an empty model list.
-func (msgs Messages) ProviderStatusDiscoveryEmptyList() string {
-	return Catalog.Format(msgs.locale, "providerStatusDiscoveryEmptyList", nil)
-}
-
-// ProviderStatusDiscoverySuccess says "{count, plural, one {Fetched # model} other {Fetched # models}}"
-// in the language the app shows.
-//
-// Status notice shown after successfully discovering models from a
-// provider.
-func ProviderStatusDiscoverySuccess(count int) string {
-	return In(i18n.Locale()).ProviderStatusDiscoverySuccess(count)
-}
-
-// ProviderStatusDiscoverySuccess says "{count, plural, one {Fetched # model} other {Fetched # models}}"
-// in the language of msgs.
-//
-// Status notice shown after successfully discovering models from a
-// provider.
-func (msgs Messages) ProviderStatusDiscoverySuccess(count int) string {
-	return Catalog.Format(msgs.locale, "providerStatusDiscoverySuccess", map[string]any{"count": count})
-}
-
 // ValidationProviderRequired says "No provider selected"
 // in the language the app shows.
 //
@@ -8558,40 +8318,6 @@ func (msgs Messages) SharedPromptRefInvalidFallback() string {
 	return Catalog.Format(msgs.locale, "sharedPromptRefInvalidFallback", nil)
 }
 
-// SharedPresetCatalogEmptySiteId says "Preset catalog contains an empty site ID"
-// in the language the app shows.
-//
-// Startup error message when preset_catalog.json defines a site with an
-// empty ID.
-func SharedPresetCatalogEmptySiteId() string {
-	return In(i18n.Locale()).SharedPresetCatalogEmptySiteId()
-}
-
-// SharedPresetCatalogEmptySiteId says "Preset catalog contains an empty site ID"
-// in the language of msgs.
-//
-// Startup error message when preset_catalog.json defines a site with an
-// empty ID.
-func (msgs Messages) SharedPresetCatalogEmptySiteId() string {
-	return Catalog.Format(msgs.locale, "sharedPresetCatalogEmptySiteId", nil)
-}
-
-// SharedPresetCatalogMissingSite says "Preset catalog is missing sites"
-// in the language the app shows.
-//
-// Startup error message when preset_catalog.json defines no sites.
-func SharedPresetCatalogMissingSite() string {
-	return In(i18n.Locale()).SharedPresetCatalogMissingSite()
-}
-
-// SharedPresetCatalogMissingSite says "Preset catalog is missing sites"
-// in the language of msgs.
-//
-// Startup error message when preset_catalog.json defines no sites.
-func (msgs Messages) SharedPresetCatalogMissingSite() string {
-	return Catalog.Format(msgs.locale, "sharedPresetCatalogMissingSite", nil)
-}
-
 // SettingsTitle says "Settings"
 // in the language the app shows.
 //
@@ -8700,22 +8426,6 @@ func SettingsLanguageSystem() string { return In(i18n.Locale()).SettingsLanguage
 // system language.
 func (msgs Messages) SettingsLanguageSystem() string {
 	return Catalog.Format(msgs.locale, "settingsLanguageSystem", nil)
-}
-
-// SettingsProvidersPlaceholder says "Provider management will appear here"
-// in the language the app shows.
-//
-// Temporary placeholder shown in the Providers settings section until
-// provider management lands.
-func SettingsProvidersPlaceholder() string { return In(i18n.Locale()).SettingsProvidersPlaceholder() }
-
-// SettingsProvidersPlaceholder says "Provider management will appear here"
-// in the language of msgs.
-//
-// Temporary placeholder shown in the Providers settings section until
-// provider management lands.
-func (msgs Messages) SettingsProvidersPlaceholder() string {
-	return Catalog.Format(msgs.locale, "settingsProvidersPlaceholder", nil)
 }
 
 // ProjectsListAriaLabel says "Project list"
@@ -10042,48 +9752,6 @@ func (msgs Messages) TasksFailureTechnicalDetails() string {
 	return Catalog.Format(msgs.locale, "tasksFailureTechnicalDetails", nil)
 }
 
-// ProvidersDialogTitle says "Providers"
-// in the language the app shows.
-//
-// Title of the provider manager dialog.
-func ProvidersDialogTitle() string { return In(i18n.Locale()).ProvidersDialogTitle() }
-
-// ProvidersDialogTitle says "Providers"
-// in the language of msgs.
-//
-// Title of the provider manager dialog.
-func (msgs Messages) ProvidersDialogTitle() string {
-	return Catalog.Format(msgs.locale, "providersDialogTitle", nil)
-}
-
-// ProvidersDialogDescription says "Configure provider connections, API keys, and available models"
-// in the language the app shows.
-//
-// Subtitle describing the purpose of the provider manager dialog.
-func ProvidersDialogDescription() string { return In(i18n.Locale()).ProvidersDialogDescription() }
-
-// ProvidersDialogDescription says "Configure provider connections, API keys, and available models"
-// in the language of msgs.
-//
-// Subtitle describing the purpose of the provider manager dialog.
-func (msgs Messages) ProvidersDialogDescription() string {
-	return Catalog.Format(msgs.locale, "providersDialogDescription", nil)
-}
-
-// ProvidersCloseAriaLabel says "Close provider settings"
-// in the language the app shows.
-//
-// Accessible label for closing the provider manager dialog.
-func ProvidersCloseAriaLabel() string { return In(i18n.Locale()).ProvidersCloseAriaLabel() }
-
-// ProvidersCloseAriaLabel says "Close provider settings"
-// in the language of msgs.
-//
-// Accessible label for closing the provider manager dialog.
-func (msgs Messages) ProvidersCloseAriaLabel() string {
-	return Catalog.Format(msgs.locale, "providersCloseAriaLabel", nil)
-}
-
 // ProvidersListAriaLabel says "Provider list"
 // in the language the app shows.
 //
@@ -10096,22 +9764,6 @@ func ProvidersListAriaLabel() string { return In(i18n.Locale()).ProvidersListAri
 // Accessible label for the sidebar list of configured providers.
 func (msgs Messages) ProvidersListAriaLabel() string {
 	return Catalog.Format(msgs.locale, "providersListAriaLabel", nil)
-}
-
-// ProvidersListConfiguredHeading says "Configured"
-// in the language the app shows.
-//
-// Sidebar header above the configured providers list.
-func ProvidersListConfiguredHeading() string {
-	return In(i18n.Locale()).ProvidersListConfiguredHeading()
-}
-
-// ProvidersListConfiguredHeading says "Configured"
-// in the language of msgs.
-//
-// Sidebar header above the configured providers list.
-func (msgs Messages) ProvidersListConfiguredHeading() string {
-	return Catalog.Format(msgs.locale, "providersListConfiguredHeading", nil)
 }
 
 // ProvidersNewButton says "New"
@@ -10144,36 +9796,6 @@ func (msgs Messages) ProvidersLockedAriaLabel() string {
 	return Catalog.Format(msgs.locale, "providersLockedAriaLabel", nil)
 }
 
-// ProvidersTrackMedia says "Media"
-// in the language the app shows.
-//
-// Track label for media generation providers in the sidebar and segmented
-// switch.
-func ProvidersTrackMedia() string { return In(i18n.Locale()).ProvidersTrackMedia() }
-
-// ProvidersTrackMedia says "Media"
-// in the language of msgs.
-//
-// Track label for media generation providers in the sidebar and segmented
-// switch.
-func (msgs Messages) ProvidersTrackMedia() string {
-	return Catalog.Format(msgs.locale, "providersTrackMedia", nil)
-}
-
-// ProvidersTrackText says "LLM"
-// in the language the app shows.
-//
-// Track label for LLM text providers in the segmented switch.
-func ProvidersTrackText() string { return In(i18n.Locale()).ProvidersTrackText() }
-
-// ProvidersTrackText says "LLM"
-// in the language of msgs.
-//
-// Track label for LLM text providers in the segmented switch.
-func (msgs Messages) ProvidersTrackText() string {
-	return Catalog.Format(msgs.locale, "providersTrackText", nil)
-}
-
 // ProvidersModelCount says "{count, plural, one {# model} other {# models}}"
 // in the language the app shows.
 //
@@ -10200,34 +9822,6 @@ func ProvidersEmptyList() string { return In(i18n.Locale()).ProvidersEmptyList()
 // Empty state text when no providers have been configured.
 func (msgs Messages) ProvidersEmptyList() string {
 	return Catalog.Format(msgs.locale, "providersEmptyList", nil)
-}
-
-// ProvidersEditHeading says "Edit Provider"
-// in the language the app shows.
-//
-// Editor panel heading when editing an existing provider.
-func ProvidersEditHeading() string { return In(i18n.Locale()).ProvidersEditHeading() }
-
-// ProvidersEditHeading says "Edit Provider"
-// in the language of msgs.
-//
-// Editor panel heading when editing an existing provider.
-func (msgs Messages) ProvidersEditHeading() string {
-	return Catalog.Format(msgs.locale, "providersEditHeading", nil)
-}
-
-// ProvidersCreateHeading says "New Provider"
-// in the language the app shows.
-//
-// Editor panel heading when creating a new provider.
-func ProvidersCreateHeading() string { return In(i18n.Locale()).ProvidersCreateHeading() }
-
-// ProvidersCreateHeading says "New Provider"
-// in the language of msgs.
-//
-// Editor panel heading when creating a new provider.
-func (msgs Messages) ProvidersCreateHeading() string {
-	return Catalog.Format(msgs.locale, "providersCreateHeading", nil)
 }
 
 // ProvidersConfirmDelete says "Confirm Delete"
@@ -10270,38 +9864,6 @@ func ProvidersFieldName() string { return In(i18n.Locale()).ProvidersFieldName()
 // Field label for the provider display name.
 func (msgs Messages) ProvidersFieldName() string {
 	return Catalog.Format(msgs.locale, "providersFieldName", nil)
-}
-
-// ProvidersNamePlaceholderMedia says "e.g. MiniMax Media"
-// in the language the app shows.
-//
-// Placeholder example in the provider name input when the Media track is
-// selected.
-func ProvidersNamePlaceholderMedia() string { return In(i18n.Locale()).ProvidersNamePlaceholderMedia() }
-
-// ProvidersNamePlaceholderMedia says "e.g. MiniMax Media"
-// in the language of msgs.
-//
-// Placeholder example in the provider name input when the Media track is
-// selected.
-func (msgs Messages) ProvidersNamePlaceholderMedia() string {
-	return Catalog.Format(msgs.locale, "providersNamePlaceholderMedia", nil)
-}
-
-// ProvidersNamePlaceholderText says "e.g. OpenAI Primary"
-// in the language the app shows.
-//
-// Placeholder example in the provider name input when the LLM track is
-// selected.
-func ProvidersNamePlaceholderText() string { return In(i18n.Locale()).ProvidersNamePlaceholderText() }
-
-// ProvidersNamePlaceholderText says "e.g. OpenAI Primary"
-// in the language of msgs.
-//
-// Placeholder example in the provider name input when the LLM track is
-// selected.
-func (msgs Messages) ProvidersNamePlaceholderText() string {
-	return Catalog.Format(msgs.locale, "providersNamePlaceholderText", nil)
 }
 
 // ProvidersTestConnection says "Test Connection"
@@ -10410,24 +9972,6 @@ func (msgs Messages) ProvidersValidationNameRequired() string {
 	return Catalog.Format(msgs.locale, "providersValidationNameRequired", nil)
 }
 
-// ProvidersValidationConfirmSameAccount says "Confirm the new API key belongs to the same account before changing it"
-// in the language the app shows.
-//
-// Client-side validation error when changing the API key of a locked
-// provider without same-account confirmation.
-func ProvidersValidationConfirmSameAccount() string {
-	return In(i18n.Locale()).ProvidersValidationConfirmSameAccount()
-}
-
-// ProvidersValidationConfirmSameAccount says "Confirm the new API key belongs to the same account before changing it"
-// in the language of msgs.
-//
-// Client-side validation error when changing the API key of a locked
-// provider without same-account confirmation.
-func (msgs Messages) ProvidersValidationConfirmSameAccount() string {
-	return Catalog.Format(msgs.locale, "providersValidationConfirmSameAccount", nil)
-}
-
 // ProvidersSavedNotice says "Provider saved"
 // in the language the app shows.
 //
@@ -10440,22 +9984,6 @@ func ProvidersSavedNotice() string { return In(i18n.Locale()).ProvidersSavedNoti
 // Success notice after creating or updating a provider.
 func (msgs Messages) ProvidersSavedNotice() string {
 	return Catalog.Format(msgs.locale, "providersSavedNotice", nil)
-}
-
-// ProvidersDiscoverSaveFirst says "Save connection settings before fetching models"
-// in the language the app shows.
-//
-// Error notice when trying to fetch models while connection settings have
-// unsaved changes.
-func ProvidersDiscoverSaveFirst() string { return In(i18n.Locale()).ProvidersDiscoverSaveFirst() }
-
-// ProvidersDiscoverSaveFirst says "Save connection settings before fetching models"
-// in the language of msgs.
-//
-// Error notice when trying to fetch models while connection settings have
-// unsaved changes.
-func (msgs Messages) ProvidersDiscoverSaveFirst() string {
-	return Catalog.Format(msgs.locale, "providersDiscoverSaveFirst", nil)
 }
 
 // ProvidersFieldSite says "Service Site"
@@ -10472,96 +10000,6 @@ func ProvidersFieldSite() string { return In(i18n.Locale()).ProvidersFieldSite()
 // site.
 func (msgs Messages) ProvidersFieldSite() string {
 	return Catalog.Format(msgs.locale, "providersFieldSite", nil)
-}
-
-// ProvidersFieldServiceType says "Service Type"
-// in the language the app shows.
-//
-// Field label for selecting preset vs custom service type.
-func ProvidersFieldServiceType() string { return In(i18n.Locale()).ProvidersFieldServiceType() }
-
-// ProvidersFieldServiceType says "Service Type"
-// in the language of msgs.
-//
-// Field label for selecting preset vs custom service type.
-func (msgs Messages) ProvidersFieldServiceType() string {
-	return Catalog.Format(msgs.locale, "providersFieldServiceType", nil)
-}
-
-// ProvidersLlmServiceTypeAriaLabel says "LLM service type"
-// in the language the app shows.
-//
-// Accessible label for the segmented control choosing LLM preset vs custom.
-func ProvidersLlmServiceTypeAriaLabel() string {
-	return In(i18n.Locale()).ProvidersLlmServiceTypeAriaLabel()
-}
-
-// ProvidersLlmServiceTypeAriaLabel says "LLM service type"
-// in the language of msgs.
-//
-// Accessible label for the segmented control choosing LLM preset vs custom.
-func (msgs Messages) ProvidersLlmServiceTypeAriaLabel() string {
-	return Catalog.Format(msgs.locale, "providersLlmServiceTypeAriaLabel", nil)
-}
-
-// ProvidersPresetCustom says "Custom"
-// in the language the app shows.
-//
-// Segmented button label for configuring a custom LLM provider endpoint.
-func ProvidersPresetCustom() string { return In(i18n.Locale()).ProvidersPresetCustom() }
-
-// ProvidersPresetCustom says "Custom"
-// in the language of msgs.
-//
-// Segmented button label for configuring a custom LLM provider endpoint.
-func (msgs Messages) ProvidersPresetCustom() string {
-	return Catalog.Format(msgs.locale, "providersPresetCustom", nil)
-}
-
-// ProvidersFieldProtocol says "API Protocol"
-// in the language the app shows.
-//
-// Field label and accessible select label for choosing the LLM API
-// protocol.
-func ProvidersFieldProtocol() string { return In(i18n.Locale()).ProvidersFieldProtocol() }
-
-// ProvidersFieldProtocol says "API Protocol"
-// in the language of msgs.
-//
-// Field label and accessible select label for choosing the LLM API
-// protocol.
-func (msgs Messages) ProvidersFieldProtocol() string {
-	return Catalog.Format(msgs.locale, "providersFieldProtocol", nil)
-}
-
-// ProvidersTrackAriaLabel says "Provider category"
-// in the language the app shows.
-//
-// Accessible label for the segmented control switching between Media and
-// LLM tracks.
-func ProvidersTrackAriaLabel() string { return In(i18n.Locale()).ProvidersTrackAriaLabel() }
-
-// ProvidersTrackAriaLabel says "Provider category"
-// in the language of msgs.
-//
-// Accessible label for the segmented control switching between Media and
-// LLM tracks.
-func (msgs Messages) ProvidersTrackAriaLabel() string {
-	return Catalog.Format(msgs.locale, "providersTrackAriaLabel", nil)
-}
-
-// ProvidersMediaBuiltInDesc says "Built-in image, video, and audio models"
-// in the language the app shows.
-//
-// Short summary next to the preset name for official media providers.
-func ProvidersMediaBuiltInDesc() string { return In(i18n.Locale()).ProvidersMediaBuiltInDesc() }
-
-// ProvidersMediaBuiltInDesc says "Built-in image, video, and audio models"
-// in the language of msgs.
-//
-// Short summary next to the preset name for official media providers.
-func (msgs Messages) ProvidersMediaBuiltInDesc() string {
-	return Catalog.Format(msgs.locale, "providersMediaBuiltInDesc", nil)
 }
 
 // ProvidersApiKeyKeepPlaceholder says "Leave blank to keep current API key"
@@ -10610,24 +10048,6 @@ func ProvidersClearSavedApiKey() string { return In(i18n.Locale()).ProvidersClea
 // Checkbox label to remove the currently stored API key on save.
 func (msgs Messages) ProvidersClearSavedApiKey() string {
 	return Catalog.Format(msgs.locale, "providersClearSavedApiKey", nil)
-}
-
-// ProvidersConfirmSameAccountLabel says "Confirm the new API key belongs to the same account"
-// in the language the app shows.
-//
-// Checkbox label requiring confirmation that a replacement API key belongs
-// to the same account while tasks are running.
-func ProvidersConfirmSameAccountLabel() string {
-	return In(i18n.Locale()).ProvidersConfirmSameAccountLabel()
-}
-
-// ProvidersConfirmSameAccountLabel says "Confirm the new API key belongs to the same account"
-// in the language of msgs.
-//
-// Checkbox label requiring confirmation that a replacement API key belongs
-// to the same account while tasks are running.
-func (msgs Messages) ProvidersConfirmSameAccountLabel() string {
-	return Catalog.Format(msgs.locale, "providersConfirmSameAccountLabel", nil)
 }
 
 // ProvidersRemoveModelAriaLabel says "Remove model {model}"
@@ -10702,52 +10122,6 @@ func ProvidersFetchModelsHint() string { return In(i18n.Locale()).ProvidersFetch
 // settings are saved.
 func (msgs Messages) ProvidersFetchModelsHint() string {
 	return Catalog.Format(msgs.locale, "providersFetchModelsHint", nil)
-}
-
-// ProvidersManualModelPlaceholder says "Enter model ID and press Enter"
-// in the language the app shows.
-//
-// Placeholder text for the manual model ID input.
-func ProvidersManualModelPlaceholder() string {
-	return In(i18n.Locale()).ProvidersManualModelPlaceholder()
-}
-
-// ProvidersManualModelPlaceholder says "Enter model ID and press Enter"
-// in the language of msgs.
-//
-// Placeholder text for the manual model ID input.
-func (msgs Messages) ProvidersManualModelPlaceholder() string {
-	return Catalog.Format(msgs.locale, "providersManualModelPlaceholder", nil)
-}
-
-// ProvidersModelsManualHeading says "Added manually"
-// in the language the app shows.
-//
-// Subheading for models added manually by the user.
-func ProvidersModelsManualHeading() string { return In(i18n.Locale()).ProvidersModelsManualHeading() }
-
-// ProvidersModelsManualHeading says "Added manually"
-// in the language of msgs.
-//
-// Subheading for models added manually by the user.
-func (msgs Messages) ProvidersModelsManualHeading() string {
-	return Catalog.Format(msgs.locale, "providersModelsManualHeading", nil)
-}
-
-// ProvidersModelsDiscoveredHeading says "Fetched remotely"
-// in the language the app shows.
-//
-// Subheading for models discovered from the remote provider endpoint.
-func ProvidersModelsDiscoveredHeading() string {
-	return In(i18n.Locale()).ProvidersModelsDiscoveredHeading()
-}
-
-// ProvidersModelsDiscoveredHeading says "Fetched remotely"
-// in the language of msgs.
-//
-// Subheading for models discovered from the remote provider endpoint.
-func (msgs Messages) ProvidersModelsDiscoveredHeading() string {
-	return Catalog.Format(msgs.locale, "providersModelsDiscoveredHeading", nil)
 }
 
 // CanvasUndoAssetDeleted says "Asset was deleted; cannot undo"
@@ -17776,4 +17150,478 @@ func ViewerMetaCanvasReloaded() string { return In(i18n.Locale()).ViewerMetaCanv
 // Metadata panel.
 func (msgs Messages) ViewerMetaCanvasReloaded() string {
 	return Catalog.Format(msgs.locale, "viewerMetaCanvasReloaded", nil)
+}
+
+// ErrProviderStoreProtected says "Provider configuration is read-only because the config files are damaged"
+// in the language the app shows.
+//
+// Error when a write or task submission is rejected in read-only protected
+// mode.
+func ErrProviderStoreProtected() string { return In(i18n.Locale()).ErrProviderStoreProtected() }
+
+// ErrProviderStoreProtected says "Provider configuration is read-only because the config files are damaged"
+// in the language of msgs.
+//
+// Error when a write or task submission is rejected in read-only protected
+// mode.
+func (msgs Messages) ErrProviderStoreProtected() string {
+	return Catalog.Format(msgs.locale, "errProviderStoreProtected", nil)
+}
+
+// ErrProviderIdentityImmutable says "Provider preset identity cannot be changed"
+// in the language the app shows.
+//
+// Error when an update attempts to change a provider preset identity.
+func ErrProviderIdentityImmutable() string { return In(i18n.Locale()).ErrProviderIdentityImmutable() }
+
+// ErrProviderIdentityImmutable says "Provider preset identity cannot be changed"
+// in the language of msgs.
+//
+// Error when an update attempts to change a provider preset identity.
+func (msgs Messages) ErrProviderIdentityImmutable() string {
+	return Catalog.Format(msgs.locale, "errProviderIdentityImmutable", nil)
+}
+
+// ErrProviderConfigFileForbidden says "This config file cannot be opened"
+// in the language the app shows.
+//
+// Error when a config file target is outside the whitelist or invalid.
+func ErrProviderConfigFileForbidden() string {
+	return In(i18n.Locale()).ErrProviderConfigFileForbidden()
+}
+
+// ErrProviderConfigFileForbidden says "This config file cannot be opened"
+// in the language of msgs.
+//
+// Error when a config file target is outside the whitelist or invalid.
+func (msgs Messages) ErrProviderConfigFileForbidden() string {
+	return Catalog.Format(msgs.locale, "errProviderConfigFileForbidden", nil)
+}
+
+// ErrProviderModelIdDuplicate says "Model ID already exists under this provider"
+// in the language the app shows.
+//
+// Error when two models under one provider share the same model ID.
+func ErrProviderModelIdDuplicate() string { return In(i18n.Locale()).ErrProviderModelIdDuplicate() }
+
+// ErrProviderModelIdDuplicate says "Model ID already exists under this provider"
+// in the language of msgs.
+//
+// Error when two models under one provider share the same model ID.
+func (msgs Messages) ErrProviderModelIdDuplicate() string {
+	return Catalog.Format(msgs.locale, "errProviderModelIdDuplicate", nil)
+}
+
+// ErrProviderModelBindingInvalid says "Invalid model binding or target is not available"
+// in the language the app shows.
+//
+// Error when a model binding syntax is invalid or points to an unregistered
+// target.
+func ErrProviderModelBindingInvalid() string {
+	return In(i18n.Locale()).ErrProviderModelBindingInvalid()
+}
+
+// ErrProviderModelBindingInvalid says "Invalid model binding or target is not available"
+// in the language of msgs.
+//
+// Error when a model binding syntax is invalid or points to an unregistered
+// target.
+func (msgs Messages) ErrProviderModelBindingInvalid() string {
+	return Catalog.Format(msgs.locale, "errProviderModelBindingInvalid", nil)
+}
+
+// ErrProviderModelRebindKindMismatch says "Model can only be rebound within the same node kind"
+// in the language the app shows.
+//
+// Error when rebinding a model to a binding of a different node kind.
+func ErrProviderModelRebindKindMismatch() string {
+	return In(i18n.Locale()).ErrProviderModelRebindKindMismatch()
+}
+
+// ErrProviderModelRebindKindMismatch says "Model can only be rebound within the same node kind"
+// in the language of msgs.
+//
+// Error when rebinding a model to a binding of a different node kind.
+func (msgs Messages) ErrProviderModelRebindKindMismatch() string {
+	return Catalog.Format(msgs.locale, "errProviderModelRebindKindMismatch", nil)
+}
+
+// ProvidersReadOnlyBannerTitle says "Unable to read provider config · Read-only protection"
+// in the language the app shows.
+//
+// Title of the read-only protection banner shown when provider config files
+// are damaged.
+func ProvidersReadOnlyBannerTitle() string { return In(i18n.Locale()).ProvidersReadOnlyBannerTitle() }
+
+// ProvidersReadOnlyBannerTitle says "Unable to read provider config · Read-only protection"
+// in the language of msgs.
+//
+// Title of the read-only protection banner shown when provider config files
+// are damaged.
+func (msgs Messages) ProvidersReadOnlyBannerTitle() string {
+	return Catalog.Format(msgs.locale, "providersReadOnlyBannerTitle", nil)
+}
+
+// ProvidersReadOnlyBannerBody says "Config writes and new task submissions are paused; the original files remain untouched"
+// in the language the app shows.
+//
+// Body of the read-only protection banner explaining the paused operations.
+func ProvidersReadOnlyBannerBody() string { return In(i18n.Locale()).ProvidersReadOnlyBannerBody() }
+
+// ProvidersReadOnlyBannerBody says "Config writes and new task submissions are paused; the original files remain untouched"
+// in the language of msgs.
+//
+// Body of the read-only protection banner explaining the paused operations.
+func (msgs Messages) ProvidersReadOnlyBannerBody() string {
+	return Catalog.Format(msgs.locale, "providersReadOnlyBannerBody", nil)
+}
+
+// ProvidersActionReload says "Reload"
+// in the language the app shows.
+//
+// Button label to reload provider config from disk.
+func ProvidersActionReload() string { return In(i18n.Locale()).ProvidersActionReload() }
+
+// ProvidersActionReload says "Reload"
+// in the language of msgs.
+//
+// Button label to reload provider config from disk.
+func (msgs Messages) ProvidersActionReload() string {
+	return Catalog.Format(msgs.locale, "providersActionReload", nil)
+}
+
+// ProvidersActionOpenConfig says "Open config file"
+// in the language the app shows.
+//
+// Button label to open the provider config file in the system default app.
+func ProvidersActionOpenConfig() string { return In(i18n.Locale()).ProvidersActionOpenConfig() }
+
+// ProvidersActionOpenConfig says "Open config file"
+// in the language of msgs.
+//
+// Button label to open the provider config file in the system default app.
+func (msgs Messages) ProvidersActionOpenConfig() string {
+	return Catalog.Format(msgs.locale, "providersActionOpenConfig", nil)
+}
+
+// ProvidersActionCopyForAgent says "Copy for Agent"
+// in the language the app shows.
+//
+// Button label to copy a structured repair prompt for an external agent.
+func ProvidersActionCopyForAgent() string { return In(i18n.Locale()).ProvidersActionCopyForAgent() }
+
+// ProvidersActionCopyForAgent says "Copy for Agent"
+// in the language of msgs.
+//
+// Button label to copy a structured repair prompt for an external agent.
+func (msgs Messages) ProvidersActionCopyForAgent() string {
+	return Catalog.Format(msgs.locale, "providersActionCopyForAgent", nil)
+}
+
+// ProvidersActionCopied says "Copied"
+// in the language the app shows.
+//
+// Feedback label shown briefly after copying to the clipboard.
+func ProvidersActionCopied() string { return In(i18n.Locale()).ProvidersActionCopied() }
+
+// ProvidersActionCopied says "Copied"
+// in the language of msgs.
+//
+// Feedback label shown briefly after copying to the clipboard.
+func (msgs Messages) ProvidersActionCopied() string {
+	return Catalog.Format(msgs.locale, "providersActionCopied", nil)
+}
+
+// ProvidersActionResetConfig says "Reset config"
+// in the language the app shows.
+//
+// Button label to reset damaged provider config files.
+func ProvidersActionResetConfig() string { return In(i18n.Locale()).ProvidersActionResetConfig() }
+
+// ProvidersActionResetConfig says "Reset config"
+// in the language of msgs.
+//
+// Button label to reset damaged provider config files.
+func (msgs Messages) ProvidersActionResetConfig() string {
+	return Catalog.Format(msgs.locale, "providersActionResetConfig", nil)
+}
+
+// ProvidersResetConfirmTitle says "Reset provider config?"
+// in the language the app shows.
+//
+// Title of the confirmation dialog for resetting provider config.
+func ProvidersResetConfirmTitle() string { return In(i18n.Locale()).ProvidersResetConfirmTitle() }
+
+// ProvidersResetConfirmTitle says "Reset provider config?"
+// in the language of msgs.
+//
+// Title of the confirmation dialog for resetting provider config.
+func (msgs Messages) ProvidersResetConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "providersResetConfirmTitle", nil)
+}
+
+// ProvidersResetConfirmBody says "This creates a clean config to restore normal use. Original broken files will be backed up:"
+// in the language the app shows.
+//
+// Body of the reset confirmation dialog explaining the corrupt backups.
+func ProvidersResetConfirmBody() string { return In(i18n.Locale()).ProvidersResetConfirmBody() }
+
+// ProvidersResetConfirmBody says "This creates a clean config to restore normal use. Original broken files will be backed up:"
+// in the language of msgs.
+//
+// Body of the reset confirmation dialog explaining the corrupt backups.
+func (msgs Messages) ProvidersResetConfirmBody() string {
+	return Catalog.Format(msgs.locale, "providersResetConfirmBody", nil)
+}
+
+// ProvidersResetSuccessToast says "Config reset. Original files backed up to:"
+// in the language the app shows.
+//
+// Toast prefix shown after resetting provider config with the corrupt
+// backup paths.
+func ProvidersResetSuccessToast() string { return In(i18n.Locale()).ProvidersResetSuccessToast() }
+
+// ProvidersResetSuccessToast says "Config reset. Original files backed up to:"
+// in the language of msgs.
+//
+// Toast prefix shown after resetting provider config with the corrupt
+// backup paths.
+func (msgs Messages) ProvidersResetSuccessToast() string {
+	return Catalog.Format(msgs.locale, "providersResetSuccessToast", nil)
+}
+
+// ProvidersResetCorruptBackupLabel says "Corrupt file backup"
+// in the language the app shows.
+//
+// Label for a corrupt config backup path shown in the reset dialog or
+// toast.
+func ProvidersResetCorruptBackupLabel() string {
+	return In(i18n.Locale()).ProvidersResetCorruptBackupLabel()
+}
+
+// ProvidersResetCorruptBackupLabel says "Corrupt file backup"
+// in the language of msgs.
+//
+// Label for a corrupt config backup path shown in the reset dialog or
+// toast.
+func (msgs Messages) ProvidersResetCorruptBackupLabel() string {
+	return Catalog.Format(msgs.locale, "providersResetCorruptBackupLabel", nil)
+}
+
+// ProvidersRecoveryRestoredTitle says "Provider config restored from backup"
+// in the language the app shows.
+//
+// Title of the root notice shown after automatic recovery from
+// providers.json.bak.
+func ProvidersRecoveryRestoredTitle() string {
+	return In(i18n.Locale()).ProvidersRecoveryRestoredTitle()
+}
+
+// ProvidersRecoveryRestoredTitle says "Provider config restored from backup"
+// in the language of msgs.
+//
+// Title of the root notice shown after automatic recovery from
+// providers.json.bak.
+func (msgs Messages) ProvidersRecoveryRestoredTitle() string {
+	return Catalog.Format(msgs.locale, "providersRecoveryRestoredTitle", nil)
+}
+
+// ProvidersRecoveryRestoredBody says "The damaged main file was archived separately"
+// in the language the app shows.
+//
+// Body of the root notice shown after automatic recovery from backup.
+func ProvidersRecoveryRestoredBody() string { return In(i18n.Locale()).ProvidersRecoveryRestoredBody() }
+
+// ProvidersRecoveryRestoredBody says "The damaged main file was archived separately"
+// in the language of msgs.
+//
+// Body of the root notice shown after automatic recovery from backup.
+func (msgs Messages) ProvidersRecoveryRestoredBody() string {
+	return Catalog.Format(msgs.locale, "providersRecoveryRestoredBody", nil)
+}
+
+// ProvidersRecoveryOpenSettings says "Open Settings"
+// in the language the app shows.
+//
+// Button label to open the Providers section from the recovery notice.
+func ProvidersRecoveryOpenSettings() string { return In(i18n.Locale()).ProvidersRecoveryOpenSettings() }
+
+// ProvidersRecoveryOpenSettings says "Open Settings"
+// in the language of msgs.
+//
+// Button label to open the Providers section from the recovery notice.
+func (msgs Messages) ProvidersRecoveryOpenSettings() string {
+	return Catalog.Format(msgs.locale, "providersRecoveryOpenSettings", nil)
+}
+
+// ProvidersAddButton says "Add Provider"
+// in the language the app shows.
+//
+// Button label to start adding a provider from the providers rail.
+func ProvidersAddButton() string { return In(i18n.Locale()).ProvidersAddButton() }
+
+// ProvidersAddButton says "Add Provider"
+// in the language of msgs.
+//
+// Button label to start adding a provider from the providers rail.
+func (msgs Messages) ProvidersAddButton() string {
+	return Catalog.Format(msgs.locale, "providersAddButton", nil)
+}
+
+// ProvidersPickerTitle says "Add Provider"
+// in the language the app shows.
+//
+// Title of the inline provider preset picker view.
+func ProvidersPickerTitle() string { return In(i18n.Locale()).ProvidersPickerTitle() }
+
+// ProvidersPickerTitle says "Add Provider"
+// in the language of msgs.
+//
+// Title of the inline provider preset picker view.
+func (msgs Messages) ProvidersPickerTitle() string {
+	return Catalog.Format(msgs.locale, "providersPickerTitle", nil)
+}
+
+// ProvidersPickerSearchPlaceholder says "Search providers…"
+// in the language the app shows.
+//
+// Search input placeholder in the provider picker view.
+func ProvidersPickerSearchPlaceholder() string {
+	return In(i18n.Locale()).ProvidersPickerSearchPlaceholder()
+}
+
+// ProvidersPickerSearchPlaceholder says "Search providers…"
+// in the language of msgs.
+//
+// Search input placeholder in the provider picker view.
+func (msgs Messages) ProvidersPickerSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersPickerSearchPlaceholder", nil)
+}
+
+// ProvidersPickerCustomButton says "Custom Provider"
+// in the language the app shows.
+//
+// Button label to create a custom provider from the picker.
+func ProvidersPickerCustomButton() string { return In(i18n.Locale()).ProvidersPickerCustomButton() }
+
+// ProvidersPickerCustomButton says "Custom Provider"
+// in the language of msgs.
+//
+// Button label to create a custom provider from the picker.
+func (msgs Messages) ProvidersPickerCustomButton() string {
+	return Catalog.Format(msgs.locale, "providersPickerCustomButton", nil)
+}
+
+// ProvidersPickerEmptyFallback says "Add as custom provider"
+// in the language the app shows.
+//
+// Fallback action shown when preset search has no matches.
+func ProvidersPickerEmptyFallback() string { return In(i18n.Locale()).ProvidersPickerEmptyFallback() }
+
+// ProvidersPickerEmptyFallback says "Add as custom provider"
+// in the language of msgs.
+//
+// Fallback action shown when preset search has no matches.
+func (msgs Messages) ProvidersPickerEmptyFallback() string {
+	return Catalog.Format(msgs.locale, "providersPickerEmptyFallback", nil)
+}
+
+// ProvidersPickerBackAriaLabel says "Back"
+// in the language the app shows.
+//
+// Accessible label for the back button in the provider picker.
+func ProvidersPickerBackAriaLabel() string { return In(i18n.Locale()).ProvidersPickerBackAriaLabel() }
+
+// ProvidersPickerBackAriaLabel says "Back"
+// in the language of msgs.
+//
+// Accessible label for the back button in the provider picker.
+func (msgs Messages) ProvidersPickerBackAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersPickerBackAriaLabel", nil)
+}
+
+// ProvidersFilterAll says "All"
+// in the language the app shows.
+//
+// Label of the All filter in the provider picker and model filters.
+func ProvidersFilterAll() string { return In(i18n.Locale()).ProvidersFilterAll() }
+
+// ProvidersFilterAll says "All"
+// in the language of msgs.
+//
+// Label of the All filter in the provider picker and model filters.
+func (msgs Messages) ProvidersFilterAll() string {
+	return Catalog.Format(msgs.locale, "providersFilterAll", nil)
+}
+
+// ProvidersActiveTasksBadge says "{count, plural, one {# task in progress} other {# tasks in progress}}"
+// in the language the app shows.
+//
+// Badge showing the number of active generation tasks locking the provider.
+func ProvidersActiveTasksBadge(count int) string {
+	return In(i18n.Locale()).ProvidersActiveTasksBadge(count)
+}
+
+// ProvidersActiveTasksBadge says "{count, plural, one {# task in progress} other {# tasks in progress}}"
+// in the language of msgs.
+//
+// Badge showing the number of active generation tasks locking the provider.
+func (msgs Messages) ProvidersActiveTasksBadge(count int) string {
+	return Catalog.Format(msgs.locale, "providersActiveTasksBadge", map[string]any{"count": count})
+}
+
+// ProvidersBaseUrlCustomOption says "Custom"
+// in the language the app shows.
+//
+// Segment label for a custom Base URL override on a preset provider.
+func ProvidersBaseUrlCustomOption() string { return In(i18n.Locale()).ProvidersBaseUrlCustomOption() }
+
+// ProvidersBaseUrlCustomOption says "Custom"
+// in the language of msgs.
+//
+// Segment label for a custom Base URL override on a preset provider.
+func (msgs Messages) ProvidersBaseUrlCustomOption() string {
+	return Catalog.Format(msgs.locale, "providersBaseUrlCustomOption", nil)
+}
+
+// ProvidersBaseUrlResetAction says "Reset"
+// in the language the app shows.
+//
+// Button label to reset a custom Base URL override back to the preset site.
+func ProvidersBaseUrlResetAction() string { return In(i18n.Locale()).ProvidersBaseUrlResetAction() }
+
+// ProvidersBaseUrlResetAction says "Reset"
+// in the language of msgs.
+//
+// Button label to reset a custom Base URL override back to the preset site.
+func (msgs Messages) ProvidersBaseUrlResetAction() string {
+	return Catalog.Format(msgs.locale, "providersBaseUrlResetAction", nil)
+}
+
+// ProvidersDeleteConfirmTitle says "Delete provider?"
+// in the language the app shows.
+//
+// Title of the confirmation dialog for deleting a provider.
+func ProvidersDeleteConfirmTitle() string { return In(i18n.Locale()).ProvidersDeleteConfirmTitle() }
+
+// ProvidersDeleteConfirmTitle says "Delete provider?"
+// in the language of msgs.
+//
+// Title of the confirmation dialog for deleting a provider.
+func (msgs Messages) ProvidersDeleteConfirmTitle() string {
+	return Catalog.Format(msgs.locale, "providersDeleteConfirmTitle", nil)
+}
+
+// ProvidersDeleteConfirmBody says "Deleting removes its models; existing canvas node configs are kept"
+// in the language the app shows.
+//
+// Body of the delete provider confirmation dialog.
+func ProvidersDeleteConfirmBody() string { return In(i18n.Locale()).ProvidersDeleteConfirmBody() }
+
+// ProvidersDeleteConfirmBody says "Deleting removes its models; existing canvas node configs are kept"
+// in the language of msgs.
+//
+// Body of the delete provider confirmation dialog.
+func (msgs Messages) ProvidersDeleteConfirmBody() string {
+	return Catalog.Format(msgs.locale, "providersDeleteConfirmBody", nil)
 }

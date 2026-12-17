@@ -31,7 +31,7 @@ func TestAsyncTaskFreezesOrderedInputsIntoMetadata(t *testing.T) {
 	f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3-Image", d) })
 	in1 := importTestImage(t, f.assets, "project", "first.png", 3, 2)
 	in2 := importTestImage(t, f.assets, "project", "second.png", 2, 3)
-	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "参考图", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "参考图", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 	c, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "MiniMax-H3-Image", generation.NodeKindImage)
 	params := generation.DefaultParams(m, "reference")
@@ -239,7 +239,7 @@ func TestAsyncTaskPollsDownloadsAndProducesVersions(t *testing.T) {
 	})
 	f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
 	rel2 := gateReleaser(t, dl2Gate)
-	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "版本回环", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "版本回环", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 	rec, _ := f.nodes.CreateNode(f.ctx, "project", "image")
 	m, _ := f.catalog.ResolveProviderModel(f.ctx, p.ID, "image-01", generation.NodeKindImage)
 	wantParams := generation.DefaultParams(m, "text-to-image")
@@ -323,10 +323,13 @@ func TestConfirmedCredentialRotationAppliesToLaterRemoteCalls(t *testing.T) {
 	})
 	f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "image-01", d) })
 	rel := gateReleaser(t, relSub)
-	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "轮换", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "old-rotation-key"})
+	p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "轮换", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "old-rotation-key"})
 	task := submitImageTask(t, f, p.ID, "密钥轮换")
 	<-subEntered
-	_, _ = f.catalog.UpdateProvider(f.ctx, generation.UpdateProviderInput{ID: p.ID, Name: p.Name, Track: p.Track, PresetID: p.PresetID, SiteID: p.SiteID, APIKey: "new-rotation-key", ConfirmSameAccount: true})
+	_, err := f.catalog.UpdateProvider(f.ctx, generation.UpdateProviderInput{ID: p.ID, Name: p.Name, SiteID: p.SiteID, APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "rotated-test-key-9999", Models: allMiniMaxTestModels()})
+	if err != nil {
+		t.Fatal(err)
+	}
 	rel()
 	waitForTask(t, f.catalog, task.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
 	mu.Lock()
@@ -336,7 +339,7 @@ func TestConfirmedCredentialRotationAppliesToLaterRemoteCalls(t *testing.T) {
 		t.Fatalf("subKey=%v keys=%v", subKey.Load(), keys)
 	}
 	for _, k := range keys {
-		if k != "new-rotation-key" {
+		if k != "rotated-test-key-9999" {
 			t.Fatalf("stale key %q in %v", k, keys)
 		}
 	}
@@ -528,7 +531,7 @@ func TestWithdrawAndLimitsLifecycle(t *testing.T) {
 				pids := make([]string, 3)
 				for i := range pids {
 					if i == 0 || tc.distinctProv {
-						p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: fmt.Sprintf("限-%d", i), Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+						p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: fmt.Sprintf("限-%d", i), PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 						pids[i] = p.ID
 					} else {
 						pids[i] = pids[0]
@@ -573,7 +576,7 @@ func TestArchiveFailureClassificationWithFrozenInput(t *testing.T) {
 		d := &asyncMediaDriver{status: generation.RemoteStatusQueued, output: cachedTestMP4(t), outputName: "broken.mp4", outputMIME: "video/mp4"}
 		f := newTaskEngineFixtureBase(t, func(c *generation.Service) error { return c.RegisterMediaDriver("minimax", "MiniMax-H3", d) })
 		in := importTestImage(t, f.assets, "project", "archive-video-input.png", 2, 2)
-		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "视频归档", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		p, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "视频归档", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		task := submitVideoTask(t, f, p.ID, "MiniMax-H3")
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
 			SQL:  `INSERT INTO generation_task_inputs(task_id,slot_index,role,kind,name,input_asset_id,input_blob_id) VALUES(?,0,'reference','image','archive-video-input.png',?,?)`,

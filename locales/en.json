@@ -630,21 +630,13 @@
   "@errProviderNotFound": {
     "description": "Error when the target provider does not exist or is unavailable."
   },
-  "errProviderLocked": "Provider has unfinished tasks and cannot be modified",
+  "errProviderLocked": "Active tasks are in progress; cannot change the provider site or Base URL",
   "@errProviderLocked": {
-    "description": "Generic error when a provider is locked by non-terminal generation tasks."
-  },
-  "errProviderLockedUpdate": "Cannot change provider site, protocol, or connection settings while tasks are in progress",
-  "@errProviderLockedUpdate": {
-    "description": "Error when editing provider endpoint settings while non-terminal tasks exist."
+    "description": "Error when changing provider site or Base URL while non-terminal tasks exist."
   },
   "errProviderLockedDelete": "Cannot delete provider while tasks are in progress",
   "@errProviderLockedDelete": {
     "description": "Error when deleting a provider while non-terminal tasks exist."
-  },
-  "errProviderKeyConfirmationRequired": "Confirm that the new API key belongs to the same account while tasks are in progress",
-  "@errProviderKeyConfirmationRequired": {
-    "description": "Error when rotating a provider API key with active tasks without same-account confirmation."
   },
   "errProviderConfigChanged": "Provider config has changed. Please try again",
   "@errProviderConfigChanged": {
@@ -658,49 +650,25 @@
   "@errProviderConfigInvalid": {
     "description": "Generic error for invalid provider configuration."
   },
-  "errProviderKeyKeepAndClear": "Cannot keep and clear the API key at the same time",
-  "@errProviderKeyKeepAndClear": {
-    "description": "Validation error when both KeepAPIKey and ClearAPIKey are set."
-  },
   "errProviderNameRequired": "Provider name cannot be empty",
   "@errProviderNameRequired": {
     "description": "Validation error when provider display name is blank."
-  },
-  "errProviderMediaPresetRequired": "Media providers must use an official preset",
-  "@errProviderMediaPresetRequired": {
-    "description": "Validation error when a media provider does not select an official preset."
-  },
-  "errProviderMediaPresetNoProtocol": "Media presets do not take a text protocol",
-  "@errProviderMediaPresetNoProtocol": {
-    "description": "Validation error when a media preset specifies a text protocol."
   },
   "errProviderInvalidSite": "Select a valid service site",
   "@errProviderInvalidSite": {
     "description": "Validation error when the selected preset service site is invalid."
   },
-  "errProviderMediaPresetNoManualModels": "Media presets do not accept manual models",
-  "@errProviderMediaPresetNoManualModels": {
-    "description": "Validation error when manual models are supplied for a media preset."
-  },
-  "errProviderInvalidPreset": "Select a valid official preset",
+  "errProviderInvalidPreset": "Select a valid preset",
   "@errProviderInvalidPreset": {
-    "description": "Validation error when an unknown official preset ID is provided."
+    "description": "Validation error when an unknown preset ID is provided."
   },
   "errProviderCustomNoSite": "Custom providers do not use a preset site",
   "@errProviderCustomNoSite": {
     "description": "Validation error when a custom provider sets a preset site ID."
   },
-  "errProviderInvalidProtocol": "Select a valid protocol",
-  "@errProviderInvalidProtocol": {
-    "description": "Validation error when an invalid text protocol is specified."
-  },
-  "errProviderInvalidTrack": "Select a valid provider type",
-  "@errProviderInvalidTrack": {
-    "description": "Validation error when an invalid provider track type is specified."
-  },
-  "errProviderBaseUrlRequired": "Custom text providers require a Base URL",
+  "errProviderBaseUrlRequired": "Custom providers require a Base URL",
   "@errProviderBaseUrlRequired": {
-    "description": "Validation error when a custom text provider has no Base URL."
+    "description": "Validation error when a custom provider has no Base URL."
   },
   "errProviderBaseUrlInvalid": "Invalid Base URL",
   "@errProviderBaseUrlInvalid": {
@@ -1947,39 +1915,6 @@
   "@catalogConstraintUnsupportedCombination": {
     "description": "Fallback constraint violation message when no specific constraint rule message is matched."
   },
-  "providerStatusPingSuccess": "Connection test succeeded",
-  "@providerStatusPingSuccess": {
-    "description": "Status notice when testing a provider connection succeeds."
-  },
-  "providerStatusPingReachableNoDiscovery": "Service reachable, but this endpoint does not support model discovery; enter model IDs manually",
-  "@providerStatusPingReachableNoDiscovery": {
-    "description": "Status notice when provider ping succeeds on a text protocol whose /models endpoint is unsupported."
-  },
-  "providerStatusPingFailed": "Connection failed",
-  "@providerStatusPingFailed": {
-    "description": "Fallback error message when a provider ping returns ok=false without a specific error."
-  },
-  "providerStatusDiscoveryUnsupportedMediaPreset": "Official media presets use fixed models and do not support discovery",
-  "@providerStatusDiscoveryUnsupportedMediaPreset": {
-    "description": "Notice when model discovery is requested on a media preset provider."
-  },
-  "providerStatusDiscoveryUnsupportedEndpoint": "This protocol endpoint does not support listing models; enter model IDs manually",
-  "@providerStatusDiscoveryUnsupportedEndpoint": {
-    "description": "Notice when a text provider endpoint returns 404, 405, or 501 for model discovery."
-  },
-  "providerStatusDiscoveryEmptyList": "No models returned by this protocol; enter model IDs manually",
-  "@providerStatusDiscoveryEmptyList": {
-    "description": "Notice when model discovery succeeds but returns an empty model list."
-  },
-  "providerStatusDiscoverySuccess": "{count, plural, one {Fetched # model} other {Fetched # models}}",
-  "@providerStatusDiscoverySuccess": {
-    "description": "Status notice shown after successfully discovering models from a provider.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
   "validationProviderRequired": "No provider selected",
   "@validationProviderRequired": {
     "description": "Validation error when no provider is selected in node configuration."
@@ -2725,14 +2660,6 @@
   "@sharedPromptRefInvalidFallback": {
     "description": "Fallback display label for an archived prompt reference whose source was removed and has no label."
   },
-  "sharedPresetCatalogEmptySiteId": "Preset catalog contains an empty site ID",
-  "@sharedPresetCatalogEmptySiteId": {
-    "description": "Startup error message when preset_catalog.json defines a site with an empty ID."
-  },
-  "sharedPresetCatalogMissingSite": "Preset catalog is missing sites",
-  "@sharedPresetCatalogMissingSite": {
-    "description": "Startup error message when preset_catalog.json defines no sites."
-  },
   "settingsTitle": "Settings",
   "@settingsTitle": {
     "description": "Title of the application settings modal and label of its project home and workspace entry buttons."
@@ -2760,10 +2687,6 @@
   "settingsLanguageSystem": "System",
   "@settingsLanguageSystem": {
     "description": "First item in the interface language menu that follows the operating system language."
-  },
-  "settingsProvidersPlaceholder": "Provider management will appear here",
-  "@settingsProvidersPlaceholder": {
-    "description": "Temporary placeholder shown in the Providers settings section until provider management lands."
   },
   "projectsListAriaLabel": "Project list",
   "@projectsListAriaLabel": {
@@ -3257,25 +3180,9 @@
   "@tasksFailureTechnicalDetails": {
     "description": "Summary toggle label to expand the underlying task error details."
   },
-  "providersDialogTitle": "Providers",
-  "@providersDialogTitle": {
-    "description": "Title of the provider manager dialog."
-  },
-  "providersDialogDescription": "Configure provider connections, API keys, and available models",
-  "@providersDialogDescription": {
-    "description": "Subtitle describing the purpose of the provider manager dialog."
-  },
-  "providersCloseAriaLabel": "Close provider settings",
-  "@providersCloseAriaLabel": {
-    "description": "Accessible label for closing the provider manager dialog."
-  },
   "providersListAriaLabel": "Provider list",
   "@providersListAriaLabel": {
     "description": "Accessible label for the sidebar list of configured providers."
-  },
-  "providersListConfiguredHeading": "Configured",
-  "@providersListConfiguredHeading": {
-    "description": "Sidebar header above the configured providers list."
   },
   "providersNewButton": "New",
   "@providersNewButton": {
@@ -3284,14 +3191,6 @@
   "providersLockedAriaLabel": "Active generation tasks in progress",
   "@providersLockedAriaLabel": {
     "description": "Accessible label for the lock badge on a provider with running generation tasks."
-  },
-  "providersTrackMedia": "Media",
-  "@providersTrackMedia": {
-    "description": "Track label for media generation providers in the sidebar and segmented switch."
-  },
-  "providersTrackText": "LLM",
-  "@providersTrackText": {
-    "description": "Track label for LLM text providers in the segmented switch."
   },
   "providersModelCount": "{count, plural, one {# model} other {# models}}",
   "@providersModelCount": {
@@ -3307,14 +3206,6 @@
   "@providersEmptyList": {
     "description": "Empty state text when no providers have been configured."
   },
-  "providersEditHeading": "Edit Provider",
-  "@providersEditHeading": {
-    "description": "Editor panel heading when editing an existing provider."
-  },
-  "providersCreateHeading": "New Provider",
-  "@providersCreateHeading": {
-    "description": "Editor panel heading when creating a new provider."
-  },
   "providersConfirmDelete": "Confirm Delete",
   "@providersConfirmDelete": {
     "description": "Second-click confirmation label on the delete provider button."
@@ -3326,14 +3217,6 @@
   "providersFieldName": "Name",
   "@providersFieldName": {
     "description": "Field label for the provider display name."
-  },
-  "providersNamePlaceholderMedia": "e.g. MiniMax Media",
-  "@providersNamePlaceholderMedia": {
-    "description": "Placeholder example in the provider name input when the Media track is selected."
-  },
-  "providersNamePlaceholderText": "e.g. OpenAI Primary",
-  "@providersNamePlaceholderText": {
-    "description": "Placeholder example in the provider name input when the LLM track is selected."
   },
   "providersTestConnection": "Test Connection",
   "@providersTestConnection": {
@@ -3363,45 +3246,13 @@
   "@providersValidationNameRequired": {
     "description": "Client-side validation error when saving a provider with an empty name."
   },
-  "providersValidationConfirmSameAccount": "Confirm the new API key belongs to the same account before changing it",
-  "@providersValidationConfirmSameAccount": {
-    "description": "Client-side validation error when changing the API key of a locked provider without same-account confirmation."
-  },
   "providersSavedNotice": "Provider saved",
   "@providersSavedNotice": {
     "description": "Success notice after creating or updating a provider."
   },
-  "providersDiscoverSaveFirst": "Save connection settings before fetching models",
-  "@providersDiscoverSaveFirst": {
-    "description": "Error notice when trying to fetch models while connection settings have unsaved changes."
-  },
   "providersFieldSite": "Service Site",
   "@providersFieldSite": {
     "description": "Field label and accessible group label for selecting a preset provider site."
-  },
-  "providersFieldServiceType": "Service Type",
-  "@providersFieldServiceType": {
-    "description": "Field label for selecting preset vs custom service type."
-  },
-  "providersLlmServiceTypeAriaLabel": "LLM service type",
-  "@providersLlmServiceTypeAriaLabel": {
-    "description": "Accessible label for the segmented control choosing LLM preset vs custom."
-  },
-  "providersPresetCustom": "Custom",
-  "@providersPresetCustom": {
-    "description": "Segmented button label for configuring a custom LLM provider endpoint."
-  },
-  "providersFieldProtocol": "API Protocol",
-  "@providersFieldProtocol": {
-    "description": "Field label and accessible select label for choosing the LLM API protocol."
-  },
-  "providersTrackAriaLabel": "Provider category",
-  "@providersTrackAriaLabel": {
-    "description": "Accessible label for the segmented control switching between Media and LLM tracks."
-  },
-  "providersMediaBuiltInDesc": "Built-in image, video, and audio models",
-  "@providersMediaBuiltInDesc": {
-    "description": "Short summary next to the preset name for official media providers."
   },
   "providersApiKeyKeepPlaceholder": "Leave blank to keep current API key",
   "@providersApiKeyKeepPlaceholder": {
@@ -3414,10 +3265,6 @@
   "providersClearSavedApiKey": "Clear saved API key",
   "@providersClearSavedApiKey": {
     "description": "Checkbox label to remove the currently stored API key on save."
-  },
-  "providersConfirmSameAccountLabel": "Confirm the new API key belongs to the same account",
-  "@providersConfirmSameAccountLabel": {
-    "description": "Checkbox label requiring confirmation that a replacement API key belongs to the same account while tasks are running."
   },
   "providersRemoveModelAriaLabel": "Remove model {model}",
   "@providersRemoveModelAriaLabel": {
@@ -3444,18 +3291,6 @@
   "providersFetchModelsHint": "Save connection settings to fetch models",
   "@providersFetchModelsHint": {
     "description": "Helper text shown when model discovery is disabled until connection settings are saved."
-  },
-  "providersManualModelPlaceholder": "Enter model ID and press Enter",
-  "@providersManualModelPlaceholder": {
-    "description": "Placeholder text for the manual model ID input."
-  },
-  "providersModelsManualHeading": "Added manually",
-  "@providersModelsManualHeading": {
-    "description": "Subheading for models added manually by the user."
-  },
-  "providersModelsDiscoveredHeading": "Fetched remotely",
-  "@providersModelsDiscoveredHeading": {
-    "description": "Subheading for models discovered from the remote provider endpoint."
   },
   "canvasUndoAssetDeleted": "Asset was deleted; cannot undo",
   "@canvasUndoAssetDeleted": {
@@ -5918,5 +5753,139 @@
   "viewerMetaCanvasReloaded": "Canvas reloaded",
   "@viewerMetaCanvasReloaded": {
     "description": "Fallback status feedback after retrying canvas reload from the Asset Metadata panel."
+  },
+  "errProviderStoreProtected": "Provider configuration is read-only because the config files are damaged",
+  "@errProviderStoreProtected": {
+    "description": "Error when a write or task submission is rejected in read-only protected mode."
+  },
+  "errProviderIdentityImmutable": "Provider preset identity cannot be changed",
+  "@errProviderIdentityImmutable": {
+    "description": "Error when an update attempts to change a provider preset identity."
+  },
+  "errProviderConfigFileForbidden": "This config file cannot be opened",
+  "@errProviderConfigFileForbidden": {
+    "description": "Error when a config file target is outside the whitelist or invalid."
+  },
+  "errProviderModelIdDuplicate": "Model ID already exists under this provider",
+  "@errProviderModelIdDuplicate": {
+    "description": "Error when two models under one provider share the same model ID."
+  },
+  "errProviderModelBindingInvalid": "Invalid model binding or target is not available",
+  "@errProviderModelBindingInvalid": {
+    "description": "Error when a model binding syntax is invalid or points to an unregistered target."
+  },
+  "errProviderModelRebindKindMismatch": "Model can only be rebound within the same node kind",
+  "@errProviderModelRebindKindMismatch": {
+    "description": "Error when rebinding a model to a binding of a different node kind."
+  },
+  "providersReadOnlyBannerTitle": "Unable to read provider config · Read-only protection",
+  "@providersReadOnlyBannerTitle": {
+    "description": "Title of the read-only protection banner shown when provider config files are damaged."
+  },
+  "providersReadOnlyBannerBody": "Config writes and new task submissions are paused; the original files remain untouched",
+  "@providersReadOnlyBannerBody": {
+    "description": "Body of the read-only protection banner explaining the paused operations."
+  },
+  "providersActionReload": "Reload",
+  "@providersActionReload": {
+    "description": "Button label to reload provider config from disk."
+  },
+  "providersActionOpenConfig": "Open config file",
+  "@providersActionOpenConfig": {
+    "description": "Button label to open the provider config file in the system default app."
+  },
+  "providersActionCopyForAgent": "Copy for Agent",
+  "@providersActionCopyForAgent": {
+    "description": "Button label to copy a structured repair prompt for an external agent."
+  },
+  "providersActionCopied": "Copied",
+  "@providersActionCopied": {
+    "description": "Feedback label shown briefly after copying to the clipboard."
+  },
+  "providersActionResetConfig": "Reset config",
+  "@providersActionResetConfig": {
+    "description": "Button label to reset damaged provider config files."
+  },
+  "providersResetConfirmTitle": "Reset provider config?",
+  "@providersResetConfirmTitle": {
+    "description": "Title of the confirmation dialog for resetting provider config."
+  },
+  "providersResetConfirmBody": "This creates a clean config to restore normal use. Original broken files will be backed up:",
+  "@providersResetConfirmBody": {
+    "description": "Body of the reset confirmation dialog explaining the corrupt backups."
+  },
+  "providersResetSuccessToast": "Config reset. Original files backed up to:",
+  "@providersResetSuccessToast": {
+    "description": "Toast prefix shown after resetting provider config with the corrupt backup paths."
+  },
+  "providersResetCorruptBackupLabel": "Corrupt file backup",
+  "@providersResetCorruptBackupLabel": {
+    "description": "Label for a corrupt config backup path shown in the reset dialog or toast."
+  },
+  "providersRecoveryRestoredTitle": "Provider config restored from backup",
+  "@providersRecoveryRestoredTitle": {
+    "description": "Title of the root notice shown after automatic recovery from providers.json.bak."
+  },
+  "providersRecoveryRestoredBody": "The damaged main file was archived separately",
+  "@providersRecoveryRestoredBody": {
+    "description": "Body of the root notice shown after automatic recovery from backup."
+  },
+  "providersRecoveryOpenSettings": "Open Settings",
+  "@providersRecoveryOpenSettings": {
+    "description": "Button label to open the Providers section from the recovery notice."
+  },
+  "providersAddButton": "Add Provider",
+  "@providersAddButton": {
+    "description": "Button label to start adding a provider from the providers rail."
+  },
+  "providersPickerTitle": "Add Provider",
+  "@providersPickerTitle": {
+    "description": "Title of the inline provider preset picker view."
+  },
+  "providersPickerSearchPlaceholder": "Search providers…",
+  "@providersPickerSearchPlaceholder": {
+    "description": "Search input placeholder in the provider picker view."
+  },
+  "providersPickerCustomButton": "Custom Provider",
+  "@providersPickerCustomButton": {
+    "description": "Button label to create a custom provider from the picker."
+  },
+  "providersPickerEmptyFallback": "Add as custom provider",
+  "@providersPickerEmptyFallback": {
+    "description": "Fallback action shown when preset search has no matches."
+  },
+  "providersPickerBackAriaLabel": "Back",
+  "@providersPickerBackAriaLabel": {
+    "description": "Accessible label for the back button in the provider picker."
+  },
+  "providersFilterAll": "All",
+  "@providersFilterAll": {
+    "description": "Label of the All filter in the provider picker and model filters."
+  },
+  "providersActiveTasksBadge": "{count, plural, one {# task in progress} other {# tasks in progress}}",
+  "@providersActiveTasksBadge": {
+    "description": "Badge showing the number of active generation tasks locking the provider.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "example": "2"
+      }
+    }
+  },
+  "providersBaseUrlCustomOption": "Custom",
+  "@providersBaseUrlCustomOption": {
+    "description": "Segment label for a custom Base URL override on a preset provider."
+  },
+  "providersBaseUrlResetAction": "Reset",
+  "@providersBaseUrlResetAction": {
+    "description": "Button label to reset a custom Base URL override back to the preset site."
+  },
+  "providersDeleteConfirmTitle": "Delete provider?",
+  "@providersDeleteConfirmTitle": {
+    "description": "Title of the confirmation dialog for deleting a provider."
+  },
+  "providersDeleteConfirmBody": "Deleting removes its models; existing canvas node configs are kept",
+  "@providersDeleteConfirmBody": {
+    "description": "Body of the delete provider confirmation dialog."
   }
 }

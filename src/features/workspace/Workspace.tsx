@@ -26,10 +26,6 @@ import { api, formatApiError, type Project, type TaskSummary, type Viewport } fr
 import { EnsureQueryClientProvider, fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { enqueueEntityWrite } from "@/api/useEntityWriter";
-import {
-  useProviderManagerActions,
-  type OpenProviderManagerOptions,
-} from "@/components/shared/providerManagerContext";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { VolumeControl } from "@/components/shared/VolumeControl";
 import type {
@@ -188,7 +184,6 @@ function WorkspaceContent({
   onBack: () => void;
 }): React.JSX.Element {
   const { messages } = useLocale();
-  const { openProviderManager } = useProviderManagerActions();
   const { openSettings } = useSettingsModalActions();
   const [taskListOpen, setTaskListOpen] = useState(false);
   const [nodeProjection, setNodeProjection] = useState<CanvasNodeProjectionMap>(() => new Map());
@@ -217,7 +212,7 @@ function WorkspaceContent({
   const tasks = useWorkspaceTasks({
     projectID: project.id,
     setTaskListOpen,
-    openProviderManager,
+    openProviderManager: () => openSettings({ section: "providers" }),
     focusCanvasNode,
   });
 
@@ -878,7 +873,7 @@ function runGenerationTaskAction(action: TaskAction, taskID: string): Promise<Ta
 interface UseWorkspaceTasksOptions {
   projectID: string;
   setTaskListOpen: Dispatch<SetStateAction<boolean>>;
-  openProviderManager: (options?: OpenProviderManagerOptions) => void;
+  openProviderManager: () => void;
   focusCanvasNode: (nodeID: string, options?: { openConfig?: boolean }) => boolean;
 }
 

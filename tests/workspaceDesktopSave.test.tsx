@@ -62,6 +62,7 @@ test("desktop flush and project return both wait for a pending toolbar write", a
       .filter((method) => method !== "Assets.RegisterMediaOrigin")
       .sort();
     expect(methods).toEqual([
+      "Generation.GetProvidersState",
       "Generation.ListProjectTasks",
       "Projects.CreateCanvasNode",
       "Projects.GetCanvas",

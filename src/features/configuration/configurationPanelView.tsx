@@ -23,9 +23,9 @@ import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/ico
 import { cn } from "@/lib/utils";
 import { api, type ModelCapabilities, type Node, type TaskSummary } from "@/api/client";
 import {
-  useProviderManager,
-  type ProviderManagerHandle,
-} from "@/components/shared/providerManagerContext";
+  useSettingsModal,
+  type SettingsModalHandle,
+} from "@/components/shared/settingsModalContext";
 import {
   claimDesktopFileDrop,
   claimDomFileDrop,
@@ -707,7 +707,7 @@ export function ConfigurationDockShell({
   children,
 }: ConfigurationDockShellProps): ReactElement {
   const { messages } = useLocale();
-  const providerManager = useProviderManager();
+  const settingsModal = useSettingsModal();
 
   useEffect(() => {
     return onFileDrop((drop) => {
@@ -731,7 +731,7 @@ export function ConfigurationDockShell({
   }, [addLocalPathRef, dock, isCurrentSession, readOnlyRef, sessionID, setError, suspendedRef]);
 
   const onOpenProviders = () => {
-    providerManager.openProviderManager({ onClose: restoreDockFocus });
+    settingsModal.openSettings({ section: "providers", onClose: restoreDockFocus });
   };
 
   return (
@@ -781,7 +781,7 @@ export function ConfigurationDockShell({
           setPickerOpen,
           modelPopoverOpen,
           setModelPopoverOpen,
-          providerManager,
+          settingsModal,
           closeCanvasLayerRef,
           sessionID,
           isCurrentSession,
@@ -818,7 +818,7 @@ function handleDockKeyDown(
     setPickerOpen: Dispatch<SetStateAction<boolean>>;
     modelPopoverOpen: boolean;
     setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
-    providerManager: ProviderManagerHandle;
+    settingsModal: SettingsModalHandle;
     closeCanvasLayerRef: RefObject<() => void>;
     sessionID: RefObject<number>;
     isCurrentSession: (session: number) => boolean;
@@ -867,7 +867,7 @@ function handleDockKeyDown(
     event.stopPropagation();
     if (context.pickerOpen) context.setPickerOpen(false);
     else if (context.modelPopoverOpen) context.setModelPopoverOpen(false);
-    else if (context.providerManager.isOpen) context.providerManager.closeProviderManager();
+    else if (context.settingsModal.isOpen) context.settingsModal.closeSettings();
     else context.closeCanvasLayerRef.current();
     return;
   }

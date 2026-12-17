@@ -7,8 +7,6 @@ import {
   parameterGroupLabel,
   parameterLabel,
   parameterOptionLabel,
-  providerDiscoveryMessage,
-  providerPingMessage,
   roleLabel,
   siteLabel,
   validationKindLabel,
@@ -161,79 +159,4 @@ describe("catalogLabels bilingual rendering", () => {
     expect(constraintMessage("unknown")).toBe("参数组合不受当前模型支持");
   });
 
-  test("renders provider ping and model discovery feedback from structured status", () => {
-    setLocaleForTest("en");
-    expect(providerPingMessage({ ok: true, discovery_supported: true }, "text")).toBe(
-      "Connection test succeeded",
-    );
-    expect(providerPingMessage({ ok: true, discovery_supported: false }, "media")).toBe(
-      "Connection test succeeded",
-    );
-    expect(providerPingMessage({ ok: true, discovery_supported: false }, "text")).toBe(
-      "Service reachable, but this endpoint does not support model discovery; enter model IDs manually",
-    );
-    expect(providerPingMessage({ ok: false, discovery_supported: false }, "text")).toBe(
-      "Connection failed",
-    );
-    expect(providerDiscoveryMessage({ supported: true, discovered_models: ["a"] })).toBe(
-      "Fetched 1 model",
-    );
-    expect(providerDiscoveryMessage({ supported: true, discovered_models: ["a", "b"] })).toBe(
-      "Fetched 2 models",
-    );
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "media_preset_unsupported",
-        discovered_models: [],
-      }),
-    ).toBe("Official media presets use fixed models and do not support discovery");
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "endpoint_unsupported",
-        discovered_models: [],
-      }),
-    ).toBe("This protocol endpoint does not support listing models; enter model IDs manually");
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "empty_list",
-        discovered_models: [],
-      }),
-    ).toBe("No models returned by this protocol; enter model IDs manually");
-
-    setLocaleForTest("zh-Hans");
-    expect(providerPingMessage({ ok: true, discovery_supported: false }, "media")).toBe(
-      "连通性测试成功",
-    );
-    expect(providerPingMessage({ ok: true, discovery_supported: false }, "text")).toBe(
-      "服务可达，但该协议端点不支持模型列表发现，请手动填写模型标识",
-    );
-    expect(providerPingMessage({ ok: false, discovery_supported: true }, "media")).toBe("连接失败");
-    expect(providerDiscoveryMessage({ supported: true, discovered_models: ["a", "b"] })).toBe(
-      "已拉取 2 个模型",
-    );
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "media_preset_unsupported",
-        discovered_models: [],
-      }),
-    ).toBe("媒体官方预设不支持模型发现，使用固定官方模型");
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "endpoint_unsupported",
-        discovered_models: [],
-      }),
-    ).toBe("该协议端点不支持模型列表，可直接手动填写模型标识");
-    expect(
-      providerDiscoveryMessage({
-        supported: false,
-        reason_code: "empty_list",
-        discovered_models: [],
-      }),
-    ).toBe("该协议未返回模型列表，可直接手动填写模型标识");
-  });
 });

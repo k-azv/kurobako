@@ -7,7 +7,7 @@ import type { HighlightedReferenceEdge } from "@/components/shared/workspaceCont
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { setLocaleForTest } from "@/lib/i18n";
 import type { InputMode, ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
@@ -249,7 +249,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     const view = await render(
       <TooltipProvider>
-        <ProviderManagerProvider>
+        <SettingsModalProvider>
           <NodeConfiguration
             nodeID="node-video"
             projectID="project"
@@ -261,7 +261,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
             closeCanvasLayer={() => {}}
             onHighlightReferenceEdge={(edge) => edgeHighlights.push(edge)}
           />
-        </ProviderManagerProvider>
+        </SettingsModalProvider>
       </TooltipProvider>,
     );
 
@@ -477,7 +477,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     const view = await render(
       <TooltipProvider>
-        <ProviderManagerProvider>
+        <SettingsModalProvider>
           <NodeConfiguration
             nodeID="node-reorder"
             projectID="project"
@@ -491,7 +491,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
               flushFn = fn;
             }}
           />
-        </ProviderManagerProvider>
+        </SettingsModalProvider>
       </TooltipProvider>,
     );
 
@@ -664,7 +664,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     const view = await render(
       <TooltipProvider>
-        <ProviderManagerProvider>
+        <SettingsModalProvider>
           <NodeConfiguration
             nodeID="node-locale"
             projectID="project"
@@ -675,7 +675,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
             close={() => {}}
             closeCanvasLayer={() => {}}
           />
-        </ProviderManagerProvider>
+        </SettingsModalProvider>
       </TooltipProvider>,
     );
 

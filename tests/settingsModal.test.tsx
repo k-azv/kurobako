@@ -5,7 +5,6 @@ import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom
 import { makeProject } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
 import {
   SettingsModalProvider,
   useRegisterSettingsLeaveGuard,
@@ -45,6 +44,17 @@ function createLocaleController(
   const handle = (method: string, args: unknown[]): Promise<unknown> | undefined => {
     if (method === "App.GetLocaleSettings") {
       return Promise.resolve(structuredClone(state));
+    }
+    if (method === "Generation.GetProvidersState") {
+      return Promise.resolve({ status: "ready", providers: [] });
+    }
+    if (method === "Generation.GetRegistryCatalog") {
+      return Promise.resolve({
+        presets: [],
+        builtin_media_models: [],
+        media_protocols: [],
+        llm_protocols: [],
+      });
     }
     if (method !== "App.SetLocale") return undefined;
     const tag = String(args[0] ?? "");
@@ -211,7 +221,6 @@ describe("settings modal shell", () => {
     expect(modalElement()?.querySelector("section h2")?.textContent).toBe("供应商");
     const pane = view.byTestID("settings-providers-pane");
     expect(pane.dataset.targetProviderId).toBe("prv-broken");
-    expect(pane.textContent).toBe("供应商配置将在此显示");
 
     await click(view.byTestID("settings-nav-general"));
     await waitLanguageLabel("简体中文");
@@ -256,11 +265,9 @@ describe("settings modal shell", () => {
       "providers pane after leave guard proceeds",
     );
     expect(view.byTestID("settings-nav-providers").getAttribute("aria-current")).toBe("page");
+    expect(pending).toHaveLength(0);
 
     await click(view.byTestID("settings-close-button"));
-    expect(pending).toHaveLength(1);
-    expect(modalElement()).not.toBeNull();
-    await act(async () => pending.shift()!());
     await waitModalClosed();
   });
 
@@ -279,9 +286,7 @@ describe("settings modal shell", () => {
     });
     const view = await render(
       <SettingsModalProvider>
-        <ProviderManagerProvider>
-          <Workspace project={project} onBack={() => {}} />
-        </ProviderManagerProvider>
+        <Workspace project={project} onBack={() => {}} />
       </SettingsModalProvider>,
     );
     const workspace = view.byTestID("workspace");

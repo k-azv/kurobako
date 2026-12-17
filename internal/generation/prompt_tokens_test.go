@@ -65,7 +65,8 @@ func TestValidateConfigPromptRefs(t *testing.T) {
 	ctx := context.Background()
 	service := newTestService(t, nil, t.TempDir())
 	media := mediaProvider(t, service)
-	h3 := mustModel(t, service, media.ID, "MiniMax-H3", generation.NodeKindVideo)
+	h3, err := service.ResolveProviderModel(ctx, media.ID, "MiniMax-H3", generation.NodeKindVideo)
+	noErr(t, err)
 
 	ref := func(slotID string) generation.PromptToken {
 		return generation.PromptToken{Type: generation.PromptTokenTypeRef, SlotID: slotID, FallbackLabel: "参考"}

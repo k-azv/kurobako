@@ -10,6 +10,8 @@ import (
 	_ "github.com/egoist/mygo/plugins/automation"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -34,7 +36,7 @@ func main() {
 	mygo.App.SetVersion("0.1.0")
 
 	if os.Getenv("MYGO_GENERATE") != "" {
-		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{}, &undo.Service{})
+		bindServices(&node.Service{}, generation.New(nil, nil, ""), &asset.Service{}, &desktopFiles{}, &project.Service{}, &library.Service{}, &undo.Service{}, nil)
 		if err := mygo.App.Run(); err != nil {
 			log.Fatal().Err(err).Msg("run app")
 		}
@@ -59,23 +61,27 @@ func main() {
 		_ = singleInstance.Close()
 		log.Fatal().Err(err).Msg("rebuild database on schema mismatch")
 	}
+	var modelsDev *llm.ModelsDevCatalog
 	serviceOptions := appServiceOptions{
-		DataDir: dataDir,
-		DBPath:  dbPath,
-		RegisterDrivers: func(catalog *generation.Service) error {
-			if err := generation.RegisterTextDrivers(catalog); err != nil {
+		DataDir:        dataDir,
+		DBPath:         dbPath,
+		OpenConfigPath: mygo.Shell.OpenPath,
+		RegisterRegistry: func(reg *generation.Registry) error {
+			var err error
+			modelsDev, err = llm.Register(reg, llm.Options{DataDir: dataDir})
+			if err != nil {
 				return err
 			}
-			return generation.RegisterMiniMaxMediaDrivers(catalog)
+			return minimax.Register(reg, minimax.Options{DataDir: dataDir})
 		},
-	}
-	if os.Getenv(e2eDriverEnv) == "loopback" {
-		serviceOptions.RegisterDrivers = registerE2ELoopbackDrivers
 	}
 	services, err := assembleAppServices(context.Background(), serviceOptions)
 	if err != nil {
 		_ = singleInstance.Close()
 		log.Fatal().Err(err).Msg("assemble app services")
+	}
+	if modelsDev != nil {
+		modelsDev.RefreshAsync(context.Background())
 	}
 	app.configure(services)
 

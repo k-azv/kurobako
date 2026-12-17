@@ -20,7 +20,7 @@ func TestUpdateAndValidateNodeConfig(t *testing.T) {
 	_ = store
 
 	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestRestoreHelpersAreFieldScoped(t *testing.T) {
 	_, assets, _, service, catalog := newTestNodeStore(t)
 
 	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -210,7 +210,7 @@ func TestConfigCommitGuardsModeValidationAndRestoreConflicts(t *testing.T) {
 	_, assets, _, service, catalog := newTestNodeStore(t)
 
 	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -339,13 +339,13 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 	_, _, _, service, catalog := newTestNodeStore(t)
 
 	provider1, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax-A", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret-a",
+		Name: "MiniMax-A", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "secret-a",
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	provider2, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "MiniMax-B", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret-b",
+		Name: "MiniMax-B", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(), APIKey: "secret-b",
 	})
 	if err != nil {
 		t.Fatal(err)

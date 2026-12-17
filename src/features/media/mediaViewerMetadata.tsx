@@ -96,8 +96,8 @@ function useGenerationCatalog(
 ): GenerationCatalogState {
   const enabled = Boolean(metadata);
   const providersQuery = useQuery({
-    queryKey: queryKeys.providers.list(),
-    queryFn: () => api.generation.listProviders(),
+    queryKey: queryKeys.providers.state(),
+    queryFn: () => api.generation.getProvidersState(),
     enabled,
   });
   const modelsQuery = useQuery({
@@ -109,7 +109,11 @@ function useGenerationCatalog(
   return useMemo(() => {
     if (!enabled) return { status: "idle" };
     if (providersQuery.data && modelsQuery.data) {
-      return { status: "ready", providers: providersQuery.data, models: modelsQuery.data };
+      return {
+        status: "ready",
+        providers: providersQuery.data.providers,
+        models: modelsQuery.data,
+      };
     }
     if (providersQuery.isError || modelsQuery.isError) return { status: "error" };
     return { status: "loading" };

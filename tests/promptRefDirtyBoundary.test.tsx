@@ -4,7 +4,7 @@ import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensPlainText } from "@/lib/promptTokens";
 import type { NodeConfigPatch, NodeConfig } from "@/mygo";
 import { render, waitFor } from "./helpers/dom";
@@ -103,7 +103,7 @@ describe("source rename keeps downstream prompt clean", () => {
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-downstream"
           projectID="project"
@@ -125,7 +125,7 @@ describe("source rename keeps downstream prompt clean", () => {
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
     await waitFor(
       () => view.container.querySelector(".ProseMirror")?.textContent === "镜头",

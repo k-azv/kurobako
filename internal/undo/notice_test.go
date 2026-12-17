@@ -14,7 +14,7 @@ func TestUndoConfigSkipNoticeCodes(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -125,7 +125,7 @@ func TestUndoDeleteSelectionReportsAllSkipParams(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "全部跳过计数")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)

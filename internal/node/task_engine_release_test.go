@@ -236,7 +236,7 @@ func TestRefreshAwakensNonBlockingAndRemoteExpiry(t *testing.T) {
 		tp, input, model := setupReferenceFixture(t, f)
 		target := submitReferenceTask(t, f, tp.ID, model, input.ID, "远端过期")
 		waitForTask(t, f.catalog, target.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusUncertain })
-		op, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "占槽", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		op, _ := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "占槽", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		other := submitReferenceTask(t, f, op.ID, model, input.ID, "占槽")
 		waitForTask(t, f.catalog, other.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusQueued })
 		<-otherReady

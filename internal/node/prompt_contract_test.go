@@ -295,7 +295,7 @@ func TestSubmitNodeTaskFreezesStructuredPromptRef(t *testing.T) {
 	f.driver.output = testkit.PNG(6, 4)
 	release := gateReleaser(t, f.driver.release)
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "结构化引用提交", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "结构化引用提交", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 	})
 	if err != nil {
 		t.Fatal(err)

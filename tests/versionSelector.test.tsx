@@ -13,7 +13,7 @@ import {
 import { createCanvasPlaybackCoordinator } from "@/features/canvas/usePlaybackLifecycle";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import {
   createConfigPreviewChangedError,
   type ConfigOverwritePreview,
@@ -884,7 +884,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     });
 
     const dockFor = (bottom: number, drawerBottom?: number) => (
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="aud-1"
           projectID="project"
@@ -907,7 +907,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>
+      </SettingsModalProvider>
     );
 
     const view = await render(dockFor(164));

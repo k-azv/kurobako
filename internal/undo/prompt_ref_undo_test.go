@@ -16,7 +16,7 @@ func TestUndoConfigRestoresSlotAndRevivesPromptRef(t *testing.T) {
 	ctx := context.Background()
 	proj := f.createProject(t, "提示词引用复活")
 	provider, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "撤销引用账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "撤销引用账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -106,7 +106,7 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 	ctx := context.Background()
 	proj := f.createProject(t, "已保存提示词撤销")
 	provider, err := f.catalog.CreateProvider(ctx, generation.CreateProviderInput{
-		Name: "已保存提示词账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "已保存提示词账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(),
 	})
 	if err != nil {
 		t.Fatal(err)

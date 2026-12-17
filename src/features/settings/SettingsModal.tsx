@@ -4,14 +4,13 @@ import { DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { SettingsSection } from "@/components/shared/settingsModalContext";
 import { useLocale } from "@/lib/i18n";
 import { GeneralSettingsPane } from "./GeneralSettingsPane";
-import type { SettingsLeaveGuard } from "./SettingsModalProvider";
+import { ProvidersSettingsPane } from "./ProvidersSettingsPane";
 
 export interface SettingsModalProps {
   section: SettingsSection;
   targetProviderId: string | null;
   onSectionChange: (section: SettingsSection) => void;
   onClose: () => void;
-  registerLeaveGuard: (guard: SettingsLeaveGuard) => () => void;
   finalFocus: () => boolean | HTMLElement;
 }
 
@@ -84,19 +83,13 @@ export function SettingsModal({
             <XIcon size={15} aria-hidden="true" />
           </Button>
         </header>
-        <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[22px] pt-5 pb-6">
-          {section === "general" ? (
+        {section === "general" ? (
+          <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[22px] pt-5 pb-6">
             <GeneralSettingsPane />
-          ) : (
-            <div
-              className="flex flex-1 items-center justify-center rounded-lg border border-border-subtle bg-base px-4 py-6 text-[13px] text-ink-muted"
-              data-testid="settings-providers-pane"
-              data-target-provider-id={targetProviderId ?? ""}
-            >
-              {messages.settingsProvidersPlaceholder()}
-            </div>
-          )}
-        </div>
+          </div>
+        ) : (
+          <ProvidersSettingsPane targetProviderId={targetProviderId} />
+        )}
       </section>
     </DialogContent>
   );

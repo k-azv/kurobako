@@ -105,13 +105,29 @@ func driverKey(left, right string) string {
 	return left + "\x00" + right
 }
 
-func providerProtocol(provider Provider, nodeKind string) string {
-	if nodeKind == NodeKindText && provider.Track == TrackMedia {
-		return ProtocolOpenAIChat
+func validLLMProtocolID(protocol string) bool {
+	switch protocol {
+	case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropicMessages, ProtocolGoogleGemini:
+		return true
+	default:
+		return false
 	}
-	return provider.Protocol
 }
 
+// effectiveLLMProtocol 解析文本模型绑定的标准 LLM 协议；生产执行引擎切换前仅供旧 Driver 桩派发
+func (service *Service) effectiveLLMProtocol(provider Provider, modelID string) string {
+	for _, resolved := range resolveProviderModels(service.registry, provider) {
+		if resolved.view.ModelID != modelID {
+			continue
+		}
+		if parsed, err := ParseBinding(resolved.view.Binding); err == nil && parsed.Kind == BindingKindLLM {
+			return parsed.Target
+		}
+	}
+	return ProtocolOpenAIChat
+}
+
+// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
 func (service *Service) RegisterMediaDriver(presetID, modelID string, driver Driver) error {
 	if service == nil || service.tasks == nil {
 		return ErrDriverConflict
@@ -132,11 +148,12 @@ func (service *Service) RegisterMediaDriver(presetID, modelID string, driver Dri
 	return nil
 }
 
+// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
 func (service *Service) RegisterTextDriver(protocol string, driver Driver) error {
 	if service == nil || service.tasks == nil {
 		return ErrDriverConflict
 	}
-	if !validTextProtocol(protocol) || driver == nil {
+	if !validLLMProtocolID(protocol) || driver == nil {
 		return fmt.Errorf("%w: invalid text protocol or implementation", ErrDriverConflict)
 	}
 	service.tasks.mu.Lock()
@@ -151,11 +168,15 @@ func (service *Service) RegisterTextDriver(protocol string, driver Driver) error
 	return nil
 }
 
+// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
 func (engine *taskEngine) driverFor(provider Provider, nodeKind, modelID string) (Driver, bool) {
+	protocol := ""
+	if nodeKind == NodeKindText {
+		protocol = engine.service.effectiveLLMProtocol(provider, modelID)
+	}
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
 	if nodeKind == NodeKindText {
-		protocol := providerProtocol(provider, nodeKind)
 		driver, ok := engine.textDrivers[protocol]
 		return driver, ok
 	}

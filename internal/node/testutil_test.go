@@ -22,6 +22,8 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
@@ -112,11 +114,54 @@ func allNodeMigrations() []platform.Migration {
 	return append(m, project.CanvasMigrations()...)
 }
 
+func allMiniMaxTestModels() []generation.ProviderModelInput {
+	entries := []struct{ id, kind string }{
+		{"MiniMax-H3", generation.NodeKindVideo}, {"MiniMax-H3-Max", generation.NodeKindVideo},
+		{"MiniMax-H3-Lite", generation.NodeKindVideo}, {"MiniMax-H3-Highspeed", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-02", generation.NodeKindVideo}, {"MiniMax-Hailuo-2.3", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-2.3-Fast", generation.NodeKindVideo},
+		{"MiniMax-H3-Image", generation.NodeKindImage}, {"image-01", generation.NodeKindImage},
+		{"image-01-live", generation.NodeKindImage},
+		{"speech-2.8-turbo", generation.NodeKindAudio}, {"speech-2.8-hd", generation.NodeKindAudio},
+		{"speech-2.6-turbo", generation.NodeKindAudio}, {"speech-2.6-hd", generation.NodeKindAudio},
+		{"speech-02-turbo", generation.NodeKindAudio}, {"speech-02-hd", generation.NodeKindAudio},
+		{"music-3.0", generation.NodeKindAudio}, {"music-2.6", generation.NodeKindAudio},
+		{"music-2.5", generation.NodeKindAudio}, {"music-2.0", generation.NodeKindAudio},
+		{"MiniMax-M3.1-Flash", generation.NodeKindText}, {"MiniMax-M3", generation.NodeKindText},
+	}
+	models := make([]generation.ProviderModelInput, 0, len(entries))
+	for _, entry := range entries {
+		models = append(models, generation.ProviderModelInput{
+			ModelID: entry.id, NodeKind: entry.kind, Source: generation.ModelSourceBuiltin, Enabled: true,
+		})
+	}
+	return models
+}
+
+func registerNodeTestRegistry(t *testing.T, catalog *generation.Service, dataDir string) {
+	t.Helper()
+	if _, err := llm.Register(catalog.Registry(), llm.Options{DataDir: dataDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := minimax.Register(catalog.Registry(), minimax.Options{DataDir: dataDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.Registry().Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.LoadProviders(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newTestGeneration(t *testing.T) *generation.Service {
 	t.Helper()
-	s := generation.New(nil, nil, t.TempDir())
+	dataDir := t.TempDir()
+	s := generation.New(nil, nil, dataDir)
+	registerNodeTestRegistry(t, s, dataDir)
 	_, err := s.CreateProvider(context.Background(), generation.CreateProviderInput{
-		Name: "MiniMax 测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "MiniMax 测试账号", PresetID: "minimax", SiteID: "cn",
+		Models: allMiniMaxTestModels(),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -347,12 +392,12 @@ func newTaskEngineFixtureOptions(t *testing.T, options generation.TaskEngineOpti
 
 func newMiniMaxEnv(t *testing.T, options generation.TaskEngineOptions) *taskEngineFixture {
 	t.Helper()
-	return newTaskEngineFixtureAt(t, filepath.Join(t.TempDir(), "tasks.db"), filepath.Join(t.TempDir(), "media"), t.TempDir(), options, generation.RegisterMiniMaxMediaDrivers)
+	return newTaskEngineFixtureAt(t, filepath.Join(t.TempDir(), "tasks.db"), filepath.Join(t.TempDir(), "media"), t.TempDir(), options, nil)
 }
 
 func newMiniMaxEnvAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.TaskEngineOptions) *taskEngineFixture {
 	t.Helper()
-	return newTaskEngineFixtureAt(t, dbPath, mediaRoot, dataDir, options, generation.RegisterMiniMaxMediaDrivers)
+	return newTaskEngineFixtureAt(t, dbPath, mediaRoot, dataDir, options, nil)
 }
 
 func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, options generation.TaskEngineOptions, configure func(*generation.Service) error) *taskEngineFixture {
@@ -377,6 +422,7 @@ func newTaskEngineFixtureAt(t *testing.T, dbPath, mediaRoot, dataDir string, opt
 	changes := testkit.NewChanges(t)
 	assets := asset.New(store, changes, media)
 	catalog := generation.New(store, changes, dataDir)
+	registerNodeTestRegistry(t, catalog, dataDir)
 	t.Cleanup(func() { _ = catalog.Close() })
 	nodes := node.New(store, assets, changes, catalog)
 	projects := project.New(store, changes, project.Dependencies{Nodes: nodes})
@@ -442,7 +488,7 @@ func decodeArchivedPrompt(t *testing.T, raw string) []asset.ArchivedPromptToken 
 func createProviderAndSubmit(t *testing.T, f *taskEngineFixture, projectID, kind, providerID, modelID, mode, prompt string, refs []node.ReferenceSlot) generation.TaskSummary {
 	t.Helper()
 	if providerID == "" {
-		p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn"})
+		p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{Name: "测试账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels()})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -476,7 +522,7 @@ func submitVideoTask(t *testing.T, f *taskEngineFixture, providerID, modelID str
 func setupReferenceFixture(t *testing.T, f *taskEngineFixture) (generation.ProviderSummary, asset.Asset, generation.ModelCapabilities) {
 	t.Helper()
 	p, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "参考测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+		Name: "参考测试账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 	})
 	if err != nil {
 		t.Fatal(err)

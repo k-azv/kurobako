@@ -12,6 +12,8 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -45,7 +47,9 @@ func newUndoFixture(t *testing.T) *undoFixture {
 	changes := testkit.NewChanges(t)
 	media := testkit.NewMediaServer(t)
 	assets := asset.New(store, changes, media)
-	catalog := generation.New(store, changes, t.TempDir())
+	dataDir := t.TempDir()
+	catalog := generation.New(store, changes, dataDir)
+	registerUndoRegistry(t, catalog, dataDir)
 	nodes := node.New(store, assets, changes, catalog)
 	libraries := library.New(store, assets, changes)
 	libraries.AttachNodeContent(nodes)
@@ -275,7 +279,7 @@ func TestUndoFieldLevelConfigDoesNotClobberAsyncGeneration(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "异步生成不覆盖")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +343,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	f := newUndoFixture(t)
 	proj := f.createProject(t, "版本切换联动")
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: "MiniMax", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: "MiniMax", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -669,5 +673,45 @@ func TestUndoRenameChangeTypeAndTextBody(t *testing.T) {
 	}
 	if got, _ := f.nodes.GetNode(f.ctx, cn.Node.ID); got.Name != originalName || !got.NameIsAuto {
 		t.Fatalf("after undo rename = %#v", got)
+	}
+}
+
+func allMiniMaxUndoModels() []generation.ProviderModelInput {
+	entries := []struct{ id, kind string }{
+		{"MiniMax-H3", generation.NodeKindVideo}, {"MiniMax-H3-Max", generation.NodeKindVideo},
+		{"MiniMax-H3-Lite", generation.NodeKindVideo}, {"MiniMax-H3-Highspeed", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-02", generation.NodeKindVideo}, {"MiniMax-Hailuo-2.3", generation.NodeKindVideo},
+		{"MiniMax-Hailuo-2.3-Fast", generation.NodeKindVideo},
+		{"MiniMax-H3-Image", generation.NodeKindImage}, {"image-01", generation.NodeKindImage},
+		{"image-01-live", generation.NodeKindImage},
+		{"speech-2.8-turbo", generation.NodeKindAudio}, {"speech-2.8-hd", generation.NodeKindAudio},
+		{"speech-2.6-turbo", generation.NodeKindAudio}, {"speech-2.6-hd", generation.NodeKindAudio},
+		{"speech-02-turbo", generation.NodeKindAudio}, {"speech-02-hd", generation.NodeKindAudio},
+		{"music-3.0", generation.NodeKindAudio}, {"music-2.6", generation.NodeKindAudio},
+		{"music-2.5", generation.NodeKindAudio}, {"music-2.0", generation.NodeKindAudio},
+		{"MiniMax-M3.1-Flash", generation.NodeKindText}, {"MiniMax-M3", generation.NodeKindText},
+	}
+	models := make([]generation.ProviderModelInput, 0, len(entries))
+	for _, entry := range entries {
+		models = append(models, generation.ProviderModelInput{
+			ModelID: entry.id, NodeKind: entry.kind, Source: generation.ModelSourceBuiltin, Enabled: true,
+		})
+	}
+	return models
+}
+
+func registerUndoRegistry(t *testing.T, catalog *generation.Service, dataDir string) {
+	t.Helper()
+	if _, err := llm.Register(catalog.Registry(), llm.Options{DataDir: dataDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := minimax.Register(catalog.Registry(), minimax.Options{DataDir: dataDir}); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.Registry().Freeze(); err != nil {
+		t.Fatal(err)
+	}
+	if err := catalog.LoadProviders(); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -3,7 +3,7 @@ import { act } from "react";
 import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import type {
   ModelCapabilities,
   NodeConfigPatch,
@@ -54,7 +54,7 @@ function makeDockAnchor(nodeID: string, type: "image" | "video" = "video") {
 
 function renderDock(nodeID: string) {
   return render(
-    <ProviderManagerProvider>
+    <SettingsModalProvider>
       <NodeConfiguration
         nodeID={nodeID}
         projectID="project"
@@ -65,7 +65,7 @@ function renderDock(nodeID: string) {
         close={() => {}}
         closeCanvasLayer={() => {}}
       />
-    </ProviderManagerProvider>,
+    </SettingsModalProvider>,
   );
 }
 
@@ -587,7 +587,7 @@ describe("reference slot drag reorder & transitions", () => {
         await view.unmount();
       } else {
         await view.rerender(
-          <ProviderManagerProvider>
+          <SettingsModalProvider>
             <NodeConfiguration
               nodeID="node-other"
               projectID="project"
@@ -598,7 +598,7 @@ describe("reference slot drag reorder & transitions", () => {
               close={() => {}}
               closeCanvasLayer={() => {}}
             />
-          </ProviderManagerProvider>,
+          </SettingsModalProvider>,
         );
       }
       expect(env.getCalls().updateCalls).toBe(0);

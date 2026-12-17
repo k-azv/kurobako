@@ -195,9 +195,9 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     setLocaleForTest("en");
     let providersMode: "fail" | "missing" = "fail";
     installMygo((method) => {
-      if (method === "Generation.ListProviders") {
+      if (method === "Generation.GetProvidersState") {
         if (providersMode === "fail") throw new Error("provider lookup failed");
-        return [makeProvider({ id: "other-provider", name: "Other" })];
+        return { status: "ready", providers: [makeProvider({ id: "other-provider", name: "Other" })] };
       }
       throw new Error(`unexpected call ${method}`);
     });
@@ -235,7 +235,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       Object.defineProperty(navigator, "clipboard", { configurable: true, value: originalClipboard });
     });
     installMygo((method) => {
-      if (method === "Generation.ListProviders") return [];
+      if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
       throw new Error(`unexpected call ${method}`);
     });
     const preview = await render(<LibraryTextPreviewDialog item={makeTextItem()} onOpenChange={noop} onAddToCanvas={noop} />);

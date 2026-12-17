@@ -19,7 +19,7 @@ import (
 func createTimelineProvider(t *testing.T, f *undoFixture, name string) generation.ProviderSummary {
 	t.Helper()
 	provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-		Name: name, Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn", APIKey: "secret",
+		Name: name, PresetID: "minimax", SiteID: "cn", Models: allMiniMaxUndoModels(), APIKey: "secret",
 	})
 	if err != nil {
 		t.Fatal(err)

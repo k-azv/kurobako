@@ -7,6 +7,8 @@ import (
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
+	"github.com/k-azv/kurobako/internal/generation/llm"
+	"github.com/k-azv/kurobako/internal/generation/minimax"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -77,6 +79,18 @@ func openProjectFixtureAt(t *testing.T, dbPath string) *projectFixture {
 func (f *projectFixture) wire() {
 	f.assets = asset.New(f.store, f.changes, f.media)
 	f.catalog = generation.New(nil, nil, "")
+	if _, err := llm.Register(f.catalog.Registry(), llm.Options{}); err != nil {
+		panic(err)
+	}
+	if err := minimax.Register(f.catalog.Registry(), minimax.Options{}); err != nil {
+		panic(err)
+	}
+	if err := f.catalog.Registry().Freeze(); err != nil {
+		panic(err)
+	}
+	if err := f.catalog.LoadProviders(); err != nil {
+		panic(err)
+	}
 	f.nodes = node.New(f.store, f.assets, f.changes, f.catalog)
 	f.assets.RegisterUsageChecker(f.nodes)
 	f.projects = project.New(f.store, f.changes, project.Dependencies{Nodes: f.nodes})

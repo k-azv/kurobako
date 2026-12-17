@@ -1,393 +1,217 @@
 package generation
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"strings"
-	"time"
 
 	"github.com/k-azv/kurobako/internal/platform"
 )
-
-const maxResponseBytes = 4 << 20
 
 type PingResult struct {
 	OK                 bool `json:"ok"`
 	DiscoverySupported bool `json:"discovery_supported"`
 }
 
-type miniMaxBaseResp struct {
-	StatusCode int    `json:"status_code"`
-	StatusMsg  string `json:"status_msg"`
+type PingProviderInput struct {
+	ProviderID        string `json:"provider_id"`
+	PresetID          string `json:"preset_id"`
+	SiteID            string `json:"site_id"`
+	BaseURL           string `json:"base_url"`
+	APIKey            string `json:"api_key"`
+	ReuseStoredAPIKey bool   `json:"reuse_stored_api_key"`
+}
+
+type DiscoverModelsResult struct {
+	Models           []string `json:"models"`
+	DiscoveredModels []string `json:"discovered_models"`
+	Supported        bool     `json:"supported"`
+	ReasonCode       string   `json:"reason_code,omitempty"`
 }
 
 func (service *Service) PingProvider(ctx context.Context, id string) (PingResult, error) {
 	if err := service.ready(); err != nil {
 		return PingResult{}, err
 	}
+	if service.isReadOnlyProtected() {
+		return PingResult{}, ErrProviderStoreProtected
+	}
 	provider, ok := service.providerCopy(id)
 	if !ok {
 		return PingResult{}, fmt.Errorf("%w: %s", ErrProviderNotFound, id)
 	}
-	return service.ping(ctx, provider)
+	return service.pingProvider(ctx, provider)
 }
 
 func (service *Service) PingProviderInput(ctx context.Context, input PingProviderInput) (PingResult, error) {
 	if err := service.ready(); err != nil {
 		return PingResult{}, err
 	}
+	if service.isReadOnlyProtected() {
+		return PingResult{}, ErrProviderStoreProtected
+	}
 	provider := Provider{
-		Track:    input.Track,
-		PresetID: input.PresetID,
-		SiteID:   input.SiteID,
-		Protocol: input.Protocol,
-		BaseURL:  input.BaseURL,
-		APIKey:   input.APIKey,
+		PresetID: strings.TrimSpace(input.PresetID),
+		SiteID:   strings.TrimSpace(input.SiteID),
+		BaseURL:  strings.TrimSpace(input.BaseURL),
+		APIKey:   strings.TrimSpace(input.APIKey),
 	}
 	if input.ReuseStoredAPIKey {
-		if input.ProviderID != "" {
-			stored, ok := service.providerCopy(input.ProviderID)
-			if !ok {
-				return PingResult{}, fmt.Errorf("%w: %s", ErrProviderNotFound, input.ProviderID)
-			}
-			provider.Name = stored.Name
-			if provider.APIKey == "" {
-				provider.APIKey = stored.APIKey
-			}
-		} else if provider.APIKey == "" {
-			return PingResult{}, platform.WrapAppError("provider_reuse_key_requires_saved", nil, ErrInvalidProviderConfig)
+		if strings.TrimSpace(input.ProviderID) == "" {
+			return PingResult{}, invalidProviderConfigError("provider_reuse_key_requires_saved")
+		}
+		stored, ok := service.providerCopy(input.ProviderID)
+		if !ok {
+			return PingResult{}, fmt.Errorf("%w: %s", ErrProviderNotFound, input.ProviderID)
+		}
+		provider.APIKey = stored.APIKey
+	}
+	siteID, baseURL, err := service.resolveProviderConnectionLocked(provider.PresetID, provider.SiteID, provider.BaseURL)
+	if err != nil {
+		return PingResult{}, err
+	}
+	provider.SiteID = siteID
+	provider.BaseURL = baseURL
+	return service.pingProvider(ctx, provider)
+}
+
+func (service *Service) pingProvider(ctx context.Context, provider Provider) (PingResult, error) {
+	probes := service.collectProbes(provider)
+	if len(probes) == 0 {
+		return PingResult{OK: true, DiscoverySupported: false}, nil
+	}
+	conn := service.probeConnection(provider)
+	for _, probe := range probes {
+		result := probe.Ping(ctx, conn)
+		if err := ctx.Err(); err != nil {
+			return PingResult{}, err
+		}
+		if result.Status == ProbeStatusFailed {
+			return PingResult{OK: false, DiscoverySupported: false}, probeError(result.Error)
 		}
 	}
-	name := provider.Name
-	if name == "" {
-		name = "ping"
-	}
-	if err := service.applyProviderFields(&provider, name, provider.Track, provider.PresetID, provider.SiteID, provider.Protocol, provider.BaseURL, provider.APIKey, nil); err != nil {
-		return PingResult{}, err
-	}
-	return service.ping(ctx, provider)
+	return PingResult{OK: true, DiscoverySupported: false}, nil
 }
 
-func (service *Service) ping(ctx context.Context, provider Provider) (PingResult, error) {
-	if provider.Track == TrackMedia {
-		return service.pingVoice(ctx, provider)
+func (service *Service) collectProbes(provider Provider) []Prober {
+	probes := []Prober{}
+	seen := map[string]bool{}
+	add := func(prober Prober) {
+		if isNilValue(prober) {
+			return
+		}
+		key := prober.ProbeSpec().ProbeKey
+		if key == "" || seen[key] {
+			return
+		}
+		seen[key] = true
+		probes = append(probes, prober)
 	}
-	if provider.Track != TrackText {
-		return PingResult{}, platform.WrapAppError("provider_invalid_track", nil, ErrInvalidProviderConfig)
+	if provider.PresetID != "" {
+		if preset, ok := service.registry.Preset(provider.PresetID); ok {
+			if preset.Prober != nil {
+				add(preset.Prober)
+			}
+		}
 	}
-	target, err := protocolModelsURL(provider)
-	if err != nil {
-		return PingResult{}, err
+	for _, resolved := range resolveProviderModels(service.registry, provider) {
+		if !resolved.view.Enabled || resolved.view.BindingStatus != BindingStatusResolved {
+			continue
+		}
+		if resolved.media != nil {
+			if prober, ok := resolved.media.Protocol.(Prober); ok {
+				add(prober)
+			}
+		}
+		if resolved.llm != nil {
+			if prober, ok := resolved.llm.(Prober); ok {
+				add(prober)
+			}
+		}
 	}
-	status, _, err := service.requestJSON(ctx, http.MethodGet, target, authHeaders(provider), nil)
-	if err != nil {
-		return PingResult{}, err
-	}
-	switch {
-	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
-		return PingResult{OK: true, DiscoverySupported: false}, nil
-	case status < 200 || status >= 300:
-		return PingResult{}, remoteStatusError("ping", status)
-	}
-	return PingResult{OK: true, DiscoverySupported: true}, nil
+	return probes
 }
 
-func (service *Service) pingVoice(ctx context.Context, provider Provider) (PingResult, error) {
-	base := versionedBase(effectiveBaseURL(provider), "v1")
-	if base == "" {
-		return PingResult{}, platform.WrapAppError("provider_endpoint_missing", nil, ErrInvalidProviderConfig)
+func (service *Service) probeConnection(provider Provider) Connection {
+	client := service.driverHTTPClient
+	if provider.PresetID == "" {
+		client = service.textHTTPClient
 	}
-	body, err := json.Marshal(map[string]string{"voice_type": "system"})
-	if err != nil {
-		return PingResult{}, err
+	return Connection{
+		ProviderID: provider.ID,
+		PresetID:   provider.PresetID,
+		SiteID:     provider.SiteID,
+		BaseURL:    effectiveBaseURL(service.registry, provider),
+		APIKey:     provider.APIKey,
+		Client:     client,
 	}
-	status, response, err := service.requestJSON(ctx, http.MethodPost, base+"/get_voice", authHeaders(provider), body)
-	if err != nil {
-		return PingResult{}, err
-	}
-	if status < 200 || status >= 300 {
-		return PingResult{}, remoteStatusError("ping", status)
-	}
-	if err := checkMiniMaxBusinessResponse(response); err != nil {
-		return PingResult{}, err
-	}
-	return PingResult{OK: true}, nil
 }
 
-func checkMiniMaxBusinessResponse(response []byte) error {
-	if len(bytes.TrimSpace(response)) == 0 {
-		return nil
+func probeError(err error) error {
+	if err == nil {
+		return platform.NewAppError("remote_business_error", nil)
 	}
-	decoded := struct {
-		BaseResp *miniMaxBaseResp `json:"base_resp"`
-	}{}
-	if err := json.Unmarshal(response, &decoded); err != nil {
-		return remoteFormatError()
+	if _, ok := platform.AsAppError(err); ok {
+		return err
 	}
-	return miniMaxBusinessError(decoded.BaseResp)
-}
-
-func miniMaxBusinessError(baseResp *miniMaxBaseResp) error {
-	if baseResp == nil || baseResp.StatusCode == 0 {
-		return nil
+	var taskErr *TaskError
+	if errors.As(err, &taskErr) && taskErr != nil && taskErr.Code != "" {
+		return errors.Join(platform.NewAppError(taskErr.Code, nil), taskErr)
 	}
-	return platform.NewAppError(miniMaxBusinessErrorCode(baseResp.StatusCode), nil)
-}
-
-func miniMaxBusinessErrorCode(code int) string {
-	switch code {
-	case 1004, 2049:
-		return "remote_auth_failed"
-	case 1008, 2053, 2067:
-		return "remote_insufficient_balance"
-	case 1002, 1039, 1041, 1045, 2045, 2046, 2047, 2056, 2062:
-		return "remote_rate_limited"
-	case 2022, 2061, 2068, 2069:
-		return "remote_permission_denied"
-	default:
-		return "remote_business_error"
-	}
+	return err
 }
 
 func (service *Service) DiscoverProviderModels(ctx context.Context, id string) (DiscoverModelsResult, error) {
 	if err := service.ready(); err != nil {
 		return DiscoverModelsResult{}, err
 	}
+	if service.isReadOnlyProtected() {
+		return DiscoverModelsResult{}, ErrProviderStoreProtected
+	}
 	provider, ok := service.providerCopy(id)
 	if !ok {
 		return DiscoverModelsResult{}, fmt.Errorf("%w: %s", ErrProviderNotFound, id)
 	}
-	if provider.Track != TrackText {
-		return DiscoverModelsResult{
-			Models:           providerModelIDs(provider),
-			DiscoveredModels: append([]string{}, provider.DiscoveredModels...),
-			Supported:        false,
-			ReasonCode:       "media_preset_unsupported",
-		}, nil
-	}
-	fingerprint := providerFingerprint(provider)
-	target, err := protocolModelsURL(provider)
-	if err != nil {
-		return DiscoverModelsResult{}, err
-	}
-	status, response, err := service.requestJSON(ctx, http.MethodGet, target, authHeaders(provider), nil)
-	if err != nil {
-		return DiscoverModelsResult{}, err
-	}
-	switch {
-	case status == http.StatusNotFound || status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented:
-		return unsupportedDiscovery(provider, "endpoint_unsupported"), nil
-	case status < 200 || status >= 300:
-		return DiscoverModelsResult{}, remoteStatusError("discover_models", status)
-	}
-	discovered, err := parseDiscoveredModels(provider.Protocol, response)
-	if err != nil {
-		return DiscoverModelsResult{}, err
-	}
-	if len(discovered) == 0 {
-		return unsupportedDiscovery(provider, "empty_list"), nil
-	}
-	if err := ctx.Err(); err != nil {
-		return DiscoverModelsResult{}, err
-	}
-	var result DiscoverModelsResult
-	err = service.withWrite(ctx, func(ctx context.Context) error {
-		service.mu.Lock()
-		defer service.mu.Unlock()
-		current := service.findLocked(id)
-		if current == nil {
-			return fmt.Errorf("%w: %s", ErrProviderNotFound, id)
+	enabledIDs := []string{}
+	for _, resolved := range resolveProviderModels(service.registry, provider) {
+		if resolved.view.Enabled {
+			enabledIDs = append(enabledIDs, resolved.view.ModelID)
 		}
-		if providerFingerprint(*current) != fingerprint {
-			return ErrProviderChanged
+	}
+	if provider.PresetID == "" {
+		return DiscoverModelsResult{Models: enabledIDs, DiscoveredModels: []string{}, Supported: false, ReasonCode: "custom_unsupported"}, nil
+	}
+	preset, ok := service.registry.Preset(provider.PresetID)
+	if !ok || preset.Discoverer == nil {
+		return DiscoverModelsResult{Models: enabledIDs, DiscoveredModels: []string{}, Supported: false, ReasonCode: "discovery_unsupported"}, nil
+	}
+	result, err := preset.Discoverer.DiscoverModels(ctx, service.probeConnection(provider))
+	if err != nil {
+		return DiscoverModelsResult{}, err
+	}
+	discovered := make([]string, 0, len(result.Models))
+	for _, model := range result.Models {
+		if model.ModelID != "" {
+			discovered = append(discovered, model.ModelID)
 		}
-		updated := *current
-		updated.ManualModels = append([]string{}, current.ManualModels...)
-		updated.DiscoveredModels = append([]string{}, discovered...)
-		updated.UpdatedAt = time.Now().UnixMilli()
-		next := make([]*Provider, 0, len(service.providers))
-		for _, candidate := range service.providers {
-			if candidate.ID == id {
-				copy := updated
-				next = append(next, &copy)
-				continue
+	}
+	combined := append([]string{}, enabledIDs...)
+	for _, modelID := range discovered {
+		found := false
+		for _, existing := range combined {
+			if existing == modelID {
+				found = true
+				break
 			}
-			next = append(next, candidate)
 		}
-		if err := service.persistProvidersLocked(next); err != nil {
-			return err
+		if !found {
+			combined = append(combined, modelID)
 		}
-		service.providers = next
-		result = DiscoverModelsResult{
-			Models:           providerModelIDs(updated),
-			DiscoveredModels: append([]string{}, updated.DiscoveredModels...),
-			Supported:        true,
-		}
-		return nil
-	})
-	if err != nil {
-		return DiscoverModelsResult{}, err
 	}
-	service.publishProvider(id, "updated")
-	return result, nil
-}
-
-func unsupportedDiscovery(provider Provider, reasonCode string) DiscoverModelsResult {
 	return DiscoverModelsResult{
-		Models:           providerModelIDs(provider),
-		DiscoveredModels: append([]string{}, provider.DiscoveredModels...),
-		Supported:        false,
-		ReasonCode:       reasonCode,
-	}
-}
-
-func parseDiscoveredModels(protocol string, response []byte) ([]string, error) {
-	ids := []string{}
-	switch protocol {
-	case ProtocolGoogleGemini:
-		decoded := struct {
-			Models []struct {
-				Name string `json:"name"`
-			} `json:"models"`
-		}{}
-		if err := json.Unmarshal(response, &decoded); err != nil {
-			return nil, remoteFormatError()
-		}
-		for _, model := range decoded.Models {
-			ids = append(ids, strings.TrimPrefix(strings.TrimSpace(model.Name), "models/"))
-		}
-	default:
-		decoded := struct {
-			Data []struct {
-				ID string `json:"id"`
-			} `json:"data"`
-		}{}
-		if err := json.Unmarshal(response, &decoded); err != nil {
-			return nil, remoteFormatError()
-		}
-		for _, model := range decoded.Data {
-			ids = append(ids, model.ID)
-		}
-	}
-	return uniqueStrings(ids), nil
-}
-
-func protocolModelsURL(provider Provider) (string, error) {
-	base := protocolBase(provider)
-	if base == "" {
-		return "", platform.WrapAppError("provider_endpoint_missing", nil, ErrInvalidProviderConfig)
-	}
-	switch provider.Protocol {
-	case ProtocolOpenAIChat, ProtocolOpenAIResponses:
-		return base + "/models", nil
-	case ProtocolAnthropicMessages:
-		if strings.HasSuffix(strings.TrimRight(base, "/"), "/v1") {
-			return base + "/models", nil
-		}
-		return base + "/v1/models", nil
-	case ProtocolGoogleGemini:
-		return versionedBase(base, "v1beta") + "/models", nil
-	default:
-		return "", platform.WrapAppError("provider_invalid_protocol", nil, ErrInvalidProviderConfig)
-	}
-}
-
-func authHeaders(provider Provider) map[string]string {
-	return protocolAuthHeaders(provider.Protocol, provider.APIKey)
-}
-
-func protocolAuthHeaders(protocol, apiKey string) map[string]string {
-	headers := map[string]string{}
-	switch protocol {
-	case ProtocolAnthropicMessages:
-		if apiKey != "" {
-			headers["x-api-key"] = apiKey
-		}
-		headers["anthropic-version"] = "2023-06-01"
-	case ProtocolGoogleGemini:
-		if apiKey != "" {
-			headers["x-goog-api-key"] = apiKey
-		}
-	default:
-		if apiKey != "" {
-			headers["Authorization"] = "Bearer " + apiKey
-		}
-	}
-	return headers
-}
-
-func (service *Service) requestJSON(ctx context.Context, method, target string, headers map[string]string, body []byte) (int, []byte, error) {
-	var reader io.Reader
-	if body != nil {
-		reader = bytes.NewReader(body)
-	}
-	request, err := http.NewRequestWithContext(ctx, method, target, reader)
-	if err != nil {
-		return 0, nil, platform.NewAppError("remote_invalid_url", nil)
-	}
-	request.Header.Set("Accept", "application/json")
-	request.Header.Set("User-Agent", "Kurobako/0.1")
-	if body != nil {
-		request.Header.Set("Content-Type", "application/json")
-	}
-	for key, value := range headers {
-		request.Header.Set(key, value)
-	}
-	response, err := service.httpClient.Do(request)
-	if err != nil {
-		return 0, nil, classifyTransportError(err)
-	}
-	defer response.Body.Close()
-	responseBody, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-	if err != nil {
-		return 0, nil, classifyTransportError(err)
-	}
-	return response.StatusCode, responseBody, nil
-}
-
-func classifyTransportError(err error) error {
-	switch {
-	case errors.Is(err, platform.ErrLoopbackOnly):
-		return platform.WrapAppError("remote_loopback_only", nil, err)
-	case errors.Is(err, context.DeadlineExceeded):
-		return platform.WrapAppError("remote_timeout", nil, err)
-	case errors.Is(err, context.Canceled):
-		return platform.WrapAppError("remote_canceled", nil, err)
-	default:
-		return platform.NewAppError("remote_connection_failed", nil)
-	}
-}
-
-func remoteStatusError(action string, status int) error {
-	switch {
-	case status == http.StatusUnauthorized:
-		return platform.NewAppError("remote_auth_failed", nil)
-	case status == http.StatusPaymentRequired:
-		return platform.NewAppError("remote_insufficient_balance", nil)
-	case status == http.StatusForbidden:
-		return platform.NewAppError("remote_permission_denied", nil)
-	case status == http.StatusTooManyRequests:
-		return platform.NewAppError("remote_rate_limited", nil)
-	case status >= 500:
-		return platform.NewAppError("remote_service_unavailable", nil)
-	default:
-		return platform.NewAppError("remote_request_failed", map[string]string{"action": action})
-	}
-}
-
-func remoteFormatError() error {
-	return platform.NewAppError("remote_invalid_response", nil)
-}
-
-func errorSnippet(body []byte) string {
-	text := strings.TrimSpace(string(body))
-	if len(text) > 300 {
-		text = text[:300]
-	}
-	return text
+		Models:           combined,
+		DiscoveredModels: discovered,
+		Supported:        true,
+	}, nil
 }

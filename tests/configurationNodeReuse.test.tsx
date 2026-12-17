@@ -5,7 +5,7 @@ import { flushAllEntityWriters } from "@/api/useEntityWriter";
 import { resetConfigurationCaches } from "@/features/configuration/ConfigurationControls";
 import { NodeConfiguration } from "@/features/configuration/NodeConfiguration";
 import { ConfigurationModeRow } from "@/features/configuration/configurationPanelView";
-import { ProviderManagerProvider } from "@/features/providers/ProviderManagerContext";
+import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { promptTokensPlainText } from "@/lib/promptTokens";
 import type { ModelCapabilities, NodeConfigPatch, NodeConfig } from "@/mygo";
 import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
@@ -79,7 +79,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const nodeElement = (nodeID: string) => (
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID={nodeID}
           projectID="project"
@@ -101,7 +101,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>
+      </SettingsModalProvider>
     );
 
     const rendered = await render(nodeElement("node-a"));
@@ -160,7 +160,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const rendered = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-retry"
           projectID="project"
@@ -182,7 +182,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
     await waitFor(() => views.size === 1, "editor ready");
     const view = [...views][0]!;
@@ -341,7 +341,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const rendered = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-ref"
           projectID="project"
@@ -363,7 +363,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     await waitFor(() => Boolean(rendered.queryTestID("reference-slot-1")), "reference slot rendered");
@@ -448,7 +448,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-mono"
           projectID="project"
@@ -470,7 +470,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     await waitFor(
@@ -633,7 +633,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-mut"
           projectID="project"
@@ -655,7 +655,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     const dock = () => view.byTestID("node-configuration-dock");
@@ -777,7 +777,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-type"
           projectID="project"
@@ -799,7 +799,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     const typeSelect = () =>
@@ -916,7 +916,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-up"
           projectID="project"
@@ -938,7 +938,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");
@@ -1040,7 +1040,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
 
     const view = await render(
-      <ProviderManagerProvider>
+      <SettingsModalProvider>
         <NodeConfiguration
           nodeID="node-up-fail"
           projectID="project"
@@ -1062,7 +1062,7 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
           close={() => {}}
           closeCanvasLayer={() => {}}
         />
-      </ProviderManagerProvider>,
+      </SettingsModalProvider>,
     );
 
     const generateBtn = () => view.byTestID<HTMLButtonElement>("configuration-generate");

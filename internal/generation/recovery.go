@@ -2,6 +2,7 @@ package generation
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -92,12 +93,21 @@ func (service *Service) scanInterruptedTasks(ctx context.Context) ([]startupTask
 // 重启前已在下载的任务仍需先查一次远端，以获取最新输出定位器
 func (engine *taskEngine) runRecoveryJob(job *taskJob) {
 	service := engine.service
+	if service.isReadOnlyProtected() {
+		return
+	}
 	task, err := service.loadTaskRecord(job.ctx, job.id)
 	if err != nil || isTerminalStatus(task.Status) || task.RemoteTaskID == "" {
 		return
 	}
+	if err := service.ready(); err != nil {
+		return
+	}
 	driver, connection, err := service.driverConnection(task)
 	if err != nil {
+		if errors.Is(err, ErrDriverUnavailable) || errors.Is(err, ErrProviderNotFound) {
+			return
+		}
 		service.settleTaskFailure(job, task, TaskStatusFailed, task.RemoteTaskID, task.Progress, err)
 		return
 	}

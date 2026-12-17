@@ -169,7 +169,7 @@ func TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission(t *testing.T) {
 			release := gateReleaser(t, f.driver.release)
 			f.driver.output = testkit.PNG(6, 4)
 			provider, err := f.catalog.CreateProvider(f.ctx, generation.CreateProviderInput{
-				Name: "参考测试账号", Track: generation.TrackMedia, PresetID: "minimax", SiteID: "cn",
+				Name: "参考测试账号", PresetID: "minimax", SiteID: "cn", Models: allMiniMaxTestModels(),
 			})
 			if err != nil {
 				t.Fatal(err)
