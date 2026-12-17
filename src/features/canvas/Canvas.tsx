@@ -432,13 +432,37 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     [isTaskLocked],
   );
 
+  const [dismissedLengthTaskIDs, setDismissedLengthTaskIDs] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const dismissNodeLengthHint = useCallback((nodeID: string) => {
+    const latest = taskViewRef.current.latestTaskByNode.get(nodeID);
+    if (latest?.status !== "succeeded" || latest.finish_reason !== "length") return;
+    setDismissedLengthTaskIDs((current) => {
+      if (current.has(latest.id)) return current;
+      const next = new Set(current);
+      next.add(latest.id);
+      return next;
+    });
+  }, []);
+  const effectiveLatestTaskByNode = useMemo(() => {
+    if (dismissedLengthTaskIDs.size === 0) return taskView.latestTaskByNode;
+    const next = new Map(taskView.latestTaskByNode);
+    for (const [nodeID, task] of next) {
+      if (dismissedLengthTaskIDs.has(task.id)) {
+        next.set(nodeID, { ...task, finish_reason: "" });
+      }
+    }
+    return next;
+  }, [dismissedLengthTaskIDs, taskView.latestTaskByNode]);
+
   useEffect(() => {
     canvasStore.getState().applyTaskView({
       lockedNodeIDs: taskView.lockedNodeIDs,
       nodeDisplayTaskByNode: taskView.nodeDisplayTaskByNode,
-      latestTaskByNode: taskView.latestTaskByNode,
+      latestTaskByNode: effectiveLatestTaskByNode,
     });
-  }, [taskView]);
+  }, [effectiveLatestTaskByNode, taskView]);
 
   const bumpTextRevision = useCallback((nodeID: string) => {
     setTextRevisions((current) => ({ ...current, [nodeID]: (current[nodeID] ?? 0) + 1 }));
@@ -475,9 +499,12 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         onError: setError,
         clearErrorIfCurrent: (message) =>
           setError((current) => (current === message ? "" : current)),
-        onRevisionChange: bumpTextRevision,
+        onRevisionChange: (nodeID) => {
+          dismissNodeLengthHint(nodeID);
+          bumpTextRevision(nodeID);
+        },
       }),
-    [bumpTextRevision, isTaskLocked, queue],
+    [bumpTextRevision, dismissNodeLengthHint, isTaskLocked, queue],
   );
 
   const positionSaver = useMemo(
@@ -577,6 +604,9 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         return false;
       }
       const targetNodeID = result.target_node_id || "";
+      if (result.kind === "text_body" && targetNodeID) {
+        dismissNodeLengthHint(targetNodeID);
+      }
       await reloadCanvas(targetNodeID || undefined);
       const liveTarget = targetNodeID
         ? canvasStore.getState().records.find((record) => record.node.id === targetNodeID)
@@ -591,7 +621,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       );
       return true;
     });
-  }, [projectID, queue, reloadCanvas, showNotice]);
+  }, [dismissNodeLengthHint, projectID, queue, reloadCanvas, showNotice]);
 
   const commitAggregateReferences = useCallback(
     async (sourceIDs: string[], targetID: string): Promise<void> => {
@@ -1034,7 +1064,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     ? taskView.activeTaskByNode.get(configurationNode)
     : undefined;
   const configurationLatestTask = configurationNode
-    ? taskView.latestTaskByNode.get(configurationNode)
+    ? effectiveLatestTaskByNode.get(configurationNode)
     : undefined;
   const configurationDisplayTask = configurationNode
     ? taskView.nodeDisplayTaskByNode.get(configurationNode)
