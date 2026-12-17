@@ -132,6 +132,56 @@ export interface Change {
   revision?: number;
 }
 
+export interface ConfigOverwriteBasis {
+  revision: number;
+  wire_signature: string;
+}
+
+export interface ConfigOverwriteModelSummary {
+  provider_id: string;
+  provider_name: string;
+  model_id: string;
+  model_display_name: string;
+  model_status: string;
+  protected_mode?: boolean;
+  input_mode: string;
+}
+
+export interface ConfigOverwritePreviewResult {
+  needs_confirm: boolean;
+  basis: ConfigOverwriteBasis;
+  source_kind: string;
+  version_number?: number;
+  source_name?: string;
+  before_model: ConfigOverwriteModelSummary;
+  after_model: ConfigOverwriteModelSummary;
+  model_changed: boolean;
+  prompt_before: PromptToken[];
+  prompt_after: PromptToken[];
+  prompt_changed: boolean;
+  changed_parameter_keys: string[];
+  preserved_wire_count: number;
+  replaced: ConfigOverwriteReferenceItem[];
+  added: ConfigOverwriteReferenceItem[];
+  skipped: ConfigOverwriteReferenceItem[];
+}
+
+export interface ConfigOverwriteReferenceItem {
+  key: string;
+  asset_id: string;
+  blob_id: string;
+  name: string;
+  kind: string;
+  role: string;
+  reason?: string;
+}
+
+export interface ConfigOverwriteTarget {
+  kind: string;
+  version_id?: string;
+  saved_prompt_id?: string;
+}
+
 export interface ConfigReferenceAdmission {
   ready: boolean;
   kinds: Record<string, ConfigReferenceKindAdmission>;
@@ -803,11 +853,11 @@ export const Nodes = {
   addPickerNodeReference(sourceID: string, targetID: string): Promise<void> {
     return call("Nodes.AddPickerNodeReference", sourceID, targetID);
   },
-  applySavedPrompt(nodeID: string, expectedRevision: number, savedPromptID: string): Promise<NodeConfig> {
-    return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, savedPromptID);
+  applySavedPrompt(nodeID: string, expectedRevision: number, expectedWireSignature: string, savedPromptID: string): Promise<NodeConfig> {
+    return call("Nodes.ApplySavedPrompt", nodeID, expectedRevision, expectedWireSignature, savedPromptID);
   },
-  applyVersionConfig(nodeID: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string): Promise<ApplyVersionConfigResult> {
-    return call("Nodes.ApplyVersionConfig", nodeID, versionID, expectedRevision, expectedSelectedVersionID);
+  applyVersionConfig(nodeID: string, versionID: string, expectedRevision: number, expectedWireSignature: string, expectedSelectedVersionID: string): Promise<ApplyVersionConfigResult> {
+    return call("Nodes.ApplyVersionConfig", nodeID, versionID, expectedRevision, expectedWireSignature, expectedSelectedVersionID);
   },
   assessConfigReferenceAdmission(nodeID: string, req: AssessConfigReferenceAdmissionRequest): Promise<ConfigReferenceAdmissionResult> {
     return call("Nodes.AssessConfigReferenceAdmission", nodeID, req);
@@ -856,6 +906,9 @@ export const Nodes = {
   },
   planNodeConfigEdit(nodeID: string, req: PlanNodeConfigEditRequest): Promise<NodeConfig> {
     return call("Nodes.PlanNodeConfigEdit", nodeID, req);
+  },
+  previewConfigOverwrite(nodeID: string, target: ConfigOverwriteTarget): Promise<ConfigOverwritePreviewResult> {
+    return call("Nodes.PreviewConfigOverwrite", nodeID, target);
   },
   projectSummaries(projectIDs: string[]): Promise<Record<string, ProjectSummary>> {
     return call("Nodes.ProjectSummaries", projectIDs);

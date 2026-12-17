@@ -367,7 +367,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, configBeforeSwitch.Revision, "[]")
+	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, int64(configBeforeSwitch.Revision), "[]")
 	if err != nil || !switched.AppliedConfig || switched.Node.SelectedVersionID != "ver-1" {
 		t.Fatalf("switched = %#v, err=%v", switched, err)
 	}
@@ -396,7 +396,7 @@ func TestUndoVersionSwitchWithOptionalLinkedConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, configBeforeSecondSwitch.Revision, "[]"); err != nil {
+	if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, cn.Node.ID, "ver-1", true, int64(configBeforeSecondSwitch.Revision), "[]"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.undo.UpdateNodeConfig(f.ctx, cn.Node.ID, node.NodeConfigPatch{

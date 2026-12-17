@@ -1,13 +1,9 @@
 package node
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"sort"
-	"strings"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -20,31 +16,6 @@ var ErrVersionNotFound = platform.NewAppError("version_not_found", nil)
 var ErrCannotDeleteSelectedVersion = platform.NewAppError("cannot_delete_selected_version", nil)
 
 var ErrSelectedVersionChanged = platform.NewAppError("selected_version_changed", nil)
-
-type wireSignatureSlot struct {
-	SourceNodeID string `json:"source_node_id"`
-	AssetID      string `json:"asset_id"`
-}
-
-func encodeWireSignature(references []ReferenceSlot) (string, error) {
-	slots := make([]wireSignatureSlot, 0, len(references))
-	for _, slot := range references {
-		if slot.Kind != "node_reference" {
-			continue
-		}
-		slots = append(slots, wireSignatureSlot{
-			SourceNodeID: slot.SourceNodeID,
-			AssetID:      slot.AssetID,
-		})
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(slots); err != nil {
-		return "", err
-	}
-	return strings.TrimSuffix(buf.String(), "\n"), nil
-}
 
 type NodeVersion struct {
 	ID            string              `json:"id"`
@@ -208,7 +179,7 @@ type SelectVersionResult struct {
 	UndoCommandID string                    `json:"undo_command_id,omitempty"`
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (SelectVersionResult, error) {
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int64, expectedWireSignature string) (SelectVersionResult, error) {
 	result, _, _, err := service.SelectNodeVersionWithConfigCaptured(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature)
 	return result, err
 }
@@ -217,7 +188,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	ctx context.Context,
 	nodeID, versionID string,
 	applyConfig bool,
-	expectedConfigRevision int,
+	expectedConfigRevision int64,
 	expectedWireSignature string,
 ) (SelectVersionResult, NodeContentSnapshot, *NodeConfigTransition, error) {
 	var (
@@ -250,13 +221,48 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			Args: []any{assetRecord.ID, version.ID, nodeID},
 		}}
 		if applyConfig {
-			applyResult, configStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, current, version, true, expectedConfigRevision, expectedWireSignature)
+			config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 			if err != nil {
 				return err
+			}
+			overwriteCtx, err := service.prepareOverwriteContext(ctx, current, config, revision, exists)
+			if err != nil {
+				return err
+			}
+			if err := verifyOverwriteBasis(int64(overwriteCtx.revision), overwriteCtx.wireSignature, expectedConfigRevision, expectedWireSignature); err != nil {
+				return err
+			}
+			planned, err := service.planConfigOverwrite(ctx, overwriteCtx, ConfigOverwriteTarget{
+				Kind: ConfigOverwriteTargetVersion, VersionID: versionID,
+			})
+			if err != nil {
+				return err
+			}
+			next := planned.NextStored
+			configStatements, err := nodeConfigStatements(nodeID, next, overwriteCtx.revision+1)
+			if err != nil {
+				return err
+			}
+			prepared, err := service.completeConfigViewWithAssets(ctx, overwriteCtx.record, next, overwriteCtx.revision+1, true, nil)
+			if err != nil {
+				return err
+			}
+			applyResult := ApplyVersionConfigResult{
+				Config:                  prepared,
+				SkippedRemovedCount:     len(planned.SkippedRemovedNames),
+				SkippedRemovedNames:     planned.SkippedRemovedNames,
+				SkippedUnwiredTextCount: len(planned.SkippedUnwiredTextNames),
+				SkippedUnwiredTextNames: planned.SkippedUnwiredTextNames,
 			}
 			statements = append(statements, configStatements...)
 			out.AppliedConfig = true
 			out.ApplyResult = &applyResult
+			cfgTransition := NodeConfigTransition{
+				ProjectID: current.ProjectID,
+				NodeType:  current.Type,
+				Before:    configSnapshotForUndo(overwriteCtx.config, overwriteCtx.record.NodeReferences, overwriteCtx.revision),
+				After:     configSnapshotForUndo(next, overwriteCtx.record.NodeReferences, overwriteCtx.revision+1),
+			}
 			transition = &cfgTransition
 		}
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
@@ -277,35 +283,64 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 	return out, beforeNode, transition, nil
 }
 
-func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (ApplyVersionConfigResult, error) {
-	result, _, err := service.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int64, expectedWireSignature, expectedSelectedVersionID string) (ApplyVersionConfigResult, error) {
+	result, _, err := service.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedWireSignature, expectedSelectedVersionID)
 	return result, err
 }
 
-func (service *Service) ApplyVersionConfigWithTransition(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
+func (service *Service) ApplyVersionConfigWithTransition(
+	ctx context.Context,
+	nodeID, versionID string,
+	expectedRevision int64,
+	expectedWireSignature string,
+	expectedSelectedVersionID string,
+) (result ApplyVersionConfigResult, transition NodeConfigTransition, err error) {
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		if expectedSelectedVersionID != "" && record.SelectedVersionID != expectedSelectedVersionID {
 			return ErrSelectedVersionChanged
 		}
-		version, err := generation.GetNodeVersionRow(ctx, service.store, nodeID, versionID)
-		if errors.Is(err, generation.ErrVersionNotFound) {
-			return ErrVersionNotFound
-		}
+		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
-		if version.ProjectID != record.ProjectID {
-			return ErrVersionNotFound
+		overwriteCtx, err := service.prepareOverwriteContext(ctx, record, config, revision, exists)
+		if err != nil {
+			return err
 		}
-		planned, configStatements, cfgTransition, err := service.planApplyVersionConfig(ctx, record, version, true, expectedRevision, "")
+		if err := verifyOverwriteBasis(int64(overwriteCtx.revision), overwriteCtx.wireSignature, expectedRevision, expectedWireSignature); err != nil {
+			return err
+		}
+		planned, err := service.planConfigOverwrite(ctx, overwriteCtx, ConfigOverwriteTarget{
+			Kind: ConfigOverwriteTargetVersion, VersionID: versionID,
+		})
+		if err != nil {
+			return err
+		}
+		next := planned.NextStored
+		configStatements, err := nodeConfigStatements(nodeID, next, overwriteCtx.revision+1)
+		if err != nil {
+			return err
+		}
+		prepared, err := service.completeConfigViewWithAssets(ctx, overwriteCtx.record, next, overwriteCtx.revision+1, true, nil)
 		if err != nil {
 			return err
 		}
 		if _, err := service.store.Transaction(ctx, configStatements); err != nil {
 			return err
 		}
-		result = planned
-		transition = cfgTransition
+		result = ApplyVersionConfigResult{
+			Config:                  prepared,
+			SkippedRemovedCount:     len(planned.SkippedRemovedNames),
+			SkippedRemovedNames:     planned.SkippedRemovedNames,
+			SkippedUnwiredTextCount: len(planned.SkippedUnwiredTextNames),
+			SkippedUnwiredTextNames: planned.SkippedUnwiredTextNames,
+		}
+		transition = NodeConfigTransition{
+			ProjectID: record.ProjectID,
+			NodeType:  record.Type,
+			Before:    configSnapshotForUndo(overwriteCtx.config, overwriteCtx.record.NodeReferences, overwriteCtx.revision),
+			After:     configSnapshotForUndo(next, overwriteCtx.record.NodeReferences, overwriteCtx.revision+1),
+		}
 		return nil
 	})
 	if err != nil {
@@ -313,219 +348,6 @@ func (service *Service) ApplyVersionConfigWithTransition(ctx context.Context, no
 	}
 	service.changes.Publish(platform.Change{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"})
 	return result, transition, nil
-}
-
-func (service *Service) planApplyVersionConfig(
-	ctx context.Context,
-	record Node,
-	version generation.VersionRow,
-	checkRevision bool,
-	expectedRevision int,
-	expectedWireSignature string,
-) (ApplyVersionConfigResult, []sqlite.Statement, NodeConfigTransition, error) {
-	result := ApplyVersionConfigResult{
-		SkippedRemovedNames:     []string{},
-		SkippedUnwiredTextNames: []string{},
-	}
-	config, revision, exists, err := service.loadNodeConfig(ctx, record.ID)
-	if err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-	}
-	if checkRevision && expectedRevision != revision {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrConfigRevisionConflict
-	}
-	if !exists {
-		config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
-	}
-	references := ensureReferenceSlotIDs(preservedNodeReferenceSlots(record, config.References))
-	if expectedWireSignature != "" {
-		currentSignature, err := encodeWireSignature(references)
-		if err != nil {
-			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-		}
-		if currentSignature != expectedWireSignature {
-			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, ErrConfigRevisionConflict
-		}
-	}
-	beforeSnapshot := configSnapshotForUndo(config, record.NodeReferences, revision)
-	metadata, err := service.assets.GetAssetMetadata(ctx, version.OutputAssetID)
-	if err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-	}
-	if metadata == nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("version_missing_metadata", nil)
-	}
-	if metadata.ProjectID != record.ProjectID {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("version_metadata_wrong_project", nil)
-	}
-	params := map[string]string{}
-	if err := json.Unmarshal([]byte(metadata.ParamsJSON), &params); err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("invalid_params_json", nil)
-	}
-	if params == nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, platform.NewAppError("invalid_params_json", nil)
-	}
-
-	// 已有画布连线按 (asset_id/blob_id, role) 一对一消费复用，避免同素材多槽被去重折叠或错绑
-	type existingWire struct {
-		slotID  string
-		assetID string
-		blobID  string
-		role    string
-		used    bool
-	}
-	wires := make([]existingWire, 0, len(references))
-	for _, slot := range references {
-		if slot.Kind != "node_reference" || slot.AssetID == "" {
-			continue
-		}
-		assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
-		if err != nil {
-			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-		}
-		wires = append(wires, existingWire{
-			slotID:  slot.ID,
-			assetID: slot.AssetID,
-			blobID:  assetRecord.BlobID,
-			role:    normalizeVersionInputRole(slot.Role),
-		})
-	}
-
-	inputs := append([]asset.AssetMetadataInput(nil), metadata.Inputs...)
-	sort.SliceStable(inputs, func(left, right int) bool {
-		return inputs[left].SlotIndex < inputs[right].SlotIndex
-	})
-	type survivingMediaInput struct {
-		input       asset.AssetMetadataInput
-		role        string
-		assetRecord asset.Asset
-		matchedWire string
-	}
-	mediaInputs := make([]survivingMediaInput, 0, len(inputs))
-	slotIDByArchivedIndex := make(map[int]string, len(inputs))
-	for _, input := range inputs {
-		inputRole := normalizeVersionInputRole(input.Role)
-		if input.Kind == "text" {
-			if input.Removed {
-				result.SkippedRemovedCount++
-				result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
-				continue
-			}
-			matchedWireID := ""
-			if input.InputAssetID != "" {
-				for index := range wires {
-					if wires[index].used || wires[index].assetID != input.InputAssetID {
-						continue
-					}
-					wires[index].used = true
-					matchedWireID = wires[index].slotID
-					break
-				}
-			}
-			if matchedWireID == "" {
-				result.SkippedUnwiredTextCount++
-				result.SkippedUnwiredTextNames = append(result.SkippedUnwiredTextNames, input.Name)
-				continue
-			}
-			slotIDByArchivedIndex[input.SlotIndex] = matchedWireID
-			continue
-		}
-		if input.Removed || input.InputAssetID == "" {
-			result.SkippedRemovedCount++
-			result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
-			continue
-		}
-		assetRecord, err := service.assets.GetAsset(ctx, input.InputAssetID)
-		if errors.Is(err, asset.ErrAssetNotFound) {
-			result.SkippedRemovedCount++
-			result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
-			continue
-		}
-		if err != nil {
-			return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-		}
-		if !assetReady(assetRecord) {
-			result.SkippedRemovedCount++
-			result.SkippedRemovedNames = append(result.SkippedRemovedNames, input.Name)
-			continue
-		}
-		mediaInputs = append(mediaInputs, survivingMediaInput{
-			input:       input,
-			role:        inputRole,
-			assetRecord: assetRecord,
-		})
-	}
-	// Pass 1 优先精确匹配 (asset_id, role)，防止排在前面的同 Blob 输入抢占后续精确连线
-	for idx := range mediaInputs {
-		item := &mediaInputs[idx]
-		for wireIdx := range wires {
-			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].assetID != item.assetRecord.ID {
-				continue
-			}
-			wires[wireIdx].used = true
-			item.matchedWire = wires[wireIdx].slotID
-			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
-			break
-		}
-	}
-	for idx := range mediaInputs {
-		item := &mediaInputs[idx]
-		if item.matchedWire != "" || item.assetRecord.BlobID == "" {
-			continue
-		}
-		for wireIdx := range wires {
-			if wires[wireIdx].used || wires[wireIdx].role != item.role || wires[wireIdx].blobID != item.assetRecord.BlobID {
-				continue
-			}
-			wires[wireIdx].used = true
-			item.matchedWire = wires[wireIdx].slotID
-			slotIDByArchivedIndex[item.input.SlotIndex] = wires[wireIdx].slotID
-			break
-		}
-	}
-	independent := []ReferenceSlot{}
-	for _, item := range mediaInputs {
-		if item.matchedWire != "" {
-			continue
-		}
-		newSlot := ReferenceSlot{
-			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: item.assetRecord.ID, Role: item.input.Role,
-		}
-		independent = append(independent, newSlot)
-		slotIDByArchivedIndex[item.input.SlotIndex] = newSlot.ID
-	}
-
-	config.ProviderID = metadata.ProviderID
-	config.ModelID = metadata.ModelID
-	config.InputMode = metadata.InputMode
-	config.Prompt = restoreArchivedPromptTokens(metadata.Prompt, slotIDByArchivedIndex)
-	config.Params = cloneStringMap(params)
-	config.References = sanitizeReferenceSlots(append(references, independent...))
-	configStatements, err := nodeConfigStatements(record.ID, config, revision+1)
-	if err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-	}
-	prepared, err := service.completeConfigViewWithAssets(
-		ctx, record, config, revision+1, true, nil,
-	)
-	if err != nil {
-		return ApplyVersionConfigResult{}, nil, NodeConfigTransition{}, err
-	}
-	result.Config = prepared
-	transition := NodeConfigTransition{
-		ProjectID: record.ProjectID,
-		NodeType:  record.Type,
-		Before:    beforeSnapshot,
-		After:     configSnapshotForUndo(config, record.NodeReferences, revision+1),
-	}
-	return result, configStatements, transition, nil
-}
-
-func normalizeVersionInputRole(role string) string {
-	if role == "" {
-		return "reference"
-	}
-	return role
 }
 
 func restoreArchivedPromptTokens(tokens []asset.ArchivedPromptToken, slotIDByArchivedIndex map[int]string) []generation.PromptToken {

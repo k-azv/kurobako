@@ -56,7 +56,7 @@ func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, 
 		return node.SavedPromptRecipe{}, err
 	}
 	recipe := node.SavedPromptRecipe{
-		ID: prompt.ID, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
+		ID: prompt.ID, Name: prompt.Name, Scope: prompt.Scope, ProjectID: prompt.ProjectID,
 		NodeKind: prompt.NodeKind, ProviderID: prompt.ProviderID,
 		ModelID: prompt.ModelID, InputMode: prompt.InputMode,
 		Prompt: prompt.Prompt, ParamsJSON: prompt.ParamsJSON,
@@ -64,7 +64,7 @@ func (adapter savedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, 
 	}
 	for _, attachment := range prompt.Attachments {
 		recipe.Attachments = append(recipe.Attachments, node.SavedPromptAttachmentRecipe{
-			SlotIndex: attachment.SlotIndex, Role: attachment.Role,
+			ID: attachment.ID, SlotIndex: attachment.SlotIndex, Role: attachment.Role,
 			Kind: attachment.Kind, Name: attachment.Name, BlobID: attachment.BlobID,
 		})
 	}

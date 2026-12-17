@@ -192,7 +192,7 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	assertCleanupHolders(t, s, gIn.BlobID, 1, 1, 1)
 
 	tgtNode := must(s.projects.CreateCanvasNode(ctx, tgtProj.ID, "image", 200, 100))(t)
-	applied := must(s.nodes.ApplySavedPrompt(ctx, tgtNode.Node.ID, 0, gPrompt.ID))(t)
+	applied := must(s.nodes.ApplySavedPrompt(ctx, tgtNode.Node.ID, 0, "[]", gPrompt.ID))(t)
 	remNode := must(s.projects.CreateCanvasNode(ctx, srcProj.ID, "image", 400, 0))(t)
 	taskInput := mustImportPNG(t, s, srcProj.ID, "task-in.png", 3, 2, 40)
 	mustExec(t, s.store,

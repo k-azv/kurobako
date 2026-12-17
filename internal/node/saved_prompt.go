@@ -18,12 +18,18 @@ type existingSavedPromptWire struct {
 	used   bool
 }
 
+type pendingSavedPromptAttachment struct {
+	attachment     SavedPromptAttachmentRecipe
+	referenceIndex int
+}
+
 type savedPromptAttachmentPlan struct {
 	references         []ReferenceSlot
 	statements         []sqlite.Statement
 	createdAssetIDs    []string
 	pendingAssets      map[string]asset.Asset
 	slotIDBySavedIndex map[int]string
+	pending            []pendingSavedPromptAttachment
 }
 
 func parseSavedPromptParams(paramsJSON string) (map[string]string, error) {
@@ -41,10 +47,8 @@ func parseSavedPromptParams(paramsJSON string) (map[string]string, error) {
 	return params, nil
 }
 
-// 须在调用方 Store.WithWrite 内执行以保证素材查重与插入原子性
-func (service *Service) prepareSavedPromptAttachments(
+func (service *Service) planSavedPromptAttachments(
 	ctx context.Context,
-	projectID string,
 	recipe SavedPromptRecipe,
 	references []ReferenceSlot,
 	wires []existingSavedPromptWire,
@@ -58,9 +62,8 @@ func (service *Service) prepareSavedPromptAttachments(
 	sort.SliceStable(attachments, func(left, right int) bool {
 		return attachments[left].SlotIndex < attachments[right].SlotIndex
 	})
-	reusedByBlob := map[string]asset.Asset{}
 	for _, attachment := range attachments {
-		attachmentRole := normalizeVersionInputRole(attachment.Role)
+		attachmentRole := normalizeSlotRole(attachment.Role)
 		matchedWireID := ""
 		for index := range wires {
 			if wires[index].used || wires[index].blobID != attachment.BlobID || wires[index].role != attachmentRole {
@@ -74,113 +77,141 @@ func (service *Service) prepareSavedPromptAttachments(
 			plan.slotIDBySavedIndex[attachment.SlotIndex] = matchedWireID
 			continue
 		}
-		assetRecord, cached := reusedByBlob[attachment.BlobID]
-		if !cached {
-			var reuseStatements []sqlite.Statement
-			var created bool
-			var err error
-			assetRecord, reuseStatements, created, err = service.assets.ReuseBlobInProjectStatements(
-				ctx, projectID, attachment.BlobID, attachment.Name,
-			)
-			if err != nil {
-				return savedPromptAttachmentPlan{}, err
-			}
-			if assetRecord.Kind == "text" {
-				return savedPromptAttachmentPlan{}, platform.NewAppError("text_asset_cannot_be_prompt_attachment", nil)
-			}
-			reusedByBlob[attachment.BlobID] = assetRecord
-			plan.pendingAssets[assetRecord.ID] = assetRecord
-			plan.statements = append(plan.statements, reuseStatements...)
-			if created {
-				plan.createdAssetIDs = append(plan.createdAssetIDs, assetRecord.ID)
-			}
+		blob, err := service.assets.GetBlob(ctx, attachment.BlobID)
+		if err != nil {
+			return savedPromptAttachmentPlan{}, err
 		}
-		if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
+		if blob.Kind == "text" {
+			return savedPromptAttachmentPlan{}, platform.NewAppError("text_asset_cannot_be_prompt_attachment", nil)
+		}
+		if attachment.Kind != "" && attachment.Kind != blob.Kind {
 			return savedPromptAttachmentPlan{}, platform.NewAppError("saved_prompt_attachment_incompatible", nil)
 		}
-		newSlot := ReferenceSlot{
-			ID: newReferenceSlotID(), Kind: "independent_asset", AssetID: assetRecord.ID, Role: attachment.Role,
-		}
+		newSlot := ReferenceSlot{ID: newReferenceSlotID(), Kind: "independent_asset", Role: attachment.Role}
 		plan.references = append(plan.references, newSlot)
 		plan.slotIDBySavedIndex[attachment.SlotIndex] = newSlot.ID
+		plan.pending = append(plan.pending, pendingSavedPromptAttachment{
+			attachment: attachment, referenceIndex: len(plan.references) - 1,
+		})
 	}
 	return plan, nil
 }
 
-func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (NodeConfig, error) {
-	saved, _, err := service.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
+// 须在调用方 Store.WithWrite 内执行以保证素材查重与插入原子性
+func (service *Service) materializeSavedPromptAttachments(
+	ctx context.Context,
+	projectID string,
+	plan *savedPromptAttachmentPlan,
+) (statements []sqlite.Statement, createdAssetIDs []string, pendingAssets map[string]asset.Asset, err error) {
+	pendingAssets = map[string]asset.Asset{}
+	reusedByBlob := map[string]asset.Asset{}
+	for _, pending := range plan.pending {
+		attachment := pending.attachment
+		assetRecord, cached := reusedByBlob[attachment.BlobID]
+		if !cached {
+			var reuseStatements []sqlite.Statement
+			var created bool
+			assetRecord, reuseStatements, created, err = service.assets.ReuseBlobInProjectStatements(
+				ctx, projectID, attachment.BlobID, attachment.Name,
+			)
+			if err != nil {
+				return nil, nil, nil, err
+			}
+			if assetRecord.Kind == "text" {
+				return nil, nil, nil, platform.NewAppError("text_asset_cannot_be_prompt_attachment", nil)
+			}
+			if attachment.Kind != "" && attachment.Kind != assetRecord.Kind {
+				return nil, nil, nil, platform.NewAppError("saved_prompt_attachment_incompatible", nil)
+			}
+			reusedByBlob[attachment.BlobID] = assetRecord
+			pendingAssets[assetRecord.ID] = assetRecord
+			statements = append(statements, reuseStatements...)
+			if created {
+				createdAssetIDs = append(createdAssetIDs, assetRecord.ID)
+			}
+		}
+		plan.references[pending.referenceIndex].AssetID = assetRecord.ID
+	}
+	return statements, createdAssetIDs, pendingAssets, nil
+}
+
+// 须在调用方 Store.WithWrite 内执行以保证素材查重与插入原子性
+func (service *Service) prepareSavedPromptAttachments(
+	ctx context.Context,
+	projectID string,
+	recipe SavedPromptRecipe,
+	references []ReferenceSlot,
+	wires []existingSavedPromptWire,
+) (savedPromptAttachmentPlan, error) {
+	plan, err := service.planSavedPromptAttachments(ctx, recipe, references, wires)
+	if err != nil {
+		return savedPromptAttachmentPlan{}, err
+	}
+	statements, created, pendingAssets, err := service.materializeSavedPromptAttachments(ctx, projectID, &plan)
+	if err != nil {
+		return savedPromptAttachmentPlan{}, err
+	}
+	plan.statements = statements
+	plan.createdAssetIDs = created
+	plan.pendingAssets = pendingAssets
+	return plan, nil
+}
+
+func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int64, expectedWireSignature string, savedPromptID string) (NodeConfig, error) {
+	saved, _, err := service.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, expectedWireSignature, savedPromptID)
 	return saved, err
 }
 
-func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (saved NodeConfig, transition NodeConfigTransition, err error) {
+func (service *Service) ApplySavedPromptWithTransition(
+	ctx context.Context,
+	nodeID string,
+	expectedRevision int64,
+	expectedWireSignature string,
+	savedPromptID string,
+) (saved NodeConfig, transition NodeConfigTransition, err error) {
 	createdAssetIDs := []string{}
 	err = service.withWritableNode(ctx, nodeID, func(ctx context.Context, record Node) error {
 		config, revision, exists, err := service.loadNodeConfig(ctx, nodeID)
 		if err != nil {
 			return err
 		}
-		if expectedRevision != revision {
-			return ErrConfigRevisionConflict
-		}
-		if service.savedPrompts == nil {
-			return platform.NewAppError("saved_prompt_service_unavailable", nil)
-		}
-		recipe, err := service.savedPrompts.GetSavedPromptRecipe(ctx, savedPromptID, record.ProjectID)
+		overwriteCtx, err := service.prepareOverwriteContext(ctx, record, config, revision, exists)
 		if err != nil {
 			return err
 		}
-		if record.Type != recipe.NodeKind {
-			return platform.NewAppError("saved_prompt_node_kind_mismatch", nil)
+		if err := verifyOverwriteBasis(int64(overwriteCtx.revision), overwriteCtx.wireSignature, expectedRevision, expectedWireSignature); err != nil {
+			return err
 		}
-		params, err := parseSavedPromptParams(recipe.ParamsJSON)
+		planned, err := service.planConfigOverwrite(ctx, overwriteCtx, ConfigOverwriteTarget{
+			Kind: ConfigOverwriteTargetSavedPrompt, SavedPromptID: savedPromptID,
+		})
 		if err != nil {
 			return err
 		}
-		if !exists {
-			config = storedConfigFromNodeConfig(service.defaultNodeConfig(ctx, record.Type))
-		}
-		beforeSnapshot := configSnapshotForUndo(config, record.NodeReferences, revision)
-
-		references := preservedNodeReferenceSlots(record, config.References)
-		wires := make([]existingSavedPromptWire, 0, len(references))
-		for _, slot := range references {
-			if slot.Kind != "node_reference" || slot.AssetID == "" {
-				continue
-			}
-			assetRecord, err := service.assets.GetAsset(ctx, slot.AssetID)
+		statements := []sqlite.Statement{}
+		pendingAssets := map[string]asset.Asset{}
+		next := planned.NextStored
+		if planned.AttachmentPlan != nil {
+			materializedStatements, created, assetsMap, err := service.materializeSavedPromptAttachments(
+				ctx, record.ProjectID, planned.AttachmentPlan,
+			)
 			if err != nil {
 				return err
 			}
-			if assetRecord.BlobID != "" {
-				wires = append(wires, existingSavedPromptWire{
-					slotID: slot.ID,
-					blobID: assetRecord.BlobID,
-					role:   normalizeVersionInputRole(slot.Role),
-				})
-			}
+			createdAssetIDs = created
+			pendingAssets = assetsMap
+			statements = append(statements, materializedStatements...)
+			next.References = sanitizeReferenceSlots(planned.AttachmentPlan.references)
 		}
-
-		plan, err := service.prepareSavedPromptAttachments(ctx, record.ProjectID, recipe, references, wires)
+		configStatements, err := nodeConfigStatements(nodeID, next, overwriteCtx.revision+1)
 		if err != nil {
 			return err
 		}
-		createdAssetIDs = plan.createdAssetIDs
-
-		config.ProviderID = recipe.ProviderID
-		config.ModelID = recipe.ModelID
-		config.InputMode = recipe.InputMode
-		config.Prompt = restoreArchivedPromptTokens(recipe.Prompt, plan.slotIDBySavedIndex)
-		config.Params = cloneStringMap(params)
-		config.References = sanitizeReferenceSlots(plan.references)
-		configStatements, err := nodeConfigStatements(nodeID, config, revision+1)
+		prepared, err := service.completeConfigViewWithAssets(ctx, overwriteCtx.record, next, overwriteCtx.revision+1, true, pendingAssets)
 		if err != nil {
 			return err
 		}
-		prepared, err := service.completeConfigViewWithAssets(ctx, record, config, revision+1, true, plan.pendingAssets)
-		if err != nil {
-			return err
-		}
-		statements := append(plan.statements, configStatements...)
+		statements = append(statements, configStatements...)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -188,8 +219,8 @@ func (service *Service) ApplySavedPromptWithTransition(ctx context.Context, node
 		transition = NodeConfigTransition{
 			ProjectID: record.ProjectID,
 			NodeType:  record.Type,
-			Before:    beforeSnapshot,
-			After:     configSnapshotForUndo(config, record.NodeReferences, revision+1),
+			Before:    configSnapshotForUndo(overwriteCtx.config, overwriteCtx.record.NodeReferences, overwriteCtx.revision),
+			After:     configSnapshotForUndo(next, overwriteCtx.record.NodeReferences, overwriteCtx.revision+1),
 		}
 		return nil
 	})
@@ -258,42 +289,4 @@ func (service *Service) PrepareNodeFromSavedPromptStatements(ctx context.Context
 		return Node{}, nil, nil, err
 	}
 	return created, statements, createdAssetIDs, nil
-}
-
-func preservedNodeReferenceSlots(record Node, configured []ReferenceSlot) []ReferenceSlot {
-	linked := make(map[string]NodeReference, len(record.NodeReferences))
-	for _, reference := range record.NodeReferences {
-		linked[reference.SourceNodeID] = reference
-	}
-	preserved := []ReferenceSlot{}
-	seen := map[string]bool{}
-	for _, slot := range configured {
-		if slot.Kind != "node_reference" {
-			continue
-		}
-		reference, ok := linked[slot.SourceNodeID]
-		if !ok || seen[slot.SourceNodeID] {
-			continue
-		}
-		seen[slot.SourceNodeID] = true
-		role := slot.Role
-		if role == "" {
-			role = "reference"
-		}
-		preserved = append(preserved, ReferenceSlot{
-			ID: slot.ID, Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
-			AssetID: reference.CurrentAssetID, Role: role,
-		})
-	}
-	for _, reference := range record.NodeReferences {
-		if seen[reference.SourceNodeID] {
-			continue
-		}
-		seen[reference.SourceNodeID] = true
-		preserved = append(preserved, ReferenceSlot{
-			ID: newReferenceSlotID(), Kind: "node_reference", SourceNodeID: reference.SourceNodeID,
-			AssetID: reference.CurrentAssetID, Role: "reference",
-		})
-	}
-	return ensureReferenceSlotIDs(preserved)
 }

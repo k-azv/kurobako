@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -206,6 +207,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 				before := e.captureState(t, tc.nid, statePID)
 				rec := testkit.NewChangeRecorder(t, e.services.changes)
 				var err error
+				config := must(e.nodes.GetNodeConfig(e.ctx, tc.nid))(t)
 				switch tc.op {
 				case authOpCreate:
 					_, err = e.projects.CreateCanvasNodeFromLibraryItem(e.ctx, tc.pid, tc.target, 30, 40)
@@ -214,7 +216,7 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 				case authOpAddRef:
 					_, err = e.nodes.AddConfigLibraryReference(e.ctx, tc.nid, tc.rev, tc.target, "reference")
 				case authOpApplyPrompt:
-					_, err = e.nodes.ApplySavedPrompt(e.ctx, tc.nid, tc.rev, tc.target)
+					_, err = e.nodes.ApplySavedPrompt(e.ctx, tc.nid, int64(tc.rev), testWireSignature(config.References), tc.target)
 				}
 				if tc.wantErr != nil && !errors.Is(err, tc.wantErr) {
 					t.Fatalf("err = %v, want %v", err, tc.wantErr)
@@ -292,12 +294,12 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 		srcWire, srcTarget := must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t), must(e.nodes.CreateNode(e.ctx, e.source.ID, "image"))(t)
 		must(e.nodes.SetNodeContent(e.ctx, srcWire.ID, srcWireImg.ID))(t)
 		mustOK(t, e.nodes.AddNodeReference(e.ctx, srcWire.ID, srcTarget.ID))
-		srcRev := must(e.nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t).Revision
-		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, srcRev, "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
+		srcConfig := must(e.nodes.GetNodeConfig(e.ctx, srcTarget.ID))(t)
+		if applied := must(e.nodes.ApplySavedPrompt(e.ctx, srcTarget.ID, int64(srcConfig.Revision), testWireSignature(srcConfig.References), "prompt-project"))(t); generation.PromptTokensPlainText(applied.Prompt) != "项目提示词" || len(applied.References) != 2 || applied.References[0].SourceNodeID != srcWire.ID {
 			t.Fatalf("same-project apply prompt = %#v", applied)
 		}
 
-		appliedGlobal := must(e.nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, added.Revision, "prompt-global"))(t)
+		appliedGlobal := must(e.nodes.ApplySavedPrompt(e.ctx, e.targetNode.ID, int64(added.Revision), testWireSignature(added.References), "prompt-global"))(t)
 		if generation.PromptTokensPlainText(appliedGlobal.Prompt) != "全局提示词" || len(appliedGlobal.References) != 3 ||
 			appliedGlobal.References[0].SourceNodeID != e.wireSource.ID ||
 			appliedGlobal.References[1].Role != "reference" || appliedGlobal.References[2].Role != "last_frame" ||
@@ -318,4 +320,25 @@ func TestLibraryAuthorizationMatrix(t *testing.T) {
 			t.Fatalf("shared blob rows = %d, want 1", got)
 		}
 	})
+}
+
+func testWireSignature(references []node.ReferenceSlot) string {
+	type entry struct {
+		SourceNodeID string `json:"source_node_id"`
+		AssetID      string `json:"asset_id"`
+		Role         string `json:"role"`
+	}
+	entries := make([]entry, 0, len(references))
+	for _, slot := range references {
+		if slot.Kind != "node_reference" {
+			continue
+		}
+		role := slot.Role
+		if role == "" {
+			role = "reference"
+		}
+		entries = append(entries, entry{SourceNodeID: slot.SourceNodeID, AssetID: slot.AssetID, Role: role})
+	}
+	raw, _ := json.Marshal(entries)
+	return string(raw)
 }

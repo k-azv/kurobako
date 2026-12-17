@@ -62,7 +62,7 @@ func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 			}, nil
 		}))
 		promptTarget := f.createNode(t, "video")
-		if ap, err := f.nodes.ApplySavedPrompt(ctx, promptTarget.ID, 0, "ordered-prompt"); err != nil || !ap.OrderedImageMode {
+		if ap, err := f.nodes.ApplySavedPrompt(ctx, promptTarget.ID, 0, "[]", "ordered-prompt"); err != nil || !ap.OrderedImageMode {
 			t.Fatalf("saved prompt ordered = %#v, err=%v", ap, err)
 		}
 		verTarget := f.createNode(t, "video")
@@ -74,7 +74,7 @@ func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, verTarget.ID, "version-1", 1, outID, 100)
-		if av, err := f.nodes.ApplyVersionConfig(ctx, verTarget.ID, "version-1", 0, ""); err != nil || !av.Config.OrderedImageMode {
+		if av, err := f.nodes.ApplyVersionConfig(ctx, verTarget.ID, "version-1", 0, "[]", ""); err != nil || !av.Config.OrderedImageMode {
 			t.Fatalf("version ordered = %#v, err=%v", av, err)
 		}
 	})
@@ -145,7 +145,7 @@ func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 			}, nil
 		}))
 		pt := f.createNode(t, "video")
-		ap, err := f.nodes.ApplySavedPrompt(ctx, pt.ID, 0, "admission-prompt")
+		ap, err := f.nodes.ApplySavedPrompt(ctx, pt.ID, 0, "[]", "admission-prompt")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestNodeConfigReadViewsAndPersistence(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, f.store, vt.ID, "version-admission", 1, outID, 100)
-		av, err := f.nodes.ApplyVersionConfig(ctx, vt.ID, "version-admission", 0, "")
+		av, err := f.nodes.ApplyVersionConfig(ctx, vt.ID, "version-admission", 0, "[]", "")
 		if err != nil {
 			t.Fatal(err)
 		}

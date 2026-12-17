@@ -269,7 +269,7 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, draft.Revision, "[]"); err != nil {
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(draft.Revision), "[]"); err != nil {
 			t.Fatal(err)
 		}
 		res, err := f.undo.Undo(f.ctx, proj.ID)
@@ -293,7 +293,7 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, matched.Revision, "[]"); err != nil {
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(matched.Revision), "[]"); err != nil {
 			t.Fatal(err)
 		}
 		res, err := f.undo.Undo(f.ctx, proj.ID)
@@ -321,7 +321,7 @@ func TestUndoResultTargetMatrix(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, draft.Revision, "[]"); err != nil {
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(draft.Revision), "[]"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := f.nodes.UpdateNodeConfig(f.ctx, target.ID, node.NodeConfigPatch{
@@ -390,7 +390,7 @@ func TestUndoSelectVersionMatchingConfigDetectsExternalDrift(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, matched.Revision, "[]"); err != nil {
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(matched.Revision), "[]"); err != nil {
 			t.Fatal(err)
 		}
 		return proj, target
@@ -774,7 +774,7 @@ func TestUndoVersionSwitchWriteLockSnapshotProtectsAsyncOutput(t *testing.T) {
 				asyncErr = seedAsyncVersion(f, proj.ID, target.ID, proj.ID+"-ver-async", proj.ID+"-task-async", 3, asyncAsset, provider.ID, "image-01", "text", "异步产出")
 			})
 		})
-		out, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, draft.Revision, "[]")
+		out, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(draft.Revision), "[]")
 		unsub()
 		if err != nil || asyncErr != nil {
 			t.Fatalf("select version with config err=%v asyncErr=%v", err, asyncErr)
@@ -874,7 +874,7 @@ func TestUndoRestoresCommittedTransactionDespiteContextCancelOnPublish(t *testin
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, draft.Revision, "[]"); err != nil {
+		if _, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(draft.Revision), "[]"); err != nil {
 			t.Fatal(err)
 		}
 		res, err := runUndoCancelOnPublish(t, proj.ID, target.ID)

@@ -107,7 +107,7 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n1.ID, "version-1"); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfig(ctx, n1.ID, "version-1", 0, ""); !errors.Is(err, generation.ErrNodeLocked) {
+		if _, err := nodes.ApplyVersionConfig(ctx, n1.ID, "version-1", 0, "[]", ""); !errors.Is(err, generation.ErrNodeLocked) {
 			t.Fatalf("locked apply = %v", err)
 		}
 
@@ -117,10 +117,10 @@ func TestNodeVersionsListSelectLocksAndErrors(t *testing.T) {
 		if _, err := nodes.DeleteGenerationVersion(ctx, n2.ID, "version-1"); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign delete = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-1", 0, ""); !errors.Is(err, node.ErrVersionNotFound) {
+		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-1", 0, "[]", ""); !errors.Is(err, node.ErrVersionNotFound) {
 			t.Fatalf("foreign apply = %v", err)
 		}
-		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-other", 0, ""); err == nil {
+		if _, err := nodes.ApplyVersionConfig(ctx, n2.ID, "version-other", 0, "[]", ""); err == nil {
 			t.Fatal("version without metadata applied")
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM node_config"); got != 0 {
@@ -280,7 +280,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		}
 		insertVersion(t, store, target.ID, "version-1", 1, output.ID, 400)
 
-		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", before.Revision, "")
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", int64(before.Revision), testWireSignature(before.References), "")
 		if err != nil || applied.SkippedRemovedCount != 2 || applied.SkippedUnwiredTextCount != 1 ||
 			!reflect.DeepEqual(applied.SkippedRemovedNames, []string{"已删除文本.txt", "已删除图片.png"}) ||
 			!reflect.DeepEqual(applied.SkippedUnwiredTextNames, []string{"未连线文本.txt"}) ||
@@ -298,7 +298,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 		if testkit.RowCount(t, store, "SELECT COUNT(*) FROM node_config_assets WHERE node_id=?", target.ID) != 2 {
 			t.Fatal("config asset index after apply mismatch")
 		}
-		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", before.Revision, ""); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "version-1", int64(before.Revision), testWireSignature(before.References), ""); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale apply = %v", err)
 		}
 	})
@@ -330,7 +330,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, tv.ID, "v-same", 1, outVid.ID, 100)
-		apSame, err := nodes.ApplyVersionConfig(ctx, tv.ID, "v-same", 0, "")
+		apSame, err := nodes.ApplyVersionConfig(ctx, tv.ID, "v-same", 0, "[]", "")
 		if err != nil || len(apSame.Config.Errors) != 0 || len(apSame.Config.References) != 2 ||
 			apSame.Config.References[0].Role != "first_frame" || apSame.Config.References[1].Role != "last_frame" {
 			t.Fatalf("same-blob roles = %#v, err=%v", apSame, err)
@@ -356,7 +356,7 @@ func TestApplyVersionConfigToConfigRules(t *testing.T) {
 			t.Fatal(err)
 		}
 		insertVersion(t, store, ti.ID, "v-oq", 1, oi.ID, 100)
-		apOQ, err := nodes.ApplyVersionConfig(ctx, ti.ID, "v-oq", 0, "")
+		apOQ, err := nodes.ApplyVersionConfig(ctx, ti.ID, "v-oq", 0, "[]", "")
 		if err != nil || len(apOQ.Config.Errors) == 0 || len(apOQ.Config.References) != 2 {
 			t.Fatalf("over-quota config = %#v, err=%v", apOQ, err)
 		}
@@ -660,19 +660,8 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		type wireSlot struct {
-			SourceNodeID string `json:"source_node_id"`
-			AssetID      string `json:"asset_id"`
-		}
 		wireSig := func(d node.NodeConfig) string {
-			slots := []wireSlot{}
-			for _, slot := range d.References {
-				if slot.Kind == "node_reference" {
-					slots = append(slots, wireSlot{SourceNodeID: slot.SourceNodeID, AssetID: slot.AssetID})
-				}
-			}
-			raw, _ := json.Marshal(slots)
-			return string(raw)
+			return testWireSignature(d.References)
 		}
 		staleSig := wireSig(savedConfig)
 
@@ -680,7 +669,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		if _, err := nodes.SetNodeContent(ctx, src1.ID, img1Updated.ID); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, savedConfig.Revision, staleSig); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		if _, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", true, int64(savedConfig.Revision), staleSig); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale wire signature err = %v, want ErrConfigRevisionConflict", err)
 		}
 		// 原子性：版本指针、当前素材与草稿提示词均未被写入
@@ -691,14 +680,14 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 
 		// applyConfig=false 时忽略连线签名，正常切换版本且不改草稿
-		noCfg, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", false, savedConfig.Revision, staleSig)
+		noCfg, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-1", false, int64(savedConfig.Revision), staleSig)
 		if err != nil || noCfg.AppliedConfig || noCfg.Node.SelectedVersionID != "ver-1" {
 			t.Fatalf("applyConfig=false with stale sig = %#v, err=%v", noCfg, err)
 		}
 
 		// 使用最新连线签名时成功切换版本并应用配置
 		freshSig := wireSig(gotConfig)
-		okRes, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-2", true, gotConfig.Revision, freshSig)
+		okRes, err := nodes.SelectNodeVersionWithConfig(ctx, target.ID, "ver-2", true, int64(gotConfig.Revision), freshSig)
 		if err != nil || !okRes.AppliedConfig || okRes.Node.SelectedVersionID != "ver-2" {
 			t.Fatalf("matching wire signature failed = %#v, err=%v", okRes, err)
 		}
@@ -756,7 +745,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 
 		// 预期选用版本为 ver-1，但实际已被切到 ver-2 -> 拒绝且不改草稿
-		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
+		if _, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "[]", "ver-1"); !errors.Is(err, node.ErrSelectedVersionChanged) {
 			t.Fatalf("changed selected version err = %v, want ErrSelectedVersionChanged", err)
 		}
 		if d, _ := nodes.GetNodeConfig(ctx, target.ID); d.Revision != 0 || promptText(d.Prompt) != "" {
@@ -764,7 +753,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 
 		// 匹配当前选用版本 ver-2 -> 正常写入
-		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "ver-2")
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-1", 0, "[]", "ver-2")
 		if err != nil || promptText(applied.Config.Prompt) != "版本一配置" || applied.Config.Revision != 1 {
 			t.Fatalf("matching expected selected version failed = %#v, err=%v", applied, err)
 		}
@@ -839,7 +828,7 @@ func TestVersionSwitchWireSignatureAndSelectedVersionGuards(t *testing.T) {
 		}
 		insertVersion(t, store, target.ID, "ver-shared-blob", 1, outVid.ID, 100)
 
-		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-shared-blob", beforeConfig.Revision, "")
+		applied, err := nodes.ApplyVersionConfig(ctx, target.ID, "ver-shared-blob", int64(beforeConfig.Revision), testWireSignature(beforeConfig.References), "")
 		if err != nil {
 			t.Fatal(err)
 		}

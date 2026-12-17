@@ -10,7 +10,7 @@
 
 命令类型包括 `move_nodes`、`create_node`、`delete_selection`、`add_reference`、`add_references`、`remove_reference`、`node_content`、`text_body`、`edit_config`、`select_version`、`select_version_with_config`、`rename_node` 与 `change_node_type`；纯提示词防抖草稿补丁由 `UpdateNodeConfig` 直接落盘，不入栈也不占用项目串行锁；提示词编辑会话结算经 `CommitPromptEdit` 在项目串行锁与节点写锁内校验 `expected_revision`，先确保最终文本落盘再按归一化基线与最终值比较，净变更非空时压入单条 `edit_config` 命令，基线与最终值一致时只落盘不入栈
 
-入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 在内容或配置实际变化时返回 `undo_command_id`；`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时记录 `select_version_with_config`，并以本次应用后的配置基线校验后续外部漂移
+入栈分配唯一 `commandID`，`ApplySavedPrompt`、`ApplyVersionConfig` 与 `SelectNodeVersionWithConfig` 在内容或配置实际变化时返回 `undo_command_id`；三者透传 `expected_wire_signature` 至节点写事务基线校验；`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时记录 `select_version_with_config`，并以本次应用后的配置基线校验后续外部漂移
 
 `StackState` 暴露 `can_undo`、`depth`、`next_kind` 与 `head_command_id`；`UndoResult` 以稳定 `kind`、`notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）以及 `target_node_id` / `opens_config` 表达结构与导航语义，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接。逐命令目标定位：`edit_config`、`change_node_type` 定位目标节点并展开配置；`select_version_with_config` 仅在配置实际恢复或原本一致未跳过时展开配置；`select_version`、`node_content`、`text_body`、`rename_node`、`add_reference`、`add_references`、`remove_reference` 定位对应节点且不展开配置；`move_nodes` 定位首个移动节点；`delete_selection` 优先取实际恢复节点首项，仅恢复连线时回退更新目标节点首项；`create_node` 无目标节点
 
@@ -23,7 +23,7 @@
 - **绝不覆盖后续异步生成成果**：内容替换、文本编辑与版本切换记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
 - **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换保留该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
-- **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 要求传入 `expectedConfigRevision` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，配置原本一致时无需写回但仍校验外部漂移（漂移时跳过配置恢复并返回 `version_restored_config_skipped`），缺失旧独立素材时整笔回滚，并支持链式撤销
+- **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时要求传入 `expectedConfigRevision` 与非空 `expectedWireSignature` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，配置原本一致时无需写回但仍校验外部漂移（漂移时跳过配置恢复并返回 `version_restored_config_skipped`），缺失旧独立素材时整笔回滚，并支持链式撤销
 - **空节点首填与已有内容替换均登记单条撤销项**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 在节点写锁内捕获提交前快照并记录 `node_content`，撤销后恢复为空节点（无生成版本时还原自动名称并解除类型锁，保留自定义名称）；显式替换已有内容同样恢复先前内容；原子创建带媒体节点仍仅压入单条 `create_node`
 - **批量引用单步撤销**：`AddNodeReferences` 只在实际新增非空时压入单条命令，撤销仅删除本次新增的边与槽位并保留连线前已有的同向边，净增为空不产生记录
 - **并发清栈与失败保留安全**：可重试错误（`generation.ErrNodeLocked`、`context.Canceled`、`context.DeadlineExceeded`）保留原栈顶，非可重试错误弹出死项；`ClearProject` 与在途写入或撤销并发时不会写入已清空栈或触发 nil map

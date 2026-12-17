@@ -29,7 +29,7 @@ func TestApplySavedPromptSharesBlobAndHydrates(t *testing.T) {
 		}, nil
 	}))
 	target, _ := nodes.CreateNode(ctx, "target-project", "image")
-	saved, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt")
+	saved, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestApplySavedPromptPreservesWiresAndDeduplicates(t *testing.T) {
 			},
 		}, nil
 	}))
-	applied, err := nodes.ApplySavedPrompt(ctx, target.ID, withOld.Revision, "prompt")
+	applied, err := nodes.ApplySavedPrompt(ctx, target.ID, int64(withOld.Revision), testWireSignature(withOld.References), "prompt")
 	if err != nil || len(applied.References) != 2 ||
 		applied.References[0].Kind != "node_reference" || applied.References[0].SourceNodeID != sourceNode.ID || applied.References[0].Role != "first_frame" ||
 		applied.References[1].Kind != "independent_asset" || applied.References[1].Role != "last_frame" {
@@ -127,7 +127,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 				Attachments: []node.SavedPromptAttachmentRecipe{{SlotIndex: 0, Role: "reference", Kind: "image", Name: "不应创建", BlobID: rejected.BlobID}},
 			}, nil
 		}))
-		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt"); !errors.Is(err, node.ErrConfigRevisionConflict) {
+		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt"); !errors.Is(err, node.ErrConfigRevisionConflict) {
 			t.Fatalf("stale prompt err = %v", err)
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", rejected.BlobID); got != 0 {
@@ -150,7 +150,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 			}, nil
 		}))
 		target, _ := nodes.CreateNode(ctx, "target-project", "image")
-		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt"); err == nil {
+		if _, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt"); err == nil {
 			t.Fatal("invalid params JSON accepted")
 		}
 		if got := testkit.RowCount(t, store, "SELECT COUNT(*) FROM project_assets WHERE project_id='target-project' AND blob_id=?", source.BlobID); got != 0 {
@@ -179,7 +179,7 @@ func TestApplySavedPromptErrorsAndDeletedProvider(t *testing.T) {
 			}, nil
 		}))
 		target, _ := nodes.CreateNode(ctx, "target-project", "image")
-		applied, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "prompt")
+		applied, err := nodes.ApplySavedPrompt(ctx, target.ID, 0, "[]", "prompt")
 		if err != nil || applied.ProviderAvailable || applied.ModelAvailable ||
 			promptText(applied.Prompt) != "保留的提示词" || applied.Params["resolution"] != "1K" ||
 			len(applied.References) != 1 || applied.References[0].Media == nil ||
@@ -243,7 +243,7 @@ func TestApplySavedPromptRemapsSlotsWithOneToOneWireReuseAndDetachedRef(t *testi
 		}, nil
 	}))
 
-	applied, transition, err := nodes.ApplySavedPromptWithTransition(ctx, target.ID, beforeConfig.Revision, "prompt-remap")
+	applied, transition, err := nodes.ApplySavedPromptWithTransition(ctx, target.ID, int64(beforeConfig.Revision), testWireSignature(beforeConfig.References), "prompt-remap")
 	if err != nil {
 		t.Fatal(err)
 	}

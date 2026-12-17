@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go) 与 [config_library.go](config_library.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go) 与 [config_overwrite.go](config_overwrite.go)，版本见 [versions.go](versions.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
 ## 表与类型
 
@@ -30,7 +30,7 @@
 
 `SelectNodeVersion` 在节点写锁内校验版本归属与成果素材，只更新当前素材、`selected_version_id` 与 `type_locked`，并在锁内直接构造提交后的节点快照返回而不在锁外重读；`DeleteGenerationVersion` 拒绝删除当前选用版本并返回 `ErrCannotDeleteSelectedVersion`，允许时只删版本单行
 
-`ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内以 `expected_revision` 乐观锁，从版本成果单跳 `Asset Metadata` 恢复提示词、服务商、模型、模式与参数并保留 `param_stash`。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
+`ApplyVersionConfig`（[versions.go](versions.go)）在节点写锁内强校验 `expected_revision` 与非空 `expected_wire_signature`（任一不匹配返回 `ErrConfigRevisionConflict`），从版本成果单跳 `Asset Metadata` 恢复提示词、服务商、模型、模式与参数并保留 `param_stash`。既有连线按原顺序与角色保留；历史文本输入仅在已有连线指向同一素材时去重，断线文本跳过并计入 `skipped_unwired_text_count`，不创建独立素材。媒体输入按 `(asset_id, role)` 优先于 `(blob_id, role)` 与连线 1 对 1 去重，存活且非重复者以 `independent_asset` 替换旧槽位，同素材多角色分别保留；`removed` 或已删除输入计入 `skipped_removed_count`，同 Blob 多角色去重只针对已保留连线并保留 metadata 多槽位角色。结构化提示词按原 `slot_index` 重映射到复用的连线槽位或新建独立槽位 `id`，无法匹配或指向被跳过输入的引用保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。结果与递增 `revision` 同事务写入，分级校验诊断不阻止保存但阻止 `SubmitNodeTask`
 
 文本正文经 `UpdateTextNodeBody` 在节点写锁与任务锁内按内容调用 [asset](../asset/README.md) 的 `CreateTextStatements`/`EditTextStatements` 并发布素材与节点通知
 
@@ -64,9 +64,17 @@
 
 `AttachSavedPrompts`（[saved_prompt.go](saved_prompt.go)）注入 `SavedPromptReader`；桌面入口委托 [library](../library/README.md#已保存提示词) 的 `GetAuthorizedSavedPrompt` 按 `targetProjectID` 校验，跨范围返回 `library.ErrScopeMismatch`，node 模块不导入 library 包
 
-`ApplySavedPrompt` 在节点写锁内读取配方前先比较 `expectedRevision` 与当前 `revision`（冲突返回 `ErrConfigRevisionConflict`），再校验节点类型，把 `params_json` 解析为 `map[string]string` 并保留现有连线及顺序与角色。附件按 `slot_index` 升序：同一 `(blob_id, role)` 已由保留连线提供时消耗一次匹配，其余按 `blob_id` 每批只登记一个 `ProjectAsset`；旧 `independent_asset` 由附件替换，`param_stash` 保留。结构化提示词按原 `slot_index` 映射到复用连线或新建独立槽位 `id`，无法匹配的引用（含 detached）保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。素材、槽位与递增 `revision` 同事务提交；服务商已删除时保留提示词、参数与附件并提示重新选型
+`ApplySavedPrompt` 在节点写锁内先强校验 `expected_revision` 与非空 `expected_wire_signature`（冲突返回 `ErrConfigRevisionConflict`），再校验节点类型，把 `params_json` 解析为 `map[string]string` 并保留现有连线及顺序与角色。附件按 `slot_index` 升序：同一 `(blob_id, role)` 已由保留连线提供时消耗一次匹配，其余按 `blob_id` 每批只登记一个 `ProjectAsset`；旧 `independent_asset` 由附件替换，`param_stash` 保留。结构化提示词按原 `slot_index` 映射到复用连线或新建独立槽位 `id`，无法匹配的引用（含 detached）保留 `fallback_label`（保存允许通过，提交返回 `prompt_ref_invalid`）。素材、槽位与递增 `revision` 同事务提交；服务商已删除时保留提示词、参数与附件并提示重新选型
 
 `PrepareNodeFromSavedPromptStatements` 与 `ApplySavedPrompt` 共用参数解析与附件准备，构造新节点的自动名称、配置与附件语句并返回视图、SQL 批次与新建素材标识；`CreateCanvasNodeFromSavedPrompt` 将其与布局合并提交
+
+## 配置覆写预览
+
+`PreviewConfigOverwrite(nodeID, target)`（[config_overwrite.go](config_overwrite.go)）只读单跳支持 `target.kind` 为 `version`（带 `version_id`）或 `saved_prompt`（带 `saved_prompt_id`），与 `ApplyVersionConfig`、`ApplySavedPrompt` 及 `SelectNodeVersionWithConfig` 共用同一规划核：先在当前写作用域内按 `node_references` 对齐当前配置槽位并水合每个 `node_reference` 的实时 `nodes.current_asset_id`，再生成规范化 `basis.wire_signature`（仅含 `node_reference` 的 `source_node_id`、`asset_id` 与归一化 `role`，无连线固定为 `[]`）；预览不写配置、不递增 `revision`、不创建素材
+
+预览返回 `needs_confirm`、`basis(revision, wire_signature)`、`source_kind` / `version_number` / `source_name`、`before_model` / `after_model`（解析目标模型 `available` / `disabled` / `unavailable` 三态、展示名与保护态）、`model_changed`、带可读 `fallback_label` 的 `prompt_before` / `prompt_after`、`prompt_changed`、`changed_parameter_keys`、`preserved_wire_count` 与 `replaced` / `added` / `skipped` 参考明细；`needs_confirm` 依据当前提示词在有效槽位集合上是否有内容、是否存在独立素材槽位，以及模型、输入模式与参数相对当前类型默认配置的差异判定。版本目标复用三阶段 `(asset_id, role)` 优先于 `(blob_id, role)` 连线匹配与跳过统计；已保存提示词目标校验附件 `blob_id`、非文本类型与角色匹配，预览阶段仅列出待新增附件，提交阶段按 `blob_id` 复用或创建本项目素材并与配置更新同事务提交。历史配置指向已停用或不可用模型时预览与三条应用入口仍照常完成字面恢复，由生成面板按三态提示引导启用或重选
+
+三条应用入口均以调用方原样回传的 `basis` 在同一 SQLite 写事务内强校验 `expected_revision` 与非空 `expected_wire_signature`；`ApplyVersionConfig` 同时保留 `expected_selected_version_id` 校验，`SelectNodeVersionWithConfig` 仅在 `apply_config = true` 时校验配置基线，纯切版本跳过配置基线校验
 
 `AddConfigLibraryReference`（[config_library.go](config_library.go)）在写作用域内按 `expected_revision`、资源库授权、角色/类型与上限互斥、媒体配额、共享 Blob 登记、事务提交执行，失败不创建 `ProjectAsset` 也不递增 `revision`。`VerifyCurrentNodeContent` 供 `library.NodeContentChecker` 校验来源节点、类型与当前成果
 
@@ -76,7 +84,7 @@
 
 `ReferenceAdmission` 与 `AssessConfigReferenceAdmission` 提供只读准入：前者暴露模型/模式就绪、各媒体类型配额与可用角色，后者按素材 MIME、源类型回退与最新配置计算角色与配额，返回 `ReasonCode`（`not_loaded`、`text_not_accepted`、`media_not_accepted`、`kind_limit_reached`、`media_limit_reached`、`no_available_role`）与 `ReasonParams`，拒绝顺序固定为配置未加载、类型不接受、数量上限与无可用角色，查询不写存储、不递增 `revision`。`GetNodeConfig` 用单条 JOIN 在 `Store.WithRead` 内读取节点、连线、源内容与配置，保证同一已提交快照
 
-每次写配置从有序独立引用重建 `node_config_assets` 并同事务提交，索引 `reference:<index>:<role>` 的 `index` 包含其前的连线槽位；启动时校验并重建不一致索引，独立素材已删除时清理引用并递增修订号。`SetConfigAsset` 按素材 ID 去重追加并指定角色。`SaveNodeConfig`、`UpdateNodeConfig`、`ApplyVersionConfig`、`ApplySavedPrompt` 与 `AddConfigLibraryReference` 由调用方传入 `expected_revision` 执行乐观锁校验，冲突返回 `ErrConfigRevisionConflict`；`AddNodeReference`、`RemoveNodeReference`、`ChangeNodeType` 与 `SetConfigAsset` 在节点写锁内读取当前 `revision` 并在成功写入时单调递增。`SaveNodeConfig` 保存前校验源节点、独立素材、服务商、模型能力、预览与分级校验，成功后同事务替换索引、`node_references` 与配置并返回内存视图；服务商或模型已删除时仍可保存并在结构化 `errors` 中返回 `provider_unavailable` / `model_unavailable` 等问题
+每次写配置从有序独立引用重建 `node_config_assets` 并同事务提交，索引 `reference:<index>:<role>` 的 `index` 包含其前的连线槽位；启动时校验并重建不一致索引，独立素材已删除时清理引用并递增修订号。`SetConfigAsset` 按素材 ID 去重追加并指定角色。`SaveNodeConfig`、`UpdateNodeConfig` 与 `AddConfigLibraryReference` 由调用方传入 `expected_revision` 执行乐观锁校验，`ApplyVersionConfig`、`ApplySavedPrompt` 与 `SelectNodeVersionWithConfig(apply_config=true)` 额外强校验非空 `expected_wire_signature`，冲突返回 `ErrConfigRevisionConflict`；`AddNodeReference`、`RemoveNodeReference`、`ChangeNodeType` 与 `SetConfigAsset` 在节点写锁内读取当前 `revision` 并在成功写入时单调递增。`SaveNodeConfig` 保存前校验源节点、独立素材、服务商、模型能力、预览与分级校验，成功后同事务替换索引、`node_references` 与配置并返回内存视图；服务商或模型已删除时仍可保存并在结构化 `errors` 中返回 `provider_unavailable` / `model_unavailable` 等问题
 
 `CommitPromptEditWithTransition`（[config_commit.go](config_commit.go)）供提示词编辑会话结算调用：在写作用域内校验任务锁与 `expected_revision`，先构造完整读取视图再提交事务；仅当归一化最终提示词与已存提示词不同时写库并发布 `node/updated`、递增 `revision`，相同时零写库且不递增 `revision`；返回的 `NodeConfigTransition` 携带归一化基线与最终提示词供撤销栈判定净变更
 

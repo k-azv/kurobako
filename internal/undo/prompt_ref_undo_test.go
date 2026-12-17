@@ -155,7 +155,7 @@ func TestUndoApplySavedPromptRestoresPreviousPromptAndSlots(t *testing.T) {
 		}, nil
 	}))
 
-	applied, err := f.undo.ApplySavedPrompt(ctx, target.Node.ID, saved.Revision, "saved-prompt-1")
+	applied, err := f.undo.ApplySavedPrompt(ctx, target.Node.ID, int64(saved.Revision), "[]", "saved-prompt-1")
 	if err != nil {
 		t.Fatal(err)
 	}

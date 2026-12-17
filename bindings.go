@@ -318,18 +318,22 @@ func (api nodesAPI) AddConfigLibraryReference(ctx context.Context, nodeID string
 	return wireValue(api.service.AddConfigLibraryReference(ctx, nodeID, expectedRevision, itemID, role))
 }
 
-func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeConfig, error) {
-	if api.undo != nil {
-		return wireValue(api.undo.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID))
-	}
-	return wireValue(api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, savedPromptID))
+func (api nodesAPI) PreviewConfigOverwrite(ctx context.Context, nodeID string, target node.ConfigOverwriteTarget) (node.ConfigOverwritePreviewResult, error) {
+	return wireValue(api.service.PreviewConfigOverwrite(ctx, nodeID, target))
 }
 
-func (api nodesAPI) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+func (api nodesAPI) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int64, expectedWireSignature string, savedPromptID string) (node.NodeConfig, error) {
 	if api.undo != nil {
-		return wireValue(api.undo.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID))
+		return wireValue(api.undo.ApplySavedPrompt(ctx, nodeID, expectedRevision, expectedWireSignature, savedPromptID))
 	}
-	return wireValue(api.service.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID))
+	return wireValue(api.service.ApplySavedPrompt(ctx, nodeID, expectedRevision, expectedWireSignature, savedPromptID))
+}
+
+func (api nodesAPI) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int64, expectedWireSignature string, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+	if api.undo != nil {
+		return wireValue(api.undo.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedWireSignature, expectedSelectedVersionID))
+	}
+	return wireValue(api.service.ApplyVersionConfig(ctx, nodeID, versionID, expectedRevision, expectedWireSignature, expectedSelectedVersionID))
 }
 
 // 节点引用连线
@@ -375,7 +379,7 @@ func (api nodesAPI) SelectNodeVersion(ctx context.Context, nodeID, versionID str
 	return wireValue(api.service.SelectNodeVersion(ctx, nodeID, versionID))
 }
 
-func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
+func (api nodesAPI) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int64, expectedWireSignature string) (node.SelectVersionResult, error) {
 	if api.undo != nil {
 		return wireValue(api.undo.SelectNodeVersionWithConfig(ctx, nodeID, versionID, applyConfig, expectedConfigRevision, expectedWireSignature))
 	}

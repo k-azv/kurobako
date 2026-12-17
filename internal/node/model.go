@@ -137,6 +137,7 @@ type storedNodeConfig struct {
 }
 
 type SavedPromptAttachmentRecipe struct {
+	ID        string
 	SlotIndex int
 	Role      string
 	Kind      string
@@ -146,6 +147,7 @@ type SavedPromptAttachmentRecipe struct {
 
 type SavedPromptRecipe struct {
 	ID          string
+	Name        string
 	Scope       string
 	ProjectID   string
 	NodeKind    string

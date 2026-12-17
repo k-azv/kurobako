@@ -30,6 +30,7 @@ func (a goldenSavedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, 
 	attachments := make([]node.SavedPromptAttachmentRecipe, len(saved.Attachments))
 	for i, att := range saved.Attachments {
 		attachments[i] = node.SavedPromptAttachmentRecipe{
+			ID:        att.ID,
 			SlotIndex: att.SlotIndex,
 			Role:      att.Role,
 			Kind:      att.Kind,
@@ -39,6 +40,7 @@ func (a goldenSavedPromptAdapter) GetSavedPromptRecipe(ctx context.Context, id, 
 	}
 	return node.SavedPromptRecipe{
 		ID:          saved.ID,
+		Name:        saved.Name,
 		Scope:       saved.Scope,
 		ProjectID:   saved.ProjectID,
 		NodeKind:    saved.NodeKind,
@@ -367,7 +369,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	appliedPromptConfig, err := f.nodes.ApplySavedPrompt(f.ctx, applyTarget.ID, 0, savedPrompt.ID)
+	appliedPromptConfig, err := f.nodes.ApplySavedPrompt(f.ctx, applyTarget.ID, 0, "[]", savedPrompt.ID)
 	if err != nil {
 		t.Fatalf("ApplySavedPrompt failed: %v", err)
 	}
@@ -459,7 +461,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil || len(versions) != 1 {
 		t.Fatalf("versions = %#v, err=%v", versions, err)
 	}
-	applied, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, beforeApplyConfig.Revision, versions[0].ID)
+	applied, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, int64(beforeApplyConfig.Revision), wireSignature(beforeApplyConfig.References), versions[0].ID)
 	if err != nil {
 		t.Fatalf("apply version config failed: %v", err)
 	}
@@ -548,7 +550,7 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	applied2, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, baselineConfig.Revision, versions[0].ID)
+	applied2, err := f.undo.ApplyVersionConfig(f.ctx, target.ID, versions[0].ID, int64(baselineConfig.Revision), wireSignature(baselineConfig.References), versions[0].ID)
 	if err != nil || applied2.UndoCommandID == "" {
 		t.Fatalf("second apply = %#v, err=%v", applied2, err)
 	}

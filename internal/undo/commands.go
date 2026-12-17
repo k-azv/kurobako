@@ -908,14 +908,14 @@ func (service *Service) SaveNodeConfig(ctx context.Context, nodeID string, confi
 	return afterConfig, nil
 }
 
-func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int, savedPromptID string) (node.NodeConfig, error) {
+func (service *Service) ApplySavedPrompt(ctx context.Context, nodeID string, expectedRevision int64, expectedWireSignature string, savedPromptID string) (node.NodeConfig, error) {
 	var (
 		afterConfig node.NodeConfig
 		runErr      error
 	)
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
 		var transition node.NodeConfigTransition
-		afterConfig, transition, runErr = service.nodes.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, savedPromptID)
+		afterConfig, transition, runErr = service.nodes.ApplySavedPromptWithTransition(ctx, nodeID, expectedRevision, expectedWireSignature, savedPromptID)
 		if runErr != nil {
 			return false
 		}
@@ -955,14 +955,14 @@ func (service *Service) AddConfigLibraryReference(ctx context.Context, nodeID st
 	return afterConfig, nil
 }
 
-func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
+func (service *Service) ApplyVersionConfig(ctx context.Context, nodeID, versionID string, expectedRevision int64, expectedWireSignature string, expectedSelectedVersionID string) (node.ApplyVersionConfigResult, error) {
 	var (
 		result node.ApplyVersionConfigResult
 		runErr error
 	)
 	if err := service.runNodeUndoable(ctx, nodeID, func(projectID string, stack *projectStack, epoch uint64) bool {
 		var transition node.NodeConfigTransition
-		result, transition, runErr = service.nodes.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedSelectedVersionID)
+		result, transition, runErr = service.nodes.ApplyVersionConfigWithTransition(ctx, nodeID, versionID, expectedRevision, expectedWireSignature, expectedSelectedVersionID)
 		if runErr != nil {
 			return false
 		}
@@ -1031,7 +1031,7 @@ func (service *Service) SelectNodeVersion(ctx context.Context, nodeID, versionID
 	return after, nil
 }
 
-func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int, expectedWireSignature string) (node.SelectVersionResult, error) {
+func (service *Service) SelectNodeVersionWithConfig(ctx context.Context, nodeID, versionID string, applyConfig bool, expectedConfigRevision int64, expectedWireSignature string) (node.SelectVersionResult, error) {
 	var (
 		result node.SelectVersionResult
 		runErr error

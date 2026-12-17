@@ -209,7 +209,7 @@ func TestUndoCommitPromptEditChainsAfterVersionSwitchWithConfig(t *testing.T) {
 	f.seedVersion(t, proj.ID, target.ID, proj.ID+"-ver-2", proj.ID+"-task-2", 2, v2Asset, provider.ID, "image-01", "reference", "版本二提示词")
 	draft := seedPromptConfig(t, f, target.ID, provider.ID, "草稿提示词")
 
-	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, draft.Revision, "[]")
+	switched, err := f.undo.SelectNodeVersionWithConfig(f.ctx, target.ID, proj.ID+"-ver-1", true, int64(draft.Revision), "[]")
 	if err != nil || switched.UndoCommandID == "" {
 		t.Fatalf("switch version with config = %#v, err=%v", switched, err)
 	}
