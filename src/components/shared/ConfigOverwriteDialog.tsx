@@ -341,6 +341,24 @@ export function ConfigOverwriteSummary({
             </span>
             {preview.afterModel.modelLabel} · {preview.afterModel.providerLabel}
           </p>
+          {preview.afterModel.modelStatus === "disabled" ||
+          preview.afterModel.modelStatus === "unavailable" ? (
+            <p className="m-0">
+              <span
+                data-testid="config-overwrite-model-status"
+                className={cn(
+                  "inline-flex rounded-xs px-1.5 py-px text-[11px] font-medium",
+                  preview.afterModel.modelStatus === "disabled"
+                    ? "bg-status-warning-soft text-status-warning"
+                    : "bg-status-failed-soft text-status-failed",
+                )}
+              >
+                {preview.afterModel.modelStatus === "disabled"
+                  ? messages.sharedConfigModelStatusDisabled()
+                  : messages.sharedConfigModelStatusUnavailable()}
+              </span>
+            </p>
+          ) : null}
           {preview.beforeModel.inputMode !== preview.afterModel.inputMode ? (
             <p className="m-0 text-xs leading-[1.5] text-ink-primary [overflow-wrap:anywhere]">
               {messages.sharedConfigInputModeValue(preview.beforeModel.inputModeLabel)}

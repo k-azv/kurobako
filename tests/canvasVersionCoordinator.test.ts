@@ -9,7 +9,6 @@ import type {
 import {
   createCanvasVersionOperations,
   formatVersionApplyNotice,
-  loadVersionConfigPreviewPlan,
 } from "@/features/canvas/configOverwritePreview";
 import type {
   ConfigApplicationReceipt,
@@ -19,12 +18,9 @@ import type { ConfigOverwritePreview, ConfigPreviewPlan } from "@/lib/configOver
 import { setLocaleForTest } from "@/lib/i18n";
 import {
   makeApplyVersionResult,
-  makeAsset,
   makeConfig,
-  makeInputMode,
   makeNode,
   makeVersion,
-  nodeReferenceSlot,
 } from "./helpers/factories";
 import { flushMicrotasks } from "./helpers/dom";
 import { useZhLocale } from "./helpers/zhLocale";
@@ -39,6 +35,13 @@ interface HarnessOptions {
   previewVersionConfig?: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
   confirmConfigOverwrite?: (preview: ConfigOverwritePreview) => Promise<boolean>;
   getNodeConfig?: () => NodeConfig;
+  applyVersionConfig?: (
+    nodeID: string,
+    versionID: string,
+    expectedRevision: number,
+    expectedWireSignature: string,
+    expectedSelectedVersionID: string,
+  ) => Promise<ApplyVersionConfigResult>;
 }
 
 function createVersionHarness(options: HarnessOptions = {}) {
@@ -62,6 +65,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
       nodeID: string;
       versionID: string;
       expectedRevision: number;
+      expectedWireSignature: string;
       expectedSelectedVersionID: string;
     }>,
     expectedRevisions: [] as number[],
@@ -138,6 +142,7 @@ function createVersionHarness(options: HarnessOptions = {}) {
       nodeID,
       versionID,
       expectedRevision,
+      expectedWireSignature,
       expectedSelectedVersionID,
     ) => {
       calls.expectedRevisions.push(expectedRevision);
@@ -145,9 +150,19 @@ function createVersionHarness(options: HarnessOptions = {}) {
         nodeID,
         versionID,
         expectedRevision,
+        expectedWireSignature,
         expectedSelectedVersionID,
       });
       if (state.applyError) throw state.applyError;
+      if (options.applyVersionConfig) {
+        return options.applyVersionConfig(
+          nodeID,
+          versionID,
+          expectedRevision,
+          expectedWireSignature,
+          expectedSelectedVersionID,
+        );
+      }
       return state.applyResult;
     },
     getNodeConfig: async (nodeID) => {
@@ -182,7 +197,11 @@ function createVersionHarness(options: HarnessOptions = {}) {
       calls.previews.push(`${nodeID}:${versionID}`);
       return options.previewVersionConfig
         ? options.previewVersionConfig(nodeID, versionID)
-        : { basis: { revision: state.nodeConfigRevision, wires: [] }, preview: null, versionNumber: 2 };
+        : {
+            basis: { revision: state.nodeConfigRevision, wire_signature: "[]" },
+            preview: null,
+            versionNumber: 2,
+          };
     },
     confirmConfigOverwrite: async (preview) => {
       calls.confirmations.push(preview);
@@ -260,6 +279,7 @@ describe("formatVersionApplyNotice & applyVersionConfig", () => {
         nodeID: "node",
         versionID: "new-version",
         expectedRevision: 9,
+        expectedWireSignature: "[]",
         expectedSelectedVersionID: "",
       },
     ]);
@@ -450,52 +470,15 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       },
     ]);
 
-    const wireConfig = makeConfig({
-      revision: 14,
-      prompt: "initial",
-      references: [
-        nodeReferenceSlot("node-b", "asset-b", "last_frame"),
-        nodeReferenceSlot("node-a", "asset-a", "first_frame"),
-      ],
-    });
-    const wireModel = {
-      id: "model",
-      label: "模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "generate" })],
-      parameters: [],
-      constraints: [],
+    const wireSignature = JSON.stringify([
+      { source_node_id: "node-b", asset_id: "asset-b", role: "last_frame" },
+      { source_node_id: "node-a", asset_id: "asset-a", role: "first_frame" },
+    ]);
+    const wirePlan: ConfigPreviewPlan = {
+      basis: { revision: 14, wire_signature: wireSignature },
+      preview: null,
     };
-    const wirePlan = await loadVersionConfigPreviewPlan({
-      nodeKind: "video",
-      config: wireConfig,
-      version: newVer,
-      repository: {
-        listModels: async () => [wireModel],
-        resolveProviderModel: async () => wireModel,
-        getAssetMetadata: async () => ({
-          asset_id: newVer.output_asset_id,
-          project_id: "project",
-          provider_id: "provider",
-          model_id: "model",
-          input_mode: "generate",
-          prompt: [{ type: "text", text: "initial" }],
-          params_json: "{}",
-          created_at: 0,
-          inputs: [],
-        }),
-        getAsset: async (id) => makeAsset({ id, name: id }),
-      },
-    });
-    const atomicPlanned = createVersionHarness({
-      node: oldNode,
-      getNodeConfig: () => wireConfig,
-    });
+    const atomicPlanned = createVersionHarness({ node: oldNode });
     await expect(switchApply(atomicPlanned, wirePlan)).resolves.toEqual({ apply: applied });
     expect(atomicPlanned.calls.atomicSelects).toEqual([
       {
@@ -503,10 +486,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
         versionID: "new-version",
         applyConfig: true,
         expectedConfigRevision: 14,
-        expectedWireSignature: JSON.stringify([
-          { source_node_id: "node-b", asset_id: "asset-b" },
-          { source_node_id: "node-a", asset_id: "asset-a" },
-        ]),
+        expectedWireSignature: wireSignature,
       },
     ]);
 
@@ -527,17 +507,18 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     });
     await expect(
       har.ops.retryVersionConfig("node", newVer, {
-        basis: { revision: 9, wires: [] },
+        basis: { revision: 9, wire_signature: "[]" },
         preview: null,
       }),
     ).resolves.toEqual(applied);
     expect(har.calls.flushes).toEqual(["node"]);
-    expect(har.calls.getNodeConfigCalls).toEqual(["node"]);
+    expect(har.calls.getNodeConfigCalls).toEqual([]);
     expect(har.calls.applyConfigs).toEqual([
       {
         nodeID: "node",
         versionID: "new-version",
         expectedRevision: 9,
+        expectedWireSignature: "[]",
         expectedSelectedVersionID: "new-version",
       },
     ]);
@@ -566,15 +547,19 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     const preview = makePreview();
     const mkPreviewH = (
       confirm: boolean,
-      execRev = 4,
       nextPlan?: () => Promise<ConfigPreviewPlan>,
-      wires = [] as ReturnType<typeof nodeReferenceSlot>[],
+      applyVersionConfig?: HarnessOptions["applyVersionConfig"],
     ) =>
       createVersionHarness({
         previewVersionConfig:
-          nextPlan ?? (async () => ({ basis: { revision: 4, wires: [] }, preview, versionNumber: 2 })),
+          nextPlan ??
+          (async () => ({
+            basis: { revision: 4, wire_signature: "[]" },
+            preview,
+            versionNumber: 2,
+          })),
         confirmConfigOverwrite: async () => confirm,
-        getNodeConfig: () => makeConfig({ revision: execRev, prompt: "initial", references: wires }),
+        ...(applyVersionConfig ? { applyVersionConfig } : {}),
       });
 
     const accepted = mkPreviewH(true);
@@ -594,44 +579,50 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     expect(cancelled.calls.versionApplyErrors).toEqual([]);
 
     let revCalls = 0;
-    const revH = mkPreviewH(true, 8, async () => ({
-      basis: { revision: revCalls++ === 0 ? 7 : 8, wires: [] },
-      preview,
-      versionNumber: 2,
-    }));
+    const revH = mkPreviewH(
+      true,
+      async () => ({
+        basis: { revision: revCalls++ === 0 ? 7 : 8, wire_signature: "[]" },
+        preview,
+        versionNumber: 2,
+      }),
+      async (_nodeID, _versionID, expectedRevision) => {
+        if (expectedRevision === 7) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        return makeApplyVersionResult();
+      },
+    );
     await expect(applyCfg(revH, "version")).resolves.toEqual(applied);
     expect([revCalls, revH.calls.confirmations.length]).toEqual([2, 2]);
-    expect(revH.calls.expectedRevisions).toEqual([8]);
+    expect(revH.calls.expectedRevisions).toEqual([7, 8]);
 
     let wireCalls = 0;
     const wireH = mkPreviewH(
       true,
-      7,
       async () => ({
         basis: {
           revision: 7,
-          wires: [
+          wire_signature:
             wireCalls++ === 0
-              ? "source\u0000asset-old\u0000reference"
-              : "source\u0000asset-new\u0000reference",
-          ],
+              ? JSON.stringify([{ source_node_id: "source", asset_id: "asset-old", role: "reference" }])
+              : JSON.stringify([{ source_node_id: "source", asset_id: "asset-new", role: "reference" }]),
         },
         preview,
         versionNumber: 2,
       }),
-      [nodeReferenceSlot("source", "asset-new")],
+      async (_nodeID, _versionID, _expectedRevision, expectedWireSignature) => {
+        if (expectedWireSignature.includes("asset-old")) {
+          throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+        }
+        return makeApplyVersionResult();
+      },
     );
     await expect(applyCfg(wireH, "version")).resolves.toEqual(applied);
     expect([wireCalls, wireH.calls.confirmations.length]).toEqual([2, 2]);
 
     const conflictSwitch = createVersionHarness({
       node: { selected_version_id: "old-version" },
-      getNodeConfig: () =>
-        makeConfig({
-          revision: 7,
-          prompt: "initial",
-          references: [nodeReferenceSlot("source", "asset-old")],
-        }),
     });
     conflictSwitch.state.selectErrors.set(
       "new-version",
@@ -639,7 +630,12 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
     );
     await expect(
       switchApply(conflictSwitch, {
-        basis: { revision: 7, wires: ["source\u0000asset-old\u0000reference"] },
+        basis: {
+          revision: 7,
+          wire_signature: JSON.stringify([
+            { source_node_id: "source", asset_id: "asset-old", role: "reference" },
+          ]),
+        },
         preview: makePreview(),
       }),
     ).rejects.toThrow("当前配置已更新，请重新确认覆盖内容");
@@ -753,7 +749,7 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       },
       onClearVersionApplyError: (nodeID) => clearedErrors.push(nodeID),
       previewVersionConfig: async (_nodeID, versionID) => ({
-        basis: { revision: 1, wires: [] },
+        basis: { revision: 1, wire_signature: "[]" },
         preview: null,
         versionNumber: versionID === "v1" ? 1 : 2,
       }),
@@ -867,16 +863,23 @@ describe("version switch, retry recovery, and overwrite conflict checks", () => 
       onConfigApplied: (receipt) => har.calls.appliedReceipts.push(receipt),
       previewVersionConfig: async () => {
         har.calls.previews.push("node:v");
-        return { basis: { revision: 1, wires: [] }, preview: null, versionNumber: 2 };
+        return { basis: { revision: 1, wire_signature: "[]" }, preview: null, versionNumber: 2 };
       },
       flushConfig: async () => {},
       getNodeConfig: async () => makeConfig({ revision: 1 }),
-      applyVersionConfig: async () => {
+      applyVersionConfig: async (
+        nodeID,
+        versionID,
+        expectedRevision,
+        expectedWireSignature,
+        expectedSelectedVersionID,
+      ) => {
         har.calls.applyConfigs.push({
-          nodeID: "node",
-          versionID: "v",
-          expectedRevision: 1,
-          expectedSelectedVersionID: "",
+          nodeID,
+          versionID,
+          expectedRevision,
+          expectedWireSignature,
+          expectedSelectedVersionID,
         });
         return makeApplyVersionResult();
       },

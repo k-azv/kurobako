@@ -489,6 +489,8 @@
   "sharedConfigUnnamedInput": "未命名输入",
   "sharedConfigUnnamedAttachment": "未命名附件",
   "sharedConfigUnnamedAsset": "未命名素材",
+  "sharedConfigModelStatusDisabled": "已停用",
+  "sharedConfigModelStatusUnavailable": "不可用",
   "sharedVersionSwitchTitle": "切换至版本 V{version}",
   "sharedVersionSwitchFailed": "切换版本失败",
   "sharedVersionPreviewLoadFailed": "读取配置差异失败",

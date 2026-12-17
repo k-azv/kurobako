@@ -45,7 +45,7 @@ const audio = makeMediaPreview({
 const ver = (id: string, num: number) =>
   makeVersion({ id, version_number: num, media: num === 2 ? audio : undefined });
 const diffPlan = (revision = 9): ConfigPreviewPlan => ({
-  basis: { revision, wires: [] },
+  basis: { revision, wire_signature: "[]" },
   versionNumber: 2,
   preview: {
     sourceLabel: "版本 V2",
@@ -156,7 +156,7 @@ function Harness({
           onPreviewVersionConfig: async (_n, id) =>
             onPreview
               ? onPreview(id)
-              : { basis: { revision: 0, wires: [] }, preview: null, versionNumber: 2 },
+              : { basis: { revision: 0, wire_signature: "[]" }, preview: null, versionNumber: 2 },
           onApplyVersionConfig: async (_n, id) => onApply(id),
           onDeleteVersion: async (_n, id) => {
             const res = await del(id);
@@ -583,7 +583,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(calls).toEqual([{ versionID: "v2", applyConfig: true, previewPlan: diffPlan() }]);
 
     const emptyView = await mount(versions, {
-      onPreview: async () => ({ basis: { revision: 3, wires: [] }, preview: null }),
+      onPreview: async () => ({ basis: { revision: 3, wire_signature: "[]" }, preview: null }),
     });
     await openSw(emptyView);
     expect(txt(emptyView, swDlg)).not.toContain("配置变更摘要");

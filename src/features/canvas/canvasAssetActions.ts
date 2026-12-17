@@ -54,11 +54,7 @@ import {
 import type { CanvasMenu, SelectionMenuEdge } from "./CanvasContextMenu";
 import { decideCanvasBubbleShortcut } from "./canvasShortcuts";
 import type { CanvasTextSaver } from "./canvasStore";
-import {
-  assertConfigPreviewCurrent,
-  loadSavedPromptConfigPreviewPlan,
-  prepareStableConfig,
-} from "./configOverwritePreview";
+import { previewSavedPromptConfig } from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import {
   createCanvasNodeFromProjectAsset,
@@ -407,21 +403,20 @@ export function createCanvasAssetActions(
     while (true) {
       const record = records.current.find((candidate) => candidate.node.id === nodeID);
       if (!record) throw new Error(activeMessages().canvasTargetNodeMissing());
-      const config = await prepareStableConfig(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
-      const plan = await loadSavedPromptConfigPreviewPlan({
-        nodeKind: record.node.type,
-        config,
-        prompt,
-      });
+      const plan = await previewSavedPromptConfig(nodeID, prompt.id);
       if (plan.preview) {
         const confirmed = await confirmConfigOverwrite(plan.preview);
         if (!confirmed) return "cancelled";
       }
       try {
-        const applied = await enqueueEntityWrite(nodeID, async () => {
-          await assertConfigPreviewCurrent(nodeID, plan.basis, api.nodes.getNodeConfig);
-          return api.nodes.applySavedPrompt(nodeID, plan.basis.revision, prompt.id);
-        });
+        const applied = await enqueueEntityWrite(nodeID, () =>
+          api.nodes.applySavedPrompt(
+            nodeID,
+            plan.basis.revision,
+            plan.basis.wire_signature,
+            prompt.id,
+          ),
+        );
         const undoCommandID = applied.undo_command_id || undefined;
         const commitSeq = allocateCommitSeq?.() ?? ++localCommitSeq;
         const receipt: ConfigApplicationReceipt = {

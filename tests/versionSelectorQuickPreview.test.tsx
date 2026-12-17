@@ -93,7 +93,7 @@ function makeHarness(props: Props) {
           await cur.onSwitch?.(target.id),
           { apply: null }
         ),
-        onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
+        onPreviewVersionConfig: async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null }),
         onApplyVersionConfig: okApply,
         onRetryVersionConfig: okApply,
         onRetryVersionCanvasReload: okApply,

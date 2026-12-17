@@ -97,7 +97,7 @@ const appliedOk = async () => ({ status: "applied" as const, message: "" });
 const switchFlow = {
   onRequestSwitchVersion: async () => ({ apply: null }),
   onPreviewVersionConfig: async () => ({
-    basis: { revision: 0, wires: [] },
+    basis: { revision: 0, wire_signature: "[]" },
     preview: null,
     versionNumber: 1,
   }),

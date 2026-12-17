@@ -87,7 +87,7 @@ describe("shared component bilingual rendering and live locale updates", () => {
       <>
         <div ref={anchorRef} />
         <VersionSwitchDialog anchorRef={anchorRef} version={version} onClose={noop}
-          onPreviewApply={async () => ({ basis: { revision: 0, wires: [] }, preview: null, versionNumber: 2 })}
+          onPreviewApply={async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null, versionNumber: 2 })}
           onConfirm={async () => ({ apply: null })}
           onRetryApply={async () => ({ status: "applied", message: "" })}
           onRetryCanvasReload={async () => ({ status: "applied", message: "" })} />

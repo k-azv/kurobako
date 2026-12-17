@@ -48,7 +48,7 @@ function makeVersionMedia(versionNumber: number): NodeVersion {
 
 const switchFlow = {
   onRequestSwitchVersion: async () => ({ apply: null }),
-  onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null, versionNumber: 1 }),
+  onPreviewVersionConfig: async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null, versionNumber: 1 }),
   onRetryVersionConfig: async () => ({ status: "applied" as const, message: "" }),
   onRetryVersionCanvasReload: async () => ({ status: "applied" as const, message: "" }),
 };

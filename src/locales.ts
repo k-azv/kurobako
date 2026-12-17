@@ -2938,6 +2938,18 @@ export interface Messages {
    */
   sharedConfigUnnamedAsset(): string;
   /**
+   * Compact status label when the incoming model is disabled in its provider.
+   *
+   * `Disabled`
+   */
+  sharedConfigModelStatusDisabled(): string;
+  /**
+   * Compact status label when the incoming model is unavailable.
+   *
+   * `Unavailable`
+   */
+  sharedConfigModelStatusUnavailable(): string;
+  /**
    * Title of the dialog for switching a node's selected generation version.
    *
    * `Switch to Version V{version}`
@@ -7504,6 +7516,8 @@ const catalog = createCatalog<Messages>({
     "sharedConfigUnnamedInput": [],
     "sharedConfigUnnamedAttachment": [],
     "sharedConfigUnnamedAsset": [],
+    "sharedConfigModelStatusDisabled": [],
+    "sharedConfigModelStatusUnavailable": [],
     "sharedVersionSwitchTitle": ["version"],
     "sharedVersionSwitchFailed": [],
     "sharedVersionPreviewLoadFailed": [],
@@ -8674,6 +8688,8 @@ const catalog = createCatalog<Messages>({
       "sharedConfigUnnamedInput": "Unnamed input",
       "sharedConfigUnnamedAttachment": "Unnamed attachment",
       "sharedConfigUnnamedAsset": "Unnamed asset",
+      "sharedConfigModelStatusDisabled": "Disabled",
+      "sharedConfigModelStatusUnavailable": "Unavailable",
       "sharedVersionSwitchTitle": "Switch to Version V{version}",
       "sharedVersionSwitchFailed": "Failed to switch version",
       "sharedVersionPreviewLoadFailed": "Failed to load config diff",
@@ -9843,6 +9859,8 @@ const catalog = createCatalog<Messages>({
       "sharedConfigUnnamedInput": "未命名输入",
       "sharedConfigUnnamedAttachment": "未命名附件",
       "sharedConfigUnnamedAsset": "未命名素材",
+      "sharedConfigModelStatusDisabled": "已停用",
+      "sharedConfigModelStatusUnavailable": "不可用",
       "sharedVersionSwitchTitle": "切换至版本 V{version}",
       "sharedVersionSwitchFailed": "切换版本失败",
       "sharedVersionPreviewLoadFailed": "读取配置差异失败",

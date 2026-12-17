@@ -7,8 +7,8 @@ import type {
 } from "@/components/shared/workspaceContracts";
 import type { ConfigOverwritePreview } from "@/lib/configOverwrite";
 import { archivedPromptTokensFromText, promptTokensFromText } from "@/lib/promptTokens";
-import type { SavedPrompt } from "@/mygo";
-import { makeCanvasNode, makeConfig, makeInputMode, makeNode } from "./helpers/factories";
+import type { ConfigOverwritePreviewResult, SavedPrompt } from "@/mygo";
+import { makeCanvasNode, makeConfig, makeNode } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -31,6 +31,39 @@ const savedPrompt: SavedPrompt = {
   created_at: 0,
   updated_at: 0,
 };
+
+const modelSummary = (
+  overrides: Partial<ConfigOverwritePreviewResult["before_model"]> = {},
+): ConfigOverwritePreviewResult["before_model"] => ({
+  provider_id: "provider",
+  provider_name: "服务商",
+  model_id: "model",
+  model_display_name: "模型",
+  model_status: "available",
+  input_mode: "reference",
+  ...overrides,
+});
+
+const previewResult = (
+  overrides: Partial<ConfigOverwritePreviewResult> = {},
+): ConfigOverwritePreviewResult => ({
+  needs_confirm: true,
+  basis: { revision: 1, wire_signature: "[]" },
+  source_kind: "saved_prompt",
+  source_name: "参考配置",
+  before_model: modelSummary(),
+  after_model: modelSummary(),
+  model_changed: false,
+  prompt_before: promptTokensFromText("已有草稿"),
+  prompt_after: promptTokensFromText("保存提示词"),
+  prompt_changed: true,
+  changed_parameter_keys: [],
+  preserved_wire_count: 0,
+  replaced: [],
+  added: [],
+  skipped: [],
+  ...overrides,
+});
 
 type ActionsOpts = Parameters<typeof createCanvasAssetActions>[0];
 const noop = () => {};
@@ -121,22 +154,9 @@ describe("saved prompt config application", () => {
   });
 
   test("cancelling preview returns without writing, and confirming writes via backend and emits receipt", async () => {
-    const model = {
-      id: "model",
-      label: "模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-      parameters: [],
-      constraints: [],
-    };
     const runExisting = (accept: boolean) => {
       let config = makeConfig({ input_mode: "reference", prompt: "已有草稿" });
-      const [applyCalls, previews, receipts]: [
+      const [calls, previews, receipts]: [
         unknown[][],
         ConfigOverwritePreview[],
         ConfigApplicationReceipt[],
@@ -144,10 +164,8 @@ describe("saved prompt config application", () => {
       Object.assign(globalThis, {
         mygo: {
           call: async (method: string, ...args: unknown[]) => {
-            applyCalls.push([method, ...args]);
-            if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel")
-              return method === "Generation.ListModels" ? [model] : model;
-            if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+            calls.push([method, ...args]);
+            if (method === "Nodes.PreviewConfigOverwrite") return previewResult();
             if (method === "Nodes.ApplySavedPrompt") {
               config = {
                 ...config,
@@ -167,7 +185,7 @@ describe("saved prompt config application", () => {
         confirmConfigOverwrite: async (preview) => (previews.push(preview), accept),
         onConfigApplied: (receipt) => receipts.push(receipt),
       });
-      return { actions, previews, applyCalls, receipts };
+      return { actions, previews, calls, receipts };
     };
 
     const cancelH = runExisting(false);
@@ -175,14 +193,20 @@ describe("saved prompt config application", () => {
       "cancelled",
     );
     expect(cancelH.previews).toHaveLength(1);
-    expect(cancelH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([]);
+    expect(cancelH.previews[0]?.sourceLabel).toBe("提示词「参考配置」");
+    expect(cancelH.calls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([]);
     expect(cancelH.receipts).toEqual([]);
 
     const applyH = runExisting(true);
     await expect(applyH.actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
     expect(applyH.previews).toHaveLength(1);
-    expect(applyH.applyCalls.filter(([mName]) => mName === "Nodes.ApplySavedPrompt")).toEqual([
-      ["Nodes.ApplySavedPrompt", "node", 1, "prompt"],
+    expect(applyH.calls).toEqual([
+      [
+        "Nodes.PreviewConfigOverwrite",
+        "node",
+        { kind: "saved_prompt", saved_prompt_id: "prompt" },
+      ],
+      ["Nodes.ApplySavedPrompt", "node", 1, "[]", "prompt"],
     ]);
     expect(applyH.receipts).toEqual([
       {
@@ -196,27 +220,11 @@ describe("saved prompt config application", () => {
   });
 
   test("defers saved prompt receipt when canvas reload fails and emits reload-failed error", async () => {
-    const model = {
-      id: "model",
-      label: "模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-      parameters: [],
-      constraints: [],
-    };
     const config = makeConfig({ input_mode: "reference", prompt: "已有草稿" });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
-          if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
-            return method === "Generation.ListModels" ? [model] : model;
-          }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+          if (method === "Nodes.PreviewConfigOverwrite") return previewResult();
           if (method === "Nodes.ApplySavedPrompt") {
             return {
               ...structuredClone(config),
@@ -261,27 +269,11 @@ describe("saved prompt config application", () => {
   });
 
   test("flushes only target node writer and omits undoCommandID when backend leaves stack unchanged", async () => {
-    const model = {
-      id: "model",
-      label: "模型",
-      provider_id: "provider",
-      provider_name: "服务商",
-      preset_id: "",
-      protocol: "",
-      node_kind: "video",
-      supports_cancel: false,
-      modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
-      parameters: [],
-      constraints: [],
-    };
     const config = makeConfig({ input_mode: "reference", prompt: "保存提示词" });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string, ...args: unknown[]) => {
-          if (method === "Generation.ListModels" || method === "Generation.ResolveProviderModel") {
-            return method === "Generation.ListModels" ? [model] : model;
-          }
-          if (method === "Nodes.GetNodeConfig") return structuredClone(config);
+          if (method === "Nodes.PreviewConfigOverwrite") return previewResult();
           if (method === "Nodes.ApplySavedPrompt") {
             return {
               ...structuredClone(config),
@@ -313,6 +305,58 @@ describe("saved prompt config application", () => {
         promptName: "参考配置",
         commitSeq: 1,
       },
+    ]);
+  });
+
+  test("re-previews with authoritative basis after backend revision conflict", async () => {
+    let previewCalls = 0;
+    const applyArgs: unknown[][] = [];
+    const config = makeConfig({ input_mode: "reference", prompt: "已有草稿" });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "Nodes.PreviewConfigOverwrite") {
+            previewCalls += 1;
+            return previewResult({
+              basis: {
+                revision: previewCalls === 1 ? 1 : 2,
+                wire_signature:
+                  previewCalls === 1
+                    ? "[]"
+                    : JSON.stringify([
+                        { source_node_id: "source", asset_id: "asset-new", role: "reference" },
+                      ]),
+              },
+            });
+          }
+          if (method === "Nodes.ApplySavedPrompt") {
+            applyArgs.push(args);
+            if (args[1] === 1) {
+              throw new Error('kurobako_err:{"code":"config_revision_conflict"}');
+            }
+            return { ...structuredClone(config), revision: 3, expected_revision: 3 };
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+      },
+    });
+    const previews: ConfigOverwritePreview[] = [];
+    const { actions } = createActions({
+      records: { current: [makeCanvasNode({ node: makeNode({ id: "node", type: "video" }) })] },
+      confirmConfigOverwrite: async (preview) => (previews.push(preview), true),
+    });
+
+    await expect(actions.applyLibraryPrompt(savedPrompt, "node")).resolves.toBe("applied");
+    expect(previewCalls).toBe(2);
+    expect(previews).toHaveLength(2);
+    expect(applyArgs).toEqual([
+      ["node", 1, "[]", "prompt"],
+      [
+        "node",
+        2,
+        JSON.stringify([{ source_node_id: "source", asset_id: "asset-new", role: "reference" }]),
+        "prompt",
+      ],
     ]);
   });
 });

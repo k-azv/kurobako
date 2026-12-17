@@ -437,7 +437,7 @@ describe("ConfigApplyNotice", () => {
       await harness
         .getSlot()
         .versionSwitchFlow.onRequestSwitchVersion("node-1", harness.ver2, true, {
-          basis: { revision: 5, wires: [] },
+          basis: { revision: 5, wire_signature: "[]" },
           preview: null,
           versionNumber: 2,
         });
@@ -531,7 +531,7 @@ describe("ConfigApplyNotice", () => {
 
     await act(async () => {
       await harness.getSlot().versionSwitchFlow.onRequestSwitchVersion("node-1", harness.ver2, true, {
-        basis: { revision: 5, wires: [] },
+        basis: { revision: 5, wire_signature: "[]" },
         preview: null,
         versionNumber: 2,
       });

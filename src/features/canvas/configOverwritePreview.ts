@@ -1,11 +1,10 @@
 import {
   api,
   type ApplyVersionConfigResult,
-  type Asset,
+  type ConfigOverwriteBasis,
   type Node,
   type NodeConfig,
   type NodeVersion,
-  type SavedPrompt,
   type SelectVersionResult,
 } from "@/api/client";
 import { flushEntityWriter } from "@/api/useEntityWriter";
@@ -22,224 +21,46 @@ import type {
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import {
-  computeSavedPromptConfigPreview,
-  computeVersionConfigPreview,
   createConfigPreviewChangedError,
-  defaultConfigSelection,
-  configPreviewBasis,
   formatCanvasReloadFailedMessage,
   isConfigPreviewConflict,
-  sameConfigPreviewBasis,
+  toConfigOverwriteDialogPreview,
   type ConfigOverwritePreview,
-  type ConfigPreviewAsset,
-  type ConfigPreviewBasis,
   type ConfigPreviewPlan,
 } from "@/lib/configOverwrite";
-import { isMissingAssetError, translateLibraryError } from "@/lib/errorMessages";
+import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
 
 export type { VersionApplyOutcome };
 
-export interface ConfigPreviewRepository {
-  listModels(nodeKind: string): Promise<Awaited<ReturnType<typeof api.generation.listModels>>>;
-  resolveProviderModel: typeof api.generation.resolveProviderModel;
-  getAssetMetadata: typeof api.assets.getAssetMetadata;
-  getAsset: typeof api.assets.getAsset;
-}
-
-const liveConfigPreviewRepository: ConfigPreviewRepository = {
-  listModels: api.generation.listModels,
-  resolveProviderModel: api.generation.resolveProviderModel,
-  getAssetMetadata: api.assets.getAssetMetadata,
-  getAsset: api.assets.getAsset,
-};
-
-interface VersionPreviewRequest {
-  nodeKind: string;
-  config: NodeConfig;
-  version: NodeVersion;
-  repository?: ConfigPreviewRepository;
-}
-
-interface SavedPromptPreviewRequest {
-  nodeKind: string;
-  config: NodeConfig;
-  prompt: SavedPrompt;
-  repository?: ConfigPreviewRepository;
-}
-
-const wireSignatureByBasis = new WeakMap<ConfigPreviewBasis, string>();
-
-function encodeConfigWireSignature(config: Pick<NodeConfig, "references">): string {
-  return JSON.stringify(
-    config.references
-      .filter((slot) => slot.kind === "node_reference")
-      .map((slot) => ({ source_node_id: slot.source_node_id, asset_id: slot.asset_id })),
-  );
-}
-
-function capturePreviewBasis(config: NodeConfig): ConfigPreviewBasis {
-  const basis = configPreviewBasis(config);
-  wireSignatureByBasis.set(basis, encodeConfigWireSignature(config));
-  return basis;
-}
-
-export async function prepareStableConfig(
+export async function previewVersionConfig(
   nodeID: string,
-  flushConfig: (nodeID: string) => Promise<void>,
-  load: (nodeID: string) => Promise<NodeConfig>,
-): Promise<NodeConfig> {
-  await flushConfig(nodeID);
-  return load(nodeID);
-}
-
-async function loadVerifiedConfig(
-  nodeID: string,
-  basis: ConfigPreviewBasis,
-  load: (nodeID: string) => Promise<NodeConfig>,
-): Promise<NodeConfig> {
-  const fresh = await load(nodeID);
-  const expectedSignature = wireSignatureByBasis.get(basis);
-  if (
-    !sameConfigPreviewBasis(basis, configPreviewBasis(fresh)) ||
-    (expectedSignature !== undefined && expectedSignature !== encodeConfigWireSignature(fresh))
-  ) {
-    throw createConfigPreviewChangedError();
-  }
-  return fresh;
-}
-
-export async function assertConfigPreviewCurrent(
-  nodeID: string,
-  basis: ConfigPreviewBasis,
-  load: (nodeID: string) => Promise<NodeConfig>,
-): Promise<void> {
-  await loadVerifiedConfig(nodeID, basis, load);
-}
-
-export async function loadVersionConfigPreviewPlan({
-  nodeKind,
-  config,
-  version,
-  repository = liveConfigPreviewRepository,
-}: VersionPreviewRequest): Promise<ConfigPreviewPlan> {
-  const [models, metadata] = await Promise.all([
-    repository.listModels(nodeKind),
-    repository.getAssetMetadata(version.output_asset_id),
-  ]);
-  if (!metadata) throw new Error(activeMessages().canvasVersionMissingMetadata());
-  const currentModel = findModel(models, config.provider_id, config.model_id);
-  const incomingModel = await resolveIncomingModel(
-    repository,
-    metadata.provider_id,
-    metadata.model_id,
-    nodeKind,
-  );
-  const requiredAssetIDs = config.references.map((slot) => slot.asset_id).filter(Boolean);
-  const optionalAssetIDs = metadata.inputs
-    .filter((input) => !input.removed && input.kind !== "text")
-    .map((input) => input.input_asset_id)
-    .filter(Boolean);
-  const assets = await loadAssets(repository, requiredAssetIDs, optionalAssetIDs);
+  versionID: string,
+): Promise<ConfigPreviewPlan> {
+  await flushEntityWriter(nodeID);
+  const result = await api.nodes.previewConfigOverwrite(nodeID, {
+    kind: "version",
+    version_id: versionID,
+  });
   return {
-    basis: capturePreviewBasis(config),
-    versionNumber: version.version_number,
-    preview: computeVersionConfigPreview({
-      config,
-      defaults: defaultConfigSelection(models),
-      currentModel,
-      incomingModel,
-      versionNumber: version.version_number,
-      metadata,
-      assets,
-    }),
+    basis: result.basis,
+    ...(result.version_number !== undefined ? { versionNumber: result.version_number } : {}),
+    preview: result.needs_confirm ? toConfigOverwriteDialogPreview(result) : null,
   };
 }
 
-export async function loadSavedPromptConfigPreviewPlan({
-  nodeKind,
-  config,
-  prompt,
-  repository = liveConfigPreviewRepository,
-}: SavedPromptPreviewRequest): Promise<ConfigPreviewPlan> {
-  const models = await repository.listModels(nodeKind);
-  const currentModel = findModel(models, config.provider_id, config.model_id);
-  const incomingModel = await resolveIncomingModel(
-    repository,
-    prompt.provider_id,
-    prompt.model_id,
-    nodeKind,
-  );
-  const requiredAssetIDs = config.references.map((slot) => slot.asset_id).filter(Boolean);
-  const assets = await loadAssets(repository, requiredAssetIDs, []);
+export async function previewSavedPromptConfig(
+  nodeID: string,
+  savedPromptID: string,
+): Promise<ConfigPreviewPlan> {
+  await flushEntityWriter(nodeID);
+  const result = await api.nodes.previewConfigOverwrite(nodeID, {
+    kind: "saved_prompt",
+    saved_prompt_id: savedPromptID,
+  });
   return {
-    basis: capturePreviewBasis(config),
-    preview: computeSavedPromptConfigPreview({
-      config,
-      defaults: defaultConfigSelection(models),
-      currentModel,
-      incomingModel,
-      prompt,
-      assets,
-    }),
-  };
-}
-
-function findModel(
-  models: Awaited<ReturnType<ConfigPreviewRepository["listModels"]>>,
-  providerID: string,
-  modelID: string,
-) {
-  return models.find((model) => model.provider_id === providerID && model.id === modelID);
-}
-
-async function resolveIncomingModel(
-  repository: ConfigPreviewRepository,
-  providerID: string,
-  modelID: string,
-  nodeKind: string,
-) {
-  if (!providerID || !modelID) return undefined;
-  try {
-    return await repository.resolveProviderModel(providerID, modelID, nodeKind);
-  } catch {
-    return undefined;
-  }
-}
-
-async function loadAssets(
-  repository: ConfigPreviewRepository,
-  requiredIDs: string[],
-  optionalIDs: string[],
-): Promise<Record<string, ConfigPreviewAsset>> {
-  const uniqueRequired = [...new Set(requiredIDs)];
-  const uniqueOptional = [...new Set(optionalIDs)].filter((id) => !uniqueRequired.includes(id));
-  const [required, optional] = await Promise.all([
-    Promise.all(uniqueRequired.map((id) => repository.getAsset(id))),
-    Promise.all(
-      uniqueOptional.map(async (id) => {
-        try {
-          return await repository.getAsset(id);
-        } catch (cause) {
-          if (!isMissingAssetError(cause)) throw cause;
-          return null;
-        }
-      }),
-    ),
-  ]);
-  const assets: Record<string, ConfigPreviewAsset> = {};
-  for (const asset of [...required, ...optional]) {
-    if (asset) assets[asset.id] = previewAsset(asset);
-  }
-  return assets;
-}
-
-function previewAsset(asset: Asset): ConfigPreviewAsset {
-  return {
-    id: asset.id,
-    blobID: asset.blob_id,
-    name: asset.name,
-    kind: asset.kind,
+    basis: result.basis,
+    preview: result.needs_confirm ? toConfigOverwriteDialogPreview(result) : null,
   };
 }
 
@@ -270,6 +91,7 @@ export interface CanvasVersionOperationsDeps {
     nodeID: string,
     versionID: string,
     expectedRevision: number,
+    expectedWireSignature: string,
     expectedSelectedVersionID: string,
   ) => Promise<ApplyVersionConfigResult>;
   getNodeConfig?: (nodeID: string) => Promise<NodeConfig>;
@@ -315,24 +137,6 @@ function defaultFormatError(cause: unknown): string {
   return translateLibraryError(cause, activeMessages().canvasMediaOperationFailed());
 }
 
-async function previewNodeVersionConfig(
-  nodeID: string,
-  versionID: string,
-): Promise<ConfigPreviewPlan> {
-  const [node, versions] = await Promise.all([
-    api.nodes.getNode(nodeID),
-    api.nodes.listNodeVersions(nodeID),
-  ]);
-  const version = versions.find((candidate) => candidate.id === versionID);
-  if (!version) throw new Error(activeMessages().canvasVersionNotFoundRetry());
-  const config = await prepareStableConfig(nodeID, flushEntityWriter, api.nodes.getNodeConfig);
-  return loadVersionConfigPreviewPlan({
-    nodeKind: node.type,
-    config,
-    version,
-  });
-}
-
 export interface CanvasVersionOperations {
   previewVersionConfig: (nodeID: string, versionID: string) => Promise<ConfigPreviewPlan>;
   applyVersionConfig: (nodeID: string, versionID: string) => Promise<VersionApplyOutcome>;
@@ -356,7 +160,7 @@ export function createCanvasVersionOperations(
 ): CanvasVersionOperations {
   const formatError = deps.formatError ?? defaultFormatError;
   const flushConfig = deps.flushConfig ?? flushEntityWriter;
-  const previewConfig = deps.previewVersionConfig ?? previewNodeVersionConfig;
+  const previewConfig = deps.previewVersionConfig ?? previewVersionConfig;
   const getNode = deps.getNode ?? ((id: string) => api.nodes.getNode(id));
   const selectNodeVersion =
     deps.selectNodeVersion ??
@@ -374,14 +178,25 @@ export function createCanvasVersionOperations(
         id,
         versionID,
         applyConfig,
-        applyConfig ? expectedConfigRevision : 0,
-        applyConfig ? expectedWireSignature : "",
+        expectedConfigRevision,
+        expectedWireSignature,
       ));
   const applyVersionConfig =
     deps.applyVersionConfig ??
-    ((id: string, versionID: string, expectedRevision: number, expectedSelectedVersionID: string) =>
-      api.nodes.applyVersionConfig(id, versionID, expectedRevision, expectedSelectedVersionID));
-  const getNodeConfig = deps.getNodeConfig ?? ((id: string) => api.nodes.getNodeConfig(id));
+    ((
+      id: string,
+      versionID: string,
+      expectedRevision: number,
+      expectedWireSignature: string,
+      expectedSelectedVersionID: string,
+    ) =>
+      api.nodes.applyVersionConfig(
+        id,
+        versionID,
+        expectedRevision,
+        expectedWireSignature,
+        expectedSelectedVersionID,
+      ));
   const listNodeVersions =
     deps.listNodeVersions ?? ((id: string) => api.nodes.listNodeVersions(id));
   const deleteVersion =
@@ -428,10 +243,19 @@ export function createCanvasVersionOperations(
     return before.selected_version_id !== version.id;
   };
 
+  const resolveBasis = async (
+    nodeID: string,
+    versionID: string,
+    basis?: ConfigOverwriteBasis,
+  ): Promise<ConfigOverwriteBasis> => {
+    if (basis) return basis;
+    return (await previewConfig(nodeID, versionID)).basis;
+  };
+
   const applyConfiguration = async (
     nodeID: string,
     versionID: string,
-    basis?: ConfigPreviewBasis,
+    basis?: ConfigOverwriteBasis,
     expectedSelectedVersionID = "",
   ): Promise<{
     outcome: VersionApplyOutcome;
@@ -439,16 +263,13 @@ export function createCanvasVersionOperations(
     result?: ApplyVersionConfigResult;
   }> => {
     try {
+      const activeBasis = await resolveBasis(nodeID, versionID, basis);
       await flushConfig(nodeID);
-      const freshConfig = basis
-        ? await loadVerifiedConfig(nodeID, basis, getNodeConfig)
-        : undefined;
-      const expectedRevision =
-        basis?.revision ?? freshConfig?.revision ?? (await getNodeConfig(nodeID)).revision;
       const result = await applyVersionConfig(
         nodeID,
         versionID,
-        expectedRevision,
+        activeBasis.revision,
+        activeBasis.wire_signature,
         expectedSelectedVersionID,
       );
       return {
@@ -590,27 +411,16 @@ export function createCanvasVersionOperations(
       if (!(await canSwitchVersion(nodeID, version))) {
         return { apply: null };
       }
+      const basis = await resolveBasis(nodeID, version.id, previewPlan?.basis);
       await flushConfig(nodeID);
-      let expectedConfigRevision: number;
-      let expectedWireSignature: string;
-      if (previewPlan) {
-        const freshConfig = await loadVerifiedConfig(nodeID, previewPlan.basis, getNodeConfig);
-        expectedConfigRevision = previewPlan.basis.revision;
-        expectedWireSignature =
-          wireSignatureByBasis.get(previewPlan.basis) ?? encodeConfigWireSignature(freshConfig);
-      } else {
-        const freshConfig = await getNodeConfig(nodeID);
-        expectedConfigRevision = freshConfig.revision;
-        expectedWireSignature = encodeConfigWireSignature(freshConfig);
-      }
       let switched: SelectVersionResult;
       try {
         switched = await selectNodeVersionWithConfig(
           nodeID,
           version.id,
           true,
-          expectedConfigRevision,
-          expectedWireSignature,
+          basis.revision,
+          basis.wire_signature,
         );
       } catch (cause) {
         if (isConfigPreviewConflict(cause)) {

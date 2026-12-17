@@ -42,15 +42,6 @@ export function promptTokensDisplayText(tokens: readonly PromptToken[]): string 
     .join("");
 }
 
-/** 结构化比较键，不使用本地化回退标签，保证切换界面语言不改变差异判定 */
-export function promptTokensComparisonKey(tokens: readonly PromptToken[]): string {
-  return JSON.stringify(
-    tokens.map((token) =>
-      token.type === "ref" ? ["ref", token.fallback_label ?? ""] : ["text", token.text ?? ""],
-    ),
-  );
-}
-
 export function promptTokensHaveContent(tokens: readonly PromptToken[]): boolean {
   return tokens.some(
     (token) => token.type === "ref" || (token.type === "text" && (token.text ?? "").trim() !== ""),
@@ -114,26 +105,6 @@ export function resolveArchivedPromptRef(
     rawLabel ||
     (valid ? messages.sharedPromptRefFallback() : messages.sharedPromptRefInvalidFallback());
   return { label, valid, slotIndex };
-}
-
-/** 归档 token 的结构化比较键，缺失回退名时不依赖当前界面语言 */
-export function archivedPromptTokensComparisonKey(
-  tokens: readonly ArchivedPromptToken[],
-  inputs?: readonly ArchivedPromptSlotLike[],
-): string {
-  const bySlot = new Map<number, ArchivedPromptSlotLike>();
-  if (inputs) {
-    for (const input of inputs) {
-      bySlot.set(input.slot_index, input);
-    }
-  }
-  return JSON.stringify(
-    tokens.map((token) =>
-      token.type === "ref"
-        ? ["ref", archivedPromptRefParts(token, bySlot).rawLabel]
-        : ["text", token.text ?? ""],
-    ),
-  );
 }
 
 export function archivedPromptTokensDisplayText(

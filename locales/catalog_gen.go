@@ -7586,6 +7586,38 @@ func (msgs Messages) SharedConfigUnnamedAsset() string {
 	return Catalog.Format(msgs.locale, "sharedConfigUnnamedAsset", nil)
 }
 
+// SharedConfigModelStatusDisabled says "Disabled"
+// in the language the app shows.
+//
+// Compact status label when the incoming model is disabled in its provider.
+func SharedConfigModelStatusDisabled() string {
+	return In(i18n.Locale()).SharedConfigModelStatusDisabled()
+}
+
+// SharedConfigModelStatusDisabled says "Disabled"
+// in the language of msgs.
+//
+// Compact status label when the incoming model is disabled in its provider.
+func (msgs Messages) SharedConfigModelStatusDisabled() string {
+	return Catalog.Format(msgs.locale, "sharedConfigModelStatusDisabled", nil)
+}
+
+// SharedConfigModelStatusUnavailable says "Unavailable"
+// in the language the app shows.
+//
+// Compact status label when the incoming model is unavailable.
+func SharedConfigModelStatusUnavailable() string {
+	return In(i18n.Locale()).SharedConfigModelStatusUnavailable()
+}
+
+// SharedConfigModelStatusUnavailable says "Unavailable"
+// in the language of msgs.
+//
+// Compact status label when the incoming model is unavailable.
+func (msgs Messages) SharedConfigModelStatusUnavailable() string {
+	return Catalog.Format(msgs.locale, "sharedConfigModelStatusUnavailable", nil)
+}
+
 // SharedVersionSwitchTitle says "Switch to Version V{version}"
 // in the language the app shows.
 //

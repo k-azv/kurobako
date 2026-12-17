@@ -58,6 +58,43 @@ export function createWorkspaceBackend(options: WorkspaceBackendOptions = {}) {
         }
         case "Nodes.GetNodeConfig":
           return structuredClone(configs[String(args[0])] ?? makeConfig());
+        case "Nodes.PreviewConfigOverwrite": {
+          const config = configs[String(args[0])] ?? makeConfig();
+          const target = args[1] as { kind?: string; version_id?: string } | undefined;
+          const versionMatch = /(\d+)$/.exec(target?.version_id ?? "");
+          const versionNumber = versionMatch ? Number(versionMatch[1]) : 1;
+          const summary = {
+            provider_id: config.provider_id,
+            provider_name: config.provider_name,
+            model_id: config.model_id,
+            model_display_name: config.model_id,
+            model_status: config.model_id ? "available" : "",
+            input_mode: config.input_mode,
+          };
+          return {
+            needs_confirm:
+              config.prompt.length > 0 ||
+              config.references.some((slot) => slot.kind === "independent_asset"),
+            basis: { revision: config.revision, wire_signature: "[]" },
+            source_kind: target?.kind ?? "version",
+            ...(target?.kind === "saved_prompt"
+              ? { source_name: "测试提示词" }
+              : { version_number: versionNumber }),
+            before_model: summary,
+            after_model: summary,
+            model_changed: false,
+            prompt_before: config.prompt,
+            prompt_after: config.prompt,
+            prompt_changed: false,
+            changed_parameter_keys: [],
+            preserved_wire_count: config.references.filter(
+              (slot) => slot.kind === "node_reference",
+            ).length,
+            replaced: [],
+            added: [],
+            skipped: [],
+          };
+        }
         case "Nodes.ValidateNodeConfig":
           return { valid: true, errors: [], warnings: [] };
         case "Undo.State":

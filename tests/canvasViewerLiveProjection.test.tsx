@@ -48,7 +48,7 @@ const viewerElement = (value: ViewerMedia) => (
     exportState={{ status: "idle" }}
     versionSwitchFlow={{
       onRequestSwitchVersion: async () => ({ apply: null }),
-      onPreviewVersionConfig: async () => ({ basis: { revision: 0, wires: [] }, preview: null }),
+      onPreviewVersionConfig: async () => ({ basis: { revision: 0, wire_signature: "[]" }, preview: null }),
       onRetryVersionConfig: async () => ({ status: "applied", message: "" }),
       onRetryVersionCanvasReload: async () => ({ status: "applied", message: "" }),
     }}

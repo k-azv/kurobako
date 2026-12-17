@@ -2378,6 +2378,14 @@
   "@sharedConfigUnnamedAsset": {
     "description": "Fallback name for an independent asset reference without a name."
   },
+  "sharedConfigModelStatusDisabled": "Disabled",
+  "@sharedConfigModelStatusDisabled": {
+    "description": "Compact status label when the incoming model is disabled in its provider."
+  },
+  "sharedConfigModelStatusUnavailable": "Unavailable",
+  "@sharedConfigModelStatusUnavailable": {
+    "description": "Compact status label when the incoming model is unavailable."
+  },
   "sharedVersionSwitchTitle": "Switch to Version V{version}",
   "@sharedVersionSwitchTitle": {
     "description": "Title of the dialog for switching a node's selected generation version.",
