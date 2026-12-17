@@ -55,6 +55,7 @@ func (a *desktop) configure(services *appServices) {
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		if a.tray != nil {
 			a.tray.Destroy()
+			a.tray = nil
 		}
 	})
 	mygo.App.OnQuit(func() {

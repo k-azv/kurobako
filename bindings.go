@@ -23,6 +23,7 @@ func wireError(err error) error {
 }
 
 func bindServices(nodes *node.Service, catalog *generation.Service, assets *asset.Service, files *desktopFiles, projects *project.Service, libraries *library.Service, undoService *undo.Service) {
+	mygo.BindAs("App", newAppAPI(mygoLocaleBackend{}))
 	mygo.BindAs("Nodes", nodesAPI{service: nodes, undo: undoService})
 	mygo.BindAs("Generation", generationAPI{service: catalog})
 	mygo.BindAs("Assets", assetsAPI{service: assets})

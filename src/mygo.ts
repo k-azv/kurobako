@@ -231,6 +231,17 @@ export interface LibrarySnapshot {
   prompts: SavedPrompt[];
 }
 
+export interface LocaleOption {
+  tag: string;
+  autonym: string;
+}
+
+export interface LocaleSettings {
+  chosen_locale: string;
+  effective_locale: string;
+  supported_locales: LocaleOption[];
+}
+
 export interface MediaPreview {
   duration_ms: number;
   fps: number;
@@ -644,6 +655,15 @@ export interface Viewport {
 }
 
 // ---- Services ----
+
+export const App = {
+  getLocaleSettings(): Promise<LocaleSettings> {
+    return call("App.GetLocaleSettings");
+  },
+  setLocale(tag: string): Promise<LocaleSettings> {
+    return call("App.SetLocale", tag);
+  },
+} as const;
 
 export const Nodes = {
   addConfigLibraryReference(nodeID: string, expectedRevision: number, itemID: string, role: string): Promise<NodeConfig> {
