@@ -1,5 +1,11 @@
 # generation
 
+## 统一注册表契约与 Conformance 基座
+
+[ADR 0012](../../docs/adr/0012-unified-provider-registry-and-capability-architecture.md) 与 [ADR 0013](../../docs/adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md) 的统一契约以纯领域命名落在核心根包：[binding.go](binding.go) 解析 `model/<vendor>/<model_id>`、`protocol/<vendor>/<protocol_id>` 与 `llm/<protocol>`；[schema.go](schema.go) 定义 `Provider-Owned Schema`（`Capabilities`、`ModeSpec`、`ParamSpec`、`ParamOption`、`ParamOverride`、`ParamConstraint`、`UploadRequirement`）及 `DefaultParamValues`、`EffectiveParamValues`、`ValidateSchemaInputs` 纯函数；[param_reader.go](param_reader.go) 提供受控只读类型安全 `ParamReader`（`NewParamReader` 供 `ValidateExtra`，`NewTrackedParamReader` 的零死参数审计仅统计 `Submit` 阶段）；[contracts.go](contracts.go) 定义 `MediaProtocol`、`AsyncPoller`、`TaskCanceller`、`DynamicOptionSource`、`Prober`、`ExtraValidator`、`FileUploader`、`ModelDiscoverer` 与 `LLMProtocol` 四类流事件契约；[registry.go](registry.go) 维护全局 `Registry`，`Freeze` 交叉校验内置模型协议引用、预设站点与绑定并按注册顺序返回防御性拷贝查询；[prompt_runtime.go](prompt_runtime.go) 导出 `CompilePrompt`、`CompileTextPrompt`、`SniffMediaMIME` 与 `ReadMediaInput` 供实现子包复用；[engine_types.go](engine_types.go) 为 `Connection` 增加 `Fingerprint`，为 `TaskError` 增加 `json:"-"` 的 `Disposition` 与 `RetryAfter`
+
+[conformance](conformance/doc.go) 是仅允许测试导入的共享驱动器，无独立 build tag，默认随 `bun run test:go` 在纯内存与回环 HTTP 上运行：`RunVendorSuite` 执行 Registry 与 Schema 自检、`ModelPayloadChecks`/`ProtocolPayloadChecks` 漏登记硬拦截、`Submit` 阶段 `ParamReader` 未读与未声明读取检查、`Validate-Submit` 一致、`InvalidExtraCases`、出站载荷断言、重定向凭据守卫及中英文出站请求体逐字节一致；`RunLLMSuite` 强制每条 `llm/*` 协议登记夹具并覆盖四类流事件、`stream_truncated`、`MaxOutputTokens <= 0` 兜底、思考开关载荷、多模态图片输入、429 额度与限流分类、只读 `Prober`、凭据守卫及可选 `MetadataChecks`
+
 维护双轨服务商配置、模型能力目录、动态选项缓存、生成配置分级校验与进程内任务引擎；公开契约见 [providers.go](providers.go)、[catalog.go](catalog.go)、[options_cache.go](options_cache.go)、[validation.go](validation.go) 与 [engine.go](engine.go)
 
 ## 服务商配置
@@ -109,4 +115,4 @@
 
 [versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`GetNodeVersionRow` 限定节点，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
 
-验证：`CGO_ENABLED=0 go test ./internal/generation` 与 `CGO_ENABLED=1 go test -race ./internal/generation`
+验证：`CGO_ENABLED=0 go test ./internal/generation/...` 与 `CGO_ENABLED=1 go test -race ./internal/generation/...`
