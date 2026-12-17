@@ -2,7 +2,10 @@ package generation
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
@@ -118,6 +121,16 @@ type Connection struct {
 	Client     *http.Client
 }
 
+// Fingerprint 计算基于有效 BaseURL 与 APIKey 的长度前缀 SHA-256 指纹（用于缓存防串写与预上传缓存键）
+func (connection Connection) Fingerprint() string {
+	baseURL := strings.TrimRight(strings.TrimSpace(connection.BaseURL), "/")
+	hash := sha256.New()
+	for _, part := range []string{baseURL, connection.APIKey} {
+		_, _ = fmt.Fprintf(hash, "%d:%s\n", len(part), part)
+	}
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
 type ExecutionInput struct {
 	SlotIndex int
 	Role      string
@@ -162,10 +175,27 @@ const (
 	RemoteStatusUnknown   RemoteStatus = "unknown"
 )
 
+type ErrorDisposition uint8
+
+const (
+	// FailureUnknown 语义模糊（如发包中途网络中断/超时/5xx），Submit 阶段保持 ambiguous 转 uncertain，绝不自动重发
+	FailureUnknown ErrorDisposition = iota
+	// FailureNotSent 严格发生于出站网络包发出之前（本地读盘/嗅探/编码/地址缺失），引擎可安全回落 failed(not_sent)
+	FailureNotSent
+	// FailureRejected 远端明确拒收（非模糊 4xx 或 HTTP 200 业务错），引擎落盘 failed(rejected)
+	FailureRejected
+	// FailureFileExpired 远端明确拒收预上传文件引用已过期，引擎清该条缓存并单次重传重提
+	FailureFileExpired
+	// FailureDirectURLExpired 同步直出下载 URL 返回 403/404/410 已过期，立即落盘 failed(direct_output_url_expired)
+	FailureDirectURLExpired
+)
+
 type TaskError struct {
-	Code      string            `json:"code"`
-	Params    map[string]string `json:"params,omitempty"`
-	Retryable bool              `json:"retryable"`
+	Code        string            `json:"code"`
+	Params      map[string]string `json:"params,omitempty"`
+	Retryable   bool              `json:"retryable"`
+	Disposition ErrorDisposition  `json:"-"`
+	RetryAfter  time.Duration     `json:"-"`
 }
 
 func (operationErr *TaskError) Error() string {
