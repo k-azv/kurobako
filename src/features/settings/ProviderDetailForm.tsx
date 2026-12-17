@@ -13,6 +13,7 @@ import {
   findPreset,
   presetSiteBaseURL,
   type ProviderDraft,
+  type ProviderDraftModel,
 } from "./providerDraft";
 import { ProviderModelsSection } from "./ProviderModelsSection";
 
@@ -25,6 +26,8 @@ export interface ProviderDetailFormProps {
   error: string | null;
   onChange: (draft: ProviderDraft) => void;
   onToggleModel: (modelID: string, enabled: boolean) => void;
+  onUpsertModel: (model: ProviderDraftModel) => void;
+  onDeleteModel: (modelID: string) => void;
   onSave: () => void;
   onRevert: () => void;
   onDelete: () => void;
@@ -51,6 +54,8 @@ export function ProviderDetailForm({
   error,
   onChange,
   onToggleModel,
+  onUpsertModel,
+  onDeleteModel,
   onSave,
   onRevert,
   onDelete,
@@ -299,9 +304,14 @@ export function ProviderDetailForm({
         <Divider />
 
         <ProviderModelsSection
+          key={draft.key}
           models={draft.models}
+          catalog={catalog}
+          presetID={draft.presetID}
           disabled={busy}
           onToggleModel={onToggleModel}
+          onUpsertModel={onUpsertModel}
+          onDeleteModel={onDeleteModel}
         />
 
         {error ? (

@@ -5887,5 +5887,97 @@
   "providersDeleteConfirmBody": "Deleting removes its models; existing canvas node configs are kept",
   "@providersDeleteConfirmBody": {
     "description": "Body of the delete provider confirmation dialog."
+  },
+  "providersAddModelButton": "Add Model",
+  "@providersAddModelButton": {
+    "description": "Add-model button in provider settings."
+  },
+  "providersModelConfigureAction": "Configure",
+  "@providersModelConfigureAction": {
+    "description": "Overflow menu action to configure a model."
+  },
+  "providersModelDeleteAction": "Delete",
+  "@providersModelDeleteAction": {
+    "description": "Overflow menu action to delete a model."
+  },
+  "providersModelModalAddTitle": "Add Model",
+  "@providersModelModalAddTitle": {
+    "description": "Title of the add-model dialog."
+  },
+  "providersModelModalEditTitle": "Configure Model",
+  "@providersModelModalEditTitle": {
+    "description": "Title of the configure-model dialog."
+  },
+  "providersModelIdLabel": "Model ID",
+  "@providersModelIdLabel": {
+    "description": "Label for the model ID field."
+  },
+  "providersModelAliasLabel": "Name",
+  "@providersModelAliasLabel": {
+    "description": "Label for the model display name field."
+  },
+  "providersModelAliasPlaceholder": "Same as model ID",
+  "@providersModelAliasPlaceholder": {
+    "description": "Placeholder for the optional model name field."
+  },
+  "providersModelNodeKindLabel": "Model Type",
+  "@providersModelNodeKindLabel": {
+    "description": "Label for the model modality selector."
+  },
+  "providersModelBindingModeLabel": "Method",
+  "@providersModelBindingModeLabel": {
+    "description": "Label for media model binding mode cards."
+  },
+  "providersModelBindingModeSameAs": "Same as built-in model",
+  "@providersModelBindingModeSameAs": {
+    "description": "Media binding mode using a registered built-in model."
+  },
+  "providersModelBindingModeProtocol": "Use API protocol",
+  "@providersModelBindingModeProtocol": {
+    "description": "Media binding mode calling a registered media protocol."
+  },
+  "providersModelBindingProtocolLabel": "API Protocol",
+  "@providersModelBindingProtocolLabel": {
+    "description": "Label for the LLM API protocol selector."
+  },
+  "providersModelSameAsPlaceholder": "Select built-in model",
+  "@providersModelSameAsPlaceholder": {
+    "description": "Placeholder for the built-in model selector."
+  },
+  "providersModelUnavailableBadge": "Unavailable",
+  "@providersModelUnavailableBadge": {
+    "description": "Badge shown when a persisted model binding cannot be resolved."
+  },
+  "providersModelOverrideVision": "Image input",
+  "@providersModelOverrideVision": {
+    "description": "Text capability override label for vision input."
+  },
+  "providersModelOverrideReasoning": "Thinking",
+  "@providersModelOverrideReasoning": {
+    "description": "Text capability override label for thinking."
+  },
+  "providersModelOverrideReasoningTooltip": "When on, the generation panel offers thinking levels including off",
+  "@providersModelOverrideReasoningTooltip": {
+    "description": "Tooltip explaining the thinking override."
+  },
+  "providersModelOverrideMaxOutput": "Max output",
+  "@providersModelOverrideMaxOutput": {
+    "description": "Text capability override label for maximum output tokens."
+  },
+  "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
+  "@providersModelOverrideMaxOutputTooltip": {
+    "description": "Tooltip explaining the maximum output override."
+  },
+  "providersModelOverrideDefaultPlaceholder": "Default",
+  "@providersModelOverrideDefaultPlaceholder": {
+    "description": "Placeholder for the max output input when inheriting the default."
+  },
+  "providersModelTagVision": "Image input",
+  "@providersModelTagVision": {
+    "description": "Capability badge for text models accepting image input."
+  },
+  "providersModelTagThinking": "Thinking",
+  "@providersModelTagThinking": {
+    "description": "Capability badge for text models supporting thinking."
   }
 }

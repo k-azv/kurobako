@@ -2,6 +2,7 @@ import type {
   BindingStatus,
   CreateProviderInput,
   ModelSource,
+  PresetBuiltinModelInfo,
   PresetInfo,
   ProviderConfigFileTarget,
   ProviderModelInput,
@@ -9,9 +10,22 @@ import type {
   ProviderProtectionInfo,
   ProviderSummary,
   RegistryCatalog,
-  TextCapabilitiesView,
+  TextOverrides,
   UpdateProviderInput,
 } from "@/api/client";
+
+export interface ProviderTextOverrides {
+  vision?: boolean;
+  reasoning?: boolean;
+  max_output_tokens?: number | null;
+}
+
+interface ProviderTextCapabilities {
+  vision: boolean;
+  reasoning: boolean;
+  max_output_tokens: number;
+  overrides?: ProviderTextOverrides;
+}
 
 export interface ProviderDraftModel {
   model_id: string;
@@ -26,7 +40,7 @@ export interface ProviderDraftModel {
   stale: boolean;
   can_configure: boolean;
   can_delete: boolean;
-  text_capabilities?: TextCapabilitiesView;
+  text_capabilities?: ProviderTextCapabilities;
 }
 
 export interface ProviderDraft {
@@ -54,8 +68,8 @@ function nextDraftKey(): string {
 }
 
 function cloneTextCapabilities(
-  capabilities: TextCapabilitiesView | undefined,
-): TextCapabilitiesView | undefined {
+  capabilities: ProviderTextCapabilities | undefined,
+): ProviderTextCapabilities | undefined {
   if (!capabilities) return undefined;
   return {
     vision: capabilities.vision,
@@ -132,6 +146,28 @@ export function draftFromProvider(summary: ProviderSummary): ProviderDraft {
   };
 }
 
+function draftModelFromBuiltin(
+  model: PresetBuiltinModelInfo,
+  enabled: boolean,
+): ProviderDraftModel {
+  return cloneDraftModel({
+    model_id: model.model_id,
+    display_name: model.display_name,
+    node_kind: model.node_kind,
+    source: "builtin",
+    enabled,
+    binding: model.binding,
+    binding_status: "resolved",
+    binding_display_name: model.binding_display_name,
+    stale: false,
+    can_configure: model.can_configure,
+    can_delete: false,
+    ...(model.text_capabilities
+      ? { text_capabilities: cloneTextCapabilities(model.text_capabilities) }
+      : {}),
+  });
+}
+
 export function newPresetDraft(preset: PresetInfo): ProviderDraft {
   return {
     key: nextDraftKey(),
@@ -146,22 +182,7 @@ export function newPresetDraft(preset: PresetInfo): ProviderDraft {
     apiKeyMasked: "",
     activeTaskCount: 0,
     supportsDiscovery: preset.supports_discovery,
-    models: preset.builtin_models.map((model) =>
-      cloneDraftModel({
-        model_id: model.model_id,
-        display_name: model.display_name,
-        node_kind: model.node_kind,
-        source: "builtin",
-        enabled: false,
-        binding: model.binding,
-        binding_status: "resolved",
-        binding_display_name: model.binding_display_name,
-        stale: false,
-        can_configure: model.can_configure,
-        can_delete: false,
-        ...(model.text_capabilities ? { text_capabilities: model.text_capabilities } : {}),
-      }),
-    ),
+    models: preset.builtin_models.map((model) => draftModelFromBuiltin(model, false)),
     isNew: true,
   };
 }
@@ -190,6 +211,57 @@ export function findPreset(
   presetID: string,
 ): PresetInfo | undefined {
   return catalog?.presets.find((preset) => preset.id === presetID);
+}
+
+export function findPresetBuiltin(
+  catalog: RegistryCatalog | undefined,
+  presetID: string,
+  modelID: string,
+): PresetBuiltinModelInfo | undefined {
+  return findPreset(catalog, presetID)?.builtin_models.find((model) => model.model_id === modelID);
+}
+
+export function findCatalogTextDefaults(
+  catalog: RegistryCatalog | undefined,
+  modelID: string,
+): { vision: boolean; reasoning: boolean; max_output_tokens: number } {
+  for (const preset of catalog?.presets ?? []) {
+    for (const model of preset.builtin_models) {
+      if (model.model_id === modelID && model.text_capabilities) {
+        return {
+          vision: model.text_capabilities.vision,
+          reasoning: model.text_capabilities.reasoning,
+          max_output_tokens: model.text_capabilities.max_output_tokens,
+        };
+      }
+    }
+  }
+  return { vision: false, reasoning: false, max_output_tokens: 0 };
+}
+
+export function catalogBindingDisplayName(
+  catalog: RegistryCatalog | undefined,
+  binding: string,
+): string {
+  if (!binding) return "";
+  return (
+    catalog?.builtin_media_models.find((model) => model.binding === binding)?.display_name ??
+    catalog?.media_protocols.find((protocol) => protocol.binding === binding)?.display_name ??
+    catalog?.llm_protocols.find((protocol) => protocol.binding === binding)?.display_name ??
+    binding
+  );
+}
+
+export function catalogBindingResolved(
+  catalog: RegistryCatalog | undefined,
+  binding: string,
+): boolean {
+  if (!binding) return false;
+  return (
+    Boolean(catalog?.builtin_media_models.some((model) => model.binding === binding)) ||
+    Boolean(catalog?.media_protocols.some((protocol) => protocol.binding === binding)) ||
+    Boolean(catalog?.llm_protocols.some((protocol) => protocol.binding === binding))
+  );
 }
 
 export function presetSiteBaseURL(preset: PresetInfo | undefined, siteID: string): string {
@@ -269,19 +341,63 @@ export function toggleDraftModel(
   };
 }
 
+export function upsertDraftModel(draft: ProviderDraft, model: ProviderDraftModel): ProviderDraft {
+  const index = draft.models.findIndex((current) => current.model_id === model.model_id);
+  if (index < 0) {
+    return { ...draft, models: [...draft.models, model] };
+  }
+  return {
+    ...draft,
+    models: draft.models.map((current, currentIndex) => (currentIndex === index ? model : current)),
+  };
+}
+
+export function deleteDraftModel(
+  draft: ProviderDraft,
+  catalog: RegistryCatalog | undefined,
+  modelID: string,
+): ProviderDraft {
+  const builtin = findPresetBuiltin(catalog, draft.presetID, modelID);
+  const index = draft.models.findIndex((model) => model.model_id === modelID);
+  if (index < 0) return draft;
+  return {
+    ...draft,
+    models: builtin
+      ? draft.models.map((model, currentIndex) =>
+          currentIndex === index ? draftModelFromBuiltin(builtin, false) : model,
+        )
+      : draft.models.filter((model) => model.model_id !== modelID),
+  };
+}
+
+function textOverridesInput(model: ProviderDraftModel): TextOverrides | undefined {
+  const overrides = model.text_capabilities?.overrides;
+  if (!overrides) return undefined;
+  const wire: Record<string, boolean | number | null> = {};
+  if (typeof overrides.vision === "boolean") wire.vision = overrides.vision;
+  if (typeof overrides.reasoning === "boolean") wire.reasoning = overrides.reasoning;
+  if ("max_output_tokens" in overrides && overrides.max_output_tokens !== undefined) {
+    wire.max_output_tokens = overrides.max_output_tokens;
+  }
+  if (Object.keys(wire).length === 0) return undefined;
+  return wire as unknown as TextOverrides;
+}
+
 function providerModelInputs(draft: ProviderDraft): ProviderModelInput[] {
-  return draft.models.map((model) => {
-    const overrides = model.text_capabilities?.overrides;
-    return {
-      model_id: model.model_id,
-      node_kind: model.node_kind,
-      source: model.source,
-      enabled: model.enabled,
-      ...(model.alias ? { alias: model.alias } : {}),
-      ...(model.binding ? { binding: model.binding } : {}),
-      ...(overrides ? { text_overrides: { ...overrides } } : {}),
-    };
-  });
+  return draft.models
+    .filter((model) => model.enabled || model.can_delete)
+    .map((model) => {
+      const overrides = textOverridesInput(model);
+      return {
+        model_id: model.model_id,
+        node_kind: model.node_kind,
+        source: model.source,
+        enabled: model.enabled,
+        ...(model.alias ? { alias: model.alias } : {}),
+        ...(model.binding ? { binding: model.binding } : {}),
+        ...(overrides ? { text_overrides: overrides } : {}),
+      };
+    });
 }
 
 export function buildCreateProviderInput(draft: ProviderDraft): CreateProviderInput {

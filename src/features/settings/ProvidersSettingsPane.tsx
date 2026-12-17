@@ -21,6 +21,7 @@ import {
   buildCreateProviderInput,
   buildUpdateProviderInput,
   cloneDraft,
+  deleteDraftModel,
   draftFromProvider,
   effectiveDraftBaseURL,
   isDraftDirty,
@@ -28,7 +29,9 @@ import {
   newPresetDraft,
   safeHostLabel,
   toggleDraftModel,
+  upsertDraftModel,
   type ProviderDraft,
+  type ProviderDraftModel,
 } from "./providerDraft";
 
 export interface ProvidersSettingsPaneProps {
@@ -218,6 +221,18 @@ export function ProvidersSettingsPane({
   const toggleModel = (modelID: string, enabled: boolean): void => {
     if (!activeDraft) return;
     setActiveDraft(toggleDraftModel(activeDraft, modelID, enabled));
+    setFormError(null);
+  };
+
+  const upsertModel = (model: ProviderDraftModel): void => {
+    if (!activeDraft) return;
+    setActiveDraft(upsertDraftModel(activeDraft, model));
+    setFormError(null);
+  };
+
+  const deleteModel = (modelID: string): void => {
+    if (!activeDraft) return;
+    setActiveDraft(deleteDraftModel(activeDraft, catalog, modelID));
     setFormError(null);
   };
 
@@ -442,6 +457,8 @@ export function ProvidersSettingsPane({
         error={formError}
         onChange={updateDraft}
         onToggleModel={toggleModel}
+        onUpsertModel={upsertModel}
+        onDeleteModel={deleteModel}
         onSave={() => void saveDraft()}
         onRevert={revertDraft}
         onDelete={() => setDeleteConfirmOpen(true)}

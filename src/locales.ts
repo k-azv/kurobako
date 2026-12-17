@@ -6867,6 +6867,144 @@ export interface Messages {
    * `Deleting removes its models; existing canvas node configs are kept`
    */
   providersDeleteConfirmBody(): string;
+  /**
+   * Add-model button in provider settings.
+   *
+   * `Add Model`
+   */
+  providersAddModelButton(): string;
+  /**
+   * Overflow menu action to configure a model.
+   *
+   * `Configure`
+   */
+  providersModelConfigureAction(): string;
+  /**
+   * Overflow menu action to delete a model.
+   *
+   * `Delete`
+   */
+  providersModelDeleteAction(): string;
+  /**
+   * Title of the add-model dialog.
+   *
+   * `Add Model`
+   */
+  providersModelModalAddTitle(): string;
+  /**
+   * Title of the configure-model dialog.
+   *
+   * `Configure Model`
+   */
+  providersModelModalEditTitle(): string;
+  /**
+   * Label for the model ID field.
+   *
+   * `Model ID`
+   */
+  providersModelIdLabel(): string;
+  /**
+   * Label for the model display name field.
+   *
+   * `Name`
+   */
+  providersModelAliasLabel(): string;
+  /**
+   * Placeholder for the optional model name field.
+   *
+   * `Same as model ID`
+   */
+  providersModelAliasPlaceholder(): string;
+  /**
+   * Label for the model modality selector.
+   *
+   * `Model Type`
+   */
+  providersModelNodeKindLabel(): string;
+  /**
+   * Label for media model binding mode cards.
+   *
+   * `Method`
+   */
+  providersModelBindingModeLabel(): string;
+  /**
+   * Media binding mode using a registered built-in model.
+   *
+   * `Same as built-in model`
+   */
+  providersModelBindingModeSameAs(): string;
+  /**
+   * Media binding mode calling a registered media protocol.
+   *
+   * `Use API protocol`
+   */
+  providersModelBindingModeProtocol(): string;
+  /**
+   * Label for the LLM API protocol selector.
+   *
+   * `API Protocol`
+   */
+  providersModelBindingProtocolLabel(): string;
+  /**
+   * Placeholder for the built-in model selector.
+   *
+   * `Select built-in model`
+   */
+  providersModelSameAsPlaceholder(): string;
+  /**
+   * Badge shown when a persisted model binding cannot be resolved.
+   *
+   * `Unavailable`
+   */
+  providersModelUnavailableBadge(): string;
+  /**
+   * Text capability override label for vision input.
+   *
+   * `Image input`
+   */
+  providersModelOverrideVision(): string;
+  /**
+   * Text capability override label for thinking.
+   *
+   * `Thinking`
+   */
+  providersModelOverrideReasoning(): string;
+  /**
+   * Tooltip explaining the thinking override.
+   *
+   * `When on, the generation panel offers thinking levels including off`
+   */
+  providersModelOverrideReasoningTooltip(): string;
+  /**
+   * Text capability override label for maximum output tokens.
+   *
+   * `Max output`
+   */
+  providersModelOverrideMaxOutput(): string;
+  /**
+   * Tooltip explaining the maximum output override.
+   *
+   * `Maximum tokens in one reply; leave blank for default`
+   */
+  providersModelOverrideMaxOutputTooltip(): string;
+  /**
+   * Placeholder for the max output input when inheriting the default.
+   *
+   * `Default`
+   */
+  providersModelOverrideDefaultPlaceholder(): string;
+  /**
+   * Capability badge for text models accepting image input.
+   *
+   * `Image input`
+   */
+  providersModelTagVision(): string;
+  /**
+   * Capability badge for text models supporting thinking.
+   *
+   * `Thinking`
+   */
+  providersModelTagThinking(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8021,6 +8159,29 @@ const catalog = createCatalog<Messages>({
     "providersBaseUrlResetAction": [],
     "providersDeleteConfirmTitle": [],
     "providersDeleteConfirmBody": [],
+    "providersAddModelButton": [],
+    "providersModelConfigureAction": [],
+    "providersModelDeleteAction": [],
+    "providersModelModalAddTitle": [],
+    "providersModelModalEditTitle": [],
+    "providersModelIdLabel": [],
+    "providersModelAliasLabel": [],
+    "providersModelAliasPlaceholder": [],
+    "providersModelNodeKindLabel": [],
+    "providersModelBindingModeLabel": [],
+    "providersModelBindingModeSameAs": [],
+    "providersModelBindingModeProtocol": [],
+    "providersModelBindingProtocolLabel": [],
+    "providersModelSameAsPlaceholder": [],
+    "providersModelUnavailableBadge": [],
+    "providersModelOverrideVision": [],
+    "providersModelOverrideReasoning": [],
+    "providersModelOverrideReasoningTooltip": [],
+    "providersModelOverrideMaxOutput": [],
+    "providersModelOverrideMaxOutputTooltip": [],
+    "providersModelOverrideDefaultPlaceholder": [],
+    "providersModelTagVision": [],
+    "providersModelTagThinking": [],
   },
   messages: {
     "en": {
@@ -9168,6 +9329,29 @@ const catalog = createCatalog<Messages>({
       "providersBaseUrlResetAction": "Reset",
       "providersDeleteConfirmTitle": "Delete provider?",
       "providersDeleteConfirmBody": "Deleting removes its models; existing canvas node configs are kept",
+      "providersAddModelButton": "Add Model",
+      "providersModelConfigureAction": "Configure",
+      "providersModelDeleteAction": "Delete",
+      "providersModelModalAddTitle": "Add Model",
+      "providersModelModalEditTitle": "Configure Model",
+      "providersModelIdLabel": "Model ID",
+      "providersModelAliasLabel": "Name",
+      "providersModelAliasPlaceholder": "Same as model ID",
+      "providersModelNodeKindLabel": "Model Type",
+      "providersModelBindingModeLabel": "Method",
+      "providersModelBindingModeSameAs": "Same as built-in model",
+      "providersModelBindingModeProtocol": "Use API protocol",
+      "providersModelBindingProtocolLabel": "API Protocol",
+      "providersModelSameAsPlaceholder": "Select built-in model",
+      "providersModelUnavailableBadge": "Unavailable",
+      "providersModelOverrideVision": "Image input",
+      "providersModelOverrideReasoning": "Thinking",
+      "providersModelOverrideReasoningTooltip": "When on, the generation panel offers thinking levels including off",
+      "providersModelOverrideMaxOutput": "Max output",
+      "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
+      "providersModelOverrideDefaultPlaceholder": "Default",
+      "providersModelTagVision": "Image input",
+      "providersModelTagThinking": "Thinking",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -10314,6 +10498,29 @@ const catalog = createCatalog<Messages>({
       "providersBaseUrlResetAction": "重置",
       "providersDeleteConfirmTitle": "删除供应商？",
       "providersDeleteConfirmBody": "删除后将无法使用其模型，已有画布节点配置会保留",
+      "providersAddModelButton": "添加模型",
+      "providersModelConfigureAction": "配置",
+      "providersModelDeleteAction": "删除",
+      "providersModelModalAddTitle": "添加模型",
+      "providersModelModalEditTitle": "配置模型",
+      "providersModelIdLabel": "模型 ID",
+      "providersModelAliasLabel": "名称",
+      "providersModelAliasPlaceholder": "同模型 ID",
+      "providersModelNodeKindLabel": "模型类型",
+      "providersModelBindingModeLabel": "调用方式",
+      "providersModelBindingModeSameAs": "等同于内置模型",
+      "providersModelBindingModeProtocol": "使用 API 协议",
+      "providersModelBindingProtocolLabel": "API 协议",
+      "providersModelSameAsPlaceholder": "选择内置模型",
+      "providersModelUnavailableBadge": "不可用",
+      "providersModelOverrideVision": "图片输入",
+      "providersModelOverrideReasoning": "思考",
+      "providersModelOverrideReasoningTooltip": "开启后，画布生成面板可为该模型选择思考档位（含关闭）",
+      "providersModelOverrideMaxOutput": "最大输出",
+      "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数，留空使用默认值",
+      "providersModelOverrideDefaultPlaceholder": "默认",
+      "providersModelTagVision": "图片输入",
+      "providersModelTagThinking": "思考",
     },
   },
 });

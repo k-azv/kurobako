@@ -17625,3 +17625,349 @@ func ProvidersDeleteConfirmBody() string { return In(i18n.Locale()).ProvidersDel
 func (msgs Messages) ProvidersDeleteConfirmBody() string {
 	return Catalog.Format(msgs.locale, "providersDeleteConfirmBody", nil)
 }
+
+// ProvidersAddModelButton says "Add Model"
+// in the language the app shows.
+//
+// Add-model button in provider settings.
+func ProvidersAddModelButton() string { return In(i18n.Locale()).ProvidersAddModelButton() }
+
+// ProvidersAddModelButton says "Add Model"
+// in the language of msgs.
+//
+// Add-model button in provider settings.
+func (msgs Messages) ProvidersAddModelButton() string {
+	return Catalog.Format(msgs.locale, "providersAddModelButton", nil)
+}
+
+// ProvidersModelConfigureAction says "Configure"
+// in the language the app shows.
+//
+// Overflow menu action to configure a model.
+func ProvidersModelConfigureAction() string { return In(i18n.Locale()).ProvidersModelConfigureAction() }
+
+// ProvidersModelConfigureAction says "Configure"
+// in the language of msgs.
+//
+// Overflow menu action to configure a model.
+func (msgs Messages) ProvidersModelConfigureAction() string {
+	return Catalog.Format(msgs.locale, "providersModelConfigureAction", nil)
+}
+
+// ProvidersModelDeleteAction says "Delete"
+// in the language the app shows.
+//
+// Overflow menu action to delete a model.
+func ProvidersModelDeleteAction() string { return In(i18n.Locale()).ProvidersModelDeleteAction() }
+
+// ProvidersModelDeleteAction says "Delete"
+// in the language of msgs.
+//
+// Overflow menu action to delete a model.
+func (msgs Messages) ProvidersModelDeleteAction() string {
+	return Catalog.Format(msgs.locale, "providersModelDeleteAction", nil)
+}
+
+// ProvidersModelModalAddTitle says "Add Model"
+// in the language the app shows.
+//
+// Title of the add-model dialog.
+func ProvidersModelModalAddTitle() string { return In(i18n.Locale()).ProvidersModelModalAddTitle() }
+
+// ProvidersModelModalAddTitle says "Add Model"
+// in the language of msgs.
+//
+// Title of the add-model dialog.
+func (msgs Messages) ProvidersModelModalAddTitle() string {
+	return Catalog.Format(msgs.locale, "providersModelModalAddTitle", nil)
+}
+
+// ProvidersModelModalEditTitle says "Configure Model"
+// in the language the app shows.
+//
+// Title of the configure-model dialog.
+func ProvidersModelModalEditTitle() string { return In(i18n.Locale()).ProvidersModelModalEditTitle() }
+
+// ProvidersModelModalEditTitle says "Configure Model"
+// in the language of msgs.
+//
+// Title of the configure-model dialog.
+func (msgs Messages) ProvidersModelModalEditTitle() string {
+	return Catalog.Format(msgs.locale, "providersModelModalEditTitle", nil)
+}
+
+// ProvidersModelIdLabel says "Model ID"
+// in the language the app shows.
+//
+// Label for the model ID field.
+func ProvidersModelIdLabel() string { return In(i18n.Locale()).ProvidersModelIdLabel() }
+
+// ProvidersModelIdLabel says "Model ID"
+// in the language of msgs.
+//
+// Label for the model ID field.
+func (msgs Messages) ProvidersModelIdLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelIdLabel", nil)
+}
+
+// ProvidersModelAliasLabel says "Name"
+// in the language the app shows.
+//
+// Label for the model display name field.
+func ProvidersModelAliasLabel() string { return In(i18n.Locale()).ProvidersModelAliasLabel() }
+
+// ProvidersModelAliasLabel says "Name"
+// in the language of msgs.
+//
+// Label for the model display name field.
+func (msgs Messages) ProvidersModelAliasLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelAliasLabel", nil)
+}
+
+// ProvidersModelAliasPlaceholder says "Same as model ID"
+// in the language the app shows.
+//
+// Placeholder for the optional model name field.
+func ProvidersModelAliasPlaceholder() string {
+	return In(i18n.Locale()).ProvidersModelAliasPlaceholder()
+}
+
+// ProvidersModelAliasPlaceholder says "Same as model ID"
+// in the language of msgs.
+//
+// Placeholder for the optional model name field.
+func (msgs Messages) ProvidersModelAliasPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersModelAliasPlaceholder", nil)
+}
+
+// ProvidersModelNodeKindLabel says "Model Type"
+// in the language the app shows.
+//
+// Label for the model modality selector.
+func ProvidersModelNodeKindLabel() string { return In(i18n.Locale()).ProvidersModelNodeKindLabel() }
+
+// ProvidersModelNodeKindLabel says "Model Type"
+// in the language of msgs.
+//
+// Label for the model modality selector.
+func (msgs Messages) ProvidersModelNodeKindLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelNodeKindLabel", nil)
+}
+
+// ProvidersModelBindingModeLabel says "Method"
+// in the language the app shows.
+//
+// Label for media model binding mode cards.
+func ProvidersModelBindingModeLabel() string {
+	return In(i18n.Locale()).ProvidersModelBindingModeLabel()
+}
+
+// ProvidersModelBindingModeLabel says "Method"
+// in the language of msgs.
+//
+// Label for media model binding mode cards.
+func (msgs Messages) ProvidersModelBindingModeLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelBindingModeLabel", nil)
+}
+
+// ProvidersModelBindingModeSameAs says "Same as built-in model"
+// in the language the app shows.
+//
+// Media binding mode using a registered built-in model.
+func ProvidersModelBindingModeSameAs() string {
+	return In(i18n.Locale()).ProvidersModelBindingModeSameAs()
+}
+
+// ProvidersModelBindingModeSameAs says "Same as built-in model"
+// in the language of msgs.
+//
+// Media binding mode using a registered built-in model.
+func (msgs Messages) ProvidersModelBindingModeSameAs() string {
+	return Catalog.Format(msgs.locale, "providersModelBindingModeSameAs", nil)
+}
+
+// ProvidersModelBindingModeProtocol says "Use API protocol"
+// in the language the app shows.
+//
+// Media binding mode calling a registered media protocol.
+func ProvidersModelBindingModeProtocol() string {
+	return In(i18n.Locale()).ProvidersModelBindingModeProtocol()
+}
+
+// ProvidersModelBindingModeProtocol says "Use API protocol"
+// in the language of msgs.
+//
+// Media binding mode calling a registered media protocol.
+func (msgs Messages) ProvidersModelBindingModeProtocol() string {
+	return Catalog.Format(msgs.locale, "providersModelBindingModeProtocol", nil)
+}
+
+// ProvidersModelBindingProtocolLabel says "API Protocol"
+// in the language the app shows.
+//
+// Label for the LLM API protocol selector.
+func ProvidersModelBindingProtocolLabel() string {
+	return In(i18n.Locale()).ProvidersModelBindingProtocolLabel()
+}
+
+// ProvidersModelBindingProtocolLabel says "API Protocol"
+// in the language of msgs.
+//
+// Label for the LLM API protocol selector.
+func (msgs Messages) ProvidersModelBindingProtocolLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelBindingProtocolLabel", nil)
+}
+
+// ProvidersModelSameAsPlaceholder says "Select built-in model"
+// in the language the app shows.
+//
+// Placeholder for the built-in model selector.
+func ProvidersModelSameAsPlaceholder() string {
+	return In(i18n.Locale()).ProvidersModelSameAsPlaceholder()
+}
+
+// ProvidersModelSameAsPlaceholder says "Select built-in model"
+// in the language of msgs.
+//
+// Placeholder for the built-in model selector.
+func (msgs Messages) ProvidersModelSameAsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsPlaceholder", nil)
+}
+
+// ProvidersModelUnavailableBadge says "Unavailable"
+// in the language the app shows.
+//
+// Badge shown when a persisted model binding cannot be resolved.
+func ProvidersModelUnavailableBadge() string {
+	return In(i18n.Locale()).ProvidersModelUnavailableBadge()
+}
+
+// ProvidersModelUnavailableBadge says "Unavailable"
+// in the language of msgs.
+//
+// Badge shown when a persisted model binding cannot be resolved.
+func (msgs Messages) ProvidersModelUnavailableBadge() string {
+	return Catalog.Format(msgs.locale, "providersModelUnavailableBadge", nil)
+}
+
+// ProvidersModelOverrideVision says "Image input"
+// in the language the app shows.
+//
+// Text capability override label for vision input.
+func ProvidersModelOverrideVision() string { return In(i18n.Locale()).ProvidersModelOverrideVision() }
+
+// ProvidersModelOverrideVision says "Image input"
+// in the language of msgs.
+//
+// Text capability override label for vision input.
+func (msgs Messages) ProvidersModelOverrideVision() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideVision", nil)
+}
+
+// ProvidersModelOverrideReasoning says "Thinking"
+// in the language the app shows.
+//
+// Text capability override label for thinking.
+func ProvidersModelOverrideReasoning() string {
+	return In(i18n.Locale()).ProvidersModelOverrideReasoning()
+}
+
+// ProvidersModelOverrideReasoning says "Thinking"
+// in the language of msgs.
+//
+// Text capability override label for thinking.
+func (msgs Messages) ProvidersModelOverrideReasoning() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideReasoning", nil)
+}
+
+// ProvidersModelOverrideReasoningTooltip says "When on, the generation panel offers thinking levels including off"
+// in the language the app shows.
+//
+// Tooltip explaining the thinking override.
+func ProvidersModelOverrideReasoningTooltip() string {
+	return In(i18n.Locale()).ProvidersModelOverrideReasoningTooltip()
+}
+
+// ProvidersModelOverrideReasoningTooltip says "When on, the generation panel offers thinking levels including off"
+// in the language of msgs.
+//
+// Tooltip explaining the thinking override.
+func (msgs Messages) ProvidersModelOverrideReasoningTooltip() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideReasoningTooltip", nil)
+}
+
+// ProvidersModelOverrideMaxOutput says "Max output"
+// in the language the app shows.
+//
+// Text capability override label for maximum output tokens.
+func ProvidersModelOverrideMaxOutput() string {
+	return In(i18n.Locale()).ProvidersModelOverrideMaxOutput()
+}
+
+// ProvidersModelOverrideMaxOutput says "Max output"
+// in the language of msgs.
+//
+// Text capability override label for maximum output tokens.
+func (msgs Messages) ProvidersModelOverrideMaxOutput() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideMaxOutput", nil)
+}
+
+// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default"
+// in the language the app shows.
+//
+// Tooltip explaining the maximum output override.
+func ProvidersModelOverrideMaxOutputTooltip() string {
+	return In(i18n.Locale()).ProvidersModelOverrideMaxOutputTooltip()
+}
+
+// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default"
+// in the language of msgs.
+//
+// Tooltip explaining the maximum output override.
+func (msgs Messages) ProvidersModelOverrideMaxOutputTooltip() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideMaxOutputTooltip", nil)
+}
+
+// ProvidersModelOverrideDefaultPlaceholder says "Default"
+// in the language the app shows.
+//
+// Placeholder for the max output input when inheriting the default.
+func ProvidersModelOverrideDefaultPlaceholder() string {
+	return In(i18n.Locale()).ProvidersModelOverrideDefaultPlaceholder()
+}
+
+// ProvidersModelOverrideDefaultPlaceholder says "Default"
+// in the language of msgs.
+//
+// Placeholder for the max output input when inheriting the default.
+func (msgs Messages) ProvidersModelOverrideDefaultPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideDefaultPlaceholder", nil)
+}
+
+// ProvidersModelTagVision says "Image input"
+// in the language the app shows.
+//
+// Capability badge for text models accepting image input.
+func ProvidersModelTagVision() string { return In(i18n.Locale()).ProvidersModelTagVision() }
+
+// ProvidersModelTagVision says "Image input"
+// in the language of msgs.
+//
+// Capability badge for text models accepting image input.
+func (msgs Messages) ProvidersModelTagVision() string {
+	return Catalog.Format(msgs.locale, "providersModelTagVision", nil)
+}
+
+// ProvidersModelTagThinking says "Thinking"
+// in the language the app shows.
+//
+// Capability badge for text models supporting thinking.
+func ProvidersModelTagThinking() string { return In(i18n.Locale()).ProvidersModelTagThinking() }
+
+// ProvidersModelTagThinking says "Thinking"
+// in the language of msgs.
+//
+// Capability badge for text models supporting thinking.
+func (msgs Messages) ProvidersModelTagThinking() string {
+	return Catalog.Format(msgs.locale, "providersModelTagThinking", nil)
+}
