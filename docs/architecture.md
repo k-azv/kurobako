@@ -101,7 +101,7 @@
 
 节点模块维护当前节点内容关联与当前配置；生成模块维护任务、冻结输入与成功生成版本；素材管理模块维护 `Blob`、本项目素材与单跳 `Asset Metadata`（见 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md)、[ADR 0006](adr/0006-derive-version-config-restoration-from-asset-metadata.md)）。将外部素材设为已有生成版本节点的当前内容时，节点不再处于某生成版本选用态，历史版本继续保留
 
-生成模块在同一写作用域内校验服务商与驱动并原子创建任务与冻结输入；归档时在单次事务内写入 `generation_versions` 并经节点窄接入入口更新节点状态，提交后广播通知。节点配置、`Asset Metadata` 与 `SavedPrompt` 均持久化服务商无关的结构化提示词 token：配置绑定参考槽位 `id`，归档与已保存提示词绑定容器 `slot_index`（缺失或未附带时为 `-1` detached）并冻结 `fallback_label`，冻结、保存与应用均做显式索引映射，禁止按数组位置猜测。详细字段与归档契约见 [generation 成果归档](../internal/generation/README.md#成果归档)、[node 生成版本历史与配置恢复](../internal/node/README.md#生成版本历史与配置恢复) 与 [asset 媒体归档](../internal/asset/README.md#媒体归档)
+生成模块在同一写作用域内校验供应商、模型解析与执行快照并原子创建任务与冻结输入；归档时在单次事务内写入 `generation_versions` 并经节点窄接入入口更新节点状态，提交后广播通知。节点配置、`Asset Metadata` 与 `SavedPrompt` 均持久化服务商无关的结构化提示词 token：配置绑定参考槽位 `id`，归档与已保存提示词绑定容器 `slot_index`（缺失或未附带时为 `-1` detached）并冻结 `fallback_label`，冻结、保存与应用均做显式索引映射，禁止按数组位置猜测。详细字段与归档契约见 [generation 成果归档](../internal/generation/README.md#成果归档)、[node 生成版本历史与配置恢复](../internal/node/README.md#生成版本历史与配置恢复) 与 [asset 媒体归档](../internal/asset/README.md#媒体归档)
 
 仅浏览历史不改变当前内容与配置；切换选用版本与将版本配置应用到当前配置解耦。应用配置直接读取该版本成果的 `Asset Metadata`：**保留当前画布已有输入连线不中断**，按 `(asset_id, role)` 优先于 `(blob_id, role)` 与已保留连线做 1 对 1 去重，其余存活历史直接输入作为独立素材合入；已删除历史输入跳过并给非阻塞提示；超配额或类型不兼容允许保存，由分级校验阻断提交。下游连线保持，下游下次提交取源节点最新当前内容，已选独立素材不变
 
@@ -248,7 +248,7 @@ flowchart TD
 - **点击与浮层隔离**：单击节点主卡展开固定定位生成面板（不改变画布尺寸与镜头），单击外置名称仅更新选中态、不展开面板并同步关闭异节点已开面板与版本选择器，双击媒体打开共用查看器、双击文本打开 Markdown 编辑器；任务列表定位只居中选中，不自动展开生成面板
 - **读状态与任务锁投影**：画布以 `loading`/`ready`/`error` 区分初始状态；工作区同步每个节点的 `taskLocked` 与 `displayTask`，非终结任务期间拦截破坏性写入（删除、替换、拖入/粘贴媒体、资源库/提示词应用、文本暂存），保留拖动、选中、查看、播放与连线调整
 - **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
-- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误（打开列表不清除）。阶段操作严格分离：`local_queued` 仅本地撤回；`queued` 且支持取消时须待远端确认；其余进行中与有 `remote_task_id` 的 `uncertain` 可重查或放弃跟踪；无 `remote_task_id` 的 `uncertain` 仅可放弃且严禁自动重提。清除任务只删视图记录，不删素材、版本或 metadata
+- **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，其余允许动作由对应后端绑定复核状态；越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接
 - **分层 `Escape` 与统一项目撤销**：`Escape` 按顶层菜单/遮罩/确认框/弹层 → 生成面板 → 选择模式多选集合逐层消费，每次只关一层。window 级快捷键按 DOM 阻塞事实隔离遮罩与文本输入：文本与提示词编辑器在编辑器边界截停本地撤销/重做并在本地历史耗尽后继续截停不穿透；生成面板非输入控件（含任务只读态面板外框）与画布或 `document.body` 焦点按 `Ctrl+Z` 均先冲刷待保存输入再调用同一项目撤销时间线，栈空时统一提示无可撤销操作，契约见 [undo](../internal/undo/README.md)
@@ -284,15 +284,15 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/驱动/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
-关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出屏障：暂停新提交与派发、宽限在途 `submitting` 落盘远端标识、排空前端与工作区保存。非系统结束保存失败则恢复调度并重显窗口；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁，持久化任务中间态留待恢复（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动恢复与退出协作)）
+关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发、排空前端与工作区保存。非系统结束保存失败则恢复调度并重显窗口；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
 
 业务逻辑不依赖 React 或窗口状态，供测试、CLI 与原生 UI 复用。后续 CLI 优先连用户数据目录本地套接字（UDS / Named Pipe），无实例时按需启动无窗口后台；后台运行期启动桌面直接复用端点拉起窗口，始终单 Go 进程持 DB 与调度器；纯 CLI 后台在任务与保存完成且调用方全断开后自动退出
 
-### 云端任务恢复
+### 任务调度与恢复边界
 
-生成模块持久化任务、冻结输入与 `remote_task_id`，调度循环前分两阶段执行文本专项与通用启动恢复扫描（失败隔离、按需写库），将带 `remote_task_id` 的未终结任务按序入恢复 worker；worker 仅复用原标识查远端状态，严禁自动重提。详见 [generation 启动恢复与退出协作](../internal/generation/README.md#启动恢复与退出协作) 与 [node 生成任务与锁](../internal/node/README.md#生成任务与锁)
+生成模块持久化显式 10 态任务、冻结执行快照与冻结输入；调度循环按全局与单供应商 `activeSlots` 配额派发 FIFO `pending` 候选并跳过满槽供应商避免队头阻塞，首个未接线执行分流点确定性落盘 `failed(not_sent, execution_driver_unavailable)`、清理冻结输入并释放槽位。任务创建与进入终态同批发布 `provider/tasks_changed`，`GetTask`/`ListProjectTasks` 返回后端单点投影的 `AllowedActions` 与保护态。详见 [generation 任务引擎](../internal/generation/README.md#任务引擎) 与 [node 生成任务与锁](../internal/node/README.md#生成任务与锁)
 
 ## 核心协作流程
 
@@ -317,7 +317,7 @@ flowchart TD
 1. 节点模块按 [已确认约定](#已确认的创作与生成约定) 准备完整请求，生成模块校验并原子持久化任务与冻结输入
 2. 调度器按服务商并发限额推进，适配器执行请求与状态查询并广播阶段变化
 3. 远端完成后素材管理归档受管文件、`Blob`、本项目素材与单跳 `Asset Metadata`
-4. 生成模块在单事务内写成功版本、经节点接入入口更新当前内容并解除锁定与冻结输入，提交后发布通知；重启中断由 [云端任务恢复](#云端任务恢复) 接续
+4. 生成模块在单事务内写成功版本、经节点接入入口更新当前内容并解除锁定与冻结输入，提交后发布通知；重启中断由 [云端任务恢复](#任务调度与恢复边界) 接续
 
 生成模块区分明确失败与 `uncertain`，不自动重提（详见 [generation 任务引擎](../internal/generation/README.md#任务引擎)、[generation 成果归档](../internal/generation/README.md#成果归档)）
 

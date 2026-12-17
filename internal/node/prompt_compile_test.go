@@ -3,7 +3,6 @@ package node_test
 import (
 	"bytes"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"io"
 	"strings"
@@ -464,100 +463,8 @@ func TestSubmitNodeTaskMusicCompilesTextReferencesByMode(t *testing.T) {
 	}
 }
 
-func TestSubmitNodeTaskTextDriversCompilePromptReferences(t *testing.T) {
-	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")
-	t.Parallel()
-	imageBytes := testkit.PNG(2, 2)
-	imageB64 := base64.StdEncoding.EncodeToString(imageBytes)
-	for _, protocol := range []string{generation.ProtocolOpenAIChat, generation.ProtocolOpenAIResponses, generation.ProtocolAnthropicMessages, generation.ProtocolGoogleGemini} {
-		t.Run(protocol, func(t *testing.T) {
-			t.Parallel()
-			srv, reqs := newLoopbackTextServer(t, protocol, "OK")
-			f, p := newTextFixture(t, srv.URL, protocol, "vision-model", false)
-			proj, _ := f.projects.CreateProject(f.ctx, "文本编译")
-
-			image := importTestImage(t, f.assets, proj.ID, "image.png", 2, 2)
-			referenced, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
-			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, referenced.ID, "被引用正文")
-			extra, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
-			_, _ = f.nodes.UpdateTextNodeBody(f.ctx, extra.ID, "未引用正文")
-			target, _ := f.nodes.CreateNode(f.ctx, proj.ID, "text")
-			savePromptConfig(t, f, target.ID, p.ID, "vision-model", "script", []node.ReferenceSlot{
-				promptSlot("slot-image", "independent_asset", image.ID, "", "reference"),
-				promptSlot("slot-text", "node_reference", "", referenced.ID, "reference"),
-				promptSlot("slot-extra", "node_reference", "", extra.ID, "reference"),
-			}, []generation.PromptToken{
-				promptTextToken("构图："), promptRefToken("slot-image"), promptTextToken("，"), promptRefToken("slot-text"),
-			})
-			if done := submitPromptTask(t, f, target.ID); done.Status != generation.TaskStatusSucceeded {
-				t.Fatalf("submit = %#v", done)
-			}
-			req := <-reqs
-			text, images := nodeTextPayloadPromptAndImages(t, protocol, req.Body)
-			if text != "未引用正文\n\n构图：图片 1，被引用正文" {
-				t.Fatalf("payload text = %q", text)
-			}
-			if len(images) != 1 || !strings.Contains(images[0], imageB64) {
-				t.Fatalf("payload images = %#v", images)
-			}
-		})
-	}
-}
-
-func nodeTextPayloadPromptAndImages(t *testing.T, protocol string, raw []byte) (string, []string) {
-	t.Helper()
-	var payload map[string]any
-	if err := json.Unmarshal(raw, &payload); err != nil {
-		t.Fatalf("payload = %s", raw)
-	}
-	images := []string{}
-	text := ""
-	switch protocol {
-	case generation.ProtocolOpenAIChat:
-		parts := payload["messages"].([]any)[0].(map[string]any)["content"].([]any)
-		for _, part := range parts {
-			item := part.(map[string]any)
-			if item["type"] == "text" {
-				text = item["text"].(string)
-			} else {
-				images = append(images, item["image_url"].(map[string]any)["url"].(string))
-			}
-		}
-	case generation.ProtocolOpenAIResponses:
-		parts := payload["input"].([]any)[0].(map[string]any)["content"].([]any)
-		for _, part := range parts {
-			item := part.(map[string]any)
-			if item["type"] == "input_text" {
-				text = item["text"].(string)
-			} else {
-				images = append(images, item["image_url"].(string))
-			}
-		}
-	case generation.ProtocolAnthropicMessages:
-		parts := payload["messages"].([]any)[0].(map[string]any)["content"].([]any)
-		for _, part := range parts {
-			item := part.(map[string]any)
-			if item["type"] == "text" {
-				text = item["text"].(string)
-			} else {
-				images = append(images, item["source"].(map[string]any)["data"].(string))
-			}
-		}
-	case generation.ProtocolGoogleGemini:
-		parts := payload["contents"].([]any)[0].(map[string]any)["parts"].([]any)
-		for _, part := range parts {
-			item := part.(map[string]any)
-			if item["text"] != nil {
-				text = item["text"].(string)
-			} else {
-				images = append(images, item["inlineData"].(map[string]any)["data"].(string))
-			}
-		}
-	default:
-		t.Fatalf("unknown protocol %s", protocol)
-	}
-	return text, images
-}
+// TODO(issue-26): restore TestSubmitNodeTaskTextDriversCompilePromptReferences using the
+// unified LLMProtocol text execution path and loopback SSE test server.
 
 func TestConcurrentConfigWriteDuringSubmitKeepsFrozenPrompt(t *testing.T) {
 	t.Skip("TODO(issue-24/26): restore task submit prompt compile tests on new engine")

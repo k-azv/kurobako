@@ -10,13 +10,26 @@ import type { TaskSummary } from "@/mygo";
 import { cleanupDom, click, flushMicrotasks, render, type RenderedView } from "./helpers/dom";
 import { makeMediaPreview, makeTaskSummary } from "./helpers/factories";
 
+const defaultAllowedActions: Partial<Record<TaskSummary["status"], TaskSummary["allowed_actions"]>> = {
+  pending: ["withdraw"],
+  submitting: [],
+  queued: ["cancel", "refresh", "abandon"],
+  running: ["refresh", "abandon"],
+  archiving: ["abandon"],
+  uncertain: ["refresh", "abandon"],
+  succeeded: [],
+  failed: [],
+  cancelled: [],
+  abandoned: [],
+};
+
 const task = (id: string, status: TaskSummary["status"], over: Partial<TaskSummary> = {}) =>
   makeTaskSummary({
     id,
     node_id: `node-${id}`,
     model_id: "image-model",
-    supports_cancel: true,
     status,
+    allowed_actions: defaultAllowedActions[status] ?? [],
     ...over,
   });
 const has = (view: RenderedView, id: string, sub: string) =>

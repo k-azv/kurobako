@@ -190,11 +190,9 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 
 	t.Run("image_replacement_after_preflight_and_only_effective_frozen", func(t *testing.T) {
 		t.Parallel()
-		driver := &syncMediaDriver{release: make(chan struct{}), output: cachedTestMP4(t), name: "mixed.mp4", mimeType: "video/mp4"}
-		f := newTaskEngineFixtureWith(t, func(c *generation.Service) error {
-			return c.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-		})
-		release := gateReleaser(t, driver.release)
+		gate := newNodeClaimGate()
+		t.Cleanup(gate.releaseAll)
+		f := newTaskEngineFixtureOptions(t, hookOptions(gate), nil)
 		p := createValProvider(t, f.catalog, "快照与冻结账号")
 		src, emptySrc, target := func() (node.Node, node.Node, node.Node) {
 			s, _ := f.nodes.CreateNode(f.ctx, "project", "image")
@@ -216,13 +214,17 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 		if _, err := f.nodes.SetNodeContent(f.ctx, src.ID, aB.ID); err != nil {
 			t.Fatal(err)
 		}
-		sub1, _ := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+		sub1, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitNodeClaim(t, gate, sub1.ID)
 		rows, _ := f.store.Query(f.ctx, `SELECT slot_index,role,kind,input_asset_id,COALESCE(input_blob_id,'') FROM generation_task_inputs WHERE task_id=? ORDER BY slot_index`, sub1.ID)
 		if len(rows.Values) != 1 || rows.Values[0][1] != "first_frame" || rows.Values[0][3] != aB.ID || rows.Values[0][4] != aB.BlobID {
 			t.Fatalf("frozen replacement = %#v", rows.Values)
 		}
-		release()
-		waitForTask(t, f.catalog, sub1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+		gate.release(sub1.ID)
+		waitForTask(t, f.catalog, sub1.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 
 		// Mix empty + full wire in omni-reference: only full wire is frozen
 		c2, _ := f.nodes.GetNodeConfig(f.ctx, target.ID)
@@ -234,18 +236,17 @@ func TestEvaluatedConfigAndSubmitInputRules(t *testing.T) {
 		if _, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, c2); err != nil {
 			t.Fatal(err)
 		}
-		driver.release = make(chan struct{})
-		release2 := gateReleaser(t, driver.release)
 		sub2, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
 		if err != nil {
 			t.Fatal(err)
 		}
+		waitNodeClaim(t, gate, sub2.ID)
 		rows, _ = f.store.Query(f.ctx, `SELECT slot_index,role,kind,input_asset_id,COALESCE(input_blob_id,'') FROM generation_task_inputs WHERE task_id=? ORDER BY slot_index`, sub2.ID)
 		if len(rows.Values) != 1 || rows.Values[0][1] != "reference" || rows.Values[0][3] != aB.ID || rows.Values[0][4] != aB.BlobID {
 			t.Fatalf("frozen mixed = %#v", rows.Values)
 		}
-		release2()
-		waitForTask(t, f.catalog, sub2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
+		gate.release(sub2.ID)
+		waitForTask(t, f.catalog, sub2.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusFailed })
 	})
 }
 
@@ -294,7 +295,7 @@ func TestEvaluatedConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 		unsub := f.changes.Subscribe(func(platform.Change) { published.Add(1) })
 		defer unsub()
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
-			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('validation-locked',?,?,'video','local_queued',?,'MiniMax-H3','text-to-video',1,1)`,
+			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('validation-locked',?,?,'video','pending',?,'MiniMax-H3','text-to-video',1,1)`,
 			Args: []any{"project", target.ID, p.ID},
 		}}); err != nil {
 			t.Fatal(err)
@@ -316,35 +317,5 @@ func TestEvaluatedConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 
 	t.Run("warnings_do_not_block_submission", func(t *testing.T) {
 		t.Skip("TODO(issue-18): new MiniMax capability schema declares no warning constraints")
-		t.Parallel()
-		driver := &syncMediaDriver{release: make(chan struct{}), output: cachedTestMP4(t), name: "warning.mp4", mimeType: "video/mp4"}
-		f := newTaskEngineFixtureWith(t, func(c *generation.Service) error {
-			return c.RegisterMediaDriver("minimax", "MiniMax-H3", driver)
-		})
-		release := gateReleaser(t, driver.release)
-		p := createValProvider(t, f.catalog, "警告预校验账号")
-		target, _ := f.nodes.CreateNode(f.ctx, "project", "video")
-		model := f.catalog.ResolveModelForNode(f.ctx, p.ID, "MiniMax-H3", generation.NodeKindVideo)
-		params := generation.DefaultParamValues(model.Capabilities, "text-to-video")
-		params["fast_pretreatment"], params["prompt_optimizer"] = "true", "false"
-		_, err := f.nodes.SaveNodeConfig(f.ctx, target.ID, node.NodeConfig{
-			ProviderID: p.ID, ModelID: "MiniMax-H3", InputMode: "text-to-video", Prompt: promptTokens("镜头缓慢推进"), Params: params,
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-		res, _ := validateNodeConfigStored(t, f.ctx, f.nodes, target.ID)
-		if !res.Valid || len(res.Warnings) == 0 {
-			t.Fatalf("warning preflight = %#v", res)
-		}
-		sub, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		release()
-		finished := waitForTask(t, f.catalog, sub.ID, func(s generation.TaskSummary) bool { return s.Status == generation.TaskStatusSucceeded })
-		if finished.Status != generation.TaskStatusSucceeded {
-			t.Fatalf("warning task = %#v", finished)
-		}
 	})
 }

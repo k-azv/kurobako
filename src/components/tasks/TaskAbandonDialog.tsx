@@ -5,7 +5,6 @@ import { CircleAlert, LoaderCircle, RefreshCw } from "@/components/ui/icons";
 import {
   isTerminalTaskStatus,
   nodeKindTaskTitle,
-  taskAllowedActions,
   taskStatusLabel,
   useTaskErrorMessage,
   type TaskAction,
@@ -180,8 +179,8 @@ export function TaskAbandonDialog({
 
   if (!open || !task) return null;
 
-  const actions = taskAllowedActions(task);
-  const canQuery = Boolean(task.remote_task_id) && actions.includes("refresh");
+  const actions = task.allowed_actions;
+  const canQuery = actions.includes("refresh");
   const canAbandon = actions.includes("abandon");
   const busy = refreshing || abandoning || pendingAction !== undefined;
 

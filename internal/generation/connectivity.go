@@ -368,7 +368,7 @@ func (service *Service) resolveDraftTargetLocked(
 	default:
 		return Connection{}, nil, invalidProviderConfigError("provider_config_invalid")
 	}
-	client := service.driverHTTPClient
+	client := service.requestHTTPClient
 	if presetID == "" {
 		client = service.textHTTPClient
 	}

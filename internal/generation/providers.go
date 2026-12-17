@@ -340,13 +340,13 @@ var (
 // Service owns the single generation runtime: registry, providers.json store,
 // capability catalog, task engine and dynamic option queries.
 type Service struct {
-	mu               sync.RWMutex
-	store            *platform.Store
-	changes          *platform.Changes
-	dataDir          string
-	httpClient       *http.Client
-	driverHTTPClient *http.Client
-	textHTTPClient   *http.Client
+	mu                sync.RWMutex
+	store             *platform.Store
+	changes           *platform.Changes
+	dataDir           string
+	httpClient        *http.Client
+	requestHTTPClient *http.Client
+	textHTTPClient    *http.Client
 
 	registry           *Registry
 	cache              *providerCache
@@ -366,17 +366,17 @@ type Service struct {
 // New 仅构造内存态服务；providers.json 必须由调用方在 Registry 注册并 Freeze 后显式 LoadProviders
 func New(store *platform.Store, changes *platform.Changes, dataDir string) *Service {
 	service := &Service{
-		store:            store,
-		changes:          changes,
-		dataDir:          dataDir,
-		httpClient:       platform.NewHTTPClient(20 * time.Second),
-		driverHTTPClient: platform.NewHTTPClient(0),
-		textHTTPClient:   platform.NewHTTPClientWithResponseHeaderTimeout(60 * time.Second),
-		registry:         NewRegistry(),
-		cache:            newProviderCache(dataDir),
-		providers:        []*Provider{},
-		storeStatus:      ProviderStoreStatusReady,
-		registered:       map[string]string{},
+		store:             store,
+		changes:           changes,
+		dataDir:           dataDir,
+		httpClient:        platform.NewHTTPClient(20 * time.Second),
+		requestHTTPClient: platform.NewHTTPClient(0),
+		textHTTPClient:    platform.NewHTTPClientWithResponseHeaderTimeout(60 * time.Second),
+		registry:          NewRegistry(),
+		cache:             newProviderCache(dataDir),
+		providers:         []*Provider{},
+		storeStatus:       ProviderStoreStatusReady,
+		registered:        map[string]string{},
 	}
 	service.tasks = newTaskEngine(service)
 	return service

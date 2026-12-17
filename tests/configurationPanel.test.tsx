@@ -243,7 +243,7 @@ describe("configuration task bar & failure guidance", () => {
       provider_id: "provider-1",
       model_id: "image-model",
       status,
-      supports_cancel: true,
+      allowed_actions: [...actions],
       progress: 0.2,
     });
     const view = await render(

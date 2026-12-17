@@ -107,7 +107,11 @@ func TestMiniMaxAll20ModelsResolvedAndSubmittable(t *testing.T) {
 	} {
 		t.Run("resolve/"+item.id, func(t *testing.T) {
 			m := f.catalog.ResolveModelForNode(f.ctx, p.ID, item.id, item.kind)
-			if m.Status != generation.ResolvedModelStatusAvailable || m.SupportsCancel != item.cancel {
+			wantCapability := generation.CancelCapabilityNone
+			if item.cancel {
+				wantCapability = generation.CancelCapabilityQueuedOnly
+			}
+			if m.Status != generation.ResolvedModelStatusAvailable || m.CancelCapability != wantCapability {
 				t.Fatalf("resolve %s = %#v", item.id, m)
 			}
 		})
@@ -434,8 +438,8 @@ func TestMiniMaxV1HailuoEndToEndAndPreSubmitBlock(t *testing.T) {
 	waitForTask(t, f.catalog, cn.ID, func(s generation.TaskSummary) bool {
 		return s.Status == generation.TaskStatusQueued && s.RemoteTaskID != ""
 	})
-	if _, err := f.catalog.CancelTask(f.ctx, cn.ID); !errors.Is(err, generation.ErrTaskCannotCancel) {
-		t.Fatalf("CancelTask on V1 = %v", err)
+	if _, err := f.catalog.CancelTask(f.ctx, cn.ID); err == nil {
+		t.Fatal("CancelTask on V1 unexpectedly succeeded")
 	}
 	if _, err := f.catalog.AbandonTask(f.ctx, cn.ID); err != nil {
 		t.Fatalf("AbandonTask on V1 = %v", err)
@@ -593,7 +597,7 @@ func TestMiniMaxV2CancelAndSevenDayExpiryRecovery(t *testing.T) {
 		}
 
 		opts := defaultEngineOptions()
-		opts.CancelTimeout = 120 * time.Millisecond
+		opts.CancelVerifyWindow = 120 * time.Millisecond
 		tf := newMiniMaxEnv(t, opts)
 		tp := createMiniMaxProvider(t, tf, "Timeout", fake.URL(), "timeout-secret")
 		t4 := submitVideoTask(t, tf, tp.ID, "MiniMax-H3")

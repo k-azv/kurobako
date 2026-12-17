@@ -21,7 +21,6 @@ import {
   isActiveTaskStatus,
   isTerminalTaskStatus,
   nodeKindTaskTitle,
-  taskAllowedActions,
   taskProgressPercent,
   taskStatusLabel,
   useTaskErrorMessage,
@@ -225,7 +224,7 @@ function TaskItem({
   onOpenProviders,
 }: TaskItemProps) {
   const { messages } = useLocale();
-  const actions = taskAllowedActions(task);
+  const actions = task.allowed_actions;
   const percent = taskProgressPercent(task);
   const showProgress = isActiveTaskStatus(task.status);
   const taskError = useTaskErrorMessage(task);

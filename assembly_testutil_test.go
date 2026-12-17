@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
@@ -87,119 +86,8 @@ func openAppServicesAt(t *testing.T, dataDir, dbPath string, opts ...func(*appSe
 }
 
 func withFastEngine(opts *appServiceOptions) {
-	opts.Engine = generation.TaskEngineOptions{
-		MaxProviderTasks: 4, MaxGlobalTasks: 4, PollInterval: 10 * time.Millisecond,
-		RequestTimeout: 5 * time.Second, CancelTimeout: 2 * time.Second, DownloadTimeout: 5 * time.Second,
-	}
-}
-
-func withMediaDriver(modelID string, driver generation.Driver) func(*appServiceOptions) {
-	return func(opts *appServiceOptions) {
-		prev := opts.ConfigureService
-		opts.ConfigureService = func(catalog *generation.Service) error {
-			if prev != nil {
-				if err := prev(catalog); err != nil {
-					return err
-				}
-			}
-			return catalog.RegisterMediaDriver("minimax", modelID, driver)
-		}
-	}
-}
-
-type assemblyTextDriver struct{}
-
-func (assemblyTextDriver) Submit(context.Context, generation.Connection, generation.ExecutionRequest) (generation.SubmitResult, error) {
-	return generation.SubmitResult{Mode: generation.SubmitModeText}, nil
-}
-func (assemblyTextDriver) GetTask(context.Context, generation.Connection, string) (generation.RemoteTask, error) {
-	return generation.RemoteTask{}, errors.New("unsupported text get task")
-}
-func (assemblyTextDriver) Download(context.Context, generation.Connection, string, *generation.RemoteOutput) (*generation.MediaOutput, error) {
-	return nil, errors.New("unsupported text download")
-}
-func (assemblyTextDriver) Cancel(context.Context, generation.Connection, string) (generation.CancelResult, error) {
-	return generation.CancelResult{}, errors.New("unsupported text cancel")
-}
-func (assemblyTextDriver) StreamText(ctx context.Context, conn generation.Connection, _ generation.ExecutionRequest, emit func(string) error) error {
-	request, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(conn.BaseURL, "/")+"/chat/completions", strings.NewReader(`{"stream":true}`))
-	if err != nil {
-		return err
-	}
-	request.Header.Set("Content-Type", "application/json")
-	if conn.APIKey != "" {
-		request.Header.Set("Authorization", "Bearer "+conn.APIKey)
-	}
-	client := conn.Client
-	if client == nil {
-		client = platform.NewHTTPClient(0)
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return err
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return fmt.Errorf("text loopback status %d", response.StatusCode)
-	}
-	scanner := bufio.NewScanner(response.Body)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if !strings.HasPrefix(line, "data: ") {
-			continue
-		}
-		data := strings.TrimSpace(strings.TrimPrefix(line, "data: "))
-		if data == "[DONE]" {
-			return nil
-		}
-		var event struct {
-			Choices []struct {
-				Delta struct {
-					Content string `json:"content"`
-				} `json:"delta"`
-				FinishReason string `json:"finish_reason"`
-			} `json:"choices"`
-		}
-		if err := json.Unmarshal([]byte(data), &event); err != nil {
-			return err
-		}
-		for _, choice := range event.Choices {
-			if choice.Delta.Content != "" {
-				if err := emit(choice.Delta.Content); err != nil {
-					return err
-				}
-			}
-			if choice.FinishReason != "" {
-				return nil
-			}
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		return err
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return errors.New("text stream ended without terminator")
-}
-
-func withTextDrivers(opts *appServiceOptions) {
-	prev := opts.ConfigureService
-	opts.ConfigureService = func(catalog *generation.Service) error {
-		if prev != nil {
-			if err := prev(catalog); err != nil {
-				return err
-			}
-		}
-		for _, protocol := range []string{
-			generation.ProtocolOpenAIChat, generation.ProtocolOpenAIResponses,
-			generation.ProtocolAnthropicMessages, generation.ProtocolGoogleGemini,
-		} {
-			if err := catalog.RegisterTextDriver(protocol, assemblyTextDriver{}); err != nil {
-				return err
-			}
-		}
-		return nil
+	opts.Engine = generation.EngineOptions{
+		GlobalSlotLimit: 4, PerProviderSlotLimit: 4,
 	}
 }
 

@@ -728,11 +728,7 @@
   },
   "errExecutionDriverUnavailable": "Execution service for the selected model is unavailable",
   "@errExecutionDriverUnavailable": {
-    "description": "Error when no execution driver is registered for the selected model."
-  },
-  "errExecutionDriverBusy": "Execution service for the selected model is busy. Please try again later",
-  "@errExecutionDriverBusy": {
-    "description": "Error when the execution driver encounters a registration or concurrency conflict."
+    "description": "Error when the selected model execution service is unavailable."
   },
   "errModelNotFound": "Selected model is unavailable",
   "@errModelNotFound": {
@@ -980,9 +976,13 @@
   "@taskErrTextInterruptedOnRestart": {
     "description": "Persisted task error when an in-progress text generation task is reconciled after app restart"
   },
+  "taskErrExecutionDriverUnavailable": "This model's execution service is unavailable",
+  "@taskErrExecutionDriverUnavailable": {
+    "description": "Persisted task error when the unified execution service is not available."
+  },
   "taskErrLocalQueuedInterrupted": "The locally queued task was interrupted when the app closed or restarted",
   "@taskErrLocalQueuedInterrupted": {
-    "description": "Persisted task error when a local_queued task is interrupted on app exit or restart"
+    "description": "Persisted task error when a pending task is interrupted on app exit or restart"
   },
   "taskErrTextStreamInterrupted": "The text generation stream was interrupted when the app restarted",
   "@taskErrTextStreamInterrupted": {
@@ -990,7 +990,7 @@
   },
   "taskErrSyncArchiveInterrupted": "Media archiving did not finish before the app restarted",
   "@taskErrSyncArchiveInterrupted": {
-    "description": "Persisted task error when a synchronous downloading_archiving task is interrupted on restart"
+    "description": "Persisted task error when a synchronous archiving task is interrupted on restart"
   },
   "taskErrSubmitInterruptedUncertain": "Submission was interrupted when the app closed; the remote status needs confirmation",
   "@taskErrSubmitInterruptedUncertain": {
@@ -1039,14 +1039,6 @@
   "taskErrRemoteTaskPending": "The remote task is still in progress; try again later",
   "@taskErrRemoteTaskPending": {
     "description": "Persisted task error when download is attempted before the remote task finishes"
-  },
-  "taskErrUnknownSubmitMode": "The provider returned an unrecognized submission mode",
-  "@taskErrUnknownSubmitMode": {
-    "description": "Persisted task error when a driver returns an unsupported SubmitMode"
-  },
-  "taskErrDriverUnavailable": "The execution driver is unavailable",
-  "@taskErrDriverUnavailable": {
-    "description": "Persisted task error when no registered driver matches the task provider and model"
   },
   "taskErrProviderUnavailable": "The provider is no longer available",
   "@taskErrProviderUnavailable": {
@@ -1383,30 +1375,6 @@
         "example": "context length exceeded"
       }
     }
-  },
-  "taskErrUnsupportedTextGetTask": "Text protocol drivers do not support task status queries",
-  "@taskErrUnsupportedTextGetTask": {
-    "description": "Persisted task error when GetTask is called on a text protocol driver"
-  },
-  "taskErrUnsupportedTextDownload": "Text protocol drivers do not support file downloads",
-  "@taskErrUnsupportedTextDownload": {
-    "description": "Persisted task error when Download is called on a text protocol driver"
-  },
-  "taskErrUnsupportedTextCancel": "Text protocol drivers do not support task cancellation",
-  "@taskErrUnsupportedTextCancel": {
-    "description": "Persisted task error when Cancel is called on a text protocol driver"
-  },
-  "taskErrUnsupportedSyncGetTask": "Synchronous generation models do not support remote status queries",
-  "@taskErrUnsupportedSyncGetTask": {
-    "description": "Persisted task error when GetTask is called on a synchronous media driver"
-  },
-  "taskErrUnsupportedSyncDownload": "Synchronous generation models do not support a separate download stage",
-  "@taskErrUnsupportedSyncDownload": {
-    "description": "Persisted task error when Download is called on a synchronous media driver"
-  },
-  "taskErrUnsupportedMediaTextStream": "Media drivers do not support text streaming",
-  "@taskErrUnsupportedMediaTextStream": {
-    "description": "Persisted task error when StreamText is called on a media driver"
   },
   "taskErrUnknownTextProtocol": "Unknown text protocol",
   "@taskErrUnknownTextProtocol": {
@@ -2856,9 +2824,17 @@
   "@tasksActionAbandon": {
     "description": "Compact task action button label in the task list to start abandoning local tracking."
   },
-  "tasksStatusLocalQueued": "Queued locally",
-  "@tasksStatusLocalQueued": {
-    "description": "Task status label in the task list when waiting in the local queue."
+  "tasksActionStop": "Stop",
+  "@tasksActionStop": {
+    "description": "Task action button label to stop a streaming text generation task."
+  },
+  "tasksActionOpenSettings": "Open Providers",
+  "@tasksActionOpenSettings": {
+    "description": "Task action button label in read-only protection mode to open provider settings."
+  },
+  "tasksStatusPending": "Queued locally",
+  "@tasksStatusPending": {
+    "description": "Task status label in the task list when waiting for local dispatch."
   },
   "tasksStatusSubmitting": "Submitting",
   "@tasksStatusSubmitting": {

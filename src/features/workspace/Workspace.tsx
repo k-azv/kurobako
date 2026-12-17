@@ -45,7 +45,6 @@ import {
   TASK_ACTION_LABELS,
   deriveProjectTaskView,
   isTerminalTaskStatus,
-  taskAllowedActions,
   type ProjectTaskView,
   type TaskAction,
   type TaskActionFailure,
@@ -857,7 +856,12 @@ function useWorkspaceProjectSave({ project, onBack, flushCanvas }: UseWorkspaceP
   };
 }
 
-function runGenerationTaskAction(action: TaskAction, taskID: string): Promise<TaskSummary> {
+type ExecutableTaskAction = Exclude<TaskAction, "stop" | "open_settings">;
+
+function runGenerationTaskAction(
+  action: ExecutableTaskAction,
+  taskID: string,
+): Promise<TaskSummary> {
   switch (action) {
     case "withdraw":
       return api.generation.withdrawTask(taskID);
@@ -950,24 +954,30 @@ function useWorkspaceTasks({
 
   const executeAction = useCallback(
     async (action: TaskAction, taskID: string): Promise<TaskActionResult> => {
+      if (action === "stop" || action === "open_settings") {
+        return {};
+      }
+      const executable = action satisfies ExecutableTaskAction;
       if (inFlightRef.current.has(taskID)) return {};
       const existing = tasksRef.current.find((value) => value.id === taskID);
-      if (existing && !taskAllowedActions(existing).includes(action)) {
-        const message = activeMessages().workspaceTaskActionStateStale(TASK_ACTION_LABELS[action]);
-        setActionError(taskID, { action, message });
+      if (existing && !existing.allowed_actions.includes(executable)) {
+        const message = activeMessages().workspaceTaskActionStateStale(
+          TASK_ACTION_LABELS[executable],
+        );
+        setActionError(taskID, { action: executable, message });
         return { error: message };
       }
 
-      inFlightRef.current.set(taskID, action);
+      inFlightRef.current.set(taskID, executable);
       setActionError(taskID, undefined);
       setPendingTaskActions(Object.fromEntries(inFlightRef.current.entries()));
       try {
-        const updated = await runGenerationTaskAction(action, taskID);
+        const updated = await runGenerationTaskAction(executable, taskID);
         let effectiveTask = updated;
         queryClient.setQueryData<TaskSummary[]>(queryKeys.tasks.project(projectID), (current) => {
           const list = current ?? [];
           const cached = list.find((item) => item.id === updated.id);
-          // 缓存已处于终态时拒绝被迟到的手动动作响应（如 downloading_archiving）倒退覆写
+          // 缓存已处于终态时拒绝被迟到的手动动作响应（如 archiving）倒退覆写
           if (cached && isTerminalTaskStatus(cached.status)) {
             effectiveTask = cached;
             return current;
@@ -979,7 +989,7 @@ function useWorkspaceTasks({
         return { task: effectiveTask };
       } catch (cause) {
         const message = formatApiError(cause, "task");
-        setActionError(taskID, { action, message });
+        setActionError(taskID, { action: executable, message });
         return { error: message };
       } finally {
         inFlightRef.current.delete(taskID);
@@ -1011,21 +1021,28 @@ function useWorkspaceTasks({
     [focusCanvasNode, setTaskListOpen],
   );
 
-  const requestTaskAction = useCallback(
-    (action: TaskAction, taskID: string) => {
-      if (action === "abandon") {
-        setAbandonTaskID(taskID);
-        return;
-      }
-      void executeAction(action, taskID);
-    },
-    [executeAction],
-  );
-
   const openProvidersFromTask = useCallback(() => {
     setTaskListOpen(false);
     openProviderManager();
   }, [openProviderManager, setTaskListOpen]);
+
+  const requestTaskAction = useCallback(
+    (action: TaskAction, taskID: string) => {
+      if (action === "open_settings") {
+        openProvidersFromTask();
+        return;
+      }
+      if (action === "abandon") {
+        setAbandonTaskID(taskID);
+        return;
+      }
+      if (action === "stop") {
+        return;
+      }
+      void executeAction(action, taskID);
+    },
+    [executeAction, openProvidersFromTask],
+  );
 
   const dismissTaskActionError = useCallback(
     (taskID: string) => {

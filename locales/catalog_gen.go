@@ -2471,31 +2471,15 @@ func (msgs Messages) ErrTaskEngineNotStarted() string {
 // ErrExecutionDriverUnavailable says "Execution service for the selected model is unavailable"
 // in the language the app shows.
 //
-// Error when no execution driver is registered for the selected model.
+// Error when the selected model execution service is unavailable.
 func ErrExecutionDriverUnavailable() string { return In(i18n.Locale()).ErrExecutionDriverUnavailable() }
 
 // ErrExecutionDriverUnavailable says "Execution service for the selected model is unavailable"
 // in the language of msgs.
 //
-// Error when no execution driver is registered for the selected model.
+// Error when the selected model execution service is unavailable.
 func (msgs Messages) ErrExecutionDriverUnavailable() string {
 	return Catalog.Format(msgs.locale, "errExecutionDriverUnavailable", nil)
-}
-
-// ErrExecutionDriverBusy says "Execution service for the selected model is busy. Please try again later"
-// in the language the app shows.
-//
-// Error when the execution driver encounters a registration or concurrency
-// conflict.
-func ErrExecutionDriverBusy() string { return In(i18n.Locale()).ErrExecutionDriverBusy() }
-
-// ErrExecutionDriverBusy says "Execution service for the selected model is busy. Please try again later"
-// in the language of msgs.
-//
-// Error when the execution driver encounters a registration or concurrency
-// conflict.
-func (msgs Messages) ErrExecutionDriverBusy() string {
-	return Catalog.Format(msgs.locale, "errExecutionDriverBusy", nil)
 }
 
 // ErrModelNotFound says "Selected model is unavailable"
@@ -3282,18 +3266,34 @@ func (msgs Messages) TaskErrTextInterruptedOnRestart() string {
 	return Catalog.Format(msgs.locale, "taskErrTextInterruptedOnRestart", nil)
 }
 
+// TaskErrExecutionDriverUnavailable says "This model's execution service is unavailable"
+// in the language the app shows.
+//
+// Persisted task error when the unified execution service is not available.
+func TaskErrExecutionDriverUnavailable() string {
+	return In(i18n.Locale()).TaskErrExecutionDriverUnavailable()
+}
+
+// TaskErrExecutionDriverUnavailable says "This model's execution service is unavailable"
+// in the language of msgs.
+//
+// Persisted task error when the unified execution service is not available.
+func (msgs Messages) TaskErrExecutionDriverUnavailable() string {
+	return Catalog.Format(msgs.locale, "taskErrExecutionDriverUnavailable", nil)
+}
+
 // TaskErrLocalQueuedInterrupted says "The locally queued task was interrupted when the app closed or restarted"
 // in the language the app shows.
 //
-// Persisted task error when a local_queued task is interrupted on app exit
-// or restart
+// Persisted task error when a pending task is interrupted on app exit or
+// restart
 func TaskErrLocalQueuedInterrupted() string { return In(i18n.Locale()).TaskErrLocalQueuedInterrupted() }
 
 // TaskErrLocalQueuedInterrupted says "The locally queued task was interrupted when the app closed or restarted"
 // in the language of msgs.
 //
-// Persisted task error when a local_queued task is interrupted on app exit
-// or restart
+// Persisted task error when a pending task is interrupted on app exit or
+// restart
 func (msgs Messages) TaskErrLocalQueuedInterrupted() string {
 	return Catalog.Format(msgs.locale, "taskErrLocalQueuedInterrupted", nil)
 }
@@ -3317,15 +3317,15 @@ func (msgs Messages) TaskErrTextStreamInterrupted() string {
 // TaskErrSyncArchiveInterrupted says "Media archiving did not finish before the app restarted"
 // in the language the app shows.
 //
-// Persisted task error when a synchronous downloading_archiving task is
-// interrupted on restart
+// Persisted task error when a synchronous archiving task is interrupted on
+// restart
 func TaskErrSyncArchiveInterrupted() string { return In(i18n.Locale()).TaskErrSyncArchiveInterrupted() }
 
 // TaskErrSyncArchiveInterrupted says "Media archiving did not finish before the app restarted"
 // in the language of msgs.
 //
-// Persisted task error when a synchronous downloading_archiving task is
-// interrupted on restart
+// Persisted task error when a synchronous archiving task is interrupted on
+// restart
 func (msgs Messages) TaskErrSyncArchiveInterrupted() string {
 	return Catalog.Format(msgs.locale, "taskErrSyncArchiveInterrupted", nil)
 }
@@ -3526,36 +3526,6 @@ func TaskErrRemoteTaskPending() string { return In(i18n.Locale()).TaskErrRemoteT
 // finishes
 func (msgs Messages) TaskErrRemoteTaskPending() string {
 	return Catalog.Format(msgs.locale, "taskErrRemoteTaskPending", nil)
-}
-
-// TaskErrUnknownSubmitMode says "The provider returned an unrecognized submission mode"
-// in the language the app shows.
-//
-// Persisted task error when a driver returns an unsupported SubmitMode
-func TaskErrUnknownSubmitMode() string { return In(i18n.Locale()).TaskErrUnknownSubmitMode() }
-
-// TaskErrUnknownSubmitMode says "The provider returned an unrecognized submission mode"
-// in the language of msgs.
-//
-// Persisted task error when a driver returns an unsupported SubmitMode
-func (msgs Messages) TaskErrUnknownSubmitMode() string {
-	return Catalog.Format(msgs.locale, "taskErrUnknownSubmitMode", nil)
-}
-
-// TaskErrDriverUnavailable says "The execution driver is unavailable"
-// in the language the app shows.
-//
-// Persisted task error when no registered driver matches the task provider
-// and model
-func TaskErrDriverUnavailable() string { return In(i18n.Locale()).TaskErrDriverUnavailable() }
-
-// TaskErrDriverUnavailable says "The execution driver is unavailable"
-// in the language of msgs.
-//
-// Persisted task error when no registered driver matches the task provider
-// and model
-func (msgs Messages) TaskErrDriverUnavailable() string {
-	return Catalog.Format(msgs.locale, "taskErrDriverUnavailable", nil)
 }
 
 // TaskErrProviderUnavailable says "The provider is no longer available"
@@ -4460,98 +4430,6 @@ func TaskErrTextStreamErrorDetail(detail string) string {
 // sanitized upstream message
 func (msgs Messages) TaskErrTextStreamErrorDetail(detail string) string {
 	return Catalog.Format(msgs.locale, "taskErrTextStreamErrorDetail", map[string]any{"detail": detail})
-}
-
-// TaskErrUnsupportedTextGetTask says "Text protocol drivers do not support task status queries"
-// in the language the app shows.
-//
-// Persisted task error when GetTask is called on a text protocol driver
-func TaskErrUnsupportedTextGetTask() string { return In(i18n.Locale()).TaskErrUnsupportedTextGetTask() }
-
-// TaskErrUnsupportedTextGetTask says "Text protocol drivers do not support task status queries"
-// in the language of msgs.
-//
-// Persisted task error when GetTask is called on a text protocol driver
-func (msgs Messages) TaskErrUnsupportedTextGetTask() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextGetTask", nil)
-}
-
-// TaskErrUnsupportedTextDownload says "Text protocol drivers do not support file downloads"
-// in the language the app shows.
-//
-// Persisted task error when Download is called on a text protocol driver
-func TaskErrUnsupportedTextDownload() string {
-	return In(i18n.Locale()).TaskErrUnsupportedTextDownload()
-}
-
-// TaskErrUnsupportedTextDownload says "Text protocol drivers do not support file downloads"
-// in the language of msgs.
-//
-// Persisted task error when Download is called on a text protocol driver
-func (msgs Messages) TaskErrUnsupportedTextDownload() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextDownload", nil)
-}
-
-// TaskErrUnsupportedTextCancel says "Text protocol drivers do not support task cancellation"
-// in the language the app shows.
-//
-// Persisted task error when Cancel is called on a text protocol driver
-func TaskErrUnsupportedTextCancel() string { return In(i18n.Locale()).TaskErrUnsupportedTextCancel() }
-
-// TaskErrUnsupportedTextCancel says "Text protocol drivers do not support task cancellation"
-// in the language of msgs.
-//
-// Persisted task error when Cancel is called on a text protocol driver
-func (msgs Messages) TaskErrUnsupportedTextCancel() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedTextCancel", nil)
-}
-
-// TaskErrUnsupportedSyncGetTask says "Synchronous generation models do not support remote status queries"
-// in the language the app shows.
-//
-// Persisted task error when GetTask is called on a synchronous media driver
-func TaskErrUnsupportedSyncGetTask() string { return In(i18n.Locale()).TaskErrUnsupportedSyncGetTask() }
-
-// TaskErrUnsupportedSyncGetTask says "Synchronous generation models do not support remote status queries"
-// in the language of msgs.
-//
-// Persisted task error when GetTask is called on a synchronous media driver
-func (msgs Messages) TaskErrUnsupportedSyncGetTask() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedSyncGetTask", nil)
-}
-
-// TaskErrUnsupportedSyncDownload says "Synchronous generation models do not support a separate download stage"
-// in the language the app shows.
-//
-// Persisted task error when Download is called on a synchronous media
-// driver
-func TaskErrUnsupportedSyncDownload() string {
-	return In(i18n.Locale()).TaskErrUnsupportedSyncDownload()
-}
-
-// TaskErrUnsupportedSyncDownload says "Synchronous generation models do not support a separate download stage"
-// in the language of msgs.
-//
-// Persisted task error when Download is called on a synchronous media
-// driver
-func (msgs Messages) TaskErrUnsupportedSyncDownload() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedSyncDownload", nil)
-}
-
-// TaskErrUnsupportedMediaTextStream says "Media drivers do not support text streaming"
-// in the language the app shows.
-//
-// Persisted task error when StreamText is called on a media driver
-func TaskErrUnsupportedMediaTextStream() string {
-	return In(i18n.Locale()).TaskErrUnsupportedMediaTextStream()
-}
-
-// TaskErrUnsupportedMediaTextStream says "Media drivers do not support text streaming"
-// in the language of msgs.
-//
-// Persisted task error when StreamText is called on a media driver
-func (msgs Messages) TaskErrUnsupportedMediaTextStream() string {
-	return Catalog.Format(msgs.locale, "taskErrUnsupportedMediaTextStream", nil)
 }
 
 // TaskErrUnknownTextProtocol says "Unknown text protocol"
@@ -8770,18 +8648,48 @@ func (msgs Messages) TasksActionAbandon() string {
 	return Catalog.Format(msgs.locale, "tasksActionAbandon", nil)
 }
 
-// TasksStatusLocalQueued says "Queued locally"
+// TasksActionStop says "Stop"
 // in the language the app shows.
 //
-// Task status label in the task list when waiting in the local queue.
-func TasksStatusLocalQueued() string { return In(i18n.Locale()).TasksStatusLocalQueued() }
+// Task action button label to stop a streaming text generation task.
+func TasksActionStop() string { return In(i18n.Locale()).TasksActionStop() }
 
-// TasksStatusLocalQueued says "Queued locally"
+// TasksActionStop says "Stop"
 // in the language of msgs.
 //
-// Task status label in the task list when waiting in the local queue.
-func (msgs Messages) TasksStatusLocalQueued() string {
-	return Catalog.Format(msgs.locale, "tasksStatusLocalQueued", nil)
+// Task action button label to stop a streaming text generation task.
+func (msgs Messages) TasksActionStop() string {
+	return Catalog.Format(msgs.locale, "tasksActionStop", nil)
+}
+
+// TasksActionOpenSettings says "Open Providers"
+// in the language the app shows.
+//
+// Task action button label in read-only protection mode to open provider
+// settings.
+func TasksActionOpenSettings() string { return In(i18n.Locale()).TasksActionOpenSettings() }
+
+// TasksActionOpenSettings says "Open Providers"
+// in the language of msgs.
+//
+// Task action button label in read-only protection mode to open provider
+// settings.
+func (msgs Messages) TasksActionOpenSettings() string {
+	return Catalog.Format(msgs.locale, "tasksActionOpenSettings", nil)
+}
+
+// TasksStatusPending says "Queued locally"
+// in the language the app shows.
+//
+// Task status label in the task list when waiting for local dispatch.
+func TasksStatusPending() string { return In(i18n.Locale()).TasksStatusPending() }
+
+// TasksStatusPending says "Queued locally"
+// in the language of msgs.
+//
+// Task status label in the task list when waiting for local dispatch.
+func (msgs Messages) TasksStatusPending() string {
+	return Catalog.Format(msgs.locale, "tasksStatusPending", nil)
 }
 
 // TasksStatusSubmitting says "Submitting"

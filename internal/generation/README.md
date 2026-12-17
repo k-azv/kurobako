@@ -29,7 +29,7 @@
 
 ## 未终结任务保护
 
-未终结状态为 `local_queued`、`submitting`、`queued`、`running`、`downloading_archiving`、`uncertain`。供应商存在未终结任务时仅锁定 `site_id`/`base_url` 修改（返回 `provider_locked`）与删除（返回 `provider_locked_delete`），改名、替换或清空 API Key 及模型增删改仍放行；`ProviderSummary.active_task_count` 实时查询任务表。`EnsureNodeWritable`/`EnsureNodesWritable` 在节点有未终结任务时返回 `ErrNodeLocked`；[node](../node/README.md#生成任务与锁) 的内容、配置与提交写入口调用它，连线与 `RenameNode` 不检查
+`generation_tasks` 显式 10 态：6 个非终态 `pending`、`submitting`、`queued`、`running`、`archiving`、`uncertain` 与 4 个终态 `succeeded`、`failed`、`cancelled`、`abandoned`；`ActiveLocalTaskCount` 只统计前五个非终态。供应商存在任一非终态任务时仅锁定 `site_id`/`base_url` 修改（返回 `provider_locked`）与删除（返回 `provider_locked_delete`），改名、替换或清空 API Key 及单模型禁用、删除、同类型改绑均放行；`ProviderSummary.active_task_count` 实时查询任务表。`EnsureNodeWritable`/`EnsureNodesWritable` 在节点存在非终态任务时返回 `ErrNodeLocked`；[node](../node/README.md#生成任务与锁) 的内容、配置、类型切换、提交与删除写入口调用它，连线与 `RenameNode` 不检查
 
 ## 注册表目录与能力投影
 
@@ -58,23 +58,13 @@
 
 ## 任务引擎
 
-`Driver` 接口（`Submit`/`GetTask`/`Download`/`Cancel`/`StreamText`）及测试用 `RegisterMediaDriver`/`RegisterTextDriver` 为过渡期任务引擎桩保留；生产装配不注册任何 `Driver`，在新的 `MediaProtocol`/`LLMProtocol` 引擎接入前新任务提交返回 `ErrDriverUnavailable`。驱动只处理协议、流与文件传输，不写 SQLite、任务或节点状态
+`SubmitTask` 在调用方写事务内解析 Provider 与启用模型的唯一 `binding`，检查节点无未终结任务与冻结输入素材归属，生成完整 `ExecutionSnapshot`（`version=1`、`provider_id`、`provider_kind`、`preset_id`、`site_id`、不含凭据的 `effective_base_url`、`model_id`、`binding`、`node_kind`、`input_mode`、求值后的有效参数、归档提示词、`FrozenInputDescriptor` 列表（asset/blob/mime/text_body/source_node_id）、三值 `cancel_capability`、`upload_purposes`、`allowed_auth_hosts` 与文本 `llm_capabilities`；仅 `api_key` 不进入快照），以 `status=pending`、`submit_evidence=not_sent` 写入 `generation_tasks` 与 `generation_task_inputs`，成功返回回调在写作用域退出后同批发布 `task/created` 与 `provider/tasks_changed` 并唤醒调度器
 
-注册仅在 `Start` 前允许，拒绝空实现、重复键与启动后注册。媒体任务按冻结 `provider_id` 读取 `Provider`，用 `(preset_id, model_id)` 查找驱动；文本任务按模型绑定解析的 `LLM` 协议查找（缺失时回落 `openai_chat`）。`Start` 固定注册表，先做文本专项恢复与通用恢复扫描，再启动唯一调度循环；`Close` 停止派发、取消 worker context 并等待退出。恢复任务在只读保护态、供应商缺失或驱动不可用时直接挂起，不将远端在途任务误写为 `failed`
+`Nodes.SubmitNodeTask` 在同一节点写事务内重读节点、配置与连线，展开输入并调用与读取视图共用的 `evaluateConfig`：`ValidateSchemaInputs`、协议可选 `ExtraValidator.ValidateExtra` 与强制 `FileUploader` 可用性校验产生的问题以 `config_validation_failed` 及结构化 `issues` 返回；双损坏只读保护态返回 `provider_store_protected`，禁用模型返回 `model_disabled`，缺失供应商/模型返回 `provider_unavailable_reselect` / `model_unavailable_reselect`，类型不匹配返回 `model_node_kind_mismatch`；失败不写任务或冻结行。通过后冻结归档提示词与冻结输入，由 `SubmitTask` 在同事务内完成参数求值与执行快照落盘
 
-驱动出站提示词编译语法（MiniMax 固定首尾帧词与 `<Picture N>`/`<Video N>`/`<Audio N>`，以及多模态文本的 `图片 N`）由 [prompt_runtime.go](prompt_runtime.go) 提供，属于外部协议载荷，不随界面语言本地化，`en` 与 `zh-Hans` 界面语言下发往远端的编译载荷逐字节一致
+引擎采用两层并发骨架：`EngineOptions` 的 `GlobalSlotLimit`（默认 `4`）与 `PerProviderSlotLimit`（默认 `2`）构成 `activeSlots` 全局/单供应商配额，只约束 `submitting`、文本流式 `running` 与 `archiving`，不阻塞查询、`WithdrawTask`、`AbandonTask` 或控制动作；按 `task_id` 引用计数互斥的 `lockTask` 串行化单任务控制动作，等待槽位期间绝不持有 SQLite 写锁或引擎全局锁。`dispatchLoop` 每次最多读取 64 条 FIFO `pending` 候选，跳过单供应商满槽候选以消除队头阻塞；`runClaimedTask` 以 CAS `pending → submitting` 取得执行资格，在媒体/文本执行器接入前于未接线分流点确定性落盘 `status=failed`、`submit_evidence=not_sent`、`error_code=execution_driver_unavailable`，同事务清理冻结输入、释放槽位并发布 `task/updated` 与 `provider/tasks_changed`
 
-驱动出站提示词编译语法（MiniMax 固定首尾帧词与 `<Picture N>`/`<Video N>`/`<Audio N>`，以及多模态文本的 `图片 N`）属于外部协议载荷，不随界面语言本地化，`en` 与 `zh-Hans` 界面语言下发往远端的编译载荷逐字节一致
-
-驱动调用按 `provider_id` 构造连接，已发请求持有连接快照。`TaskError` 只携带稳定 `Code`、可选 `Params` 与 `Retryable`，驱动与引擎不写本地化文案；`TaskSummary` 暴露任务、状态、远端标识、取消能力、进度、结构化失败原因 `error_code` 与 `error_params` 及产出，错误文案由前端按当前界面语言渲染。`GetTask` 读单任务，`ListProjectTasks` 按创建时间倒序，`WithdrawTask` 只撤回 `local_queued`，`CancelTask` 只处理 `queued` 且可取消任务，`RefreshTask` 唤醒轮询任务重查，`AbandonTask` 先落本地终态再取消 worker
-
-状态机：`local_queued` → `submitting`；异步接受后进入 `queued`/`running`；完成先落 `downloading_archiving`；不确定落 `uncertain`；终态为 `succeeded`、`failed`、`cancelled`、`abandoned`。终态同事务删除冻结行；非终态把 `finished_at` 置 `0`，终态统一时间戳。每个任务同时只允许一个 worker，调度器按全局与 Provider 上限派发；`RefreshTask` 在归档、控制命令排队或无空闲槽位时返回 `ErrTaskBusy`；撤回与派发在 `Store.WithWrite` 竞争
-
-`CancelTask` 只接受 `queued`、有远端标识且可取消的任务。取消流程共用 `CancelTimeout` 期限；caller context 结束只停止调用方等待，worker 继续确认。确认中的 `running` 或终态优先，其余等待；期限到达有回包时返回摘要，否则返回 `context.DeadlineExceeded`；worker 最终落带原标识的 `uncertain` 或已确认状态
-
-明确非重试的提交错误、驱动或连接构建失败直接落 `failed`；空状态与 `unknown` 共用失败判定：不可重试错误先关闭未接收媒体再落 `failed` 并保留错误与远端标识，只有空状态带标识时进入 `queued`，其余未确认值落 `uncertain`；传输中断、超时或无分类结果落 `uncertain`。未知查询状态写 `uncertain`；`completed` 先落 `downloading_archiving` 再交给 `Download`。变化时提交后发布 `task/updated`，仅终态发布 `node/updated`
-
-`Nodes.SubmitNodeTask` 在节点写作用域内读取配置与连线，展开输入，执行 `ValidateConfig(ForSubmit: true)`，合并默认参数与合法覆盖，写入任务与冻结输入。`SubmitTask` 成功返回回调，在写作用域退出后发布 `task/created`、`node/updated` 并唤醒调度器，失败不通知也不入队。冻结输入保存实际素材身份、类型、角色、名称与有序槽位；空输入不写冻结行；`slot_id` 按冻结顺序映射为 `slot_index`，`fallback_label` 取源节点名称或去扩展名素材名
+`ProjectAllowedActions(task, protectedMode, textStopEnabled)` 是全仓唯一动作投影入口，基于状态、节点类型、`cancel_capability`、`HasRemoteLocator()`（持久化 `remote_task_id` 或 `remote_meta_json.direct_output.url`）、保护态与 `provider_missing` 输出非空 `allowed_actions`（`withdraw` / `cancel` / `stop` / `refresh` / `abandon` / `open_settings`）；当前文本 `running` 的 `stop` 保持关闭，`textStopEnabled` 随文本停止绑定接入启用。`GetTask` 与 `ListProjectTasks`（创建时间倒序）返回含 20 字段的 `TaskSummary`，`error_params` 恒为非 nil 映射，`protected_mode` 按当前只读保护态投影。`WithdrawTask` 仅撤回 `pending` 至 `cancelled` 并清理冻结输入；`AbandonTask` 仅对允许 `abandon` 的非终态（非文本）原子落 `abandoned` 并清理冻结输入，文本 `running` 等越权状态返回 `task_state_conflict`；`CancelTask` / `RefreshTask` 执行同样的 `AllowedActions` 门禁，远端核验与刷新执行链路随媒体引擎接入。`provider/tasks_changed` 仅与任务创建及进入 4 终态的任务事件同批发布，普通非终态流转不发布
 
 ## MiniMax 厂商包
 
@@ -87,40 +77,17 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 [uploader.go](minimax/uploader.go) 的 `FileUploader` 将 `mm_file://<file_id>` 缓存于 `<dataDir>/minimax_upload_cache.json`（目录 `0700`、文件 `0600` 原子写，6 天 TTL，键为 `(provider_id, conn_fingerprint, blob_id, purpose)` 长度前缀键），损坏静默清空重建，`Invalidate` 按 `expectedRef` 比较后删除；[conformance_test.go](minimax/conformance_test.go) 全量接入 `conformance.RunVendorSuite` 并覆盖六套协议与全部模型出站断言
 
-## 启动恢复与退出协作
+## 启动与退出生命周期
 
-
-应用在迁移与孤立归档清理后调用 `Start`。`Start` 固定注册表，依次执行文本专项恢复与通用恢复扫描，两阶段各有独立写事务且仅在有语句时开启；无匹配或无可写语句时保持原状且不通知。第一阶段失败不进入第二阶段；第二阶段回滚不撤销第一阶段已提交状态与通知；任一阶段失败中止启动
-
-文本专项恢复扫描文本节点、`local_queued`/`running` 且无远端标识的任务，以单事务落 `failed`、写 `text_interrupted_on_restart`、更新时间戳并清理冻结输入；节点正文、产出与进度保留，提交后按序发布 `task/updated` 与 `node/updated`
-
-通用扫描取统一时间戳后处理剩余未终结任务；无待写语句时不开事务、不通知，但把有远端标识任务入恢复队列。无远端标识任务分别记 `local_queued_interrupted`、`text_stream_interrupted`、`sync_archive_interrupted`、`submit_interrupted_uncertain`；各状态处理如下，提交后终态先 `task/updated` 后 `node/updated`，非终态只发 `task/updated`
-
-| 重启前状态 | 有无 `remote_task_id` | 启动处理 |
-| --- | --- | --- |
-| 文本 `local_queued`、`running` | 无 | 第一阶段落 `failed`，保留正文、产出与进度并解锁 |
-| 其余 `local_queued`、`running`、`downloading_archiving` | 无 | 第二阶段落 `failed`，清理冻结输入并保留配置 |
-| `submitting` | 无 | 落 `uncertain`，保留冻结输入、进度与产出并保持锁定 |
-| `queued`、`uncertain` | 无 | 保持原记录与锁定 |
-| 其他未终结状态 | 有 | `submitting` 先转 `queued`，与其余任务一起进入恢复队列 |
-
-恢复任务只复用 `remote_task_id` 调 `GetTask`，不重新 `Submit`，且先于普通派发；只读保护态、供应商缺失或驱动不可用时挂起不改状态。连接失败落 `failed`，查询错误、超时或落盘失败落 `uncertain`，`failed`/`not_found` 落 `failed`，`completed` 转 `downloading_archiving` 后按最新输出归档，`queued`/`running` 接续轮询
-
-`ActiveLocalTaskCount` 只计前五个未终结状态。`PauseForQuit` 暂停并最多等待 `graceTimeout` 让在途提交落盘；`ResumeFromQuit` 清除暂停并唤醒 dispatcher。退出顺序与 `ErrQuitSaveFailed` 见 [platform](../platform/README.md#退出协调)
+应用在迁移与孤立归档清理后调用 `Start(ctx, options)`：规范化引擎配置并启动唯一 `dispatchLoop`，唤醒已有 `pending` 任务；`Close` 取消引擎上下文、等待调度循环与活动任务退出并关闭空闲 HTTP 连接；`PauseForQuit`/`ResumeFromQuit` 切换暂停闸门并唤醒调度器。供应商存储的初始化顺序与保护态恢复入口见 [供应商持久化存储与只读保护](#供应商持久化存储与只读保护)，退出协调与写入停止见 [platform](../platform/README.md#退出协调)
 
 ## 成果归档
 
-
-`OutcomeStatementBuilder` 由装配注册，node 的 `NewOutcomeStatementBuilder` 提供媒体与文本两个构造方法；generation 仅在已持写作用域调用，实现只构造语句、不开事务、不通知。媒体计划携带预分配 `VersionID` 并返回语句、版本号、归档主干名与资源变化，文本计划返回语句、`OutputAssetID` 与资源变化；装配须在 `Start` 前完成，否则归档阶段返回 `ErrOutcomeBuilderUnavailable`
-
-媒体归档先在写锁外 `PrepareMedia` 写入受管文件并探测 `Sync`；generation 在写锁内重读 `downloading_archiving` 任务、构造 metadata、预分配 `VersionID`，调用构造器读取最新节点名称并分配本次版本号，按 `<清洗后节点名称>-V<版本号>.<扩展名>` 命名归档素材（素材名与版本行同源使用本次版本号，扩展名来自归档后识别的实际媒体格式，后续节点改名不回改历史素材名），再单事务提交素材、metadata 输入、`generation_versions`、`nodes`、任务成功与冻结输入删除。版本行由 generation 插入，节点只更新当前素材、选用版本、类型固定与 `next_version_number`；失败回滚并由 `Release` 清理，成功后 `Commit()` 并依次发布 `node/updated`、`asset/created`、`task/updated`
-
-文本归档在流结束后重读 `running` 任务，空素材用 `CreateTextStatements`，非空用 `EditTextStatements`；正文、节点更新、任务成功与冻结输入同事务提交，不写版本或 metadata，提交后发布素材、`node/updated`、`task/updated`。归档前重读任务，状态不符时丢弃文件；`ErrInvalidMedia` 与不可重试 `TaskError` 落 `failed`，其他有远端标识错误落 `uncertain`，无标识失败落 `failed`；正文 `TrimSpace` 为空时以 `empty_text_output` 落 `failed`
+`OutcomeStatementBuilder` 由装配注册并在 `Start` 前完成，generation 仅在已持写作用域内调用；[node](../node/README.md#生成任务与锁) 的 `NewOutcomeStatementBuilder` 提供媒体与文本两个构造方法，只构造语句、不开事务、不通知，媒体计划携带预分配 `VersionID`、归档主干名、版本号与资源变化，文本计划返回语句、`OutputAssetID` 与资源变化。具体归档执行链路随统一媒体/文本执行器接入；归档写盘沿用 [asset](../asset/README.md#媒体归档) 的 `PrepareMedia` 与节点成果语句契约
 
 ## 任务表与项目删除
 
-
-`Migrations()` 版本 9 创建 `generation_tasks`、`generation_versions`、`generation_task_inputs`；`generation_tasks` 以 `error_code` 与 `error_params`（JSON 对象，默认 `{}`）存储结构化失败原因，旧版本 schema 在启动时按整库重建策略替换。冻结输入以 `(task_id, slot_index)` 为主键并在任务删除时级联。版本 9 同时创建任务、冻结输入、节点未终结任务与版本任务索引。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 删除前查询，`DeleteProjectStatements` 先删版本再删任务
+`Migrations()` 版本 9 创建显式 10 态 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`：任务表包含 `status` 10 态 CHECK、`submit_evidence` 四值、`cancel_capability` 三值、`execution_snapshot_json`、`remote_meta_json`、`next_poll_at`、`poll_fail_count`、`finish_reason`、`error_code`、`error_params`（JSON 对象，默认 `{}`）与 `finished_at`；索引覆盖项目状态、项目创建时间倒序、节点状态、供应商状态、节点非终态部分唯一约束 `generation_tasks_node_nonterminal` 与 `Control Loop` 到期回查部分索引 `generation_tasks_control_poll_due`（`queued`/`running` 且有 `remote_task_id` 且 `next_poll_at > 0`）。冻结输入以 `(task_id, slot_index)` 为主键并随任务删除级联；版本 9 同时创建冻结输入索引与版本任务部分唯一索引。启动期 schema 比对发现旧同版本异构 DDL 时由 `platform.RebuildDatabaseOnSchemaMismatch` 整库重建。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 删除前查询，`DeleteProjectStatements` 先删版本再删任务
 
 [versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`GetNodeVersionRow` 限定节点，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
 

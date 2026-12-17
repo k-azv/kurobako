@@ -22,11 +22,12 @@ type ResolvedNodeModel struct {
 	ModelDisplayName string
 	NodeKind         string
 	NodeKindMismatch bool
+	Binding          string
+	CancelCapability CancelCapability
 	Capabilities     Capabilities
 	UploadSupport    []UploadRequirement
 	HasFileUploader  func(purpose string) bool
 	ExtraValidator   ExtraValidator
-	SupportsCancel   bool
 }
 
 func (service *Service) StoreStatus() ProviderStoreStatus {
@@ -43,7 +44,7 @@ func (service *Service) ResolveModelForNode(_ context.Context, providerID, model
 	if service == nil {
 		return ResolvedNodeModel{
 			Status: ResolvedModelStatusUnavailable, ProviderID: providerID, ModelID: modelID,
-			ModelDisplayName: displayFallback,
+			ModelDisplayName: displayFallback, CancelCapability: CancelCapabilityNone,
 		}
 	}
 	service.mu.RLock()
@@ -61,12 +62,14 @@ func (service *Service) ResolveModelForNode(_ context.Context, providerID, model
 		return ResolvedNodeModel{
 			ProtectedMode: true, Status: ResolvedModelStatusUnavailable,
 			ProviderID: providerID, ModelID: modelID, ModelDisplayName: displayFallback,
+			CancelCapability: CancelCapabilityNone,
 		}
 	}
 	if !providerExists {
 		return ResolvedNodeModel{
 			Status:     ResolvedModelStatusUnavailable,
 			ProviderID: providerID, ModelID: modelID, ModelDisplayName: displayFallback,
+			CancelCapability: CancelCapabilityNone,
 		}
 	}
 	for _, resolved := range service.resolvedModels(provider) {
@@ -78,7 +81,7 @@ func (service *Service) ResolveModelForNode(_ context.Context, providerID, model
 	return ResolvedNodeModel{
 		Status: ResolvedModelStatusUnavailable, ProviderExists: true,
 		ProviderID: provider.ID, ProviderName: provider.Name, ModelID: modelID,
-		ModelDisplayName: displayFallback,
+		ModelDisplayName: displayFallback, CancelCapability: CancelCapabilityNone,
 	}
 }
 
@@ -128,6 +131,8 @@ func (service *Service) resolvedNodeModel(provider Provider, resolved resolvedPr
 		ModelDisplayName: displayName,
 		NodeKind:         resolved.view.NodeKind,
 		NodeKindMismatch: expectedNodeKind != "" && resolved.view.NodeKind != expectedNodeKind,
+		Binding:          resolved.view.Binding,
+		CancelCapability: CancelCapabilityNone,
 	}
 	if resolved.view.NodeKind == NodeKindText {
 		model.Capabilities = textNodeCapabilities(resolved.view.TextCapabilities)
@@ -135,14 +140,20 @@ func (service *Service) resolvedNodeModel(provider Provider, resolved resolvedPr
 			model.ExtraValidator = validator
 		}
 	} else if resolved.media != nil {
+		if model.Binding == "" {
+			model.Binding = resolved.media.Binding.Raw
+		}
 		model.Capabilities = cloneCapabilities(resolved.media.Capabilities)
 		spec := resolved.media.Protocol.Spec()
 		model.UploadSupport = cloneUploadRequirements(spec.UploadSupport)
 		if validator, ok := resolved.media.Protocol.(ExtraValidator); ok {
 			model.ExtraValidator = validator
 		}
-		if canceller, ok := resolved.media.Protocol.(TaskCanceller); ok && canceller.CancelCapability() != CancelCapabilityNone {
-			model.SupportsCancel = true
+		if canceller, ok := resolved.media.Protocol.(TaskCanceller); ok && !isNilValue(canceller) {
+			switch capability := canceller.CancelCapability(); capability {
+			case CancelCapabilityQueuedOnly, CancelCapabilityActive:
+				model.CancelCapability = capability
+			}
 		}
 	}
 	if provider.PresetID != "" {

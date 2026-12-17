@@ -52,7 +52,7 @@ func TestMiniMaxCatalogProjection(t *testing.T) {
 		}
 	}
 	h3 := service.ResolveModelForNode(ctx, provider.ID, "MiniMax-H3", generation.NodeKindVideo)
-	if h3.Status != generation.ResolvedModelStatusAvailable || !h3.SupportsCancel ||
+	if h3.Status != generation.ResolvedModelStatusAvailable || h3.CancelCapability != generation.CancelCapabilityQueuedOnly ||
 		!slices.Equal(modeIDs(h3.Capabilities), []string{"omni-reference", "first-frame", "first-last-frame", "text-to-video"}) ||
 		!slices.Equal(optionValues(h3.Capabilities, "resolution"), []string{"480P", "768P", "1080P", "2K"}) ||
 		!slices.Equal(paramKeys(h3.Capabilities), []string{"duration", "resolution", "aspect_ratio"}) {
@@ -67,7 +67,7 @@ func TestMiniMaxCatalogProjection(t *testing.T) {
 		t.Fatalf("H3-Max = %#v", maxH3)
 	}
 	hailuo := service.ResolveModelForNode(ctx, provider.ID, "MiniMax-Hailuo-02", generation.NodeKindVideo)
-	if hailuo.Status != generation.ResolvedModelStatusAvailable || hailuo.SupportsCancel ||
+	if hailuo.Status != generation.ResolvedModelStatusAvailable || hailuo.CancelCapability != generation.CancelCapabilityNone ||
 		len(hailuo.Capabilities.Modes) != 3 || len(hailuo.Capabilities.Constraints) < 1 {
 		t.Fatalf("Hailuo = %#v", hailuo)
 	}
@@ -93,7 +93,7 @@ func TestMiniMaxCatalogProjection(t *testing.T) {
 	}
 	for _, summary := range texts {
 		resolved := service.ResolveModelForNode(ctx, provider.ID, summary.ModelID, generation.NodeKindText)
-		if resolved.Status != generation.ResolvedModelStatusAvailable || resolved.SupportsCancel ||
+		if resolved.Status != generation.ResolvedModelStatusAvailable || resolved.CancelCapability != generation.CancelCapabilityNone ||
 			len(resolved.Capabilities.Modes) != 1 || resolved.Capabilities.Modes[0].ID != "script" {
 			t.Fatalf("text model %s = %#v", summary.ModelID, resolved)
 		}

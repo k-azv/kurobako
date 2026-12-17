@@ -1,16 +1,16 @@
-// Package generation 管理模型服务商配置、模型能力目录与参数校验、生成任务调度引擎及进程重启恢复
+// Package generation 管理模型服务商配置、模型能力目录与参数校验、统一 10 态任务基座及调度骨架
 //
 // 核心不变量：
 //   - 每个节点同时至多存在一个非终态生成任务，受生成任务保护的节点写入前须通过 EnsureNodeWritable 校验互斥锁；节点连线变更以及 RenameNode、撤销 RestoreNodeName 允许在任务期间执行，不检查任务锁
-//   - 成功归档在单事务内原子提交：媒体归档合并提交输出素材、生成版本、节点更新与任务成功状态，文本归档提交正文素材、节点更新与任务成功状态且不写版本
-//   - 撤回（WithdrawTask）或远端取消确认进入 cancelled、放弃（AbandonTask）进入 abandoned 后停止向节点回写结果；CancelTask 遇远端抢先完成时可无错误返回 downloading_archiving 并继续完成归档回写，调用方须以返回的任务状态判断是否已取消
-//   - 服务商存在非终态任务时禁止删除
+//   - 任务提交在同一 SQLite 写事务内冻结执行快照与冻结输入，快照不含 api_key；仅在任务创建与进入 4 终态时与任务事件同批发布 provider/tasks_changed
+//   - 撤回（WithdrawTask）仅处理 pending，放弃（AbandonTask）仅处理 AllowedActions 允许 abandon 的非终态，越权一律返回 task_state_conflict；控制动作执行前统一经 ProjectAllowedActions 复核
+//   - 服务商存在非终态任务时锁定站点/Base URL 与删除，单模型禁用、删除与同类型改绑不阻塞
 //
 // 装配约定：
-//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配，否则 Start 本身不报错，但含冻结输入的任务提交、执行请求构造或媒体归档会返回 asset_service_unavailable，成果归档会返回 ErrOutcomeBuilderUnavailable
+//   - 调用 Start 前须完成 AttachAssets 与 AttachOutcomeStatementBuilder 装配；含冻结输入素材的任务提交需要素材服务，成果归档构造器随执行管线接入
 //
-// 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、配置提交前校验、
-// 任务提交/查询/撤回/取消/刷新/放弃、引擎生命周期与恢复）；跨模块删除与迁移入口包括
+// 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、
+// 任务提交/查询/撤回/放弃与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块删除与迁移入口包括
 // HasNonTerminalProjectTasks、DeleteProjectStatements、DeleteNodeVersionStatements 与 Migrations
 //
 // 统一注册表与能力契约不变量：

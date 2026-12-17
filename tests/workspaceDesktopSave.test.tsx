@@ -422,9 +422,13 @@ describe("Workspace task DOM integration", () => {
 
   test("manual task refresh does not overwrite a task that has already reached terminal status in cache", async () => {
     let serverTasks: TaskSummary[] = [
-      domTask("t-archiving", "node-1", "downloading_archiving", undefined),
+      domTask("t-uncertain", "node-1", "uncertain", undefined),
     ];
-    serverTasks[0] = { ...serverTasks[0]!, remote_task_id: "remote-1" };
+    serverTasks[0] = {
+      ...serverTasks[0]!,
+      remote_task_id: "remote-1",
+      allowed_actions: ["refresh", "abandon"],
+    };
     const refreshGate = Promise.withResolvers<TaskSummary>();
 
     const backend = createWorkspaceBackend({
@@ -443,40 +447,41 @@ describe("Workspace task DOM integration", () => {
       const hudDivider = view.byTestID("project-hud").querySelector('[role="separator"]');
       expect(hudDivider?.getAttribute("aria-hidden")).toBe("true");
       await click(view.byTestID("task-list-trigger"));
-      await waitID(view, "task-action-refresh-t-archiving", "refresh button");
-      await click(view.byTestID("task-action-refresh-t-archiving"));
+      await waitID(view, "task-action-refresh-t-uncertain", "refresh button");
+      await click(view.byTestID("task-action-refresh-t-uncertain"));
 
       // 在手动刷新响应返回前，后端已完成任务并通过事件更新缓存为 succeeded
       const terminalTask = {
         ...serverTasks[0]!,
         status: "succeeded" as const,
+        allowed_actions: [] as TaskSummary["allowed_actions"],
         finished_at: 10,
       };
       serverTasks = [terminalTask];
       await act(async () => {
         backend.emit("resourceChanged", {
           resource: "task",
-          id: "t-archiving",
+          id: "t-uncertain",
           kind: "updated",
           revision: 5,
         });
       });
       await waitFor(
-        () => view.queryTestID("task-action-refresh-t-archiving") === null,
+        () => view.queryTestID("task-action-refresh-t-uncertain") === null,
         "终态任务不再显示刷新按钮",
       );
 
-      // 迟到的刷新响应仍返回 downloading_archiving，不能把缓存倒退回非终态
+      // 迟到的刷新响应仍返回非终态 uncertain，不能把缓存倒退覆写终态
       await act(async () => {
         refreshGate.resolve({
           ...terminalTask,
-          status: "downloading_archiving",
+          status: "uncertain",
           finished_at: 0,
         });
         await flushMicrotasks(4);
       });
-      expect(view.byTestID("task-item-t-archiving").textContent).toContain("已完成");
-      expect(view.queryTestID("task-action-refresh-t-archiving")).toBeNull();
+      expect(view.byTestID("task-item-t-uncertain").textContent).toContain("已完成");
+      expect(view.queryTestID("task-action-refresh-t-uncertain")).toBeNull();
     } finally {
       refreshGate.resolve(serverTasks[0]!);
     }

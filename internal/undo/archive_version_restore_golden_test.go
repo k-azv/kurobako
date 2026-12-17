@@ -59,13 +59,9 @@ func TestGoldenArchiveAndVersionRestoreRoundTrip(t *testing.T) {
 	f := newUndoFixture(t)
 	f.catalog.AttachAssets(f.assets)
 	f.catalog.AttachOutcomeStatementBuilder(node.NewOutcomeStatementBuilder(f.nodes))
-	if err := f.catalog.Start(f.ctx, generation.TaskEngineOptions{
-		MaxProviderTasks: 2,
-		MaxGlobalTasks:   2,
-		PollInterval:     10 * time.Millisecond,
-		RequestTimeout:   5 * time.Second,
-		CancelTimeout:    2 * time.Second,
-		DownloadTimeout:  5 * time.Second,
+	if err := f.catalog.Start(f.ctx, generation.EngineOptions{
+		GlobalSlotLimit:      2,
+		PerProviderSlotLimit: 2,
 	}); err != nil {
 		t.Fatal(err)
 	}

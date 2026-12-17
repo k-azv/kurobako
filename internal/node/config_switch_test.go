@@ -319,7 +319,7 @@ func TestRestoreNodeConfigFieldsChecked_LiteralAllowsDisabledUnavailableProtecte
 			t.Fatal("submit with disabled restored model succeeded")
 		}
 		appErr := appErrorCode(t, err)
-		if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "model_disabled") {
+		if appErr.Code != "model_disabled" {
 			t.Fatalf("disabled resubmit err = %v", err)
 		}
 	})
@@ -376,7 +376,7 @@ func TestRestoreNodeConfigFieldsChecked_LiteralAllowsDisabledUnavailableProtecte
 			t.Fatal("submit with unavailable restored model succeeded")
 		}
 		appErr := appErrorCode(t, err)
-		if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "model_unavailable") {
+		if appErr.Code != "model_unavailable_reselect" {
 			t.Fatalf("unavailable resubmit err = %v", err)
 		}
 	})
@@ -450,7 +450,7 @@ func TestRestoreNodeConfigFieldsChecked_LiteralAllowsDisabledUnavailableProtecte
 			t.Fatal("submit under protected mode succeeded")
 		}
 		appErr := appErrorCode(t, err)
-		if appErr.Code != "config_validation_failed" || !hasAppErrorIssue(appErr, "provider_store_protected") {
+		if appErr.Code != "provider_store_protected" {
 			t.Fatalf("protected resubmit err = %v", err)
 		}
 	})
@@ -530,7 +530,7 @@ func TestRestoreNodeConfigFieldsChecked_PreservesSafetyGuards(t *testing.T) {
 			config.Prompt = promptTokens("当前提示词")
 		})
 		if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
-			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('restore-locked','project',?,'video','local_queued',?,'MiniMax-H3','text-to-video',1,1)`,
+			SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('restore-locked','project',?,'video','pending',?,'MiniMax-H3','text-to-video',1,1)`,
 			Args: []any{target.ID, provider.ID},
 		}}); err != nil {
 			t.Fatal(err)

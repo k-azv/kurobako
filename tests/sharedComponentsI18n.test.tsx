@@ -167,14 +167,14 @@ describe("shared component bilingual rendering and live locale updates", () => {
   test("Task feedback components switch locale live", async () => {
     setLocaleForTest("en");
     const abandon = await render(
-      <TaskAbandonDialog open task={task({ node_kind: "video", model_id: "video-model" })} onClose={noop}
+      <TaskAbandonDialog open task={task({ node_kind: "video", model_id: "video-model", allowed_actions: ["refresh", "abandon"] })} onClose={noop}
         onRefresh={async () => ({})} onConfirm={async () => ({})} />,
     );
     await flushMicrotasks();
     const dialog = abandon.byTestID("task-abandon-dialog");
     expectText(dialog, "Abandon tracking this task?", "Recheck Status First", "Abandon Tracking");
     const notice = await render(
-      <TaskActionErrorNotice task={task({ status: "queued", supports_cancel: true, remote_task_id: "remote-1" })}
+      <TaskActionErrorNotice task={task({ status: "queued", allowed_actions: ["cancel", "refresh", "abandon"], remote_task_id: "remote-1" })}
         failure={{ action: "cancel", message: "busy" }} onRetry={noop} onDismiss={noop} />,
     );
     expectText(notice.byTestID("task-action-error-task-1"), "Cancel failed: busy");

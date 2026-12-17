@@ -1,62 +1,42 @@
-package generation
+package generation_test
 
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
+	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
-type noopTaskDriver struct{}
-
-func (noopTaskDriver) Submit(context.Context, Connection, ExecutionRequest) (SubmitResult, error) {
-	return SubmitResult{Mode: SubmitModeAsyncMedia, RemoteTaskID: "remote-1", Status: RemoteStatusQueued}, nil
-}
-
-func (noopTaskDriver) GetTask(context.Context, Connection, string) (RemoteTask, error) {
-	return RemoteTask{Status: RemoteStatusQueued}, nil
-}
-
-func (noopTaskDriver) Download(context.Context, Connection, string, *RemoteOutput) (*MediaOutput, error) {
-	return nil, errors.New("unexpected download")
-}
-
-func (noopTaskDriver) Cancel(context.Context, Connection, string) (CancelResult, error) {
-	return CancelResult{Accepted: true, Status: RemoteStatusCancelled}, nil
-}
-
-func (noopTaskDriver) StreamText(context.Context, Connection, ExecutionRequest, func(string) error) error {
-	return errors.New("unexpected stream")
-}
-
-func newTaskInputTestService(t *testing.T, attachAssets bool) (*Service, *platform.Store, *asset.Service, ProviderSummary) {
+func newTaskInputTestService(t *testing.T, attachAssets bool) (*generation.Service, *platform.Store, *asset.Service, generation.ProviderSummary) {
 	t.Helper()
 	ctx := context.Background()
-	store := testkit.OpenStore(t, append(asset.Migrations(), Migrations()...)...)
+	store := newTaskStore(t)
 	changes := testkit.NewChanges(t)
-	service := New(store, changes, "")
-	registerInternalTestRegistry(t, service)
+	service := newRegisteredService(t, store, changes, t.TempDir())
 	var assetService *asset.Service
 	if attachAssets {
-		// 显式传入 nil MediaServer，验证冻结输入校验与文本读取不依赖媒体回环服务
-		assetService = asset.New(store, changes, nil)
+		assetService = asset.New(store, changes, testkit.NewMediaServer(t))
 		service.AttachAssets(assetService)
 	}
-	mustOK(t, service.RegisterMediaDriver("minimax", "image-01", noopTaskDriver{}))
-	provider, err := service.CreateProvider(ctx, CreateProviderInput{
-		Name: "Frozen Input Test", PresetID: "minimax", SiteID: "cn",
+	provider, err := service.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "Frozen Input Test", PresetID: "minimax", SiteID: "cn", APIKey: "frozen-input-secret-key",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "image-01", NodeKind: generation.NodeKindImage,
+			Source: generation.ModelSourceBuiltin, Enabled: true,
+		}},
 	})
-	mustOK(t, err)
-	mustOK(t, service.Start(ctx, TaskEngineOptions{
-		MaxProviderTasks: 1, MaxGlobalTasks: 1, PollInterval: time.Hour,
-		RequestTimeout: time.Second, CancelTimeout: time.Second, DownloadTimeout: time.Second,
+	noErr(t, err)
+	noErr(t, service.Start(ctx, generation.EngineOptions{
+		GlobalSlotLimit: 1, PerProviderSlotLimit: 1,
 	}))
 	t.Cleanup(func() { _ = service.Close() })
 	return service, store, assetService, provider
@@ -83,6 +63,21 @@ func seedBlobAndMediaAsset(t *testing.T, store *platform.Store, assetID, project
 	}
 }
 
+func decodeSnapshot(t *testing.T, store *platform.Store, taskID string) (generation.ExecutionSnapshot, string) {
+	t.Helper()
+	rows := mustQuery(t, store, `SELECT execution_snapshot_json FROM generation_tasks WHERE id=?`, taskID)
+	if len(rows.Values) != 1 {
+		t.Fatalf("task %s snapshot rows = %d", taskID, len(rows.Values))
+	}
+	raw, ok := rows.Values[0][0].(string)
+	if !ok {
+		t.Fatalf("snapshot column type = %T", rows.Values[0][0])
+	}
+	var snapshot generation.ExecutionSnapshot
+	noErr(t, json.Unmarshal([]byte(raw), &snapshot))
+	return snapshot, raw
+}
+
 func TestSubmitTaskFrozenInputValidation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -90,23 +85,34 @@ func TestSubmitTaskFrozenInputValidation(t *testing.T) {
 	t.Run("unattached assets allows empty inputs and rejects asset inputs", func(t *testing.T) {
 		t.Parallel()
 		service, store, _, provider := newTaskInputTestService(t, false)
-		seedBlobAndMediaAsset(t, store, "img-1", "project", NodeKindImage, "blob-1", asset.StatusReady)
+		seedBlobAndMediaAsset(t, store, "img-1", "project", generation.NodeKindImage, "blob-1", asset.StatusReady)
 
-		_, _, err := service.SubmitTask(ctx, TaskSubmission{
-			ProjectID: "project", NodeID: "node-1", NodeKind: NodeKindImage,
+		summary, _, err := service.SubmitTask(ctx, generation.TaskSubmission{
+			ProjectID: "project", NodeID: "node-1", NodeKind: generation.NodeKindImage,
 			ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
 			Prompt: asset.ArchivedPromptTokensFromText("无素材输入"),
-			Inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage}},
+			Inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage}},
 		})
-		if err != nil {
-			t.Fatalf("empty-asset input should succeed without attached assets: %v", err)
+		noErr(t, err)
+		if summary.Status != generation.TaskStatusPending || summary.SubmitEvidence != generation.SubmitEvidenceNotSent ||
+			len(summary.AllowedActions) != 1 || summary.AllowedActions[0] != generation.TaskActionWithdraw {
+			t.Fatalf("submitted summary = %#v", summary)
+		}
+		snapshot, raw := decodeSnapshot(t, store, summary.ID)
+		wantBinding := generation.ModelBinding("minimax", "image-01").String()
+		if snapshot.Binding != wantBinding || !strings.Contains(raw, `"binding":"`+wantBinding+`"`) ||
+			snapshot.ProviderID != provider.ID || snapshot.CancelCapability != generation.CancelCapabilityNone {
+			t.Fatalf("snapshot = %#v raw=%s", snapshot, raw)
+		}
+		if strings.Contains(raw, "frozen-input-secret-key") || strings.Contains(raw, "api_key") {
+			t.Fatalf("snapshot leaked credentials: %s", raw)
 		}
 
-		_, _, err = service.SubmitTask(ctx, TaskSubmission{
-			ProjectID: "project", NodeID: "node-2", NodeKind: NodeKindImage,
+		_, _, err = service.SubmitTask(ctx, generation.TaskSubmission{
+			ProjectID: "project", NodeID: "node-2", NodeKind: generation.NodeKindImage,
 			ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
 			Prompt: asset.ArchivedPromptTokensFromText("带素材输入"),
-			Inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: "img-1", BlobID: "blob-1"}},
+			Inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: "img-1", BlobID: "blob-1"}},
 		})
 		var appErr *platform.AppError
 		if !errors.As(err, &appErr) || appErr.Code != "asset_service_unavailable" {
@@ -119,82 +125,88 @@ func TestSubmitTaskFrozenInputValidation(t *testing.T) {
 		service, store, assets, provider := newTaskInputTestService(t, true)
 
 		textAsset, err := assets.CreateText(ctx, "project", "参考文本")
-		mustOK(t, err)
+		noErr(t, err)
 		otherProjectText, err := assets.CreateText(ctx, "other-project", "跨项目文本")
-		mustOK(t, err)
-		seedBlobAndMediaAsset(t, store, "img-ready", "project", NodeKindImage, "blob-ready", asset.StatusReady)
-		seedBlobAndMediaAsset(t, store, "img-pending", "project", NodeKindImage, "", asset.StatusPending)
-		seedBlobAndMediaAsset(t, store, "img-failed", "project", NodeKindImage, "", asset.StatusFailed)
+		noErr(t, err)
+		seedBlobAndMediaAsset(t, store, "img-ready", "project", generation.NodeKindImage, "blob-ready", asset.StatusReady)
+		seedBlobAndMediaAsset(t, store, "img-pending", "project", generation.NodeKindImage, "", asset.StatusPending)
+		seedBlobAndMediaAsset(t, store, "img-failed", "project", generation.NodeKindImage, "", asset.StatusFailed)
 
-		base := func(nodeID string, inputs []FrozenInput) TaskSubmission {
-			return TaskSubmission{
-				ProjectID: "project", NodeID: nodeID, NodeKind: NodeKindImage,
+		base := func(nodeID string, inputs []generation.FrozenInput) generation.TaskSubmission {
+			return generation.TaskSubmission{
+				ProjectID: "project", NodeID: nodeID, NodeKind: generation.NodeKindImage,
 				ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
 				Prompt: asset.ArchivedPromptTokensFromText("校验"),
 				Inputs: inputs,
 			}
 		}
 
-		// 空槽跳过 + 同一素材复用两个不同槽位 + 文本输入共存（且 media == nil 不 panic）
-		summary, _, err := service.SubmitTask(ctx, base("node-ok", []FrozenInput{
-			{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: ""},
-			{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, Name: "图 A", AssetID: "img-ready", BlobID: "blob-ready"},
-			{SlotIndex: 1, Role: "subject_reference", Kind: NodeKindImage, Name: "图 A 复用", AssetID: "img-ready", BlobID: "blob-ready"},
-			{SlotIndex: 2, Role: "reference", Kind: NodeKindText, Name: "文案", AssetID: textAsset.ID},
+		summary, _, err := service.SubmitTask(ctx, base("node-ok", []generation.FrozenInput{
+			{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: ""},
+			{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, Name: "图 A", AssetID: "img-ready", BlobID: "blob-ready"},
+			{SlotIndex: 1, Role: "subject_reference", Kind: generation.NodeKindImage, Name: "图 A 复用", AssetID: "img-ready", BlobID: "blob-ready"},
+			{SlotIndex: 2, Role: "reference", Kind: generation.NodeKindText, Name: "文案", AssetID: textAsset.ID},
 		}))
-		mustOK(t, err)
-		frozen, err := service.loadFrozenInputs(ctx, summary.ID)
-		mustOK(t, err)
-		if len(frozen) != 3 || frozen[0].SlotIndex != 0 || frozen[1].SlotIndex != 1 || frozen[2].AssetID != textAsset.ID {
-			t.Fatalf("frozen inputs = %#v", frozen)
+		noErr(t, err)
+		snapshot, _ := decodeSnapshot(t, store, summary.ID)
+		if len(snapshot.Inputs) != 3 || snapshot.Inputs[0].SlotIndex != 0 || snapshot.Inputs[1].SlotIndex != 1 ||
+			snapshot.Inputs[2].AssetID != textAsset.ID || snapshot.Inputs[2].TextBody != "参考文本" ||
+			snapshot.Inputs[0].MIMEType != "image/png" || snapshot.Inputs[1].BlobID != "blob-ready" {
+			t.Fatalf("snapshot inputs = %#v", snapshot.Inputs)
+		}
+		rows := mustQuery(t, store, `SELECT slot_index,kind,name,input_asset_id,COALESCE(input_blob_id,'')
+			FROM generation_task_inputs WHERE task_id=? ORDER BY slot_index`, summary.ID)
+		if len(rows.Values) != 3 || rows.Values[0][1] != generation.NodeKindImage ||
+			rows.Values[2][1] != generation.NodeKindText || rows.Values[2][3] != textAsset.ID {
+			t.Fatalf("frozen input rows = %#v", rows.Values)
 		}
 
 		cases := []struct {
 			name   string
-			inputs []FrozenInput
+			inputs []generation.FrozenInput
 			want   string
 		}{
 			{
 				name: "duplicate slot",
-				inputs: []FrozenInput{
-					{SlotIndex: 0, Role: "reference", Kind: NodeKindText, AssetID: textAsset.ID},
-					{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: "img-ready", BlobID: "blob-ready"},
+				inputs: []generation.FrozenInput{
+					{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, AssetID: textAsset.ID},
+					{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: "img-ready", BlobID: "blob-ready"},
 				},
 				want: "invalid or duplicate frozen input slot",
 			},
 			{
 				name:   "missing asset",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindText, AssetID: "missing"}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, AssetID: "missing"}},
 				want:   "frozen input asset not found",
 			},
 			{
 				name:   "wrong project",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindText, AssetID: otherProjectText.ID}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, AssetID: otherProjectText.ID}},
 				want:   "does not match project or kind",
 			},
 			{
 				name:   "wrong kind",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: textAsset.ID, BlobID: "blob-ready"}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: textAsset.ID, BlobID: "blob-ready"}},
 				want:   "does not match project or kind",
 			},
 			{
 				name:   "text with blob",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindText, AssetID: textAsset.ID, BlobID: "blob-ready"}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, AssetID: textAsset.ID, BlobID: "blob-ready"}},
 				want:   "text input cannot reference a blob",
 			},
 			{
 				name:   "media blob mismatch",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: "img-ready", BlobID: "other-blob"}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: "img-ready", BlobID: "other-blob"}},
 				want:   "media input blob does not match asset",
 			},
 			{
 				name:   "pending media rejected",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: "img-pending", BlobID: ""}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: "img-pending", BlobID: ""}},
 				want:   "media input blob does not match asset",
 			},
 			{
 				name:   "failed media rejected",
-				inputs: []FrozenInput{{SlotIndex: 0, Role: "reference", Kind: NodeKindImage, AssetID: "img-failed", BlobID: "blob-ready"}},
+				inputs: []generation.FrozenInput{{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindImage, AssetID: "img-failed", BlobID: "blob-ready"}},
 				want:   "media input blob does not match asset",
 			},
 		}
@@ -209,70 +221,55 @@ func TestSubmitTaskFrozenInputValidation(t *testing.T) {
 	})
 }
 
-func TestExecutionRequestReadsTextInputsViaAssetContract(t *testing.T) {
+func TestExecutionSnapshotFreezesInputsParamsAndCapabilities(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	service, store, assets, provider := newTaskInputTestService(t, true)
-	media := testkit.NewMediaServer(t)
-	assetsWithMedia := asset.New(store, testkit.NewChanges(t), media)
-	service.AttachAssets(assetsWithMedia)
 
-	textOne, err := assetsWithMedia.CreateText(ctx, "project", "第一段正文")
-	mustOK(t, err)
-	textTwo, err := assetsWithMedia.CreateText(ctx, "project", "第二段正文")
-	mustOK(t, err)
-	prepared, err := assetsWithMedia.PrepareMedia(ctx, "project", "ref.png", "image/png", bytes.NewReader(testkit.PNG(4, 3)), NodeKindImage)
-	mustOK(t, err)
+	textAsset, err := assets.CreateText(ctx, "project", "第一段正文")
+	noErr(t, err)
+	prepared, err := assets.PrepareMedia(ctx, "project", "ref.png", "image/png", bytes.NewReader(testkit.PNG(4, 3)), generation.NodeKindImage)
+	noErr(t, err)
 	defer prepared.Release()
-	if _, err := store.Transaction(ctx, prepared.Statements); err != nil {
-		t.Fatal(err)
+	results, err := store.Transaction(ctx, prepared.Statements)
+	noErr(t, err)
+	if len(results) == 0 {
+		t.Fatal("prepare media statements returned no results")
 	}
 	prepared.Commit()
-	_ = assets
 
-	summary, _, err := service.SubmitTask(ctx, TaskSubmission{
-		ProjectID: "project", NodeID: "node-exec", NodeKind: NodeKindImage,
+	model := service.ResolveModelForNode(ctx, provider.ID, "image-01", generation.NodeKindImage)
+	params := generation.DefaultParamValues(model.Capabilities, "text-to-image")
+	params["aspect_ratio"] = "16:9"
+	summary, _, err := service.SubmitTask(ctx, generation.TaskSubmission{
+		ProjectID: "project", NodeID: "node-exec", NodeKind: generation.NodeKindImage,
 		ProviderID: provider.ID, ModelID: "image-01", InputMode: "text-to-image",
-		Prompt: asset.ArchivedPromptTokensFromText("执行请求"),
-		Inputs: []FrozenInput{
-			{SlotIndex: 0, Role: "reference", Kind: NodeKindText, Name: "文本1", AssetID: textOne.ID},
-			{SlotIndex: 1, Role: "reference", Kind: NodeKindImage, Name: "图片", AssetID: prepared.Asset.ID, BlobID: prepared.Blob.ID},
-			{SlotIndex: 2, Role: "reference", Kind: NodeKindText, Name: "文本1复用", AssetID: textOne.ID},
-			{SlotIndex: 3, Role: "reference", Kind: NodeKindText, Name: "文本2", AssetID: textTwo.ID},
+		Prompt: asset.ArchivedPromptTokensFromText("执行快照"),
+		Params: params,
+		Inputs: []generation.FrozenInput{
+			{SlotIndex: 0, Role: "reference", Kind: generation.NodeKindText, Name: "文本1", AssetID: textAsset.ID, SourceNodeID: "source-text"},
+			{SlotIndex: 1, Role: "reference", Kind: generation.NodeKindImage, Name: "图片", AssetID: prepared.Asset.ID, BlobID: prepared.Blob.ID},
 		},
 	})
-	mustOK(t, err)
-
-	record, err := service.loadTaskRecord(ctx, summary.ID)
-	mustOK(t, err)
-	req, err := service.executionRequest(ctx, record)
-	mustOK(t, err)
-	if len(req.Inputs) != 4 {
-		t.Fatalf("len(req.Inputs) = %d, want 4", len(req.Inputs))
+	noErr(t, err)
+	snapshot, raw := decodeSnapshot(t, store, summary.ID)
+	if snapshot.Version != 1 || snapshot.ProviderKind != "preset" || snapshot.PresetID != "minimax" ||
+		snapshot.SiteID != "cn" || snapshot.EffectiveBaseURL != "https://api.minimaxi.com" ||
+		snapshot.ModelID != "image-01" || snapshot.Binding != generation.ModelBinding("minimax", "image-01").String() ||
+		snapshot.NodeKind != generation.NodeKindImage || snapshot.InputMode != "text-to-image" ||
+		snapshot.CancelCapability != generation.CancelCapabilityNone {
+		t.Fatalf("snapshot = %#v", snapshot)
 	}
-	if req.Inputs[0].Text != "第一段正文" || req.Inputs[2].Text != "第一段正文" || req.Inputs[3].Text != "第二段正文" {
-		t.Fatalf("text inputs = %q / %q / %q", req.Inputs[0].Text, req.Inputs[2].Text, req.Inputs[3].Text)
+	wantParams := generation.EffectiveParamValues(model.Capabilities, "text-to-image", params)
+	if !maps.Equal(snapshot.Params, wantParams) || len(snapshot.Prompt) != 1 {
+		t.Fatalf("snapshot params=%v prompt=%#v", snapshot.Params, snapshot.Prompt)
 	}
-	if req.Inputs[1].Open == nil {
-		t.Fatal("media input missing Open reader")
+	if len(snapshot.Inputs) != 2 || snapshot.Inputs[0].TextBody != "第一段正文" ||
+		snapshot.Inputs[0].SourceNodeID != "source-text" || snapshot.Inputs[1].MIMEType != "image/png" ||
+		snapshot.Inputs[1].BlobID != prepared.Blob.ID || snapshot.Inputs[1].AssetID != prepared.Asset.ID {
+		t.Fatalf("snapshot inputs = %#v", snapshot.Inputs)
 	}
-
-	// 文本输入行指向非文本素材时明确报错
-	_, err = store.Transaction(ctx, []sqlite.Statement{
-		{
-			SQL:  "UPDATE generation_task_inputs SET input_asset_id=? WHERE task_id=? AND slot_index=3",
-			Args: []any{prepared.Asset.ID, summary.ID},
-		},
-	})
-	mustOK(t, err)
-	if _, err := service.executionRequest(ctx, record); err == nil || !strings.Contains(err.Error(), "unexpected kind") {
-		t.Fatalf("non-text asset for text slot err = %v, want unexpected kind", err)
-	}
-
-	// 文本输入素材缺失时返回明确错误
-	emptyStore := testkit.OpenStore(t, asset.Migrations()...)
-	service.AttachAssets(asset.New(emptyStore, nil, nil))
-	if _, err := service.executionRequest(ctx, record); err == nil || !strings.Contains(err.Error(), "text input not found") {
-		t.Fatalf("missing text asset err = %v, want text input not found", err)
+	if strings.Contains(raw, "frozen-input-secret-key") || strings.Contains(raw, "api_key") {
+		t.Fatalf("snapshot leaked credentials: %s", raw)
 	}
 }

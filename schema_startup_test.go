@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -205,90 +204,111 @@ func TestGenerationTaskSchemaV9StartupRebuildAndPreserve(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 
-	t.Run("legacy v3 schema rebuilds database", func(t *testing.T) {
+	t.Run("stale v9 schema rebuilds database", func(t *testing.T) {
 		t.Parallel()
 		dataDir := t.TempDir()
 		dbPath := filepath.Join(dataDir, "kurobako.db")
-		legacyMigrations := legacyGenerationSchemaMigrations()
-		legacyStore := testkit.OpenStoreAt(t, dbPath, legacyMigrations...)
-		columns := map[string]bool{}
-		for _, row := range must(legacyStore.Query(ctx, "PRAGMA table_info(generation_tasks)"))(t).Values {
-			if len(row) > 1 {
-				columns[row[1].(string)] = true
-			}
-		}
-		if !columns["error_message"] || columns["error_code"] || columns["error_params"] {
-			t.Fatalf("legacy generation_tasks columns = %#v", columns)
-		}
-		if testkit.RowCount(t, legacyStore, "SELECT COUNT(*) FROM schema_migrations WHERE version=3") != 1 ||
-			testkit.RowCount(t, legacyStore, "SELECT COUNT(*) FROM schema_migrations WHERE version=9") != 0 {
-			t.Fatal("legacy schema_migrations did not record version 3")
-		}
+		staleMigrations := staleGenerationV9Migrations()
+		legacyStore := testkit.OpenStoreAt(t, dbPath, staleMigrations...)
 		mustExec(t, legacyStore,
 			sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('legacy-project','旧项目',0,0,1,1,1)"},
-			sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,error_message,created_at,updated_at) VALUES('legacy-task','legacy-project','node-1','image','failed','provider-1','image-01','text-to-image','旧版错误',1,1)`},
+			sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,supports_cancel,created_at,updated_at) VALUES('legacy-task','legacy-project','node-1','image','local_queued','provider-1','image-01','text-to-image',1,1,1)`},
 		)
+		if testkit.RowCount(t, legacyStore, "SELECT COUNT(*) FROM generation_tasks WHERE id='legacy-task'") != 1 {
+			t.Fatal("stale v9 database did not accept legacy task row")
+		}
 		_ = legacyStore.Close()
 
 		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
 		restarted := openAppServicesAt(t, dataDir, dbPath)
-		rows := must(restarted.store.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version"))(t)
-		gotVersions := make([]int64, len(rows.Values))
-		for i, row := range rows.Values {
-			gotVersions[i] = row[0].(int64)
-		}
-		wantVersions := appMigrationVersions(appMigrations())
-		if !slices.Equal(gotVersions, wantVersions) {
-			t.Fatalf("schema versions = %v, want %v", gotVersions, wantVersions)
-		}
-		columns = map[string]bool{}
+		columns := map[string]bool{}
 		for _, row := range must(restarted.store.Query(ctx, "PRAGMA table_info(generation_tasks)"))(t).Values {
 			if len(row) > 1 {
 				columns[row[1].(string)] = true
 			}
 		}
-		if columns["error_message"] || !columns["error_code"] || !columns["error_params"] {
-			t.Fatalf("rebuilt generation_tasks columns = %#v", columns)
+		for _, name := range []string{
+			"execution_snapshot_json", "submit_evidence", "cancel_capability", "remote_meta_json",
+			"next_poll_at", "poll_fail_count", "finish_reason",
+		} {
+			if !columns[name] {
+				t.Fatalf("rebuilt schema missing %s: %#v", name, columns)
+			}
 		}
-		if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM projects") != 0 ||
-			testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM generation_tasks") != 0 {
+		if columns["supports_cancel"] {
+			t.Fatalf("rebuilt schema retained supports_cancel: %#v", columns)
+		}
+		if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM sqlite_schema WHERE name='generation_tasks_control_poll_due'") != 1 {
+			t.Fatal("rebuilt schema missing generation_tasks_control_poll_due")
+		}
+		if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM generation_tasks") != 0 ||
+			testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM projects") != 0 {
 			t.Fatal("legacy rows survived schema rebuild")
+		}
+		rows := must(restarted.store.Query(ctx, "SELECT version FROM schema_migrations ORDER BY version"))(t)
+		gotVersions := make([]int64, len(rows.Values))
+		for i, row := range rows.Values {
+			gotVersions[i] = row[0].(int64)
+		}
+		if want := appMigrationVersions(appMigrations()); !slices.Equal(gotVersions, want) {
+			t.Fatalf("schema versions = %v, want %v", gotVersions, want)
 		}
 	})
 
-	t.Run("version 9 restart preserves structured task error", func(t *testing.T) {
+	t.Run("current v9 restart preserves task fields", func(t *testing.T) {
 		t.Parallel()
 		dataDir := t.TempDir()
 		dbPath := filepath.Join(dataDir, "kurobako.db")
 		s := openAppServicesAt(t, dataDir, dbPath)
-		proj := must(s.projects.CreateProject(ctx, "结构化任务"))(t)
+		proj := must(s.projects.CreateProject(ctx, "保留任务"))(t)
 		mustExec(t, s.store, sqlite.Statement{
-			SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,error_code,error_params,created_at,updated_at,finished_at)
-				VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			Args: []any{"restored-task", proj.ID, "node-1", "video", "failed", "provider-1", "MiniMax-H3", "text-to-video",
-				"transient_error_code_detail", `{"code":"1001","detail":"upstream busy"}`, 100, 100, 100},
+			SQL: `INSERT INTO generation_tasks(
+				id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,
+				execution_snapshot_json,submit_evidence,cancel_capability,remote_task_id,remote_meta_json,
+				next_poll_at,poll_fail_count,progress,finish_reason,error_code,error_params,created_at,updated_at,finished_at
+			) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			Args: []any{
+				"restored-task", proj.ID, "node-1", "video", "queued", "provider-1", "MiniMax-H3", "text-to-video",
+				"", "{}", `{"version":1,"binding":"model/minimax/MiniMax-H3","cancel_capability":"queued_only"}`,
+				"accepted", "queued_only", "remote-1", `{"handle_meta":{"region":"cn"}}`,
+				1234, 2, 0.4, "length", "", "{}", 100, 100, 0,
+			},
 		})
 		mustOK(t, closeAssembledServices(s))
 
 		mustOK(t, platform.RebuildDatabaseOnSchemaMismatch(ctx, dbPath, appMigrations()))
 		restarted := openAppServicesAt(t, dataDir, dbPath)
 		task := must(restarted.catalog.GetTask(ctx, "restored-task"))(t)
-		if task.Status != generation.TaskStatusFailed || task.ErrorCode != "transient_error_code_detail" ||
-			!maps.Equal(task.ErrorParams, map[string]string{"code": "1001", "detail": "upstream busy"}) {
+		if task.Status != generation.TaskStatusQueued || task.SubmitEvidence != generation.SubmitEvidenceAccepted ||
+			task.CancelCapability != generation.CancelCapabilityQueuedOnly ||
+			!slices.Equal(task.AllowedActions, []generation.TaskAllowedAction{
+				generation.TaskActionCancel, generation.TaskActionRefresh, generation.TaskActionAbandon,
+			}) ||
+			task.ProtectedMode || task.RemoteTaskID != "remote-1" || task.Progress != 0.4 ||
+			task.FinishReason != "length" || task.ErrorCode != "" || len(task.ErrorParams) != 0 ||
+			task.CreatedAt != 100 || task.UpdatedAt != 100 || task.FinishedAt != 0 {
 			t.Fatalf("restored task = %#v", task)
+		}
+		rows := must(restarted.store.Query(ctx,
+			"SELECT execution_snapshot_json,remote_meta_json,next_poll_at,poll_fail_count FROM generation_tasks WHERE id='restored-task'"))(t)
+		if len(rows.Values) != 1 || rows.Values[0][0] != `{"version":1,"binding":"model/minimax/MiniMax-H3","cancel_capability":"queued_only"}` ||
+			rows.Values[0][1] != `{"handle_meta":{"region":"cn"}}` ||
+			rows.Values[0][2] != int64(1234) || rows.Values[0][3] != int64(2) {
+			t.Fatalf("restored task payload = %#v", rows.Values)
 		}
 	})
 }
 
-func legacyGenerationSchemaMigrations() []platform.Migration {
+func staleGenerationV9Migrations() []platform.Migration {
 	migrations := make([]platform.Migration, 0, len(appMigrations()))
 	for _, migration := range appMigrations() {
-		if migration.Version != 9 {
-			migrations = append(migrations, migration)
+		if migration.Version == 9 {
+			continue
 		}
+		migrations = append(migrations, migration)
 	}
 	return append(migrations, platform.Migration{
-		Version: 3,
+		Version: 9,
 		Statements: []sqlite.Statement{
 			{SQL: `CREATE TABLE generation_tasks(
 				id TEXT PRIMARY KEY,
@@ -304,7 +324,8 @@ func legacyGenerationSchemaMigrations() []platform.Migration {
 				remote_task_id TEXT NOT NULL DEFAULT '',
 				supports_cancel INTEGER NOT NULL DEFAULT 0 CHECK(supports_cancel IN (0,1)),
 				progress REAL NOT NULL DEFAULT 0,
-				error_message TEXT NOT NULL DEFAULT '',
+				error_code TEXT NOT NULL DEFAULT '',
+				error_params TEXT NOT NULL DEFAULT '{}',
 				output_asset_id TEXT REFERENCES project_assets(id) ON DELETE SET NULL,
 				created_at INTEGER NOT NULL,
 				updated_at INTEGER NOT NULL,
@@ -340,8 +361,7 @@ func legacyGenerationSchemaMigrations() []platform.Migration {
 				PRIMARY KEY(task_id,slot_index),
 				CHECK((kind='text' AND input_blob_id IS NULL) OR (kind<>'text' AND input_blob_id IS NOT NULL))
 			)`},
-			{SQL: `CREATE INDEX generation_task_inputs_input_asset
-				ON generation_task_inputs(input_asset_id)`},
+			{SQL: `CREATE INDEX generation_task_inputs_input_asset ON generation_task_inputs(input_asset_id)`},
 			{SQL: `CREATE UNIQUE INDEX generation_tasks_node_nonterminal
 				ON generation_tasks(node_id) WHERE status IN ('local_queued','submitting','queued','running','downloading_archiving','uncertain')`},
 			{SQL: `CREATE UNIQUE INDEX generation_versions_task

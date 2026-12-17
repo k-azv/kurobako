@@ -39,7 +39,7 @@ import {
   promptTokensEqual,
   promptTokensHaveContent,
 } from "@/lib/promptTokens";
-import { taskAllowedActions, type TaskAction, type TaskActionFailure } from "@/lib/taskState";
+import type { TaskAction, TaskActionFailure } from "@/lib/taskState";
 import { renderValidationIssue } from "@/lib/validationMessages";
 import { formatConfigurationError } from "./ConfigurationControls";
 import { ConfigurationFooter } from "./configurationFooter";
@@ -1026,7 +1026,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     [activeSlot, keyedConfigReferences],
   );
   const taskActions = useMemo(
-    () => (activeTask ? taskAllowedActions(activeTask) : EMPTY_TASK_ACTIONS),
+    () => activeTask?.allowed_actions ?? EMPTY_TASK_ACTIONS,
     [activeTask],
   );
 

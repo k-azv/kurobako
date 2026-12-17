@@ -204,17 +204,7 @@ func TestUndoVersionConfigLiteralRestoresDisabledModel(t *testing.T) {
 	}
 	if _, err := f.nodes.SubmitNodeTask(ctx, target.ID); err == nil {
 		t.Fatal("submit restored disabled model succeeded")
-	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "config_validation_failed" {
+	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "model_disabled" {
 		t.Fatalf("resubmit error = %v", err)
-	} else {
-		found := false
-		for _, issue := range appErr.Issues {
-			if issue.Code == "model_disabled" {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("resubmit issues = %#v, want model_disabled", appErr.Issues)
-		}
 	}
 }

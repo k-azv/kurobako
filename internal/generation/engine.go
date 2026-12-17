@@ -4,76 +4,70 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 )
 
-type taskQueueEntry struct {
-	id         string
-	nodeID     string
-	providerID string
-	recover    bool
-}
+type execStage uint8
 
-type taskJob struct {
-	id         string
-	nodeID     string
+const (
+	execStageClaiming execStage = iota + 1
+	execStagePreUpload
+	execStageAmbiguous
+	execStageTextStreaming
+	execStageArchivingBody
+	execStageArchivingRemote
+)
+
+type activeExecution struct {
+	taskID     string
 	providerID string
-	ctx        context.Context
+	stage      execStage
 	cancel     context.CancelFunc
 	done       chan struct{}
-	commands   chan taskCommand
-	refreshCh  chan taskCommand
-	refresh    bool
-	cancelOnly bool
-	recover    bool
-	submitting bool
-	reply      chan taskCommandReply
+	graceExp   atomic.Bool
 }
 
-type taskCommand struct {
-	deadline time.Time
-	reply    chan taskCommandReply
+type taskMutexEntry struct {
+	mu   sync.Mutex
+	refs int
 }
 
-type taskCommandReply struct {
-	task TaskSummary
-	err  error
+type pendingCandidate struct {
+	id         string
+	providerID string
 }
 
 type taskEngine struct {
 	service *Service
 
-	mu               sync.Mutex
-	starting         bool
-	started          bool
-	closed           bool
-	paused           bool
-	ctx              context.Context
-	cancel           context.CancelFunc
-	options          TaskEngineOptions
-	queue            []taskQueueEntry
-	queued           map[string]bool
-	jobs             map[string]*taskJob
-	notify           chan struct{}
-	mediaDrivers     map[string]Driver
-	textDrivers      map[string]Driver
-	driversSealed    bool
-	dispatcherDone   chan struct{}
-	submittingActive int
-	submittingIdle   chan struct{}
-	wg               sync.WaitGroup
+	mu             sync.Mutex
+	starting       bool
+	started        bool
+	closed         bool
+	paused         bool
+	ctx            context.Context
+	cancel         context.CancelFunc
+	options        EngineOptions
+	globalActive   int
+	providerActive map[string]int
+	activeExec     map[string]*activeExecution
+	taskLocks      map[string]*taskMutexEntry
+	dispatchNotify chan struct{}
+	dispatcherDone chan struct{}
+	wg             sync.WaitGroup
 }
 
 func newTaskEngine(service *Service) *taskEngine {
 	return &taskEngine{
-		service:      service,
-		queued:       map[string]bool{},
-		jobs:         map[string]*taskJob{},
-		notify:       make(chan struct{}, 1),
-		mediaDrivers: map[string]Driver{},
-		textDrivers:  map[string]Driver{},
+		service:        service,
+		providerActive: map[string]int{},
+		activeExec:     map[string]*activeExecution{},
+		taskLocks:      map[string]*taskMutexEntry{},
+		dispatchNotify: make(chan struct{}, 1),
 	}
 }
 
@@ -101,95 +95,43 @@ func (service *Service) outcomeBuilderSnapshot() OutcomeStatementBuilder {
 	return service.outcomeBuilder
 }
 
-func driverKey(left, right string) string {
-	return left + "\x00" + right
+func normalizeEngineOptions(options EngineOptions) EngineOptions {
+	if options.GlobalSlotLimit <= 0 {
+		options.GlobalSlotLimit = 4
+	}
+	if options.PerProviderSlotLimit <= 0 {
+		options.PerProviderSlotLimit = 2
+	}
+	if options.MaxPollWorkers <= 0 {
+		options.MaxPollWorkers = 8
+	}
+	if options.Now == nil {
+		options.Now = time.Now
+	}
+	if options.After == nil {
+		options.After = time.After
+	}
+	if options.TextBatchInterval <= 0 {
+		options.TextBatchInterval = 60 * time.Millisecond
+	}
+	if options.CancelVerifyWindow <= 0 {
+		options.CancelVerifyWindow = 15 * time.Second
+	}
+	if options.PollMaxFailCount <= 0 {
+		options.PollMaxFailCount = 5
+	}
+	return options
 }
 
-func validLLMProtocolID(protocol string) bool {
-	switch protocol {
-	case ProtocolOpenAIChat, ProtocolOpenAIResponses, ProtocolAnthropicMessages, ProtocolGoogleGemini:
-		return true
-	default:
-		return false
-	}
-}
-
-// effectiveLLMProtocol 解析文本模型绑定的标准 LLM 协议；生产执行引擎切换前仅供旧 Driver 桩派发
-func (service *Service) effectiveLLMProtocol(provider Provider, modelID string) string {
-	for _, resolved := range service.resolvedModels(provider) {
-		if resolved.view.ModelID != modelID {
-			continue
-		}
-		if parsed, err := ParseBinding(resolved.view.Binding); err == nil && parsed.Kind == BindingKindLLM {
-			return parsed.Target
-		}
-	}
-	return ProtocolOpenAIChat
-}
-
-// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
-func (service *Service) RegisterMediaDriver(presetID, modelID string, driver Driver) error {
-	if service == nil || service.tasks == nil {
-		return ErrDriverConflict
-	}
-	if presetID == "" || modelID == "" || driver == nil {
-		return fmt.Errorf("%w: media driver requires preset, model and implementation", ErrDriverConflict)
-	}
-	service.tasks.mu.Lock()
-	defer service.tasks.mu.Unlock()
-	if service.tasks.started || service.tasks.driversSealed {
-		return fmt.Errorf("%w: registration is closed", ErrDriverConflict)
-	}
-	key := driverKey(presetID, modelID)
-	if _, exists := service.tasks.mediaDrivers[key]; exists {
-		return fmt.Errorf("%w: %s/%s", ErrDriverConflict, presetID, modelID)
-	}
-	service.tasks.mediaDrivers[key] = driver
-	return nil
-}
-
-// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
-func (service *Service) RegisterTextDriver(protocol string, driver Driver) error {
-	if service == nil || service.tasks == nil {
-		return ErrDriverConflict
-	}
-	if !validLLMProtocolID(protocol) || driver == nil {
-		return fmt.Errorf("%w: invalid text protocol or implementation", ErrDriverConflict)
-	}
-	service.tasks.mu.Lock()
-	defer service.tasks.mu.Unlock()
-	if service.tasks.started || service.tasks.driversSealed {
-		return fmt.Errorf("%w: registration is closed", ErrDriverConflict)
-	}
-	if _, exists := service.tasks.textDrivers[protocol]; exists {
-		return fmt.Errorf("%w: %s", ErrDriverConflict, protocol)
-	}
-	service.tasks.textDrivers[protocol] = driver
-	return nil
-}
-
-// TODO(issue-24/26): remove once task engine executes Registry MediaProtocol / LLMProtocol directly
-func (engine *taskEngine) driverFor(provider Provider, nodeKind, modelID string) (Driver, bool) {
-	protocol := ""
-	if nodeKind == NodeKindText {
-		protocol = engine.service.effectiveLLMProtocol(provider, modelID)
-	}
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	if nodeKind == NodeKindText {
-		driver, ok := engine.textDrivers[protocol]
-		return driver, ok
-	}
-	driver, ok := engine.mediaDrivers[driverKey(provider.PresetID, modelID)]
-	return driver, ok
-}
-
-func (service *Service) Start(ctx context.Context, options TaskEngineOptions) error {
+func (service *Service) Start(ctx context.Context, options EngineOptions) error {
 	if service == nil || service.tasks == nil {
 		return fmt.Errorf("generation: task engine is unavailable")
 	}
 	if service.store == nil {
 		return fmt.Errorf("generation: task engine requires a store")
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	engine := service.tasks
 	engine.mu.Lock()
@@ -201,243 +143,289 @@ func (service *Service) Start(ctx context.Context, options TaskEngineOptions) er
 		engine.mu.Unlock()
 		return fmt.Errorf("generation: task engine is closed")
 	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	engine.options = normalizeTaskEngineOptions(options)
 	engine.starting = true
-	engine.driversSealed = true
-	engine.mu.Unlock()
-
-	if err := service.reconcileInterruptedTextTasks(ctx); err != nil {
-		engine.mu.Lock()
-		engine.starting = false
-		engine.mu.Unlock()
-		return err
-	}
-
-	changed, recoveries, err := service.scanInterruptedTasks(ctx)
-	if err != nil {
-		engine.mu.Lock()
-		engine.starting = false
-		engine.mu.Unlock()
-		return err
-	}
-	for _, change := range changed {
-		service.publishTask(change.summary, "updated", change.terminal)
-	}
-
-	engine.mu.Lock()
-	if engine.closed {
-		engine.starting = false
-		engine.mu.Unlock()
-		return fmt.Errorf("generation: task engine is closed")
-	}
+	engine.options = normalizeEngineOptions(options)
 	engine.ctx, engine.cancel = context.WithCancel(ctx)
 	engine.started = true
 	engine.starting = false
 	engine.dispatcherDone = make(chan struct{})
-	for _, entry := range recoveries {
-		if engine.queued[entry.id] {
-			continue
-		}
-		engine.queued[entry.id] = true
-		engine.queue = append(engine.queue, entry)
-	}
-	engine.mu.Unlock()
-	select {
-	case engine.notify <- struct{}{}:
-	default:
-	}
-
 	engine.wg.Add(1)
 	go func() {
 		defer engine.wg.Done()
 		engine.dispatchLoop()
 	}()
+	engine.mu.Unlock()
+	engine.WakeDispatch()
 	return nil
 }
 
-func normalizeTaskEngineOptions(options TaskEngineOptions) TaskEngineOptions {
-	if options.MaxProviderTasks <= 0 {
-		options.MaxProviderTasks = 2
-	}
-	if options.MaxGlobalTasks <= 0 {
-		options.MaxGlobalTasks = 4
-	}
-	if options.PollInterval <= 0 {
-		options.PollInterval = 500 * time.Millisecond
-	}
-	if options.RequestTimeout <= 0 {
-		options.RequestTimeout = 20 * time.Second
-	}
-	if options.CancelTimeout <= 0 {
-		options.CancelTimeout = 5 * time.Second
-	}
-	if options.DownloadTimeout <= 0 {
-		options.DownloadTimeout = 30 * time.Second
-	}
-	return options
-}
-
-func (engine *taskEngine) enqueue(id, nodeID, providerID string) {
-	engine.mu.Lock()
-	if engine.closed || engine.queued[id] {
-		engine.mu.Unlock()
+func (engine *taskEngine) WakeDispatch() {
+	if engine == nil {
 		return
 	}
-	engine.queued[id] = true
-	engine.queue = append(engine.queue, taskQueueEntry{id: id, nodeID: nodeID, providerID: providerID})
+	engine.mu.Lock()
+	closed := engine.closed
+	notify := engine.dispatchNotify
 	engine.mu.Unlock()
+	if closed || notify == nil {
+		return
+	}
 	select {
-	case engine.notify <- struct{}{}:
+	case notify <- struct{}{}:
 	default:
 	}
 }
 
 func (engine *taskEngine) dispatchLoop() {
 	defer close(engine.dispatcherDone)
+	ctx := engine.ctx
 	for {
 		select {
-		case <-engine.ctx.Done():
+		case <-ctx.Done():
 			return
-		case <-engine.notify:
+		case <-engine.dispatchNotify:
 		}
-		for {
-			job := engine.tryStartNext()
-			if job == nil {
-				break
+		for engine.dispatchOnce(ctx) {
+			if ctx.Err() != nil {
+				return
 			}
-			engine.wg.Add(1)
-			go engine.runJob(job)
 		}
 	}
 }
 
-func (engine *taskEngine) tryStartNext() *taskJob {
+func (engine *taskEngine) dispatchOnce(ctx context.Context) bool {
 	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	if engine.paused || engine.closed {
-		return nil
-	}
-	for index := 0; index < len(engine.queue); {
-		entry := engine.queue[index]
-		if _, running := engine.jobs[entry.id]; running {
-			engine.queue = append(engine.queue[:index], engine.queue[index+1:]...)
-			delete(engine.queued, entry.id)
-			continue
-		}
-		if !engine.hasCapacity(entry.nodeID, entry.providerID) {
-			index++
-			continue
-		}
-		jobCtx, cancel := context.WithCancel(engine.ctx)
-		job := &taskJob{
-			id: entry.id, nodeID: entry.nodeID, providerID: entry.providerID,
-			ctx: jobCtx, cancel: cancel, done: make(chan struct{}),
-			commands: make(chan taskCommand, 1), refreshCh: make(chan taskCommand, 1),
-			recover: entry.recover,
-		}
-		if !entry.recover {
-			job.submitting = true
-			if engine.submittingActive == 0 {
-				engine.submittingIdle = make(chan struct{})
-			}
-			engine.submittingActive++
-		}
-		engine.jobs[entry.id] = job
-		engine.queue = append(engine.queue[:index], engine.queue[index+1:]...)
-		delete(engine.queued, entry.id)
-		return job
-	}
-	return nil
-}
-
-func (engine *taskEngine) tryStartManual(task taskRecord, refresh, cancelOnly bool, initial *taskCommand) (*taskJob, error) {
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	if !engine.started || engine.closed {
-		return nil, ErrTaskEngineNotStarted
-	}
-	if engine.paused {
-		return nil, ErrTaskEnginePaused
-	}
-	if _, exists := engine.jobs[task.ID]; exists {
-		return nil, ErrTaskBusy
-	}
-	if !engine.hasCapacity(task.NodeID, task.ProviderID) {
-		return nil, ErrTaskBusy
-	}
-	jobCtx, cancel := context.WithCancel(engine.ctx)
-	job := &taskJob{
-		id: task.ID, nodeID: task.NodeID, providerID: task.ProviderID,
-		ctx: jobCtx, cancel: cancel, done: make(chan struct{}),
-		commands: make(chan taskCommand, 1), refreshCh: make(chan taskCommand, 1),
-		refresh: refresh, cancelOnly: cancelOnly,
-	}
-	if refresh {
-		job.reply = make(chan taskCommandReply, 1)
-	}
-	if initial != nil {
-		job.commands <- *initial
-	}
-	engine.jobs[task.ID] = job
-	engine.wg.Add(1)
-	go engine.runJob(job)
-	return job, nil
-}
-
-// 调用方须持有 engine.mu
-func (engine *taskEngine) hasCapacity(nodeID, providerID string) bool {
-	if len(engine.jobs) >= engine.options.MaxGlobalTasks {
+	if engine.closed || engine.paused || ctx.Err() != nil ||
+		engine.globalActive >= engine.options.GlobalSlotLimit {
+		engine.mu.Unlock()
 		return false
 	}
-	providerJobs := 0
-	for _, job := range engine.jobs {
-		if job.nodeID == nodeID {
-			return false
-		}
-		if job.providerID == providerID {
-			providerJobs++
-			if providerJobs >= engine.options.MaxProviderTasks {
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func (engine *taskEngine) finishJob(job *taskJob) {
-	job.cancel()
-	engine.mu.Lock()
-	delete(engine.jobs, job.id)
 	engine.mu.Unlock()
-	close(job.done)
-	select {
-	case engine.notify <- struct{}{}:
-	default:
+
+	rows, err := engine.service.store.Query(ctx, `SELECT id,provider_id
+		FROM generation_tasks WHERE status=?
+		ORDER BY created_at ASC,id ASC LIMIT 64`, string(TaskStatusPending))
+	if err != nil || len(rows.Values) == 0 {
+		return false
 	}
+	candidates := make([]pendingCandidate, 0, len(rows.Values))
+	for _, row := range rows.Values {
+		if len(row) != 2 {
+			continue
+		}
+		id, idOK := row[0].(string)
+		providerID, providerOK := row[1].(string)
+		if !idOK || !providerOK || id == "" {
+			continue
+		}
+		candidates = append(candidates, pendingCandidate{id: id, providerID: providerID})
+	}
+	dispatched := false
+	for _, candidate := range candidates {
+		execCtx, exec, releaseSlot, ok := engine.tryClaimSlotAndRegister(
+			candidate.id, candidate.providerID, execStageClaiming,
+		)
+		if !ok {
+			if engine.isGlobalFullOrPaused() {
+				return dispatched
+			}
+			continue
+		}
+		dispatched = true
+		engine.wg.Add(1)
+		go func(candidate pendingCandidate, execCtx context.Context, exec *activeExecution, releaseSlot func()) {
+			defer engine.wg.Done()
+			engine.runClaimedTask(execCtx, exec, releaseSlot, candidate)
+		}(candidate, execCtx, exec, releaseSlot)
+	}
+	return dispatched
 }
 
-func (engine *taskEngine) finishSubmittingPhase(job *taskJob) {
+func (engine *taskEngine) isGlobalFullOrPaused() bool {
 	engine.mu.Lock()
 	defer engine.mu.Unlock()
-	if !job.submitting {
-		return
-	}
-	job.submitting = false
-	engine.submittingActive--
-	if engine.submittingActive == 0 && engine.submittingIdle != nil {
-		close(engine.submittingIdle)
-		engine.submittingIdle = nil
-	}
+	return engine.closed || engine.paused || engine.globalActive >= engine.options.GlobalSlotLimit
 }
 
-func (engine *taskEngine) runJob(job *taskJob) {
-	defer engine.wg.Done()
-	defer engine.finishJob(job)
-	defer engine.finishSubmittingPhase(job)
-	engine.executeJob(job)
+func (engine *taskEngine) tryClaimSlotAndRegister(
+	taskID, providerID string,
+	initialStage execStage,
+) (context.Context, *activeExecution, func(), bool) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if engine.closed || engine.paused {
+		return nil, nil, nil, false
+	}
+	if engine.activeExec[taskID] != nil {
+		return nil, nil, nil, false
+	}
+	if engine.globalActive >= engine.options.GlobalSlotLimit ||
+		engine.providerActive[providerID] >= engine.options.PerProviderSlotLimit {
+		return nil, nil, nil, false
+	}
+	engine.globalActive++
+	engine.providerActive[providerID]++
+	ctx, cancel := context.WithCancel(engine.ctx)
+	exec := &activeExecution{
+		taskID: taskID, providerID: providerID, stage: initialStage,
+		cancel: cancel, done: make(chan struct{}),
+	}
+	engine.activeExec[taskID] = exec
+	var once sync.Once
+	releaseSlot := func() {
+		once.Do(func() {
+			engine.mu.Lock()
+			engine.globalActive--
+			engine.providerActive[providerID]--
+			if engine.providerActive[providerID] <= 0 {
+				delete(engine.providerActive, providerID)
+			}
+			engine.mu.Unlock()
+			engine.WakeDispatch()
+		})
+	}
+	return ctx, exec, releaseSlot, true
+}
+
+func (engine *taskEngine) transitionExecStage(
+	taskID string,
+	nextStage execStage,
+	allowWhilePaused bool,
+) (context.Context, error) {
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if engine.closed || (!allowWhilePaused && engine.paused) {
+		return nil, ErrTaskEnginePaused
+	}
+	exec := engine.activeExec[taskID]
+	if exec == nil {
+		return nil, ErrTaskEnginePaused
+	}
+	nextCtx, nextCancel := context.WithCancel(engine.ctx)
+	oldCancel := exec.cancel
+	exec.stage = nextStage
+	exec.cancel = nextCancel
+	if oldCancel != nil {
+		oldCancel()
+	}
+	return nextCtx, nil
+}
+
+func (engine *taskEngine) unregisterExec(taskID string, exec *activeExecution) {
+	engine.mu.Lock()
+	if engine.activeExec[taskID] == exec {
+		delete(engine.activeExec, taskID)
+	}
+	if exec.cancel != nil {
+		exec.cancel()
+	}
+	close(exec.done)
+	engine.mu.Unlock()
+}
+
+func (engine *taskEngine) runClaimedTask(
+	ctx context.Context,
+	exec *activeExecution,
+	releaseSlot func(),
+	candidate pendingCandidate,
+) {
+	defer func() {
+		releaseSlot()
+		engine.unregisterExec(exec.taskID, exec)
+	}()
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	now := time.Now().UnixMilli()
+	results, err := engine.service.store.Transaction(dbCtx, []sqlite.Statement{{
+		SQL:  `UPDATE generation_tasks SET status=?, updated_at=? WHERE id=? AND status=?`,
+		Args: []any{string(TaskStatusSubmitting), now, candidate.id, string(TaskStatusPending)},
+	}})
+	if err != nil || len(results) == 0 || results[0].Changes != 1 {
+		return
+	}
+	if hooks := engine.options.Hooks; hooks != nil && hooks.OnTaskClaimed != nil {
+		hooks.OnTaskClaimed(ctx, candidate.id, candidate.providerID)
+	}
+	engine.settleUnwiredFailure(candidate.id)
+}
+
+func (engine *taskEngine) settleUnwiredFailure(taskID string) {
+	service := engine.service
+	dbCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	var updated TaskSummary
+	changed := false
+	err := service.store.WithWrite(dbCtx, func(writeCtx context.Context) error {
+		record, err := service.loadTaskRecord(writeCtx, taskID)
+		if err != nil {
+			return err
+		}
+		if record.Status != TaskStatusSubmitting || record.SubmitEvidence != SubmitEvidenceNotSent {
+			return nil
+		}
+		now := time.Now().UnixMilli()
+		const match = `status='submitting' AND submit_evidence='not_sent'`
+		results, err := service.store.Transaction(writeCtx, []sqlite.Statement{
+			{
+				SQL: `DELETE FROM generation_task_inputs
+					WHERE task_id=? AND EXISTS (SELECT 1 FROM generation_tasks WHERE id=? AND ` + match + `)`,
+				Args: []any{taskID, taskID},
+			},
+			{
+				SQL: `UPDATE generation_tasks
+					SET status=?, submit_evidence=?, error_code=?, error_params='{}',
+						next_poll_at=0, poll_fail_count=0, finished_at=?, updated_at=?
+					WHERE id=? AND ` + match,
+				Args: []any{
+					string(TaskStatusFailed), string(SubmitEvidenceNotSent),
+					CodeExecutionDriverUnavailable, now, now, taskID,
+				},
+			},
+		})
+		if err != nil {
+			return err
+		}
+		if len(results) < 2 || results[1].Changes != 1 {
+			return nil
+		}
+		record.Status = TaskStatusFailed
+		record.SubmitEvidence = SubmitEvidenceNotSent
+		record.ErrorCode = CodeExecutionDriverUnavailable
+		record.ErrorParams = map[string]string{}
+		record.NextPollAt = 0
+		record.PollFailCount = 0
+		record.FinishedAt = now
+		record.UpdatedAt = now
+		updated = service.presentTaskSummary(record)
+		changed = true
+		return nil
+	})
+	if err != nil || !changed {
+		return
+	}
+	service.publishTask(updated, "updated", false)
+}
+
+func (engine *taskEngine) lockTask(taskID string) func() {
+	engine.mu.Lock()
+	entry := engine.taskLocks[taskID]
+	if entry == nil {
+		entry = &taskMutexEntry{}
+		engine.taskLocks[taskID] = entry
+	}
+	entry.refs++
+	engine.mu.Unlock()
+
+	entry.mu.Lock()
+	return func() {
+		entry.mu.Unlock()
+		engine.mu.Lock()
+		entry.refs--
+		if entry.refs == 0 && engine.taskLocks[taskID] == entry {
+			delete(engine.taskLocks, taskID)
+		}
+		engine.mu.Unlock()
+	}
 }
 
 func (service *Service) Close() error {
@@ -461,12 +449,11 @@ func (service *Service) Close() error {
 		<-done
 	}
 	engine.wg.Wait()
-	service.textHTTPClient.CloseIdleConnections()
+	if service.requestHTTPClient != nil {
+		service.requestHTTPClient.CloseIdleConnections()
+	}
+	if service.textHTTPClient != nil {
+		service.textHTTPClient.CloseIdleConnections()
+	}
 	return nil
-}
-
-func (engine *taskEngine) jobFor(id string) *taskJob {
-	engine.mu.Lock()
-	defer engine.mu.Unlock()
-	return engine.jobs[id]
 }
