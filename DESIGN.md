@@ -126,8 +126,11 @@ Rules:
 - The Media Overlay Focus Rule. 全局暗底焦点环 `--focus-ring` 为 `rgba(244, 246, 250, 0.56)`；叠在媒体画面上的控件使用 `--focus-media-ring`（`rgba(244, 246, 250, 0.92)`）与 `--focus-media-backdrop`（`rgba(8, 9, 12, 0.85)`）组成的中性双层焦点环，亮帧靠深色衬边显形、暗帧靠亮环显形；`overflow: hidden` 或贴边控件将两层画在内侧，不引入彩色发光环
 - The Keyboard Focus Rule. 全局与媒体叠层焦点环仅在键盘输入模态显示，完整模态契约与按键细则见 `.impeccable/design-full.md`
 - The Optical Switch Rule. 「更多参数」开关为 `34×20px` 胶囊轨道与 `14×14px` 圆珠；关闭态轨道 `--border-subtle`、描边 `--border-strong`、圆珠 `--ink-secondary`，开启态轨道与描边 `--ink-primary`、圆珠 `--ink-inverse`，状态切换使用 `--motion-normal`（`200ms`）`--motion-ease-optical`
-- The Self-Explaining Surface Rule. 全应用页面与组件应通过样式、外观、图标、空间层级与激活状态自解释其用途与当前状态，禁止使用说明性文字重复解释组件本身；仅保留真实业务数据、用户命名、动态取值、无通用图标可无歧义表达的菜单/表单项与错误/确认提示，操作名称与快捷键统一收口到 `title` / Tooltip 与 `aria-label`（典型反例：不要在「选择 / 抓手」等工具模式图标旁再印出“选择”“抓手”文字）
+- The Self-Explaining Surface Rule. 全应用遵循 `Signifier（意符）` 与 `Visibility of System Status（系统状态可见性）`：能由样式、图标、禁用态、圆点、必填 `*` 或激活态直接传达的内部状态与动作，禁止用中点拼接字符串、控件冗余动词（如开关前加「支持」）或大段解释横幅重复表达，操作名称与快捷键统一收口到 `title` / Tooltip 与 `aria-label`；反过来，屏幕视觉无法推导但用户决策或排障直接依赖的事实数据（如后台在途任务数、损坏与备份文件完整路径），必须完整展示且支持划选或复制，不因去冗余文案而隐藏真实数据
 - The Zero-Redundancy Tooltip Rule. 悬停与键盘聚焦 Tooltip 仅呈现当前界面表面看不到的增量信息，严禁重复展示控件上已经可见的图标语义、常驻角色名或完整名称，也不得额外附加用户无法理解的内部序号（如为已有名称的素材附加 `图片 1`、`视频 1`；用户可读的回退名本身被截断时允许显示其完整回退名）；典型约束：通用参考槽位仅在实际可用宽度内发生截断时显示完整名称，固定角色槽位仅显示来源全名（不重复「首帧 · 」前缀），节点引用不重复「节点引用 / 独立素材」字样，文本引用胶囊仅补充正文摘要（名称被截断时再补全名），有效态行内提示词引用不重复自身已显示的来源名（仅在固定角色槽位补当前角色或文本引用补正文），失效态仅补充失效原因与修复指引
+- The Least Astonishment Rule. 遵循 `Principle of Least Astonishment（最小惊讶原则）`：控件行为严格匹配其名称声明，不附带未预期的布局展开或页面跳变；所有临时态、异常态与未保存草稿须有清晰干净的退出路径，退出即卸载对应横幅或移除未保存空壳，不残留失效状态
+- The Consistency and Standards Rule. 遵循 `Consistency and Standards（一致性与标准）`：同类列表条目按相同维度呈现事实元信息，不按底层来源区别贴标；行尾操作按稳定性从右向左锚定（恒定主控最右对齐，可选次级动作向左收敛，0 项不渲染空触发器）；全应用四类内容/模型统一排序为 `视频 → 图片 → 音频 → 文本`，图标固定取自 `src/components/ui/icons.tsx` 的 `Film / ImageIcon / AudioLines / FileText`，新增入口默认继承当前视图筛选
+- The Scale-Appropriate Disclosure Rule. 遵循 `Progressive Disclosure（渐进式披露）` 与按规模选型：仅 2–4 项固定闭集使用分段控件或平铺，语言、预设等会持续增长的集合首期即采用下拉菜单或可搜索列表；居中大模态内承接二级选择时优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
 Elevation:
 - Aperture Resting: `--elevation-aperture-resting` (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--rim-resting)`)
 - Aperture Focused: `--elevation-aperture-focused` (`0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px var(--rim-focused)`)

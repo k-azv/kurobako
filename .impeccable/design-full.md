@@ -238,6 +238,15 @@ Kurobako 的设计系统以暗室光学画幅为核心，将深邃纯粹的炭�
 ### Navigation
 - **Top HUD Pills:** 左右分置的悬浮毛玻璃胶囊（`999px` radius，`6px 14px` padding），左侧承载项目返回、名称编辑与保存状态，右侧承载全局音量入口与任务列表，左下角提供独立缩放控制栏；具体布局与控件形态以 [.impeccable/surfaces/canvas-workspace.md](.impeccable/surfaces/canvas-workspace.md) 为准
 
+## Interaction & UX Review Principles
+
+以下四条原则适用于全应用所有新视图、表单、列表、异常恢复流程及前端审查验收：
+
+1. **`Signifier（意符）` 与 `Visibility of System Status（系统状态可见性）`**：能靠控件形态、图标、禁用态、圆点、必填 `*` 与激活态直接表达的内部状态或动作，不退化成中点拼接字符串、控件冗余动词（如开关前加「支持」）或解释性横幅；但屏幕视觉无法推导且用户决策或排障依赖的事实数据（如后台进行中任务数、损坏与备份文件完整路径），须完整展示并支持划选或一键复制
+2. **`Principle of Least Astonishment（最小惊讶原则）`**：控件名称声明的契约即其全部行为，不附带未预期的展开面板或页面跳变；任何临时态、异常态与未保存草稿都须具备干净退出路径，退出即卸载对应横幅或移除未保存空壳
+3. **`Consistency and Standards（一致性与标准）`**：同类列表条目按相同维度呈现事实元信息，不按底层来源区别贴标；行尾将恒定主控锚定最右、可选次级动作向左收敛（0 项不渲染空触发器）；全应用四类内容/模型统一排序 **`视频 → 图片 → 音频 → 文本`**，图标固定取自 [icons.tsx](../src/components/ui/icons.tsx) 的 `Film`、`ImageIcon`、`AudioLines`、`FileText`，新增入口默认继承当前筛选上下文
+4. **`Progressive Disclosure（渐进式披露）` 与按规模选型**：仅 2–4 项固定闭集使用分段控件或平铺；语言、预设、资源目录等可持续增长的集合首期即采用下拉菜单或可搜索列表；已在居中大模态内承接二级选择时，优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
+
 ## Do's and Don'ts
 
 ### Do:

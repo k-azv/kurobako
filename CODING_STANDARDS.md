@@ -43,6 +43,7 @@
 - **Go（`internal/*_test.go`）**：测存储、事务、服务契约、撤销、并发状态机与 HTTP 驱动
 - **Bun（`tests/*.test.{ts,tsx}`）**：测前端状态、Hook、组件交互、校验边界与无障碍属性
 - **Linux 无头桌面 E2E（`scripts/e2e/suites/*.py`）**：只测真实 GTK/WebKitGTK、MyGo IPC、单实例锁与退出屏障、PipeWire 音视频、GSettings/RemoteDesktop、生产装配链路与 `en`/`zh-Hans`/`en-XA` 多语言启动和布局验收
+- 涉及前端界面、交互或文案的改动，代码与视觉审查须同步对照 [DESIGN.md](DESIGN.md) 核验意符自解释、系统状态可见性、最小惊讶、一致性与渐进式披露原则
 - 复杂功能或跨模块改动完成后，独立执行一次 `code-review`
 
 ## 门禁维护原则
