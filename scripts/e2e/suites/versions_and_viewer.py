@@ -8,7 +8,7 @@ import threading
 import time
 from typing import Any
 
-from e2e import db, dom, harness
+from e2e import db, dom, harness, providers
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png, write_wav
 from e2e.remote_desktop import KEY_ENTER, KEY_SPACE, RemoteDesktopSession, install_focus_probe, tab_roundtrip
@@ -26,51 +26,32 @@ LOCKED_PROMPT = "锁定版本菜单"
 
 
 class _VersionSuiteProvider(FakeProviderServer):
-    """在同步媒体模式上增加锁定门闩，验证任务锁定态版本菜单与查看器实时跟随完成"""
+    """在真实媒体协议上增加锁定门闩，验证任务锁定态版本菜单与查看器实时跟随完成"""
 
     def __init__(self) -> None:
-        super().__init__(e2e_mode="sync_media")
+        super().__init__()
         self.lock_started = threading.Event()
         self.release_lock = threading.Event()
 
-    def submit_e2e(self, payload: dict[str, Any]) -> dict[str, Any]:
-        if str(payload.get("prompt", "")) == LOCKED_PROMPT:
+    def record_image(self, prompt: str, raw: str = "") -> tuple[int, bytes, str]:
+        if LOCKED_PROMPT in prompt:
             self.lock_started.set()
             if not self.release_lock.wait(30):
                 raise AssertionError("timed out releasing locked version generation")
-        return super().submit_e2e(payload)
-
-    def requests_for(self, prompt: str) -> list[dict[str, Any]]:
-        with self.lock:
-            return [dict(item) for item in self.e2e_submits if str(item.get("prompt", "")) == prompt]
-
-    def requests_for_prefix(self, prompt: str) -> list[dict[str, Any]]:
-        with self.lock:
-            return [dict(item) for item in self.e2e_submits if str(item.get("prompt", "")).startswith(prompt)]
+        return super().record_image(prompt, raw)
 
 
 def _node_versions(automation: harness.Automation, node_id: str) -> list[dict[str, Any]]:
     return dom.mygo_call(automation, "Nodes.ListNodeVersions", node_id)
 
 
-def _ensure_minimax(automation: harness.Automation) -> str:
-    for provider in dom.mygo_call(automation, "Generation.ListProviders"):
-        if provider["track"] == "media" and provider["preset_id"] == "minimax":
-            return str(provider["id"])
-    dom.open_provider_manager(automation)
-    dom.click(automation, "[data-testid=provider-new-button]")
-    dom.set_input(automation, "provider-name-input", "MiniMax 验收账号")
-    dom.click(automation, "[data-testid=provider-save-button]")
-    harness.wait_for(
+def _ensure_minimax(automation: harness.Automation, base_url: str) -> str:
+    return providers.ensure_minimax_provider(
         automation,
-        "return (await window.mygo.call('Generation.ListProviders')).some(v=>v.track==='media'&&v.preset_id==='minimax');",
-        "MiniMax provider save",
+        base_url=base_url,
+        name="MiniMax 验收账号",
+        models=("speech-2.8-turbo", "image-01", "MiniMax-H3"),
     )
-    provider_id = next(
-        str(p["id"]) for p in dom.mygo_call(automation, "Generation.ListProviders") if p["track"] == "media" and p["preset_id"] == "minimax"
-    )
-    dom.close_provider_manager(automation)
-    return provider_id
 
 
 def _generate_version(automation: harness.Automation, node_id: str, expected_count: int, label: str) -> list[dict[str, Any]]:
@@ -513,12 +494,13 @@ def _verify_image_versions_and_undo(
     dom.wait_config(automation, image_id, lambda d: all(r["kind"] != "independent_asset" for r in d["references"]), "remove independent ref")
     time.sleep(0.25)
     dom.set_prompt(automation, "版本二提示词")
-    if not dom.exists(automation, "[aria-label=提示词优化]"):
-        dom.click(automation, "[data-testid=configuration-more-trigger]")
-        dom.wait_selector(automation, "[aria-label=提示词优化]", "more popover prompt_optimizer")
-    dom.click(automation, "[aria-label=提示词优化]")
-    if dom.exists(automation, "[data-testid=configuration-more-popover]"):
-        dom.click(automation, "[data-testid=configuration-more-trigger]")
+    if not dom.exists(automation, "[data-testid=configuration-toggle-prompt_optimizer]"):
+        dom.click(automation, "[data-testid=configuration-parameters-trigger]")
+        dom.wait_selector(automation, "[data-testid=configuration-parameter-popover]", "parameter popover prompt_optimizer")
+    dom.click(automation, "[data-testid=configuration-toggle-prompt_optimizer]")
+    if dom.exists(automation, "[data-testid=configuration-parameter-popover]"):
+        dom.click(automation, "[data-testid=configuration-parameters-trigger]")
+        dom.wait_selector(automation, "[data-testid=configuration-parameter-popover]", "parameter popover close", absent=True)
     dom.wait_config(automation, image_id, lambda d: dom.config_prompt_text(d) == "版本二提示词" and d["params"].get("prompt_optimizer") == "true", "image v2 config")
     image_v1, image_v2 = _generate_version(automation, image_id, 2, "image v2")
     for v in (image_v1, image_v2):
@@ -537,9 +519,10 @@ def _verify_image_versions_and_undo(
     _open_config(automation, image_id)
     verify_panel_undo_after_version_switch(automation, image_id, image_v1, image_v2, ref_asset=ref_asset, ref_name=ref_name)
 
-    v1_req, v2_req = fake.requests_for_prefix("版本一提示词"), fake.requests_for_prefix("版本二提示词")
-    assert len(v1_req) == 1 and {i.get("kind") for i in v1_req[0].get("inputs", [])} == {"text", "image"}, v1_req
-    assert len(v2_req) == 1 and {i.get("kind") for i in v2_req[0].get("inputs", [])} == {"text"}, v2_req
+    v1_req = [item for item in fake.image_requests if "版本一提示词" in item.get("prompt", "")]
+    v2_req = [item for item in fake.image_requests if "版本二提示词" in item.get("prompt", "")]
+    assert len(v1_req) == 1 and json.loads(v1_req[0]["raw"]).get("subject_reference"), v1_req
+    assert len(v2_req) == 1 and not json.loads(v2_req[0]["raw"]).get("subject_reference"), v2_req
 
     # 合并回执 [↺] 点击同步撤回版本切换与配置应用
     _switch_version(automation, image_id, image_v1, True, "image switch for receipt undo", ("版本二提示词", "版本一提示词", ref_name))
@@ -785,7 +768,7 @@ def _verify_image_versions_and_undo(
 
 def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _VersionSuiteProvider, db_path: Path, temp_path: Path) -> None:
     dom.create_project(automation, "生成版本菜单验收")
-    provider_id = _ensure_minimax(automation)
+    provider_id = _ensure_minimax(automation, fake.base_url)
     dom.click(automation, "[data-testid=zoom-level]")
 
     # 视频版本快速预览夹具（DB 注入双 MP4 版本）
@@ -1076,7 +1059,7 @@ def run(ctx: harness.SuiteContext) -> None:
 
             def run_first(automation: harness.Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str]) -> dict[str, Any]:
                 project_id = dom.create_project(automation, "多版本与查看器验收")
-                provider_id = _ensure_minimax(automation)
+                provider_id = _ensure_minimax(automation, fake.base_url)
                 dom.click(automation, "[data-testid=zoom-level]")
                 harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
 
@@ -1136,7 +1119,6 @@ def run(ctx: harness.SuiteContext) -> None:
                 ctx,
                 run_first,
                 run_restart,
-                env_overrides={"KUROBAKO_E2E_DRIVER": "loopback", "KUROBAKO_E2E_PROVIDER_URL": fake.base_url},
             )
             _verify_short_viewport_feedback(ctx, fake.base_url)
         finally:
@@ -1146,7 +1128,7 @@ def run(ctx: harness.SuiteContext) -> None:
 def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str) -> None:
     def _flow(automation: harness.Automation, _w: int, _p: int, temp_path: Path, _env: dict[str, str]) -> None:
         project = dom.create_project(automation, "Short Receipt 860x560")
-        provider_id = _ensure_minimax(automation)
+        provider_id = _ensure_minimax(automation, provider_url)
         img_id = dom.add_node_at(automation, "image", 240, 40)
         _open_config(automation, img_id)
         dom.choose_model(automation, provider_id, "image-01")
@@ -1167,10 +1149,17 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
         automation.eval(
             "(()=>{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
             "h.postMessage=(msg)=>{try{const p=JSON.parse(msg.slice(msg.indexOf('{')));"
-            "if(p.m==='Assets.GetAssetMetadata'){h.postMessage=orig;window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'short viewport preview fail'}]);return;}}catch{}return orig(msg);};return true;})()"
+            "if(p.m==='Nodes.PreviewConfigOverwrite'){h.postMessage=orig;window.__mygo.receive([{t:'reply',k:p.k,id:p.id,ok:false,e:'short viewport preview fail'}]);return;}}catch{}return orig(msg);};return true;})()"
         )
         _el_click(automation, f"[data-testid=version-apply-{versions[1]['id']}]")
         dom.wait_selector(automation, "[data-testid=version-apply-error]", "short apply error")
+        harness.wait_for(
+            automation,
+            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
+            "const dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]');"
+            "return Boolean(dk&&fb)&&dk.bottom<=fb.top-8;",
+            "short viewport error layout settled",
+        )
         layout = automation.eval(
             "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
             "document.querySelector('[data-testid=configuration-generate]')?.scrollIntoView({block:'nearest'});"
@@ -1196,5 +1185,4 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
         _flow,
         None,
         content_size="860x560",
-        env_overrides={"KUROBAKO_E2E_DRIVER": "loopback", "KUROBAKO_E2E_PROVIDER_URL": provider_url},
     )

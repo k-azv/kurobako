@@ -34,12 +34,12 @@ SUITE_CATALOG: tuple[tuple[str, str], ...] = (
     ("app_lifecycle", "单实例锁、退出落盘屏障、托盘隐藏恢复、首页搜索/重命名与视口持久化"),
     ("canvas_authoring", "空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑、磁吸连线与右键菜单"),
     ("media_playback", "图/视/音本地导入/拖放/粘贴、PipeWire 播放与 Wavesurfer、单活跃仲裁与导出"),
-    ("config_and_providers", "服务商管理与模型/音色发现、生成面板锚定/参考排序、提示词会话撤销、保存门禁与窄视口布局"),
+    ("config_and_providers", "设置大模态与供应商/模型 binding、生成面板求值与只读保护态恢复"),
     ("resource_library", "项目与全局资源库目录树、跨项目复用与 SavedPrompt、两级删除与 Blob 清理"),
-    ("generation_tasks", "生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定与 AC-13a/AC-13b 恢复"),
+    ("generation_tasks", "生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、双进程重启恢复与保护态挂起"),
     ("versions_and_viewer", "多版本胶片条与音频抽屉、快览与跨版导航、Asset Metadata 应用与统一项目时间线撤销"),
     ("a11y_and_motion", "GSettings 减弱动态即时卸载 + Mutter RemoteDesktop 可信 Tab 媒体焦点环对比"),
-    ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认与核心界面无漏翻/布局验收"),
+    ("i18n", "多语言 en/zh-Hans/en-XA 启动同步、退出确认、设置模态持久化与核心界面无漏翻/布局验收"),
 )
 SINGLE_INSTANCE = "single-instance"
 _is_pool_worker = False

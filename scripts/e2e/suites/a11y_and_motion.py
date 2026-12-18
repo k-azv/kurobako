@@ -14,7 +14,7 @@ import subprocess
 import time
 from typing import Any
 
-from e2e import dom, harness
+from e2e import dom, harness, providers
 from e2e.fake_provider import FakeProviderServer
 from e2e.media_fixtures import make_mp4, write_png
 from e2e.remote_desktop import (
@@ -32,26 +32,13 @@ from e2e.remote_desktop import (
 )
 
 
-def _ensure_minimax(automation: harness.Automation) -> str:
-    for provider in dom.mygo_call(automation, "Generation.ListProviders"):
-        if provider["track"] == "media" and provider["preset_id"] == "minimax":
-            return str(provider["id"])
-    dom.open_provider_manager(automation)
-    dom.click(automation, "[data-testid=provider-new-button]")
-    dom.set_input(automation, "provider-name-input", "MiniMax 验收账号")
-    dom.click(automation, "[data-testid=provider-save-button]")
-    harness.wait_for(
+def _ensure_minimax(automation: harness.Automation, base_url: str) -> str:
+    return providers.ensure_minimax_provider(
         automation,
-        "return (await window.mygo.call('Generation.ListProviders')).some(v=>v.track==='media'&&v.preset_id==='minimax');",
-        "MiniMax provider save",
+        base_url=base_url,
+        name="MiniMax 验收账号",
+        models=("speech-2.8-turbo", "image-01"),
     )
-    provider_id = next(
-        str(p["id"])
-        for p in dom.mygo_call(automation, "Generation.ListProviders")
-        if p["track"] == "media" and p["preset_id"] == "minimax"
-    )
-    dom.close_provider_manager(automation)
-    return provider_id
 
 
 def _generate_version(automation: harness.Automation, node_id: str, expected_count: int, label: str) -> list[dict[str, Any]]:
@@ -237,20 +224,22 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
 
 def _verify_provider_dirty_modality(automation: harness.Automation, rd: RemoteDesktopSession, shot_dir: Path) -> None:
     """覆盖鼠标打开的未保存确认：打字不切换模态、指针态无焦点环、可信 Tab 显示焦点环"""
-    rd.click_selector(automation, "[data-testid=hud-providers-button]")
-    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager by pointer", visible=True)
-    rd.click_selector(automation, "[data-testid=provider-name-input]")
+    rd.click_selector(automation, "[data-testid=workspace-settings-button]")
+    dom.wait_selector(automation, "[data-testid=settings-modal]", "settings modal by pointer", visible=True)
+    rd.click_selector(automation, "[data-testid=settings-nav-providers]")
+    dom.wait_selector(automation, "[data-testid=provider-detail-form]", "provider detail by pointer", visible=True)
+    rd.click_selector(automation, "[data-testid=providers-name-input]")
     rd.press_keycode(KEY_A)
     rd.press_keycode(KEY_A)
     typed = automation.eval(
-        "return {value:document.querySelector('[data-testid=provider-name-input]')?.value??'',"
+        "return {value:document.querySelector('[data-testid=providers-name-input]')?.value??'',"
         "modality:document.documentElement.dataset.focusModality};"
     )
     assert typed["value"] and typed["modality"] == "pointer", typed
     rd.click_point(automation, 18.0, 18.0)
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-continue';",
+        "return document.activeElement?.getAttribute('data-testid')==='providers-dirty-continue';",
         "dirty dialog initial focus",
     )
     pointer_state = automation.eval(
@@ -258,7 +247,7 @@ def _verify_provider_dirty_modality(automation: harness.Automation, rd: RemoteDe
         "modality:document.documentElement.dataset.focusModality,outline:getComputedStyle(a).outlineStyle};"
     )
     assert pointer_state == {
-        "active": "provider-dirty-continue",
+        "active": "providers-dirty-continue",
         "modality": "pointer",
         "outline": "none",
     }, pointer_state
@@ -267,7 +256,7 @@ def _verify_provider_dirty_modality(automation: harness.Automation, rd: RemoteDe
     rd.press_tab()
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-discard';",
+        "return document.activeElement?.getAttribute('data-testid')==='providers-dirty-discard';",
         "trusted Tab on dirty dialog",
     )
     keyboard_state = automation.eval(
@@ -275,32 +264,32 @@ def _verify_provider_dirty_modality(automation: harness.Automation, rd: RemoteDe
         "modality:document.documentElement.dataset.focusModality,outline:getComputedStyle(a).outlineStyle};"
     )
     assert keyboard_state == {
-        "active": "provider-dirty-discard",
+        "active": "providers-dirty-discard",
         "modality": "keyboard",
         "outline": "solid",
     }, keyboard_state
     harness.capture_window(automation, shot_dir / "02-tab-dirty-dialog-ring.png")
 
-    rd.click_selector(automation, "[data-testid=provider-dirty-continue]")
-    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog]", "dirty dialog closed by pointer", absent=True)
+    rd.click_selector(automation, "[data-testid=providers-dirty-continue]")
+    dom.wait_selector(automation, "[data-testid=providers-dirty-dialog]", "dirty dialog closed by pointer", absent=True)
     rd.click_point(automation, 18.0, 18.0)
     harness.wait_for(
         automation,
-        "return document.activeElement?.getAttribute('data-testid')==='provider-dirty-continue';",
+        "return document.activeElement?.getAttribute('data-testid')==='providers-dirty-continue';",
         "dirty dialog refocused",
     )
     rd.press_keycode(KEY_ESC)
-    dom.wait_selector(automation, "[data-testid=provider-dirty-dialog]", "dirty dialog closed by Escape", absent=True)
-    assert dom.exists(automation, "[data-testid=provider-manager-dialog]")
+    dom.wait_selector(automation, "[data-testid=providers-dirty-dialog]", "dirty dialog closed by Escape", absent=True)
+    assert dom.exists(automation, "[data-testid=settings-modal]")
     rd.click_point(automation, 18.0, 18.0)
-    dom.wait_selector(automation, "[data-testid=provider-dirty-discard]", "dirty discard visible", visible=True)
-    rd.click_selector(automation, "[data-testid=provider-dirty-discard]")
-    dom.wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager closed", absent=True)
+    dom.wait_selector(automation, "[data-testid=providers-dirty-discard]", "dirty discard visible", visible=True)
+    rd.click_selector(automation, "[data-testid=providers-dirty-discard]")
+    dom.wait_selector(automation, "[data-testid=settings-modal]", "settings modal closed", absent=True)
 
 
-def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession, media_dir: Path, shot_dir: Path) -> None:
+def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession, media_dir: Path, shot_dir: Path, fake_base_url: str) -> None:
     dom.create_project(automation, "焦点环验收")
-    provider_id = _ensure_minimax(automation)
+    provider_id = _ensure_minimax(automation, fake_base_url)
     _verify_provider_dirty_modality(automation, rd, shot_dir)
     dom.click(automation, "[data-testid=zoom-level]")
     harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
@@ -568,7 +557,7 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
 
 def run(ctx: harness.SuiteContext) -> None:
     """运行域 8 桌面无头验收（减弱动态即时卸载 + 可信 Tab 双层焦点环像素对比 + HiDPI 90Hz 拖拽门禁）"""
-    with FakeProviderServer(e2e_mode="sync_media") as fake:
+    with FakeProviderServer() as fake:
 
         def run_first(automation: harness.Automation, _window: int, _pid: int, temp_path: Path, env: dict[str, str]) -> tuple[str, str]:
             shot_dir = ctx.artifacts_dir or (temp_path / "shots")
@@ -577,7 +566,7 @@ def run(ctx: harness.SuiteContext) -> None:
             with RemoteDesktopSession(env) as rd:
                 install_focus_probe(automation)
                 project_id, text_node_id = _verify_reduced_motion_and_home_tab(automation, rd)
-                _verify_focus_rings(automation, rd, temp_path / "focus-media", shot_dir)
+                _verify_focus_rings(automation, rd, temp_path / "focus-media", shot_dir, fake.base_url)
             ctx.capture_scene(automation, "a11y-focus-rings.png")
             dom.flush_pending(automation)
             automation.menu("文件", "退出 Kurobako")
@@ -601,7 +590,6 @@ def run(ctx: harness.SuiteContext) -> None:
             run_first,
             run_restart,
             prepare_environment=configure_reduced_motion,
-            env_overrides={"KUROBAKO_E2E_DRIVER": "loopback", "KUROBAKO_E2E_PROVIDER_URL": fake.base_url},
         )
     _verify_hidpi_high_refresh_drag(ctx)
 
@@ -737,9 +725,6 @@ def _detect_high_refresh_connector(min_hz: int = 85) -> str | None:
                                                 libdrm.drmModeFreeCrtc(crtc)
                                 finally:
                                     libdrm.drmModeFreeEncoder(enc)
-                        for m_idx in range(conn.contents.count_modes):
-                            if _mode_vrefresh(conn.contents.modes[m_idx]) >= min_hz:
-                                return cname
                     finally:
                         libdrm.drmModeFreeConnector(conn)
             finally:
@@ -754,6 +739,9 @@ def _detect_high_refresh_connector(min_hz: int = 85) -> str | None:
         if not (status_path.is_file() and modes_path.is_file()):
             continue
         if status_path.read_text(errors="replace").strip() != "connected":
+            continue
+        enabled_path = entry / "enabled"
+        if enabled_path.is_file() and enabled_path.read_text(errors="replace").strip() != "enabled":
             continue
         for line in modes_path.read_text(errors="replace").splitlines():
             if (match := re.search(r"@(\d+)", line)) and int(match.group(1)) >= min_hz:
