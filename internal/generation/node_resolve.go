@@ -135,7 +135,9 @@ func (service *Service) resolvedNodeModel(provider Provider, resolved resolvedPr
 		CancelCapability: CancelCapabilityNone,
 	}
 	if resolved.view.NodeKind == NodeKindText {
-		model.Capabilities = textNodeCapabilities(resolved.view.TextCapabilities)
+		if resolved.view.Text != nil {
+			model.Capabilities = textNodeCapabilities(resolved.view.Text.Effective)
+		}
 		if validator, ok := resolved.llm.(ExtraValidator); ok {
 			model.ExtraValidator = validator
 		}
@@ -167,13 +169,9 @@ func (service *Service) resolvedNodeModel(provider Provider, resolved resolvedPr
 	return model
 }
 
-func textNodeCapabilities(view *TextCapabilitiesView) Capabilities {
-	vision := false
-	reasoning := false
-	if view != nil {
-		vision = view.Vision
-		reasoning = view.Reasoning
-	}
+func textNodeCapabilities(effective TextCapabilitiesView) Capabilities {
+	vision := effective.Vision
+	reasoning := effective.Reasoning
 	roles := map[string][]string{"reference": {"text"}}
 	limits := map[string]int{}
 	if vision {
@@ -190,28 +188,24 @@ func textNodeCapabilities(view *TextCapabilitiesView) Capabilities {
 	}
 	parameters := []ParamSpec{}
 	if reasoning {
-		efforts := []string(nil)
-		defaultEffort := ""
-		if view != nil {
-			efforts = view.EnabledEfforts
-			defaultEffort = view.DefaultEffort
-		}
+		efforts := effective.EnabledEfforts
 		if len(efforts) == 0 {
-			efforts = allReasoningEffortStrings()
+			efforts = normalizeSupportedEfforts(nil)
 		}
+		defaultEffort := effective.DefaultEffort
 		if !slices.Contains(efforts, defaultEffort) {
 			defaultEffort = resolveDefaultReasoningEffort("", efforts)
 		}
 		options := make([]ParamOption, 0, len(efforts))
 		for _, effort := range efforts {
-			options = append(options, ParamOption{Value: effort})
+			options = append(options, ParamOption{Value: string(effort)})
 		}
 		parameters = append(parameters, ParamSpec{
 			Key:       ParamKeyReasoningEffort,
 			Kind:      ParamKindSelect,
 			Placement: ParamPlacementPrimary,
 			Group:     ParameterGroupGeneration,
-			Default:   defaultEffort,
+			Default:   string(defaultEffort),
 			Options:   options,
 		})
 	}

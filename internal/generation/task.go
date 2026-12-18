@@ -317,11 +317,12 @@ func (service *Service) buildExecutionSnapshot(
 		allowedAuthHosts = slices.Clone(resolved.media.Protocol.Spec().AllowedAuthHosts)
 	}
 	var llmCapabilities *FrozenLLMCapabilities
-	if submission.NodeKind == NodeKindText && resolved.view.TextCapabilities != nil {
+	if submission.NodeKind == NodeKindText && resolved.view.Text != nil {
+		effective := resolved.view.Text.Effective
 		llmCapabilities = &FrozenLLMCapabilities{
-			SupportsReasoning: resolved.view.TextCapabilities.Reasoning,
-			SupportsImages:    resolved.view.TextCapabilities.Vision,
-			MaxOutputTokens:   resolved.view.TextCapabilities.MaxOutputTokens,
+			SupportsReasoning: effective.Reasoning,
+			SupportsImages:    effective.Vision,
+			MaxOutputTokens:   effective.MaxOutputTokens,
 		}
 	}
 	providerKind := "preset"

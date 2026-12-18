@@ -111,18 +111,19 @@ func newTextFixtureWithOverrides(
 	f := newTaskEngineFixtureBase(t, nil)
 	in := generation.CreateProviderInput{
 		Name: modelID, BaseURL: url, APIKey: "loopback-key",
-		Models: []generation.ProviderModelInput{{
-			ModelID: modelID, NodeKind: generation.NodeKindText,
-			Source: generation.ModelSourceManual, Enabled: true, Binding: "llm/" + protocol,
-			TextOverrides: overrides,
-		}},
 	}
 	if preset {
 		in.PresetID, in.SiteID, in.APIKey = "minimax", "", "minimax-loopback-key"
 		in.Models = []generation.ProviderModelInput{{
 			ModelID: modelID, NodeKind: generation.NodeKindText,
 			Source: generation.ModelSourceBuiltin, Enabled: true,
-			TextOverrides: overrides,
+			Text: &generation.TextModelInput{Overrides: overrides},
+		}}
+	} else {
+		in.Models = []generation.ProviderModelInput{{
+			ModelID: modelID, NodeKind: generation.NodeKindText,
+			Source: generation.ModelSourceManual, Enabled: true, Binding: "llm/" + protocol,
+			Text: &generation.TextModelInput{Overrides: overrides},
 		}}
 	}
 	p, err := f.catalog.CreateProvider(f.ctx, in)

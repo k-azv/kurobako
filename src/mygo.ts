@@ -577,7 +577,7 @@ export interface PresetBuiltinModelInfo {
   binding: string;
   binding_display_name: string;
   can_configure: boolean;
-  text_capabilities?: TextCapabilitiesView;
+  text?: TextModelView;
 }
 
 export interface PresetInfo {
@@ -638,7 +638,7 @@ export interface ProviderModelInput {
   enabled: boolean;
   alias?: string;
   binding?: string;
-  text_overrides?: TextOverrides;
+  text?: TextModelInput;
 }
 
 export interface ProviderModelView {
@@ -648,13 +648,14 @@ export interface ProviderModelView {
   node_kind: string;
   source: ModelSource;
   enabled: boolean;
+  configured: boolean;
   binding: string;
   binding_status: BindingStatus;
   binding_display_name: string;
   stale: boolean;
   can_configure: boolean;
   can_delete: boolean;
-  text_capabilities?: TextCapabilitiesView;
+  text?: TextModelView;
 }
 
 export interface ProviderProtectionFile {
@@ -703,6 +704,8 @@ export interface ProvidersState {
   protection?: ProviderProtectionInfo;
 }
 
+export type ReasoningEffort = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+
 export interface ReferenceSlot {
   id: string;
   kind: string;
@@ -722,6 +725,12 @@ export interface RegistryCatalog {
 export interface ResetProvidersResult {
   backups: ProviderConfigBackupFile[];
   state: ProvidersState;
+}
+
+export interface ResolveTextModelInput {
+  model_id: string;
+  text?: TextModelInput;
+  provider_id?: string;
 }
 
 export interface RestoreCanvasNode {
@@ -758,6 +767,8 @@ export interface RoleRule {
   max: number;
   exclusive_with: string[];
 }
+
+export type SameAsStatus = "" | "resolved" | "missing";
 
 export interface SaveAssetToLibraryInput {
   scope: string;
@@ -867,20 +878,50 @@ export interface TaskSummary {
   finished_at: number;
 }
 
+export interface TextCapabilities {
+  vision: boolean;
+  reasoning: boolean;
+  supported_efforts?: ReasoningEffort[];
+  default_effort?: ReasoningEffort;
+  max_output_tokens: number;
+}
+
 export interface TextCapabilitiesView {
   vision: boolean;
   reasoning: boolean;
-  available_efforts?: string[];
-  enabled_efforts?: string[];
-  default_effort?: string;
+  available_efforts: ReasoningEffort[];
+  enabled_efforts: ReasoningEffort[];
+  default_effort: ReasoningEffort;
   max_output_tokens: number;
+}
+
+/**
+ * TextModelInput 是保存输入；Text == nil 表示首次直接启用尚未配置的模型，由后端执行一次初始化匹配，
+ * Text == &TextModelInput{} 表示明确纯手动配置
+ */
+export interface TextModelInput {
+  same_as?: string;
   overrides?: TextOverrides;
+}
+
+export interface TextModelResolution {
+  text: TextModelView;
+  default_protocol?: string;
+  display_name: string;
+}
+
+export interface TextModelView {
+  same_as?: string;
+  same_as_status: SameAsStatus;
+  baseline?: TextCapabilities;
+  overrides?: TextOverrides;
+  effective: TextCapabilitiesView;
 }
 
 export interface TextOverrides {
   vision?: boolean;
   reasoning?: boolean;
-  reasoning_efforts?: string[];
+  disabled_efforts?: ReasoningEffort[];
   max_output_tokens?: number;
 }
 
@@ -1131,6 +1172,9 @@ export const Generation = {
   },
   resolveStoppedTextTask(taskID: string, decision: StoppedTextDecision): Promise<TaskSummary> {
     return call("Generation.ResolveStoppedTextTask", taskID, decision);
+  },
+  resolveTextModel(input: ResolveTextModelInput): Promise<TextModelResolution> {
+    return call("Generation.ResolveTextModel", input);
   },
   stopTextTask(taskID: string): Promise<StopTextTaskResult> {
     return call("Generation.StopTextTask", taskID);

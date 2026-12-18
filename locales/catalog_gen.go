@@ -16880,6 +16880,22 @@ func (msgs Messages) ErrProviderModelRebindKindMismatch() string {
 	return Catalog.Format(msgs.locale, "errProviderModelRebindKindMismatch", nil)
 }
 
+// ErrProviderModelSameAsInvalid says "Invalid model reference or the linked model is not in models.dev"
+// in the language the app shows.
+//
+// Error when saving or previewing a text model reference that is not listed
+// in models.dev.
+func ErrProviderModelSameAsInvalid() string { return In(i18n.Locale()).ErrProviderModelSameAsInvalid() }
+
+// ErrProviderModelSameAsInvalid says "Invalid model reference or the linked model is not in models.dev"
+// in the language of msgs.
+//
+// Error when saving or previewing a text model reference that is not listed
+// in models.dev.
+func (msgs Messages) ErrProviderModelSameAsInvalid() string {
+	return Catalog.Format(msgs.locale, "errProviderModelSameAsInvalid", nil)
+}
+
 // ProvidersReadOnlyBannerTitle says "Unable to read provider config · Read-only protection"
 // in the language the app shows.
 //

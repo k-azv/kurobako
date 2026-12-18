@@ -6556,6 +6556,12 @@ export interface Messages {
    */
   errProviderModelRebindKindMismatch(): string;
   /**
+   * Error when saving or previewing a text model reference that is not listed in models.dev.
+   *
+   * `Invalid model reference or the linked model is not in models.dev`
+   */
+  errProviderModelSameAsInvalid(): string;
+  /**
    * Title of the read-only protection banner shown when provider config files are damaged.
    *
    * `Unable to read provider config · Read-only protection`
@@ -8269,6 +8275,7 @@ const catalog = createCatalog<Messages>({
     "errProviderModelIdDuplicate": [],
     "errProviderModelBindingInvalid": [],
     "errProviderModelRebindKindMismatch": [],
+    "errProviderModelSameAsInvalid": [],
     "providersReadOnlyBannerTitle": [],
     "providersReadOnlyBannerBody": [],
     "providersProtectionDetailsHint": [],
@@ -9466,6 +9473,7 @@ const catalog = createCatalog<Messages>({
       "errProviderModelIdDuplicate": "Model ID already exists under this provider",
       "errProviderModelBindingInvalid": "Invalid model binding or target is not available",
       "errProviderModelRebindKindMismatch": "Model can only be rebound within the same node kind",
+      "errProviderModelSameAsInvalid": "Invalid model reference or the linked model is not in models.dev",
       "providersReadOnlyBannerTitle": "Unable to read provider config · Read-only protection",
       "providersReadOnlyBannerBody": "Config writes and new task submissions are paused; the original files remain untouched",
       "providersProtectionDetailsHint": "Review the config files and parse errors below",
@@ -10662,6 +10670,7 @@ const catalog = createCatalog<Messages>({
       "errProviderModelIdDuplicate": "同一供应商下模型 ID 已存在",
       "errProviderModelBindingInvalid": "模型绑定无效或目标不可用",
       "errProviderModelRebindKindMismatch": "模型仅允许在同一节点类型内改绑",
+      "errProviderModelSameAsInvalid": "模型引用无效或关联模型不在 models.dev 中",
       "providersReadOnlyBannerTitle": "无法读取供应商配置 · 只读保护态",
       "providersReadOnlyBannerBody": "已暂停配置写入与新任务提交，原文件未被覆盖",
       "providersProtectionDetailsHint": "核对以下配置文件与解析错误",

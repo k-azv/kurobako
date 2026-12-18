@@ -30,6 +30,7 @@ export interface ProviderModelsSectionProps {
   models: readonly ProviderDraftModel[];
   catalog: RegistryCatalog | undefined;
   presetID: string;
+  providerID?: string;
   supportsDiscovery: boolean;
   disabled: boolean;
   onRefreshDiscovery: () => Promise<DiscoverModelsResult>;
@@ -48,6 +49,7 @@ export function ProviderModelsSection({
   models,
   catalog,
   presetID,
+  providerID,
   supportsDiscovery,
   disabled,
   onRefreshDiscovery,
@@ -217,15 +219,15 @@ export function ProviderModelsSection({
           {filtered.map((model, index) => {
             const displayName = model.display_name || model.model_id;
             const capabilityTags: JSX.Element[] = [];
-            if (model.node_kind === "text" && model.text_capabilities) {
-              if (model.text_capabilities.vision) {
+            if (model.node_kind === "text" && model.text?.effective) {
+              if (model.text.effective.vision) {
                 capabilityTags.push(
                   <Chip key="vision" variant="subtle" size="xs">
                     {messages.providersModelTagVision()}
                   </Chip>,
                 );
               }
-              if (model.text_capabilities.reasoning) {
+              if (model.text.effective.reasoning) {
                 capabilityTags.push(
                   <Chip key="thinking" variant="subtle" size="xs">
                     {messages.providersModelTagThinking()}
@@ -352,6 +354,7 @@ export function ProviderModelsSection({
           initialNodeKind={addNodeKind}
           catalog={catalog}
           presetID={presetID}
+          providerID={providerID}
           disabled={disabled}
           onCancel={() => setModal(null)}
           onConfirm={(model) => {

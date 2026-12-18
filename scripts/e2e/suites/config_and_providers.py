@@ -134,7 +134,7 @@ def _add_custom_model(
     alias: str,
     binding: str | None = None,
     mode: str | None = None,
-    text_overrides: bool = False,
+    configure_text: bool = False,
 ) -> None:
     dom.click(automation, _sel(f"provider-model-filter-{filter_kind}"))
     _wait_attr(automation, f"provider-model-filter-{filter_kind}", "aria-pressed", "true", f"model filter {filter_kind}")
@@ -150,10 +150,11 @@ def _add_custom_model(
         _wait_attr(automation, f"provider-model-modal-mode-{mode}", "aria-pressed", "true", f"binding mode {mode}")
     if binding:
         _choose_binding(automation, binding, check_protocol_grouping=(mode == "protocol"))
-    if text_overrides:
+    dom.set_input(automation, "provider-model-modal-id", model_id)
+    if configure_text:
         dom.click(automation, _sel("provider-model-modal-vision"))
-        dom.click(automation, _sel("provider-model-modal-reasoning"))
         _wait_attr(automation, "provider-model-modal-vision", "aria-checked", "true", "vision override on")
+        dom.click(automation, _sel("provider-model-modal-reasoning"))
         _wait_attr(automation, "provider-model-modal-reasoning", "aria-checked", "true", "reasoning override on")
         dom.wait_selector(automation, _sel("provider-model-modal-efforts"), "scheme B effort pills")
         expected_efforts = [
@@ -176,7 +177,6 @@ def _add_custom_model(
             f"return document.querySelector({json.dumps(_sel('provider-model-modal-max-output'))})?.value==='32768';",
             "max output size filled",
         )
-    dom.set_input(automation, "provider-model-modal-id", model_id)
     dom.set_input(automation, "provider-model-modal-alias", alias)
     dom.click(automation, _sel("provider-model-modal-confirm"))
     dom.wait_selector(automation, _sel(f"provider-model-row-{model_id}"), f"model row {model_id}")
@@ -339,7 +339,7 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     )
     _add_custom_model(
         automation, filter_kind="text", expect_kind="text", model_id="relay-writer", alias="中继编剧",
-        binding="llm/openai_chat", text_overrides=True,
+        binding="llm/openai_chat", configure_text=True,
     )
     _add_custom_model(
         automation, filter_kind="text", expect_kind="text", model_id="relay-claude", alias="中继 Claude",
@@ -364,16 +364,21 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     assert proto_view["binding"] == protocol_video_binding and proto_view["binding_status"] == "resolved", proto_view
     writer_view = models_by_id["relay-writer"]
     assert writer_view["binding"] == "llm/openai_chat" and writer_view["binding_status"] == "resolved", writer_view
-    caps = writer_view["text_capabilities"]
+    assert writer_view["configured"] is True, writer_view
+    text_view = writer_view["text"]
     expected_efforts = ["minimal", "low", "medium", "high", "xhigh", "max"]
-    assert caps["vision"] is True and caps["reasoning"] is True and caps["max_output_tokens"] == 32768, caps
-    assert caps["enabled_efforts"] == expected_efforts, caps
-    assert caps["overrides"] == {
+    assert text_view["same_as_status"] == "" and "baseline" not in text_view, text_view
+    assert text_view["overrides"] == {
         "vision": True,
         "reasoning": True,
-        "reasoning_efforts": expected_efforts,
+        "disabled_efforts": ["off"],
         "max_output_tokens": 32768,
-    }, caps
+    }, text_view
+    effective = text_view["effective"]
+    assert effective["vision"] is True and effective["reasoning"] is True and effective["max_output_tokens"] == 32768, effective
+    assert effective["available_efforts"] == ["off", "minimal", "low", "medium", "high", "xhigh", "max"], effective
+    assert effective["enabled_efforts"] == expected_efforts, effective
+    assert effective["default_effort"] == "high", effective
     claude_view = models_by_id["relay-claude"]
     assert claude_view["binding"] == "llm/anthropic_messages" and claude_view["binding_status"] == "resolved", claude_view
 
@@ -423,6 +428,9 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
         assert view["binding_status"] == "resolved" and view["binding"], view
     assert preset_models["MiniMax-H3"]["binding"].startswith("model/minimax/"), preset_models["MiniMax-H3"]
     assert preset_models["MiniMax-M3"]["binding"] == "llm/openai_chat", preset_models["MiniMax-M3"]
+    m3_text = preset_models["MiniMax-M3"]["text"]
+    assert m3_text["same_as"] == "MiniMax-M3" and m3_text["same_as_status"] == "resolved", m3_text
+    assert m3_text["baseline"]["vision"] is True and m3_text["baseline"]["reasoning"] is True, m3_text
     dom.close_settings(automation)
     dom.wait_selector(automation, _sel("settings-modal"), "provider settings close", absent=True)
     assert automation.eval("return window.__kbCanvasProbe.vp.isConnected&&window.__kbCanvasProbe.node.isConnected;")

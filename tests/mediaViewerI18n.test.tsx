@@ -233,7 +233,7 @@ describe("media viewer and metadata bilingual rendering", () => {
     const provider = makeProvider({
       id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com",
       models: [{
-        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true,
+        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true, configured: true,
         binding: "model/minimax/MiniMax-Hailuo-2.3", binding_status: "resolved", binding_display_name: "MiniMax-Hailuo-2.3",
         stale: false, can_configure: true, can_delete: false,
       }],
@@ -304,7 +304,7 @@ describe("media viewer and metadata bilingual rendering", () => {
     const provider = makeProvider({
       id: "provider-1", name: "MiniMax Main", preset_id: "minimax", site_id: "cn", effective_base_url: "https://api.minimaxi.com",
       models: [{
-        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true,
+        model_id: "model-1", display_name: "Hailuo Video 2.3", node_kind: "video", source: "builtin", enabled: true, configured: true,
         binding: "model/minimax/MiniMax-Hailuo-2.3", binding_status: "resolved", binding_display_name: "MiniMax-Hailuo-2.3",
         stale: false, can_configure: true, can_delete: false,
       }],

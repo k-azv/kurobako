@@ -101,7 +101,7 @@ def create_custom_text_provider(
     model_id: str,
     api_key: str = "e2e-key",
     alias: str = "",
-    text_overrides: dict[str, Any] | None = None,
+    text: dict[str, Any] | None = None,
     extra_models: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     binding = protocol if "/" in protocol else f"llm/{protocol}"
@@ -113,7 +113,7 @@ def create_custom_text_provider(
             "enabled": True,
             "binding": binding,
             **({"alias": alias} if alias else {}),
-            **({"text_overrides": text_overrides} if text_overrides else {}),
+            **({"text": text} if text is not None else {}),
         }
     ]
     if extra_models:

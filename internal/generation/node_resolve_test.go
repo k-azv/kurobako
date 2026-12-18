@@ -115,7 +115,7 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 	}))
 	noErr(t, reg.RegisterTextMetadataLookup(registryFakeLookup{
 		"mandatory-sota": {
-			DisplayName: "Mandatory SOTA", Vision: true, Reasoning: true,
+			CanonicalID: "mandatory-sota", DisplayName: "Mandatory SOTA", Vision: true, Reasoning: true,
 			SupportedEfforts: []generation.ReasoningEffort{
 				generation.ReasoningEffortMax, generation.ReasoningEffortLow,
 				generation.ReasoningEffortHigh, generation.ReasoningEffortXHigh,
@@ -125,7 +125,7 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 			MaxOutputTokens: 32768,
 		},
 		"narrow-sota": {
-			DisplayName: "Narrow SOTA", Reasoning: true,
+			CanonicalID: "narrow-sota", DisplayName: "Narrow SOTA", Reasoning: true,
 			SupportedEfforts: []generation.ReasoningEffort{
 				generation.ReasoningEffortLow, generation.ReasoningEffortHigh,
 			},
@@ -144,26 +144,32 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 			{
 				ModelID: "narrow-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"off", "minimal"}},
+				Text: &generation.TextModelInput{
+					SameAs: "narrow-sota",
+					Overrides: &generation.TextOverrides{DisabledEfforts: []generation.ReasoningEffort{
+						generation.ReasoningEffortOff, generation.ReasoningEffortMinimal,
+					}},
+				},
 			},
 			{
 				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true)},
+				Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{Reasoning: boolPtr(true)}},
 			},
 		},
 	})
 
 	allSeven := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
 	mandatory, ok := findModelView(created, "mandatory-sota")
-	if !ok || mandatory.TextCapabilities == nil {
+	if !ok || mandatory.Text == nil {
 		t.Fatalf("mandatory view = %#v", mandatory)
 	}
 	wantMandatory := []string{"low", "medium", "high", "xhigh", "max"}
-	if !slices.Equal(mandatory.TextCapabilities.AvailableEfforts, wantMandatory) ||
-		!slices.Equal(mandatory.TextCapabilities.EnabledEfforts, wantMandatory) ||
-		mandatory.TextCapabilities.DefaultEffort != "xhigh" {
-		t.Fatalf("mandatory text caps = %#v", mandatory.TextCapabilities)
+	if !slices.Equal(effortValues(mandatory.Text.Effective.AvailableEfforts), wantMandatory) ||
+		!slices.Equal(effortValues(mandatory.Text.Effective.EnabledEfforts), wantMandatory) ||
+		mandatory.Text.Effective.DefaultEffort != generation.ReasoningEffortXHigh ||
+		mandatory.Text.SameAs != "mandatory-sota" || mandatory.Text.Baseline == nil {
+		t.Fatalf("mandatory text caps = %#v", mandatory.Text)
 	}
 	resolvedMandatory := service.ResolveModelForNode(ctx, created.ID, "mandatory-sota", generation.NodeKindText)
 	if len(resolvedMandatory.Capabilities.Parameters) != 1 ||
@@ -172,21 +178,25 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 		t.Fatalf("mandatory node caps = %#v", resolvedMandatory.Capabilities.Parameters)
 	}
 
-	// Disjoint override falls back to AvailableEfforts
+	// Disabled efforts disjoint from available baseline fall back to all available
 	narrow, ok := findModelView(created, "narrow-sota")
-	if !ok || narrow.TextCapabilities == nil ||
-		!slices.Equal(narrow.TextCapabilities.AvailableEfforts, []string{"low", "high"}) ||
-		!slices.Equal(narrow.TextCapabilities.EnabledEfforts, []string{"low", "high"}) ||
-		narrow.TextCapabilities.DefaultEffort != "high" {
-		t.Fatalf("narrow disjoint text caps = %#v", narrow.TextCapabilities)
+	if !ok || narrow.Text == nil ||
+		!slices.Equal(effortValues(narrow.Text.Effective.AvailableEfforts), []string{"low", "high"}) ||
+		!slices.Equal(effortValues(narrow.Text.Effective.EnabledEfforts), []string{"low", "high"}) ||
+		narrow.Text.Effective.DefaultEffort != generation.ReasoningEffortHigh ||
+		!slices.Equal(narrow.Text.Overrides.DisabledEfforts, []generation.ReasoningEffort{
+			generation.ReasoningEffortOff, generation.ReasoningEffortMinimal,
+		}) {
+		t.Fatalf("narrow disjoint text caps = %#v", narrow.Text)
 	}
 
 	unknown, ok := findModelView(created, "custom-unknown")
-	if !ok || unknown.TextCapabilities == nil ||
-		!slices.Equal(unknown.TextCapabilities.AvailableEfforts, allSeven) ||
-		!slices.Equal(unknown.TextCapabilities.EnabledEfforts, allSeven) ||
-		unknown.TextCapabilities.DefaultEffort != "high" {
-		t.Fatalf("unknown text caps = %#v", unknown.TextCapabilities)
+	if !ok || unknown.Text == nil ||
+		!slices.Equal(effortValues(unknown.Text.Effective.AvailableEfforts), allSeven) ||
+		!slices.Equal(effortValues(unknown.Text.Effective.EnabledEfforts), allSeven) ||
+		unknown.Text.Effective.DefaultEffort != generation.ReasoningEffortHigh ||
+		unknown.Text.SameAs != "" || unknown.Text.Baseline != nil {
+		t.Fatalf("unknown text caps = %#v", unknown.Text)
 	}
 
 	// Deduplication, canonical ordering, and default fallback priority
@@ -197,38 +207,54 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 			{
 				ModelID: "mandatory-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"max", "low", "max"}},
+				Text: &generation.TextModelInput{
+					SameAs: "mandatory-sota",
+					Overrides: &generation.TextOverrides{DisabledEfforts: []generation.ReasoningEffort{
+						generation.ReasoningEffortMax, generation.ReasoningEffortMedium, generation.ReasoningEffortMedium,
+					}},
+				},
 			},
 			{
 				ModelID: "narrow-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"medium", "off"}},
+				Text: &generation.TextModelInput{
+					SameAs: "narrow-sota",
+					Overrides: &generation.TextOverrides{DisabledEfforts: []generation.ReasoningEffort{
+						generation.ReasoningEffortMedium, generation.ReasoningEffortOff,
+					}},
+				},
 			},
 			{
 				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: []string{"off"}},
+				Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{
+					Reasoning: boolPtr(true),
+					DisabledEfforts: []generation.ReasoningEffort{generation.ReasoningEffortMax, generation.ReasoningEffortMinimal,
+						generation.ReasoningEffortLow, generation.ReasoningEffortMedium, generation.ReasoningEffortHigh, generation.ReasoningEffortXHigh},
+				}},
 			},
 		},
 	})
 	mandatory, _ = findModelView(updated, "mandatory-sota")
-	if !slices.Equal(mandatory.TextCapabilities.Overrides.ReasoningEfforts, []string{"low", "max"}) ||
-		!slices.Equal(mandatory.TextCapabilities.EnabledEfforts, []string{"low", "max"}) ||
-		mandatory.TextCapabilities.DefaultEffort != "low" {
-		t.Fatalf("filtered mandatory caps = %#v", mandatory.TextCapabilities)
+	if !slices.Equal(mandatory.Text.Overrides.DisabledEfforts, []generation.ReasoningEffort{
+		generation.ReasoningEffortMedium, generation.ReasoningEffortMax,
+	}) ||
+		!slices.Equal(effortValues(mandatory.Text.Effective.EnabledEfforts), []string{"low", "high", "xhigh"}) ||
+		mandatory.Text.Effective.DefaultEffort != generation.ReasoningEffortXHigh {
+		t.Fatalf("filtered mandatory caps = %#v", mandatory.Text)
 	}
 	resolvedMandatory = service.ResolveModelForNode(ctx, updated.ID, "mandatory-sota", generation.NodeKindText)
 	gotValues := make([]string, 0, len(resolvedMandatory.Capabilities.Parameters[0].Options))
 	for _, option := range resolvedMandatory.Capabilities.Parameters[0].Options {
 		gotValues = append(gotValues, option.Value)
 	}
-	if !slices.Equal(gotValues, []string{"low", "max"}) || resolvedMandatory.Capabilities.Parameters[0].Default != "low" {
+	if !slices.Equal(gotValues, []string{"low", "high", "xhigh"}) || resolvedMandatory.Capabilities.Parameters[0].Default != "xhigh" {
 		t.Fatalf("filtered node options = %v default=%q", gotValues, resolvedMandatory.Capabilities.Parameters[0].Default)
 	}
 	unknown, _ = findModelView(updated, "custom-unknown")
-	if !slices.Equal(unknown.TextCapabilities.EnabledEfforts, []string{"off"}) ||
-		unknown.TextCapabilities.DefaultEffort != "off" {
-		t.Fatalf("off-only unknown caps = %#v", unknown.TextCapabilities)
+	if !slices.Equal(effortValues(unknown.Text.Effective.EnabledEfforts), []string{"off"}) ||
+		unknown.Text.Effective.DefaultEffort != generation.ReasoningEffortOff {
+		t.Fatalf("off-only unknown caps = %#v", unknown.Text)
 	}
 
 	// Medium fallback when high absent
@@ -238,27 +264,36 @@ func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T
 		Models: []generation.ProviderModelInput{{
 			ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: []string{"off", "minimal", "medium"}},
+			Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{
+				Reasoning: boolPtr(true),
+				DisabledEfforts: []generation.ReasoningEffort{
+					generation.ReasoningEffortOff, generation.ReasoningEffortMinimal,
+					generation.ReasoningEffortLow, generation.ReasoningEffortHigh,
+					generation.ReasoningEffortXHigh, generation.ReasoningEffortMax,
+				},
+			}},
 		}},
 	})
 	unknown, _ = findModelView(mediumModel, "custom-unknown")
-	if unknown.TextCapabilities.DefaultEffort != "medium" {
-		t.Fatalf("medium fallback default = %q, want medium", unknown.TextCapabilities.DefaultEffort)
+	if unknown.Text.Effective.DefaultEffort != generation.ReasoningEffortMedium {
+		t.Fatalf("medium fallback default = %q, want medium", unknown.Text.Effective.DefaultEffort)
 	}
 
-	// Validation rejects explicit empty slice and unknown effort values
-	for _, bad := range [][]string{{}, {"turbo"}, {"high", "bogus"}} {
+	// Validation rejects unknown effort values
+	for _, bad := range [][]generation.ReasoningEffort{{"turbo"}, {"high", "bogus"}} {
 		_, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{
 			ID: created.ID, Name: created.Name, BaseURL: "https://llm.example.com/v1",
 			APIKeyMode: generation.UpdateAPIKeyModeKeep,
 			Models: []generation.ProviderModelInput{{
 				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: bad},
+				Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{
+					Reasoning: boolPtr(true), DisabledEfforts: bad,
+				}},
 			}},
 		})
 		if appErrorCode(t, err).Code != "provider_config_invalid" {
-			t.Fatalf("bad reasoning_efforts %v err = %v", bad, err)
+			t.Fatalf("bad disabled_efforts %v err = %v", bad, err)
 		}
 	}
 }

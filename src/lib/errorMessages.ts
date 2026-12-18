@@ -205,6 +205,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   provider_model_id_duplicate: "errProviderModelIdDuplicate",
   provider_model_binding_invalid: "errProviderModelBindingInvalid",
   provider_model_rebind_kind_mismatch: "errProviderModelRebindKindMismatch",
+  provider_model_same_as_invalid: "errProviderModelSameAsInvalid",
   provider_not_found: "errProviderNotFound",
   provider_locked: "errProviderLocked",
   provider_locked_delete: "errProviderLockedDelete",

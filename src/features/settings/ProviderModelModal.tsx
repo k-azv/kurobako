@@ -1,4 +1,4 @@
-import { useId, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -6,22 +6,39 @@ import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { MediaProtocolInfo, RegistryCatalog } from "@/api/client";
+import { api } from "@/api/client";
+import type {
+  MediaProtocolInfo,
+  ReasoningEffort,
+  RegistryCatalog,
+  ResolveTextModelInput,
+  TextModelInput,
+  TextModelResolution,
+  TextModelView,
+  TextOverrides,
+} from "@/api/client";
 import { reasoningEffortLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
   catalogBindingDisplayName,
   catalogBindingResolved,
-  findCatalogTextDefaults,
+  cloneTextOverrides,
   findPresetBuiltin,
   type ProviderDraftModel,
-  type ProviderTextOverrides,
 } from "./providerDraft";
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
-const ALL_EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+const ALL_EFFORT_LEVELS: readonly ReasoningEffort[] = [
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+];
 const SIZE_PICKS = [
   { label: "8K", value: 8192 },
   { label: "16K", value: 16384 },
@@ -36,10 +53,6 @@ interface ProtocolGroup {
   namespace: string;
   namespaceName: string;
   items: MediaProtocolInfo[];
-}
-
-function sameStringList(left: readonly string[], right: readonly string[]): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 function groupProtocolsByNamespace(protocols: readonly MediaProtocolInfo[]): ProtocolGroup[] {
@@ -66,25 +79,10 @@ export interface ProviderModelModalProps {
   initialNodeKind: string;
   catalog: RegistryCatalog | undefined;
   presetID: string;
+  providerID?: string;
   disabled?: boolean;
   onCancel: () => void;
   onConfirm: (model: ProviderDraftModel) => void;
-}
-
-function normalizeTextOverrides(
-  overrides: ProviderTextOverrides | undefined,
-): ProviderTextOverrides | undefined {
-  if (!overrides) return undefined;
-  const next: ProviderTextOverrides = {};
-  if (typeof overrides.vision === "boolean") next.vision = overrides.vision;
-  if (typeof overrides.reasoning === "boolean") next.reasoning = overrides.reasoning;
-  if (Array.isArray(overrides.reasoning_efforts) && overrides.reasoning_efforts.length > 0) {
-    next.reasoning_efforts = [...overrides.reasoning_efforts];
-  }
-  if ("max_output_tokens" in overrides && overrides.max_output_tokens !== undefined) {
-    next.max_output_tokens = overrides.max_output_tokens;
-  }
-  return Object.keys(next).length > 0 ? next : undefined;
 }
 
 function parsePositiveInteger(raw: string): number | null {
@@ -100,6 +98,7 @@ export function ProviderModelModal({
   initialNodeKind,
   catalog,
   presetID,
+  providerID,
   disabled = false,
   onCancel,
   onConfirm,
@@ -107,7 +106,7 @@ export function ProviderModelModal({
   const { messages } = useLocale();
   const isEdit = mode === "edit";
   const idPrefix = useId();
-  const existingOverrides = initialModel?.text_capabilities?.overrides;
+  const initialText = initialModel?.text;
   const [modelID, setModelID] = useState(initialModel?.model_id ?? "");
   const [alias, setAlias] = useState(initialModel?.alias ?? "");
   const [nodeKind, setNodeKind] = useState(initialModel?.node_kind ?? initialNodeKind);
@@ -129,20 +128,49 @@ export function ProviderModelModal({
       ""
     );
   });
-  const [visionOverride, setVisionOverride] = useState<boolean | undefined>(
-    existingOverrides?.vision,
-  );
-  const [reasoningOverride, setReasoningOverride] = useState<boolean | undefined>(
-    existingOverrides?.reasoning,
-  );
-  const [effortsOverride, setEffortsOverride] = useState<string[] | undefined>(() =>
-    existingOverrides?.reasoning_efforts ? [...existingOverrides.reasoning_efforts] : undefined,
+  const [textView, setTextView] = useState<TextModelView | undefined>(initialText);
+  const [sameAs, setSameAs] = useState(initialText?.same_as ?? "");
+  const [overrides, setOverrides] = useState<TextOverrides | undefined>(() =>
+    cloneTextOverrides(initialText?.overrides),
   );
   const [maxOutput, setMaxOutput] = useState<string>(() => {
-    const value = existingOverrides?.max_output_tokens;
+    const value = initialText?.overrides?.max_output_tokens;
     return typeof value === "number" ? String(value) : "";
   });
   const [maxOutputTouched, setMaxOutputTouched] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [matchNonce, setMatchNonce] = useState(0);
+  const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (nodeKind !== "text" || isEdit) return;
+    const trimmed = modelID.trim();
+    if (!trimmed) {
+      setTextView(undefined);
+      setSameAs("");
+      return;
+    }
+    const seq = ++requestSeqRef.current;
+    let cancelled = false;
+    void api.generation
+      .resolveTextModel({
+        model_id: trimmed,
+        ...(providerID ? { provider_id: providerID } : {}),
+      })
+      .then((resolution) => {
+        if (cancelled || requestSeqRef.current !== seq) return;
+        setTextView(resolution.text);
+        setSameAs(resolution.text.same_as ?? "");
+      })
+      .catch(() => {
+        if (cancelled || requestSeqRef.current !== seq) return;
+        setTextView(undefined);
+        setSameAs("");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [nodeKind, modelID, isEdit, providerID, matchNonce]);
 
   const kindLabel = (kind: string): string => {
     switch (kind) {
@@ -177,76 +205,100 @@ export function ProviderModelModal({
   const hasMediaOptions =
     bindingMode === "builtin" ? builtinModels.length > 0 : mediaProtocols.length > 0;
 
-  const existingTextDefaults = initialModel?.text_capabilities;
-  const useExistingTextDefaults =
-    Boolean(existingTextDefaults) && (isEdit || modelID.trim() === initialModel?.model_id);
-  const catalogTextDefaults =
-    nodeKind === "text" && !useExistingTextDefaults
-      ? findCatalogTextDefaults(catalog, modelID.trim())
-      : undefined;
-  const defaults =
-    useExistingTextDefaults && existingTextDefaults
-      ? {
-          vision: existingTextDefaults.vision,
-          reasoning: existingTextDefaults.reasoning,
-          max_output_tokens: existingTextDefaults.max_output_tokens,
-          available_efforts: existingTextDefaults.available_efforts,
-          enabled_efforts: existingTextDefaults.enabled_efforts,
-          default_effort: existingTextDefaults.default_effort,
-        }
-      : (catalogTextDefaults ?? { vision: false, reasoning: false, max_output_tokens: 0 });
-  const displayVision = visionOverride ?? defaults.vision;
-  const displayReasoning = reasoningOverride ?? defaults.reasoning;
-  const knownAvailableEfforts =
-    defaults.available_efforts && defaults.available_efforts.length > 0
-      ? defaults.available_efforts
-      : undefined;
-  const candidateEfforts: readonly string[] = knownAvailableEfforts ?? ALL_EFFORT_LEVELS;
-  const defaultSelectedEfforts: readonly string[] = (() => {
-    if (knownAvailableEfforts) return knownAvailableEfforts;
-    if (defaults.enabled_efforts && defaults.enabled_efforts.length > 0) {
-      const matched = candidateEfforts.filter((effort) =>
-        defaults.enabled_efforts!.includes(effort),
-      );
-      if (matched.length > 0) return matched;
-    }
-    return ALL_EFFORT_LEVELS;
-  })();
-  const activeEfforts: readonly string[] = (() => {
-    if (effortsOverride && effortsOverride.length > 0) {
-      const matched = candidateEfforts.filter((effort) => effortsOverride.includes(effort));
-      if (matched.length > 0) return matched;
-    }
-    return defaultSelectedEfforts;
-  })();
+  const effective = textView?.effective;
+  const displayVision = effective?.vision ?? false;
+  const displayReasoning = effective?.reasoning ?? false;
+  const candidateEfforts: readonly ReasoningEffort[] = effective?.available_efforts ?? [];
+  const activeEfforts: readonly ReasoningEffort[] = effective?.enabled_efforts ?? [];
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
 
-  const toggleEffort = (level: string): void => {
-    const nextSet = new Set(activeEfforts);
-    if (nextSet.has(level)) {
-      if (nextSet.size <= 1) return;
-      nextSet.delete(level);
-    } else {
-      nextSet.add(level);
+  const applyOverrides = (nextRaw: TextOverrides | undefined): void => {
+    const next = cloneTextOverrides(nextRaw);
+    setOverrides(next);
+    const trimmed = modelID.trim();
+    if (!trimmed) return;
+    const seq = ++requestSeqRef.current;
+    void api.generation
+      .resolveTextModel({
+        model_id: trimmed,
+        ...(providerID ? { provider_id: providerID } : {}),
+        text: {
+          ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+          ...(next ? { overrides: next } : {}),
+        },
+      })
+      .then((resolution) => {
+        if (requestSeqRef.current !== seq) return;
+        setTextView(resolution.text);
+        setSameAs(resolution.text.same_as ?? "");
+      })
+      .catch(() => {});
+  };
+
+  const toggleVision = (checked: boolean): void => {
+    const baselineVision = textView?.baseline?.vision ?? false;
+    const next: TextOverrides = { ...overrides };
+    if (checked === baselineVision) delete next.vision;
+    else next.vision = checked;
+    applyOverrides(next);
+  };
+
+  const toggleReasoning = (checked: boolean): void => {
+    const baselineReasoning = textView?.baseline?.reasoning ?? false;
+    const next: TextOverrides = { ...overrides };
+    if (checked === baselineReasoning) delete next.reasoning;
+    else next.reasoning = checked;
+    applyOverrides(next);
+  };
+
+  const toggleEffort = (level: ReasoningEffort): void => {
+    const currentlyEnabled = activeEfforts.includes(level);
+    if (currentlyEnabled && activeEfforts.length <= 1) return;
+    const nextSet = new Set<ReasoningEffort>(activeEfforts);
+    if (currentlyEnabled) nextSet.delete(level);
+    else nextSet.add(level);
+    const hiddenInAvailable = candidateEfforts.filter((effort) => !nextSet.has(effort));
+    const preservedHidden = (overrides?.disabled_efforts ?? []).filter(
+      (effort) => !candidateEfforts.includes(effort),
+    );
+    const merged = ALL_EFFORT_LEVELS.filter(
+      (effort) => hiddenInAvailable.includes(effort) || preservedHidden.includes(effort),
+    );
+    const next: TextOverrides = { ...overrides };
+    if (merged.length > 0) next.disabled_efforts = [...merged];
+    else delete next.disabled_efforts;
+    applyOverrides(next);
+  };
+
+  const updateMaxOutput = (raw: string, touched: boolean): void => {
+    const nextValue = raw.replace(/\D+/g, "");
+    setMaxOutput(nextValue);
+    if (touched) setMaxOutputTouched(true);
+    const next: TextOverrides = { ...overrides };
+    if (nextValue.trim() === "") {
+      delete next.max_output_tokens;
+      applyOverrides(next);
+      return;
     }
-    const ordered = candidateEfforts.filter((effort) => nextSet.has(effort));
-    if (sameStringList(ordered, candidateEfforts)) {
-      setEffortsOverride(undefined);
-    } else {
-      setEffortsOverride(ordered);
-    }
+    const parsed = parsePositiveInteger(nextValue);
+    if (parsed === null) return;
+    const baselineMax = textView?.baseline?.max_output_tokens ?? 0;
+    if (parsed === baselineMax) delete next.max_output_tokens;
+    else next.max_output_tokens = parsed;
+    applyOverrides(next);
   };
 
   const resetForNodeKind = (nextKind: string): void => {
     setNodeKind(nextKind);
     setBindingMode("builtin");
-    setVisionOverride(undefined);
-    setReasoningOverride(undefined);
-    setEffortsOverride(undefined);
+    setTextView(undefined);
+    setSameAs("");
+    setOverrides(undefined);
     setMaxOutput("");
     setMaxOutputTouched(false);
     if (nextKind === "text") {
+      setMatchNonce((value) => value + 1);
       setBinding(
         llmOptions.some((option) => option.binding === "llm/openai_chat")
           ? "llm/openai_chat"
@@ -259,6 +311,16 @@ export function ProviderModelModal({
         catalog?.media_protocols.find((item) => item.node_kind === nextKind)?.binding ??
         "",
     );
+  };
+
+  const handleModelIDChange = (value: string): void => {
+    setModelID(value);
+    if (isEdit || nodeKind !== "text") return;
+    setTextView(undefined);
+    setSameAs("");
+    setOverrides(undefined);
+    setMaxOutput("");
+    setMaxOutputTouched(false);
   };
 
   const selectBindingMode = (nextMode: BindingMode): void => {
@@ -277,48 +339,41 @@ export function ProviderModelModal({
     onCancel();
   };
 
-  const confirm = (): void => {
+  const confirm = async (): Promise<void> => {
     const trimmedID = modelID.trim();
     const trimmedAlias = alias.trim();
-    if (!trimmedID || !binding || maxOutputInvalid) return;
-    let overrides: ProviderTextOverrides | undefined;
-    let textCapabilities: ProviderDraftModel["text_capabilities"];
+    if (!trimmedID || !binding || maxOutputInvalid || confirming) return;
+    let nextText: TextModelView | undefined;
     if (nodeKind === "text") {
-      const next: ProviderTextOverrides = {};
-      if (visionOverride !== undefined) next.vision = visionOverride;
-      if (reasoningOverride !== undefined) next.reasoning = reasoningOverride;
-      if (displayReasoning && effortsOverride && effortsOverride.length > 0) {
-        const filtered = candidateEfforts.filter((effort) => effortsOverride.includes(effort));
-        if (
-          filtered.length > 0 &&
-          !(knownAvailableEfforts && sameStringList(filtered, knownAvailableEfforts))
-        ) {
-          next.reasoning_efforts = filtered;
-        }
-      }
-      if (maxOutputTouched) {
-        next.max_output_tokens = maxOutput.trim() === "" ? null : parsedMax;
-      } else if (
-        existingOverrides &&
-        "max_output_tokens" in existingOverrides &&
-        existingOverrides.max_output_tokens !== undefined
-      ) {
-        next.max_output_tokens = existingOverrides.max_output_tokens;
-      }
-      overrides = normalizeTextOverrides(next);
-      const effectiveMax =
-        overrides?.max_output_tokens !== null && typeof overrides?.max_output_tokens === "number"
-          ? overrides.max_output_tokens
-          : defaults.max_output_tokens;
-      textCapabilities = {
-        vision: visionOverride ?? defaults.vision,
-        reasoning: displayReasoning,
-        max_output_tokens: effectiveMax,
-        ...(knownAvailableEfforts ? { available_efforts: [...knownAvailableEfforts] } : {}),
-        ...(displayReasoning ? { enabled_efforts: [...activeEfforts] } : {}),
-        ...(defaults.default_effort ? { default_effort: defaults.default_effort } : {}),
-        ...(overrides ? { overrides } : {}),
+      const normalizedOverrides = cloneTextOverrides(overrides);
+      const explicitText: TextModelInput = {
+        ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+        ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
       };
+      const useAutoMatch =
+        !isEdit &&
+        textView === undefined &&
+        sameAs.trim() === "" &&
+        normalizedOverrides === undefined;
+      const request: ResolveTextModelInput = {
+        model_id: trimmedID,
+        ...(providerID ? { provider_id: providerID } : {}),
+        ...(useAutoMatch ? {} : { text: explicitText }),
+      };
+      const seq = ++requestSeqRef.current;
+      setConfirming(true);
+      let resolution: TextModelResolution;
+      try {
+        resolution = await api.generation.resolveTextModel(request);
+      } catch {
+        setConfirming(false);
+        return;
+      }
+      if (requestSeqRef.current !== seq) {
+        setConfirming(false);
+        return;
+      }
+      nextText = resolution.text;
     }
     let bindingStatus = initialModel?.binding_status ?? "resolved";
     let bindingDisplayName = initialModel?.binding_display_name ?? "";
@@ -336,18 +391,24 @@ export function ProviderModelModal({
       bindingStatus = "unavailable";
       bindingDisplayName = binding;
     }
+    const presetBuiltin = findPresetBuiltin(catalog, presetID, trimmedID);
     const builtin =
-      findPresetBuiltin(catalog, presetID, trimmedID) ??
+      presetBuiltin ??
       catalog?.presets
         .flatMap((preset) => preset.builtin_models)
         .find((item) => item.model_id === trimmedID);
     const source = initialModel?.source ?? "manual";
-    const pureBuiltin =
-      source === "builtin" &&
-      Boolean(builtin) &&
-      binding === builtin?.binding &&
-      trimmedAlias === "" &&
-      (!overrides || Object.keys(overrides).length === 0);
+    let canDelete: boolean;
+    if (nodeKind === "text") {
+      canDelete = !presetBuiltin;
+    } else {
+      const pureBuiltin =
+        source === "builtin" &&
+        Boolean(builtin) &&
+        binding === builtin?.binding &&
+        trimmedAlias === "";
+      canDelete = !pureBuiltin;
+    }
     const nextModel: ProviderDraftModel = {
       model_id: trimmedID,
       display_name: trimmedAlias || builtin?.display_name || trimmedID,
@@ -355,18 +416,20 @@ export function ProviderModelModal({
       node_kind: nodeKind,
       source,
       enabled: initialModel?.enabled ?? true,
+      configured: nodeKind === "text" ? true : (initialModel?.configured ?? true),
       binding,
       binding_status: bindingStatus,
       binding_display_name: bindingDisplayName || binding,
       stale: initialModel?.stale ?? false,
       can_configure: true,
-      can_delete: !pureBuiltin,
-      ...(nodeKind === "text" && textCapabilities ? { text_capabilities: textCapabilities } : {}),
+      can_delete: canDelete,
+      ...(nextText ? { text: nextText } : {}),
     };
+    setConfirming(false);
     onConfirm(nextModel);
   };
 
-  const confirmDisabled = disabled || !modelID.trim() || !binding || maxOutputInvalid;
+  const confirmDisabled = disabled || confirming || !modelID.trim() || !binding || maxOutputInvalid;
 
   const tooltipClass = "max-w-[260px]";
   const helpButtonClass =
@@ -415,7 +478,7 @@ export function ProviderModelModal({
                   data-testid="provider-model-modal-id"
                   value={modelID}
                   disabled={disabled || isEdit}
-                  onChange={(event) => setModelID(event.target.value)}
+                  onChange={(event) => handleModelIDChange(event.target.value)}
                 />
               </label>
               <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-alias`}>
@@ -521,7 +584,7 @@ export function ProviderModelModal({
                       disabled={disabled}
                       aria-label={messages.providersModelOverrideVision()}
                       data-testid="provider-model-modal-vision"
-                      onCheckedChange={(checked) => setVisionOverride(checked)}
+                      onCheckedChange={toggleVision}
                     />
                   </div>
                   <div className="flex items-center justify-between gap-3">
@@ -556,7 +619,7 @@ export function ProviderModelModal({
                       disabled={disabled}
                       aria-label={messages.providersModelOverrideReasoning()}
                       data-testid="provider-model-modal-reasoning"
-                      onCheckedChange={(checked) => setReasoningOverride(checked)}
+                      onCheckedChange={toggleReasoning}
                     />
                   </div>
                   {displayReasoning ? (
@@ -624,10 +687,7 @@ export function ProviderModelModal({
                         value={maxOutput}
                         placeholder={messages.providersModelOverrideDefaultPlaceholder()}
                         disabled={disabled}
-                        onChange={(event) => {
-                          setMaxOutput(event.target.value.replace(/\D+/g, ""));
-                          setMaxOutputTouched(true);
-                        }}
+                        onChange={(event) => updateMaxOutput(event.target.value, true)}
                       />
                       <div className="flex flex-wrap justify-end gap-1">
                         {SIZE_PICKS.map((pick) => {
@@ -645,10 +705,9 @@ export function ProviderModelModal({
                               type="button"
                               aria-pressed={active}
                               disabled={disabled}
-                              onClick={() => {
-                                setMaxOutput(active ? "" : String(pick.value));
-                                setMaxOutputTouched(true);
-                              }}
+                              onClick={() =>
+                                updateMaxOutput(active ? "" : String(pick.value), true)
+                              }
                             >
                               {pick.label}
                             </button>
@@ -825,7 +884,7 @@ export function ProviderModelModal({
               variant="primary"
               size="sm"
               disabled={confirmDisabled}
-              onClick={confirm}
+              onClick={() => void confirm()}
             >
               {messages.sharedActionConfirm()}
             </Button>

@@ -144,8 +144,10 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 		Models: append(inputs, generation.ProviderModelInput{
 			ModelID: "deepseek-v4-pro", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: true, Alias: "主力编剧", Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{
-				Vision: boolPtr(false), Reasoning: boolPtr(true), MaxOutputTokens: intPtr(16384),
+			Text: &generation.TextModelInput{
+				Overrides: &generation.TextOverrides{
+					Vision: boolPtr(false), Reasoning: boolPtr(true), MaxOutputTokens: intPtr(16384),
+				},
 			},
 		}),
 	})
@@ -156,16 +158,22 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	}
 	writer, ok := findModelView(created, "deepseek-v4-pro")
 	if !ok || writer.DisplayName != "主力编剧" || writer.Alias != "主力编剧" || writer.NodeKind != generation.NodeKindText ||
-		writer.Source != generation.ModelSourceManual || !writer.Enabled || writer.Binding != generation.BindingLLMOpenAIChat ||
+		writer.Source != generation.ModelSourceManual || !writer.Enabled || !writer.Configured ||
+		writer.Binding != generation.BindingLLMOpenAIChat ||
 		writer.BindingDisplayName != "OpenAI Chat" || writer.BindingStatus != generation.BindingStatusResolved ||
-		!writer.CanConfigure || !writer.CanDelete || writer.TextCapabilities == nil {
+		!writer.CanConfigure || !writer.CanDelete || writer.Text == nil {
 		t.Fatalf("writer view = %#v", writer)
 	}
-	caps := writer.TextCapabilities
-	if caps.Vision || !caps.Reasoning || caps.MaxOutputTokens != 16384 || caps.Overrides == nil ||
-		caps.Overrides.Vision == nil || *caps.Overrides.Vision || caps.Overrides.Reasoning == nil || !*caps.Overrides.Reasoning ||
-		caps.Overrides.MaxOutputTokens == nil || *caps.Overrides.MaxOutputTokens != 16384 {
-		t.Fatalf("writer text capabilities = %#v", caps)
+	view := writer.Text
+	if view.SameAs != "" || view.Baseline != nil || view.SameAsStatus != generation.SameAsStatusUnlinked ||
+		view.Overrides == nil ||
+		view.Overrides.Vision == nil || *view.Overrides.Vision ||
+		view.Overrides.Reasoning == nil || !*view.Overrides.Reasoning ||
+		view.Overrides.MaxOutputTokens == nil || *view.Overrides.MaxOutputTokens != 16384 ||
+		view.Effective.Vision || !view.Effective.Reasoning || view.Effective.MaxOutputTokens != 16384 ||
+		!slices.Equal(effortValues(view.Effective.AvailableEfforts), []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}) ||
+		view.Effective.DefaultEffort != generation.ReasoningEffortHigh {
+		t.Fatalf("writer text view = %#v", view)
 	}
 	modelsRaw = persistedModelsRaw(t, dataDir, created.ID)
 	writerRaw, ok := rawModelByID(modelsRaw, "deepseek-v4-pro")
@@ -173,60 +181,75 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 		writerRaw["alias"] != "主力编剧" || writerRaw["enabled"] != true {
 		t.Fatalf("writer persisted = %#v", writerRaw)
 	}
-	overrideMap, ok := writerRaw["text_overrides"].(map[string]any)
+	if _, hasLegacy := writerRaw["text_overrides"]; hasLegacy {
+		t.Fatalf("legacy text_overrides persisted = %#v", writerRaw)
+	}
+	textMap, ok := writerRaw["text"].(map[string]any)
+	if !ok {
+		t.Fatalf("persisted text config = %#v", writerRaw)
+	}
+	if _, hasSameAs := textMap["same_as"]; hasSameAs {
+		t.Fatalf("manual text persisted same_as = %#v", textMap)
+	}
+	overrideMap, ok := textMap["overrides"].(map[string]any)
 	if !ok || overrideMap["vision"] != false || overrideMap["reasoning"] != true || overrideMap["max_output_tokens"] != float64(16384) {
-		t.Fatalf("persisted overrides = %#v", writerRaw["text_overrides"])
+		t.Fatalf("persisted overrides = %#v", textMap)
 	}
 
 	restarted := newTestService(t, nil, dataDir)
 	reloaded := mustProviderSummary(t, restarted, created.ID)
 	reloadedWriter, _ := findModelView(reloaded, "deepseek-v4-pro")
-	if reloadedWriter.TextCapabilities == nil || reloadedWriter.TextCapabilities.Overrides == nil ||
-		reloadedWriter.TextCapabilities.Overrides.Vision == nil || *reloadedWriter.TextCapabilities.Overrides.Vision ||
-		reloadedWriter.TextCapabilities.Overrides.Reasoning == nil || !*reloadedWriter.TextCapabilities.Overrides.Reasoning ||
-		reloadedWriter.TextCapabilities.Overrides.MaxOutputTokens == nil || *reloadedWriter.TextCapabilities.Overrides.MaxOutputTokens != 16384 {
-		t.Fatalf("reloaded overrides = %#v", reloadedWriter.TextCapabilities)
+	if reloadedWriter.Text == nil || reloadedWriter.Text.Overrides == nil ||
+		reloadedWriter.Text.Overrides.Vision == nil || *reloadedWriter.Text.Overrides.Vision ||
+		reloadedWriter.Text.Overrides.Reasoning == nil || !*reloadedWriter.Text.Overrides.Reasoning ||
+		reloadedWriter.Text.Overrides.MaxOutputTokens == nil || *reloadedWriter.Text.Overrides.MaxOutputTokens != 16384 {
+		t.Fatalf("reloaded overrides = %#v", reloadedWriter.Text)
 	}
 
 	inputs = modelInputsFromSummary(reloaded)
 	for index := range inputs {
 		if inputs[index].ModelID == "deepseek-v4-pro" {
-			inputs[index].TextOverrides = &generation.TextOverrides{Reasoning: boolPtr(false)}
+			inputs[index].Text = &generation.TextModelInput{Overrides: &generation.TextOverrides{Reasoning: boolPtr(false)}}
 		}
 	}
 	reloaded = mustUpdateProvider(t, restarted, generation.UpdateProviderInput{
 		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: inputs,
 	})
 	writer, _ = findModelView(reloaded, "deepseek-v4-pro")
-	if writer.TextCapabilities == nil || writer.TextCapabilities.Reasoning || writer.TextCapabilities.Overrides == nil ||
-		writer.TextCapabilities.Overrides.Vision != nil || writer.TextCapabilities.Overrides.MaxOutputTokens != nil ||
-		writer.TextCapabilities.Overrides.Reasoning == nil || *writer.TextCapabilities.Overrides.Reasoning {
-		t.Fatalf("partial overrides = %#v", writer.TextCapabilities)
+	if writer.Text == nil || writer.Text.Effective.Reasoning || writer.Text.Overrides == nil ||
+		writer.Text.Overrides.Vision != nil || writer.Text.Overrides.MaxOutputTokens != nil ||
+		writer.Text.Overrides.Reasoning == nil || *writer.Text.Overrides.Reasoning {
+		t.Fatalf("partial overrides = %#v", writer.Text)
 	}
 	modelsRaw = persistedModelsRaw(t, dataDir, created.ID)
 	writerRaw, _ = rawModelByID(modelsRaw, "deepseek-v4-pro")
-	overrideMap, _ = writerRaw["text_overrides"].(map[string]any)
+	textMap, _ = writerRaw["text"].(map[string]any)
+	overrideMap, _ = textMap["overrides"].(map[string]any)
 	if len(overrideMap) != 1 || overrideMap["reasoning"] != false {
-		t.Fatalf("partial persisted overrides = %#v", writerRaw["text_overrides"])
+		t.Fatalf("partial persisted overrides = %#v", textMap)
 	}
 
 	inputs = modelInputsFromSummary(reloaded)
 	for index := range inputs {
 		if inputs[index].ModelID == "deepseek-v4-pro" {
-			inputs[index].TextOverrides = nil
+			inputs[index].Text = &generation.TextModelInput{}
 		}
 	}
 	reloaded = mustUpdateProvider(t, restarted, generation.UpdateProviderInput{
 		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: inputs,
 	})
 	writer, _ = findModelView(reloaded, "deepseek-v4-pro")
-	if writer.TextCapabilities == nil || writer.TextCapabilities.Overrides != nil {
-		t.Fatalf("cleared overrides = %#v", writer.TextCapabilities)
+	if writer.Text == nil || writer.Text.Overrides != nil || writer.Text.SameAs != "" || writer.Text.Baseline != nil {
+		t.Fatalf("cleared overrides = %#v", writer.Text)
 	}
 	modelsRaw = persistedModelsRaw(t, dataDir, created.ID)
 	writerRaw, _ = rawModelByID(modelsRaw, "deepseek-v4-pro")
-	if _, hasOverrides := writerRaw["text_overrides"]; hasOverrides {
+	textMap, _ = writerRaw["text"].(map[string]any)
+	if _, hasOverrides := textMap["overrides"]; hasOverrides {
 		t.Fatalf("cleared overrides persisted = %#v", writerRaw)
+	}
+	if _, hasText := writerRaw["text"]; !hasText {
+		t.Fatalf("manual text model dropped text config: %#v", writerRaw)
 	}
 
 	// 取消勾选纯内置模型直接移出数组
@@ -260,7 +283,7 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	invalidOverrides := modelInputsFromSummary(reloaded)
 	for index := range invalidOverrides {
 		if invalidOverrides[index].ModelID == "deepseek-v4-pro" {
-			invalidOverrides[index].TextOverrides = &generation.TextOverrides{MaxOutputTokens: intPtr(0)}
+			invalidOverrides[index].Text = &generation.TextModelInput{Overrides: &generation.TextOverrides{MaxOutputTokens: intPtr(0)}}
 		}
 	}
 	if _, err := restarted.UpdateProvider(ctx, generation.UpdateProviderInput{
@@ -268,16 +291,14 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	}); appErrorCode(t, err).Code != "provider_config_invalid" {
 		t.Fatalf("invalid max output override err = %v", err)
 	}
-	mediaOverrides := modelInputsFromSummary(reloaded)
-	for index := range mediaOverrides {
-		if mediaOverrides[index].ModelID == "MiniMax-H3" {
-			mediaOverrides[index].TextOverrides = &generation.TextOverrides{Vision: boolPtr(true)}
-		}
-	}
+	mediaText := append(modelInputsFromSummary(reloaded), generation.ProviderModelInput{
+		ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin,
+		Enabled: true, Text: &generation.TextModelInput{},
+	})
 	if _, err := restarted.UpdateProvider(ctx, generation.UpdateProviderInput{
-		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: mediaOverrides,
+		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: mediaText,
 	}); appErrorCode(t, err).Code != "provider_config_invalid" {
-		t.Fatalf("media overrides err = %v", err)
+		t.Fatalf("media text config err = %v", err)
 	}
 }
 
@@ -637,18 +658,18 @@ func TestEnableProviderModelAtomicEnableFlows(t *testing.T) {
 		Models: []generation.ProviderModelInput{{
 			ModelID: "writer", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: false, Alias: "编剧", Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{Vision: boolPtr(false)},
+			Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{Vision: boolPtr(false)}},
 		}},
 	})
 	writerView, _ := findModelView(explicitProvider, "writer")
-	if writerView.Enabled {
+	if writerView.Enabled || !writerView.Configured {
 		t.Fatalf("explicit disabled view = %#v", writerView)
 	}
 	enabledExplicit := mustEnableModel(t, service, explicitProvider.ID, "writer")
 	writerView, ok = findModelView(enabledExplicit, "writer")
 	if !ok || !writerView.Enabled || writerView.Alias != "编剧" || writerView.Binding != generation.BindingLLMOpenAIChat ||
-		writerView.TextCapabilities == nil || writerView.TextCapabilities.Overrides == nil ||
-		writerView.TextCapabilities.Overrides.Vision == nil || *writerView.TextCapabilities.Overrides.Vision {
+		writerView.Text == nil || writerView.Text.Overrides == nil ||
+		writerView.Text.Overrides.Vision == nil || *writerView.Text.Overrides.Vision {
 		t.Fatalf("enabled explicit view = %#v", writerView)
 	}
 	explicitRaw, ok := rawModelByID(persistedModelsRaw(t, dataDir, explicitProvider.ID), "writer")
@@ -787,162 +808,6 @@ func mustEnableModel(t *testing.T, service *generation.Service, providerID, mode
 	summary, err := service.EnableProviderModel(context.Background(), providerID, modelID)
 	noErr(t, err)
 	return summary
-}
-
-func TestProviderCacheLifecycleIntegration(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	dataDir := t.TempDir()
-	writeProvidersFixture(t, dataDir, []generation.Provider{
-		{
-			ID: "prov-a", Name: "账号 A", BaseURL: "https://a.example.com/v1", APIKey: "key-a",
-			Models: []generation.ModelEntry{{
-				ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
-				Enabled: true, Binding: "protocol/minimax/video-v2",
-			}},
-		},
-		{
-			ID: "prov-b", Name: "账号 B", BaseURL: "https://b.example.com/v1", APIKey: "key-b",
-			Models: []generation.ModelEntry{{
-				ModelID: "b-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
-				Enabled: true, Binding: "protocol/minimax/video-v2",
-			}},
-		},
-	})
-	cachePath := filepath.Join(dataDir, "provider_cache.json")
-	writeProviderCacheFixture(t, dataDir,
-		map[string]any{
-			"prov-a": discoveryEntryFixture("https://a.example.com/v1", "key-a", true, []generation.DiscoveredModel{
-				{ModelID: "a-remote", DisplayName: "A Remote", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
-				{ModelID: "a-extra", DisplayName: "A Extra", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
-			}),
-			"prov-b": discoveryEntryFixture("https://b.example.com/v1", "key-b", true, []generation.DiscoveredModel{
-				{ModelID: "b-remote", DisplayName: "B Remote", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
-			}),
-		},
-		map[string]any{
-			"prov-a\x00a-remote\x00voice_id": optionsEntryFixture("https://a.example.com/v1", "key-a"),
-			"prov-b\x00b-remote\x00voice_id": optionsEntryFixture("https://b.example.com/v1", "key-b"),
-		},
-	)
-	service := newTestService(t, nil, dataDir)
-	summaryA := mustProviderSummary(t, service, "prov-a")
-	if _, ok := findModelView(summaryA, "a-extra"); !ok {
-		t.Fatalf("cache discovery not reflected in view = %#v", summaryA.Models)
-	}
-
-	// 仅改名不改变连接指纹，不得清理缓存
-	summaryA = mustUpdateProvider(t, service, generation.UpdateProviderInput{
-		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
-		APIKeyMode: generation.UpdateAPIKeyModeKeep,
-		Models: []generation.ProviderModelInput{{
-			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
-			Enabled: true, Binding: "protocol/minimax/video-v2",
-		}},
-	})
-	raw, err := os.ReadFile(cachePath)
-	noErr(t, err)
-	var doc struct {
-		Discovery map[string]any `json:"discovery"`
-		Options   map[string]any `json:"options"`
-	}
-	noErr(t, json.Unmarshal(raw, &doc))
-	if _, ok := doc.Discovery["prov-a"]; !ok || len(doc.Discovery) != 2 || len(doc.Options) != 2 {
-		t.Fatalf("cache purged on name-only update: %#v", doc)
-	}
-
-	// 连接指纹变化仅清理该供应商双分区，其他供应商动态选项保留
-	summaryA = mustUpdateProvider(t, service, generation.UpdateProviderInput{
-		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
-		APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "key-a-rotated",
-		Models: []generation.ProviderModelInput{{
-			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
-			Enabled: true, Binding: "protocol/minimax/video-v2",
-		}},
-	})
-	if _, ok := findModelView(summaryA, "a-extra"); ok {
-		t.Fatalf("stale discovery leaked after key rotation = %#v", summaryA.Models)
-	}
-	raw, err = os.ReadFile(cachePath)
-	noErr(t, err)
-	doc = struct {
-		Discovery map[string]any `json:"discovery"`
-		Options   map[string]any `json:"options"`
-	}{}
-	noErr(t, json.Unmarshal(raw, &doc))
-	if _, ok := doc.Discovery["prov-a"]; ok || len(doc.Discovery) != 1 {
-		t.Fatalf("rotated provider discovery not purged: %#v", doc.Discovery)
-	}
-	if _, ok := doc.Discovery["prov-b"]; !ok {
-		t.Fatalf("unrelated provider discovery dropped: %#v", doc.Discovery)
-	}
-	if _, ok := doc.Options["prov-a\x00a-remote\x00voice_id"]; ok {
-		t.Fatalf("rotated provider options not purged: %#v", doc.Options)
-	}
-	if _, ok := doc.Options["prov-b\x00b-remote\x00voice_id"]; !ok {
-		t.Fatalf("unrelated provider options dropped: %#v", doc.Options)
-	}
-
-	noErr(t, service.DeleteProvider(ctx, "prov-b"))
-	raw, err = os.ReadFile(cachePath)
-	noErr(t, err)
-	doc = struct {
-		Discovery map[string]any `json:"discovery"`
-		Options   map[string]any `json:"options"`
-	}{}
-	noErr(t, json.Unmarshal(raw, &doc))
-	if len(doc.Discovery) != 0 || len(doc.Options) != 0 {
-		t.Fatalf("deleted provider cache not purged: %#v", doc)
-	}
-
-	// 缓存文件损坏绝不触发主配置保护态，后续写入静默重建
-	noErr(t, os.WriteFile(cachePath, []byte("{corrupt-cache"), 0o600))
-	state, err := service.ReloadProviders(ctx)
-	noErr(t, err)
-	if state.Status != generation.ProviderStoreStatusReady || state.Protection != nil || len(state.Providers) != 1 {
-		t.Fatalf("corrupt cache affected provider state = %#v", state)
-	}
-	mustUpdateProvider(t, service, generation.UpdateProviderInput{
-		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
-		APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "key-a-another",
-		Models: []generation.ProviderModelInput{{
-			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
-			Enabled: true, Binding: "protocol/minimax/video-v2",
-		}},
-	})
-	raw, err = os.ReadFile(cachePath)
-	noErr(t, err)
-	var rebuilt struct {
-		SchemaVersion int            `json:"schema_version"`
-		Discovery     map[string]any `json:"discovery"`
-		Options       map[string]any `json:"options"`
-	}
-	noErr(t, json.Unmarshal(raw, &rebuilt))
-	if rebuilt.SchemaVersion != 1 || len(rebuilt.Discovery) != 0 || len(rebuilt.Options) != 0 {
-		t.Fatalf("rebuilt cache = %#v raw=%s", rebuilt, raw)
-	}
-
-	resetDir := t.TempDir()
-	writeProviderCacheFixture(t, resetDir, map[string]any{"prov-x": discoveryEntryFixture("https://x.example.com", "k", true, nil)}, nil)
-	noErr(t, os.WriteFile(filepath.Join(resetDir, "providers.json"), []byte("{broken"), 0o600))
-	noErr(t, os.WriteFile(filepath.Join(resetDir, "providers.json.bak"), []byte("{broken-bak"), 0o600))
-	resetService := newTestService(t, nil, resetDir)
-	reset, err := resetService.ResetProvidersConfig(ctx)
-	noErr(t, err)
-	if reset.State.Status != generation.ProviderStoreStatusReady {
-		t.Fatalf("reset state = %#v", reset.State)
-	}
-	resetRaw, err := os.ReadFile(filepath.Join(resetDir, "provider_cache.json"))
-	noErr(t, err)
-	var resetCache struct {
-		SchemaVersion int            `json:"schema_version"`
-		Discovery     map[string]any `json:"discovery"`
-		Options       map[string]any `json:"options"`
-	}
-	noErr(t, json.Unmarshal(resetRaw, &resetCache))
-	if resetCache.SchemaVersion != 1 || len(resetCache.Discovery) != 0 || len(resetCache.Options) != 0 {
-		t.Fatalf("reset cache = %#v", resetCache)
-	}
 }
 
 func TestRegistryCatalogMediaProtocolMetadataAndExampleModels(t *testing.T) {

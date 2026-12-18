@@ -558,6 +558,7 @@ export function ProviderDetailForm({
           models={draft.models}
           catalog={catalog}
           presetID={draft.presetID}
+          providerID={draft.id ?? undefined}
           supportsDiscovery={supportsDiscovery}
           disabled={busy}
           onRefreshDiscovery={refreshDiscovery}

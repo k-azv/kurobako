@@ -5662,6 +5662,10 @@
   "@errProviderModelRebindKindMismatch": {
     "description": "Error when rebinding a model to a binding of a different node kind."
   },
+  "errProviderModelSameAsInvalid": "Invalid model reference or the linked model is not in models.dev",
+  "@errProviderModelSameAsInvalid": {
+    "description": "Error when saving or previewing a text model reference that is not listed in models.dev."
+  },
   "providersReadOnlyBannerTitle": "Unable to read provider config · Read-only protection",
   "@providersReadOnlyBannerTitle": {
     "description": "Title of the read-only protection banner shown when provider config files are damaged."
