@@ -710,11 +710,11 @@ func TestLLMConformanceSuite(t *testing.T) {
 		MetadataChecks: []conformance.TextMetadataCase{
 			{
 				Name: "exact snapshot match", ModelID: "gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384, DefaultProtocol: generation.BindingLLMOpenAIResponses},
 			},
 			{
 				Name: "bare prefix match", ModelID: "openai/gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384, DefaultProtocol: generation.BindingLLMOpenAIResponses},
 			},
 			{
 				Name: "normalized mandatory sota match", ModelID: "claude-opus-5.5", WantFound: true,
@@ -731,6 +731,7 @@ func TestLLMConformanceSuite(t *testing.T) {
 						generation.ReasoningEffortMax,
 					},
 					MaxOutputTokens: 128000,
+					DefaultProtocol: generation.BindingLLMAnthropicMessages,
 				},
 			},
 			{
@@ -747,6 +748,7 @@ func TestLLMConformanceSuite(t *testing.T) {
 						generation.ReasoningEffortMax,
 					},
 					MaxOutputTokens: 384000,
+					DefaultProtocol: generation.BindingLLMOpenAIChat,
 				},
 			},
 			{Name: "missing", ModelID: "unknown-model-xyz", WantFound: false},

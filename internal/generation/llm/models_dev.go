@@ -24,6 +24,8 @@ import (
 //go:embed models_dev_snapshot.json.gz
 var modelsDevSnapshotGzip []byte
 
+//go:generate go run gen_models_dev_snapshot.go
+
 const (
 	modelsDevCacheFileName   = "models_dev_cache.json"
 	modelsDevCacheTTL        = 24 * time.Hour
@@ -175,6 +177,7 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 }
 
 type modelsDevProvider struct {
+	NPM    string                    `json:"npm"`
 	Models map[string]modelsDevModel `json:"models"`
 }
 
@@ -197,6 +200,9 @@ type modelsDevModel struct {
 	Limit *struct {
 		Output int `json:"output"`
 	} `json:"limit"`
+	Provider *struct {
+		NPM string `json:"npm"`
+	} `json:"provider"`
 }
 
 func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string]modelsDevProvider, error) {
@@ -323,6 +329,7 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 				SupportedEfforts: supportedEfforts,
 				DefaultEffort:    defaultEffort,
 				MaxOutputTokens:  maxOutput,
+				DefaultProtocol:  modelsDevDefaultProtocol(model, provider),
 			}
 		}
 	}
@@ -331,6 +338,41 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 		models[model.ID] = model
 	}
 	return models
+}
+
+// modelsDevDefaultProtocol 按 model.provider.npm → provider.npm 首个非空值映射标准 llm 协议绑定，未知或缺失返回空串
+func modelsDevDefaultProtocol(model modelsDevModel, provider modelsDevProvider) string {
+	npm := strings.TrimSpace(provider.NPM)
+	if model.Provider != nil {
+		if override := strings.TrimSpace(model.Provider.NPM); override != "" {
+			npm = override
+		}
+	}
+	switch npm {
+	case "@ai-sdk/openai":
+		return generation.BindingLLMOpenAIResponses
+	case "@ai-sdk/anthropic":
+		return generation.BindingLLMAnthropicMessages
+	case "@ai-sdk/google":
+		return generation.BindingLLMGoogleGemini
+	case "@ai-sdk/openai-compatible", "@ai-sdk/xai", "@ai-sdk/mistral":
+		return generation.BindingLLMOpenAIChat
+	default:
+		return ""
+	}
+}
+
+// CompactModelsDevRawJSON 将上游 models.dev api.json 压缩为运行时缓存文件 JSON（不含 fetched_at）
+func CompactModelsDevRawJSON(raw []byte) ([]byte, error) {
+	var providers map[string]modelsDevProvider
+	if err := json.Unmarshal(raw, &providers); err != nil {
+		return nil, err
+	}
+	models := compactModelsDevModels(providers)
+	if len(models) == 0 {
+		return nil, fmt.Errorf("llm: models.dev returned no text models")
+	}
+	return json.Marshal(modelsDevCacheFile{Models: models})
 }
 
 func parseModelsDevReasoning(model modelsDevModel) ([]generation.ReasoningEffort, generation.ReasoningEffort) {
@@ -724,8 +766,21 @@ func validModelsDevFile(file *modelsDevCacheFile) bool {
 		if model.DefaultEffort != "" && !isValidReasoningEffort(model.DefaultEffort) {
 			return false
 		}
+		if !isValidModelsDevDefaultProtocol(model.DefaultProtocol) {
+			return false
+		}
 	}
 	return true
+}
+
+func isValidModelsDevDefaultProtocol(protocol string) bool {
+	switch protocol {
+	case "", generation.BindingLLMOpenAIChat, generation.BindingLLMOpenAIResponses,
+		generation.BindingLLMAnthropicMessages, generation.BindingLLMGoogleGemini:
+		return true
+	default:
+		return false
+	}
 }
 
 func parseModelsDevFetchedAt(value string) time.Time {

@@ -2,6 +2,7 @@ package llm_test
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 const modelsDevFixture = `{
   "aaa-gateway": {
+    "npm": "@ai-sdk/openai-compatible",
     "models": {
       "deepseek-flash": {"id":"deepseek-flash","name":"Gateway DeepSeek","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":1000}},
       "openai/gpt-6.3-astra": {"id":"openai/gpt-6.3-astra","name":"Gateway Astra","attachment":true,"reasoning":false,"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":4096}},
@@ -26,30 +28,35 @@ const modelsDevFixture = `{
     }
   },
   "zzz-gateway": {
+    "npm": "@ai-sdk/anthropic",
     "models": {
       "shared-model": {"id":"shared-model","name":"ZZZ Shared","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":4096}}
     }
   },
   "alibaba": {
+    "npm": "@ai-sdk/openai-compatible",
     "models": {
       "glm-5.4": {"id":"glm-5.4","name":"Alibaba GLM-5.4","reasoning":true,"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low","high"]}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":65536}},
       "qwen4-max": {"id":"qwen4-max","name":"Qwen4 Max","reasoning":true,"reasoning_options":[{"type":"effort","values":["xhigh","none","low","high","high","default"],"default":"high"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":262144}}
     }
   },
   "zai": {
+    "npm": "@ai-sdk/openai-compatible",
     "models": {
       "glm-5.4": {"id":"glm-5.4","name":"GLM-5.4 Official","reasoning":true,"reasoning_options":[{"type":"effort","values":["max","low","high"]}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":131072}}
     }
   },
   "deepseek": {
+    "npm": "@ai-sdk/openai-compatible",
     "models": {
       "deepseek-flash": {"id":"deepseek-flash","name":"DeepSeek Flash Official","reasoning":true,"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["max","low","high","low"],"default":"high"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":393216}}
     }
   },
   "openai": {
+    "npm": "@ai-sdk/openai",
     "models": {
       "gpt-6.3-astra": {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra Official","attachment":true,"reasoning":true,"reasoning_options":[{"type":"effort","values":["high","low","medium","xhigh","max"],"default":"medium"}],"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":128000}},
-      "fresh-model": {"id":"fresh-model","name":"Fresh Model","reasoning":true,"reasoning_options":[{"type":"effort","values":["none","minimal","low"],"default":"none"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":8192}}
+      "fresh-model": {"id":"fresh-model","name":"Fresh Model","provider":{"npm":"@ai-sdk/google"},"reasoning":true,"reasoning_options":[{"type":"effort","values":["none","minimal","low"],"default":"none"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":8192}}
     }
   }
 }`
@@ -131,6 +138,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 		},
 		DefaultEffort:   generation.ReasoningEffortOff,
 		MaxOutputTokens: 8192,
+		DefaultProtocol: generation.BindingLLMGoogleGemini,
 	}
 	if !found || !reflect.DeepEqual(fresh, wantFresh) {
 		t.Fatalf("fresh-model = %+v found=%v, want %+v", fresh, found, wantFresh)
@@ -153,6 +161,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 		},
 		DefaultEffort:   generation.ReasoningEffortHigh,
 		MaxOutputTokens: 393216,
+		DefaultProtocol: generation.BindingLLMOpenAIChat,
 	}
 	if !found || !reflect.DeepEqual(official, wantDeepSeek) {
 		t.Fatalf("deepseek-flash = %+v found=%v, want %+v", official, found, wantDeepSeek)
@@ -174,6 +183,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 		},
 		DefaultEffort:   generation.ReasoningEffortMedium,
 		MaxOutputTokens: 128000,
+		DefaultProtocol: generation.BindingLLMOpenAIResponses,
 	}
 	if !found || !reflect.DeepEqual(astra, wantAstra) {
 		t.Fatalf("openai/gpt-6.3-astra = %+v found=%v, want %+v", astra, found, wantAstra)
@@ -192,6 +202,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 			generation.ReasoningEffortMax,
 		},
 		MaxOutputTokens: 131072,
+		DefaultProtocol: generation.BindingLLMOpenAIChat,
 	}
 	if !found || !reflect.DeepEqual(glm, wantGLM) {
 		t.Fatalf("glm-5.4 = %+v found=%v, want %+v", glm, found, wantGLM)
@@ -211,13 +222,15 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 		},
 		DefaultEffort:   generation.ReasoningEffortHigh,
 		MaxOutputTokens: 262144,
+		DefaultProtocol: generation.BindingLLMOpenAIChat,
 	}
 	if !found || !reflect.DeepEqual(qwen, wantQwen) {
 		t.Fatalf("qwen4-max = %+v found=%v, want %+v", qwen, found, wantQwen)
 	}
 
 	shared, found := catalog.LookupTextModel("shared-model")
-	if !found || shared.DisplayName != "AAA Shared" || shared.MaxOutputTokens != 2048 {
+	if !found || shared.CanonicalID != "shared-model" || shared.DisplayName != "AAA Shared" ||
+		shared.MaxOutputTokens != 2048 || shared.DefaultProtocol != generation.BindingLLMOpenAIChat {
 		t.Fatalf("shared-model = %+v", shared)
 	}
 	if _, found := catalog.LookupTextModel("image-only"); found {
@@ -231,6 +244,26 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	}
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("cache mode = %o, want 600", info.Mode().Perm())
+	}
+	compact, err := llm.CompactModelsDevRawJSON([]byte(modelsDevFixture))
+	if err != nil {
+		t.Fatalf("compact fixture: %v", err)
+	}
+	cacheData, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatalf("read cache: %v", err)
+	}
+	var cacheFile, compactedFile struct {
+		Models map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(cacheData, &cacheFile); err != nil {
+		t.Fatalf("decode cache: %v", err)
+	}
+	if err := json.Unmarshal(compact, &compactedFile); err != nil {
+		t.Fatalf("decode compacted: %v", err)
+	}
+	if !reflect.DeepEqual(cacheFile.Models, compactedFile.Models) {
+		t.Fatalf("runtime refresh cache and CompactModelsDevRawJSON diverged:\ncache=%+v\ncompact=%+v", cacheFile.Models, compactedFile.Models)
 	}
 
 	freshCatalogReg := generation.NewRegistry()
@@ -324,6 +357,10 @@ func TestModelsDevAbnormalCacheFallsBackToSnapshot(t *testing.T) {
 		{
 			name:    "invalid default effort",
 			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"default_effort":"turbo","max_output_tokens":1}}}`,
+		},
+		{
+			name:    "invalid default protocol",
+			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","max_output_tokens":1,"default_protocol":"llm/unknown"}}}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

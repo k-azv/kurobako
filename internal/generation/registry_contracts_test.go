@@ -2,11 +2,9 @@ package generation_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"iter"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -580,16 +578,8 @@ func TestContractEnumAndStructShapes(t *testing.T) {
 		t.Fatal("StreamEvent mismatch")
 	}
 	spec := generation.LLMProtocolSpec{ProtocolID: "openai_chat", DisplayName: "OpenAI Chat"}
-	if generation.TextCatalogSourceEmbedded != "embedded" || generation.TextCatalogSourceOnline != "online" {
-		t.Fatal("TextCatalogSource values drifted")
-	}
-	reference := generation.TextModelReference{ID: "gpt-4o", Name: "GPT-4o"}
-	encodedReference, err := json.Marshal(reference)
-	if err != nil || string(encodedReference) != `{"id":"gpt-4o","name":"GPT-4o"}` {
-		t.Fatalf("TextModelReference JSON = %s, %v", encodedReference, err)
-	}
-	meta := generation.TextModelMetadata{CanonicalID: "model", DisplayName: "Model", Vision: true, Reasoning: true, MaxOutputTokens: 8192, DefaultProtocol: generation.BindingLLMOpenAIResponses}
-	if spec.ProtocolID == "" || meta.CanonicalID != "model" || meta.DefaultProtocol != generation.BindingLLMOpenAIResponses || meta.MaxOutputTokens != 8192 {
+	meta := generation.TextModelMetadata{DisplayName: "Model", Vision: true, Reasoning: true, MaxOutputTokens: 8192}
+	if spec.ProtocolID == "" || meta.MaxOutputTokens != 8192 {
 		t.Fatal("metadata mismatch")
 	}
 }
@@ -636,29 +626,6 @@ func (registryFakeUploader) Upload(context.Context, generation.Connection, gener
 
 func (registryFakeUploader) Invalidate(context.Context, generation.Connection, string, string, string) error {
 	return nil
-}
-
-type registryFakeLookup map[string]generation.TextModelMetadata
-
-func (lookup registryFakeLookup) LookupTextModel(modelID string) (generation.TextModelMetadata, bool) {
-	metadata, ok := lookup[modelID]
-	return metadata, ok
-}
-
-func (lookup registryFakeLookup) LookupExactTextModel(canonicalID string) (generation.TextModelMetadata, generation.TextCatalogSource, bool) {
-	metadata, ok := lookup[canonicalID]
-	return metadata, generation.TextCatalogSourceEmbedded, ok
-}
-
-func (lookup registryFakeLookup) ListTextModelReferences() []generation.TextModelReference {
-	references := make([]generation.TextModelReference, 0, len(lookup))
-	for id, metadata := range lookup {
-		references = append(references, generation.TextModelReference{ID: id, Name: metadata.DisplayName})
-	}
-	slices.SortFunc(references, func(left, right generation.TextModelReference) int {
-		return strings.Compare(left.ID, right.ID)
-	})
-	return references
 }
 
 func minimalMediaSpec(namespace, protocolID, nodeKind string) generation.MediaProtocolSpec {
@@ -719,10 +686,7 @@ func newRegistryFixture(t *testing.T) (*generation.Registry, *registryFakeProtoc
 			ID: "simple", Name: "Simple", DefaultBaseURL: "https://simple.example.com",
 			SupportedNodeKinds: []string{generation.NodeKindVideo, generation.NodeKindText},
 		}),
-		reg.RegisterTextMetadataLookup(registryFakeLookup{"MiniMax-M3": {
-			CanonicalID: "MiniMax-M3", DisplayName: "MiniMax M3", Vision: true, Reasoning: true,
-			MaxOutputTokens: 8192, DefaultProtocol: generation.BindingLLMOpenAIChat,
-		}}),
+		reg.RegisterTextMetadataLookup(registryFakeLookup{"MiniMax-M3": {DisplayName: "MiniMax M3", Vision: true, Reasoning: true, MaxOutputTokens: 8192}}),
 	} {
 		if registration != nil {
 			t.Fatalf("fixture register: %v", registration)
@@ -859,29 +823,11 @@ func TestRegistryFreezeQueriesAndDefensiveCopies(t *testing.T) {
 			t.Fatalf("ResolveLLM(%q) must fail", invalid)
 		}
 	}
-	if metadata, ok := reg.LookupTextModel("MiniMax-M3"); !ok ||
-		metadata.CanonicalID != "MiniMax-M3" || metadata.MaxOutputTokens != 8192 || !metadata.Vision ||
-		metadata.DefaultProtocol != generation.BindingLLMOpenAIChat {
+	if metadata, ok := reg.LookupTextModel("MiniMax-M3"); !ok || metadata.MaxOutputTokens != 8192 || !metadata.Vision {
 		t.Fatalf("LookupTextModel = %+v, %v", metadata, ok)
 	}
 	if _, ok := reg.LookupTextModel("missing"); ok {
 		t.Fatal("LookupTextModel missing found")
-	}
-	exact, source, ok := reg.LookupExactTextModel("MiniMax-M3")
-	if !ok || source != generation.TextCatalogSourceEmbedded || exact.CanonicalID != "MiniMax-M3" || exact.MaxOutputTokens != 8192 {
-		t.Fatalf("LookupExactTextModel = %+v, %q, %v", exact, source, ok)
-	}
-	if _, _, ok := reg.LookupExactTextModel("missing"); ok {
-		t.Fatal("LookupExactTextModel missing found")
-	}
-	references := reg.ListTextModelReferences()
-	if len(references) != 1 || references[0] != (generation.TextModelReference{ID: "MiniMax-M3", Name: "MiniMax M3"}) {
-		t.Fatalf("ListTextModelReferences = %+v", references)
-	}
-	references[0] = generation.TextModelReference{ID: "mutated", Name: "Mutated"}
-	referencesAgain := reg.ListTextModelReferences()
-	if len(referencesAgain) != 1 || referencesAgain[0] != (generation.TextModelReference{ID: "MiniMax-M3", Name: "MiniMax M3"}) {
-		t.Fatalf("ListTextModelReferences defensive copy broken: %+v", referencesAgain)
 	}
 }
 

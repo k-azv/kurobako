@@ -495,10 +495,11 @@ func (registry *Registry) LookupExactTextModel(canonicalID string) (TextModelMet
 		return TextModelMetadata{}, "", false
 	}
 	metadata, source, ok := lookup.LookupExactTextModel(canonicalID)
-	if ok {
-		metadata.SupportedEfforts = slices.Clone(metadata.SupportedEfforts)
+	if !ok {
+		return TextModelMetadata{}, source, false
 	}
-	return metadata, source, ok
+	metadata.SupportedEfforts = slices.Clone(metadata.SupportedEfforts)
+	return metadata, source, true
 }
 
 func (registry *Registry) ListTextModelReferences() []TextModelReference {

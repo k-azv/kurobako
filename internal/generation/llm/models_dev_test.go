@@ -1,6 +1,7 @@
 package llm_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -45,6 +46,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: deepseekEfforts,
 				MaxOutputTokens:  384000,
+				DefaultProtocol:  generation.BindingLLMOpenAIChat,
 			},
 		},
 		{
@@ -57,6 +59,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: deepseekEfforts,
 				MaxOutputTokens:  384000,
+				DefaultProtocol:  generation.BindingLLMOpenAIChat,
 			},
 		},
 		{
@@ -69,6 +72,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: deepseekEfforts,
 				MaxOutputTokens:  393216,
+				DefaultProtocol:  generation.BindingLLMOpenAIChat,
 			},
 		},
 		{
@@ -81,6 +85,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  128000,
+				DefaultProtocol:  generation.BindingLLMOpenAIResponses,
 			},
 		},
 		{
@@ -93,6 +98,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  128000,
+				DefaultProtocol:  generation.BindingLLMOpenAIResponses,
 			},
 		},
 		{
@@ -105,6 +111,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  524288,
+				DefaultProtocol:  generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -117,6 +124,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  262144,
+				DefaultProtocol:  generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -129,6 +137,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  128000,
+				DefaultProtocol:  generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -148,6 +157,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 					generation.ReasoningEffortMax,
 				},
 				MaxOutputTokens: 128000,
+				DefaultProtocol: generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -165,6 +175,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 					generation.ReasoningEffortXHigh,
 				},
 				MaxOutputTokens: 65536,
+				DefaultProtocol: generation.BindingLLMGoogleGemini,
 			},
 		},
 		{
@@ -181,6 +192,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 					generation.ReasoningEffortMax,
 				},
 				MaxOutputTokens: 131072,
+				DefaultProtocol: generation.BindingLLMOpenAIChat,
 			},
 		},
 		{
@@ -192,6 +204,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Vision:          true,
 				Reasoning:       false,
 				MaxOutputTokens: 16384,
+				DefaultProtocol: generation.BindingLLMOpenAIResponses,
 			},
 		},
 		{
@@ -209,6 +222,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 					generation.ReasoningEffortXHigh,
 				},
 				MaxOutputTokens: 65536,
+				DefaultProtocol: generation.BindingLLMGoogleGemini,
 			},
 		},
 		{
@@ -221,6 +235,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  128000,
+				DefaultProtocol:  generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -233,6 +248,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: mandatoryFive,
 				MaxOutputTokens:  128000,
+				DefaultProtocol:  generation.BindingLLMAnthropicMessages,
 			},
 		},
 		{
@@ -245,6 +261,7 @@ func TestModelsDevEmbeddedSnapshotLookup(t *testing.T) {
 				Reasoning:        true,
 				SupportedEfforts: deepseekEfforts,
 				MaxOutputTokens:  393216,
+				DefaultProtocol:  generation.BindingLLMOpenAIChat,
 			},
 		},
 	}
@@ -300,19 +317,20 @@ func TestModelsDevExactLookupAgainstFuzzyMatching(t *testing.T) {
 		name        string
 		query       string
 		canonicalID string
+		protocol    string
 	}{
-		{name: "prefix bare", query: "opencode-go/deepseek-v4.1-flash", canonicalID: "deepseek-v4.1-flash"},
-		{name: "models prefix", query: "models/gemini-4-neon", canonicalID: "gemini-4-neon"},
-		{name: "dot normalized", query: "agnes-2-0-flash", canonicalID: "agnes-2.0-flash"},
-		{name: "date normalized", query: "claude-opus-5-5-20261201", canonicalID: "claude-opus-5-5"},
-		{name: "tag normalized", query: "deepseek-flash:thinking", canonicalID: "deepseek-flash"},
-		{name: "case folded canonical", query: "GPT-4o", canonicalID: "gpt-4o"},
+		{name: "prefix bare", query: "opencode-go/deepseek-v4.1-flash", canonicalID: "deepseek-v4.1-flash", protocol: generation.BindingLLMOpenAIChat},
+		{name: "models prefix", query: "models/gemini-4-neon", canonicalID: "gemini-4-neon", protocol: generation.BindingLLMGoogleGemini},
+		{name: "dot normalized", query: "agnes-2-0-flash", canonicalID: "agnes-2.0-flash", protocol: generation.BindingLLMOpenAIChat},
+		{name: "date normalized", query: "claude-opus-5-5-20261201", canonicalID: "claude-opus-5-5", protocol: generation.BindingLLMAnthropicMessages},
+		{name: "tag normalized", query: "deepseek-flash:thinking", canonicalID: "deepseek-flash", protocol: generation.BindingLLMOpenAIChat},
+		{name: "case folded canonical", query: "GPT-4o", canonicalID: "gpt-4o", protocol: generation.BindingLLMOpenAIResponses},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			metadata, found := catalog.LookupTextModel(tc.query)
-			if !found || metadata.CanonicalID != tc.canonicalID {
-				t.Fatalf("LookupTextModel(%q) = %+v found=%v, want canonical %q", tc.query, metadata, found, tc.canonicalID)
+			if !found || metadata.CanonicalID != tc.canonicalID || metadata.DefaultProtocol != tc.protocol {
+				t.Fatalf("LookupTextModel(%q) = %+v found=%v, want canonical %q protocol %q", tc.query, metadata, found, tc.canonicalID, tc.protocol)
 			}
 			exact, source, exactFound := catalog.LookupExactTextModel(tc.canonicalID)
 			if !exactFound || source != generation.TextCatalogSourceEmbedded || !reflect.DeepEqual(exact, metadata) {
@@ -374,7 +392,7 @@ func TestModelsDevCatalogSourceEmbeddedAndDiskCache(t *testing.T) {
 	content := `{
 		"fetched_at":"2026-12-17T12:00:00Z",
 		"models":{
-			"cached-model":{"id":"cached-model","name":"Cached Model","max_output_tokens":512},
+			"cached-model":{"id":"cached-model","name":"Cached Model","max_output_tokens":512,"default_protocol":"llm/anthropic_messages"},
 			"key-only":{"name":"Key Only","max_output_tokens":256}
 		}
 	}`
@@ -383,7 +401,8 @@ func TestModelsDevCatalogSourceEmbeddedAndDiskCache(t *testing.T) {
 	}
 	disk := llm.NewModelsDevCatalog(dataDir)
 	cached, source, found := disk.LookupExactTextModel("cached-model")
-	if !found || source != generation.TextCatalogSourceOnline || cached.CanonicalID != "cached-model" || cached.DisplayName != "Cached Model" {
+	if !found || source != generation.TextCatalogSourceOnline || cached.CanonicalID != "cached-model" ||
+		cached.DisplayName != "Cached Model" || cached.DefaultProtocol != generation.BindingLLMAnthropicMessages {
 		t.Fatalf("disk cached-model = %+v source=%q found=%v", cached, source, found)
 	}
 	keyOnly, source, found := disk.LookupExactTextModel("key-only")
@@ -400,6 +419,13 @@ func TestModelsDevCatalogSourceEmbeddedAndDiskCache(t *testing.T) {
 
 func TestModelsDevEmbeddedSnapshotIntegrity(t *testing.T) {
 	t.Parallel()
+	validProtocols := map[string]bool{
+		"":                                     true,
+		generation.BindingLLMOpenAIChat:        true,
+		generation.BindingLLMOpenAIResponses:   true,
+		generation.BindingLLMAnthropicMessages: true,
+		generation.BindingLLMGoogleGemini:      true,
+	}
 	catalog := llm.NewModelsDevCatalog("")
 	references := catalog.ListTextModelReferences()
 	seen := make(map[string]string, len(references))
@@ -416,8 +442,122 @@ func TestModelsDevEmbeddedSnapshotIntegrity(t *testing.T) {
 		if !found || source != generation.TextCatalogSourceEmbedded {
 			t.Fatalf("LookupExactTextModel(%q) found=%v source=%q", reference.ID, found, source)
 		}
-		if metadata.CanonicalID != reference.ID || metadata.DisplayName != reference.Name || metadata.MaxOutputTokens < 0 {
+		if metadata.CanonicalID != reference.ID || metadata.DisplayName != reference.Name ||
+			metadata.MaxOutputTokens < 0 || !validProtocols[metadata.DefaultProtocol] {
 			t.Fatalf("metadata %+v does not match reference %+v", metadata, reference)
 		}
+	}
+	anchors := map[string]string{
+		"deepseek-flash":      generation.BindingLLMOpenAIChat,
+		"deepseek-v4.1-flash": generation.BindingLLMOpenAIChat,
+		"gpt-4o":              generation.BindingLLMOpenAIResponses,
+		"claude-opus-5-5":     generation.BindingLLMAnthropicMessages,
+		"gemini-4-neon":       generation.BindingLLMGoogleGemini,
+	}
+	for id, wantProtocol := range anchors {
+		metadata, _, found := catalog.LookupExactTextModel(id)
+		if !found || metadata.DefaultProtocol != wantProtocol {
+			t.Fatalf("anchor %q = %+v found=%v, want protocol %q", id, metadata, found, wantProtocol)
+		}
+	}
+}
+
+func TestCompactModelsDevRawJSONProtocolMapping(t *testing.T) {
+	t.Parallel()
+	raw := []byte(`{
+		"p-openai": {
+			"npm": "@ai-sdk/openai",
+			"models": {
+				"inherit-openai": {"id":"inherit-openai","name":"Inherit OpenAI"},
+				"override-anthropic": {"id":"override-anthropic","name":"Override Anthropic","provider":{"npm":"@ai-sdk/anthropic"}},
+				"override-unknown": {"id":"override-unknown","name":"Override Unknown","provider":{"npm":"@acme/provider"}},
+				"provider-empty": {"id":"provider-empty","name":"Provider Empty","provider":{"npm":""}}
+			}
+		},
+		"p-anthropic": {
+			"npm": "@ai-sdk/anthropic",
+			"models": {
+				"inherit-anthropic": {"id":"inherit-anthropic","name":"Inherit Anthropic"},
+				"override-google": {"id":"override-google","name":"Override Google","provider":{"npm":"@ai-sdk/google"}}
+			}
+		},
+		"p-google": {
+			"npm": "@ai-sdk/google",
+			"models": {
+				"inherit-google": {"id":"inherit-google","name":"Inherit Google"}
+			}
+		},
+		"p-xai": {
+			"npm": "@ai-sdk/xai",
+			"models": {
+				"inherit-xai": {"id":"inherit-xai","name":"Inherit xAI"}
+			}
+		},
+		"p-mistral": {
+			"npm": "@ai-sdk/mistral",
+			"models": {
+				"inherit-mistral": {"id":"inherit-mistral","name":"Inherit Mistral"}
+			}
+		},
+		"p-compatible": {
+			"npm": "@ai-sdk/openai-compatible",
+			"models": {
+				"inherit-compatible": {"id":"inherit-compatible","name":"Inherit Compatible"},
+				"override-openai": {"id":"override-openai","name":"Override OpenAI","provider":{"npm":"@ai-sdk/openai"}}
+			}
+		},
+		"p-unknown": {
+			"npm": "@acme/provider",
+			"models": {
+				"inherit-unknown": {"id":"inherit-unknown","name":"Inherit Unknown"}
+			}
+		},
+		"p-missing": {
+			"models": {
+				"missing-npm": {"id":"missing-npm","name":"Missing NPM"}
+			}
+		}
+	}`)
+	compacted, err := llm.CompactModelsDevRawJSON(raw)
+	if err != nil {
+		t.Fatalf("CompactModelsDevRawJSON: %v", err)
+	}
+	var file struct {
+		Models map[string]struct {
+			DefaultProtocol string `json:"default_protocol"`
+		} `json:"models"`
+	}
+	if err := json.Unmarshal(compacted, &file); err != nil {
+		t.Fatalf("decode compacted JSON: %v", err)
+	}
+	want := map[string]string{
+		"inherit-openai":     generation.BindingLLMOpenAIResponses,
+		"override-anthropic": generation.BindingLLMAnthropicMessages,
+		"override-unknown":   "",
+		"provider-empty":     generation.BindingLLMOpenAIResponses,
+		"inherit-anthropic":  generation.BindingLLMAnthropicMessages,
+		"override-google":    generation.BindingLLMGoogleGemini,
+		"inherit-google":     generation.BindingLLMGoogleGemini,
+		"inherit-xai":        generation.BindingLLMOpenAIChat,
+		"inherit-mistral":    generation.BindingLLMOpenAIChat,
+		"inherit-compatible": generation.BindingLLMOpenAIChat,
+		"override-openai":    generation.BindingLLMOpenAIResponses,
+		"inherit-unknown":    "",
+		"missing-npm":        "",
+	}
+	if len(file.Models) != len(want) {
+		t.Fatalf("compacted models = %d, want %d", len(file.Models), len(want))
+	}
+	for modelID, wantProtocol := range want {
+		got, exists := file.Models[modelID]
+		if !exists || got.DefaultProtocol != wantProtocol {
+			t.Fatalf("model %q = %+v found=%v, want protocol %q", modelID, got, exists, wantProtocol)
+		}
+	}
+	if _, err := llm.CompactModelsDevRawJSON([]byte("{broken")); err == nil {
+		t.Fatal("invalid raw JSON must fail")
+	}
+	if _, err := llm.CompactModelsDevRawJSON([]byte(`{"p":{"models":{"image":{"id":"image","name":"Image","modalities":{"input":["text"],"output":["image"]}}}}}`)); err == nil {
+		t.Fatal("raw catalog without text models must fail")
 	}
 }
