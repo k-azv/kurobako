@@ -113,14 +113,6 @@ func HasNonTerminalProjectTasks(ctx context.Context, store *platform.Store, proj
 		WHERE project_id=? AND status IN (`+nonTerminalStatusList()+`)`, projectID)
 }
 
-func HasNonTerminalProviderTasks(ctx context.Context, store *platform.Store, providerID string) (bool, error) {
-	if store == nil {
-		return false, nil
-	}
-	return countTasks(ctx, store, `SELECT COUNT(*) FROM generation_tasks
-		WHERE provider_id=? AND status IN (`+nonTerminalStatusList()+`)`, providerID)
-}
-
 func DeleteProjectStatements(projectID string) []sqlite.Statement {
 	return []sqlite.Statement{
 		{SQL: "DELETE FROM generation_versions WHERE project_id=?", Args: []any{projectID}},

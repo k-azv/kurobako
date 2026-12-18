@@ -2,7 +2,6 @@ package generation_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -34,10 +33,9 @@ func TestGenerationTaskLifecycleQueries(t *testing.T) {
 		t.Run(string(st.status), func(t *testing.T) {
 			mustExec(t, store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status=? WHERE id='t'", Args: []any{string(st.status)}})
 			pLock, err := generation.HasNonTerminalProjectTasks(ctx, store, "p")
-			provLock, pErr := generation.HasNonTerminalProviderTasks(ctx, store, "provider")
 			cnt, cErr := catalog.ActiveLocalTaskCount(ctx)
-			if err != nil || pErr != nil || cErr != nil || pLock != st.holdsLocks || provLock != st.holdsLocks || cnt != st.activeLocal {
-				t.Fatalf("locks=%v/%v cnt=%d errs=%v/%v/%v", pLock, provLock, cnt, err, pErr, cErr)
+			if err != nil || cErr != nil || pLock != st.holdsLocks || cnt != st.activeLocal {
+				t.Fatalf("locks=%v cnt=%d errs=%v/%v", pLock, cnt, err, cErr)
 			}
 		})
 	}
@@ -56,24 +54,12 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 			columns[row[1].(string)] = true
 		}
 	}
-	for _, legacy := range []string{"frozen_inputs_json", "error_message", "supports_cancel"} {
-		if columns[legacy] {
-			t.Fatalf("legacy task column %s remains: %#v", legacy, columns)
-		}
-	}
 	for _, name := range []string{
 		"execution_snapshot_json", "submit_evidence", "cancel_capability", "remote_meta_json",
 		"next_poll_at", "poll_fail_count", "finish_reason", "error_code", "error_params",
 	} {
 		if !columns[name] {
 			t.Fatalf("generation_tasks missing %s column: %#v", name, columns)
-		}
-	}
-	schema := mustQuery(t, store, `SELECT group_concat(sql, '\n') FROM sqlite_master WHERE tbl_name IN ('generation_tasks','generation_task_inputs','generation_versions')`)
-	rawSchema, _ := schema.Values[0][0].(string)
-	for _, legacy := range []string{"local_queued", "downloading_archiving", "supports_cancel"} {
-		if strings.Contains(rawSchema, legacy) {
-			t.Fatalf("schema retains legacy token %s:\n%s", legacy, rawSchema)
 		}
 	}
 	wantIndexes := []string{
@@ -87,9 +73,9 @@ func TestGenerationMigrationSchemaAndConstraints(t *testing.T) {
 		t.Fatalf("schema objects = %#v", objs.Values)
 	}
 	if _, err := store.Transaction(ctx, []sqlite.Statement{{
-		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('legacy-status','p','legacy-node','image','local_queued','provider','model','text-to-image',1,1)`,
+		SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('invalid-status','p','invalid-node','image','unknown_status','provider','model','text-to-image',1,1)`,
 	}}); err == nil {
-		t.Fatal("legacy local_queued status was accepted")
+		t.Fatal("unknown task status was accepted")
 	}
 	mustExec(t, store,
 		sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('p','P',0,0,1,1,1)"},

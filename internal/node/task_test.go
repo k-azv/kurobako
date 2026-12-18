@@ -326,8 +326,4 @@ func TestEvaluatedConfigReadOnlyLockedAndAssetReadFailure(t *testing.T) {
 			t.Fatalf("missing node err = %v", err)
 		}
 	})
-
-	t.Run("warnings_do_not_block_submission", func(t *testing.T) {
-		t.Skip("TODO(issue-18): new MiniMax capability schema declares no warning constraints")
-	})
 }

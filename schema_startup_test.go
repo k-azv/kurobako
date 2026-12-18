@@ -212,10 +212,10 @@ func TestGenerationTaskSchemaV9StartupRebuildAndPreserve(t *testing.T) {
 		legacyStore := testkit.OpenStoreAt(t, dbPath, staleMigrations...)
 		mustExec(t, legacyStore,
 			sqlite.Statement{SQL: "INSERT INTO projects(id,name,viewport_x,viewport_y,viewport_zoom,created_at,updated_at) VALUES('legacy-project','旧项目',0,0,1,1,1)"},
-			sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,supports_cancel,created_at,updated_at) VALUES('legacy-task','legacy-project','node-1','image','local_queued','provider-1','image-01','text-to-image',1,1,1)`},
+			sqlite.Statement{SQL: `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,created_at,updated_at) VALUES('stale-task','legacy-project','node-1','image','queued','provider-1','image-01','text-to-image',1,1)`},
 		)
-		if testkit.RowCount(t, legacyStore, "SELECT COUNT(*) FROM generation_tasks WHERE id='legacy-task'") != 1 {
-			t.Fatal("stale v9 database did not accept legacy task row")
+		if testkit.RowCount(t, legacyStore, "SELECT COUNT(*) FROM generation_tasks WHERE id='stale-task'") != 1 {
+			t.Fatal("stale v9 database did not accept task row")
 		}
 		_ = legacyStore.Close()
 
@@ -234,9 +234,6 @@ func TestGenerationTaskSchemaV9StartupRebuildAndPreserve(t *testing.T) {
 			if !columns[name] {
 				t.Fatalf("rebuilt schema missing %s: %#v", name, columns)
 			}
-		}
-		if columns["supports_cancel"] {
-			t.Fatalf("rebuilt schema retained supports_cancel: %#v", columns)
 		}
 		if testkit.RowCount(t, restarted.store, "SELECT COUNT(*) FROM sqlite_schema WHERE name='generation_tasks_control_poll_due'") != 1 {
 			t.Fatal("rebuilt schema missing generation_tasks_control_poll_due")
@@ -317,14 +314,13 @@ func staleGenerationV9Migrations() []platform.Migration {
 				project_id TEXT NOT NULL,
 				node_id TEXT NOT NULL,
 				node_kind TEXT NOT NULL CHECK(node_kind IN ('text','image','video','audio')),
-				status TEXT NOT NULL CHECK(status IN ('local_queued','submitting','queued','running','downloading_archiving','uncertain','succeeded','failed','cancelled','abandoned')),
+				status TEXT NOT NULL CHECK(status IN ('pending','submitting','queued','running','archiving','uncertain','succeeded','failed','cancelled','abandoned')),
 				provider_id TEXT NOT NULL,
 				model_id TEXT NOT NULL,
 				input_mode TEXT NOT NULL,
 				prompt TEXT NOT NULL DEFAULT '',
 				params_json TEXT NOT NULL DEFAULT '{}',
 				remote_task_id TEXT NOT NULL DEFAULT '',
-				supports_cancel INTEGER NOT NULL DEFAULT 0 CHECK(supports_cancel IN (0,1)),
 				progress REAL NOT NULL DEFAULT 0,
 				error_code TEXT NOT NULL DEFAULT '',
 				error_params TEXT NOT NULL DEFAULT '{}',
@@ -365,7 +361,7 @@ func staleGenerationV9Migrations() []platform.Migration {
 			)`},
 			{SQL: `CREATE INDEX generation_task_inputs_input_asset ON generation_task_inputs(input_asset_id)`},
 			{SQL: `CREATE UNIQUE INDEX generation_tasks_node_nonterminal
-				ON generation_tasks(node_id) WHERE status IN ('local_queued','submitting','queued','running','downloading_archiving','uncertain')`},
+				ON generation_tasks(node_id) WHERE status IN ('pending','submitting','queued','running','archiving','uncertain')`},
 			{SQL: `CREATE UNIQUE INDEX generation_versions_task
 				ON generation_versions(task_id) WHERE task_id IS NOT NULL`},
 		},

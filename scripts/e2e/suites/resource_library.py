@@ -7,6 +7,7 @@ from pathlib import Path
 import time
 from typing import Any
 
+from e2e import providers
 from e2e.db import database_path_for_pid
 from e2e.dom import (
     add_node,
@@ -789,7 +790,7 @@ def _verify_cross_project_b(
         "deleted provider unavailable state",
     )
     click(automation, "[data-testid=configuration-model-trigger]")
-    opt_sel = f"[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['id'])}]"
+    opt_sel = f"[data-provider-id={json.dumps(second_provider['id'])}][data-model-id={json.dumps(second_model['model_id'])}]"
     wait_selector(automation, opt_sel, "second provider model")
     click(automation, opt_sel)
     wait_config(automation, prompt_target, lambda d: d.get("provider_id") == second_provider["id"] and config_prompt_text(d) == "跨项目复用镜头提示词" and len(d["references"]) == 1, "reselected provider preserves config")
@@ -802,9 +803,7 @@ def _verify_cross_project_b(
 
 def _first_phase(automation: Automation, _window: int, pid: int, temp_path: Path, _env: dict[str, str], ctx: SuiteContext) -> dict[str, Any]:
     project_a = create_project(automation, "Resource Library A")
-    p1 = mygo_call(automation, "Generation.CreateProvider", {
-        "name": "主媒体服务商", "track": "media", "preset_id": "minimax", "site_id": "cn", "protocol": "", "base_url": "", "api_key": "", "manual_models": [],
-    })["id"]
+    p1 = providers.create_minimax_provider(automation, "主媒体服务商", models=("image-01",))["id"]
     fixtures = temp_path / "fixtures"
     image_path = write_png(fixtures / "output.png", 12, 8, (77, 126, 168))
     alive_path = write_png(fixtures / "alive.png", 10, 10, (124, 178, 112))
@@ -820,9 +819,7 @@ def _first_phase(automation: Automation, _window: int, pid: int, temp_path: Path
     state_a = _verify_library_folders_and_cross_items(ctx, automation, project_a, p1, image_path, alive_path, removed_path, media_root, image_asset_id)
 
     # 建备用服务商并删除原服务商，再切到项目 B 验收跨项目复用
-    p2 = mygo_call(automation, "Generation.CreateProvider", {
-        "name": "备用媒体服务商", "track": "media", "preset_id": "minimax", "site_id": "cn", "protocol": "", "base_url": "", "api_key": "", "manual_models": [],
-    })
+    p2 = providers.create_minimax_provider(automation, "备用媒体服务商", models=("image-01",))
     second_model = next(m for m in mygo_call(automation, "Generation.ListModels", "image") if m["provider_id"] == p2["id"])
     mygo_call(automation, "Generation.DeleteProvider", p1)
 

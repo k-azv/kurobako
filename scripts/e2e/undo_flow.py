@@ -19,6 +19,15 @@ def el_click(automation: Automation, selector: str) -> None:
     )
 
 
+def select_image_aspect_ratio(automation: Automation, label: str) -> None:
+    dom.click(automation, "[data-testid=configuration-parameters-trigger]")
+    dom.wait_selector(automation, "[data-testid=configuration-parameter-popover]", "image parameter popover")
+    dom.select_option(automation, "[data-testid=configuration-parameter-aspect_ratio]", label)
+    if dom.exists(automation, "[data-testid=configuration-parameter-popover]"):
+        dom.click(automation, "[data-testid=configuration-parameters-trigger]")
+        dom.wait_selector(automation, "[data-testid=configuration-parameter-popover]", "image parameter popover close", absent=True)
+
+
 def switch_version(
     automation: Automation,
     node_id: str,
@@ -330,7 +339,7 @@ def verify_prompt_editing_session_and_undo_notice(
     wait_clickable_undo_notice(automation, "编辑节点配置", "reopened prompt undo notice")
 
     # 撤回已关闭面板节点的配置修改后，点击整条轻提示居中、选中并展开其生成面板
-    dom.select_option(automation, "[aria-label=宽高比]", "4:3")
+    select_image_aspect_ratio(automation, "4:3")
     dom.wait_config(automation, node, lambda d: d["params"].get("aspect_ratio") == "4:3", "notice config edit")
     dom.wait_config_idle(automation)
     dom.close_config(automation)
@@ -380,7 +389,7 @@ def verify_panel_undo_after_version_switch(
     edited_aspect_ratio: str = "4:3",
     target_aspect_ratio: str = "16:9",
 ) -> None:
-    dom.select_option(automation, "[aria-label=宽高比]", edited_aspect_ratio)
+    select_image_aspect_ratio(automation, edited_aspect_ratio)
     dom.wait_config(automation, node_id, lambda d: d["params"].get("aspect_ratio") == edited_aspect_ratio, "image aspect ratio edit")
     switch_version(
         automation,

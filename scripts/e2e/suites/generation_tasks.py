@@ -1,12 +1,16 @@
-"""域 6 桌面 E2E：生产驱动全链路（MiniMax 媒体 + 4 文本 SSE）、任务锁定、退出确认与 AC-13a/AC-13b 恢复"""
+"""域 6 桌面 E2E：生产装配全链路（MiniMax 全模态媒体 + 4 协议 textStream）、任务锁定、退出确认与双进程重启恢复"""
 
 from __future__ import annotations
 
 import json
 import os
 from pathlib import Path
+import signal
+import subprocess
 import time
 from typing import Any
+
+from e2e import db, providers as provider_lib
 
 from e2e.dom import (
     add_node_at,
@@ -15,7 +19,6 @@ from e2e.dom import (
     click,
     click_text,
     close_config,
-    close_provider_manager,
     close_viewer,
     connect_nodes,
     context_menu,
@@ -33,7 +36,6 @@ from e2e.dom import (
     node_context,
     open_config as _raw_open_config,
     open_project,
-    open_provider_manager,
     open_text_editor,
     pan_canvas,
     press_key,
@@ -42,7 +44,6 @@ from e2e.dom import (
     select_option,
     set_input,
     set_prompt,
-    set_select,
     wait_config_idle,
     wait_config,
     wait_node_lock,
@@ -54,8 +55,8 @@ from e2e.harness import (
     Automation,
     SuiteContext,
     isolated_desktop,
-    launch_and_run,
     make_app_env,
+    start_app,
     wait_for,
     wait_until,
 )
@@ -92,6 +93,22 @@ def _upload_for_uri(fake: FakeProviderServer, uri: str) -> dict[str, Any]:
 def _set_prompt_and_wait(automation: Automation, node_id: str, prompt: str) -> None:
     set_prompt(automation, prompt)
     wait_config(automation, node_id, lambda d: config_prompt_text(d) == prompt, f"config prompt {prompt}")
+    flush_pending(automation)
+
+
+def _open_video_params(automation: Automation) -> None:
+    if not exists(automation, "[data-testid=configuration-parameter-popover]"):
+        click(automation, "[data-testid=configuration-parameters-trigger]")
+        wait_selector(automation, "[data-testid=configuration-parameter-popover]", "video params popover")
+
+
+def _select_video_params(automation: Automation, pairs: list[tuple[str, str]]) -> None:
+    _open_video_params(automation)
+    for label, value in pairs:
+        select_option(automation, f"[aria-label={label}]", value)
+    if exists(automation, "[data-testid=configuration-parameter-popover]"):
+        click(automation, "[data-testid=configuration-parameters-trigger]")
+        wait_selector(automation, "[data-testid=configuration-parameter-popover]", "video params popover close", absent=True)
 
 
 def _submit_task(automation: Automation, project_id: str, node_id: str, label: str) -> dict[str, Any]:
@@ -199,87 +216,65 @@ def _assert_downstream_follow(automation: Automation, source_id: str, downstream
 
 # --- 阶段校验块 ---
 
+MEDIA_MODELS = (
+    "image-01", "MiniMax-H3-Image", "speech-2.8-turbo", "music-2.0",
+    "MiniMax-Hailuo-02", "MiniMax-H3", "MiniMax-H3-Max",
+)
+TEXT_PROVIDERS = (
+    ("chat", "OpenAI Chat", "openai_chat", "e2e-chat", "llm:openai_models"),
+    ("responses", "OpenAI Responses", "openai_responses", "e2e-responses", "llm:openai_models"),
+    ("anthropic", "Anthropic Messages", "anthropic_messages", "e2e-anthropic", "llm:anthropic_models"),
+    ("gemini", "Google Gemini", "google_gemini", "e2e-gemini", "llm:google_gemini_models"),
+)
+
+
 def _configure_providers(automation: Automation, fake: FakeProviderServer) -> dict[str, dict[str, Any]]:
-    def wait_feedback(*, error: bool, fragment: str) -> None:
-        sel = "[data-testid=provider-feedback][role=alert]" if error else "[data-testid=provider-feedback]"
-        wait_for(automation, f"return [...document.querySelectorAll({json.dumps(sel)})].some(el=>el.textContent.includes({json.dumps(fragment)}));", fragment)
+    # 生产装配先注册 Registry 再 LoadProviders：目录应完整且初始 providers 为空 ready
+    catalog = provider_lib.catalog(automation)
+    preset = next((p for p in catalog["presets"] if p["id"] == "minimax"), None)
+    assert preset and any(m["model_id"] == "MiniMax-H3-Max" for m in preset["builtin_models"]), preset
+    assert any(p["binding"] == "protocol/minimax/video-v2" for p in catalog["media_protocols"]), catalog["media_protocols"]
+    assert len(catalog["llm_protocols"]) == 4, catalog["llm_protocols"]
+    initial = provider_lib.providers_state(automation)
+    assert initial["status"] == "ready" and initial["providers"] == [], initial
 
-    def set_base_url(url: str) -> None:
-        set_input(automation, "provider-base-url-input", url)
-
-    def create_media(name: str, site: str) -> dict[str, Any]:
-        created = mygo_call(
-            automation,
-            "Generation.CreateProvider",
-            {
-                "name": name,
-                "track": "media",
-                "preset_id": "minimax",
-                "site_id": site,
-                "protocol": "",
-                "base_url": fake.base_url,
-                "api_key": f"{site}-key",
-                "manual_models": [],
-            },
+    providers: dict[str, dict[str, Any]] = {}
+    for key, name, api_key in (
+        ("media_cn", "MiniMax CN", "cn-key"),
+        ("media_intl", "MiniMax Intl", "intl-key"),
+    ):
+        created = provider_lib.create_minimax_provider(
+            automation, name, base_url=fake.base_url, api_key=api_key, models=MEDIA_MODELS,
         )
-        ping = mygo_call(automation, "Generation.PingProvider", created["id"])
-        assert ping == {"ok": True, "discovery_supported": False}, ping
-        return created
+        providers[key] = created
+        ping = provider_lib.ping_saved_provider(automation, created["id"])
+        assert ping["status"] == "passed" and [i["probe_key"] for i in ping["items"]] == ["minimax:account"], ping
+    for key, name, protocol, model_id, probe_key in TEXT_PROVIDERS:
+        base_url = fake.base_url if protocol == "google_gemini" else fake.base_url + "/v1"
+        created = provider_lib.create_custom_text_provider(
+            automation, name, protocol=protocol, base_url=base_url, model_id=model_id, api_key=f"{name}-key",
+        )
+        providers[key] = created
+        ping = provider_lib.ping_saved_provider(automation, created["id"])
+        assert ping["status"] == "passed" and [i["probe_key"] for i in ping["items"]] == [probe_key], (key, ping)
 
-    def create_text(name: str, protocol: str, base_url: str, model_id: str) -> dict[str, Any]:
-        open_provider_manager(automation)
-        click(automation, "[data-testid=provider-new-button]")
-        set_input(automation, "provider-name-input", name)
-        click(automation, "[data-testid=provider-track-text]")
-        click(automation, "[data-testid=provider-custom]")
-        set_select(automation, "provider-protocol", protocol)
-        set_base_url(base_url)
-        set_input(automation, "provider-api-key-input", f"{name}-key")
-        set_input(automation, "provider-manual-model-input", model_id)
-        click(automation, "[data-testid=provider-add-manual-model]")
-        click(automation, "[data-testid=provider-ping-button]")
-        wait_feedback(error=False, fragment="连通性测试成功")
-        click(automation, "[data-testid=provider-save-button]")
-        return wait_until(lambda: next((p for p in mygo_call(automation, "Generation.ListProviders") if p["name"] == name), None), f"save {name}")
-
-    providers = {
-        "media_cn": create_media("MiniMax CN", "cn"),
-        "media_intl": create_media("MiniMax Intl", "intl"),
-        "chat": create_text("OpenAI Chat", "openai_chat", fake.base_url + "/v1", "e2e-chat"),
-        "responses": create_text("OpenAI Responses", "openai_responses", fake.base_url + "/v1", "e2e-responses"),
-        "anthropic": create_text("Anthropic Messages", "anthropic_messages", fake.base_url + "/v1", "e2e-anthropic"),
-        "gemini": create_text("Google Gemini", "google_gemini", fake.base_url, "e2e-gemini"),
-    }
-    # 连通性失败反馈校验：5xx 脱敏提示且不入库
-    click(automation, "[data-testid=provider-new-button]")
-    set_input(automation, "provider-name-input", "Ping 失败")
-    click(automation, "[data-testid=provider-track-text]")
-    click(automation, "[data-testid=provider-custom]")
-    set_select(automation, "provider-protocol", "openai_chat")
-    set_base_url(fake.base_url + "/failure/v1")
-    set_input(automation, "provider-api-key-input", "bad-key")
-    click(automation, "[data-testid=provider-ping-button]")
-    wait_feedback(error=True, fragment="远端服务暂时不可用")
-    feedback_texts = automation.eval(
-        "return [...document.querySelectorAll('[data-testid=provider-feedback][role=alert],[role=alert]')]"
-        ".map(el=>el.textContent?.trim()??'').filter(Boolean);"
+    # 连通性失败反馈：5xx 返回结构化 failed 且不泄漏上游原始错误文本
+    bad = provider_lib.create_custom_text_provider(
+        automation, "Ping 失败", protocol="openai_chat",
+        base_url=fake.base_url + "/failure/v1", model_id="e2e-chat", api_key="bad-key",
     )
-    assert feedback_texts and any("远端服务暂时不可用" in text for text in feedback_texts), feedback_texts
-    assert all("E2E connectivity failure" not in text for text in feedback_texts), feedback_texts
-    assert all(p["name"] != "Ping 失败" for p in mygo_call(automation, "Generation.ListProviders"))
-    click(automation, "[aria-label=关闭服务商管理]")
-    wait_selector(automation, "[data-testid=provider-dirty-discard]", "provider dirty confirm")
-    click(automation, "[data-testid=provider-dirty-discard]")
-    close_provider_manager(automation)
+    bad_ping = provider_lib.ping_saved_provider(automation, bad["id"])
+    assert bad_ping["status"] == "failed" and bad_ping["items"] and bad_ping["items"][0]["status"] == "failed", bad_ping
+    assert "E2E connectivity failure" not in json.dumps(bad_ping, ensure_ascii=False), bad_ping
+    mygo_call(automation, "Generation.DeleteProvider", bad["id"])
     return providers
-
 
 def _create_workspace_nodes(automation: Automation, artifacts: Path) -> dict[str, Any]:
     layout = (
         ("image", "image", 140, 150), ("image_ref1", "image", 410, 150), ("image_ref2", "image", 680, 150), ("tts_audio", "audio", 950, 150),
         ("music_audio", "audio", 140, 320), ("lyrics_text", "text", 410, 320), ("text", "text", 680, 320), ("downstream_image", "image", 950, 320),
         ("video", "video", 140, 490), ("video_motion", "video", 410, 490), ("lock_video", "video", 680, 490), ("restart_a", "video", 950, 490),
-        ("restart_b", "video", 950, 660),
+        ("restart_b", "video", 950, 660), ("direct_image", "image", 140, 660), ("protect_video", "video", 410, 660), ("stop_text", "text", 680, 660),
     )
     nodes: dict[str, Any] = {}
     for key, kind, x, y in layout:
@@ -297,6 +292,12 @@ def _create_workspace_nodes(automation: Automation, artifacts: Path) -> dict[str
     click(automation, "[data-testid=close-text-editor]")
     wait_selector(automation, ".text-editor-window", "lyrics close", absent=True)
     wait_until(lambda: "夜色像潮水漫过旧站台" in get_node(automation, nodes["lyrics_text"])["text_body"], "lyrics saved")
+    open_text_editor(automation, nodes["stop_text"])
+    replace_editor_text(automation, "原有文本正文")
+    flush_pending(automation)
+    click(automation, "[data-testid=close-text-editor]")
+    wait_selector(automation, ".text-editor-window", "stop text close", absent=True)
+    wait_until(lambda: get_node(automation, nodes["stop_text"])["text_body"] == "原有文本正文", "stop text seeded")
     return nodes
 
 
@@ -362,7 +363,7 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     with fake.lock:
         fake.voice_refresh_fail = True
     click(automation, "[data-testid=refresh-options-button]")
-    wait_for(automation, "return document.querySelector('.configuration-option-note')?.textContent.includes('已使用缓存音色');", "voice cache fallback")
+    wait_for(automation, "return document.querySelector('.configuration-option-note')?.textContent.includes('刷新失败，已回退使用缓存或内置选项');", "voice cache fallback")
     with fake.lock:
         fake.voice_refresh_fail = False
     click(automation, "[data-testid=refresh-options-button]")
@@ -371,7 +372,8 @@ def _flow_tts_and_music(automation: Automation, fake: FakeProviderServer, provid
     wait_for(automation, "return document.querySelectorAll('.configuration-dynamic-options [role=option]').length===2;", "voice search")
     automation.eval(
         "const opt=[...document.querySelectorAll('.configuration-dynamic-options [role=option]')].find(el=>el.textContent.includes('e2e-voice-1'));"
-        "if(!opt)throw new Error('missing e2e-voice-1');opt.click();return true;"
+        "if(!opt)throw new Error('missing e2e-voice-1');"
+        "opt.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1}));opt.click();return true;"
     )
     wait_config(automation, tts, lambda d: d.get("params", {}).get("voice_id") == "e2e-voice-1", "voice selected")
     _set_prompt_and_wait(automation, tts, "语音合成 V1")
@@ -437,15 +439,14 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     open_config(automation, vid)
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-Hailuo-02")
     click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    select_option(automation, "[aria-label=分辨率]", "512P")
-    select_option(automation, "[aria-label=时长]", "6 秒")
+    wait_config(automation, vid, lambda d: d.get("input_mode") == "text-to-video", "hailuo t2v mode")
+    _select_video_params(automation, [("分辨率", "512P"), ("时长", "6 秒")])
     _set_prompt_and_wait(automation, vid, "文生视频 V1")
     v1 = _generate_version(automation, vid, 1, "video v1")[0]
 
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
     wait_config(automation, vid, lambda d: d.get("input_mode") == "text-to-video", "preserved video mode")
-    select_option(automation, "[aria-label=分辨率]", "480P")
-    select_option(automation, "[aria-label=时长]", "5 秒")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, vid, "文生视频 V2")
     v2 = _generate_version(automation, vid, 2, "video v2")[1]
     assert fake.latest_request(fake.v1_requests, "文生视频 V1")["payload"]["duration"] == 6
@@ -470,8 +471,8 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
     open_config(automation, motion)
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
     click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
-    select_option(automation, "[aria-label=分辨率]", "480P")
-    select_option(automation, "[aria-label=时长]", "5 秒")
+    wait_config(automation, motion, lambda d: d.get("input_mode") == "first-frame", "motion first-frame mode")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, motion, "首帧驱动 V1")
     close_config(automation)
 
@@ -511,11 +512,21 @@ def _flow_video(automation: Automation, fake: FakeProviderServer, providers: dic
         up_omni = len(fake.uploads)
     _generate_version(automation, motion, 3, "video omni")
     with fake.lock:
-        assert len(fake.uploads) == up_omni + 4
+        assert len(fake.uploads) == up_omni + 2, (up_omni, len(fake.uploads))
     c3 = fake.latest_request(fake.v2_requests, "全能参考 V3")["payload"]["content"]
     assert {"reference_image", "reference_video", "reference_audio"}.issubset({i.get("role") for i in c3})
-    assert _upload_for_uri(fake, next(i["video_url"]["url"] for i in c3 if i.get("type") == "video_url"))["data"] == fake.mp4
-    assert _upload_for_uri(fake, next(i["audio_url"]["url"] for i in c3 if i.get("type") == "audio_url"))["data"] == fake.audio_outputs["语音合成 V1"]
+    omni_uris = [
+        item[kind]["url"]
+        for item in c3
+        for kind in ("image_url", "video_url", "audio_url")
+        if isinstance(item.get(kind), dict) and item[kind].get("url")
+    ]
+    assert {_upload_for_uri(fake, uri)["data"] for uri in omni_uris} == {
+        nodes["image_ref1_path"].read_bytes(),
+        nodes["image_ref2_path"].read_bytes(),
+        fake.mp4,
+        fake.audio_outputs["语音合成 V1"],
+    }
     close_config(automation)
 
 
@@ -523,9 +534,10 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
     tid, down, pid = nodes["text"], nodes["downstream_image"], nodes["project"]
     open_config(automation, tid)
     choose_model(automation, providers["chat"]["id"], "e2e-chat")
-    _set_prompt_and_wait(automation, tid, "生成正文一")
+    _set_prompt_and_wait(automation, tid, "生成正文一 带思考")
     t1 = _submit_task(automation, pid, tid, "openai chat")
     assert _wait_task_id(automation, t1["id"], lambda t: t["status"] in ("succeeded", "failed"), "chat terminal")["status"] == "succeeded"
+    assert fake.latest_request(fake.text_requests, "生成正文一 带思考")["protocol"] == "openai_chat"
     wait_node_lock(automation, tid, locked=False)
     first_node = wait_until(lambda: n if (n := get_node(automation, tid))["text_body"] == "第一版正文" else None, "first text body")
     first_asset = first_node["current_asset_id"]
@@ -553,11 +565,11 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
     cow_item = wait_until(lambda: next((i for i in mygo_call(automation, "Library.ListLibrary", "project", pid)["asset_items"] if i["name"] == "COW 原稿"), None), "COW saved")
     assert cow_item["text_body"] == "第一版正文"
 
-    # 其余 3 种文本协议 SSE 流式改写 + 下游 COW 跟随
-    for prov_key, model, prompt, expected_body, expected_frag in (
-        ("responses", "e2e-responses", "改写正文二", "第二版正文", "data:image/png;base64,"),
-        ("anthropic", "e2e-anthropic", "改写正文三", "第三版正文", '"media_type":"image/png"'),
-        ("gemini", "e2e-gemini", "改写正文四", "第四版正文", '"inlineData"'),
+    # 其余 3 种文本协议 SSE 流式改写 + 思考增量默认折叠且终态丢弃 + 下游 COW 跟随
+    for prov_key, model, base_prompt, prompt, expected_body, expected_frag, protocol in (
+        ("responses", "e2e-responses", "改写正文二", "改写正文二 带思考", "第二版正文", '"input_text"', "openai_responses"),
+        ("anthropic", "e2e-anthropic", "改写正文三", "改写正文三 带思考", "第三版正文", '"max_tokens"', "anthropic_messages"),
+        ("gemini", "e2e-gemini", "改写正文四", "改写正文四 带思考", "第四版正文", '"contents"', "google_gemini"),
     ):
         open_config(automation, tid)
         choose_model(automation, providers[prov_key]["id"], model)
@@ -571,7 +583,13 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
             assert cur["current_asset_id"] != prev_asset
         assert _node_versions(automation, tid) == []
         _assert_downstream_follow(automation, tid, down, cur["current_asset_id"])
-        assert expected_frag in fake.latest_request(fake.text_requests, prompt)["raw"]
+        request = fake.latest_request(fake.text_requests, base_prompt)
+        assert request["protocol"] == protocol and expected_frag in request["raw"], (prov_key, request)
+        wait_for(
+            automation,
+            "return !document.querySelector('[data-testid=text-reasoning-trigger]')&&!document.querySelector('[data-testid=text-reasoning-content]');",
+            f"reasoning dropped {prov_key}",
+        )
         close_config(automation)
 
     final_asset = get_node(automation, tid)["current_asset_id"]
@@ -591,6 +609,67 @@ def _flow_text_cow_and_rollback(automation: Automation, fake: FakeProviderServer
     wait_for(automation, f"return document.querySelector('[data-testid=task-failure-guidance-{bad['id']}]')?.textContent.includes('中断');", "text abort feedback")
     close_config(automation)
     return {"node": tid, "downstream": down, "final_asset": final_asset, "final_body": "第四版正文", "library_item": cow_item["id"], "library_body": "第一版正文", "failed_id": bad["id"]}
+
+
+def _flow_text_stop_decisions(automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any]) -> None:
+    nid, project_id = nodes["stop_text"], nodes["project"]
+    open_config(automation, nid)
+    choose_model(automation, providers["chat"]["id"], "e2e-chat")
+
+    def stop_and_decide(prompt: str, frozen: str, decision: str, label: str) -> dict[str, Any]:
+        fake.arm_text_stream_gate()
+        try:
+            _set_prompt_and_wait(automation, nid, prompt)
+            task = _submit_task(automation, project_id, nid, label)
+            assert fake.stream_paused.wait(15), f"{label} slow stream did not pause"
+            _wait_task_id(automation, task["id"], lambda t: t["status"] == "running", f"{label} running")
+            wait_for(
+                automation,
+                f"const p=document.querySelector('[data-id=\"{nid}\"] .markdown-preview');return Boolean(p)&&(p.textContent??'').includes({json.dumps(frozen)});",
+                f"{label} live body",
+            )
+            wait_for(
+                automation,
+                "const t=document.querySelector('[data-testid=text-reasoning-trigger]');return Boolean(t)&&t.getAttribute('aria-expanded')==='false'&&!document.querySelector('[data-testid=text-reasoning-content]');",
+                f"{label} collapsed reasoning",
+            )
+            live_body = automation.eval(f"return document.querySelector('[data-id=\"{nid}\"] .markdown-preview')?.textContent??'';")
+            assert "思考片段" not in live_body, live_body
+            click(automation, "[data-testid=text-reasoning-trigger]")
+            wait_for(
+                automation,
+                "const c=document.querySelector('[data-testid=text-reasoning-content]');return Boolean(c)&&c.textContent.includes('思考片段一')&&c.textContent.includes('思考片段二');",
+                f"{label} expanded reasoning",
+            )
+            wait_selector(automation, "[data-testid=dock-task-action-stop]", f"{label} dock stop action")
+            undo_before_stop = mygo_call(automation, "Undo.State", project_id)
+            click(automation, "[data-testid=dock-task-action-stop]")
+            wait_selector(automation, "[data-testid=text-stop-decision-dialog]", f"{label} stop dialog")
+            preview = automation.eval("return document.querySelector('[data-testid=text-stop-decision-preview]')?.textContent??'';")
+            assert preview == frozen, (preview, frozen)
+            click(automation, f"[data-testid=text-stop-decision-{decision}]")
+            wait_selector(automation, "[data-testid=text-stop-decision-dialog]", f"{label} dialog close", absent=True)
+            done = _wait_task_id(automation, task["id"], lambda t: t["status"] == "cancelled", f"{label} cancelled")
+            assert done["id"] == task["id"]
+            wait_node_lock(automation, nid, locked=False)
+            wait_for(
+                automation,
+                "return !document.querySelector('[data-testid=text-reasoning-trigger]')&&!document.querySelector('[data-testid=text-reasoning-content]');",
+                f"{label} reasoning cleared",
+            )
+            return undo_before_stop
+        finally:
+            fake.release_text_stream_gate()
+
+    restore_undo = stop_and_decide("可控慢速 带思考 慢速还原", "慢速还原", "restore", "stop restore")
+    wait_until(lambda: get_node(automation, nid)["text_body"] == "原有文本正文", "restore keeps original body")
+    undo_after_restore = mygo_call(automation, "Undo.State", project_id)
+    assert undo_after_restore["depth"] == restore_undo["depth"], (undo_after_restore, restore_undo)
+
+    keep_undo = stop_and_decide("可控慢速 带思考 慢速保留", "慢速保留", "keep", "stop keep")
+    wait_until(lambda: get_node(automation, nid)["text_body"] == "慢速保留", "keep overwrites partial body")
+    wait_until(lambda: mygo_call(automation, "Undo.State", project_id)["depth"] == keep_undo["depth"] + 1, "keep registers text undo")
+    close_config(automation)
 
 
 def _node_geometry(automation: Automation, node_id: str) -> dict[str, Any]:
@@ -616,8 +695,8 @@ def _flow_task_controls(
     open_config(automation, nid)
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
     click_text(automation, ".configuration-mode-tabs button", "文生视频")
-    select_option(automation, "[aria-label=分辨率]", "480P")
-    select_option(automation, "[aria-label=时长]", "5 秒")
+    wait_config(automation, nid, lambda d: d.get("input_mode") == "text-to-video", "lock task t2v mode")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, nid, "锁定及放弃")
     running_task = _submit_task(automation, project_id, nid, "lock task")
     _wait_task_id(automation, running_task["id"], lambda t: t["status"] == "queued" and bool(t["remote_task_id"]), "lock task queued")
@@ -729,8 +808,7 @@ def _flow_task_controls(
     vid = nodes["video"]
     open_config(automation, vid)
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
-    select_option(automation, "[aria-label=分辨率]", "480P")
-    select_option(automation, "[aria-label=时长]", "5 秒")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, vid, "取消排队")
     qtask = _submit_task(automation, project_id, vid, "queued cancel")
     qtask = _wait_task_id(automation, qtask["id"], lambda t: t["status"] == "queued" and bool(t["remote_task_id"]), "queued cancel remote id")
@@ -749,8 +827,8 @@ def _queue_restart_v2(automation: Automation, fake: FakeProviderServer, provider
     open_config(automation, nid)
     choose_model(automation, providers["media_intl"]["id"], "MiniMax-H3-Max")
     click_text(automation, ".configuration-mode-tabs button", "首帧图生视频")
-    select_option(automation, "[aria-label=分辨率]", "480P")
-    select_option(automation, "[aria-label=时长]", "5 秒")
+    wait_config(automation, nid, lambda d: d.get("input_mode") == "first-frame", f"{prompt} first-frame mode")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
     _set_prompt_and_wait(automation, nid, prompt)
     close_config(automation)
     connect_nodes(automation, nodes["image_ref1"], nid)
@@ -763,13 +841,72 @@ def _queue_restart_v2(automation: Automation, fake: FakeProviderServer, provider
     return {"node": nid, "task": task["id"], "remote": task["remote_task_id"], "queries_before": fake.v2_query_count(prompt), "prompt": prompt}
 
 
-# --- 双进程生命周期入口 ---
+# --- 强制终止重启恢复入口 ---
+
+def _start_direct_download_task(
+    automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any], db_path: Path
+) -> dict[str, Any]:
+    nid = nodes["direct_image"]
+    open_config(automation, nid)
+    choose_model(automation, providers["media_cn"]["id"], "MiniMax-H3-Image")
+    _set_prompt_and_wait(automation, nid, "直出挂起")
+    fake.hold_direct_downloads()
+    task = _submit_task(automation, nodes["project"], nid, "direct url hold")
+    _wait_task_id(automation, task["id"], lambda t: t["status"] == "archiving", "direct url archiving", timeout=30.0)
+    assert fake.direct_download_started.wait(15), "direct url download did not start"
+    assert not fake.direct_download_gate.is_set()
+    rows = db.query_readonly(db_path, "SELECT status,remote_meta_json FROM generation_tasks WHERE id=?", (task["id"],))
+    assert rows and rows[0]["status"] == "archiving" and '"direct_output"' in rows[0]["remote_meta_json"], rows
+    close_config(automation)
+    return {"node": nid, "task": task["id"], "prompt": "直出挂起"}
+
+
+def _flow_direct_expired(automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any]) -> None:
+    nid = nodes["direct_image"]
+    open_config(automation, nid)
+    choose_model(automation, providers["media_cn"]["id"], "MiniMax-H3-Image")
+    _set_prompt_and_wait(automation, nid, "直出过期")
+    task = _submit_task(automation, nodes["project"], nid, "direct url expired")
+    failed = _wait_task_id(automation, task["id"], lambda t: t["status"] == "failed", "direct url expired fail", timeout=30.0)
+    assert failed["error_code"] == "direct_output_url_expired", failed
+    wait_node_lock(automation, nid, locked=False)
+    assert fake.expired_download_hits >= 1, fake.expired_download_hits
+    close_config(automation)
+
+
+def _queue_protected_task(
+    automation: Automation, fake: FakeProviderServer, providers: dict[str, Any], nodes: dict[str, Any]
+) -> dict[str, Any]:
+    nid = nodes["protect_video"]
+    open_config(automation, nid)
+    choose_model(automation, providers["media_cn"]["id"], "MiniMax-H3-Max")
+    click_text(automation, ".configuration-mode-tabs button", "文生视频")
+    wait_config(automation, nid, lambda d: d.get("input_mode") == "text-to-video", "protect task t2v mode")
+    _select_video_params(automation, [("分辨率", "480P"), ("时长", "5 秒")])
+    _set_prompt_and_wait(automation, nid, "保护态挂起")
+    task = _submit_task(automation, nodes["project"], nid, "protect suspend")
+    task = _wait_task_id(automation, task["id"], lambda t: t["status"] == "queued" and bool(t["remote_task_id"]), "protect task queued")
+    close_config(automation)
+    return {"node": nid, "task": task["id"], "remote": task["remote_task_id"], "queries_before": fake.v2_query_count("保护态挂起")}
+
+
+def _force_kill_session(session: Any) -> None:
+    try:
+        os.killpg(session.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    try:
+        session.process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        pass
+    session.close(graceful=False)
+
 
 def _first_phase(automation: Automation, _window: int, pid: int, temp_path: Path, env: dict[str, str], fake: FakeProviderServer) -> dict[str, Any]:
     assert "KUROBAKO_E2E_DRIVER" not in env and env.get("KUROBAKO_LOOPBACK_ONLY") == "1"
     artifacts = temp_path / "artifacts"
     artifacts.mkdir(exist_ok=True)
-    project_id = create_project(automation, "生产驱动全链路")
+    project_id = create_project(automation, "生产装配全链路")
     providers = _configure_providers(automation, fake)
     nodes = _create_workspace_nodes(automation, artifacts)
     nodes["project"] = project_id
@@ -778,26 +915,53 @@ def _first_phase(automation: Automation, _window: int, pid: int, temp_path: Path
     music_failed_id = _flow_tts_and_music(automation, fake, providers, nodes, artifacts)
     _flow_video(automation, fake, providers, nodes, artifacts)
     text_state = _flow_text_cow_and_rollback(automation, fake, providers, nodes)
+    _flow_text_stop_decisions(automation, fake, providers, nodes)
     _flow_task_controls(automation, pid, fake, providers, nodes, music_failed_id, text_state["failed_id"])
 
     ra = _queue_restart_v2(automation, fake, providers, nodes, "restart_a", "重启接回")
     rb = _queue_restart_v2(automation, fake, providers, nodes, "restart_b", "重启过期")
     assert fake.v2_create_count("重启接回") == 1 and fake.v2_create_count("重启过期") == 1
+    direct = _start_direct_download_task(automation, fake, providers, nodes, db.database_path_for_pid(pid))
     flush_pending(automation)
-    automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true;")
-    automation.menu("文件", "退出 Kurobako")
-    return {"project": project_id, "ref1_asset": nodes["image_ref1_asset"], "text": text_state, "restart_a": ra, "restart_b": rb}
+    return {
+        "project": project_id,
+        "ref1_asset": nodes["image_ref1_asset"],
+        "text": text_state,
+        "restart_a": ra,
+        "restart_b": rb,
+        "direct": direct,
+        "stop_text": nodes["stop_text"],
+        "protect_node": nodes["protect_video"],
+        "providers": {key: value["id"] for key, value in providers.items()},
+    }
 
 
-def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[str, Any], env: dict[str, str], fake: FakeProviderServer, ctx: SuiteContext) -> None:
+def _restart_phase(
+    automation: Automation, _window: int, _pid: int, state: dict[str, Any], env: dict[str, str],
+    fake: FakeProviderServer, ctx: SuiteContext,
+) -> dict[str, Any]:
     assert "KUROBAKO_E2E_DRIVER" not in env and env.get("KUROBAKO_LOOPBACK_ONLY") == "1"
+    # 重启后先确认 LoadProviders 在 Registry 注册完成后解析持久化供应商与模型 binding
+    pstate = provider_lib.providers_state(automation)
+    assert pstate["status"] == "ready" and len(pstate["providers"]) == 6, pstate
+    loaded = {p["id"]: p for p in pstate["providers"]}
+    for key, provider_id in state["providers"].items():
+        provider = loaded.get(provider_id)
+        assert provider is not None, (key, provider_id)
+        assert all(m["binding_status"] == "resolved" for m in provider["models"]), provider
+        if key.startswith("media_"):
+            assert provider["base_url"] == fake.base_url and provider["effective_base_url"] == fake.base_url, provider
+        else:
+            assert provider["models"][0]["binding"].startswith("llm/"), provider
+    assert any(m["model_id"] == "MiniMax-H3-Max" and m["enabled"] for m in loaded[state["providers"]["media_cn"]]["models"])
+
     project_id = state["project"]
     open_project(automation, project_id)
     ra, rb = state["restart_a"], state["restart_b"]
 
-    # AC-13a：复用 remote_task_id 取回归档及其首帧 metadata
-    rec = _wait_task_id(automation, ra["task"], lambda t: t["status"] == "succeeded", "AC-13a recovery", timeout=90.0)
-    exp = _wait_task_id(automation, rb["task"], lambda t: t["status"] == "failed", "AC-13b expiry", timeout=90.0)
+    # 双进程重启恢复：复用远端句柄取回归档及其首帧 metadata
+    rec = _wait_task_id(automation, ra["task"], lambda t: t["status"] == "succeeded", "remote handle recovery", timeout=90.0)
+    exp = _wait_task_id(automation, rb["task"], lambda t: t["status"] == "failed", "expired direct URL failure", timeout=90.0)
     assert rec["remote_task_id"] == ra["remote"] and exp["remote_task_id"] == rb["remote"]
     assert fake.v2_create_count("重启接回") == 1 and fake.v2_create_count("重启过期") == 1
     assert fake.v2_query_count("重启接回") > ra["queries_before"] and fake.v2_query_count("重启过期") > rb["queries_before"]
@@ -813,7 +977,7 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     assert len(meta["inputs"]) == 1 and meta["inputs"][0]["role"] == "first_frame" and meta["inputs"][0]["input_asset_id"] == state["ref1_asset"] and not meta["inputs"][0]["removed"], meta
     wait_for(automation, f"const v=document.querySelector('[data-id=\"{ra['node']}\"] video');return Boolean(v)&&v.readyState>=1;", "recovered video ready")
 
-    # AC-13b：远端 404 过期转失败解锁、保留原草稿提示词并可重提成功
+    # 直出 URL 404 过期转失败解锁、保留原草稿提示词并可重提成功
     exp_node = get_node(automation, rb["node"])
     assert exp_node["current_asset_id"] == "" and exp_node["version_count"] == 0
     assert config_prompt_text(get_config(automation, rb["node"])) == "重启过期"
@@ -828,6 +992,28 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     wait_node_lock(automation, rb["node"], locked=False)
     close_config(automation)
 
+    # 同步直出有效 URL 跨重启续下归档
+    ds = state["direct"]
+    direct = _wait_task_id(automation, ds["task"], lambda t: t["status"] == "succeeded", "direct url resume archive", timeout=60.0)
+    assert direct["error_code"] == "", direct
+    wait_node_lock(automation, ds["node"], locked=False)
+    direct_versions = wait_until(
+        lambda: v if len(v := _node_versions(automation, ds["node"])) == 1 and v[0].get("media", {}).get("media_url") else None,
+        "direct url archived version", timeout=30.0,
+    )
+    direct_node = get_node(automation, ds["node"])
+    assert direct_node["selected_version_id"] == direct_versions[0]["id"] and direct_node["current_asset_id"] == direct_versions[0]["output_asset_id"]
+    direct_meta = _asset_metadata(automation, direct_node["current_asset_id"])
+    assert direct_meta and config_prompt_text(direct_meta) == "直出挂起" and direct_meta["model_id"] == "MiniMax-H3-Image", direct_meta
+    assert fake.direct_download_attempts >= 2, fake.direct_download_attempts
+
+    # 直出 URL 过期（410）立即失败
+    _flow_direct_expired(
+        automation, fake,
+        providers={"media_cn": {"id": state["providers"]["media_cn"]}},
+        nodes={"direct_image": ds["node"], "project": project_id},
+    )
+
     # 文本正文与 COW 下游跟随跨重启持久一致
     ts = state["text"]
     t_node = get_node(automation, ts["node"])
@@ -835,10 +1021,72 @@ def _restart_phase(automation: Automation, _window: int, _pid: int, state: dict[
     _assert_downstream_follow(automation, ts["node"], ts["downstream"], ts["final_asset"])
     lib_item = next(i for i in mygo_call(automation, "Library.ListLibrary", "project", project_id)["asset_items"] if i["id"] == ts["library_item"])
     assert lib_item["text_body"] == ts["library_body"]
+    assert get_node(automation, state["stop_text"])["text_body"] == "慢速保留"
 
+    protect = _queue_protected_task(
+        automation, fake,
+        providers={"media_cn": {"id": state["providers"]["media_cn"]}},
+        nodes={"protect_video": state["protect_node"], "project": project_id},
+    )
     ctx.capture_screenshot(automation)
     flush_pending(automation)
-    automation.eval("window.__kurobakoE2EConfirmQuit=()=>true;return true;")
+    return protect
+
+
+def _protection_phase(
+    automation: Automation, _window: int, pid: int, state: dict[str, Any], env: dict[str, str],
+    fake: FakeProviderServer, ctx: SuiteContext, protect: dict[str, Any],
+    original_primary: bytes, providers_directory: Path,
+) -> None:
+    assert "KUROBAKO_E2E_DRIVER" not in env and env.get("KUROBAKO_LOOPBACK_ONLY") == "1"
+    assert b"broken" in (providers_directory / "providers.json").read_bytes()
+    pstate = provider_lib.providers_state(automation)
+    assert pstate["status"] == "read_only_protected" and pstate["providers"] == [], pstate
+    protection = pstate.get("protection")
+    assert protection and protection["config_path"] and len(protection["files"]) == 2, protection
+    files = {item["target"]: item for item in protection["files"]}
+    assert files["primary"]["exists"] and files["primary"]["parse_error"], files
+    assert files["backup"]["exists"] and files["backup"]["parse_error"], files
+
+    task = mygo_call(automation, "Generation.GetTask", protect["task"])
+    assert task["status"] == "queued" and task["remote_task_id"] == protect["remote"] and task["error_code"] == "", task
+    assert task["protected_mode"] is True, task
+    assert set(task["allowed_actions"]) == {"open_settings", "abandon"}, task
+    listed = next(t for t in mygo_call(automation, "Generation.ListProjectTasks", state["project"]) if t["id"] == protect["task"])
+    assert listed["status"] == "queued" and listed["protected_mode"] is True, listed
+    time.sleep(1.2)
+    assert fake.v2_query_count("保护态挂起") == protect["queries_before"], "protected mode must not poll remote task"
+    assert fake.v2_create_count("保护态挂起") == 1
+    rows = db.query_readonly(
+        db.database_path_for_pid(pid),
+        "SELECT next_poll_at,status,error_code,remote_task_id FROM generation_tasks WHERE id=?",
+        (protect["task"],),
+    )
+    assert rows and rows[0]["next_poll_at"] == 0 and rows[0]["status"] == "queued" and rows[0]["error_code"] == "" and rows[0]["remote_task_id"] == protect["remote"], rows
+    assert b"broken" in (providers_directory / "providers.json").read_bytes()
+
+    # 修复主配置文件并重新加载退出只读保护态，挂起任务恢复轮询归档且不重复提交
+    provider_lib.write_providers_config_at(providers_directory, original_primary)
+    fake.complete_v2("保护态挂起")
+    reloaded = mygo_call(automation, "Generation.ReloadProviders")
+    assert reloaded["status"] == "ready" and any(p["id"] == state["providers"]["media_cn"] for p in reloaded["providers"]), reloaded
+    done = _wait_task_id(automation, protect["task"], lambda t: t["status"] == "succeeded", "protected task resumes archive", timeout=60.0)
+    assert done["remote_task_id"] == protect["remote"] and done["error_code"] == "", done
+    assert fake.v2_create_count("保护态挂起") == 1
+    assert fake.v2_query_count("保护态挂起") > protect["queries_before"]
+
+    open_project(automation, state["project"])
+    wait_node_lock(automation, protect["node"], locked=False)
+    versions = wait_until(
+        lambda: v if len(v := _node_versions(automation, protect["node"])) == 1 and v[0].get("media", {}).get("media_url") else None,
+        "protected task archived version", timeout=30.0,
+    )
+    node = get_node(automation, protect["node"])
+    assert node["current_asset_id"] == versions[0]["output_asset_id"]
+    meta = _asset_metadata(automation, node["current_asset_id"])
+    assert meta and config_prompt_text(meta) == "保护态挂起" and meta["model_id"] == "MiniMax-H3-Max", meta
+    ctx.capture_screenshot(automation)
+    flush_pending(automation)
     automation.menu("文件", "退出 Kurobako")
 
 
@@ -853,15 +1101,37 @@ def run(ctx: SuiteContext) -> None:
             env.pop(key, None)
         with FakeProviderServer(
             temp_path / "fake-media",
-            queued_markers=("取消排队", "重启接回", "重启过期", "锁定及放弃"),
+            queued_markers=("取消排队", "重启接回", "重启过期", "锁定及放弃", "保护态挂起"),
         ) as fake, isolated_desktop(temp_path, env):
-            state = launch_and_run(
-                ctx.app, env, socket_path, temp_path / "first.log",
-                lambda a, w, p: _first_phase(a, w, p, temp_path, env, fake),
-            )
+            session1 = start_app(ctx.app, env, socket_path, temp_path / "first.log", wait_selector="[data-testid=project-list]")
+            try:
+                state = _first_phase(session1.automation, session1.window, session1.pid, temp_path, env, fake)
+            finally:
+                _force_kill_session(session1)
+
             fake.complete_v2("重启接回")
             fake.expire_v2("重启过期")
-            launch_and_run(
-                ctx.app, env, socket_path, temp_path / "second.log",
-                lambda a, w, p: _restart_phase(a, w, p, state, env, fake, ctx),
-            )
+            fake.release_direct_downloads()
+
+            providers_directory = db.database_path(Path(env["XDG_CONFIG_HOME"])).parent
+            original_primary = (providers_directory / "providers.json").read_bytes()
+            session2 = start_app(ctx.app, env, socket_path, temp_path / "second.log", wait_selector="[data-testid=project-list]")
+            protect_queries = 0
+            try:
+                protect = _restart_phase(session2.automation, session2.window, session2.pid, state, env, fake, ctx)
+            finally:
+                protect_queries = fake.v2_query_count("保护态挂起")
+                _force_kill_session(session2)
+
+            provider_lib.corrupt_providers_files_at(providers_directory)
+            protect["queries_before"] = protect_queries
+            session3 = start_app(ctx.app, env, socket_path, temp_path / "third.log", wait_selector="[data-testid=project-list]")
+            try:
+                _protection_phase(
+                    session3.automation, session3.window, session3.pid, state, env, fake, ctx,
+                    protect, original_primary, providers_directory,
+                )
+                wait_until(lambda: session3.process.poll() is not None, "third process graceful quit", timeout=10.0)
+                assert session3.process.returncode == 0, session3.process.returncode
+            finally:
+                session3.close(graceful=False)

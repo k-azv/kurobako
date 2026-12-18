@@ -9,7 +9,7 @@ import subprocess
 import time
 from typing import Any
 
-from e2e import db, dom, media_fixtures
+from e2e import db, dom, media_fixtures, providers
 from e2e.harness import (
     Automation,
     SuiteContext,
@@ -222,13 +222,17 @@ def _verify_image_flow(automation: Automation, project: str, fixtures: dict[str,
     dom.dispatch_file_event(automation, drag_path, f'[data-id="{empty_node}"]')
     _wait_image(automation, empty_node, dw, dh)
     dom.canvas_key(automation, "z", control=True)
-    wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===1;", "undo local drop on empty node")
+    wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length===2&&!document.querySelector('[data-id=\"{empty_node}\"] .image-preview');", "undo local drop restores empty node")
+    dom.canvas_key(automation, "z", control=True)
+    wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===1;", "undo local drop removes empty node")
 
     uri_node = dom.add_node(automation, "image")
     _dispatch_uri_drop(automation, drag_path, f'[data-id="{uri_node}"]')
     _wait_image(automation, uri_node, dw, dh)
     dom.canvas_key(automation, "z", control=True)
-    wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===1;", "undo uri drop on empty node")
+    wait_for(automation, f"return document.querySelectorAll('.react-flow__node').length===2&&!document.querySelector('[data-id=\"{uri_node}\"] .image-preview');", "undo uri drop restores empty node")
+    dom.canvas_key(automation, "z", control=True)
+    wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===1;", "undo uri drop removes empty node")
 
     _dispatch_uri_drop(automation, drag_path, ".react-flow__pane")
     wait_for(automation, "return document.querySelectorAll('.react-flow__node').length===2;", "uri pane drop create")
@@ -631,13 +635,11 @@ def _verify_viewer_specs_native_menu(automation: Automation, env: dict[str, str]
 def _verify_viewer_and_stage_menu(
     ctx: SuiteContext, automation: Automation, pid: int, project: str, image_node: str, audio_id: str, video_id: str, fixtures: dict[str, Any], media_dir: Path, env: dict[str, str]
 ) -> None:
-    dom.open_provider_manager(automation)
-    dom.click(automation, "[data-testid=provider-new-button]")
-    dom.set_input(automation, "provider-name-input", "MiniMax 验收账号")
-    dom.click(automation, "[data-testid=provider-save-button]")
-    wait_for(automation, "return (await window.mygo.call('Generation.ListProviders')).some(p=>p.preset_id==='minimax');", "minimax provider")
-    provider_id = next(p["id"] for p in dom.mygo_call(automation, "Generation.ListProviders") if p["preset_id"] == "minimax")
-    dom.close_provider_manager(automation)
+    provider_id = providers.ensure_minimax_provider(
+        automation,
+        name="MiniMax 验收账号",
+        models=("image-01",),
+    )
 
     primary_path = fixtures["images"]["primary"][0]
     v2_path = fixtures["images"]["v2"][0]

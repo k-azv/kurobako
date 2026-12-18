@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from e2e import dom, media_fixtures
+from e2e import dom, media_fixtures, providers
 from e2e.fake_provider import FakeProviderServer
 from e2e.harness import (
     Automation,
@@ -246,19 +246,12 @@ def _assert_html_lang(automation: Automation, expected: str) -> None:
 
 
 def _create_provider(automation: Automation, base_url: str) -> dict[str, Any]:
-    return dom.mygo_call(
+    return providers.create_minimax_provider(
         automation,
-        "Generation.CreateProvider",
-        {
-            "name": "MiniMax Demo",
-            "track": "media",
-            "preset_id": "minimax",
-            "site_id": "cn",
-            "protocol": "",
-            "base_url": base_url,
-            "api_key": "i18n-e2e-key",
-            "manual_models": [],
-        },
+        "MiniMax Demo",
+        base_url=base_url,
+        api_key="i18n-e2e-key",
+        models=("image-01", "MiniMax-H3-Max"),
     )
 
 
@@ -271,12 +264,15 @@ def _submit_queued_task(
         const providerID = {json.dumps(provider_id)};
         const prompt = {json.dumps(prompt)};
         const created = await window.mygo.call("Projects.CreateCanvasNode", projectID, "video", {180 + index * 280}, 420);
-        await window.mygo.call("Nodes.UpdateNodeConfig", created.node.id, {{
+        const config = await window.mygo.call("Nodes.UpdateNodeConfig", created.node.id, {{
           provider_id: providerID,
           model_id: "MiniMax-H3-Max",
           input_mode: "text-to-video",
           prompt: [{{ type: "text", text: prompt }}],
         }});
+        if (!config.evaluated || config.evaluated.model_status !== "available") {{
+          throw new Error("node config evaluated model_status=" + JSON.stringify(config.evaluated && config.evaluated.model_status));
+        }}
         const task = await window.mygo.call("Nodes.SubmitNodeTask", created.node.id);
         return task.id;
         """

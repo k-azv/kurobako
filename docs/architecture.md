@@ -101,7 +101,7 @@
 
 节点模块维护当前节点内容关联与当前配置；生成模块维护任务、冻结输入与成功生成版本；素材管理模块维护 `Blob`、本项目素材与单跳 `Asset Metadata`（见 [ADR 0005](adr/0005-separate-blobs-from-logical-assets-and-two-tier-deletion.md)、[ADR 0006](adr/0006-derive-version-config-restoration-from-asset-metadata.md)）。将外部素材设为已有生成版本节点的当前内容时，节点不再处于某生成版本选用态，历史版本继续保留
 
-生成模块在同一写作用域内校验供应商、模型解析与执行快照并原子创建任务与冻结输入；归档时在单次事务内写入 `generation_versions` 并经节点窄接入入口更新节点状态，提交后广播通知。节点配置、`Asset Metadata` 与 `SavedPrompt` 均持久化服务商无关的结构化提示词 token：配置绑定参考槽位 `id`，归档与已保存提示词绑定容器 `slot_index`（缺失或未附带时为 `-1` detached）并冻结 `fallback_label`，冻结、保存与应用均做显式索引映射，禁止按数组位置猜测。详细字段与归档契约见 [generation 成果归档](../internal/generation/README.md#成果归档)、[node 生成版本历史与配置恢复](../internal/node/README.md#生成版本历史与配置恢复) 与 [asset 媒体归档](../internal/asset/README.md#媒体归档)
+生成模块在同一写作用域内校验供应商、模型解析与执行快照并原子创建任务与冻结输入；归档时在单次事务内写入 `generation_versions` 并经节点窄接入入口更新节点状态，提交后广播通知。节点配置、`Asset Metadata` 与 `SavedPrompt` 均持久化供应商无关的结构化提示词 token：配置绑定参考槽位 `id`，归档与已保存提示词绑定容器 `slot_index`（缺失或未附带时为 `-1` detached）并冻结 `fallback_label`，冻结、保存与应用均做显式索引映射，禁止按数组位置猜测。详细字段与归档契约见 [generation 成果归档](../internal/generation/README.md#成果归档)、[node 生成版本历史与配置恢复](../internal/node/README.md#生成版本历史与配置恢复) 与 [asset 媒体归档](../internal/asset/README.md#媒体归档)
 
 仅浏览历史不改变当前内容与配置；切换选用版本与将版本配置应用到当前配置解耦。应用配置直接读取该版本成果的 `Asset Metadata`：**保留当前画布已有输入连线不中断**，按 `(asset_id, role)` 优先于 `(blob_id, role)` 与已保留连线做 1 对 1 去重，其余存活历史直接输入作为独立素材合入；已删除历史输入跳过并给非阻塞提示；超配额或类型不兼容允许保存，由分级校验阻断提交。下游连线保持，下游下次提交取源节点最新当前内容，已选独立素材不变
 
@@ -140,7 +140,7 @@
 - `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`，`bun run check:i18n` 校验目录集合与 `mygo i18n check` 零警告，运行期另支持 `en-XA` 伪本地化验收
 - `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
-- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`providers`、`settings`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层单向装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与服务商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定经 `src/lib/errorMessages.ts` 按稳定错误码解码与渲染
+- `src/`：WebView 前端，按 `src/api/`（唯一绑定与事件适配层）、`src/features/`（`projects`、`workspace`、`canvas`、`configuration`、`library`、`media`、`settings`，平级零跨目录导入，仅 `App.tsx` 与 `Workspace.tsx` 顶层装配）、`src/components/shared/`、`src/components/ui/` 与 `src/lib/` 组织；本地化订阅、消息快照与 `Intl` 格式化统一归口 `src/lib/i18n.ts` 与 `src/lib/formatters.ts`，目录与供应商状态标签经 `src/lib/catalogLabels.ts` 映射，结构化校验/槽位/准入问题经 `src/lib/validationMessages.ts` 渲染，跨 IPC/HTTP 的 `AppError` 载荷与领域状态判定经 `src/lib/errorMessages.ts` 按稳定错误码解码与渲染
 
 ### 业务模块
 
@@ -199,7 +199,7 @@ flowchart TD
 
 #### 媒体节点配置实现
 
-节点模块持久化 `provider_id`、`model_id`、输入模式、参数与有序参考槽位，经生成模块能力目录完成准入推导与分级校验，节点配置读取统一内嵌后端单一求值视图 `evaluated`（见 [generation](../internal/generation/README.md)、[node 生成配置](../internal/node/README.md#生成配置)）。跨模型/服务商切换保留提示词、参考槽位与连线（兼容时自动重映射角色），继承有效通用参数，并按 `(provider_id, model_id)` 暂存专属参数（含 `voice_id`）供切回恢复；底栏与参数弹框交互见 [canvas-workspace 参数弹框](../.impeccable/surfaces/canvas-workspace.md#参数弹框)
+节点模块持久化 `provider_id`、`model_id`、输入模式、参数与有序参考槽位，经生成模块能力目录完成准入推导与分级校验，节点配置读取统一内嵌后端单一求值视图 `evaluated`（见 [generation](../internal/generation/README.md)、[node 生成配置](../internal/node/README.md#生成配置)）。跨模型/供应商切换保留提示词、参考槽位与连线并按目标模式裁剪不兼容槽位，参数由目标模型默认值换框重置且不跨模型继承；项目撤销历史可经 `Ctrl+Z` 按字面恢复切换前的模型与参数（含已停用、不可用或只读保护态目标），底栏与参数弹框交互见 [canvas-workspace 参数弹框](../.impeccable/surfaces/canvas-workspace.md#参数弹框)
 
 ### 状态读取与变化通知
 
@@ -207,14 +207,14 @@ flowchart TD
 
 ## 数据与状态所有权
 
-结构化业务数据存应用级单一 SQLite，媒体存本地受管文件，服务商配置与凭据存用户数据目录 `providers.json`（受控权限，与项目库隔离）；数据所有权按业务模块而非连接或界面位置划分
+结构化业务数据存应用级单一 SQLite，媒体存本地受管文件，供应商配置与凭据存用户数据目录 `providers.json`（受控权限，与项目库隔离）；数据所有权按业务模块而非连接或界面位置划分
 
 | 数据 | 所有者 | 关键关系 |
 | --- | --- | --- |
 | 项目与画布布局（`projects`、`canvas_nodes`） | 项目与画布 | 节点操作经节点模块，连线据节点引用呈现 |
 | 节点、当前内容、配置、引用与任务关联（`nodes`、`node_config`、`node_config_assets`、`node_references`） | 节点 | 遵循 [版本、提交与 metadata](#版本提交与-metadata) |
 | `Blob`、本项目素材与单跳 metadata（`blobs`、`project_assets`、`asset_metadata`、`asset_metadata_inputs`） | 素材管理 | 4 类显式实体共享 `Blob`，归零即回收（见 [asset Blob 回收](../internal/asset/README.md#blob-回收)） |
-| 服务商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
+| 供应商配置与凭据 | 生成与历史 | 存 `providers.json`；配置、任务与 metadata 仅存 `provider_id` |
 | 任务、冻结输入与成功版本（`generation_tasks`、`generation_versions`、`generation_task_inputs`） | 生成与历史 | 未完成任务冻结输入；版本配方以成果 `Asset Metadata` 为唯一权威 |
 | 编辑文档、片段、轨道与输出配置 | 编辑与输出 | 引用具体媒体，不修改原文件 |
 | 资源库目录、素材条目与已保存提示词（`library_folders`、`library_asset_items`、`saved_prompts`、`saved_prompt_attachments`） | [资源库管理](../internal/library/README.md) | 独立持 `Blob`，不随源节点变化，不阻塞项目/素材删除 |
@@ -239,7 +239,7 @@ flowchart TD
 
 ### 项目首页
 
-项目首页维护项目列表、跨进出项目保留的大小写不敏感名称筛选与内联重命名，打开项目复用在途守卫。应用设置大模态由顶层 `SettingsModalProvider` 单实例挂载，统一服务首页与工作区；「供应商」分区由独立左轨列表、原位可搜索添加视图、编辑表单与只读保护横幅组成，未保存离开经 `SettingsLeaveGuard` 二次确认，存在未终结任务时仅锁定站点/`Base URL` 与删除（契约见 [generation 供应商存储](../internal/generation/README.md#供应商持久化存储与只读保护)）
+项目首页维护项目列表、跨进出项目保留的大小写不敏感名称筛选与内联重命名，打开项目复用在途守卫。应用设置大模态由顶层 `SettingsModalProvider` 单实例挂载，统一服务首页与工作区，打开与关闭模态保留底层画布实例与视口状态；「供应商」分区由独立左轨列表、原位可搜索添加视图、编辑表单与只读保护横幅组成，未保存离开经 `SettingsLeaveGuard` 二次确认，存在未终结任务时仅锁定站点/`Base URL` 与删除（契约见 [generation 供应商存储](../internal/generation/README.md#供应商持久化存储与只读保护)）
 
 ### 画布交互与媒体查看器
 
@@ -247,7 +247,7 @@ flowchart TD
 
 - **点击与浮层隔离**：单击节点主卡展开固定定位生成面板（不改变画布尺寸与镜头），单击外置名称仅更新选中态、不展开面板并同步关闭异节点已开面板与版本选择器，双击媒体打开共用查看器、双击文本打开 Markdown 编辑器；任务列表定位只居中选中，不自动展开生成面板
 - **读状态与任务锁投影**：画布以 `loading`/`ready`/`error` 区分初始状态；工作区同步每个节点的 `taskLocked` 与 `displayTask`，非终结任务期间拦截破坏性写入（删除、替换、拖入/粘贴媒体、资源库/提示词应用、文本暂存），保留拖动、选中、查看、播放与连线调整
-- **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
+- **配置与提示词写入**：参考准入（`reference_admission`）、专职有序图片模式、模型切换推演与分级校验以后端 [node 生成配置](../internal/node/README.md#生成配置) 为单一真相源。结构化提示词编辑器在 IME 组合期暂停上报并在结束/失焦/提交/退出前结算，防抖草稿自动保存仅持久化草稿且不重置会话基线，失焦、关面板、切节点、配置写入、提交生成与项目撤销前经共享实体写入边界冲刷并按基线与最终值经 `CommitPromptEdit` 提交单条项目撤销步骤；参考图上传走 Go `pending` 两阶段生命周期；动态选项按 `(provider_id, model_id, param_key)` 缓存并以 `nonce` 丢弃乱序响应；提交前排空提示词并做只读预校验，失败保留配置、不自动重提
 - **任务列表同步与阶段操作**：工作区经 TanStack Query 与 `resourceChanged` 同步项目任务并按 `taskID` 独立保留操作错误与取消结果轻提示（打开列表不清除），任务列表、画布任务状态与生成面板统一消费后端 10 态 `TaskSummary` 与权威 `allowed_actions`；文本流式任务另经受控 `textStream` 订阅驱动节点卡片实时正文与默认折叠的轻量思考状态条（点击展开，严禁混入正文，终态 `closed` 立即释放思考并以数据库正文为准），`finish_reason == "length"` 在节点卡片、生成面板与任务列表展示长度截断轻提示。`provider/tasks_changed` 仅失效 `GetProvidersState`，`task` 事件仅失效任务查询；阶段操作严格按 `AllowedActions` 分流：`pending` 可本地撤回，`abandon` 经确认后本地放弃跟踪，`cancel` 消费 `CancelTaskResult` 四态并刷新任务状态（`cancelled` 落终态，`accepted`、`already_completed` 与 `unsupported_in_state` 以可关闭的双语轻提示说明且不视为错误），`refresh` 立即回查远端或仅重下直出产物且不重新提交生成，文本 `running` 的 `stop` 调用 `StopTextTask` 并在 `awaiting_decision` 时复用 `ui/dialog` 展示冻结正文预览与「保留并覆盖 / 还原原正文」二选一弹窗、经 `ResolveStoppedTextTask` 落盘（`keep` 登记项目撤销，失败保留弹窗可重试），重新进入项目时由 `AttachTextTaskStream` 的 `awaiting_decision` 快照自动恢复该弹窗；其余允许动作由对应后端绑定复核状态，越权状态一律返回 `task_state_conflict`。清除任务只删视图记录，不删素材、版本或 metadata
 - **资源库与双模式拖拽**：三标签弹窗订阅 `resourceChanged` 刷新当前范围；弹窗内拖拽用于目录整理，拖出进入画布投放模式并按叠放序命中。媒体入画布共享 `Blob` 不复制文件；非空节点应用提示词先做覆盖差异确认，空白画布单事务建节点并写入配方
 - **媒体查看器、播放与导出**：查看器共用画布节点、历史版本与资源库条目（资源库按 `blob_id` 读取并跳过项目 metadata 查询），统一管理受管媒体释放、协同/独立播放仲裁与全局音量同步（关闭不自动续播画布）。另存为由跨入口单一在途状态机持有，固定发起时媒体快照并防重入，关闭查看器后未到期回执交由画布承接
@@ -284,9 +284,9 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带远端凭据的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带持久化定位符的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
-关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程的无凭据提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
+关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
 
 业务逻辑不依赖 React 或窗口状态，供测试、CLI 与原生 UI 复用。后续 CLI 优先连用户数据目录本地套接字（UDS / Named Pipe），无实例时按需启动无窗口后台；后台运行期启动桌面直接复用端点拉起窗口，始终单 Go 进程持 DB 与调度器；纯 CLI 后台在任务与保存完成且调用方全断开后自动退出
 
@@ -315,7 +315,7 @@ flowchart TD
 ### 生成与历史
 
 1. 节点模块按 [已确认约定](#已确认的创作与生成约定) 准备完整请求，生成模块校验并原子持久化任务与冻结输入
-2. 调度器按服务商并发限额推进，适配器执行请求与状态查询并广播阶段变化
+2. 调度器按供应商并发限额推进，适配器执行请求与状态查询并广播阶段变化
 3. 远端完成后素材管理归档受管文件、`Blob`、本项目素材与单跳 `Asset Metadata`
 4. 生成模块在单事务内写成功版本、经节点接入入口更新当前内容并解除锁定与冻结输入，提交后发布通知；文本流式成功覆写既有非空正文经 Level 0 项目执行锁在释放 `taskMu` 与写事务后登记单条 `text_body` 撤销记录，首次空节点产出与失败路径不入撤销栈；重启中断由 [云端任务恢复](#任务调度与恢复边界) 接续
 
@@ -349,7 +349,7 @@ flowchart TD
 
 ## 验证与问题定位
 
-模块行为验证通过正式公开操作与真实本地依赖、隔离临时 DB/目录执行，无需启动桌面；真实应用入口验证端到端装配集成；真实服务商环境单独核验远端协议与产物
+模块行为验证通过正式公开操作与真实本地依赖、隔离临时 DB/目录执行，无需启动桌面；真实应用入口验证端到端装配集成；真实供应商环境单独核验远端协议与产物
 
 ### 最小充分的行为验证
 
@@ -359,7 +359,7 @@ flowchart TD
 | 节点 | 正式操作、临时 DB 与真实素材 | 配置、内容、引用、版本应用与成果接入符合约定 |
 | 素材管理 | 真实文本、临时目录与媒体样本 | 导入、重开、读取、另存与共享 `Blob` 引用有效 |
 | 生成与历史 | 正式任务逻辑、本地存储与可控替身 | 冻结输入稳定、单跳 metadata 可读、失败回滚、`RefreshTask` 不重提 |
-| 模型适配 | 真实服务商接入环境 | 请求/查询契约成立且返回媒体可用 |
+| 模型适配 | 真实供应商接入环境 | 请求/查询契约成立且返回媒体可用 |
 | 编辑与输出 | 实际编辑解释与媒体引擎 | 小型作品画面、时序、音频与输出文件符合预期 |
 | 搜索 | 真实业务记录与检索实现 | 项目隔离、跨项目检索与定位正确 |
 | 资源库管理 | 真实素材、提示词与项目/全局条目 | 仅主动入库、附件可选、独立于来源节点 |

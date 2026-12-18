@@ -895,7 +895,7 @@ def _verify_menus_and_selection(
         click(automation, "[data-testid=task-list-trigger]")
         wait_selector(automation, "[data-testid=task-list-popover]", "task popover close", absent=True)
 
-    with temporary_task_lock(database_path_for_pid(pid), project_id=project, node_id=source, node_kind="text"):
+    with temporary_task_lock(database_path_for_pid(pid), project_id=project, node_id=source, node_kind="text", model_id="MiniMax-M3", input_mode="script"):
         refresh_tasks()
         wait_node_lock(automation, source, locked=True)
         marquee_around(automation, env, [source, middle])
