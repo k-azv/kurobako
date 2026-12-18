@@ -263,5 +263,211 @@ describe("text node merged model + thinking effort popover", () => {
       "non-thinking model opens directly into model picker",
     );
     expect(view.queryTestID("configuration-back-to-effort")).toBeNull();
+
+    // IME composition Enter/ArrowDown is ignored; aria-controls & spaceless group IDs are wired
+    const reopenedSearch = document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')!;
+    const listboxID = reopenedSearch.getAttribute("aria-controls");
+    expect(listboxID).toBeTruthy();
+    expect(document.getElementById(listboxID!)?.getAttribute("role")).toBe("listbox");
+    const groupHeadingID = document
+      .querySelector('[data-testid="configuration-models-view"] [role="group"]')
+      ?.getAttribute("aria-labelledby");
+    expect(groupHeadingID).toBeTruthy();
+    expect(groupHeadingID).not.toContain(" ");
+    await act(async () => {
+      const imeDown = new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true });
+      Object.defineProperty(imeDown, "isComposing", { value: true });
+      reopenedSearch.dispatchEvent(imeDown);
+      const imeEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+      Object.defineProperty(imeEnter, "isComposing", { value: true });
+      reopenedSearch.dispatchEvent(imeEnter);
+    });
+    expect(view.byTestID("configuration-model-trigger").textContent).toContain("gpt-4o-mini");
+  });
+
+  test("commits slider drag once on pointerup under delayed IPC and keeps out-of-range effort off the rail", async () => {
+    const nodeID = "node-text-drag";
+    const options = ["low", "medium", "high", "max"];
+    let currentConfig = makeConfig({
+      revision: 1,
+      provider_id: "prov-minimax",
+      provider_name: "MiniMax CN",
+      model_id: "minimax-m4",
+      input_mode: "script",
+      prompt: "测试拖拽",
+      evaluated: makeEvaluatedConfig({
+        provider_name: "MiniMax CN",
+        model_display_name: "MiniMax-M4",
+        active_mode: "script",
+        modes: [makeInputMode({ id: "script", roles: { reference: ["text"] } })],
+        parameters: [makeReasoningParam("off", options)],
+      }),
+    });
+    const updateCalls: Array<{ params?: Record<string, string>; model_id?: string }> = [];
+    let pendingGate: PromiseWithResolvers<void> | null = null;
+    installMockMygo(async (method, ...args) => {
+      if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "text" });
+      if (method === "Nodes.GetNodeConfig") return structuredClone(currentConfig);
+      if (method === "Nodes.UpdateNodeConfig") {
+        const patch = args[1] as NodeConfigPatch;
+        updateCalls.push({ params: patch.params, model_id: patch.model_id });
+        if (pendingGate) {
+          await pendingGate.promise;
+        }
+        const nextEffort = patch.params?.reasoning_effort ?? "low";
+        currentConfig = makeConfig({
+          revision: currentConfig.revision + 1,
+          provider_id: patch.provider_id ?? currentConfig.provider_id,
+          provider_name: currentConfig.provider_name,
+          model_id: patch.model_id ?? currentConfig.model_id,
+          input_mode: "script",
+          prompt: "测试拖拽",
+          evaluated: makeEvaluatedConfig({
+            provider_name: "MiniMax CN",
+            model_display_name: "MiniMax-M4",
+            active_mode: "script",
+            modes: [makeInputMode({ id: "script", roles: { reference: ["text"] } })],
+            parameters: [makeReasoningParam(nextEffort, options)],
+          }),
+        });
+        return structuredClone(currentConfig);
+      }
+      if (method === "Generation.ListModels") {
+        return [
+          makeModelSummary({
+            provider_id: "prov-minimax",
+            provider_name: "MiniMax CN",
+            model_id: "minimax-m4",
+            display_name: "MiniMax-M4",
+            node_kind: "text",
+          }),
+          makeModelSummary({
+            provider_id: "prov-minimax",
+            provider_name: "MiniMax CN",
+            model_id: "minimax-other",
+            display_name: "MiniMax-Other",
+            node_kind: "text",
+          }),
+        ];
+      }
+      throw new Error(`Unexpected call: ${method}`);
+    });
+
+    const view = await render(
+      <NodeConfiguration
+        nodeID={nodeID}
+        projectID="project"
+        anchor={TEXT_ANCHOR}
+        suspended={false}
+        failureTask={null}
+        enqueue={async (work) => {
+          await work();
+        }}
+        close={() => {}}
+        closeCanvasLayer={() => {}}
+      />,
+    );
+
+    await waitFor(
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
+      "out-of-range initial effort pill rendered",
+    );
+    await click(view.byTestID("configuration-model-trigger"));
+    await waitFor(() => Boolean(view.queryTestID("configuration-effort-view")), "effort view open");
+    // Out-of-range "off" is displayed in readout but NOT appended to the rail ticks
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Off");
+    expect(view.queryTestID("configuration-effort-tick-off")).toBeNull();
+
+    // Update to valid "low" before testing drag
+    await click(view.byTestID("configuration-effort-tick-low"));
+    await waitFor(
+      () => view.byTestID("configuration-effort-readout").textContent === "Low",
+      "low selected",
+    );
+    const callsBeforeDrag = updateCalls.length;
+
+    const slider = view.byTestID("configuration-effort-slider");
+    const rail = slider.querySelector<HTMLElement>(".effort-slider-rail")!;
+    rail.getBoundingClientRect = () =>
+      ({
+        left: 100,
+        right: 400,
+        top: 0,
+        bottom: 4,
+        width: 300,
+        height: 4,
+        x: 100,
+        y: 0,
+        toJSON: () => ({}),
+      }) as DOMRect;
+
+    // Drag Low -> High -> back to Low before pointerup => ZERO IPC calls
+    await act(async () => {
+      slider.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 300, pointerId: 1 }),
+      );
+    });
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("High");
+    expect(updateCalls.length).toBe(callsBeforeDrag);
+    await act(async () => {
+      slider.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+    });
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Low");
+    expect(updateCalls.length).toBe(callsBeforeDrag);
+
+    // Drag Low -> Max with delayed IPC => exactly ONE IPC call on pointerup
+    pendingGate = Promise.withResolvers<void>();
+    await act(async () => {
+      slider.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, clientX: 100, pointerId: 2 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 300, pointerId: 2 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 400, pointerId: 2 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, clientX: 400, pointerId: 2 }),
+      );
+    });
+    expect(updateCalls.length).toBe(callsBeforeDrag + 1);
+    expect(updateCalls.at(-1)?.params).toEqual({ reasoning_effort: "max" });
+    await act(async () => {
+      pendingGate?.resolve();
+      pendingGate = null;
+    });
+    await waitFor(
+      () => view.byTestID("configuration-effort-readout").textContent === "Max",
+      "delayed drag commit settled on Max",
+    );
+
+    // Rapid model switch disables options while pendingModelSwitch is active
+    await click(view.byTestID("configuration-switch-model-row"));
+    await waitFor(() => Boolean(view.queryTestID("configuration-models-view")), "models view open");
+    pendingGate = Promise.withResolvers<void>();
+    const otherOption = document.querySelector<HTMLButtonElement>(
+      '[data-testid="configuration-models-view"] [data-model-id="minimax-other"]',
+    )!;
+    const origOption = document.querySelector<HTMLButtonElement>(
+      '[data-testid="configuration-models-view"] [data-model-id="minimax-m4"]',
+    )!;
+    await act(async () => {
+      otherOption.click();
+    });
+    expect(origOption.disabled).toBe(true);
+    expect(otherOption.disabled).toBe(true);
+    await act(async () => {
+      pendingGate?.resolve();
+      pendingGate = null;
+    });
   });
 });

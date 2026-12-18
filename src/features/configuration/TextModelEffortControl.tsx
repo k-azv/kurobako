@@ -99,7 +99,9 @@ interface EffortSteppedSliderProps {
   parameter: EvaluatedParam;
   options: readonly EvaluatedParamOption[];
   currentValue: string;
+  dragValue: string | null;
   disabled: boolean;
+  onDragValueChange: (value: string | null) => void;
   onSelect: (value: string) => void;
 }
 
@@ -107,18 +109,22 @@ function EffortSteppedSlider({
   parameter,
   options,
   currentValue,
+  dragValue,
   disabled,
+  onDragValueChange,
   onSelect,
 }: EffortSteppedSliderProps): ReactElement {
   const railRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
+  const dragValueRef = useRef<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  const rawIndex = options.findIndex((option) => option.value === currentValue);
+  const activeValue = dragging && dragValue !== null ? dragValue : currentValue;
+  const rawIndex = options.findIndex((option) => option.value === activeValue);
   const currentIndex = rawIndex >= 0 ? rawIndex : 0;
-  const currentOption = options[currentIndex];
-  const currentLabel = currentOption ? parameterOptionLabel(parameter, currentOption) : "";
-  const isOff = (currentOption?.value ?? "").trim().toLowerCase() === "off";
+  const currentOption = rawIndex >= 0 ? options[rawIndex] : undefined;
+  const currentLabel = parameterOptionLabel(parameter, currentOption ?? { value: activeValue });
+  const isOff = activeValue.trim().toLowerCase() === "off";
   const percent = stopPercent(currentIndex, options.length);
 
   const pickByClientX = (clientX: number): void => {
@@ -128,16 +134,19 @@ function EffortSteppedSlider({
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
     const targetIndex = options.length <= 1 ? 0 : Math.round(ratio * (options.length - 1));
     const chosen = findNearestEnabledOption(options, targetIndex);
-    if (chosen && chosen.value !== currentValue) {
-      onSelect(chosen.value);
+    if (chosen && chosen.value !== dragValueRef.current) {
+      dragValueRef.current = chosen.value;
+      onDragValueChange(chosen.value);
     }
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (disabled) return;
+    if (disabled || options.length === 0) return;
     event.stopPropagation();
     draggingRef.current = true;
+    dragValueRef.current = currentValue;
     setDragging(true);
+    onDragValueChange(currentValue);
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pickByClientX(event.clientX);
   };
@@ -149,10 +158,16 @@ function EffortSteppedSlider({
 
   const handlePointerEnd = (event: PointerEvent<HTMLDivElement>): void => {
     if (!draggingRef.current) return;
+    const committed = dragValueRef.current;
     draggingRef.current = false;
+    dragValueRef.current = null;
     setDragging(false);
+    onDragValueChange(null);
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
+    }
+    if (committed && committed !== currentValue) {
+      onSelect(committed);
     }
   };
 
@@ -160,9 +175,9 @@ function EffortSteppedSlider({
     if (disabled || options.length === 0) return;
     let nextOption: EvaluatedParamOption | undefined;
     if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-      nextOption = stepEnabledOption(options, currentIndex, 1);
+      nextOption = stepEnabledOption(options, rawIndex >= 0 ? rawIndex : -1, 1);
     } else if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-      nextOption = stepEnabledOption(options, currentIndex, -1);
+      nextOption = stepEnabledOption(options, rawIndex >= 0 ? rawIndex : options.length, -1);
     } else if (event.key === "Home") {
       nextOption = options.find((option) => !option.disabled);
     } else if (event.key === "End") {
@@ -208,8 +223,8 @@ function EffortSteppedSlider({
           <div className="effort-slider-dots">
             {options.map((option, index) => {
               const dotPercent = stopPercent(index, options.length);
-              const isFilled = !isOff && index < currentIndex;
-              const isActive = index === currentIndex;
+              const isFilled = !isOff && rawIndex >= 0 && index < rawIndex;
+              const isActive = index === rawIndex;
               return (
                 <span
                   key={option.value}
@@ -233,7 +248,7 @@ function EffortSteppedSlider({
         {options.map((option, index) => {
           const tickPercent = stopPercent(index, options.length);
           const tickLabel = parameterOptionLabel(parameter, option);
-          const isActive = index === currentIndex;
+          const isActive = index === rawIndex;
           return (
             <button
               key={option.value}
@@ -299,18 +314,15 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
   const [view, setView] = useState<"effort" | "models">("effort");
   const [query, setQuery] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState(0);
+  const [dragEffortValue, setDragEffortValue] = useState<string | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const wasOpenRef = useRef(false);
   const pendingSwitchRef = useRef<{ providerID: string; modelID: string } | null>(null);
+  const listboxId = `${idPrefix}-model-listbox`;
 
   const effortOptions = useMemo(() => {
     if (!reasoningParam) return [];
-    const list = [...reasoningParam.options];
-    const value = reasoningParam.effective_value;
-    if (value && !list.some((option) => option.value === value)) {
-      list.push({ value, disabled: false });
-    }
-    return list;
+    return [...reasoningParam.options];
   }, [reasoningParam]);
 
   const hasThinking = Boolean(reasoningParam && effortOptions.length > 0);
@@ -325,6 +337,13 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
       ? parameterOptionLabel(reasoningParam, currentEffortOption ?? { value: currentEffortValue })
       : "";
   const isEffortOff = currentEffortValue.trim().toLowerCase() === "off";
+  const displayEffortValue = dragEffortValue ?? currentEffortValue;
+  const displayEffortOption = effortOptions.find((option) => option.value === displayEffortValue);
+  const displayEffortLabel =
+    hasThinking && reasoningParam
+      ? parameterOptionLabel(reasoningParam, displayEffortOption ?? { value: displayEffortValue })
+      : "";
+  const isDisplayEffortOff = displayEffortValue.trim().toLowerCase() === "off";
 
   useLayoutEffect(() => {
     if (readOnly || suspended) {
@@ -337,14 +356,20 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
     if (open && !wasOpenRef.current) {
       setQuery("");
       setHighlightedIndex(0);
+      setDragEffortValue(null);
       pendingSwitchRef.current = null;
       setView(hasThinking ? "effort" : "models");
     }
     if (!open) {
+      setDragEffortValue(null);
       pendingSwitchRef.current = null;
     }
     wasOpenRef.current = open;
   }, [hasThinking, open]);
+
+  useLayoutEffect(() => {
+    setDragEffortValue(null);
+  }, [modelID, providerID]);
 
   useEffect(() => {
     const pending = pendingSwitchRef.current;
@@ -403,7 +428,10 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
   const emptyText =
     models.length === 0 ? messages.panelModelsEmpty() : messages.panelSearchNoMatches();
 
+  const switchingModels = readOnly || parametersReadOnly || suspended;
+
   const selectModelOption = (option: TextModelOption): void => {
+    if (switchingModels) return;
     if (option.providerID === providerID && option.modelID === modelID) {
       if (hasThinking) {
         setView("effort");
@@ -417,6 +445,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
   };
 
   const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (visible.length === 0) return;
     if (event.key === "ArrowDown") {
       event.preventDefault();
@@ -430,10 +459,18 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
     }
     if (event.key === "Enter" && clampedHighlight >= 0) {
       event.preventDefault();
+      if (switchingModels) return;
       const chosen = visible[clampedHighlight];
       if (chosen) selectModelOption(chosen);
     }
   };
+
+  useEffect(() => {
+    if (!open || effectiveView !== "models" || clampedHighlight < 0) return;
+    document.getElementById(`${idPrefix}-model-opt-${clampedHighlight}`)?.scrollIntoView?.({
+      block: "nearest",
+    });
+  }, [clampedHighlight, effectiveView, idPrefix, open]);
 
   const effortDisabled =
     parametersReadOnly || suspended || Boolean(reasoningParam?.disabled || reasoningParam?.locked);
@@ -531,11 +568,11 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
               <span
                 className={cn(
                   "text-xs font-semibold tabular-nums",
-                  isEffortOff ? "text-ink-muted" : "text-ink-primary",
+                  isDisplayEffortOff ? "text-ink-muted" : "text-ink-primary",
                 )}
                 data-testid="configuration-effort-readout"
               >
-                {currentEffortLabel}
+                {displayEffortLabel}
               </span>
             </div>
 
@@ -543,7 +580,9 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
               parameter={reasoningParam}
               options={effortOptions}
               currentValue={currentEffortValue}
+              dragValue={dragEffortValue}
               disabled={effortDisabled}
+              onDragValueChange={setDragEffortValue}
               onSelect={(nextValue) => changeParameter(reasoningParam.key, nextValue)}
             />
 
@@ -604,6 +643,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
                 value={query}
                 placeholder={messages.panelSearchModelsPlaceholder()}
                 aria-label={messages.panelSearchModelsAriaLabel()}
+                aria-controls={listboxId}
                 aria-activedescendant={
                   clampedHighlight >= 0 ? `${idPrefix}-model-opt-${clampedHighlight}` : undefined
                 }
@@ -620,6 +660,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
             </span>
 
             <div
+              id={listboxId}
               className="flex max-h-[236px] flex-col gap-2 overflow-y-auto pr-0.5"
               role="listbox"
               aria-label={messages.panelSelectModel()}
@@ -629,8 +670,8 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
                   {emptyText}
                 </div>
               ) : (
-                groups.map((group) => {
-                  const groupHeadingID = `${idPrefix}-group-${group.label}`;
+                groups.map((group, groupIndex) => {
+                  const groupHeadingID = `${idPrefix}-group-${groupIndex}`;
                   return (
                     <div
                       key={group.label}
@@ -657,10 +698,11 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
                             type="button"
                             role="option"
                             aria-selected={isSelected}
+                            disabled={switchingModels}
                             data-provider-id={option.providerID}
                             data-model-id={option.modelID}
                             className={cn(
-                              "flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-xs border-0 bg-transparent px-2 text-left text-xs transition-colors hover:bg-interactive-hover",
+                              "flex h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-xs border-0 bg-transparent px-2 text-left text-xs transition-colors hover:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45",
                               isSelected && "bg-interactive-active",
                               isHighlighted && !isSelected && "bg-interactive-hover",
                             )}

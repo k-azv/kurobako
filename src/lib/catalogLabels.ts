@@ -178,7 +178,9 @@ const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
 
 export function reasoningEffortLabel(value: string): string {
   const normalized = value.trim().toLowerCase();
-  return REASONING_EFFORT_LABELS[normalized] ?? value;
+  return Object.hasOwn(REASONING_EFFORT_LABELS, normalized)
+    ? REASONING_EFFORT_LABELS[normalized]!
+    : value;
 }
 
 export function parameterLabel(
@@ -232,7 +234,7 @@ export function parameterOptionLabel(
   }
   if (parameter.key === "reasoning_effort") {
     const normalized = value.trim().toLowerCase();
-    if (normalized in REASONING_EFFORT_LABELS) {
+    if (Object.hasOwn(REASONING_EFFORT_LABELS, normalized)) {
       return REASONING_EFFORT_LABELS[normalized]!;
     }
   }

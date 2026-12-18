@@ -1004,6 +1004,7 @@
 .effort-level-pill[aria-pressed="true"]:not(:disabled):hover {
   border-color: var(--effort-pill-active-hover-border);
   background: var(--effort-pill-active-hover-bg);
+  color: var(--ink-primary);
 }
 
 .effort-level-pill:disabled {

@@ -70,7 +70,7 @@ const catalog: RegistryCatalog = {
       protocol_id: "video",
       display_name: "Visual Video",
       node_kind: "video",
-      endpoint_path: "/v1/video/create",
+      endpoint_path: "/v2/video_generation",
       example_models: ["visual-builtin"],
     },
   ],

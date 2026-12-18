@@ -123,7 +123,7 @@ const catalog: RegistryCatalog = {
       protocol_id: "video-v2",
       display_name: "MiniMax Video V2",
       node_kind: "video",
-      endpoint_path: "/v1/video/create",
+      endpoint_path: "/v2/video_generation",
       example_models: ["MiniMax-H3", "MiniMax-H3-Max"],
     },
     {
@@ -640,7 +640,7 @@ describe("settings model catalog", () => {
     expect(view.byTestID("provider-model-modal-protocol-group-minimax").textContent).toBe(
       "MiniMax",
     );
-    expect(protocolPopup.textContent).toContain("/v1/video/create");
+    expect(protocolPopup.textContent).toContain("/v2/video_generation");
     expect(protocolPopup.textContent).toContain("/v1/video_generation");
     expect(protocolPopup.textContent).toContain("MiniMax-Hailuo-2.3, MiniMax-Hailuo-02");
     expect(protocolPopup.textContent).not.toContain("已有模型：");
@@ -988,6 +988,15 @@ describe("settings model catalog", () => {
       () => view.queryTestID("provider-model-row-custom-thinker") !== null,
       "unknown model saved",
     );
+
+    // Re-open unsaved unknown-model draft, toggle another pill on & back off -> keeps custom subset
+    await openRowMenu(view, "custom-thinker");
+    await click(view.byTestID("provider-model-configure-custom-thinker"));
+    await waitFor(() => view.queryTestID("provider-model-modal") !== null, "reopen unsaved unknown modal");
+    await click(view.byTestID("provider-model-modal-effort-minimal"));
+    await click(view.byTestID("provider-model-modal-effort-minimal"));
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "unsaved unknown modal closed");
 
     await click(view.byTestID("providers-save-button"));
     await waitFor(

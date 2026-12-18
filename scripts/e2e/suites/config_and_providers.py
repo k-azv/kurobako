@@ -119,7 +119,7 @@ def _choose_binding(automation: Automation, binding: str, *, check_protocol_grou
     if check_protocol_grouping:
         dom.wait_selector(automation, _sel("provider-model-modal-protocol-group-minimax"), "protocol group minimax")
         option_text = dom.text_of(automation, _sel(f"provider-model-modal-binding-option-{binding}"))
-        assert "/v1/" in option_text and "·" not in option_text, option_text
+        assert ("/v1/" in option_text or "/v2/" in option_text) and "·" not in option_text, option_text
     option = _sel(f"provider-model-modal-binding-option-{binding}")
     dom.wait_selector(automation, option, f"binding option {binding}")
     _press_option(automation, option)

@@ -231,9 +231,7 @@ export function ProviderModelModal({
       nextSet.add(level);
     }
     const ordered = candidateEfforts.filter((effort) => nextSet.has(effort));
-    if (knownAvailableEfforts && sameStringList(ordered, knownAvailableEfforts)) {
-      setEffortsOverride(undefined);
-    } else if (!knownAvailableEfforts && sameStringList(ordered, defaultSelectedEfforts)) {
+    if (sameStringList(ordered, candidateEfforts)) {
       setEffortsOverride(undefined);
     } else {
       setEffortsOverride(ordered);
