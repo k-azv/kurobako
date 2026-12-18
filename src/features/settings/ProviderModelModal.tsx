@@ -219,7 +219,7 @@ export function ProviderModelModal({
   const activeEfforts: readonly ReasoningEffort[] = effective?.enabled_efforts ?? [];
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
-  const baselineMaxOutput = textView?.baseline?.max_output_tokens ?? 0;
+  const baselineMaxOutput = resolution.currentBaseline?.max_output_tokens ?? 0;
   const defaultMaxOutputTokens =
     baselineMaxOutput > 0 ? baselineMaxOutput : (effective?.max_output_tokens ?? 0);
   const maxOutputPlaceholder =
@@ -233,7 +233,7 @@ export function ProviderModelModal({
   };
 
   const toggleVision = (checked: boolean): void => {
-    const baselineVision = textView?.baseline?.vision ?? false;
+    const baselineVision = resolution.currentBaseline?.vision ?? false;
     const next: TextOverrides = { ...resolution.intendedOverrides };
     if (checked === baselineVision) delete next.vision;
     else next.vision = checked;
@@ -241,7 +241,7 @@ export function ProviderModelModal({
   };
 
   const toggleReasoning = (checked: boolean): void => {
-    const baselineReasoning = textView?.baseline?.reasoning ?? false;
+    const baselineReasoning = resolution.currentBaseline?.reasoning ?? false;
     const next: TextOverrides = { ...resolution.intendedOverrides };
     if (checked === baselineReasoning) delete next.reasoning;
     else next.reasoning = checked;

@@ -142,7 +142,7 @@ export function SameAsCombobox({
             <ChevronDown className="flex-none text-ink-muted" size={12} aria-hidden="true" />
           </ComboboxTrigger>
           <ComboboxPopup
-            className="w-[min(380px,calc(100vw-24px))] p-[9px]!"
+            className="w-[var(--anchor-width)] bg-panel p-[9px]!"
             data-testid="provider-model-modal-same-as-popup"
             align="start"
             side="bottom"

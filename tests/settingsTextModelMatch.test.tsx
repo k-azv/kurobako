@@ -771,4 +771,61 @@ describe("settings text model live match", () => {
       overrides: { vision: true, reasoning: true },
     });
   });
+
+  test("clearing same-as then editing before response keeps overrides against old baseline", async () => {
+    const clearedResolution = resolutionOf(
+      unlinkedView(
+        { max_output_tokens: 64000, vision: true },
+        { vision: true, max_output_tokens: 64000 },
+      ),
+      { displayName: "relay-claude" },
+    );
+    const { backend, requests, pending } = installControlledBackend([customProvider()]);
+    const view = await mountHost();
+    await openAddTextModal(view);
+    const idInput = view.byTestID<HTMLInputElement>("provider-model-modal-id");
+
+    await pasteInput(idInput, "relay-claude");
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(1);
+    await resolvePendingAt(pending, 0, CLAUDE_RESOLUTION);
+    expect(view.byTestID("provider-model-modal-same-as-select").textContent).toContain(
+      "Claude Sonnet",
+    );
+
+    await click(view.byTestID("provider-model-modal-same-as-clear"));
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.text).toEqual({});
+
+    await setInput(view.byTestID<HTMLInputElement>("provider-model-modal-max-output"), "64000");
+    await click(view.byTestID("provider-model-modal-vision"));
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(4);
+    expect(requests[2]?.text).toEqual({ overrides: { max_output_tokens: 64000 } });
+    expect(requests[3]?.text).toEqual({
+      overrides: { max_output_tokens: 64000, vision: true },
+    });
+
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await flushMicrotasks(1);
+    await resolvePendingAt(pending, 2, clearedResolution);
+    await waitFor(() => requests.length === 5, "submit resolve");
+    await resolvePendingAt(pending, 2, clearedResolution);
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+    expect(requests[3]?.text).toEqual({
+      overrides: { max_output_tokens: 64000, vision: true },
+    });
+    expect(requests[4]?.model_id).toBe("relay-claude");
+    expect(requests[4]?.text).toEqual({
+      overrides: { max_output_tokens: 64000, vision: true },
+    });
+
+    const saved = await saveProvider(view, backend);
+    const model = saved.models.find((entry) => entry.model_id === "relay-claude")!;
+    expect(model.text).toEqual({
+      overrides: { max_output_tokens: 64000, vision: true },
+    });
+    expect(model.text?.same_as).toBeUndefined();
+  });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api } from "@/api/client";
 import type {
   ResolveTextModelInput,
+  TextCapabilities,
   TextModelResolution,
   TextModelView,
   TextOverrides,
@@ -28,6 +29,7 @@ export interface UseTextModelResolutionOptions {
 
 export interface TextModelResolutionController {
   textView: TextModelView | undefined;
+  currentBaseline: TextCapabilities | undefined;
   sameAs: string;
   maxOutput: string;
   maxOutputTouched: boolean;
@@ -111,6 +113,16 @@ export function useTextModelResolution({
   const commitTextView = (next: TextModelView | undefined): void => {
     textViewRef.current = next;
     setTextViewState(next);
+  };
+
+  // textView 只反映最近一次服务端返回；清除或改选引用在途期间其 baseline 仍属旧引用，
+  // 只有已返回视图的 same_as 与当前意图一致时才能用于判断覆写是否等于默认值
+  const currentBaseline = (): TextCapabilities | undefined => {
+    const view = textViewRef.current;
+    if (!view) return undefined;
+    return (view.same_as ?? "").trim() === intentRef.current.sameAs.trim()
+      ? view.baseline
+      : undefined;
   };
 
   const commitMaxOutput = (value: string, touched: boolean): void => {
@@ -311,6 +323,7 @@ export function useTextModelResolution({
     pendingAutoMatchRef.current = null;
     pastePendingRef.current = false;
     intentRef.current = { sameAs: "", overrides: undefined };
+    commitTextView(undefined);
     commitMaxOutput("", false);
     const request: ResolveTextModelInput = {
       model_id: trimmed,
@@ -377,7 +390,7 @@ export function useTextModelResolution({
     }
     const parsed = parsePositiveInteger(nextValue);
     if (parsed === null) return;
-    const baselineMax = textViewRef.current?.baseline?.max_output_tokens ?? 0;
+    const baselineMax = currentBaseline()?.max_output_tokens ?? 0;
     if (parsed === baselineMax) delete next.max_output_tokens;
     else next.max_output_tokens = parsed;
     applyOverrides(next);
@@ -461,6 +474,9 @@ export function useTextModelResolution({
   const textView = textViewState;
   return {
     textView,
+    get currentBaseline(): TextCapabilities | undefined {
+      return currentBaseline();
+    },
     sameAs: textView?.same_as ?? "",
     maxOutput: maxOutputState,
     maxOutputTouched: maxOutputTouchedState,
