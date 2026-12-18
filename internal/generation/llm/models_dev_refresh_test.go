@@ -3,12 +3,14 @@ package llm_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -337,6 +339,202 @@ func TestModelsDevRefreshFailureKeepsExistingIndex(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "models_dev_cache.json")); !os.IsNotExist(err) {
 		t.Fatalf("cache should not be written on failed refresh, stat err=%v", err)
+	}
+}
+
+func TestModelsDevRefreshOnRefreshedCallbackContract(t *testing.T) {
+	t.Parallel()
+	var requestCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		requestCount.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(writer, modelsDevFixture)
+	}))
+	defer server.Close()
+
+	fixedNow := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	dataDir := t.TempDir()
+	reg := generation.NewRegistry()
+	catalog, err := llm.Register(reg, llm.Options{
+		DataDir:      dataDir,
+		HTTPClient:   server.Client(),
+		ModelsDevURL: server.URL,
+		Now:          func() time.Time { return fixedNow },
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	callbackStarted := make(chan struct{})
+	releaseCallback := make(chan struct{})
+	callbackResult := make(chan string, 1)
+	catalog.SetOnRefreshed(func() {
+		lookup := make(chan string, 1)
+		go func() {
+			metadata, source, found := catalog.LookupExactTextModel("fresh-model")
+			lookup <- fmt.Sprintf("found=%v source=%s max=%d", found, source, metadata.MaxOutputTokens)
+		}()
+		select {
+		case result := <-lookup:
+			callbackResult <- result
+		case <-time.After(2 * time.Second):
+			callbackResult <- "lookup blocked"
+		}
+		close(callbackStarted)
+		<-releaseCallback
+	})
+	refreshResult := make(chan error, 1)
+	go func() { refreshResult <- catalog.Refresh(context.Background()) }()
+	waitChan(t, callbackStarted, "onRefreshed callback")
+
+	lookupWhileBlocked := make(chan string, 1)
+	go func() {
+		_, source, found := catalog.LookupExactTextModel("fresh-model")
+		lookupWhileBlocked <- fmt.Sprintf("found=%v source=%s", found, source)
+	}()
+	select {
+	case got := <-lookupWhileBlocked:
+		if got != "found=true source=online" {
+			t.Fatalf("lookup while callback running = %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("LookupExactTextModel blocked while onRefreshed running; catalog.mu still held")
+	}
+
+	secondRefresh := make(chan error, 1)
+	go func() { secondRefresh <- catalog.Refresh(context.Background()) }()
+	select {
+	case <-secondRefresh:
+		t.Fatal("concurrent Refresh returned before onRefreshed finished")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(releaseCallback)
+	select {
+	case err := <-refreshResult:
+		if err != nil {
+			t.Fatalf("refresh: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("refresh did not return after callback released")
+	}
+	select {
+	case err := <-secondRefresh:
+		if err != nil {
+			t.Fatalf("second refresh: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("singleflight waiter did not return")
+	}
+	if got := <-callbackResult; got != "found=true source=online max=8192" {
+		t.Fatalf("callback observed %q", got)
+	}
+	if got := requestCount.Load(); got != 1 {
+		t.Fatalf("requests = %d, want 1", got)
+	}
+
+	skipReg := generation.NewRegistry()
+	skipCatalog, err := llm.Register(skipReg, llm.Options{
+		DataDir:      dataDir,
+		HTTPClient:   server.Client(),
+		ModelsDevURL: server.URL,
+		Now:          func() time.Time { return fixedNow },
+	})
+	if err != nil {
+		t.Fatalf("register skip catalog: %v", err)
+	}
+	var skipCalls atomic.Int32
+	skipCatalog.SetOnRefreshed(func() { skipCalls.Add(1) })
+	if err := skipCatalog.Refresh(context.Background()); err != nil {
+		t.Fatalf("skip refresh: %v", err)
+	}
+	if got := skipCalls.Load(); got != 0 {
+		t.Fatalf("onRefreshed calls on cache hit = %d, want 0", got)
+	}
+
+	failingServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer failingServer.Close()
+	failReg := generation.NewRegistry()
+	failCatalog, err := llm.Register(failReg, llm.Options{
+		DataDir:      t.TempDir(),
+		HTTPClient:   failingServer.Client(),
+		ModelsDevURL: failingServer.URL,
+	})
+	if err != nil {
+		t.Fatalf("register failing catalog: %v", err)
+	}
+	var failCalls atomic.Int32
+	failCatalog.SetOnRefreshed(func() { failCalls.Add(1) })
+	if err := failCatalog.Refresh(context.Background()); err == nil {
+		t.Fatal("failing refresh should return error")
+	}
+	if got := failCalls.Load(); got != 0 {
+		t.Fatalf("onRefreshed calls on failed refresh = %d, want 0", got)
+	}
+}
+
+func TestModelsDevSetOnRefreshedConcurrentWithRefresh(t *testing.T) {
+	t.Parallel()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var once sync.Once
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		once.Do(func() { close(started) })
+		<-release
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(writer, modelsDevFixture)
+	}))
+	defer server.Close()
+	reg := generation.NewRegistry()
+	catalog, err := llm.Register(reg, llm.Options{
+		DataDir:      t.TempDir(),
+		HTTPClient:   server.Client(),
+		ModelsDevURL: server.URL,
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	var callbackCalls atomic.Int32
+	done := make(chan error, 1)
+	go func() { done <- catalog.Refresh(context.Background()) }()
+	waitChan(t, started, "refresh request")
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for index := 0; ; index++ {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if index%2 == 0 {
+				catalog.SetOnRefreshed(func() { callbackCalls.Add(1) })
+			} else {
+				catalog.SetOnRefreshed(nil)
+			}
+		}
+	}()
+	close(release)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("refresh: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("refresh did not return")
+	}
+	close(stop)
+	wg.Wait()
+	if got := callbackCalls.Load(); got > 1 {
+		t.Fatalf("onRefreshed calls = %d, want <= 1", got)
 	}
 }
 

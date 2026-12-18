@@ -65,6 +65,7 @@ type ModelsDevCatalog struct {
 	httpClient   *http.Client
 	modelsDevURL string
 	now          func() time.Time
+	onRefreshed  func()
 
 	refreshMu   sync.Mutex
 	refreshDone chan struct{}
@@ -100,6 +101,26 @@ func newModelsDevCatalog(opts Options) *ModelsDevCatalog {
 	}
 	catalog.index = buildModelsDevIndex(models, source)
 	return catalog
+}
+
+// SetOnRefreshed 注册在线刷新完成回调；回调在内存索引原子替换并释放目录锁后、Refresh 结束单飞前同步执行，
+// 禁止在回调内同步重入 Refresh（会等待自身 refreshDone 而死锁），缓存命中跳过或失败刷新不触发回调
+func (catalog *ModelsDevCatalog) SetOnRefreshed(fn func()) {
+	if catalog == nil {
+		return
+	}
+	catalog.mu.Lock()
+	catalog.onRefreshed = fn
+	catalog.mu.Unlock()
+}
+
+func (catalog *ModelsDevCatalog) notifyRefreshed() {
+	catalog.mu.RLock()
+	fn := catalog.onRefreshed
+	catalog.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // RefreshAsync 在后台单飞拉取 models.dev 并静默忽略任何失败，永不阻塞调用方
@@ -173,6 +194,7 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 	catalog.index = index
 	catalog.fetchedAt = now.UTC()
 	catalog.mu.Unlock()
+	catalog.notifyRefreshed()
 	return nil
 }
 

@@ -417,15 +417,26 @@ function applyProviderInput(
   });
 }
 
+export interface BackendOptions {
+  beforeResolve?: (input: ResolveTextModelInput) => Promise<void> | void;
+  resolveTextModel?: (
+    input: ResolveTextModelInput,
+  ) => TextModelResolution | Promise<TextModelResolution>;
+}
+
 export interface Backend {
   state: ProvidersState;
   calls: Array<{ method: string; args: unknown[] }>;
+  getState: () => ProvidersState;
+  setState: (next: ProvidersState) => void;
+  emit: (event: string, payload: unknown) => void;
 }
 
-export function installBackend(initial: ProvidersState): Backend {
-  const state = structuredClone(initial);
+export function installBackend(initial: ProvidersState, options: BackendOptions = {}): Backend {
+  let state = structuredClone(initial);
   const calls: Backend["calls"] = [];
   const resolvedTextByModel = new Map<string, TextModelView>();
+  const listeners = new Map<string, Set<(payload: unknown) => void>>();
   const call = async (method: string, ...args: unknown[]): Promise<unknown> => {
     calls.push({ method, args });
     switch (method) {
@@ -441,11 +452,19 @@ export function installBackend(initial: ProvidersState): Backend {
         return structuredClone(state);
       case "Generation.ResolveTextModel": {
         const input = args[0] as ResolveTextModelInput;
-        const fixture = RESOLUTION_FIXTURES.get(resolutionKey(input.model_id, input.text));
-        if (!fixture) {
-          throw new Error(`unexpected ResolveTextModel request ${resolutionKey(input.model_id, input.text)}`);
+        if (options.beforeResolve) await options.beforeResolve(input);
+        let resolution: TextModelResolution;
+        if (options.resolveTextModel) {
+          resolution = structuredClone(await options.resolveTextModel(input));
+        } else {
+          const fixture = RESOLUTION_FIXTURES.get(resolutionKey(input.model_id, input.text));
+          if (!fixture) {
+            throw new Error(
+              `unexpected ResolveTextModel request ${resolutionKey(input.model_id, input.text)}`,
+            );
+          }
+          resolution = structuredClone(fixture);
         }
-        const resolution = structuredClone(fixture);
         resolvedTextByModel.set(input.model_id, structuredClone(resolution.text));
         return resolution;
       }
@@ -476,7 +495,12 @@ export function installBackend(initial: ProvidersState): Backend {
   };
   const mygo = {
     call,
-    on: () => () => {},
+    on: (event: string, listener: (payload: unknown) => void) => {
+      const bucket = listeners.get(event) ?? new Set<(payload: unknown) => void>();
+      bucket.add(listener);
+      listeners.set(event, bucket);
+      return () => bucket.delete(listener);
+    },
   };
   Object.assign(globalThis, { mygo });
   registerCleanup(() => {
@@ -484,6 +508,18 @@ export function installBackend(initial: ProvidersState): Backend {
       Reflect.deleteProperty(globalThis, "mygo");
     }
   });
-  return { state, calls };
+  return {
+    get state() {
+      return state;
+    },
+    calls,
+    getState: () => structuredClone(state),
+    setState: (next: ProvidersState) => {
+      state = structuredClone(next);
+    },
+    emit: (event: string, payload: unknown) => {
+      for (const listener of Array.from(listeners.get(event) ?? [])) listener(payload);
+    },
+  };
 }
 

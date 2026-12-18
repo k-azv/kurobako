@@ -25,6 +25,8 @@ import {
   catalogBindingResolved,
   cloneTextOverrides,
   findPresetBuiltin,
+  textModelViewSignature,
+  textOverridesEqual,
   type ProviderDraftModel,
 } from "./providerDraft";
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
@@ -76,6 +78,7 @@ function groupProtocolsByNamespace(protocols: readonly MediaProtocolInfo[]): Pro
 export interface ProviderModelModalProps {
   mode: "add" | "edit";
   initialModel: ProviderDraftModel | null;
+  liveModel?: ProviderDraftModel | null;
   initialNodeKind: string;
   catalog: RegistryCatalog | undefined;
   presetID: string;
@@ -95,6 +98,7 @@ function parsePositiveInteger(raw: string): number | null {
 export function ProviderModelModal({
   mode,
   initialModel,
+  liveModel,
   initialNodeKind,
   catalog,
   presetID,
@@ -107,6 +111,9 @@ export function ProviderModelModal({
   const isEdit = mode === "edit";
   const idPrefix = useId();
   const initialText = initialModel?.text;
+  const savedText = isEdit ? liveModel?.text : undefined;
+  const savedTextSignature = textModelViewSignature(savedText);
+  const syncedSavedTextRef = useRef(savedTextSignature);
   const [modelID, setModelID] = useState(initialModel?.model_id ?? "");
   const [alias, setAlias] = useState(initialModel?.alias ?? "");
   const [nodeKind, setNodeKind] = useState(initialModel?.node_kind ?? initialNodeKind);
@@ -141,6 +148,36 @@ export function ProviderModelModal({
   const [confirming, setConfirming] = useState(false);
   const [matchNonce, setMatchNonce] = useState(0);
   const requestSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!isEdit || nodeKind !== "text" || !savedText) return;
+    if (savedTextSignature === syncedSavedTextRef.current) return;
+    if (sameAs.trim() !== (savedText.same_as ?? "").trim()) return;
+    syncedSavedTextRef.current = savedTextSignature;
+    const normalizedOverrides = cloneTextOverrides(overrides);
+    if (textOverridesEqual(normalizedOverrides, savedText.overrides)) {
+      setTextView(savedText);
+      return;
+    }
+    const trimmed = modelID.trim();
+    if (!trimmed) return;
+    const seq = ++requestSeqRef.current;
+    void api.generation
+      .resolveTextModel({
+        model_id: trimmed,
+        ...(providerID ? { provider_id: providerID } : {}),
+        text: {
+          ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+          ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
+        },
+      })
+      .then((resolution) => {
+        if (requestSeqRef.current !== seq) return;
+        setTextView(resolution.text);
+        setSameAs(resolution.text.same_as ?? "");
+      })
+      .catch(() => {});
+  }, [isEdit, nodeKind, savedText, savedTextSignature, modelID, providerID, sameAs, overrides]);
 
   useEffect(() => {
     if (nodeKind !== "text" || isEdit) return;

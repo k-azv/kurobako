@@ -112,6 +112,10 @@ export function ProviderModelsSection({
   };
 
   const addNodeKind = typeFilter === "all" ? "video" : typeFilter;
+  const editModalModel = modal?.mode === "edit" ? modal.model : null;
+  const liveModalModel = editModalModel
+    ? (models.find((model) => model.model_id === editModalModel.model_id) ?? editModalModel)
+    : null;
 
   return (
     <section className="flex shrink-0 flex-col gap-2.5" data-testid="provider-models-section">
@@ -351,6 +355,7 @@ export function ProviderModelsSection({
           key={modal.key}
           mode={modal.mode}
           initialModel={modal.model}
+          liveModel={liveModalModel}
           initialNodeKind={addNodeKind}
           catalog={catalog}
           presetID={presetID}
