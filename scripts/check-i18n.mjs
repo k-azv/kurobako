@@ -4,6 +4,17 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const REQUIRED_LOCALES = ["en", "zh-Hans"];
+const BANNED_GLOSSARY_TERMS = [
+  "服务商",
+  "配置浮舱",
+  "配置舱",
+  "悬浮编辑舱",
+  "官方预设",
+  "原厂预设",
+  "内置渠道",
+  "模型源",
+  "废弃版本",
+];
 const PROJECT_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const MYGO_BINARY = path.join(
   PROJECT_ROOT,
@@ -30,6 +41,30 @@ function validateCatalogFiles(rootDir) {
     if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
       throw new Error(`[check:i18n] 语言目录顶层必须是 JSON 对象: locales/${tag}.json`);
     }
+    if (tag === "zh-Hans") {
+      validateGlossaryTerms(parsed, `locales/${tag}.json`);
+    }
+  }
+}
+
+function validateGlossaryTerms(catalog, filePath) {
+  const violations = [];
+  for (const [key, entry] of Object.entries(catalog)) {
+    let text = "";
+    if (typeof entry === "string") {
+      text = entry;
+    } else if (entry && typeof entry === "object" && typeof entry.message === "string") {
+      text = entry.message;
+    }
+    if (!text) continue;
+    for (const term of BANNED_GLOSSARY_TERMS) {
+      if (text.includes(term)) {
+        violations.push(`${filePath} [${key}] 含 GLOSSARY 禁用词 "${term}"`);
+      }
+    }
+  }
+  if (violations.length > 0) {
+    throw new Error(`[check:i18n] 发现禁用术语:\n${violations.join("\n")}`);
   }
 }
 

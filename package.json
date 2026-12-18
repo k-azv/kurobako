@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "git config core.hooksPath .githooks || true",
     "dev": "mygo dev",
     "build": "mygo build",
     "generate": "mygo generate",

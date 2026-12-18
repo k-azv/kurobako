@@ -1,0 +1,42 @@
+#!/bin/sh
+# Enforce Linux Kernel commit message style: <subsystem>: <imperative subject>
+# Rejects Conventional Commits prefixes like feat(...):, fix(...):, chore:, etc.
+
+set -eu
+
+MSG_FILE="${1:-}"
+if [ -z "$MSG_FILE" ] || [ ! -f "$MSG_FILE" ]; then
+  exit 0
+fi
+
+SUBJECT=$(awk '!/^[[:space:]]*#/ && NF { print; exit }' "$MSG_FILE")
+if [ -z "$SUBJECT" ]; then
+  exit 0
+fi
+
+# Allow standard git-generated merge, revert, and autosquash subjects
+case "$SUBJECT" in
+  "Merge "*|"Revert "*|"fixup! "*|"squash! "*|"amend! "*)
+    exit 0
+    ;;
+esac
+
+# Reject Conventional Commits scoped or breaking prefixes (e.g. feat(ui):, fix!:, chore(gen):)
+if printf '%s\n' "$SUBJECT" | grep -Eq '^[a-zA-Z0-9/_-]+\([^)]*\)!?:|^[a-zA-Z0-9/_-]+!:'; then
+  printf 'commit-msg: Conventional Commits format is forbidden: "%s"\n' "$SUBJECT" >&2
+  printf 'Use Linux Kernel style: <subsystem>: <concise imperative subject> (e.g. "generation: add endpoint path")\n' >&2
+  exit 1
+fi
+
+# Reject bare Conventional Commits type prefixes that are not repo subsystems
+if printf '%s\n' "$SUBJECT" | grep -Eq '^(feat|fix|chore|perf|ci|build):[[:space:]]'; then
+  printf 'commit-msg: use a subsystem prefix instead of Conventional Commits type: "%s"\n' "$SUBJECT" >&2
+  printf 'Example: "generation: ...", "settings: ...", "ui: ...", "scripts: ...", "docs: ..."\n' >&2
+  exit 1
+fi
+
+# Require <subsystem>: <subject>
+if ! printf '%s\n' "$SUBJECT" | grep -Eq '^[a-z0-9][a-z0-9/_-]*: [[:graph:]]'; then
+  printf 'commit-msg: commit subject must follow "<subsystem>: <subject>": "%s"\n' "$SUBJECT" >&2
+  exit 1
+fi
