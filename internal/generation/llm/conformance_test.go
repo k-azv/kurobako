@@ -214,12 +214,82 @@ func TestOpenAIChatReasoningAndTruncation(t *testing.T) {
 	}
 
 	cases := []struct {
-		modelID string
-		payload map[string]any
+		name      string
+		modelID   string
+		effort    generation.ReasoningEffort
+		want      map[string]any
+		forbidden []string
 	}{
-		{"deepseek-chat", map[string]any{"thinking": map[string]any{"type": "disabled"}}},
-		{"qwen-plus", map[string]any{"enable_thinking": false}},
-		{"gpt-5", map[string]any{"reasoning_effort": "none"}},
+		{
+			name:      "deepseek off",
+			modelID:   "opencode-go/deepseek-v4.1-flash",
+			effort:    generation.ReasoningEffortOff,
+			want:      map[string]any{"thinking": map[string]any{"type": "disabled"}},
+			forbidden: []string{"reasoning_effort", "enable_thinking", "reasoning"},
+		},
+		{
+			name:      "deepseek max preserves effort",
+			modelID:   "opencode-go/deepseek-v4.1-flash",
+			effort:    generation.ReasoningEffortMax,
+			want:      map[string]any{"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "max"},
+			forbidden: []string{"enable_thinking", "reasoning"},
+		},
+		{
+			name:      "glm high preserves effort",
+			modelID:   "glm-5.4",
+			effort:    generation.ReasoningEffortHigh,
+			want:      map[string]any{"thinking": map[string]any{"type": "enabled"}, "reasoning_effort": "high"},
+			forbidden: []string{"enable_thinking", "reasoning"},
+		},
+		{
+			name:      "qwen off",
+			modelID:   "qwen4-max",
+			effort:    generation.ReasoningEffortOff,
+			want:      map[string]any{"enable_thinking": false},
+			forbidden: []string{"thinking", "reasoning_effort", "reasoning"},
+		},
+		{
+			name:      "qwen xhigh preserves effort",
+			modelID:   "qwen4-max",
+			effort:    generation.ReasoningEffortXHigh,
+			want:      map[string]any{"enable_thinking": true, "reasoning_effort": "xhigh"},
+			forbidden: []string{"thinking", "reasoning"},
+		},
+		{
+			name:      "minimax m4 direct pass-through",
+			modelID:   "MiniMax-M4",
+			effort:    generation.ReasoningEffortMax,
+			want:      map[string]any{"reasoning_effort": "max"},
+			forbidden: []string{"thinking", "enable_thinking", "reasoning"},
+		},
+		{
+			name:      "minimax m3.1-flash direct pass-through",
+			modelID:   "MiniMax-M3.1-Flash",
+			effort:    generation.ReasoningEffortXHigh,
+			want:      map[string]any{"reasoning_effort": "xhigh"},
+			forbidden: []string{"thinking", "enable_thinking", "reasoning"},
+		},
+		{
+			name:      "gpt-6.1-terra off",
+			modelID:   "gpt-6.1-terra",
+			effort:    generation.ReasoningEffortOff,
+			want:      map[string]any{"reasoning_effort": "none"},
+			forbidden: []string{"thinking", "enable_thinking", "reasoning"},
+		},
+		{
+			name:      "custom model minimal pass-through",
+			modelID:   "custom-reasoner",
+			effort:    generation.ReasoningEffortMinimal,
+			want:      map[string]any{"reasoning_effort": "minimal"},
+			forbidden: []string{"thinking", "enable_thinking", "reasoning"},
+		},
+		{
+			name:      "grok xhigh pass-through",
+			modelID:   "grok-4.7",
+			effort:    generation.ReasoningEffortXHigh,
+			want:      map[string]any{"reasoning_effort": "xhigh"},
+			forbidden: []string{"thinking", "enable_thinking", "reasoning"},
+		},
 	}
 	for _, tc := range cases {
 		recorder.mu.Lock()
@@ -227,10 +297,10 @@ func TestOpenAIChatReasoningAndTruncation(t *testing.T) {
 		recorder.mu.Unlock()
 		events, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
 			ModelID: tc.modelID, Messages: []generation.LLMMessage{{Role: "user", Text: "hi"}},
-			ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortOff, MaxOutputTokens: 64,
+			ReasoningEnabled: true, ReasoningEffort: tc.effort, MaxOutputTokens: 64,
 		})
 		if streamErr != nil {
-			t.Fatalf("%s stream error: %v", tc.modelID, streamErr)
+			t.Fatalf("%s stream error: %v", tc.name, streamErr)
 		}
 		doneFound := false
 		for _, event := range events {
@@ -239,19 +309,24 @@ func TestOpenAIChatReasoningAndTruncation(t *testing.T) {
 			}
 		}
 		if !doneFound {
-			t.Fatalf("%s events = %+v", tc.modelID, events)
+			t.Fatalf("%s events = %+v", tc.name, events)
 		}
 		requests := recorder.snapshot()
 		if len(requests) != 1 {
-			t.Fatalf("%s requests = %d", tc.modelID, len(requests))
+			t.Fatalf("%s requests = %d", tc.name, len(requests))
 		}
 		payload := decodeRequestJSON(t, requests[0].Body)
 		if payload["max_completion_tokens"] != float64(64) {
-			t.Fatalf("%s max_completion_tokens = %+v", tc.modelID, payload["max_completion_tokens"])
+			t.Fatalf("%s max_completion_tokens = %+v", tc.name, payload["max_completion_tokens"])
 		}
-		for key, want := range tc.payload {
+		for key, want := range tc.want {
 			if !reflect.DeepEqual(payload[key], want) {
-				t.Fatalf("%s payload[%s] = %#v, want %#v", tc.modelID, key, payload[key], want)
+				t.Fatalf("%s payload[%s] = %#v, want %#v", tc.name, key, payload[key], want)
+			}
+		}
+		for _, key := range tc.forbidden {
+			if _, exists := payload[key]; exists {
+				t.Fatalf("%s payload unexpectedly contains %q: %+v", tc.name, key, payload)
 			}
 		}
 	}

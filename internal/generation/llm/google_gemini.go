@@ -114,14 +114,10 @@ func googleGeminiPayload(request generation.LLMRequest) map[string]any {
 	if request.MaxOutputTokens > 0 {
 		generationConfig["maxOutputTokens"] = request.MaxOutputTokens
 	}
-	if request.ReasoningEnabled {
-		if request.ReasoningEffort == generation.ReasoningEffortOff {
-			generationConfig["thinkingConfig"] = map[string]any{"thinkingBudget": 0}
-		} else {
-			generationConfig["thinkingConfig"] = map[string]any{
-				"includeThoughts": true,
-				"thinkingBudget":  geminiThinkingBudget(request.ReasoningEffort),
-			}
+	if request.ReasoningEnabled && request.ReasoningEffort != generation.ReasoningEffortOff {
+		generationConfig["thinkingConfig"] = map[string]any{
+			"includeThoughts": true,
+			"thinkingLevel":   geminiThinkingLevel(request.ReasoningEffort),
 		}
 	}
 	if len(generationConfig) > 0 {
@@ -130,14 +126,23 @@ func googleGeminiPayload(request generation.LLMRequest) map[string]any {
 	return payload
 }
 
-func geminiThinkingBudget(effort generation.ReasoningEffort) int {
+// geminiThinkingLevel 映射至 GenerateContent REST 规范的 ThinkingLevel 大写枚举值
+func geminiThinkingLevel(effort generation.ReasoningEffort) string {
 	switch effort {
+	case generation.ReasoningEffortMinimal:
+		return "MINIMAL"
 	case generation.ReasoningEffortLow:
-		return 2048
+		return "LOW"
+	case generation.ReasoningEffortMedium:
+		return "MEDIUM"
 	case generation.ReasoningEffortHigh:
-		return 24576
+		return "HIGH"
+	case generation.ReasoningEffortXHigh:
+		return "XHIGH"
+	case generation.ReasoningEffortMax:
+		return "MAX"
 	default:
-		return 8192
+		return "MEDIUM"
 	}
 }
 

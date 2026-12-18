@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -18,8 +19,8 @@ import (
 const modelsDevFixture = `{
   "aaa-gateway": {
     "models": {
-      "deepseek-v3.2": {"id":"deepseek-v3.2","name":"Gateway DeepSeek","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":1000}},
-      "gpt-5": {"id":"gpt-5","name":"Gateway GPT","attachment":true,"reasoning":false,"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":4096}},
+      "deepseek-flash": {"id":"deepseek-flash","name":"Gateway DeepSeek","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":1000}},
+      "openai/gpt-6.3-astra": {"id":"openai/gpt-6.3-astra","name":"Gateway Astra","attachment":true,"reasoning":false,"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":4096}},
       "image-only": {"id":"image-only","name":"Image Only","modalities":{"input":["text"],"output":["image"]},"limit":{"output":100}},
       "shared-model": {"id":"shared-model","name":"AAA Shared","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":2048}}
     }
@@ -29,15 +30,26 @@ const modelsDevFixture = `{
       "shared-model": {"id":"shared-model","name":"ZZZ Shared","reasoning":false,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":4096}}
     }
   },
+  "alibaba": {
+    "models": {
+      "glm-5.4": {"id":"glm-5.4","name":"Alibaba GLM-5.4","reasoning":true,"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low","high"]}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":65536}},
+      "qwen4-max": {"id":"qwen4-max","name":"Qwen4 Max","reasoning":true,"reasoning_options":[{"type":"effort","values":["xhigh","none","low","high","high","default"],"default":"high"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":262144}}
+    }
+  },
+  "zai": {
+    "models": {
+      "glm-5.4": {"id":"glm-5.4","name":"GLM-5.4 Official","reasoning":true,"reasoning_options":[{"type":"effort","values":["max","low","high"]}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":131072}}
+    }
+  },
   "deepseek": {
     "models": {
-      "deepseek-v3.2": {"id":"deepseek-v3.2","name":"DeepSeek V3.2 Official","reasoning":true,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":65536}}
+      "deepseek-flash": {"id":"deepseek-flash","name":"DeepSeek Flash Official","reasoning":true,"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["max","low","high","low"],"default":"high"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":393216}}
     }
   },
   "openai": {
     "models": {
-      "gpt-5": {"id":"gpt-5","name":"GPT-5 Official","attachment":true,"reasoning":true,"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":128000}},
-      "fresh-model": {"id":"fresh-model","name":"Fresh Model","reasoning":true,"modalities":{"input":["text"],"output":["text"]},"limit":{"output":8192}}
+      "gpt-6.3-astra": {"id":"gpt-6.3-astra","name":"GPT-6.3 Astra Official","attachment":true,"reasoning":true,"reasoning_options":[{"type":"effort","values":["high","low","medium","xhigh","max"],"default":"medium"}],"modalities":{"input":["text","image"],"output":["text"]},"limit":{"output":128000}},
+      "fresh-model": {"id":"fresh-model","name":"Fresh Model","reasoning":true,"reasoning_options":[{"type":"effort","values":["none","minimal","low"],"default":"none"}],"modalities":{"input":["text"],"output":["text"]},"limit":{"output":8192}}
     }
   }
 }`
@@ -104,17 +116,95 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	}
 
 	fresh, found := catalog.LookupTextModel("fresh-model")
-	if !found || fresh != (generation.TextModelMetadata{DisplayName: "Fresh Model", Vision: false, Reasoning: true, MaxOutputTokens: 8192}) {
-		t.Fatalf("fresh-model = %+v found=%v", fresh, found)
+	wantFresh := generation.TextModelMetadata{
+		DisplayName: "Fresh Model",
+		Vision:      false,
+		Reasoning:   true,
+		SupportedEfforts: []generation.ReasoningEffort{
+			generation.ReasoningEffortOff,
+			generation.ReasoningEffortMinimal,
+			generation.ReasoningEffortLow,
+		},
+		DefaultEffort:   generation.ReasoningEffortOff,
+		MaxOutputTokens: 8192,
 	}
-	official, found := catalog.LookupTextModel("deepseek-v3.2")
-	if !found || official.DisplayName != "DeepSeek V3.2 Official" || !official.Reasoning || official.MaxOutputTokens != 65536 {
-		t.Fatalf("deepseek-v3.2 = %+v", official)
+	if !found || !reflect.DeepEqual(fresh, wantFresh) {
+		t.Fatalf("fresh-model = %+v found=%v, want %+v", fresh, found, wantFresh)
 	}
-	gpt, found := catalog.LookupTextModel("openai/gpt-5")
-	if !found || gpt.DisplayName != "GPT-5 Official" || !gpt.Vision || !gpt.Reasoning || gpt.MaxOutputTokens != 128000 {
-		t.Fatalf("gpt-5 = %+v", gpt)
+
+	official, found := catalog.LookupTextModel("deepseek-flash")
+	wantDeepSeek := generation.TextModelMetadata{
+		DisplayName: "DeepSeek Flash Official",
+		Vision:      false,
+		Reasoning:   true,
+		SupportedEfforts: []generation.ReasoningEffort{
+			generation.ReasoningEffortOff,
+			generation.ReasoningEffortLow,
+			generation.ReasoningEffortHigh,
+			generation.ReasoningEffortMax,
+		},
+		DefaultEffort:   generation.ReasoningEffortHigh,
+		MaxOutputTokens: 393216,
 	}
+	if !found || !reflect.DeepEqual(official, wantDeepSeek) {
+		t.Fatalf("deepseek-flash = %+v found=%v, want %+v", official, found, wantDeepSeek)
+	}
+
+	// 验证原厂 openai 胜过带前缀的中转站 openai/gpt-6.3-astra，且强制思考不含 off
+	astra, found := catalog.LookupTextModel("openai/gpt-6.3-astra")
+	wantAstra := generation.TextModelMetadata{
+		DisplayName: "GPT-6.3 Astra Official",
+		Vision:      true,
+		Reasoning:   true,
+		SupportedEfforts: []generation.ReasoningEffort{
+			generation.ReasoningEffortLow,
+			generation.ReasoningEffortMedium,
+			generation.ReasoningEffortHigh,
+			generation.ReasoningEffortXHigh,
+			generation.ReasoningEffortMax,
+		},
+		DefaultEffort:   generation.ReasoningEffortMedium,
+		MaxOutputTokens: 128000,
+	}
+	if !found || !reflect.DeepEqual(astra, wantAstra) {
+		t.Fatalf("openai/gpt-6.3-astra = %+v found=%v, want %+v", astra, found, wantAstra)
+	}
+
+	// 验证 zai 原厂优先于 alibaba 转售条目
+	glm, found := catalog.LookupTextModel("glm-5.4")
+	wantGLM := generation.TextModelMetadata{
+		DisplayName: "GLM-5.4 Official",
+		Vision:      false,
+		Reasoning:   true,
+		SupportedEfforts: []generation.ReasoningEffort{
+			generation.ReasoningEffortLow,
+			generation.ReasoningEffortHigh,
+			generation.ReasoningEffortMax,
+		},
+		MaxOutputTokens: 131072,
+	}
+	if !found || !reflect.DeepEqual(glm, wantGLM) {
+		t.Fatalf("glm-5.4 = %+v found=%v, want %+v", glm, found, wantGLM)
+	}
+
+	qwen, found := catalog.LookupTextModel("qwen4-max")
+	wantQwen := generation.TextModelMetadata{
+		DisplayName: "Qwen4 Max",
+		Vision:      false,
+		Reasoning:   true,
+		SupportedEfforts: []generation.ReasoningEffort{
+			generation.ReasoningEffortOff,
+			generation.ReasoningEffortLow,
+			generation.ReasoningEffortHigh,
+			generation.ReasoningEffortXHigh,
+		},
+		DefaultEffort:   generation.ReasoningEffortHigh,
+		MaxOutputTokens: 262144,
+	}
+	if !found || !reflect.DeepEqual(qwen, wantQwen) {
+		t.Fatalf("qwen4-max = %+v found=%v, want %+v", qwen, found, wantQwen)
+	}
+
 	shared, found := catalog.LookupTextModel("shared-model")
 	if !found || shared.DisplayName != "AAA Shared" || shared.MaxOutputTokens != 2048 {
 		t.Fatalf("shared-model = %+v", shared)
@@ -142,8 +232,9 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register fresh catalog: %v", err)
 	}
-	if _, found := freshCatalog.LookupTextModel("fresh-model"); !found {
-		t.Fatal("fresh-model missing from persisted cache")
+	persistedAstra, found := freshCatalog.LookupTextModel("gpt-6.3-astra")
+	if !found || !reflect.DeepEqual(persistedAstra, wantAstra) {
+		t.Fatalf("persisted gpt-6.3-astra = %+v found=%v, want %+v", persistedAstra, found, wantAstra)
 	}
 	if err := freshCatalog.Refresh(context.Background()); err != nil {
 		t.Fatalf("refresh within 24h: %v", err)
@@ -201,14 +292,33 @@ func TestModelsDevRefreshFailureKeepsExistingIndex(t *testing.T) {
 
 func TestModelsDevAbnormalCacheFallsBackToSnapshot(t *testing.T) {
 	t.Parallel()
-	dataDir := t.TempDir()
-	cachePath := filepath.Join(dataDir, "models_dev_cache.json")
-	content := `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"","max_output_tokens":1}}}`
-	if err := os.WriteFile(cachePath, []byte(content), 0o600); err != nil {
-		t.Fatalf("write cache: %v", err)
-	}
-	catalog := llm.NewModelsDevCatalog(dataDir)
-	if metadata, found := catalog.LookupTextModel("gpt-4o"); !found || metadata.DisplayName != "GPT-4o" {
-		t.Fatalf("gpt-4o after abnormal cache = %+v found=%v", metadata, found)
+	for _, tc := range []struct {
+		name    string
+		content string
+	}{
+		{
+			name:    "empty name",
+			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"","max_output_tokens":1}}}`,
+		},
+		{
+			name:    "invalid supported effort",
+			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"supported_efforts":["turbo"],"max_output_tokens":1}}}`,
+		},
+		{
+			name:    "invalid default effort",
+			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"default_effort":"turbo","max_output_tokens":1}}}`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dataDir := t.TempDir()
+			cachePath := filepath.Join(dataDir, "models_dev_cache.json")
+			if err := os.WriteFile(cachePath, []byte(tc.content), 0o600); err != nil {
+				t.Fatalf("write cache: %v", err)
+			}
+			catalog := llm.NewModelsDevCatalog(dataDir)
+			if metadata, found := catalog.LookupTextModel("gpt-4o"); !found || metadata.DisplayName != "GPT-4o" {
+				t.Fatalf("gpt-4o after abnormal cache = %+v found=%v", metadata, found)
+			}
+		})
 	}
 }

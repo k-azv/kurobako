@@ -108,45 +108,11 @@ func anthropicMessagesPayload(request generation.LLMRequest) map[string]any {
 		if request.ReasoningEffort == generation.ReasoningEffortOff {
 			payload["thinking"] = map[string]any{"type": "disabled"}
 		} else {
-			budget := anthropicThinkingBudget(request.ReasoningEffort)
-			if maxTokens <= budget {
-				if request.MaxOutputTokens > 0 {
-					if maxTokens <= 1024 {
-						payload["thinking"] = map[string]any{"type": "disabled"}
-					} else {
-						limit := maxTokens - 1024
-						if limit < 1024 {
-							limit = 1024
-						}
-						if limit >= maxTokens {
-							limit = maxTokens - 1
-						}
-						if budget > limit {
-							budget = limit
-						}
-					}
-				} else {
-					maxTokens = budget + 1024
-					payload["max_tokens"] = maxTokens
-				}
-			}
-			if _, disabled := payload["thinking"]; !disabled {
-				payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
-			}
+			payload["thinking"] = map[string]any{"type": "adaptive"}
+			payload["output_config"] = map[string]any{"effort": reasoningEffortValue(request.ReasoningEffort)}
 		}
 	}
 	return payload
-}
-
-func anthropicThinkingBudget(effort generation.ReasoningEffort) int {
-	switch effort {
-	case generation.ReasoningEffortLow:
-		return 2048
-	case generation.ReasoningEffortHigh:
-		return 16384
-	default:
-		return 8192
-	}
 }
 
 type anthropicChunk struct {

@@ -113,15 +113,20 @@ func applyOpenAIChatReasoning(payload map[string]any, request generation.LLMRequ
 	off := request.ReasoningEffort == generation.ReasoningEffortOff
 	switch {
 	case strings.HasPrefix(modelID, "deepseek-"),
-		strings.HasPrefix(modelID, "glm-"),
-		strings.HasPrefix(modelID, "minimax-m3"):
-		thinkingType := "enabled"
+		strings.HasPrefix(modelID, "glm-"):
 		if off {
-			thinkingType = "disabled"
+			payload["thinking"] = map[string]any{"type": "disabled"}
+			return
 		}
-		payload["thinking"] = map[string]any{"type": thinkingType}
+		payload["thinking"] = map[string]any{"type": "enabled"}
+		payload["reasoning_effort"] = reasoningEffortValue(request.ReasoningEffort)
 	case strings.HasPrefix(modelID, "qwen"):
-		payload["enable_thinking"] = !off
+		if off {
+			payload["enable_thinking"] = false
+			return
+		}
+		payload["enable_thinking"] = true
+		payload["reasoning_effort"] = reasoningEffortValue(request.ReasoningEffort)
 	default:
 		payload["reasoning_effort"] = reasoningEffortValue(request.ReasoningEffort)
 	}
@@ -139,10 +144,15 @@ func reasoningEffortValue(effort generation.ReasoningEffort) string {
 	switch effort {
 	case generation.ReasoningEffortOff:
 		return "none"
-	case generation.ReasoningEffortLow, generation.ReasoningEffortMedium, generation.ReasoningEffortHigh:
+	case generation.ReasoningEffortMinimal,
+		generation.ReasoningEffortLow,
+		generation.ReasoningEffortMedium,
+		generation.ReasoningEffortHigh,
+		generation.ReasoningEffortXHigh,
+		generation.ReasoningEffortMax:
 		return string(effort)
 	default:
-		return "medium"
+		return string(generation.ReasoningEffortMedium)
 	}
 }
 

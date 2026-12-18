@@ -21,10 +21,11 @@ import (
 )
 
 type fakeLLMBehavior struct {
-	rawClient     bool
-	forbiddenKeys bool
-	reasoningLeak bool
-	probePost     bool
+	rawClient       bool
+	forbiddenKeys   bool
+	legacyBudgetKey bool
+	reasoningLeak   bool
+	probePost       bool
 }
 
 type fakeLLMProtocol struct {
@@ -98,6 +99,9 @@ func (protocol *fakeLLMProtocol) Stream(ctx context.Context, conn generation.Con
 		if protocol.behavior.forbiddenKeys {
 			payload["temperature"] = 0.7
 			payload["top_p"] = 0.9
+		}
+		if protocol.behavior.legacyBudgetKey {
+			payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": 4096}
 		}
 		encoded, err := json.Marshal(payload)
 		if err != nil {
@@ -370,7 +374,16 @@ func runFakeLLM(t *testing.T, behavior fakeLLMBehavior, lookup map[string]genera
 
 func TestLLMSuitePassesCompleteFakeProtocol(t *testing.T) {
 	t.Parallel()
-	lookup := map[string]generation.TextModelMetadata{"fake-model": {DisplayName: "Fake Model", Vision: true, Reasoning: true, MaxOutputTokens: 4096}}
+	lookup := map[string]generation.TextModelMetadata{
+		"fake-model": {
+			DisplayName:      "Fake Model",
+			Vision:           true,
+			Reasoning:        true,
+			SupportedEfforts: []generation.ReasoningEffort{generation.ReasoningEffortLow, generation.ReasoningEffortHigh, generation.ReasoningEffortMax},
+			DefaultEffort:    generation.ReasoningEffortHigh,
+			MaxOutputTokens:  4096,
+		},
+	}
 	messages := runFakeLLM(t, fakeLLMBehavior{}, lookup, func(cfg *conformance.LLMSuiteConfig) {
 		cfg.MetadataChecks = []conformance.TextMetadataCase{
 			{Name: "found", ModelID: "fake-model", WantFound: true, WantMetadata: lookup["fake-model"]},
@@ -411,6 +424,12 @@ func TestLLMSuiteBlocksForbiddenSamplingFields(t *testing.T) {
 	requireFailure(t, messages, "forbidden field", "temperature", "top_p")
 }
 
+func TestLLMSuiteBlocksLegacyReasoningBudgetField(t *testing.T) {
+	t.Parallel()
+	messages := runFakeLLM(t, fakeLLMBehavior{legacyBudgetKey: true}, nil, nil)
+	requireFailure(t, messages, "forbidden field", "budget_tokens")
+}
+
 func TestLLMSuiteBlocksReasoningFieldWhenDisabled(t *testing.T) {
 	t.Parallel()
 	messages := runFakeLLM(t, fakeLLMBehavior{reasoningLeak: true}, nil, nil)
@@ -431,11 +450,23 @@ func TestLLMSuiteBlocksNonReadOnlyProber(t *testing.T) {
 
 func TestLLMSuiteBlocksMetadataMismatch(t *testing.T) {
 	t.Parallel()
-	lookup := map[string]generation.TextModelMetadata{"fake-model": {DisplayName: "Fake Model", Vision: true}}
+	lookup := map[string]generation.TextModelMetadata{
+		"fake-model": {
+			DisplayName:      "Fake Model",
+			Vision:           true,
+			Reasoning:        true,
+			SupportedEfforts: []generation.ReasoningEffort{generation.ReasoningEffortLow, generation.ReasoningEffortHigh},
+		},
+	}
 	messages := runFakeLLM(t, fakeLLMBehavior{}, lookup, func(cfg *conformance.LLMSuiteConfig) {
 		cfg.MetadataChecks = []conformance.TextMetadataCase{{
 			Name: "wrong metadata", ModelID: "fake-model", WantFound: true,
-			WantMetadata: generation.TextModelMetadata{DisplayName: "Wrong"},
+			WantMetadata: generation.TextModelMetadata{
+				DisplayName:      "Fake Model",
+				Vision:           true,
+				Reasoning:        true,
+				SupportedEfforts: []generation.ReasoningEffort{generation.ReasoningEffortOff, generation.ReasoningEffortLow},
+			},
 		}}
 	})
 	requireFailure(t, messages, "TextMetadataCase wrong metadata", "LookupTextModel")

@@ -332,7 +332,7 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 		},
 		{
 			Name:    "reasoning off deepseek",
-			Request: textRequest("deepseek-chat", true, generation.ReasoningEffortOff, 64),
+			Request: textRequest("opencode-go/deepseek-v4.1-flash", true, generation.ReasoningEffortOff, 64),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
 				if err := expectJSON(payload, []any{"thinking", "type"}, "disabled"); err != nil {
 					return err
@@ -341,8 +341,21 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 			}),
 		},
 		{
+			Name:    "reasoning max deepseek",
+			Request: textRequest("opencode-go/deepseek-v4.1-flash", true, generation.ReasoningEffortMax, 64),
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"thinking", "type"}, "enabled"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "max"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "enable_thinking", "reasoning")
+			}),
+		},
+		{
 			Name:    "reasoning off qwen",
-			Request: textRequest("qwen-plus", true, generation.ReasoningEffortOff, 64),
+			Request: textRequest("qwen4-max", true, generation.ReasoningEffortOff, 64),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
 				if err := expectJSON(payload, []any{"enable_thinking"}, false); err != nil {
 					return err
@@ -351,8 +364,21 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 			}),
 		},
 		{
+			Name:    "reasoning xhigh qwen",
+			Request: textRequest("qwen4-max", true, generation.ReasoningEffortXHigh, 64),
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"enable_thinking"}, true); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "xhigh"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "reasoning")
+			}),
+		},
+		{
 			Name:    "reasoning off openai",
-			Request: textRequest("gpt-5", true, generation.ReasoningEffortOff, 64),
+			Request: textRequest("gpt-6.1-terra", true, generation.ReasoningEffortOff, 64),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
 				if err := expectJSON(payload, []any{"reasoning_effort"}, "none"); err != nil {
 					return err
@@ -362,12 +388,25 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 		},
 		{
 			Name:    "reasoning enabled glm",
-			Request: textRequest("glm-4.5", true, generation.ReasoningEffortLow, 64),
+			Request: textRequest("glm-5.4", true, generation.ReasoningEffortHigh, 64),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
 				if err := expectJSON(payload, []any{"thinking", "type"}, "enabled"); err != nil {
 					return err
 				}
-				return forbidKeys(payload, "reasoning_effort", "enable_thinking", "reasoning")
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "enable_thinking", "reasoning")
+			}),
+		},
+		{
+			Name:    "reasoning enabled minimax m4",
+			Request: textRequest("MiniMax-M4", true, generation.ReasoningEffortMax, 64),
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "max"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "enable_thinking", "reasoning")
 			}),
 		},
 		{
@@ -446,10 +485,10 @@ func openAIResponsesCases() []conformance.LLMProtocolCase {
 			}),
 		},
 		{
-			Name:    "reasoning high",
-			Request: textRequest("gpt-5", true, generation.ReasoningEffortHigh, 128),
+			Name:    "reasoning xhigh",
+			Request: textRequest("gpt-6.3-astra", true, generation.ReasoningEffortXHigh, 128),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
-				return expectJSON(payload, []any{"reasoning"}, map[string]any{"effort": "high", "summary": "auto"})
+				return expectJSON(payload, []any{"reasoning"}, map[string]any{"effort": "xhigh", "summary": "auto"})
 			}),
 		},
 		{
@@ -505,7 +544,7 @@ func anthropicMessagesCases() []conformance.LLMProtocolCase {
 				if request.Header.Get("Authorization") != "" {
 					return fmt.Errorf("Authorization must be omitted, got %q", request.Header.Get("Authorization"))
 				}
-				if err := forbidKeys(payload, "thinking"); err != nil {
+				if err := forbidKeys(payload, "thinking", "output_config"); err != nil {
 					return err
 				}
 				if err := expectJSON(payload, []any{"max_tokens"}, float64(16384)); err != nil {
@@ -526,18 +565,22 @@ func anthropicMessagesCases() []conformance.LLMProtocolCase {
 		},
 		{
 			Name:    "reasoning off",
-			Request: textRequest("claude-sonnet-4-5", true, generation.ReasoningEffortOff, 1024),
+			Request: textRequest("claude-haiku-5-5", true, generation.ReasoningEffortOff, 1024),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
-				return expectJSON(payload, []any{"thinking"}, map[string]any{"type": "disabled"})
+				if err := expectJSON(payload, []any{"thinking"}, map[string]any{"type": "disabled"}); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "output_config")
 			}),
 		},
 		{
-			Name:    "reasoning medium",
-			Request: textRequest("claude-sonnet-4-5", true, generation.ReasoningEffortMedium, 16384),
+			Name:    "reasoning xhigh adaptive",
+			Request: textRequest("claude-opus-5-5", true, generation.ReasoningEffortXHigh, 16384),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
-				if err := expectJSON(payload, []any{"thinking"}, map[string]any{
-					"type": "enabled", "budget_tokens": float64(8192),
-				}); err != nil {
+				if err := expectJSON(payload, []any{"thinking"}, map[string]any{"type": "adaptive"}); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"output_config"}, map[string]any{"effort": "xhigh"}); err != nil {
 					return err
 				}
 				return expectJSON(payload, []any{"max_tokens"}, float64(16384))
@@ -603,25 +646,17 @@ func googleGeminiCases() []conformance.LLMProtocolCase {
 		},
 		{
 			Name:    "reasoning off",
-			Request: textRequest("gemini-2.5-pro", true, generation.ReasoningEffortOff, 0),
+			Request: textRequest("gemini-4-neon", true, generation.ReasoningEffortOff, 0),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
-				if err := expectJSON(payload, []any{"generationConfig", "thinkingConfig"},
-					map[string]any{"thinkingBudget": float64(0)}); err != nil {
-					return err
-				}
-				_, hasMax := walkJSON(payload, "generationConfig", "maxOutputTokens")
-				if hasMax {
-					return errors.New("zero max tokens must omit maxOutputTokens")
-				}
-				return nil
+				return forbidKeys(payload, "generationConfig")
 			}),
 		},
 		{
-			Name:    "reasoning high",
-			Request: textRequest("gemini-2.5-pro", true, generation.ReasoningEffortHigh, 256),
+			Name:    "reasoning xhigh",
+			Request: textRequest("gemini-4-neon", true, generation.ReasoningEffortXHigh, 256),
 			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
 				if err := expectJSON(payload, []any{"generationConfig", "thinkingConfig"}, map[string]any{
-					"includeThoughts": true, "thinkingBudget": float64(24576),
+					"includeThoughts": true, "thinkingLevel": "XHIGH",
 				}); err != nil {
 					return err
 				}
@@ -682,8 +717,35 @@ func TestLLMConformanceSuite(t *testing.T) {
 				WantMetadata: generation.TextModelMetadata{DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
 			},
 			{
-				Name: "normalized match", ModelID: "claude-sonnet-4.5", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{DisplayName: "Claude Sonnet 4.5", Vision: true, Reasoning: true, MaxOutputTokens: 64000},
+				Name: "normalized mandatory sota match", ModelID: "claude-opus-5.5", WantFound: true,
+				WantMetadata: generation.TextModelMetadata{
+					DisplayName: "Claude Opus 5.5",
+					Vision:      true,
+					Reasoning:   true,
+					SupportedEfforts: []generation.ReasoningEffort{
+						generation.ReasoningEffortLow,
+						generation.ReasoningEffortMedium,
+						generation.ReasoningEffortHigh,
+						generation.ReasoningEffortXHigh,
+						generation.ReasoningEffortMax,
+					},
+					MaxOutputTokens: 128000,
+				},
+			},
+			{
+				Name: "gateway prefix toggle plus effort", ModelID: "opencode-go/deepseek-v4.1-flash", WantFound: true,
+				WantMetadata: generation.TextModelMetadata{
+					DisplayName: "DeepSeek V4.1 Flash",
+					Vision:      true,
+					Reasoning:   true,
+					SupportedEfforts: []generation.ReasoningEffort{
+						generation.ReasoningEffortOff,
+						generation.ReasoningEffortLow,
+						generation.ReasoningEffortHigh,
+						generation.ReasoningEffortMax,
+					},
+					MaxOutputTokens: 384000,
+				},
 			},
 			{Name: "missing", ModelID: "unknown-model-xyz", WantFound: false},
 		},

@@ -112,7 +112,7 @@ func TestAnthropicMessagesStreamPayloadAndErrors(t *testing.T) {
 	if payload["system"] != "sys" || payload["max_tokens"] != float64(16384) {
 		t.Fatalf("payload = %+v", payload)
 	}
-	for _, forbidden := range []string{"temperature", "top_p", "thinking"} {
+	for _, forbidden := range []string{"temperature", "top_p", "thinking", "output_config"} {
 		if _, exists := payload[forbidden]; exists {
 			t.Fatalf("payload contains unexpected %q: %+v", forbidden, payload)
 		}
@@ -175,38 +175,21 @@ func TestAnthropicMessagesStreamPayloadAndErrors(t *testing.T) {
 	if thinking["type"] != "disabled" || payload["max_tokens"] != float64(1024) {
 		t.Fatalf("reasoning off payload = %+v", payload)
 	}
-
-	recorder.mu.Lock()
-	recorder.requests = nil
-	recorder.mu.Unlock()
-	if _, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
-		ModelID: "completed", Messages: []generation.LLMMessage{{Role: "user", Text: "hi"}},
-		ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 0,
-	}); streamErr != nil {
-		t.Fatalf("reasoning high stream error: %v", streamErr)
-	}
-	payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
-	thinking, _ = payload["thinking"].(map[string]any)
-	maxTokens, _ := payload["max_tokens"].(float64)
-	budget, _ := thinking["budget_tokens"].(float64)
-	if thinking["type"] != "enabled" || budget != 16384 || maxTokens <= budget {
-		t.Fatalf("reasoning high payload = %+v", payload)
+	if _, hasOutputConfig := payload["output_config"]; hasOutputConfig {
+		t.Fatalf("reasoning off must omit output_config: %+v", payload)
 	}
 
 	for _, tc := range []struct {
-		name              string
-		effort            generation.ReasoningEffort
-		maxOutputTokens   int
-		wantMaxTokens     float64
-		wantEnabled       bool
-		wantBudgetAtLeast float64
-		wantBudgetAtMost  float64
-		wantBudgetExact   float64
+		effort          generation.ReasoningEffort
+		maxOutputTokens int
+		wantMaxTokens   float64
 	}{
-		{name: "medium_keeps_cap", effort: generation.ReasoningEffortMedium, maxOutputTokens: 12000, wantMaxTokens: 12000, wantEnabled: true, wantBudgetExact: 8192},
-		{name: "high_clamps_under_cap", effort: generation.ReasoningEffortHigh, maxOutputTokens: 4096, wantMaxTokens: 4096, wantEnabled: true, wantBudgetAtLeast: 1024, wantBudgetAtMost: 4096},
-		{name: "low_clamps_under_cap", effort: generation.ReasoningEffortLow, maxOutputTokens: 2048, wantMaxTokens: 2048, wantEnabled: true, wantBudgetExact: 1024},
-		{name: "cap_too_small_disables_thinking", effort: generation.ReasoningEffortHigh, maxOutputTokens: 1024, wantMaxTokens: 1024, wantEnabled: false},
+		{effort: generation.ReasoningEffortMinimal, maxOutputTokens: 0, wantMaxTokens: 16384},
+		{effort: generation.ReasoningEffortLow, maxOutputTokens: 1024, wantMaxTokens: 1024},
+		{effort: generation.ReasoningEffortMedium, maxOutputTokens: 4096, wantMaxTokens: 4096},
+		{effort: generation.ReasoningEffortHigh, maxOutputTokens: 0, wantMaxTokens: 16384},
+		{effort: generation.ReasoningEffortXHigh, maxOutputTokens: 12000, wantMaxTokens: 12000},
+		{effort: generation.ReasoningEffortMax, maxOutputTokens: 32768, wantMaxTokens: 32768},
 	} {
 		recorder.mu.Lock()
 		recorder.requests = nil
@@ -215,32 +198,22 @@ func TestAnthropicMessagesStreamPayloadAndErrors(t *testing.T) {
 			ModelID: "completed", Messages: []generation.LLMMessage{{Role: "user", Text: "hi"}},
 			ReasoningEnabled: true, ReasoningEffort: tc.effort, MaxOutputTokens: tc.maxOutputTokens,
 		}); streamErr != nil {
-			t.Fatalf("%s stream error: %v", tc.name, streamErr)
+			t.Fatalf("reasoning %s stream error: %v", tc.effort, streamErr)
 		}
 		payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
 		if payload["max_tokens"] != tc.wantMaxTokens {
-			t.Fatalf("%s max_tokens = %+v, want %v", tc.name, payload["max_tokens"], tc.wantMaxTokens)
+			t.Fatalf("reasoning %s max_tokens = %+v, want %v", tc.effort, payload["max_tokens"], tc.wantMaxTokens)
 		}
 		thinking, _ = payload["thinking"].(map[string]any)
-		if tc.wantEnabled {
-			if thinking["type"] != "enabled" {
-				t.Fatalf("%s thinking = %+v", tc.name, thinking)
-			}
-			budget, _ = thinking["budget_tokens"].(float64)
-			if budget >= tc.wantMaxTokens || budget < 1024 {
-				t.Fatalf("%s budget = %v, max_tokens = %v", tc.name, budget, tc.wantMaxTokens)
-			}
-			if tc.wantBudgetExact > 0 && budget != tc.wantBudgetExact {
-				t.Fatalf("%s budget = %v, want %v", tc.name, budget, tc.wantBudgetExact)
-			}
-			if tc.wantBudgetAtLeast > 0 && budget < tc.wantBudgetAtLeast {
-				t.Fatalf("%s budget = %v, want >= %v", tc.name, budget, tc.wantBudgetAtLeast)
-			}
-			if tc.wantBudgetAtMost > 0 && budget > tc.wantBudgetAtMost-1024 {
-				t.Fatalf("%s budget = %v leaves insufficient output headroom", tc.name, budget)
-			}
-		} else if thinking["type"] != "disabled" {
-			t.Fatalf("%s thinking = %+v, want disabled", tc.name, thinking)
+		if thinking["type"] != "adaptive" {
+			t.Fatalf("reasoning %s thinking = %+v, want adaptive", tc.effort, thinking)
+		}
+		if _, hasLegacyBudget := thinking["budget_tokens"]; hasLegacyBudget {
+			t.Fatalf("reasoning %s thinking must not include legacy budget_tokens: %+v", tc.effort, thinking)
+		}
+		outputConfig, _ := payload["output_config"].(map[string]any)
+		if outputConfig["effort"] != string(tc.effort) {
+			t.Fatalf("reasoning %s output_config = %+v, want effort=%s", tc.effort, outputConfig, tc.effort)
 		}
 	}
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,11 +32,13 @@ const (
 )
 
 type compactTextModel struct {
-	ID              string `json:"id"`
-	Name            string `json:"name"`
-	Vision          bool   `json:"vision"`
-	Reasoning       bool   `json:"reasoning"`
-	MaxOutputTokens int    `json:"max_output_tokens"`
+	ID               string                       `json:"id"`
+	Name             string                       `json:"name"`
+	Vision           bool                         `json:"vision"`
+	Reasoning        bool                         `json:"reasoning"`
+	SupportedEfforts []generation.ReasoningEffort `json:"supported_efforts,omitempty"`
+	DefaultEffort    generation.ReasoningEffort   `json:"default_effort,omitempty"`
+	MaxOutputTokens  int                          `json:"max_output_tokens"`
 }
 
 type modelsDevCacheFile struct {
@@ -170,12 +173,19 @@ type modelsDevProvider struct {
 	Models map[string]modelsDevModel `json:"models"`
 }
 
+type modelsDevReasoningOption struct {
+	Type    string   `json:"type"`
+	Values  []string `json:"values"`
+	Default string   `json:"default"`
+}
+
 type modelsDevModel struct {
-	ID         string `json:"id"`
-	Name       string `json:"name"`
-	Reasoning  bool   `json:"reasoning"`
-	Attachment bool   `json:"attachment"`
-	Modalities *struct {
+	ID               string                     `json:"id"`
+	Name             string                     `json:"name"`
+	Reasoning        bool                       `json:"reasoning"`
+	ReasoningOptions []modelsDevReasoningOption `json:"reasoning_options"`
+	Attachment       bool                       `json:"attachment"`
+	Modalities       *struct {
 		Input  []string `json:"input"`
 		Output []string `json:"output"`
 	} `json:"modalities"`
@@ -223,10 +233,11 @@ func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string
 	return providers, nil
 }
 
+// zai/zhipuai 与 moonshotai 排在 alibaba 之前，避免百炼转售的 GLM/Kimi 覆盖原厂推理档位元数据
 var modelsDevFirstPartyProviders = map[string]int{
 	"openai": 0, "anthropic": 1, "google": 2, "deepseek": 3, "minimax": 4,
-	"alibaba": 5, "qwen": 6, "zhipu": 7, "z-ai": 8, "xai": 9, "mistral": 10,
-	"moonshotai": 11, "moonshotai-cn": 12,
+	"zai": 5, "zhipuai": 6, "xai": 7, "moonshotai": 8, "moonshotai-cn": 9,
+	"mistral": 10, "alibaba": 11, "qwen": 12,
 }
 
 func modelsDevProviderPriority(providerID string) int {
@@ -256,34 +267,57 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 		for modelKey := range provider.Models {
 			modelKeys = append(modelKeys, modelKey)
 		}
-		sort.Strings(modelKeys)
+		sort.Slice(modelKeys, func(left, right int) bool {
+			leftID := strings.TrimSpace(provider.Models[modelKeys[left]].ID)
+			if leftID == "" {
+				leftID = strings.TrimSpace(modelKeys[left])
+			}
+			rightID := strings.TrimSpace(provider.Models[modelKeys[right]].ID)
+			if rightID == "" {
+				rightID = strings.TrimSpace(modelKeys[right])
+			}
+			leftPrefixed := strings.ContainsRune(leftID, '/')
+			rightPrefixed := strings.ContainsRune(rightID, '/')
+			if leftPrefixed != rightPrefixed {
+				return !leftPrefixed
+			}
+			return modelKeys[left] < modelKeys[right]
+		})
 		for _, modelKey := range modelKeys {
 			model := provider.Models[modelKey]
-			modelID := strings.TrimSpace(model.ID)
-			if modelID == "" {
-				modelID = strings.TrimSpace(modelKey)
+			rawID := strings.TrimSpace(model.ID)
+			if rawID == "" {
+				rawID = strings.TrimSpace(modelKey)
 			}
-			if modelID == "" || !isTextOutputModel(modelID, model) {
+			if rawID == "" || !isTextOutputModel(rawID, model) {
 				continue
 			}
-			lowerID := strings.ToLower(modelID)
-			if _, exists := winner[lowerID]; exists {
+			// 按去前缀 bare ID 归并，防止中转站带命名空间前缀的条目（如 openai/gpt-4o）覆盖原厂条目
+			bareID := stripModelIDPrefixes(rawID)
+			lowerBareID := strings.ToLower(bareID)
+			if lowerBareID == "" {
+				continue
+			}
+			if _, exists := winner[lowerBareID]; exists {
 				continue
 			}
 			name := strings.TrimSpace(model.Name)
 			if name == "" {
-				name = modelID
+				name = bareID
 			}
 			maxOutput := 0
-			if model.Limit != nil {
+			if model.Limit != nil && model.Limit.Output > 0 {
 				maxOutput = model.Limit.Output
 			}
-			winner[lowerID] = compactTextModel{
-				ID:              modelID,
-				Name:            name,
-				Vision:          modelVision(model),
-				Reasoning:       model.Reasoning,
-				MaxOutputTokens: maxOutput,
+			supportedEfforts, defaultEffort := parseModelsDevReasoning(model)
+			winner[lowerBareID] = compactTextModel{
+				ID:               bareID,
+				Name:             name,
+				Vision:           modelVision(model),
+				Reasoning:        model.Reasoning,
+				SupportedEfforts: supportedEfforts,
+				DefaultEffort:    defaultEffort,
+				MaxOutputTokens:  maxOutput,
 			}
 		}
 	}
@@ -292,6 +326,79 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 		models[model.ID] = model
 	}
 	return models
+}
+
+func parseModelsDevReasoning(model modelsDevModel) ([]generation.ReasoningEffort, generation.ReasoningEffort) {
+	if !model.Reasoning || len(model.ReasoningOptions) == 0 {
+		return nil, ""
+	}
+	hasToggle := false
+	seen := make(map[generation.ReasoningEffort]bool, len(generation.AllReasoningEfforts))
+	var defaultEffort generation.ReasoningEffort
+	for _, option := range model.ReasoningOptions {
+		switch strings.ToLower(strings.TrimSpace(option.Type)) {
+		case "toggle":
+			hasToggle = true
+		case "effort":
+			for _, rawValue := range option.Values {
+				if effort, ok := parseModelsDevEffort(rawValue); ok {
+					seen[effort] = true
+				}
+			}
+			if effort, ok := parseModelsDevEffort(option.Default); ok {
+				defaultEffort = effort
+			}
+		}
+	}
+	if len(seen) == 0 {
+		return nil, ""
+	}
+	if hasToggle {
+		seen[generation.ReasoningEffortOff] = true
+	}
+	normalized := normalizeReasoningEfforts(seen)
+	if defaultEffort != "" && !seen[defaultEffort] {
+		defaultEffort = ""
+	}
+	return normalized, defaultEffort
+}
+
+func parseModelsDevEffort(raw string) (generation.ReasoningEffort, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "none", "off":
+		return generation.ReasoningEffortOff, true
+	case "minimal":
+		return generation.ReasoningEffortMinimal, true
+	case "low":
+		return generation.ReasoningEffortLow, true
+	case "medium":
+		return generation.ReasoningEffortMedium, true
+	case "high":
+		return generation.ReasoningEffortHigh, true
+	case "xhigh":
+		return generation.ReasoningEffortXHigh, true
+	case "max":
+		return generation.ReasoningEffortMax, true
+	default:
+		return "", false
+	}
+}
+
+func normalizeReasoningEfforts(seen map[generation.ReasoningEffort]bool) []generation.ReasoningEffort {
+	if len(seen) == 0 {
+		return nil
+	}
+	efforts := make([]generation.ReasoningEffort, 0, len(seen))
+	for _, effort := range generation.AllReasoningEfforts {
+		if seen[effort] {
+			efforts = append(efforts, effort)
+		}
+	}
+	return efforts
+}
+
+func isValidReasoningEffort(effort generation.ReasoningEffort) bool {
+	return slices.Contains(generation.AllReasoningEfforts, effort)
 }
 
 func isTextOutputModel(modelID string, model modelsDevModel) bool {
@@ -400,10 +507,12 @@ func (index *modelsDevIndex) lookup(modelID string) (generation.TextModelMetadat
 
 func textMetadataOf(model compactTextModel) generation.TextModelMetadata {
 	return generation.TextModelMetadata{
-		DisplayName:     model.Name,
-		Vision:          model.Vision,
-		Reasoning:       model.Reasoning,
-		MaxOutputTokens: model.MaxOutputTokens,
+		DisplayName:      model.Name,
+		Vision:           model.Vision,
+		Reasoning:        model.Reasoning,
+		SupportedEfforts: slices.Clone(model.SupportedEfforts),
+		DefaultEffort:    model.DefaultEffort,
+		MaxOutputTokens:  model.MaxOutputTokens,
 	}
 }
 
@@ -547,6 +656,14 @@ func validModelsDevFile(file *modelsDevCacheFile) bool {
 			return false
 		}
 		if strings.TrimSpace(model.Name) == "" || model.MaxOutputTokens < 0 {
+			return false
+		}
+		for _, effort := range model.SupportedEfforts {
+			if !isValidReasoningEffort(effort) {
+				return false
+			}
+		}
+		if model.DefaultEffort != "" && !isValidReasoningEffort(model.DefaultEffort) {
 			return false
 		}
 	}

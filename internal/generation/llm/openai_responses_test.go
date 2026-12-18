@@ -168,19 +168,28 @@ func TestOpenAIResponsesStreamPayloadAndIncomplete(t *testing.T) {
 		t.Fatalf("reasoning off payload has summary: %+v", reasoning)
 	}
 
-	recorder.mu.Lock()
-	recorder.requests = nil
-	recorder.mu.Unlock()
-	if _, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
-		ModelID: "completed", Messages: []generation.LLMMessage{{Role: "user", Text: "hi"}},
-		ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 128,
-	}); streamErr != nil {
-		t.Fatalf("reasoning high stream error: %v", streamErr)
-	}
-	payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
-	reasoning, _ = payload["reasoning"].(map[string]any)
-	if reasoning["effort"] != "high" || reasoning["summary"] != "auto" {
-		t.Fatalf("reasoning high payload = %+v", reasoning)
+	for _, effort := range []generation.ReasoningEffort{
+		generation.ReasoningEffortMinimal,
+		generation.ReasoningEffortLow,
+		generation.ReasoningEffortMedium,
+		generation.ReasoningEffortHigh,
+		generation.ReasoningEffortXHigh,
+		generation.ReasoningEffortMax,
+	} {
+		recorder.mu.Lock()
+		recorder.requests = nil
+		recorder.mu.Unlock()
+		if _, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
+			ModelID: "completed", Messages: []generation.LLMMessage{{Role: "user", Text: "hi"}},
+			ReasoningEnabled: true, ReasoningEffort: effort, MaxOutputTokens: 128,
+		}); streamErr != nil {
+			t.Fatalf("reasoning %s stream error: %v", effort, streamErr)
+		}
+		payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
+		reasoning, _ = payload["reasoning"].(map[string]any)
+		if reasoning["effort"] != string(effort) || reasoning["summary"] != "auto" {
+			t.Fatalf("reasoning %s payload = %+v", effort, reasoning)
+		}
 	}
 
 	prober, ok := protocol.(generation.Prober)

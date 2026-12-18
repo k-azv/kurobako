@@ -189,16 +189,8 @@ func TestGoogleGeminiStreamPayloadAndFinishReasons(t *testing.T) {
 		t.Fatalf("reasoning off stream error: %v", streamErr)
 	}
 	payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
-	config, _ := payload["generationConfig"].(map[string]any)
-	thinking, _ := config["thinkingConfig"].(map[string]any)
-	if thinking["thinkingBudget"] != float64(0) {
-		t.Fatalf("reasoning off generationConfig = %+v", config)
-	}
-	if _, exists := config["maxOutputTokens"]; exists {
-		t.Fatalf("zero max tokens should omit maxOutputTokens: %+v", config)
-	}
-	if _, exists := thinking["includeThoughts"]; exists {
-		t.Fatalf("off thinkingConfig = %+v", thinking)
+	if _, exists := payload["generationConfig"]; exists {
+		t.Fatalf("reasoning off with zero max tokens must omit generationConfig: %+v", payload)
 	}
 
 	recorder.mu.Lock()
@@ -206,15 +198,48 @@ func TestGoogleGeminiStreamPayloadAndFinishReasons(t *testing.T) {
 	recorder.mu.Unlock()
 	if _, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
 		ModelID: "gemini-2.5-pro", Messages: []generation.LLMMessage{{Role: "user", Text: "completed"}},
-		ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 256,
+		ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortOff, MaxOutputTokens: 256,
 	}); streamErr != nil {
-		t.Fatalf("reasoning high stream error: %v", streamErr)
+		t.Fatalf("reasoning off with max tokens stream error: %v", streamErr)
 	}
 	payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
-	config, _ = payload["generationConfig"].(map[string]any)
-	thinking, _ = config["thinkingConfig"].(map[string]any)
-	if thinking["includeThoughts"] != true || thinking["thinkingBudget"] != float64(24576) || config["maxOutputTokens"] != float64(256) {
-		t.Fatalf("reasoning high generationConfig = %+v", config)
+	config, _ := payload["generationConfig"].(map[string]any)
+	if config["maxOutputTokens"] != float64(256) {
+		t.Fatalf("reasoning off maxOutputTokens = %+v", config)
+	}
+	if _, hasThinking := config["thinkingConfig"]; hasThinking {
+		t.Fatalf("reasoning off must omit thinkingConfig: %+v", config)
+	}
+
+	for _, tc := range []struct {
+		effort    generation.ReasoningEffort
+		wantLevel string
+	}{
+		{generation.ReasoningEffortMinimal, "MINIMAL"},
+		{generation.ReasoningEffortLow, "LOW"},
+		{generation.ReasoningEffortMedium, "MEDIUM"},
+		{generation.ReasoningEffortHigh, "HIGH"},
+		{generation.ReasoningEffortXHigh, "XHIGH"},
+		{generation.ReasoningEffortMax, "MAX"},
+	} {
+		recorder.mu.Lock()
+		recorder.requests = nil
+		recorder.mu.Unlock()
+		if _, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
+			ModelID: "gemini-2.5-pro", Messages: []generation.LLMMessage{{Role: "user", Text: "completed"}},
+			ReasoningEnabled: true, ReasoningEffort: tc.effort, MaxOutputTokens: 256,
+		}); streamErr != nil {
+			t.Fatalf("reasoning %s stream error: %v", tc.effort, streamErr)
+		}
+		payload = decodeRequestJSON(t, recorder.snapshot()[0].Body)
+		config, _ = payload["generationConfig"].(map[string]any)
+		thinking, _ := config["thinkingConfig"].(map[string]any)
+		if thinking["includeThoughts"] != true || thinking["thinkingLevel"] != tc.wantLevel || config["maxOutputTokens"] != float64(256) {
+			t.Fatalf("reasoning %s generationConfig = %+v, want thinkingLevel=%s", tc.effort, config, tc.wantLevel)
+		}
+		if _, hasLegacyBudget := thinking["thinkingBudget"]; hasLegacyBudget {
+			t.Fatalf("reasoning %s must not include legacy thinkingBudget: %+v", tc.effort, thinking)
+		}
 	}
 
 	prober, ok := protocol.(generation.Prober)

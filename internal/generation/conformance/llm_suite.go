@@ -4,17 +4,22 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
-var forbiddenLLMRequestKeys = map[string]bool{"temperature": true, "top_p": true}
+var forbiddenLLMRequestKeys = map[string]bool{
+	"temperature": true, "top_p": true,
+	"budget_tokens": true, "thinkingBudget": true,
+}
 
 var forbiddenReasoningPayloadKeys = map[string]bool{
 	"reasoning": true, "reasoning_effort": true, "reasoningEffort": true,
 	"thinking": true, "thinkingConfig": true, "enable_thinking": true, "enableThinking": true,
+	"output_config": true,
 }
 
 type llmCoverage struct {
@@ -227,7 +232,7 @@ func checkTextMetadataCases(t Reporter, reg *generation.Registry, cases []TextMe
 			t.Errorf("conformance: %s: LookupTextModel(%q) found=%v, want %v", label, metadataCase.ModelID, found, metadataCase.WantFound)
 			continue
 		}
-		if metadataCase.WantFound && metadata != metadataCase.WantMetadata {
+		if metadataCase.WantFound && !reflect.DeepEqual(metadata, metadataCase.WantMetadata) {
 			t.Errorf("conformance: %s: LookupTextModel(%q) = %+v, want %+v", label, metadataCase.ModelID, metadata, metadataCase.WantMetadata)
 		}
 	}
