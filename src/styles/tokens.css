@@ -96,6 +96,16 @@
   --effort-dot-border: rgba(244, 246, 250, 0.24);
   --elevation-effort-thumb: 0 0 0 1px rgba(244, 246, 250, 0.32), 0 2px 6px rgba(0, 0, 0, 0.6);
   --elevation-effort-thumb-off: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.6);
+  --effort-pill-bg: rgba(255, 255, 255, 0.02);
+  --effort-pill-border: rgba(255, 255, 255, 0.07);
+  --effort-pill-ink: #6b7485;
+  --effort-pill-hover-bg: rgba(255, 255, 255, 0.05);
+  --effort-pill-hover-border: rgba(255, 255, 255, 0.16);
+  --effort-pill-active-bg: rgba(244, 246, 250, 0.13);
+  --effort-pill-active-border: rgba(244, 246, 250, 0.36);
+  --effort-pill-active-hover-bg: rgba(244, 246, 250, 0.18);
+  --effort-pill-active-hover-border: rgba(244, 246, 250, 0.46);
+  --elevation-effort-pill-active: inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   --blur-subtle: 2px;
   --blur-scrim: 8px;

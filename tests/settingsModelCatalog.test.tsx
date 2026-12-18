@@ -61,7 +61,14 @@ const catalog: RegistryCatalog = {
           binding: "llm/openai_chat",
           binding_display_name: "OpenAI Chat",
           can_configure: true,
-          text_capabilities: { vision: true, reasoning: true, max_output_tokens: 65536 },
+          text_capabilities: {
+            vision: true,
+            reasoning: true,
+            max_output_tokens: 65536,
+            available_efforts: ["off", "low", "high", "max"],
+            enabled_efforts: ["off", "low", "high", "max"],
+            default_effort: "high",
+          },
         },
       ],
     },
@@ -202,6 +209,7 @@ function viewFromInput(input: ProviderModelInput): ProviderModelView {
   const catalogText = catalog.presets
     .flatMap((preset) => preset.builtin_models)
     .find((model) => model.model_id === input.model_id)?.text_capabilities;
+  const enabledEfforts = input.text_overrides?.reasoning_efforts ?? catalogText?.enabled_efforts;
   const capabilities =
     input.node_kind === "text"
       ? {
@@ -209,6 +217,11 @@ function viewFromInput(input: ProviderModelInput): ProviderModelView {
           reasoning: input.text_overrides?.reasoning ?? catalogText?.reasoning ?? false,
           max_output_tokens:
             input.text_overrides?.max_output_tokens ?? catalogText?.max_output_tokens ?? 0,
+          ...(catalogText?.available_efforts
+            ? { available_efforts: catalogText.available_efforts }
+            : {}),
+          ...(enabledEfforts ? { enabled_efforts: enabledEfforts } : {}),
+          ...(catalogText?.default_effort ? { default_effort: catalogText.default_effort } : {}),
           ...(input.text_overrides ? { overrides: input.text_overrides } : {}),
         }
       : undefined;
@@ -615,13 +628,28 @@ describe("settings model catalog", () => {
 
     await click(view.byTestID("provider-model-filter-video"));
     await openAddModal(view);
+    expect(view.byTestID("provider-model-modal-mode-builtin").textContent).toBe("等同已有模型");
+    expect(view.byTestID("provider-model-modal-mode-protocol").textContent).toBe("按协议绑定");
     await click(view.byTestID("provider-model-modal-mode-protocol"));
     await click(view.byTestID("provider-model-modal-binding-select"));
     await waitFor(
       () => document.querySelector('[data-testid="provider-model-modal-binding-popup"]') !== null,
       "protocol popup",
     );
+    const protocolPopup = view.byTestID("provider-model-modal-binding-popup");
+    expect(view.byTestID("provider-model-modal-protocol-group-minimax").textContent).toBe(
+      "MiniMax",
+    );
+    expect(protocolPopup.textContent).toContain("/v1/video/create");
+    expect(protocolPopup.textContent).toContain("/v1/video_generation");
+    expect(protocolPopup.textContent).toContain("MiniMax-Hailuo-2.3, MiniMax-Hailuo-02");
+    expect(protocolPopup.textContent).not.toContain("已有模型：");
+    expect(protocolPopup.textContent).not.toContain("·");
     await click(view.byTestID("provider-model-modal-binding-option-protocol/minimax/video-v1"));
+    const closedTrigger = view.byTestID("provider-model-modal-binding-select");
+    expect(closedTrigger.textContent).toContain("MiniMax");
+    expect(closedTrigger.textContent).toContain("/v1/video_generation");
+    expect(closedTrigger.textContent).not.toContain("·");
     await setInput(view.byTestID("provider-model-modal-id"), "relay-video");
     await setInput(view.byTestID("provider-model-modal-alias"), "中转视频");
     await click(view.byTestID("provider-model-modal-confirm"));
@@ -882,5 +910,117 @@ describe("settings model catalog", () => {
       enabled: true,
       binding: "model/minimax/MiniMax-H3",
     });
+  });
+
+  test("text modal effort pills scope known vs unknown models, enforce min-1, and omit default overrides", async () => {
+    const provider = makeProvider({
+      id: "prov-efforts",
+      name: "推理站",
+      preset_id: "",
+      site_id: "",
+      base_url: "https://relay.example.com/v1",
+      effective_base_url: "https://relay.example.com/v1",
+      models: [],
+    });
+    const backend = installBackend({ status: "ready", providers: [provider] });
+    const view = await mountHost();
+
+    await openAddModal(view);
+    await click(view.byTestID("provider-model-modal-kind-text"));
+    await setInput(view.byTestID("provider-model-modal-id"), "MiniMax-M3");
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-efforts") !== null,
+      "known model efforts visible",
+    );
+    const modal = view.byTestID("provider-model-modal");
+    expect(modal.textContent).not.toContain("models.dev");
+    expect(modal.textContent).not.toContain("恢复自动");
+    expect(view.byTestID("provider-model-modal-effort-off").textContent).toBe("Off");
+    expect(view.byTestID("provider-model-modal-effort-low").textContent).toBe("Low");
+    expect(view.byTestID("provider-model-modal-effort-high").textContent).toBe("High");
+    expect(view.byTestID("provider-model-modal-effort-max").textContent).toBe("Max");
+    expect(view.queryTestID("provider-model-modal-effort-minimal")).toBeNull();
+    expect(view.queryTestID("provider-model-modal-effort-medium")).toBeNull();
+    expect(view.queryTestID("provider-model-modal-effort-xhigh")).toBeNull();
+
+    // Deselect Off, Low, High -> Max stays locked as the last selected pill
+    await click(view.byTestID("provider-model-modal-effort-off"));
+    await click(view.byTestID("provider-model-modal-effort-low"));
+    await click(view.byTestID("provider-model-modal-effort-high"));
+    await click(view.byTestID("provider-model-modal-effort-max"));
+    expect(view.byTestID("provider-model-modal-effort-max").getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    // Re-enable High so saved override is ["high", "max"]
+    await click(view.byTestID("provider-model-modal-effort-high"));
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(
+      () => view.queryTestID("provider-model-row-MiniMax-M3") !== null,
+      "known model saved",
+    );
+
+    // Add unknown model -> all 7 pure English levels shown when reasoning turned ON
+    await openAddModal(view);
+    await click(view.byTestID("provider-model-modal-kind-text"));
+    await setInput(view.byTestID("provider-model-modal-id"), "custom-thinker");
+    await click(view.byTestID("provider-model-modal-reasoning"));
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-effort-xhigh") !== null,
+      "unknown model 7 efforts visible",
+    );
+    for (const [key, label] of [
+      ["off", "Off"],
+      ["minimal", "Minimal"],
+      ["low", "Low"],
+      ["medium", "Medium"],
+      ["high", "High"],
+      ["xhigh", "XHigh"],
+      ["max", "Max"],
+    ] as const) {
+      const pill = view.byTestID(`provider-model-modal-effort-${key}`);
+      expect(pill.textContent).toBe(label);
+      expect(pill.getAttribute("aria-pressed")).toBe("true");
+    }
+    await click(view.byTestID("provider-model-modal-effort-minimal"));
+    await click(view.byTestID("provider-model-modal-effort-xhigh"));
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(
+      () => view.queryTestID("provider-model-row-custom-thinker") !== null,
+      "unknown model saved",
+    );
+
+    await click(view.byTestID("providers-save-button"));
+    await waitFor(
+      () => backend.calls.some((entry) => entry.method === "Generation.UpdateProvider"),
+      "efforts saved",
+    );
+    const saved = callArg<UpdateProviderInput>(backend, "Generation.UpdateProvider");
+    const known = saved.models.find((item) => item.model_id === "MiniMax-M3")!;
+    const unknown = saved.models.find((item) => item.model_id === "custom-thinker")!;
+    expect(known.text_overrides?.reasoning_efforts).toEqual(["high", "max"]);
+    expect(unknown.text_overrides?.reasoning_efforts).toEqual([
+      "off",
+      "low",
+      "medium",
+      "high",
+      "max",
+    ]);
+
+    // Re-open known model and restore all 4 levels -> reasoning_efforts omitted from overrides
+    await openRowMenu(view, "MiniMax-M3");
+    await click(view.byTestID("provider-model-configure-MiniMax-M3"));
+    await waitFor(() => view.queryTestID("provider-model-modal") !== null, "edit known modal");
+    await click(view.byTestID("provider-model-modal-effort-off"));
+    await click(view.byTestID("provider-model-modal-effort-low"));
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await click(view.byTestID("providers-save-button"));
+    await waitFor(
+      () =>
+        backend.calls.filter((entry) => entry.method === "Generation.UpdateProvider").length >= 2,
+      "second save after restoring defaults",
+    );
+    const secondSave = callArg<UpdateProviderInput>(backend, "Generation.UpdateProvider", 1);
+    const restoredKnown = secondSave.models.find((item) => item.model_id === "MiniMax-M3")!;
+    expect(restoredKnown.text_overrides?.reasoning_efforts).toBeUndefined();
   });
 });

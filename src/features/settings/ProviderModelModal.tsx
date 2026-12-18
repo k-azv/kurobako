@@ -6,7 +6,8 @@ import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import type { RegistryCatalog } from "@/api/client";
+import type { MediaProtocolInfo, RegistryCatalog } from "@/api/client";
+import { reasoningEffortLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -20,6 +21,7 @@ import {
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
+const ALL_EFFORT_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const SIZE_PICKS = [
   { label: "8K", value: 8192 },
   { label: "16K", value: 16384 },
@@ -29,6 +31,34 @@ const SIZE_PICKS = [
 ] as const;
 
 type BindingMode = "builtin" | "protocol";
+
+interface ProtocolGroup {
+  namespace: string;
+  namespaceName: string;
+  items: MediaProtocolInfo[];
+}
+
+function sameStringList(left: readonly string[], right: readonly string[]): boolean {
+  return left.length === right.length && left.every((value, index) => value === right[index]);
+}
+
+function groupProtocolsByNamespace(protocols: readonly MediaProtocolInfo[]): ProtocolGroup[] {
+  const byNamespace = new Map<string, ProtocolGroup>();
+  for (const protocol of protocols) {
+    const key = protocol.namespace || protocol.namespace_name || protocol.binding;
+    const existing = byNamespace.get(key);
+    if (existing) {
+      existing.items.push(protocol);
+    } else {
+      byNamespace.set(key, {
+        namespace: key,
+        namespaceName: protocol.namespace_name || protocol.namespace,
+        items: [protocol],
+      });
+    }
+  }
+  return Array.from(byNamespace.values());
+}
 
 export interface ProviderModelModalProps {
   mode: "add" | "edit";
@@ -48,6 +78,9 @@ function normalizeTextOverrides(
   const next: ProviderTextOverrides = {};
   if (typeof overrides.vision === "boolean") next.vision = overrides.vision;
   if (typeof overrides.reasoning === "boolean") next.reasoning = overrides.reasoning;
+  if (Array.isArray(overrides.reasoning_efforts) && overrides.reasoning_efforts.length > 0) {
+    next.reasoning_efforts = [...overrides.reasoning_efforts];
+  }
   if ("max_output_tokens" in overrides && overrides.max_output_tokens !== undefined) {
     next.max_output_tokens = overrides.max_output_tokens;
   }
@@ -102,6 +135,9 @@ export function ProviderModelModal({
   const [reasoningOverride, setReasoningOverride] = useState<boolean | undefined>(
     existingOverrides?.reasoning,
   );
+  const [effortsOverride, setEffortsOverride] = useState<string[] | undefined>(() =>
+    existingOverrides?.reasoning_efforts ? [...existingOverrides.reasoning_efforts] : undefined,
+  );
   const [maxOutput, setMaxOutput] = useState<string>(() => {
     const value = existingOverrides?.max_output_tokens;
     return typeof value === "number" ? String(value) : "";
@@ -123,46 +159,93 @@ export function ProviderModelModal({
     }
   };
 
-  const builtinOptions = (catalog?.builtin_media_models ?? [])
-    .filter((item) => item.node_kind === nodeKind)
-    .map((item) => ({
-      binding: item.binding,
-      label: `${item.namespace_name} ${item.display_name}`,
-    }));
-  const protocolOptions = (catalog?.media_protocols ?? [])
-    .filter((item) => item.node_kind === nodeKind)
-    .map((item) => ({ binding: item.binding, label: item.display_name || item.protocol_id }));
+  const builtinModels = (catalog?.builtin_media_models ?? []).filter(
+    (item) => item.node_kind === nodeKind,
+  );
+  const mediaProtocols = (catalog?.media_protocols ?? []).filter(
+    (item) => item.node_kind === nodeKind,
+  );
+  const protocolGroups = groupProtocolsByNamespace(mediaProtocols);
   const llmOptions = (catalog?.llm_protocols ?? []).map((item) => ({
     binding: item.binding,
     label: item.display_name || item.binding,
   }));
-  const mediaOptions = bindingMode === "builtin" ? builtinOptions : protocolOptions;
-  const bindingOptions = nodeKind === "text" ? llmOptions : mediaOptions;
-  const selectedBindingLabel =
-    bindingOptions.find((option) => option.binding === binding)?.label || binding;
+  const selectedBuiltin = builtinModels.find((item) => item.binding === binding);
+  const selectedProtocol = mediaProtocols.find((item) => item.binding === binding);
+  const selectedLLMLabel =
+    llmOptions.find((option) => option.binding === binding)?.label || binding;
+  const hasMediaOptions =
+    bindingMode === "builtin" ? builtinModels.length > 0 : mediaProtocols.length > 0;
 
   const existingTextDefaults = initialModel?.text_capabilities;
+  const useExistingTextDefaults =
+    Boolean(existingTextDefaults) && (isEdit || modelID.trim() === initialModel?.model_id);
   const catalogTextDefaults =
-    nodeKind === "text" && (!existingTextDefaults || modelID.trim() !== initialModel?.model_id)
+    nodeKind === "text" && !useExistingTextDefaults
       ? findCatalogTextDefaults(catalog, modelID.trim())
       : undefined;
-  const defaults = existingTextDefaults
-    ? {
-        vision: existingTextDefaults.vision,
-        reasoning: existingTextDefaults.reasoning,
-        max_output_tokens: existingTextDefaults.max_output_tokens,
-      }
-    : (catalogTextDefaults ?? { vision: false, reasoning: false, max_output_tokens: 0 });
+  const defaults =
+    useExistingTextDefaults && existingTextDefaults
+      ? {
+          vision: existingTextDefaults.vision,
+          reasoning: existingTextDefaults.reasoning,
+          max_output_tokens: existingTextDefaults.max_output_tokens,
+          available_efforts: existingTextDefaults.available_efforts,
+          enabled_efforts: existingTextDefaults.enabled_efforts,
+          default_effort: existingTextDefaults.default_effort,
+        }
+      : (catalogTextDefaults ?? { vision: false, reasoning: false, max_output_tokens: 0 });
   const displayVision = visionOverride ?? defaults.vision;
   const displayReasoning = reasoningOverride ?? defaults.reasoning;
+  const knownAvailableEfforts =
+    defaults.available_efforts && defaults.available_efforts.length > 0
+      ? defaults.available_efforts
+      : undefined;
+  const candidateEfforts: readonly string[] = knownAvailableEfforts ?? ALL_EFFORT_LEVELS;
+  const defaultSelectedEfforts: readonly string[] = (() => {
+    if (knownAvailableEfforts) return knownAvailableEfforts;
+    if (defaults.enabled_efforts && defaults.enabled_efforts.length > 0) {
+      const matched = candidateEfforts.filter((effort) =>
+        defaults.enabled_efforts!.includes(effort),
+      );
+      if (matched.length > 0) return matched;
+    }
+    return ALL_EFFORT_LEVELS;
+  })();
+  const activeEfforts: readonly string[] = (() => {
+    if (effortsOverride && effortsOverride.length > 0) {
+      const matched = candidateEfforts.filter((effort) => effortsOverride.includes(effort));
+      if (matched.length > 0) return matched;
+    }
+    return defaultSelectedEfforts;
+  })();
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
+
+  const toggleEffort = (level: string): void => {
+    const nextSet = new Set(activeEfforts);
+    if (nextSet.has(level)) {
+      if (nextSet.size <= 1) return;
+      nextSet.delete(level);
+    } else {
+      nextSet.add(level);
+    }
+    const ordered = candidateEfforts.filter((effort) => nextSet.has(effort));
+    if (knownAvailableEfforts && sameStringList(ordered, knownAvailableEfforts)) {
+      setEffortsOverride(undefined);
+    } else if (!knownAvailableEfforts && sameStringList(ordered, defaultSelectedEfforts)) {
+      setEffortsOverride(undefined);
+    } else {
+      setEffortsOverride(ordered);
+    }
+  };
 
   const resetForNodeKind = (nextKind: string): void => {
     setNodeKind(nextKind);
     setBindingMode("builtin");
     setVisionOverride(undefined);
     setReasoningOverride(undefined);
+    setEffortsOverride(undefined);
     setMaxOutput("");
     setMaxOutputTouched(false);
     if (nextKind === "text") {
@@ -182,8 +265,11 @@ export function ProviderModelModal({
 
   const selectBindingMode = (nextMode: BindingMode): void => {
     setBindingMode(nextMode);
-    const options = nextMode === "builtin" ? builtinOptions : protocolOptions;
-    setBinding(options[0]?.binding ?? "");
+    if (nextMode === "builtin") {
+      setBinding(builtinModels[0]?.binding ?? "");
+      return;
+    }
+    setBinding(mediaProtocols[0]?.binding ?? "");
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -203,6 +289,15 @@ export function ProviderModelModal({
       const next: ProviderTextOverrides = {};
       if (visionOverride !== undefined) next.vision = visionOverride;
       if (reasoningOverride !== undefined) next.reasoning = reasoningOverride;
+      if (displayReasoning && effortsOverride && effortsOverride.length > 0) {
+        const filtered = candidateEfforts.filter((effort) => effortsOverride.includes(effort));
+        if (
+          filtered.length > 0 &&
+          !(knownAvailableEfforts && sameStringList(filtered, knownAvailableEfforts))
+        ) {
+          next.reasoning_efforts = filtered;
+        }
+      }
       if (maxOutputTouched) {
         next.max_output_tokens = maxOutput.trim() === "" ? null : parsedMax;
       } else if (
@@ -219,8 +314,11 @@ export function ProviderModelModal({
           : defaults.max_output_tokens;
       textCapabilities = {
         vision: visionOverride ?? defaults.vision,
-        reasoning: reasoningOverride ?? defaults.reasoning,
+        reasoning: displayReasoning,
         max_output_tokens: effectiveMax,
+        ...(knownAvailableEfforts ? { available_efforts: [...knownAvailableEfforts] } : {}),
+        ...(displayReasoning ? { enabled_efforts: [...activeEfforts] } : {}),
+        ...(defaults.default_effort ? { default_effort: defaults.default_effort } : {}),
         ...(overrides ? { overrides } : {}),
       };
     }
@@ -390,7 +488,7 @@ export function ProviderModelModal({
                       data-testid="provider-model-modal-binding-select"
                       disabled={disabled}
                     >
-                      <span className="truncate">{selectedBindingLabel}</span>
+                      <span className="truncate">{selectedLLMLabel}</span>
                     </SelectTrigger>
                     <SelectContent
                       align="start"
@@ -463,6 +561,33 @@ export function ProviderModelModal({
                       onCheckedChange={(checked) => setReasoningOverride(checked)}
                     />
                   </div>
+                  {displayReasoning ? (
+                    <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
+                      <span className="text-xs font-medium text-ink-muted">Thinking Effort</span>
+                      <div
+                        className="flex flex-wrap items-center gap-1.5 py-px"
+                        role="group"
+                        aria-label="Thinking Effort"
+                      >
+                        {candidateEfforts.map((level) => {
+                          const pressed = activeEfforts.includes(level);
+                          return (
+                            <button
+                              key={level}
+                              type="button"
+                              className="effort-level-pill"
+                              data-testid={`provider-model-modal-effort-${level}`}
+                              aria-pressed={pressed}
+                              disabled={disabled}
+                              onClick={() => toggleEffort(level)}
+                            >
+                              {reasoningEffortLabel(level)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  ) : null}
                   <div className="flex items-start justify-between gap-3">
                     <span className="flex h-8 items-center gap-1.5">
                       <span
@@ -542,17 +667,21 @@ export function ProviderModelModal({
                   <span className="text-xs font-semibold text-ink-secondary">
                     {messages.providersModelBindingModeLabel()}
                   </span>
-                  <div className="grid grid-cols-2 gap-2">
+                  <div
+                    className={SEGMENT_TRACK}
+                    role="group"
+                    aria-label={messages.providersModelBindingModeLabel()}
+                  >
                     {(["builtin", "protocol"] as const).map((modeOption) => {
                       const selected = bindingMode === modeOption;
                       return (
                         <button
                           key={modeOption}
                           className={cn(
-                            "flex cursor-pointer items-center justify-between gap-2 rounded-md border px-3 py-2.5 text-left text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-pill border-0 px-2 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
                             selected
-                              ? "border-border-emphasis bg-interactive-active text-ink-primary shadow-rim-subtle"
-                              : "border-border-subtle bg-base text-ink-secondary hover:border-border-strong hover:text-ink-primary",
+                              ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
+                              : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
                           )}
                           data-testid={`provider-model-modal-mode-${modeOption}`}
                           type="button"
@@ -560,20 +689,9 @@ export function ProviderModelModal({
                           disabled={disabled}
                           onClick={() => selectBindingMode(modeOption)}
                         >
-                          <span>
-                            {modeOption === "builtin"
-                              ? messages.providersModelBindingModeSameAs()
-                              : messages.providersModelBindingModeProtocol()}
-                          </span>
-                          <span
-                            className={cn(
-                              "size-3 flex-none rounded-full border",
-                              selected
-                                ? "border-accent bg-accent"
-                                : "border-border-strong bg-transparent",
-                            )}
-                            aria-hidden="true"
-                          />
+                          {modeOption === "builtin"
+                            ? messages.providersModelBindingModeSameAs()
+                            : messages.providersModelBindingModeProtocol()}
                         </button>
                       );
                     })}
@@ -594,9 +712,40 @@ export function ProviderModelModal({
                     <SelectTrigger
                       className="font-medium hover:bg-input-hover"
                       data-testid="provider-model-modal-binding-select"
-                      disabled={disabled || mediaOptions.length === 0}
+                      disabled={disabled || !hasMediaOptions}
                     >
-                      <span className="truncate">{selectedBindingLabel}</span>
+                      {bindingMode === "protocol" && selectedProtocol ? (
+                        <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
+                          {selectedProtocol.namespace_name ? (
+                            <span className="shrink-0 font-medium text-ink-primary">
+                              {selectedProtocol.namespace_name}
+                            </span>
+                          ) : null}
+                          <span className="truncate font-mono text-xs text-ink-secondary">
+                            {selectedProtocol.endpoint_path ||
+                              selectedProtocol.display_name ||
+                              selectedProtocol.protocol_id}
+                          </span>
+                        </span>
+                      ) : null}
+                      {bindingMode === "builtin" && selectedBuiltin ? (
+                        <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
+                          {selectedBuiltin.namespace_name ? (
+                            <span className="shrink-0 font-medium text-ink-primary">
+                              {selectedBuiltin.namespace_name}
+                            </span>
+                          ) : null}
+                          <span className="truncate text-ink-secondary">
+                            {selectedBuiltin.display_name}
+                          </span>
+                        </span>
+                      ) : null}
+                      {!(
+                        (bindingMode === "protocol" && selectedProtocol) ||
+                        (bindingMode === "builtin" && selectedBuiltin)
+                      ) ? (
+                        <span className="truncate">{binding}</span>
+                      ) : null}
                     </SelectTrigger>
                     <SelectContent
                       align="start"
@@ -605,15 +754,56 @@ export function ProviderModelModal({
                       alignItemWithTrigger={false}
                       data-testid="provider-model-modal-binding-popup"
                     >
-                      {mediaOptions.map((option) => (
-                        <SelectItem
-                          key={option.binding}
-                          value={option.binding}
-                          data-testid={`provider-model-modal-binding-option-${option.binding}`}
-                        >
-                          {option.label}
-                        </SelectItem>
-                      ))}
+                      {bindingMode === "protocol"
+                        ? protocolGroups.map((group) => (
+                            <div key={group.namespace} className="flex flex-col gap-1">
+                              {group.namespaceName ? (
+                                <div
+                                  className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-ink-muted"
+                                  data-testid={`provider-model-modal-protocol-group-${group.namespace}`}
+                                >
+                                  {group.namespaceName}
+                                </div>
+                              ) : null}
+                              {group.items.map((item) => (
+                                <SelectItem
+                                  key={item.binding}
+                                  value={item.binding}
+                                  className="items-start! rounded-sm! px-2.5! py-2!"
+                                  data-testid={`provider-model-modal-binding-option-${item.binding}`}
+                                >
+                                  <span className="flex min-w-0 flex-col gap-0.5">
+                                    <span className="font-mono text-xs font-semibold leading-[1.35] text-ink-primary">
+                                      {item.endpoint_path || item.display_name || item.protocol_id}
+                                    </span>
+                                    {item.example_models && item.example_models.length > 0 ? (
+                                      <span className="break-words text-[11px] leading-[1.45] text-ink-muted">
+                                        {item.example_models.join(", ")}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </SelectItem>
+                              ))}
+                            </div>
+                          ))
+                        : builtinModels.map((item) => (
+                            <SelectItem
+                              key={item.binding}
+                              value={item.binding}
+                              data-testid={`provider-model-modal-binding-option-${item.binding}`}
+                            >
+                              <span className="inline-flex min-w-0 items-baseline gap-2">
+                                {item.namespace_name ? (
+                                  <span className="shrink-0 font-medium text-ink-primary">
+                                    {item.namespace_name}
+                                  </span>
+                                ) : null}
+                                <span className="truncate text-ink-secondary">
+                                  {item.display_name}
+                                </span>
+                              </span>
+                            </SelectItem>
+                          ))}
                     </SelectContent>
                   </Select>
                 </div>

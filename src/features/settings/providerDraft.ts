@@ -21,6 +21,7 @@ import type {
 export interface ProviderTextOverrides {
   vision?: boolean;
   reasoning?: boolean;
+  reasoning_efforts?: string[];
   max_output_tokens?: number | null;
 }
 
@@ -28,6 +29,9 @@ interface ProviderTextCapabilities {
   vision: boolean;
   reasoning: boolean;
   max_output_tokens: number;
+  available_efforts?: string[];
+  enabled_efforts?: string[];
+  default_effort?: string;
   overrides?: ProviderTextOverrides;
 }
 
@@ -79,6 +83,11 @@ function cloneTextCapabilities(
     vision: capabilities.vision,
     reasoning: capabilities.reasoning,
     max_output_tokens: capabilities.max_output_tokens,
+    ...(capabilities.available_efforts
+      ? { available_efforts: [...capabilities.available_efforts] }
+      : {}),
+    ...(capabilities.enabled_efforts ? { enabled_efforts: [...capabilities.enabled_efforts] } : {}),
+    ...(capabilities.default_effort ? { default_effort: capabilities.default_effort } : {}),
     ...(capabilities.overrides
       ? {
           overrides: {
@@ -87,6 +96,9 @@ function cloneTextCapabilities(
               : {}),
             ...(capabilities.overrides.reasoning !== undefined
               ? { reasoning: capabilities.overrides.reasoning }
+              : {}),
+            ...(capabilities.overrides.reasoning_efforts !== undefined
+              ? { reasoning_efforts: [...capabilities.overrides.reasoning_efforts] }
               : {}),
             ...(capabilities.overrides.max_output_tokens !== undefined
               ? { max_output_tokens: capabilities.overrides.max_output_tokens }
@@ -228,7 +240,14 @@ export function findPresetBuiltin(
 export function findCatalogTextDefaults(
   catalog: RegistryCatalog | undefined,
   modelID: string,
-): { vision: boolean; reasoning: boolean; max_output_tokens: number } {
+): {
+  vision: boolean;
+  reasoning: boolean;
+  max_output_tokens: number;
+  available_efforts?: string[];
+  enabled_efforts?: string[];
+  default_effort?: string;
+} {
   for (const preset of catalog?.presets ?? []) {
     for (const model of preset.builtin_models) {
       if (model.model_id === modelID && model.text_capabilities) {
@@ -236,6 +255,15 @@ export function findCatalogTextDefaults(
           vision: model.text_capabilities.vision,
           reasoning: model.text_capabilities.reasoning,
           max_output_tokens: model.text_capabilities.max_output_tokens,
+          ...(model.text_capabilities.available_efforts
+            ? { available_efforts: [...model.text_capabilities.available_efforts] }
+            : {}),
+          ...(model.text_capabilities.enabled_efforts
+            ? { enabled_efforts: [...model.text_capabilities.enabled_efforts] }
+            : {}),
+          ...(model.text_capabilities.default_effort
+            ? { default_effort: model.text_capabilities.default_effort }
+            : {}),
         };
       }
     }
@@ -377,9 +405,12 @@ export function deleteDraftModel(
 function textOverridesInput(model: ProviderDraftModel): TextOverrides | undefined {
   const overrides = model.text_capabilities?.overrides;
   if (!overrides) return undefined;
-  const wire: Record<string, boolean | number | null> = {};
+  const wire: Record<string, boolean | number | string[] | null> = {};
   if (typeof overrides.vision === "boolean") wire.vision = overrides.vision;
   if (typeof overrides.reasoning === "boolean") wire.reasoning = overrides.reasoning;
+  if (Array.isArray(overrides.reasoning_efforts) && overrides.reasoning_efforts.length > 0) {
+    wire.reasoning_efforts = [...overrides.reasoning_efforts];
+  }
   if ("max_output_tokens" in overrides && overrides.max_output_tokens !== undefined) {
     wire.max_output_tokens = overrides.max_output_tokens;
   }
