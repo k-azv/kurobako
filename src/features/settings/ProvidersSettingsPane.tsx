@@ -18,6 +18,7 @@ import { ProviderPickerView } from "./ProviderPickerView";
 import { ProviderProtectionBanner } from "./ProviderProtectionBanner";
 import { useRegisterSettingsLeaveGuard } from "@/components/shared/settingsModalContext";
 import {
+  applyRefreshedTextModel,
   buildCreateProviderInput,
   buildUpdateProviderInput,
   cloneDraft,
@@ -25,6 +26,7 @@ import {
   draftFromProvider,
   effectiveDraftBaseURL,
   isDraftDirty,
+  mergeDraftTextAfterRefresh,
   newCustomDraft,
   newPresetDraft,
   safeHostLabel,
@@ -76,6 +78,7 @@ export function ProvidersSettingsPane({
   const initializedRef = useRef(false);
   const lastTargetRef = useRef<string | null>(targetProviderId);
   const dirtyRef = useRef(false);
+  const refreshSeqRef = useRef(0);
 
   let dirty = false;
   if (activeDraft) {
@@ -126,10 +129,37 @@ export function ProvidersSettingsPane({
     if (!activeDraft || activeDraft.isNew || !activeDraft.id || protectedMode) return;
     const summary = providers.find((provider) => provider.id === activeDraft.id);
     if (!summary) return;
-    if (baseline && isDraftDirty(baseline, activeDraft)) return;
-    const next = draftFromProvider(summary);
-    setActiveDraft(next);
-    setBaseline(cloneDraft(next));
+    const seq = refreshSeqRef.current + 1;
+    refreshSeqRef.current = seq;
+    const savedDraft = draftFromProvider(summary);
+    if (!baseline || !isDraftDirty(baseline, activeDraft)) {
+      setActiveDraft(savedDraft);
+      setBaseline(cloneDraft(savedDraft));
+      return;
+    }
+    setBaseline(cloneDraft(savedDraft));
+    const { draft: mergedDraft, requests } = mergeDraftTextAfterRefresh(activeDraft, savedDraft);
+    if (mergedDraft !== activeDraft) setActiveDraft(mergedDraft);
+    const providerID = activeDraft.id;
+    for (const request of requests) {
+      void api.generation
+        .resolveTextModel({
+          model_id: request.modelID,
+          provider_id: providerID,
+          text: {
+            ...(request.sameAs ? { same_as: request.sameAs } : {}),
+            ...(request.overrides ? { overrides: request.overrides } : {}),
+          },
+        })
+        .then((resolution) => {
+          if (refreshSeqRef.current !== seq) return;
+          setActiveDraft((current) => {
+            if (!current || current.id !== providerID) return current;
+            return applyRefreshedTextModel(current, request, resolution.text);
+          });
+        })
+        .catch(() => {});
+    }
   }, [providers, protectedMode]);
 
   useEffect(

@@ -45,6 +45,8 @@ export interface TextModelResolutionController {
   updateMaxOutput: (raw: string, touched: boolean) => void;
   settleBeforeConfirm: () => Promise<TextResolutionSnapshot | null>;
   resolveForSubmit: (request: ResolveTextModelInput) => Promise<TextModelResolution | null>;
+  applySavedText: (view: TextModelView) => void;
+  resolveSavedText: (request: ResolveTextModelInput) => void;
 }
 
 interface ActiveRequest {
@@ -411,6 +413,15 @@ export function useTextModelResolution({
     }
   };
 
+  const applySavedText = (view: TextModelView): void => {
+    invalidate();
+    commitTextView(view);
+  };
+
+  const resolveSavedText = (request: ResolveTextModelInput): void => {
+    void runRequest(request, { kind: "explicit", syncMaxOutput: false }).promise;
+  };
+
   useEffect(
     () => () => {
       clearDebounceTimer();
@@ -439,5 +450,7 @@ export function useTextModelResolution({
     updateMaxOutput,
     settleBeforeConfirm,
     resolveForSubmit,
+    applySavedText,
+    resolveSavedText,
   };
 }

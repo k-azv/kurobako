@@ -451,6 +451,62 @@ func textModelViewForConfig(reg *Registry, config *TextModelConfig) TextModelVie
 	return buildTextModelView(config.SameAs, status, config.Baseline, config.Overrides)
 }
 
+func textCapabilitiesEqual(left, right *TextCapabilities) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+	return left.Vision == right.Vision &&
+		left.Reasoning == right.Reasoning &&
+		left.DefaultEffort == right.DefaultEffort &&
+		left.MaxOutputTokens == right.MaxOutputTokens &&
+		slices.Equal(left.SupportedEfforts, right.SupportedEfforts)
+}
+
+// SyncTextModelBaselines 在 models.dev 索引刷新后同步所有已关联文本模型的持久化能力底板：
+// 仅持 service.mu（不持 SQLite withWrite），来源为内嵌快照时跳过覆盖以防离线倒退，
+// 只读保护态跳过内存与磁盘修改但始终发布资源变更通知使前端刷新引用状态与候选目录
+func (service *Service) SyncTextModelBaselines() error {
+	if service == nil {
+		return nil
+	}
+	var persistErr error
+	service.mu.Lock()
+	if !service.isReadOnlyProtectedLocked() {
+		next := make([]*Provider, 0, len(service.providers))
+		changed := false
+		for _, provider := range service.providers {
+			cloned := cloneProvider(*provider)
+			for index := range cloned.Models {
+				entry := &cloned.Models[index]
+				if entry.NodeKind != NodeKindText || entry.Text == nil || entry.Text.SameAs == "" || service.registry == nil {
+					continue
+				}
+				metadata, source, found := service.registry.LookupExactTextModel(entry.Text.SameAs)
+				if !found || source != TextCatalogSourceOnline {
+					continue
+				}
+				fresh := textCapabilitiesFromMetadata(metadata)
+				if textCapabilitiesEqual(entry.Text.Baseline, fresh) {
+					continue
+				}
+				entry.Text.Baseline = fresh
+				changed = true
+			}
+			next = append(next, &cloned)
+		}
+		if changed {
+			if err := service.persistProvidersLocked(next); err != nil {
+				persistErr = err
+			} else {
+				service.providers = next
+			}
+		}
+	}
+	service.mu.Unlock()
+	service.publishProvider("", "models_dev_refreshed")
+	return persistErr
+}
+
 func (service *Service) ResolveTextModel(_ context.Context, input ResolveTextModelInput) (TextModelResolution, error) {
 	modelID := strings.TrimSpace(input.ModelID)
 	if modelID == "" {

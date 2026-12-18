@@ -81,6 +81,11 @@ func main() {
 		log.Fatal().Err(err).Msg("assemble app services")
 	}
 	if modelsDev != nil {
+		modelsDev.SetOnRefreshed(func() {
+			if err := services.catalog.SyncTextModelBaselines(); err != nil {
+				log.Warn().Err(err).Msg("sync text model baselines")
+			}
+		})
 		modelsDev.RefreshAsync(context.Background())
 	}
 	app.configure(services)

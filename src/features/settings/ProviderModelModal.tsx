@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -23,6 +23,8 @@ import {
   catalogBindingResolved,
   cloneTextOverrides,
   findPresetBuiltin,
+  textModelViewSignature,
+  textOverridesEqual,
   type ProviderDraftModel,
 } from "./providerDraft";
 import { SameAsCombobox } from "./SameAsCombobox";
@@ -76,6 +78,7 @@ function groupProtocolsByNamespace(protocols: readonly MediaProtocolInfo[]): Pro
 export interface ProviderModelModalProps {
   mode: "add" | "edit";
   initialModel: ProviderDraftModel | null;
+  liveModel?: ProviderDraftModel | null;
   initialNodeKind: string;
   catalog: RegistryCatalog | undefined;
   presetID: string;
@@ -88,6 +91,7 @@ export interface ProviderModelModalProps {
 export function ProviderModelModal({
   mode,
   initialModel,
+  liveModel,
   initialNodeKind,
   catalog,
   presetID,
@@ -100,6 +104,9 @@ export function ProviderModelModal({
   const isEdit = mode === "edit";
   const idPrefix = useId();
   const initialText = initialModel?.text;
+  const savedText = isEdit ? liveModel?.text : undefined;
+  const savedTextSignature = textModelViewSignature(savedText);
+  const syncedSavedTextRef = useRef(savedTextSignature);
   const [modelID, setModelID] = useState(initialModel?.model_id ?? "");
   const [alias, setAlias] = useState(initialModel?.alias ?? "");
   const [nodeKind, setNodeKind] = useState(initialModel?.node_kind ?? initialNodeKind);
@@ -139,6 +146,28 @@ export function ProviderModelModal({
   const [confirming, setConfirming] = useState(false);
   const modalInputRef = useRef({ modelID, alias, nodeKind });
   modalInputRef.current = { modelID, alias, nodeKind };
+
+  useEffect(() => {
+    if (!isEdit || nodeKind !== "text" || !savedText) return;
+    if (savedTextSignature === syncedSavedTextRef.current) return;
+    if (sameAs.trim() !== (savedText.same_as ?? "").trim()) return;
+    syncedSavedTextRef.current = savedTextSignature;
+    const normalizedOverrides = cloneTextOverrides(overrides);
+    if (textOverridesEqual(normalizedOverrides, savedText.overrides)) {
+      resolution.applySavedText(savedText);
+      return;
+    }
+    const trimmed = modelID.trim();
+    if (!trimmed) return;
+    resolution.resolveSavedText({
+      model_id: trimmed,
+      ...(providerID ? { provider_id: providerID } : {}),
+      text: {
+        ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+        ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
+      },
+    });
+  }, [isEdit, nodeKind, savedText, savedTextSignature, modelID, providerID, sameAs, overrides]);
 
   const kindLabel = (kind: string): string => {
     switch (kind) {
