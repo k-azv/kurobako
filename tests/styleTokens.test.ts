@@ -13,13 +13,24 @@ const { inspectArchSource } = require("../scripts/check-arch-gates.mjs") as {
 const { inspectMarkdownDocs } = require("../scripts/check-doc-links.mjs") as {
   inspectMarkdownDocs: (files: string[]) => string[];
 };
-const { ALLOWED_STYLE_FILES, checkCssFileBudget, inspectStylesheet, prepareCssForTestDom } =
-  require("../scripts/check-style-gates.mjs") as {
-    ALLOWED_STYLE_FILES: Set<string>;
-    checkCssFileBudget: (files: string[]) => string[];
-    inspectStylesheet: (source: string, rawFile: string) => string[];
-    prepareCssForTestDom: (source: string) => string;
-  };
+const {
+  ALLOWED_STYLE_FILES,
+  checkCssFileBudget,
+  inspectStylesheet,
+  inspectTailwindClassString,
+  prepareCssForTestDom,
+} = require("../scripts/check-style-gates.mjs") as {
+  ALLOWED_STYLE_FILES: Set<string>;
+  checkCssFileBudget: (files: string[]) => string[];
+  inspectStylesheet: (source: string, rawFile: string) => string[];
+  inspectTailwindClassString: (
+    raw: string,
+    loc: { location: string },
+    seen: Set<string>,
+    failures: string[],
+  ) => void;
+  prepareCssForTestDom: (source: string) => string;
+};
 
 const ROOT = join(import.meta.dir, "..");
 const SRC = join(ROOT, "src");
@@ -785,5 +796,26 @@ ${prepareCssForTestDom(compiled)}
     expect(cn("shadow-rim-subtle", "shadow-aperture-focused")).toBe("shadow-aperture-focused");
     expect(cn("bg-panel", "bg-elevated")).toBe("bg-elevated");
     expect(cn("ease-optical", "ease-linear")).toBe("ease-linear");
+  });
+
+  test("inspectTailwindClassString blocks surface color tokens used as text-* classes", () => {
+    const badFailures: string[] = [];
+    inspectTailwindClassString(
+      "text-base text-base! hover:text-panel text-canvas text-well/80",
+      { location: "test.tsx:1" },
+      new Set<string>(),
+      badFailures,
+    );
+    expect(badFailures).toHaveLength(5);
+    expect(badFailures[0]).toContain("text-base");
+
+    const okFailures: string[] = [];
+    inspectTailwindClassString(
+      "text-[16px] text-ink-primary text-ink-inverse bg-base bg-panel",
+      { location: "test.tsx:2" },
+      new Set<string>(),
+      okFailures,
+    );
+    expect(okFailures).toHaveLength(0);
   });
 });

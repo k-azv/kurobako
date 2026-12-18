@@ -122,6 +122,8 @@ const THEME_RESET_NAMESPACES = ["color", "radius", "shadow", "blur"];
 
 const DEFAULT_TAILWIND_COLOR_PATTERN =
   /^(?:bg|text|border(?:-[trblxyse])?|ring|inset-ring|outline|fill|stroke|from|via|to|divide(?:-[xy])?|accent|caret|decoration)-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|white|black)(?:-\d+)?(?:\/(?:\d+|\[[^\]]+\]))?$/;
+const SURFACE_TEXT_COLOR_PATTERN =
+  /^text-(?:canvas|sunken|base|panel|elevated|well)(?:\/(?:\d+|\[[^\]]+\]))?!?$/;
 const DEFAULT_TAILWIND_BLUR_PATTERN = /^backdrop-blur(?:-(?:xs|sm|md|lg|xl|2xl|3xl))?$/;
 const ARBITRARY_RADIUS_OR_SHADOW_OR_BLUR_PATTERN =
   /^(?:rounded(?:-(?:t|r|b|l|tl|tr|br|bl|s|e|ss|se|es|ee))?|shadow|drop-shadow|inset-shadow|text-shadow|backdrop-blur)-\[.+\]$/;
@@ -578,6 +580,14 @@ export function inspectTailwindClassString(rawText, options, seenTokens, failure
       seenTokens.add(rawToken);
       failures.push(
         `[no-unconstrained-tailwind] 禁止使用默认 Tailwind 物理色类 "${rawToken}": ${location}（请改用 tokens.css 语义色类）`,
+      );
+      continue;
+    }
+
+    if (SURFACE_TEXT_COLOR_PATTERN.test(baseToken)) {
+      seenTokens.add(rawToken);
+      failures.push(
+        `[no-unconstrained-tailwind] 禁止将表面色 token "${rawToken}" 用作文字类: ${location}（例如 text-base 在本仓解析为 --color-base 背景色而非 16px 字号；请改用 text-[16px] 与 text-ink-primary / text-ink-inverse）`,
       );
       continue;
     }
