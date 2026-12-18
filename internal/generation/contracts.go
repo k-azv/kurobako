@@ -201,11 +201,24 @@ type FileUploader interface {
 type ReasoningEffort string
 
 const (
-	ReasoningEffortOff    ReasoningEffort = "off"
-	ReasoningEffortLow    ReasoningEffort = "low"
-	ReasoningEffortMedium ReasoningEffort = "medium"
-	ReasoningEffortHigh   ReasoningEffort = "high"
+	ReasoningEffortOff     ReasoningEffort = "off"
+	ReasoningEffortMinimal ReasoningEffort = "minimal"
+	ReasoningEffortLow     ReasoningEffort = "low"
+	ReasoningEffortMedium  ReasoningEffort = "medium"
+	ReasoningEffortHigh    ReasoningEffort = "high"
+	ReasoningEffortXHigh   ReasoningEffort = "xhigh"
+	ReasoningEffortMax     ReasoningEffort = "max"
 )
+
+var AllReasoningEfforts = []ReasoningEffort{
+	ReasoningEffortOff,
+	ReasoningEffortMinimal,
+	ReasoningEffortLow,
+	ReasoningEffortMedium,
+	ReasoningEffortHigh,
+	ReasoningEffortXHigh,
+	ReasoningEffortMax,
+}
 
 type TextImageAttachment struct {
 	MIMEType string // image/png | image/jpeg | image/gif | image/webp
@@ -272,10 +285,12 @@ type LLMProtocol interface {
 }
 
 type TextModelMetadata struct {
-	DisplayName     string
-	Vision          bool
-	Reasoning       bool
-	MaxOutputTokens int
+	DisplayName      string
+	Vision           bool
+	Reasoning        bool
+	SupportedEfforts []ReasoningEffort
+	DefaultEffort    ReasoningEffort
+	MaxOutputTokens  int
 }
 
 // TextMetadataLookup 由 llm 子包向 Registry 注册，避免核心根包反向导入 llm 包

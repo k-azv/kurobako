@@ -190,18 +190,29 @@ func textNodeCapabilities(view *TextCapabilitiesView) Capabilities {
 	}
 	parameters := []ParamSpec{}
 	if reasoning {
+		efforts := []string(nil)
+		defaultEffort := ""
+		if view != nil {
+			efforts = view.EnabledEfforts
+			defaultEffort = view.DefaultEffort
+		}
+		if len(efforts) == 0 {
+			efforts = allReasoningEffortStrings()
+		}
+		if !slices.Contains(efforts, defaultEffort) {
+			defaultEffort = resolveDefaultReasoningEffort("", efforts)
+		}
+		options := make([]ParamOption, 0, len(efforts))
+		for _, effort := range efforts {
+			options = append(options, ParamOption{Value: effort})
+		}
 		parameters = append(parameters, ParamSpec{
 			Key:       ParamKeyReasoningEffort,
 			Kind:      ParamKindSelect,
 			Placement: ParamPlacementPrimary,
 			Group:     ParameterGroupGeneration,
-			Default:   string(ReasoningEffortOff),
-			Options: []ParamOption{
-				{Value: string(ReasoningEffortOff)},
-				{Value: string(ReasoningEffortLow)},
-				{Value: string(ReasoningEffortMedium)},
-				{Value: string(ReasoningEffortHigh)},
-			},
+			Default:   defaultEffort,
+			Options:   options,
 		})
 	}
 	return Capabilities{

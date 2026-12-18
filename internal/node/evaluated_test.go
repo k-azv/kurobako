@@ -217,9 +217,9 @@ func TestEvaluatedNodeConfigTextReasoningAndVisionProjection(t *testing.T) {
 	}
 	reasoning := think.Parameters[0]
 	if reasoning.Key != generation.ParamKeyReasoningEffort || reasoning.Kind != generation.ParamKindSelect ||
-		reasoning.Placement != generation.ParamPlacementPrimary || reasoning.DefaultValue != "off" ||
+		reasoning.Placement != generation.ParamPlacementPrimary || reasoning.DefaultValue != "high" ||
 		reasoning.EffectiveValue != "high" || reasoning.Locked ||
-		!slices.Equal(optionValuesFromEvaluated(reasoning), []string{"off", "low", "medium", "high"}) {
+		!slices.Equal(optionValuesFromEvaluated(reasoning), []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}) {
 		t.Fatalf("reasoning parameter = %#v", reasoning)
 	}
 	if hasSubmitError(think, "parameter_unknown", "") {

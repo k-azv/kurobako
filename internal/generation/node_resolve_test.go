@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -59,8 +60,13 @@ func TestResolveModelForNodeTriStateAndProtectedMode(t *testing.T) {
 	}
 	for _, parameter := range text.Capabilities.Parameters {
 		if parameter.Key == generation.ParamKeyReasoningEffort {
-			if parameter.Placement != generation.ParamPlacementPrimary || parameter.Default != "off" {
+			if parameter.Placement != generation.ParamPlacementPrimary || parameter.Default == "" {
 				t.Fatalf("reasoning parameter = %#v", parameter)
+			}
+			if !slices.ContainsFunc(parameter.Options, func(option generation.ParamOption) bool {
+				return option.Value == parameter.Default
+			}) {
+				t.Fatalf("reasoning default %q not in options %+v", parameter.Default, parameter.Options)
 			}
 		}
 		if parameter.Key == "temperature" || parameter.Key == "top_p" || parameter.Key == "max_tokens" {
@@ -95,5 +101,164 @@ func TestResolveModelForNodeTriStateAndProtectedMode(t *testing.T) {
 	}
 	if _, ok := service.DefaultModelForKind(ctx, generation.NodeKindVideo); ok {
 		t.Fatal("protected mode must not resolve default model")
+	}
+}
+
+func TestTextReasoningEffortsDerivationOverridesAndNodeCapabilities(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	service := generation.New(nil, nil, dataDir)
+	reg := service.Registry()
+	noErr(t, reg.RegisterLLMProtocol(&registryFakeLLM{
+		spec: generation.LLMProtocolSpec{ProtocolID: generation.ProtocolOpenAIChat, DisplayName: "OpenAI Chat"},
+	}))
+	noErr(t, reg.RegisterTextMetadataLookup(registryFakeLookup{
+		"mandatory-sota": {
+			DisplayName: "Mandatory SOTA", Vision: true, Reasoning: true,
+			SupportedEfforts: []generation.ReasoningEffort{
+				generation.ReasoningEffortMax, generation.ReasoningEffortLow,
+				generation.ReasoningEffortHigh, generation.ReasoningEffortXHigh,
+				generation.ReasoningEffortMedium, generation.ReasoningEffortHigh,
+			},
+			DefaultEffort:   generation.ReasoningEffortXHigh,
+			MaxOutputTokens: 32768,
+		},
+		"narrow-sota": {
+			DisplayName: "Narrow SOTA", Reasoning: true,
+			SupportedEfforts: []generation.ReasoningEffort{
+				generation.ReasoningEffortLow, generation.ReasoningEffortHigh,
+			},
+		},
+	}))
+	noErr(t, reg.Freeze())
+	noErr(t, service.LoadProviders())
+
+	created := mustCreateProvider(t, service, generation.CreateProviderInput{
+		Name: "推理档位测试", BaseURL: "https://llm.example.com/v1", APIKey: "k",
+		Models: []generation.ProviderModelInput{
+			{
+				ModelID: "mandatory-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+			},
+			{
+				ModelID: "narrow-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"off", "minimal"}},
+			},
+			{
+				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true)},
+			},
+		},
+	})
+
+	allSeven := []string{"off", "minimal", "low", "medium", "high", "xhigh", "max"}
+	mandatory, ok := findModelView(created, "mandatory-sota")
+	if !ok || mandatory.TextCapabilities == nil {
+		t.Fatalf("mandatory view = %#v", mandatory)
+	}
+	wantMandatory := []string{"low", "medium", "high", "xhigh", "max"}
+	if !slices.Equal(mandatory.TextCapabilities.AvailableEfforts, wantMandatory) ||
+		!slices.Equal(mandatory.TextCapabilities.EnabledEfforts, wantMandatory) ||
+		mandatory.TextCapabilities.DefaultEffort != "xhigh" {
+		t.Fatalf("mandatory text caps = %#v", mandatory.TextCapabilities)
+	}
+	resolvedMandatory := service.ResolveModelForNode(ctx, created.ID, "mandatory-sota", generation.NodeKindText)
+	if len(resolvedMandatory.Capabilities.Parameters) != 1 ||
+		resolvedMandatory.Capabilities.Parameters[0].Default != "xhigh" ||
+		len(resolvedMandatory.Capabilities.Parameters[0].Options) != 5 {
+		t.Fatalf("mandatory node caps = %#v", resolvedMandatory.Capabilities.Parameters)
+	}
+
+	// Disjoint override falls back to AvailableEfforts
+	narrow, ok := findModelView(created, "narrow-sota")
+	if !ok || narrow.TextCapabilities == nil ||
+		!slices.Equal(narrow.TextCapabilities.AvailableEfforts, []string{"low", "high"}) ||
+		!slices.Equal(narrow.TextCapabilities.EnabledEfforts, []string{"low", "high"}) ||
+		narrow.TextCapabilities.DefaultEffort != "high" {
+		t.Fatalf("narrow disjoint text caps = %#v", narrow.TextCapabilities)
+	}
+
+	unknown, ok := findModelView(created, "custom-unknown")
+	if !ok || unknown.TextCapabilities == nil ||
+		!slices.Equal(unknown.TextCapabilities.AvailableEfforts, allSeven) ||
+		!slices.Equal(unknown.TextCapabilities.EnabledEfforts, allSeven) ||
+		unknown.TextCapabilities.DefaultEffort != "high" {
+		t.Fatalf("unknown text caps = %#v", unknown.TextCapabilities)
+	}
+
+	// Deduplication, canonical ordering, and default fallback priority
+	updated := mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: created.ID, Name: created.Name, BaseURL: "https://llm.example.com/v1",
+		APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: []generation.ProviderModelInput{
+			{
+				ModelID: "mandatory-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"max", "low", "max"}},
+			},
+			{
+				ModelID: "narrow-sota", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{ReasoningEfforts: []string{"medium", "off"}},
+			},
+			{
+				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: []string{"off"}},
+			},
+		},
+	})
+	mandatory, _ = findModelView(updated, "mandatory-sota")
+	if !slices.Equal(mandatory.TextCapabilities.Overrides.ReasoningEfforts, []string{"low", "max"}) ||
+		!slices.Equal(mandatory.TextCapabilities.EnabledEfforts, []string{"low", "max"}) ||
+		mandatory.TextCapabilities.DefaultEffort != "low" {
+		t.Fatalf("filtered mandatory caps = %#v", mandatory.TextCapabilities)
+	}
+	resolvedMandatory = service.ResolveModelForNode(ctx, updated.ID, "mandatory-sota", generation.NodeKindText)
+	gotValues := make([]string, 0, len(resolvedMandatory.Capabilities.Parameters[0].Options))
+	for _, option := range resolvedMandatory.Capabilities.Parameters[0].Options {
+		gotValues = append(gotValues, option.Value)
+	}
+	if !slices.Equal(gotValues, []string{"low", "max"}) || resolvedMandatory.Capabilities.Parameters[0].Default != "low" {
+		t.Fatalf("filtered node options = %v default=%q", gotValues, resolvedMandatory.Capabilities.Parameters[0].Default)
+	}
+	unknown, _ = findModelView(updated, "custom-unknown")
+	if !slices.Equal(unknown.TextCapabilities.EnabledEfforts, []string{"off"}) ||
+		unknown.TextCapabilities.DefaultEffort != "off" {
+		t.Fatalf("off-only unknown caps = %#v", unknown.TextCapabilities)
+	}
+
+	// Medium fallback when high absent
+	mediumModel := mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: created.ID, Name: created.Name, BaseURL: "https://llm.example.com/v1",
+		APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: []generation.ProviderModelInput{{
+			ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+			TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: []string{"off", "minimal", "medium"}},
+		}},
+	})
+	unknown, _ = findModelView(mediumModel, "custom-unknown")
+	if unknown.TextCapabilities.DefaultEffort != "medium" {
+		t.Fatalf("medium fallback default = %q, want medium", unknown.TextCapabilities.DefaultEffort)
+	}
+
+	// Validation rejects explicit empty slice and unknown effort values
+	for _, bad := range [][]string{{}, {"turbo"}, {"high", "bogus"}} {
+		_, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{
+			ID: created.ID, Name: created.Name, BaseURL: "https://llm.example.com/v1",
+			APIKeyMode: generation.UpdateAPIKeyModeKeep,
+			Models: []generation.ProviderModelInput{{
+				ModelID: "custom-unknown", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+				Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+				TextOverrides: &generation.TextOverrides{Reasoning: boolPtr(true), ReasoningEfforts: bad},
+			}},
+		})
+		if appErrorCode(t, err).Code != "provider_config_invalid" {
+			t.Fatalf("bad reasoning_efforts %v err = %v", bad, err)
+		}
 	}
 }

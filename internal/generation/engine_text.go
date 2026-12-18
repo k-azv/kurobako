@@ -81,16 +81,10 @@ func (engine *taskEngine) nowMillis() int64 {
 }
 
 func reasoningEffortFromParams(params map[string]string) ReasoningEffort {
-	switch ReasoningEffort(strings.TrimSpace(params[ParamKeyReasoningEffort])) {
-	case ReasoningEffortLow:
-		return ReasoningEffortLow
-	case ReasoningEffortMedium:
-		return ReasoningEffortMedium
-	case ReasoningEffortHigh:
-		return ReasoningEffortHigh
-	default:
-		return ReasoningEffortOff
+	if effort, ok := parseReasoningEffort(params[ParamKeyReasoningEffort]); ok {
+		return effort
 	}
+	return ReasoningEffortOff
 }
 
 func textExecutionError(err error) TaskError {

@@ -481,6 +481,7 @@ func (registry *Registry) LookupTextModel(modelID string) (TextModelMetadata, bo
 	if !ok {
 		return TextModelMetadata{}, false
 	}
+	metadata.SupportedEfforts = slices.Clone(metadata.SupportedEfforts)
 	return metadata, true
 }
 

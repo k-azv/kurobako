@@ -21,3 +21,16 @@ func registerInternalTestRegistry(t *testing.T, service *Service) {
 	}))
 	mustOK(t, service.Registry().Freeze())
 }
+
+func TestReasoningEffortFromParamsAcceptsAllCanonicalLevels(t *testing.T) {
+	t.Parallel()
+	for _, want := range AllReasoningEfforts {
+		got := reasoningEffortFromParams(map[string]string{ParamKeyReasoningEffort: string(want)})
+		if got != want {
+			t.Fatalf("reasoningEffortFromParams(%q) = %q, want %q", want, got, want)
+		}
+	}
+	if got := reasoningEffortFromParams(map[string]string{ParamKeyReasoningEffort: "unknown"}); got != ReasoningEffortOff {
+		t.Fatalf("unknown reasoningEffortFromParams = %q, want off", got)
+	}
+}

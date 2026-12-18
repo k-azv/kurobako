@@ -35,7 +35,119 @@ func isEmptyTextOverrides(overrides *TextOverrides) bool {
 	if overrides == nil {
 		return true
 	}
-	return overrides.Vision == nil && overrides.Reasoning == nil && overrides.MaxOutputTokens == nil
+	return overrides.Vision == nil && overrides.Reasoning == nil && overrides.ReasoningEfforts == nil && overrides.MaxOutputTokens == nil
+}
+
+func parseReasoningEffort(raw string) (ReasoningEffort, bool) {
+	switch effort := ReasoningEffort(strings.TrimSpace(raw)); effort {
+	case ReasoningEffortOff,
+		ReasoningEffortMinimal,
+		ReasoningEffortLow,
+		ReasoningEffortMedium,
+		ReasoningEffortHigh,
+		ReasoningEffortXHigh,
+		ReasoningEffortMax:
+		return effort, true
+	default:
+		return "", false
+	}
+}
+
+func normalizeReasoningEffortsOverride(raw []string) ([]string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	selected := make(map[ReasoningEffort]bool, len(raw))
+	for _, item := range raw {
+		effort, ok := parseReasoningEffort(item)
+		if !ok {
+			return nil, fmt.Errorf("invalid reasoning effort %q", item)
+		}
+		selected[effort] = true
+	}
+	if len(selected) == 0 {
+		return nil, errors.New("reasoning_efforts must contain at least one effort")
+	}
+	normalized := make([]string, 0, len(selected))
+	for _, effort := range AllReasoningEfforts {
+		if selected[effort] {
+			normalized = append(normalized, string(effort))
+		}
+	}
+	return normalized, nil
+}
+
+func allReasoningEffortStrings() []string {
+	values := make([]string, len(AllReasoningEfforts))
+	for index, effort := range AllReasoningEfforts {
+		values[index] = string(effort)
+	}
+	return values
+}
+
+func normalizeSupportedEfforts(supported []ReasoningEffort) []string {
+	if len(supported) == 0 {
+		return allReasoningEffortStrings()
+	}
+	seen := make(map[ReasoningEffort]bool, len(supported))
+	for _, item := range supported {
+		if effort, ok := parseReasoningEffort(string(item)); ok {
+			seen[effort] = true
+		}
+	}
+	if len(seen) == 0 {
+		return allReasoningEffortStrings()
+	}
+	result := make([]string, 0, len(seen))
+	for _, effort := range AllReasoningEfforts {
+		if seen[effort] {
+			result = append(result, string(effort))
+		}
+	}
+	return result
+}
+
+func resolveEnabledEfforts(available, overrideEfforts []string) []string {
+	if len(overrideEfforts) == 0 {
+		return slices.Clone(available)
+	}
+	wanted := make(map[string]bool, len(overrideEfforts))
+	for _, item := range overrideEfforts {
+		if effort, ok := parseReasoningEffort(item); ok {
+			wanted[string(effort)] = true
+		}
+	}
+	filtered := make([]string, 0, len(available))
+	for _, effort := range available {
+		if wanted[effort] {
+			filtered = append(filtered, effort)
+		}
+	}
+	if len(filtered) == 0 {
+		return slices.Clone(available)
+	}
+	return filtered
+}
+
+func resolveDefaultReasoningEffort(metaDefault ReasoningEffort, enabled []string) string {
+	if len(enabled) == 0 {
+		return ""
+	}
+	if effort, ok := parseReasoningEffort(string(metaDefault)); ok && slices.Contains(enabled, string(effort)) {
+		return string(effort)
+	}
+	if slices.Contains(enabled, string(ReasoningEffortHigh)) {
+		return string(ReasoningEffortHigh)
+	}
+	if slices.Contains(enabled, string(ReasoningEffortMedium)) {
+		return string(ReasoningEffortMedium)
+	}
+	for _, effort := range enabled {
+		if effort != string(ReasoningEffortOff) {
+			return effort
+		}
+	}
+	return enabled[0]
 }
 
 func (service *Service) deriveBindingNodeKind(binding Binding, raw string) (string, error) {
@@ -241,6 +353,13 @@ func (service *Service) normalizeProviderModelInputLocked(
 		}
 		if overrides.MaxOutputTokens != nil && *overrides.MaxOutputTokens <= 0 {
 			return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
+		}
+		if overrides.ReasoningEfforts != nil {
+			normalized, err := normalizeReasoningEffortsOverride(overrides.ReasoningEfforts)
+			if err != nil {
+				return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
+			}
+			overrides.ReasoningEfforts = normalized
 		}
 	}
 
@@ -456,12 +575,23 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 
 	if entry.NodeKind == NodeKindText {
 		meta, _ := reg.LookupTextModel(entry.ModelID)
-		textCaps := &TextCapabilitiesView{
-			Vision:          meta.Vision,
-			Reasoning:       meta.Reasoning,
-			MaxOutputTokens: meta.MaxOutputTokens,
+		availableEfforts := normalizeSupportedEfforts(meta.SupportedEfforts)
+		overrides := cloneTextOverrides(entry.TextOverrides)
+		var overrideEfforts []string
+		if overrides != nil {
+			overrideEfforts = overrides.ReasoningEfforts
 		}
-		if overrides := cloneTextOverrides(entry.TextOverrides); overrides != nil {
+		enabledEfforts := resolveEnabledEfforts(availableEfforts, overrideEfforts)
+		defaultEffort := resolveDefaultReasoningEffort(meta.DefaultEffort, enabledEfforts)
+		textCaps := &TextCapabilitiesView{
+			Vision:           meta.Vision,
+			Reasoning:        meta.Reasoning,
+			AvailableEfforts: availableEfforts,
+			EnabledEfforts:   enabledEfforts,
+			DefaultEffort:    defaultEffort,
+			MaxOutputTokens:  meta.MaxOutputTokens,
+		}
+		if overrides != nil {
 			if overrides.Vision != nil {
 				textCaps.Vision = *overrides.Vision
 			}

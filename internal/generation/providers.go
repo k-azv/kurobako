@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,9 +33,10 @@ const (
 )
 
 type TextOverrides struct {
-	Vision          *bool `json:"vision,omitempty"`
-	Reasoning       *bool `json:"reasoning,omitempty"`
-	MaxOutputTokens *int  `json:"max_output_tokens,omitempty"`
+	Vision           *bool    `json:"vision,omitempty"`
+	Reasoning        *bool    `json:"reasoning,omitempty"`
+	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
+	MaxOutputTokens  *int     `json:"max_output_tokens,omitempty"`
 }
 
 func cloneTextOverrides(overrides *TextOverrides) *TextOverrides {
@@ -42,11 +44,12 @@ func cloneTextOverrides(overrides *TextOverrides) *TextOverrides {
 		return nil
 	}
 	cloned := &TextOverrides{
-		Vision:          cloneBoolPointer(overrides.Vision),
-		Reasoning:       cloneBoolPointer(overrides.Reasoning),
-		MaxOutputTokens: cloneIntPointer(overrides.MaxOutputTokens),
+		Vision:           cloneBoolPointer(overrides.Vision),
+		Reasoning:        cloneBoolPointer(overrides.Reasoning),
+		ReasoningEfforts: slices.Clone(overrides.ReasoningEfforts),
+		MaxOutputTokens:  cloneIntPointer(overrides.MaxOutputTokens),
 	}
-	if cloned.Vision == nil && cloned.Reasoning == nil && cloned.MaxOutputTokens == nil {
+	if cloned.Vision == nil && cloned.Reasoning == nil && cloned.ReasoningEfforts == nil && cloned.MaxOutputTokens == nil {
 		return nil
 	}
 	return cloned
@@ -106,10 +109,13 @@ type ProviderModelInput struct {
 }
 
 type TextCapabilitiesView struct {
-	Vision          bool           `json:"vision"`
-	Reasoning       bool           `json:"reasoning"`
-	MaxOutputTokens int            `json:"max_output_tokens"`
-	Overrides       *TextOverrides `json:"overrides,omitempty"`
+	Vision           bool           `json:"vision"`
+	Reasoning        bool           `json:"reasoning"`
+	AvailableEfforts []string       `json:"available_efforts,omitempty"`
+	EnabledEfforts   []string       `json:"enabled_efforts,omitempty"`
+	DefaultEffort    string         `json:"default_effort,omitempty"`
+	MaxOutputTokens  int            `json:"max_output_tokens"`
+	Overrides        *TextOverrides `json:"overrides,omitempty"`
 }
 
 type ProviderModelView struct {
