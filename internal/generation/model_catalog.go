@@ -16,9 +16,9 @@ const (
 )
 
 const (
-	ConstraintCodeDuration2K                        = "duration_2k"
-	ConstraintCodeDuration1080P                     = "duration_1080p"
-	ConstraintCodeUnsupportedCombination            = "unsupported_combination"
+	ConstraintCodeDuration2K             = "duration_2k"
+	ConstraintCodeDuration1080P          = "duration_1080p"
+	ConstraintCodeUnsupportedCombination = "unsupported_combination"
 )
 
 type resolvedProviderModel struct {
