@@ -17422,23 +17422,23 @@ func (msgs Messages) ProvidersModelBindingModeLabel() string {
 	return Catalog.Format(msgs.locale, "providersModelBindingModeLabel", nil)
 }
 
-// ProvidersModelBindingModeSameAs says "Same as built-in model"
+// ProvidersModelBindingModeSameAs says "Same as Existing Model"
 // in the language the app shows.
 //
-// Media binding mode using a registered built-in model.
+// Media binding mode using a registered existing model.
 func ProvidersModelBindingModeSameAs() string {
 	return In(i18n.Locale()).ProvidersModelBindingModeSameAs()
 }
 
-// ProvidersModelBindingModeSameAs says "Same as built-in model"
+// ProvidersModelBindingModeSameAs says "Same as Existing Model"
 // in the language of msgs.
 //
-// Media binding mode using a registered built-in model.
+// Media binding mode using a registered existing model.
 func (msgs Messages) ProvidersModelBindingModeSameAs() string {
 	return Catalog.Format(msgs.locale, "providersModelBindingModeSameAs", nil)
 }
 
-// ProvidersModelBindingModeProtocol says "Use API protocol"
+// ProvidersModelBindingModeProtocol says "Bind by Protocol"
 // in the language the app shows.
 //
 // Media binding mode calling a registered media protocol.
@@ -17446,7 +17446,7 @@ func ProvidersModelBindingModeProtocol() string {
 	return In(i18n.Locale()).ProvidersModelBindingModeProtocol()
 }
 
-// ProvidersModelBindingModeProtocol says "Use API protocol"
+// ProvidersModelBindingModeProtocol says "Bind by Protocol"
 // in the language of msgs.
 //
 // Media binding mode calling a registered media protocol.
@@ -17958,62 +17958,6 @@ func (msgs Messages) CatalogParamReasoningEffort() string {
 	return Catalog.Format(msgs.locale, "catalogParamReasoningEffort", nil)
 }
 
-// CatalogOptionReasoningOff says "Off"
-// in the language the app shows.
-//
-// Option label for reasoning effort off.
-func CatalogOptionReasoningOff() string { return In(i18n.Locale()).CatalogOptionReasoningOff() }
-
-// CatalogOptionReasoningOff says "Off"
-// in the language of msgs.
-//
-// Option label for reasoning effort off.
-func (msgs Messages) CatalogOptionReasoningOff() string {
-	return Catalog.Format(msgs.locale, "catalogOptionReasoningOff", nil)
-}
-
-// CatalogOptionReasoningLow says "Low"
-// in the language the app shows.
-//
-// Option label for reasoning effort low.
-func CatalogOptionReasoningLow() string { return In(i18n.Locale()).CatalogOptionReasoningLow() }
-
-// CatalogOptionReasoningLow says "Low"
-// in the language of msgs.
-//
-// Option label for reasoning effort low.
-func (msgs Messages) CatalogOptionReasoningLow() string {
-	return Catalog.Format(msgs.locale, "catalogOptionReasoningLow", nil)
-}
-
-// CatalogOptionReasoningMedium says "Medium"
-// in the language the app shows.
-//
-// Option label for reasoning effort medium.
-func CatalogOptionReasoningMedium() string { return In(i18n.Locale()).CatalogOptionReasoningMedium() }
-
-// CatalogOptionReasoningMedium says "Medium"
-// in the language of msgs.
-//
-// Option label for reasoning effort medium.
-func (msgs Messages) CatalogOptionReasoningMedium() string {
-	return Catalog.Format(msgs.locale, "catalogOptionReasoningMedium", nil)
-}
-
-// CatalogOptionReasoningHigh says "High"
-// in the language the app shows.
-//
-// Option label for reasoning effort high.
-func CatalogOptionReasoningHigh() string { return In(i18n.Locale()).CatalogOptionReasoningHigh() }
-
-// CatalogOptionReasoningHigh says "High"
-// in the language of msgs.
-//
-// Option label for reasoning effort high.
-func (msgs Messages) CatalogOptionReasoningHigh() string {
-	return Catalog.Format(msgs.locale, "catalogOptionReasoningHigh", nil)
-}
-
 // CatalogLockFollowFirstFrame says "Follow first frame"
 // in the language the app shows.
 //
@@ -18428,4 +18372,50 @@ func ValidationVideoAdaptiveRatioRequiresMedia() string {
 // without media inputs.
 func (msgs Messages) ValidationVideoAdaptiveRatioRequiresMedia() string {
 	return Catalog.Format(msgs.locale, "validationVideoAdaptiveRatioRequiresMedia", nil)
+}
+
+// PanelModelAndEffortAriaLabel says "Model and Thinking Effort"
+// in the language the app shows.
+//
+// Accessible label for the unified text model and thinking effort popover.
+func PanelModelAndEffortAriaLabel() string { return In(i18n.Locale()).PanelModelAndEffortAriaLabel() }
+
+// PanelModelAndEffortAriaLabel says "Model and Thinking Effort"
+// in the language of msgs.
+//
+// Accessible label for the unified text model and thinking effort popover.
+func (msgs Messages) PanelModelAndEffortAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelModelAndEffortAriaLabel", nil)
+}
+
+// PanelSwitchModelAriaLabel says "Switch model"
+// in the language the app shows.
+//
+// Accessible label for the row inside the thinking effort popover that
+// opens the model picker view.
+func PanelSwitchModelAriaLabel() string { return In(i18n.Locale()).PanelSwitchModelAriaLabel() }
+
+// PanelSwitchModelAriaLabel says "Switch model"
+// in the language of msgs.
+//
+// Accessible label for the row inside the thinking effort popover that
+// opens the model picker view.
+func (msgs Messages) PanelSwitchModelAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelSwitchModelAriaLabel", nil)
+}
+
+// PanelBackToEffortAriaLabel says "Back to Thinking Effort"
+// in the language the app shows.
+//
+// Accessible label for the back button inside the text model picker view
+// that returns to the thinking effort slider.
+func PanelBackToEffortAriaLabel() string { return In(i18n.Locale()).PanelBackToEffortAriaLabel() }
+
+// PanelBackToEffortAriaLabel says "Back to Thinking Effort"
+// in the language of msgs.
+//
+// Accessible label for the back button inside the text model picker view
+// that returns to the thinking effort slider.
+func (msgs Messages) PanelBackToEffortAriaLabel() string {
+	return Catalog.Format(msgs.locale, "panelBackToEffortAriaLabel", nil)
 }

@@ -6778,15 +6778,15 @@ export interface Messages {
    */
   providersModelBindingModeLabel(): string;
   /**
-   * Media binding mode using a registered built-in model.
+   * Media binding mode using a registered existing model.
    *
-   * `Same as built-in model`
+   * `Same as Existing Model`
    */
   providersModelBindingModeSameAs(): string;
   /**
    * Media binding mode calling a registered media protocol.
    *
-   * `Use API protocol`
+   * `Bind by Protocol`
    */
   providersModelBindingModeProtocol(): string;
   /**

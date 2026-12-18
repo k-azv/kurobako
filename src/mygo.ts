@@ -425,9 +425,9 @@ export interface MediaProtocolInfo {
   namespace_name: string;
   protocol_id: string;
   display_name: string;
-  node_kind: string;
   endpoint_path: string;
   example_models?: string[];
+  node_kind: string;
 }
 
 export type ModelSource = "builtin" | "remote" | "manual";
@@ -517,6 +517,8 @@ export interface ParamOption {
   label?: string;
   /** Schema 静态私有选项回退展示名 */
   fallback_label?: string;
+  /** 供应商静态多语言展示名（按 locale 索引） */
+  labels?: Record<string, string>;
 }
 
 export type ParamPlacement = "primary" | "popover";
@@ -868,10 +870,10 @@ export interface TaskSummary {
 export interface TextCapabilitiesView {
   vision: boolean;
   reasoning: boolean;
-  max_output_tokens: number;
   available_efforts?: string[];
   enabled_efforts?: string[];
   default_effort?: string;
+  max_output_tokens: number;
   overrides?: TextOverrides;
 }
 
