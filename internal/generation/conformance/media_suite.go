@@ -68,6 +68,16 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 	if len(caps.Modes) == 0 {
 		fail("no input modes declared")
 	}
+	validateOptionLabels := func(scope string, option generation.ParamOption) {
+		if len(option.Labels) == 0 {
+			return
+		}
+		for _, locale := range requiredParamLocales {
+			if strings.TrimSpace(option.Labels[locale]) == "" {
+				fail("%s option %q missing required Labels[%q]", scope, option.Value, locale)
+			}
+		}
+	}
 	paramKinds := map[string]generation.ParamSpec{}
 	paramOptions := map[string]map[string]bool{}
 	seenParams := map[string]bool{}
@@ -114,13 +124,7 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 			if options[option.Value] {
 				fail("parameter %q has duplicate option %q", key, option.Value)
 			}
-			if len(option.Labels) > 0 {
-				for _, locale := range requiredParamLocales {
-					if strings.TrimSpace(option.Labels[locale]) == "" {
-						fail("parameter %q option %q missing required Labels[%q]", key, option.Value, locale)
-					}
-				}
-			}
+			validateOptionLabels(fmt.Sprintf("parameter %q", key), option)
 			options[option.Value] = true
 		}
 		if param.Kind != generation.ParamKindToggle && len(param.Options) == 0 {
@@ -230,6 +234,7 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 					if len(baseOptions) > 0 && !baseOptions[option.Value] {
 						fail("mode %q parameter %q override option %q is not a subset of base options", mode.ID, key, option.Value)
 					}
+					validateOptionLabels(fmt.Sprintf("mode %q parameter %q override", mode.ID, key), option)
 					overrideOptions[option.Value] = true
 				}
 			}

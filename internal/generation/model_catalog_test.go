@@ -958,7 +958,7 @@ func TestRegistryCatalogMediaProtocolMetadataAndExampleModels(t *testing.T) {
 		examples []string
 	}{
 		"protocol/minimax/video-v2": {
-			endpoint: "/v1/video/create",
+			endpoint: "/v2/video_generation",
 			examples: []string{"MiniMax-H3", "MiniMax-H3-Max", "MiniMax-H3-Lite", "MiniMax-H3-Highspeed"},
 		},
 		"protocol/minimax/video-v1": {

@@ -86,7 +86,7 @@ func TestPresetCatalogAndRegistrationEntry(t *testing.T) {
 
 	wantProtocols := []struct{ id, kind, endpoint string }{
 		{"video-v1", generation.NodeKindVideo, "/v1/video_generation"},
-		{"video-v2", generation.NodeKindVideo, "/v1/video/create"},
+		{"video-v2", generation.NodeKindVideo, "/v2/video_generation"},
 		{"image", generation.NodeKindImage, "/v1/images/generations"},
 		{"image-v1", generation.NodeKindImage, "/v1/image_generation"},
 		{"tts", generation.NodeKindAudio, "/v1/t2a_v2"},

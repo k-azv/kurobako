@@ -394,6 +394,19 @@ func TestProviderSuiteBlocksMissingPrivateLocaleLabels(t *testing.T) {
 }
 
 // serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksMissingOverrideOptionLocaleLabels(t *testing.T) {
+	caps := fakeProviderCapabilities()
+	editOverride := caps.Modes[1].ParamOverrides["aspect_ratio"]
+	editOverride.Options = []generation.ParamOption{
+		{Value: "16:9", FallbackLabel: "Widescreen", Labels: map[string]string{"en": "Widescreen"}},
+		{Value: "9:16", FallbackLabel: "Portrait"},
+	}
+	caps.Modes[1].ParamOverrides["aspect_ratio"] = editOverride
+	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
+	requireFailure(t, messages, `mode "edit" parameter "aspect_ratio" override option "16:9"`, `missing required Labels["zh-Hans"]`)
+}
+
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
 func TestProviderSuiteBlocksCredentialLeakOnRedirect(t *testing.T) {
 	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{rawClient: true}, nil)
 	requireFailure(t, messages, "credential header", "leaked to")
