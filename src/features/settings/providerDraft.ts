@@ -502,31 +502,9 @@ export function deleteDraftModel(
   };
 }
 
-function wireOverrides(overrides: TextOverrides | undefined): TextOverrides | undefined {
-  if (!overrides) return undefined;
-  const wire: TextOverrides = {};
-  if (typeof overrides.vision === "boolean") wire.vision = overrides.vision;
-  if (typeof overrides.reasoning === "boolean") wire.reasoning = overrides.reasoning;
-  if (Array.isArray(overrides.disabled_efforts) && overrides.disabled_efforts.length > 0) {
-    wire.disabled_efforts = [...overrides.disabled_efforts];
-  }
-  if (typeof overrides.max_output_tokens === "number") {
-    wire.max_output_tokens = overrides.max_output_tokens;
-  }
-  if (
-    wire.vision === undefined &&
-    wire.reasoning === undefined &&
-    wire.disabled_efforts === undefined &&
-    wire.max_output_tokens === undefined
-  ) {
-    return undefined;
-  }
-  return wire;
-}
-
 function providerModelTextInput(model: ProviderDraftModel): TextModelInput | undefined {
   if (model.node_kind !== "text" || !model.configured) return undefined;
-  const overrides = wireOverrides(model.text?.overrides);
+  const overrides = cloneTextOverrides(model.text?.overrides);
   const sameAs = model.text?.same_as?.trim() ?? "";
   return {
     ...(sameAs ? { same_as: sameAs } : {}),

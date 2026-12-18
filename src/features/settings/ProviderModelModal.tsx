@@ -142,7 +142,7 @@ export function ProviderModelModal({
     disabled,
     onDefaultProtocol: commitBinding,
   });
-  const { textView, sameAs, overrides, maxOutput, maxOutputTouched } = resolution;
+  const { textView, sameAs, maxOutput, maxOutputTouched } = resolution;
   const [confirming, setConfirming] = useState(false);
   const modalInputRef = useRef({ modelID, alias, nodeKind });
   modalInputRef.current = { modelID, alias, nodeKind };
@@ -150,9 +150,10 @@ export function ProviderModelModal({
   useEffect(() => {
     if (!isEdit || nodeKind !== "text" || !savedText) return;
     if (savedTextSignature === syncedSavedTextRef.current) return;
-    if (sameAs.trim() !== (savedText.same_as ?? "").trim()) return;
+    const intendedSameAs = resolution.intendedSameAs.trim();
+    if (intendedSameAs !== (savedText.same_as ?? "").trim()) return;
     syncedSavedTextRef.current = savedTextSignature;
-    const normalizedOverrides = cloneTextOverrides(overrides);
+    const normalizedOverrides = cloneTextOverrides(resolution.intendedOverrides);
     if (textOverridesEqual(normalizedOverrides, savedText.overrides)) {
       resolution.applySavedText(savedText);
       return;
@@ -163,11 +164,20 @@ export function ProviderModelModal({
       model_id: trimmed,
       ...(providerID ? { provider_id: providerID } : {}),
       text: {
-        ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+        ...(intendedSameAs ? { same_as: intendedSameAs } : {}),
         ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
       },
     });
-  }, [isEdit, nodeKind, savedText, savedTextSignature, modelID, providerID, sameAs, overrides]);
+  }, [
+    isEdit,
+    nodeKind,
+    savedText,
+    savedTextSignature,
+    modelID,
+    providerID,
+    resolution.intendedSameAs,
+    resolution.intendedOverrides,
+  ]);
 
   const kindLabel = (kind: string): string => {
     switch (kind) {
@@ -209,6 +219,13 @@ export function ProviderModelModal({
   const activeEfforts: readonly ReasoningEffort[] = effective?.enabled_efforts ?? [];
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
+  const baselineMaxOutput = textView?.baseline?.max_output_tokens ?? 0;
+  const defaultMaxOutputTokens =
+    baselineMaxOutput > 0 ? baselineMaxOutput : (effective?.max_output_tokens ?? 0);
+  const maxOutputPlaceholder =
+    defaultMaxOutputTokens > 0
+      ? String(defaultMaxOutputTokens)
+      : messages.providersModelOverrideDefaultPlaceholder();
 
   const selectBinding = (nextBinding: string): void => {
     resolution.markProtocolTouched();
@@ -217,7 +234,7 @@ export function ProviderModelModal({
 
   const toggleVision = (checked: boolean): void => {
     const baselineVision = textView?.baseline?.vision ?? false;
-    const next: TextOverrides = { ...overrides };
+    const next: TextOverrides = { ...resolution.intendedOverrides };
     if (checked === baselineVision) delete next.vision;
     else next.vision = checked;
     resolution.applyOverrides(next);
@@ -225,33 +242,39 @@ export function ProviderModelModal({
 
   const toggleReasoning = (checked: boolean): void => {
     const baselineReasoning = textView?.baseline?.reasoning ?? false;
-    const next: TextOverrides = { ...overrides };
+    const next: TextOverrides = { ...resolution.intendedOverrides };
     if (checked === baselineReasoning) delete next.reasoning;
     else next.reasoning = checked;
     resolution.applyOverrides(next);
   };
 
   const toggleEffort = (level: ReasoningEffort): void => {
-    const currentlyEnabled = activeEfforts.includes(level);
-    if (currentlyEnabled && activeEfforts.length <= 1) return;
-    const nextSet = new Set<ReasoningEffort>(activeEfforts);
+    const liveOverrides = resolution.intendedOverrides;
+    const disabledInAvailable = (liveOverrides?.disabled_efforts ?? []).filter((effort) =>
+      candidateEfforts.includes(effort),
+    );
+    const active = candidateEfforts.filter((effort) => !disabledInAvailable.includes(effort));
+    const effectiveActive = active.length > 0 ? active : [...candidateEfforts];
+    const currentlyEnabled = effectiveActive.includes(level);
+    if (currentlyEnabled && effectiveActive.length <= 1) return;
+    const nextSet = new Set<ReasoningEffort>(effectiveActive);
     if (currentlyEnabled) nextSet.delete(level);
     else nextSet.add(level);
     const hiddenInAvailable = candidateEfforts.filter((effort) => !nextSet.has(effort));
-    const preservedHidden = (overrides?.disabled_efforts ?? []).filter(
+    const preservedHidden = (liveOverrides?.disabled_efforts ?? []).filter(
       (effort) => !candidateEfforts.includes(effort),
     );
     const merged = ALL_EFFORT_LEVELS.filter(
       (effort) => hiddenInAvailable.includes(effort) || preservedHidden.includes(effort),
     );
-    const next: TextOverrides = { ...overrides };
+    const next: TextOverrides = { ...liveOverrides };
     if (merged.length > 0) next.disabled_efforts = [...merged];
     else delete next.disabled_efforts;
     resolution.applyOverrides(next);
   };
 
   const resetForNodeKind = (nextKind: string): void => {
-    resolution.resetForNodeKind();
+    resolution.resetForNodeKind(nextKind);
     setNodeKind(nextKind);
     setBindingMode("builtin");
     if (nextKind === "text") {
@@ -684,7 +707,7 @@ export function ProviderModelModal({
                         inputMode="numeric"
                         data-testid="provider-model-modal-max-output"
                         value={maxOutput}
-                        placeholder={messages.providersModelOverrideDefaultPlaceholder()}
+                        placeholder={maxOutputPlaceholder}
                         disabled={disabled}
                         onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                       />

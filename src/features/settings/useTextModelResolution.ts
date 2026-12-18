@@ -29,9 +29,10 @@ export interface UseTextModelResolutionOptions {
 export interface TextModelResolutionController {
   textView: TextModelView | undefined;
   sameAs: string;
-  overrides: TextOverrides | undefined;
   maxOutput: string;
   maxOutputTouched: boolean;
+  intendedSameAs: string;
+  intendedOverrides: TextOverrides | undefined;
   handleModelIDChange: (value: string, composing?: boolean) => void;
   handleCompositionStart: () => void;
   handleCompositionEnd: (value: string) => void;
@@ -39,7 +40,7 @@ export interface TextModelResolutionController {
   handleBlur: () => void;
   selectSameAs: (nextSameAs: string) => void;
   clearSameAs: () => void;
-  resetForNodeKind: () => void;
+  resetForNodeKind: (nextKind: string) => void;
   markProtocolTouched: () => void;
   applyOverrides: (nextRaw: TextOverrides | undefined) => void;
   updateMaxOutput: (raw: string, touched: boolean) => void;
@@ -74,7 +75,13 @@ export function useTextModelResolution({
 }: UseTextModelResolutionOptions): TextModelResolutionController {
   const isEdit = mode === "edit";
   const [textViewState, setTextViewState] = useState<TextModelView | undefined>(initialText);
+  // 异步 textViewRef 只保存最近一次已返回的服务端视图；intentRef 是同步的用户意图真相源，
+  // 在 ResolveTextModel 返回前立即记录改选/清除引用与覆写编辑，连续操作与后台刷新都必须以它为准
   const textViewRef = useRef<TextModelView | undefined>(initialText);
+  const intentRef = useRef<{ sameAs: string; overrides: TextOverrides | undefined }>({
+    sameAs: initialText?.same_as ?? "",
+    overrides: cloneTextOverrides(initialText?.overrides),
+  });
   const initialMaxOutput =
     typeof initialText?.overrides?.max_output_tokens === "number"
       ? String(initialText.overrides.max_output_tokens)
@@ -141,6 +148,10 @@ export function useTextModelResolution({
   };
 
   const applyResolution = (resolution: TextModelResolution, syncMaxOutput: boolean): void => {
+    intentRef.current = {
+      sameAs: resolution.text.same_as?.trim() ?? "",
+      overrides: cloneTextOverrides(resolution.text.overrides),
+    };
     commitTextView(resolution.text);
     if (syncMaxOutput) {
       const nextMaxOutput = resolution.text.overrides?.max_output_tokens;
@@ -214,6 +225,7 @@ export function useTextModelResolution({
     pastePendingRef.current = false;
     commitTextView(undefined);
     commitMaxOutput("", false);
+    intentRef.current = { sameAs: "", overrides: undefined };
     if (composing || composingRef.current) {
       pendingAutoMatchRef.current = null;
       return;
@@ -282,6 +294,7 @@ export function useTextModelResolution({
     invalidate();
     pendingAutoMatchRef.current = null;
     pastePendingRef.current = false;
+    intentRef.current = { sameAs: nextSameAs, overrides: undefined };
     const request: ResolveTextModelInput = {
       model_id: trimmed,
       ...(state.providerID ? { provider_id: state.providerID } : {}),
@@ -297,6 +310,7 @@ export function useTextModelResolution({
     invalidate();
     pendingAutoMatchRef.current = null;
     pastePendingRef.current = false;
+    intentRef.current = { sameAs: "", overrides: undefined };
     commitMaxOutput("", false);
     const request: ResolveTextModelInput = {
       model_id: trimmed,
@@ -306,14 +320,23 @@ export function useTextModelResolution({
     void runRequest(request, { kind: "explicit", syncMaxOutput: true }).promise;
   };
 
-  const resetForNodeKind = (): void => {
+  const resetForNodeKind = (nextKind: string): void => {
+    const state = stateRef.current;
     invalidate();
     pendingAutoMatchRef.current = null;
     pastePendingRef.current = false;
     composingRef.current = false;
-    protocolTouchedRef.current = stateRef.current.mode === "edit";
+    protocolTouchedRef.current = state.mode === "edit";
     commitTextView(undefined);
     commitMaxOutput("", false);
+    intentRef.current = { sameAs: "", overrides: undefined };
+    if (state.mode === "add" && state.nodeKind !== "text" && nextKind === "text") {
+      const trimmed = state.modelID.trim();
+      if (trimmed) {
+        pendingAutoMatchRef.current = trimmed;
+        void runAutoMatch(trimmed).promise;
+      }
+    }
   };
 
   const markProtocolTouched = (): void => {
@@ -328,7 +351,8 @@ export function useTextModelResolution({
     pendingAutoMatchRef.current = null;
     pastePendingRef.current = false;
     const next = cloneTextOverrides(nextRaw);
-    const sameAs = textViewRef.current?.same_as?.trim() ?? "";
+    intentRef.current = { ...intentRef.current, overrides: next };
+    const sameAs = intentRef.current.sameAs.trim();
     const request: ResolveTextModelInput = {
       model_id: trimmed,
       ...(state.providerID ? { provider_id: state.providerID } : {}),
@@ -343,8 +367,8 @@ export function useTextModelResolution({
   const updateMaxOutput = (raw: string, touched: boolean): void => {
     const nextValue = raw.replace(/\D+/g, "");
     commitMaxOutput(nextValue, touched ? true : maxOutputTouchedRef.current);
-    const next: TextOverrides = textViewRef.current?.overrides
-      ? { ...textViewRef.current.overrides }
+    const next: TextOverrides = intentRef.current.overrides
+      ? { ...intentRef.current.overrides }
       : {};
     if (nextValue.trim() === "") {
       delete next.max_output_tokens;
@@ -415,6 +439,10 @@ export function useTextModelResolution({
 
   const applySavedText = (view: TextModelView): void => {
     invalidate();
+    intentRef.current = {
+      sameAs: view.same_as?.trim() ?? "",
+      overrides: cloneTextOverrides(view.overrides),
+    };
     commitTextView(view);
   };
 
@@ -434,9 +462,14 @@ export function useTextModelResolution({
   return {
     textView,
     sameAs: textView?.same_as ?? "",
-    overrides: textView?.overrides,
     maxOutput: maxOutputState,
     maxOutputTouched: maxOutputTouchedState,
+    get intendedSameAs(): string {
+      return intentRef.current.sameAs;
+    },
+    get intendedOverrides(): TextOverrides | undefined {
+      return intentRef.current.overrides;
+    },
     handleModelIDChange,
     handleCompositionStart,
     handleCompositionEnd,

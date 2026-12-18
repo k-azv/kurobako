@@ -656,4 +656,119 @@ describe("settings text model live match", () => {
       "OpenAI Chat",
     );
   });
+
+  test("switching from video to text with a typed model ID starts live matching", async () => {
+    const { requests, pending } = installControlledBackend([customProvider()]);
+    const view = await mountHost();
+    await click(view.byTestID("providers-add-model-button"));
+    await waitFor(() => view.queryTestID("provider-model-modal") !== null, "model modal");
+    const idInput = view.byTestID<HTMLInputElement>("provider-model-modal-id");
+    await setInput(idInput, "relay-claude");
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(0);
+
+    await click(view.byTestID("provider-model-modal-kind-text"));
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({ model_id: "relay-claude" });
+    expect(requests[0]?.text).toBeUndefined();
+
+    await resolvePendingAt(pending, 0, CLAUDE_RESOLUTION);
+    expect(view.byTestID("provider-model-modal-same-as-select").textContent).toContain(
+      "Claude Sonnet",
+    );
+    expect(view.byTestID("provider-model-modal-vision").getAttribute("aria-checked")).toBe("true");
+    expect(view.byTestID("provider-model-modal-reasoning").getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(
+      view
+        .byTestID<HTMLInputElement>("provider-model-modal-max-output")
+        .getAttribute("placeholder"),
+    ).toBe("64000");
+  });
+
+  test("rapid vision and reasoning clicks before resolution keep both overrides", async () => {
+    const plainBaseline: TextCapabilities = {
+      vision: false,
+      reasoning: false,
+      supported_efforts: ["high"],
+      default_effort: "high",
+      max_output_tokens: 64000,
+    };
+    const plainEffective: TextCapabilitiesView = {
+      vision: false,
+      reasoning: false,
+      available_efforts: ["high"],
+      enabled_efforts: ["high"],
+      default_effort: "high",
+      max_output_tokens: 64000,
+    };
+    const plainResolution = resolutionOf(
+      linkedView("claude-sonnet", plainBaseline, plainEffective),
+      { defaultProtocol: "llm/anthropic_messages", displayName: "writer-alias" },
+    );
+    const bothResolution = resolutionOf(
+      {
+        ...linkedView("claude-sonnet", plainBaseline, {
+          ...plainEffective,
+          vision: true,
+          reasoning: true,
+        }),
+        overrides: { vision: true, reasoning: true },
+      },
+      { defaultProtocol: "llm/anthropic_messages", displayName: "writer-alias" },
+    );
+    let deferExplicit = true;
+    const { backend, requests, pending } = installControlledBackend(
+      [customProvider()],
+      (input) => {
+        if (!input.text) return undefined;
+        return deferExplicit ? undefined : bothResolution;
+      },
+    );
+    const view = await mountHost();
+    await openAddTextModal(view);
+    const idInput = view.byTestID<HTMLInputElement>("provider-model-modal-id");
+
+    await pasteInput(idInput, "relay-claude");
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(1);
+    await resolvePendingAt(pending, 0, plainResolution);
+    expect(view.byTestID("provider-model-modal-vision").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+    expect(view.byTestID("provider-model-modal-reasoning").getAttribute("aria-checked")).toBe(
+      "false",
+    );
+
+    await click(view.byTestID("provider-model-modal-vision"));
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.text).toEqual({ same_as: "claude-sonnet", overrides: { vision: true } });
+
+    await click(view.byTestID("provider-model-modal-reasoning"));
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.text).toEqual({
+      same_as: "claude-sonnet",
+      overrides: { vision: true, reasoning: true },
+    });
+
+    await resolvePendingAt(pending, 1, bothResolution);
+    deferExplicit = false;
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+    expect(requests).toHaveLength(4);
+    expect(requests[3]?.model_id).toBe("relay-claude");
+    expect(requests[3]?.text).toEqual({
+      same_as: "claude-sonnet",
+      overrides: { vision: true, reasoning: true },
+    });
+
+    const saved = await saveProvider(view, backend);
+    const model = saved.models.find((entry) => entry.model_id === "relay-claude")!;
+    expect(model.text).toEqual({
+      same_as: "claude-sonnet",
+      overrides: { vision: true, reasoning: true },
+    });
+  });
 });

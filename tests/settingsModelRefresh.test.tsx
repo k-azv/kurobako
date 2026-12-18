@@ -571,4 +571,102 @@ describe("settings background baseline refresh", () => {
     expect(view.byTestID("provider-model-row-stale-writer").textContent).toContain("思考");
     expect(view.byTestID("provider-model-row-stale-writer").textContent).not.toContain("图片输入");
   });
+
+  test("background refresh during in-flight same-as reselection preserves the new reference", async () => {
+    const pendingResolve = Promise.withResolvers<TextModelResolution>();
+    const resolveInputs: ResolveTextModelInput[] = [];
+    const { backend, view } = await mountProviders(
+      refreshState([textRow("writer", linkedView({ efforts: ["low", "high"], maxOutput: 100 }))]),
+      {
+        resolveTextModel: (input) => {
+          resolveInputs.push(structuredClone(input));
+          if (resolveInputs.length === 1) return pendingResolve.promise;
+          return textResolution(
+            "writer",
+            linkedView({
+              sameAs: "qwen3",
+              vision: true,
+              reasoning: true,
+              efforts: ["high", "max"],
+              maxOutput: 200,
+            }),
+          );
+        },
+      },
+    );
+    await openEditModal(view, "writer");
+    expect(view.byTestID("provider-model-modal-same-as-select").textContent).toContain(
+      "deepseek-x",
+    );
+
+    await click(view.byTestID("provider-model-modal-same-as-select"));
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-same-as-popup") !== null,
+      "same-as popup",
+    );
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-same-as-option-qwen3") !== null,
+      "qwen option",
+    );
+    await click(view.byTestID("provider-model-modal-same-as-option-qwen3"));
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-same-as-popup") === null,
+      "same-as popup close",
+    );
+    await waitFor(() => resolveInputs.length === 1, "reselect resolution");
+    expect(resolveInputs[0]).toEqual({
+      model_id: "writer",
+      provider_id: "prov-refresh",
+      text: { same_as: "qwen3" },
+    });
+
+    await pushRefresh(
+      backend,
+      refreshState([
+        textRow("writer", linkedView({ efforts: ["low", "high", "xhigh"], maxOutput: 300 })),
+      ]),
+      1,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(resolveInputs).toHaveLength(1);
+
+    pendingResolve.resolve(
+      textResolution(
+        "writer",
+        linkedView({
+          sameAs: "qwen3",
+          vision: true,
+          reasoning: true,
+          efforts: ["high", "max"],
+          maxOutput: 200,
+        }),
+      ),
+    );
+    await waitFor(
+      () =>
+        view.byTestID("provider-model-modal-same-as-select").textContent?.includes("Qwen 3") ===
+        true,
+      "new same-as applied",
+    );
+
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+    expect(resolveInputs).toHaveLength(2);
+    expect(resolveInputs[1]).toEqual({
+      model_id: "writer",
+      provider_id: "prov-refresh",
+      text: { same_as: "qwen3" },
+    });
+
+    await click(view.byTestID("providers-save-button"));
+    await waitFor(
+      () => backend.calls.some((entry) => entry.method === "Generation.UpdateProvider"),
+      "save called",
+    );
+    const input = lastCall<UpdateProviderInput>(backend, "Generation.UpdateProvider");
+    const savedWriter = input.models.find((model) => model.model_id === "writer");
+    expect(savedWriter?.text).toEqual({ same_as: "qwen3" });
+  });
 });

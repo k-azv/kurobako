@@ -712,16 +712,12 @@ func (service *Service) EnableProviderModel(ctx context.Context, providerID, mod
 			if entry.Text == nil {
 				entry.Text = initTextModelConfig(service.registry, modelID)
 			} else {
-				canonical, baseline, _, _, err := resolveTextBaselineForSaveOrPreview(service.registry, entry.Text.SameAs, entry.Text)
+				refreshed, err := refreshTextModelConfig(service.registry, entry.Text)
 				if err != nil {
 					service.mu.Unlock()
 					return ProviderSummary{}, err
 				}
-				entry.Text = &TextModelConfig{
-					SameAs:    canonical,
-					Baseline:  baseline,
-					Overrides: cloneTextOverrides(entry.Text.Overrides),
-				}
+				entry.Text = refreshed
 			}
 		}
 	} else {
@@ -735,9 +731,8 @@ func (service *Service) EnableProviderModel(ctx context.Context, providerID, mod
 			Source:   source,
 			Enabled:  true,
 		}
-		if source == ModelSourceBuiltin && target.view.NodeKind != NodeKindText && target.isPureBuiltin {
-			// 纯内置媒体模型保持最小落盘形态，binding 由 Registry 解析
-		} else {
+		// 纯内置媒体模型保持最小落盘形态，binding 由 Registry 解析
+		if source != ModelSourceBuiltin || target.view.NodeKind == NodeKindText || !target.isPureBuiltin {
 			entry.Binding = target.view.Binding
 		}
 		if target.view.NodeKind == NodeKindText {

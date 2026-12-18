@@ -238,15 +238,11 @@ func (service *Service) normalizeProviderModelInputLocked(
 		}
 		switch {
 		case input.Text == nil && existingText != nil:
-			canonical, baseline, _, _, err := resolveTextBaselineForSaveOrPreview(service.registry, existingText.SameAs, existingText)
+			refreshed, err := refreshTextModelConfig(service.registry, existingText)
 			if err != nil {
 				return ModelEntry{}, false, err
 			}
-			textConfig = &TextModelConfig{
-				SameAs:    canonical,
-				Baseline:  baseline,
-				Overrides: cloneTextOverrides(existingText.Overrides),
-			}
+			textConfig = refreshed
 		case input.Text == nil:
 			textConfig = initTextModelConfig(service.registry, modelID)
 		default:

@@ -142,8 +142,8 @@ func parseReasoningEffort(raw string) (ReasoningEffort, bool) {
 	}
 }
 
-// normalizeDisabledEfforts 将档位列表校验为 7 档规范枚举、去重并按 AllReasoningEfforts 顺序输出
-func normalizeDisabledEfforts(raw []ReasoningEffort) ([]ReasoningEffort, error) {
+// normalizeReasoningEffortList 将档位列表校验为 7 档规范枚举、去重并按 AllReasoningEfforts 顺序输出
+func normalizeReasoningEffortList(raw []ReasoningEffort) ([]ReasoningEffort, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -229,7 +229,7 @@ func normalizeTextOverrides(raw *TextOverrides) (*TextOverrides, error) {
 	if raw.MaxOutputTokens != nil && *raw.MaxOutputTokens <= 0 {
 		return nil, errors.New("invalid max_output_tokens override")
 	}
-	disabled, err := normalizeDisabledEfforts(raw.DisabledEfforts)
+	disabled, err := normalizeReasoningEffortList(raw.DisabledEfforts)
 	if err != nil {
 		return nil, err
 	}
@@ -248,7 +248,7 @@ func validateTextCapabilities(capability TextCapabilities) (*TextCapabilities, e
 	if capability.MaxOutputTokens < 0 {
 		return nil, errors.New("invalid max_output_tokens")
 	}
-	supported, err := normalizeDisabledEfforts(capability.SupportedEfforts)
+	supported, err := normalizeReasoningEffortList(capability.SupportedEfforts)
 	if err != nil {
 		return nil, err
 	}
@@ -425,6 +425,31 @@ func resolveTextBaselineForSaveOrPreview(
 	return "", nil, "", "", ErrProviderModelSameAsInvalid
 }
 
+// refreshTextModelConfig 按保存/预览同一 baseline 决策表刷新既有文本配置并保留其 overrides
+func refreshTextModelConfig(reg *Registry, existing *TextModelConfig) (*TextModelConfig, error) {
+	canonical, baseline, _, _, err := resolveTextBaselineForSaveOrPreview(reg, existing.SameAs, existing)
+	if err != nil {
+		return nil, err
+	}
+	return &TextModelConfig{
+		SameAs:    canonical,
+		Baseline:  baseline,
+		Overrides: cloneTextOverrides(existing.Overrides),
+	}, nil
+}
+
+func sameAsStatusOf(reg *Registry, sameAs string) SameAsStatus {
+	if sameAs == "" {
+		return SameAsStatusUnlinked
+	}
+	if reg != nil {
+		if _, _, found := reg.LookupExactTextModel(sameAs); found {
+			return SameAsStatusResolved
+		}
+	}
+	return SameAsStatusMissing
+}
+
 func buildTextModelView(sameAs string, status SameAsStatus, baseline *TextCapabilities, overrides *TextOverrides) TextModelView {
 	return TextModelView{
 		SameAs:       sameAs,
@@ -439,16 +464,7 @@ func textModelViewForConfig(reg *Registry, config *TextModelConfig) TextModelVie
 	if config == nil {
 		config = &TextModelConfig{}
 	}
-	status := SameAsStatusUnlinked
-	if config.SameAs != "" {
-		status = SameAsStatusMissing
-		if reg != nil {
-			if _, _, found := reg.LookupExactTextModel(config.SameAs); found {
-				status = SameAsStatusResolved
-			}
-		}
-	}
-	return buildTextModelView(config.SameAs, status, config.Baseline, config.Overrides)
+	return buildTextModelView(config.SameAs, sameAsStatusOf(reg, config.SameAs), config.Baseline, config.Overrides)
 }
 
 func textCapabilitiesEqual(left, right *TextCapabilities) bool {
@@ -574,17 +590,7 @@ func (service *Service) ResolveTextModel(_ context.Context, input ResolveTextMod
 		baseline = config.Baseline
 		overrides = config.Overrides
 		defaultProtocol = protocol
-		if canonicalSameAs == "" {
-			status = SameAsStatusUnlinked
-		} else if reg != nil {
-			if _, _, found := reg.LookupExactTextModel(canonicalSameAs); found {
-				status = SameAsStatusResolved
-			} else {
-				status = SameAsStatusMissing
-			}
-		} else {
-			status = SameAsStatusMissing
-		}
+		status = sameAsStatusOf(reg, canonicalSameAs)
 	} else {
 		normalizedOverrides, err := normalizeTextOverrides(input.Text.Overrides)
 		if err != nil {
