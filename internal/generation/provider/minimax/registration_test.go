@@ -185,8 +185,14 @@ func TestModelSchemaDeclarationsMatchMiniMaxFacts(t *testing.T) {
 	h3Max := capabilities("MiniMax-H3-Max")
 	expansion := findParamSpec(t, h3Max, "prompt_expansion_mode")
 	if expansion.Kind != generation.ParamKindSelect || expansion.Default != "balanced" ||
+		expansion.Labels["en"] != "Prompt Expansion" || expansion.Labels["zh-Hans"] != "提示词扩写" ||
 		!slices.Equal(paramOptionValues(expansion.Options), []string{"disabled", "balanced", "quality"}) {
 		t.Fatalf("H3-Max prompt_expansion_mode = %+v", expansion)
+	}
+	for _, option := range expansion.Options {
+		if option.Labels["en"] == "" || option.Labels["zh-Hans"] == "" {
+			t.Fatalf("H3-Max prompt_expansion_mode option %q missing bilingual labels: %+v", option.Value, option)
+		}
 	}
 	for _, forbidden := range []string{"prompt_optimizer", "fast_pretreatment"} {
 		if hasParamSpec(h3Max, forbidden) {

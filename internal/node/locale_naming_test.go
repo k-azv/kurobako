@@ -280,3 +280,60 @@ func TestArchivedPromptFallbackLabelFreezesLocaleAtSubmission(t *testing.T) {
 		})
 	}
 }
+
+// serial: 顺序切换进程内语言以验证私有参数与选项标签按活跃语言实时投影
+func TestEvaluatedPrivateParameterLabelsFollowLocale(t *testing.T) {
+	ctx := context.Background()
+	_, _, _, nodes, catalog := newTestNodeStore(t)
+	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
+		Name: "双语参数账号", PresetID: "minimax", SiteID: "cn",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "MiniMax-H3-Max", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true,
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := nodes.CreateNode(ctx, "project", "video")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := nodes.GetNodeConfig(ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.ProviderID, cfg.ModelID, cfg.InputMode = provider.ID, "MiniMax-H3-Max", "text-to-video"
+	if _, err := nodes.SaveNodeConfig(ctx, target.ID, cfg); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		locale       string
+		wantParam    string
+		wantDisabled string
+		wantBalanced string
+		wantQuality  string
+	}{
+		{locale: "en", wantParam: "Prompt Expansion", wantDisabled: "Disabled", wantBalanced: "Balanced", wantQuality: "Quality"},
+		{locale: "zh-Hans", wantParam: "提示词扩写", wantDisabled: "关闭", wantBalanced: "均衡", wantQuality: "高质"},
+		{locale: "fr", wantParam: "Prompt Expansion", wantDisabled: "Disabled", wantBalanced: "Balanced", wantQuality: "Quality"},
+	}
+	for _, tc := range cases {
+		setNodeTestLocale(t, tc.locale)
+		got, err := nodes.GetNodeConfig(ctx, target.ID)
+		if err != nil {
+			t.Fatalf("locale %s GetNodeConfig: %v", tc.locale, err)
+		}
+		param := evaluatedParam(t, got.Evaluated, "prompt_expansion_mode")
+		if param.Label != tc.wantParam {
+			t.Fatalf("locale %s param label = %q, want %q", tc.locale, param.Label, tc.wantParam)
+		}
+		labels := map[string]string{}
+		for _, opt := range param.Options {
+			labels[opt.Value] = opt.Label
+		}
+		if labels["disabled"] != tc.wantDisabled || labels["balanced"] != tc.wantBalanced || labels["quality"] != tc.wantQuality {
+			t.Fatalf("locale %s option labels = %+v", tc.locale, labels)
+		}
+	}
+}

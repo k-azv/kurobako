@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/egoist/mygo/i18n"
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
@@ -45,6 +46,7 @@ type EvaluatedParam struct {
 	Kind                    generation.ParamKind         `json:"kind"`
 	Placement               generation.ParamPlacement    `json:"placement"`
 	Group                   string                       `json:"group"`
+	Label                   string                       `json:"label,omitempty"`
 	FallbackLabel           string                       `json:"fallback_label,omitempty"`
 	EffectiveValue          string                       `json:"effective_value"`
 	DefaultValue            string                       `json:"default_value"`
@@ -303,12 +305,27 @@ func projectEvaluatedModes(modes []generation.ModeSpec) []EvaluatedMode {
 	return result
 }
 
+func resolveLocalizedLabel(labels map[string]string, activeLocale, fallback string) string {
+	if len(labels) > 0 {
+		if locale := strings.TrimSpace(activeLocale); locale != "" {
+			if value := strings.TrimSpace(labels[locale]); value != "" {
+				return value
+			}
+		}
+		if value := strings.TrimSpace(labels["en"]); value != "" {
+			return value
+		}
+	}
+	return strings.TrimSpace(fallback)
+}
+
 func projectEvaluatedParameters(
 	caps generation.Capabilities,
 	mode generation.ModeSpec,
 	modeFound bool,
 	rawParams map[string]string,
 ) []EvaluatedParam {
+	activeLocale := i18n.Locale()
 	result := make([]EvaluatedParam, 0, len(caps.Parameters))
 	for _, parameter := range caps.Parameters {
 		override, hasOverride := mode.ParamOverrides[parameter.Key]
@@ -336,9 +353,13 @@ func projectEvaluatedParameters(
 		}
 		options := make([]EvaluatedParamOption, 0, len(baseOptions))
 		for _, option := range baseOptions {
+			optionLabel := strings.TrimSpace(option.Label)
+			if optionLabel == "" {
+				optionLabel = resolveLocalizedLabel(option.Labels, activeLocale, option.FallbackLabel)
+			}
 			options = append(options, EvaluatedParamOption{
 				Value:         option.Value,
-				Label:         option.Label,
+				Label:         optionLabel,
 				FallbackLabel: option.FallbackLabel,
 			})
 		}
@@ -347,6 +368,7 @@ func projectEvaluatedParameters(
 			Kind:             parameter.Kind,
 			Placement:        placement,
 			Group:            parameter.Group,
+			Label:            resolveLocalizedLabel(parameter.Labels, activeLocale, parameter.FallbackLabel),
 			FallbackLabel:    parameter.FallbackLabel,
 			EffectiveValue:   effectiveValue,
 			DefaultValue:     defaultValue,

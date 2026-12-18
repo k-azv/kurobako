@@ -59,6 +59,8 @@ func checkProviderSchema(t Reporter, reg *generation.Registry, targets []capabil
 	}
 }
 
+var requiredParamLocales = []string{"en", "zh-Hans"}
+
 func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabilities) {
 	fail := func(format string, args ...any) {
 		t.Errorf("conformance: schema %s: "+format, append([]any{label}, args...)...)
@@ -90,8 +92,15 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 		default:
 			fail("parameter %q has invalid placement %q", key, param.Placement)
 		}
-		if !generation.IsStandardParamKey(key) && strings.TrimSpace(param.FallbackLabel) == "" {
-			fail("private parameter %q requires FallbackLabel", key)
+		if !generation.IsStandardParamKey(key) {
+			if strings.TrimSpace(param.FallbackLabel) == "" {
+				fail("private parameter %q requires FallbackLabel", key)
+			}
+			for _, locale := range requiredParamLocales {
+				if strings.TrimSpace(param.Labels[locale]) == "" {
+					fail("private parameter %q missing required Labels[%q]", key, locale)
+				}
+			}
 		}
 		if param.Default == "" || strings.TrimSpace(param.Default) != param.Default {
 			fail("parameter %q default %q is missing or untrimmed", key, param.Default)
@@ -104,6 +113,13 @@ func validateCapabilitiesSchema(t Reporter, label string, caps generation.Capabi
 			}
 			if options[option.Value] {
 				fail("parameter %q has duplicate option %q", key, option.Value)
+			}
+			if len(option.Labels) > 0 {
+				for _, locale := range requiredParamLocales {
+					if strings.TrimSpace(option.Labels[locale]) == "" {
+						fail("parameter %q option %q missing required Labels[%q]", key, option.Value, locale)
+					}
+				}
 			}
 			options[option.Value] = true
 		}

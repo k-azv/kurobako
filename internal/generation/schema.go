@@ -49,21 +49,23 @@ func IsStandardParamKey(key string) bool {
 }
 
 type ParamOption struct {
-	Value         string `json:"value"`
-	Label         string `json:"label,omitempty"`          // 上游动态返回的可读展示名（如远端音色名）
-	FallbackLabel string `json:"fallback_label,omitempty"` // Schema 静态私有选项回退展示名
+	Value         string            `json:"value"`
+	Label         string            `json:"label,omitempty"`          // 上游动态返回的可读展示名（如远端音色名）
+	FallbackLabel string            `json:"fallback_label,omitempty"` // Schema 静态私有选项回退展示名
+	Labels        map[string]string `json:"labels,omitempty"`         // 供应商静态多语言展示名（按 locale 索引）
 }
 
 type ParamSpec struct {
-	Key              string         // 稳定参数键
-	Kind             ParamKind      // select | toggle | searchable_select
-	Placement        ParamPlacement // primary | popover（空值规范化为 popover）
-	FallbackLabel    string         // 私有参数必填可读默认展示名
-	Options          []ParamOption  // 静态选项或动态参数的离线兜底选项
-	Default          string         // 默认值
-	Group            string         // 参数弹框内逻辑分组键（expression / generate_optimization / output_spec / generation）
-	DynamicOptions   bool           // 是否支持 DynamicOptionSource 联网刷新
-	AllowCustomValue bool           // 允许搜索无匹配时手输自定义非空值（如未合成过的克隆音色）
+	Key              string            // 稳定参数键
+	Kind             ParamKind         // select | toggle | searchable_select
+	Placement        ParamPlacement    // primary | popover（空值规范化为 popover）
+	FallbackLabel    string            // 私有参数必填可读默认展示名
+	Labels           map[string]string `json:"labels,omitempty"` // 供应商静态多语言展示名（按 locale 索引）
+	Options          []ParamOption     // 静态选项或动态参数的离线兜底选项
+	Default          string            // 默认值
+	Group            string            // 参数弹框内逻辑分组键（expression / generate_optimization / output_spec / generation）
+	DynamicOptions   bool              // 是否支持 DynamicOptionSource 联网刷新
+	AllowCustomValue bool              // 允许搜索无匹配时手输自定义非空值（如未合成过的克隆音色）
 }
 
 // ParamOverride 表达输入模式级裁剪与上游参考媒体接管锁定
@@ -430,13 +432,26 @@ func cloneModeSpec(mode ModeSpec) ModeSpec {
 	return cloned
 }
 
+func cloneSchemaParamOptions(options []ParamOption) []ParamOption {
+	if options == nil {
+		return nil
+	}
+	cloned := make([]ParamOption, len(options))
+	for index, option := range options {
+		option.Labels = maps.Clone(option.Labels)
+		cloned[index] = option
+	}
+	return cloned
+}
+
 func cloneParamSpec(parameter ParamSpec) ParamSpec {
-	parameter.Options = slices.Clone(parameter.Options)
+	parameter.Labels = maps.Clone(parameter.Labels)
+	parameter.Options = cloneSchemaParamOptions(parameter.Options)
 	return parameter
 }
 
 func cloneParamOverride(override ParamOverride) ParamOverride {
-	override.Options = slices.Clone(override.Options)
+	override.Options = cloneSchemaParamOptions(override.Options)
 	return override
 }
 

@@ -31,6 +31,21 @@ const (
 
 var minimaxTextModelIDs = []string{"MiniMax-M3.1-Flash", "MiniMax-M3"}
 
+func bilingualLabels(en, zhHans string) map[string]string {
+	return map[string]string{
+		"en":      en,
+		"zh-Hans": zhHans,
+	}
+}
+
+func labeledOption(value, en, zhHans string) generation.ParamOption {
+	return generation.ParamOption{
+		Value:         value,
+		FallbackLabel: en,
+		Labels:        bilingualLabels(en, zhHans),
+	}
+}
+
 func selectParam(key string, placement generation.ParamPlacement, defaultValue, fallbackLabel, group string, values ...string) generation.ParamSpec {
 	options := make([]generation.ParamOption, 0, len(values))
 	for _, value := range values {
@@ -42,10 +57,19 @@ func selectParam(key string, placement generation.ParamPlacement, defaultValue, 
 	}
 }
 
-func toggleParam(key, defaultValue, fallbackLabel, group string) generation.ParamSpec {
+func privateSelectParam(key string, placement generation.ParamPlacement, defaultValue, enLabel, zhLabel, group string, options ...generation.ParamOption) generation.ParamSpec {
+	return generation.ParamSpec{
+		Key: key, Kind: generation.ParamKindSelect, Placement: placement,
+		FallbackLabel: enLabel, Labels: bilingualLabels(enLabel, zhLabel),
+		Options: options, Default: defaultValue, Group: group,
+	}
+}
+
+func toggleParam(key, defaultValue, enLabel, zhLabel, group string) generation.ParamSpec {
 	return generation.ParamSpec{
 		Key: key, Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover,
-		FallbackLabel: fallbackLabel, Options: []generation.ParamOption{{Value: "true"}, {Value: "false"}},
+		FallbackLabel: enLabel, Labels: bilingualLabels(enLabel, zhLabel),
+		Options: []generation.ParamOption{{Value: "true"}, {Value: "false"}},
 		Default: defaultValue, Group: group,
 	}
 }
@@ -154,7 +178,13 @@ func h3VideoCapabilities(resolutions []string, omniHideAdaptive, includeExpansio
 		selectParam(generation.ParamKeyAspectRatio, generation.ParamPlacementPopover, "16:9", "", "", "adaptive", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"),
 	}
 	if includeExpansion {
-		params = append(params, selectParam(paramPromptExpansionMode, generation.ParamPlacementPopover, "balanced", "Prompt Expansion", groupGenerateOptimization, "disabled", "balanced", "quality"))
+		params = append(params, privateSelectParam(
+			paramPromptExpansionMode, generation.ParamPlacementPopover, "balanced",
+			"Prompt Expansion", "提示词扩写", groupGenerateOptimization,
+			labeledOption("disabled", "Disabled", "关闭"),
+			labeledOption("balanced", "Balanced", "均衡"),
+			labeledOption("quality", "Quality", "高质"),
+		))
 	}
 	constraints := []generation.ParamConstraint{}
 	if slices.Contains(resolutions, "2K") {
@@ -187,7 +217,7 @@ func videoV1Capabilities(resolutions []string, firstLastFrame bool) generation.C
 		Parameters: []generation.ParamSpec{
 			selectParam(generation.ParamKeyDuration, generation.ParamPlacementPopover, "6", "", "", "6", "10"),
 			selectParam(generation.ParamKeyResolution, generation.ParamPlacementPopover, "768P", "", "", resolutions...),
-			toggleParam(paramPromptOptimizer, "false", "Prompt Optimizer", groupGenerateOptimization),
+			toggleParam(paramPromptOptimizer, "false", "Prompt Optimizer", "提示词优化", groupGenerateOptimization),
 		},
 		Constraints: []generation.ParamConstraint{{
 			WhenParam: generation.ParamKeyResolution, WhenValues: []string{"1080P"},
@@ -210,7 +240,7 @@ func imageH3Capabilities() generation.Capabilities {
 		Parameters: []generation.ParamSpec{
 			selectParam(generation.ParamKeyAspectRatio, generation.ParamPlacementPopover, "16:9", "", "", "auto", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9"),
 			selectParam(generation.ParamKeyResolution, generation.ParamPlacementPopover, "2K", "", "", "1K", "2K", "4K"),
-			toggleParam(paramDisablePromptEnhanced, "false", "Disable Prompt Enhancement", groupGenerateOptimization),
+			toggleParam(paramDisablePromptEnhanced, "false", "Disable Prompt Enhancement", "禁用提示词增强", groupGenerateOptimization),
 		},
 		Constraints: []generation.ParamConstraint{},
 	}
@@ -226,7 +256,7 @@ func imageV1Capabilities() generation.Capabilities {
 		},
 		Parameters: []generation.ParamSpec{
 			selectParam(generation.ParamKeyAspectRatio, generation.ParamPlacementPopover, "16:9", "", "", "16:9", "9:16", "1:1", "4:3", "3:4", "21:9", "3:2", "2:3"),
-			toggleParam(paramPromptOptimizer, "false", "Prompt Optimizer", groupGenerateOptimization),
+			toggleParam(paramPromptOptimizer, "false", "Prompt Optimizer", "提示词优化", groupGenerateOptimization),
 		},
 		Constraints: []generation.ParamConstraint{},
 	}
@@ -234,14 +264,14 @@ func imageV1Capabilities() generation.Capabilities {
 
 func ttsVoiceFallbackOptions() []generation.ParamOption {
 	return []generation.ParamOption{
-		{Value: "male-qn-qingse", FallbackLabel: "Youth Male"},
-		{Value: "male-qn-jingying", FallbackLabel: "Elite Male"},
-		{Value: "male-qn-badao", FallbackLabel: "Bold Male"},
-		{Value: "male-qn-daxuesheng", FallbackLabel: "College Male"},
-		{Value: "female-shaonv", FallbackLabel: "Young Female"},
-		{Value: "female-yujie", FallbackLabel: "Mature Female"},
-		{Value: "female-chengshu", FallbackLabel: "Sophisticated Female"},
-		{Value: "female-tianmei", FallbackLabel: "Sweet Female"},
+		labeledOption("male-qn-qingse", "Youth Male", "青涩青年音色"),
+		labeledOption("male-qn-jingying", "Elite Male", "精英青年音色"),
+		labeledOption("male-qn-badao", "Bold Male", "霸道青年音色"),
+		labeledOption("male-qn-daxuesheng", "College Male", "青年大学生音色"),
+		labeledOption("female-shaonv", "Young Female", "少女音色"),
+		labeledOption("female-yujie", "Mature Female", "御姐音色"),
+		labeledOption("female-chengshu", "Sophisticated Female", "成熟女性音色"),
+		labeledOption("female-tianmei", "Sweet Female", "甜美女性音色"),
 	}
 }
 
@@ -259,11 +289,24 @@ func ttsCapabilities() generation.Capabilities {
 			selectParam(generation.ParamKeySpeed, generation.ParamPlacementPopover, "1", "", "", "0.5", "0.75", "1", "1.25", "1.5", "2"),
 			selectParam(generation.ParamKeyVolume, generation.ParamPlacementPopover, "1", "", "", "0.5", "1", "1.5", "2"),
 			selectParam(generation.ParamKeyPitch, generation.ParamPlacementPopover, "0", "", "", "-6", "-3", "0", "3", "6"),
-			selectParam(paramEmotion, generation.ParamPlacementPopover, "auto", "Emotion", groupExpression, "auto", "happy", "sad", "angry", "fearful", "disgusted", "surprised", "calm", "fluent", "whisper"),
+			privateSelectParam(
+				paramEmotion, generation.ParamPlacementPopover, "auto",
+				"Emotion", "情绪", groupExpression,
+				labeledOption("auto", "Auto", "自动"),
+				labeledOption("happy", "Happy", "开心"),
+				labeledOption("sad", "Sad", "悲伤"),
+				labeledOption("angry", "Angry", "愤怒"),
+				labeledOption("fearful", "Fearful", "恐惧"),
+				labeledOption("disgusted", "Disgusted", "厌恶"),
+				labeledOption("surprised", "Surprised", "惊讶"),
+				labeledOption("calm", "Calm", "平静"),
+				labeledOption("fluent", "Fluent", "生动"),
+				labeledOption("whisper", "Whisper", "低语"),
+			),
 			selectParam(generation.ParamKeyAudioFormat, generation.ParamPlacementPopover, "mp3", "", groupOutputSpec, "mp3", "wav", "flac"),
 			selectParam(generation.ParamKeySampleRate, generation.ParamPlacementPopover, "32000", "", groupOutputSpec, "44100", "32000", "24000", "16000"),
 			selectParam(generation.ParamKeyBitrate, generation.ParamPlacementPopover, "128000", "", groupOutputSpec, "256000", "128000", "64000", "32000"),
-			toggleParam(paramEnglishNormalization, "false", "English Normalization", groupExpression),
+			toggleParam(paramEnglishNormalization, "false", "English Normalization", "英文文本规整", groupExpression),
 		},
 		Constraints: []generation.ParamConstraint{},
 	}
@@ -272,7 +315,7 @@ func ttsCapabilities() generation.Capabilities {
 func musicCapabilities(includeInstrumental bool) generation.Capabilities {
 	params := make([]generation.ParamSpec, 0, 4)
 	if includeInstrumental {
-		params = append(params, toggleParam(paramInstrumental, "false", "Instrumental", ""))
+		params = append(params, toggleParam(paramInstrumental, "false", "Instrumental", "纯音乐", ""))
 	}
 	params = append(params,
 		selectParam(generation.ParamKeyAudioFormat, generation.ParamPlacementPopover, "mp3", "", groupOutputSpec, "mp3", "wav"),

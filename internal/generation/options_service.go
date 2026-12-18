@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/k-azv/kurobako/internal/platform"
@@ -83,7 +82,7 @@ func cloneParamOptions(options []ParamOption) []ParamOption {
 	if len(options) == 0 {
 		return []ParamOption{}
 	}
-	return slices.Clone(options)
+	return cloneSchemaParamOptions(options)
 }
 
 func optionsConnection(service *Service, provider Provider, remoteModelID string) Connection {

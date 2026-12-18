@@ -178,10 +178,18 @@ func fakeProviderCapabilities() generation.Capabilities {
 		Parameters: []generation.ParamSpec{
 			{Key: "aspect_ratio", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover, Options: []generation.ParamOption{{Value: "16:9", FallbackLabel: "Widescreen"}, {Value: "9:16", FallbackLabel: "Portrait"}}, Default: "16:9"},
 			{Key: "duration", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover, Options: []generation.ParamOption{{Value: "5"}, {Value: "8"}}, Default: "5"},
-			{Key: "prompt_expansion_mode", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover, FallbackLabel: "Prompt Expansion", Options: []generation.ParamOption{{Value: "disabled"}, {Value: "balanced"}, {Value: "quality"}}, Default: "balanced"},
-			{Key: "hidden_param", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover, FallbackLabel: "Hidden Param", Default: "false"},
-			{Key: "locked_param", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover, FallbackLabel: "Locked Param", Options: []generation.ParamOption{{Value: "locked"}, {Value: "free"}}, Default: "free"},
-			{Key: "forbidden", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover, FallbackLabel: "Forbidden", Default: "false"},
+			{
+				Key: "prompt_expansion_mode", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover,
+				FallbackLabel: "Prompt Expansion", Labels: map[string]string{"en": "Prompt Expansion", "zh-Hans": "提示词扩写"},
+				Options: []generation.ParamOption{
+					{Value: "disabled", FallbackLabel: "Disabled", Labels: map[string]string{"en": "Disabled", "zh-Hans": "关闭"}},
+					{Value: "balanced", FallbackLabel: "Balanced", Labels: map[string]string{"en": "Balanced", "zh-Hans": "均衡"}},
+					{Value: "quality", FallbackLabel: "Quality", Labels: map[string]string{"en": "Quality", "zh-Hans": "高质"}},
+				}, Default: "balanced",
+			},
+			{Key: "hidden_param", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover, FallbackLabel: "Hidden Param", Labels: map[string]string{"en": "Hidden Param", "zh-Hans": "隐藏参数"}, Default: "false"},
+			{Key: "locked_param", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover, FallbackLabel: "Locked Param", Labels: map[string]string{"en": "Locked Param", "zh-Hans": "锁定参数"}, Options: []generation.ParamOption{{Value: "locked"}, {Value: "free"}}, Default: "free"},
+			{Key: "forbidden", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover, FallbackLabel: "Forbidden", Labels: map[string]string{"en": "Forbidden", "zh-Hans": "禁用项"}, Default: "false"},
 		},
 		Constraints: []generation.ParamConstraint{{
 			WhenParam: "aspect_ratio", WhenValues: []string{"9:16"}, TargetParam: "duration", AllowedValues: []string{"5"}, Code: "vertical_duration",
@@ -320,7 +328,8 @@ func TestProviderSuitePassesCompleteFakeProvider(t *testing.T) {
 func TestProviderSuiteBlocksUnreadDeadParameter(t *testing.T) {
 	caps := withExtraParam(fakeProviderCapabilities(), generation.ParamSpec{
 		Key: "dead_param", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover,
-		FallbackLabel: "Dead Param", Options: []generation.ParamOption{{Value: "x"}}, Default: "x",
+		FallbackLabel: "Dead Param", Labels: map[string]string{"en": "Dead Param", "zh-Hans": "死参数"},
+		Options: []generation.ParamOption{{Value: "x"}}, Default: "x",
 	})
 	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
 	requireFailure(t, messages, "unread Submit parameters", "dead_param")
@@ -330,7 +339,7 @@ func TestProviderSuiteBlocksUnreadDeadParameter(t *testing.T) {
 func TestProviderSuiteBlocksValidateExtraMasking(t *testing.T) {
 	caps := withExtraParam(fakeProviderCapabilities(), generation.ParamSpec{
 		Key: "validate_only", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover,
-		FallbackLabel: "Validate Only", Default: "false",
+		FallbackLabel: "Validate Only", Labels: map[string]string{"en": "Validate Only", "zh-Hans": "仅校验参数"}, Default: "false",
 	})
 	behavior := mediaBehavior{
 		extraValidator: func(req generation.ExtraValidationRequest) []generation.ValidationIssue {
@@ -370,6 +379,18 @@ func TestProviderSuiteBlocksMissingPrivateFallbackLabel(t *testing.T) {
 	caps := withParamFallbackCleared(fakeProviderCapabilities(), "prompt_expansion_mode")
 	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
 	requireFailure(t, messages, "prompt_expansion_mode", "requires FallbackLabel")
+}
+
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksMissingPrivateLocaleLabels(t *testing.T) {
+	caps := fakeProviderCapabilities()
+	for index := range caps.Parameters {
+		if caps.Parameters[index].Key == "prompt_expansion_mode" {
+			caps.Parameters[index].Labels = map[string]string{"en": "Prompt Expansion"}
+		}
+	}
+	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
+	requireFailure(t, messages, "prompt_expansion_mode", `missing required Labels["zh-Hans"]`)
 }
 
 // serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
