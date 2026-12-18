@@ -23,6 +23,6 @@ description: 编写、扩展或排查 Kurobako Linux 无头桌面 E2E 测试套�
 ## 3. 隔离验收与同步
 
 1. `/usr/bin/python3 -m py_compile scripts/e2e/suites/<suite>.py`
-2. `timeout --kill-after=15s 240s /usr/bin/python3 scripts/run_e2e.py <domain> --jobs 1 2>&1 | tail -n 120`（迭代可加 `--app <prebuilt>`）
+2. `timeout --kill-after=15s 240s /usr/bin/python3 scripts/run_e2e.py <domain> --jobs 1 2>&1 | tail -n 120`（迭代可加 `--app <prebuilt>`；运行含帧耗时门禁的 `a11y_and_motion` 时避免与 `test:go:race` 等高 CPU 任务并行）
 3. `timeout --kill-after=5s 60s bun run check`
 4. 新增领域职责或截图产物同步 [scripts/README.md](../../../scripts/README.md)；覆盖范围变动核查 [test-invariants.md](../../../docs/agents/test-invariants.md)
