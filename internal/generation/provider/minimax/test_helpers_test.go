@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/k-azv/kurobako/internal/generation"
-	"github.com/k-azv/kurobako/internal/generation/minimax"
+	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 

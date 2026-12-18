@@ -15,10 +15,10 @@ import (
 func TestParseBindingValidAndConstructors(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
-		raw    string
-		kind   generation.BindingKind
-		vendor string
-		target string
+		raw       string
+		kind      generation.BindingKind
+		namespace string
+		target    string
 	}{
 		{"model/minimax/MiniMax-H3", generation.BindingKindModel, "minimax", "MiniMax-H3"},
 		{"model/fal-ai/flux/schnell", generation.BindingKindModel, "fal-ai", "flux/schnell"},
@@ -32,7 +32,7 @@ func TestParseBindingValidAndConstructors(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ParseBinding(%q): %v", tc.raw, err)
 			}
-			if parsed.Raw != tc.raw || parsed.Kind != tc.kind || parsed.Vendor != tc.vendor || parsed.Target != tc.target {
+			if parsed.Raw != tc.raw || parsed.Kind != tc.kind || parsed.Namespace != tc.namespace || parsed.Target != tc.target {
 				t.Fatalf("ParseBinding(%q) = %+v", tc.raw, parsed)
 			}
 			if parsed.String() != tc.raw || parsed.IsZero() {
@@ -43,13 +43,13 @@ func TestParseBindingValidAndConstructors(t *testing.T) {
 	if !(generation.Binding{}).IsZero() {
 		t.Fatal("zero Binding must be zero")
 	}
-	if got := generation.ModelBinding("minimax", "MiniMax-H3"); got.String() != "model/minimax/MiniMax-H3" || got.Kind != generation.BindingKindModel || got.Vendor != "minimax" || got.Target != "MiniMax-H3" {
+	if got := generation.ModelBinding("minimax", "MiniMax-H3"); got.String() != "model/minimax/MiniMax-H3" || got.Kind != generation.BindingKindModel || got.Namespace != "minimax" || got.Target != "MiniMax-H3" {
 		t.Fatalf("ModelBinding = %+v", got)
 	}
-	if got := generation.ProtocolBinding("minimax", "video-v2"); got.String() != "protocol/minimax/video-v2" || got.Kind != generation.BindingKindProtocol || got.Vendor != "minimax" || got.Target != "video-v2" {
+	if got := generation.ProtocolBinding("minimax", "video-v2"); got.String() != "protocol/minimax/video-v2" || got.Kind != generation.BindingKindProtocol || got.Namespace != "minimax" || got.Target != "video-v2" {
 		t.Fatalf("ProtocolBinding = %+v", got)
 	}
-	if got := generation.LLMBinding("openai_chat"); got.String() != generation.BindingLLMOpenAIChat || got.Kind != generation.BindingKindLLM || got.Vendor != "" || got.Target != "openai_chat" {
+	if got := generation.LLMBinding("openai_chat"); got.String() != generation.BindingLLMOpenAIChat || got.Kind != generation.BindingKindLLM || got.Namespace != "" || got.Target != "openai_chat" {
 		t.Fatalf("LLMBinding = %+v", got)
 	}
 	wantLLM := map[string]string{
@@ -635,9 +635,9 @@ func (lookup registryFakeLookup) LookupTextModel(modelID string) (generation.Tex
 	return metadata, ok
 }
 
-func minimalMediaSpec(vendorID, protocolID, nodeKind string) generation.MediaProtocolSpec {
+func minimalMediaSpec(namespace, protocolID, nodeKind string) generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: vendorID, VendorName: "MiniMax", ProtocolID: protocolID, DisplayName: protocolID,
+		Namespace: namespace, NamespaceName: "MiniMax", ProtocolID: protocolID, DisplayName: protocolID,
 		NodeKind: nodeKind,
 		CommonCapabilities: generation.Capabilities{
 			Modes: []generation.ModeSpec{{ID: protocolID + "-mode", Roles: map[string][]string{"reference": {"text"}}}},
@@ -660,11 +660,11 @@ func newRegistryFixture(t *testing.T) (*generation.Registry, *registryFakeProtoc
 	prober := &registryFakeProber{spec: generation.ProbeSpec{ProbeKey: "minimax:account", Label: "MiniMax"}}
 	uploader := registryFakeUploader{}
 	h3 := generation.BuiltinMediaModel{
-		VendorID: "minimax", VendorName: "MiniMax", ModelID: "MiniMax-H3", DisplayName: "MiniMax H3",
+		Namespace: "minimax", NamespaceName: "MiniMax", ModelID: "MiniMax-H3", DisplayName: "MiniMax H3",
 		NodeKind: generation.NodeKindVideo, ProtocolBinding: "protocol/minimax/video-v2", Capabilities: schemaTestCapabilities(),
 	}
 	hailuo := generation.BuiltinMediaModel{
-		VendorID: "minimax", VendorName: "MiniMax", ModelID: "MiniMax-Hailuo-02", DisplayName: "MiniMax Hailuo 02",
+		Namespace: "minimax", NamespaceName: "MiniMax", ModelID: "MiniMax-Hailuo-02", DisplayName: "MiniMax Hailuo 02",
 		NodeKind: generation.NodeKindVideo, ProtocolBinding: "protocol/minimax/video-v1",
 		Capabilities: generation.Capabilities{
 			Modes:      []generation.ModeSpec{{ID: "first-frame", Roles: map[string][]string{"first_frame": {"image"}}}},
@@ -796,7 +796,7 @@ func TestRegistryFreezeQueriesAndDefensiveCopies(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ResolveMedia model: %v", err)
 	}
-	if resolvedModel.Binding.Kind != generation.BindingKindModel || resolvedModel.Binding.Vendor != "minimax" ||
+	if resolvedModel.Binding.Kind != generation.BindingKindModel || resolvedModel.Binding.Namespace != "minimax" ||
 		resolvedModel.NodeKind != generation.NodeKindVideo || resolvedModel.DisplayName != "MiniMax H3" ||
 		resolvedModel.Protocol != generation.MediaProtocol(videoV2) || resolvedModel.BuiltinModel == nil ||
 		resolvedModel.BuiltinModel.ModelID != "MiniMax-H3" {
@@ -856,11 +856,11 @@ func TestRegistryRejectsDuplicateAndInvalidRegistrations(t *testing.T) {
 	invalid := []error{
 		reg.RegisterMediaProtocol(nil),
 		reg.RegisterMediaProtocol(&registryFakeProtocol{spec: generation.MediaProtocolSpec{}}),
-		reg.RegisterMediaProtocol(&registryFakeProtocol{spec: generation.MediaProtocolSpec{VendorID: "Bad", ProtocolID: "p", NodeKind: generation.NodeKindVideo}}),
-		reg.RegisterMediaProtocol(&registryFakeProtocol{spec: generation.MediaProtocolSpec{VendorID: "v", ProtocolID: "p", NodeKind: generation.NodeKindText}}),
+		reg.RegisterMediaProtocol(&registryFakeProtocol{spec: generation.MediaProtocolSpec{Namespace: "Bad", ProtocolID: "p", NodeKind: generation.NodeKindVideo}}),
+		reg.RegisterMediaProtocol(&registryFakeProtocol{spec: generation.MediaProtocolSpec{Namespace: "v", ProtocolID: "p", NodeKind: generation.NodeKindText}}),
 		reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{}),
-		reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{VendorID: "v", VendorName: "V", ModelID: "m", NodeKind: generation.NodeKindVideo}),
-		reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{VendorID: "v", VendorName: "V", ModelID: "m", NodeKind: generation.NodeKindText, ProtocolBinding: "protocol/v/p"}),
+		reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{Namespace: "v", NamespaceName: "V", ModelID: "m", NodeKind: generation.NodeKindVideo}),
+		reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{Namespace: "v", NamespaceName: "V", ModelID: "m", NodeKind: generation.NodeKindText, ProtocolBinding: "protocol/v/p"}),
 		reg.RegisterLLMProtocol(nil),
 		reg.RegisterLLMProtocol(&registryFakeLLM{spec: generation.LLMProtocolSpec{}}),
 		reg.RegisterPreset(generation.Preset{}),
@@ -881,7 +881,7 @@ func TestRegistryFreezeCrossValidatesReferencesAndPresets(t *testing.T) {
 	t.Parallel()
 	baseSpec := minimalMediaSpec("v", "p", generation.NodeKindVideo)
 	baseModel := generation.BuiltinMediaModel{
-		VendorID: "v", VendorName: "V", ModelID: "m", NodeKind: generation.NodeKindVideo,
+		Namespace: "v", NamespaceName: "V", ModelID: "m", NodeKind: generation.NodeKindVideo,
 		ProtocolBinding: "protocol/v/p", Capabilities: minimalMediaSpec("v", "p", generation.NodeKindVideo).CommonCapabilities,
 	}
 	basePreset := generation.Preset{

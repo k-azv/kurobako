@@ -13,7 +13,7 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/generation/conformance"
-	"github.com/k-azv/kurobako/internal/generation/minimax"
+	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 )
 
 func modelBinding(modelID string) string {
@@ -566,8 +566,8 @@ func invalidExtraCases() []conformance.InvalidExtraCase {
 	}
 }
 
-// serial: VendorSuite 双语一致性检查会切换进程级界面语言
-func TestMiniMaxVendorConformance(t *testing.T) {
+// serial: ProviderSuite 双语一致性检查会切换进程级界面语言
+func TestMiniMaxProviderConformance(t *testing.T) {
 	reg := generation.NewRegistry()
 	if err := reg.RegisterLLMProtocol(newStubLLMProtocol()); err != nil {
 		t.Fatalf("register stub llm: %v", err)
@@ -575,8 +575,8 @@ func TestMiniMaxVendorConformance(t *testing.T) {
 	if err := minimax.Register(reg, minimax.Options{DataDir: t.TempDir()}); err != nil {
 		t.Fatalf("register minimax: %v", err)
 	}
-	conformance.RunVendorSuite(t, reg, conformance.VendorSuiteConfig{
-		VendorID:              "minimax",
+	conformance.RunProviderSuite(t, reg, conformance.ProviderSuiteConfig{
+		Namespace:             "minimax",
 		Handler:               conformanceHandler(),
 		ModelPayloadChecks:    modelPayloadChecks(),
 		ProtocolPayloadChecks: protocolPayloadChecks(),

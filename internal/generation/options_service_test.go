@@ -18,7 +18,7 @@ type optionsProtocol struct {
 
 func (*optionsProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: "optvendor", VendorName: "Opt Vendor", ProtocolID: "opt-audio", DisplayName: "Opt Audio",
+		Namespace: "optprovider", NamespaceName: "Opt Provider", ProtocolID: "opt-audio", DisplayName: "Opt Audio",
 		NodeKind: generation.NodeKindAudio,
 		CommonCapabilities: generation.Capabilities{
 			Modes: []generation.ModeSpec{{
@@ -64,14 +64,14 @@ func newOptionsService(t *testing.T, protocol *optionsProtocol) *generation.Serv
 	noErr(t, reg.RegisterMediaProtocol(protocol))
 	caps := protocol.Spec().CommonCapabilities
 	noErr(t, reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{
-		VendorID: "optvendor", VendorName: "Opt Vendor", ModelID: "opt-model", DisplayName: "Opt Model",
-		NodeKind: generation.NodeKindAudio, ProtocolBinding: "protocol/optvendor/opt-audio", Capabilities: caps,
+		Namespace: "optprovider", NamespaceName: "Opt Provider", ModelID: "opt-model", DisplayName: "Opt Model",
+		NodeKind: generation.NodeKindAudio, ProtocolBinding: "protocol/optprovider/opt-audio", Capabilities: caps,
 	}))
 	noErr(t, reg.RegisterPreset(generation.Preset{
 		ID: "opt-preset", Name: "Opt Preset", DefaultBaseURL: "http://127.0.0.1:9/v1",
 		SupportedNodeKinds: []string{generation.NodeKindAudio},
 		BuiltinModels: []generation.PresetBuiltinModel{{
-			ModelID: "opt-model", NodeKind: generation.NodeKindAudio, Binding: "model/optvendor/opt-model",
+			ModelID: "opt-model", NodeKind: generation.NodeKindAudio, Binding: "model/optprovider/opt-model",
 		}},
 	}))
 	noErr(t, reg.Freeze())
@@ -188,14 +188,14 @@ func TestListOptionsBindingFingerprintRebindAndInFlightRejection(t *testing.T) {
 		})
 		noErr(t, updateErr)
 	}
-	rebind("protocol/optvendor/opt-audio")
+	rebind("protocol/optprovider/opt-audio")
 	afterRebind, err := service.ListOptions(ctx, provider.ID, "opt-model", "voice_id", false)
 	noErr(t, err)
 	if afterRebind.Source != generation.DynamicOptionsSourceBuiltin {
 		t.Fatalf("rebind should miss old binding cache: %#v", afterRebind)
 	}
 
-	rebind("model/optvendor/opt-model")
+	rebind("model/optprovider/opt-model")
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var releaseOnce sync.Once
@@ -230,7 +230,7 @@ func TestListOptionsBindingFingerprintRebindAndInFlightRejection(t *testing.T) {
 			ID: provider.ID, Name: provider.Name, BaseURL: "http://127.0.0.1:9/v1", APIKeyMode: generation.UpdateAPIKeyModeKeep,
 			Models: []generation.ProviderModelInput{{
 				ModelID: "opt-model", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceManual,
-				Enabled: true, Binding: "protocol/optvendor/opt-audio",
+				Enabled: true, Binding: "protocol/optprovider/opt-audio",
 			}},
 		})
 		updateDone <- err
@@ -269,7 +269,7 @@ func TestListOptionsPassesCallerModelIDToProtocol(t *testing.T) {
 		ID: provider.ID, Name: provider.Name, PresetID: "opt-preset", APIKeyMode: generation.UpdateAPIKeyModeKeep,
 		Models: []generation.ProviderModelInput{{
 			ModelID: "caller-alias", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceManual,
-			Enabled: true, Binding: "model/optvendor/opt-model",
+			Enabled: true, Binding: "model/optprovider/opt-model",
 		}},
 	})
 	noErr(t, err)

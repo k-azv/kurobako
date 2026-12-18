@@ -54,7 +54,7 @@ func presetDefinition(opts Options) generation.Preset {
 	for _, model := range models {
 		builtins = append(builtins, generation.PresetBuiltinModel{
 			ModelID: model.ModelID, DisplayName: model.DisplayName, NodeKind: model.NodeKind,
-			Binding: generation.ModelBinding(vendorID, model.ModelID).String(),
+			Binding: generation.ModelBinding(namespaceID, model.ModelID).String(),
 		})
 	}
 	for _, modelID := range minimaxTextModelIDs {
@@ -64,7 +64,7 @@ func presetDefinition(opts Options) generation.Preset {
 		})
 	}
 	return generation.Preset{
-		ID: presetID, Name: vendorName, DefaultSiteID: "cn",
+		ID: presetID, Name: namespaceName, DefaultSiteID: "cn",
 		Sites: []generation.PresetSite{
 			{ID: "cn", BaseURL: "https://api.minimaxi.com"},
 			{ID: "intl", BaseURL: "https://api.minimax.io"},

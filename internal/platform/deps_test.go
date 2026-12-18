@@ -94,18 +94,18 @@ func checkModuleDependencies(packages []listedPackage) []string {
 			case (pkg.ImportPath == llmPrefix || strings.HasPrefix(pkg.ImportPath, llmPrefix+"/")) && isSubpackage &&
 				imp != generationPrefix && imp != llmPrefix && !strings.HasPrefix(imp, llmPrefix+"/"):
 				addFailure("llm package %s must not import generation implementation package %s", pkg.ImportPath, imp)
-			case isMediaVendorPackage(pkg.ImportPath) && isSubpackage && imp != generationPrefix:
-				owner := strings.Split(rel, "/")[0]
-				vendor := mediaVendorOf(pkg.ImportPath)
-				if owner != vendor {
-					addFailure("media vendor package %s must not import generation subpackage %s", pkg.ImportPath, imp)
+			case isMediaProviderPackage(pkg.ImportPath) && isSubpackage && imp != generationPrefix:
+				provider := mediaProviderOf(pkg.ImportPath)
+				targetProvider := mediaProviderOf(imp)
+				if targetProvider == "" || targetProvider != provider {
+					addFailure("media provider package %s must not import generation subpackage %s", pkg.ImportPath, imp)
 				}
 			}
 			if imp == conformancePrefix || strings.HasPrefix(imp, conformancePrefix+"/") {
 				addFailure("production package %s must not import conformance package %s", pkg.ImportPath, imp)
 			}
 			if pkg.ImportPath != modulePrefix && isSubpackage {
-				owner := strings.Split(rel, "/")[0]
+				owner := generationSubpackageOwner(rel)
 				if owner != "conformance" {
 					allowedSelf := pkg.ImportPath == generationPrefix+"/"+owner || strings.HasPrefix(pkg.ImportPath, generationPrefix+"/"+owner+"/")
 					if !allowedSelf {
@@ -118,16 +118,24 @@ func checkModuleDependencies(packages []listedPackage) []string {
 	return failures
 }
 
-func mediaVendorOf(importPath string) string {
-	if !strings.HasPrefix(importPath, generationPrefix+"/") {
-		return ""
+func generationSubpackageOwner(rel string) string {
+	parts := strings.Split(rel, "/")
+	if parts[0] == "provider" && len(parts) >= 2 && parts[1] != "" {
+		return "provider/" + parts[1]
 	}
-	return strings.Split(strings.TrimPrefix(importPath, generationPrefix+"/"), "/")[0]
+	return parts[0]
 }
 
-func isMediaVendorPackage(importPath string) bool {
-	vendor := mediaVendorOf(importPath)
-	return vendor != "" && vendor != "llm" && vendor != "conformance"
+func mediaProviderOf(importPath string) string {
+	prefix := generationPrefix + "/provider/"
+	if !strings.HasPrefix(importPath, prefix) {
+		return ""
+	}
+	return strings.Split(strings.TrimPrefix(importPath, prefix), "/")[0]
+}
+
+func isMediaProviderPackage(importPath string) bool {
+	return mediaProviderOf(importPath) != ""
 }
 
 func TestModuleDependencies(test *testing.T) {
@@ -157,15 +165,15 @@ func TestModuleDependencyRules(t *testing.T) {
 	nodePackage := internalPrefix + "node"
 	projectPackage := internalPrefix + "project"
 	llmPrefix := generationPrefix + "/llm"
-	vendorPrefix := generationPrefix + "/minimax"
-	otherVendorPrefix := generationPrefix + "/othervendor"
+	providerPrefix := generationPrefix + "/provider/minimax"
+	otherProviderPrefix := generationPrefix + "/provider/otherprovider"
 	conformancePrefix := generationPrefix + "/conformance"
 	base := []listedPackage{
-		{ImportPath: modulePrefix, Imports: []string{generationPrefix, llmPrefix, vendorPrefix}},
+		{ImportPath: modulePrefix, Imports: []string{generationPrefix, llmPrefix, providerPrefix}},
 		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: llmPrefix, Imports: []string{generationPrefix, internalPrefix + "platform", internalPrefix + "asset"}},
-		{ImportPath: vendorPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
-		{ImportPath: vendorPrefix + "/sub", Imports: []string{generationPrefix, vendorPrefix}},
+		{ImportPath: providerPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
+		{ImportPath: providerPrefix + "/sub", Imports: []string{generationPrefix, providerPrefix}},
 		{ImportPath: llmPrefix + "/sub", Imports: []string{generationPrefix, llmPrefix}},
 		{ImportPath: nodePackage, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}, TestImports: []string{conformancePrefix}},
 		{ImportPath: conformancePrefix, Imports: []string{generationPrefix, internalPrefix + "platform"}},
@@ -179,15 +187,15 @@ func TestModuleDependencyRules(t *testing.T) {
 		pkg  listedPackage
 	}{
 		{"G1 root imports llm", "generation core root", listedPackage{ImportPath: generationPrefix, Imports: []string{llmPrefix}}},
-		{"G1 root imports vendor", "generation core root", listedPackage{ImportPath: generationPrefix, Imports: []string{vendorPrefix}}},
-		{"G2 llm imports vendor", "llm package", listedPackage{ImportPath: llmPrefix, Imports: []string{vendorPrefix}}},
+		{"G1 root imports provider", "generation core root", listedPackage{ImportPath: generationPrefix, Imports: []string{providerPrefix}}},
+		{"G2 llm imports provider", "llm package", listedPackage{ImportPath: llmPrefix, Imports: []string{providerPrefix}}},
 		{"G2 llm imports conformance", "llm package", listedPackage{ImportPath: llmPrefix, Imports: []string{conformancePrefix}}},
-		{"G3 vendor imports llm", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{llmPrefix}}},
-		{"G3 vendor imports other vendor", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{otherVendorPrefix}}},
-		{"G3 vendor imports conformance", "media vendor package", listedPackage{ImportPath: vendorPrefix, Imports: []string{conformancePrefix}}},
+		{"G3 provider imports llm", "media provider package", listedPackage{ImportPath: providerPrefix, Imports: []string{llmPrefix}}},
+		{"G3 provider imports other provider", "media provider package", listedPackage{ImportPath: providerPrefix, Imports: []string{otherProviderPrefix}}},
+		{"G3 provider imports conformance", "media provider package", listedPackage{ImportPath: providerPrefix, Imports: []string{conformancePrefix}}},
 		{"G4 node imports conformance", "must not import conformance package", listedPackage{ImportPath: nodePackage, Imports: []string{conformancePrefix}}},
 		{"G5 node imports llm", "must not import implementation subpackage", listedPackage{ImportPath: nodePackage, Imports: []string{llmPrefix}}},
-		{"G5 project imports vendor", "must not import implementation subpackage", listedPackage{ImportPath: projectPackage, Imports: []string{vendorPrefix}}},
+		{"G5 project imports provider", "must not import implementation subpackage", listedPackage{ImportPath: projectPackage, Imports: []string{providerPrefix}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -305,15 +313,48 @@ func TestDomainPackageDocGo(t *testing.T) {
 			assertPackageDocGo(t, root, domain)
 		})
 	}
-	entries, err := os.ReadDir(filepath.Join(root, "internal", "generation"))
-	if err != nil {
-		t.Fatalf("read internal/generation: %v", err)
-	}
-	for _, entry := range entries {
-		if !entry.IsDir() || strings.HasPrefix(entry.Name(), ".") {
-			continue
+	generationRoot := filepath.Join(root, "internal", "generation")
+	var subpackages []string
+	err := filepath.WalkDir(generationRoot, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
 		}
-		relative := "generation/" + entry.Name()
+		if !entry.IsDir() {
+			return nil
+		}
+		if path == generationRoot {
+			return nil
+		}
+		if strings.HasPrefix(entry.Name(), ".") {
+			return filepath.SkipDir
+		}
+		dirEntries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		hasGoFile := false
+		for _, item := range dirEntries {
+			if !item.IsDir() && strings.HasSuffix(item.Name(), ".go") {
+				hasGoFile = true
+				break
+			}
+		}
+		if hasGoFile {
+			rel, err := filepath.Rel(filepath.Join(root, "internal"), path)
+			if err != nil {
+				return err
+			}
+			subpackages = append(subpackages, filepath.ToSlash(rel))
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk internal/generation: %v", err)
+	}
+	if len(subpackages) == 0 {
+		t.Fatal("expected generation subpackages with doc.go")
+	}
+	for _, relative := range subpackages {
 		t.Run(relative, func(t *testing.T) {
 			t.Parallel()
 			assertPackageDocGo(t, root, relative)

@@ -311,7 +311,7 @@ func uploadTestCapabilities() generation.Capabilities {
 
 func (*uploadTestProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: "uploadvendor", VendorName: "Upload Vendor", ProtocolID: "upload-image", DisplayName: "Upload Image",
+		Namespace: "uploadprovider", NamespaceName: "Upload Provider", ProtocolID: "upload-image", DisplayName: "Upload Image",
 		NodeKind: generation.NodeKindImage, CommonCapabilities: uploadTestCapabilities(),
 		UploadSupport: []generation.UploadRequirement{{
 			InputKinds: []string{generation.NodeKindImage}, Purpose: "test_upload", Required: true,
@@ -343,14 +343,14 @@ func TestEvaluatedNodeConfigFileUploaderRequired(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := reg.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{
-		VendorID: "uploadvendor", VendorName: "Upload Vendor", ModelID: "upload-model", DisplayName: "Upload Model",
-		NodeKind: generation.NodeKindImage, ProtocolBinding: "protocol/uploadvendor/upload-image",
+		Namespace: "uploadprovider", NamespaceName: "Upload Provider", ModelID: "upload-model", DisplayName: "Upload Model",
+		NodeKind: generation.NodeKindImage, ProtocolBinding: "protocol/uploadprovider/upload-image",
 		Capabilities: uploadTestCapabilities(),
 	}); err != nil {
 		t.Fatal(err)
 	}
 	builtinModels := []generation.PresetBuiltinModel{{
-		ModelID: "upload-model", NodeKind: generation.NodeKindImage, Binding: "model/uploadvendor/upload-model",
+		ModelID: "upload-model", NodeKind: generation.NodeKindImage, Binding: "model/uploadprovider/upload-model",
 	}}
 	if err := reg.RegisterPreset(generation.Preset{
 		ID: "upload-required", Name: "Upload Required", DefaultBaseURL: "http://127.0.0.1:9/v1",

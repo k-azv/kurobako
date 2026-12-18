@@ -14,7 +14,7 @@ type ttsProtocol struct{}
 
 func (*ttsProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: vendorID, VendorName: vendorName, ProtocolID: protocolTTS,
+		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolTTS,
 		DisplayName: "MiniMax TTS", NodeKind: generation.NodeKindAudio,
 		CommonCapabilities: ttsCommonCapabilities(),
 	}

@@ -7,8 +7,8 @@ import (
 )
 
 const (
-	vendorID        = "minimax"
-	vendorName      = "MiniMax"
+	namespaceID     = "minimax"
+	namespaceName   = "MiniMax"
 	presetID        = "minimax"
 	protocolVideoV1 = "video-v1"
 	protocolVideoV2 = "video-v2"
@@ -294,8 +294,8 @@ func musicCapabilities(includeInstrumental bool) generation.Capabilities {
 
 func builtinMediaModel(modelID, nodeKind, protocolID string, capabilities generation.Capabilities) generation.BuiltinMediaModel {
 	return generation.BuiltinMediaModel{
-		VendorID: vendorID, VendorName: vendorName, ModelID: modelID, DisplayName: modelID,
-		NodeKind: nodeKind, ProtocolBinding: generation.ProtocolBinding(vendorID, protocolID).String(),
+		Namespace: namespaceID, NamespaceName: namespaceName, ModelID: modelID, DisplayName: modelID,
+		NodeKind: nodeKind, ProtocolBinding: generation.ProtocolBinding(namespaceID, protocolID).String(),
 		Capabilities: capabilities,
 	}
 }

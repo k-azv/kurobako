@@ -36,12 +36,12 @@ type Preset struct {
 }
 
 type BuiltinMediaModel struct {
-	VendorID        string
-	VendorName      string
+	Namespace       string
+	NamespaceName   string
 	ModelID         string
 	DisplayName     string
 	NodeKind        string // video | image | audio
-	ProtocolBinding string // 必填 canonical "protocol/<vendor>/<protocol_id>"
+	ProtocolBinding string // 必填 canonical "protocol/<namespace>/<protocol_id>"
 	Capabilities    Capabilities
 }
 
@@ -101,13 +101,13 @@ func (registry *Registry) RegisterMediaProtocol(protocol MediaProtocol) error {
 		return fmt.Errorf("generation: media protocol is required")
 	}
 	spec := protocol.Spec()
-	if !validBindingIdentifier(spec.VendorID) || !validBindingIdentifier(spec.ProtocolID) {
-		return fmt.Errorf("generation: media protocol identity invalid (%q/%q)", spec.VendorID, spec.ProtocolID)
+	if !validBindingIdentifier(spec.Namespace) || !validBindingIdentifier(spec.ProtocolID) {
+		return fmt.Errorf("generation: media protocol identity invalid (%q/%q)", spec.Namespace, spec.ProtocolID)
 	}
 	if !isMediaNodeKind(spec.NodeKind) {
-		return fmt.Errorf("generation: media protocol %s/%s node kind %q invalid", spec.VendorID, spec.ProtocolID, spec.NodeKind)
+		return fmt.Errorf("generation: media protocol %s/%s node kind %q invalid", spec.Namespace, spec.ProtocolID, spec.NodeKind)
 	}
-	key := ProtocolBinding(spec.VendorID, spec.ProtocolID).String()
+	key := ProtocolBinding(spec.Namespace, spec.ProtocolID).String()
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
 	if registry.frozen.Load() {
@@ -122,15 +122,15 @@ func (registry *Registry) RegisterMediaProtocol(protocol MediaProtocol) error {
 }
 
 func (registry *Registry) RegisterBuiltinMediaModel(model BuiltinMediaModel) error {
-	if !validBindingIdentifier(model.VendorID) || strings.TrimSpace(model.VendorName) == "" ||
+	if !validBindingIdentifier(model.Namespace) || strings.TrimSpace(model.NamespaceName) == "" ||
 		!validModelID(model.ModelID) || !isMediaNodeKind(model.NodeKind) {
-		return fmt.Errorf("generation: builtin media model identity invalid (%q/%q)", model.VendorID, model.ModelID)
+		return fmt.Errorf("generation: builtin media model identity invalid (%q/%q)", model.Namespace, model.ModelID)
 	}
 	binding, err := ParseBinding(model.ProtocolBinding)
 	if err != nil || binding.Kind != BindingKindProtocol || binding.String() != model.ProtocolBinding {
 		return fmt.Errorf("generation: builtin media model %s protocol binding %q invalid", model.ModelID, model.ProtocolBinding)
 	}
-	key := ModelBinding(model.VendorID, model.ModelID).String()
+	key := ModelBinding(model.Namespace, model.ModelID).String()
 	registry.mu.Lock()
 	defer registry.mu.Unlock()
 	if registry.frozen.Load() {

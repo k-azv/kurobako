@@ -17,7 +17,7 @@ import (
 
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/generation/llm"
-	"github.com/k-azv/kurobako/internal/generation/minimax"
+	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
@@ -617,7 +617,7 @@ func TestPingProviderDraftBoundariesAndZeroProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("same_as_minimax_does_not_borrow_vendor_probe", func(t *testing.T) {
+	t.Run("same_as_minimax_does_not_borrow_provider_probe", func(t *testing.T) {
 		fake := testkit.NewMiniMaxFakeServer(t)
 		service := newTestService(t, nil, t.TempDir())
 		result, err := service.PingProvider(ctx, generation.PingProviderInput{
@@ -738,7 +738,7 @@ func TestPingProviderProbeDedupConcurrencyAndStatuses(t *testing.T) {
 				label := fmt.Sprintf("Probe %d", index)
 				protocol := &testMediaProtocol{
 					spec: generation.MediaProtocolSpec{
-						VendorID: "test", VendorName: "Test", ProtocolID: fmt.Sprintf("p%d", index),
+						Namespace: "test", NamespaceName: "Test", ProtocolID: fmt.Sprintf("p%d", index),
 						DisplayName: label, NodeKind: generation.NodeKindVideo,
 					},
 					probeKey: key, probeLabel: label,
@@ -826,7 +826,7 @@ func TestPingProviderProbeDedupConcurrencyAndStatuses(t *testing.T) {
 				entry := entry
 				noErr(t, reg.RegisterMediaProtocol(&testMediaProtocol{
 					spec: generation.MediaProtocolSpec{
-						VendorID: "status", VendorName: "Status", ProtocolID: fmt.Sprintf("s%d", index),
+						Namespace: "status", NamespaceName: "Status", ProtocolID: fmt.Sprintf("s%d", index),
 						DisplayName: entry.key, NodeKind: generation.NodeKindVideo,
 					},
 					probeKey: entry.key, probeLabel: entry.key,

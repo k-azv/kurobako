@@ -298,8 +298,8 @@ type PresetBuiltinModelInfo struct {
 
 type BuiltinMediaModelInfo struct {
 	Binding         string `json:"binding"`
-	VendorID        string `json:"vendor_id"`
-	VendorName      string `json:"vendor_name"`
+	Namespace       string `json:"namespace"`
+	NamespaceName   string `json:"namespace_name"`
 	ModelID         string `json:"model_id"`
 	DisplayName     string `json:"display_name"`
 	NodeKind        string `json:"node_kind"`
@@ -308,12 +308,12 @@ type BuiltinMediaModelInfo struct {
 }
 
 type MediaProtocolInfo struct {
-	Binding     string `json:"binding"`
-	VendorID    string `json:"vendor_id"`
-	VendorName  string `json:"vendor_name"`
-	ProtocolID  string `json:"protocol_id"`
-	DisplayName string `json:"display_name"`
-	NodeKind    string `json:"node_kind"`
+	Binding       string `json:"binding"`
+	Namespace     string `json:"namespace"`
+	NamespaceName string `json:"namespace_name"`
+	ProtocolID    string `json:"protocol_id"`
+	DisplayName   string `json:"display_name"`
+	NodeKind      string `json:"node_kind"`
 }
 
 type LLMProtocolInfo struct {

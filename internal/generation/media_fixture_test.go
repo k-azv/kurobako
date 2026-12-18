@@ -221,7 +221,7 @@ type mediaTestProtocol struct {
 
 func defaultMockMediaSpec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: "mock", VendorName: "Mock", ProtocolID: "main", DisplayName: "Mock Media",
+		Namespace: "mock", NamespaceName: "Mock", ProtocolID: "main", DisplayName: "Mock Media",
 		NodeKind: generation.NodeKindImage,
 		CommonCapabilities: generation.Capabilities{
 			Modes: []generation.ModeSpec{
@@ -550,7 +550,7 @@ func prepareMediaTestFixture(t *testing.T, configure func(*mediaTestFixture)) *m
 	modelBinding := generation.ModelBinding("mock", fixture.modelID).String()
 	capabilities := fixture.protocol.spec.CommonCapabilities
 	if err := registry.RegisterBuiltinMediaModel(generation.BuiltinMediaModel{
-		VendorID: "mock", VendorName: "Mock", ModelID: fixture.modelID, DisplayName: fixture.modelID,
+		Namespace: "mock", NamespaceName: "Mock", ModelID: fixture.modelID, DisplayName: fixture.modelID,
 		NodeKind: generation.NodeKindImage, ProtocolBinding: protocolBinding, Capabilities: capabilities,
 	}); err != nil {
 		t.Fatal(err)

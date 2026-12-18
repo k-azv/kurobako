@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
-	"github.com/k-azv/kurobako/internal/generation/minimax"
+	"github.com/k-azv/kurobako/internal/generation/provider/minimax"
 )
 
 func TestRegisterEarlierWithoutLLMProtocolIsRejectedAtFreeze(t *testing.T) {
@@ -98,7 +98,7 @@ func TestPresetCatalogAndRegistrationEntry(t *testing.T) {
 	}
 	for index, want := range wantProtocols {
 		spec := protocols[index].Spec()
-		if spec.VendorID != "minimax" || spec.VendorName != "MiniMax" || spec.ProtocolID != want.id ||
+		if spec.Namespace != "minimax" || spec.NamespaceName != "MiniMax" || spec.ProtocolID != want.id ||
 			spec.NodeKind != want.kind || spec.DisplayName == "" || len(spec.CommonCapabilities.Modes) == 0 {
 			t.Fatalf("protocol[%d] spec = %+v", index, spec)
 		}

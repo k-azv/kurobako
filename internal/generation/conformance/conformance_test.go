@@ -153,7 +153,7 @@ func (protocol *fakeMediaProtocol) Submit(ctx context.Context, conn generation.C
 	return generation.SubmitOutcome{Remote: &generation.RemoteHandle{ID: "fake-remote"}}, nil
 }
 
-func fakeVendorCapabilities() generation.Capabilities {
+func fakeProviderCapabilities() generation.Capabilities {
 	return generation.Capabilities{
 		Modes: []generation.ModeSpec{
 			{
@@ -241,18 +241,18 @@ func fakePayloadCase() conformance.MediaPayloadCase {
 	}
 }
 
-func fakeVendorConfig() conformance.VendorSuiteConfig {
-	return conformance.VendorSuiteConfig{
-		VendorID: "fakevendor",
-		Handler:  fakeMediaHandler(),
+func fakeProviderConfig() conformance.ProviderSuiteConfig {
+	return conformance.ProviderSuiteConfig{
+		Namespace: "fakeprovider",
+		Handler:   fakeMediaHandler(),
 		ModelPayloadChecks: map[string][]conformance.MediaPayloadCase{
-			"model/fakevendor/model-one": {fakePayloadCase()},
+			"model/fakeprovider/model-one": {fakePayloadCase()},
 		},
 		ProtocolPayloadChecks: map[string][]conformance.MediaPayloadCase{
-			"protocol/fakevendor/media": {fakePayloadCase()},
+			"protocol/fakeprovider/media": {fakePayloadCase()},
 		},
 		InvalidExtraCases: []conformance.InvalidExtraCase{{
-			Name: "forbidden combo", Binding: "model/fakevendor/model-one", InputMode: "basic",
+			Name: "forbidden combo", Binding: "model/fakeprovider/model-one", InputMode: "basic",
 			Params: map[string]string{"forbidden": "true"}, ExpectCode: "forbidden_combo",
 		}},
 		HasFileUploader: func(string) bool { return false },
@@ -264,14 +264,14 @@ func newFakeMediaRegistry(t *testing.T, caps generation.Capabilities, behavior m
 	reg := generation.NewRegistry()
 	protocol := &fakeMediaProtocol{
 		spec: generation.MediaProtocolSpec{
-			VendorID: "fakevendor", VendorName: "Fake Vendor", ProtocolID: "media",
+			Namespace: "fakeprovider", NamespaceName: "Fake Provider", ProtocolID: "media",
 			DisplayName: "Fake Media", NodeKind: generation.NodeKindVideo, CommonCapabilities: caps,
 		},
 		behavior: behavior,
 	}
 	model := generation.BuiltinMediaModel{
-		VendorID: "fakevendor", VendorName: "Fake Vendor", ModelID: "model-one", DisplayName: "Fake Model One",
-		NodeKind: generation.NodeKindVideo, ProtocolBinding: "protocol/fakevendor/media", Capabilities: caps,
+		Namespace: "fakeprovider", NamespaceName: "Fake Provider", ModelID: "model-one", DisplayName: "Fake Model One",
+		NodeKind: generation.NodeKindVideo, ProtocolBinding: "protocol/fakeprovider/media", Capabilities: caps,
 	}
 	if err := reg.RegisterMediaProtocol(protocol); err != nil {
 		t.Fatalf("register protocol: %v", err)
@@ -282,15 +282,15 @@ func newFakeMediaRegistry(t *testing.T, caps generation.Capabilities, behavior m
 	return reg
 }
 
-func runFakeVendor(t *testing.T, caps generation.Capabilities, behavior mediaBehavior, mutate func(*conformance.VendorSuiteConfig)) string {
+func runFakeProvider(t *testing.T, caps generation.Capabilities, behavior mediaBehavior, mutate func(*conformance.ProviderSuiteConfig)) string {
 	t.Helper()
 	reg := newFakeMediaRegistry(t, caps, behavior)
-	cfg := fakeVendorConfig()
+	cfg := fakeProviderConfig()
 	if mutate != nil {
 		mutate(&cfg)
 	}
 	reporter := &spyReporter{}
-	conformance.RunVendorSuite(reporter, reg, cfg)
+	conformance.RunProviderSuite(reporter, reg, cfg)
 	return reporter.join()
 }
 
@@ -308,27 +308,27 @@ func withParamFallbackCleared(caps generation.Capabilities, key string) generati
 	return caps
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuitePassesCompleteFakeVendor(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuitePassesCompleteFakeProvider(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{}, nil)
 	if strings.TrimSpace(messages) != "" {
-		t.Fatalf("complete fake vendor failed conformance:\n%s", messages)
+		t.Fatalf("complete fake provider failed conformance:\n%s", messages)
 	}
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksUnreadDeadParameter(t *testing.T) {
-	caps := withExtraParam(fakeVendorCapabilities(), generation.ParamSpec{
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksUnreadDeadParameter(t *testing.T) {
+	caps := withExtraParam(fakeProviderCapabilities(), generation.ParamSpec{
 		Key: "dead_param", Kind: generation.ParamKindSelect, Placement: generation.ParamPlacementPopover,
 		FallbackLabel: "Dead Param", Options: []generation.ParamOption{{Value: "x"}}, Default: "x",
 	})
-	messages := runFakeVendor(t, caps, mediaBehavior{}, nil)
+	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
 	requireFailure(t, messages, "unread Submit parameters", "dead_param")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksValidateExtraMasking(t *testing.T) {
-	caps := withExtraParam(fakeVendorCapabilities(), generation.ParamSpec{
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksValidateExtraMasking(t *testing.T) {
+	caps := withExtraParam(fakeProviderCapabilities(), generation.ParamSpec{
 		Key: "validate_only", Kind: generation.ParamKindToggle, Placement: generation.ParamPlacementPopover,
 		FallbackLabel: "Validate Only", Default: "false",
 	})
@@ -343,70 +343,70 @@ func TestVendorSuiteBlocksValidateExtraMasking(t *testing.T) {
 			return nil
 		},
 	}
-	messages := runFakeVendor(t, caps, behavior, nil)
+	messages := runFakeProvider(t, caps, behavior, nil)
 	requireFailure(t, messages, "unread Submit parameters", "validate_only")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksUndeclaredHiddenParameterRead(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{readHiddenUnconditionally: true}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksUndeclaredHiddenParameterRead(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{readHiddenUnconditionally: true}, nil)
 	requireFailure(t, messages, "undeclared Submit reads", "hidden_param")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksMissingPayloadRegistration(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{}, func(cfg *conformance.VendorSuiteConfig) {
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksMissingPayloadRegistration(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{}, func(cfg *conformance.ProviderSuiteConfig) {
 		cfg.ModelPayloadChecks = map[string][]conformance.MediaPayloadCase{}
 		cfg.ProtocolPayloadChecks = map[string][]conformance.MediaPayloadCase{}
 	})
 	requireFailure(t, messages,
-		"missing ModelPayloadChecks registration for model/fakevendor/model-one",
-		"missing ProtocolPayloadChecks registration for protocol/fakevendor/media",
+		"missing ModelPayloadChecks registration for model/fakeprovider/model-one",
+		"missing ProtocolPayloadChecks registration for protocol/fakeprovider/media",
 	)
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksMissingPrivateFallbackLabel(t *testing.T) {
-	caps := withParamFallbackCleared(fakeVendorCapabilities(), "prompt_expansion_mode")
-	messages := runFakeVendor(t, caps, mediaBehavior{}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksMissingPrivateFallbackLabel(t *testing.T) {
+	caps := withParamFallbackCleared(fakeProviderCapabilities(), "prompt_expansion_mode")
+	messages := runFakeProvider(t, caps, mediaBehavior{}, nil)
 	requireFailure(t, messages, "prompt_expansion_mode", "requires FallbackLabel")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksCredentialLeakOnRedirect(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{rawClient: true}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksCredentialLeakOnRedirect(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{rawClient: true}, nil)
 	requireFailure(t, messages, "credential header", "leaked to")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksValidateSubmitParityViolation(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{localReject: true}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksValidateSubmitParityViolation(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{localReject: true}, nil)
 	requireFailure(t, messages, "validate-submit parity violated", "FailureNotSent")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksUnrejectedInvalidExtraCase(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{}, func(cfg *conformance.VendorSuiteConfig) {
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksUnrejectedInvalidExtraCase(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{}, func(cfg *conformance.ProviderSuiteConfig) {
 		cfg.InvalidExtraCases = []conformance.InvalidExtraCase{{
-			Name: "not rejected", Binding: "model/fakevendor/model-one", InputMode: "basic",
+			Name: "not rejected", Binding: "model/fakeprovider/model-one", InputMode: "basic",
 			Params: map[string]string{"forbidden": "false"}, ExpectCode: "forbidden_combo",
 		}}
 	})
 	requireFailure(t, messages, "not rejected by ValidateExtra")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksPayloadCheckFailure(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{}, func(cfg *conformance.VendorSuiteConfig) {
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksPayloadCheckFailure(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{}, func(cfg *conformance.ProviderSuiteConfig) {
 		caseCopy := fakePayloadCase()
 		caseCopy.Check = func([]conformance.RecordedRequest) error { return errors.New("boom assertion") }
-		cfg.ModelPayloadChecks["model/fakevendor/model-one"] = []conformance.MediaPayloadCase{caseCopy}
+		cfg.ModelPayloadChecks["model/fakeprovider/model-one"] = []conformance.MediaPayloadCase{caseCopy}
 	})
 	requireFailure(t, messages, "payload check failed", "boom assertion")
 }
 
-// serial: VendorSuiteConfig 双语检查会切换进程级界面语言
-func TestVendorSuiteBlocksLocaleDependentPayload(t *testing.T) {
-	messages := runFakeVendor(t, fakeVendorCapabilities(), mediaBehavior{localeInPayload: true}, nil)
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksLocaleDependentPayload(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{localeInPayload: true}, nil)
 	requireFailure(t, messages, "locale invariance outbound body differs")
 }

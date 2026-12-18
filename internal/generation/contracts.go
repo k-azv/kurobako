@@ -51,8 +51,8 @@ type SubmitOutcome struct {
 }
 
 type MediaProtocolSpec struct {
-	VendorID           string
-	VendorName         string
+	Namespace          string
+	NamespaceName      string
 	ProtocolID         string
 	DisplayName        string
 	NodeKind           string // video | image | audio

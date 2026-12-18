@@ -19,13 +19,13 @@ import (
 	"github.com/k-azv/kurobako/internal/generation"
 )
 
-func collectVendorTargets(t Reporter, reg *generation.Registry, vendorID string) []capabilityTarget {
+func collectProviderTargets(t Reporter, reg *generation.Registry, namespace string) []capabilityTarget {
 	targets := []capabilityTarget{}
 	for _, model := range reg.BuiltinMediaModels() {
-		if vendorID != "" && model.VendorID != vendorID {
+		if namespace != "" && model.Namespace != namespace {
 			continue
 		}
-		binding := generation.ModelBinding(model.VendorID, model.ModelID)
+		binding := generation.ModelBinding(model.Namespace, model.ModelID)
 		protocol, ok := reg.MediaProtocol(model.ProtocolBinding)
 		if !ok {
 			t.Errorf("conformance: builtin model %s references unregistered protocol %s", binding, model.ProtocolBinding)
@@ -38,10 +38,10 @@ func collectVendorTargets(t Reporter, reg *generation.Registry, vendorID string)
 	}
 	for _, protocol := range reg.MediaProtocols() {
 		spec := protocol.Spec()
-		if vendorID != "" && spec.VendorID != vendorID {
+		if namespace != "" && spec.Namespace != namespace {
 			continue
 		}
-		binding := generation.ProtocolBinding(spec.VendorID, spec.ProtocolID)
+		binding := generation.ProtocolBinding(spec.Namespace, spec.ProtocolID)
 		targets = append(targets, capabilityTarget{
 			Binding: binding.String(), Kind: generation.BindingKindProtocol, ModelID: spec.ProtocolID,
 			Caps: spec.CommonCapabilities, Protocol: protocol,
@@ -50,7 +50,7 @@ func collectVendorTargets(t Reporter, reg *generation.Registry, vendorID string)
 	return targets
 }
 
-func checkVendorSchema(t Reporter, reg *generation.Registry, targets []capabilityTarget) {
+func checkProviderSchema(t Reporter, reg *generation.Registry, targets []capabilityTarget) {
 	for _, target := range targets {
 		if _, err := reg.ResolveMedia(target.Binding); err != nil {
 			t.Errorf("conformance: schema %s: binding does not resolve: %v", target.Binding, err)
@@ -304,7 +304,7 @@ func validParamValue(param generation.ParamSpec, value string, options map[strin
 	}
 }
 
-func checkVendorRegistrations(t Reporter, reg *generation.Registry, cfg VendorSuiteConfig, targets []capabilityTarget) {
+func checkProviderRegistrations(t Reporter, reg *generation.Registry, cfg ProviderSuiteConfig, targets []capabilityTarget) {
 	for _, target := range targets {
 		switch target.Kind {
 		case generation.BindingKindModel:
@@ -467,7 +467,7 @@ func findCapabilityMode(caps generation.Capabilities, modeID string) (generation
 	return generation.ModeSpec{}, false
 }
 
-func checkVendorParamReaderAndParity(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg VendorSuiteConfig) {
+func checkProviderParamReaderAndParity(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg ProviderSuiteConfig) {
 	ctx := context.Background()
 	for _, target := range targets {
 		if target.Protocol == nil {
@@ -526,7 +526,7 @@ func defaultModelIDForResolved(resolved generation.ResolvedMediaBinding) string 
 	return resolved.Protocol.Spec().ProtocolID
 }
 
-func checkVendorInvalidExtraCases(t Reporter, reg *generation.Registry, cfg VendorSuiteConfig) {
+func checkProviderInvalidExtraCases(t Reporter, reg *generation.Registry, cfg ProviderSuiteConfig) {
 	ctx := context.Background()
 	for _, invalid := range cfg.InvalidExtraCases {
 		label := ensureLabel("InvalidExtraCase", invalid.Name, 0)
@@ -570,7 +570,7 @@ func checkVendorInvalidExtraCases(t Reporter, reg *generation.Registry, cfg Vend
 	}
 }
 
-func payloadCasesFor(target capabilityTarget, cfg VendorSuiteConfig) []MediaPayloadCase {
+func payloadCasesFor(target capabilityTarget, cfg ProviderSuiteConfig) []MediaPayloadCase {
 	switch target.Kind {
 	case generation.BindingKindModel:
 		return slices.Clone(cfg.ModelPayloadChecks[target.Binding])
@@ -592,7 +592,7 @@ func buildPayloadSubmitRequest(target capabilityTarget, payloadCase MediaPayload
 	}
 }
 
-func checkVendorPayloadCases(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg VendorSuiteConfig) {
+func checkProviderPayloadCases(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg ProviderSuiteConfig) {
 	ctx := context.Background()
 	for _, target := range targets {
 		for index, payloadCase := range payloadCasesFor(target, cfg) {
@@ -624,7 +624,7 @@ func checkVendorPayloadCases(t Reporter, harness *loopbackHarness, targets []cap
 	}
 }
 
-func checkVendorLocaleInvariance(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg VendorSuiteConfig) {
+func checkProviderLocaleInvariance(t Reporter, harness *loopbackHarness, targets []capabilityTarget, cfg ProviderSuiteConfig) {
 	defer i18n.SetLocaleFunc(nil)
 	type localeCase struct {
 		target      capabilityTarget

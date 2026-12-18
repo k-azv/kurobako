@@ -26,27 +26,27 @@ const (
 var OrderedNodeKinds = []string{NodeKindVideo, NodeKindImage, NodeKindAudio, NodeKindText}
 
 type Binding struct {
-	Raw    string
-	Kind   BindingKind
-	Vendor string
-	Target string
+	Raw       string
+	Kind      BindingKind
+	Namespace string
+	Target    string
 }
 
-func ModelBinding(vendor, modelID string) Binding {
+func ModelBinding(namespace, modelID string) Binding {
 	return Binding{
-		Raw:    "model/" + vendor + "/" + modelID,
-		Kind:   BindingKindModel,
-		Vendor: vendor,
-		Target: modelID,
+		Raw:       "model/" + namespace + "/" + modelID,
+		Kind:      BindingKindModel,
+		Namespace: namespace,
+		Target:    modelID,
 	}
 }
 
-func ProtocolBinding(vendor, protocolID string) Binding {
+func ProtocolBinding(namespace, protocolID string) Binding {
 	return Binding{
-		Raw:    "protocol/" + vendor + "/" + protocolID,
-		Kind:   BindingKindProtocol,
-		Vendor: vendor,
-		Target: protocolID,
+		Raw:       "protocol/" + namespace + "/" + protocolID,
+		Kind:      BindingKindProtocol,
+		Namespace: namespace,
+		Target:    protocolID,
 	}
 }
 
@@ -66,7 +66,7 @@ func (binding Binding) IsZero() bool {
 	return binding == Binding{}
 }
 
-// ParseBinding 解析 model/<vendor>/<model_id>、protocol/<vendor>/<protocol_id> 与 llm/<protocol> 三类绑定语法
+// ParseBinding 解析 model/<namespace>/<model_id>、protocol/<namespace>/<protocol_id> 与 llm/<protocol> 三类绑定语法
 func ParseBinding(raw string) (Binding, error) {
 	if err := validateBindingRaw(raw); err != nil {
 		return Binding{}, err
@@ -76,14 +76,14 @@ func ParseBinding(raw string) (Binding, error) {
 		if len(parts) != 3 || !validBindingIdentifier(parts[1]) || !validModelID(parts[2]) {
 			return Binding{}, bindingInvalidError(raw, "malformed model binding")
 		}
-		return Binding{Raw: raw, Kind: BindingKindModel, Vendor: parts[1], Target: parts[2]}, nil
+		return Binding{Raw: raw, Kind: BindingKindModel, Namespace: parts[1], Target: parts[2]}, nil
 	}
 	if strings.HasPrefix(raw, "protocol/") {
 		parts := strings.Split(raw, "/")
 		if len(parts) != 3 || !validBindingIdentifier(parts[1]) || !validBindingIdentifier(parts[2]) {
 			return Binding{}, bindingInvalidError(raw, "malformed protocol binding")
 		}
-		return Binding{Raw: raw, Kind: BindingKindProtocol, Vendor: parts[1], Target: parts[2]}, nil
+		return Binding{Raw: raw, Kind: BindingKindProtocol, Namespace: parts[1], Target: parts[2]}, nil
 	}
 	if strings.HasPrefix(raw, "llm/") {
 		parts := strings.Split(raw, "/")

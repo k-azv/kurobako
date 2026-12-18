@@ -37,10 +37,10 @@ type InvalidExtraCase struct {
 	ExpectCode string // 可选：要求拦截问题中包含该稳定错误码
 }
 
-// VendorSuiteConfig 配置单个厂商或全量媒体注册表的 Conformance 用例
-// ModelPayloadChecks / ProtocolPayloadChecks 的键为 canonical 绑定：model/<vendor>/<model_id> 与 protocol/<vendor>/<protocol_id>
-type VendorSuiteConfig struct {
-	VendorID              string
+// ProviderSuiteConfig 配置单个命名空间或全量媒体注册表的 Conformance 用例
+// ModelPayloadChecks / ProtocolPayloadChecks 的键为 canonical 绑定：model/<namespace>/<model_id> 与 protocol/<namespace>/<protocol_id>
+type ProviderSuiteConfig struct {
+	Namespace             string
 	Handler               http.Handler
 	ModelPayloadChecks    map[string][]MediaPayloadCase
 	ProtocolPayloadChecks map[string][]MediaPayloadCase
@@ -93,34 +93,34 @@ func blockingIssues(issues []generation.ValidationIssue) []generation.Validation
 	return blocking
 }
 
-func fileUploaderFunc(cfg VendorSuiteConfig) func(purpose string) bool {
+func fileUploaderFunc(cfg ProviderSuiteConfig) func(purpose string) bool {
 	if cfg.HasFileUploader != nil {
 		return cfg.HasFileUploader
 	}
 	return func(string) bool { return false }
 }
 
-// RunVendorSuite 执行媒体厂商注册表与能力的全部 Conformance 门禁
-func RunVendorSuite(t Reporter, reg *generation.Registry, cfg VendorSuiteConfig) {
+// RunProviderSuite 执行媒体供应商注册表与能力的全部 Conformance 门禁
+func RunProviderSuite(t Reporter, reg *generation.Registry, cfg ProviderSuiteConfig) {
 	t.Helper()
 	if reg == nil {
-		t.Errorf("conformance: vendor suite registry is nil")
+		t.Errorf("conformance: provider suite registry is nil")
 		return
 	}
 	if err := reg.Freeze(); err != nil {
 		t.Errorf("conformance: registry freeze failed: %v", err)
 		return
 	}
-	targets := collectVendorTargets(t, reg, cfg.VendorID)
-	checkVendorSchema(t, reg, targets)
-	checkVendorRegistrations(t, reg, cfg, targets)
+	targets := collectProviderTargets(t, reg, cfg.Namespace)
+	checkProviderSchema(t, reg, targets)
+	checkProviderRegistrations(t, reg, cfg, targets)
 	harness := newLoopbackHarness(cfg.Handler)
 	defer harness.close()
 	verifyDirectCredentialGuard(t, harness)
-	checkVendorParamReaderAndParity(t, harness, targets, cfg)
-	checkVendorInvalidExtraCases(t, reg, cfg)
-	checkVendorPayloadCases(t, harness, targets, cfg)
-	checkVendorLocaleInvariance(t, harness, targets, cfg)
+	checkProviderParamReaderAndParity(t, harness, targets, cfg)
+	checkProviderInvalidExtraCases(t, reg, cfg)
+	checkProviderPayloadCases(t, harness, targets, cfg)
+	checkProviderLocaleInvariance(t, harness, targets, cfg)
 }
 
 // RunLLMSuite 执行标准 LLM 协议的流式、载荷、错误分类、探针与元数据 Conformance 门禁

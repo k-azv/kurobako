@@ -615,9 +615,9 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 			displayName = model.ModelID
 		}
 		catalog.BuiltinMediaModels = append(catalog.BuiltinMediaModels, BuiltinMediaModelInfo{
-			Binding:         ModelBinding(model.VendorID, model.ModelID).String(),
-			VendorID:        model.VendorID,
-			VendorName:      model.VendorName,
+			Binding:         ModelBinding(model.Namespace, model.ModelID).String(),
+			Namespace:       model.Namespace,
+			NamespaceName:   model.NamespaceName,
 			ModelID:         model.ModelID,
 			DisplayName:     displayName,
 			NodeKind:        model.NodeKind,
@@ -627,21 +627,21 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 	}
 	for _, protocol := range service.registry.MediaProtocols() {
 		spec := protocol.Spec()
-		vendorName := spec.VendorName
-		if vendorName == "" {
-			vendorName = spec.VendorID
+		namespaceName := spec.NamespaceName
+		if namespaceName == "" {
+			namespaceName = spec.Namespace
 		}
 		displayName := spec.DisplayName
 		if displayName == "" {
 			displayName = spec.ProtocolID
 		}
 		catalog.MediaProtocols = append(catalog.MediaProtocols, MediaProtocolInfo{
-			Binding:     ProtocolBinding(spec.VendorID, spec.ProtocolID).String(),
-			VendorID:    spec.VendorID,
-			VendorName:  vendorName,
-			ProtocolID:  spec.ProtocolID,
-			DisplayName: displayName,
-			NodeKind:    spec.NodeKind,
+			Binding:       ProtocolBinding(spec.Namespace, spec.ProtocolID).String(),
+			Namespace:     spec.Namespace,
+			NamespaceName: namespaceName,
+			ProtocolID:    spec.ProtocolID,
+			DisplayName:   displayName,
+			NodeKind:      spec.NodeKind,
 		})
 	}
 	for _, protocol := range service.registry.LLMProtocols() {

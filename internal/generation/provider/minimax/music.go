@@ -13,7 +13,7 @@ type musicProtocol struct{}
 
 func (*musicProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
-		VendorID: vendorID, VendorName: vendorName, ProtocolID: protocolMusic,
+		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolMusic,
 		DisplayName: "MiniMax Music", NodeKind: generation.NodeKindAudio,
 		CommonCapabilities: musicCommonCapabilities(),
 	}
