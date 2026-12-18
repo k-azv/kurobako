@@ -55,6 +55,7 @@ type MediaProtocolSpec struct {
 	NamespaceName      string
 	ProtocolID         string
 	DisplayName        string
+	EndpointPath       string
 	NodeKind           string // video | image | audio
 	CommonCapabilities Capabilities
 	UploadSupport      []UploadRequirement

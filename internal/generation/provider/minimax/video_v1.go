@@ -15,7 +15,7 @@ type videoV1Protocol struct{}
 func (*videoV1Protocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolVideoV1,
-		DisplayName: "MiniMax Video V1", NodeKind: generation.NodeKindVideo,
+		DisplayName: "MiniMax Video V1", EndpointPath: "/v1/video_generation", NodeKind: generation.NodeKindVideo,
 		CommonCapabilities: videoV1CommonCapabilities(),
 	}
 }

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/k-azv/kurobako/internal/generation"
@@ -941,5 +942,54 @@ func TestProviderCacheLifecycleIntegration(t *testing.T) {
 	noErr(t, json.Unmarshal(resetRaw, &resetCache))
 	if resetCache.SchemaVersion != 1 || len(resetCache.Discovery) != 0 || len(resetCache.Options) != 0 {
 		t.Fatalf("reset cache = %#v", resetCache)
+	}
+}
+
+func TestRegistryCatalogMediaProtocolMetadataAndExampleModels(t *testing.T) {
+	t.Parallel()
+	service := newTestService(t, nil, t.TempDir())
+	catalog := service.RegistryCatalog()
+	byBinding := make(map[string]generation.MediaProtocolInfo, len(catalog.MediaProtocols))
+	for _, info := range catalog.MediaProtocols {
+		byBinding[info.Binding] = info
+	}
+	want := map[string]struct {
+		endpoint string
+		examples []string
+	}{
+		"protocol/minimax/video-v2": {
+			endpoint: "/v1/video/create",
+			examples: []string{"MiniMax-H3", "MiniMax-H3-Max", "MiniMax-H3-Lite", "MiniMax-H3-Highspeed"},
+		},
+		"protocol/minimax/video-v1": {
+			endpoint: "/v1/video_generation",
+			examples: []string{"MiniMax-Hailuo-02", "MiniMax-Hailuo-2.3", "MiniMax-Hailuo-2.3-Fast"},
+		},
+		"protocol/minimax/image": {
+			endpoint: "/v1/images/generations",
+			examples: []string{"MiniMax-H3-Image"},
+		},
+		"protocol/minimax/image-v1": {
+			endpoint: "/v1/image_generation",
+			examples: []string{"image-01", "image-01-live"},
+		},
+		"protocol/minimax/tts": {
+			endpoint: "/v1/t2a_v2",
+			examples: []string{"speech-2.8-turbo", "speech-2.8-hd", "speech-2.6-turbo", "speech-2.6-hd", "speech-02-turbo", "speech-02-hd"},
+		},
+		"protocol/minimax/music": {
+			endpoint: "/v1/music_generation",
+			examples: []string{"music-3.0", "music-2.6", "music-2.5", "music-2.0"},
+		},
+	}
+	for binding, expected := range want {
+		info, ok := byBinding[binding]
+		if !ok {
+			t.Fatalf("missing media protocol %s in catalog", binding)
+		}
+		if info.Namespace != "minimax" || info.NamespaceName != "MiniMax" ||
+			info.EndpointPath != expected.endpoint || !slices.Equal(info.ExampleModels, expected.examples) {
+			t.Fatalf("%s = %+v, want endpoint=%q examples=%v", binding, info, expected.endpoint, expected.examples)
+		}
 	}
 }

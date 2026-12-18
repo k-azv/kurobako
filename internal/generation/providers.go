@@ -308,12 +308,14 @@ type BuiltinMediaModelInfo struct {
 }
 
 type MediaProtocolInfo struct {
-	Binding       string `json:"binding"`
-	Namespace     string `json:"namespace"`
-	NamespaceName string `json:"namespace_name"`
-	ProtocolID    string `json:"protocol_id"`
-	DisplayName   string `json:"display_name"`
-	NodeKind      string `json:"node_kind"`
+	Binding       string   `json:"binding"`
+	Namespace     string   `json:"namespace"`
+	NamespaceName string   `json:"namespace_name"`
+	ProtocolID    string   `json:"protocol_id"`
+	DisplayName   string   `json:"display_name"`
+	EndpointPath  string   `json:"endpoint_path"`
+	ExampleModels []string `json:"example_models,omitempty"`
+	NodeKind      string   `json:"node_kind"`
 }
 
 type LLMProtocolInfo struct {

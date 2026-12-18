@@ -84,13 +84,13 @@ func TestPresetCatalogAndRegistrationEntry(t *testing.T) {
 		t.Fatalf("preset text models = %v (total %d)", textBindings, len(preset.BuiltinModels))
 	}
 
-	wantProtocols := []struct{ id, kind string }{
-		{"video-v1", generation.NodeKindVideo},
-		{"video-v2", generation.NodeKindVideo},
-		{"image", generation.NodeKindImage},
-		{"image-v1", generation.NodeKindImage},
-		{"tts", generation.NodeKindAudio},
-		{"music", generation.NodeKindAudio},
+	wantProtocols := []struct{ id, kind, endpoint string }{
+		{"video-v1", generation.NodeKindVideo, "/v1/video_generation"},
+		{"video-v2", generation.NodeKindVideo, "/v1/video/create"},
+		{"image", generation.NodeKindImage, "/v1/images/generations"},
+		{"image-v1", generation.NodeKindImage, "/v1/image_generation"},
+		{"tts", generation.NodeKindAudio, "/v1/t2a_v2"},
+		{"music", generation.NodeKindAudio, "/v1/music_generation"},
 	}
 	protocols := reg.MediaProtocols()
 	if len(protocols) != len(wantProtocols) {
@@ -99,7 +99,8 @@ func TestPresetCatalogAndRegistrationEntry(t *testing.T) {
 	for index, want := range wantProtocols {
 		spec := protocols[index].Spec()
 		if spec.Namespace != "minimax" || spec.NamespaceName != "MiniMax" || spec.ProtocolID != want.id ||
-			spec.NodeKind != want.kind || spec.DisplayName == "" || len(spec.CommonCapabilities.Modes) == 0 {
+			spec.NodeKind != want.kind || spec.EndpointPath != want.endpoint || spec.DisplayName == "" ||
+			len(spec.CommonCapabilities.Modes) == 0 {
 			t.Fatalf("protocol[%d] spec = %+v", index, spec)
 		}
 	}

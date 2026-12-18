@@ -15,7 +15,7 @@ type imageProtocol struct{}
 func (*imageProtocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolImage,
-		DisplayName: "MiniMax Image", NodeKind: generation.NodeKindImage,
+		DisplayName: "MiniMax Image", EndpointPath: "/v1/images/generations", NodeKind: generation.NodeKindImage,
 		CommonCapabilities: imageCommonCapabilities(),
 	}
 }
@@ -151,7 +151,7 @@ type imageV1Protocol struct{}
 func (*imageV1Protocol) Spec() generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespaceID, NamespaceName: namespaceName, ProtocolID: protocolImageV1,
-		DisplayName: "MiniMax Image V1", NodeKind: generation.NodeKindImage,
+		DisplayName: "MiniMax Image V1", EndpointPath: "/v1/image_generation", NodeKind: generation.NodeKindImage,
 		CommonCapabilities: imageV1CommonCapabilities(),
 	}
 }

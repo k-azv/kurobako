@@ -605,6 +605,7 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 			BuiltinModels:      builtinModels,
 		})
 	}
+	exampleModelsByProtocol := map[string][]string{}
 	for _, model := range service.registry.BuiltinMediaModels() {
 		protocolName := ""
 		if protocol, ok := service.registry.MediaProtocol(model.ProtocolBinding); ok {
@@ -614,6 +615,7 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 		if displayName == "" {
 			displayName = model.ModelID
 		}
+		exampleModelsByProtocol[model.ProtocolBinding] = append(exampleModelsByProtocol[model.ProtocolBinding], model.ModelID)
 		catalog.BuiltinMediaModels = append(catalog.BuiltinMediaModels, BuiltinMediaModelInfo{
 			Binding:         ModelBinding(model.Namespace, model.ModelID).String(),
 			Namespace:       model.Namespace,
@@ -635,12 +637,15 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 		if displayName == "" {
 			displayName = spec.ProtocolID
 		}
+		binding := ProtocolBinding(spec.Namespace, spec.ProtocolID).String()
 		catalog.MediaProtocols = append(catalog.MediaProtocols, MediaProtocolInfo{
-			Binding:       ProtocolBinding(spec.Namespace, spec.ProtocolID).String(),
+			Binding:       binding,
 			Namespace:     spec.Namespace,
 			NamespaceName: namespaceName,
 			ProtocolID:    spec.ProtocolID,
 			DisplayName:   displayName,
+			EndpointPath:  spec.EndpointPath,
+			ExampleModels: slices.Clone(exampleModelsByProtocol[binding]),
 			NodeKind:      spec.NodeKind,
 		})
 	}
