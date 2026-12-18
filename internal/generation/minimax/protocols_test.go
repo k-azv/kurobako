@@ -286,9 +286,9 @@ func TestTTSProtocolPayloadAndDynamicVoiceOptions(t *testing.T) {
 			writeJSON(writer, `{"data":{"audio":"68656c6c6f"}}`)
 		case "/v1/get_voice":
 			writeJSON(writer, `{
-				"system_voice":[{"voice_id":"v1","voice_name":"Voice 1"},{"voice_id":"dup","voice_name":"Dup"}],
+				"system_voice":[{"voice_id":"v1","voice_name":"Voice 1","description":[]},{"voice_id":"dup","voice_name":"Dup","description":["ignored"]}],
 				"voice_cloning":[{"voice_id":"dup","voice_name":"Dup Clone"},{"voice_id":"clone-1","voice_name":"Clone One"}],
-				"voice_generation":[{"voice_id":"gen-1","description":"Generated One"}]
+				"voice_generation":[{"voice_id":"gen-1","description":["Generated One"]},{"voice_id":"gen-2","description":"Generated Two"}]
 			}`)
 		default:
 			writer.WriteHeader(http.StatusNotFound)
@@ -341,10 +341,10 @@ func TestTTSProtocolPayloadAndDynamicVoiceOptions(t *testing.T) {
 		t.Fatalf("list options: %v", err)
 	}
 	values := paramOptionValues(options)
-	if !slices.Equal(values, []string{"v1", "dup", "clone-1", "gen-1"}) {
+	if !slices.Equal(values, []string{"v1", "dup", "clone-1", "gen-1", "gen-2"}) {
 		t.Fatalf("voice options = %+v", options)
 	}
-	if options[0].Label != "Voice 1" || options[1].Label != "Dup" || options[2].Label != "Clone One" || options[3].Label != "Generated One" {
+	if options[0].Label != "Voice 1" || options[1].Label != "Dup" || options[2].Label != "Clone One" || options[3].Label != "Generated One" || options[4].Label != "Generated Two" {
 		t.Fatalf("voice labels = %+v", options)
 	}
 	voiceRequests := log.snapshot()

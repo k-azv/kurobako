@@ -1,7 +1,9 @@
 package minimax
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 
@@ -129,9 +131,31 @@ func (*ttsProtocol) Submit(ctx context.Context, conn generation.Connection, req 
 }
 
 type voiceItem struct {
-	VoiceID     string `json:"voice_id"`
-	VoiceName   string `json:"voice_name"`
-	Description string `json:"description"`
+	VoiceID     string          `json:"voice_id"`
+	VoiceName   string          `json:"voice_name"`
+	Description json.RawMessage `json:"description"`
+}
+
+func decodeVoiceDescription(raw json.RawMessage) string {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return ""
+	}
+	var single string
+	if json.Unmarshal(trimmed, &single) == nil {
+		return strings.TrimSpace(single)
+	}
+	var parts []string
+	if json.Unmarshal(trimmed, &parts) == nil {
+		cleaned := make([]string, 0, len(parts))
+		for _, part := range parts {
+			if value := strings.TrimSpace(part); value != "" {
+				cleaned = append(cleaned, value)
+			}
+		}
+		return strings.Join(cleaned, " / ")
+	}
+	return ""
 }
 
 func (*ttsProtocol) ListOptions(ctx context.Context, conn generation.Connection, _ string, paramKey string) ([]generation.ParamOption, error) {
@@ -164,7 +188,7 @@ func (*ttsProtocol) ListOptions(ctx context.Context, conn generation.Connection,
 			seen[voiceID] = struct{}{}
 			label := strings.TrimSpace(item.VoiceName)
 			if label == "" {
-				label = strings.TrimSpace(item.Description)
+				label = decodeVoiceDescription(item.Description)
 			}
 			if label == "" {
 				label = voiceID
