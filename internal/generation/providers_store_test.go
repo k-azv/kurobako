@@ -317,6 +317,50 @@ func TestProviderSelfHealAndRecoveryNoticeLifecycle(t *testing.T) {
 	}
 }
 
+func TestProviderStoreSelfHealsMissingPrimaryFromBackup(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	primaryPath := filepath.Join(dataDir, "providers.json")
+	backupPath := filepath.Join(dataDir, "providers.json.bak")
+	validBackup := []byte(`{"schema_version":1,"providers":[{"id":"prov-bak","name":"备份账号","base_url":"https://backup.example.com/v1","api_key":"backup-key","models":[]}]}`)
+	noErr(t, os.WriteFile(backupPath, validBackup, 0o600))
+
+	service := newTestService(t, nil, dataDir)
+	state, err := service.GetProvidersState(ctx)
+	noErr(t, err)
+	if state.Status != generation.ProviderStoreStatusRecoveredFromBackup ||
+		len(state.Providers) != 1 || state.Providers[0].ID != "prov-bak" ||
+		state.Protection != nil || state.Recovery == nil {
+		t.Fatalf("self-healed state = %#v", state)
+	}
+	if state.Recovery.CorruptBackupPath != "" || state.Recovery.CorruptFileID != "" {
+		t.Fatalf("missing primary produced corrupt archive notice: %#v", state.Recovery)
+	}
+	restored, err := os.ReadFile(primaryPath)
+	noErr(t, err)
+	if string(restored) != string(validBackup) {
+		t.Fatalf("restored primary = %q", restored)
+	}
+	entries, err := os.ReadDir(dataDir)
+	noErr(t, err)
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), "providers.json.corrupt.") {
+			t.Fatalf("unexpected corrupt archive for missing primary: %s", entry.Name())
+		}
+	}
+
+	// 主文件与备份均缺失仍按首次空启动处理
+	emptyDir := t.TempDir()
+	emptyService := newTestService(t, nil, emptyDir)
+	emptyState, err := emptyService.GetProvidersState(ctx)
+	noErr(t, err)
+	if emptyState.Status != generation.ProviderStoreStatusReady || emptyState.Recovery != nil ||
+		emptyState.Protection != nil || len(emptyState.Providers) != 0 {
+		t.Fatalf("empty startup state = %#v", emptyState)
+	}
+}
+
 func TestProviderReadOnlyProtectionResetAndFileWhitelist(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

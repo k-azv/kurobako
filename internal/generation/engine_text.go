@@ -473,6 +473,10 @@ func (engine *taskEngine) commitTextSuccess(
 		_, err = commit()
 	}
 	if err != nil || !committed {
+		if err == nil || errors.Is(err, errTextStopClaimed) || errors.Is(err, errTextTaskStateConflict) {
+			return
+		}
+		engine.settleTextFailure(record, session, TaskStatusRunning, TaskError{Code: codeTaskStateWriteFailed}, "")
 		return
 	}
 	service.publishTextOutcome(publishedSummary, publishedChanges)
@@ -635,6 +639,9 @@ streamLoop:
 			finish = event.FinishReason
 			break streamLoop
 		}
+	}
+	if streamErr == nil && !done && errors.Is(streamCtx.Err(), context.DeadlineExceeded) {
+		streamErr = context.DeadlineExceeded
 	}
 	cancelStream()
 	engine.finishTextTask(record, session, done, finish, streamErr)

@@ -327,8 +327,8 @@ func TestMediaPollErrorsReachThresholdAndStopPolling(t *testing.T) {
 	firstRecord := fixture.waitTaskRecord(summary.ID, func(record generation.TaskRecord) bool {
 		return record.PollFailCount == 1
 	})
-	if delta := firstRecord.NextPollAt - fixture.clock.NowMs(); delta != 30000 {
-		t.Fatalf("backoff cap = %d, want 30000", delta)
+	if delta := firstRecord.NextPollAt - fixture.clock.NowMs(); delta != 45000 {
+		t.Fatalf("retry-after preserve = %d, want 45000", delta)
 	}
 	fixture.advanceToNextPoll(summary.ID)
 	secondRecord := fixture.waitTaskRecord(summary.ID, func(record generation.TaskRecord) bool {

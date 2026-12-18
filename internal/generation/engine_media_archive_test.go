@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -246,6 +247,88 @@ func TestMediaDirectURLRetriesExhaustToUncertain(t *testing.T) {
 		if auth != "Bearer test-mock-key-1" {
 			t.Fatalf("auth = %q", auth)
 		}
+	}
+}
+
+func TestMediaDirectURLBodyTruncationRetriesAndSucceeds(t *testing.T) {
+	t.Parallel()
+	pngBytes := testkit.PNG(8, 6)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "image/png")
+		if requests.Add(1) == 1 {
+			writer.Header().Set("Content-Length", strconv.Itoa(len(pngBytes)))
+			writer.WriteHeader(http.StatusOK)
+			_, _ = writer.Write(pngBytes[:len(pngBytes)/2])
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			if hijacker, ok := writer.(http.Hijacker); ok {
+				if conn, _, err := hijacker.Hijack(); err == nil {
+					_ = conn.Close()
+				}
+			}
+			return
+		}
+		_, _ = writer.Write(pngBytes)
+	}))
+	t.Cleanup(server.Close)
+	fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
+		f.baseURL = server.URL
+		f.protocol.setSubmit(func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error) {
+			return generation.SubmitOutcome{Direct: &generation.DirectOutput{
+				URL: server.URL + "/truncated.png", Name: "truncated.png", MIMEType: "image/png",
+			}}, nil
+		})
+	})
+	summary := fixture.submitTextOnly("node-direct-truncated-body", "正文断流重试")
+	fixture.clock.WaitAfterSince(t, 0, time.Second)
+	fixture.clock.Advance(time.Second)
+	final := fixture.waitTaskStatus(summary.ID, func(task generation.TaskSummary) bool {
+		return task.Status == generation.TaskStatusSucceeded || task.Status == generation.TaskStatusFailed
+	})
+	if final.Status != generation.TaskStatusSucceeded || final.OutputAssetID == "" ||
+		requests.Load() != 2 || fixture.protocol.submitCount() != 1 ||
+		fixture.rowsCount("SELECT COUNT(*) FROM generation_versions") != 1 {
+		t.Fatalf("final=%#v requests=%d submits=%d", final, requests.Load(), fixture.protocol.submitCount())
+	}
+}
+
+func TestMediaDownloadAttemptTimeoutRetriesSameURL(t *testing.T) {
+	t.Parallel()
+	pngBytes := testkit.PNG(7, 5)
+	var requests atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "image/png")
+		if requests.Add(1) == 1 {
+			writer.WriteHeader(http.StatusOK)
+			if flusher, ok := writer.(http.Flusher); ok {
+				flusher.Flush()
+			}
+			<-request.Context().Done()
+			return
+		}
+		_, _ = writer.Write(pngBytes)
+	}))
+	t.Cleanup(server.Close)
+	fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
+		f.baseURL = server.URL
+		f.options.DownloadAttemptTimeout = 100 * time.Millisecond
+		f.protocol.setSubmit(func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error) {
+			return generation.SubmitOutcome{Direct: &generation.DirectOutput{
+				URL: server.URL + "/timeout.png", Name: "timeout.png", MIMEType: "image/png",
+			}}, nil
+		})
+	})
+	summary := fixture.submitTextOnly("node-direct-attempt-timeout", "单次超时重试")
+	fixture.clock.WaitAfterSince(t, 0, time.Second)
+	fixture.clock.Advance(time.Second)
+	final := fixture.waitTaskStatus(summary.ID, func(task generation.TaskSummary) bool {
+		return task.Status == generation.TaskStatusSucceeded || task.Status == generation.TaskStatusFailed
+	})
+	if final.Status != generation.TaskStatusSucceeded || final.OutputAssetID == "" ||
+		requests.Load() != 2 || fixture.protocol.submitCount() != 1 {
+		t.Fatalf("final=%#v requests=%d submits=%d", final, requests.Load(), fixture.protocol.submitCount())
 	}
 }
 

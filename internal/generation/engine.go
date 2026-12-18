@@ -138,6 +138,12 @@ func normalizeEngineOptions(options EngineOptions) EngineOptions {
 	if options.PollMaxFailCount <= 0 {
 		options.PollMaxFailCount = 5
 	}
+	if options.TextStreamTimeout <= 0 {
+		options.TextStreamTimeout = 30 * time.Minute
+	}
+	if options.DownloadAttemptTimeout <= 0 {
+		options.DownloadAttemptTimeout = 5 * time.Minute
+	}
 	return options
 }
 
@@ -247,6 +253,20 @@ func (engine *taskEngine) after(duration time.Duration) <-chan time.Time {
 		after = time.After
 	}
 	return after(duration)
+}
+
+func (engine *taskEngine) textStreamTimeout() time.Duration {
+	if engine.options.TextStreamTimeout > 0 {
+		return engine.options.TextStreamTimeout
+	}
+	return 30 * time.Minute
+}
+
+func (engine *taskEngine) downloadAttemptTimeout() time.Duration {
+	if engine.options.DownloadAttemptTimeout > 0 {
+		return engine.options.DownloadAttemptTimeout
+	}
+	return 5 * time.Minute
 }
 
 func (engine *taskEngine) waitCtx(ctx context.Context, duration time.Duration) error {
@@ -473,7 +493,7 @@ func (engine *taskEngine) beginTextStreaming(
 	if oldCancel != nil {
 		oldCancel()
 	}
-	streamCtx, streamCancel := context.WithCancel(nextCtx)
+	streamCtx, streamCancel := context.WithTimeout(nextCtx, engine.textStreamTimeout())
 	session.streamCancel = streamCancel
 	if engine.textStreams == nil {
 		engine.textStreams = map[string]*textStreamSession{}

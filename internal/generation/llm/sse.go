@@ -32,6 +32,7 @@ func readSSE(ctx context.Context, body io.Reader, emit func(sseFrame) (bool, err
 	scanner.Buffer(make([]byte, 64*1024), maxResponseBytes)
 	event := ""
 	dataLines := []string{}
+	frameBytes := 0
 	suppressBlankKeepalive := false
 	clear := func() {
 		event = ""
@@ -56,6 +57,7 @@ func readSSE(ctx context.Context, body io.Reader, emit func(sseFrame) (bool, err
 		}
 		line := strings.TrimSuffix(scanner.Text(), "\r")
 		if line == "" {
+			frameBytes = 0
 			if event == "" && len(dataLines) == 0 && suppressBlankKeepalive {
 				suppressBlankKeepalive = false
 				continue
@@ -66,6 +68,10 @@ func readSSE(ctx context.Context, body io.Reader, emit func(sseFrame) (bool, err
 				return err
 			}
 			continue
+		}
+		frameBytes += len(line)
+		if frameBytes > maxResponseBytes {
+			return newRejectedTaskError("stream_protocol")
 		}
 		if strings.HasPrefix(line, ":") {
 			suppressBlankKeepalive = true
@@ -94,14 +100,10 @@ func readSSE(ctx context.Context, body io.Reader, emit func(sseFrame) (bool, err
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		if errors.Is(err, bufio.ErrTooLong) {
+			return newRejectedTaskError("stream_protocol")
+		}
 		return err
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if event != "" || len(dataLines) > 0 {
-		_, err := dispatch()
-		return err
-	}
-	return nil
+	return ctx.Err()
 }

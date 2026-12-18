@@ -598,6 +598,61 @@ func TestStartupRecoveryFourTierAndProtectExitFlows(t *testing.T) {
 	})
 }
 
+func TestProviderMissingTaskClearsWhenProviderReturns(t *testing.T) {
+	t.Parallel()
+	fixture := prepareMediaTestFixture(t, nil)
+	ctx := fixture.ctx
+	primaryPath := filepath.Join(fixture.dataDir, "providers.json")
+	backupPath := filepath.Join(fixture.dataDir, "providers.json.bak")
+	validPrimary, err := os.ReadFile(primaryPath)
+	noErr(t, err)
+	noErr(t, os.WriteFile(primaryPath, []byte(corruptProviderConfig), 0o600))
+	noErr(t, os.WriteFile(backupPath, []byte(corruptProviderConfig), 0o600))
+	noErr(t, fixture.service.LoadProviders())
+	seedRecoveryTask(t, fixture, recoverySeed{
+		id: "returns-running", nodeID: "node-returns-running", status: string(generation.TaskStatusRunning),
+		providerID: fixture.provider.ID, remoteTaskID: "remote-returns", nextPollAt: 111,
+	})
+	fixture.protocol.setPoll(func(context.Context, generation.Connection, generation.RemoteHandle) (generation.PollResult, error) {
+		return generation.PollResult{Status: generation.RemoteStatusRunning}, nil
+	})
+	noErr(t, fixture.service.Start(ctx, fixture.options))
+	emptyConfig := []byte("{\n  \"schema_version\": 1,\n  \"providers\": []\n}\n")
+	noErr(t, os.WriteFile(primaryPath, emptyConfig, 0o600))
+	noErr(t, os.Remove(backupPath))
+	_, err = fixture.service.ReloadProviders(ctx)
+	noErr(t, err)
+	missing, err := fixture.service.GetTask(ctx, "returns-running")
+	noErr(t, err)
+	if missing.Status != generation.TaskStatusUncertain || missing.ErrorCode != generation.CodeProviderMissing ||
+		!slices.Equal(missing.AllowedActions, []generation.TaskAllowedAction{
+			generation.TaskActionOpenSettings, generation.TaskActionAbandon,
+		}) {
+		t.Fatalf("missing task before provider return = %#v", missing)
+	}
+
+	rec := testkit.NewChangeRecorder(t, fixture.changes)
+	noErr(t, os.WriteFile(primaryPath, validPrimary, 0o600))
+	_, err = fixture.service.ReloadProviders(ctx)
+	noErr(t, err)
+	rec.WaitFor(t, 2*time.Second, "cleared provider_missing task update", func(change platform.Change) bool {
+		return change.Resource == platform.TaskResource && change.ID == "returns-running" && change.Kind == "updated"
+	})
+	cleared, err := fixture.service.GetTask(ctx, "returns-running")
+	noErr(t, err)
+	if cleared.Status != generation.TaskStatusUncertain || cleared.ErrorCode != "" ||
+		len(cleared.ErrorParams) != 0 {
+		t.Fatalf("task after provider return = %#v", cleared)
+	}
+	if record := fixture.taskRecord("returns-running"); record.NextPollAt != 0 || record.ErrorCode != "" {
+		t.Fatalf("task record after provider return = %#v", record)
+	}
+	fixture.clock.Advance(100 * time.Second)
+	if fixture.protocol.pollCount() != 0 {
+		t.Fatalf("cleared uncertain task resumed polling: %d", fixture.protocol.pollCount())
+	}
+}
+
 func TestActiveLocalTaskCountExcludesUncertainAndTerminal(t *testing.T) {
 	t.Parallel()
 	fixture := prepareMediaTestFixture(t, nil)

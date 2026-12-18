@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
@@ -803,5 +804,87 @@ func TestTextStreamConcurrentAttachSafe(t *testing.T) {
 		if event.Phase == generation.TextStreamPhaseClosed {
 			break
 		}
+	}
+}
+
+func TestTextStreamCommitWriteFailureSettlesFailedAndClosesSession(t *testing.T) {
+	t.Parallel()
+	protocol := newScriptedTextProtocol("scripted_commit_failure")
+	clock := newManualAfter()
+	f, undoService, events := newScriptedTextFixture(t, protocol, generation.EngineOptions{
+		TextBatchInterval: 60 * time.Millisecond,
+		After:             clock.After,
+	})
+	provider, modelID := createScriptedTextProvider(t, f, protocol.id)
+	target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+	before, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "原正文保留")
+	saveScriptedTextConfig(t, f, target.ID, provider, modelID)
+	if _, err := f.store.Transaction(f.ctx, []sqlite.Statement{{
+		SQL: `CREATE TRIGGER reject_success BEFORE UPDATE OF status ON generation_tasks
+			WHEN NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'reject success'); END`,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, protocol)
+	protocol.send(t, generation.StreamEvent{Kind: generation.EventTextDelta, Text: "待写库正文"})
+	protocol.finish(t, generation.FinishReasonStop)
+	terminal := waitTaskTerminal(t, f, task.ID)
+	if terminal.Status != generation.TaskStatusFailed || terminal.ErrorCode != "task_state_write_failed" ||
+		terminal.OutputAssetID != "" || terminal.FinishedAt == 0 {
+		t.Fatalf("terminal = %#v", terminal)
+	}
+	receivedText := ""
+	for {
+		event := nextStreamEvent(t, events)
+		receivedText += event.TextDelta
+		if event.Phase == generation.TextStreamPhaseClosed {
+			break
+		}
+	}
+	if receivedText != "待写库正文" {
+		t.Fatalf("received text = %q", receivedText)
+	}
+	detail, err := f.nodes.GetNode(f.ctx, target.ID)
+	if err != nil || detail.TextBody != "原正文保留" || detail.CurrentAssetID != before.CurrentAssetID {
+		t.Fatalf("node after commit failure = %#v err=%v", detail, err)
+	}
+	if state, _ := undoService.State(f.ctx, "project"); state.Depth != 0 {
+		t.Fatalf("failed commit pushed undo: %#v", state)
+	}
+	if late := f.catalog.AttachTextTaskStream(task.ID); late.Attached || late.Phase != generation.TextStreamPhaseClosed {
+		t.Fatalf("late stream snapshot = %#v", late)
+	}
+}
+
+func TestTextStreamTotalTimeoutSettlesRequestTimeout(t *testing.T) {
+	t.Parallel()
+	protocol := newScriptedTextProtocol("scripted_total_timeout")
+	f, _, events := newScriptedTextFixture(t, protocol, generation.EngineOptions{
+		TextBatchInterval: 60 * time.Millisecond,
+		TextStreamTimeout: 50 * time.Millisecond,
+	})
+	provider, modelID := createScriptedTextProvider(t, f, protocol.id)
+	target, _ := f.nodes.CreateNode(f.ctx, "project", "text")
+	before, _ := f.nodes.UpdateTextNodeBody(f.ctx, target.ID, "超时保留原文")
+	saveScriptedTextConfig(t, f, target.ID, provider, modelID)
+	task, err := f.nodes.SubmitNodeTask(f.ctx, target.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitStarted(t, protocol)
+	terminal := waitTaskTerminal(t, f, task.ID)
+	if terminal.Status != generation.TaskStatusFailed || terminal.ErrorCode != "request_timeout" ||
+		terminal.OutputAssetID != "" {
+		t.Fatalf("terminal = %#v", terminal)
+	}
+	for event := nextStreamEvent(t, events); event.Phase != generation.TextStreamPhaseClosed; event = nextStreamEvent(t, events) {
+	}
+	detail, err := f.nodes.GetNode(f.ctx, target.ID)
+	if err != nil || detail.TextBody != "超时保留原文" || detail.CurrentAssetID != before.CurrentAssetID {
+		t.Fatalf("node after timeout = %#v err=%v", detail, err)
 	}
 }

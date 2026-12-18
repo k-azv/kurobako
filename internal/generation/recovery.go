@@ -131,6 +131,12 @@ func (engine *taskEngine) planRecovery(record TaskRecord, protectedMode bool, in
 	case TaskStatusArchiving:
 		return recoveryArchiveResumeItem(record, now), 3
 	case TaskStatusUncertain:
+		if record.ErrorCode == CodeProviderMissing {
+			if item, changed := recoveryClearProviderMissingItem(record, now); changed {
+				return item, 3
+			}
+			return recoveryItem{}, 0
+		}
 		if item, changed := recoveryQuietUncertainItem(record, now); changed {
 			return item, 3
 		}
@@ -255,6 +261,24 @@ func recoveryQuietUncertainItem(record TaskRecord, now int64) (recoveryItem, boo
 		statements: []sqlite.Statement{{
 			SQL:  `UPDATE generation_tasks SET next_poll_at=0, updated_at=? WHERE id=? AND status=?`,
 			Args: []any{now, record.ID, string(record.Status)},
+		}},
+	}, true
+}
+
+func recoveryClearProviderMissingItem(record TaskRecord, now int64) (recoveryItem, bool) {
+	next := record
+	next.ErrorCode = ""
+	next.ErrorParams = map[string]string{}
+	next.NextPollAt = 0
+	next.UpdatedAt = now
+	return recoveryItem{
+		record:  next,
+		publish: true,
+		statements: []sqlite.Statement{{
+			SQL: `UPDATE generation_tasks
+				SET error_code='', error_params='{}', next_poll_at=0, updated_at=?
+				WHERE id=? AND status='uncertain' AND error_code=?`,
+			Args: []any{now, record.ID, CodeProviderMissing},
 		}},
 	}, true
 }

@@ -177,18 +177,19 @@ func (service *Service) ListOptions(
 	}
 
 	conn := optionsConnection(service, target.provider, target.remoteModelID)
-	remoteOptions, remoteErr := target.source.ListOptions(ctx, conn, target.remoteModelID, paramKey)
+	remoteOptions, remoteErr := target.source.ListOptions(ctx, conn, modelID, paramKey)
 	if remoteErr == nil && len(remoteOptions) == 0 {
 		remoteErr = platform.NewAppError("empty_options", nil)
-	}
-	if remoteErr == nil {
-		if err := ctx.Err(); err != nil {
-			return DynamicOptionsResult{}, err
-		}
 	}
 	if remoteErr != nil {
 		if err := ctx.Err(); err != nil {
 			return DynamicOptionsResult{}, err
+		}
+		service.mu.RLock()
+		drifted := service.optionsTargetDriftedLocked(providerID, modelID, paramKey, target)
+		service.mu.RUnlock()
+		if drifted {
+			return DynamicOptionsResult{}, fmt.Errorf("%w: %s", ErrProviderChanged, providerID)
 		}
 		refreshErr := optionsRefreshErrorPayload(remoteErr)
 		if service.cache != nil {
@@ -210,20 +211,24 @@ func (service *Service) ListOptions(
 			AllowCustomValue: target.paramSpec.AllowCustomValue,
 		}, nil
 	}
+	if err := ctx.Err(); err != nil {
+		return DynamicOptionsResult{}, err
+	}
 
 	var cachedAt int64
 	service.mu.Lock()
+	if service.optionsTargetDriftedLocked(providerID, modelID, paramKey, target) {
+		service.mu.Unlock()
+		return DynamicOptionsResult{}, fmt.Errorf("%w: %s", ErrProviderChanged, providerID)
+	}
 	if !service.isReadOnlyProtectedLocked() && service.cache != nil {
-		if current, currentErr := service.resolveOptionsTargetLocked(providerID, modelID, paramKey); currentErr == nil &&
-			current.optionsFingerprint == target.optionsFingerprint {
-			now := time.Now().UnixMilli()
-			if err := service.cache.SetOptions(providerID, modelID, paramKey, OptionsCacheEntry{
-				ConnFingerprint: target.optionsFingerprint,
-				FetchedAt:       now,
-				Options:         cloneParamOptions(remoteOptions),
-			}); err == nil {
-				cachedAt = now
-			}
+		now := time.Now().UnixMilli()
+		if err := service.cache.SetOptions(providerID, modelID, paramKey, OptionsCacheEntry{
+			ConnFingerprint: target.optionsFingerprint,
+			FetchedAt:       now,
+			Options:         cloneParamOptions(remoteOptions),
+		}); err == nil {
+			cachedAt = now
 		}
 	}
 	service.mu.Unlock()
@@ -233,4 +238,15 @@ func (service *Service) ListOptions(
 		CachedAt:         cachedAt,
 		AllowCustomValue: target.paramSpec.AllowCustomValue,
 	}, nil
+}
+
+func (service *Service) optionsTargetDriftedLocked(
+	providerID, modelID, paramKey string,
+	target optionsTarget,
+) bool {
+	current, err := service.resolveOptionsTargetLocked(providerID, modelID, paramKey)
+	if err != nil {
+		return true
+	}
+	return current.optionsFingerprint != target.optionsFingerprint || current.remoteModelID != target.remoteModelID
 }

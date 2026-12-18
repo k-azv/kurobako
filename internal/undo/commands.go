@@ -723,35 +723,31 @@ func (service *Service) WithProjectExecLock(
 		copied := snapshot
 		pending = &copied
 	}
-	err := fn(record)
 	pushed := false
-	if err == nil && pending != nil && pending.HadPrevNonEmptyBody && pending.PrevTextBody != pending.NextTextBody {
-		_, pushed = service.pushOnStack(projectID, stack, epoch, textBodyCommand{
-			nodeID: pending.NodeID,
-			restore: node.TextBodyRestore{
-				PrevAssetID:               pending.PrevAssetID,
-				PrevSelectedVersionID:     pending.PrevSelectedVersionID,
-				PrevTypeLocked:            pending.PrevTypeLocked,
-				PrevTextBody:              pending.PrevTextBody,
-				CheckExpectedCurrent:      true,
-				ExpectedAssetID:           pending.NextAssetID,
-				ExpectedSelectedVersionID: pending.NextSelectedVersionID,
-				ExpectedTextBody:          pending.NextTextBody,
-			},
-		})
-	}
-	unlock()
+	err := func() error {
+		defer unlock()
+		runErr := fn(record)
+		if runErr == nil && pending != nil && pending.HadPrevNonEmptyBody && pending.PrevTextBody != pending.NextTextBody {
+			_, pushed = service.pushOnStack(projectID, stack, epoch, textBodyCommand{
+				nodeID: pending.NodeID,
+				restore: node.TextBodyRestore{
+					PrevAssetID:               pending.PrevAssetID,
+					PrevSelectedVersionID:     pending.PrevSelectedVersionID,
+					PrevTypeLocked:            pending.PrevTypeLocked,
+					PrevTextBody:              pending.PrevTextBody,
+					CheckExpectedCurrent:      true,
+					ExpectedAssetID:           pending.NextAssetID,
+					ExpectedSelectedVersionID: pending.NextSelectedVersionID,
+					ExpectedTextBody:          pending.NextTextBody,
+				},
+			})
+		}
+		return runErr
+	}()
 	if err == nil && pushed {
 		service.publishUndoChanged(projectID)
 	}
 	return err
-}
-
-func (service *Service) WithProjectUndoExecLock(
-	projectID string,
-	fn func(record func(generation.TextOverwriteSnapshot)) error,
-) error {
-	return service.WithProjectExecLock(projectID, fn)
 }
 
 func (service *Service) UpdateTextNodeBody(ctx context.Context, id, body string) (node.Node, error) {

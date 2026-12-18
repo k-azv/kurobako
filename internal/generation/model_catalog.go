@@ -202,10 +202,10 @@ func (service *Service) normalizeProviderModelInputLocked(
 
 	nodeKind := inputKind
 	if nodeKind == "" {
-		if derivedKind != "" {
-			nodeKind = derivedKind
-		} else if existed {
+		if existed {
 			nodeKind = existingEntry.NodeKind
+		} else if derivedKind != "" {
+			nodeKind = derivedKind
 		} else if hasBuiltin {
 			nodeKind = builtin.NodeKind
 		}
@@ -216,20 +216,14 @@ func (service *Service) normalizeProviderModelInputLocked(
 		}
 		return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
 	}
-	if existingKind != "" {
-		if nodeKind != existingKind {
-			return ModelEntry{}, false, providerModelRebindMismatchError()
-		}
-		if derivedKind != "" && derivedKind != existingKind {
-			return ModelEntry{}, false, providerModelRebindMismatchError()
-		}
-		if inputKind != "" && inputKind != existingKind {
-			return ModelEntry{}, false, providerModelRebindMismatchError()
-		}
+	if existed && inputKind != "" && inputKind != existingKind {
+		return ModelEntry{}, false, providerModelRebindMismatchError()
+	}
+	if !existed && hasBuiltin && existingKind != "" && nodeKind != existingKind {
+		return ModelEntry{}, false, providerModelRebindMismatchError()
 	}
 
-	strict := !existed || rebound || reEnabled ||
-		(inputKind != "" && existed && inputKind != existingEntry.NodeKind)
+	strict := !existed || rebound || reEnabled
 	if strict {
 		if effectiveBinding == "" || bindingErr != nil {
 			return ModelEntry{}, false, providerModelBindingInvalidError(bindingErr)
@@ -240,11 +234,6 @@ func (service *Service) normalizeProviderModelInputLocked(
 			}
 			return ModelEntry{}, false, providerModelBindingInvalidError(fmt.Errorf("binding kind %s mismatches node kind %s", derivedKind, nodeKind))
 		}
-	} else if effectiveBinding != "" && bindingErr == nil && derivedKind != "" && derivedKind != nodeKind {
-		if existingKind != "" && derivedKind != existingKind {
-			return ModelEntry{}, false, providerModelRebindMismatchError()
-		}
-		return ModelEntry{}, false, providerModelBindingInvalidError(fmt.Errorf("binding kind %s mismatches node kind %s", derivedKind, nodeKind))
 	}
 	if overrides != nil {
 		if nodeKind != NodeKindText {

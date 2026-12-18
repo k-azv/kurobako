@@ -40,7 +40,10 @@ describe("provider/tasks_changed query cache routing", () => {
 
       invalidated.length = 0;
       dispatchChange({ resource: "provider", id: "provider-1", kind: "updated", revision: 4 });
-      expect(invalidated).toEqual([JSON.stringify(queryKeys.providers.all)]);
+      expect(invalidated).toEqual([
+        JSON.stringify(queryKeys.providers.all),
+        JSON.stringify(queryKeys.tasks.all),
+      ]);
     } finally {
       unsub();
       client.clear();

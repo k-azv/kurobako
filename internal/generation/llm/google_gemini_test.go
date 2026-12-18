@@ -55,6 +55,8 @@ func TestGoogleGeminiStreamPayloadAndFinishReasons(t *testing.T) {
 			_, _ = io.WriteString(writer, "data: {\"promptFeedback\":{\"blockReason\":\"PROHIBITED_CONTENT\"}}\n\n")
 		case "truncated":
 			_, _ = io.WriteString(writer, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"partial\"}]}}]}\n\n")
+		case "other":
+			_, _ = io.WriteString(writer, "data: {\"candidates\":[{\"finishReason\":\"OTHER\"}]}\n\n")
 		}
 	}))
 	defer server.Close()
@@ -169,6 +171,13 @@ func TestGoogleGeminiStreamPayloadAndFinishReasons(t *testing.T) {
 		ModelID: "gemini-2.5-pro", Messages: []generation.LLMMessage{{Role: "user", Text: "truncated"}},
 	})
 	requireTaskError(t, streamErr, "stream_truncated", false)
+	otherEvents, streamErr := collectStream(t, protocol, conn, generation.LLMRequest{
+		ModelID: "gemini-2.5-pro", Messages: []generation.LLMMessage{{Role: "user", Text: "other"}},
+	})
+	if streamErr != nil || len(otherEvents) != 1 || otherEvents[0].Kind != generation.EventDone ||
+		otherEvents[0].FinishReason != generation.FinishReasonOther {
+		t.Fatalf("other events=%+v err=%v", otherEvents, streamErr)
+	}
 
 	recorder.mu.Lock()
 	recorder.requests = nil

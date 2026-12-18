@@ -348,21 +348,22 @@ type Service struct {
 	requestHTTPClient *http.Client
 	textHTTPClient    *http.Client
 
-	registry             *Registry
-	cache                *providerCache
-	providers            []*Provider
-	stagedDiscovery      map[stagedDiscoveryKey]stagedDiscoveryEntry
-	stagedDiscoverySeq   uint64
-	storeStatus          ProviderStoreStatus
-	recovery             *ProviderRecoveryNotice
-	protection           *ProviderProtectionInfo
-	registered           map[string]string
-	assets               *asset.Service
-	tasks                *taskEngine
-	outcomeMu            sync.RWMutex
-	outcomeBuilder       OutcomeStatementBuilder
-	overwriteMu          sync.RWMutex
-	overwriteCoordinator TextOverwriteUndoCoordinator
+	registry              *Registry
+	cache                 *providerCache
+	providers             []*Provider
+	stagedDiscovery       map[stagedDiscoveryKey]stagedDiscoveryEntry
+	stagedDiscoverySeq    uint64
+	storeStatus           ProviderStoreStatus
+	providerRescanPending bool
+	recovery              *ProviderRecoveryNotice
+	protection            *ProviderProtectionInfo
+	registered            map[string]string
+	assets                *asset.Service
+	tasks                 *taskEngine
+	outcomeMu             sync.RWMutex
+	outcomeBuilder        OutcomeStatementBuilder
+	overwriteMu           sync.RWMutex
+	overwriteCoordinator  TextOverwriteUndoCoordinator
 }
 
 // New 仅构造内存态服务；providers.json 必须由调用方在 Registry 注册并 Freeze 后显式 LoadProviders

@@ -720,6 +720,67 @@ func TestEnableProviderModelAtomicEnableFlows(t *testing.T) {
 	}
 }
 
+func TestProviderModelKindMismatchBindingsRepairOneByOne(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	writeProvidersFixture(t, dataDir, []generation.Provider{{
+		ID: "prov-kind-bad", Name: "类型错配坏绑定", PresetID: "minimax", SiteID: "cn", APIKey: "key-kind-bad",
+		Models: []generation.ModelEntry{
+			{ModelID: "bad-kind-image", NodeKind: generation.NodeKindImage, Source: generation.ModelSourceManual, Enabled: true, Binding: "model/minimax/MiniMax-H3"},
+			{ModelID: "bad-kind-video", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceManual, Enabled: true, Binding: "protocol/minimax/tts"},
+		},
+	}})
+	service := newTestService(t, nil, dataDir)
+	summary := mustProviderSummary(t, service, "prov-kind-bad")
+	for _, modelID := range []string{"bad-kind-image", "bad-kind-video"} {
+		view, ok := findModelView(summary, modelID)
+		if !ok || view.BindingStatus != generation.BindingStatusUnavailable {
+			t.Fatalf("%s initial view = %#v", modelID, view)
+		}
+	}
+	summary = mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: summary.ID, Name: "类型错配坏绑定改名", SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: modelInputsFromSummary(summary),
+	})
+	if rawModels := persistedModelsRaw(t, dataDir, "prov-kind-bad"); len(rawModels) != 2 {
+		t.Fatalf("unchanged kind-mismatch entries persisted = %#v", rawModels)
+	}
+
+	inputs := modelInputsFromSummary(summary)
+	for index := range inputs {
+		if inputs[index].ModelID == "bad-kind-image" {
+			inputs[index].Binding = "model/minimax/image-01"
+		}
+	}
+	summary = mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: summary.ID, Name: "类型错配坏绑定改名", SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: inputs,
+	})
+	fixed, ok := findModelView(summary, "bad-kind-image")
+	if !ok || fixed.BindingStatus != generation.BindingStatusResolved {
+		t.Fatalf("first repaired view = %#v", fixed)
+	}
+	remaining, ok := findModelView(summary, "bad-kind-video")
+	if !ok || remaining.BindingStatus != generation.BindingStatusUnavailable {
+		t.Fatalf("untouched second bad entry = %#v", remaining)
+	}
+
+	inputs = modelInputsFromSummary(summary)
+	for index := range inputs {
+		if inputs[index].ModelID == "bad-kind-video" {
+			inputs[index].Binding = "model/minimax/MiniMax-H3"
+		}
+	}
+	summary = mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: summary.ID, Name: "类型错配坏绑定改名", SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: inputs,
+	})
+	for _, modelID := range []string{"bad-kind-image", "bad-kind-video"} {
+		view, ok := findModelView(summary, modelID)
+		if !ok || view.BindingStatus != generation.BindingStatusResolved {
+			t.Fatalf("%s repaired view = %#v", modelID, view)
+		}
+	}
+}
+
 func mustEnableModel(t *testing.T, service *generation.Service, providerID, modelID string) generation.ProviderSummary {
 	t.Helper()
 	summary, err := service.EnableProviderModel(context.Background(), providerID, modelID)

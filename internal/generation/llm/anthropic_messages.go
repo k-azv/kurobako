@@ -110,10 +110,29 @@ func anthropicMessagesPayload(request generation.LLMRequest) map[string]any {
 		} else {
 			budget := anthropicThinkingBudget(request.ReasoningEffort)
 			if maxTokens <= budget {
-				maxTokens = budget + 1024
-				payload["max_tokens"] = maxTokens
+				if request.MaxOutputTokens > 0 {
+					if maxTokens <= 1024 {
+						payload["thinking"] = map[string]any{"type": "disabled"}
+					} else {
+						limit := maxTokens - 1024
+						if limit < 1024 {
+							limit = 1024
+						}
+						if limit >= maxTokens {
+							limit = maxTokens - 1
+						}
+						if budget > limit {
+							budget = limit
+						}
+					}
+				} else {
+					maxTokens = budget + 1024
+					payload["max_tokens"] = maxTokens
+				}
 			}
-			payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+			if _, disabled := payload["thinking"]; !disabled {
+				payload["thinking"] = map[string]any{"type": "enabled", "budget_tokens": budget}
+			}
 		}
 	}
 	return payload

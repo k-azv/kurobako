@@ -59,6 +59,9 @@ func TestEndpointBaseNormalization(t *testing.T) {
 		{anthropic, server.URL + "/v1", "claude-sonnet-4-5", "/v1/messages"},
 		{gemini, server.URL, "gemini-2.5-pro", "/v1beta/models/gemini-2.5-pro:streamGenerateContent"},
 		{gemini, server.URL + "/v1beta", "models/gemini-2.5-pro", "/v1beta/models/gemini-2.5-pro:streamGenerateContent"},
+		{gemini, server.URL + "/v1", "gemini-2.5-pro", "/v1/models/gemini-2.5-pro:streamGenerateContent"},
+		{gemini, server.URL + "/api/v1alpha", "gemini-2.5-pro", "/api/v1alpha/models/gemini-2.5-pro:streamGenerateContent"},
+		{gemini, server.URL + "/proxy", "gemini-2.5-pro", "/proxy/v1beta/models/gemini-2.5-pro:streamGenerateContent"},
 	}
 	for _, tc := range cases {
 		recorder.mu.Lock()
@@ -227,4 +230,120 @@ func TestResponseHeaderTimeoutReturnsRetryableTimeout(t *testing.T) {
 		}
 	}
 	requireTaskError(t, streamErr, "request_timeout", true)
+}
+
+func TestReadSSEFrameByteLimit(t *testing.T) {
+	t.Parallel()
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("Content-Type", "text/event-stream")
+		line := "data: " + strings.Repeat("x", 900_000) + "\n"
+		for index := 0; index < 5; index++ {
+			_, _ = io.WriteString(writer, line)
+		}
+		_, _ = io.WriteString(writer, "\n")
+	}))
+	defer server.Close()
+	reg := newTestRegistry(t)
+	chat, _ := reg.ResolveLLM(generation.BindingLLMOpenAIChat)
+	conn := generation.Connection{BaseURL: server.URL, APIKey: "sk-test", Client: server.Client()}
+	_, streamErr := collectStream(t, chat, conn, textRequest("gpt-4o", false, "", 64))
+	requireTaskError(t, streamErr, "stream_protocol", false)
+}
+
+func TestErrorResponseBodyIdleTimeoutReturnsRetryableTimeout(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name        string
+		status      int
+		contentType string
+	}{
+		{name: "non_2xx", status: http.StatusInternalServerError, contentType: "application/json"},
+		{name: "json_2xx", status: http.StatusOK, contentType: "application/json"},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				writer.Header().Set("Content-Type", tc.contentType)
+				writer.WriteHeader(tc.status)
+				if flusher, ok := writer.(http.Flusher); ok {
+					flusher.Flush()
+				}
+				<-request.Context().Done()
+			}))
+			defer server.Close()
+			reg := generation.NewRegistry()
+			if _, err := llm.Register(reg, llm.Options{DataDir: t.TempDir(), ReadIdleTimeout: 40 * time.Millisecond}); err != nil {
+				t.Fatalf("register: %v", err)
+			}
+			chat, _ := reg.ResolveLLM(generation.BindingLLMOpenAIChat)
+			conn := generation.Connection{BaseURL: server.URL, APIKey: "sk-test", Client: server.Client()}
+			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+			defer cancel()
+			var streamErr error
+			for _, err := range chat.Stream(ctx, conn, textRequest("gpt-4o", false, "", 64)) {
+				if err != nil {
+					streamErr = err
+					break
+				}
+			}
+			requireTaskError(t, streamErr, "request_timeout", true)
+		})
+	}
+}
+
+func TestLLMProbeStatusStructuredErrors(t *testing.T) {
+	t.Parallel()
+	reg := newTestRegistry(t)
+	chat, _ := reg.ResolveLLM(generation.BindingLLMOpenAIChat)
+	prober, ok := chat.(generation.Prober)
+	if !ok {
+		t.Fatal("openai_chat does not implement Prober")
+	}
+	cases := []struct {
+		status         int
+		wantStatus     generation.ProbeStatus
+		wantCode       string
+		wantRetry      bool
+		wantRetryAfter time.Duration
+	}{
+		{status: http.StatusNotFound, wantStatus: generation.ProbeStatusUnsupported},
+		{status: http.StatusMethodNotAllowed, wantStatus: generation.ProbeStatusUnsupported},
+		{status: http.StatusNotImplemented, wantStatus: generation.ProbeStatusUnsupported},
+		{status: http.StatusUnauthorized, wantStatus: generation.ProbeStatusFailed, wantCode: "auth_failed"},
+		{status: http.StatusForbidden, wantStatus: generation.ProbeStatusFailed, wantCode: "permission_denied"},
+		{status: http.StatusTooManyRequests, wantStatus: generation.ProbeStatusFailed, wantCode: "rate_limited", wantRetry: true, wantRetryAfter: 2 * time.Second},
+		{status: http.StatusInternalServerError, wantStatus: generation.ProbeStatusFailed, wantCode: "remote_server_error", wantRetry: true},
+	}
+	for _, tc := range cases {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			if request.URL.Path != "/v1/models" {
+				writer.WriteHeader(http.StatusNotFound)
+				return
+			}
+			if tc.status == http.StatusTooManyRequests {
+				writer.Header().Set("Retry-After", "2")
+			}
+			writer.Header().Set("Content-Type", "application/json")
+			writer.WriteHeader(tc.status)
+			_, _ = io.WriteString(writer, `{"error":{"message":"probe failure sk-secret"}}`)
+		}))
+		conn := generation.Connection{BaseURL: server.URL, APIKey: "sk-secret", Client: server.Client()}
+		result := prober.Ping(context.Background(), conn)
+		server.Close()
+		if result.Status != tc.wantStatus {
+			t.Fatalf("status %d: result = %+v", tc.status, result)
+		}
+		if tc.wantCode == "" {
+			if result.Error != nil {
+				t.Fatalf("status %d: unexpected error %v", tc.status, result.Error)
+			}
+			continue
+		}
+		var taskErr *generation.TaskError
+		if !errors.As(result.Error, &taskErr) || taskErr.Code != tc.wantCode ||
+			taskErr.Retryable != tc.wantRetry || taskErr.RetryAfter != tc.wantRetryAfter {
+			t.Fatalf("status %d: error = %#v", tc.status, result.Error)
+		}
+	}
 }

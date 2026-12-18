@@ -831,11 +831,12 @@ describe("canvasStore", () => {
       JSON.stringify(queryKeys.providers.state()),
     ]);
 
-    // 普通 provider 配置变更失效状态、模型选择器与动态选项
+    // 普通 provider 配置或保护态切换失效状态、模型选择器、动态选项与已打开任务列表
     invalidated.length = 0;
     emitter.emit?.({ resource: "provider", id: "prov-1", kind: "updated", revision: 6 } as Change);
     expect(invalidated.map((item) => item.key)).toEqual([
       JSON.stringify(queryKeys.providers.all),
+      JSON.stringify(queryKeys.tasks.all),
     ]);
 
     unsubBridge();

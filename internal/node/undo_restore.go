@@ -137,7 +137,7 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 				current.TextBody != state.ExpectedTextBody) {
 			return platform.WrapAppError("undo_target_text_changed", nil, ErrUndoTargetChanged)
 		}
-		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" {
+		if state.PrevAssetID == "" || state.PrevSelectedVersionID != "" || state.PrevAssetID != state.ExpectedAssetID {
 			stmt, err := service.buildNodeContentRestoreStatement(ctx, nodeID, current, NodeContentRestore{
 				AssetID:           state.PrevAssetID,
 				SelectedVersionID: state.PrevSelectedVersionID,

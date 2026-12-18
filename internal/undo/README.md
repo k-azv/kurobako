@@ -14,7 +14,7 @@
 
 `StackState` 暴露 `can_undo`、`depth`、`next_kind` 与 `head_command_id`；`UndoResult` 以稳定 `kind`、`notice_code` / `notice_params`（`skipped_nodes`、`skipped_assets`、`skipped_versions`、`skipped_edges`）以及 `target_node_id` / `opens_config` 表达结构与导航语义，不携带本地化文案，由前端按当前界面语言渲染操作名、ICU 复数与列表连接。逐命令目标定位：`edit_config`、`change_node_type` 定位目标节点并展开配置；`select_version_with_config` 仅在配置实际恢复或原本一致未跳过时展开配置；`select_version`、`node_content`、`text_body`、`rename_node`、`add_reference`、`add_references`、`remove_reference` 定位对应节点且不展开配置；`move_nodes` 定位首个移动节点；`delete_selection` 优先取实际恢复节点首项，仅恢复连线时回退更新目标节点首项；`create_node` 无目标节点
 
-生成模块在文本任务成功覆写既有非空正文时（含正常与 `length` 成功，以及停止 `awaiting_decision` 裁决的 `keep`）经 `WithProjectExecLock(projectID, fn)`（薄别名 `WithProjectUndoExecLock`）在 Level 0 项目执行串行锁内执行终态写库；generation 在释放 `taskMu` 与 SQLite 写事务后通过回调提交 `TextOverwriteSnapshot`，仅当覆盖前正文非空且提交后正文变化时，在解锁前压入 1 条 `text_body` 恢复命令（`node.TextBodyRestore` 携带 `CheckExpectedCurrent`、目标素材 ID、选用版本 ID 与最新正文基线，撤销时仍受现状校验保护），解锁后若有入栈则发布 `undo` 变更事件；首次空节点产出、停止 `restore` 与失败路径不入撤销栈
+生成模块在文本任务成功覆写既有非空正文时（含正常与 `length` 成功，以及停止 `awaiting_decision` 裁决的 `keep`）经 `WithProjectExecLock(projectID, fn)` 在 Level 0 项目执行串行锁内执行终态写库；generation 在释放 `taskMu` 与 SQLite 写事务后通过回调提交 `TextOverwriteSnapshot`，仅当覆盖前正文非空且提交后正文变化时，在解锁前压入 1 条 `text_body` 恢复命令（`node.TextBodyRestore` 携带 `CheckExpectedCurrent`、目标素材 ID、选用版本 ID 与最新正文基线，撤销时仍受现状校验保护；覆写发生写时分离即前后素材 ID 不同时撤销直接恢复原素材绑定以保持连续撤销链路），解锁后若有入栈则发布 `undo` 变更事件；首次空节点产出、停止 `restore` 与失败路径不入撤销栈
 
 ## 核心不变量
 
@@ -34,5 +34,5 @@
 ## 公开入口与验证
 
 - `New(projects, nodes, assets, catalog, changes)`：构造服务并接入只读修订号查询 `CurrentRevision`
-- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`CommitPromptEdit` 经同一文件的 `Nodes` 服务暴露；`WithProjectExecLock` / `WithProjectUndoExecLock` 供启动装配接入 `generation.AttachTextOverwriteCoordinator`
+- `Undo`、`UndoCommand`、`State` 与 `ClearProject`：经 `bindings.go` 暴露给 `Undo` 服务；`CommitPromptEdit` 经同一文件的 `Nodes` 服务暴露；`WithProjectExecLock` 供启动装配接入 `generation.AttachTextOverwriteCoordinator`
 - 验证：`CGO_ENABLED=0 go test ./internal/undo` 与 `bun run test:go:race`

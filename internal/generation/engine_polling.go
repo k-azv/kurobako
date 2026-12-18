@@ -299,9 +299,6 @@ func (engine *taskEngine) handlePollError(record TaskRecord, pollErr error) {
 	if taskErr.RetryAfter > delay {
 		delay = taskErr.RetryAfter
 	}
-	if delay > maxPollErrorBackoff {
-		delay = maxPollErrorBackoff
-	}
 	now := engine.nowMs()
 	nextPollAt := now + delay.Milliseconds()
 	if nextPollAt <= now {
@@ -625,52 +622,7 @@ func (engine *taskEngine) downloadRemoteArtifactAndArchive(
 	conn Connection,
 	handle RemoteHandle,
 ) {
-	for attempt := 0; ; attempt++ {
-		stream, err := poller.Download(execCtx, conn, handle)
-		if err == nil {
-			if stream == nil || stream.Body == nil {
-				engine.settleTerminalTask(
-					record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-					record.SubmitEvidence, "download_empty", nil,
-				)
-				return
-			}
-			if archiveErr := engine.archiveStreamAndCommit(execCtx, record, stream); archiveErr != nil {
-				engine.handleArchiveFailure(execCtx, record, []TaskStatus{TaskStatusArchiving}, archiveErr)
-			}
-			return
-		}
-		if execCtx.Err() != nil {
-			return
-		}
-		disposition, taskErr := classifyDownloadError(err)
-		if disposition == FailureDirectURLExpired || taskErr.Code == CodeDirectOutputURLExpired {
-			engine.settleTerminalTask(
-				record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-				record.SubmitEvidence, CodeDirectOutputURLExpired, taskErr.Params,
-			)
-			return
-		}
-		if !taskErr.Retryable {
-			engine.settleTerminalTask(
-				record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-				record.SubmitEvidence, taskErr.Code, taskErr.Params,
-			)
-			return
-		}
-		if attempt >= len(directDownloadBackoffs) {
-			engine.settleUncertainTask(
-				record, []TaskStatus{TaskStatusArchiving}, record.SubmitEvidence,
-				taskErr.Code, taskErr.Params, nil,
-			)
-			return
-		}
-		delay := directDownloadBackoffs[attempt]
-		if taskErr.RetryAfter > delay {
-			delay = taskErr.RetryAfter
-		}
-		if waitErr := engine.waitCtx(execCtx, delay); waitErr != nil {
-			return
-		}
-	}
+	engine.archiveDownloadWithRetry(execCtx, record, func(attemptCtx context.Context) (*ArtifactStream, error) {
+		return poller.Download(attemptCtx, conn, handle)
+	})
 }

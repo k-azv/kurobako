@@ -303,15 +303,17 @@ type EngineTestHooks struct {
 }
 
 type EngineOptions struct {
-	GlobalSlotLimit      int
-	PerProviderSlotLimit int
-	MaxPollWorkers       int
-	Now                  func() time.Time
-	After                func(time.Duration) <-chan time.Time
-	TextBatchInterval    time.Duration
-	CancelVerifyWindow   time.Duration
-	PollMaxFailCount     int
-	Hooks                *EngineTestHooks
+	GlobalSlotLimit        int
+	PerProviderSlotLimit   int
+	MaxPollWorkers         int
+	Now                    func() time.Time
+	After                  func(time.Duration) <-chan time.Time
+	TextBatchInterval      time.Duration
+	TextStreamTimeout      time.Duration
+	CancelVerifyWindow     time.Duration
+	PollMaxFailCount       int
+	DownloadAttemptTimeout time.Duration
+	Hooks                  *EngineTestHooks
 }
 
 // APIKey 不得写入任务记录或通知

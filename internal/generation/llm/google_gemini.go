@@ -257,7 +257,7 @@ func geminiFinishReason(reason string) generation.FinishReason {
 		return generation.FinishReasonStop
 	case "MAX_TOKENS":
 		return generation.FinishReasonLength
-	case "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY", "OTHER":
+	case "SAFETY", "RECITATION", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII", "IMAGE_SAFETY":
 		return generation.FinishReasonContentFilter
 	default:
 		return generation.FinishReasonOther

@@ -312,6 +312,7 @@ export function ProvidersSettingsPane({
     try {
       const next = await api.generation.reloadProviders();
       queryClient.setQueryData(queryKeys.providers.state(), next);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       if (next.status !== "read_only_protected") {
         setResetBackups(null);
         const nextProvider = next.providers[0];
@@ -345,6 +346,7 @@ export function ProvidersSettingsPane({
     try {
       const result = await api.generation.resetProvidersConfig();
       queryClient.setQueryData(queryKeys.providers.state(), result.state);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       setResetBackups(result.backups);
       setActiveDraft(null);
       setBaseline(null);

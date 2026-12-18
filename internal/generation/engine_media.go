@@ -420,16 +420,87 @@ func (engine *taskEngine) downloadDirectURLAndArchive(
 		return
 	}
 	conn := engine.service.mediaConnectionForRecord(record, provider, resolved)
+	engine.archiveDownloadWithRetry(downloadCtx, record, func(attemptCtx context.Context) (*ArtifactStream, error) {
+		return engine.fetchDirectURL(attemptCtx, conn, direct)
+	})
+}
+
+type downloadBodyTracker struct {
+	body    io.ReadCloser
+	readErr error
+}
+
+func (tracker *downloadBodyTracker) Read(target []byte) (int, error) {
+	n, err := tracker.body.Read(target)
+	if err != nil && err != io.EOF && tracker.readErr == nil {
+		tracker.readErr = err
+	}
+	return n, err
+}
+
+func (tracker *downloadBodyTracker) Close() error {
+	return tracker.body.Close()
+}
+
+func downloadAttemptBodyError(timedOut bool, readErr error) *TaskError {
+	if timedOut || errors.Is(readErr, context.DeadlineExceeded) {
+		return &TaskError{Code: "request_timeout", Retryable: true}
+	}
+	return &TaskError{Code: "transport_error", Retryable: true}
+}
+
+// archiveDownloadWithRetry 每次下载尝试以独立有界上下文覆盖响应头与正文复制，
+// 正文断流或单次尝试超时按轻退避重试同一已落盘定位符，父上下文取消或放弃立即退出
+func (engine *taskEngine) archiveDownloadWithRetry(
+	parentCtx context.Context,
+	record TaskRecord,
+	open func(context.Context) (*ArtifactStream, error),
+) {
 	for attempt := 0; ; attempt++ {
-		stream, err := engine.fetchDirectURL(downloadCtx, conn, direct)
-		if err == nil {
-			if archiveErr := engine.archiveStreamAndCommit(downloadCtx, record, stream); archiveErr != nil {
-				engine.handleArchiveFailure(downloadCtx, record, []TaskStatus{TaskStatusArchiving}, archiveErr)
+		attemptCtx, cancelAttempt := context.WithTimeout(parentCtx, engine.downloadAttemptTimeout())
+		stream, err := open(attemptCtx)
+		timedOut := attemptCtx.Err() == context.DeadlineExceeded && parentCtx.Err() == nil
+		if err == nil && (stream == nil || stream.Body == nil) {
+			cancelAttempt()
+			if parentCtx.Err() != nil {
+				return
 			}
+			engine.settleTerminalTask(
+				record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
+				record.SubmitEvidence, "download_empty", nil,
+			)
 			return
 		}
-		if downloadCtx.Err() != nil {
-			return
+		if err == nil {
+			tracker := &downloadBodyTracker{body: stream.Body}
+			wrapped := *stream
+			wrapped.Body = tracker
+			archiveErr := engine.archiveStreamAndCommit(attemptCtx, record, &wrapped)
+			attemptTimedOut := attemptCtx.Err() == context.DeadlineExceeded && parentCtx.Err() == nil
+			cancelAttempt()
+			if archiveErr == nil {
+				return
+			}
+			if parentCtx.Err() != nil {
+				return
+			}
+			bodyReadFailed := tracker.readErr != nil && !errors.Is(tracker.readErr, io.EOF)
+			if bodyReadFailed {
+				err = downloadAttemptBodyError(attemptTimedOut, tracker.readErr)
+			} else if attemptTimedOut && errors.Is(archiveErr, context.DeadlineExceeded) {
+				err = &TaskError{Code: "request_timeout", Retryable: true}
+			} else {
+				engine.handleArchiveFailure(parentCtx, record, []TaskStatus{TaskStatusArchiving}, archiveErr)
+				return
+			}
+		} else {
+			cancelAttempt()
+			if parentCtx.Err() != nil {
+				return
+			}
+			if timedOut {
+				err = &TaskError{Code: "request_timeout", Retryable: true}
+			}
 		}
 		disposition, taskErr := classifyDownloadError(err)
 		if disposition == FailureDirectURLExpired || taskErr.Code == CodeDirectOutputURLExpired {
@@ -442,7 +513,7 @@ func (engine *taskEngine) downloadDirectURLAndArchive(
 		if !taskErr.Retryable {
 			engine.settleTerminalTask(
 				record, []TaskStatus{TaskStatusArchiving}, TaskStatusFailed,
-				SubmitEvidenceAccepted, taskErr.Code, taskErr.Params,
+				record.SubmitEvidence, taskErr.Code, taskErr.Params,
 			)
 			return
 		}
@@ -457,7 +528,7 @@ func (engine *taskEngine) downloadDirectURLAndArchive(
 		if taskErr.RetryAfter > delay {
 			delay = taskErr.RetryAfter
 		}
-		if waitErr := engine.waitCtx(downloadCtx, delay); waitErr != nil {
+		if waitErr := engine.waitCtx(parentCtx, delay); waitErr != nil {
 			return
 		}
 	}

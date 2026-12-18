@@ -173,7 +173,9 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
         void queryClient.invalidateQueries({ queryKey: queryKeys.providers.state() });
         return;
       }
+      bumpTopicEpoch("tasks");
       void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.tasks.all });
       return;
     case "task":
       bumpTopicEpoch("tasks");

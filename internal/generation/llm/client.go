@@ -99,22 +99,32 @@ func (config streamConfig) openStream(
 		return nil, classified
 	}
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-		_ = response.Body.Close()
+		body, readErr := readResponseBodyWithIdleTimeout(response, config.readIdleTimeout, cancel, maxResponseBytes)
+		var resultErr error
+		if readErr != nil {
+			resultErr = classifyTransportError(parent, requestCtx, readErr)
+		} else {
+			resultErr = classifyHTTPError(response.StatusCode, response.Header.Get("Retry-After"), body, conn.APIKey)
+		}
 		cancel(nil)
 		if closeIdle != nil {
 			closeIdle()
 		}
-		return nil, classifyHTTPError(response.StatusCode, response.Header.Get("Retry-After"), body, conn.APIKey)
+		return nil, resultErr
 	}
 	if responseIsJSON(response.Header.Get("Content-Type")) {
-		body, _ := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes))
-		_ = response.Body.Close()
+		body, readErr := readResponseBodyWithIdleTimeout(response, config.readIdleTimeout, cancel, maxResponseBytes)
+		var resultErr error
+		if readErr != nil {
+			resultErr = classifyTransportError(parent, requestCtx, readErr)
+		} else {
+			resultErr = classifyBusinessError(body, conn.APIKey)
+		}
 		cancel(nil)
 		if closeIdle != nil {
 			closeIdle()
 		}
-		return nil, classifyBusinessError(body, conn.APIKey)
+		return nil, resultErr
 	}
 	response.Body = &idleReadCloser{ReadCloser: response.Body, timeout: config.readIdleTimeout, cancel: cancel}
 	return &liveStream{ctx: requestCtx, cancel: cancel, body: response.Body, closeIdle: closeIdle}, nil
@@ -241,6 +251,18 @@ func (body *idleReadCloser) Read(buffer []byte) (int, error) {
 		expire()
 	}
 	return n, err
+}
+
+func readResponseBodyWithIdleTimeout(
+	response *http.Response,
+	timeout time.Duration,
+	cancel context.CancelCauseFunc,
+	limit int64,
+) ([]byte, error) {
+	reader := io.ReadCloser(&idleReadCloser{ReadCloser: response.Body, timeout: timeout, cancel: cancel})
+	body, err := io.ReadAll(io.LimitReader(reader, limit))
+	_ = reader.Close()
+	return body, err
 }
 
 func responseIsJSON(contentType string) bool {
@@ -512,7 +534,10 @@ func runProbe(
 	headers map[string]string,
 	config streamConfig,
 ) generation.ProbeResult {
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	config = config.withDefaults()
+	requestCtx, cancelProbe := context.WithCancelCause(ctx)
+	defer cancelProbe(nil)
+	request, err := http.NewRequestWithContext(requestCtx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return generation.ProbeResult{Status: generation.ProbeStatusFailed, Error: sanitizeProbeError(err, conn.APIKey)}
 	}
@@ -523,7 +548,7 @@ func runProbe(
 	client := conn.Client
 	var closeIdle func()
 	if client == nil {
-		created := platform.NewHTTPClientWithResponseHeaderTimeout(config.withDefaults().responseHeaderTimeout)
+		created := platform.NewHTTPClientWithResponseHeaderTimeout(config.responseHeaderTimeout)
 		client = created
 		closeIdle = created.CloseIdleConnections
 	}
@@ -538,8 +563,7 @@ func runProbe(
 		}
 		return generation.ProbeResult{Status: generation.ProbeStatusFailed, Error: sanitizeProbeError(err, conn.APIKey)}
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, 64<<10))
-	_ = response.Body.Close()
+	defer func() { _ = response.Body.Close() }()
 	switch {
 	case response.StatusCode >= http.StatusOK && response.StatusCode < http.StatusMultipleChoices:
 		return generation.ProbeResult{Status: generation.ProbeStatusPassed}
@@ -548,9 +572,19 @@ func runProbe(
 		response.StatusCode == http.StatusNotImplemented:
 		return generation.ProbeResult{Status: generation.ProbeStatusUnsupported}
 	default:
+		body, readErr := readResponseBodyWithIdleTimeout(response, config.readIdleTimeout, cancelProbe, 64<<10)
+		if readErr != nil {
+			if ctx.Err() != nil {
+				return generation.ProbeResult{Status: generation.ProbeStatusFailed, Error: ctx.Err()}
+			}
+			return generation.ProbeResult{
+				Status: generation.ProbeStatusFailed,
+				Error:  classifyTransportError(ctx, requestCtx, readErr),
+			}
+		}
 		return generation.ProbeResult{
 			Status: generation.ProbeStatusFailed,
-			Error:  fmt.Errorf("llm probe: status %d", response.StatusCode),
+			Error:  classifyHTTPError(response.StatusCode, response.Header.Get("Retry-After"), body, conn.APIKey),
 		}
 	}
 }

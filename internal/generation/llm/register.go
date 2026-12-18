@@ -81,8 +81,42 @@ func geminiEndpointBase(baseURL string) string {
 	if base == "" {
 		return ""
 	}
-	if strings.HasSuffix(base, "/v1beta") {
+	if parsed, err := url.Parse(base); err == nil && hasExplicitAPIVersionPath(parsed.Path) {
 		return base
 	}
 	return base + "/v1beta"
+}
+
+func hasExplicitAPIVersionPath(rawPath string) bool {
+	trimmed := strings.TrimRight(rawPath, "/")
+	if trimmed == "" {
+		return false
+	}
+	index := strings.LastIndexByte(trimmed, '/')
+	segment := trimmed[index+1:]
+	if len(segment) < 2 || segment[0] != 'v' {
+		return false
+	}
+	rest := segment[1:]
+	digits := 0
+	for digits < len(rest) && rest[digits] >= '0' && rest[digits] <= '9' {
+		digits++
+	}
+	if digits == 0 {
+		return false
+	}
+	rest = rest[digits:]
+	if rest == "" {
+		return true
+	}
+	for _, channel := range []string{"alpha", "beta"} {
+		if strings.HasPrefix(rest, channel) {
+			rest = rest[len(channel):]
+			for len(rest) > 0 && rest[0] >= '0' && rest[0] <= '9' {
+				rest = rest[1:]
+			}
+			return rest == ""
+		}
+	}
+	return false
 }

@@ -182,6 +182,65 @@ func TestUndoNeverClobbersSubsequentAsyncGenerationOrDestroysHistory(t *testing.
 	}
 }
 
+func TestUndoTextBodyCoWRestoresPreviousAssetChain(t *testing.T) {
+	t.Parallel()
+	f := newUndoFixture(t)
+	proj := f.createProject(t, "文本写时分离连续撤销")
+	mainNode, err := f.undo.CreateCanvasNode(f.ctx, proj.ID, "text", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	filled, err := f.undo.UpdateTextNodeBody(f.ctx, mainNode.Node.ID, "初稿")
+	if err != nil {
+		t.Fatal(err)
+	}
+	originalAssetID := filled.CurrentAssetID
+	other, err := f.nodes.CreateNode(f.ctx, proj.ID, "text")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.nodes.SetNodeContent(f.ctx, other.ID, originalAssetID); err != nil {
+		t.Fatal(err)
+	}
+	split, err := f.undo.UpdateTextNodeBody(f.ctx, mainNode.Node.ID, "写时分离稿")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if split.CurrentAssetID == originalAssetID {
+		t.Fatalf("expected copy-on-write asset split: split=%#v original=%s", split, originalAssetID)
+	}
+
+	undoSplit, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undoSplit.Applied || undoSplit.Kind != undo.KindTextBody {
+		t.Fatalf("undo split = %#v, err=%v", undoSplit, err)
+	}
+	afterSplit, err := f.nodes.GetNode(f.ctx, mainNode.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterSplit.CurrentAssetID != originalAssetID || afterSplit.TextBody != "初稿" {
+		t.Fatalf("after undo split = %#v, want asset %s body 初稿", afterSplit, originalAssetID)
+	}
+	undoFill, err := f.undo.Undo(f.ctx, proj.ID)
+	if err != nil || !undoFill.Applied || undoFill.Kind != undo.KindTextBody {
+		t.Fatalf("undo fill = %#v, err=%v", undoFill, err)
+	}
+	afterFill, err := f.nodes.GetNode(f.ctx, mainNode.Node.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if afterFill.CurrentAssetID != "" || afterFill.TextBody != "" {
+		t.Fatalf("after undo fill = %#v", afterFill)
+	}
+	shared, err := f.nodes.GetNode(f.ctx, other.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if shared.CurrentAssetID != originalAssetID || shared.TextBody != "初稿" {
+		t.Fatalf("shared text asset mutated: %#v", shared)
+	}
+}
+
 func TestUndoConfigSlotIsolationPromptGuardAndNodeType(t *testing.T) {
 	t.Parallel()
 	f := newUndoFixture(t)

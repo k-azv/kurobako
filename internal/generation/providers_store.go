@@ -161,9 +161,9 @@ func (service *Service) loadProvidersLocked() error {
 		return nil
 	}
 	primary := service.readProviderConfigFile(providerPrimaryFile)
-	if primary.parseErr == "" {
+	if primary.parseErr == "" && primary.exists {
 		service.providers = primary.providers
-		if !primary.exists || service.providers == nil {
+		if service.providers == nil {
 			service.providers = []*Provider{}
 		}
 		service.storeStatus = ProviderStoreStatusReady
@@ -172,6 +172,13 @@ func (service *Service) loadProvidersLocked() error {
 		return nil
 	}
 	backup := service.readProviderConfigFile(providerBackupFile)
+	if primary.parseErr == "" && !primary.exists && !backup.exists {
+		service.providers = []*Provider{}
+		service.storeStatus = ProviderStoreStatusReady
+		service.recovery = nil
+		service.protection = nil
+		return nil
+	}
 	if backup.exists && backup.parseErr == "" {
 		if err := service.recoverFromBackupLocked(primary, backup); err == nil {
 			return nil
@@ -183,29 +190,35 @@ func (service *Service) loadProvidersLocked() error {
 
 func (service *Service) recoverFromBackupLocked(primary, backup providerFileState) error {
 	primaryPath := filepath.Join(service.dataDir, providerPrimaryFile)
-	corruptBytes, err := os.ReadFile(primaryPath)
-	if err != nil {
-		return err
-	}
-	archiveName, err := service.writeCorruptArchiveLocked("providers.json.corrupt", corruptBytes)
-	if err != nil {
-		return err
+	archiveName := ""
+	if primary.exists {
+		corruptBytes, err := os.ReadFile(primaryPath)
+		if err != nil {
+			return err
+		}
+		archiveName, err = service.writeCorruptArchiveLocked("providers.json.corrupt", corruptBytes)
+		if err != nil {
+			return err
+		}
 	}
 	if err := writeFileAtomic(service.dataDir, providerPrimaryFile, backup.raw); err != nil {
 		return err
 	}
-	fileID := service.registerFileLocked(archiveName)
+	notice := &ProviderRecoveryNotice{
+		EventID:     newUUID(),
+		RecoveredAt: time.Now().UnixMilli(),
+	}
+	if archiveName != "" {
+		fileID := service.registerFileLocked(archiveName)
+		notice.CorruptBackupPath = filepath.Join(service.dataDir, archiveName)
+		notice.CorruptFileID = fileID
+	}
 	service.providers = backup.providers
 	if service.providers == nil {
 		service.providers = []*Provider{}
 	}
 	service.storeStatus = ProviderStoreStatusRecoveredFromBackup
-	service.recovery = &ProviderRecoveryNotice{
-		EventID:           newUUID(),
-		CorruptBackupPath: filepath.Join(service.dataDir, archiveName),
-		CorruptFileID:     fileID,
-		RecoveredAt:       time.Now().UnixMilli(),
-	}
+	service.recovery = notice
 	service.protection = nil
 	return nil
 }
@@ -293,7 +306,10 @@ func providerIDSet(providers []*Provider) map[string]struct{} {
 	return ids
 }
 
-func providerIDsRemoved(before, after map[string]struct{}) bool {
+func providerIDSetsDiffer(before, after map[string]struct{}) bool {
+	if len(before) != len(after) {
+		return true
+	}
 	for id := range before {
 		if _, ok := after[id]; !ok {
 			return true
@@ -302,23 +318,36 @@ func providerIDsRemoved(before, after map[string]struct{}) bool {
 	return false
 }
 
+func (service *Service) markProviderRescanComplete() {
+	service.mu.Lock()
+	service.providerRescanPending = false
+	service.mu.Unlock()
+}
+
 func (service *Service) ReloadProviders(ctx context.Context) (ProvidersState, error) {
 	service.mu.Lock()
 	wasProtected := service.isReadOnlyProtectedLocked()
 	beforeIDs := providerIDSet(service.providers)
+	pending := service.providerRescanPending
 	err := service.loadProvidersLocked()
 	status := service.storeStatus
 	afterIDs := providerIDSet(service.providers)
+	needsRescan := err == nil && status != ProviderStoreStatusReadOnlyProtected &&
+		(wasProtected || pending || status == ProviderStoreStatusRecoveredFromBackup ||
+			providerIDSetsDiffer(beforeIDs, afterIDs))
+	if needsRescan {
+		service.providerRescanPending = true
+	}
 	service.mu.Unlock()
 	if err != nil {
 		return ProvidersState{}, err
 	}
 	if service.tasks != nil {
-		if status != ProviderStoreStatusReadOnlyProtected &&
-			(wasProtected || status == ProviderStoreStatusRecoveredFromBackup || providerIDsRemoved(beforeIDs, afterIDs)) {
+		if needsRescan {
 			if recErr := service.tasks.reconcileProvidersRecovered(ctx); recErr != nil {
 				return ProvidersState{}, recErr
 			}
+			service.markProviderRescanComplete()
 		}
 		service.tasks.WakeDispatch()
 	}
@@ -337,24 +366,35 @@ func (service *Service) ResetProvidersConfig(ctx context.Context) (ResetProvider
 		result       ResetProvidersResult
 		wasProtected bool
 		beforeIDs    map[string]struct{}
+		needsRescan  bool
 	)
 	err := service.withWrite(ctx, func(writeCtx context.Context) error {
 		service.mu.Lock()
 		defer service.mu.Unlock()
 		wasProtected = service.isReadOnlyProtectedLocked()
 		beforeIDs = providerIDSet(service.providers)
+		pending := service.providerRescanPending
 		var resetErr error
 		result, resetErr = service.resetProvidersConfigLocked()
-		return resetErr
+		if resetErr != nil {
+			return resetErr
+		}
+		if !service.isReadOnlyProtectedLocked() &&
+			(wasProtected || pending || providerIDSetsDiffer(beforeIDs, providerIDSet(service.providers))) {
+			service.providerRescanPending = true
+			needsRescan = true
+		}
+		return nil
 	})
 	if err != nil {
 		return ResetProvidersResult{}, err
 	}
 	if service.tasks != nil {
-		if !service.isReadOnlyProtected() && (wasProtected || providerIDsRemoved(beforeIDs, nil)) {
+		if needsRescan {
 			if recErr := service.tasks.reconcileProvidersRecovered(ctx); recErr != nil {
 				return ResetProvidersResult{}, recErr
 			}
+			service.markProviderRescanComplete()
 		}
 		service.tasks.WakeDispatch()
 	}

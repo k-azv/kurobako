@@ -244,11 +244,11 @@ func TestListOptionsBindingFingerprintRebindAndInFlightRejection(t *testing.T) {
 	releaseOnce.Do(func() { close(release) })
 	select {
 	case err := <-refreshErr:
-		t.Fatalf("stale refresh err = %v", err)
-	case staleResult := <-refreshDone:
-		if staleResult.Source != generation.DynamicOptionsSourceRemote || len(staleResult.Options) != 1 || staleResult.Options[0].Value != "stale-voice" {
-			t.Fatalf("stale refresh result = %#v", staleResult)
+		if !errors.Is(err, generation.ErrProviderChanged) {
+			t.Fatalf("stale refresh err = %v, want ErrProviderChanged", err)
 		}
+	case staleResult := <-refreshDone:
+		t.Fatalf("stale refresh unexpectedly succeeded: %#v", staleResult)
 	case <-time.After(3 * time.Second):
 		t.Fatal("stale refresh did not finish")
 	}
@@ -256,6 +256,93 @@ func TestListOptionsBindingFingerprintRebindAndInFlightRejection(t *testing.T) {
 	noErr(t, err)
 	if afterRace.Source != generation.DynamicOptionsSourceBuiltin {
 		t.Fatalf("stale in-flight response polluted rebound cache: %#v", afterRace)
+	}
+}
+
+func TestListOptionsPassesCallerModelIDToProtocol(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	protocol := &optionsProtocol{}
+	service := newOptionsService(t, protocol)
+	provider := createOptionsProvider(t, service, "Opt Alias")
+	_, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{
+		ID: provider.ID, Name: provider.Name, PresetID: "opt-preset", APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: []generation.ProviderModelInput{{
+			ModelID: "caller-alias", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceManual,
+			Enabled: true, Binding: "model/optvendor/opt-model",
+		}},
+	})
+	noErr(t, err)
+	type call struct {
+		conn    generation.Connection
+		modelID string
+		param   string
+	}
+	calls := make(chan call, 1)
+	protocol.setList(func(_ context.Context, conn generation.Connection, modelID, paramKey string) ([]generation.ParamOption, error) {
+		calls <- call{conn: conn, modelID: modelID, param: paramKey}
+		return []generation.ParamOption{{Value: "alias-voice"}}, nil
+	})
+	result, err := service.ListOptions(ctx, provider.ID, "caller-alias", "voice_id", true)
+	noErr(t, err)
+	if result.Source != generation.DynamicOptionsSourceRemote || len(result.Options) != 1 || result.Options[0].Value != "alias-voice" {
+		t.Fatalf("alias options = %#v", result)
+	}
+	got := <-calls
+	if got.modelID != "caller-alias" || got.param != "voice_id" {
+		t.Fatalf("protocol call = %#v", got)
+	}
+}
+
+func TestListOptionsRejectsDriftOnRefreshError(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	protocol := &optionsProtocol{}
+	service := newOptionsService(t, protocol)
+	provider := createOptionsProvider(t, service, "Opt Error Drift")
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+	protocol.setList(func(ctx context.Context, _ generation.Connection, _, _ string) ([]generation.ParamOption, error) {
+		close(entered)
+		select {
+		case <-release:
+			return nil, platform.NewAppError("remote_auth_failed", nil)
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	})
+	type outcome struct {
+		result generation.DynamicOptionsResult
+		err    error
+	}
+	done := make(chan outcome, 1)
+	go func() {
+		result, err := service.ListOptions(ctx, provider.ID, "opt-model", "voice_id", true)
+		done <- outcome{result: result, err: err}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("remote refresh did not start")
+	}
+	_, err := service.UpdateProvider(ctx, generation.UpdateProviderInput{
+		ID: provider.ID, Name: "改名触发配置变化", PresetID: "opt-preset",
+		APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "rotated-key",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "opt-model", NodeKind: generation.NodeKindAudio, Source: generation.ModelSourceBuiltin, Enabled: true,
+		}},
+	})
+	noErr(t, err)
+	releaseOnce.Do(func() { close(release) })
+	select {
+	case got := <-done:
+		if !errors.Is(got.err, generation.ErrProviderChanged) {
+			t.Fatalf("drifted refresh error = %v, want ErrProviderChanged", got.err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("drifted refresh did not finish")
 	}
 }
 
