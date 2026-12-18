@@ -5816,11 +5816,11 @@
   "@providersModelBindingModeLabel": {
     "description": "Label for media model binding mode cards."
   },
-  "providersModelBindingModeSameAs": "Same as built-in model",
+  "providersModelBindingModeSameAs": "Same as Existing Model",
   "@providersModelBindingModeSameAs": {
-    "description": "Media binding mode using a registered built-in model."
+    "description": "Media binding mode using a registered existing model."
   },
-  "providersModelBindingModeProtocol": "Use API protocol",
+  "providersModelBindingModeProtocol": "Bind by Protocol",
   "@providersModelBindingModeProtocol": {
     "description": "Media binding mode calling a registered media protocol."
   },
@@ -5990,22 +5990,6 @@
   "@catalogParamReasoningEffort": {
     "description": "Label for the text reasoning effort parameter."
   },
-  "catalogOptionReasoningOff": "Off",
-  "@catalogOptionReasoningOff": {
-    "description": "Option label for reasoning effort off."
-  },
-  "catalogOptionReasoningLow": "Low",
-  "@catalogOptionReasoningLow": {
-    "description": "Option label for reasoning effort low."
-  },
-  "catalogOptionReasoningMedium": "Medium",
-  "@catalogOptionReasoningMedium": {
-    "description": "Option label for reasoning effort medium."
-  },
-  "catalogOptionReasoningHigh": "High",
-  "@catalogOptionReasoningHigh": {
-    "description": "Option label for reasoning effort high."
-  },
   "catalogLockFollowFirstFrame": "Follow first frame",
   "@catalogLockFollowFirstFrame": {
     "description": "Lock source label when the first frame media controls a parameter."
@@ -6131,5 +6115,17 @@
   "validationVideoAdaptiveRatioRequiresMedia": "Adaptive aspect ratio requires at least one media reference",
   "@validationVideoAdaptiveRatioRequiresMedia": {
     "description": "Validation error when omni-reference video uses an adaptive aspect ratio without media inputs."
+  },
+  "panelModelAndEffortAriaLabel": "Model and Thinking Effort",
+  "@panelModelAndEffortAriaLabel": {
+    "description": "Accessible label for the unified text model and thinking effort popover."
+  },
+  "panelSwitchModelAriaLabel": "Switch model",
+  "@panelSwitchModelAriaLabel": {
+    "description": "Accessible label for the row inside the thinking effort popover that opens the model picker view."
+  },
+  "panelBackToEffortAriaLabel": "Back to Thinking Effort",
+  "@panelBackToEffortAriaLabel": {
+    "description": "Accessible label for the back button inside the text model picker view that returns to the thinking effort slider."
   }
 }

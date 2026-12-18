@@ -65,11 +65,13 @@ const catalog: RegistryCatalog = {
   media_protocols: [
     {
       binding: "protocol/visual/video",
-      vendor_id: "visual",
-      vendor_name: "Visual",
+      namespace: "visual",
+      namespace_name: "Visual",
       protocol_id: "video",
       display_name: "Visual Video",
       node_kind: "video",
+      endpoint_path: "/v1/video/create",
+      example_models: ["visual-builtin"],
     },
   ],
   llm_protocols: [{ binding: "llm/openai_chat", display_name: "OpenAI Chat" }],

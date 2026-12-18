@@ -9,6 +9,7 @@ import {
   parameterGroupLabel,
   parameterLabel,
   parameterOptionLabel,
+  reasoningEffortLabel,
   roleLabel,
   siteLabel,
   validationKindLabel,
@@ -86,6 +87,10 @@ describe("catalogLabels bilingual rendering", () => {
     expect(parameterLabel("pitch")).toBe("Pitch");
     expect(parameterLabel("reasoning_effort")).toBe("Reasoning");
     expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion")).toBe("Prompt Expansion");
+    expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion", "Prompt Enhance")).toBe(
+      "Prompt Enhance",
+    );
+    expect(parameterLabel("duration", "Duration", "Custom Duration")).toBe("Custom Duration");
     expect(parameterLabel("unknown_key")).toBe("unknown_key");
     expect(isStandardParameterKey("reasoning_effort")).toBe(true);
     expect(isStandardParameterKey("prompt_expansion_mode")).toBe(false);
@@ -114,29 +119,27 @@ describe("catalogLabels bilingual rendering", () => {
       "1080P",
     );
     expect(
-      parameterOptionLabel(
-        { key: "reasoning_effort", kind: "select" },
-        { value: "off" },
-      ),
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "off" }),
     ).toBe("Off");
     expect(
-      parameterOptionLabel(
-        { key: "reasoning_effort", kind: "select" },
-        { value: "low" },
-      ),
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "minimal" }),
+    ).toBe("Minimal");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "low" }),
     ).toBe("Low");
     expect(
-      parameterOptionLabel(
-        { key: "reasoning_effort", kind: "select" },
-        { value: "medium" },
-      ),
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "medium" }),
     ).toBe("Medium");
     expect(
-      parameterOptionLabel(
-        { key: "reasoning_effort", kind: "select" },
-        { value: "high" },
-      ),
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "high" }),
     ).toBe("High");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "xhigh" }),
+    ).toBe("XHigh");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "max" }),
+    ).toBe("Max");
+    expect(reasoningEffortLabel("xhigh")).toBe("XHigh");
     expect(
       parameterOptionLabel(
         { key: "voice_id", kind: "searchable_select" },
@@ -175,6 +178,9 @@ describe("catalogLabels bilingual rendering", () => {
     expect(parameterLabel("pitch")).toBe("音调");
     expect(parameterLabel("reasoning_effort")).toBe("推理强度");
     expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion")).toBe("Prompt Expansion");
+    expect(parameterLabel("prompt_expansion_mode", "Prompt Expansion", "提示词扩展")).toBe(
+      "提示词扩展",
+    );
     expect(parameterGroupLabel("common")).toBe("常用参数");
     expect(parameterGroupLabel("expression")).toBe("表达与优化");
     expect(parameterGroupLabel("generate_optimization")).toBe("生成优化");
@@ -193,10 +199,25 @@ describe("catalogLabels bilingual rendering", () => {
     );
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "off" }),
-    ).toBe("关闭");
+    ).toBe("Off");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "minimal" }),
+    ).toBe("Minimal");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "low" }),
+    ).toBe("Low");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "medium" }),
+    ).toBe("Medium");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "high" }),
-    ).toBe("高");
+    ).toBe("High");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "xhigh" }),
+    ).toBe("XHigh");
+    expect(
+      parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "max" }),
+    ).toBe("Max");
     expect(
       parameterOptionLabel(
         { key: "voice_id", kind: "searchable_select" },

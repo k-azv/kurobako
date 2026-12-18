@@ -31,6 +31,8 @@ export function GeneralSettingsPane(): React.JSX.Element {
     if (previousLocaleRef.current === locale) return;
     previousLocaleRef.current = locale;
     void queryClient.invalidateQueries({ queryKey: queryKeys.app.localeSettings() });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
   }, [locale, queryClient]);
 
   const mutation = useMutation({
@@ -45,6 +47,8 @@ export function GeneralSettingsPane(): React.JSX.Element {
       if (seq !== latestSeqRef.current) return;
       queryClient.setQueryData<LocaleSettings>(queryKeys.app.localeSettings(), updated);
       syncEffectiveLocale(updated.effective_locale);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.providers.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.all });
       setErrorMessage(null);
     },
     onError: (error) => {

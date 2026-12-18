@@ -383,12 +383,17 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     };
   }, [nodeID]);
 
+  const loadedNodeRef = useRef<string | null>(null);
+  const loadedLocaleRef = useRef(locale);
   useEffect(() => {
     active.current = true;
+    const isLocaleRefresh = loadedNodeRef.current === nodeID && loadedLocaleRef.current !== locale;
+    loadedNodeRef.current = nodeID;
+    loadedLocaleRef.current = locale;
     const session = sessionID.current;
     void enqueueEntityWrite(nodeID, async () => {
       if (!isCurrentSession(session)) return;
-      await loadNodeAndConfig(session, false);
+      await loadNodeAndConfig(session, isLocaleRefresh);
     }).catch((cause) => {
       if (!isCurrentSession(session) || closeIfMissingNode(cause)) return;
       setError(formatConfigurationError(cause));
@@ -396,7 +401,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
     return () => {
       active.current = false;
     };
-  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig, nodeID]);
+  }, [closeIfMissingNode, isCurrentSession, loadNodeAndConfig, locale, nodeID]);
 
   useEffect(() => {
     const flushBeforeUnload = () => {

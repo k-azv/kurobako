@@ -6988,30 +6988,6 @@ export interface Messages {
    */
   catalogParamReasoningEffort(): string;
   /**
-   * Option label for reasoning effort off.
-   *
-   * `Off`
-   */
-  catalogOptionReasoningOff(): string;
-  /**
-   * Option label for reasoning effort low.
-   *
-   * `Low`
-   */
-  catalogOptionReasoningLow(): string;
-  /**
-   * Option label for reasoning effort medium.
-   *
-   * `Medium`
-   */
-  catalogOptionReasoningMedium(): string;
-  /**
-   * Option label for reasoning effort high.
-   *
-   * `High`
-   */
-  catalogOptionReasoningHigh(): string;
-  /**
    * Lock source label when the first frame media controls a parameter.
    *
    * `Follow first frame`
@@ -7173,6 +7149,24 @@ export interface Messages {
    * `Adaptive aspect ratio requires at least one media reference`
    */
   validationVideoAdaptiveRatioRequiresMedia(): string;
+  /**
+   * Accessible label for the unified text model and thinking effort popover.
+   *
+   * `Model and Thinking Effort`
+   */
+  panelModelAndEffortAriaLabel(): string;
+  /**
+   * Accessible label for the row inside the thinking effort popover that opens the model picker view.
+   *
+   * `Switch model`
+   */
+  panelSwitchModelAriaLabel(): string;
+  /**
+   * Accessible label for the back button inside the text model picker view that returns to the thinking effort slider.
+   *
+   * `Back to Thinking Effort`
+   */
+  panelBackToEffortAriaLabel(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8347,10 +8341,6 @@ const catalog = createCatalog<Messages>({
     "catalogParamVolume": [],
     "catalogParamPitch": [],
     "catalogParamReasoningEffort": [],
-    "catalogOptionReasoningOff": [],
-    "catalogOptionReasoningLow": [],
-    "catalogOptionReasoningMedium": [],
-    "catalogOptionReasoningHigh": [],
     "catalogLockFollowFirstFrame": [],
     "catalogLockFollowFirstLastFrame": [],
     "validationModelDisabled": [],
@@ -8378,6 +8368,9 @@ const catalog = createCatalog<Messages>({
     "validationMusicLyricsRequiredForModel": [],
     "validationMusicPromptOrLyricsMissing": [],
     "validationVideoAdaptiveRatioRequiresMedia": [],
+    "panelModelAndEffortAriaLabel": [],
+    "panelSwitchModelAriaLabel": [],
+    "panelBackToEffortAriaLabel": [],
   },
   messages: {
     "en": {
@@ -9510,8 +9503,8 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "Same as model ID",
       "providersModelNodeKindLabel": "Model Type",
       "providersModelBindingModeLabel": "Method",
-      "providersModelBindingModeSameAs": "Same as built-in model",
-      "providersModelBindingModeProtocol": "Use API protocol",
+      "providersModelBindingModeSameAs": "Same as Existing Model",
+      "providersModelBindingModeProtocol": "Bind by Protocol",
       "providersModelBindingProtocolLabel": "API Protocol",
       "providersModelSameAsPlaceholder": "Select built-in model",
       "providersModelUnavailableBadge": "Unavailable",
@@ -9545,10 +9538,6 @@ const catalog = createCatalog<Messages>({
       "catalogParamVolume": "Volume",
       "catalogParamPitch": "Pitch",
       "catalogParamReasoningEffort": "Reasoning",
-      "catalogOptionReasoningOff": "Off",
-      "catalogOptionReasoningLow": "Low",
-      "catalogOptionReasoningMedium": "Medium",
-      "catalogOptionReasoningHigh": "High",
       "catalogLockFollowFirstFrame": "Follow first frame",
       "catalogLockFollowFirstLastFrame": "Follow first & last frame",
       "validationModelDisabled": "The selected model is disabled. Enable it or choose another model.",
@@ -9576,6 +9565,9 @@ const catalog = createCatalog<Messages>({
       "validationMusicLyricsRequiredForModel": "This model requires lyrics from a connected text node; switch models for automatic lyrics",
       "validationMusicPromptOrLyricsMissing": "Enter a music style prompt or provide lyrics from a connected text node",
       "validationVideoAdaptiveRatioRequiresMedia": "Adaptive aspect ratio requires at least one media reference",
+      "panelModelAndEffortAriaLabel": "Model and Thinking Effort",
+      "panelSwitchModelAriaLabel": "Switch model",
+      "panelBackToEffortAriaLabel": "Back to Thinking Effort",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -10707,8 +10699,8 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "同模型 ID",
       "providersModelNodeKindLabel": "模型类型",
       "providersModelBindingModeLabel": "调用方式",
-      "providersModelBindingModeSameAs": "等同于内置模型",
-      "providersModelBindingModeProtocol": "使用 API 协议",
+      "providersModelBindingModeSameAs": "等同已有模型",
+      "providersModelBindingModeProtocol": "按协议绑定",
       "providersModelBindingProtocolLabel": "API 协议",
       "providersModelSameAsPlaceholder": "选择内置模型",
       "providersModelUnavailableBadge": "不可用",
@@ -10742,10 +10734,6 @@ const catalog = createCatalog<Messages>({
       "catalogParamVolume": "音量",
       "catalogParamPitch": "音调",
       "catalogParamReasoningEffort": "推理强度",
-      "catalogOptionReasoningOff": "关闭",
-      "catalogOptionReasoningLow": "低",
-      "catalogOptionReasoningMedium": "中",
-      "catalogOptionReasoningHigh": "高",
       "catalogLockFollowFirstFrame": "跟随首帧",
       "catalogLockFollowFirstLastFrame": "跟随首尾帧",
       "validationModelDisabled": "所选模型已停用，请先启用或重新选择模型",
@@ -10773,6 +10761,9 @@ const catalog = createCatalog<Messages>({
       "validationMusicLyricsRequiredForModel": "当前模型需通过文本节点连线提供歌词，或切换模型自动生成歌词",
       "validationMusicPromptOrLyricsMissing": "请填写音乐风格提示词或通过文本节点连线提供歌词",
       "validationVideoAdaptiveRatioRequiresMedia": "自适应宽高比需要至少一个媒体参考素材",
+      "panelModelAndEffortAriaLabel": "模型与思考强度",
+      "panelSwitchModelAriaLabel": "切换模型",
+      "panelBackToEffortAriaLabel": "返回思考强度",
     },
   },
 });

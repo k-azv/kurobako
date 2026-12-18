@@ -166,7 +166,28 @@ export function isStandardParameterKey(key: string): boolean {
   return STANDARD_PARAMETER_KEYS.has(key);
 }
 
-export function parameterLabel(key: string, fallbackLabel?: string): string {
+const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
+export function reasoningEffortLabel(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  return REASONING_EFFORT_LABELS[normalized] ?? value;
+}
+
+export function parameterLabel(
+  key: string,
+  fallbackLabel?: string,
+  localizedLabel?: string,
+): string {
+  const trimmedLocalized = localizedLabel?.trim();
+  if (trimmedLocalized) return trimmedLocalized;
   const messages = activeMessages();
   switch (key) {
     case "duration":
@@ -210,17 +231,9 @@ export function parameterOptionLabel(
     return messages.catalogOptionDurationSeconds(Number.parseInt(value, 10));
   }
   if (parameter.key === "reasoning_effort") {
-    switch (value) {
-      case "off":
-        return messages.catalogOptionReasoningOff();
-      case "low":
-        return messages.catalogOptionReasoningLow();
-      case "medium":
-        return messages.catalogOptionReasoningMedium();
-      case "high":
-        return messages.catalogOptionReasoningHigh();
-      default:
-        break;
+    const normalized = value.trim().toLowerCase();
+    if (normalized in REASONING_EFFORT_LABELS) {
+      return REASONING_EFFORT_LABELS[normalized]!;
     }
   }
   switch (value) {

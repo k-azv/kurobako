@@ -110,8 +110,8 @@ export type BindingStatus = "resolved" | "unavailable";
 
 export interface BuiltinMediaModelInfo {
   binding: string;
-  vendor_id: string;
-  vendor_name: string;
+  namespace: string;
+  namespace_name: string;
   model_id: string;
   display_name: string;
   node_kind: string;
@@ -327,6 +327,7 @@ export interface EvaluatedParam {
   kind: ParamKind;
   placement: ParamPlacement;
   group: string;
+  label?: string;
   fallback_label?: string;
   effective_value: string;
   default_value: string;
@@ -420,11 +421,13 @@ export interface MediaPreview {
 
 export interface MediaProtocolInfo {
   binding: string;
-  vendor_id: string;
-  vendor_name: string;
+  namespace: string;
+  namespace_name: string;
   protocol_id: string;
   display_name: string;
   node_kind: string;
+  endpoint_path: string;
+  example_models?: string[];
 }
 
 export type ModelSource = "builtin" | "remote" | "manual";
@@ -866,12 +869,16 @@ export interface TextCapabilitiesView {
   vision: boolean;
   reasoning: boolean;
   max_output_tokens: number;
+  available_efforts?: string[];
+  enabled_efforts?: string[];
+  default_effort?: string;
   overrides?: TextOverrides;
 }
 
 export interface TextOverrides {
   vision?: boolean;
   reasoning?: boolean;
+  reasoning_efforts?: string[];
   max_output_tokens?: number;
 }
 

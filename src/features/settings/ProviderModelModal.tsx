@@ -127,7 +127,7 @@ export function ProviderModelModal({
     .filter((item) => item.node_kind === nodeKind)
     .map((item) => ({
       binding: item.binding,
-      label: `${item.vendor_name} · ${item.display_name}`,
+      label: `${item.namespace_name} ${item.display_name}`,
     }));
   const protocolOptions = (catalog?.media_protocols ?? [])
     .filter((item) => item.node_kind === nodeKind)

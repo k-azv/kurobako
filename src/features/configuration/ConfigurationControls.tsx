@@ -55,7 +55,7 @@ export function formatConfigurationError(error: unknown): string {
 }
 
 function parameterText(parameter: EvaluatedParam): string {
-  return parameterLabel(parameter.key, parameter.fallback_label);
+  return parameterLabel(parameter.key, parameter.fallback_label, parameter.label);
 }
 
 function parameterState(parameter: EvaluatedParam): "invalid" | "warning" | undefined {

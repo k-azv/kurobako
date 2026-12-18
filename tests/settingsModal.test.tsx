@@ -361,6 +361,36 @@ describe("general settings language preference", () => {
     expect(view.byTestID("settings-nav-general").textContent).toBe("General");
   });
 
+  test("invalidates provider catalog and project queries when app locale changes", async () => {
+    const locale = createLocaleController({ systemEffective: "en" });
+    locale.install();
+    const client = createAppQueryClient();
+    client.setQueryData(queryKeys.providers.catalog(), {
+      presets: [],
+      builtin_media_models: [],
+      media_protocols: [],
+      llm_protocols: [],
+    });
+    client.setQueryData(queryKeys.projects.list(), []);
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <GeneralSettingsPane />
+      </QueryClientProvider>,
+    );
+    await waitLanguageLabel("简体中文");
+    expect(client.getQueryState(queryKeys.providers.catalog())?.isInvalidated).toBe(false);
+    expect(client.getQueryState(queryKeys.projects.list())?.isInvalidated).toBe(false);
+
+    await click(view.byTestID("settings-language-trigger"));
+    await openLanguagePopup();
+    await click(view.byTestID("settings-language-option-en"));
+    await waitLanguageLabel("English");
+    expect(client.getQueryState(queryKeys.providers.catalog())?.isInvalidated).toBe(true);
+    expect(client.getQueryState(queryKeys.projects.list())?.isInvalidated).toBe(true);
+    await view.unmount();
+    client.clear();
+  });
+
   test("cancels an in-flight locale settings query before caching SetLocale response", async () => {
     const state: LocaleSettings = {
       chosen_locale: "zh-Hans",
