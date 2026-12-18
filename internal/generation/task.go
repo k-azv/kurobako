@@ -319,10 +319,15 @@ func (service *Service) buildExecutionSnapshot(
 	var llmCapabilities *FrozenLLMCapabilities
 	if submission.NodeKind == NodeKindText && resolved.view.Text != nil {
 		effective := resolved.view.Text.Effective
+		reasoningModelID := strings.TrimSpace(resolved.view.Text.SameAs)
+		if reasoningModelID == "" {
+			reasoningModelID = submission.ModelID
+		}
 		llmCapabilities = &FrozenLLMCapabilities{
 			SupportsReasoning: effective.Reasoning,
 			SupportsImages:    effective.Vision,
 			MaxOutputTokens:   effective.MaxOutputTokens,
+			ReasoningModelID:  reasoningModelID,
 		}
 	}
 	providerKind := "preset"

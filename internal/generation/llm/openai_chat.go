@@ -109,7 +109,11 @@ func applyOpenAIChatReasoning(payload map[string]any, request generation.LLMRequ
 	if !request.ReasoningEnabled {
 		return
 	}
-	modelID := reasoningModelFamily(request.ModelID)
+	reasoningModelID := request.ReasoningModelID
+	if strings.TrimSpace(reasoningModelID) == "" {
+		reasoningModelID = request.ModelID
+	}
+	modelID := reasoningModelFamily(reasoningModelID)
 	off := request.ReasoningEffort == generation.ReasoningEffortOff
 	switch {
 	case strings.HasPrefix(modelID, "deepseek-"),
