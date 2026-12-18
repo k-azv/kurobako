@@ -345,6 +345,99 @@ function draftModelComparable(model: ProviderDraftModel): unknown {
   };
 }
 
+export interface TextModelRefreshRequest {
+  modelID: string;
+  sameAs: string;
+  overrides?: TextOverrides;
+}
+
+export function textOverridesEqual(
+  left: TextOverrides | undefined,
+  right: TextOverrides | undefined,
+): boolean {
+  return JSON.stringify(comparableOverrides(left)) === JSON.stringify(comparableOverrides(right));
+}
+
+export function textModelViewSignature(view: TextModelView | undefined): string {
+  if (!view) return "";
+  const baseline = view.baseline
+    ? {
+        vision: view.baseline.vision,
+        reasoning: view.baseline.reasoning,
+        supported_efforts: view.baseline.supported_efforts ?? [],
+        default_effort: view.baseline.default_effort ?? "",
+        max_output_tokens: view.baseline.max_output_tokens,
+      }
+    : null;
+  return JSON.stringify({
+    same_as: view.same_as ?? "",
+    same_as_status: view.same_as_status,
+    baseline,
+    overrides: comparableOverrides(view.overrides),
+    effective: {
+      vision: view.effective.vision,
+      reasoning: view.effective.reasoning,
+      available_efforts: view.effective.available_efforts,
+      enabled_efforts: view.effective.enabled_efforts,
+      default_effort: view.effective.default_effort,
+      max_output_tokens: view.effective.max_output_tokens,
+    },
+  });
+}
+
+export function mergeDraftTextAfterRefresh(
+  draft: ProviderDraft,
+  saved: ProviderDraft,
+): { draft: ProviderDraft; requests: TextModelRefreshRequest[] } {
+  const savedModels = new Map(saved.models.map((model) => [model.model_id, model]));
+  const requests: TextModelRefreshRequest[] = [];
+  let changed = false;
+  const models = draft.models.map((model) => {
+    if (model.node_kind !== "text") return model;
+    const savedModel = savedModels.get(model.model_id);
+    if (!savedModel || savedModel.node_kind !== "text" || !savedModel.text) return model;
+    const sameAs = model.text?.same_as ?? "";
+    if (sameAs !== (savedModel.text.same_as ?? "")) return model;
+    const overrides = cloneTextOverrides(model.text?.overrides);
+    if (textOverridesEqual(overrides, savedModel.text.overrides)) {
+      const nextText = cloneTextModelView(savedModel.text);
+      if (!nextText) return model;
+      changed = true;
+      return { ...model, text: nextText };
+    }
+    requests.push({
+      modelID: model.model_id,
+      sameAs,
+      ...(overrides ? { overrides } : {}),
+    });
+    return model;
+  });
+  return { draft: changed ? { ...draft, models } : draft, requests };
+}
+
+export function applyRefreshedTextModel(
+  draft: ProviderDraft,
+  request: TextModelRefreshRequest,
+  text: TextModelView,
+): ProviderDraft {
+  let changed = false;
+  const models = draft.models.map((model) => {
+    if (
+      model.model_id !== request.modelID ||
+      model.node_kind !== "text" ||
+      (model.text?.same_as ?? "") !== request.sameAs ||
+      !textOverridesEqual(model.text?.overrides, request.overrides)
+    ) {
+      return model;
+    }
+    const nextText = cloneTextModelView(text);
+    if (!nextText) return model;
+    changed = true;
+    return { ...model, text: nextText };
+  });
+  return changed ? { ...draft, models } : draft;
+}
+
 export function isDraftDirty(baseline: ProviderDraft, draft: ProviderDraft): boolean {
   if (draft.isNew) return true;
   if (
