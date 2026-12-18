@@ -1,5 +1,8 @@
 import { act, useEffect, useState, type ReactNode } from "react";
 import { describe, expect, mock, test } from "bun:test";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createAppQueryClient, queryKeys } from "@/api/queries";
+import { GeneralSettingsPane } from "@/features/settings/GeneralSettingsPane";
 import { createWorkspaceBackend } from "./helpers/coordinators";
 import { click, flushMicrotasks, pressKey, render, waitFor } from "./helpers/dom";
 import { makeProject } from "./helpers/factories";
@@ -356,6 +359,76 @@ describe("general settings language preference", () => {
     expect(document.documentElement.lang).toBe("en");
     expect(document.documentElement.dir).toBe("ltr");
     expect(view.byTestID("settings-nav-general").textContent).toBe("General");
+  });
+
+  test("cancels an in-flight locale settings query before caching SetLocale response", async () => {
+    const state: LocaleSettings = {
+      chosen_locale: "zh-Hans",
+      effective_locale: "zh-Hans",
+      supported_locales: DEFAULT_SUPPORTED_LOCALES,
+    };
+    const staleGate = Promise.withResolvers<LocaleSettings>();
+    const heldStarted = Promise.withResolvers<void>();
+    let holdNext = false;
+    let getCalls = 0;
+    const client = createAppQueryClient();
+    client.setQueryData(queryKeys.app.localeSettings(), structuredClone(state));
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string, ...args: unknown[]) => {
+          if (method === "App.GetLocaleSettings") {
+            getCalls += 1;
+            if (holdNext) {
+              holdNext = false;
+              heldStarted.resolve();
+              return staleGate.promise;
+            }
+            return structuredClone(state);
+          }
+          if (method === "App.SetLocale") {
+            const tag = String(args[0] ?? "");
+            state.chosen_locale = tag;
+            state.effective_locale = tag;
+            return structuredClone(state);
+          }
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    const view = await render(
+      <QueryClientProvider client={client}>
+        <GeneralSettingsPane />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => getCalls >= 1 && document.querySelector('[data-testid="settings-language-trigger"]') !== null, "general settings loaded");
+    await waitLanguageLabel("简体中文");
+
+    holdNext = true;
+    const refetch = client.refetchQueries({
+      queryKey: queryKeys.app.localeSettings(),
+      exact: true,
+    });
+    await heldStarted.promise;
+    await click(view.byTestID("settings-language-trigger"));
+    await openLanguagePopup();
+    await click(document.querySelector<HTMLElement>('[data-testid="settings-language-option-en"]')!);
+    await waitLanguageLabel("English");
+
+    staleGate.resolve({
+      chosen_locale: "zh-Hans",
+      effective_locale: "zh-Hans",
+      supported_locales: DEFAULT_SUPPORTED_LOCALES,
+    });
+    await refetch;
+    await flushMicrotasks(4);
+    expect(view.byTestID("settings-language-trigger").textContent?.trim()).toBe("English");
+    expect(document.documentElement.lang).toBe("en");
+    await view.unmount();
+    client.clear();
   });
 
   test("shows localized alert and preserves current language when App.SetLocale rejects", async () => {

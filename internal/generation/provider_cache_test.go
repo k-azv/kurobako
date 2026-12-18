@@ -166,28 +166,42 @@ func TestProviderCacheConcurrentPartitions(t *testing.T) {
 	cache := newProviderCache(dir)
 	cache.Load()
 	var wg sync.WaitGroup
+	writeErrors := make(chan error, 8)
+	reportError := func(err error) {
+		if err == nil {
+			return
+		}
+		select {
+		case writeErrors <- err:
+		default:
+		}
+	}
 	for worker := 0; worker < 8; worker++ {
 		wg.Add(1)
 		go func(worker int) {
 			defer wg.Done()
 			providerID := "prov-" + string(rune('a'+worker%2))
 			for iteration := 0; iteration < 15; iteration++ {
-				noErrInternal(t, cache.SetDiscovery(providerID, DiscoveryCacheEntry{
+				reportError(cache.SetDiscovery(providerID, DiscoveryCacheEntry{
 					ConnFingerprint: "fp", FetchedAt: int64(iteration), Complete: true,
 					Models: []DiscoveredModel{{ModelID: "m", NodeKind: NodeKindVideo, Binding: "protocol/minimax/video-v2"}},
 				}))
-				noErrInternal(t, cache.SetOptions(providerID, "m", "voice_id", OptionsCacheEntry{
+				reportError(cache.SetOptions(providerID, "m", "voice_id", OptionsCacheEntry{
 					ConnFingerprint: "fp", FetchedAt: int64(iteration), Options: []ParamOption{{Value: "v"}},
 				}))
 				_, _ = cache.GetDiscovery(providerID, "fp")
 				_, _ = cache.GetOptions(providerID, "m", "voice_id", "fp")
 				if iteration%5 == 0 {
-					noErrInternal(t, cache.PurgeProvider(providerID))
+					reportError(cache.PurgeProvider(providerID))
 				}
 			}
 		}(worker)
 	}
 	wg.Wait()
+	close(writeErrors)
+	for writeErr := range writeErrors {
+		t.Fatal(writeErr)
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, "provider_cache.json"))
 	if err != nil {
 		t.Fatal(err)

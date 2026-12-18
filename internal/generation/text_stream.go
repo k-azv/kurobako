@@ -38,7 +38,7 @@ type TextStreamSnapshot struct {
 	FrozenText  string          `json:"frozen_text,omitempty"`
 }
 
-// TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision。
+// TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision
 var TextStream = mygo.NewEvent[TextStreamEvent]("textStream")
 
 type textStreamHub struct {
@@ -294,7 +294,7 @@ func (engine *taskEngine) appendReasoningDelta(session *textStreamSession, delta
 	engine.scheduleTextFlushLocked(session)
 }
 
-// flushTextForTerminal 将末尾未推增量作为一个有序批次发布并返回完整正文；只在流循环结束的裁决阶段调用。
+// flushTextForTerminal 将末尾未推增量作为一个有序批次发布并返回完整正文；只在流循环结束的裁决阶段调用
 func (engine *taskEngine) flushTextForTerminal(session *textStreamSession) (string, bool) {
 	session.mu.Lock()
 	defer session.mu.Unlock()
@@ -332,7 +332,7 @@ func (engine *taskEngine) discardTextStream(session *textStreamSession) {
 	engine.mu.Unlock()
 }
 
-// closeAndDetachTextStream 只能在 SQLite 终态事务提交成功后调用，负责关闭流并立即释放思考内存。
+// closeAndDetachTextStream 只能在 SQLite 终态事务提交成功后调用，负责关闭流并立即释放思考内存
 func (engine *taskEngine) closeAndDetachTextStream(session *textStreamSession) {
 	if session == nil {
 		return

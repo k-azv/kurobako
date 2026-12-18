@@ -47,12 +47,10 @@ type EvaluatedParam struct {
 	Group                   string                       `json:"group"`
 	FallbackLabel           string                       `json:"fallback_label,omitempty"`
 	EffectiveValue          string                       `json:"effective_value"`
-	Value                   string                       `json:"value,omitempty"`
 	DefaultValue            string                       `json:"default_value"`
 	Locked                  bool                         `json:"locked"`
 	LockSourceCode          string                       `json:"lock_source_code,omitempty"`
 	LockSourceFallbackLabel string                       `json:"lock_source_fallback_label,omitempty"`
-	LockSourceLabel         string                       `json:"lock_source_label,omitempty"`
 	Disabled                bool                         `json:"disabled"`
 	DisabledReasonCode      string                       `json:"disabled_reason_code,omitempty"`
 	DisabledReasonParams    map[string]string            `json:"disabled_reason_params,omitempty"`
@@ -351,7 +349,6 @@ func projectEvaluatedParameters(
 			Group:            parameter.Group,
 			FallbackLabel:    parameter.FallbackLabel,
 			EffectiveValue:   effectiveValue,
-			Value:            effectiveValue,
 			DefaultValue:     defaultValue,
 			Locked:           hasOverride && override.Locked,
 			Options:          options,
@@ -365,10 +362,6 @@ func projectEvaluatedParameters(
 		if evaluated.Locked {
 			evaluated.LockSourceCode = override.LockSourceCode
 			evaluated.LockSourceFallbackLabel = override.LockSourceFallbackLabel
-			evaluated.LockSourceLabel = override.LockSourceFallbackLabel
-			if evaluated.LockSourceLabel == "" {
-				evaluated.LockSourceLabel = override.LockSourceCode
-			}
 		}
 		if modeFound {
 			applyParamConstraints(&evaluated, caps, mode, rawParams)

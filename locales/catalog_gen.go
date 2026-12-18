@@ -18357,3 +18357,75 @@ func ValidationImageAspectRatioRequiredWithoutPromptEnhanced() string {
 func (msgs Messages) ValidationImageAspectRatioRequiredWithoutPromptEnhanced() string {
 	return Catalog.Format(msgs.locale, "validationImageAspectRatioRequiredWithoutPromptEnhanced", nil)
 }
+
+// ValidationMusicInstrumentalPromptMissing says "Enter an instrumental style prompt"
+// in the language the app shows.
+//
+// Validation error when instrumental music generation has no style prompt
+// or lyrics.
+func ValidationMusicInstrumentalPromptMissing() string {
+	return In(i18n.Locale()).ValidationMusicInstrumentalPromptMissing()
+}
+
+// ValidationMusicInstrumentalPromptMissing says "Enter an instrumental style prompt"
+// in the language of msgs.
+//
+// Validation error when instrumental music generation has no style prompt
+// or lyrics.
+func (msgs Messages) ValidationMusicInstrumentalPromptMissing() string {
+	return Catalog.Format(msgs.locale, "validationMusicInstrumentalPromptMissing", nil)
+}
+
+// ValidationMusicLyricsRequiredForModel says "This model requires lyrics from a connected text node; switch models for automatic lyrics"
+// in the language the app shows.
+//
+// Validation error when a music model requires lyrics but no lyrics are
+// provided.
+func ValidationMusicLyricsRequiredForModel() string {
+	return In(i18n.Locale()).ValidationMusicLyricsRequiredForModel()
+}
+
+// ValidationMusicLyricsRequiredForModel says "This model requires lyrics from a connected text node; switch models for automatic lyrics"
+// in the language of msgs.
+//
+// Validation error when a music model requires lyrics but no lyrics are
+// provided.
+func (msgs Messages) ValidationMusicLyricsRequiredForModel() string {
+	return Catalog.Format(msgs.locale, "validationMusicLyricsRequiredForModel", nil)
+}
+
+// ValidationMusicPromptOrLyricsMissing says "Enter a music style prompt or provide lyrics from a connected text node"
+// in the language the app shows.
+//
+// Validation error when vocal music generation has neither a style prompt
+// nor lyrics.
+func ValidationMusicPromptOrLyricsMissing() string {
+	return In(i18n.Locale()).ValidationMusicPromptOrLyricsMissing()
+}
+
+// ValidationMusicPromptOrLyricsMissing says "Enter a music style prompt or provide lyrics from a connected text node"
+// in the language of msgs.
+//
+// Validation error when vocal music generation has neither a style prompt
+// nor lyrics.
+func (msgs Messages) ValidationMusicPromptOrLyricsMissing() string {
+	return Catalog.Format(msgs.locale, "validationMusicPromptOrLyricsMissing", nil)
+}
+
+// ValidationVideoAdaptiveRatioRequiresMedia says "Adaptive aspect ratio requires at least one media reference"
+// in the language the app shows.
+//
+// Validation error when omni-reference video uses an adaptive aspect ratio
+// without media inputs.
+func ValidationVideoAdaptiveRatioRequiresMedia() string {
+	return In(i18n.Locale()).ValidationVideoAdaptiveRatioRequiresMedia()
+}
+
+// ValidationVideoAdaptiveRatioRequiresMedia says "Adaptive aspect ratio requires at least one media reference"
+// in the language of msgs.
+//
+// Validation error when omni-reference video uses an adaptive aspect ratio
+// without media inputs.
+func (msgs Messages) ValidationVideoAdaptiveRatioRequiresMedia() string {
+	return Catalog.Format(msgs.locale, "validationVideoAdaptiveRatioRequiresMedia", nil)
+}

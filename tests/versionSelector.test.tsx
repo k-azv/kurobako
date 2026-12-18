@@ -50,7 +50,7 @@ const diffPlan = (revision = 9): ConfigPreviewPlan => ({
     sourceLabel: "版本 V2",
     beforeModel: {
       providerID: "provider-a",
-      providerLabel: "服务商 A",
+      providerLabel: "供应商 A",
       modelID: "model-a",
       modelLabel: "模型 A",
       inputMode: "text-to-video",
@@ -58,7 +58,7 @@ const diffPlan = (revision = 9): ConfigPreviewPlan => ({
     },
     afterModel: {
       providerID: "provider-b",
-      providerLabel: "服务商 B",
+      providerLabel: "供应商 B",
       modelID: "model-b",
       modelLabel: "模型 B",
       inputMode: "first-last-frame",

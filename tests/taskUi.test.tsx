@@ -259,6 +259,9 @@ describe("Task cancellation outcome notices", () => {
       expect(view.byTestID("task-action-notice-dismiss-task-1").getAttribute("aria-label")).toBe(
         "Dismiss cancellation notice",
       );
+      expect(view.byTestID("task-action-notice-dismiss-task-1").getAttribute("title")).toBe(
+        "Dismiss cancellation notice",
+      );
     }
     await click(view!.byTestID("task-action-notice-dismiss-task-1"));
     expect(onDismiss).toHaveBeenCalledWith("task-1");

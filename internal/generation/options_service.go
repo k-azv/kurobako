@@ -143,9 +143,6 @@ func (service *Service) ListOptions(
 	providerID, modelID, paramKey string,
 	refresh bool,
 ) (DynamicOptionsResult, error) {
-	if err := service.ready(); err != nil {
-		return DynamicOptionsResult{}, err
-	}
 	service.mu.RLock()
 	if service.isReadOnlyProtectedLocked() {
 		service.mu.RUnlock()

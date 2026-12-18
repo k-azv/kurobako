@@ -82,7 +82,7 @@ func assertPlannedIdentities(t *testing.T, refs []node.ReferenceSlot, want []str
 // newDirtyConfig 构造带脏诊断的未保存配置，用于只读隔离测试
 func newDirtyConfig(base node.NodeConfig, prompt, mode string, refs []node.ReferenceSlot) node.NodeConfig {
 	base.InputMode, base.Prompt = mode, promptTokens(prompt)
-	base.ProviderName = "输入服务商"
+	base.ProviderName = "输入供应商"
 	base.References = refs
 	base.Evaluated = node.EvaluatedNodeConfig{
 		ModelStatus:  node.ModelStatusUnavailable,
@@ -259,7 +259,7 @@ func TestPlanConfigSwitchInputMode(t *testing.T) {
 			t.Fatalf("missing mode = %#v", miss)
 		}
 		emptyProv := mustPlanSwitch(t, f, vidTarget.ID, node.NodeConfig{
-			ProviderName: "旧服务商",
+			ProviderName: "旧供应商",
 			Params:       map[string]string{},
 			References:   []node.ReferenceSlot{refAsset("missing-asset", "reference")},
 			Evaluated: node.EvaluatedNodeConfig{

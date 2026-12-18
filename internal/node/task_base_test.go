@@ -418,7 +418,7 @@ func TestSubmitNodeTaskPreflightErrors(t *testing.T) {
 	_, err = f.nodes.SubmitNodeTask(ctx, target.ID)
 	addErrCode(t, err, "provider_unavailable_reselect")
 
-	// ExtraValidator 失败返回结构化 config_validation_failed。
+	// ExtraValidator 失败返回结构化 config_validation_failed
 	video, err := f.nodes.CreateNode(ctx, "project", "video")
 	if err != nil {
 		t.Fatal(err)

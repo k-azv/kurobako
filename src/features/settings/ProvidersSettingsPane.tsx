@@ -33,6 +33,7 @@ import {
   type ProviderDraft,
   type ProviderDraftModel,
 } from "./providerDraft";
+import { copyText } from "./settingsShared";
 
 export interface ProvidersSettingsPaneProps {
   targetProviderId: string | null;
@@ -40,14 +41,6 @@ export interface ProvidersSettingsPaneProps {
 
 interface DirtyPrompt {
   proceed: () => void;
-}
-
-async function copyText(text: string): Promise<void> {
-  try {
-    await navigator.clipboard?.writeText(text);
-  } catch {
-    // 剪贴板不可用时保持界面稳定
-  }
 }
 
 export function ProvidersSettingsPane({

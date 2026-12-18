@@ -318,7 +318,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
         call: async (method: string) => {
           if (method === "Generation.GetProvidersState") {
             if (failProviders) throw new Error("provider lookup failed");
-            return { status: "ready", providers: [makeProvider({ id: "other-provider", name: "其他服务商" })] };
+            return { status: "ready", providers: [makeProvider({ id: "other-provider", name: "其他供应商" })] };
           }
           throw new Error(`unexpected call ${method}`);
         },
@@ -413,7 +413,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
   });
 
   test("SavedPromptDetailDialog allows long 120-char provider names to wrap inside the chip", async () => {
-    const longProviderName = "超长中文服务商名称测试".repeat(12);
+    const longProviderName = "超长中文供应商名称测试".repeat(12);
     registerCleanup(() => {
       Reflect.deleteProperty(globalThis, "mygo");
     });

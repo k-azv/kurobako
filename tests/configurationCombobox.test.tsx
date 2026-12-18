@@ -105,25 +105,25 @@ function dynamicOptions(
 
 describe("configuration comboboxes", () => {
   const sampleModels = [
-    model("provider-a", "服务商 A", "alpha", "Alpha"),
-    model("provider-a", "服务商 A", "beta", "Beta"),
-    model("provider-b", "服务商 B", "alpha", "Alpha"),
+    model("provider-a", "供应商 A", "alpha", "Alpha"),
+    model("provider-a", "供应商 A", "beta", "Beta"),
+    model("provider-b", "供应商 B", "alpha", "Alpha"),
   ];
 
   test("model combobox exposes current model and groups candidates around a pinned entry", async () => {
     const changeModel = spyOn({ changeModel: () => {} }, "changeModel");
     const picker = await renderModelPicker({ models: sampleModels, changeModel });
     expect(picker.byTestID("configuration-model-trigger").getAttribute("aria-label")).toBe(
-      "模型 Alpha · 服务商 A",
+      "模型 Alpha · 供应商 A",
     );
     await picker.open();
     await waitFor(() => document.activeElement === searchInput(), "search focus");
     expect(hasOpenEscapeLayer(searchInput())).toBe(true);
-    expect(groupLabels()).toEqual(["当前使用", "服务商 A", "服务商 B"]);
+    expect(groupLabels()).toEqual(["当前使用", "供应商 A", "供应商 B"]);
     expect(optionRows().map((row) => row.textContent)).toEqual([
-      "Alpha· 服务商 A",
-      "Beta· 服务商 A",
-      "Alpha· 服务商 B",
+      "Alpha· 供应商 A",
+      "Beta· 供应商 A",
+      "Alpha· 供应商 B",
     ]);
     expect(optionRows().filter((row) => row.dataset.modelId === "alpha")).toHaveLength(2);
     expect(liveText('[data-testid="configuration-model-status"]')).toBe("3 个可用模型");
@@ -139,8 +139,8 @@ describe("configuration comboboxes", () => {
       expect(optionRows().map((row) => row.dataset.modelId)).toEqual(ids);
       expect(liveText('[data-testid="configuration-model-status"]')).toBe(status);
     };
-    await checkFilter("服务商 b", ["服务商 B"], ["alpha"], "找到 1 个模型");
-    await checkFilter("ALPHA", ["当前使用", "服务商 B"], ["alpha", "alpha"], "找到 2 个模型");
+    await checkFilter("供应商 b", ["供应商 B"], ["alpha"], "找到 1 个模型");
+    await checkFilter("ALPHA", ["当前使用", "供应商 B"], ["alpha", "alpha"], "找到 2 个模型");
     await checkFilter("不存在", [], [], "找到 0 个模型");
     expect(liveText(".configuration-model-empty")).toBe("没有匹配的搜索结果");
     await picker.unmount();

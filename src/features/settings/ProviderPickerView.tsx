@@ -1,18 +1,11 @@
 import { useState, type JSX, type KeyboardEvent } from "react";
-import {
-  ArrowLeft,
-  AudioLines,
-  FileText,
-  Film,
-  ImageIcon,
-  Plus,
-  Search,
-} from "@/components/ui/icons";
+import { ArrowLeft, Plus, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { InputWell } from "@/components/ui/input-well";
 import type { PresetInfo } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { modelKindIcon } from "./settingsShared";
 
 type ProviderKindFilter = "all" | "video" | "image" | "audio" | "text";
 
@@ -28,21 +21,6 @@ const FILTER_BUTTON_BASE =
   "inline-flex h-8 cursor-pointer items-center justify-center gap-1.5 rounded-pill border border-border-subtle bg-transparent px-2.5 text-xs font-medium text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45";
 const FILTER_BUTTON_ACTIVE =
   "border-border-emphasis bg-interactive-active text-ink-primary shadow-rim-subtle";
-
-function kindIcon(kind: string): JSX.Element {
-  switch (kind) {
-    case "video":
-      return <Film size={14} aria-hidden="true" />;
-    case "image":
-      return <ImageIcon size={14} aria-hidden="true" />;
-    case "audio":
-      return <AudioLines size={14} aria-hidden="true" />;
-    case "text":
-      return <FileText size={14} aria-hidden="true" />;
-    default:
-      return <Film size={14} aria-hidden="true" />;
-  }
-}
 
 export function ProviderPickerView({
   presets,
@@ -104,7 +82,7 @@ export function ProviderPickerView({
       key: kind,
       content: (
         <span data-testid={`providers-picker-filter-${kind}`} className="contents">
-          {kindIcon(kind)}
+          {modelKindIcon(kind, 14)}
         </span>
       ),
     })),
@@ -209,7 +187,7 @@ export function ProviderPickerView({
                   <span className="flex items-center gap-1.5 text-ink-muted">
                     {preset.supported_node_kinds.map((kind) => (
                       <span key={kind} title={kindLabel(kind)}>
-                        {kindIcon(kind)}
+                        {modelKindIcon(kind, 14)}
                       </span>
                     ))}
                   </span>

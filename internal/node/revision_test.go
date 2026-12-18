@@ -109,8 +109,8 @@ func TestConfigEdgeProviderAndKindValidation(t *testing.T) {
 		if d.Revision != 0 || d.ProviderID != "" || d.Evaluated.ModelStatus != node.ModelStatusUnavailable || !hasConfigIssue(d.Evaluated.SubmitErrors, "provider_required") {
 			t.Fatalf("unconfigured config = %#v", d)
 		}
-		d.Prompt = promptTokens("空服务商草稿")
-		if s, err := nodes.SaveNodeConfig(ctx, img.ID, d); err != nil || s.Revision != 1 || promptText(s.Prompt) != "空服务商草稿" {
+		d.Prompt = promptTokens("空供应商草稿")
+		if s, err := nodes.SaveNodeConfig(ctx, img.ID, d); err != nil || s.Revision != 1 || promptText(s.Prompt) != "空供应商草稿" {
 			t.Fatalf("save without provider = %#v, %v", s, err)
 		}
 	})

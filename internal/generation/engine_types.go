@@ -39,7 +39,7 @@ const (
 	statusTerminal
 )
 
-// uncertain 仍持有节点锁，但不计入 ActiveLocalTaskCount。
+// uncertain 仍持有节点锁，但不计入 ActiveLocalTaskCount
 var taskStatuses = [...]struct {
 	status TaskStatus
 	class  taskStatusClass
@@ -243,7 +243,7 @@ func (record TaskRecord) HasRemoteLocator() bool {
 	return record.RemoteMeta.DirectOutput != nil && strings.TrimSpace(record.RemoteMeta.DirectOutput.URL) != ""
 }
 
-// ProjectAllowedActions 是全仓唯一的 AllowedActions 权威投影入口。
+// ProjectAllowedActions 是全仓唯一的 AllowedActions 权威投影入口
 func ProjectAllowedActions(task TaskRecord, protectedMode bool, textStopEnabled bool) []TaskAllowedAction {
 	suspended := protectedMode || task.ErrorCode == CodeProviderMissing
 	switch task.Status {
@@ -457,7 +457,7 @@ type TextOverwriteSnapshot struct {
 	NextTypeLocked        bool
 }
 
-// TextOverwriteUndoCoordinator 在 Level 0 项目撤销串行边界内执行终态正文提交，并在释放 taskMu 与 WithWrite 后登记撤销记录。
+// TextOverwriteUndoCoordinator 在 Level 0 项目撤销串行边界内执行终态正文提交，并在释放 taskMu 与 WithWrite 后登记撤销记录
 type TextOverwriteUndoCoordinator interface {
 	WithProjectExecLock(projectID string, fn func(record func(TextOverwriteSnapshot)) error) error
 }

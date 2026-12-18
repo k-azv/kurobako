@@ -249,7 +249,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   remote_invalid_response: "errRemoteInvalidResponse",
   remote_business_error: "errRemoteBusinessError",
   auth_failed: "errRemoteAuthFailed",
-  credential_plan_mismatch: "errRemoteAuthFailed",
+  credential_plan_mismatch: "taskErrCredentialPlanMismatch",
   insufficient_balance: "errRemoteInsufficientBalance",
   permission_denied: "errRemotePermissionDenied",
   music_permission_denied: "errRemotePermissionDenied",

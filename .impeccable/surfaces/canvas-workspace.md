@@ -29,7 +29,7 @@ Mode: Operate
 | 浮层 / 反馈槽 | 层级（z-index） | 归属与双端承接规则 |
 | --- | --- | --- |
 | `canvas-bottom-feedback` 垂直避让栈 | `z-[80]` | 承载画布普通通知（含可点击撤销轻提示）、通用错误，以及 `!hasOpenViewer` 时的 `version-apply-error`、`ConfigApplyNotice` 与 `MediaExportFeedback`，由 `useCanvasAnchor` 实时测量高度驱动生成面板避让；禁止画布底部提示通过裸 `createPortal(body)` + 固定底部坐标旁路该测量栈 |
-| 共用模态框（含 `MediaViewer`） | 遮罩 `z-90` / 视口 `z-91` | 打开查看器时覆盖 `z-[80]` 画布底部栈；`MediaExportFeedback` 与版本配置应用的结果、撤销及重读入口直接在查看器模态内呈现，关闭查看器后仍有效的回执交回画布底部栈承接 |
+| 共用模态框（含 `MediaViewer`） | 遮罩 `z-90` / 视口 `z-90`（共用层级） | 默认 Backdrop 与 Viewport 共用 `z-90` 并靠 DOM 顺序叠放嵌套遮罩；`ConfigOverwriteDialog` 以 `viewportClassName="z-[130]"` 单独覆写视口层级（遮罩保持 `z-90`）；打开查看器时覆盖 `z-[80]` 画布底部栈，`MediaExportFeedback` 与版本配置应用的结果、撤销及重读入口直接在查看器模态内呈现，关闭查看器后仍有效的回执交回画布底部栈承接 |
 | 版本切换与删除确认框（`VersionDialogShell`） | `z-[120]` | 锚定于版本选择器，高于共用查看器模态以支持查看器内「选用此版本」 |
 | 覆盖差异确认框（`ConfigOverwriteDialog`） | `z-[130]` | 最高业务确认层，高于版本确认框与查看器，确保单节点覆盖确认可从画布、右键菜单或查看器一致唤起 |
 

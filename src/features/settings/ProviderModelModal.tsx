@@ -1,5 +1,5 @@
 import { useId, useState, type JSX, type KeyboardEvent } from "react";
-import { AudioLines, FileText, Film, ImageIcon, Lock, XIcon } from "@/components/ui/icons";
+import { Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
@@ -17,6 +17,7 @@ import {
   type ProviderDraftModel,
   type ProviderTextOverrides,
 } from "./providerDraft";
+import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
 const SIZE_PICKS = [
@@ -38,21 +39,6 @@ export interface ProviderModelModalProps {
   disabled?: boolean;
   onCancel: () => void;
   onConfirm: (model: ProviderDraftModel) => void;
-}
-
-function kindIcon(kind: string): JSX.Element {
-  switch (kind) {
-    case "video":
-      return <Film size={13} aria-hidden="true" />;
-    case "image":
-      return <ImageIcon size={13} aria-hidden="true" />;
-    case "audio":
-      return <AudioLines size={13} aria-hidden="true" />;
-    case "text":
-      return <FileText size={13} aria-hidden="true" />;
-    default:
-      return <Film size={13} aria-hidden="true" />;
-  }
 }
 
 function normalizeTextOverrides(
@@ -358,7 +344,7 @@ export function ProviderModelModal({
                 {isEdit ? <Lock className="text-ink-muted" size={11} aria-hidden="true" /> : null}
               </span>
               <div
-                className="flex min-w-0 gap-1 rounded-pill border border-border-subtle bg-input p-[3px]"
+                className={SEGMENT_TRACK}
                 role="group"
                 aria-label={messages.providersModelNodeKindLabel()}
               >
@@ -379,7 +365,7 @@ export function ProviderModelModal({
                       disabled={disabled || isEdit}
                       onClick={() => resetForNodeKind(kind)}
                     >
-                      {kindIcon(kind)}
+                      {modelKindIcon(kind)}
                       {kindLabel(kind)}
                     </button>
                   );

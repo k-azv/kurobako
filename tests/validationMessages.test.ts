@@ -96,6 +96,18 @@ describe("validationMessages bilingual rendering", () => {
     expect(renderValidationIssue({ code: "duration_2k" })).toBe(
       "Duration at 2K is limited to 5, 8, or 10s",
     );
+    expect(renderValidationIssue({ code: "video_adaptive_ratio_requires_media" })).toBe(
+      "Adaptive aspect ratio requires at least one media reference",
+    );
+    expect(renderValidationIssue({ code: "music_lyrics_required_for_model" })).toBe(
+      "This model requires lyrics from a connected text node; switch models for automatic lyrics",
+    );
+    expect(renderValidationIssue({ code: "music_instrumental_prompt_missing" })).toBe(
+      "Enter an instrumental style prompt",
+    );
+    expect(renderValidationIssue({ code: "music_prompt_or_lyrics_missing" })).toBe(
+      "Enter a music style prompt or provide lyrics from a connected text node",
+    );
     expect(renderValidationIssue({ code: "unexpected_code" })).toBe(
       "Current configuration cannot be submitted",
     );
@@ -176,6 +188,18 @@ describe("validationMessages bilingual rendering", () => {
     expect(renderValidationIssue({ code: "parameter_unknown" })).toBe("包含当前模型不支持的参数");
     expect(renderValidationIssue({ code: "duration_2k" })).toBe(
       "2K 分辨率下时长仅支持 5、8、10 秒",
+    );
+    expect(renderValidationIssue({ code: "video_adaptive_ratio_requires_media" })).toBe(
+      "自适应宽高比需要至少一个媒体参考素材",
+    );
+    expect(renderValidationIssue({ code: "music_lyrics_required_for_model" })).toBe(
+      "当前模型需通过文本节点连线提供歌词，或切换模型自动生成歌词",
+    );
+    expect(renderValidationIssue({ code: "music_instrumental_prompt_missing" })).toBe(
+      "请填写纯音乐风格提示词",
+    );
+    expect(renderValidationIssue({ code: "music_prompt_or_lyrics_missing" })).toBe(
+      "请填写音乐风格提示词或通过文本节点连线提供歌词",
     );
     expect(renderValidationIssue({ code: "unexpected_code" })).toBe("当前配置无法提交");
   });

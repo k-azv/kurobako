@@ -7149,6 +7149,30 @@ export interface Messages {
    * `Specify an aspect ratio when prompt enhancement is disabled`
    */
   validationImageAspectRatioRequiredWithoutPromptEnhanced(): string;
+  /**
+   * Validation error when instrumental music generation has no style prompt or lyrics.
+   *
+   * `Enter an instrumental style prompt`
+   */
+  validationMusicInstrumentalPromptMissing(): string;
+  /**
+   * Validation error when a music model requires lyrics but no lyrics are provided.
+   *
+   * `This model requires lyrics from a connected text node; switch models for automatic lyrics`
+   */
+  validationMusicLyricsRequiredForModel(): string;
+  /**
+   * Validation error when vocal music generation has neither a style prompt nor lyrics.
+   *
+   * `Enter a music style prompt or provide lyrics from a connected text node`
+   */
+  validationMusicPromptOrLyricsMissing(): string;
+  /**
+   * Validation error when omni-reference video uses an adaptive aspect ratio without media inputs.
+   *
+   * `Adaptive aspect ratio requires at least one media reference`
+   */
+  validationVideoAdaptiveRatioRequiresMedia(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8350,6 +8374,10 @@ const catalog = createCatalog<Messages>({
     "textReasoningLabel": [],
     "textLengthTruncatedHint": [],
     "validationImageAspectRatioRequiredWithoutPromptEnhanced": [],
+    "validationMusicInstrumentalPromptMissing": [],
+    "validationMusicLyricsRequiredForModel": [],
+    "validationMusicPromptOrLyricsMissing": [],
+    "validationVideoAdaptiveRatioRequiresMedia": [],
   },
   messages: {
     "en": {
@@ -9544,6 +9572,10 @@ const catalog = createCatalog<Messages>({
       "textReasoningLabel": "Thinking",
       "textLengthTruncatedHint": "Output reached the length limit and was truncated",
       "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
+      "validationMusicInstrumentalPromptMissing": "Enter an instrumental style prompt",
+      "validationMusicLyricsRequiredForModel": "This model requires lyrics from a connected text node; switch models for automatic lyrics",
+      "validationMusicPromptOrLyricsMissing": "Enter a music style prompt or provide lyrics from a connected text node",
+      "validationVideoAdaptiveRatioRequiresMedia": "Adaptive aspect ratio requires at least one media reference",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -10737,6 +10769,10 @@ const catalog = createCatalog<Messages>({
       "textReasoningLabel": "思考",
       "textLengthTruncatedHint": "输出达到长度上限，内容已截断",
       "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比",
+      "validationMusicInstrumentalPromptMissing": "请填写纯音乐风格提示词",
+      "validationMusicLyricsRequiredForModel": "当前模型需通过文本节点连线提供歌词，或切换模型自动生成歌词",
+      "validationMusicPromptOrLyricsMissing": "请填写音乐风格提示词或通过文本节点连线提供歌词",
+      "validationVideoAdaptiveRatioRequiresMedia": "自适应宽高比需要至少一个媒体参考素材",
     },
   },
 });

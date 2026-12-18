@@ -6115,5 +6115,21 @@
   "validationImageAspectRatioRequiredWithoutPromptEnhanced": "Specify an aspect ratio when prompt enhancement is disabled",
   "@validationImageAspectRatioRequiredWithoutPromptEnhanced": {
     "description": "Validation error when disabling prompt enhancement requires an explicit aspect ratio instead of auto."
+  },
+  "validationMusicInstrumentalPromptMissing": "Enter an instrumental style prompt",
+  "@validationMusicInstrumentalPromptMissing": {
+    "description": "Validation error when instrumental music generation has no style prompt or lyrics."
+  },
+  "validationMusicLyricsRequiredForModel": "This model requires lyrics from a connected text node; switch models for automatic lyrics",
+  "@validationMusicLyricsRequiredForModel": {
+    "description": "Validation error when a music model requires lyrics but no lyrics are provided."
+  },
+  "validationMusicPromptOrLyricsMissing": "Enter a music style prompt or provide lyrics from a connected text node",
+  "@validationMusicPromptOrLyricsMissing": {
+    "description": "Validation error when vocal music generation has neither a style prompt nor lyrics."
+  },
+  "validationVideoAdaptiveRatioRequiresMedia": "Adaptive aspect ratio requires at least one media reference",
+  "@validationVideoAdaptiveRatioRequiresMedia": {
+    "description": "Validation error when omni-reference video uses an adaptive aspect ratio without media inputs."
   }
 }

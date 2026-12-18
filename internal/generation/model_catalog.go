@@ -519,13 +519,10 @@ type ModelSummary struct {
 }
 
 func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]ModelSummary, error) {
-	if err := service.ready(); err != nil {
-		return nil, err
-	}
 	service.mu.RLock()
 	if service.isReadOnlyProtectedLocked() {
 		service.mu.RUnlock()
-		return []ModelSummary{}, ctx.Err()
+		return []ModelSummary{}, nil
 	}
 	providers := make([]Provider, 0, len(service.providers))
 	for _, provider := range service.providers {
@@ -553,7 +550,7 @@ func (service *Service) ListModels(ctx context.Context, nodeKind string) ([]Mode
 			})
 		}
 	}
-	return models, ctx.Err()
+	return models, nil
 }
 
 func (service *Service) RegistryCatalog() RegistryCatalog {

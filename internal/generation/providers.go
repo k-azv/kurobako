@@ -344,7 +344,6 @@ type Service struct {
 	store             *platform.Store
 	changes           *platform.Changes
 	dataDir           string
-	httpClient        *http.Client
 	requestHTTPClient *http.Client
 	textHTTPClient    *http.Client
 
@@ -372,7 +371,6 @@ func New(store *platform.Store, changes *platform.Changes, dataDir string) *Serv
 		store:             store,
 		changes:           changes,
 		dataDir:           dataDir,
-		httpClient:        platform.NewHTTPClient(20 * time.Second),
 		requestHTTPClient: platform.NewHTTPClient(0),
 		textHTTPClient:    platform.NewHTTPClientWithResponseHeaderTimeout(60 * time.Second),
 		registry:          NewRegistry(),
@@ -390,10 +388,6 @@ func (service *Service) Registry() *Registry {
 		return NewRegistry()
 	}
 	return service.registry
-}
-
-func (service *Service) ready() error {
-	return nil
 }
 
 func (service *Service) withWrite(ctx context.Context, fn func(context.Context) error) error {

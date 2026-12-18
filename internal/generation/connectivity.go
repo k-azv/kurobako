@@ -98,9 +98,6 @@ type collectedProbe struct {
 }
 
 func (service *Service) DiscoverProviderModels(ctx context.Context, input DiscoverProviderModelsInput) (DiscoverModelsResult, error) {
-	if err := service.ready(); err != nil {
-		return DiscoverModelsResult{}, err
-	}
 	presetID := strings.TrimSpace(input.PresetID)
 	service.mu.RLock()
 	if service.isReadOnlyProtectedLocked() {
@@ -410,9 +407,6 @@ func (service *Service) taskConnectionCredentials(provider Provider, snapshotBas
 }
 
 func (service *Service) PingProvider(ctx context.Context, input PingProviderInput) (PingResult, error) {
-	if err := service.ready(); err != nil {
-		return PingResult{}, err
-	}
 	service.mu.RLock()
 	if service.isReadOnlyProtectedLocked() {
 		service.mu.RUnlock()

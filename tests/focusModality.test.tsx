@@ -159,7 +159,7 @@ describe("focus modality tracking", () => {
   });
 });
 
-const provider = () => makeProvider({ id: "provider-a", name: "服务商 A" });
+const provider = () => makeProvider({ id: "provider-a", name: "供应商 A" });
 
 async function mountProviderTrigger(): Promise<() => Promise<void>> {
   registerCleanup(() => {
@@ -177,7 +177,7 @@ async function mountProviderTrigger(): Promise<() => Promise<void>> {
   Object.assign(globalThis, { mygo: { call, on: () => () => {} } });
   function Entry() {
     const { openSettings } = useSettingsModalActions();
-    return <button onClick={() => openSettings({ section: "providers" })}>打开服务商</button>;
+    return <button onClick={() => openSettings({ section: "providers" })}>打开供应商</button>;
   }
   const view = await render(
     <SettingsModalProvider>

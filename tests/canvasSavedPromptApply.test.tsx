@@ -36,7 +36,7 @@ const modelSummary = (
   overrides: Partial<ConfigOverwritePreviewResult["before_model"]> = {},
 ): ConfigOverwritePreviewResult["before_model"] => ({
   provider_id: "provider",
-  provider_name: "服务商",
+  provider_name: "供应商",
   model_id: "model",
   model_display_name: "模型",
   model_status: "available",

@@ -703,7 +703,7 @@ func (service *Service) recordContentChange(
 	return pushed
 }
 
-// WithProjectExecLock 在 Level 0 项目串行锁内执行 commit；成功时在释放锁前仅对实际覆盖既有非空正文的生成登记一次 TextBodyRestore。
+// WithProjectExecLock 在 Level 0 项目串行锁内执行 commit；成功时在释放锁前仅对实际覆盖既有非空正文的生成登记一次 TextBodyRestore
 func (service *Service) WithProjectExecLock(
 	projectID string,
 	fn func(record func(generation.TextOverwriteSnapshot)) error,

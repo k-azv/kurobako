@@ -9,6 +9,7 @@ import {
   futureCorruptBackupPaths,
   providerOpenConfigTarget,
 } from "./providerDraft";
+import { copyText } from "./settingsShared";
 
 export interface ProviderProtectionBannerProps {
   protection: ProviderProtectionInfo;
@@ -17,14 +18,6 @@ export interface ProviderProtectionBannerProps {
   onReload: () => void;
   onOpenConfig: (target: ProviderConfigFileTarget) => void;
   onReset: () => Promise<void>;
-}
-
-async function writeClipboard(text: string): Promise<void> {
-  try {
-    await navigator.clipboard?.writeText(text);
-  } catch {
-    // 剪贴板不可用时保持界面稳定
-  }
 }
 
 export function ProviderProtectionBanner({
@@ -51,7 +44,7 @@ export function ProviderProtectionBanner({
   );
 
   const copyForAgent = (): void => {
-    void writeClipboard(buildProtectionAgentPrompt(protection));
+    void copyText(buildProtectionAgentPrompt(protection));
     setCopied(true);
     if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
     copiedTimerRef.current = window.setTimeout(() => {
@@ -61,7 +54,7 @@ export function ProviderProtectionBanner({
   };
 
   const copyBackupPath = (path: string, index: number): void => {
-    void writeClipboard(path);
+    void copyText(path);
     setCopiedBackupIndex(index);
     if (backupCopiedTimerRef.current !== null) window.clearTimeout(backupCopiedTimerRef.current);
     backupCopiedTimerRef.current = window.setTimeout(() => {

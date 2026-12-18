@@ -321,6 +321,11 @@ export function ConfigOverwriteSummary({
   preview: ConfigOverwritePreview;
 }): React.JSX.Element {
   const { messages } = useLocale();
+  const abnormalModelStatus =
+    preview.afterModel.modelStatus === "disabled" ||
+    preview.afterModel.modelStatus === "unavailable"
+      ? preview.afterModel.modelStatus
+      : null;
   return (
     <section
       className="config-overwrite-summary grid min-w-0 gap-2.5"
@@ -341,24 +346,6 @@ export function ConfigOverwriteSummary({
             </span>
             {preview.afterModel.modelLabel} · {preview.afterModel.providerLabel}
           </p>
-          {preview.afterModel.modelStatus === "disabled" ||
-          preview.afterModel.modelStatus === "unavailable" ? (
-            <p className="m-0">
-              <span
-                data-testid="config-overwrite-model-status"
-                className={cn(
-                  "inline-flex rounded-xs px-1.5 py-px text-[11px] font-medium",
-                  preview.afterModel.modelStatus === "disabled"
-                    ? "bg-status-warning-soft text-status-warning"
-                    : "bg-status-failed-soft text-status-failed",
-                )}
-              >
-                {preview.afterModel.modelStatus === "disabled"
-                  ? messages.sharedConfigModelStatusDisabled()
-                  : messages.sharedConfigModelStatusUnavailable()}
-              </span>
-            </p>
-          ) : null}
           {preview.beforeModel.inputMode !== preview.afterModel.inputMode ? (
             <p className="m-0 text-xs leading-[1.5] text-ink-primary [overflow-wrap:anywhere]">
               {messages.sharedConfigInputModeValue(preview.beforeModel.inputModeLabel)}
@@ -369,6 +356,23 @@ export function ConfigOverwriteSummary({
             </p>
           ) : null}
         </div>
+      ) : null}
+      {abnormalModelStatus ? (
+        <p className="m-0">
+          <span
+            data-testid="config-overwrite-model-status"
+            className={cn(
+              "inline-flex rounded-xs px-1.5 py-px text-[11px] font-medium",
+              abnormalModelStatus === "disabled"
+                ? "bg-status-warning-soft text-status-warning"
+                : "bg-status-failed-soft text-status-failed",
+            )}
+          >
+            {abnormalModelStatus === "disabled"
+              ? messages.sharedConfigModelStatusDisabled()
+              : messages.sharedConfigModelStatusUnavailable()}
+          </span>
+        </p>
       ) : null}
       {preview.promptChanged ? (
         <div className="grid min-w-0 gap-[5px]">

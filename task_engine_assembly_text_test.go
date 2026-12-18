@@ -87,7 +87,7 @@ func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing
 				"choices": []any{map[string]any{"delta": map[string]string{"content": "半截正文"}}},
 			})
 			_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
-			// 未发送完成信号即断开，模拟异常 EOF。
+			// 未发送完成信号即断开，模拟异常 EOF
 			if flusher != nil {
 				flusher.Flush()
 			}

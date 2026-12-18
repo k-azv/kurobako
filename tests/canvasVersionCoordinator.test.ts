@@ -229,7 +229,7 @@ const switchApply = (
 
 const model = {
   providerID: "provider",
-  providerLabel: "服务商",
+  providerLabel: "供应商",
   modelID: "model",
   modelLabel: "模型",
   inputMode: "text-to-video",

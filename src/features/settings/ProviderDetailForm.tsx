@@ -35,6 +35,7 @@ import {
   type ProviderDraftModel,
 } from "./providerDraft";
 import { ProviderModelsSection } from "./ProviderModelsSection";
+import { SEGMENT_TRACK } from "./settingsShared";
 
 export interface ProviderDetailFormProps {
   draft: ProviderDraft;
@@ -51,9 +52,6 @@ export interface ProviderDetailFormProps {
   onRevert: () => void;
   onDelete: () => void;
 }
-
-const SEGMENT_TRACK =
-  "flex min-w-0 gap-1 rounded-pill border border-border-subtle bg-input p-[3px]";
 
 interface PingFeedbackState {
   result: PingResult;

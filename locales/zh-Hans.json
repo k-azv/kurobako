@@ -1190,5 +1190,9 @@
   "panelUseCustomValue": "使用“{value}”",
   "textReasoningLabel": "思考",
   "textLengthTruncatedHint": "输出达到长度上限，内容已截断",
-  "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比"
+  "validationImageAspectRatioRequiredWithoutPromptEnhanced": "关闭提示词增强时需指定具体宽高比",
+  "validationMusicInstrumentalPromptMissing": "请填写纯音乐风格提示词",
+  "validationMusicLyricsRequiredForModel": "当前模型需通过文本节点连线提供歌词，或切换模型自动生成歌词",
+  "validationMusicPromptOrLyricsMissing": "请填写音乐风格提示词或通过文本节点连线提供歌词",
+  "validationVideoAdaptiveRatioRequiresMedia": "自适应宽高比需要至少一个媒体参考素材"
 }

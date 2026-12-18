@@ -1,11 +1,7 @@
 import { useState, type JSX } from "react";
 import {
-  AudioLines,
   Check,
   Ellipsis,
-  FileText,
-  Film,
-  ImageIcon,
   LoaderCircle,
   Plus,
   RefreshCw,
@@ -22,6 +18,7 @@ import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ProviderModelModal } from "./ProviderModelModal";
 import type { ProviderDraftModel } from "./providerDraft";
+import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
 
 type ModelKindFilter = "all" | "video" | "image" | "audio" | "text";
 
@@ -39,21 +36,6 @@ export interface ProviderModelsSectionProps {
   onToggleModel: (modelID: string, enabled: boolean) => void;
   onUpsertModel: (model: ProviderDraftModel) => void;
   onDeleteModel: (modelID: string) => void;
-}
-
-function modelKindIcon(nodeKind: string): JSX.Element {
-  switch (nodeKind) {
-    case "video":
-      return <Film size={13} aria-hidden="true" />;
-    case "image":
-      return <ImageIcon size={13} aria-hidden="true" />;
-    case "audio":
-      return <AudioLines size={13} aria-hidden="true" />;
-    case "text":
-      return <FileText size={13} aria-hidden="true" />;
-    default:
-      return <Film size={13} aria-hidden="true" />;
-  }
 }
 
 interface ModalState {
@@ -202,10 +184,7 @@ export function ProviderModelsSection({
         </div>
       ) : null}
 
-      <div
-        className="flex min-w-0 gap-1 rounded-pill border border-border-subtle bg-input p-[3px]"
-        role="group"
-      >
+      <div className={SEGMENT_TRACK} role="group">
         {FILTER_KEYS.map((key) => {
           const active = typeFilter === key;
           return (

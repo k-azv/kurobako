@@ -369,11 +369,11 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. 首次未落盘配置也必须对照 defaultNodeConfig 的服务商与模型身份
+	// 1. 首次未落盘配置也必须对照 defaultNodeConfig 的供应商与模型身份
 	if _, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(provider2.ID),
 		ExpectedModelID:    strPtr(initial.ModelID),
-		Prompt:             promptTokensPtr("错服务商写入"),
+		Prompt:             promptTokensPtr("错供应商写入"),
 	}); !errors.Is(err, node.ErrConfigRevisionConflict) {
 		t.Fatalf("mismatched initial ExpectedProviderID err = %v, want ErrConfigRevisionConflict", err)
 	}
@@ -411,7 +411,7 @@ func TestConfigCommitExpectedProviderAndModelIdentity(t *testing.T) {
 		t.Fatalf("stale ExpectedProviderID err = %v, want ErrConfigRevisionConflict", err)
 	}
 
-	// 匹配当前服务商与模型身份时正常落盘
+	// 匹配当前供应商与模型身份时正常落盘
 	updated, err := service.UpdateNodeConfig(ctx, target.ID, node.NodeConfigPatch{
 		ExpectedProviderID: strPtr(provider1.ID),
 		ExpectedModelID:    strPtr("MiniMax-Hailuo-2.3"),

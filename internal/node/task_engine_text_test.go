@@ -537,7 +537,7 @@ func TestTextAbandonPreservesBodyAndRejectsLateChunks(t *testing.T) {
 		writeSSEFrame(w, fl, "", map[string]any{"choices": []any{map[string]any{"delta": map[string]any{"content": "迟到正文"}}}})
 		once.Do(func() { close(entered) })
 		<-gate
-		// 直接结束响应且不发送完成信号，模拟异常 EOF 与半截正文。
+		// 直接结束响应且不发送完成信号，模拟异常 EOF 与半截正文
 	}))
 	t.Cleanup(srv.Close)
 	f, p := newTextFixture(t, srv.URL, generation.ProtocolOpenAIChat, "abandon-follow", false)

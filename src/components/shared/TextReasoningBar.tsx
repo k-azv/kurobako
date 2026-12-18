@@ -41,7 +41,7 @@ export function TextReasoningBar({
       </CollapsibleTrigger>
       <CollapsiblePanel className="mt-1">
         <div
-          className="max-h-[96px] overflow-y-auto rounded-xs border-l-2 border-border-subtle bg-sunken/60 px-2 py-1.5 text-[11px] leading-[1.5] whitespace-pre-wrap text-ink-muted select-text"
+          className="nowheel max-h-[96px] overflow-y-auto rounded-xs border-l-2 border-border-subtle bg-sunken/60 px-2 py-1.5 text-[11px] leading-[1.5] whitespace-pre-wrap text-ink-muted select-text"
           data-testid="text-reasoning-content"
         >
           {reasoning}

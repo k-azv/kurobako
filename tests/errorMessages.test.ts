@@ -77,6 +77,9 @@ describe("structured AppError decoding and bilingual rendering", () => {
     expect(formatApiError(appError("remote_request_failed", { action: "ping" }), "provider")).toBe(
       "Connectivity test failed. Check the server address and config",
     );
+    expect(formatApiError(appError("credential_plan_mismatch"), "task")).toBe(
+      "Credential type does not match your subscription plan",
+    );
 
     setLocaleForTest("zh-Hans");
     expect(formatApiError(appError("node_not_found"), "library")).toBe("节点已不存在");
@@ -101,6 +104,9 @@ describe("structured AppError decoding and bilingual rendering", () => {
     expect(
       formatApiError(appError("remote_request_failed", { action: "discover_models" }), "provider"),
     ).toBe("模型发现失败，请检查服务地址与配置");
+    expect(formatApiError(appError("credential_plan_mismatch"), "task")).toBe(
+      "凭据类型与订阅套餐不匹配",
+    );
   });
 
   test("renders config_validation_failed issue payloads in en and zh-Hans", () => {

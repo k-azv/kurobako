@@ -108,6 +108,14 @@ export function renderValidationIssue(issue: ValidationIssueLike): string {
       return constraintMessage(issue.code);
     case "image_aspect_ratio_required_without_prompt_enhanced":
       return messages.validationImageAspectRatioRequiredWithoutPromptEnhanced();
+    case "video_adaptive_ratio_requires_media":
+      return messages.validationVideoAdaptiveRatioRequiresMedia();
+    case "music_lyrics_required_for_model":
+      return messages.validationMusicLyricsRequiredForModel();
+    case "music_instrumental_prompt_missing":
+      return messages.validationMusicInstrumentalPromptMissing();
+    case "music_prompt_or_lyrics_missing":
+      return messages.validationMusicPromptOrLyricsMissing();
     case "prompt_ref_invalid":
       switch (params.reason) {
         case "missing_slot_id":

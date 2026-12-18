@@ -127,7 +127,7 @@ func isTextImageMIME(mimeType string) bool {
 	}
 }
 
-// buildTextExecutionInput 按冻结槽位编译文本与图片输入：未引用文本在前，提示词编译结果在后，图片标签按发送顺序编号。
+// buildTextExecutionInput 按冻结槽位编译文本与图片输入：未引用文本在前，提示词编译结果在后，图片标签按发送顺序编号
 func buildTextExecutionInput(
 	ctx context.Context,
 	snapshot ExecutionSnapshot,

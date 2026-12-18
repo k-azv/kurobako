@@ -79,6 +79,26 @@ describe("shared component bilingual rendering and live locale updates", () => {
     expectText(single.byTestID("config-overwrite-dialog"), "1 parameter will be updated", "Keep current canvas link (1)");
   });
 
+  test("ConfigOverwriteDialog shows abnormal target model status even when model is unchanged", async () => {
+    setLocaleForTest("en");
+    const preview = {
+      ...longPreview,
+      modelChanged: false,
+      promptChanged: false,
+      changedParameterKeys: [],
+      afterModel: {
+        ...longPreview.beforeModel,
+        modelStatus: "disabled",
+      },
+    };
+    const view = await render(
+      <ConfigOverwriteDialog preview={preview} onCancel={noop} onConfirm={noop} />,
+    );
+    const badge = view.byTestID("config-overwrite-model-status");
+    expect(badge.textContent).toBe("Disabled");
+    await view.unmount();
+  });
+
   test("VersionSwitchDialog and VersionDeleteDialog localize chrome live", async () => {
     setLocaleForTest("en");
     const anchorRef = createRef<HTMLDivElement>();

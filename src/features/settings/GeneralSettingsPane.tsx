@@ -39,7 +39,9 @@ export function GeneralSettingsPane(): React.JSX.Element {
       const updated = await api.app.setLocale(targetTag);
       return { seq, updated };
     },
-    onSuccess: ({ seq, updated }) => {
+    onSuccess: async ({ seq, updated }) => {
+      if (seq !== latestSeqRef.current) return;
+      await queryClient.cancelQueries({ queryKey: queryKeys.app.localeSettings() });
       if (seq !== latestSeqRef.current) return;
       queryClient.setQueryData<LocaleSettings>(queryKeys.app.localeSettings(), updated);
       syncEffectiveLocale(updated.effective_locale);

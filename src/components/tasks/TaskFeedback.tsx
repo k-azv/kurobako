@@ -122,7 +122,7 @@ export function TaskActionOutcomeNotice({
         size="sm"
         data-testid={`task-action-notice-dismiss-${taskID}`}
         aria-label={messages.tasksCancelNoticeDismissAriaLabel()}
-        title={messages.tasksActionErrorDismissTitle()}
+        title={messages.tasksCancelNoticeDismissAriaLabel()}
         onClick={() => onDismiss(taskID)}
       >
         <XIcon size={11} aria-hidden="true" />

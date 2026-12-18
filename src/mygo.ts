@@ -329,12 +329,10 @@ export interface EvaluatedParam {
   group: string;
   fallback_label?: string;
   effective_value: string;
-  value?: string;
   default_value: string;
   locked: boolean;
   lock_source_code?: string;
   lock_source_fallback_label?: string;
-  lock_source_label?: string;
   disabled: boolean;
   disabled_reason_code?: string;
   disabled_reason_params?: Record<string, string>;
@@ -610,7 +608,7 @@ export interface ProjectSummary {
   cover_media_kind: string;
 }
 
-/** PromptToken 是服务商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id */
+/** PromptToken 是供应商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id */
 export interface PromptToken {
   type: string;
   text?: string;
@@ -1342,6 +1340,6 @@ export const Undo = {
 /** Events sent by the Go side. Subscribe with `events.name.on(listener)`. */
 export const events = {
   resourceChanged: event<Change>("resourceChanged"),
-  /** TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision。 */
+  /** TextStream 是独立于 resourceChanged 的高频文本流事件频道，不参与全局 revision */
   textStream: event<TextStreamEvent>("textStream"),
 } as const;

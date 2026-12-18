@@ -33,7 +33,7 @@ MANAGED_EXACT_FILES = frozenset(
         "providers.json.bak",
         "provider_cache.json",
         "models_dev_cache.json",
-        "provider_uploads_cache.json",
+        "minimax_upload_cache.json",
     }
 )
 MANAGED_FILE_PREFIXES = (
@@ -41,7 +41,7 @@ MANAGED_FILE_PREFIXES = (
     ".providers.json.tmp-",
     ".provider_cache.json.tmp-",
     ".models_dev_cache.json.tmp-",
-    ".provider_uploads_cache.json.tmp-",
+    ".minimax_upload_cache-",
 )
 MANAGED_DIRS = frozenset({"media"})
 

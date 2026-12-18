@@ -10,7 +10,7 @@ const (
 	PromptTokenTypeRef  = "ref"
 )
 
-// PromptToken 是服务商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id
+// PromptToken 是供应商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id
 type PromptToken struct {
 	Type          string `json:"type"`
 	Text          string `json:"text,omitempty"`
@@ -55,7 +55,7 @@ func PromptTokensEqual(left, right []PromptToken) bool {
 	return slices.Equal(left, right)
 }
 
-// PromptTokensPlainText 仅拼接文本 token，引用 token 由服务商驱动编译时展开
+// PromptTokensPlainText 仅拼接文本 token，引用 token 由供应商驱动编译时展开
 func PromptTokensPlainText(tokens []PromptToken) string {
 	var builder strings.Builder
 	for _, token := range tokens {

@@ -268,13 +268,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     });
     const modelSummary = makeModelSummary({
       provider_id: "provider",
-      provider_name: "服务商",
+      provider_name: "供应商",
       model_id: "model",
       display_name: "模型",
       node_kind: "video",
     });
     config.evaluated = makeEvaluatedConfig({
-      provider_name: "服务商",
+      provider_name: "供应商",
       model_display_name: "模型",
       active_mode: "reference",
       modes: [makeInputMode({ id: "reference", roles: { reference: ["image"] } })],
@@ -534,14 +534,14 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     const modesB = [makeInputMode({ id: "mode-b" }), makeInputMode({ id: "mode-b-alt" })];
     const modelA = makeModelSummary({
       provider_id: "prov-a",
-      provider_name: "服务商 A",
+      provider_name: "供应商 A",
       model_id: "model-a",
       display_name: "模型 A",
       node_kind: "video",
     });
     const modelB = makeModelSummary({
       provider_id: "prov-b",
-      provider_name: "服务商 B",
+      provider_name: "供应商 B",
       model_id: "model-b",
       display_name: "模型 B",
       node_kind: "video",
@@ -550,13 +550,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
     let config = makeConfig({
       revision: 1,
       provider_id: "prov-a",
-      provider_name: "服务商 A",
+      provider_name: "供应商 A",
       model_id: "model-a",
       input_mode: "mode-a",
       prompt: "提示词",
       params: { duration: "5" },
       evaluated: makeEvaluatedConfig({
-        provider_name: "服务商 A",
+        provider_name: "供应商 A",
         model_display_name: "模型 A",
         active_mode: "mode-a",
         modes: modesA,
@@ -580,11 +580,11 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
               ...config,
               revision: config.revision + 1,
               provider_id: "prov-b",
-              provider_name: "服务商 B",
+              provider_name: "供应商 B",
               model_id: "model-b",
               input_mode: "mode-b",
               evaluated: makeEvaluatedConfig({
-                provider_name: "服务商 B",
+                provider_name: "供应商 B",
                 model_display_name: "模型 B",
                 active_mode: "mode-b",
                 modes: modesB,

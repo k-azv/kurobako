@@ -70,7 +70,7 @@ function parameterReasonText(parameter: EvaluatedParam): string {
   if (parameter.locked) {
     const source = lockSourceLabel(
       parameter.lock_source_code,
-      parameter.lock_source_fallback_label || parameter.lock_source_label,
+      parameter.lock_source_fallback_label,
     );
     return source ? messages.panelParamLockedTooltip(source) : label;
   }
@@ -649,10 +649,7 @@ function ParameterRow({
   const state = parameterState(parameter);
   const title = parameterReasonText(parameter);
   const lockText = parameter.locked
-    ? lockSourceLabel(
-        parameter.lock_source_code,
-        parameter.lock_source_fallback_label || parameter.lock_source_label,
-      )
+    ? lockSourceLabel(parameter.lock_source_code, parameter.lock_source_fallback_label)
     : "";
   const id = useId();
   return (

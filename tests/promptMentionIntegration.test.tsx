@@ -103,7 +103,7 @@ function videoModes(): EvaluatedMode[] {
 
 const videoSummary = makeModelSummary({
   provider_id: "provider",
-  provider_name: "服务商",
+  provider_name: "供应商",
   model_id: "model",
   display_name: "视频模型",
   node_kind: "video",
@@ -148,7 +148,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     let textBody = "冷雨霓虹街道";
     let config: NodeConfig = makeConfig({
       input_mode: "first-last-frame",
-      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
+      evaluated: makeEvaluatedConfig({ provider_name: "供应商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "text", text: "让" },
         { type: "ref", slot_id: "slot-first", fallback_label: "主角正脸" },
@@ -394,7 +394,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
 
     let config: NodeConfig = makeConfig({
       input_mode: "omni-reference",
-      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
+      evaluated: makeEvaluatedConfig({ provider_name: "供应商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "ref", slot_id: "slot-unnamed-1", fallback_label: "图片 1" },
         { type: "text", text: " 和 " },
@@ -578,7 +578,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     const updates: NodeConfigPatch[] = [];
     let config: NodeConfig = makeConfig({
       input_mode: "omni-reference",
-      evaluated: makeEvaluatedConfig({ provider_name: "服务商", model_display_name: "视频模型", modes }),
+      evaluated: makeEvaluatedConfig({ provider_name: "供应商", model_display_name: "视频模型", modes }),
       prompt: [
         { type: "ref", slot_id: "slot-clip-1", fallback_label: "图片 1" },
         { type: "text", text: " " },
@@ -733,7 +733,7 @@ describe("NodeConfiguration prompt mention UX and sync", () => {
     expect(view.byTestID("configuration-generate").getAttribute("aria-label")).toBe("Generate");
     expect(view.container.querySelector('[aria-label="Node type"]')).not.toBeNull();
     expect(view.byTestID("configuration-model-trigger").getAttribute("aria-label")).toBe(
-      "Model 视频模型 · 服务商",
+      "Model 视频模型 · 供应商",
     );
 
     await act(async () => {

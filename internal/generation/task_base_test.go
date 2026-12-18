@@ -157,7 +157,7 @@ func TestDispatchNoHoLBlockingAndFullSlotsWithdraw(t *testing.T) {
 	if count := testkit.RowCount(t, store, "SELECT COUNT(*) FROM generation_task_inputs WHERE task_id=?", a2.ID); count != 1 {
 		t.Fatalf("a2 frozen inputs = %d", count)
 	}
-	// A 槽位已满，A2 必须保持 pending；随后提交的 B1 不得被 A2 队头阻塞。
+	// A 槽位已满，A2 必须保持 pending；随后提交的 B1 不得被 A2 队头阻塞
 	b1 := submitTestTask(t, service, "node-b1", providerB.ID, nil)
 	waitClaimed(t, gate, b1.ID)
 
@@ -202,7 +202,7 @@ func TestDispatchNoHoLBlockingAndFullSlotsWithdraw(t *testing.T) {
 		t.Fatalf("second withdraw err = %v", err)
 	}
 
-	// 全局槽位满时，C1 保持 pending 且可无损撤回。
+	// 全局槽位满时，C1 保持 pending 且可无损撤回
 	c1 := submitTestTask(t, service, "node-c1", providerC.ID, nil)
 	pendingC1, err := service.GetTask(ctx, c1.ID)
 	noErr(t, err)
@@ -230,7 +230,7 @@ func TestDispatchNoHoLBlockingAndFullSlotsWithdraw(t *testing.T) {
 		t.Fatalf("ActiveLocalTaskCount after failures = %d, %v", count, err)
 	}
 
-	// 槽位必须全部归还：同供应商与全局仍可同时派发新任务。
+	// 槽位必须全部归还：同供应商与全局仍可同时派发新任务
 	a3 := submitTestTask(t, service, "node-a3", providerA.ID, nil)
 	waitClaimed(t, gate, a3.ID)
 	b3 := submitTestTask(t, service, "node-b3", providerB.ID, nil)
@@ -420,7 +420,7 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		t.Fatalf("direct url locator projection = %#v", generation.ProjectAllowedActions(directURL, false, false))
 	}
 
-	// 控制动作后端权威门禁：越权一律返回 task_state_conflict。
+	// 控制动作后端权威门禁：越权一律返回 task_state_conflict
 	ctx := context.Background()
 	store := newTaskStore(t)
 	changes := testkit.NewChanges(t)
@@ -479,7 +479,7 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		conflict("refresh "+id, err)
 	}
 
-	// 合法 Abandon 原子落盘并清理冻结输入与节点锁。
+	// 合法 Abandon 原子落盘并清理冻结输入与节点锁
 	mustExec(t, store, sqliteStatement(
 		`INSERT INTO project_assets(id,project_id,kind,text_body,created_at) VALUES('text-asset','project','text','正文',1)`,
 	))
@@ -501,7 +501,7 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		t.Fatalf("uncertain abandon = %#v", allowed)
 	}
 
-	// GetTask 返回权威 allowed_actions 与非 nil 字段。
+	// GetTask 返回权威 allowed_actions 与非 nil 字段
 	listed, err := service.ListProjectTasks(ctx, "project")
 	noErr(t, err)
 	var protectedCandidate *generation.TaskSummary
@@ -517,7 +517,7 @@ func TestAllowedActionsProjectionMatrixAndAuthGuard(t *testing.T) {
 		t.Fatalf("provider_missing allowed_actions = %#v", protectedCandidate)
 	}
 
-	// 双损坏只读保护态投影与写控制门禁。
+	// 双损坏只读保护态投影与写控制门禁
 	corrupt := []byte(`{"schema_version":1,"providers":[`)
 	noErr(t, os.WriteFile(filepath.Join(dataDir, "providers.json"), corrupt, 0o600))
 	noErr(t, os.WriteFile(filepath.Join(dataDir, "providers.json.bak"), corrupt, 0o600))

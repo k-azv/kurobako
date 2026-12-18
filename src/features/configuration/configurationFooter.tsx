@@ -450,10 +450,7 @@ function summaryLockSource(
 ): string {
   const parameter = parameters.find((candidate) => candidate.key === item.param_key);
   if (!parameter) return "";
-  return lockSourceLabel(
-    parameter.lock_source_code,
-    parameter.lock_source_fallback_label || parameter.lock_source_label,
-  );
+  return lockSourceLabel(parameter.lock_source_code, parameter.lock_source_fallback_label);
 }
 
 interface ParametersTriggerProps extends ButtonHTMLAttributes<HTMLButtonElement> {

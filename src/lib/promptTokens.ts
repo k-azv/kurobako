@@ -24,7 +24,7 @@ export function promptTokensEqual(
   });
 }
 
-/** 仅拼接文本 token；引用由服务商驱动在提交时编译 */
+/** 仅拼接文本 token；引用由供应商驱动在提交时编译 */
 export function promptTokensPlainText(tokens: readonly PromptToken[]): string {
   return tokens
     .filter((token) => token.type === "text")

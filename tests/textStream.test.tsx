@@ -410,6 +410,7 @@ describe("TextNode textStream UI", () => {
         () => view.byTestID("text-reasoning-content").textContent?.includes("第一段思考追加") ?? false,
         "expanded reasoning",
       );
+      expect(view.byTestID("text-reasoning-content").classList.contains("nowheel")).toBe(true);
       expect(view.container.querySelector(".markdown-preview")?.textContent).not.toContain("追加");
 
       dbText = "数据库终稿";
