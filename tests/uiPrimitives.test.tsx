@@ -6,6 +6,7 @@ import { VolumeControl } from "../src/components/shared/VolumeControl";
 import { Chip } from "../src/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "../src/components/ui/dialog";
 import { Divider } from "../src/components/ui/divider";
+import { Ellipsis } from "../src/components/ui/icons";
 import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
 import { MediaFrame } from "../src/components/ui/media-frame";
 import { Popover, PopoverTrigger } from "../src/components/ui/popover";
@@ -279,5 +280,40 @@ describe("UI primitives", () => {
     expect(
       backdrops[1]!.compareDocumentPosition(viewports[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  test("Ellipsis stays static on button hover by default instead of playing the loading-like dot animation", async () => {
+    const view = await render(
+      <div>
+        <button type="button" data-testid="ellipsis-default-btn">
+          <Ellipsis size={15} />
+        </button>
+        <button type="button" data-testid="ellipsis-auto-btn">
+          <Ellipsis size={15} trigger="auto" />
+        </button>
+      </div>,
+    );
+
+    const defaultBtn = view.byTestID<HTMLButtonElement>("ellipsis-default-btn");
+    const autoBtn = view.byTestID<HTMLButtonElement>("ellipsis-auto-btn");
+
+    defaultBtn.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+    autoBtn.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 120));
+
+    const defaultDots = Array.from(
+      defaultBtn.querySelectorAll<SVGGElement>('g[data-l="d0"], g[data-l="d1"], g[data-l="d2"]'),
+    );
+    const autoDots = Array.from(
+      autoBtn.querySelectorAll<SVGGElement>('g[data-l="d0"], g[data-l="d1"], g[data-l="d2"]'),
+    );
+
+    expect(defaultDots).toHaveLength(3);
+    expect(defaultDots.every((dot) => dot.getAttribute("opacity") === null)).toBe(true);
+    expect(autoDots).toHaveLength(3);
+    expect(autoDots.some((dot) => dot.getAttribute("opacity") !== null)).toBe(true);
+
+    autoBtn.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
   });
 });

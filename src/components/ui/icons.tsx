@@ -68,12 +68,22 @@ import {
 
 export type IconComponent = KubaiIconComponent;
 
-function withAutoTrigger(Icon: KubaiIconComponent, displayName?: string): IconComponent {
+function withTrigger(
+  Icon: KubaiIconComponent,
+  defaultTrigger: NonNullable<KubaiIconProps["trigger"]>,
+  displayName?: string,
+): IconComponent {
   const Wrapped = forwardRef<SVGSVGElement, KubaiIconProps>(
-    ({ trigger = "auto", ...props }, ref) => <Icon ref={ref} trigger={trigger} {...props} />,
+    ({ trigger = defaultTrigger, ...props }, ref) => (
+      <Icon ref={ref} trigger={trigger} {...props} />
+    ),
   );
   Wrapped.displayName = displayName ?? Icon.displayName;
   return Wrapped;
+}
+
+function withAutoTrigger(Icon: KubaiIconComponent, displayName?: string): IconComponent {
+  return withTrigger(Icon, "auto", displayName);
 }
 
 export const ArrowLeft: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeft);
@@ -94,8 +104,11 @@ export const ClipboardPaste: IconComponent = /* @__PURE__ */ withAutoTrigger(Kub
 export const Copy: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCopy);
 export const Crosshair: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCrosshair);
 export const Download: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiDownload);
-export const Ellipsis: IconComponent = /* @__PURE__ */ withAutoTrigger(
+// kubai-icons 的 more-horizontal 内置循环的 variable/iterative 逐点点亮动画；
+// 在「更多选项」菜单按钮上开启 auto 悬停触发会被误读为加载中，因此默认禁用触发器（守卫见 tests/uiPrimitives.test.tsx）
+export const Ellipsis: IconComponent = /* @__PURE__ */ withTrigger(
   KubaiMoreHorizontal,
+  "none",
   "Ellipsis",
 );
 export const Eye: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiEye);
