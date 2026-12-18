@@ -495,6 +495,9 @@ func checkProviderParamReaderAndParity(t Reporter, harness *loopbackHarness, tar
 			t.Errorf("conformance: %s: media protocol is nil", target.Binding)
 			continue
 		}
+		endpointPath := strings.TrimSpace(target.Protocol.Spec().EndpointPath)
+		matchedEndpoint := false
+		seenPaths := []string{}
 		for _, mode := range target.Caps.Modes {
 			label := fmt.Sprintf("%s mode %s", target.Binding, mode.ID)
 			fixture := buildMinimalFixture(mode)
@@ -530,12 +533,23 @@ func checkProviderParamReaderAndParity(t Reporter, harness *loopbackHarness, tar
 					t.Errorf("conformance: %s: Submit failed: %v", label, submitErr)
 				}
 			}
+			for _, req := range harness.originRequests() {
+				if !slices.Contains(seenPaths, req.Path) {
+					seenPaths = append(seenPaths, req.Path)
+				}
+				if endpointPath != "" && (req.Path == endpointPath || strings.HasSuffix(req.Path, endpointPath)) {
+					matchedEndpoint = true
+				}
+			}
 			if unread := tracked.UnreadKeys(); len(unread) > 0 {
 				t.Errorf("conformance: %s: unread Submit parameters: %v", label, unread)
 			}
 			if undeclared := tracked.UndeclaredReads(); len(undeclared) > 0 {
 				t.Errorf("conformance: %s: undeclared Submit reads: %v", label, undeclared)
 			}
+		}
+		if endpointPath != "" && len(seenPaths) > 0 && !matchedEndpoint {
+			t.Errorf("conformance: %s: declared EndpointPath %q did not match any Submit request path %v", target.Binding, endpointPath, seenPaths)
 		}
 	}
 }

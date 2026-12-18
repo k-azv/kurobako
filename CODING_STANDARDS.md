@@ -46,6 +46,7 @@
 - **Bun（`tests/*.test.{ts,tsx}`）**：严格克制，只保留真正具备状态复杂度的核心集成测试（如流式衔接、草稿/表单核心状态流、前端协调器与关键无障碍行为），不为静态渲染、简单禁用态或细碎分支编写低价值组件单测
 - **Linux 无头桌面 E2E（`scripts/e2e/suites/*.py`）**：只测真实 GTK/WebKitGTK、MyGo IPC、单实例锁与退出屏障、PipeWire 音视频、GSettings/RemoteDesktop、生产装配链路与 `en`/`zh-Hans`/`en-XA` 多语言启动和布局验收
 - 涉及前端界面、交互或文案的改动，代码与视觉审查须同步对照 [DESIGN.md](DESIGN.md) 核验意符自解释、系统状态可见性、最小惊讶、一致性与渐进式披露原则
+- 涉及第三方模型协议或外部目录（如 `models.dev`）解析时，设计与审查前须核对最新一手官方文档或真实响应样本，不以模型内置记忆为准；协议元信息（如 `EndpointPath`）须与真实出站请求路径一致并由 Conformance 守卫
 - 复杂功能或跨模块改动完成后，独立执行一次 `code-review`
 
 ## 门禁维护原则

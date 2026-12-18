@@ -55,6 +55,7 @@ type mediaBehavior struct {
 	readHiddenUnconditionally bool
 	localReject               bool
 	localeInPayload           bool
+	endpointPath              string
 	extraValidator            func(generation.ExtraValidationRequest) []generation.ValidationIssue
 }
 
@@ -270,10 +271,14 @@ func fakeProviderConfig() conformance.ProviderSuiteConfig {
 func newFakeMediaRegistry(t *testing.T, caps generation.Capabilities, behavior mediaBehavior) *generation.Registry {
 	t.Helper()
 	reg := generation.NewRegistry()
+	endpointPath := behavior.endpointPath
+	if endpointPath == "" {
+		endpointPath = "/v1/generate"
+	}
 	protocol := &fakeMediaProtocol{
 		spec: generation.MediaProtocolSpec{
 			Namespace: "fakeprovider", NamespaceName: "Fake Provider", ProtocolID: "media",
-			DisplayName: "Fake Media", NodeKind: generation.NodeKindVideo, CommonCapabilities: caps,
+			DisplayName: "Fake Media", EndpointPath: endpointPath, NodeKind: generation.NodeKindVideo, CommonCapabilities: caps,
 		},
 		behavior: behavior,
 	}
@@ -443,4 +448,10 @@ func TestProviderSuiteBlocksPayloadCheckFailure(t *testing.T) {
 func TestProviderSuiteBlocksLocaleDependentPayload(t *testing.T) {
 	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{localeInPayload: true}, nil)
 	requireFailure(t, messages, "locale invariance outbound body differs")
+}
+
+// serial: ProviderSuiteConfig 双语检查会切换进程级界面语言
+func TestProviderSuiteBlocksMismatchedEndpointPath(t *testing.T) {
+	messages := runFakeProvider(t, fakeProviderCapabilities(), mediaBehavior{endpointPath: "/v1/wrong_endpoint"}, nil)
+	requireFailure(t, messages, `declared EndpointPath "/v1/wrong_endpoint" did not match any Submit request path`)
 }
