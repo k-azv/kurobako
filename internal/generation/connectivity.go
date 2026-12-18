@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -353,6 +354,9 @@ func (service *Service) resolveDraftTargetLocked(
 	if err != nil {
 		return Connection{}, nil, err
 	}
+	draftBaseURL := effectiveBaseURL(service.registry, Provider{
+		PresetID: presetID, SiteID: resolvedSiteID, BaseURL: resolvedBaseURL,
+	})
 	var apiKeyValue string
 	switch apiKeyMode {
 	case DraftAPIKeyModeStored:
@@ -361,6 +365,9 @@ func (service *Service) resolveDraftTargetLocked(
 		}
 		if saved == nil {
 			return Connection{}, nil, fmt.Errorf("%w: %s", ErrProviderNotFound, providerID)
+		}
+		if !sameOriginBaseURL(draftBaseURL, effectiveBaseURL(service.registry, *saved)) {
+			return Connection{}, nil, invalidProviderConfigError("provider_reuse_key_origin_mismatch")
 		}
 		apiKeyValue = saved.APIKey
 	case DraftAPIKeyModeInline:
@@ -376,12 +383,30 @@ func (service *Service) resolveDraftTargetLocked(
 		ProviderID: providerID,
 		PresetID:   presetID,
 		SiteID:     resolvedSiteID,
-		BaseURL: effectiveBaseURL(service.registry, Provider{
-			PresetID: presetID, SiteID: resolvedSiteID, BaseURL: resolvedBaseURL,
-		}),
-		APIKey: apiKeyValue,
-		Client: client,
+		BaseURL:    draftBaseURL,
+		APIKey:     apiKeyValue,
+		Client:     client,
 	}, saved, nil
+}
+
+func sameOriginBaseURL(left, right string) bool {
+	parsed, err := url.Parse(strings.TrimSpace(left))
+	if err != nil || parsed == nil || parsed.Hostname() == "" {
+		return false
+	}
+	return (platform.CredentialScope{BaseURL: strings.TrimSpace(right)}).Allows(parsed)
+}
+
+func (service *Service) taskConnectionCredentials(provider Provider, snapshotBaseURL string) (string, string) {
+	baseURL := strings.TrimSpace(snapshotBaseURL)
+	currentBaseURL := strings.TrimSpace(effectiveBaseURL(service.registry, provider))
+	if baseURL == "" {
+		return currentBaseURL, provider.APIKey
+	}
+	if !sameOriginBaseURL(baseURL, currentBaseURL) {
+		return baseURL, ""
+	}
+	return baseURL, provider.APIKey
 }
 
 func (service *Service) PingProvider(ctx context.Context, input PingProviderInput) (PingResult, error) {

@@ -584,13 +584,14 @@ func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingCand
 		ReasoningEffort:  reasoningEffortFromParams(snapshot.Params),
 		MaxOutputTokens:  maxOutputTokens,
 	}
+	textBaseURL, textAPIKey := service.taskConnectionCredentials(provider, snapshot.EffectiveBaseURL)
 	connection := Connection{
 		ProviderID: provider.ID,
 		PresetID:   provider.PresetID,
 		SiteID:     provider.SiteID,
 		Protocol:   protocol.Spec().ProtocolID,
-		BaseURL:    snapshot.EffectiveBaseURL,
-		APIKey:     provider.APIKey,
+		BaseURL:    textBaseURL,
+		APIKey:     textAPIKey,
 		ModelID:    modelID,
 		Client:     service.textHTTPClient,
 	}

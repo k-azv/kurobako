@@ -222,6 +222,7 @@ const SIMPLE_ERROR_MESSAGE_KEYS: Readonly<Record<string, ZeroArgMessageKey>> = {
   provider_base_url_missing_host: "errProviderBaseUrlMissingHost",
   provider_base_url_has_query_or_fragment: "errProviderBaseUrlHasQueryOrFragment",
   provider_reuse_key_requires_saved: "errProviderReuseKeyRequiresSaved",
+  provider_reuse_key_origin_mismatch: "errProviderReuseKeyOriginMismatch",
   provider_endpoint_missing: "errProviderEndpointMissing",
   task_busy: "errTaskBusy",
   task_state_conflict: "errTaskStateConflict",

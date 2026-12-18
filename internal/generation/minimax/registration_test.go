@@ -137,6 +137,36 @@ func TestAccountProberPingsGetVoiceEndpoint(t *testing.T) {
 	if failed.Status != generation.ProbeStatusFailed || !errors.As(failed.Error, &taskErr) || taskErr.Code != "auth_failed" {
 		t.Fatalf("failed probe = %+v err=%v", failed, failed.Error)
 	}
+
+	for _, tc := range []struct {
+		name       string
+		body       string
+		wantStatus generation.ProbeStatus
+	}{
+		{name: "system_voice_array_only", body: `{"system_voice":[],"voice_cloning":[]}`, wantStatus: generation.ProbeStatusPassed},
+		{name: "explicit_success_base_resp_only", body: `{"base_resp":{"status_code":0,"status_msg":"success"}}`, wantStatus: generation.ProbeStatusPassed},
+		{name: "empty_2xx", body: ``, wantStatus: generation.ProbeStatusFailed},
+		{name: "empty_json_object", body: `{}`, wantStatus: generation.ProbeStatusFailed},
+		{name: "unrelated_json_object", body: `{"status":"ok"}`, wantStatus: generation.ProbeStatusFailed},
+		{name: "null_system_voice", body: `{"system_voice":null}`, wantStatus: generation.ProbeStatusFailed},
+		{name: "object_system_voice", body: `{"system_voice":{}}`, wantStatus: generation.ProbeStatusFailed},
+	} {
+		server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+			writer.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(writer, tc.body)
+		}))
+		result := preset.Prober.Ping(context.Background(), testConnection(server.URL, "probe-key"))
+		server.Close()
+		if result.Status != tc.wantStatus {
+			t.Fatalf("%s: result = %+v", tc.name, result)
+		}
+		if tc.wantStatus == generation.ProbeStatusFailed {
+			var invalidErr *generation.TaskError
+			if !errors.As(result.Error, &invalidErr) || invalidErr.Code != "invalid_response" {
+				t.Fatalf("%s: error = %#v", tc.name, result.Error)
+			}
+		}
+	}
 }
 
 func TestModelSchemaDeclarationsMatchMiniMaxFacts(t *testing.T) {

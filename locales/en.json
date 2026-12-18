@@ -694,6 +694,10 @@
   "@errProviderReuseKeyRequiresSaved": {
     "description": "Error when testing connectivity with ReuseStoredAPIKey without a saved provider ID."
   },
+  "errProviderReuseKeyOriginMismatch": "Stored API key can only be reused against the provider's current origin; enter the key explicitly",
+  "@errProviderReuseKeyOriginMismatch": {
+    "description": "Error when testing connectivity with a stored API key against a different origin than the saved provider."
+  },
   "errProviderEndpointMissing": "Configure a service site or Base URL first",
   "@errProviderEndpointMissing": {
     "description": "Error when testing connectivity or fetching options without an endpoint URL."

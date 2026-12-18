@@ -22,9 +22,9 @@
 
 `IsLoopbackURL` 只接受 `http`、`https` 下的 `localhost`、IPv4 loopback 与 IPv6 loopback 字面量。`WrapLoopbackTransport` 在每次 `RoundTrip` 前校验 URL，传入 `*http.Transport` 时克隆并强制 `Proxy = nil`，拨号前解析全部地址并拒绝任一非 loopback 结果
 
-`NewLoopbackHTTPClient`、`NewHTTPClient`、`NewHTTPClientWithResponseHeaderTimeout` 与 `InstallLoopbackGuard` 安装的客户端共用跳转校验，启用守卫时拒绝跳出 loopback 的重定向；跳转链中任意一跳与初始请求的主机或协议不同时，后续每一跳移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key` 与 `Cookie`。`KUROBAKO_LOOPBACK_ONLY=1` 可启用构造客户端时的默认守卫
+`NewLoopbackHTTPClient`、`NewHTTPClient`、`NewHTTPClientWithResponseHeaderTimeout` 与 `InstallLoopbackGuard` 安装的客户端共用跳转校验，启用守卫时拒绝跳出 loopback 的重定向；跳转链中任意一跳与初始请求的主机或协议不同时，携带请求体（非空 `Body` 或 `GetBody != nil`）的跨源跳转直接拒绝，其余无请求体跳转在后续每一跳移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key` 与 `Cookie`。`KUROBAKO_LOOPBACK_ONLY=1` 可启用构造客户端时的默认守卫
 
-`CredentialScope{BaseURL, AllowedHosts}` 与 `WrapCredentialScopedClient`（见 [http_guard.go](http_guard.go)）为动态下载 URL 首跳与跨源重定向提供凭据作用域守卫：同源（规范化 scheme + host:port）自动允许，`AllowedHosts` 仅放行 HTTPS 域名且通配符按点号边界匹配，拒绝 `*`、无点号后缀与带路径/凭据规则；包装客户端返回浅拷贝并清空 `Jar`，首跳 `RoundTrip` 对作用域外或已剥离链克隆请求并移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key`、`Cookie`、`Proxy-Authorization`，`CheckRedirect` 在任意跳离开作用域或首跳 origin 后永久锁定剥离态，跳回源站或事后写入 `CookieJar` 也不恢复凭据
+`CredentialScope{BaseURL, AllowedHosts}` 与 `WrapCredentialScopedClient`（见 [http_guard.go](http_guard.go)）为动态下载 URL 首跳与跨源重定向提供凭据作用域守卫：同源（规范化 scheme + host:port）自动允许，`AllowedHosts` 仅放行 HTTPS 域名且通配符按点号边界匹配，拒绝 `*`、无点号后缀与带路径/凭据规则；包装客户端返回浅拷贝并清空 `Jar`，首跳 `RoundTrip` 对作用域外或已剥离链克隆请求并移除 `Authorization`、`X-Api-Key`、`X-Goog-Api-Key`、`Cookie`、`Proxy-Authorization`，`CheckRedirect` 在任意跳离开作用域或首跳 origin 后永久锁定剥离态，跳回源站或事后写入 `CookieJar` 也不恢复凭据；跨源跳转若携带请求体直接拒绝
 
 ## 资源变化
 

@@ -9,6 +9,7 @@ import (
 	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -648,4 +649,108 @@ func TestCredentialScopedClientSupportsMockRoundTripperAndNestedLoopback(t *test
 		}
 		t.Fatalf("nested loopback transport err = %v, want ErrLoopbackOnly", err)
 	}
+}
+
+func TestCrossOriginRedirectWithRequestBodyRejected(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		status int
+		method string
+		body   string
+		wantOK bool
+	}{
+		{name: "307_post_body_rejected", status: http.StatusTemporaryRedirect, method: http.MethodPost, body: "payload", wantOK: false},
+		{name: "308_post_body_rejected", status: http.StatusPermanentRedirect, method: http.MethodPost, body: "payload", wantOK: false},
+		{name: "307_get_body_rejected", status: http.StatusTemporaryRedirect, method: http.MethodGet, body: "payload", wantOK: false},
+		{name: "307_get_without_body_allowed", status: http.StatusTemporaryRedirect, method: http.MethodGet, body: "", wantOK: true},
+		{name: "308_get_without_body_allowed", status: http.StatusPermanentRedirect, method: http.MethodGet, body: "", wantOK: true},
+	} {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var destinationHits atomic.Int32
+			var destinationAuth atomic.Value
+			destination := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				destinationHits.Add(1)
+				destinationAuth.Store(r.Header.Get("Authorization"))
+				w.WriteHeader(http.StatusNoContent)
+			}))
+			t.Cleanup(destination.Close)
+			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Redirect(w, r, destination.URL+"/artifact", tc.status)
+			}))
+			t.Cleanup(origin.Close)
+
+			for _, client := range []*http.Client{
+				platform.NewLoopbackHTTPClient(2 * time.Second),
+				platform.WrapCredentialScopedClient(
+					platform.NewLoopbackHTTPClient(2*time.Second),
+					platform.CredentialScope{BaseURL: origin.URL},
+				),
+			} {
+				destinationHits.Store(0)
+				destinationAuth.Store("")
+				var body io.Reader
+				if tc.body != "" {
+					body = strings.NewReader(tc.body)
+				}
+				req, err := http.NewRequestWithContext(context.Background(), tc.method, origin.URL+"/start", body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				req.Header.Set("Authorization", "Bearer redirect-secret")
+				resp, err := client.Do(req)
+				if tc.wantOK {
+					if err != nil {
+						t.Fatalf("bodyless redirect failed: %v", err)
+					}
+					resp.Body.Close()
+					if destinationHits.Load() != 1 || destinationAuth.Load() != "" {
+						t.Fatalf("bodyless redirect hits=%d auth=%v", destinationHits.Load(), destinationAuth.Load())
+					}
+					continue
+				}
+				if err == nil {
+					resp.Body.Close()
+					t.Fatal("cross-origin redirect with body was allowed")
+				}
+				if !strings.Contains(err.Error(), "cross-origin redirect with request body") {
+					t.Fatalf("unexpected redirect error: %v", err)
+				}
+				if destinationHits.Load() != 0 {
+					t.Fatalf("destination reached %d times", destinationHits.Load())
+				}
+			}
+		})
+	}
+
+	t.Run("same_origin_redirect_with_body_allowed", func(t *testing.T) {
+		t.Parallel()
+		var gotMethod, gotBody string
+		var origin *httptest.Server
+		origin = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/start" {
+				http.Redirect(w, r, origin.URL+"/final", http.StatusTemporaryRedirect)
+				return
+			}
+			data, _ := io.ReadAll(r.Body)
+			gotMethod, gotBody = r.Method, string(data)
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		t.Cleanup(origin.Close)
+		client := platform.WrapCredentialScopedClient(
+			platform.NewLoopbackHTTPClient(2*time.Second),
+			platform.CredentialScope{BaseURL: origin.URL},
+		)
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodPost, origin.URL+"/start", strings.NewReader("payload"))
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("same-origin body redirect failed: %v", err)
+		}
+		resp.Body.Close()
+		if gotMethod != http.MethodPost || gotBody != "payload" {
+			t.Fatalf("same-origin redirect method=%q body=%q", gotMethod, gotBody)
+		}
+	})
 }

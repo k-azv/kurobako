@@ -148,8 +148,8 @@ func redactKey(message, apiKey string) string {
 	return strings.ReplaceAll(message, apiKey, "[REDACTED]")
 }
 
-func errorSnippet(body []byte) string {
-	text := strings.TrimSpace(string(body))
+func errorSnippet(body []byte, apiKey string) string {
+	text := strings.TrimSpace(redactKey(string(body), apiKey))
 	if len(text) > 300 {
 		text = text[:300]
 	}
@@ -227,12 +227,12 @@ func knownBusinessCode(bizCode int) (string, bool) {
 func mapError(stage errorStage, httpStatus int, header http.Header, bizCode int, bizCodeStr, bizMsg string, body []byte, apiKey string, opts requestOptions) error {
 	safeDetail := strings.TrimSpace(redactKey(bizMsg, apiKey))
 	if safeDetail == "" && len(body) > 0 && (httpStatus < 200 || httpStatus >= 300) {
-		snippet := strings.TrimSpace(redactKey(errorSnippet(body), apiKey))
+		snippet := strings.TrimSpace(errorSnippet(body, apiKey))
 		if !strings.HasPrefix(snippet, "<") {
 			safeDetail = snippet
 		}
 	}
-	if err := mapErrorWithoutRetryAfter(stage, httpStatus, bizCode, bizCodeStr, safeDetail, opts); err != nil {
+	if err := mapErrorWithoutRetryAfter(stage, httpStatus, bizCode, bizCodeStr, safeDetail, opts, apiKey); err != nil {
 		var taskErr *generation.TaskError
 		if errors.As(err, &taskErr) && taskErr != nil {
 			if retryAfter := parseRetryAfter(header); retryAfter > 0 && taskErr.RetryAfter == 0 {
@@ -244,15 +244,28 @@ func mapError(stage errorStage, httpStatus int, header http.Header, bizCode int,
 	return nil
 }
 
-func mapErrorWithoutRetryAfter(stage errorStage, httpStatus, bizCode int, bizCodeStr, safeDetail string, opts requestOptions) error {
+func mapErrorWithoutRetryAfter(stage errorStage, httpStatus, bizCode int, bizCodeStr, safeDetail string, opts requestOptions, apiKey string) error {
+	if stage == stageSubmit && (httpStatus >= 500 || httpStatus == http.StatusRequestTimeout) {
+		if httpStatus == http.StatusRequestTimeout {
+			return &generation.TaskError{
+				Code: "request_timeout", Retryable: true,
+				Disposition: generation.FailureUnknown,
+			}
+		}
+		return &generation.TaskError{
+			Code: "remote_server_error", Params: map[string]string{"status": strconv.Itoa(httpStatus)},
+			Retryable: true, Disposition: generation.FailureUnknown,
+		}
+	}
 	if bizCode == 0 && bizCodeStr != "" {
 		if parsed, err := strconv.Atoi(bizCodeStr); err == nil {
 			bizCode = parsed
 		}
 	}
-	codeStr := businessCodeString(bizCode, bizCodeStr)
+	codeStr := businessCodeString(bizCode, redactKey(bizCodeStr, apiKey))
 
-	if stage == stageSubmit && len(opts.uploadedRefs) > 0 && isUploadedFileExpiredMessage(safeDetail) {
+	if stage == stageSubmit && len(opts.uploadedRefs) > 0 && isUploadedFileExpiredMessage(safeDetail) &&
+		isExplicitSubmitRejection(httpStatus, bizCode, bizCodeStr) {
 		var params map[string]string
 		if ref := uploadedRefFromMessage(safeDetail, opts.uploadedRefs); ref != "" {
 			params = map[string]string{"uploaded_ref": ref}
@@ -339,6 +352,14 @@ func mapErrorWithoutRetryAfter(stage errorStage, httpStatus, bizCode int, bizCod
 	}
 }
 
+func isExplicitSubmitRejection(httpStatus, bizCode int, bizCodeStr string) bool {
+	if httpStatus >= 400 && httpStatus < 500 && httpStatus != http.StatusRequestTimeout {
+		return true
+	}
+	return httpStatus >= 200 && httpStatus < 300 &&
+		(bizCode != 0 || strings.TrimSpace(bizCodeStr) != "")
+}
+
 func isUploadedFileExpiredMessage(message string) bool {
 	lower := strings.ToLower(strings.TrimSpace(message))
 	if lower == "" {
@@ -362,31 +383,79 @@ func isUploadedFileExpiredMessage(message string) bool {
 	return false
 }
 
-func uploadedRefFromMessage(message string, refs []string) string {
-	for _, ref := range refs {
-		if ref != "" && strings.Contains(message, ref) {
-			return ref
-		}
+func isReferenceIdentifierByte(ch byte) bool {
+	isAlnum := (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+	return isAlnum || ch == '_' || ch == '-'
+}
+
+func containsBoundedReference(message, ref string) bool {
+	if ref == "" {
+		return false
 	}
+	for offset := 0; offset <= len(message)-len(ref); {
+		index := strings.Index(message[offset:], ref)
+		if index < 0 {
+			return false
+		}
+		start := offset + index
+		end := start + len(ref)
+		beforeOK := start == 0 || !isReferenceIdentifierByte(message[start-1])
+		afterOK := end == len(message) || !isReferenceIdentifierByte(message[end])
+		if beforeOK && afterOK {
+			return true
+		}
+		offset = start + 1
+	}
+	return false
+}
+
+func fileRefTokens(message string) []string {
 	const marker = "mm_file://"
-	index := strings.Index(message, marker)
-	if index < 0 {
-		return ""
-	}
-	rest := message[index+len(marker):]
-	end := 0
-	for end < len(rest) {
-		ch := rest[end]
-		isAlnum := (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
-		if !isAlnum && ch != '_' && ch != '-' && ch != '.' {
-			break
+	tokens := []string{}
+	for offset := 0; ; {
+		index := strings.Index(message[offset:], marker)
+		if index < 0 {
+			return tokens
 		}
-		end++
+		start := offset + index
+		if start > 0 && isReferenceIdentifierByte(message[start-1]) {
+			offset = start + 1
+			continue
+		}
+		end := start + len(marker)
+		for end < len(message) && isReferenceIdentifierByte(message[end]) {
+			end++
+		}
+		if end > start+len(marker) {
+			tokens = append(tokens, message[start:end])
+		}
+		offset = end
 	}
-	if end == 0 {
-		return ""
+}
+
+func uploadedRefFromMessage(message string, refs []string) string {
+	known := make(map[string]struct{}, len(refs))
+	for _, ref := range refs {
+		if ref != "" {
+			known[ref] = struct{}{}
+		}
 	}
-	return marker + rest[:end]
+	matched := ""
+	for ref := range known {
+		if !containsBoundedReference(message, ref) {
+			continue
+		}
+		if matched != "" && matched != ref {
+			return ""
+		}
+		matched = ref
+	}
+	for _, token := range fileRefTokens(message) {
+		if _, ok := known[token]; !ok {
+			return ""
+		}
+	}
+	return matched
 }
 
 func parseRetryAfter(header http.Header) time.Duration {
@@ -436,7 +505,7 @@ func isTaskNotFound(httpStatus int, body []byte, err error) bool {
 		return containsTaskNotFoundHint(codeStr + " " + msg)
 	}
 	if httpStatus < 200 || httpStatus >= 300 {
-		return containsTaskNotFoundHint(errorSnippet(body))
+		return containsTaskNotFoundHint(errorSnippet(body, ""))
 	}
 	return false
 }

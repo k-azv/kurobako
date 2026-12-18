@@ -2352,6 +2352,24 @@ func (msgs Messages) ErrProviderReuseKeyRequiresSaved() string {
 	return Catalog.Format(msgs.locale, "errProviderReuseKeyRequiresSaved", nil)
 }
 
+// ErrProviderReuseKeyOriginMismatch says "Stored API key can only be reused against the provider's current origin; enter the key explicitly"
+// in the language the app shows.
+//
+// Error when testing connectivity with a stored API key against a different
+// origin than the saved provider.
+func ErrProviderReuseKeyOriginMismatch() string {
+	return In(i18n.Locale()).ErrProviderReuseKeyOriginMismatch()
+}
+
+// ErrProviderReuseKeyOriginMismatch says "Stored API key can only be reused against the provider's current origin; enter the key explicitly"
+// in the language of msgs.
+//
+// Error when testing connectivity with a stored API key against a different
+// origin than the saved provider.
+func (msgs Messages) ErrProviderReuseKeyOriginMismatch() string {
+	return Catalog.Format(msgs.locale, "errProviderReuseKeyOriginMismatch", nil)
+}
+
 // ErrProviderEndpointMissing says "Configure a service site or Base URL first"
 // in the language the app shows.
 //

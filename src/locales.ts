@@ -946,6 +946,12 @@ export interface Messages {
    */
   errProviderReuseKeyRequiresSaved(): string;
   /**
+   * Error when testing connectivity with a stored API key against a different origin than the saved provider.
+   *
+   * `Stored API key can only be reused against the provider's current origin; enter the key explicitly`
+   */
+  errProviderReuseKeyOriginMismatch(): string;
+  /**
    * Error when testing connectivity or fetching options without an endpoint URL.
    *
    * `Configure a service site or Base URL first`
@@ -7310,6 +7316,7 @@ const catalog = createCatalog<Messages>({
     "errProviderBaseUrlMissingHost": [],
     "errProviderBaseUrlHasQueryOrFragment": [],
     "errProviderReuseKeyRequiresSaved": [],
+    "errProviderReuseKeyOriginMismatch": [],
     "errProviderEndpointMissing": [],
     "errTaskBusy": [],
     "errTaskStateConflict": [],
@@ -8503,6 +8510,7 @@ const catalog = createCatalog<Messages>({
       "errProviderBaseUrlMissingHost": "Base URL is missing a host",
       "errProviderBaseUrlHasQueryOrFragment": "Base URL cannot contain query parameters or fragments",
       "errProviderReuseKeyRequiresSaved": "Select a saved provider before reusing its API key",
+      "errProviderReuseKeyOriginMismatch": "Stored API key can only be reused against the provider's current origin; enter the key explicitly",
       "errProviderEndpointMissing": "Configure a service site or Base URL first",
       "errTaskBusy": "Task is currently busy. Please try again later",
       "errTaskStateConflict": "Task status has changed",
@@ -9695,6 +9703,7 @@ const catalog = createCatalog<Messages>({
       "errProviderBaseUrlMissingHost": "Base URL 缺少主机名",
       "errProviderBaseUrlHasQueryOrFragment": "Base URL 不能包含查询参数或片段",
       "errProviderReuseKeyRequiresSaved": "请先选择已保存的供应商再复用密钥",
+      "errProviderReuseKeyOriginMismatch": "已保存的密钥仅可用于该供应商当前源站，请显式填写密钥",
       "errProviderEndpointMissing": "未配置服务站点或 Base URL",
       "errTaskBusy": "任务正在处理中，请稍后再试",
       "errTaskStateConflict": "任务状态已更新",

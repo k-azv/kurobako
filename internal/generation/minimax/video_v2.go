@@ -430,10 +430,10 @@ func (protocol *videoV2Protocol) Cancel(ctx context.Context, conn generation.Con
 	}
 	if statusCode == http.StatusBadRequest || statusCode == http.StatusConflict {
 		latest, pollErr := protocol.Poll(ctx, conn, handle)
-		if pollErr == nil && latest.Status != generation.RemoteStatusQueued {
-			return cancelResponseFromPoll(latest), nil
+		if pollErr != nil {
+			return generation.CancelResponse{}, pollErr
 		}
-		return generation.CancelResponse{Outcome: generation.CancelOutcomeAccepted, RemoteStatus: generation.RemoteStatusQueued}, nil
+		return cancelResponseFromPoll(latest), nil
 	}
 	if statusCode < 200 || statusCode >= 300 {
 		return generation.CancelResponse{}, classifyResponseError(stageCancel, statusCode, header, body, conn.APIKey, requestOptions{})

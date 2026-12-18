@@ -468,6 +468,21 @@ func TestVideoV2CancelDeleteResponses(t *testing.T) {
 			repollStatus: "running", wantOutcome: generation.CancelOutcomeUnsupportedInState,
 			wantStatus: generation.RemoteStatusRunning, wantRequests: 3,
 		},
+		{
+			name: "conflict repolls to queued is not accepted", deleteStatus: http.StatusConflict, deleteBody: `conflict`,
+			repollStatus: "queued", wantOutcome: generation.CancelOutcomeUnsupportedInState,
+			wantStatus: generation.RemoteStatusQueued, wantRequests: 3,
+		},
+		{
+			name: "bad request repolls to cancelled", deleteStatus: http.StatusBadRequest, deleteBody: `invalid`,
+			repollStatus: "cancelled", wantOutcome: generation.CancelOutcomeCancelled,
+			wantStatus: generation.RemoteStatusCancelled, wantRequests: 3,
+		},
+		{
+			name: "conflict repolls to completed", deleteStatus: http.StatusConflict, deleteBody: `conflict`,
+			repollStatus: "succeeded", wantOutcome: generation.CancelOutcomeAlreadyCompleted,
+			wantStatus: generation.RemoteStatusCompleted, wantRequests: 3,
+		},
 	}
 	for _, tc := range cases {
 		var pollCalls atomic.Int32
@@ -517,4 +532,30 @@ func TestVideoV2CancelDeleteResponses(t *testing.T) {
 			t.Fatalf("%s: methods=%v", tc.name, methods)
 		}
 	}
+
+	t.Run("conflict repoll failure propagates error", func(t *testing.T) {
+		t.Parallel()
+		var pollCalls atomic.Int32
+		server, log := newRecordingServer(t, func(writer http.ResponseWriter, request *http.Request, _ []byte) {
+			writer.Header().Set("Content-Type", "application/json")
+			if request.Method == http.MethodDelete {
+				writer.WriteHeader(http.StatusConflict)
+				_, _ = io.WriteString(writer, `conflict`)
+				return
+			}
+			if pollCalls.Add(1) == 1 {
+				_, _ = io.WriteString(writer, `{"status":"queued"}`)
+				return
+			}
+			writer.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = io.WriteString(writer, `{"base_resp":{"status_code":1000,"status_msg":"busy"}}`)
+		})
+		response, err := canceller.Cancel(ctx, testConnection(server.URL, "key"), generation.RemoteHandle{ID: "task-1"})
+		if err == nil || response.Outcome == generation.CancelOutcomeAccepted {
+			t.Fatalf("conflict repoll failure response=%+v err=%v", response, err)
+		}
+		if requests := log.snapshot(); len(requests) != 3 {
+			t.Fatalf("conflict repoll failure requests=%d", len(requests))
+		}
+	})
 }

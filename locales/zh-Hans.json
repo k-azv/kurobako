@@ -157,6 +157,7 @@
   "errProviderBaseUrlMissingHost": "Base URL 缺少主机名",
   "errProviderBaseUrlHasQueryOrFragment": "Base URL 不能包含查询参数或片段",
   "errProviderReuseKeyRequiresSaved": "请先选择已保存的供应商再复用密钥",
+  "errProviderReuseKeyOriginMismatch": "已保存的密钥仅可用于该供应商当前源站，请显式填写密钥",
   "errProviderEndpointMissing": "未配置服务站点或 Base URL",
   "errTaskBusy": "任务正在处理中，请稍后再试",
   "errTaskStateConflict": "任务状态已更新",

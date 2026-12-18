@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -476,4 +480,63 @@ func (fixture *mediaTestFixture) submitEvidence() string {
 	}
 	value, _ := rows.Values[0][0].(string)
 	return value
+}
+
+func TestTaskConnectionDropsProviderKeyOnOriginDrift(t *testing.T) {
+	t.Parallel()
+	fixture := newMediaTestFixture(t, func(f *mediaTestFixture) {
+		f.protocol.setSubmit(func(context.Context, generation.Connection, generation.SubmitRequest) (generation.SubmitOutcome, error) {
+			return generation.SubmitOutcome{
+				Remote:        &generation.RemoteHandle{ID: "remote-origin"},
+				InitialStatus: generation.RemoteStatusQueued,
+				NextPollAfter: time.Hour,
+			}, nil
+		})
+	})
+	task := fixture.submitTextOnly("node-origin-drift", "origin drift")
+	fixture.waitTaskStatus(task.ID, func(summary generation.TaskSummary) bool {
+		return summary.Status == generation.TaskStatusQueued &&
+			summary.SubmitEvidence == generation.SubmitEvidenceAccepted &&
+			summary.RemoteTaskID == "remote-origin"
+	})
+	if conn := fixture.protocol.lastSubmitConn(); conn.BaseURL != fixture.baseURL || conn.APIKey != "test-mock-key-1" {
+		t.Fatalf("matched-origin submit connection = %#v", conn)
+	}
+
+	providersPath := filepath.Join(fixture.dataDir, "providers.json")
+	raw, err := os.ReadFile(providersPath)
+	noErr(t, err)
+	driftedBaseURL := "https://drifted.example.test"
+	noErr(t, os.WriteFile(providersPath, []byte(strings.ReplaceAll(string(raw), fixture.baseURL, driftedBaseURL)), 0o600))
+	noErr(t, fixture.service.LoadProviders())
+
+	var mu sync.Mutex
+	pollConns := []generation.Connection{}
+	fixture.protocol.setPoll(func(_ context.Context, conn generation.Connection, _ generation.RemoteHandle) (generation.PollResult, error) {
+		mu.Lock()
+		pollConns = append(pollConns, conn)
+		mu.Unlock()
+		return generation.PollResult{Status: generation.RemoteStatusRunning}, nil
+	})
+	if _, err := fixture.service.RefreshTask(fixture.ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	first := pollConns[len(pollConns)-1]
+	mu.Unlock()
+	if first.BaseURL != fixture.baseURL || first.APIKey != "" {
+		t.Fatalf("drifted-origin poll connection = %#v", first)
+	}
+
+	noErr(t, os.WriteFile(providersPath, raw, 0o600))
+	noErr(t, fixture.service.LoadProviders())
+	if _, err := fixture.service.RefreshTask(fixture.ctx, task.ID); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	second := pollConns[len(pollConns)-1]
+	mu.Unlock()
+	if second.BaseURL != fixture.baseURL || second.APIKey != "test-mock-key-1" {
+		t.Fatalf("restored-origin poll connection = %#v", second)
+	}
 }

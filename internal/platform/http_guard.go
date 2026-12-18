@@ -135,9 +135,22 @@ func validateRedirect(request *http.Request, via []*http.Request, requireLoopbac
 		return ErrLoopbackOnly
 	}
 	if len(via) > 0 && redirectChainLeftOrigin(request, via) {
+		if redirectRequestCarriesBody(request) {
+			return fmt.Errorf("platform: refused cross-origin redirect with request body")
+		}
 		stripSensitiveCredentialHeaders(request.Header)
 	}
 	return nil
+}
+
+func redirectRequestCarriesBody(request *http.Request) bool {
+	if request == nil {
+		return false
+	}
+	if request.GetBody != nil {
+		return true
+	}
+	return request.Body != nil && request.Body != http.NoBody
 }
 
 var sensitiveCredentialHeaderNames = [...]string{
@@ -316,10 +329,17 @@ func guardCredentialScopedRedirect(scope CredentialScope, request *http.Request,
 	if LoopbackGuardEnabled() && !IsLoopbackURL(request.URL.String()) {
 		return ErrLoopbackOnly
 	}
-	if len(via) > 0 && (redirectChainLeftOrigin(request, via) || redirectChainLeftScope(scope, request, via)) {
-		stripSensitiveCredentialHeaders(request.Header)
-		markCredentialsStripped(request)
-		markCredentialsStripped(via[0])
+	if len(via) > 0 {
+		leftOrigin := redirectChainLeftOrigin(request, via)
+		leftScope := redirectChainLeftScope(scope, request, via)
+		if leftOrigin && redirectRequestCarriesBody(request) {
+			return fmt.Errorf("platform: refused cross-origin redirect with request body")
+		}
+		if leftOrigin || leftScope {
+			stripSensitiveCredentialHeaders(request.Header)
+			markCredentialsStripped(request)
+			markCredentialsStripped(via[0])
+		}
 	}
 	return nil
 }

@@ -135,3 +135,44 @@ func optionValuesOf(result generation.DynamicOptionsResult) []string {
 	}
 	return values
 }
+
+func TestStoredAPIKeyRejectsCrossOriginDraft(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	savedServer := testkit.NewMiniMaxFakeServer(t)
+	draftServer := testkit.NewMiniMaxFakeServer(t)
+	service := newTestService(t, nil, t.TempDir())
+	saved := mustCreateProvider(t, service, generation.CreateProviderInput{
+		Name: "原站点账号", PresetID: "minimax", BaseURL: savedServer.URL(), APIKey: "saved-origin-key",
+		Models: []generation.ProviderModelInput{
+			{ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin, Enabled: true},
+		},
+	})
+	_, err := service.PingProvider(ctx, generation.PingProviderInput{
+		ProviderID: saved.ID, PresetID: "minimax", BaseURL: draftServer.URL(),
+		APIKeyMode: generation.DraftAPIKeyModeStored,
+	})
+	if !errors.Is(err, generation.ErrInvalidProviderConfig) ||
+		appErrorCode(t, err).Code != "provider_reuse_key_origin_mismatch" {
+		t.Fatalf("stored cross-origin ping err = %v", err)
+	}
+	if len(savedServer.Requests("")) != 0 || len(draftServer.Requests("")) != 0 {
+		t.Fatalf("cross-origin stored ping sent requests: saved=%#v draft=%#v",
+			savedServer.Requests(""), draftServer.Requests(""))
+	}
+	inline, err := service.PingProvider(ctx, generation.PingProviderInput{
+		ProviderID: saved.ID, PresetID: "minimax", BaseURL: draftServer.URL(),
+		APIKeyMode: generation.DraftAPIKeyModeInline, APIKey: "explicit-inline-key",
+	})
+	noErr(t, err)
+	if inline.Status != generation.PingStatusPassed || len(inline.Items) != 1 {
+		t.Fatalf("inline cross-origin ping = %#v", inline)
+	}
+	requests := draftServer.Requests("/v1/get_voice")
+	if len(requests) != 1 || requests[0].Auth != "Bearer explicit-inline-key" {
+		t.Fatalf("inline cross-origin ping requests = %#v", requests)
+	}
+	if len(savedServer.Requests("")) != 0 {
+		t.Fatalf("saved origin received unexpected requests: %#v", savedServer.Requests(""))
+	}
+}

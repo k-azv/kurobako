@@ -1292,10 +1292,7 @@ func (service *Service) mediaConnectionForRecord(
 	provider Provider,
 	resolved ResolvedMediaBinding,
 ) Connection {
-	baseURL := strings.TrimSpace(record.Snapshot.EffectiveBaseURL)
-	if baseURL == "" {
-		baseURL = effectiveBaseURL(service.registry, provider)
-	}
+	baseURL, apiKey := service.taskConnectionCredentials(provider, record.Snapshot.EffectiveBaseURL)
 	client := service.requestHTTPClient
 	return Connection{
 		ProviderID: provider.ID,
@@ -1303,7 +1300,7 @@ func (service *Service) mediaConnectionForRecord(
 		SiteID:     provider.SiteID,
 		Protocol:   resolved.Binding.Target,
 		BaseURL:    baseURL,
-		APIKey:     provider.APIKey,
+		APIKey:     apiKey,
 		ModelID:    record.Snapshot.ModelID,
 		Client:     client,
 	}
