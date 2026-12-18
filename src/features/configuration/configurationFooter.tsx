@@ -42,6 +42,7 @@ import {
 } from "./ConfigurationControls";
 import { lockSourceLabel, parameterOptionLabel } from "@/lib/catalogLabels";
 import { modelKey, type ConfigReadiness } from "./configFormHelpers";
+import { TextModelEffortControl } from "./TextModelEffortControl";
 
 interface ModelOption {
   key: string;
@@ -544,8 +545,20 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
     : nodeTypes;
   const nodeType = node?.type ?? (audio ? "audio" : "");
   const parameters = evaluated?.parameters ?? [];
-  const primaryParameters = parameters.filter((parameter) => parameter.placement === "primary");
-  const popoverParameters = parameters.filter((parameter) => parameter.placement !== "primary");
+  const reasoningParam =
+    nodeType === "text"
+      ? parameters.find((parameter) => parameter.key === "reasoning_effort")
+      : undefined;
+  const primaryParameters = parameters.filter(
+    (parameter) =>
+      parameter.placement === "primary" &&
+      !(nodeType === "text" && parameter.key === "reasoning_effort"),
+  );
+  const popoverParameters = parameters.filter(
+    (parameter) =>
+      parameter.placement !== "primary" &&
+      !(nodeType === "text" && parameter.key === "reasoning_effort"),
+  );
   const summaryItems = evaluated?.summary_items ?? [];
   const showSummary = nodeType === "image" || nodeType === "video";
   const showSummaryCapsule =
@@ -611,21 +624,41 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         </SelectContent>
       </ConfigurationSelect>
 
-      <ConfigurationModelPicker
-        modelPopoverOpen={modelPopoverOpen}
-        setModelPopoverOpen={setModelPopoverOpen}
-        readOnly={readOnly}
-        suspended={suspended}
-        modelDisplay={modelDisplay}
-        modelStatus={modelStatus}
-        modelUnavailable={readiness.modelUnavailable}
-        modelReason={readiness.modelReason}
-        onOpenProviders={onOpenProviders}
-        models={models}
-        providerID={providerID}
-        modelID={modelID}
-        changeModel={changeModel}
-      />
+      {nodeType === "text" ? (
+        <TextModelEffortControl
+          modelPopoverOpen={modelPopoverOpen}
+          setModelPopoverOpen={setModelPopoverOpen}
+          readOnly={readOnly}
+          parametersReadOnly={parametersReadOnly}
+          suspended={suspended}
+          modelDisplay={modelDisplay}
+          modelStatus={modelStatus}
+          modelUnavailable={readiness.modelUnavailable}
+          modelReason={readiness.modelReason}
+          models={models}
+          providerID={providerID}
+          modelID={modelID}
+          changeModel={changeModel}
+          reasoningParam={reasoningParam}
+          changeParameter={changeParameter}
+        />
+      ) : (
+        <ConfigurationModelPicker
+          modelPopoverOpen={modelPopoverOpen}
+          setModelPopoverOpen={setModelPopoverOpen}
+          readOnly={readOnly}
+          suspended={suspended}
+          modelDisplay={modelDisplay}
+          modelStatus={modelStatus}
+          modelUnavailable={readiness.modelUnavailable}
+          modelReason={readiness.modelReason}
+          onOpenProviders={onOpenProviders}
+          models={models}
+          providerID={providerID}
+          modelID={modelID}
+          changeModel={changeModel}
+        />
+      )}
 
       {showPrimaryParameters
         ? primaryParameters.map((parameter) => (

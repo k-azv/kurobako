@@ -107,3 +107,193 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;
 }
+
+.effort-slider-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.effort-slider-control {
+  position: relative;
+  display: flex;
+  height: 28px;
+  align-items: center;
+  padding: 0 12px;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.effort-slider-control.is-disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+:where(:root[data-focus-modality="keyboard"]) .effort-slider-control:focus {
+  border-radius: var(--corner-xs);
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.effort-slider-rail {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: var(--corner-pill);
+  background: var(--interactive-strong);
+}
+
+.effort-slider-indicator {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: var(--corner-pill);
+  background: var(--ink-primary);
+  pointer-events: none;
+  transition:
+    width 130ms var(--motion-ease-optical),
+    opacity 130ms var(--motion-ease-optical);
+}
+
+.effort-slider-indicator.is-off {
+  opacity: 0;
+}
+
+.effort-slider-dots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.effort-slider-dot {
+  position: absolute;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--effort-dot-border);
+  border-radius: var(--corner-pill);
+  background: var(--effort-dot-bg);
+  transform: translate(-50%, -50%);
+  transition:
+    background 120ms var(--motion-ease-optical),
+    border-color 120ms var(--motion-ease-optical);
+}
+
+.effort-slider-dot.is-filled {
+  border-color: var(--ink-primary);
+  background: var(--ink-primary);
+}
+
+.effort-slider-dot.is-active {
+  opacity: 0;
+}
+
+.effort-slider-thumb {
+  position: absolute;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--surface-panel);
+  border-radius: 50%;
+  background: var(--ink-primary);
+  box-shadow: var(--elevation-effort-thumb);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  transition:
+    left 130ms var(--motion-ease-optical),
+    transform 110ms var(--motion-ease-optical),
+    background 130ms var(--motion-ease-optical);
+}
+
+.effort-slider-thumb.is-off {
+  background: var(--ink-muted);
+  box-shadow: var(--elevation-effort-thumb-off);
+}
+
+.effort-slider-control:not(.is-disabled):hover .effort-slider-thumb {
+  transform: translate(-50%, -50%) scale(1.1);
+}
+
+.effort-slider-control.is-dragging .effort-slider-indicator,
+.effort-slider-control.is-dragging .effort-slider-thumb {
+  transition: none;
+}
+
+.effort-slider-control.is-dragging .effort-slider-thumb {
+  transform: translate(-50%, -50%) scale(1.16);
+}
+
+.effort-slider-ticks {
+  position: relative;
+  height: 18px;
+  margin: 0 12px;
+}
+
+.effort-slider-tick {
+  position: absolute;
+  top: 0;
+  padding: 0 4px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  transition: color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.effort-slider-tick:first-child:not(:last-child) {
+  transform: translateX(-22%);
+}
+
+.effort-slider-tick:last-child:not(:first-child) {
+  transform: translateX(-78%);
+}
+
+.effort-slider-tick:not(:disabled):hover {
+  color: var(--ink-secondary);
+}
+
+.effort-slider-tick:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.effort-slider-tick.is-active {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+.effort-popover-divider {
+  height: 1px;
+  margin: 2px -14px 0;
+  background: var(--border-subtle);
+}
+
+.effort-model-drill-btn {
+  display: flex;
+  width: calc(100% + 16px);
+  height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 -8px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: var(--corner-sm);
+  background: transparent;
+  cursor: pointer;
+  transition: background var(--motion-fast) var(--motion-ease-optical);
+}
+
+.effort-model-drill-btn:not(:disabled):hover {
+  background: var(--interactive-hover);
+}
+
+.effort-model-drill-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}

@@ -610,7 +610,7 @@ describe("generate readiness surface", () => {
     ).not.toBeNull();
   });
 
-  test("text footer shows a reasoning capsule only when evaluated projects one", async () => {
+  test("text footer merges reasoning effort into model trigger pill only when evaluated projects one", async () => {
     const nodeID = "node-text-reasoning";
     const reasoning = makeEvaluatedParam({
       key: "reasoning_effort",
@@ -652,15 +652,12 @@ describe("generate readiness surface", () => {
 
     const view = await renderDock(nodeID, { type: "text" });
     await waitFor(
-      () => Boolean(view.container.querySelector('[aria-label="推理强度"]')),
-      "reasoning capsule shown",
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
+      "merged reasoning effort shown",
     );
     expect(view.queryTestID("configuration-parameters-trigger")).toBeNull();
-    expect(
-      [...view.container.querySelectorAll('[role="combobox"]')].some(
-        (element) => element.getAttribute("aria-label") === "推理强度",
-      ),
-    ).toBe(true);
+    expect(view.queryTestID("configuration-parameter-reasoning_effort")).toBeNull();
+    expect(view.byTestID("configuration-model-trigger").textContent).not.toContain("·");
     await view.unmount();
 
     config = makeTextConfig([]);
@@ -670,7 +667,8 @@ describe("generate readiness surface", () => {
       "plain text model loaded",
     );
     expect(plain.queryTestID("configuration-parameters-trigger")).toBeNull();
-    expect(plain.container.querySelector('[aria-label="推理强度"]')).toBeNull();
+    expect(plain.queryTestID("configuration-effort-pill-label")).toBeNull();
+    expect(plain.queryTestID("configuration-effort-separator")).toBeNull();
   });
 
   test("model trigger reads evaluated status for disabled models missing from ListModels", async () => {
