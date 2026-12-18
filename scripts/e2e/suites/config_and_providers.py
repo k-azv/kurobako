@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
@@ -125,6 +126,92 @@ def _choose_binding(automation: Automation, binding: str, *, check_protocol_grou
     _press_option(automation, option)
 
 
+def _write_models_dev_cache(config_home: Path) -> None:
+    data_dir = config_home / "Kurobako"
+    data_dir.mkdir(parents=True, exist_ok=True)
+    fetched_at = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    models = {
+        "MiniMax-M3": {
+            "id": "MiniMax-M3",
+            "name": "MiniMax-M3",
+            "vision": True,
+            "reasoning": True,
+            "supported_efforts": ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+            "default_effort": "high",
+            "max_output_tokens": 524288,
+            "default_protocol": "llm/openai_chat",
+        },
+        "deepseek-3.2": {
+            "id": "deepseek-3.2",
+            "name": "DeepSeek 3.2",
+            "vision": False,
+            "reasoning": True,
+            "supported_efforts": ["low", "high", "max"],
+            "default_effort": "high",
+            "max_output_tokens": 163840,
+            "default_protocol": "llm/openai_chat",
+        },
+    }
+    (data_dir / "models_dev_cache.json").write_text(
+        json.dumps({"fetched_at": fetched_at, "models": models}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+
+def _add_same_as_text_model(
+    automation: Automation,
+    *,
+    model_id: str,
+    alias: str,
+    search: str,
+    option_id: str,
+    expected_label: str,
+) -> None:
+    _set_filter(automation, "text")
+    dom.click(automation, _sel("providers-add-model-button"))
+    dom.wait_selector(automation, _sel("provider-model-modal"), "model modal")
+    _wait_attr(
+        automation, "provider-model-modal-kind-text", "aria-pressed", "true", "model modal kind text"
+    )
+    assert dom.text_of(automation, _sel("provider-model-modal-same-as-select")).strip() == "无"
+    dom.set_input(automation, "provider-model-modal-id", model_id)
+    wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(_sel('provider-model-modal-same-as-select'))})?.disabled===false;",
+        "same-as selector enabled",
+    )
+    wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(_sel('provider-model-modal-same-as-select'))})?.textContent?.trim()==='无';",
+        "same-as unlinked",
+    )
+    dom.click(automation, _sel("provider-model-modal-same-as-select"))
+    dom.wait_selector(automation, _sel("provider-model-modal-same-as-popup"), "same-as popup")
+    wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(_sel('provider-model-modal-same-as-search'))})?.placeholder==='搜索模型名称或 ID';",
+        "same-as search placeholder",
+    )
+    dom.set_input(automation, "provider-model-modal-same-as-search", search)
+    option = _sel(f"provider-model-modal-same-as-option-{option_id}")
+    dom.wait_selector(automation, option, f"same-as option {option_id}")
+    _press_option(automation, option)
+    dom.wait_selector(automation, _sel("provider-model-modal-same-as-popup"), "same-as popup close", absent=True)
+    wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(_sel('provider-model-modal-same-as-select'))})?.textContent?.includes({json.dumps(expected_label)})===true;",
+        f"same-as {expected_label} selected",
+    )
+    for level in ("low", "high", "max"):
+        dom.wait_selector(automation, _sel(f"provider-model-modal-effort-{level}"), f"effort {level} pill")
+    for level in ("off", "minimal", "medium", "xhigh"):
+        assert not dom.exists(automation, _sel(f"provider-model-modal-effort-{level}")), level
+    dom.set_input(automation, "provider-model-modal-alias", alias)
+    dom.click(automation, _sel("provider-model-modal-confirm"))
+    dom.wait_selector(automation, _sel(f"provider-model-row-{model_id}"), f"model row {model_id}")
+    dom.wait_selector(automation, _sel("provider-model-modal"), "model modal close", absent=True)
+
+
 def _add_custom_model(
     automation: Automation,
     *,
@@ -144,7 +231,7 @@ def _add_custom_model(
         automation, f"provider-model-modal-kind-{expect_kind}", "aria-pressed", "true", f"model modal kind {expect_kind}"
     )
     if mode:
-        assert dom.text_of(automation, _sel("provider-model-modal-mode-builtin")) == "等同已有模型"
+        assert dom.text_of(automation, _sel("provider-model-modal-mode-builtin")) == "等同于"
         assert dom.text_of(automation, _sel("provider-model-modal-mode-protocol")) == "按协议绑定"
         dom.click(automation, _sel(f"provider-model-modal-mode-{mode}"))
         _wait_attr(automation, f"provider-model-modal-mode-{mode}", "aria-pressed", "true", f"binding mode {mode}")
@@ -273,7 +360,7 @@ def _verify_settings_modal_preserves_canvas(automation: Automation) -> None:
 
 # --- 供应商设置 UI：零模型 Ping、预设/自定义 binding 与模型目录 ---
 
-def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) -> dict[str, str]:
+def _verify_provider_settings(automation: Automation, fake: FakeProviderServer, pid: int) -> dict[str, str]:
     catalog = provider_lib.catalog(automation)
     builtin_video_binding = next(
         model["binding"]
@@ -345,6 +432,14 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
         automation, filter_kind="text", expect_kind="text", model_id="relay-claude", alias="中继 Claude",
         binding="llm/anthropic_messages",
     )
+    _add_same_as_text_model(
+        automation,
+        model_id="magpie/deepseek-fast",
+        alias="Magpie DeepSeek",
+        search="DeepSeek",
+        option_id="deepseek-3.2",
+        expected_label="DeepSeek 3.2",
+    )
     _set_filter(automation, "image")
     assert not dom.exists(automation, _sel("provider-model-row-relay-writer"))
     assert not dom.exists(automation, _sel("provider-model-row-relay-video"))
@@ -354,7 +449,13 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     dom.click(automation, _sel("providers-save-button"))
     custom = _wait_provider(automation, lambda p: p["name"] == "绑定工作台", "custom binding provider saved")
     models_by_id = {model["model_id"]: model for model in custom["models"]}
-    assert set(models_by_id) == {"relay-video", "relay-video-proto", "relay-writer", "relay-claude"}, models_by_id
+    assert set(models_by_id) == {
+        "relay-video",
+        "relay-video-proto",
+        "relay-writer",
+        "relay-claude",
+        "magpie/deepseek-fast",
+    }, models_by_id
     assert custom["preset_id"] == "" and custom["base_url"] == fake.base_url and custom["has_api_key"] is True
     assert "binding-key" not in json.dumps(provider_lib.providers_state(automation), ensure_ascii=False)
     video_view = models_by_id["relay-video"]
@@ -381,6 +482,26 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     assert effective["default_effort"] == "high", effective
     claude_view = models_by_id["relay-claude"]
     assert claude_view["binding"] == "llm/anthropic_messages" and claude_view["binding_status"] == "resolved", claude_view
+    alias_view = models_by_id["magpie/deepseek-fast"]
+    assert alias_view["binding"] == "llm/openai_chat" and alias_view["binding_status"] == "resolved", alias_view
+    assert alias_view["display_name"] == "Magpie DeepSeek", alias_view
+    alias_text = alias_view["text"]
+    assert alias_text["same_as"] == "deepseek-3.2" and alias_text["same_as_status"] == "resolved", alias_text
+    assert alias_text["baseline"]["supported_efforts"] == ["low", "high", "max"], alias_text
+    assert alias_text["baseline"]["vision"] is False and alias_text["baseline"]["reasoning"] is True, alias_text
+    assert "overrides" not in alias_text, alias_text
+    alias_effective = alias_text["effective"]
+    assert alias_effective["available_efforts"] == ["low", "high", "max"], alias_effective
+    assert alias_effective["enabled_efforts"] == ["low", "high", "max"], alias_effective
+    assert alias_effective["default_effort"] == "high" and alias_effective["max_output_tokens"] == 163840, alias_effective
+    alias_row = dom.text_of(automation, _sel("provider-model-row-magpie/deepseek-fast"))
+    assert "Magpie DeepSeek" in alias_row and "OpenAI Chat" in alias_row, alias_row
+    assert "关联的" not in alias_row, alias_row
+    raw_state = json.loads((provider_lib.providers_dir(pid) / "providers.json").read_text(encoding="utf-8"))
+    raw_custom = next(provider for provider in raw_state["providers"] if provider["id"] == custom["id"])
+    raw_alias = next(model for model in raw_custom["models"] if model["model_id"] == "magpie/deepseek-fast")
+    raw_text = raw_alias["text"]
+    assert raw_text["same_as"] == "deepseek-3.2" and raw_text["baseline"]["supported_efforts"] == ["low", "high", "max"], raw_alias
 
     # 预设草稿默认 0 模型，切换自定义 Base URL 并启用四模型后保存
     _open_picker(automation)
@@ -435,6 +556,36 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     dom.wait_selector(automation, _sel("settings-modal"), "provider settings close", absent=True)
     assert automation.eval("return window.__kbCanvasProbe.vp.isConnected&&window.__kbCanvasProbe.node.isConnected;")
     return {"custom": custom["id"], "preset": preset["id"]}
+
+
+# --- 生成面板：等同模型别名沿用关联模型 Thinking Effort 档位 ---
+
+def _verify_same_as_text_model(automation: Automation, provider_id: str, text_node: str) -> None:
+    dom.open_config(automation, text_node)
+    dom.choose_model(automation, provider_id, "magpie/deepseek-fast")
+    dom.wait_config(
+        automation,
+        text_node,
+        lambda d: d.get("model_id") == "magpie/deepseek-fast"
+        and d["evaluated"].get("model_status") == "available",
+        "same-as alias model selected",
+    )
+    dom.wait_selector(automation, _sel("configuration-effort-pill-label"), "same-as effort pill label")
+    dom.click(automation, _sel("configuration-model-trigger"))
+    dom.wait_selector(automation, _sel("configuration-effort-view"), "same-as effort popover")
+    ticks = automation.eval(
+        "return [...document.querySelectorAll('[data-testid^=configuration-effort-tick-]')].map(el=>({id:el.getAttribute('data-testid'),label:el.textContent.trim()}));"
+    )
+    assert [tick["id"] for tick in ticks] == [
+        "configuration-effort-tick-low",
+        "configuration-effort-tick-high",
+        "configuration-effort-tick-max",
+    ], ticks
+    assert [tick["label"] for tick in ticks] == ["Low", "High", "Max"], ticks
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "High"
+    dom.click(automation, _sel("configuration-model-trigger"))
+    dom.wait_selector(automation, _sel("configuration-model-popover"), "same-as model popover close", absent=True)
+    dom.close_config(automation)
 
 
 # --- 生成面板：汇总胶囊、自动吸附、锁定、切模型重置与 Ctrl+Z ---
@@ -809,7 +960,8 @@ def _main_phase(
     project_id = dom.create_project(automation, "配置与供应商验收")
     nodes = _create_nodes(automation)
     _verify_settings_modal_preserves_canvas(automation)
-    ids = _verify_provider_settings(automation, fake)
+    ids = _verify_provider_settings(automation, fake, pid)
+    _verify_same_as_text_model(automation, ids["custom"], nodes["text_src"])
     _verify_video_panel(automation, ids["preset"], project_id, nodes["video"])
     _verify_audio_panel(automation, fake, ids["preset"], nodes["audio"])
     _verify_disabled_model_enable(automation, ids["preset"], "本地 MiniMax 主号", nodes["text_tgt"])
@@ -961,6 +1113,7 @@ def run(ctx: SuiteContext) -> None:
             socket_path,
             extra=ctx.extra_env,
         )
+        _write_models_dev_cache(temp_path / "config")
         with FakeProviderServer() as fake, isolated_desktop(temp_path, env):
             session = start_app(
                 ctx.app, env, socket_path, temp_path / "main.log", wait_selector="[data-testid=project-list]"

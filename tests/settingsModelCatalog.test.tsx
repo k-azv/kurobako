@@ -308,7 +308,7 @@ describe("settings model catalog", () => {
 
     await click(view.byTestID("provider-model-filter-video"));
     await openAddModal(view);
-    expect(view.byTestID("provider-model-modal-mode-builtin").textContent).toBe("等同已有模型");
+    expect(view.byTestID("provider-model-modal-mode-builtin").textContent).toBe("等同于");
     expect(view.byTestID("provider-model-modal-mode-protocol").textContent).toBe("按协议绑定");
     await click(view.byTestID("provider-model-modal-mode-protocol"));
     await click(view.byTestID("provider-model-modal-binding-select"));

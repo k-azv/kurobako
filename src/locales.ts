@@ -6784,9 +6784,9 @@ export interface Messages {
    */
   providersModelBindingModeLabel(): string;
   /**
-   * Media binding mode using a registered existing model.
+   * Media binding mode and shared label for linking a model to an existing standard model.
    *
-   * `Same as Existing Model`
+   * `Same As`
    */
   providersModelBindingModeSameAs(): string;
   /**
@@ -6801,6 +6801,48 @@ export interface Messages {
    * `API Protocol`
    */
   providersModelBindingProtocolLabel(): string;
+  /**
+   * Label for the text model Same As reference selector.
+   *
+   * `Same As`
+   */
+  providersModelSameAsLabel(): string;
+  /**
+   * Placeholder shown when no Same As model is selected.
+   *
+   * `None`
+   */
+  providersModelSameAsNone(): string;
+  /**
+   * Search input placeholder in the Same As model combobox.
+   *
+   * `Search model name or ID`
+   */
+  providersModelSameAsSearchPlaceholder(): string;
+  /**
+   * Accessible label for clearing the selected Same As model.
+   *
+   * `Clear`
+   */
+  providersModelSameAsClear(): string;
+  /**
+   * Badge shown next to the Same As selector when the linked model is missing from models.dev.
+   *
+   * `Missing`
+   */
+  providersModelSameAsMissingBadge(): string;
+  /**
+   * Explanation in the model dialog and provider row tooltip when the linked Same As model is missing from models.dev.
+   *
+   * `models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically.`
+   */
+  providersModelSameAsMissingNotice(modelId: string): string;
+  /**
+   * Warning shown in a provider model row when its linked Same As model is missing from models.dev.
+   *
+   * `The linked model {modelId} is no longer listed on models.dev`
+   */
+  providersModelLinkedMissingNotice(modelId: string): string;
   /**
    * Placeholder for the built-in model selector.
    *
@@ -8316,6 +8358,13 @@ const catalog = createCatalog<Messages>({
     "providersModelBindingModeSameAs": [],
     "providersModelBindingModeProtocol": [],
     "providersModelBindingProtocolLabel": [],
+    "providersModelSameAsLabel": [],
+    "providersModelSameAsNone": [],
+    "providersModelSameAsSearchPlaceholder": [],
+    "providersModelSameAsClear": [],
+    "providersModelSameAsMissingBadge": [],
+    "providersModelSameAsMissingNotice": ["modelId"],
+    "providersModelLinkedMissingNotice": ["modelId"],
     "providersModelSameAsPlaceholder": [],
     "providersModelUnavailableBadge": [],
     "providersModelOverrideVision": [],
@@ -9511,9 +9560,16 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "Same as model ID",
       "providersModelNodeKindLabel": "Model Type",
       "providersModelBindingModeLabel": "Method",
-      "providersModelBindingModeSameAs": "Same as Existing Model",
+      "providersModelBindingModeSameAs": "Same As",
       "providersModelBindingModeProtocol": "Bind by Protocol",
       "providersModelBindingProtocolLabel": "API Protocol",
+      "providersModelSameAsLabel": "Same As",
+      "providersModelSameAsNone": "None",
+      "providersModelSameAsSearchPlaceholder": "Search model name or ID",
+      "providersModelSameAsClear": "Clear",
+      "providersModelSameAsMissingBadge": "Missing",
+      "providersModelSameAsMissingNotice": "models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically.",
+      "providersModelLinkedMissingNotice": "The linked model {modelId} is no longer listed on models.dev",
       "providersModelSameAsPlaceholder": "Select built-in model",
       "providersModelUnavailableBadge": "Unavailable",
       "providersModelOverrideVision": "Image input",
@@ -10708,9 +10764,16 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "同模型 ID",
       "providersModelNodeKindLabel": "模型类型",
       "providersModelBindingModeLabel": "调用方式",
-      "providersModelBindingModeSameAs": "等同已有模型",
+      "providersModelBindingModeSameAs": "等同于",
       "providersModelBindingModeProtocol": "按协议绑定",
       "providersModelBindingProtocolLabel": "API 协议",
+      "providersModelSameAsLabel": "等同于",
+      "providersModelSameAsNone": "无",
+      "providersModelSameAsSearchPlaceholder": "搜索模型名称或 ID",
+      "providersModelSameAsClear": "清除",
+      "providersModelSameAsMissingBadge": "失效",
+      "providersModelSameAsMissingNotice": "models.dev 中已找不到 {modelId}，现有能力设置仍可正常使用，但不会再自动更新",
+      "providersModelLinkedMissingNotice": "关联的 {modelId} 已不在 models.dev 中",
       "providersModelSameAsPlaceholder": "选择内置模型",
       "providersModelUnavailableBadge": "不可用",
       "providersModelOverrideVision": "图片输入",

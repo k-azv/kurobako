@@ -27,6 +27,7 @@ import {
   findPresetBuiltin,
   type ProviderDraftModel,
 } from "./providerDraft";
+import { SameAsCombobox } from "./SameAsCombobox";
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
@@ -129,10 +130,6 @@ export function ProviderModelModal({
     );
   });
   const [textView, setTextView] = useState<TextModelView | undefined>(initialText);
-  const [sameAs, setSameAs] = useState(initialText?.same_as ?? "");
-  const [overrides, setOverrides] = useState<TextOverrides | undefined>(() =>
-    cloneTextOverrides(initialText?.overrides),
-  );
   const [maxOutput, setMaxOutput] = useState<string>(() => {
     const value = initialText?.overrides?.max_output_tokens;
     return typeof value === "number" ? String(value) : "";
@@ -140,17 +137,31 @@ export function ProviderModelModal({
   const [maxOutputTouched, setMaxOutputTouched] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [matchNonce, setMatchNonce] = useState(0);
+  const protocolTouchedRef = useRef(isEdit);
   const requestSeqRef = useRef(0);
+  const sameAs = textView?.same_as ?? "";
+  const overrides = textView?.overrides;
+
+  const applyResolution = (resolution: TextModelResolution, syncMaxOutput: boolean): void => {
+    setTextView(resolution.text);
+    if (syncMaxOutput) {
+      const nextMaxOutput = resolution.text.overrides?.max_output_tokens;
+      setMaxOutput(typeof nextMaxOutput === "number" ? String(nextMaxOutput) : "");
+      setMaxOutputTouched(false);
+    }
+    if (!isEdit && !protocolTouchedRef.current && resolution.default_protocol) {
+      setBinding(resolution.default_protocol);
+    }
+  };
 
   useEffect(() => {
     if (nodeKind !== "text" || isEdit) return;
+    const seq = ++requestSeqRef.current;
     const trimmed = modelID.trim();
     if (!trimmed) {
       setTextView(undefined);
-      setSameAs("");
       return;
     }
-    const seq = ++requestSeqRef.current;
     let cancelled = false;
     void api.generation
       .resolveTextModel({
@@ -159,13 +170,11 @@ export function ProviderModelModal({
       })
       .then((resolution) => {
         if (cancelled || requestSeqRef.current !== seq) return;
-        setTextView(resolution.text);
-        setSameAs(resolution.text.same_as ?? "");
+        applyResolution(resolution, true);
       })
       .catch(() => {
         if (cancelled || requestSeqRef.current !== seq) return;
         setTextView(undefined);
-        setSameAs("");
       });
     return () => {
       cancelled = true;
@@ -214,10 +223,9 @@ export function ProviderModelModal({
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
 
   const applyOverrides = (nextRaw: TextOverrides | undefined): void => {
-    const next = cloneTextOverrides(nextRaw);
-    setOverrides(next);
     const trimmed = modelID.trim();
     if (!trimmed) return;
+    const next = cloneTextOverrides(nextRaw);
     const seq = ++requestSeqRef.current;
     void api.generation
       .resolveTextModel({
@@ -230,8 +238,48 @@ export function ProviderModelModal({
       })
       .then((resolution) => {
         if (requestSeqRef.current !== seq) return;
-        setTextView(resolution.text);
-        setSameAs(resolution.text.same_as ?? "");
+        applyResolution(resolution, false);
+      })
+      .catch(() => {});
+  };
+
+  const selectBinding = (nextBinding: string): void => {
+    protocolTouchedRef.current = true;
+    setBinding(nextBinding);
+  };
+
+  const selectSameAs = (nextSameAs: string): void => {
+    const trimmed = modelID.trim();
+    if (!trimmed || disabled) return;
+    const seq = ++requestSeqRef.current;
+    void api.generation
+      .resolveTextModel({
+        model_id: trimmed,
+        ...(providerID ? { provider_id: providerID } : {}),
+        text: { same_as: nextSameAs },
+      })
+      .then((resolution) => {
+        if (requestSeqRef.current !== seq) return;
+        applyResolution(resolution, true);
+      })
+      .catch(() => {});
+  };
+
+  const clearSameAs = (): void => {
+    const trimmed = modelID.trim();
+    if (!trimmed || disabled) return;
+    const seq = ++requestSeqRef.current;
+    setMaxOutput("");
+    setMaxOutputTouched(false);
+    void api.generation
+      .resolveTextModel({
+        model_id: trimmed,
+        ...(providerID ? { provider_id: providerID } : {}),
+        text: {},
+      })
+      .then((resolution) => {
+        if (requestSeqRef.current !== seq) return;
+        applyResolution(resolution, true);
       })
       .catch(() => {});
   };
@@ -290,11 +338,11 @@ export function ProviderModelModal({
   };
 
   const resetForNodeKind = (nextKind: string): void => {
+    requestSeqRef.current += 1;
+    protocolTouchedRef.current = isEdit;
     setNodeKind(nextKind);
     setBindingMode("builtin");
     setTextView(undefined);
-    setSameAs("");
-    setOverrides(undefined);
     setMaxOutput("");
     setMaxOutputTouched(false);
     if (nextKind === "text") {
@@ -316,9 +364,8 @@ export function ProviderModelModal({
   const handleModelIDChange = (value: string): void => {
     setModelID(value);
     if (isEdit || nodeKind !== "text") return;
+    requestSeqRef.current += 1;
     setTextView(undefined);
-    setSameAs("");
-    setOverrides(undefined);
     setMaxOutput("");
     setMaxOutputTouched(false);
   };
@@ -535,13 +582,30 @@ export function ProviderModelModal({
             {nodeKind === "text" ? (
               <>
                 <div className="grid gap-1.5">
+                  <span
+                    className="text-xs font-semibold text-ink-secondary"
+                    data-testid="provider-model-modal-same-as-label"
+                  >
+                    {messages.providersModelSameAsLabel()}
+                  </span>
+                  <SameAsCombobox
+                    label={messages.providersModelSameAsLabel()}
+                    value={sameAs}
+                    missing={textView?.same_as_status === "missing"}
+                    disabled={disabled || !modelID.trim()}
+                    onSelect={selectSameAs}
+                    onClear={clearSameAs}
+                  />
+                </div>
+
+                <div className="grid gap-1.5">
                   <span className="text-xs font-semibold text-ink-secondary">
                     {messages.providersModelBindingProtocolLabel()}
                   </span>
                   <Select<string>
                     value={binding}
                     onValueChange={(nextValue) => {
-                      if (typeof nextValue === "string") setBinding(nextValue);
+                      if (typeof nextValue === "string") selectBinding(nextValue);
                     }}
                   >
                     <SelectTrigger

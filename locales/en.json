@@ -5820,9 +5820,9 @@
   "@providersModelBindingModeLabel": {
     "description": "Label for media model binding mode cards."
   },
-  "providersModelBindingModeSameAs": "Same as Existing Model",
+  "providersModelBindingModeSameAs": "Same As",
   "@providersModelBindingModeSameAs": {
-    "description": "Media binding mode using a registered existing model."
+    "description": "Media binding mode and shared label for linking a model to an existing standard model."
   },
   "providersModelBindingModeProtocol": "Bind by Protocol",
   "@providersModelBindingModeProtocol": {
@@ -5831,6 +5831,46 @@
   "providersModelBindingProtocolLabel": "API Protocol",
   "@providersModelBindingProtocolLabel": {
     "description": "Label for the LLM API protocol selector."
+  },
+  "providersModelSameAsLabel": "Same As",
+  "@providersModelSameAsLabel": {
+    "description": "Label for the text model Same As reference selector."
+  },
+  "providersModelSameAsNone": "None",
+  "@providersModelSameAsNone": {
+    "description": "Placeholder shown when no Same As model is selected."
+  },
+  "providersModelSameAsSearchPlaceholder": "Search model name or ID",
+  "@providersModelSameAsSearchPlaceholder": {
+    "description": "Search input placeholder in the Same As model combobox."
+  },
+  "providersModelSameAsClear": "Clear",
+  "@providersModelSameAsClear": {
+    "description": "Accessible label for clearing the selected Same As model."
+  },
+  "providersModelSameAsMissingBadge": "Missing",
+  "@providersModelSameAsMissingBadge": {
+    "description": "Badge shown next to the Same As selector when the linked model is missing from models.dev."
+  },
+  "providersModelSameAsMissingNotice": "models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically.",
+  "@providersModelSameAsMissingNotice": {
+    "description": "Explanation in the model dialog and provider row tooltip when the linked Same As model is missing from models.dev.",
+    "placeholders": {
+      "modelId": {
+        "type": "String",
+        "example": "deepseek-3.2"
+      }
+    }
+  },
+  "providersModelLinkedMissingNotice": "The linked model {modelId} is no longer listed on models.dev",
+  "@providersModelLinkedMissingNotice": {
+    "description": "Warning shown in a provider model row when its linked Same As model is missing from models.dev.",
+    "placeholders": {
+      "modelId": {
+        "type": "String",
+        "example": "deepseek-3.2"
+      }
+    }
   },
   "providersModelSameAsPlaceholder": "Select built-in model",
   "@providersModelSameAsPlaceholder": {

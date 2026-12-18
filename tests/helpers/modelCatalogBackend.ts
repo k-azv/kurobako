@@ -10,6 +10,7 @@ import type {
   TextCapabilities,
   TextCapabilitiesView,
   TextModelInput,
+  TextModelReference,
   TextModelResolution,
   TextModelView,
   TextOverrides,
@@ -97,6 +98,21 @@ function registerResolution(
 ): void {
   RESOLUTION_FIXTURES.set(resolutionKey(modelID, text), resolution);
 }
+
+export function registerTextResolution(
+  modelID: string,
+  text: TextModelInput | undefined,
+  resolution: TextModelResolution,
+): void {
+  registerResolution(modelID, text, resolution);
+}
+
+const DEFAULT_TEXT_MODEL_REFERENCES: TextModelReference[] = [
+  { id: "claude-sonnet", name: "Claude Sonnet" },
+  { id: "deepseek-3.2", name: "DeepSeek 3.2" },
+  { id: "MiniMax-M3", name: "MiniMax-M3" },
+  { id: "qwen3", name: "Qwen 3" },
+];
 
 const minimaxAutoResolution: TextModelResolution = {
   text: minimaxView(undefined),
@@ -422,10 +438,15 @@ export interface Backend {
   calls: Array<{ method: string; args: unknown[] }>;
 }
 
-export function installBackend(initial: ProvidersState): Backend {
+export interface BackendOptions {
+  references?: readonly TextModelReference[];
+}
+
+export function installBackend(initial: ProvidersState, options: BackendOptions = {}): Backend {
   const state = structuredClone(initial);
   const calls: Backend["calls"] = [];
   const resolvedTextByModel = new Map<string, TextModelView>();
+  const searchableReferences = options.references ?? DEFAULT_TEXT_MODEL_REFERENCES;
   const call = async (method: string, ...args: unknown[]): Promise<unknown> => {
     calls.push({ method, args });
     switch (method) {
@@ -437,6 +458,8 @@ export function installBackend(initial: ProvidersState): Backend {
         };
       case "Generation.GetRegistryCatalog":
         return structuredClone(catalog);
+      case "Generation.ListTextModelReferences":
+        return structuredClone(searchableReferences);
       case "Generation.GetProvidersState":
         return structuredClone(state);
       case "Generation.ResolveTextModel": {

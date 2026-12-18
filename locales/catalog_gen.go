@@ -17438,18 +17438,20 @@ func (msgs Messages) ProvidersModelBindingModeLabel() string {
 	return Catalog.Format(msgs.locale, "providersModelBindingModeLabel", nil)
 }
 
-// ProvidersModelBindingModeSameAs says "Same as Existing Model"
+// ProvidersModelBindingModeSameAs says "Same As"
 // in the language the app shows.
 //
-// Media binding mode using a registered existing model.
+// Media binding mode and shared label for linking a model to an existing
+// standard model.
 func ProvidersModelBindingModeSameAs() string {
 	return In(i18n.Locale()).ProvidersModelBindingModeSameAs()
 }
 
-// ProvidersModelBindingModeSameAs says "Same as Existing Model"
+// ProvidersModelBindingModeSameAs says "Same As"
 // in the language of msgs.
 //
-// Media binding mode using a registered existing model.
+// Media binding mode and shared label for linking a model to an existing
+// standard model.
 func (msgs Messages) ProvidersModelBindingModeSameAs() string {
 	return Catalog.Format(msgs.locale, "providersModelBindingModeSameAs", nil)
 }
@@ -17484,6 +17486,118 @@ func ProvidersModelBindingProtocolLabel() string {
 // Label for the LLM API protocol selector.
 func (msgs Messages) ProvidersModelBindingProtocolLabel() string {
 	return Catalog.Format(msgs.locale, "providersModelBindingProtocolLabel", nil)
+}
+
+// ProvidersModelSameAsLabel says "Same As"
+// in the language the app shows.
+//
+// Label for the text model Same As reference selector.
+func ProvidersModelSameAsLabel() string { return In(i18n.Locale()).ProvidersModelSameAsLabel() }
+
+// ProvidersModelSameAsLabel says "Same As"
+// in the language of msgs.
+//
+// Label for the text model Same As reference selector.
+func (msgs Messages) ProvidersModelSameAsLabel() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsLabel", nil)
+}
+
+// ProvidersModelSameAsNone says "None"
+// in the language the app shows.
+//
+// Placeholder shown when no Same As model is selected.
+func ProvidersModelSameAsNone() string { return In(i18n.Locale()).ProvidersModelSameAsNone() }
+
+// ProvidersModelSameAsNone says "None"
+// in the language of msgs.
+//
+// Placeholder shown when no Same As model is selected.
+func (msgs Messages) ProvidersModelSameAsNone() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsNone", nil)
+}
+
+// ProvidersModelSameAsSearchPlaceholder says "Search model name or ID"
+// in the language the app shows.
+//
+// Search input placeholder in the Same As model combobox.
+func ProvidersModelSameAsSearchPlaceholder() string {
+	return In(i18n.Locale()).ProvidersModelSameAsSearchPlaceholder()
+}
+
+// ProvidersModelSameAsSearchPlaceholder says "Search model name or ID"
+// in the language of msgs.
+//
+// Search input placeholder in the Same As model combobox.
+func (msgs Messages) ProvidersModelSameAsSearchPlaceholder() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsSearchPlaceholder", nil)
+}
+
+// ProvidersModelSameAsClear says "Clear"
+// in the language the app shows.
+//
+// Accessible label for clearing the selected Same As model.
+func ProvidersModelSameAsClear() string { return In(i18n.Locale()).ProvidersModelSameAsClear() }
+
+// ProvidersModelSameAsClear says "Clear"
+// in the language of msgs.
+//
+// Accessible label for clearing the selected Same As model.
+func (msgs Messages) ProvidersModelSameAsClear() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsClear", nil)
+}
+
+// ProvidersModelSameAsMissingBadge says "Missing"
+// in the language the app shows.
+//
+// Badge shown next to the Same As selector when the linked model is missing
+// from models.dev.
+func ProvidersModelSameAsMissingBadge() string {
+	return In(i18n.Locale()).ProvidersModelSameAsMissingBadge()
+}
+
+// ProvidersModelSameAsMissingBadge says "Missing"
+// in the language of msgs.
+//
+// Badge shown next to the Same As selector when the linked model is missing
+// from models.dev.
+func (msgs Messages) ProvidersModelSameAsMissingBadge() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsMissingBadge", nil)
+}
+
+// ProvidersModelSameAsMissingNotice says "models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically."
+// in the language the app shows.
+//
+// Explanation in the model dialog and provider row tooltip when the linked
+// Same As model is missing from models.dev.
+func ProvidersModelSameAsMissingNotice(modelId string) string {
+	return In(i18n.Locale()).ProvidersModelSameAsMissingNotice(modelId)
+}
+
+// ProvidersModelSameAsMissingNotice says "models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically."
+// in the language of msgs.
+//
+// Explanation in the model dialog and provider row tooltip when the linked
+// Same As model is missing from models.dev.
+func (msgs Messages) ProvidersModelSameAsMissingNotice(modelId string) string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsMissingNotice", map[string]any{"modelId": modelId})
+}
+
+// ProvidersModelLinkedMissingNotice says "The linked model {modelId} is no longer listed on models.dev"
+// in the language the app shows.
+//
+// Warning shown in a provider model row when its linked Same As model is
+// missing from models.dev.
+func ProvidersModelLinkedMissingNotice(modelId string) string {
+	return In(i18n.Locale()).ProvidersModelLinkedMissingNotice(modelId)
+}
+
+// ProvidersModelLinkedMissingNotice says "The linked model {modelId} is no longer listed on models.dev"
+// in the language of msgs.
+//
+// Warning shown in a provider model row when its linked Same As model is
+// missing from models.dev.
+func (msgs Messages) ProvidersModelLinkedMissingNotice(modelId string) string {
+	return Catalog.Format(msgs.locale, "providersModelLinkedMissingNotice", map[string]any{"modelId": modelId})
 }
 
 // ProvidersModelSameAsPlaceholder says "Select built-in model"

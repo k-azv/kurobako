@@ -7,11 +7,13 @@ import {
   RefreshCw,
   SlidersHorizontal,
   Trash2,
+  TriangleAlert,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatApiError } from "@/api/client";
 import type { DiscoverModelsResult, RegistryCatalog } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
@@ -237,6 +239,10 @@ export function ProviderModelsSection({
             }
             const hasActions = model.can_configure || model.can_delete;
             const unavailable = model.binding_status === "unavailable";
+            const missingSameAsID =
+              model.node_kind === "text" && model.text?.same_as_status === "missing"
+                ? (model.text.same_as ?? "")
+                : "";
             return (
               <div
                 key={model.model_id}
@@ -282,9 +288,35 @@ export function ProviderModelsSection({
                         </Chip>
                       ) : null}
                     </div>
-                    <span className="truncate text-[11px] text-ink-muted">
-                      {model.binding_display_name || model.binding}
-                    </span>
+                    <div className="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-muted">
+                      <span className="truncate">
+                        {model.binding_display_name || model.binding}
+                      </span>
+                      {missingSameAsID ? (
+                        <TooltipProvider>
+                          <Tooltip>
+                            <TooltipTrigger
+                              delay={0}
+                              data-testid={`provider-model-same-as-missing-${model.model_id}`}
+                              render={
+                                <span
+                                  tabIndex={0}
+                                  className="inline-flex min-w-0 cursor-help items-center gap-1 text-status-warning"
+                                />
+                              }
+                            >
+                              <TriangleAlert className="flex-none" size={11} aria-hidden="true" />
+                              <span className="truncate">
+                                {messages.providersModelLinkedMissingNotice(missingSameAsID)}
+                              </span>
+                            </TooltipTrigger>
+                            <TooltipContent side="top" align="center" className="max-w-[260px]">
+                              {messages.providersModelSameAsMissingNotice(missingSameAsID)}
+                            </TooltipContent>
+                          </Tooltip>
+                        </TooltipProvider>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
                 <div className="flex flex-none items-center gap-1">
