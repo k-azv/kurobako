@@ -153,7 +153,7 @@ func cstr(s string) *byte {
 	return &b[0]
 }
 
-// 标记 app_paintable 禁用全窗口背景清除（由不透明 WebKitWebView 覆盖）；返回 0 (G_SOURCE_REMOVE)
+// BackgroundColor 仅作用于 WebView，不覆盖外层 GtkWindow；移除 app_paintable 会导致启动出现浅色闪屏、切换显示缩放时边缘露出浅色底；返回 0 (G_SOURCE_REMOVE)
 func onGTKIdleAttach(win uintptr) int32 {
 	if win == 0 {
 		return 0
@@ -181,6 +181,7 @@ func onGTKWindowDraw(win, cr, _ uintptr) int32 {
 	return 0
 }
 
+// GTK 3 未给 WebKitGTK 填充显示器 refresh_interval，移除会导致 90Hz 及以上高刷屏拖拽退化回 60Hz（由 scripts/e2e/suites/a11y_and_motion.py 守卫）
 func syncWindowFrameTimings(win, gdkWin uintptr) {
 	clock := gtkWidgetGetFrameClock(win)
 	if clock == 0 {
@@ -212,7 +213,7 @@ func syncWindowFrameTimings(win, gdkWin uintptr) {
 	)
 }
 
-// GTK 3 Wayland 在 HiDPI 下可能仅提交表面缓冲损伤而遗漏逻辑坐标 damage，补发 wl_surface.damage 使合成器按脏区域重绘
+// GTK 3 Wayland 在 HiDPI 下可能仅提交表面缓冲损伤而漏发逻辑坐标 damage，移除会导致高分屏拖拽合成器漏重绘（由 scripts/e2e/suites/a11y_and_motion.py 守卫）
 func repairWaylandScaleDamage(win, gdkWin, cr uintptr) {
 	if cr == 0 || gdkWaylandWindowGetType == nil || gdkWaylandWindowGetSurface == nil || wlProxyMarshalArray == nil {
 		return

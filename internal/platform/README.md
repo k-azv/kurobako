@@ -52,7 +52,7 @@
 
 ## Linux WebKitGTK
 
-`ConfigureWebKitGPU` 在 Linux 调用 `mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)`，仅已知可用主机启用，`WEBKIT_DISABLE_DMABUF_RENDERER` 优先。`ConfigureGTK3Window` 仅在 Linux amd64/arm64 生效，以 `RTLD_NOLOAD` 探测已加载 GTK 3，未加载时直接返回且不主动注入；`"draw"` 回调同步帧时钟刷新率并做写后读回自校验，Wayland 高缩放时补发 `wl_surface.damage`。MyGo 切换至 GTK 4 后移除
+`ConfigureWebKitGPU` 在 Linux 调用 `mygo.App.SetDMABUFRenderer(mygo.DMABUFRendererAuto)`，仅已知可用主机启用，`WEBKIT_DISABLE_DMABUF_RENDERER` 优先。`ConfigureGTK3Window` 仅在 Linux amd64/arm64 生效，以 `RTLD_NOLOAD` 探测已加载 GTK 3，未加载时直接返回且不主动注入；开启 `app_paintable` 防止启动和切换显示缩放时外层窗口露出浅色底，在 `"draw"` 回调同步帧时钟刷新率并做写后读回自校验（防止高刷屏拖拽退化回 60Hz），Wayland 高缩放时补发 `wl_surface.damage`（防止合成器漏重绘）。MyGo 切换至 GTK 4 后移除
 
 ## 验证
 
