@@ -234,6 +234,7 @@ type LLMMessage struct {
 // LLMRequest 严格不含 Temperature / TopP；显式用 ReasoningEnabled + ReasoningEffort 区分关闭思考与关闭档位
 type LLMRequest struct {
 	ModelID          string
+	ReasoningModelID string // 决定推理参数格式的模型身份，为空时协议层回退 ModelID
 	Messages         []LLMMessage
 	ReasoningEnabled bool
 	ReasoningEffort  ReasoningEffort

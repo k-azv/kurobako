@@ -572,11 +572,16 @@ func (engine *taskEngine) runTextTask(ctx context.Context, candidate pendingCand
 	}
 	supportsReasoning := snapshot.LLMCapabilities != nil && snapshot.LLMCapabilities.SupportsReasoning
 	maxOutputTokens := 0
+	reasoningModelID := modelID
 	if snapshot.LLMCapabilities != nil {
 		maxOutputTokens = snapshot.LLMCapabilities.MaxOutputTokens
+		if snapshot.LLMCapabilities.ReasoningModelID != "" {
+			reasoningModelID = snapshot.LLMCapabilities.ReasoningModelID
+		}
 	}
 	llmRequest := LLMRequest{
 		ModelID:          modelID,
+		ReasoningModelID: reasoningModelID,
 		Messages:         []LLMMessage{{Role: "user", Text: textInput, Images: images}},
 		ReasoningEnabled: supportsReasoning,
 		ReasoningEffort:  reasoningEffortFromParams(snapshot.Params),

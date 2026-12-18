@@ -410,6 +410,63 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 			}),
 		},
 		{
+			Name: "alias reasoning deepseek family",
+			Request: generation.LLMRequest{
+				ModelID: "vip-writer", ReasoningModelID: "deepseek-3.2",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "vip-writer"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"thinking", "type"}, "enabled"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "enable_thinking", "reasoning")
+			}),
+		},
+		{
+			Name: "alias reasoning qwen family",
+			Request: generation.LLMRequest{
+				ModelID: "vip-writer", ReasoningModelID: "qwen3",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "vip-writer"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"enable_thinking"}, true); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "reasoning")
+			}),
+		},
+		{
+			Name: "alias reasoning standard family ignores real model id",
+			Request: generation.LLMRequest{
+				ModelID: "deepseek-proxy", ReasoningModelID: "gpt-4o",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "deepseek-proxy"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "enable_thinking", "reasoning")
+			}),
+		},
+		{
 			Name:    "truncated stream",
 			Request: textRequest("truncated", false, "", 64),
 			Check:   checkTaskError("stream_truncated", false),
