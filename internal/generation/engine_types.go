@@ -208,9 +208,10 @@ type FrozenInputDescriptor struct {
 }
 
 type FrozenLLMCapabilities struct {
-	SupportsReasoning bool `json:"supports_reasoning"`
-	SupportsImages    bool `json:"supports_images"`
-	MaxOutputTokens   int  `json:"max_output_tokens,omitempty"`
+	SupportsReasoning bool   `json:"supports_reasoning"`
+	SupportsImages    bool   `json:"supports_images"`
+	MaxOutputTokens   int    `json:"max_output_tokens,omitempty"`
+	ReasoningModelID  string `json:"reasoning_model_id,omitempty"`
 }
 
 type PersistedRemoteMeta struct {
