@@ -9,7 +9,7 @@ description: 仅当用户明确要求录制 Kurobako 应用界面复现或功能
 
 ## 步骤
 
-1. 派生独立子代理执行录制（支持指定模型时优先选用 `gemini-4-hydrogen` / `high` 档），在任务说明中提供：
+1. 派生独立子代理执行录制（支持指定模型时优先选用 `gemini-helium` / `high` 档），在任务说明中提供：
    - 要演示的场景清单与每步要展示的状态变化
    - 仓库外的产物输出目录（如会话临时/scratch 目录）
    - 执行手册路径：[references/recording.md](./references/recording.md)（底层封装见 [scripts/recorder.py](./scripts/recorder.py)）
