@@ -131,7 +131,7 @@ def select_option(automation: Automation, trigger: str, label: str) -> None:
     click(automation, trigger)
     matcher = f"const exp={json.dumps(label)},match=v=>{{const t=v.textContent.trim();return t===exp||t.startsWith(exp+'·')||t.startsWith(exp+' ·');}};"
     wait_for(automation, f"{matcher}return [...document.querySelectorAll('[role=option]')].some(match);", f"option {label}")
-    automation.eval(f"{matcher}const opt=[...document.querySelectorAll('[role=option]')].find(match);if(!opt)throw new Error('missing option '+exp);opt.click();return true;")
+    automation.eval(f"{matcher}const opt=[...document.querySelectorAll('[role=option]')].find(match);if(!opt)throw new Error('missing option '+exp);opt.dispatchEvent(new PointerEvent('pointerdown',{{bubbles:true,cancelable:true,pointerType:'mouse',button:0,buttons:1}}));opt.click();return true;")
 
 
 def wait_for_saved(automation: Automation, timeout: float = 10.0) -> None:
@@ -455,7 +455,7 @@ def close_text_editor(automation: Automation) -> None:
     wait_selector(automation, ".text-editor-window", "text editor close", absent=True)
 
 
-# --- 生成面板、服务商、资源库、查看器与任务 ---
+# --- 生成面板、供应商、资源库、查看器与任务 ---
 
 def open_config(automation: Automation, node_id: str, *, click_fraction: tuple[float, float] = (0.5, 0.5)) -> None:
     sel = f'[data-id="{node_id}"] .node-main-card'
@@ -495,7 +495,7 @@ def set_prompt(automation: Automation, value: str) -> None:
 
 
 def config_prompt_text(config: dict[str, Any]) -> str:
-    """拼接结构化草稿提示词中的文本 token；引用 token 由服务商驱动在提交时编译"""
+    """拼接结构化草稿提示词中的文本 token；引用 token 由对应协议在提交时编译"""
     return "".join(token.get("text", "") for token in config.get("prompt") or [] if token.get("type") == "text")
 
 
@@ -608,16 +608,38 @@ def choose_model(automation: Automation, provider_id: str, model_id: str) -> Non
     wait_config(automation, nid, lambda d: d.get("provider_id") == provider_id and d.get("model_id") == model_id, f"model {model_id}")
 
 
+def open_settings(automation: Automation, section: str = "general") -> None:
+    if not exists(automation, "[data-testid=settings-modal]"):
+        if exists(automation, "[data-testid=workspace-settings-button]"):
+            click(automation, "[data-testid=workspace-settings-button]")
+        else:
+            click(automation, "[data-testid=open-settings-button]")
+        wait_selector(automation, "[data-testid=settings-modal]", "settings modal", visible=True)
+    nav = f"[data-testid=settings-nav-{section}]"
+    wait_selector(automation, nav, f"settings nav {section}")
+    is_active = f"return document.querySelector({json.dumps(nav)})?.getAttribute('aria-current')==='page';"
+    if not automation.eval(is_active):
+        click(automation, nav)
+        wait_for(automation, is_active, f"settings section {section}")
+
+
+def close_settings(automation: Automation) -> None:
+    if exists(automation, "[data-testid=settings-modal]"):
+        click(automation, "[data-testid=settings-close-button]")
+        wait_selector(automation, "[data-testid=settings-modal]", "settings modal close", absent=True)
+
+
 def open_provider_manager(automation: Automation) -> None:
-    if not exists(automation, "[data-testid=provider-manager-dialog]"):
-        click(automation, "[data-testid=hud-providers-button]")
-        wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager")
+    open_settings(automation, "providers")
+    wait_for(
+        automation,
+        "return !!document.querySelector('[data-testid=provider-detail-form],[data-testid=providers-empty-state],[data-testid=providers-protection-banner],[data-testid=providers-picker]');",
+        "providers pane data",
+    )
 
 
 def close_provider_manager(automation: Automation) -> None:
-    if exists(automation, "[data-testid=provider-manager-dialog]"):
-        click(automation, "[aria-label=关闭服务商管理]")
-        wait_selector(automation, "[data-testid=provider-manager-dialog]", "provider manager close", absent=True)
+    close_settings(automation)
 
 
 def open_library(automation: Automation, scope: str | None = None) -> None:

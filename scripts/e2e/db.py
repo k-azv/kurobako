@@ -127,8 +127,18 @@ def insert_task_row(
 ) -> str:
     now = int(time.time() * 1000) + time_offset_ms
     tid = task_id or f"e2e-task-{uuid.uuid4().hex[:12]}"
-    model = model_id or ("MiniMax-H3" if node_kind == "video" else "image-01")
-    mode = input_mode or {"video": "text-to-video", "image": "text-to-image", "audio": "text-to-speech", "text": "text"}.get(node_kind, "text")
+    model = model_id or {
+        "video": "MiniMax-H3",
+        "image": "image-01",
+        "audio": "speech-2.8-turbo",
+        "text": "MiniMax-M3",
+    }.get(node_kind, "image-01")
+    mode = input_mode or {
+        "video": "text-to-video",
+        "image": "text-to-image",
+        "audio": "tts",
+        "text": "script",
+    }.get(node_kind, "script")
     finished = now if status in {"succeeded", "failed", "cancelled", "abandoned"} else 0
     params_json = json.dumps(error_params or {}, ensure_ascii=False, separators=(",", ":"))
     snapshot_json = json.dumps(execution_snapshot or {}, ensure_ascii=False, separators=(",", ":"))

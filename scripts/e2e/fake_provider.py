@@ -1,7 +1,7 @@
 """并发安全的统一 Fake Provider HTTP 服务端
 
-合并 MiniMax V1/V2 全媒体路由、文件上传/下载、模型与音色发现及断网故障、
-4 种文本协议 SSE 流式响应与中断注入、远端状态推进及可选 /e2e/* 路由
+提供 MiniMax V1/V2 全媒体协议、文件上传/下载、模型与音色发现及断网故障、
+4 套 LLM 可控慢速 SSE 流式响应（含思考增量）与 HTTP 中断注入
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from pathlib import Path
 import re
 import tempfile
 import threading
+import time
 from typing import Any, Callable
 from urllib.parse import parse_qs, unquote, urlparse
 
@@ -51,7 +52,17 @@ def text_from_payload(protocol: str, payload: dict[str, Any]) -> str:
 
 
 def default_text_response(text: str) -> str:
-    for marker, reply in (("生成正文一", "第一版正文"), ("改写正文二", "第二版正文"), ("改写正文三", "第三版正文"), ("改写正文四", "第四版正文")):
+    for marker, reply in (
+        ("生成正文一", "第一版正文"),
+        ("改写正文二", "第二版正文"),
+        ("改写正文三", "第三版正文"),
+        ("改写正文四", "第四版正文"),
+        ("思考正文", "带思考的流式正文内容"),
+        ("慢速保留", "慢速保留完整正文"),
+        ("慢速还原", "慢速还原完整正文"),
+        ("慢速空原", "慢速空原完整正文"),
+        ("可控慢速", "可控慢速完整正文内容"),
+    ):
         if marker in text:
             return reply
     return "E2E 流式正文"
@@ -66,9 +77,9 @@ class FakeProviderServer(ThreadingHTTPServer):
     def __init__(
         self, media_dir: Path | None = None, *, models: list[str] | tuple[str, ...] | None = None,
         gemini_models: list[str] | tuple[str, ...] | None = None, voices: list[dict[str, str]] | tuple[dict[str, str], ...] | None = None,
-        enable_loopback_routes: bool = True, e2e_mode: str = "async_media",
         queued_markers: tuple[str, ...] = ("取消排队", "重启接回", "重启过期"),
         stream_abort_markers: tuple[str, ...] = ("失败回滚",), text_resolver: Callable[[str], str] = default_text_response,
+        reasoning_markers: tuple[str, ...] = ("带思考",), stream_gate_markers: tuple[str, ...] = ("可控慢速",),
     ):
         self.lock = threading.RLock()
         self._owned_temp = tempfile.TemporaryDirectory(prefix="kb-e2e-fake-") if media_dir is None else None
@@ -78,14 +89,16 @@ class FakeProviderServer(ThreadingHTTPServer):
         self.models = list(DEFAULT_MODELS if models is None else models)
         self.gemini_models = list(DEFAULT_GEMINI_MODELS if gemini_models is None else gemini_models)
         self.voices = [dict(v) for v in (DEFAULT_VOICES if voices is None else voices)]
-        self.enable_loopback_routes, self.e2e_mode = enable_loopback_routes, e2e_mode
         self.queued_markers, self.stream_abort_markers, self.text_resolver = queued_markers, stream_abort_markers, text_resolver
+        self.reasoning_markers = reasoning_markers
+        self.stream_gate_markers = stream_gate_markers
+        self.text_chunk_delay = 0.0
 
         self.voice_refresh_fail = self.voice_network_fail = self.music_permission_error = self.abort_next_text_stream = False
         self._mp4_bytes: bytes | None = None
         self.tts_audio, self.music_audio, self.default_png = make_wav(440, 700), make_wav(523, 900), make_png(320, 180, (77, 126, 168))
 
-        self.next_file_id, self.next_v1_id, self.next_v2_id, self.next_e2e_id = 1000, 0, 0, 0
+        self.next_file_id, self.next_v1_id, self.next_v2_id = 1000, 0, 0
         self.requests: list[dict[str, Any]] = []
         self.image_requests: list[dict[str, Any]] = []
         self.audio_requests: list[dict[str, Any]] = []
@@ -95,17 +108,23 @@ class FakeProviderServer(ThreadingHTTPServer):
         self.uploads: list[dict[str, Any]] = []
         self.voice_requests: list[dict[str, Any]] = []
         self.delete_requests: list[str] = []
-        self.e2e_submits: list[dict[str, Any]] = []
         self.image_outputs: dict[str, bytes] = {}
         self.audio_outputs: dict[str, bytes] = {}
         self.v1_tasks: dict[str, dict[str, Any]] = {}
         self.v2_tasks: dict[str, dict[str, Any]] = {}
-        self.e2e_tasks: dict[str, dict[str, Any]] = {}
         self.voice_refreshes = self.voice_all_count = 0
-        self.submit_counts: Counter[str] = Counter()
         self.status_hits: Counter[str] = Counter()
-        self.download_hits: Counter[str] = Counter()
-        self.cancel_hits: Counter[str] = Counter()
+
+        # 可控慢速文本流：命中 gate marker 的请求先发出思考与首段正文，随后停顿等待 stream_resume
+        self.stream_paused = threading.Event()
+        self.stream_resume = threading.Event()
+        self.stream_gate_starts = 0
+        # 同步直出 URL 下载控制：命中 /media/direct/ 的请求在 direct_download_gate 未置位时阻塞
+        self.direct_download_gate = threading.Event()
+        self.direct_download_gate.set()
+        self.direct_download_started = threading.Event()
+        self.direct_download_attempts = 0
+        self.expired_download_hits = 0
         self._thread: threading.Thread | None = None
         super().__init__(("127.0.0.1", 0), _FakeProviderHandler)
 
@@ -123,6 +142,8 @@ class FakeProviderServer(ThreadingHTTPServer):
         return self
 
     def stop(self) -> None:
+        self.direct_download_gate.set()
+        self.stream_resume.set()
         if self._thread is not None:
             self.shutdown()
             self._thread.join(timeout=5)
@@ -144,6 +165,20 @@ class FakeProviderServer(ThreadingHTTPServer):
             if self._mp4_bytes is None:
                 self._mp4_bytes = make_mp4(self.media_dir / "generated.mp4")
             return self._mp4_bytes
+
+    def arm_text_stream_gate(self) -> None:
+        self.stream_paused.clear()
+        self.stream_resume.clear()
+
+    def release_text_stream_gate(self) -> None:
+        self.stream_resume.set()
+
+    def hold_direct_downloads(self) -> None:
+        self.direct_download_started.clear()
+        self.direct_download_gate.clear()
+
+    def release_direct_downloads(self) -> None:
+        self.direct_download_gate.set()
 
     def _next_file(self) -> int:
         with self.lock:
@@ -253,80 +288,6 @@ class FakeProviderServer(ThreadingHTTPServer):
                     return dict(item)
         raise AssertionError(f"missing request matching {marker!r}")
 
-    def submit_e2e(self, payload: dict[str, Any]) -> dict[str, Any]:
-        kind, prompt = str(payload.get("node_kind", "image")), str(payload.get("prompt", ""))
-        with self.lock:
-            self.e2e_submits.append(json.loads(json.dumps(payload)))
-            self.submit_counts[prompt] += 1
-            attempt = self.submit_counts[prompt]
-            self.next_e2e_id += 1
-            rid = f"remote-{self.next_e2e_id}"
-            if self.e2e_mode == "sync_media":
-                seed = hashlib.sha256(f"{kind}\0{prompt}\0{attempt}".encode()).digest()
-                if kind == "image":
-                    body = make_png(320, 180, (40 + seed[0] % 180, 40 + seed[1] % 180, 40 + seed[2] % 180))
-                    return {"mode": "sync_media", "media_base64": base64.b64encode(body).decode(), "media_mime": "image/png", "media_name": f"image-{attempt:02d}.png"}
-                if kind == "audio":
-                    body = make_wav(signature=f"{prompt}:{attempt}")
-                    return {"mode": "sync_media", "media_base64": base64.b64encode(body).decode(), "media_mime": "audio/wav", "media_name": f"audio-{attempt:02d}.wav"}
-                raise ValueError(f"unsupported sync_media node_kind: {kind}")
-
-            err, out = None, None
-            if prompt == "失败重试" and attempt == 1:
-                status, prog, err = "failed", 0.0, {
-                    "code": "remote_business_error_detail",
-                    "params": {"detail": "测试服务商拒绝了本次生成"},
-                    "retryable": False,
-                }
-            elif prompt in {"重启接回", "重启过期"} and attempt == 1:
-                status, prog = "queued", 0.0
-            elif prompt in {"锁定测试", "取消退出", "保存失败恢复", "恢复后任务"}:
-                status, prog = "running", 0.35
-            else:
-                status, prog = "completed", 1.0
-            if status == "completed":
-                out = {"id": f"output-{rid}", "name": f"{rid}.png", "mime_type": "image/png"}
-            self.e2e_tasks[rid] = {"remote_id": rid, "prompt": prompt, "status": status, "progress": prog, "error": err, "output": out}
-            return {"mode": "async_media", "remote_task_id": rid, "status": status, "progress": prog, "error": err, "output": out}
-
-    def status_e2e(self, remote_id: str) -> tuple[int, dict[str, Any]]:
-        with self.lock:
-            task = self.e2e_tasks.get(remote_id)
-            if task is None or task["status"] == "not_found":
-                return 404, {"error": {"code": "task_expired_or_not_found", "retryable": False}}
-            self.status_hits[remote_id] += 1
-            if task["status"] == "running":
-                task["progress"] = min(0.82, task["progress"] + 0.07)
-            return 200, {"remote_task_id": remote_id, "status": task["status"], "progress": task["progress"], "output": task["output"], "error": task["error"]}
-
-    def cancel_e2e(self, remote_id: str) -> tuple[int, dict[str, Any]]:
-        with self.lock:
-            self.cancel_hits[remote_id] += 1
-            if remote_id in self.e2e_tasks:
-                self.e2e_tasks[remote_id]["status"] = "cancelled"
-            return 200, {"accepted": True, "status": "cancelled", "progress": 0.0, "error": None}
-
-    def latest_e2e_for(self, marker_or_id: str) -> dict[str, Any]:
-        with self.lock:
-            if marker_or_id in self.e2e_tasks:
-                return self.e2e_tasks[marker_or_id]
-            for task in reversed(list(self.e2e_tasks.values())):
-                if marker_or_id in task["prompt"]:
-                    return task
-        raise AssertionError(f"missing /e2e task matching {marker_or_id!r}")
-
-    def complete_e2e(self, marker_or_id: str) -> dict[str, Any]:
-        with self.lock:
-            t = self.latest_e2e_for(marker_or_id)
-            t.update({"status": "completed", "progress": 1.0, "error": None, "output": {"id": f"output-{t['remote_id']}", "name": f"{t['remote_id']}.png", "mime_type": "image/png"}})
-            return t
-
-    def expire_e2e(self, marker_or_id: str) -> dict[str, Any]:
-        with self.lock:
-            t = self.latest_e2e_for(marker_or_id)
-            t.update({"status": "not_found", "progress": 0.0, "error": {"code": "task_expired_or_not_found", "retryable": False}})
-            return t
-
 
 class _FakeProviderHandler(BaseHTTPRequestHandler):
     server: FakeProviderServer
@@ -336,24 +297,38 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
 
     def _send_json(self, value: Any, status: int = 200) -> None:
         payload = json.dumps(value, ensure_ascii=False).encode()
-        self.send_response(status)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(payload)))
-        self.end_headers()
-        self.wfile.write(payload)
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
-    def _send_bytes(self, body: bytes, mime: str, extra: dict[str, str] | None = None) -> None:
-        self.send_response(200)
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
-        for k, v in (extra or {}).items():
-            self.send_header(k, v)
-        self.end_headers()
-        self.wfile.write(body)
+    def _send_bytes(self, body: bytes, mime: str, extra: dict[str, str] | None = None, *, status: int = 200) -> None:
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", mime)
+            self.send_header("Content-Length", str(len(body)))
+            for k, v in (extra or {}).items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
 
     def _read_body(self) -> bytes:
         length = int(self.headers.get("Content-Length", "0"))
         return self.rfile.read(length) if length > 0 else b""
+
+    def _serve_media(self, rel: str) -> None:
+        target = (self.server.media_dir / rel).resolve()
+        if not target.is_file() or self.server.media_dir.resolve() not in target.parents:
+            return self.send_error(404)
+        mime = {".png": "image/png", ".mp4": "video/mp4", ".wav": "audio/wav"}.get(target.suffix.lower(), "application/octet-stream")
+        return self._send_bytes(target.read_bytes(), mime)
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -396,20 +371,20 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
             return self._send_json(res)
         if re.fullmatch(r"/media/videos/(.+)\.mp4", path):
             return self._send_bytes(self.server.mp4, "video/mp4")
-        if path.startswith("/media/"):
-            rel = unquote(path[len("/media/") :])
-            target = (self.server.media_dir / rel).resolve()
-            if not target.is_file() or self.server.media_dir.resolve() not in target.parents:
-                return self.send_error(404)
-            mime = {".png": "image/png", ".mp4": "video/mp4", ".wav": "audio/wav"}.get(target.suffix.lower(), "application/octet-stream")
-            return self._send_bytes(target.read_bytes(), mime)
-        if self.server.enable_loopback_routes and path == "/e2e/status":
-            code, body = self.server.status_e2e(qs.get("id", [""])[0])
-            return self._send_json(body, status=code)
-        if self.server.enable_loopback_routes and path == "/e2e/download":
+        if path.startswith("/media/direct/"):
             with self.server.lock:
-                self.server.download_hits[qs.get("id", [""])[0]] += 1
-            return self._send_bytes(self.server.default_png, "image/png", {"X-Media-Name": "recovered.png"})
+                self.server.direct_download_attempts += 1
+            self.server.direct_download_started.set()
+            if not self.server.direct_download_gate.is_set():
+                if not self.server.direct_download_gate.wait(30):
+                    return self.send_error(503, "direct download gate timeout")
+            return self._serve_media(unquote(path[len("/media/direct/") :]))
+        if path.startswith("/media/expired/"):
+            with self.server.lock:
+                self.server.expired_download_hits += 1
+            return self._send_json({"error": {"code": "url_expired", "message": "direct output URL expired"}}, status=410)
+        if path.startswith("/media/"):
+            return self._serve_media(unquote(path[len("/media/") :]))
         self.send_error(404)
 
     def do_POST(self) -> None:
@@ -452,9 +427,17 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
             seq, data, rel = self.server.record_image(str(payload.get("prompt", "")), raw)
             out = {"image_base64": [base64.b64encode(data).decode()]} if seq % 2 else {"image_urls": [self.server.media_url(rel)]}
             return self._send_json({"base_resp": {"status_code": 0, "status_msg": "success"}, "data": out})
-        if path in ("/v1/images/generations", "/v1/images/edits"):
-            _, data, rel = self.server.record_image(str(payload.get("prompt", "")), raw)
-            return self._send_json({"data": [{"b64_json": base64.b64encode(data).decode()} if path.endswith("/edits") else {"url": self.server.media_url(rel)}]})
+        if path == "/v1/images/generations":
+            prompt = str(payload.get("prompt", ""))
+            _, data, rel = self.server.record_image(prompt, raw)
+            if "直出过期" in prompt:
+                url = f"{self.server.base_url}/media/expired/{rel}"
+            else:
+                url = f"{self.server.base_url}/media/direct/{rel}"
+            return self._send_json({"data": [{"url": url}]})
+        if path == "/v1/images/edits":
+            _, data, _rel = self.server.record_image(str(payload.get("prompt", "")), raw)
+            return self._send_json({"data": [{"b64_json": base64.b64encode(data).decode()}]})
         if path == "/v1/t2a_v2":
             _, data = self.server.record_audio("tts", str(payload.get("text", "")), raw)
             return self._send_json({"base_resp": {"status_code": 0, "status_msg": "success"}, "data": {"audio": data.hex()}})
@@ -476,14 +459,6 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
             return self._handle_text_stream({"/v1/chat/completions": "openai_chat", "/v1/responses": "openai_responses", "/v1/messages": "anthropic_messages"}[path], payload, raw)
         if re.fullmatch(r"/v1beta/models/.+:streamGenerateContent", path):
             return self._handle_text_stream("google_gemini", payload, raw)
-        if self.server.enable_loopback_routes and path == "/e2e/submit":
-            try:
-                return self._send_json(self.server.submit_e2e(payload))
-            except ValueError as cause:
-                return self._send_json({"error": str(cause)}, status=400)
-        if self.server.enable_loopback_routes and path == "/e2e/cancel":
-            code, body = self.server.cancel_e2e(qs.get("id", [""])[0])
-            return self._send_json(body, status=code)
         self.send_error(404)
 
     def do_DELETE(self) -> None:
@@ -499,7 +474,16 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
                 self.server.v2_tasks[tid].update({"status": "cancelled", "deleted": True})
         self._send_json({"task_id": tid, "status": "cancelled", "action": "cancelled"})
 
-    def _emit_sse(self, protocol: str, text: str, *, finish: bool = False) -> None:
+    def _write_sse(self, chunk: str) -> bool:
+        try:
+            self.wfile.write(chunk.encode())
+            self.wfile.flush()
+            return True
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
+            return False
+
+    def _emit_sse(self, protocol: str, text: str, *, finish: bool = False) -> bool:
         if protocol == "openai_chat":
             chunk = f"data: {json.dumps({'choices': [{'delta': {'content': text}}]}, ensure_ascii=False)}\n\n"
         elif protocol == "openai_responses":
@@ -511,8 +495,18 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
             if finish:
                 cand["finishReason"] = "STOP"
             chunk = f"data: {json.dumps({'candidates': [cand]}, ensure_ascii=False)}\n\n"
-        self.wfile.write(chunk.encode())
-        self.wfile.flush()
+        return self._write_sse(chunk)
+
+    def _emit_reasoning(self, protocol: str, text: str) -> bool:
+        if protocol == "openai_chat":
+            chunk = f"data: {json.dumps({'choices': [{'delta': {'reasoning_content': text}}]}, ensure_ascii=False)}\n\n"
+        elif protocol == "openai_responses":
+            chunk = f"event: response.reasoning_summary_text.delta\ndata: {json.dumps({'type': 'response.reasoning_summary_text.delta', 'delta': text}, ensure_ascii=False)}\n\n"
+        elif protocol == "anthropic_messages":
+            chunk = f"event: content_block_delta\ndata: {json.dumps({'type': 'content_block_delta', 'delta': {'type': 'thinking_delta', 'thinking': text}}, ensure_ascii=False)}\n\n"
+        else:
+            chunk = f"data: {json.dumps({'candidates': [{'content': {'parts': [{'text': text, 'thought': True}]}}]}, ensure_ascii=False)}\n\n"
+        return self._write_sse(chunk)
 
     def _handle_text_stream(self, protocol: str, payload: dict[str, Any], raw: str) -> None:
         text = text_from_payload(protocol, payload)
@@ -521,24 +515,59 @@ class _FakeProviderHandler(BaseHTTPRequestHandler):
             abort = self.server.abort_next_text_stream or any(m in text for m in self.server.stream_abort_markers)
             self.server.abort_next_text_stream = False
 
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Cache-Control", "no-cache")
-        self.end_headers()
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            self.close_connection = True
+            return
         if abort:
             self._emit_sse(protocol, "不应提交")
             self.close_connection = True
             return
 
         reply = self.server.text_resolver(text)
-        chunks = [reply] if len(reply) <= 2 else [reply[: len(reply) // 2], reply[len(reply) // 2 :]]
+        has_reasoning = any(m in text for m in self.server.reasoning_markers)
+        gated = any(m in text for m in self.server.stream_gate_markers)
+        if len(reply) <= 2:
+            chunks = [reply]
+        elif gated:
+            chunks = [reply[: max(1, len(reply) // 2)], reply[max(1, len(reply) // 2) :]]
+        else:
+            chunks = [reply[: len(reply) // 2], reply[len(reply) // 2 :]]
+
+        if has_reasoning:
+            reasoning_pieces = ["思考片段一 ", "思考片段二"]
+            for idx, piece in enumerate(reasoning_pieces):
+                if not self._emit_reasoning(protocol, piece):
+                    return
+                if self.server.text_chunk_delay > 0 and idx < len(reasoning_pieces) - 1:
+                    time.sleep(self.server.text_chunk_delay)
+
+        last_index = len(chunks) - 1
         for idx, piece in enumerate(chunks):
-            self._emit_sse(protocol, piece, finish=(idx == len(chunks) - 1))
+            should_pause = gated and idx == 0
+            finish = (idx == last_index) and not should_pause
+            if not self._emit_sse(protocol, piece, finish=finish):
+                return
+            if should_pause:
+                with self.server.lock:
+                    self.server.stream_gate_starts += 1
+                self.server.stream_paused.set()
+                self.server.stream_resume.wait(30)
+                if not self._write_sse(": keepalive\n\n"):
+                    return
+            elif self.server.text_chunk_delay > 0 and idx < last_index:
+                time.sleep(self.server.text_chunk_delay)
+
+        if protocol == "google_gemini" and gated and last_index == 0:
+            self._emit_sse(protocol, "", finish=True)
         tail = {
             "openai_chat": b'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n',
             "openai_responses": b'event: response.completed\ndata: {"type":"response.completed"}\n\n',
             "anthropic_messages": b'event: message_stop\ndata: {"type":"message_stop"}\n\n',
         }.get(protocol, b"")
         if tail:
-            self.wfile.write(tail)
-            self.wfile.flush()
+            self._write_sse(tail.decode())
