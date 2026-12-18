@@ -235,7 +235,7 @@ export function ProviderModelModal({
   const toggleVision = (checked: boolean): void => {
     const baselineVision = resolution.currentBaseline?.vision ?? false;
     const next: TextOverrides = { ...resolution.intendedOverrides };
-    if (checked === baselineVision) delete next.vision;
+    if (resolution.baselineKnown && checked === baselineVision) delete next.vision;
     else next.vision = checked;
     resolution.applyOverrides(next);
   };
@@ -243,7 +243,7 @@ export function ProviderModelModal({
   const toggleReasoning = (checked: boolean): void => {
     const baselineReasoning = resolution.currentBaseline?.reasoning ?? false;
     const next: TextOverrides = { ...resolution.intendedOverrides };
-    if (checked === baselineReasoning) delete next.reasoning;
+    if (resolution.baselineKnown && checked === baselineReasoning) delete next.reasoning;
     else next.reasoning = checked;
     resolution.applyOverrides(next);
   };
@@ -332,17 +332,13 @@ export function ProviderModelModal({
         setConfirming(false);
         return;
       }
-      const normalizedOverrides = cloneTextOverrides(settled.textView?.overrides);
-      const settledSameAs = settled.textView?.same_as?.trim() ?? "";
+      const normalizedOverrides = cloneTextOverrides(settled.intent.overrides);
+      const settledSameAs = settled.intent.sameAs.trim();
       const explicitText: TextModelInput = {
         ...(settledSameAs ? { same_as: settledSameAs } : {}),
         ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
       };
-      const useAutoMatch =
-        !isEdit &&
-        settled.textView === undefined &&
-        settledSameAs === "" &&
-        normalizedOverrides === undefined;
+      const useAutoMatch = !isEdit && !settled.intent.explicit;
       const latestID = modalInputRef.current.modelID.trim();
       if (!latestID) {
         setConfirming(false);

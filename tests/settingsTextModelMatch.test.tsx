@@ -828,4 +828,96 @@ describe("settings text model live match", () => {
     });
     expect(model.text?.same_as).toBeUndefined();
   });
+
+  test("turning off vision while switching same-as is pending keeps the override", async () => {
+    const qwenNoVisionResolution = resolutionOf(
+      {
+        ...linkedView("qwen3", QWEN_BASELINE, { ...QWEN_EFFECTIVE, vision: false }),
+        overrides: { vision: false },
+      },
+      { defaultProtocol: "llm/openai_chat", displayName: "writer-alias" },
+    );
+    const { backend, requests, pending } = installControlledBackend([customProvider()]);
+    const view = await mountHost();
+    await openAddTextModal(view);
+    const idInput = view.byTestID<HTMLInputElement>("provider-model-modal-id");
+
+    await pasteInput(idInput, "relay-claude");
+    await flushMicrotasks(1);
+    expect(requests).toHaveLength(1);
+    await resolvePendingAt(pending, 0, CLAUDE_RESOLUTION);
+    expect(view.byTestID("provider-model-modal-vision").getAttribute("aria-checked")).toBe("true");
+
+    await chooseSameAsOption(view, "qwen3");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.text).toEqual({ same_as: "qwen3" });
+
+    await click(view.byTestID("provider-model-modal-vision"));
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.text).toEqual({
+      same_as: "qwen3",
+      overrides: { vision: false },
+    });
+
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await flushMicrotasks(1);
+    await resolvePendingAt(pending, 1, qwenNoVisionResolution);
+    await waitFor(() => requests.length === 4, "confirm resolve");
+    expect(requests[3]?.text).toEqual({
+      same_as: "qwen3",
+      overrides: { vision: false },
+    });
+    await resolvePendingAt(pending, 1, qwenNoVisionResolution);
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+    await resolvePendingAt(pending, 0, qwenNoVisionResolution);
+
+    const saved = await saveProvider(view, backend);
+    const model = saved.models.find((entry) => entry.model_id === "relay-claude")!;
+    expect(model.text).toEqual({
+      same_as: "qwen3",
+      overrides: { vision: false },
+    });
+  });
+
+  test("failed same-as clear then confirm sends explicit empty text instead of auto matching", async () => {
+    let failClear = true;
+    const { backend, requests } = installControlledBackend([customProvider()], (input) => {
+      if (!input.text) return CLAUDE_RESOLUTION;
+      if (Object.keys(input.text).length === 0) {
+        if (failClear) {
+          failClear = false;
+          throw new Error("clear resolve failed");
+        }
+        return UNLINKED_RESOLUTION;
+      }
+      return undefined;
+    });
+    const view = await mountHost();
+    await openAddTextModal(view);
+    const idInput = view.byTestID<HTMLInputElement>("provider-model-modal-id");
+
+    await pasteInput(idInput, "relay-claude");
+    await flushMicrotasks(2);
+    expect(requests).toHaveLength(1);
+    expect(view.byTestID("provider-model-modal-same-as-select").textContent).toContain(
+      "Claude Sonnet",
+    );
+
+    await click(view.byTestID("provider-model-modal-same-as-clear"));
+    await flushMicrotasks(2);
+    expect(requests).toHaveLength(2);
+    expect(requests[1]?.text).toEqual({});
+    expect(view.byTestID("provider-model-modal-same-as-select").textContent).toContain("无");
+
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await flushMicrotasks(2);
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.model_id).toBe("relay-claude");
+    expect(requests[2]?.text).toEqual({});
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+
+    const saved = await saveProvider(view, backend);
+    const model = saved.models.find((entry) => entry.model_id === "relay-claude")!;
+    expect(model.text).toEqual({});
+  });
 });
