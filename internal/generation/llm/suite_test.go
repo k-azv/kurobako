@@ -710,15 +710,16 @@ func TestLLMConformanceSuite(t *testing.T) {
 		MetadataChecks: []conformance.TextMetadataCase{
 			{
 				Name: "exact snapshot match", ModelID: "gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
 			},
 			{
 				Name: "bare prefix match", ModelID: "openai/gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
 			},
 			{
 				Name: "normalized mandatory sota match", ModelID: "claude-opus-5.5", WantFound: true,
 				WantMetadata: generation.TextModelMetadata{
+					CanonicalID: "claude-opus-5.5",
 					DisplayName: "Claude Opus 5.5",
 					Vision:      true,
 					Reasoning:   true,
@@ -735,6 +736,7 @@ func TestLLMConformanceSuite(t *testing.T) {
 			{
 				Name: "gateway prefix toggle plus effort", ModelID: "opencode-go/deepseek-v4.1-flash", WantFound: true,
 				WantMetadata: generation.TextModelMetadata{
+					CanonicalID: "deepseek-v4.1-flash",
 					DisplayName: "DeepSeek V4.1 Flash",
 					Vision:      true,
 					Reasoning:   true,

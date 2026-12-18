@@ -284,16 +284,34 @@ type LLMProtocol interface {
 	Stream(ctx context.Context, conn Connection, req LLMRequest) iter.Seq2[StreamEvent, error]
 }
 
+type TextCatalogSource string
+
+const (
+	TextCatalogSourceEmbedded TextCatalogSource = "embedded"
+	TextCatalogSourceOnline   TextCatalogSource = "online"
+)
+
+type TextModelReference struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
 type TextModelMetadata struct {
+	CanonicalID      string
 	DisplayName      string
 	Vision           bool
 	Reasoning        bool
 	SupportedEfforts []ReasoningEffort
 	DefaultEffort    ReasoningEffort
 	MaxOutputTokens  int
+	DefaultProtocol  string
 }
 
 // TextMetadataLookup 由 llm 子包向 Registry 注册，避免核心根包反向导入 llm 包
 type TextMetadataLookup interface {
 	LookupTextModel(modelID string) (TextModelMetadata, bool)
+	// LookupExactTextModel 仅按规范 ID 精确查询（去除空白与大小写折叠，不做去前缀或归一化），与当前索引来源原子返回
+	LookupExactTextModel(canonicalID string) (TextModelMetadata, TextCatalogSource, bool)
+	// ListTextModelReferences 返回按 strings.ToLower(ID) 排序的防御性拷贝
+	ListTextModelReferences() []TextModelReference
 }

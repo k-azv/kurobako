@@ -101,6 +101,9 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	if _, found := catalog.LookupTextModel("fresh-model"); found {
 		t.Fatal("fresh-model found before refresh")
 	}
+	if _, source, found := catalog.LookupExactTextModel("gpt-4o"); !found || source != generation.TextCatalogSourceEmbedded {
+		t.Fatalf("embedded source before refresh: found=%v source=%q", found, source)
+	}
 
 	catalog.RefreshAsync(context.Background())
 	waitChan(t, started, "models.dev refresh request")
@@ -117,6 +120,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 
 	fresh, found := catalog.LookupTextModel("fresh-model")
 	wantFresh := generation.TextModelMetadata{
+		CanonicalID: "fresh-model",
 		DisplayName: "Fresh Model",
 		Vision:      false,
 		Reasoning:   true,
@@ -131,9 +135,13 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	if !found || !reflect.DeepEqual(fresh, wantFresh) {
 		t.Fatalf("fresh-model = %+v found=%v, want %+v", fresh, found, wantFresh)
 	}
+	if _, source, found := catalog.LookupExactTextModel("fresh-model"); !found || source != generation.TextCatalogSourceOnline {
+		t.Fatalf("refreshed source: found=%v source=%q", found, source)
+	}
 
 	official, found := catalog.LookupTextModel("deepseek-flash")
 	wantDeepSeek := generation.TextModelMetadata{
+		CanonicalID: "deepseek-flash",
 		DisplayName: "DeepSeek Flash Official",
 		Vision:      false,
 		Reasoning:   true,
@@ -153,6 +161,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	// 验证原厂 openai 胜过带前缀的中转站 openai/gpt-6.3-astra，且强制思考不含 off
 	astra, found := catalog.LookupTextModel("openai/gpt-6.3-astra")
 	wantAstra := generation.TextModelMetadata{
+		CanonicalID: "gpt-6.3-astra",
 		DisplayName: "GPT-6.3 Astra Official",
 		Vision:      true,
 		Reasoning:   true,
@@ -173,6 +182,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	// 验证 zai 原厂优先于 alibaba 转售条目
 	glm, found := catalog.LookupTextModel("glm-5.4")
 	wantGLM := generation.TextModelMetadata{
+		CanonicalID: "glm-5.4",
 		DisplayName: "GLM-5.4 Official",
 		Vision:      false,
 		Reasoning:   true,
@@ -189,6 +199,7 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 
 	qwen, found := catalog.LookupTextModel("qwen4-max")
 	wantQwen := generation.TextModelMetadata{
+		CanonicalID: "qwen4-max",
 		DisplayName: "Qwen4 Max",
 		Vision:      false,
 		Reasoning:   true,
@@ -235,6 +246,9 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 	persistedAstra, found := freshCatalog.LookupTextModel("gpt-6.3-astra")
 	if !found || !reflect.DeepEqual(persistedAstra, wantAstra) {
 		t.Fatalf("persisted gpt-6.3-astra = %+v found=%v, want %+v", persistedAstra, found, wantAstra)
+	}
+	if _, source, found := freshCatalog.LookupExactTextModel("gpt-6.3-astra"); !found || source != generation.TextCatalogSourceOnline {
+		t.Fatalf("persisted cache source: found=%v source=%q", found, source)
 	}
 	if err := freshCatalog.Refresh(context.Background()); err != nil {
 		t.Fatalf("refresh within 24h: %v", err)
@@ -284,6 +298,9 @@ func TestModelsDevRefreshFailureKeepsExistingIndex(t *testing.T) {
 	}
 	if metadata, found := catalog.LookupTextModel("gpt-4o"); !found || metadata.DisplayName != "GPT-4o" {
 		t.Fatalf("embedded snapshot lost after failed refresh: %+v found=%v", metadata, found)
+	}
+	if _, source, found := catalog.LookupExactTextModel("gpt-4o"); !found || source != generation.TextCatalogSourceEmbedded {
+		t.Fatalf("failed refresh source: found=%v source=%q", found, source)
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "models_dev_cache.json")); !os.IsNotExist(err) {
 		t.Fatalf("cache should not be written on failed refresh, stat err=%v", err)
