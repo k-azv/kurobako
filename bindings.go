@@ -405,6 +405,10 @@ func (api generationAPI) GetRegistryCatalog(ctx context.Context) generation.Regi
 	return api.service.RegistryCatalog()
 }
 
+func (api generationAPI) ListTextModelReferences(ctx context.Context) []generation.TextModelReference {
+	return api.service.ListTextModelReferences(ctx)
+}
+
 func (api generationAPI) ResolveTextModel(ctx context.Context, input generation.ResolveTextModelInput) (generation.TextModelResolution, error) {
 	return wireValue(api.service.ResolveTextModel(ctx, input))
 }

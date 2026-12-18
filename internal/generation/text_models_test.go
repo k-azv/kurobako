@@ -910,3 +910,29 @@ func TestTextModelDisplayNameNeverUsesSameAs(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceListTextModelReferencesReturnsSortedCatalogCopy(t *testing.T) {
+	t.Parallel()
+	dataDir := t.TempDir()
+	writeModelsDevCacheFixture(t, dataDir, map[string]any{
+		"zeta-model":  modelsDevTestModel("zeta-model", "Zeta Model", false, true, []string{"high"}, "high", 1024, ""),
+		"Alpha-Model": modelsDevTestModel("Alpha-Model", "Alpha Model", true, false, nil, "", 2048, ""),
+	})
+	service := newTestService(t, nil, dataDir)
+	want := []generation.TextModelReference{
+		{ID: "Alpha-Model", Name: "Alpha Model"},
+		{ID: "zeta-model", Name: "Zeta Model"},
+	}
+	references := service.ListTextModelReferences(context.Background())
+	if !slices.Equal(references, want) {
+		t.Fatalf("ListTextModelReferences = %#v, want %#v", references, want)
+	}
+	references[0] = generation.TextModelReference{ID: "mutated", Name: "Mutated"}
+	if again := service.ListTextModelReferences(context.Background()); !slices.Equal(again, want) {
+		t.Fatalf("ListTextModelReferences defensive copy broken: %#v", again)
+	}
+	empty := generation.New(nil, nil, t.TempDir())
+	if got := empty.ListTextModelReferences(context.Background()); got == nil || len(got) != 0 {
+		t.Fatalf("empty service ListTextModelReferences = %#v, want empty non-nil slice", got)
+	}
+}

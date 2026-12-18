@@ -550,3 +550,15 @@ func (service *Service) ResolveTextModel(_ context.Context, input ResolveTextMod
 		DisplayName:     displayName,
 	}, nil
 }
+
+// ListTextModelReferences 暴露 models.dev 标准模型候选清单；空目录返回空切片，避免前端列表收到 null
+func (service *Service) ListTextModelReferences(_ context.Context) []TextModelReference {
+	if service == nil || service.registry == nil {
+		return []TextModelReference{}
+	}
+	references := service.registry.ListTextModelReferences()
+	if references == nil {
+		return []TextModelReference{}
+	}
+	return references
+}

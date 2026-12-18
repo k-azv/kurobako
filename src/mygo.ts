@@ -904,6 +904,11 @@ export interface TextModelInput {
   overrides?: TextOverrides;
 }
 
+export interface TextModelReference {
+  id: string;
+  name: string;
+}
+
 export interface TextModelResolution {
   text: TextModelView;
   default_protocol?: string;
@@ -1154,6 +1159,9 @@ export const Generation = {
   },
   listProjectTasks(projectID: string): Promise<TaskSummary[]> {
     return call("Generation.ListProjectTasks", projectID);
+  },
+  listTextModelReferences(): Promise<TextModelReference[]> {
+    return call("Generation.ListTextModelReferences");
   },
   openProviderConfigFile(target: ProviderConfigFileTarget): Promise<void> {
     return call("Generation.OpenProviderConfigFile", target);
