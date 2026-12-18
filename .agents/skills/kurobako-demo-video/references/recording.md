@@ -5,7 +5,7 @@
 ## 1. 准备与连续录制
 
 1. 在临时或 scratch 目录准备产物路径（`raw.mp4`、`captions.srt`、`final.mp4`），按需编译或复用当前工作树二进制
-2. 组合 `scripts/e2e/harness.py` 的 `short_temp_dir`（转为 `Path`）+ `isolated_desktop(tmp_path, env, content_size="1280x860", monitor_size="1280x860")` 启动隔离桌面，复用 `KUROBAKO_E2E_DRIVER=loopback` 与 `scripts/e2e/db.py` 预置稳定夹具
+2. 组合 `scripts/e2e/harness.py` 的 `short_temp_dir`（转为 `Path`）+ `isolated_desktop(tmp_path, env, content_size="1280x860", monitor_size="1280x860")` 启动隔离桌面，经 `scripts/e2e/providers.py` 与 `FakeProviderServer` 创建供应商，并按需使用 `scripts/e2e/db.py` 预置稳定夹具
 3. 导入 [scripts/recorder.py](../scripts/recorder.py) 的 `DemoRecorder` 开启实时连续录屏（内置真实光标嵌入与恒定 30fps 封装），配合 `scripts/e2e/remote_desktop.py` 的 `RemoteDesktopSession` 驱动真实光标移动与键鼠交互：
    ```python
    with DemoRecorder(env, raw_mp4) as rec:

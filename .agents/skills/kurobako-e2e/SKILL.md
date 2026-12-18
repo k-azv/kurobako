@@ -17,7 +17,7 @@ description: 编写、扩展或排查 Kurobako Linux 无头桌面 E2E 测试套�
 
 - 按业务能力扩展 `scripts/e2e/suites/` 下对应套件（见 [业务能力域套件](../../../scripts/README.md#业务能力域套件)），复用 [共享 E2E 基座](../../../scripts/README.md#共享-e2e-基座)（`/usr/bin/python3` 零第三方依赖）
 - 每套件仅导出 `run(ctx: SuiteContext)`（`app_lifecycle.py` 另导出 `run_single_instance(ctx)`），由 `scripts/run_e2e.py` 自动发现调度
-- **驱动选型**：遵循 [共享 E2E 基座](../../../scripts/README.md#共享-e2e-基座) 的生产驱动与 `KUROBAKO_E2E_DRIVER=loopback` 使用边界
+- **供应商夹具**：全部套件走 `main.go` 生产启动装配，经 [providers.py](../../../scripts/e2e/providers.py) 与 `FakeProviderServer` 以公开绑定创建供应商；不得依赖专用回环驱动环境变量
 - **交互与回收**：状态变更经真实 UI/键盘/拖拽触发，`mygo_call` 与 `db.py` 仅作只读断言或少量夹具/故障注入；自派生子进程必传 `start_new_session=True` 并在 `try ... finally` 用 `stop_process` 回收
 
 ## 3. 隔离验收与同步

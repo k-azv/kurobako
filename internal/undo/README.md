@@ -24,7 +24,7 @@
 - **写锁内快照与提交后可读**：版本切换（仅切换与同步应用配置）在节点写锁内直接捕获本次提交的素材与版本标识作为现状校验基线，避免写锁释放后的异步生成完成污染 `ExpectedAssetID` / `ExpectedSelectedVersionID`；撤销恢复在事务提交后使用不随外部上下文取消的读取或锁内构造状态，已提交撤销不会因 `context.Canceled` 被错误保留在栈上
 - **绝不覆盖后续异步生成成果**：内容替换、文本编辑、版本切换与文本流式生成覆写记录写入后状态，撤销时在写锁内校验当前状态仍匹配才回退；节点创建撤销检测已有生成版本或成功任务，有成果时保留节点并返回 `create_skipped_has_outputs`
 - **异步文本生成覆写遵循 Level 0 锁序**：`WithProjectExecLock` 在项目执行锁内调用生成终态提交，生成侧在释放 `taskMu` 与 `WithWrite` 后才回调登记 `text_body`，避免与 `Ctrl+Z` 形成锁反转；生成失败、空输出、首次空节点产出、停止 `restore` 与退出结算均不写撤销栈
-- **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型与类型切换恢复参数暂存
+- **配置槽位三路逆向合入与字段隔离**：配置逆补丁在写锁内对 `(before, after, current)` 做三路合并，按参考槽位持久化 `id` 比较并保留身份；仅对 `node_references` 做增量增删，不整表删除随后新增的连线，也不复活随后删除的连线；断线与删除快照携带原槽位身份，普通重新连线分配新身份；提示词逆补丁仅在当前提示词仍等于写入值时恢复旧提示词；模型、模式与类型切换按前后快照增删参数并字面恢复切换前的模型与参数（含已停用、不可用或只读保护态目标）
 - **节点类型强绑定**：配置逆补丁绑定创建时的节点类型，写锁内校验模型与当前类型兼容，阻止跨类型写回；节点类型切换保留该节点此前的配置撤销记录，线性时间线顺序保证先撤销类型切换再到达更早的配置编辑
 - **组合版本切换原子撤销与链式撤销**：`SelectNodeVersionWithConfig` 在 `applyConfig` 为真时要求传入 `expectedConfigRevision` 与非空 `expectedWireSignature` 并在写锁内校验；撤销经 `node.RestoreNodeVersionAndConfig` 单事务原子回退版本指针与匹配配置，配置原本一致时无需写回但仍校验外部漂移（漂移时跳过配置恢复并返回 `version_restored_config_skipped`），缺失旧独立素材时整笔回滚，并支持链式撤销
 - **空节点首填与已有内容替换均登记单条撤销项**：`FillEmptyNodeFromAsset`、`FillEmptyNodeFromLibraryItem`、`FillEmptyNodeFromMediaFile`、`FillEmptyNodeFromMediaReader` 与空节点上的 `SetNodeContent`/`SetNodeMediaFrom*` 在节点写锁内捕获提交前快照并记录 `node_content`，撤销后恢复为空节点（无生成版本时还原自动名称并解除类型锁，保留自定义名称）；显式替换已有内容同样恢复先前内容；原子创建带媒体节点仍仅压入单条 `create_node`
