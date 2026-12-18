@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -6,14 +6,12 @@ import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { api } from "@/api/client";
 import type {
   MediaProtocolInfo,
   ReasoningEffort,
   RegistryCatalog,
   ResolveTextModelInput,
   TextModelInput,
-  TextModelResolution,
   TextModelView,
   TextOverrides,
 } from "@/api/client";
@@ -29,6 +27,7 @@ import {
 } from "./providerDraft";
 import { SameAsCombobox } from "./SameAsCombobox";
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
+import { parsePositiveInteger, useTextModelResolution } from "./useTextModelResolution";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
 const ALL_EFFORT_LEVELS: readonly ReasoningEffort[] = [
@@ -86,13 +85,6 @@ export interface ProviderModelModalProps {
   onConfirm: (model: ProviderDraftModel) => void;
 }
 
-function parsePositiveInteger(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const value = Number.parseInt(trimmed, 10);
-  return value > 0 ? value : null;
-}
-
 export function ProviderModelModal({
   mode,
   initialModel,
@@ -115,7 +107,7 @@ export function ProviderModelModal({
     ? "protocol"
     : "builtin";
   const [bindingMode, setBindingMode] = useState<BindingMode>(initialMediaMode);
-  const [binding, setBinding] = useState(() => {
+  const [binding, setBindingState] = useState(() => {
     if (initialModel) return initialModel.binding;
     if (initialNodeKind === "text") {
       const protocols = catalog?.llm_protocols ?? [];
@@ -129,57 +121,24 @@ export function ProviderModelModal({
       ""
     );
   });
-  const [textView, setTextView] = useState<TextModelView | undefined>(initialText);
-  const [maxOutput, setMaxOutput] = useState<string>(() => {
-    const value = initialText?.overrides?.max_output_tokens;
-    return typeof value === "number" ? String(value) : "";
-  });
-  const [maxOutputTouched, setMaxOutputTouched] = useState(false);
-  const [confirming, setConfirming] = useState(false);
-  const [matchNonce, setMatchNonce] = useState(0);
-  const protocolTouchedRef = useRef(isEdit);
-  const requestSeqRef = useRef(0);
-  const sameAs = textView?.same_as ?? "";
-  const overrides = textView?.overrides;
-
-  const applyResolution = (resolution: TextModelResolution, syncMaxOutput: boolean): void => {
-    setTextView(resolution.text);
-    if (syncMaxOutput) {
-      const nextMaxOutput = resolution.text.overrides?.max_output_tokens;
-      setMaxOutput(typeof nextMaxOutput === "number" ? String(nextMaxOutput) : "");
-      setMaxOutputTouched(false);
-    }
-    if (!isEdit && !protocolTouchedRef.current && resolution.default_protocol) {
-      setBinding(resolution.default_protocol);
-    }
+  const bindingRef = useRef(binding);
+  const commitBinding = (nextBinding: string): void => {
+    bindingRef.current = nextBinding;
+    setBindingState(nextBinding);
   };
-
-  useEffect(() => {
-    if (nodeKind !== "text" || isEdit) return;
-    const seq = ++requestSeqRef.current;
-    const trimmed = modelID.trim();
-    if (!trimmed) {
-      setTextView(undefined);
-      return;
-    }
-    let cancelled = false;
-    void api.generation
-      .resolveTextModel({
-        model_id: trimmed,
-        ...(providerID ? { provider_id: providerID } : {}),
-      })
-      .then((resolution) => {
-        if (cancelled || requestSeqRef.current !== seq) return;
-        applyResolution(resolution, true);
-      })
-      .catch(() => {
-        if (cancelled || requestSeqRef.current !== seq) return;
-        setTextView(undefined);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [nodeKind, modelID, isEdit, providerID, matchNonce]);
+  const resolution = useTextModelResolution({
+    mode,
+    modelID,
+    nodeKind,
+    providerID,
+    initialText,
+    disabled,
+    onDefaultProtocol: commitBinding,
+  });
+  const { textView, sameAs, overrides, maxOutput, maxOutputTouched } = resolution;
+  const [confirming, setConfirming] = useState(false);
+  const modalInputRef = useRef({ modelID, alias, nodeKind });
+  modalInputRef.current = { modelID, alias, nodeKind };
 
   const kindLabel = (kind: string): string => {
     switch (kind) {
@@ -222,66 +181,9 @@ export function ProviderModelModal({
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
 
-  const applyOverrides = (nextRaw: TextOverrides | undefined): void => {
-    const trimmed = modelID.trim();
-    if (!trimmed) return;
-    const next = cloneTextOverrides(nextRaw);
-    const seq = ++requestSeqRef.current;
-    void api.generation
-      .resolveTextModel({
-        model_id: trimmed,
-        ...(providerID ? { provider_id: providerID } : {}),
-        text: {
-          ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
-          ...(next ? { overrides: next } : {}),
-        },
-      })
-      .then((resolution) => {
-        if (requestSeqRef.current !== seq) return;
-        applyResolution(resolution, false);
-      })
-      .catch(() => {});
-  };
-
   const selectBinding = (nextBinding: string): void => {
-    protocolTouchedRef.current = true;
-    setBinding(nextBinding);
-  };
-
-  const selectSameAs = (nextSameAs: string): void => {
-    const trimmed = modelID.trim();
-    if (!trimmed || disabled) return;
-    const seq = ++requestSeqRef.current;
-    void api.generation
-      .resolveTextModel({
-        model_id: trimmed,
-        ...(providerID ? { provider_id: providerID } : {}),
-        text: { same_as: nextSameAs },
-      })
-      .then((resolution) => {
-        if (requestSeqRef.current !== seq) return;
-        applyResolution(resolution, true);
-      })
-      .catch(() => {});
-  };
-
-  const clearSameAs = (): void => {
-    const trimmed = modelID.trim();
-    if (!trimmed || disabled) return;
-    const seq = ++requestSeqRef.current;
-    setMaxOutput("");
-    setMaxOutputTouched(false);
-    void api.generation
-      .resolveTextModel({
-        model_id: trimmed,
-        ...(providerID ? { provider_id: providerID } : {}),
-        text: {},
-      })
-      .then((resolution) => {
-        if (requestSeqRef.current !== seq) return;
-        applyResolution(resolution, true);
-      })
-      .catch(() => {});
+    resolution.markProtocolTouched();
+    commitBinding(nextBinding);
   };
 
   const toggleVision = (checked: boolean): void => {
@@ -289,7 +191,7 @@ export function ProviderModelModal({
     const next: TextOverrides = { ...overrides };
     if (checked === baselineVision) delete next.vision;
     else next.vision = checked;
-    applyOverrides(next);
+    resolution.applyOverrides(next);
   };
 
   const toggleReasoning = (checked: boolean): void => {
@@ -297,7 +199,7 @@ export function ProviderModelModal({
     const next: TextOverrides = { ...overrides };
     if (checked === baselineReasoning) delete next.reasoning;
     else next.reasoning = checked;
-    applyOverrides(next);
+    resolution.applyOverrides(next);
   };
 
   const toggleEffort = (level: ReasoningEffort): void => {
@@ -316,67 +218,40 @@ export function ProviderModelModal({
     const next: TextOverrides = { ...overrides };
     if (merged.length > 0) next.disabled_efforts = [...merged];
     else delete next.disabled_efforts;
-    applyOverrides(next);
-  };
-
-  const updateMaxOutput = (raw: string, touched: boolean): void => {
-    const nextValue = raw.replace(/\D+/g, "");
-    setMaxOutput(nextValue);
-    if (touched) setMaxOutputTouched(true);
-    const next: TextOverrides = { ...overrides };
-    if (nextValue.trim() === "") {
-      delete next.max_output_tokens;
-      applyOverrides(next);
-      return;
-    }
-    const parsed = parsePositiveInteger(nextValue);
-    if (parsed === null) return;
-    const baselineMax = textView?.baseline?.max_output_tokens ?? 0;
-    if (parsed === baselineMax) delete next.max_output_tokens;
-    else next.max_output_tokens = parsed;
-    applyOverrides(next);
+    resolution.applyOverrides(next);
   };
 
   const resetForNodeKind = (nextKind: string): void => {
-    requestSeqRef.current += 1;
-    protocolTouchedRef.current = isEdit;
+    resolution.resetForNodeKind();
     setNodeKind(nextKind);
     setBindingMode("builtin");
-    setTextView(undefined);
-    setMaxOutput("");
-    setMaxOutputTouched(false);
     if (nextKind === "text") {
-      setMatchNonce((value) => value + 1);
-      setBinding(
+      commitBinding(
         llmOptions.some((option) => option.binding === "llm/openai_chat")
           ? "llm/openai_chat"
           : (llmOptions[0]?.binding ?? "llm/openai_chat"),
       );
       return;
     }
-    setBinding(
+    commitBinding(
       catalog?.builtin_media_models.find((item) => item.node_kind === nextKind)?.binding ??
         catalog?.media_protocols.find((item) => item.node_kind === nextKind)?.binding ??
         "",
     );
   };
 
-  const handleModelIDChange = (value: string): void => {
+  const handleModelIDChange = (value: string, composing: boolean): void => {
     setModelID(value);
-    if (isEdit || nodeKind !== "text") return;
-    requestSeqRef.current += 1;
-    setTextView(undefined);
-    setMaxOutput("");
-    setMaxOutputTouched(false);
+    resolution.handleModelIDChange(value, composing);
   };
 
   const selectBindingMode = (nextMode: BindingMode): void => {
     setBindingMode(nextMode);
     if (nextMode === "builtin") {
-      setBinding(builtinModels[0]?.binding ?? "");
+      commitBinding(builtinModels[0]?.binding ?? "");
       return;
     }
-    setBinding(mediaProtocols[0]?.binding ?? "");
+    commitBinding(mediaProtocols[0]?.binding ?? "");
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLElement>): void => {
@@ -388,85 +263,105 @@ export function ProviderModelModal({
 
   const confirm = async (): Promise<void> => {
     const trimmedID = modelID.trim();
-    const trimmedAlias = alias.trim();
     if (!trimmedID || !binding || maxOutputInvalid || confirming) return;
     let nextText: TextModelView | undefined;
     if (nodeKind === "text") {
-      const normalizedOverrides = cloneTextOverrides(overrides);
+      setConfirming(true);
+      const settled = await resolution.settleBeforeConfirm();
+      if (!settled) {
+        setConfirming(false);
+        return;
+      }
+      const settledParsedMax =
+        settled.maxOutput.trim() === "" ? null : parsePositiveInteger(settled.maxOutput);
+      const settledMaxInvalid =
+        settled.maxOutputTouched && settled.maxOutput.trim() !== "" && settledParsedMax === null;
+      if (settledMaxInvalid) {
+        setConfirming(false);
+        return;
+      }
+      const normalizedOverrides = cloneTextOverrides(settled.textView?.overrides);
+      const settledSameAs = settled.textView?.same_as?.trim() ?? "";
       const explicitText: TextModelInput = {
-        ...(sameAs.trim() ? { same_as: sameAs.trim() } : {}),
+        ...(settledSameAs ? { same_as: settledSameAs } : {}),
         ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
       };
       const useAutoMatch =
         !isEdit &&
-        textView === undefined &&
-        sameAs.trim() === "" &&
+        settled.textView === undefined &&
+        settledSameAs === "" &&
         normalizedOverrides === undefined;
+      const latestID = modalInputRef.current.modelID.trim();
+      if (!latestID) {
+        setConfirming(false);
+        return;
+      }
       const request: ResolveTextModelInput = {
-        model_id: trimmedID,
+        model_id: latestID,
         ...(providerID ? { provider_id: providerID } : {}),
         ...(useAutoMatch ? {} : { text: explicitText }),
       };
-      const seq = ++requestSeqRef.current;
-      setConfirming(true);
-      let resolution: TextModelResolution;
-      try {
-        resolution = await api.generation.resolveTextModel(request);
-      } catch {
+      const resolved = await resolution.resolveForSubmit(request);
+      if (!resolved) {
         setConfirming(false);
         return;
       }
-      if (requestSeqRef.current !== seq) {
-        setConfirming(false);
-        return;
-      }
-      nextText = resolution.text;
+      nextText = resolved.text;
+    }
+    const latest = modalInputRef.current;
+    const finalModelID = latest.modelID.trim();
+    const finalAlias = latest.alias.trim();
+    const finalNodeKind = latest.nodeKind;
+    const finalBinding = bindingRef.current;
+    if (!finalModelID || !finalBinding) {
+      setConfirming(false);
+      return;
     }
     let bindingStatus = initialModel?.binding_status ?? "resolved";
     let bindingDisplayName = initialModel?.binding_display_name ?? "";
-    if (initialModel && binding === initialModel.binding) {
+    if (initialModel && finalBinding === initialModel.binding) {
       if (initialModel.binding_status === "unavailable") {
         bindingStatus = "unavailable";
-        bindingDisplayName = initialModel.binding_display_name || binding;
+        bindingDisplayName = initialModel.binding_display_name || finalBinding;
       } else if (!bindingDisplayName) {
-        bindingDisplayName = catalogBindingDisplayName(catalog, binding);
+        bindingDisplayName = catalogBindingDisplayName(catalog, finalBinding);
       }
-    } else if (catalogBindingResolved(catalog, binding)) {
+    } else if (catalogBindingResolved(catalog, finalBinding)) {
       bindingStatus = "resolved";
-      bindingDisplayName = catalogBindingDisplayName(catalog, binding);
+      bindingDisplayName = catalogBindingDisplayName(catalog, finalBinding);
     } else {
       bindingStatus = "unavailable";
-      bindingDisplayName = binding;
+      bindingDisplayName = finalBinding;
     }
-    const presetBuiltin = findPresetBuiltin(catalog, presetID, trimmedID);
+    const presetBuiltin = findPresetBuiltin(catalog, presetID, finalModelID);
     const builtin =
       presetBuiltin ??
       catalog?.presets
         .flatMap((preset) => preset.builtin_models)
-        .find((item) => item.model_id === trimmedID);
+        .find((item) => item.model_id === finalModelID);
     const source = initialModel?.source ?? "manual";
     let canDelete: boolean;
-    if (nodeKind === "text") {
+    if (finalNodeKind === "text") {
       canDelete = !presetBuiltin;
     } else {
       const pureBuiltin =
         source === "builtin" &&
         Boolean(builtin) &&
-        binding === builtin?.binding &&
-        trimmedAlias === "";
+        finalBinding === builtin?.binding &&
+        finalAlias === "";
       canDelete = !pureBuiltin;
     }
     const nextModel: ProviderDraftModel = {
-      model_id: trimmedID,
-      display_name: trimmedAlias || builtin?.display_name || trimmedID,
-      ...(trimmedAlias ? { alias: trimmedAlias } : {}),
-      node_kind: nodeKind,
+      model_id: finalModelID,
+      display_name: finalAlias || builtin?.display_name || finalModelID,
+      ...(finalAlias ? { alias: finalAlias } : {}),
+      node_kind: finalNodeKind,
       source,
       enabled: initialModel?.enabled ?? true,
-      configured: nodeKind === "text" ? true : (initialModel?.configured ?? true),
-      binding,
+      configured: finalNodeKind === "text" ? true : (initialModel?.configured ?? true),
+      binding: finalBinding,
       binding_status: bindingStatus,
-      binding_display_name: bindingDisplayName || binding,
+      binding_display_name: bindingDisplayName || finalBinding,
       stale: initialModel?.stale ?? false,
       can_configure: true,
       can_delete: canDelete,
@@ -525,7 +420,18 @@ export function ProviderModelModal({
                   data-testid="provider-model-modal-id"
                   value={modelID}
                   disabled={disabled || isEdit}
-                  onChange={(event) => handleModelIDChange(event.target.value)}
+                  onChange={(event) =>
+                    handleModelIDChange(
+                      event.target.value,
+                      (event.nativeEvent as { isComposing?: boolean }).isComposing === true,
+                    )
+                  }
+                  onCompositionStart={() => resolution.handleCompositionStart()}
+                  onCompositionEnd={(event) =>
+                    resolution.handleCompositionEnd(event.currentTarget.value)
+                  }
+                  onPaste={() => resolution.handlePaste()}
+                  onBlur={() => resolution.handleBlur()}
                 />
               </label>
               <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-alias`}>
@@ -593,8 +499,8 @@ export function ProviderModelModal({
                     value={sameAs}
                     missing={textView?.same_as_status === "missing"}
                     disabled={disabled || !modelID.trim()}
-                    onSelect={selectSameAs}
-                    onClear={clearSameAs}
+                    onSelect={resolution.selectSameAs}
+                    onClear={resolution.clearSameAs}
                   />
                 </div>
 
@@ -751,7 +657,7 @@ export function ProviderModelModal({
                         value={maxOutput}
                         placeholder={messages.providersModelOverrideDefaultPlaceholder()}
                         disabled={disabled}
-                        onChange={(event) => updateMaxOutput(event.target.value, true)}
+                        onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                       />
                       <div className="flex flex-wrap justify-end gap-1">
                         {SIZE_PICKS.map((pick) => {
@@ -770,7 +676,7 @@ export function ProviderModelModal({
                               aria-pressed={active}
                               disabled={disabled}
                               onClick={() =>
-                                updateMaxOutput(active ? "" : String(pick.value), true)
+                                resolution.updateMaxOutput(active ? "" : String(pick.value), true)
                               }
                             >
                               {pick.label}
@@ -827,7 +733,7 @@ export function ProviderModelModal({
                   <Select<string>
                     value={binding}
                     onValueChange={(nextValue) => {
-                      if (typeof nextValue === "string") setBinding(nextValue);
+                      if (typeof nextValue === "string") commitBinding(nextValue);
                     }}
                   >
                     <SelectTrigger

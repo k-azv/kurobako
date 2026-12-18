@@ -440,6 +440,9 @@ export interface Backend {
 
 export interface BackendOptions {
   references?: readonly TextModelReference[];
+  resolveTextModel?: (
+    input: ResolveTextModelInput,
+  ) => TextModelResolution | Promise<TextModelResolution>;
 }
 
 export function installBackend(initial: ProvidersState, options: BackendOptions = {}): Backend {
@@ -464,11 +467,16 @@ export function installBackend(initial: ProvidersState, options: BackendOptions 
         return structuredClone(state);
       case "Generation.ResolveTextModel": {
         const input = args[0] as ResolveTextModelInput;
-        const fixture = RESOLUTION_FIXTURES.get(resolutionKey(input.model_id, input.text));
-        if (!fixture) {
-          throw new Error(`unexpected ResolveTextModel request ${resolutionKey(input.model_id, input.text)}`);
+        let resolution: TextModelResolution;
+        if (options.resolveTextModel) {
+          resolution = structuredClone(await options.resolveTextModel(input));
+        } else {
+          const fixture = RESOLUTION_FIXTURES.get(resolutionKey(input.model_id, input.text));
+          if (!fixture) {
+            throw new Error(`unexpected ResolveTextModel request ${resolutionKey(input.model_id, input.text)}`);
+          }
+          resolution = structuredClone(fixture);
         }
-        const resolution = structuredClone(fixture);
         resolvedTextByModel.set(input.model_id, structuredClone(resolution.text));
         return resolution;
       }
