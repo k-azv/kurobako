@@ -113,9 +113,13 @@ def _select_option(automation: Automation, trigger_selector: str, label: str) ->
     _press_option_text(automation, label)
 
 
-def _choose_binding(automation: Automation, binding: str) -> None:
+def _choose_binding(automation: Automation, binding: str, *, check_protocol_grouping: bool = False) -> None:
     dom.click(automation, _sel("provider-model-modal-binding-select"))
     dom.wait_selector(automation, _sel("provider-model-modal-binding-popup"), "model binding popup")
+    if check_protocol_grouping:
+        dom.wait_selector(automation, _sel("provider-model-modal-protocol-group-minimax"), "protocol group minimax")
+        option_text = dom.text_of(automation, _sel(f"provider-model-modal-binding-option-{binding}"))
+        assert "/v1/" in option_text and "·" not in option_text, option_text
     option = _sel(f"provider-model-modal-binding-option-{binding}")
     dom.wait_selector(automation, option, f"binding option {binding}")
     _press_option(automation, option)
@@ -140,15 +144,32 @@ def _add_custom_model(
         automation, f"provider-model-modal-kind-{expect_kind}", "aria-pressed", "true", f"model modal kind {expect_kind}"
     )
     if mode:
+        assert dom.text_of(automation, _sel("provider-model-modal-mode-builtin")) == "等同已有模型"
+        assert dom.text_of(automation, _sel("provider-model-modal-mode-protocol")) == "按协议绑定"
         dom.click(automation, _sel(f"provider-model-modal-mode-{mode}"))
         _wait_attr(automation, f"provider-model-modal-mode-{mode}", "aria-pressed", "true", f"binding mode {mode}")
     if binding:
-        _choose_binding(automation, binding)
+        _choose_binding(automation, binding, check_protocol_grouping=(mode == "protocol"))
     if text_overrides:
         dom.click(automation, _sel("provider-model-modal-vision"))
         dom.click(automation, _sel("provider-model-modal-reasoning"))
         _wait_attr(automation, "provider-model-modal-vision", "aria-checked", "true", "vision override on")
         _wait_attr(automation, "provider-model-modal-reasoning", "aria-checked", "true", "reasoning override on")
+        dom.wait_selector(automation, _sel("provider-model-modal-efforts"), "scheme B effort pills")
+        expected_efforts = [
+            ("off", "Off"),
+            ("minimal", "Minimal"),
+            ("low", "Low"),
+            ("medium", "Medium"),
+            ("high", "High"),
+            ("xhigh", "XHigh"),
+            ("max", "Max"),
+        ]
+        for level, label in expected_efforts:
+            _wait_attr(automation, f"provider-model-modal-effort-{level}", "aria-pressed", "true", f"effort {level} default on")
+            assert dom.text_of(automation, _sel(f"provider-model-modal-effort-{level}")) == label
+        dom.click(automation, _sel("provider-model-modal-effort-off"))
+        _wait_attr(automation, "provider-model-modal-effort-off", "aria-pressed", "false", "effort off toggled off")
         dom.click(automation, _sel("provider-model-modal-size-32768"))
         wait_for(
             automation,
@@ -344,8 +365,15 @@ def _verify_provider_settings(automation: Automation, fake: FakeProviderServer) 
     writer_view = models_by_id["relay-writer"]
     assert writer_view["binding"] == "llm/openai_chat" and writer_view["binding_status"] == "resolved", writer_view
     caps = writer_view["text_capabilities"]
+    expected_efforts = ["minimal", "low", "medium", "high", "xhigh", "max"]
     assert caps["vision"] is True and caps["reasoning"] is True and caps["max_output_tokens"] == 32768, caps
-    assert caps["overrides"] == {"vision": True, "reasoning": True, "max_output_tokens": 32768}, caps
+    assert caps["enabled_efforts"] == expected_efforts, caps
+    assert caps["overrides"] == {
+        "vision": True,
+        "reasoning": True,
+        "reasoning_efforts": expected_efforts,
+        "max_output_tokens": 32768,
+    }, caps
     claude_view = models_by_id["relay-claude"]
     assert claude_view["binding"] == "llm/anthropic_messages" and claude_view["binding_status"] == "resolved", claude_view
 
@@ -581,8 +609,25 @@ def _verify_disabled_model_enable(
     dom.wait_config(
         automation, text_node, lambda d: dom.config_prompt_text(d) == "禁用保留提示词", "text prompt"
     )
-    _select_option(automation, _sel("configuration-parameter-reasoning_effort"), "高")
+    assert not dom.exists(automation, _sel("configuration-parameter-reasoning_effort"))
+    dom.wait_selector(automation, _sel("configuration-effort-pill-label"), "merged effort pill")
+    dom.click(automation, _sel("configuration-model-trigger"))
+    dom.wait_selector(automation, _sel("configuration-effort-view"), "merged effort popover")
+    assert not dom.exists(automation, _sel("config-manage-providers"))
+    dom.click(automation, _sel("configuration-switch-model-row"))
+    dom.wait_selector(automation, _sel("configuration-models-view"), "merged models view")
+    assert not dom.exists(automation, _sel("config-manage-providers"))
+    dom.click(automation, _sel("configuration-back-to-effort"))
+    dom.wait_selector(automation, _sel("configuration-effort-view"), "back to effort view")
+    dom.click(automation, _sel("configuration-effort-tick-medium"))
+    dom.wait_config(automation, text_node, lambda d: d["params"].get("reasoning_effort") == "medium", "reasoning medium")
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "Medium"
+    dom.click(automation, _sel("configuration-effort-tick-high"))
     dom.wait_config(automation, text_node, lambda d: d["params"].get("reasoning_effort") == "high", "reasoning high")
+    assert dom.text_of(automation, _sel("configuration-effort-readout")) == "High"
+    assert dom.text_of(automation, _sel("configuration-effort-pill-label")) == "High"
+    dom.click(automation, _sel("configuration-model-trigger"))
+    dom.wait_selector(automation, _sel("configuration-model-popover"), "merged popover close", absent=True)
     dom.flush_pending(automation)
     dom.wait_config_idle(automation)
     before = dom.get_config(automation, text_node)

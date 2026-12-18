@@ -602,10 +602,31 @@ def wait_config(automation: Automation, node_id: str, predicate: Callable[[dict[
 def choose_model(automation: Automation, provider_id: str, model_id: str) -> None:
     click(automation, "[data-testid=configuration-model-trigger]")
     sel = f"[data-provider-id={json.dumps(provider_id)}][data-model-id={json.dumps(model_id)}]"
+    wait_for(
+        automation,
+        f"return Boolean(document.querySelector({json.dumps(sel)}) || document.querySelector('[data-testid=configuration-switch-model-row]'));",
+        f"model popover for {model_id}",
+    )
+    if exists(automation, "[data-testid=configuration-switch-model-row]"):
+        click(automation, "[data-testid=configuration-switch-model-row]")
     wait_selector(automation, sel, f"model option {model_id}")
     click(automation, sel)
     nid = automation.eval("return document.querySelector('[data-testid=node-configuration-dock]').dataset.nodeId;")
     wait_config(automation, nid, lambda d: d.get("provider_id") == provider_id and d.get("model_id") == model_id, f"model {model_id}")
+    wait_for(
+        automation,
+        "const t=document.querySelector('[data-testid=configuration-model-trigger]');"
+        "return t?.getAttribute('aria-expanded')!=='true' || Boolean(document.querySelector('[data-testid=configuration-effort-view]'));",
+        "model switch popover settled",
+    )
+    if automation.eval("return document.querySelector('[data-testid=configuration-model-trigger]')?.getAttribute('aria-expanded')==='true';"):
+        click(automation, "[data-testid=configuration-model-trigger]")
+    wait_for(
+        automation,
+        "const t=document.querySelector('[data-testid=configuration-model-trigger]');"
+        "return t?.getAttribute('aria-expanded')!=='true' && !document.querySelector('[data-testid=configuration-model-popover]');",
+        "model popover close",
+    )
 
 
 def open_settings(automation: Automation, section: str = "general") -> None:
