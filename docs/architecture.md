@@ -156,7 +156,7 @@
 | 搜索 | 项目内与跨项目检索汇总与结果定位 | 委托各业务模块公开查询接口 |
 | 资源库管理 | 项目与全局资源库素材条目与已保存提示词（含附件） | 独立持有 `Blob`，从素材管理取内容与 metadata，不参与生成调度 |
 
-生成模块采用统一供应商注册表与协议绑定能力架构（[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)）及统一异步任务引擎与防重扣费恢复模型（[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)），不操控画布或直接写他模块数据。所有模态共用同一套供应商配置与显式模型绑定（媒体按 `model/<vendor>/<id>` 或 `protocol/<vendor>/<protocol_id>` 绑定、文本按 `llm/<protocol>` 绑定），按厂商包聚合预设、内置纯数据模型定义、调用粒度媒体 `Protocol`、共享客户端与可选 `FileUploader` 并拆出独立 `LLM` 流接口，由后端输出单一能力求值视图；对外统一按内部 `task_id` 异步流运作，内部通过 SQLite 唯一真源、分离式定时回查、显式提交证据与后端 `AllowedActions` 实现异常恢复、防重复扣费与文本流式体验
+生成模块采用统一供应商注册表与协议绑定能力架构（[ADR 0012](adr/0012-unified-provider-registry-and-capability-architecture.md)）及统一异步任务引擎与防重扣费恢复模型（[ADR 0013](adr/0013-unified-lro-engine-and-ambiguous-outcome-recovery.md)），不操控画布或直接写他模块数据。所有模态共用同一套供应商配置与显式模型绑定（媒体按 `model/<namespace>/<id>` 或 `protocol/<namespace>/<protocol_id>` 绑定、文本按 `llm/<protocol>` 绑定），按 `internal/generation/provider/*` 厂商包聚合预设、内置纯数据模型定义、调用粒度媒体 `Protocol`（含官方 `endpoint_path` 与私有参数多语言 `Labels`）、共享客户端与可选 `FileUploader` 并拆出独立 `LLM` 流接口，由后端输出单一能力求值视图；对外统一按内部 `task_id` 异步流运作，内部通过 SQLite 唯一真源、分离式定时回查、显式提交证据与后端 `AllowedActions` 实现异常恢复、防重复扣费与文本流式体验
 
 跨模块回调均在启动装配时反转注入以维持无环依赖：生成归档调用节点模块注册的成果接入语句，素材删除调用各模块注册的只读 Usage Checker
 
