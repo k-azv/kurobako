@@ -19,12 +19,14 @@ const appError = (code: string) =>
 
 interface MountOptions {
   deleteProject?: (id: string) => Promise<void> | void;
+  duplicateProject?: (id: string, projects: Project[]) => Promise<Project> | Project;
 }
 
 async function mountProjectHome(initialProjects: Project[], options: MountOptions = {}) {
   const projects = structuredClone(initialProjects);
   const client = createAppQueryClient();
   const deleteCalls: string[] = [];
+  const duplicateCalls: string[] = [];
   const pinCalls: Array<{ id: string; pinned: boolean }> = [];
   let nextProject = 1;
   registerCleanup(() => {
@@ -63,6 +65,25 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
       const created = makeProject({ id: `created-${nextProject++}`, name: String(name) });
       projects.unshift(created);
       return structuredClone(created);
+    },
+    "Projects.DuplicateProject": async (id) => {
+      duplicateCalls.push(String(id));
+      if (options.duplicateProject) {
+        return structuredClone(await options.duplicateProject(String(id), projects));
+      }
+      const source = find(id);
+      if (!source) throw appError("project_not_found");
+      const now = Math.max(Date.now(), ...projects.map((item) => item.updated_at)) + 1;
+      const duplicated = makeProject({
+        id: `${source.id}-copy-${nextProject++}`,
+        name: `${source.name} 副本`,
+        node_count: source.node_count,
+        asset_count: source.asset_count,
+        created_at: now,
+        updated_at: now,
+      });
+      projects.push(duplicated);
+      return structuredClone(duplicated);
     },
     "Projects.DeleteProject": async (id) => {
       deleteCalls.push(String(id));
@@ -124,6 +145,7 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
     client,
     projects,
     deleteCalls,
+    duplicateCalls,
     pinCalls,
     waitID,
     tap,
@@ -165,12 +187,14 @@ describe("project card menu and deletion", () => {
       "project-context-open",
       "project-context-pin",
       "project-context-rename",
+      "project-context-duplicate",
       "project-context-delete",
     ]);
     const menu = home.byTestID("project-card-menu");
     expect(menu.textContent).toContain("打开");
     expect(menu.textContent).toContain("置顶");
     expect(menu.textContent).toContain("重命名 (F2)");
+    expect(menu.textContent).toContain("复制");
     expect(menu.textContent).toContain("删除 (Del)");
     expect(home.byTestID("project-context-delete").className).toContain("is-danger");
     expect(menu.querySelector('[role="separator"]')).not.toBeNull();
@@ -189,6 +213,7 @@ describe("project card menu and deletion", () => {
       "project-context-open",
       "project-context-pin",
       "project-context-rename",
+      "project-context-duplicate",
       "project-context-delete",
     ]);
     await pressKey(document.activeElement!, "Escape");
@@ -202,6 +227,7 @@ describe("project card menu and deletion", () => {
       "project-context-open",
       "project-context-pin",
       "project-context-rename",
+      "project-context-duplicate",
       "project-context-delete",
     ]);
   });
@@ -599,5 +625,175 @@ describe("project pinning and sections", () => {
     expect(home.queryTestID("project-section-all-heading")).toBeNull();
     expect(home.cardIDs()).toEqual(["beta"]);
     await waitFor(() => activeTestID() === "open-project-beta", "focus moves to first unpinned card");
+  });
+});
+
+describe("project duplication and toast", () => {
+  test("duplicates a pinned project without a modal, keeps clone unpinned, focuses it, and opens it via the bottom toast", async () => {
+    const home = await mountProjectHome([
+      makeProject({ id: "alpha", name: "Alpha 街道", updated_at: 1000, pinned_at: 5000 }),
+      makeProject({ id: "beta", name: "Beta 站台", updated_at: 2000 }),
+    ]);
+
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-duplicate");
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await home.waitID("project-card-alpha-copy-1");
+    expect(home.duplicateCalls).toEqual(["alpha"]);
+    expect(home.sectionCardIDs("pinned")).toEqual(["alpha"]);
+    expect(home.sectionCardIDs("unpinned")).toEqual(["alpha-copy-1", "beta"]);
+    expect(home.queryTestID("workspace")).toBeNull();
+    await waitFor(() => activeTestID() === "open-project-alpha-copy-1", "focus new duplicate card");
+
+    const toast = await home.waitID("project-duplicate-toast").then(() =>
+      home.byTestID("project-duplicate-toast"),
+    );
+    expect(toast.getAttribute("role")).toBe("status");
+    expect(toast.textContent).toContain("Alpha 街道 副本");
+    expect(home.byTestID("project-duplicate-toast-open").textContent).toContain("打开");
+
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(toast.textContent).toContain('Duplicated as "Alpha 街道 副本"');
+    expect(home.byTestID("project-duplicate-toast-open").textContent).toContain("Open");
+
+    await home.tap("project-duplicate-toast-open");
+    await home.waitID("workspace");
+    expect(home.queryTestID("project-duplicate-toast")).toBeNull();
+
+    await home.tap("back-to-projects");
+    await home.waitID("project-list");
+    expect(home.queryTestID("project-duplicate-toast")).toBeNull();
+
+    await act(async () => {
+      home
+        .byTestID("project-card-beta")
+        .dispatchEvent(
+          new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 40, clientY: 50 }),
+        );
+    });
+    await home.waitID("project-card-menu");
+    expect(home.byTestID("project-context-duplicate").textContent).toContain("Duplicate");
+    await home.tap("project-context-duplicate");
+    await home.waitID("project-card-beta-copy-2");
+    await home.waitID("project-duplicate-toast");
+    await home.tap("project-duplicate-toast-dismiss");
+    expect(home.queryTestID("project-duplicate-toast")).toBeNull();
+  });
+
+  test("guards against duplicate concurrent submissions while a project is being duplicated", async () => {
+    const deferred = Promise.withResolvers<Project>();
+    const home = await mountProjectHome(
+      [makeProject({ id: "alpha", name: "Alpha 街道", updated_at: 1000 })],
+      {
+        duplicateProject: () => deferred.promise,
+      },
+    );
+
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-duplicate");
+    await waitFor(() => home.duplicateCalls.length === 1, "first duplicate started");
+
+    await home.openCardMenu("alpha");
+    const dupItem = home.byTestID("project-context-duplicate");
+    expect(
+      dupItem.hasAttribute("data-disabled") || dupItem.getAttribute("aria-disabled") === "true",
+    ).toBe(true);
+    await act(async () => {
+      dupItem.click();
+    });
+    expect(home.duplicateCalls).toEqual(["alpha"]);
+    await pressKey(document.activeElement!, "Escape");
+    await waitFor(() => home.queryTestID("project-card-menu") === null, "menu closed");
+
+    const created = makeProject({
+      id: "alpha-copy-1",
+      name: "Alpha 街道 副本",
+      updated_at: 2000,
+    });
+    home.projects.push(created);
+    await act(async () => {
+      deferred.resolve(created);
+      await Promise.resolve();
+    });
+    await home.waitID("project-card-alpha-copy-1");
+    await home.openCardMenu("alpha");
+    const reenabled = home.byTestID("project-context-duplicate");
+    expect(
+      reenabled.hasAttribute("data-disabled") || reenabled.getAttribute("aria-disabled") === "true",
+    ).toBe(false);
+  });
+
+  test("auto-clears search and focuses the clone when truncation drops the search term, and keeps matching search", async () => {
+    const longSource = `${"A".repeat(110)} TAIL`;
+    const truncatedClone = `${"A".repeat(110)}... 副本`;
+    const home = await mountProjectHome(
+      [
+        makeProject({ id: "long", name: longSource, updated_at: 1000 }),
+        makeProject({ id: "alpha", name: "Alpha 街道", updated_at: 500 }),
+      ],
+      {
+        duplicateProject: (id, projects) => {
+          const source = projects.find((item) => item.id === id)!;
+          const now = 2000;
+          const dup = makeProject({
+            id: `${id}-copy`,
+            name: id === "long" ? truncatedClone : `${source.name} 副本`,
+            updated_at: now,
+          });
+          projects.push(dup);
+          return dup;
+        },
+      },
+    );
+
+    const search = home.byTestID<HTMLInputElement>("project-search-input");
+    await setInput(search, "Alpha");
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-duplicate");
+    await home.waitID("project-card-alpha-copy");
+    expect(search.value).toBe("Alpha");
+    await waitFor(() => activeTestID() === "open-project-alpha-copy", "focus matching clone");
+
+    await setInput(search, "TAIL");
+    expect(home.cardIDs()).toEqual(["long"]);
+    await home.openCardMenu("long");
+    await home.tap("project-context-duplicate");
+    await home.waitID("project-card-long-copy");
+    expect(search.value).toBe("");
+    await waitFor(() => activeTestID() === "open-project-long-copy", "focus truncated clone");
+    expect(home.byTestID("project-duplicate-toast").textContent).toContain(truncatedClone);
+  });
+
+  test("preserves search and list, shows a localized error, and restores source card focus on duplication failure", async () => {
+    const home = await mountProjectHome(
+      [
+        makeProject({ id: "alpha", name: "Alpha 街道", updated_at: 2000 }),
+        makeProject({ id: "beta", name: "Beta 站台", updated_at: 1000 }),
+      ],
+      {
+        duplicateProject: () => {
+          throw new Error("sqlite busy raw upstream");
+        },
+      },
+    );
+
+    const search = home.byTestID<HTMLInputElement>("project-search-input");
+    await setInput(search, "Alpha");
+    expect(home.cardIDs()).toEqual(["alpha"]);
+
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-duplicate");
+    await home.waitID("project-list-error");
+    const errorText = home.byTestID("project-list-error").textContent ?? "";
+    expect(errorText).toContain("操作失败，请重试");
+    expect(errorText).not.toContain("sqlite busy raw upstream");
+    expect(search.value).toBe("Alpha");
+    expect(home.cardIDs()).toEqual(["alpha"]);
+    expect(home.projects.map((item) => item.id)).toEqual(["alpha", "beta"]);
+    expect(home.queryTestID("project-duplicate-toast")).toBeNull();
+    expect(home.queryTestID("workspace")).toBeNull();
+    await waitFor(() => activeTestID() === "open-project-alpha", "focus restored to source card");
   });
 });

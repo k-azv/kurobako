@@ -10,7 +10,7 @@ import {
   type MouseEvent,
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleAlert, Layers3, LoaderCircle, Search, XIcon } from "@/components/ui/icons";
+import { Check, CircleAlert, Layers3, LoaderCircle, Search, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
 import { api, formatApiError, type Project } from "@/api/client";
@@ -40,6 +40,7 @@ import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToo
 
 const PROJECT_GRID_CLASS =
   "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5";
+const DUPLICATE_TOAST_DURATION_MS = 6000;
 
 export interface ProjectHomeProps {
   searchQuery?: string;
@@ -73,10 +74,45 @@ function ProjectHomeContent({
   }, []);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [reclaimWarning, setReclaimWarning] = useState(false);
+  const [duplicateToast, setDuplicateToast] = useState<{ id: string; name: string } | null>(null);
+  const [pendingDuplicateFocusID, setPendingDuplicateFocusID] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    if (!duplicateToast) return;
+    const timer = window.setTimeout(() => {
+      setDuplicateToast(null);
+    }, DUPLICATE_TOAST_DURATION_MS);
+    return () => window.clearTimeout(timer);
+  }, [duplicateToast]);
   const sections = useMemo(
     () => deriveProjectSections(home.projects, searchQuery, sortMode, locale),
     [home.projects, searchQuery, sortMode, locale],
   );
+  useEffect(() => {
+    if (!pendingDuplicateFocusID) return;
+    if (hasBlockingOverlay() || isTextEntryTarget(document.activeElement)) {
+      setPendingDuplicateFocusID(null);
+      return;
+    }
+    const target = document.querySelector<HTMLElement>(
+      `[data-testid="open-project-${pendingDuplicateFocusID}"]`,
+    );
+    if (!target) {
+      const existing = home.projects.find((item) => item.id === pendingDuplicateFocusID);
+      if (existing && !projectMatchesSearch(existing.name, searchQuery)) {
+        setPendingDuplicateFocusID(null);
+      }
+      return;
+    }
+    target.focus({ preventScroll: true });
+    setPendingDuplicateFocusID(null);
+  }, [pendingDuplicateFocusID, sections, home.projects, searchQuery]);
   const clearSearch = useCallback(() => {
     setSearchQuery("");
     searchInputRef.current?.focus({ preventScroll: true });
@@ -84,6 +120,7 @@ function ProjectHomeContent({
   const cards = useProjectCardActions({
     updateProjectInCache: home.updateProjectInCache,
     updateProjectPinnedInCache: home.updateProjectPinnedInCache,
+    addDuplicatedProjectToCache: home.addDuplicatedProjectToCache,
     setError: home.setError,
     open: home.open,
     setCardMenu: home.setCardMenu,
@@ -96,6 +133,15 @@ function ProjectHomeContent({
       });
     },
     requestDelete: (project) => setDeleteTarget(project),
+    isMounted: () => mountedRef.current,
+    onDuplicated: (duplicated, latestSearchQuery) => {
+      if (!mountedRef.current) return;
+      if (latestSearchQuery.trim() && !projectMatchesSearch(duplicated.name, latestSearchQuery)) {
+        setSearchQuery("");
+      }
+      setDuplicateToast({ id: duplicated.id, name: duplicated.name });
+      setPendingDuplicateFocusID(duplicated.id);
+    },
   });
   const { projects, cardMenu, createOpen, error } = home;
 
@@ -121,6 +167,7 @@ function ProjectHomeContent({
     );
     home.removeProject(project.id);
     setDeleteTarget(null);
+    if (duplicateToast?.id === project.id) setDuplicateToast(null);
     if (outcome.reclaimFailed) setReclaimWarning(true);
     requestAnimationFrame(() => {
       const nextCard = nextFocusID
@@ -300,6 +347,7 @@ function ProjectHomeContent({
         <ProjectCardMenu
           menu={cardMenu}
           project={menuProject}
+          duplicating={cards.duplicatingIDs.has(menuProject.id)}
           onClose={() => home.setCardMenu(null)}
           onOpen={(projectID) => {
             void home.open(projectID);
@@ -308,11 +356,61 @@ function ProjectHomeContent({
             void cards.togglePin(project, "open");
           }}
           onRename={cards.beginRename}
+          onDuplicate={(project) => {
+            void cards.duplicate(project);
+          }}
           onDelete={(project) => {
             home.setCardMenu(null);
             setDeleteTarget(project);
           }}
         />
+      ) : null}
+
+      {duplicateToast ? (
+        <div
+          className="fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-pill border border-border-subtle bg-glass-hud py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill ring-1 ring-inset ring-rim-resting"
+          style={{ backdropFilter: "blur(var(--blur-panel))" }}
+          data-testid="project-duplicate-toast"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          <span
+            className="grid size-5 flex-none place-items-center rounded-full bg-status-done-soft text-status-done"
+            aria-hidden="true"
+          >
+            <Check size={12} />
+          </span>
+          <span className="min-w-0 flex-1 truncate">
+            {messages.projectsDuplicateToast(duplicateToast.name)}
+          </span>
+          <Button
+            className="h-[26px]! flex-none px-3! text-[11.5px]! font-semibold!"
+            data-testid="project-duplicate-toast-open"
+            type="button"
+            variant="primary"
+            size="sm"
+            onClick={() => {
+              const targetID = duplicateToast.id;
+              setDuplicateToast(null);
+              void home.open(targetID);
+            }}
+          >
+            {messages.sharedActionOpen()}
+          </Button>
+          <Button
+            className="size-6! flex-none bg-transparent! p-0! text-ink-muted! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+            data-testid="project-duplicate-toast-dismiss"
+            type="button"
+            variant="icon"
+            size="sm"
+            aria-label={messages.projectsDuplicateToastDismissAriaLabel()}
+            title={messages.sharedActionClose()}
+            onClick={() => setDuplicateToast(null)}
+          >
+            <XIcon size={13} aria-hidden="true" />
+          </Button>
+        </div>
       ) : null}
 
       <DeleteProjectDialog
@@ -343,23 +441,29 @@ function restoreCardFocus(
 interface UseProjectCardActionsOptions {
   updateProjectInCache: (renamed: Project) => void;
   updateProjectPinnedInCache: (updated: Project) => void;
+  addDuplicatedProjectToCache: (duplicated: Project) => void;
   setError: (error: unknown | null) => void;
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
   searchQuery: string;
   focusSearch: (shouldRestore?: () => boolean) => void;
   requestDelete: (project: Project) => void;
+  isMounted: () => boolean;
+  onDuplicated: (duplicated: Project, latestSearchQuery: string) => void;
 }
 
 function useProjectCardActions({
   updateProjectInCache,
   updateProjectPinnedInCache,
+  addDuplicatedProjectToCache,
   setError,
   open,
   setCardMenu,
   searchQuery,
   focusSearch,
   requestDelete,
+  isMounted,
+  onDuplicated,
 }: UseProjectCardActionsOptions) {
   const [renameDraft, setRenameDraft] = useState<RenameDraft | null>(null);
   const renameCancelled = useRef(false);
@@ -367,6 +471,8 @@ function useProjectCardActions({
   const renameSessionRef = useRef(0);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const pinningIDsRef = useRef<Set<string>>(new Set());
+  const duplicatingIDsRef = useRef<Set<string>>(new Set());
+  const [duplicatingIDs, setDuplicatingIDs] = useState<ReadonlySet<string>>(() => new Set());
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;
 
@@ -461,6 +567,37 @@ function useProjectCardActions({
     }
   };
 
+  const duplicate = async (project: Project) => {
+    if (duplicatingIDsRef.current.has(project.id)) return;
+    duplicatingIDsRef.current.add(project.id);
+    setDuplicatingIDs(new Set(duplicatingIDsRef.current));
+    try {
+      const duplicated = await api.projects.duplicateProject(project.id);
+      addDuplicatedProjectToCache(duplicated);
+      if (isMounted()) {
+        setError(null);
+        onDuplicated(duplicated, searchQueryRef.current);
+      }
+    } catch (cause) {
+      if (isMounted()) {
+        setError(cause);
+        requestAnimationFrame(() => {
+          if (!isMounted() || hasBlockingOverlay() || isTextEntryTarget(document.activeElement)) {
+            return;
+          }
+          document
+            .querySelector<HTMLElement>(`[data-testid="open-project-${project.id}"]`)
+            ?.focus({ preventScroll: true });
+        });
+      }
+    } finally {
+      duplicatingIDsRef.current.delete(project.id);
+      if (isMounted()) {
+        setDuplicatingIDs(new Set(duplicatingIDsRef.current));
+      }
+    }
+  };
+
   const openCard = (project: Project) => {
     void open(project.id);
   };
@@ -532,6 +669,8 @@ function useProjectCardActions({
     handleCardKeyDown,
     openCardMenuFromMore,
     togglePin,
+    duplicate,
+    duplicatingIDs,
     commitRename,
     cancelRename,
     beginRename,
@@ -632,6 +771,19 @@ function useProjects(onOpenProject?: (project: Project) => void) {
     [queryClient],
   );
 
+  const addDuplicatedProjectToCache = useCallback(
+    (duplicated: Project) => {
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(duplicated.id), duplicated);
+      queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) => {
+        if (!current) return [duplicated];
+        if (current.some((item) => item.id === duplicated.id)) return current;
+        return [duplicated, ...current];
+      });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
+    },
+    [queryClient],
+  );
+
   const removeProject = useCallback(
     (projectID: string) => {
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
@@ -701,6 +853,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
     hasLoadedProjects,
     updateProjectInCache,
     updateProjectPinnedInCache,
+    addDuplicatedProjectToCache,
     removeProject,
     name,
     setName,

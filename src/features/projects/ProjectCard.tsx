@@ -7,6 +7,7 @@ import type {
   SetStateAction,
 } from "react";
 import {
+  Copy,
   Ellipsis,
   FolderOpen,
   LoaderCircle,
@@ -222,20 +223,24 @@ export function ProjectCard({
 interface ProjectCardMenuProps {
   menu: ProjectCardMenuState;
   project: Project;
+  duplicating: boolean;
   onClose: () => void;
   onOpen: (projectID: string) => void;
   onTogglePin: (project: Project) => void;
   onRename: (project: Project) => void;
+  onDuplicate: (project: Project) => void;
   onDelete: (project: Project) => void;
 }
 
 export function ProjectCardMenu({
   menu,
   project,
+  duplicating,
   onClose,
   onOpen,
   onTogglePin,
   onRename,
+  onDuplicate,
   onDelete,
 }: ProjectCardMenuProps): ReactElement {
   const { messages } = useLocale();
@@ -284,6 +289,14 @@ export function ProjectCardMenu({
         onClick={() => runAction(() => onRename(project))}
       >
         {messages.projectsCardMenuRename()}
+      </MenuItem>
+      <MenuItem
+        testID="project-context-duplicate"
+        icon={<Copy size={15} />}
+        disabled={duplicating}
+        onClick={() => runAction(() => onDuplicate(project))}
+      >
+        {messages.projectsCardMenuDuplicate()}
       </MenuItem>
       <MenuSeparator />
       <MenuItem
