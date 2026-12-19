@@ -137,7 +137,7 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	if err != nil || len(canvasTable.Values) != 0 {
 		t.Fatalf("canvas_nodes check: %#v, err=%v", canvasTable.Values, err)
 	}
-	imgPath := testkit.WritePNG(t, "", "cover.png", 9, 6)
+	imgPath := testkit.WritePNG(t, "", "cover.png", 640, 360)
 	createImage := func(pid string) (string, asset.Asset) {
 		t.Helper()
 		created, _ := nodes.CreateNode(ctx, pid, "image")
@@ -158,30 +158,44 @@ func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	n3, a3 := createImage("project-b")
 	n4, a4 := createImage("project-b")
 
-	assertCover := func(s node.ProjectSummary, nodesN, assetsN int, url string) {
+	assertCover := func(s node.ProjectSummary, nodesN, assetsN int, url, thumb string) {
 		t.Helper()
-		if s.NodeCount != nodesN || s.AssetCount != assetsN || s.CoverMediaURL != url || s.CoverMediaKind != "image" {
-			t.Fatalf("summary = %#v, want (%d,%d,%q)", s, nodesN, assetsN, url)
+		if thumb == "" {
+			t.Fatal("test image should expose a thumbnail URL")
+		}
+		if s.NodeCount != nodesN || s.AssetCount != assetsN || s.CoverMediaURL != url ||
+			s.CoverThumbnailURL != thumb || s.CoverMediaKind != "image" {
+			t.Fatalf("summary = %#v, want (%d,%d,%q,%q)", s, nodesN, assetsN, url, thumb)
 		}
 	}
 	single, _ := nodes.ProjectSummary(ctx, "project-a")
-	assertCover(single, 2, 2, a1.MediaURL)
+	assertCover(single, 2, 2, a1.MediaURL, a1.ThumbnailURL)
 
 	defaults, _ := nodes.ProjectSummaries(ctx, []string{"project-a", "project-b"})
-	assertCover(defaults["project-a"], 2, 2, a1.MediaURL)
-	assertCover(defaults["project-b"], 2, 2, a3.MediaURL)
+	assertCover(defaults["project-a"], 2, 2, a1.MediaURL, a1.ThumbnailURL)
+	assertCover(defaults["project-b"], 2, 2, a3.MediaURL, a3.ThumbnailURL)
 
 	ordered, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a"}, map[string][]string{"project-a": {n2, n1}})
-	assertCover(ordered["project-a"], 2, 2, a2.MediaURL)
+	assertCover(ordered["project-a"], 2, 2, a2.MediaURL, a2.ThumbnailURL)
 
 	unlisted, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a"}, map[string][]string{"project-a": {"missing-node"}})
-	assertCover(unlisted["project-a"], 2, 2, a1.MediaURL)
+	assertCover(unlisted["project-a"], 2, 2, a1.MediaURL, a1.ThumbnailURL)
 
 	isolated, _ := nodes.ProjectSummariesWithNodeOrder(ctx, []string{"project-a", "project-b"}, map[string][]string{
 		"project-a": {n2}, "project-b": {n4},
 	})
-	assertCover(isolated["project-a"], 2, 2, a2.MediaURL)
-	assertCover(isolated["project-b"], 2, 2, a4.MediaURL)
+	assertCover(isolated["project-a"], 2, 2, a2.MediaURL, a2.ThumbnailURL)
+	assertCover(isolated["project-b"], 2, 2, a4.MediaURL, a4.ThumbnailURL)
+
+	fallback, err := assets.ImportImageFile(ctx, "project-fallback", testkit.WritePNG(t, "", "fallback.png", 640, 360))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fallback.ThumbnailURL == "" {
+		t.Fatal("fallback image should expose a thumbnail URL")
+	}
+	fallbackSummary, _ := nodes.ProjectSummary(ctx, "project-fallback")
+	assertCover(fallbackSummary, 0, 1, fallback.MediaURL, fallback.ThumbnailURL)
 
 	dups, _ := nodes.ProjectSummaries(ctx, []string{"project-a", "project-a", "project-b"})
 	if len(dups) != 2 {

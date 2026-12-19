@@ -8210,6 +8210,110 @@ func (msgs Messages) ProjectsCardMeta(nodes string, assets string) string {
 	return Catalog.Format(msgs.locale, "projectsCardMeta", map[string]any{"nodes": nodes, "assets": assets})
 }
 
+// ProjectsCardUpdatedAt says "Edited {time}"
+// in the language the app shows.
+//
+// Relative updated time line in project card metadata.
+func ProjectsCardUpdatedAt(time_ string) string {
+	return In(i18n.Locale()).ProjectsCardUpdatedAt(time_)
+}
+
+// ProjectsCardUpdatedAt says "Edited {time}"
+// in the language of msgs.
+//
+// Relative updated time line in project card metadata.
+func (msgs Messages) ProjectsCardUpdatedAt(time_ string) string {
+	return Catalog.Format(msgs.locale, "projectsCardUpdatedAt", map[string]any{"time": time_})
+}
+
+// ProjectsCardUpdatedTitle says "Updated {time}"
+// in the language the app shows.
+//
+// Full updated timestamp line in the project card metadata tooltip.
+func ProjectsCardUpdatedTitle(time_ string) string {
+	return In(i18n.Locale()).ProjectsCardUpdatedTitle(time_)
+}
+
+// ProjectsCardUpdatedTitle says "Updated {time}"
+// in the language of msgs.
+//
+// Full updated timestamp line in the project card metadata tooltip.
+func (msgs Messages) ProjectsCardUpdatedTitle(time_ string) string {
+	return Catalog.Format(msgs.locale, "projectsCardUpdatedTitle", map[string]any{"time": time_})
+}
+
+// ProjectsCardCreatedTitle says "Created {time}"
+// in the language the app shows.
+//
+// Full creation timestamp line in the project card metadata tooltip.
+func ProjectsCardCreatedTitle(time_ string) string {
+	return In(i18n.Locale()).ProjectsCardCreatedTitle(time_)
+}
+
+// ProjectsCardCreatedTitle says "Created {time}"
+// in the language of msgs.
+//
+// Full creation timestamp line in the project card metadata tooltip.
+func (msgs Messages) ProjectsCardCreatedTitle(time_ string) string {
+	return Catalog.Format(msgs.locale, "projectsCardCreatedTitle", map[string]any{"time": time_})
+}
+
+// ProjectsSortLabel says "Sort projects"
+// in the language the app shows.
+//
+// Accessible label for the project sort selector in the home toolbar.
+func ProjectsSortLabel() string { return In(i18n.Locale()).ProjectsSortLabel() }
+
+// ProjectsSortLabel says "Sort projects"
+// in the language of msgs.
+//
+// Accessible label for the project sort selector in the home toolbar.
+func (msgs Messages) ProjectsSortLabel() string {
+	return Catalog.Format(msgs.locale, "projectsSortLabel", nil)
+}
+
+// ProjectsSortUpdated says "Recently edited"
+// in the language the app shows.
+//
+// Sort option ordering projects by last edited time, newest first.
+func ProjectsSortUpdated() string { return In(i18n.Locale()).ProjectsSortUpdated() }
+
+// ProjectsSortUpdated says "Recently edited"
+// in the language of msgs.
+//
+// Sort option ordering projects by last edited time, newest first.
+func (msgs Messages) ProjectsSortUpdated() string {
+	return Catalog.Format(msgs.locale, "projectsSortUpdated", nil)
+}
+
+// ProjectsSortCreated says "Date created"
+// in the language the app shows.
+//
+// Sort option ordering projects by creation time, newest first.
+func ProjectsSortCreated() string { return In(i18n.Locale()).ProjectsSortCreated() }
+
+// ProjectsSortCreated says "Date created"
+// in the language of msgs.
+//
+// Sort option ordering projects by creation time, newest first.
+func (msgs Messages) ProjectsSortCreated() string {
+	return Catalog.Format(msgs.locale, "projectsSortCreated", nil)
+}
+
+// ProjectsSortName says "Name"
+// in the language the app shows.
+//
+// Sort option ordering projects by name using natural numeric order.
+func ProjectsSortName() string { return In(i18n.Locale()).ProjectsSortName() }
+
+// ProjectsSortName says "Name"
+// in the language of msgs.
+//
+// Sort option ordering projects by name using natural numeric order.
+func (msgs Messages) ProjectsSortName() string {
+	return Catalog.Format(msgs.locale, "projectsSortName", nil)
+}
+
 // ProjectsCardMenuAriaLabel says "Menu for project {name}"
 // in the language the app shows.
 //

@@ -217,8 +217,11 @@ export function makeProject(overrides: Partial<Project> = {}): Project {
     viewport: { x: 0, y: 0, zoom: 1 },
     node_count: 0,
     asset_count: 0,
+    created_at: 1,
+    updated_at: 1,
     cover_media_url: "",
     cover_media_kind: "",
+    cover_thumbnail_url: "",
     ...overrides,
   };
 }

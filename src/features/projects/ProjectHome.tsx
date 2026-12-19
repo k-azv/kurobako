@@ -28,6 +28,14 @@ import {
   type ProjectCardMenuState,
   type RenameDraft,
 } from "./ProjectCard";
+import {
+  filterProjects,
+  loadProjectSortMode,
+  projectMatchesSearch,
+  saveProjectSortMode,
+  sortProjects,
+  type ProjectSortMode,
+} from "./projectListModel";
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
 
 export interface ProjectHomeProps {
@@ -49,17 +57,22 @@ function ProjectHomeContent({
   onSearchQueryChange,
   onOpenProject,
 }: ProjectHomeProps): React.JSX.Element {
-  const { messages } = useLocale();
+  const { messages, locale } = useLocale();
   const home = useProjects(onOpenProject);
   const [uncontrolledSearchQuery, setUncontrolledSearchQuery] = useState("");
   const searchQuery = controlledSearchQuery ?? uncontrolledSearchQuery;
   const setSearchQuery = onSearchQueryChange ?? setUncontrolledSearchQuery;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [sortMode, setSortMode] = useState<ProjectSortMode>(loadProjectSortMode);
+  const changeSortMode = useCallback((mode: ProjectSortMode) => {
+    setSortMode(mode);
+    saveProjectSortMode(mode);
+  }, []);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [reclaimWarning, setReclaimWarning] = useState(false);
   const visibleProjects = useMemo(
-    () => filterProjects(home.projects, searchQuery),
-    [home.projects, searchQuery],
+    () => sortProjects(filterProjects(home.projects, searchQuery), sortMode, locale),
+    [home.projects, searchQuery, sortMode, locale],
   );
   const clearSearch = useCallback(() => {
     setSearchQuery("");
@@ -129,6 +142,8 @@ function ProjectHomeContent({
         setSearchQuery,
         clearSearch,
         searchInputRef,
+        sortMode,
+        setSortMode: changeSortMode,
         messages,
       })}
 
@@ -423,16 +438,6 @@ function cardOpenButton(input: HTMLInputElement | null): HTMLElement | null {
       ?.closest("[data-project-card]")
       ?.querySelector<HTMLElement>('[data-testid^="open-project-"]') ?? null
   );
-}
-
-function filterProjects(projects: Project[], query: string): Project[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return projects;
-  return projects.filter((project) => projectMatchesSearch(project.name, normalized));
-}
-
-function projectMatchesSearch(name: string, query: string): boolean {
-  return name.toLowerCase().includes(query.trim().toLowerCase());
 }
 
 function adjacentProjectFocusID(projectIDs: readonly string[], deletedID: string): string | null {

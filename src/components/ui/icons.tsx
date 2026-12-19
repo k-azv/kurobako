@@ -3,6 +3,7 @@ import {
   ArrowLeft as KubaiArrowLeft,
   ArrowRight as KubaiArrowRight,
   ArrowUp as KubaiArrowUp,
+  ArrowUpDown as KubaiArrowUpDown,
   AudioLines as KubaiAudioLines,
   Ban as KubaiBan,
   Bold as KubaiBold,
@@ -89,6 +90,7 @@ function withAutoTrigger(Icon: KubaiIconComponent, displayName?: string): IconCo
 export const ArrowLeft: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowLeft);
 export const ArrowRight: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowRight);
 export const ArrowUp: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUp);
+export const ArrowUpDown: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiArrowUpDown);
 export const AudioLines: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiAudioLines);
 export const Bold: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiBold);
 export const Check: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiCheck);

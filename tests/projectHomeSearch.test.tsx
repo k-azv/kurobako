@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import { App } from "@/App";
+import { formatDateTime } from "@/lib/formatters";
 import { setLocaleForTest } from "@/lib/i18n";
 import type { Project } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
@@ -30,7 +31,13 @@ async function mountProjectHome(initialProjects: Project[]) {
       return structuredClone(projects[idx]!);
     },
     "Projects.CreateProject": (name) => {
-      const created = makeProject({ id: `created-${nextProject++}`, name: String(name) });
+      const timestamp = Math.max(0, ...projects.map((item) => item.updated_at)) + 1;
+      const created = makeProject({
+        id: `created-${nextProject++}`,
+        name: String(name),
+        created_at: timestamp,
+        updated_at: timestamp,
+      });
       projects.unshift(created);
       return structuredClone(created);
     },
@@ -76,6 +83,10 @@ async function mountProjectHome(initialProjects: Project[]) {
 
 const alpha = () => makeProject({ id: "alpha", name: "Alpha 街道" });
 const activeTestID = () => document.activeElement?.getAttribute("data-testid");
+const THUMBNAIL_IMAGE_URL =
+  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z8xQAAAAASUVORK5CYII=";
+const FALLBACK_IMAGE_URL =
+  "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==";
 
 describe("project home search", () => {
   test("filters project names case-insensitively and clears in one action", async () => {
@@ -128,6 +139,64 @@ describe("project home search", () => {
     await act(async () => input.blur());
     await home.waitID("project-filter-empty");
     await waitFor(() => activeTestID() === "project-search-input", "search focus");
+  });
+
+  test("sorts by updated, created, and natural name and persists the choice across remounts", async () => {
+    const projects = [
+      makeProject({ id: "ep10", name: "EP10", created_at: 1000, updated_at: 4000 }),
+      makeProject({ id: "ep2", name: "EP2", created_at: 3000, updated_at: 2000 }),
+      makeProject({ id: "ep1", name: "EP1", created_at: 2000, updated_at: 3000 }),
+    ];
+    const home = await mountProjectHome(projects);
+    expect(home.cardIDs()).toEqual(["ep10", "ep1", "ep2"]);
+    expect(home.byTestID("project-sort-trigger").textContent?.trim()).toBe("最近编辑");
+
+    await home.tap("project-sort-trigger");
+    await waitFor(
+      () => document.querySelector('[data-testid="project-sort-popup"]') !== null,
+      "sort popup open",
+    );
+    expect(
+      Array.from(
+        document.querySelectorAll<HTMLElement>(
+          '[data-testid="project-sort-popup"] [role="option"]',
+        ),
+      ).map((option) => option.textContent?.trim()),
+    ).toEqual(["最近编辑", "创建时间", "名称"]);
+    await home.tap("project-sort-option-created");
+    await waitFor(() => home.cardIDs().join("|") === "ep2|ep1|ep10", "created order");
+    expect(home.byTestID("project-sort-trigger").textContent?.trim()).toBe("创建时间");
+
+    await home.tap("project-sort-trigger");
+    await waitFor(
+      () => document.querySelector('[data-testid="project-sort-popup"]') !== null,
+      "sort popup reopen",
+    );
+    await home.tap("project-sort-option-name");
+    await waitFor(() => home.cardIDs().join("|") === "ep1|ep2|ep10", "natural name order");
+    expect(home.byTestID("project-sort-trigger").textContent?.trim()).toBe("名称");
+
+    await home.unmount();
+    const remounted = await mountProjectHome(projects);
+    expect(remounted.cardIDs()).toEqual(["ep1", "ep2", "ep10"]);
+    expect(remounted.byTestID("project-sort-trigger").textContent?.trim()).toBe("名称");
+  });
+
+  test("breaks equal sort keys by ascending project id", async () => {
+    const home = await mountProjectHome([
+      makeProject({ id: "beta", name: "Same", created_at: 100, updated_at: 200 }),
+      makeProject({ id: "alpha", name: "Same", created_at: 100, updated_at: 200 }),
+    ]);
+    expect(home.cardIDs()).toEqual(["alpha", "beta"]);
+
+    await home.tap("project-sort-trigger");
+    await waitFor(
+      () => document.querySelector('[data-testid="project-sort-popup"]') !== null,
+      "sort popup open",
+    );
+    await home.tap("project-sort-option-name");
+    await waitFor(() => home.byTestID("project-sort-trigger").textContent?.trim() === "名称", "name mode");
+    expect(home.cardIDs()).toEqual(["alpha", "beta"]);
   });
 });
 
@@ -229,7 +298,7 @@ describe("project card controls & rename focus", () => {
       name: "Alpha 新名",
       node_count: 5,
       asset_count: 8,
-      cover_media_url: "/fresh-cover.png",
+      cover_media_url: FALLBACK_IMAGE_URL,
       cover_media_kind: "image",
     });
 
@@ -288,7 +357,7 @@ describe("project card controls & rename focus", () => {
       "fresh cover and counts preserved",
     );
     expect(document.querySelector('[data-testid="project-card-alpha"] img')?.getAttribute("src")).toBe(
-      "/fresh-cover.png",
+      FALLBACK_IMAGE_URL,
     );
   });
 
@@ -409,17 +478,109 @@ describe("project card controls & rename focus", () => {
   });
 });
 
+describe("project card metadata and cover fallback", () => {
+  test("renders two metadata lines with relative time and full timestamp tooltip", async () => {
+    const updatedAt = Date.now() - 3 * 60 * 1000 - 5_000;
+    const createdAt = updatedAt - 2 * 60 * 60 * 1000;
+    const home = await mountProjectHome([
+      makeProject({
+        id: "alpha",
+        name: "Alpha 街道",
+        node_count: 4,
+        asset_count: 7,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      }),
+    ]);
+    expect(home.byTestID("project-card-counts").textContent).toBe("4 节点 · 7 素材");
+    expect(home.byTestID("project-card-updated").textContent).toBe("编辑于 3分钟前");
+    expect(home.byTestID("project-card-counts").getAttribute("title")).toBeNull();
+    expect(home.byTestID("project-card-meta").getAttribute("title")).toBeNull();
+    expect(home.byTestID("project-card-updated").getAttribute("title")).toBe(
+      `更新于 ${formatDateTime(updatedAt)}\n创建于 ${formatDateTime(createdAt)}`,
+    );
+  });
+
+  test("prefers cached thumbnails and degrades video and image covers step by step", async () => {
+    const home = await mountProjectHome([
+      makeProject({
+        id: "video",
+        name: "Video 项目",
+        cover_thumbnail_url: THUMBNAIL_IMAGE_URL,
+        cover_media_url: "/media/video.mp4",
+        cover_media_kind: "video",
+      }),
+      makeProject({
+        id: "image",
+        name: "Image 项目",
+        cover_thumbnail_url: THUMBNAIL_IMAGE_URL,
+        cover_media_url: FALLBACK_IMAGE_URL,
+        cover_media_kind: "image",
+      }),
+    ]);
+
+    const videoCard = home.byTestID("project-card-video");
+    let cover = videoCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(cover.tagName).toBe("IMG");
+    expect(cover.getAttribute("src")).toBe(THUMBNAIL_IMAGE_URL);
+    expect(cover.getAttribute("loading")).toBe("lazy");
+    expect(cover.getAttribute("decoding")).toBe("async");
+    await act(async () => {
+      cover.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    cover = videoCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(cover.tagName).toBe("VIDEO");
+    expect(cover.getAttribute("src")).toBe("/media/video.mp4");
+    expect(cover.hasAttribute("playsinline")).toBe(true);
+    expect(cover.getAttribute("preload")).toBe("metadata");
+    expect((cover as HTMLVideoElement).muted).toBe(true);
+    await act(async () => {
+      cover.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    cover = videoCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(cover.dataset.placeholder).toBe("true");
+    expect(cover.querySelector("span")).not.toBeNull();
+
+    const imageCard = home.byTestID("project-card-image");
+    let imageCover = imageCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(imageCover.tagName).toBe("IMG");
+    expect(imageCover.getAttribute("src")).toBe(THUMBNAIL_IMAGE_URL);
+    await act(async () => {
+      imageCover.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    imageCover = imageCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(imageCover.tagName).toBe("IMG");
+    expect(imageCover.getAttribute("src")).toBe(FALLBACK_IMAGE_URL);
+    await act(async () => {
+      imageCover.dispatchEvent(new Event("error", { bubbles: true }));
+    });
+    imageCover = imageCard.querySelector<HTMLElement>('[data-testid="project-card-cover"]')!;
+    expect(imageCover.dataset.placeholder).toBe("true");
+  });
+});
+
 describe("project home bilingual localization and live switching", () => {
   test("renders header, search, cards, menu, and create dialog in en and zh-Hans and updates live", async () => {
+    const updatedAt = Date.now() - 3 * 60 * 1000 - 5_000;
+    const createdAt = updatedAt - 2 * 60 * 60 * 1000;
     const home = await mountProjectHome([
-      makeProject({ id: "alpha", name: "Alpha", node_count: 4, asset_count: 7 }),
+      makeProject({
+        id: "alpha",
+        name: "Alpha",
+        node_count: 4,
+        asset_count: 7,
+        created_at: createdAt,
+        updated_at: updatedAt,
+      }),
     ]);
     const list = home.byTestID("project-list");
     const searchInput = home.byTestID<HTMLInputElement>("project-search-input");
     const settingsButton = home.byTestID("open-settings-button");
     const newButton = home.byTestID("new-project-button");
     const openButton = home.byTestID("open-project-alpha");
-    const meta = home.byTestID("project-card-meta");
+    const counts = home.byTestID("project-card-counts");
+    const updatedLine = home.byTestID("project-card-updated");
+    const sortTrigger = home.byTestID("project-sort-trigger");
     const menuButton = home.byTestID("project-card-more-alpha");
 
     expect(list.getAttribute("aria-label")).toBe("项目列表");
@@ -427,7 +588,13 @@ describe("project home bilingual localization and live switching", () => {
     expect(settingsButton.textContent).toBe("设置");
     expect(newButton.textContent).toBe("新建项目");
     expect(openButton.getAttribute("aria-label")).toBe("打开项目 Alpha");
-    expect(meta.textContent).toBe("4 节点 · 7 素材");
+    expect(counts.textContent).toBe("4 节点 · 7 素材");
+    expect(updatedLine.textContent).toBe("编辑于 3分钟前");
+    expect(updatedLine.getAttribute("title")).toBe(
+      `更新于 ${formatDateTime(updatedAt)}\n创建于 ${formatDateTime(createdAt)}`,
+    );
+    expect(sortTrigger.textContent?.trim()).toBe("最近编辑");
+    expect(sortTrigger.getAttribute("aria-label")).toBe("排序项目");
     expect(menuButton.getAttribute("title")).toBe("更多操作");
     expect(menuButton.getAttribute("aria-label")).toBe("项目 Alpha 的更多操作");
 
@@ -459,7 +626,13 @@ describe("project home bilingual localization and live switching", () => {
     expect(settingsButton.textContent).toBe("Settings");
     expect(newButton.textContent).toBe("New Project");
     expect(openButton.getAttribute("aria-label")).toBe("Open project Alpha");
-    expect(meta.textContent).toBe("4 nodes · 7 assets");
+    expect(counts.textContent).toBe("4 nodes · 7 assets");
+    expect(updatedLine.textContent).toBe("Edited 3 minutes ago");
+    expect(updatedLine.getAttribute("title")).toBe(
+      `Updated ${formatDateTime(updatedAt)}\nCreated ${formatDateTime(createdAt)}`,
+    );
+    expect(sortTrigger.textContent?.trim()).toBe("Recently edited");
+    expect(sortTrigger.getAttribute("aria-label")).toBe("Sort projects");
     expect(menuButton.getAttribute("title")).toBe("More actions");
     expect(menuButton.getAttribute("aria-label")).toBe("More actions for project Alpha");
 
@@ -467,7 +640,8 @@ describe("project home bilingual localization and live switching", () => {
       setLocaleForTest("zh-Hans");
     });
     expect(list.getAttribute("aria-label")).toBe("项目列表");
-    expect(meta.textContent).toBe("4 节点 · 7 素材");
+    expect(counts.textContent).toBe("4 节点 · 7 素材");
+    expect(updatedLine.textContent).toBe("编辑于 3分钟前");
     expect(menuButton.getAttribute("title")).toBe("更多操作");
   });
 

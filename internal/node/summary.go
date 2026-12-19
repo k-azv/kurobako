@@ -7,10 +7,11 @@ import (
 )
 
 type ProjectSummary struct {
-	NodeCount      int    `json:"node_count"`
-	AssetCount     int    `json:"asset_count"`
-	CoverMediaURL  string `json:"cover_media_url"`
-	CoverMediaKind string `json:"cover_media_kind"`
+	NodeCount         int    `json:"node_count"`
+	AssetCount        int    `json:"asset_count"`
+	CoverMediaURL     string `json:"cover_media_url"`
+	CoverMediaKind    string `json:"cover_media_kind"`
+	CoverThumbnailURL string `json:"cover_thumbnail_url,omitempty"`
 }
 
 func (service *Service) ProjectSummary(ctx context.Context, projectID string) (ProjectSummary, error) {
@@ -125,6 +126,7 @@ func (service *Service) ProjectSummariesWithNodeOrder(ctx context.Context, proje
 		}
 		summary.CoverMediaURL = preview.MediaURL
 		summary.CoverMediaKind = candidate.kind
+		summary.CoverThumbnailURL = preview.ThumbnailURL
 		summaries[candidate.projectID] = summary
 	}
 
@@ -148,6 +150,7 @@ func (service *Service) ProjectSummariesWithNodeOrder(ctx context.Context, proje
 	for projectID, cover := range covers {
 		summary := summaries[projectID]
 		summary.CoverMediaURL, summary.CoverMediaKind = cover.Preview.MediaURL, cover.Kind
+		summary.CoverThumbnailURL = cover.Preview.ThumbnailURL
 		summaries[projectID] = summary
 	}
 	return summaries, nil

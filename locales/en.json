@@ -2662,6 +2662,52 @@
       }
     }
   },
+  "projectsCardUpdatedAt": "Edited {time}",
+  "@projectsCardUpdatedAt": {
+    "description": "Relative updated time line in project card metadata.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "3 minutes ago"
+      }
+    }
+  },
+  "projectsCardUpdatedTitle": "Updated {time}",
+  "@projectsCardUpdatedTitle": {
+    "description": "Full updated timestamp line in the project card metadata tooltip.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "Jan 5, 2026, 1:07 PM"
+      }
+    }
+  },
+  "projectsCardCreatedTitle": "Created {time}",
+  "@projectsCardCreatedTitle": {
+    "description": "Full creation timestamp line in the project card metadata tooltip.",
+    "placeholders": {
+      "time": {
+        "type": "String",
+        "example": "Jan 1, 2026, 9:00 AM"
+      }
+    }
+  },
+  "projectsSortLabel": "Sort projects",
+  "@projectsSortLabel": {
+    "description": "Accessible label for the project sort selector in the home toolbar."
+  },
+  "projectsSortUpdated": "Recently edited",
+  "@projectsSortUpdated": {
+    "description": "Sort option ordering projects by last edited time, newest first."
+  },
+  "projectsSortCreated": "Date created",
+  "@projectsSortCreated": {
+    "description": "Sort option ordering projects by creation time, newest first."
+  },
+  "projectsSortName": "Name",
+  "@projectsSortName": {
+    "description": "Sort option ordering projects by name using natural numeric order."
+  },
   "projectsCardMenuAriaLabel": "Menu for project {name}",
   "@projectsCardMenuAriaLabel": {
     "description": "Accessible label for a project card's context menu.",

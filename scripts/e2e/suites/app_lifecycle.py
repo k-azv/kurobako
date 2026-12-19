@@ -673,10 +673,12 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
         f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),cv=c.querySelector('[data-testid=\"project-card-cover\"]'),r=cv?.getBoundingClientRect();"
         "return {cards:document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]').length,"
         "cover:!cv?null:{placeholder:cv.dataset.placeholder==='true',ratio:r.height?r.width/r.height:0},"
-        "meta:c.querySelector('[data-testid=\"project-card-meta\"]')?.textContent.trim()??''};"
+        "counts:c.querySelector('[data-testid=\"project-card-counts\"]')?.textContent.trim()??'',"
+        "updated:c.querySelector('[data-testid=\"project-card-updated\"]')?.textContent.trim()??''};"
     )
     assert card_info["cards"] >= 1 and card_info["cover"] and card_info["cover"]["placeholder"], card_info
-    assert abs(card_info["cover"]["ratio"] - 16 / 9) < 0.03 and card_info["meta"].endswith("节点 · 0 素材"), card_info
+    assert abs(card_info["cover"]["ratio"] - 16 / 9) < 0.03 and card_info["counts"].endswith("节点 · 0 素材"), card_info
+    assert card_info["updated"].startswith("编辑于 "), card_info
 
     renamed = _verify_project_card_menu(automation, project_id, renamed)
     card_renamed = f"{renamed} 卡片重命名"

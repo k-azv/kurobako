@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type {
   Dispatch,
   KeyboardEvent as ReactKeyboardEvent,
@@ -16,6 +17,7 @@ import {
 } from "@/components/ui/menu";
 import type { Project } from "@/api/client";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -60,10 +62,11 @@ export function ProjectCard({
 }: ProjectCardProps): ReactElement {
   const { messages } = useLocale();
   const renaming = actions.renameDraft?.id === project.id;
-  const meta = messages.projectsCardMeta(
+  const counts = messages.projectsCardMeta(
     messages.projectsNodeCount(project.node_count),
     messages.projectsAssetCount(project.asset_count),
   );
+  const updatedTitle = `${messages.projectsCardUpdatedTitle(formatDateTime(project.updated_at))}\n${messages.projectsCardCreatedTitle(formatDateTime(project.created_at))}`;
   return (
     <article
       className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg bg-elevated text-left shadow-aperture-resting transition-[transform,box-shadow] duration-200 ease-optical hover:-translate-y-0.5 hover:shadow-aperture-focused"
@@ -149,12 +152,20 @@ export function ProjectCard({
             </button>
           )}
         </div>
-        <div
-          className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
-          data-testid="project-card-meta"
-          title={meta}
-        >
-          {meta}
+        <div className="flex flex-col gap-0.5" data-testid="project-card-meta">
+          <div
+            className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
+            data-testid="project-card-counts"
+          >
+            {counts}
+          </div>
+          <div
+            className="truncate text-[11px] leading-[1.35] text-ink-muted"
+            data-testid="project-card-updated"
+            title={updatedTitle}
+          >
+            {messages.projectsCardUpdatedAt(formatRelativeTime(project.updated_at))}
+          </div>
         </div>
       </div>
 
@@ -240,41 +251,70 @@ export function ProjectCardMenu({
   );
 }
 
+type CoverStage = "thumbnail" | "media" | "placeholder";
+
+function initialCoverStage(project: Project): CoverStage {
+  if (project.cover_thumbnail_url) return "thumbnail";
+  if (project.cover_media_url) return "media";
+  return "placeholder";
+}
+
 function ProjectCover({ project }: { project: Project }): ReactElement {
+  const coverKey = `${project.cover_thumbnail_url ?? ""}|${project.cover_media_url}|${project.cover_media_kind ?? ""}`;
+  return <ProjectCoverContent key={coverKey} project={project} />;
+}
+
+function ProjectCoverContent({ project }: { project: Project }): ReactElement {
+  const [stage, setStage] = useState<CoverStage>(() => initialCoverStage(project));
   const baseClass = "block aspect-video w-full bg-base object-cover";
-  if (!project.cover_media_url) {
+  if (stage === "thumbnail" && project.cover_thumbnail_url) {
     return (
-      <div
-        className={cn(baseClass, "relative grid place-items-center bg-sunken")}
+      <img
+        className={baseClass}
         data-testid="project-card-cover"
-        data-placeholder="true"
-        aria-hidden="true"
-      >
-        <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
-      </div>
+        src={project.cover_thumbnail_url}
+        alt=""
+        decoding="async"
+        loading="lazy"
+        onError={() => setStage(project.cover_media_url ? "media" : "placeholder")}
+      />
     );
   }
-  if (project.cover_media_kind === "video") {
+  if (stage === "media" && project.cover_media_url) {
+    if (project.cover_media_kind === "video") {
+      return (
+        <video
+          className={baseClass}
+          data-testid="project-card-cover"
+          src={project.cover_media_url}
+          muted
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          onError={() => setStage("placeholder")}
+        />
+      );
+    }
     return (
-      <video
+      <img
         className={baseClass}
         data-testid="project-card-cover"
         src={project.cover_media_url}
-        muted
-        playsInline
-        preload="metadata"
-        aria-hidden="true"
+        alt=""
+        decoding="async"
+        loading="lazy"
+        onError={() => setStage("placeholder")}
       />
     );
   }
   return (
-    <img
-      className={baseClass}
+    <div
+      className={cn(baseClass, "relative grid place-items-center bg-sunken")}
       data-testid="project-card-cover"
-      src={project.cover_media_url}
-      alt=""
-      decoding="async"
-      loading="lazy"
-    />
+      data-placeholder="true"
+      aria-hidden="true"
+    >
+      <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
+    </div>
   );
 }
