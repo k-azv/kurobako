@@ -35,8 +35,9 @@ func modelsDevTestModel(id, name string, vision, reasoning bool, efforts []strin
 func writeModelsDevCacheFixture(t *testing.T, dataDir string, models map[string]any) {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
-		"fetched_at": "2026-12-17T12:00:00Z",
-		"models":     models,
+		"schema_version": 1,
+		"fetched_at":     "2026-12-17T12:00:00Z",
+		"models":         models,
 	})
 	noErr(t, err)
 	noErr(t, os.WriteFile(filepath.Join(dataDir, "models_dev_cache.json"), raw, 0o600))

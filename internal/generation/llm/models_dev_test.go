@@ -390,6 +390,7 @@ func TestModelsDevCatalogSourceEmbeddedAndDiskCache(t *testing.T) {
 
 	dataDir := t.TempDir()
 	content := `{
+		"schema_version":1,
 		"fetched_at":"2026-12-17T12:00:00Z",
 		"models":{
 			"cached-model":{"id":"cached-model","name":"Cached Model","max_output_tokens":512,"default_protocol":"llm/anthropic_messages"},
@@ -523,12 +524,16 @@ func TestCompactModelsDevRawJSONProtocolMapping(t *testing.T) {
 		t.Fatalf("CompactModelsDevRawJSON: %v", err)
 	}
 	var file struct {
-		Models map[string]struct {
+		SchemaVersion int `json:"schema_version"`
+		Models        map[string]struct {
 			DefaultProtocol string `json:"default_protocol"`
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(compacted, &file); err != nil {
 		t.Fatalf("decode compacted JSON: %v", err)
+	}
+	if file.SchemaVersion != 1 {
+		t.Fatalf("compacted schema_version = %d, want 1", file.SchemaVersion)
 	}
 	want := map[string]string{
 		"inherit-openai":     generation.BindingLLMOpenAIResponses,

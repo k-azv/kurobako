@@ -39,7 +39,8 @@ func TestAssembleAppServicesSyncsLinkedBaselineOnStartup(t *testing.T) {
 	mustOK(t, err)
 	mustOK(t, os.WriteFile(filepath.Join(dataDir, "providers.json"), append(encodedProviders, '\n'), 0o600))
 	encodedCache, err := json.Marshal(map[string]any{
-		"fetched_at": "2026-12-17T12:00:00Z",
+		"schema_version": 1,
+		"fetched_at":     "2026-12-17T12:00:00Z",
 		"models": map[string]any{
 			"deepseek-x": map[string]any{
 				"id": "deepseek-x", "name": "DeepSeek X", "vision": false, "reasoning": true,

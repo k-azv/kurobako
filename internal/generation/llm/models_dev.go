@@ -27,10 +27,11 @@ var modelsDevSnapshotGzip []byte
 //go:generate go run gen_models_dev_snapshot.go
 
 const (
-	modelsDevCacheFileName   = "models_dev_cache.json"
-	modelsDevCacheTTL        = 24 * time.Hour
-	modelsDevFetchTimeout    = 15 * time.Second
-	modelsDevMaxResponseSize = 64 << 20
+	modelsDevCacheSchemaVersion = 1
+	modelsDevCacheFileName      = "models_dev_cache.json"
+	modelsDevCacheTTL           = 24 * time.Hour
+	modelsDevFetchTimeout       = 15 * time.Second
+	modelsDevMaxResponseSize    = 64 << 20
 )
 
 type compactTextModel struct {
@@ -45,8 +46,9 @@ type compactTextModel struct {
 }
 
 type modelsDevCacheFile struct {
-	FetchedAt string                      `json:"fetched_at,omitempty"`
-	Models    map[string]compactTextModel `json:"models"`
+	SchemaVersion int                         `json:"schema_version"`
+	FetchedAt     string                      `json:"fetched_at,omitempty"`
+	Models        map[string]compactTextModel `json:"models"`
 }
 
 type modelsDevIndex struct {
@@ -185,8 +187,9 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 	}
 	index := buildModelsDevIndex(models, generation.TextCatalogSourceOnline)
 	if err := writeModelsDevCache(catalog.dataDir, modelsDevCacheFile{
-		FetchedAt: now.UTC().Format(time.RFC3339),
-		Models:    models,
+		SchemaVersion: modelsDevCacheSchemaVersion,
+		FetchedAt:     now.UTC().Format(time.RFC3339),
+		Models:        models,
 	}); err != nil {
 		return err
 	}
@@ -394,7 +397,7 @@ func CompactModelsDevRawJSON(raw []byte) ([]byte, error) {
 	if len(models) == 0 {
 		return nil, fmt.Errorf("llm: models.dev returned no text models")
 	}
-	return json.Marshal(modelsDevCacheFile{Models: models})
+	return json.Marshal(modelsDevCacheFile{SchemaVersion: modelsDevCacheSchemaVersion, Models: models})
 }
 
 func parseModelsDevReasoning(model modelsDevModel) ([]generation.ReasoningEffort, generation.ReasoningEffort) {
@@ -761,7 +764,7 @@ func readModelsDevCache(dataDir string) (map[string]compactTextModel, string, bo
 }
 
 func validModelsDevFile(file *modelsDevCacheFile) bool {
-	if file == nil || len(file.Models) == 0 {
+	if file == nil || file.SchemaVersion != modelsDevCacheSchemaVersion || len(file.Models) == 0 {
 		return false
 	}
 	if strings.TrimSpace(file.FetchedAt) != "" {

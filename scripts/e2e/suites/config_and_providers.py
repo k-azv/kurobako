@@ -153,7 +153,10 @@ def _write_models_dev_cache(config_home: Path) -> None:
         },
     }
     (data_dir / "models_dev_cache.json").write_text(
-        json.dumps({"fetched_at": fetched_at, "models": models}, ensure_ascii=False),
+        json.dumps(
+            {"schema_version": 1, "fetched_at": fetched_at, "models": models},
+            ensure_ascii=False,
+        ),
         encoding="utf-8",
     )
 

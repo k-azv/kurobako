@@ -256,13 +256,17 @@ func TestModelsDevRefreshPersistsCacheAndResolvesConflicts(t *testing.T) {
 		t.Fatalf("read cache: %v", err)
 	}
 	var cacheFile, compactedFile struct {
-		Models map[string]any `json:"models"`
+		SchemaVersion int            `json:"schema_version"`
+		Models        map[string]any `json:"models"`
 	}
 	if err := json.Unmarshal(cacheData, &cacheFile); err != nil {
 		t.Fatalf("decode cache: %v", err)
 	}
 	if err := json.Unmarshal(compact, &compactedFile); err != nil {
 		t.Fatalf("decode compacted: %v", err)
+	}
+	if cacheFile.SchemaVersion != 1 || compactedFile.SchemaVersion != 1 {
+		t.Fatalf("schema_version cache=%d compacted=%d, want 1", cacheFile.SchemaVersion, compactedFile.SchemaVersion)
 	}
 	if !reflect.DeepEqual(cacheFile.Models, compactedFile.Models) {
 		t.Fatalf("runtime refresh cache and CompactModelsDevRawJSON diverged:\ncache=%+v\ncompact=%+v", cacheFile.Models, compactedFile.Models)
@@ -545,20 +549,28 @@ func TestModelsDevAbnormalCacheFallsBackToSnapshot(t *testing.T) {
 		content string
 	}{
 		{
+			name:    "missing schema version",
+			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","max_output_tokens":1}}}`,
+		},
+		{
+			name:    "wrong schema version",
+			content: `{"schema_version":2,"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","max_output_tokens":1}}}`,
+		},
+		{
 			name:    "empty name",
-			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"","max_output_tokens":1}}}`,
+			content: `{"schema_version":1,"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"","max_output_tokens":1}}}`,
 		},
 		{
 			name:    "invalid supported effort",
-			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"supported_efforts":["turbo"],"max_output_tokens":1}}}`,
+			content: `{"schema_version":1,"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"supported_efforts":["turbo"],"max_output_tokens":1}}}`,
 		},
 		{
 			name:    "invalid default effort",
-			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"default_effort":"turbo","max_output_tokens":1}}}`,
+			content: `{"schema_version":1,"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","reasoning":true,"default_effort":"turbo","max_output_tokens":1}}}`,
 		},
 		{
 			name:    "invalid default protocol",
-			content: `{"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","max_output_tokens":1,"default_protocol":"llm/unknown"}}}`,
+			content: `{"schema_version":1,"fetched_at":"2026-12-17T12:00:00Z","models":{"broken":{"id":"broken","name":"Broken","max_output_tokens":1,"default_protocol":"llm/unknown"}}}`,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -572,5 +584,81 @@ func TestModelsDevAbnormalCacheFallsBackToSnapshot(t *testing.T) {
 				t.Fatalf("gpt-4o after abnormal cache = %+v found=%v", metadata, found)
 			}
 		})
+	}
+}
+
+func TestModelsDevLegacyCacheRejectedAndRefreshedOnline(t *testing.T) {
+	t.Parallel()
+	var requestCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet {
+			writer.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		requestCount.Add(1)
+		writer.Header().Set("Content-Type", "application/json")
+		writer.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(writer, modelsDevFixture)
+	}))
+	defer server.Close()
+
+	fixedNow := time.Date(2026, 12, 17, 12, 0, 0, 0, time.UTC)
+	dataDir := t.TempDir()
+	cachePath := filepath.Join(dataDir, "models_dev_cache.json")
+	legacy := `{"fetched_at":"2026-12-17T12:00:00Z","models":{"legacy-only":{"id":"legacy-only","name":"Legacy Only","max_output_tokens":16}}}`
+	if err := os.WriteFile(cachePath, []byte(legacy), 0o600); err != nil {
+		t.Fatalf("write legacy cache: %v", err)
+	}
+
+	reg := generation.NewRegistry()
+	catalog, err := llm.Register(reg, llm.Options{
+		DataDir:      dataDir,
+		HTTPClient:   server.Client(),
+		ModelsDevURL: server.URL,
+		Now:          func() time.Time { return fixedNow },
+	})
+	if err != nil {
+		t.Fatalf("register: %v", err)
+	}
+	if _, source, found := catalog.LookupExactTextModel("legacy-only"); found {
+		t.Fatalf("legacy cache accepted: found=%v source=%q", found, source)
+	}
+	if metadata, source, found := catalog.LookupExactTextModel("gpt-4o"); !found || source != generation.TextCatalogSourceEmbedded || metadata.DisplayName != "GPT-4o" {
+		t.Fatalf("embedded fallback after legacy cache = %+v source=%q found=%v", metadata, source, found)
+	}
+	if err := catalog.Refresh(context.Background()); err != nil {
+		t.Fatalf("refresh after legacy cache rejection: %v", err)
+	}
+	if got := requestCount.Load(); got != 1 {
+		t.Fatalf("refresh requests = %d, want 1", got)
+	}
+	if _, source, found := catalog.LookupExactTextModel("fresh-model"); !found || source != generation.TextCatalogSourceOnline {
+		t.Fatalf("online refresh after legacy cache: found=%v source=%q", found, source)
+	}
+
+	raw, err := os.ReadFile(cachePath)
+	if err != nil {
+		t.Fatalf("read rewritten cache: %v", err)
+	}
+	var rewritten struct {
+		SchemaVersion int            `json:"schema_version"`
+		Models        map[string]any `json:"models"`
+	}
+	if err := json.Unmarshal(raw, &rewritten); err != nil {
+		t.Fatalf("decode rewritten cache: %v", err)
+	}
+	if rewritten.SchemaVersion != 1 {
+		t.Fatalf("rewritten schema_version = %d, want 1", rewritten.SchemaVersion)
+	}
+	if _, ok := rewritten.Models["fresh-model"]; !ok {
+		t.Fatalf("rewritten cache missing fresh-model: %+v", rewritten.Models)
+	}
+	if _, ok := rewritten.Models["legacy-only"]; ok {
+		t.Fatalf("rewritten cache kept legacy-only: %+v", rewritten.Models)
+	}
+
+	reloaded := llm.NewModelsDevCatalog(dataDir)
+	if _, source, found := reloaded.LookupExactTextModel("fresh-model"); !found || source != generation.TextCatalogSourceOnline {
+		t.Fatalf("reloaded rewritten cache: found=%v source=%q", found, source)
 	}
 }
