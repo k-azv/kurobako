@@ -166,6 +166,10 @@ function invalidateQueriesForChange(queryClient: QueryClient, change: ResourceCh
       return;
     case "library":
       void queryClient.invalidateQueries({ queryKey: queryKeys.library.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
+      return;
+    case "canvas-layout":
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
       return;
     case "provider":
       bumpTopicEpoch("providers");
