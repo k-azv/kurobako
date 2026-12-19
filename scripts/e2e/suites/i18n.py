@@ -9,6 +9,13 @@ from typing import Any
 
 from e2e import dom, media_fixtures, providers
 from e2e.fake_provider import FakeProviderServer
+from e2e.i18n_checks import (
+    assert_layout_clean as _assert_layout_clean,
+    assert_no_cjk as _assert_no_cjk,
+    verify_project_delete_blocked_i18n as _verify_project_delete_blocked_i18n,
+    verify_project_management_i18n as _verify_project_management_i18n,
+    wait_card_id_by_title as _wait_card_id_by_title,
+)
 from e2e.harness import (
     Automation,
     SuiteContext,
@@ -57,6 +64,41 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "quit_buttons": ["Cancel", "Quit"],
         "quit_message_1": QUIT_MESSAGE_EN_1,
         "quit_message_2": QUIT_MESSAGE_EN_2,
+        "card_counts": "0 nodes · 0 assets",
+        "card_updated_prefix": "Edited ",
+        "card_updated_title_prefix": "Updated ",
+        "card_created_title_prefix": "Created ",
+        "sort_label": "Sort projects",
+        "sort_updated": "Recently edited",
+        "sort_created": "Date created",
+        "sort_name": "Name",
+        "section_pinned": "Pinned",
+        "section_all": "All Projects",
+        "pin": "Pin",
+        "unpin": "Unpin",
+        "pin_aria": "Pin project {name}",
+        "unpin_aria": "Unpin project {name}",
+        "menu_aria": "Menu for project {name}",
+        "more_aria": "More actions for project {name}",
+        "more_title": "More actions",
+        "menu_open": "Open",
+        "menu_rename": "Rename (F2)",
+        "menu_duplicate": "Duplicate",
+        "menu_delete": "Delete (Del)",
+        "duplicate_suffix": "Copy",
+        "duplicate_toast": 'Duplicated as "{name}"',
+        "toast_dismiss_aria": "Dismiss duplicate notice",
+        "open_action": "Open",
+        "delete_title": "Delete project?",
+        "delete_description": 'Permanently delete "{name}"? This removes its canvas, nodes, project assets, and project library and cannot be undone',
+        "delete_global_note": "Assets and prompts saved in the Global Library are kept",
+        "delete_confirm": "Delete permanently",
+        "delete_cancel": "Cancel",
+        "delete_open": "Open project",
+        "delete_close_aria": "Close delete project dialog",
+        "delete_blocked": "Project still has unfinished generation tasks",
+        "reclaim_warning": "Project deleted, but some files could not be cleaned up",
+        "reclaim_warning_dismiss_aria": "Dismiss deletion warning",
         "pseudo": False,
     },
     "zh-Hans": {
@@ -70,6 +112,41 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "quit_title": "确认退出 Kurobako",
         "quit_buttons": ["取消", "确认退出"],
         "quit_message_2": QUIT_MESSAGE_ZH_2,
+        "card_counts": "0 节点 · 0 素材",
+        "card_updated_prefix": "编辑于 ",
+        "card_updated_title_prefix": "更新于 ",
+        "card_created_title_prefix": "创建于 ",
+        "sort_label": "排序项目",
+        "sort_updated": "最近编辑",
+        "sort_created": "创建时间",
+        "sort_name": "名称",
+        "section_pinned": "已置顶",
+        "section_all": "全部项目",
+        "pin": "置顶",
+        "unpin": "取消置顶",
+        "pin_aria": "置顶项目 {name}",
+        "unpin_aria": "取消置顶项目 {name}",
+        "menu_aria": "项目 {name} 菜单",
+        "more_aria": "项目 {name} 的更多操作",
+        "more_title": "更多操作",
+        "menu_open": "打开",
+        "menu_rename": "重命名 (F2)",
+        "menu_duplicate": "复制",
+        "menu_delete": "删除 (Del)",
+        "duplicate_suffix": "副本",
+        "duplicate_toast": "已复制为「{name}」",
+        "toast_dismiss_aria": "关闭复制提示",
+        "open_action": "打开",
+        "delete_title": "删除项目？",
+        "delete_description": "永久删除「{name}」？本项目的画布、节点、本项目素材和项目资源库将被删除，且无法撤销",
+        "delete_global_note": "已存入全局资源库的素材与提示词将保留",
+        "delete_confirm": "永久删除",
+        "delete_cancel": "取消",
+        "delete_open": "打开项目",
+        "delete_close_aria": "关闭删除项目弹窗",
+        "delete_blocked": "项目仍有关联的未终结任务",
+        "reclaim_warning": "项目已删除，但部分文件未清理完成",
+        "reclaim_warning_dismiss_aria": "关闭删除警告",
         "pseudo": False,
     },
     "en-XA": {
@@ -88,154 +165,6 @@ LOCALE_CASES: dict[str, dict[str, Any]] = {
         "pseudo": True,
     },
 }
-
-CJK_SCAN_JS = r"""
-const cjk = /[㐀-鿿]/;
-const describe = (el) => ({
-  tag: el.tagName,
-  testid: el.getAttribute("data-testid") || "",
-  cls: String(el.className || "").slice(0, 100),
-});
-const visible = (el) => {
-  if (!el || !el.getClientRects().length) return false;
-  const style = getComputedStyle(el);
-  return style.display !== "none" && style.visibility !== "hidden";
-};
-const offenders = [];
-const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-while (walker.nextNode()) {
-  const node = walker.currentNode;
-  const text = (node.nodeValue || "").trim();
-  if (!text || !cjk.test(text)) continue;
-  const parent = node.parentElement;
-  if (!parent || !visible(parent)) continue;
-  offenders.push({kind: "text", text: text.slice(0, 120), ...describe(parent)});
-}
-for (const el of document.querySelectorAll("[aria-label],[title],[placeholder],[alt]")) {
-  for (const attr of ["aria-label", "title", "placeholder", "alt"]) {
-    const value = el.getAttribute(attr);
-    if (!value || !cjk.test(value)) continue;
-    if (["title", "placeholder"].includes(attr) && !el.getClientRects().length) continue;
-    offenders.push({kind: attr, text: value.slice(0, 120), ...describe(el)});
-  }
-}
-return offenders.slice(0, 30);
-"""
-
-LAYOUT_SCAN_JS = r"""
-const regions = [
-  "[data-testid=project-list]", "[data-testid=new-project-button]", "[data-testid=project-card-meta]",
-  "[data-testid=project-hud]", "[data-testid=canvas-toolbar]", "[data-testid=canvas-view-controls]",
-  ".react-flow__node", "[data-testid=node-configuration-dock]", "[data-testid=configuration-footer]",
-  "[data-testid=configuration-mode-tabs]", "[data-testid=media-viewer]",
-  "[data-testid=viewer-stage-tools]", "[data-testid=viewer-footer]",
-];
-const controls = [
-  "[data-testid=new-project-button]",
-  "[data-testid=open-settings-button]",
-  "[data-testid=workspace-settings-button]",
-  "[data-testid=project-hud] button", "[data-testid=project-hud] a",
-  "[data-testid=canvas-toolbar] button", "[data-testid=canvas-view-controls] button",
-  "[data-testid=configuration-footer] button", "[data-testid=configuration-mode-tabs] button",
-  "[data-testid=viewer-stage-tools] button", "[data-testid=viewer-footer] button",
-  "[data-testid^=node-name-label-floating-]",
-];
-const violations = [];
-const describe = (el) => ({
-  tag: el.tagName,
-  testid: el.getAttribute("data-testid") || "",
-  cls: String(el.className || "").slice(0, 100),
-  text: (el.innerText || "").trim().slice(0, 100),
-});
-const visible = (el) => {
-  if (!el || !el.getClientRects().length) return false;
-  const style = getComputedStyle(el);
-  return style.display !== "none" && style.visibility !== "hidden";
-};
-const allowsEllipsis = (el) => {
-  if (getComputedStyle(el).textOverflow === "ellipsis") return true;
-  for (const child of el.querySelectorAll("*")) {
-    if (getComputedStyle(child).textOverflow === "ellipsis") return true;
-  }
-  return false;
-};
-if (document.documentElement.scrollWidth > innerWidth + 1 || document.body.scrollWidth > innerWidth + 1) {
-  violations.push({
-    kind: "document-horizontal-overflow",
-    doc: document.documentElement.scrollWidth,
-    body: document.body.scrollWidth,
-    vw: innerWidth,
-  });
-}
-for (const selector of regions) {
-  for (const root of document.querySelectorAll(selector)) {
-    if (!visible(root)) continue;
-    for (const el of [root, ...root.querySelectorAll("*")]) {
-      if (!visible(el)) continue;
-      if (["INPUT", "TEXTAREA", "SELECT", "OPTION", "BR", "SCRIPT", "STYLE"].includes(el.tagName)) continue;
-      if (el.closest("svg")) continue;
-      if (el.classList.contains("sr-only")) continue;
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 2 || rect.height <= 2) continue;
-      const text = (el.innerText || "").trim();
-      if (!text) continue;
-      if (el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 2 && !allowsEllipsis(el)) {
-        violations.push({
-          kind: "horizontal-clip",
-          region: selector,
-          sw: el.scrollWidth,
-          cw: el.clientWidth,
-          overlay: getComputedStyle(el).overflowX,
-          ...describe(el),
-        });
-      }
-    }
-  }
-}
-for (const selector of controls) {
-  for (const el of document.querySelectorAll(selector)) {
-    if (!visible(el)) continue;
-    const rect = el.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) {
-      violations.push({ kind: "control-collapsed", selector, ...describe(el) });
-      continue;
-    }
-    if (rect.left < -0.5 || rect.right > innerWidth + 0.5 || rect.top < -0.5 || rect.bottom > innerHeight + 0.5) {
-      violations.push({
-        kind: "control-out-of-viewport",
-        selector,
-        rect: { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom },
-        vw: innerWidth,
-        vh: innerHeight,
-        ...describe(el),
-      });
-    }
-    const text = (el.innerText || "").trim();
-    if (!text) continue;
-    const elOverflow = el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 2 && !allowsEllipsis(el);
-    const childOverflow = [...el.querySelectorAll("*")].some(
-      (child) => visible(child) && (child.innerText || "").trim() && child.scrollWidth > child.clientWidth + 1 && child.clientWidth > 2 && !allowsEllipsis(child)
-    );
-    if (elOverflow || childOverflow) {
-      violations.push({ kind: "control-clipped", selector, ...describe(el) });
-    }
-  }
-}
-return violations.slice(0, 30);
-"""
-
-
-def _assert_no_cjk(automation: Automation, label: str) -> None:
-    offenders = automation.eval(CJK_SCAN_JS)
-    if offenders:
-        raise AssertionError(f"hardcoded Chinese UI text remains on {label}: {offenders}")
-
-
-def _assert_layout_clean(automation: Automation, label: str) -> None:
-    violations = automation.eval(LAYOUT_SCAN_JS)
-    if violations:
-        raise AssertionError(f"localized layout overflow on {label}: {violations}")
-
 
 def _assert_html_lang(automation: Automation, expected: str) -> None:
     actual = automation.eval(
@@ -357,6 +286,7 @@ def _assert_core_ui(
     _assert_layout_clean(automation, f"{tag} project home with card")
     if tag == "en":
         ctx.capture_visual(automation, "i18n-en-projects.png")
+        _verify_project_management_i18n(automation, tag, expected, project_id, "I18n Demo Project")
     dom.open_project(automation, project_id)
     dom.wait_for_saved(automation)
 
@@ -496,6 +426,10 @@ def _run_locale(
                         )
                     project_id = dom.create_project(automation, "I18n Demo Project")
                     dom.wait_for_saved(automation)
+                    dom.back_to_projects(automation)
+                    _verify_project_management_i18n(automation, tag, expected, project_id, "I18n Demo Project")
+                    dom.open_project(automation, project_id)
+                    dom.wait_for_saved(automation)
                     provider = _create_provider(automation, fake.base_url)
                     state = {"project": project_id, "provider": provider["id"]}
 
@@ -527,6 +461,8 @@ def _run_locale(
                     count=2,
                     label=f"{tag} plural",
                 )
+                if tag in ("en", "zh-Hans"):
+                    _verify_project_delete_blocked_i18n(automation, project_id, tag, expected)
 
                 with RemoteDesktopSession(env) as rd:
                     if not automation.eval("return document.hasFocus();"):
@@ -657,6 +593,41 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                     ["Show Kurobako", "Quit Kurobako"],
                     "first launch tray menu",
                 )
+                frozen_source = "Frozen Sample"
+                dom.create_project(automation, frozen_source)
+                dom.wait_for_saved(automation)
+                dom.back_to_projects(automation)
+                dom.wait_selector(automation, "[data-testid=project-list]", "frozen source home")
+                frozen_source_id = _wait_card_id_by_title(automation, frozen_source, "frozen source card")
+                wait_for(
+                    automation,
+                    "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+                    ".every(e=>e.textContent.trim().startsWith('Edited '));",
+                    "relative time copy in English",
+                )
+                dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
+                dom.wait_selector(automation, "[data-testid=project-card-menu]", "english duplicate menu", visible=True)
+                dom.click(automation, "[data-testid=project-context-duplicate]")
+                frozen_en_clone = f"{frozen_source} Copy"
+                frozen_en_clone_id = _wait_card_id_by_title(automation, frozen_en_clone, "english duplicate card")
+                wait_for(
+                    automation,
+                    f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{frozen_en_clone_id}')};",
+                    "english duplicate focus",
+                )
+                dom.wait_selector(
+                    automation, "[data-testid=project-duplicate-toast]", "english duplicate toast", visible=True
+                )
+                wait_for(
+                    automation,
+                    "return (document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'')"
+                    f".includes({json.dumps(f'Duplicated as \"{frozen_en_clone}\"')});",
+                    "english duplicate toast copy",
+                )
+                dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
+                dom.wait_selector(
+                    automation, "[data-testid=project-duplicate-toast]", "english toast dismissed", absent=True
+                )
 
                 automation.eval(
                     "document.querySelector('[data-testid=open-settings-button]').focus(); return true;"
@@ -684,6 +655,29 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                     " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='设置';",
                     "project home live zh-Hans copy",
                 )
+                wait_for(
+                    automation,
+                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+                    f"return titles.includes({json.dumps(frozen_source)})&&titles.includes({json.dumps(frozen_en_clone)});",
+                    "duplicate name frozen after switching to zh-Hans",
+                )
+                wait_for(
+                    automation,
+                    f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+                    f"return b?.getAttribute('aria-label')==={json.dumps(f'项目 {frozen_en_clone} 的更多操作')}&&b?.title==='更多操作';",
+                    "clone card chrome localized to zh-Hans",
+                )
+                wait_for(
+                    automation,
+                    "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑';",
+                    "sort trigger localized to zh-Hans",
+                )
+                wait_for(
+                    automation,
+                    "return [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+                    ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
+                    "relative time copy in zh-Hans",
+                )
                 _wait_language_trigger(automation, "简体中文")
                 _wait_tray_labels(
                     session.pid,
@@ -703,6 +697,25 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                     automation,
                     "return document.activeElement?.getAttribute('data-testid')==='open-settings-button';",
                     "focus restored to settings entry",
+                )
+                dom.click(automation, f"[data-testid=project-card-more-{frozen_source_id}]")
+                dom.wait_selector(automation, "[data-testid=project-card-menu]", "zh-Hans duplicate menu", visible=True)
+                dom.click(automation, "[data-testid=project-context-duplicate]")
+                frozen_zh_clone = f"{frozen_source} 副本"
+                _wait_card_id_by_title(automation, frozen_zh_clone, "zh-Hans duplicate card")
+                dom.wait_selector(
+                    automation, "[data-testid=project-duplicate-toast]", "zh-Hans duplicate toast", visible=True
+                )
+                wait_for(
+                    automation,
+                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+                    "const toast=document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'';"
+                    f"return titles.includes({json.dumps(frozen_en_clone)})&&toast.includes({json.dumps(f'已复制为「{frozen_zh_clone}」')});",
+                    "zh-Hans duplicate suffix and frozen English clone name",
+                )
+                dom.click(automation, "[data-testid=project-duplicate-toast-dismiss]")
+                dom.wait_selector(
+                    automation, "[data-testid=project-duplicate-toast]", "zh-Hans toast dismissed", absent=True
                 )
                 automation.menu("文件", "退出 Kurobako")
                 wait_until(
@@ -737,6 +750,22 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                     raise AssertionError("second launch new project button is not localized to zh-Hans")
                 if dom.text_of(automation, "[data-testid=open-settings-button]") != "设置":
                     raise AssertionError("second launch settings entry is not localized to zh-Hans")
+                wait_for(
+                    automation,
+                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+                    f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n));",
+                    "frozen duplicate names persisted in zh-Hans",
+                )
+                wait_for(
+                    automation,
+                    "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='最近编辑'"
+                    " && [...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+                    ".every(e=>e.textContent.trim().startsWith('编辑于 '));",
+                    "zh-Hans project home copy after restart",
+                )
+                frozen_en_clone_id = _wait_card_id_by_title(
+                    automation, frozen_en_clone, "persisted english clone card"
+                )
 
                 dom.click(automation, "[data-testid=open-settings-button]")
                 dom.wait_selector(
@@ -755,6 +784,17 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                     "return document.querySelector('[data-testid=new-project-button]')?.textContent?.trim()==='New Project'"
                     " && document.querySelector('[data-testid=open-settings-button]')?.textContent?.trim()==='Settings';",
                     "project home switched back to English",
+                )
+                wait_for(
+                    automation,
+                    "const titles=[...document.querySelectorAll('[data-testid=\"project-card-title\"]')].map(e=>e.textContent.trim());"
+                    f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+                    f"return [{json.dumps(frozen_source)},{json.dumps(frozen_en_clone)},{json.dumps(frozen_zh_clone)}].every(n=>titles.includes(n))"
+                    "&&document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='Recently edited'"
+                    "&&[...document.querySelectorAll('[data-testid=\"project-card-updated\"]')]"
+                    ".every(e=>e.textContent.trim().startsWith('Edited '))"
+                    f"&&b?.getAttribute('aria-label')==={json.dumps(f'More actions for project {frozen_en_clone}')};",
+                    "frozen duplicate names and English home copy after switching back",
                 )
                 _wait_tray_labels(
                     second.pid,
