@@ -8,6 +8,8 @@
 
 `Store.WithWrite` 为跨模块读取、检查与写入提供统一写锁作用域，回调 context 可传入嵌套写操作。`Store.WithRead` 是只读作用域：查询走独立连接且不等待写锁，每条 `SELECT` 读取提交时刻的 WAL 快照，跨表一致性用单条联表查询；该作用域在 `Store.StopWrites` 后仍可读取，在写作用域内复用外层上下文，独立只读作用域调用 `Store.Transaction` 或 `Store.WithWrite` 返回 `ErrReadOnlyScope`
 
+`TouchProjectStatement(projectID, now)` 生成把 `projects.updated_at` 更新为毫秒时间戳 `now` 的单条 SQL，由内容写事务按业务语义与业务语句同批追加，同一事务对同一项目至多追加一次；项目时间推进只依赖显式语句，事务回滚、空写入或未命中记录保持原值
+
 `EachIDBatch` 以 `IDBatchSize = 256` 为上限遍历并保持批次内顺序，`SQLPlaceholders` 生成对应占位符。`Store.StopWrites` 等待进行中的写事务并让后续写入返回 `ErrWritesStopped`，`Store.Close` 停止写入并关闭连接
 
 `RebuildDatabaseOnSchemaMismatch` 在单实例锁取得后，用同一迁移清单在内存库构建基准，并按对象定义与 `schema_migrations` 版本集合比较正式库，只排除 `sqlite_*` 内部对象；任一失配即删除数据库及配套 WAL 文件并重建，检查失败返回启动错误并保留旧库
