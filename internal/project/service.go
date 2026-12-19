@@ -42,21 +42,23 @@ type Project struct {
 }
 
 type Dependencies struct {
-	Nodes    *node.Service
-	Deletion Deletion
+	Nodes       *node.Service
+	Deletion    Deletion
+	Duplication Duplication
 }
 
 type Service struct {
-	nodes    *node.Service
-	deletion Deletion
-	store    *platform.Store
-	changes  *platform.Changes
-	tracer   *platform.Tracer
+	nodes       *node.Service
+	deletion    Deletion
+	duplication Duplication
+	store       *platform.Store
+	changes     *platform.Changes
+	tracer      *platform.Tracer
 }
 
 func New(store *platform.Store, changes *platform.Changes, deps Dependencies) *Service {
 	return &Service{
-		nodes: deps.Nodes, deletion: deps.Deletion,
+		nodes: deps.Nodes, deletion: deps.Deletion, duplication: deps.Duplication,
 		store: store, changes: changes, tracer: platform.NewTracer("project"),
 	}
 }
