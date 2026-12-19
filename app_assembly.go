@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/library"
@@ -142,6 +143,32 @@ func (deletion projectDeletion) ReclaimBlobs(ctx context.Context, projectID stri
 	return errors.Join(libraryErr, assetErr)
 }
 
+type projectDuplication struct {
+	nodes     *node.Service
+	assets    *asset.Service
+	libraries *library.Service
+}
+
+func (duplication projectDuplication) PrepareClone(ctx context.Context, srcProjectID, dstProjectID string, nodeOrder []string, now int64) (project.ClonePlan, error) {
+	assetStatements, assetIDMap, err := duplication.assets.CloneProjectStatements(ctx, srcProjectID, dstProjectID)
+	if err != nil {
+		return project.ClonePlan{}, err
+	}
+	nodeStatements, nodeIDMap, err := duplication.nodes.PrepareProjectClone(ctx, srcProjectID, dstProjectID, nodeOrder, assetIDMap)
+	if err != nil {
+		return project.ClonePlan{}, err
+	}
+	libraryStatements, err := duplication.libraries.CloneProjectStatements(ctx, srcProjectID, dstProjectID, now)
+	if err != nil {
+		return project.ClonePlan{}, err
+	}
+	statements := make([]sqlite.Statement, 0, len(assetStatements)+len(nodeStatements)+len(libraryStatements))
+	statements = append(statements, assetStatements...)
+	statements = append(statements, nodeStatements...)
+	statements = append(statements, libraryStatements...)
+	return project.ClonePlan{Statements: statements, NodeIDMap: nodeIDMap}, nil
+}
+
 func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *appServices, err error) {
 	if options.DataDir == "" || options.DBPath == "" {
 		return nil, fmt.Errorf("app: data directory and database path are required")
@@ -196,7 +223,9 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	}
 	libraries := library.New(store, assets, changes)
 	projects := project.New(store, changes, project.Dependencies{
-		Nodes: nodes, Deletion: projectDeletion{store: store, libraries: libraries, assets: assets},
+		Nodes:       nodes,
+		Deletion:    projectDeletion{store: store, libraries: libraries, assets: assets},
+		Duplication: projectDuplication{nodes: nodes, assets: assets, libraries: libraries},
 	})
 	nodes.AttachSavedPrompts(savedPromptAdapter{library: libraries})
 	nodes.AttachLibraryItems(libraryItemAdapter{library: libraries})
