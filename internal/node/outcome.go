@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -78,7 +79,7 @@ func (builder *OutcomeBuilder) BuildMediaOutcomeStatements(ctx context.Context, 
 		Args: []any{
 			outcome.OutputAssetID, outcome.VersionID, versionNumber + 1, outcome.NodeID,
 		},
-	}}
+	}, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli())}
 	return generation.MediaOutcomePlan{
 		Statements:      statements,
 		ArchiveBaseName: archiveAssetStem(target.name, target.kind),
@@ -99,6 +100,7 @@ func (builder *OutcomeBuilder) BuildTextOutcomeStatements(ctx context.Context, o
 	if err != nil {
 		return generation.TextOutcomePlan{}, err
 	}
+	statements = append(statements, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli()))
 	return generation.TextOutcomePlan{
 		Statements:    statements,
 		OutputAssetID: assetID,

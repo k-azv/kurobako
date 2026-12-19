@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -57,6 +58,7 @@ func (service *Service) FillEmptyNodeFromLibraryItemCaptured(ctx context.Context
 				name=?,name_is_auto=? WHERE id=?`,
 			Args: []any{assetRecord.ID, name, nameIsAuto, nodeID},
 		})
+		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
@@ -133,6 +135,7 @@ func (service *Service) FillEmptyTextNodeCaptured(ctx context.Context, nodeID, b
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?",
 			Args: []any{assetRecord.ID, nodeID},
 		})
+		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
@@ -274,6 +277,7 @@ func (service *Service) FillEmptyTextNodeFromLibraryItemCaptured(
 				name=?,name_is_auto=? WHERE id=?`,
 			Args: []any{assetRecord.ID, name, nameIsAuto, nodeID},
 		})
+		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}

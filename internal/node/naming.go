@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/egoist/mygo/plugins/sqlite"
@@ -212,7 +213,7 @@ func (service *Service) FillEmptyNodeFromAssetCaptured(
 			SQL: `UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,
 				type_locked=1,name=?,name_is_auto=? WHERE id=?`,
 			Args: []any{assetID, name, nameIsAuto, nodeID},
-		}})
+		}, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli())})
 		if operationErr != nil {
 			return operationErr
 		}
@@ -262,7 +263,7 @@ func (service *Service) RenameNodeCaptured(ctx context.Context, nodeID, name str
 		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET name=?,name_is_auto=? WHERE id=?",
 			Args: []any{name, nameIsAuto, nodeID},
-		}}); err != nil {
+		}, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 			return err
 		}
 		current.Name = name

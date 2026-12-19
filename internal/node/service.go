@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -154,6 +155,7 @@ func (service *Service) CreateNode(ctx context.Context, projectID, kind string) 
 		if operationErr != nil {
 			return operationErr
 		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
 		_, operationErr = service.store.Transaction(ctx, statements)
 		return operationErr
 	})
@@ -376,7 +378,10 @@ func (service *Service) SetNodeContentCaptured(ctx context.Context, id, aid stri
 		if !assetReady(assetRecord) || rules[nodeRecord.Type].ContentKind != assetRecord.Kind || nodeRecord.ProjectID != assetRecord.ProjectID {
 			return platform.NewAppError("node_content_incompatible", nil)
 		}
-		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}}})
+		_, operationErr = service.store.Transaction(ctx, []sqlite.Statement{
+			{SQL: "UPDATE nodes SET current_asset_id=?,selected_version_id=NULL,type_locked=1 WHERE id=?", Args: []any{aid, id}},
+			platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()),
+		})
 		if operationErr == nil {
 			nodeRecord.CurrentAssetID = aid
 			nodeRecord.SelectedVersionID = ""
@@ -487,7 +492,9 @@ func (service *Service) ChangeNodeTypeCaptured(ctx context.Context, id, kind str
 				Args: []any{kind, name, id},
 			}
 		}
-		if _, operationErr = service.store.Transaction(ctx, append(statements, configStatements...)); operationErr != nil {
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
 		transition = &NodeConfigTransition{
@@ -523,6 +530,7 @@ func (service *Service) UpdateTextNodeBodyCaptured(ctx context.Context, id, body
 		if operationErr != nil {
 			return operationErr
 		}
+		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
@@ -569,7 +577,11 @@ func (service *Service) DeleteNode(ctx context.Context, id string) (err error) {
 			return operationErr
 		}
 		affected = plan.AffectedNodeIDs
-		_, operationErr = service.store.Transaction(ctx, plan.Statements)
+		statements := plan.Statements
+		if len(statements) > 0 && len(plan.DeletedNodes) > 0 {
+			statements = append(statements, platform.TouchProjectStatement(plan.DeletedNodes[0].Node.ProjectID, time.Now().UnixMilli()))
+		}
+		_, operationErr = service.store.Transaction(ctx, statements)
 		return operationErr
 	})
 	if err != nil {

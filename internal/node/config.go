@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -457,6 +458,7 @@ func (service *Service) SaveNodeConfigWithTransition(ctx context.Context, id str
 		if err != nil {
 			return err
 		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -522,6 +524,7 @@ func (service *Service) SetConfigAssetWithTransition(ctx context.Context, id, sl
 		if operationErr != nil {
 			return operationErr
 		}
+		statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}

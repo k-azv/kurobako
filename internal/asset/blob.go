@@ -303,6 +303,9 @@ func (service *Service) ReuseBlobInProject(ctx context.Context, projectID, blobI
 		if len(statements) == 0 {
 			return nil
 		}
+		if created {
+			statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		}
 		_, createErr = service.store.Transaction(ctx, statements)
 		return createErr
 	})

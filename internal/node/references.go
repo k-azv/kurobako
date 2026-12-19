@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -201,7 +202,9 @@ func (service *Service) AddPickerNodeReferenceCaptured(ctx context.Context, sour
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
-		if _, err = service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
+		if _, err = service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		projectID = target.ProjectID
@@ -308,7 +311,9 @@ func (service *Service) AddNodeReferenceCaptured(ctx context.Context, sourceID, 
 		statements := []sqlite.Statement{
 			{SQL: "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?)", Args: []any{sourceID, targetID}},
 		}
-		if _, err = service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
+		if _, err = service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		projectID = target.ProjectID
@@ -525,7 +530,9 @@ func (service *Service) AddNodeReferencesCaptured(ctx context.Context, sourceIDs
 				Args: []any{sourceID, targetID},
 			})
 		}
-		if _, err := service.store.Transaction(ctx, append(statements, configStatements...)); err != nil {
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli()))
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		addedSourceIDs = newSourceIDs
@@ -605,6 +612,7 @@ func (service *Service) RemoveNodeReferences(ctx context.Context, sourceIDs []st
 			}
 			statements = append(statements, configStatements...)
 		}
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -662,6 +670,7 @@ func (service *Service) RemoveNodeReferenceCaptured(ctx context.Context, sourceI
 			}
 			statements = append(statements, configStatements...)
 		}
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
 		if _, err = service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

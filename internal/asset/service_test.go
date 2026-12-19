@@ -19,6 +19,7 @@ import (
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -34,7 +35,7 @@ type mediaFixture struct {
 func openMediaFixture(t *testing.T) *mediaFixture {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "assets.db")
-	store := testkit.OpenStoreAt(t, dbPath, asset.Migrations()...)
+	store := testkit.OpenStoreAt(t, dbPath, append(project.Migrations(), asset.Migrations()...)...)
 	media := testkit.NewMediaServer(t)
 	changes := testkit.NewChanges(t)
 	return &mediaFixture{

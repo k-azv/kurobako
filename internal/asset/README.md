@@ -10,7 +10,9 @@
 
 `ReuseBlobInProjectStatements` 供跨模块单事务登记或复用同一 `blob_id` 的素材，`GetBlobs` 去重后按有界批次读取且不返回缺失标识，`GetAssetRecords` 按有界批次只读 `project_assets` 核心字段与正文（不查 `blobs`、不依赖 `MediaServer`）。`BeginPendingUpload` 在写锁内插入 `pending` 素材并登记活跃状态；`CompletePendingUpload` 以唯一认领阻止并发提交，成功后单事务写入 `blobs` 并把素材置为 `ready`，失败置为 `failed`；`FailPendingUpload` 与 `CleanupFailedUpload` 分别置失败与删除占位。素材变化在提交后发布 `AssetResource`
 
-`CloneProjectStatements` 为目标项目生成就绪素材与单跳元数据语句并返回源/目标素材 ID 映射：只复制 `ready` 素材，跳过 `pending`/`failed`，克隆后就绪素材保持源 ID 相对顺序；文本携带正文，媒体共享 `blob_id`；元数据输入保留 `removed` 与 detached 的空 `input_asset_id`，非空输入须能映射，否则返回错误。该入口只构造语句，不执行写入或发布通知
+就绪态本项目素材写入（`ImportImageFile`、`ImportMediaFile`、`CreateText`、`EditText`、`ReuseBlobInProject` 实际新建素材、`CompletePendingUpload` 成功转 `ready` 与就绪素材删除）在提交事务内显式追加一次所属项目 `updated_at` 更新；`BeginPendingUpload`、`FailPendingUpload`、`CleanupFailedUpload`、失败提交、复用已有素材、`pending`/`failed` 素材删除与项目级联清理保持原时间。`CreateTextStatements`、`EditTextStatements`、`ReuseBlobInProjectStatements` 等语句构造器只返回素材业务语句，由实际提交入口按上述语义追加一次项目时间更新
+
+`CloneProjectStatements` 为目标项目生成就绪素材与单跳元数据语句并返回源/目标素材 ID 映射：只复制 `ready` 素材，跳过 `pending`/`failed`，克隆后就绪素材保持源 ID 相对顺序；文本携带正文，媒体共享 `blob_id`；元数据输入保留 `removed` 与 detached 的空 `input_asset_id`，非空输入须能映射，否则返回错误。该入口只构造语句，不执行写入或发布通知，由项目复制事务与目标项目记录一并提交
 
 ## 媒体归档
 

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -103,7 +104,7 @@ func (service *Service) RestoreNodeContent(ctx context.Context, nodeID string, s
 		if err != nil {
 			return err
 		}
-		if _, err = service.store.Transaction(ctx, []sqlite.Statement{stmt}); err != nil {
+		if _, err = service.store.Transaction(ctx, []sqlite.Statement{stmt, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 			return err
 		}
 		loaded, err := service.getNode(context.WithoutCancel(ctx), nodeID)
@@ -146,7 +147,7 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			if err != nil {
 				return err
 			}
-			if _, err := service.store.Transaction(ctx, []sqlite.Statement{stmt}); err != nil {
+			if _, err := service.store.Transaction(ctx, []sqlite.Statement{stmt, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 				return err
 			}
 			changes = []platform.Change{{Resource: platform.NodeResource, ID: nodeID, Kind: "updated"}}
@@ -157,6 +158,7 @@ func (service *Service) RestoreTextNodeBody(ctx context.Context, nodeID string, 
 			if err != nil {
 				return err
 			}
+			statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 			if _, err := service.store.Transaction(ctx, statements); err != nil {
 				return err
 			}
@@ -235,6 +237,7 @@ func (service *Service) RestoreNodeVersionAndConfig(
 				}
 			}
 		}
+		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, err = service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -264,7 +267,7 @@ func (service *Service) RestoreNodeName(ctx context.Context, nodeID, name string
 		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET name=?,name_is_auto=? WHERE id=?",
 			Args: []any{name, nameIsAuto, nodeID},
-		}}); err != nil {
+		}, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 			return err
 		}
 		current.Name = name
@@ -363,7 +366,9 @@ func (service *Service) RestoreNodeReference(ctx context.Context, ref DeletedRef
 			SQL:  "INSERT INTO node_references(source_node_id,target_node_id) VALUES(?,?) ON CONFLICT DO NOTHING",
 			Args: []any{ref.SourceNodeID, ref.TargetNodeID},
 		}}
-		_, err = service.store.Transaction(ctx, append(statements, configStatements...))
+		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(target.ProjectID, time.Now().UnixMilli()))
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err == nil && service.changes != nil {
@@ -420,6 +425,7 @@ func (service *Service) RestoreNodeType(ctx context.Context, nodeID, prevType, p
 			}
 			statements = append(statements, configStatements...)
 		}
+		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

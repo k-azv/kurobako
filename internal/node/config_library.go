@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"strconv"
+	"time"
 
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -68,6 +69,7 @@ func (service *Service) AddConfigLibraryReferenceWithTransition(ctx context.Cont
 			return err
 		}
 		statements := append(reuseStatements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(record.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

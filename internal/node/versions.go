@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -136,7 +137,7 @@ func (service *Service) SelectNodeVersionCaptured(ctx context.Context, nodeID, v
 		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
 			SQL:  "UPDATE nodes SET current_asset_id=?,selected_version_id=?,type_locked=1 WHERE id=?",
 			Args: []any{assetRecord.ID, version.ID, nodeID},
-		}}); err != nil {
+		}, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli())}); err != nil {
 			return err
 		}
 		nodeRecord = service.committedVersionNode(current, assetRecord, version.ID)
@@ -162,6 +163,7 @@ func (service *Service) DeleteGenerationVersion(ctx context.Context, nodeID, ver
 		}
 		_, err := service.store.Transaction(ctx, []sqlite.Statement{
 			generation.DeleteGenerationVersionStatement(nodeID, versionID),
+			platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()),
 		})
 		return err
 	})
@@ -265,6 +267,7 @@ func (service *Service) SelectNodeVersionWithConfigCaptured(
 			}
 			transition = &cfgTransition
 		}
+		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -325,6 +328,7 @@ func (service *Service) ApplyVersionConfigWithTransition(
 		if err != nil {
 			return err
 		}
+		configStatements = append(configStatements, platform.TouchProjectStatement(record.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, configStatements); err != nil {
 			return err
 		}

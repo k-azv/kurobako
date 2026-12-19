@@ -11,6 +11,7 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
 	"github.com/k-azv/kurobako/internal/node"
+	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -127,7 +128,8 @@ func TestChangeNodeTypeRejectsUnknownKind(t *testing.T) {
 func TestProjectSummariesUseCallerNodeOrderWithoutCanvasTable(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	migrations := append(asset.Migrations(), generation.Migrations()...)
+	migrations := append(project.Migrations(), asset.Migrations()...)
+	migrations = append(migrations, generation.Migrations()...)
 	migrations = append(migrations, node.Migrations()...)
 	store := testkit.OpenStore(t, migrations...)
 	changes := testkit.NewChanges(t)

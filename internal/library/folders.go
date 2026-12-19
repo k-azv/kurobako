@@ -32,7 +32,7 @@ func (service *Service) CreateFolder(ctx context.Context, input CreateFolderInpu
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := []sqlite.Statement{{
 			SQL: `INSERT INTO library_folders(
 				id,scope,project_id,parent_id,name,created_at,updated_at
 			) VALUES(?,?,?,?,?,?,?)`,
@@ -40,7 +40,9 @@ func (service *Service) CreateFolder(ctx context.Context, input CreateFolderInpu
 				folder.ID, folder.Scope, nullIfEmpty(folder.ProjectID),
 				nullIfEmpty(folder.ParentID), folder.Name, now, now,
 			},
-		}})
+		}}
+		statements = appendProjectTouch(statements, folder.Scope, folder.ProjectID, now)
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err != nil {
@@ -62,10 +64,11 @@ func (service *Service) RenameFolder(ctx context.Context, id, name string) (Fold
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE library_folders SET name=?,updated_at=? WHERE id=?",
 			Args: []any{cleaned, now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.Name = cleaned
@@ -115,10 +118,11 @@ func (service *Service) MoveFolder(ctx context.Context, id, parentID string) (Fo
 			}
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE library_folders SET parent_id=?,updated_at=? WHERE id=?",
 			Args: []any{nullIfEmpty(parentID), now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.ParentID = parentID
@@ -165,9 +169,11 @@ func (service *Service) DeleteFolder(ctx context.Context, id string) error {
 				return fmt.Errorf("%w: %s", ErrFolderNotEmpty, id)
 			}
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		now := time.Now().UnixMilli()
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL: "DELETE FROM library_folders WHERE id=?", Args: []any{id},
-		}})
+		}}, current.Scope, current.ProjectID, now)
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err != nil {

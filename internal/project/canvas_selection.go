@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/node"
@@ -96,6 +97,9 @@ func (service *Service) DeleteCanvasSelection(ctx context.Context, projectID str
 			})
 		}
 		statements = append(statements, plan.Statements...)
+		if len(statements) > 0 {
+			statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		}
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
@@ -176,6 +180,9 @@ func (service *Service) DeleteCreatedCanvasNode(ctx context.Context, projectID, 
 			SQL:  "DELETE FROM canvas_nodes WHERE project_id=? AND node_id=?",
 			Args: []any{projectID, nodeID},
 		}}, plan.Statements...)
+		if len(statements) > 0 {
+			statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		}
 		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}
@@ -222,6 +229,9 @@ func (service *Service) RestoreCanvasNodes(ctx context.Context, projectID string
 				return fmt.Errorf("project: restored node is missing its canvas layout")
 			}
 			statements = append(statements, service.layoutStatement(projectID, layout))
+		}
+		if len(statements) > 0 {
+			statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
 		}
 		_, operationErr = service.store.Transaction(ctx, statements)
 		return operationErr

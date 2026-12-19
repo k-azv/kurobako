@@ -255,6 +255,7 @@ func (service *Service) SavePromptFromAsset(ctx context.Context, input SavePromp
 				},
 			})
 		}
+		statements = appendProjectTouch(statements, prompt.Scope, prompt.ProjectID, now)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -309,10 +310,11 @@ func (service *Service) RenameSavedPrompt(ctx context.Context, id, name string) 
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE saved_prompts SET name=?,updated_at=? WHERE id=?",
 			Args: []any{cleaned, now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.Name = cleaned
@@ -345,10 +347,11 @@ func (service *Service) MoveSavedPrompt(ctx context.Context, id, folderID string
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE saved_prompts SET folder_id=?,updated_at=? WHERE id=?",
 			Args: []any{nullIfEmpty(folderID), now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.FolderID = folderID
@@ -369,7 +372,8 @@ func (service *Service) DeleteSavedPrompt(ctx context.Context, id string) error 
 	}
 	var blobIDs []string
 	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
-		if _, err := service.savedPromptByID(ctx, id); err != nil {
+		current, err := service.savedPromptByID(ctx, id)
+		if err != nil {
 			return err
 		}
 		rows, err := service.store.Query(ctx, `SELECT blob_id FROM saved_prompt_attachments
@@ -387,9 +391,10 @@ func (service *Service) DeleteSavedPrompt(ctx context.Context, id string) error 
 			}
 			blobIDs = append(blobIDs, blobID)
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL: "DELETE FROM saved_prompts WHERE id=?", Args: []any{id},
-		}})
+		}}, current.Scope, current.ProjectID, time.Now().UnixMilli())
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err != nil {

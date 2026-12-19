@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
@@ -250,6 +251,9 @@ func (service *Service) DeleteProjectAsset(ctx context.Context, id string, expec
 				statements = append(statements, deleteBlobStatement(assetRecord.BlobID))
 				removedBlobPath = blob.RelativePath
 			}
+		}
+		if assetRecord.Status == StatusReady {
+			statements = append(statements, platform.TouchProjectStatement(assetRecord.ProjectID, time.Now().UnixMilli()))
 		}
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
