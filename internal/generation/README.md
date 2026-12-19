@@ -99,7 +99,7 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 ## 成果归档
 
-`OutcomeStatementBuilder` 由装配注册并在 `Start` 前完成，generation 仅在已持写作用域内调用；[node](../node/README.md#生成任务与锁) 的 `NewOutcomeStatementBuilder` 提供媒体与文本两个构造方法，只构造语句、不开事务、不通知，媒体计划携带预分配 `VersionID`、归档主干名、版本号与资源变化，文本计划返回语句、`OutputAssetID`、资源变化与覆写前撤销快照。媒体异步下载、同步直出 Body 与直出 URL 均复用 [asset](../asset/README.md#媒体归档) 的 `PrepareMedia` 与节点成果语句契约；文本执行成功提交在单事务内消费文本计划并落任务终态
+`OutcomeStatementBuilder` 由装配注册并在 `Start` 前完成，generation 仅在已持写作用域内调用；[node](../node/README.md#生成任务与锁) 的 `NewOutcomeStatementBuilder` 提供媒体与文本两个构造方法，只构造语句、不开事务、不通知，媒体计划携带预分配 `VersionID`、归档主干名、版本号与资源变化，文本计划返回语句、`OutputAssetID`、资源变化与覆写前撤销快照。媒体与文本成果计划均在 `Statements` 内包含一次所属项目 `updated_at` 更新并随成果终态事务原子提交；任务提交、轮询、取消与失败结算不更新项目时间。媒体异步下载、同步直出 Body 与直出 URL 均复用 [asset](../asset/README.md#媒体归档) 的 `PrepareMedia` 与节点成果语句契约；文本执行成功提交在单事务内消费文本计划并落任务终态
 
 ## 任务表与项目删除
 

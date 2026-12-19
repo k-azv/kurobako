@@ -4,6 +4,8 @@
 
 撤销历史不跨应用重启持久化，也不记录 CLI、异步生成归档或不可逆物理删除；项目删除服务完成回收并返回后，桌面 IPC 层（[bindings.go](../../bindings.go)）在删除成功或返回 `ErrProjectReclaimFailed` 时立即经 `ClearProject` 清理对应栈。前端在调用撤销前冲刷待提交写入并等待写入队列排空
 
+实际执行的撤销经节点恢复写路径提交并推进所属项目 `updated_at`；因目标内容变化、提示词漂移或素材缺失而跳过且未写入的撤销保持原项目时间
+
 ## 单一时间线与命令标识
 
 每个项目维护一条按实际提交顺序入栈的单一撤销栈，画布操作与节点配置变更共用同一条时间线；`Undo(projectID)` 弹出并撤销栈顶命令，`UndoCommand(projectID, commandID)` 仅在目标命令位于栈顶时执行，目标被压在下方返回 `superseded_by_newer_edit`，已撤销或不在栈内返回 `already_undone_or_expired`，两者均不弹栈

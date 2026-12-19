@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -212,6 +213,7 @@ func (service *Service) ApplySavedPromptWithTransition(
 			return err
 		}
 		statements = append(statements, configStatements...)
+		statements = append(statements, platform.TouchProjectStatement(record.ProjectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

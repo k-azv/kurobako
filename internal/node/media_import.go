@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -217,6 +218,7 @@ func (service *Service) importNodeMedia(
 				Args: []any{prepared.Asset.ID, nodeID},
 			})
 		}
+		statements = append(statements, platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()))
 		if _, operationErr := service.store.Transaction(ctx, statements); operationErr != nil {
 			return operationErr
 		}

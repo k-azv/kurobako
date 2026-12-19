@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/asset"
@@ -120,6 +121,7 @@ func (service *Service) CommitPromptEditWithTransition(
 			if err != nil {
 				return err
 			}
+			statements = append(statements, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli()))
 			if _, err := service.store.Transaction(ctx, statements); err != nil {
 				return err
 			}
@@ -210,6 +212,7 @@ func (service *Service) commitNodeConfigPatch(
 		if err != nil {
 			return err
 		}
+		statements = append(statements, platform.TouchProjectStatement(target.projectID, time.Now().UnixMilli()))
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}

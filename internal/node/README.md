@@ -10,6 +10,8 @@
 
 `ProjectSummary` 返回节点数、就绪媒体素材数、封面类型、`cover_media_url` 与可空 `cover_thumbnail_url`；封面优先取画布图片/视频节点当前素材，无媒体节点时回退本项目首个图片/视频素材，缩略图地址直接复用 [asset](../asset/README.md) `MediaPreview.ThumbnailURL`
 
+节点内容写入（节点创建与删除、当前内容设置/空节点填充/替换、文本正文编辑、类型切换、重命名、配置保存与补丁、应用已保存提示词、版本选择与配置应用、版本删除、引用增删、撤销恢复与生成成果归档）在成功写事务内显式追加一次所属项目 `updated_at` 更新；同类型切换早退、`ReconcileConfigAssetIndex`、无净增或无删除的引用批量操作及未写入的跳过恢复保持原时间。`CreateNodeStatements`、`Prepare*Statements`、`DeleteSelectionStatements` 与 `RestoreNodesStatements` 只返回业务语句，不内置项目时间更新；实际执行这些语句的入口在确有写入时于同一事务追加一次。`BuildMediaOutcomeStatements` 与 `BuildTextOutcomeStatements` 返回的 `Statements` 自带一次所属项目时间更新，供成果终态事务原子提交
+
 ## 节点名称与自动命名
 
 `Node` 公开 `name` 与 `name_is_auto`。创建画布节点的入口在同一 `Store.WithWrite` 内分配最小未占用的 `<类型前缀> <序号>`；类型前缀与编号模板来自生成 Go 目录，按发生瞬间的界面语言生成（`en` 为 `Text`/`Image`/`Video`/`Audio`/`Node`，`zh-Hans` 为 `文本`/`图片`/`视频`/`音频`/`节点`），名称落盘后冻结，切换界面语言不回改已有节点名称；查询与插入不释放写作用域，并发创建不会重名

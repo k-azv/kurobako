@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -559,6 +560,9 @@ func (service *Service) RestoreNode(ctx context.Context, nodeRecord Node) error 
 		result = restoreResult
 		if err != nil {
 			return err
+		}
+		if len(statements) > 0 {
+			statements = append(statements, platform.TouchProjectStatement(nodeRecord.ProjectID, time.Now().UnixMilli()))
 		}
 		_, err = service.store.Transaction(ctx, statements)
 		return err
