@@ -6,6 +6,8 @@
 
 `Migrations()` 创建 `library_folders`、`library_asset_items`、`saved_prompts` 与 `saved_prompt_attachments`。项目条目使用 `ScopeProject` 并携带有效 `project_id`，全局条目使用 `ScopeGlobal` 且 `project_id` 为空；项目范围写入经 `asset.EnsureProjectExists` 校验，全局范围拒绝非空 `project_id`
 
+项目范围的文件夹增改移删、素材条目保存/导入/重命名/移动/删除与已保存提示词保存/重命名/移动/删除在提交事务内显式追加一次所属项目 `updated_at` 更新；全局范围写入、授权读取与项目删除语句构造保持原时间
+
 ## 文件夹
 
 `CreateFolder`、`RenameFolder`、`MoveFolder` 与 `DeleteFolder` 均在 `Store.WithWrite` 内校验归属：父目录必须同 `scope` 与 `project_id`，`MoveFolder` 拒绝自移与祖先环并返回 `ErrFolderCycle`，`DeleteFolder` 在子目录、素材条目或提示词存在时返回 `ErrFolderNotEmpty`

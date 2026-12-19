@@ -426,6 +426,13 @@ func (service *Service) publish(id, kind string) {
 	})
 }
 
+func appendProjectTouch(statements []sqlite.Statement, scope, projectID string, now int64) []sqlite.Statement {
+	if scope == ScopeProject && projectID != "" {
+		return append(statements, platform.TouchProjectStatement(projectID, now))
+	}
+	return statements
+}
+
 func (service *Service) validateScope(ctx context.Context, scope, projectID string) error {
 	switch scope {
 	case ScopeProject:

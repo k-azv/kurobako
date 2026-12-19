@@ -12,6 +12,7 @@ import (
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/library"
 	"github.com/k-azv/kurobako/internal/platform"
+	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
 )
 
@@ -38,7 +39,7 @@ type libraryFixture struct {
 
 func openLibraryFixture(t *testing.T) *libraryFixture {
 	t.Helper()
-	store := testkit.OpenStore(t, append(asset.Migrations(), library.Migrations()...)...)
+	store := testkit.OpenStore(t, append(append(project.Migrations(), asset.Migrations()...), library.Migrations()...)...)
 	media := testkit.NewMediaServer(t)
 	changes := testkit.NewChanges(t)
 	assets := asset.New(store, changes, media)
@@ -416,7 +417,7 @@ func TestLibraryMutationsChangesAndNilDeps(t *testing.T) {
 		t.Fatalf("library change kinds = %v, want %v", libKinds, want)
 	}
 
-	nilSvc := library.New(testkit.OpenStore(t, append(asset.Migrations(), library.Migrations()...)...), nil, nil)
+	nilSvc := library.New(testkit.OpenStore(t, append(append(project.Migrations(), asset.Migrations()...), library.Migrations()...)...), nil, nil)
 	gf, err := nilSvc.CreateFolder(f.ctx, library.CreateFolderInput{Scope: library.ScopeGlobal, Name: "全局"})
 	if err != nil {
 		t.Fatal(err)

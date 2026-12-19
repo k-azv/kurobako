@@ -315,7 +315,7 @@ func (service *Service) SaveProjectAssetToLibrary(ctx context.Context, input Sav
 			item.Media = mediaPreview(blob, item.Name)
 			blobID = source.BlobID
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL: `INSERT INTO library_asset_items(
 				id,scope,project_id,folder_id,kind,name,blob_id,text_body,created_at,updated_at
 			) VALUES(?,?,?,?,?,?,?,?,?,?)`,
@@ -323,7 +323,8 @@ func (service *Service) SaveProjectAssetToLibrary(ctx context.Context, input Sav
 				item.ID, item.Scope, nullIfEmpty(item.ProjectID), nullIfEmpty(item.FolderID),
 				item.Kind, item.Name, blobID, item.TextBody, now, now,
 			},
-		}})
+		}}, item.Scope, item.ProjectID, now)
+		_, err = service.store.Transaction(ctx, statements)
 		if err != nil {
 			return err
 		}
@@ -361,7 +362,7 @@ func (service *Service) SaveTextToLibrary(ctx context.Context, input SaveTextToL
 			CreatedAt: now,
 			UpdatedAt: now,
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL: `INSERT INTO library_asset_items(
 				id,scope,project_id,folder_id,kind,name,blob_id,text_body,created_at,updated_at
 			) VALUES(?,?,?,?,'text',?,NULL,?,?,?)`,
@@ -369,7 +370,8 @@ func (service *Service) SaveTextToLibrary(ctx context.Context, input SaveTextToL
 				item.ID, item.Scope, nullIfEmpty(item.ProjectID), nullIfEmpty(item.FolderID),
 				item.Name, item.TextBody, now, now,
 			},
-		}})
+		}}, item.Scope, item.ProjectID, now)
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err != nil {
@@ -422,6 +424,7 @@ func (service *Service) ImportMediaFile(ctx context.Context, input ImportLibrary
 				item.Kind, item.Name, item.BlobID, now, now,
 			},
 		})
+		statements = appendProjectTouch(statements, item.Scope, item.ProjectID, now)
 		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
@@ -455,10 +458,11 @@ func (service *Service) RenameAssetItem(ctx context.Context, id, name string) (A
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE library_asset_items SET name=?,updated_at=? WHERE id=?",
 			Args: []any{cleaned, now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.Name = cleaned
@@ -494,10 +498,11 @@ func (service *Service) MoveAssetItem(ctx context.Context, id, folderID string) 
 			return err
 		}
 		now := time.Now().UnixMilli()
-		if _, err := service.store.Transaction(ctx, []sqlite.Statement{{
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL:  "UPDATE library_asset_items SET folder_id=?,updated_at=? WHERE id=?",
 			Args: []any{nullIfEmpty(folderID), now, id},
-		}}); err != nil {
+		}}, current.Scope, current.ProjectID, now)
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		current.FolderID = folderID
@@ -525,9 +530,11 @@ func (service *Service) DeleteAssetItem(ctx context.Context, id string) error {
 		if item.BlobID != "" {
 			blobIDs = append(blobIDs, item.BlobID)
 		}
-		_, err = service.store.Transaction(ctx, []sqlite.Statement{{
+		now := time.Now().UnixMilli()
+		statements := appendProjectTouch([]sqlite.Statement{{
 			SQL: "DELETE FROM library_asset_items WHERE id=?", Args: []any{id},
-		}})
+		}}, item.Scope, item.ProjectID, now)
+		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
 	if err != nil {
