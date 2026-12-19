@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/node"
@@ -148,26 +149,62 @@ func (service *Service) GetCanvasPositions(ctx context.Context, projectID string
 }
 
 func (service *Service) UpdateNodePositions(ctx context.Context, projectID string, positions []Position) error {
-	statements := []sqlite.Statement{}
-	for _, value := range positions {
-		statements = append(statements, sqlite.Statement{SQL: "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND node_id=?", Args: []any{value.X, value.Y, value.ZIndex, projectID, value.ID}})
-	}
-	results, err := service.store.Transaction(ctx, statements)
+	var changedNodeIDs []string
+	err := service.store.WithWrite(ctx, func(ctx context.Context) error {
+		if len(positions) == 0 {
+			return nil
+		}
+		ids := make([]string, 0, len(positions))
+		for _, position := range positions {
+			ids = append(ids, position.ID)
+		}
+		current, err := service.GetCanvasPositions(ctx, projectID, ids)
+		if err != nil {
+			return err
+		}
+		currentByID := make(map[string]Position, len(current))
+		for _, position := range current {
+			currentByID[position.ID] = position
+		}
+		changed := make([]Position, 0, len(positions))
+		for _, position := range positions {
+			previous, exists := currentByID[position.ID]
+			if !exists || (previous.X == position.X && previous.Y == position.Y && previous.ZIndex == position.ZIndex) {
+				continue
+			}
+			changed = append(changed, position)
+		}
+		if len(changed) == 0 {
+			return nil
+		}
+		statements := make([]sqlite.Statement, 0, len(changed)+1)
+		for _, value := range changed {
+			statements = append(statements, sqlite.Statement{
+				SQL:  "UPDATE canvas_nodes SET x=?,y=?,z_index=? WHERE project_id=? AND node_id=?",
+				Args: []any{value.X, value.Y, value.ZIndex, projectID, value.ID},
+			})
+		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		results, err := service.store.Transaction(ctx, statements)
+		if err != nil {
+			return err
+		}
+		for index := range changed {
+			if index < len(results) && results[index].Changes > 0 {
+				changedNodeIDs = append(changedNodeIDs, changed[index].ID)
+			}
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	var nodeIDs []string
-	for index, result := range results {
-		if result.Changes > 0 {
-			nodeIDs = append(nodeIDs, positions[index].ID)
-		}
-	}
-	if len(nodeIDs) > 0 {
+	if len(changedNodeIDs) > 0 {
 		service.changes.Publish(platform.Change{
 			Resource: platform.CanvasLayoutResource,
 			ID:       projectID,
 			Kind:     "updated",
-			Layout:   &platform.CanvasLayoutChange{NodeIDs: uniqueCanvasIDs(nodeIDs)},
+			Layout:   &platform.CanvasLayoutChange{NodeIDs: uniqueCanvasIDs(changedNodeIDs)},
 		})
 	}
 	return nil

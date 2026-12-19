@@ -14,7 +14,7 @@
 | `DeleteProject(ctx, id)` | 校验未终结任务后级联删除 |
 | `ProjectExists(ctx, id)` | 查询记录是否存在，供素材写入校验 |
 
-名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）与可空 `cover_thumbnail_url`；创建与重命名更新 `updated_at`，画布视口写入保持原时间。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化，失败写入不发布
+名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）与可空 `cover_thumbnail_url`；创建、重命名与产生实际写入的画布内容操作更新 `updated_at`，画布视口写入保持原时间。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化，失败写入不发布
 
 ## 项目删除
 
@@ -30,11 +30,11 @@
 
 执行 `CanvasMigrations()` 后接入 [node](../node/README.md) 模块；迁移版本 6 创建 `canvas_nodes` 与 `(project_id, z_index)` 索引
 
-`GetCanvas` 返回视口与节点布局及展示摘要，正文与配置经 `Nodes.GetNode` 按需读取；布局按 `z_index` 升序、同值按 `rowid` 升序。`CreateCanvasNode` 创建节点与初始尺寸 `224×126` 的布局，在写事务内分配递增 `z_index` 与最小未占用默认名称；`CreateCanvasNodeFromAsset` 绑定已有素材并原子分配名称、内容与布局；`UpdateNodePositions` 批量保存位置与 `z_index` 并发布 `canvas-layout` 的 `updated`；`GetCanvasPositions` 只返回该项目存活节点的坐标与层级
+`GetCanvas` 返回视口与节点布局及展示摘要，正文与配置经 `Nodes.GetNode` 按需读取；布局按 `z_index` 升序、同值按 `rowid` 升序。`CreateCanvasNode` 创建节点与初始尺寸 `224×126` 的布局，在写事务内分配递增 `z_index` 与最小未占用默认名称；`CreateCanvasNodeFromAsset` 绑定已有素材并原子分配名称、内容与布局；`UpdateNodePositions` 在写作用域内读取当前布局，仅对存在且坐标或层级实际变化的节点写库、追加一次项目时间更新并发布 `canvas-layout` 的 `updated`，空请求、无变化或未知节点不写库不通知也不推进 `updated_at`；`GetCanvasPositions` 只返回该项目存活节点的坐标与层级
 
-`CreateCanvasNodeFromLibraryItem`/`CreateCanvasNodeFromLibraryTextItem`/`CreateCanvasNodeWithText` 分别绑定资源库媒体条目、文本条目与普通正文：媒体条目复用共享 `Blob`，目标项目缺少该 `blob_id` 时登记新的 `ProjectAsset`，名称按 [node 素材命名规则](../node/README.md#节点名称与自动命名) 从条目名分配；文本条目沿用条目名，普通正文使用机械默认名称。`CreateCanvasNodeFromMediaFile`/`CreateCanvasNodeFromMediaReader` 从本地路径或流式上传准备受管媒体，提交成功后移交所有权，失败时释放未提交文件；`CreateCanvasNodeFromSavedPrompt` 应用已保存提示词配方。所有入口经 node 准备方法组合素材、节点与布局语句，在同一写作用域单事务提交，提交后按需发布 `AssetResource`、`canvas-updated` 与 `NodeResource` 通知
+`CreateCanvasNodeFromLibraryItem`/`CreateCanvasNodeFromLibraryTextItem`/`CreateCanvasNodeWithText` 分别绑定资源库媒体条目、文本条目与普通正文：媒体条目复用共享 `Blob`，目标项目缺少该 `blob_id` 时登记新的 `ProjectAsset`，名称按 [node 素材命名规则](../node/README.md#节点名称与自动命名) 从条目名分配；文本条目沿用条目名，普通正文使用机械默认名称。`CreateCanvasNodeFromMediaFile`/`CreateCanvasNodeFromMediaReader` 从本地路径或流式上传准备受管媒体，提交成功后移交所有权，失败时释放未提交文件；`CreateCanvasNodeFromSavedPrompt` 应用已保存提示词配方。所有入口经 node 准备方法组合素材、节点与布局语句，在同一写作用域单事务提交并追加一次项目 `updated_at` 更新，提交后按需发布 `AssetResource`、`canvas-updated` 与 `NodeResource` 通知
 
-`DeleteCanvasSelection` 在写作用域内读取待删节点布局，调用 [node](../node/README.md#生成任务与锁) 的 `DeleteSelectionStatements` 复用未终结任务 batch guard，任一目标有任务时整批失败并保持节点与布局；通过后将布局、节点、版本、下游配置及选中连线删除合并到单次事务，成功后发布 `canvas-updated`、被删节点的 `deleted` 与下游的 `updated`，并返回 `RestoreCanvasSnapshot`，`DeleteCanvasNodes` 委托该入口。`RestoreCanvasNodes` 调用 node 的 `RestoreNodesStatements`，只写回可恢复节点并发布 `restored`、`updated` 与 `canvas-updated`。连线身份与缺失槽位合入规则由 [node](../node/README.md#节点引用) 与 [undo](../undo/README.md) 维护
+`DeleteCanvasSelection` 在写作用域内读取待删节点布局，调用 [node](../node/README.md#生成任务与锁) 的 `DeleteSelectionStatements` 复用未终结任务 batch guard，任一目标有任务时整批失败并保持节点与布局；通过后将布局、节点、版本、下游配置及选中连线删除合并到单次事务并追加一次项目时间更新，成功后发布 `canvas-updated`、被删节点的 `deleted` 与下游的 `updated`，并返回 `RestoreCanvasSnapshot`，`DeleteCanvasNodes` 委托该入口。`DeleteCreatedCanvasNode` 在确有布局与节点删除时更新项目时间；`RestoreCanvasNodes` 调用 node 的 `RestoreNodesStatements`，仅在有实际恢复语句时追加一次项目时间更新，只写回可恢复节点并发布 `restored`、`updated` 与 `canvas-updated`，空选区、空快照或无可恢复写入不推进 `updated_at`。连线身份与缺失槽位合入规则由 [node](../node/README.md#节点引用) 与 [undo](../undo/README.md) 维护
 
 ## 验证
 
