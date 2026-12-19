@@ -8466,6 +8466,20 @@ func (msgs Messages) ProjectsCardMenuRename() string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuRename", nil)
 }
 
+// ProjectsCardMenuDuplicate says "Duplicate"
+// in the language the app shows.
+//
+// Duplicate action label in the project card menu.
+func ProjectsCardMenuDuplicate() string { return In(i18n.Locale()).ProjectsCardMenuDuplicate() }
+
+// ProjectsCardMenuDuplicate says "Duplicate"
+// in the language of msgs.
+//
+// Duplicate action label in the project card menu.
+func (msgs Messages) ProjectsCardMenuDuplicate() string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuDuplicate", nil)
+}
+
 // ProjectsCardMenuDelete says "Delete (Del)"
 // in the language the app shows.
 //
@@ -8496,6 +8510,38 @@ func ProjectsDuplicateSuffix() string { return In(i18n.Locale()).ProjectsDuplica
 // interface language.
 func (msgs Messages) ProjectsDuplicateSuffix() string {
 	return Catalog.Format(msgs.locale, "projectsDuplicateSuffix", nil)
+}
+
+// ProjectsDuplicateToast says "Duplicated as \"{name}\""
+// in the language the app shows.
+//
+// Bottom toast message confirming a project was duplicated.
+func ProjectsDuplicateToast(name string) string {
+	return In(i18n.Locale()).ProjectsDuplicateToast(name)
+}
+
+// ProjectsDuplicateToast says "Duplicated as \"{name}\""
+// in the language of msgs.
+//
+// Bottom toast message confirming a project was duplicated.
+func (msgs Messages) ProjectsDuplicateToast(name string) string {
+	return Catalog.Format(msgs.locale, "projectsDuplicateToast", map[string]any{"name": name})
+}
+
+// ProjectsDuplicateToastDismissAriaLabel says "Dismiss duplicate notice"
+// in the language the app shows.
+//
+// Accessible label for dismissing the project duplication toast.
+func ProjectsDuplicateToastDismissAriaLabel() string {
+	return In(i18n.Locale()).ProjectsDuplicateToastDismissAriaLabel()
+}
+
+// ProjectsDuplicateToastDismissAriaLabel says "Dismiss duplicate notice"
+// in the language of msgs.
+//
+// Accessible label for dismissing the project duplication toast.
+func (msgs Messages) ProjectsDuplicateToastDismissAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsDuplicateToastDismissAriaLabel", nil)
 }
 
 // ProjectsDeleteDialogTitle says "Delete project?"

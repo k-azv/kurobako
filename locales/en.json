@@ -2772,6 +2772,10 @@
   "@projectsCardMenuRename": {
     "description": "Rename action label in the project card menu including its keyboard shortcut."
   },
+  "projectsCardMenuDuplicate": "Duplicate",
+  "@projectsCardMenuDuplicate": {
+    "description": "Duplicate action label in the project card menu."
+  },
   "projectsCardMenuDelete": "Delete (Del)",
   "@projectsCardMenuDelete": {
     "description": "Destructive delete action label in the project card menu including its keyboard shortcut."
@@ -2779,6 +2783,20 @@
   "projectsDuplicateSuffix": "Copy",
   "@projectsDuplicateSuffix": {
     "description": "Suffix appended to the name of a duplicated project in the active interface language."
+  },
+  "projectsDuplicateToast": "Duplicated as \"{name}\"",
+  "@projectsDuplicateToast": {
+    "description": "Bottom toast message confirming a project was duplicated.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film Copy"
+      }
+    }
+  },
+  "projectsDuplicateToastDismissAriaLabel": "Dismiss duplicate notice",
+  "@projectsDuplicateToastDismissAriaLabel": {
+    "description": "Accessible label for dismissing the project duplication toast."
   },
   "projectsDeleteDialogTitle": "Delete project?",
   "@projectsDeleteDialogTitle": {

@@ -3280,6 +3280,12 @@ export interface Messages {
    */
   projectsCardMenuRename(): string;
   /**
+   * Duplicate action label in the project card menu.
+   *
+   * `Duplicate`
+   */
+  projectsCardMenuDuplicate(): string;
+  /**
    * Destructive delete action label in the project card menu including its keyboard shortcut.
    *
    * `Delete (Del)`
@@ -3291,6 +3297,18 @@ export interface Messages {
    * `Copy`
    */
   projectsDuplicateSuffix(): string;
+  /**
+   * Bottom toast message confirming a project was duplicated.
+   *
+   * `Duplicated as "{name}"`
+   */
+  projectsDuplicateToast(name: string): string;
+  /**
+   * Accessible label for dismissing the project duplication toast.
+   *
+   * `Dismiss duplicate notice`
+   */
+  projectsDuplicateToastDismissAriaLabel(): string;
   /**
    * Title of the project deletion confirmation dialog.
    *
@@ -7861,8 +7879,11 @@ const catalog = createCatalog<Messages>({
     "projectsCardPinAriaLabel": ["name"],
     "projectsCardUnpinAriaLabel": ["name"],
     "projectsCardMenuRename": [],
+    "projectsCardMenuDuplicate": [],
     "projectsCardMenuDelete": [],
     "projectsDuplicateSuffix": [],
+    "projectsDuplicateToast": ["name"],
+    "projectsDuplicateToastDismissAriaLabel": [],
     "projectsDeleteDialogTitle": [],
     "projectsDeleteDialogDescription": ["name"],
     "projectsDeleteDialogGlobalLibraryNote": [],
@@ -9081,8 +9102,11 @@ const catalog = createCatalog<Messages>({
       "projectsCardPinAriaLabel": "Pin project {name}",
       "projectsCardUnpinAriaLabel": "Unpin project {name}",
       "projectsCardMenuRename": "Rename (F2)",
+      "projectsCardMenuDuplicate": "Duplicate",
       "projectsCardMenuDelete": "Delete (Del)",
       "projectsDuplicateSuffix": "Copy",
+      "projectsDuplicateToast": "Duplicated as \"{name}\"",
+      "projectsDuplicateToastDismissAriaLabel": "Dismiss duplicate notice",
       "projectsDeleteDialogTitle": "Delete project?",
       "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
       "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
@@ -10300,8 +10324,11 @@ const catalog = createCatalog<Messages>({
       "projectsCardPinAriaLabel": "置顶项目 {name}",
       "projectsCardUnpinAriaLabel": "取消置顶项目 {name}",
       "projectsCardMenuRename": "重命名 (F2)",
+      "projectsCardMenuDuplicate": "复制",
       "projectsCardMenuDelete": "删除 (Del)",
       "projectsDuplicateSuffix": "副本",
+      "projectsDuplicateToast": "已复制为「{name}」",
+      "projectsDuplicateToastDismissAriaLabel": "关闭复制提示",
       "projectsDeleteDialogTitle": "删除项目？",
       "projectsDeleteDialogDescription": "永久删除「{name}」？本项目的画布、节点、本项目素材和项目资源库将被删除，且无法撤销",
       "projectsDeleteDialogGlobalLibraryNote": "已存入全局资源库的素材与提示词将保留",
