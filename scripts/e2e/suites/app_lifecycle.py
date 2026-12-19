@@ -11,17 +11,24 @@ from typing import Any
 
 from e2e.db import database_path, read_project_viewport
 from e2e.dom import (
+    add_node,
     assert_viewport,
     back_to_projects,
     click,
+    close_text_editor,
     create_project,
+    flush_pending,
     mygo_call,
     open_project,
+    open_text_editor,
     pan_canvas,
     press_escape,
     press_key,
     read_viewport,
+    real_click,
+    replace_editor_text,
     set_input,
+    wait_dialog_settled,
     wait_for_saved,
     wait_selector,
 )
@@ -516,6 +523,8 @@ def _verify_project_card_menu(automation: Automation, project_id: str, name: str
     )
     assert abs(geo["pL"] - geo["cL"]) < 2 and geo["pT"] >= geo["cB"] and geo["pR"] <= geo["vw"] and geo["pB"] <= geo["vh"], geo
     automation.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true;")
+    wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='project-context-pin';", "menu pin focus")
+    automation.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',code:'ArrowDown',bubbles:true,cancelable:true}));return true;")
     wait_for(automation, "return document.activeElement?.getAttribute('data-testid')==='project-context-rename';", "menu rename focus")
     automation.eval("document.activeElement.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',code:'Enter',bubbles:true,cancelable:true}));return true;")
     wait_for(
@@ -746,10 +755,282 @@ def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[A
     automation.menu("文件", "退出 Kurobako")
 
 
+def _project_title_selector(section: str | None = None) -> str:
+    scope = (
+        f'[data-testid="project-section-{section}"] '
+        if section is not None
+        else '[data-testid="project-list"] '
+    )
+    return scope + '[data-project-card] [data-testid="project-card-title"]'
+
+
+def _wait_project_titles(
+    automation: Automation, expected: list[str], label: str, *, section: str | None = None
+) -> None:
+    wait_for(
+        automation,
+        f"const exp={json.dumps(expected)},got=[...document.querySelectorAll({json.dumps(_project_title_selector(section))})]"
+        ".map(e=>e.textContent.trim());return got.length===exp.length&&got.every((t,i)=>t===exp[i]);",
+        label,
+    )
+
+
+def _wait_project_card_id(automation: Automation, title: str, label: str) -> str:
+    value = wait_for(
+        automation,
+        "return [...document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]')]"
+        f".find(c=>c.querySelector('[data-testid=\"project-card-title\"]')?.textContent.trim()==={json.dumps(title)})"
+        "?.dataset.projectCard||null;",
+        label,
+    )
+    return str(value)
+
+
+def _wait_toast_message(automation: Automation, needle: str, label: str) -> None:
+    wait_selector(automation, "[data-testid=project-duplicate-toast]", label, visible=True)
+    wait_for(
+        automation,
+        "const t=document.querySelector('[data-testid=\"project-duplicate-toast\"]')?.textContent??'';"
+        f"return t.includes({json.dumps(needle)});",
+        label,
+    )
+
+
+def _open_project_card_menu(automation: Automation, project_id: str) -> None:
+    click(automation, f"[data-testid=project-card-more-{project_id}]")
+    wait_selector(automation, "[data-testid=project-card-menu]", f"project card menu {project_id}", visible=True)
+
+
+def _pin_project_from_card(automation: Automation, project_id: str, pinned: bool) -> None:
+    click(automation, f"[data-testid=project-card-pin-{project_id}]")
+    wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=\"project-card-pin-{project_id}\"]')?.dataset.pinned==="
+        f"{json.dumps('true' if pinned else 'false')};",
+        f"project pin state {project_id} -> {pinned}",
+    )
+
+
+def _edit_canvas_text(automation: Automation, node_id: str, text: str) -> None:
+    open_text_editor(automation, node_id)
+    replace_editor_text(automation, text)
+    flush_pending(automation)
+    close_text_editor(automation)
+    wait_for(
+        automation,
+        f"return (await window.mygo.call('Nodes.GetNode',{json.dumps(node_id)})).text_body==={json.dumps(text)};",
+        f"text body saved {node_id}",
+    )
+
+
+def _run_project_management_first(
+    automation: Automation, _window: int, _pid: int, _temp_path: Path, _env: dict[str, str], ctx: SuiteContext
+) -> tuple[str, str, str, str, str]:
+    stamp = str(time.time_ns())[-6:]
+    source_name = f"Zulu 主片 {stamp}"
+    ep10_name = f"EP10 场记 {stamp}"
+    ep2_name = f"EP2 场记 {stamp}"
+
+    create_project(automation, ep10_name)
+    back_to_projects(automation)
+    create_project(automation, ep2_name)
+    back_to_projects(automation)
+    source_id = create_project(automation, source_name)
+    created_updated_at = int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"])
+    time.sleep(0.05)
+    source_text_node = add_node(automation, "text")
+    _edit_canvas_text(automation, source_text_node, "主片分镜初稿")
+    edited_updated_at = int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"])
+    assert edited_updated_at > created_updated_at, (created_updated_at, edited_updated_at)
+
+    pan_canvas(automation, 80, 40)
+    back_to_projects(automation)
+    wait_selector(automation, "[data-testid=project-list]", "project list after content edit")
+    _wait_project_titles(automation, [source_name, ep2_name, ep10_name], "recently edited ordering after canvas edit")
+    persisted = mygo_call(automation, "Projects.GetProject", source_id)
+    assert persisted["viewport"]["x"] > 1, persisted["viewport"]
+    assert int(persisted["updated_at"]) == edited_updated_at, persisted
+
+    _pin_project_from_card(automation, source_id, True)
+    wait_selector(automation, "[data-testid=project-section-pinned]", "pinned section", visible=True)
+    _wait_project_titles(automation, [source_name], "pinned cards after pin", section="pinned")
+    _wait_project_titles(automation, [ep2_name, ep10_name], "unpinned cards after pin", section="unpinned")
+    assert int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"]) == edited_updated_at
+
+    click(automation, "[data-testid=project-sort-trigger]")
+    wait_selector(automation, "[data-testid=project-sort-popup]", "sort popup", visible=True)
+    wait_selector(automation, "[data-testid=project-sort-option-name]", "sort option name", visible=True)
+    wait_dialog_settled(automation, "[data-testid=project-sort-popup]", "sort popup settled")
+    ctx.capture_visual(automation, "project-management-01-pinned-sort.png")
+    real_click(automation, "[data-testid=project-sort-option-updated]")
+    wait_for(
+        automation,
+        "const p=document.querySelector('[data-testid=project-sort-popup]');return !p||p.getBoundingClientRect().width===0;",
+        "sort popup closed",
+    )
+
+    _open_project_card_menu(automation, source_id)
+    ctx.capture_visual(automation, "project-management-02-card-menu.png")
+    click(automation, "[data-testid=project-context-duplicate]")
+    clone_name = f"{source_name} 副本"
+    clone_id = _wait_project_card_id(automation, clone_name, "first duplicate clone card")
+    wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{clone_id}')};",
+        "first duplicate clone focus",
+    )
+    _wait_toast_message(automation, clone_name, "first duplicate toast")
+    clone = mygo_call(automation, "Projects.GetProject", clone_id)
+    assert not clone.get("pinned_at"), clone
+    _wait_project_titles(automation, [source_name], "pinned cards after first duplicate", section="pinned")
+    _wait_project_titles(
+        automation, [clone_name, ep2_name, ep10_name], "unpinned cards after first duplicate", section="unpinned"
+    )
+
+    _pin_project_from_card(automation, clone_id, True)
+    _wait_project_titles(automation, [clone_name, source_name], "pinned cards after pinning clone", section="pinned")
+    _wait_project_titles(automation, [ep2_name, ep10_name], "unpinned cards after pinning clone", section="unpinned")
+
+    _open_project_card_menu(automation, source_id)
+    click(automation, "[data-testid=project-context-duplicate]")
+    second_clone_name = f"{source_name} 副本 2"
+    second_clone_id = _wait_project_card_id(automation, second_clone_name, "cross-pinned deduplicated clone card")
+    wait_for(
+        automation,
+        f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{second_clone_id}')};",
+        "second duplicate clone focus",
+    )
+    _wait_toast_message(automation, second_clone_name, "second duplicate toast")
+    second_clone = mygo_call(automation, "Projects.GetProject", second_clone_id)
+    assert not second_clone.get("pinned_at"), second_clone
+    _wait_project_titles(
+        automation, [second_clone_name, ep2_name, ep10_name], "unpinned cards after second duplicate", section="unpinned"
+    )
+    ctx.capture_visual(automation, "project-management-04-duplicate-toast.png")
+    assert automation.eval(
+        "return (document.querySelector('[data-testid=project-duplicate-toast-open]')?.textContent??'').trim();"
+    ) == "打开"
+    click(automation, "[data-testid=project-duplicate-toast-open]")
+    wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=\"workspace\"]')?.dataset.projectId==={json.dumps(second_clone_id)};",
+        "clone opened from duplicate toast",
+    )
+    wait_selector(automation, "[data-testid=project-duplicate-toast]", "duplicate toast closed on open", absent=True)
+
+    clone_canvas = mygo_call(automation, "Projects.GetCanvas", second_clone_id)
+    assert len(clone_canvas["nodes"]) == 1, clone_canvas
+    clone_text_node = str(clone_canvas["nodes"][0]["node"]["id"])
+    assert mygo_call(automation, "Nodes.GetNode", clone_text_node)["text_body"] == "主片分镜初稿"
+    _edit_canvas_text(automation, clone_text_node, "副本修订稿")
+    assert mygo_call(automation, "Nodes.GetNode", source_text_node)["text_body"] == "主片分镜初稿"
+    back_to_projects(automation)
+    wait_selector(automation, "[data-testid=project-list]", "project list after clone edit")
+    _wait_project_titles(
+        automation,
+        [second_clone_name, ep2_name, ep10_name],
+        "unpinned cards after clone edit",
+        section="unpinned",
+    )
+
+    _open_project_card_menu(automation, second_clone_id)
+    click(automation, "[data-testid=project-context-delete]")
+    wait_selector(automation, "[data-testid=delete-project-dialog]", "delete clone dialog", visible=True)
+    assert second_clone_name in automation.eval(
+        "return document.querySelector('[data-testid=delete-project-dialog]')?.textContent??'';"
+    )
+    ctx.capture_visual(automation, "project-management-03-delete-dialog.png")
+    click(automation, "[data-testid=delete-project-confirm]")
+    wait_selector(automation, "[data-testid=delete-project-dialog]", "delete clone dialog closed", absent=True)
+    wait_for(
+        automation,
+        f"return !document.querySelector('[data-testid=\"project-card-{second_clone_id}\"]');",
+        "deleted clone removed from home",
+    )
+
+    open_project(automation, source_id)
+    wait_for(
+        automation,
+        f"return document.querySelector('[data-testid=\"workspace\"]')?.dataset.projectId==={json.dumps(source_id)};",
+        "source project opened cleanly after clone deletion",
+    )
+    assert automation.eval("return document.querySelectorAll('.react-flow__node').length;") == 1
+    assert mygo_call(automation, "Nodes.GetNode", source_text_node)["text_body"] == "主片分镜初稿"
+    wait_for_saved(automation)
+    back_to_projects(automation)
+
+    _pin_project_from_card(automation, source_id, False)
+    assert not mygo_call(automation, "Projects.GetProject", source_id).get("pinned_at")
+    assert int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"]) == edited_updated_at
+    _wait_project_titles(automation, [clone_name], "pinned cards after unpinning source", section="pinned")
+    _pin_project_from_card(automation, clone_id, False)
+    wait_selector(automation, "[data-testid=project-section-pinned]", "pinned section hidden", absent=True)
+    wait_selector(automation, "[data-testid=project-section-all-heading]", "all heading hidden", absent=True)
+    _wait_project_titles(automation, [clone_name, source_name, ep2_name, ep10_name], "updated ordering after unpin")
+
+    click(automation, "[data-testid=project-sort-trigger]")
+    wait_selector(automation, "[data-testid=project-sort-popup]", "sort popup reopen", visible=True)
+    real_click(automation, "[data-testid=project-sort-option-name]")
+    wait_for(
+        automation,
+        "const p=document.querySelector('[data-testid=project-sort-popup]');return !p||p.getBoundingClientRect().width===0;",
+        "sort popup closed after select",
+    )
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='名称';",
+        "sort trigger shows name sort",
+    )
+    _wait_project_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "natural name sorting")
+
+    set_input(automation, "project-search-input", "Zulu")
+    wait_for(
+        automation,
+        f"const got=[...document.querySelectorAll({json.dumps(_project_title_selector())})].map(e=>e.textContent.trim());"
+        f"return got.length===2&&got.includes({json.dumps(source_name)})&&got.includes({json.dumps(clone_name)});",
+        "search filter applied before restart",
+    )
+    assert automation.eval("return localStorage.getItem('kurobako.projectSortMode');") == "name"
+    automation.menu("文件", "退出 Kurobako")
+    return source_name, clone_name, ep2_name, ep10_name, source_id
+
+
+def _run_project_management_restart(
+    automation: Automation,
+    _window: int,
+    _pid: int,
+    state: tuple[str, str, str, str, str],
+    _temp_path: Path,
+    _env: dict[str, str],
+) -> None:
+    source_name, clone_name, ep2_name, ep10_name, source_id = state
+    wait_selector(automation, "[data-testid=project-list]", "restarted project list")
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=\"project-search-input\"]')?.value==='';",
+        "search query cleared after restart",
+    )
+    wait_for(
+        automation,
+        "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='名称';",
+        "sort preference persisted after restart",
+    )
+    _wait_project_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "name sort persisted after restart")
+    assert automation.eval("return !document.querySelector('[data-testid=project-section-pinned]');")
+    assert automation.eval("return localStorage.getItem('kurobako.projectSortMode');") == "name"
+    assert mygo_call(automation, "Projects.GetProject", source_id)["id"] == source_id
+    automation.menu("文件", "退出 Kurobako")
+
+
 def run(ctx: SuiteContext) -> None:
-    """运行域 1（项目首页、HUD、视口持久化、托盘隐藏恢复与退出落盘）双进程 E2E"""
+    """运行域 1（项目首页、HUD、视口持久化、托盘隐藏恢复、退出落盘与跨功能项目管理闭环）双进程 E2E"""
     run_two_phase_suite(
         ctx,
         lambda a, w, p, t, e: _run_first(a, w, p, t, e, ctx),
         _run_restart,
+    )
+    run_two_phase_suite(
+        ctx,
+        lambda a, w, p, t, e: _run_project_management_first(a, w, p, t, e, ctx),
+        _run_project_management_restart,
     )
