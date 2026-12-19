@@ -1,6 +1,6 @@
 # node
 
-管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
+管理节点身份、类型、名称、当前素材与生成配置，维护引用连线、版本选择、删除快照与撤销恢复；公开契约见 [service.go](service.go)，模型见 [model.go](model.go)，命名见 [naming.go](naming.go)，媒体导入见 [media_import.go](media_import.go)，配置见 [config.go](config.go)、[config_commit.go](config_commit.go)、[config_plan.go](config_plan.go)、[config_library.go](config_library.go)、[saved_prompt.go](saved_prompt.go)、[config_overwrite.go](config_overwrite.go)、[evaluated.go](evaluated.go)、[config_snap.go](config_snap.go) 与 [config_switch.go](config_switch.go)，版本见 [versions.go](versions.go)，复制见 [clone.go](clone.go)，引用见 [references.go](references.go)，删除恢复见 [delete_snapshot.go](delete_snapshot.go) 与 [restore.go](restore.go)
 
 ## 表与类型
 
@@ -53,6 +53,10 @@
 `AddNodeReferencesCaptured`/`AddNodeReferences` 在单次写锁与事务内按传入顺序去重批量建引用；缺失或跨项目源混入有效源时整批回滚，自环与已存在边跳过。写入把已有实时边（含缺槽位边）与配置槽位按源 ID 去重合并后追加并重规范专职图片角色，`revision` 只加一次并发布单次通知；净增为空不写库不通知。`RemoveNodeReferences` 在同写锁与事务内删除指定边与槽位、重规范并单次递增 `revision`，边均不存在时不写库不通知；批量与单边接口一致，不受任务锁限制
 
 画布连线事务见 [references.go](references.go)，角色与准入纯规则见 [reference_rules.go](reference_rules.go)。引用由 `node_references` 维护，节点删除时外键清理；`GetNode` 与 `ListProjectNodeSummaries` 返回源节点 ID、类型、当前素材 ID 与媒体展示，读取时跟随源节点当前内容。引用只含直接来源；删除撤销时序见 [project](../project/README.md#画布节点)。节点层 `FillEmptyNodeFrom*Captured`、`FillEmptyTextNode*Captured`、`SetNodeContentCaptured` 与 `SetNodeMediaFrom*Captured` 在节点写锁内捕获提交前 `NodeContentSnapshot`，供撤销服务将空节点首填与已有内容替换均登记为单条内容撤销项
+
+## 项目复制
+
+`PrepareProjectClone` 返回节点、配置与连线克隆语句及节点 ID 映射：按 `nodeOrder`（来自画布 `z_index ASC,rowid ASC`）优先、其余按 `rowid` 复制节点并保留名称、自动命名标记、类型锁定与 `next_version_number`。版本语句排在节点前以满足选中版本外键；配置保留槽位 `id` 与结构化提示词 token，重映射 `source_node_id` 与 `independent_asset` 的 `asset_id` 并重建 `node_config_assets` 索引；连线端点重映射并保留指向空节点的边。当前素材、选中版本、配置引用或连线端点缺少已克隆映射时返回错误，由调用方整笔回滚；该入口只构造语句，不提交事务或发布通知
 
 ## 跨项目 Blob 复用与资源库授权
 

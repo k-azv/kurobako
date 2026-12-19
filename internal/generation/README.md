@@ -105,6 +105,8 @@ H3 视频仅 `MiniMax-H3-Max` 声明 `prompt_expansion_mode` 并映射到出站 
 
 `Migrations()` 版本 9 创建显式 10 态 `generation_tasks`、`generation_versions` 与 `generation_task_inputs`：任务表包含 `status` 10 态 CHECK、`submit_evidence` 四值、`cancel_capability` 三值、`execution_snapshot_json`、`remote_meta_json`、`next_poll_at`、`poll_fail_count`、`finish_reason`、`error_code`、`error_params`（JSON 对象，默认 `{}`）与 `finished_at`；索引覆盖项目状态、项目创建时间倒序、节点状态、供应商状态、节点非终态部分唯一约束 `generation_tasks_node_nonterminal` 与 `Control Loop` 到期回查部分索引 `generation_tasks_control_poll_due`（`queued`/`running` 且有 `remote_task_id` 且 `next_poll_at > 0`）。冻结输入以 `(task_id, slot_index)` 为主键并随任务删除级联；版本 9 同时创建冻结输入索引与版本任务部分唯一索引。启动期 schema 比对发现旧同版本异构 DDL 时由 `platform.RebuildDatabaseOnSchemaMismatch` 整库重建。`HasNonTerminalProjectTasks` 供 [project](../project/README.md#项目删除) 删除前查询，`DeleteProjectStatements` 先删版本再删任务
 
+`CloneProjectVersionStatements` 为目标项目生成版本克隆语句与版本 ID 映射：重映射节点与产出素材，保留 `version_number` 与 `created_at` 且 `task_id` 写 `NULL`，不复制 `generation_tasks` 与 `generation_task_inputs`；缺少节点或产出素材映射时返回错误。该入口只构造语句，不执行写入或发布通知
+
 [versions.go](versions.go) 向 node 暴露版本行读取、计数、删除与恢复：`ListNodeVersionRows` 按版本号与创建时间升序，`GetNodeVersionRow` 限定节点，计数与单行删除由 `CountNodeVersions`/`CountProjectNodeVersions`/`DeleteGenerationVersionStatement` 提供。`RestoreVersionStatements` 仅在任务存在、项目与节点一致且未被占用时保留任务关联，否则写 `NULL`；版本选取与 metadata 恢复由 [node](../node/README.md#生成版本历史与配置恢复) 维护
 
 验证：`CGO_ENABLED=0 go test ./internal/generation/...` 与 `CGO_ENABLED=1 go test -race ./internal/generation/...`

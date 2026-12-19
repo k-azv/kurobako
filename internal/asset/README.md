@@ -1,6 +1,6 @@
 # asset
 
-管理底层 `Blob`、项目逻辑素材、单跳生成元数据与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[deletion.go](deletion.go) 与 [blob.go](blob.go)
+管理底层 `Blob`、项目逻辑素材、单跳生成元数据与两级删除，公开契约见 [service.go](service.go)、[archive.go](archive.go)、[pending.go](pending.go)、[deletion.go](deletion.go)、[blob.go](blob.go) 与 [duplicate.go](duplicate.go)
 
 ## 数据模型
 
@@ -9,6 +9,8 @@
 `Blob` 保存不可变媒体字节流与受管相对路径，不归属单个项目；`ProjectAsset` 保存项目归属、名称与文本正文或 `blob_id`，同一 `blob_id` 可由多个素材显式持有。`ListProjectAssets` 仅返回 `ready` 媒体，文本经 `CreateText`、`GetAsset` 与 `EditText` 管理；媒体地址由当前进程的 `platform.MediaServer` 计算，不持久化访问 token
 
 `ReuseBlobInProjectStatements` 供跨模块单事务登记或复用同一 `blob_id` 的素材，`GetBlobs` 去重后按有界批次读取且不返回缺失标识，`GetAssetRecords` 按有界批次只读 `project_assets` 核心字段与正文（不查 `blobs`、不依赖 `MediaServer`）。`BeginPendingUpload` 在写锁内插入 `pending` 素材并登记活跃状态；`CompletePendingUpload` 以唯一认领阻止并发提交，成功后单事务写入 `blobs` 并把素材置为 `ready`，失败置为 `failed`；`FailPendingUpload` 与 `CleanupFailedUpload` 分别置失败与删除占位。素材变化在提交后发布 `AssetResource`
+
+`CloneProjectStatements` 为目标项目生成就绪素材与单跳元数据语句并返回源/目标素材 ID 映射：只复制 `ready` 素材，跳过 `pending`/`failed`，克隆后就绪素材保持源 ID 相对顺序；文本携带正文，媒体共享 `blob_id`；元数据输入保留 `removed` 与 detached 的空 `input_asset_id`，非空输入须能映射，否则返回错误。该入口只构造语句，不执行写入或发布通知
 
 ## 媒体归档
 

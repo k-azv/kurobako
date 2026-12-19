@@ -8,6 +8,7 @@
 | --- | --- |
 | `CreateProject(ctx, name)` | 创建项目并返回默认视口 `{x: 0, y: 0, zoom: 1}` |
 | `RenameProject(ctx, id, name)` | 更新名称并返回当前记录 |
+| `DuplicateProject(ctx, id, copySuffix)` | 在单事务内复制项目及其画布、素材、版本、节点配置、连线与项目资源库 |
 | `ListProjects(ctx)` | 按置顶优先、最近更新时间倒序、`id` 升序返回 |
 | `GetProject(ctx, id)` | 读取单个项目 |
 | `SetProjectPinned(ctx, id, pinned)` | 写入或清空 `pinned_at`，不刷新 `updated_at` |
@@ -17,6 +18,12 @@
 
 名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）、可空 `pinned_at`（未置顶为 `NULL` / 省略）与可空 `cover_thumbnail_url`；创建与重命名更新 `updated_at`，置顶切换与画布视口写入保持原时间。`projects` 表建索引 `projects_pinned_updated(pinned_at IS NOT NULL DESC, updated_at DESC, id ASC)` 支撑默认列表顺序。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化（置顶切换发布 `pinned` / `unpinned`），失败写入不发布
 
+## 项目复制
+
+`DuplicateProject` 在 `Store.WithWrite` 内确认源项目存在（缺失返回 `ErrProjectNotFound`），读取全部项目名称后在全部记录（含置顶项目）中精确去重生成 `<原名> <后缀>`、`<原名> <后缀> 2`… 名称总长按 UTF-16 码元上限 120 截断原名前缀且不劈裂字符或代理对，计数递增时按当前后缀重新计算前缀预算，最终名称落盘冻结。`copySuffix` 由调用方传入，桌面 IPC 绑定读取当前界面语言目录的 `projectsDuplicateSuffix`
+
+复制语句由应用装配层的 `Duplication.PrepareClone` 与项目模块在写锁内组装为单次事务，顺序为项目记录、就绪素材与单跳元数据、生成版本、节点与配置及连线、项目资源库、画布布局。新项目保留源视口，`pinned_at` 清空，`created_at` 与 `updated_at` 取提交时刻；不复制 `generation_tasks` 与 `generation_task_inputs`，不阻断源项目未终结任务，不修改源项目与全局资源库，共享不可变 `Blob`。节点或配置引用未就绪素材、缺失版本/节点/文件夹等脏数据时整笔回滚且不发布通知；提交后重新读取项目并发布一次 `ProjectResource` 的 `created`
+
 ## 项目删除
 
 `DeleteProject` 在 `Store.WithWrite` 内确认项目存在，再查询 [generation](../generation/README.md#任务引擎) 是否有未终结任务；查询失败返回错误，存在任务返回 `ErrProjectHasActiveTasks`
@@ -25,7 +32,7 @@
 
 ## 装配与生命周期
 
-执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [app_assembly.go](../../app_assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名、置顶切换与视口更新返回 `platform.ErrWritesStopped`
+执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 与 `Duplication` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [app_assembly.go](../../app_assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名、置顶切换、视口更新与项目复制返回 `platform.ErrWritesStopped`
 
 ## 画布节点
 

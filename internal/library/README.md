@@ -1,10 +1,14 @@
 # library
 
-`library` 管理项目与全局资源库的文件夹、素材条目、已保存提示词及参考附件，公开契约见 [service.go](service.go)、[folders.go](folders.go)、[assets.go](assets.go) 与 [prompts.go](prompts.go)
+`library` 管理项目与全局资源库的文件夹、素材条目、已保存提示词及参考附件，公开契约见 [service.go](service.go)、[folders.go](folders.go)、[assets.go](assets.go)、[prompts.go](prompts.go) 与 [clone.go](clone.go)
 
 ## 范围与持久化
 
 `Migrations()` 创建 `library_folders`、`library_asset_items`、`saved_prompts` 与 `saved_prompt_attachments`。项目条目使用 `ScopeProject` 并携带有效 `project_id`，全局条目使用 `ScopeGlobal` 且 `project_id` 为空；项目范围写入经 `asset.EnsureProjectExists` 校验，全局范围拒绝非空 `project_id`
+
+## 项目复制
+
+`CloneProjectStatements(ctx, srcProjectID, dstProjectID, now)` 只克隆 `scope='project'` 且归属源项目的文件夹、素材条目、已保存提示词与附件，不触碰全局资源库；文件夹按父先于子拓扑输出，缺失父目录、孤儿或存在环时返回错误；素材条目与提示词附件共享不可变 `blob_id`，保留目录归属、名称、正文、提示词配方与附件槽位、角色、类型和名称，全部克隆记录的 `created_at` 与 `updated_at` 写为 `now`。该入口只构造语句，不提交事务或发布通知
 
 ## 文件夹
 

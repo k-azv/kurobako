@@ -223,9 +223,9 @@ flowchart TD
 
 ### 写入与事务
 
-数据库变更在存储执行侧以短事务完成，严禁将网络调用、文件下载或媒体计算放入事务。Go 后端使用 MyGo `sqlite` 插件：跨模块原子写（任务提交、成果归档、节点与素材联合创建、项目删除）在统一写锁下由各模块提供 `[]sqlite.Statement` 片段组装进单次 `db.Transaction`，不跨前端调用保留开放事务；各模块只写自身表 SQL，关联读按 ID 有界批查后在 Go 组合，多步只读经 [platform 存储](../internal/platform/README.md#存储) 只读作用域与写事务互斥
+数据库变更在存储执行侧以短事务完成，严禁将网络调用、文件下载或媒体计算放入事务。Go 后端使用 MyGo `sqlite` 插件：跨模块原子写（任务提交、成果归档、节点与素材联合创建、项目删除、项目复制）在统一写锁下由各模块提供 `[]sqlite.Statement` 片段组装进单次 `db.Transaction`，不跨前端调用保留开放事务；各模块只写自身表 SQL，关联读按 ID 有界批查后在 Go 组合，多步只读经 [platform 存储](../internal/platform/README.md#存储) 只读作用域与写事务互斥
 
-项目删除由 `project` 校验活跃任务并组织单次事务，各模块提供自身表删除语句，提交后执行装配传入的 Blob 回收（见 [project 项目删除](../internal/project/README.md#项目删除)、[asset Blob 回收](../internal/asset/README.md#blob-回收)、[library](../internal/library/README.md#blob-持有者与项目删除)）。渲染侧合并高频编辑并区分待保存/已保存/失败（仅落盘成功反馈已保存，失败保留可重试内容）。文件写入与 DB 提交非原子：先落盘受管文件并确认可用再提交记录，中断残留于启动时按 Blob 回收契约清理
+项目删除由 `project` 校验活跃任务并组织单次事务，各模块提供自身表删除语句，提交后执行装配传入的 Blob 回收（见 [project 项目删除](../internal/project/README.md#项目删除)、[asset Blob 回收](../internal/asset/README.md#blob-回收)、[library](../internal/library/README.md#blob-持有者与项目删除)）。项目复制由 `project` 在写锁内组织单次事务，装配层提供素材、版本节点配置与项目资源库克隆语句，共享不可变 `Blob` 且不触碰全局资源库（见 [project 项目复制](../internal/project/README.md#项目复制)）。渲染侧合并高频编辑并区分待保存/已保存/失败（仅落盘成功反馈已保存，失败保留可重试内容）。文件写入与 DB 提交非原子：先落盘受管文件并确认可用再提交记录，中断残留于启动时按 Blob 回收契约清理
 
 ### 桌面右键菜单
 
