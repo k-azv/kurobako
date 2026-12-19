@@ -35,6 +35,7 @@ type Project struct {
 	AssetCount        int      `json:"asset_count"`
 	CreatedAt         int64    `json:"created_at"`
 	UpdatedAt         int64    `json:"updated_at"`
+	PinnedAt          *int64   `json:"pinned_at,omitempty"`
 	CoverMediaURL     string   `json:"cover_media_url"`
 	CoverMediaKind    string   `json:"cover_media_kind,omitempty"`
 	CoverThumbnailURL string   `json:"cover_thumbnail_url,omitempty"`
@@ -71,9 +72,10 @@ func Migrations() []platform.Migration {
 				viewport_y REAL NOT NULL,
 				viewport_zoom REAL NOT NULL,
 				created_at INTEGER NOT NULL,
-				updated_at INTEGER NOT NULL
+				updated_at INTEGER NOT NULL,
+				pinned_at INTEGER
 			)`},
-			{SQL: "CREATE INDEX projects_updated_at ON projects(updated_at DESC)"},
+			{SQL: "CREATE INDEX projects_pinned_updated ON projects(pinned_at IS NOT NULL DESC, updated_at DESC, id ASC)"},
 		},
 	}}
 }
@@ -134,11 +136,38 @@ func (service *Service) RenameProject(ctx context.Context, id, name string) (ren
 	return renamed, nil
 }
 
+func (service *Service) SetProjectPinned(ctx context.Context, id string, pinned bool) (updated Project, err error) {
+	ctx, finish := service.tracer.Start(ctx, "set-project-pinned")
+	defer func() { finish(err) }()
+
+	var pinnedAt any
+	kind := "unpinned"
+	if pinned {
+		pinnedAt = time.Now().UnixMilli()
+		kind = "pinned"
+	}
+	if err := service.update(ctx, id, "UPDATE projects SET pinned_at = ? WHERE id = ?", pinnedAt, id); err != nil {
+		return Project{}, err
+	}
+	updated, err = service.GetProject(ctx, id)
+	if err != nil {
+		return Project{}, err
+	}
+	service.changes.Publish(platform.Change{
+		Resource: platform.ProjectResource,
+		ID:       id,
+		Kind:     kind,
+	})
+	return updated, nil
+}
+
+const projectSelectColumns = "id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at, pinned_at"
+
 func (service *Service) ListProjects(ctx context.Context) (projects []Project, err error) {
 	ctx, finish := service.tracer.Start(ctx, "list-projects")
 	defer func() { finish(err) }()
 
-	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at FROM projects ORDER BY updated_at DESC, id")
+	rows, err := service.store.Query(ctx, "SELECT "+projectSelectColumns+" FROM projects ORDER BY pinned_at IS NOT NULL DESC, updated_at DESC, id ASC")
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +220,7 @@ func (service *Service) GetProject(ctx context.Context, id string) (project Proj
 }
 
 func (service *Service) getProjectRow(ctx context.Context, id string) (Project, error) {
-	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at FROM projects WHERE id = ?", id)
+	rows, err := service.store.Query(ctx, "SELECT "+projectSelectColumns+" FROM projects WHERE id = ?", id)
 	if err != nil {
 		return Project{}, err
 	}
@@ -258,8 +287,8 @@ func (service *Service) update(ctx context.Context, id, sql string, args ...any)
 }
 
 func projectFromRow(row []any) (Project, error) {
-	if len(row) != 7 {
-		return Project{}, fmt.Errorf("project: expected 7 columns, got %d", len(row))
+	if len(row) != 8 {
+		return Project{}, fmt.Errorf("project: expected 8 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	name, nameOK := row[1].(string)
@@ -271,12 +300,22 @@ func projectFromRow(row []any) (Project, error) {
 	if !idOK || !nameOK || !xOK || !yOK || !zoomOK || !createdOK || !updatedOK {
 		return Project{}, errors.New("project: stored project has unexpected column types")
 	}
+	var pinnedAt *int64
+	switch raw := row[7].(type) {
+	case nil:
+	case int64:
+		value := raw
+		pinnedAt = &value
+	default:
+		return Project{}, errors.New("project: stored project has unexpected column types")
+	}
 	return Project{
 		ID:        id,
 		Name:      name,
 		Viewport:  Viewport{X: positionX, Y: positionY, Zoom: zoom},
 		CreatedAt: createdAt,
 		UpdatedAt: updatedAt,
+		PinnedAt:  pinnedAt,
 	}, nil
 }
 
