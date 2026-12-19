@@ -628,13 +628,6 @@ func (registryFakeUploader) Invalidate(context.Context, generation.Connection, s
 	return nil
 }
 
-type registryFakeLookup map[string]generation.TextModelMetadata
-
-func (lookup registryFakeLookup) LookupTextModel(modelID string) (generation.TextModelMetadata, bool) {
-	metadata, ok := lookup[modelID]
-	return metadata, ok
-}
-
 func minimalMediaSpec(namespace, protocolID, nodeKind string) generation.MediaProtocolSpec {
 	return generation.MediaProtocolSpec{
 		Namespace: namespace, NamespaceName: "MiniMax", ProtocolID: protocolID, DisplayName: protocolID,

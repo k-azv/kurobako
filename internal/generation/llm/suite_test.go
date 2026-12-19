@@ -410,6 +410,63 @@ func openAIChatCases() []conformance.LLMProtocolCase {
 			}),
 		},
 		{
+			Name: "alias reasoning deepseek family",
+			Request: generation.LLMRequest{
+				ModelID: "vip-writer", ReasoningModelID: "deepseek-3.2",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "vip-writer"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"thinking", "type"}, "enabled"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "enable_thinking", "reasoning")
+			}),
+		},
+		{
+			Name: "alias reasoning qwen family",
+			Request: generation.LLMRequest{
+				ModelID: "vip-writer", ReasoningModelID: "qwen3",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "vip-writer"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"enable_thinking"}, true); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "reasoning")
+			}),
+		},
+		{
+			Name: "alias reasoning standard family ignores real model id",
+			Request: generation.LLMRequest{
+				ModelID: "deepseek-proxy", ReasoningModelID: "gpt-4o",
+				Messages:         []generation.LLMMessage{{Role: "user", Text: "hi"}},
+				ReasoningEnabled: true, ReasoningEffort: generation.ReasoningEffortHigh, MaxOutputTokens: 64,
+			},
+			Check: checkRequestPayload(func(payload map[string]any, _ conformance.RecordedRequest) error {
+				if err := expectJSON(payload, []any{"model"}, "deepseek-proxy"); err != nil {
+					return err
+				}
+				if err := expectJSON(payload, []any{"reasoning_effort"}, "high"); err != nil {
+					return err
+				}
+				return forbidKeys(payload, "thinking", "enable_thinking", "reasoning")
+			}),
+		},
+		{
 			Name:    "truncated stream",
 			Request: textRequest("truncated", false, "", 64),
 			Check:   checkTaskError("stream_truncated", false),
@@ -710,15 +767,16 @@ func TestLLMConformanceSuite(t *testing.T) {
 		MetadataChecks: []conformance.TextMetadataCase{
 			{
 				Name: "exact snapshot match", ModelID: "gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384, DefaultProtocol: generation.BindingLLMOpenAIResponses},
 			},
 			{
 				Name: "bare prefix match", ModelID: "openai/gpt-4o", WantFound: true,
-				WantMetadata: generation.TextModelMetadata{DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384},
+				WantMetadata: generation.TextModelMetadata{CanonicalID: "gpt-4o", DisplayName: "GPT-4o", Vision: true, Reasoning: false, MaxOutputTokens: 16384, DefaultProtocol: generation.BindingLLMOpenAIResponses},
 			},
 			{
 				Name: "normalized mandatory sota match", ModelID: "claude-opus-5.5", WantFound: true,
 				WantMetadata: generation.TextModelMetadata{
+					CanonicalID: "claude-opus-5.5",
 					DisplayName: "Claude Opus 5.5",
 					Vision:      true,
 					Reasoning:   true,
@@ -730,11 +788,13 @@ func TestLLMConformanceSuite(t *testing.T) {
 						generation.ReasoningEffortMax,
 					},
 					MaxOutputTokens: 128000,
+					DefaultProtocol: generation.BindingLLMAnthropicMessages,
 				},
 			},
 			{
 				Name: "gateway prefix toggle plus effort", ModelID: "opencode-go/deepseek-v4.1-flash", WantFound: true,
 				WantMetadata: generation.TextModelMetadata{
+					CanonicalID: "deepseek-v4.1-flash",
 					DisplayName: "DeepSeek V4.1 Flash",
 					Vision:      true,
 					Reasoning:   true,
@@ -745,6 +805,7 @@ func TestLLMConformanceSuite(t *testing.T) {
 						generation.ReasoningEffortMax,
 					},
 					MaxOutputTokens: 384000,
+					DefaultProtocol: generation.BindingLLMOpenAIChat,
 				},
 			},
 			{Name: "missing", ModelID: "unknown-model-xyz", WantFound: false},

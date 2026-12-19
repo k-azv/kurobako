@@ -270,13 +270,13 @@ func TestPreviewConfigOverwriteModelStatusTriState(t *testing.T) {
 		if view.ModelID == "image-01" {
 			enabled = false
 		}
-		var overrides *generation.TextOverrides
-		if view.TextCapabilities != nil {
-			overrides = view.TextCapabilities.Overrides
+		var textInput *generation.TextModelInput
+		if view.NodeKind == generation.NodeKindText && view.Configured && view.Text != nil {
+			textInput = &generation.TextModelInput{SameAs: view.Text.SameAs, Overrides: view.Text.Overrides}
 		}
 		inputs = append(inputs, generation.ProviderModelInput{
 			ModelID: view.ModelID, NodeKind: view.NodeKind, Source: view.Source, Enabled: enabled,
-			Alias: view.Alias, Binding: view.Binding, TextOverrides: overrides,
+			Alias: view.Alias, Binding: view.Binding, Text: textInput,
 		})
 	}
 	if _, err := catalog.UpdateProvider(ctx, generation.UpdateProviderInput{

@@ -24,5 +24,6 @@
 //   - 文本流按对外发布批次递增 seq 经独立 textStream 事件频道发布，不参与 resourceChanged revision；AttachTextTaskStream 与批次发布共用单任务会话锁，awaiting_decision 返回冻结正文；终态必须先在 SQLite 落盘成功，再关闭会话、清空思考缓存并发布 closed，写库失败保持会话
 //   - 文本主动停止经单任务互斥锁内的内存 phase 门控与 SQLite status == 'running' CAS 串行裁决：StopTextTask 返回精确 5 态，awaiting_decision 仅允许幂等 Stop 返回冻结快照、ResolveStoppedTextTask 或 PauseForQuit 终态结算，迟到 EventDone/EOF/错误一律静默丢弃；写库失败不翻转 closed，keep 覆写既有非空正文登记单条 text_body 撤销，restore 与空节点不入栈
 //   - 文本流式成功仅在正文非空且非 content_filter 时覆写原正文；length 仍成功并持久化 finish_reason，空输出/异常 EOF/错误保留原正文；既有非空正文覆写经 TextOverwriteUndoCoordinator 在 Level 0 锁内登记单条 text_body 撤销
+//   - 文本模型公开入口为 TextModelConfig、TextModelView、TextModelResolution、ResolveTextModel、ListTextModelReferences 与 SyncTextModelBaselines；TextModelConfig 中 same_as 与 baseline 必须成对出现，SyncTextModelBaselines 仅对目录来源为 online 的精确命中条目刷新 baseline，任务提交瞬间冻结 reasoning_model_id（取非空 same_as，否则回退 model_id）
 //   - 出站 HTTP 凭据作用域由 platform.WrapCredentialScopedClient 守卫，第三方 CDN 首跳与跨源重定向均剥离凭据
 package generation

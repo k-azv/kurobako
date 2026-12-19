@@ -131,6 +131,8 @@ Rules:
 - The Least Astonishment Rule. 遵循 `Principle of Least Astonishment（最小惊讶原则）`：控件行为严格匹配其名称声明，不附带未预期的布局展开或页面跳变；所有临时态、异常态与未保存草稿须有清晰干净的退出路径，退出即卸载对应横幅或移除未保存空壳，不残留失效状态
 - The Consistency and Standards Rule. 遵循 `Consistency and Standards（一致性与标准）`：同类列表条目按相同维度呈现事实元信息，不按底层来源区别贴标；行尾操作按稳定性从右向左锚定（恒定主控最右对齐，可选次级动作向左收敛，0 项不渲染空触发器）；全应用四类内容/模型统一排序为 `视频 → 图片 → 音频 → 文本`，图标固定取自 `src/components/ui/icons.tsx` 的 `Film / ImageIcon / AudioLines / FileText`，新增入口默认继承当前视图筛选
 - The Scale-Appropriate Disclosure Rule. 遵循 `Progressive Disclosure（渐进式披露）` 与按规模选型：仅 2–4 项固定闭集使用分段控件或平铺，语言、预设等会持续增长的集合首期即采用下拉菜单或可搜索列表；居中大模态内承接二级选择时优先原位平滑切换（`←` 返回 + `200ms` `--motion-ease-optical`），避免弹窗套弹窗
+- The Incumbent Refinement Rule. 优化既有控件或边缘态体验及产出设计原型（含 Artideck）时，默认立足现有控件与结构本体演进，不擅自删除原控件、跳过流程或另造新组件（确需替换须单列理由先征得同意），并严守本文既有规则与真实列表数据约束，不在产品界面中塞入解释性文案或虚构标签
+- The Honest Microcopy Rule. 面向用户的微文案（Tooltip、帮助提示、空态等）须主语明确并只描述用户可观察效果，不泄露代码仓库内部术语或穷举随版本扩展的具体能力清单；描述开关与选项的正反状态前须核对真实底层契约，不按直觉臆断反向态
 Elevation:
 - Aperture Resting: `--elevation-aperture-resting` (`0 16px 40px rgba(0, 0, 0, 0.62), inset 0 0 0 1px var(--rim-resting)`)
 - Aperture Focused: `--elevation-aperture-focused` (`0 24px 60px rgba(0, 0, 0, 0.82), inset 0 0 0 1px var(--rim-focused)`)

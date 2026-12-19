@@ -67,6 +67,7 @@ const catalogModel = (): ProviderModelView => ({
   node_kind: "video",
   source: "builtin",
   enabled: true,
+  configured: true,
   binding: "model/minimax/MiniMax-Hailuo-2.3",
   binding_status: "resolved",
   binding_display_name: "MiniMax-Hailuo-2.3",

@@ -470,10 +470,14 @@ func (registry *Registry) ResolveLLM(binding string) (LLMProtocol, error) {
 	return protocol, nil
 }
 
-func (registry *Registry) LookupTextModel(modelID string) (TextModelMetadata, bool) {
+func (registry *Registry) textMetadataLookup() TextMetadataLookup {
 	registry.mu.RLock()
-	lookup := registry.textLookup
-	registry.mu.RUnlock()
+	defer registry.mu.RUnlock()
+	return registry.textLookup
+}
+
+func (registry *Registry) LookupTextModel(modelID string) (TextModelMetadata, bool) {
+	lookup := registry.textMetadataLookup()
 	if isNilValue(lookup) {
 		return TextModelMetadata{}, false
 	}
@@ -483,6 +487,27 @@ func (registry *Registry) LookupTextModel(modelID string) (TextModelMetadata, bo
 	}
 	metadata.SupportedEfforts = slices.Clone(metadata.SupportedEfforts)
 	return metadata, true
+}
+
+func (registry *Registry) LookupExactTextModel(canonicalID string) (TextModelMetadata, TextCatalogSource, bool) {
+	lookup := registry.textMetadataLookup()
+	if isNilValue(lookup) {
+		return TextModelMetadata{}, "", false
+	}
+	metadata, source, ok := lookup.LookupExactTextModel(canonicalID)
+	if !ok {
+		return TextModelMetadata{}, source, false
+	}
+	metadata.SupportedEfforts = slices.Clone(metadata.SupportedEfforts)
+	return metadata, source, true
+}
+
+func (registry *Registry) ListTextModelReferences() []TextModelReference {
+	lookup := registry.textMetadataLookup()
+	if isNilValue(lookup) {
+		return nil
+	}
+	return slices.Clone(lookup.ListTextModelReferences())
 }
 
 func clonePreset(preset Preset) Preset {

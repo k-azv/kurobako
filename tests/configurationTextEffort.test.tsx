@@ -53,6 +53,68 @@ function makeReasoningParam(effectiveValue: string, values: string[]): Evaluated
   });
 }
 
+async function mountSingleEffortNode(nodeID: string, effort: "max" | "off") {
+  const options = [effort];
+  const currentConfig = makeConfig({
+    revision: 1,
+    provider_id: "prov-single",
+    provider_name: "Single",
+    model_id: "single-effort",
+    input_mode: "script",
+    prompt: "单档位测试",
+    evaluated: makeEvaluatedConfig({
+      provider_name: "Single",
+      model_display_name: "Single Effort",
+      active_mode: "script",
+      modes: [makeInputMode({ id: "script", roles: { reference: ["text"] } })],
+      parameters: [makeReasoningParam(effort, options)],
+    }),
+  });
+  const updateCalls: NodeConfigPatch[] = [];
+  installMockMygo(async (method, ...args) => {
+    if (method === "Nodes.GetNode") return makeNode({ id: nodeID, type: "text" });
+    if (method === "Nodes.GetNodeConfig") return structuredClone(currentConfig);
+    if (method === "Nodes.UpdateNodeConfig") {
+      updateCalls.push(args[1] as NodeConfigPatch);
+      return structuredClone(currentConfig);
+    }
+    if (method === "Generation.ListModels") {
+      return [
+        makeModelSummary({
+          provider_id: "prov-single",
+          provider_name: "Single",
+          model_id: "single-effort",
+          display_name: "Single Effort",
+          node_kind: "text",
+        }),
+      ];
+    }
+    throw new Error(`Unexpected call: ${method}`);
+  });
+  const view = await render(
+    <NodeConfiguration
+      nodeID={nodeID}
+      projectID="project"
+      anchor={TEXT_ANCHOR}
+      suspended={false}
+      failureTask={null}
+      enqueue={async (work) => {
+        await work();
+      }}
+      close={() => {}}
+      closeCanvasLayer={() => {}}
+    />,
+  );
+  const expectedLabel = effort === "off" ? "Off" : "Max";
+  await waitFor(
+    () => view.queryTestID("configuration-effort-pill-label")?.textContent === expectedLabel,
+    "single effort pill rendered",
+  );
+  await click(view.byTestID("configuration-model-trigger"));
+  await waitFor(() => Boolean(view.queryTestID("configuration-effort-view")), "effort view open");
+  return { view, updateCalls };
+}
+
 describe("text node merged model + thinking effort popover", () => {
   test("drives optical slider via tick click, keyboard, and pointer, and transitions between effort and model views", async () => {
     const nodeID = "node-text-merged";
@@ -469,5 +531,81 @@ describe("text node merged model + thinking effort popover", () => {
       pendingGate?.resolve();
       pendingGate = null;
     });
+  });
+
+  test("locks single-option max slider at the right endpoint without updates", async () => {
+    const { view, updateCalls } = await mountSingleEffortNode("node-text-single-max", "max");
+    const slider = view.byTestID("configuration-effort-slider");
+    expect(slider.className).toContain("is-fixed");
+    expect(slider.getAttribute("aria-disabled")).toBe("true");
+    expect(slider.getAttribute("tabindex")).toBe("-1");
+
+    const indicator = slider.querySelector<HTMLElement>(".effort-slider-indicator")!;
+    const thumb = slider.querySelector<HTMLElement>(".effort-slider-thumb")!;
+    expect(indicator.style.width).toBe("100%");
+    expect(indicator.className).toContain("is-muted-fill");
+    expect(indicator.className).not.toContain("is-off");
+    expect(thumb.style.left).toBe("100%");
+    expect(thumb.className).toContain("is-locked-terminal");
+    expect(thumb.className).not.toContain("is-off");
+
+    const tick = view.byTestID<HTMLButtonElement>("configuration-effort-tick-max");
+    expect(tick.style.left).toBe("100%");
+    expect(tick.className).toContain("is-fixed");
+    expect(tick.className).toContain("align-end");
+    expect(tick.getAttribute("aria-pressed")).toBe("true");
+    expect(tick.disabled).toBe(true);
+
+    await act(async () => {
+      tick.click();
+      slider.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
+    });
+    expect(updateCalls).toHaveLength(0);
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Max");
+  });
+
+  test("locks single-option off slider at the left empty endpoint without updates", async () => {
+    const { view, updateCalls } = await mountSingleEffortNode("node-text-single-off", "off");
+    const slider = view.byTestID("configuration-effort-slider");
+    expect(slider.className).toContain("is-fixed");
+    expect(slider.getAttribute("aria-disabled")).toBe("true");
+    expect(slider.getAttribute("tabindex")).toBe("-1");
+
+    const indicator = slider.querySelector<HTMLElement>(".effort-slider-indicator")!;
+    const thumb = slider.querySelector<HTMLElement>(".effort-slider-thumb")!;
+    expect(indicator.style.width).toBe("0%");
+    expect(indicator.className).toContain("is-off");
+    expect(thumb.style.left).toBe("0%");
+    expect(thumb.className).toContain("is-locked-terminal");
+    expect(thumb.className).toContain("is-off");
+
+    const tick = view.byTestID<HTMLButtonElement>("configuration-effort-tick-off");
+    expect(tick.style.left).toBe("0%");
+    expect(tick.className).toContain("is-fixed");
+    expect(tick.className).toContain("align-start");
+    expect(tick.className).toContain("is-off");
+    expect(tick.getAttribute("aria-pressed")).toBe("true");
+    expect(tick.disabled).toBe(true);
+
+    await act(async () => {
+      tick.click();
+      slider.dispatchEvent(
+        new PointerEvent("pointerdown", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(
+        new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }),
+      );
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+      slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
+    });
+    expect(updateCalls).toHaveLength(0);
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Off");
   });
 });

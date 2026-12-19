@@ -6700,6 +6700,12 @@ export interface Messages {
    */
   errProviderModelRebindKindMismatch(): string;
   /**
+   * Error when saving or previewing a text model reference that is not listed in models.dev.
+   *
+   * `Invalid model reference or the linked model is not in models.dev`
+   */
+  errProviderModelSameAsInvalid(): string;
+  /**
    * Title of the read-only protection banner shown when provider config files are damaged.
    *
    * `Unable to read provider config · Read-only protection`
@@ -6922,9 +6928,9 @@ export interface Messages {
    */
   providersModelBindingModeLabel(): string;
   /**
-   * Media binding mode using a registered existing model.
+   * Media binding mode and shared label for linking a model to an existing standard model.
    *
-   * `Same as Existing Model`
+   * `Same As`
    */
   providersModelBindingModeSameAs(): string;
   /**
@@ -6939,6 +6945,54 @@ export interface Messages {
    * `API Protocol`
    */
   providersModelBindingProtocolLabel(): string;
+  /**
+   * Label for the text model Same As reference selector.
+   *
+   * `Same As`
+   */
+  providersModelSameAsLabel(): string;
+  /**
+   * Tooltip explaining how the Same As reference derives capabilities.
+   *
+   * `Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, and API protocol unchanged.`
+   */
+  providersModelSameAsTooltip(): string;
+  /**
+   * Placeholder shown when no Same As model is selected.
+   *
+   * `None`
+   */
+  providersModelSameAsNone(): string;
+  /**
+   * Search input placeholder in the Same As model combobox.
+   *
+   * `Search model name or ID`
+   */
+  providersModelSameAsSearchPlaceholder(): string;
+  /**
+   * Accessible label for clearing the selected Same As model.
+   *
+   * `Clear`
+   */
+  providersModelSameAsClear(): string;
+  /**
+   * Badge shown next to the Same As selector when the linked model is missing from models.dev.
+   *
+   * `Missing`
+   */
+  providersModelSameAsMissingBadge(): string;
+  /**
+   * Explanation in the model dialog and provider row tooltip when the linked Same As model is missing from models.dev.
+   *
+   * `models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically.`
+   */
+  providersModelSameAsMissingNotice(modelId: string): string;
+  /**
+   * Warning shown in a provider model row when its linked Same As model is missing from models.dev.
+   *
+   * `The linked model {modelId} is no longer listed on models.dev`
+   */
+  providersModelLinkedMissingNotice(modelId: string): string;
   /**
    * Placeholder for the built-in model selector.
    *
@@ -6966,7 +7020,7 @@ export interface Messages {
   /**
    * Tooltip explaining the thinking override.
    *
-   * `When on, the generation panel offers thinking levels including off`
+   * `When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.`
    */
   providersModelOverrideReasoningTooltip(): string;
   /**
@@ -8437,6 +8491,7 @@ const catalog = createCatalog<Messages>({
     "errProviderModelIdDuplicate": [],
     "errProviderModelBindingInvalid": [],
     "errProviderModelRebindKindMismatch": [],
+    "errProviderModelSameAsInvalid": [],
     "providersReadOnlyBannerTitle": [],
     "providersReadOnlyBannerBody": [],
     "providersProtectionDetailsHint": [],
@@ -8477,6 +8532,14 @@ const catalog = createCatalog<Messages>({
     "providersModelBindingModeSameAs": [],
     "providersModelBindingModeProtocol": [],
     "providersModelBindingProtocolLabel": [],
+    "providersModelSameAsLabel": [],
+    "providersModelSameAsTooltip": [],
+    "providersModelSameAsNone": [],
+    "providersModelSameAsSearchPlaceholder": [],
+    "providersModelSameAsClear": [],
+    "providersModelSameAsMissingBadge": [],
+    "providersModelSameAsMissingNotice": ["modelId"],
+    "providersModelLinkedMissingNotice": ["modelId"],
     "providersModelSameAsPlaceholder": [],
     "providersModelUnavailableBadge": [],
     "providersModelOverrideVision": [],
@@ -9658,6 +9721,7 @@ const catalog = createCatalog<Messages>({
       "errProviderModelIdDuplicate": "Model ID already exists under this provider",
       "errProviderModelBindingInvalid": "Invalid model binding or target is not available",
       "errProviderModelRebindKindMismatch": "Model can only be rebound within the same node kind",
+      "errProviderModelSameAsInvalid": "Invalid model reference or the linked model is not in models.dev",
       "providersReadOnlyBannerTitle": "Unable to read provider config · Read-only protection",
       "providersReadOnlyBannerBody": "Config writes and new task submissions are paused; the original files remain untouched",
       "providersProtectionDetailsHint": "Review the config files and parse errors below",
@@ -9695,14 +9759,22 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "Same as model ID",
       "providersModelNodeKindLabel": "Model Type",
       "providersModelBindingModeLabel": "Method",
-      "providersModelBindingModeSameAs": "Same as Existing Model",
+      "providersModelBindingModeSameAs": "Same As",
       "providersModelBindingModeProtocol": "Bind by Protocol",
       "providersModelBindingProtocolLabel": "API Protocol",
+      "providersModelSameAsLabel": "Same As",
+      "providersModelSameAsTooltip": "Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, and API protocol unchanged.",
+      "providersModelSameAsNone": "None",
+      "providersModelSameAsSearchPlaceholder": "Search model name or ID",
+      "providersModelSameAsClear": "Clear",
+      "providersModelSameAsMissingBadge": "Missing",
+      "providersModelSameAsMissingNotice": "models.dev no longer lists {modelId}. Your current capability settings still work, but they won't update automatically.",
+      "providersModelLinkedMissingNotice": "The linked model {modelId} is no longer listed on models.dev",
       "providersModelSameAsPlaceholder": "Select built-in model",
       "providersModelUnavailableBadge": "Unavailable",
       "providersModelOverrideVision": "Image input",
       "providersModelOverrideReasoning": "Thinking",
-      "providersModelOverrideReasoningTooltip": "When on, the generation panel offers thinking levels including off",
+      "providersModelOverrideReasoningTooltip": "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.",
       "providersModelOverrideMaxOutput": "Max output",
       "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
       "providersModelOverrideDefaultPlaceholder": "Default",
@@ -10878,6 +10950,7 @@ const catalog = createCatalog<Messages>({
       "errProviderModelIdDuplicate": "同一供应商下模型 ID 已存在",
       "errProviderModelBindingInvalid": "模型绑定无效或目标不可用",
       "errProviderModelRebindKindMismatch": "模型仅允许在同一节点类型内改绑",
+      "errProviderModelSameAsInvalid": "模型引用无效或关联模型不在 models.dev 中",
       "providersReadOnlyBannerTitle": "无法读取供应商配置 · 只读保护态",
       "providersReadOnlyBannerBody": "已暂停配置写入与新任务提交，原文件未被覆盖",
       "providersProtectionDetailsHint": "核对以下配置文件与解析错误",
@@ -10915,14 +10988,22 @@ const catalog = createCatalog<Messages>({
       "providersModelAliasPlaceholder": "同模型 ID",
       "providersModelNodeKindLabel": "模型类型",
       "providersModelBindingModeLabel": "调用方式",
-      "providersModelBindingModeSameAs": "等同已有模型",
+      "providersModelBindingModeSameAs": "等同于",
       "providersModelBindingModeProtocol": "按协议绑定",
       "providersModelBindingProtocolLabel": "API 协议",
+      "providersModelSameAsLabel": "等同于",
+      "providersModelSameAsTooltip": "复用所选标准模型的能力并随 models.dev 自动更新，不会改动当前模型的 ID、名称和 API 协议",
+      "providersModelSameAsNone": "无",
+      "providersModelSameAsSearchPlaceholder": "搜索模型名称或 ID",
+      "providersModelSameAsClear": "清除",
+      "providersModelSameAsMissingBadge": "失效",
+      "providersModelSameAsMissingNotice": "models.dev 中已找不到 {modelId}，现有能力设置仍可正常使用，但不会再自动更新",
+      "providersModelLinkedMissingNotice": "关联的 {modelId} 已不在 models.dev 中",
       "providersModelSameAsPlaceholder": "选择内置模型",
       "providersModelUnavailableBadge": "不可用",
       "providersModelOverrideVision": "图片输入",
       "providersModelOverrideReasoning": "思考",
-      "providersModelOverrideReasoningTooltip": "开启后，画布生成面板可为该模型选择思考档位（含关闭）",
+      "providersModelOverrideReasoningTooltip": "开启后，启用思考调节并在下方筛选开放的档位；关闭则不传思考参数，使用模型默认行为",
       "providersModelOverrideMaxOutput": "最大输出",
       "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数，留空使用默认值",
       "providersModelOverrideDefaultPlaceholder": "默认",

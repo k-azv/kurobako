@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -32,58 +31,19 @@ const (
 	BindingStatusUnavailable BindingStatus = "unavailable"
 )
 
-type TextOverrides struct {
-	Vision           *bool    `json:"vision,omitempty"`
-	Reasoning        *bool    `json:"reasoning,omitempty"`
-	ReasoningEfforts []string `json:"reasoning_efforts,omitempty"`
-	MaxOutputTokens  *int     `json:"max_output_tokens,omitempty"`
-}
-
-func cloneTextOverrides(overrides *TextOverrides) *TextOverrides {
-	if overrides == nil {
-		return nil
-	}
-	cloned := &TextOverrides{
-		Vision:           cloneBoolPointer(overrides.Vision),
-		Reasoning:        cloneBoolPointer(overrides.Reasoning),
-		ReasoningEfforts: slices.Clone(overrides.ReasoningEfforts),
-		MaxOutputTokens:  cloneIntPointer(overrides.MaxOutputTokens),
-	}
-	if cloned.Vision == nil && cloned.Reasoning == nil && cloned.ReasoningEfforts == nil && cloned.MaxOutputTokens == nil {
-		return nil
-	}
-	return cloned
-}
-
-func cloneBoolPointer(value *bool) *bool {
-	if value == nil {
-		return nil
-	}
-	cloned := *value
-	return &cloned
-}
-
-func cloneIntPointer(value *int) *int {
-	if value == nil {
-		return nil
-	}
-	cloned := *value
-	return &cloned
-}
-
-// ModelEntry 是 providers.json 中的单条模型配置；pure builtin 条目省略 binding 由 Registry 实时解析
+// ModelEntry 是 providers.json 中的单条模型配置；媒体模型 Text == nil，已保存文本模型 Text != nil
 type ModelEntry struct {
-	ModelID       string         `json:"model_id"`
-	NodeKind      string         `json:"node_kind"`
-	Source        ModelSource    `json:"source"`
-	Enabled       bool           `json:"enabled"`
-	Alias         string         `json:"alias,omitempty"`
-	Binding       string         `json:"binding,omitempty"`
-	TextOverrides *TextOverrides `json:"text_overrides,omitempty"`
+	ModelID  string           `json:"model_id"`
+	NodeKind string           `json:"node_kind"`
+	Source   ModelSource      `json:"source"`
+	Enabled  bool             `json:"enabled"`
+	Alias    string           `json:"alias,omitempty"`
+	Binding  string           `json:"binding,omitempty"`
+	Text     *TextModelConfig `json:"text,omitempty"`
 }
 
 func cloneModelEntry(entry ModelEntry) ModelEntry {
-	entry.TextOverrides = cloneTextOverrides(entry.TextOverrides)
+	entry.Text = cloneTextModelConfig(entry.Text)
 	return entry
 }
 
@@ -99,39 +59,30 @@ func cloneModelEntries(entries []ModelEntry) []ModelEntry {
 }
 
 type ProviderModelInput struct {
-	ModelID       string         `json:"model_id"`
-	NodeKind      string         `json:"node_kind"`
-	Source        ModelSource    `json:"source"`
-	Enabled       bool           `json:"enabled"`
-	Alias         string         `json:"alias,omitempty"`
-	Binding       string         `json:"binding,omitempty"`
-	TextOverrides *TextOverrides `json:"text_overrides,omitempty"`
-}
-
-type TextCapabilitiesView struct {
-	Vision           bool           `json:"vision"`
-	Reasoning        bool           `json:"reasoning"`
-	AvailableEfforts []string       `json:"available_efforts,omitempty"`
-	EnabledEfforts   []string       `json:"enabled_efforts,omitempty"`
-	DefaultEffort    string         `json:"default_effort,omitempty"`
-	MaxOutputTokens  int            `json:"max_output_tokens"`
-	Overrides        *TextOverrides `json:"overrides,omitempty"`
+	ModelID  string          `json:"model_id"`
+	NodeKind string          `json:"node_kind"`
+	Source   ModelSource     `json:"source"`
+	Enabled  bool            `json:"enabled"`
+	Alias    string          `json:"alias,omitempty"`
+	Binding  string          `json:"binding,omitempty"`
+	Text     *TextModelInput `json:"text,omitempty"`
 }
 
 type ProviderModelView struct {
-	ModelID            string                `json:"model_id"`
-	DisplayName        string                `json:"display_name"`
-	Alias              string                `json:"alias,omitempty"`
-	NodeKind           string                `json:"node_kind"`
-	Source             ModelSource           `json:"source"`
-	Enabled            bool                  `json:"enabled"`
-	Binding            string                `json:"binding"`
-	BindingStatus      BindingStatus         `json:"binding_status"`
-	BindingDisplayName string                `json:"binding_display_name"`
-	Stale              bool                  `json:"stale"`
-	CanConfigure       bool                  `json:"can_configure"`
-	CanDelete          bool                  `json:"can_delete"`
-	TextCapabilities   *TextCapabilitiesView `json:"text_capabilities,omitempty"`
+	ModelID            string         `json:"model_id"`
+	DisplayName        string         `json:"display_name"`
+	Alias              string         `json:"alias,omitempty"`
+	NodeKind           string         `json:"node_kind"`
+	Source             ModelSource    `json:"source"`
+	Enabled            bool           `json:"enabled"`
+	Configured         bool           `json:"configured"`
+	Binding            string         `json:"binding"`
+	BindingStatus      BindingStatus  `json:"binding_status"`
+	BindingDisplayName string         `json:"binding_display_name"`
+	Stale              bool           `json:"stale"`
+	CanConfigure       bool           `json:"can_configure"`
+	CanDelete          bool           `json:"can_delete"`
+	Text               *TextModelView `json:"text,omitempty"`
 }
 
 // Provider 是 providers.json 中的权威供应商记录；APIKey 仅用于出站请求，绝不通过绑定明文返回
@@ -293,13 +244,13 @@ type PresetSiteInfo struct {
 }
 
 type PresetBuiltinModelInfo struct {
-	ModelID            string                `json:"model_id"`
-	DisplayName        string                `json:"display_name"`
-	NodeKind           string                `json:"node_kind"`
-	Binding            string                `json:"binding"`
-	BindingDisplayName string                `json:"binding_display_name"`
-	CanConfigure       bool                  `json:"can_configure"`
-	TextCapabilities   *TextCapabilitiesView `json:"text_capabilities,omitempty"`
+	ModelID            string         `json:"model_id"`
+	DisplayName        string         `json:"display_name"`
+	NodeKind           string         `json:"node_kind"`
+	Binding            string         `json:"binding"`
+	BindingDisplayName string         `json:"binding_display_name"`
+	CanConfigure       bool           `json:"can_configure"`
+	Text               *TextModelView `json:"text,omitempty"`
 }
 
 type BuiltinMediaModelInfo struct {
@@ -343,6 +294,7 @@ var (
 	ErrProviderModelIDDuplicate        = platform.NewAppError("provider_model_id_duplicate", nil)
 	ErrProviderModelBindingInvalid     = platform.NewAppError("provider_model_binding_invalid", nil)
 	ErrProviderModelRebindKindMismatch = platform.NewAppError("provider_model_rebind_kind_mismatch", nil)
+	ErrProviderModelSameAsInvalid      = platform.NewAppError("provider_model_same_as_invalid", nil)
 )
 
 // Service owns the single generation runtime: registry, providers.json store,
@@ -707,7 +659,7 @@ func (service *Service) UpdateProvider(ctx context.Context, input UpdateProvider
 	return summary, nil
 }
 
-// EnableProviderModel 供画布一键启用禁用模型：显式条目无损恢复，纯内置与有效远端快照写入启用项
+// EnableProviderModel 供画布一键启用禁用模型：显式条目恢复启用并刷新文本配置，纯内置与有效远端快照写入启用项
 func (service *Service) EnableProviderModel(ctx context.Context, providerID, modelID string) (ProviderSummary, error) {
 	service.mu.Lock()
 	if service.isReadOnlyProtectedLocked() {
@@ -754,22 +706,39 @@ func (service *Service) EnableProviderModel(ctx context.Context, providerID, mod
 		}
 	}
 	if explicitIndex >= 0 {
-		updated.Models[explicitIndex].Enabled = true
-	} else if target.builtin != nil && target.isPureBuiltin {
-		updated.Models = append(updated.Models, ModelEntry{
-			ModelID:  modelID,
-			NodeKind: target.view.NodeKind,
-			Source:   ModelSourceBuiltin,
-			Enabled:  true,
-		})
+		entry := &updated.Models[explicitIndex]
+		entry.Enabled = true
+		if entry.NodeKind == NodeKindText {
+			if entry.Text == nil {
+				entry.Text = initTextModelConfig(service.registry, modelID)
+			} else {
+				refreshed, err := refreshTextModelConfig(service.registry, entry.Text)
+				if err != nil {
+					service.mu.Unlock()
+					return ProviderSummary{}, err
+				}
+				entry.Text = refreshed
+			}
+		}
 	} else {
-		updated.Models = append(updated.Models, ModelEntry{
+		source := ModelSourceRemote
+		if target.builtin != nil {
+			source = ModelSourceBuiltin
+		}
+		entry := ModelEntry{
 			ModelID:  modelID,
 			NodeKind: target.view.NodeKind,
-			Source:   ModelSourceRemote,
+			Source:   source,
 			Enabled:  true,
-			Binding:  target.view.Binding,
-		})
+		}
+		// 纯内置媒体模型保持最小落盘形态，binding 由 Registry 解析
+		if source != ModelSourceBuiltin || target.view.NodeKind == NodeKindText || !target.isPureBuiltin {
+			entry.Binding = target.view.Binding
+		}
+		if target.view.NodeKind == NodeKindText {
+			entry.Text = initTextModelConfig(service.registry, modelID)
+		}
+		updated.Models = append(updated.Models, entry)
 	}
 	updated.UpdatedAt = time.Now().UnixMilli()
 	next := make([]*Provider, 0, len(service.providers))

@@ -24,11 +24,14 @@ import (
 //go:embed models_dev_snapshot.json.gz
 var modelsDevSnapshotGzip []byte
 
+//go:generate go run gen_models_dev_snapshot.go
+
 const (
-	modelsDevCacheFileName   = "models_dev_cache.json"
-	modelsDevCacheTTL        = 24 * time.Hour
-	modelsDevFetchTimeout    = 15 * time.Second
-	modelsDevMaxResponseSize = 64 << 20
+	modelsDevCacheSchemaVersion = 1
+	modelsDevCacheFileName      = "models_dev_cache.json"
+	modelsDevCacheTTL           = 24 * time.Hour
+	modelsDevFetchTimeout       = 15 * time.Second
+	modelsDevMaxResponseSize    = 64 << 20
 )
 
 type compactTextModel struct {
@@ -39,16 +42,20 @@ type compactTextModel struct {
 	SupportedEfforts []generation.ReasoningEffort `json:"supported_efforts,omitempty"`
 	DefaultEffort    generation.ReasoningEffort   `json:"default_effort,omitempty"`
 	MaxOutputTokens  int                          `json:"max_output_tokens"`
+	DefaultProtocol  string                       `json:"default_protocol,omitempty"`
 }
 
 type modelsDevCacheFile struct {
-	FetchedAt string                      `json:"fetched_at,omitempty"`
-	Models    map[string]compactTextModel `json:"models"`
+	SchemaVersion int                         `json:"schema_version"`
+	FetchedAt     string                      `json:"fetched_at,omitempty"`
+	Models        map[string]compactTextModel `json:"models"`
 }
 
 type modelsDevIndex struct {
 	exact      map[string]compactTextModel
 	normalized map[string]compactTextModel
+	references []generation.TextModelReference
+	source     generation.TextCatalogSource
 }
 
 // ModelsDevCatalog 提供 3 级确定性文本模型元数据匹配并允许后台原子替换内存索引
@@ -60,6 +67,7 @@ type ModelsDevCatalog struct {
 	httpClient   *http.Client
 	modelsDevURL string
 	now          func() time.Time
+	onRefreshed  func()
 
 	refreshMu   sync.Mutex
 	refreshDone chan struct{}
@@ -86,13 +94,35 @@ func newModelsDevCatalog(opts Options) *ModelsDevCatalog {
 		modelsDevURL: modelsDevURL,
 		now:          now,
 	}
+	source := generation.TextCatalogSourceEmbedded
 	models := loadEmbeddedModelsDevSnapshot()
 	if cacheModels, fetchedAt, ok := readModelsDevCache(opts.DataDir); ok {
 		models = cacheModels
+		source = generation.TextCatalogSourceOnline
 		catalog.fetchedAt = parseModelsDevFetchedAt(fetchedAt)
 	}
-	catalog.index = buildModelsDevIndex(models)
+	catalog.index = buildModelsDevIndex(models, source)
 	return catalog
+}
+
+// SetOnRefreshed 注册在线刷新完成回调；回调在内存索引原子替换并释放目录锁后、Refresh 结束单飞前同步执行，
+// 禁止在回调内同步重入 Refresh（会等待自身 refreshDone 而死锁），缓存命中跳过或失败刷新不触发回调
+func (catalog *ModelsDevCatalog) SetOnRefreshed(fn func()) {
+	if catalog == nil {
+		return
+	}
+	catalog.mu.Lock()
+	catalog.onRefreshed = fn
+	catalog.mu.Unlock()
+}
+
+func (catalog *ModelsDevCatalog) notifyRefreshed() {
+	catalog.mu.RLock()
+	fn := catalog.onRefreshed
+	catalog.mu.RUnlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // RefreshAsync 在后台单飞拉取 models.dev 并静默忽略任何失败，永不阻塞调用方
@@ -155,10 +185,11 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 	if len(models) == 0 {
 		return fmt.Errorf("llm: models.dev returned no text models")
 	}
-	index := buildModelsDevIndex(models)
+	index := buildModelsDevIndex(models, generation.TextCatalogSourceOnline)
 	if err := writeModelsDevCache(catalog.dataDir, modelsDevCacheFile{
-		FetchedAt: now.UTC().Format(time.RFC3339),
-		Models:    models,
+		SchemaVersion: modelsDevCacheSchemaVersion,
+		FetchedAt:     now.UTC().Format(time.RFC3339),
+		Models:        models,
 	}); err != nil {
 		return err
 	}
@@ -166,10 +197,12 @@ func (catalog *ModelsDevCatalog) refreshOnce(ctx context.Context) error {
 	catalog.index = index
 	catalog.fetchedAt = now.UTC()
 	catalog.mu.Unlock()
+	catalog.notifyRefreshed()
 	return nil
 }
 
 type modelsDevProvider struct {
+	NPM    string                    `json:"npm"`
 	Models map[string]modelsDevModel `json:"models"`
 }
 
@@ -192,6 +225,9 @@ type modelsDevModel struct {
 	Limit *struct {
 		Output int `json:"output"`
 	} `json:"limit"`
+	Provider *struct {
+		NPM string `json:"npm"`
+	} `json:"provider"`
 }
 
 func (catalog *ModelsDevCatalog) fetchModelsDev(ctx context.Context) (map[string]modelsDevProvider, error) {
@@ -318,6 +354,7 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 				SupportedEfforts: supportedEfforts,
 				DefaultEffort:    defaultEffort,
 				MaxOutputTokens:  maxOutput,
+				DefaultProtocol:  modelsDevDefaultProtocol(model, provider),
 			}
 		}
 	}
@@ -326,6 +363,41 @@ func compactModelsDevModels(providers map[string]modelsDevProvider) map[string]c
 		models[model.ID] = model
 	}
 	return models
+}
+
+// modelsDevDefaultProtocol 按 model.provider.npm → provider.npm 首个非空值映射标准 llm 协议绑定，未知或缺失返回空串
+func modelsDevDefaultProtocol(model modelsDevModel, provider modelsDevProvider) string {
+	npm := strings.TrimSpace(provider.NPM)
+	if model.Provider != nil {
+		if override := strings.TrimSpace(model.Provider.NPM); override != "" {
+			npm = override
+		}
+	}
+	switch npm {
+	case "@ai-sdk/openai":
+		return generation.BindingLLMOpenAIResponses
+	case "@ai-sdk/anthropic":
+		return generation.BindingLLMAnthropicMessages
+	case "@ai-sdk/google":
+		return generation.BindingLLMGoogleGemini
+	case "@ai-sdk/openai-compatible", "@ai-sdk/xai", "@ai-sdk/mistral":
+		return generation.BindingLLMOpenAIChat
+	default:
+		return ""
+	}
+}
+
+// CompactModelsDevRawJSON 将上游 models.dev api.json 压缩为运行时缓存文件 JSON（不含 fetched_at）
+func CompactModelsDevRawJSON(raw []byte) ([]byte, error) {
+	var providers map[string]modelsDevProvider
+	if err := json.Unmarshal(raw, &providers); err != nil {
+		return nil, err
+	}
+	models := compactModelsDevModels(providers)
+	if len(models) == 0 {
+		return nil, fmt.Errorf("llm: models.dev returned no text models")
+	}
+	return json.Marshal(modelsDevCacheFile{SchemaVersion: modelsDevCacheSchemaVersion, Models: models})
 }
 
 func parseModelsDevReasoning(model modelsDevModel) ([]generation.ReasoningEffort, generation.ReasoningEffort) {
@@ -484,6 +556,26 @@ func (catalog *ModelsDevCatalog) LookupTextModel(modelID string) (generation.Tex
 	return index.lookup(modelID)
 }
 
+func (catalog *ModelsDevCatalog) LookupExactTextModel(canonicalID string) (generation.TextModelMetadata, generation.TextCatalogSource, bool) {
+	catalog.mu.RLock()
+	index := catalog.index
+	catalog.mu.RUnlock()
+	if index == nil {
+		return generation.TextModelMetadata{}, "", false
+	}
+	return index.lookupExact(canonicalID)
+}
+
+func (catalog *ModelsDevCatalog) ListTextModelReferences() []generation.TextModelReference {
+	catalog.mu.RLock()
+	index := catalog.index
+	catalog.mu.RUnlock()
+	if index == nil {
+		return nil
+	}
+	return slices.Clone(index.references)
+}
+
 func (index *modelsDevIndex) lookup(modelID string) (generation.TextModelMetadata, bool) {
 	id := strings.ToLower(strings.TrimSpace(modelID))
 	if id == "" {
@@ -505,33 +597,62 @@ func (index *modelsDevIndex) lookup(modelID string) (generation.TextModelMetadat
 	return generation.TextModelMetadata{}, false
 }
 
+func (index *modelsDevIndex) lookupExact(canonicalID string) (generation.TextModelMetadata, generation.TextCatalogSource, bool) {
+	id := strings.ToLower(strings.TrimSpace(canonicalID))
+	if id == "" {
+		return generation.TextModelMetadata{}, index.source, false
+	}
+	model, ok := index.exact[id]
+	if !ok {
+		return generation.TextModelMetadata{}, index.source, false
+	}
+	return textMetadataOf(model), index.source, true
+}
+
 func textMetadataOf(model compactTextModel) generation.TextModelMetadata {
 	return generation.TextModelMetadata{
+		CanonicalID:      model.ID,
 		DisplayName:      model.Name,
 		Vision:           model.Vision,
 		Reasoning:        model.Reasoning,
 		SupportedEfforts: slices.Clone(model.SupportedEfforts),
 		DefaultEffort:    model.DefaultEffort,
 		MaxOutputTokens:  model.MaxOutputTokens,
+		DefaultProtocol:  model.DefaultProtocol,
 	}
 }
 
-func buildModelsDevIndex(models map[string]compactTextModel) *modelsDevIndex {
+func buildModelsDevIndex(models map[string]compactTextModel, source generation.TextCatalogSource) *modelsDevIndex {
+	keys := make([]string, 0, len(models))
+	for key := range models {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
 	exact := make(map[string]compactTextModel, len(models))
-	for key, model := range models {
-		id := strings.ToLower(strings.TrimSpace(model.ID))
+	for _, key := range keys {
+		model := models[key]
+		id := strings.TrimSpace(model.ID)
 		if id == "" {
-			id = strings.ToLower(strings.TrimSpace(key))
+			id = strings.TrimSpace(key)
 		}
-		if id == "" {
+		lowerID := strings.ToLower(id)
+		if lowerID == "" {
 			continue
 		}
-		exact[id] = model
+		model.ID = id
+		exact[lowerID] = model
 	}
-	ids := make([]string, 0, len(exact))
+	referenceIDs := make([]string, 0, len(exact))
 	for id := range exact {
-		ids = append(ids, id)
+		referenceIDs = append(referenceIDs, id)
 	}
+	sort.Strings(referenceIDs)
+	references := make([]generation.TextModelReference, 0, len(referenceIDs))
+	for _, id := range referenceIDs {
+		model := exact[id]
+		references = append(references, generation.TextModelReference{ID: model.ID, Name: model.Name})
+	}
+	ids := slices.Clone(referenceIDs)
 	sort.Slice(ids, func(left, right int) bool {
 		if len(ids[left]) != len(ids[right]) {
 			return len(ids[left]) < len(ids[right])
@@ -549,7 +670,7 @@ func buildModelsDevIndex(models map[string]compactTextModel) *modelsDevIndex {
 		}
 		normalized[key] = exact[id]
 	}
-	return &modelsDevIndex{exact: exact, normalized: normalized}
+	return &modelsDevIndex{exact: exact, normalized: normalized, references: references, source: source}
 }
 
 func stripModelIDPrefixes(id string) string {
@@ -643,7 +764,7 @@ func readModelsDevCache(dataDir string) (map[string]compactTextModel, string, bo
 }
 
 func validModelsDevFile(file *modelsDevCacheFile) bool {
-	if file == nil || len(file.Models) == 0 {
+	if file == nil || file.SchemaVersion != modelsDevCacheSchemaVersion || len(file.Models) == 0 {
 		return false
 	}
 	if strings.TrimSpace(file.FetchedAt) != "" {
@@ -652,7 +773,11 @@ func validModelsDevFile(file *modelsDevCacheFile) bool {
 		}
 	}
 	for key, model := range file.Models {
-		if strings.TrimSpace(model.ID) == "" && strings.TrimSpace(key) == "" {
+		id := strings.TrimSpace(model.ID)
+		if id == "" {
+			id = strings.TrimSpace(key)
+		}
+		if id == "" {
 			return false
 		}
 		if strings.TrimSpace(model.Name) == "" || model.MaxOutputTokens < 0 {
@@ -666,8 +791,21 @@ func validModelsDevFile(file *modelsDevCacheFile) bool {
 		if model.DefaultEffort != "" && !isValidReasoningEffort(model.DefaultEffort) {
 			return false
 		}
+		if !isValidModelsDevDefaultProtocol(model.DefaultProtocol) {
+			return false
+		}
 	}
 	return true
+}
+
+func isValidModelsDevDefaultProtocol(protocol string) bool {
+	switch protocol {
+	case "", generation.BindingLLMOpenAIChat, generation.BindingLLMOpenAIResponses,
+		generation.BindingLLMAnthropicMessages, generation.BindingLLMGoogleGemini:
+		return true
+	default:
+		return false
+	}
 }
 
 func parseModelsDevFetchedAt(value string) time.Time {

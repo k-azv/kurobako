@@ -58,6 +58,7 @@ import {
   Sliders as KubaiSliders,
   Sync as KubaiSync,
   Trash as KubaiTrash,
+  TriangleAlert as KubaiTriangleAlert,
   Unplug as KubaiUnplug,
   Upload as KubaiUpload,
   Volume1 as KubaiVolume1,
@@ -162,6 +163,7 @@ export const SlidersHorizontal: IconComponent = /* @__PURE__ */ withAutoTrigger(
   "SlidersHorizontal",
 );
 export const Trash2: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTrash, "Trash2");
+export const TriangleAlert: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiTriangleAlert);
 export const Unplug: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiUnplug);
 export const Upload: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiUpload);
 export const Volume1: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiVolume1);

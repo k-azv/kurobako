@@ -178,12 +178,12 @@ func TestEvaluatedNodeConfigTextReasoningAndVisionProjection(t *testing.T) {
 		{
 			ModelID: "think-vision", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{Vision: boolPointer(true), Reasoning: boolPointer(true)},
+			Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{Vision: boolPointer(true), Reasoning: boolPointer(true)}},
 		},
 		{
 			ModelID: "plain-text", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{Vision: boolPointer(false), Reasoning: boolPointer(false)},
+			Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{Vision: boolPointer(false), Reasoning: boolPointer(false)}},
 		},
 	}
 	provider, err := catalog.CreateProvider(ctx, generation.CreateProviderInput{
@@ -258,7 +258,7 @@ func TestEvaluatedNodeConfigTextReasoningAndVisionProjection(t *testing.T) {
 		{
 			ModelID: "think-vision", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
 			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
-			TextOverrides: &generation.TextOverrides{Vision: boolPointer(true), Reasoning: boolPointer(false)},
+			Text: &generation.TextModelInput{Overrides: &generation.TextOverrides{Vision: boolPointer(true), Reasoning: boolPointer(false)}},
 		},
 		textModels[1],
 	}

@@ -14,26 +14,13 @@ import type {
   ProviderProtectionInfo,
   ProviderSummary,
   RegistryCatalog,
+  TextCapabilities,
+  TextCapabilitiesView,
+  TextModelInput,
+  TextModelView,
   TextOverrides,
   UpdateProviderInput,
 } from "@/api/client";
-
-export interface ProviderTextOverrides {
-  vision?: boolean;
-  reasoning?: boolean;
-  reasoning_efforts?: string[];
-  max_output_tokens?: number | null;
-}
-
-interface ProviderTextCapabilities {
-  vision: boolean;
-  reasoning: boolean;
-  max_output_tokens: number;
-  available_efforts?: string[];
-  enabled_efforts?: string[];
-  default_effort?: string;
-  overrides?: ProviderTextOverrides;
-}
 
 export interface ProviderDraftModel {
   model_id: string;
@@ -42,13 +29,14 @@ export interface ProviderDraftModel {
   node_kind: string;
   source: ModelSource;
   enabled: boolean;
+  configured: boolean;
   binding: string;
   binding_status: BindingStatus;
   binding_display_name: string;
   stale: boolean;
   can_configure: boolean;
   can_delete: boolean;
-  text_capabilities?: ProviderTextCapabilities;
+  text?: TextModelView;
 }
 
 export interface ProviderDraft {
@@ -76,49 +64,78 @@ function nextDraftKey(): string {
 }
 
 function cloneTextCapabilities(
-  capabilities: ProviderTextCapabilities | undefined,
-): ProviderTextCapabilities | undefined {
+  capabilities: TextCapabilities | undefined,
+): TextCapabilities | undefined {
   if (!capabilities) return undefined;
   return {
     vision: capabilities.vision,
     reasoning: capabilities.reasoning,
     max_output_tokens: capabilities.max_output_tokens,
-    ...(capabilities.available_efforts
-      ? { available_efforts: [...capabilities.available_efforts] }
+    ...(capabilities.supported_efforts
+      ? { supported_efforts: [...capabilities.supported_efforts] }
       : {}),
-    ...(capabilities.enabled_efforts ? { enabled_efforts: [...capabilities.enabled_efforts] } : {}),
     ...(capabilities.default_effort ? { default_effort: capabilities.default_effort } : {}),
-    ...(capabilities.overrides
-      ? {
-          overrides: {
-            ...(capabilities.overrides.vision !== undefined
-              ? { vision: capabilities.overrides.vision }
-              : {}),
-            ...(capabilities.overrides.reasoning !== undefined
-              ? { reasoning: capabilities.overrides.reasoning }
-              : {}),
-            ...(capabilities.overrides.reasoning_efforts !== undefined
-              ? { reasoning_efforts: [...capabilities.overrides.reasoning_efforts] }
-              : {}),
-            ...(capabilities.overrides.max_output_tokens !== undefined
-              ? { max_output_tokens: capabilities.overrides.max_output_tokens }
-              : {}),
-          },
-        }
-      : {}),
+  };
+}
+
+export function cloneTextOverrides(
+  overrides: TextOverrides | undefined,
+): TextOverrides | undefined {
+  if (!overrides) return undefined;
+  const cloned: TextOverrides = {};
+  if (overrides.vision !== undefined) cloned.vision = overrides.vision;
+  if (overrides.reasoning !== undefined) cloned.reasoning = overrides.reasoning;
+  if (overrides.disabled_efforts && overrides.disabled_efforts.length > 0) {
+    cloned.disabled_efforts = [...overrides.disabled_efforts];
+  }
+  if (overrides.max_output_tokens !== undefined) {
+    cloned.max_output_tokens = overrides.max_output_tokens;
+  }
+  if (
+    cloned.vision === undefined &&
+    cloned.reasoning === undefined &&
+    cloned.disabled_efforts === undefined &&
+    cloned.max_output_tokens === undefined
+  ) {
+    return undefined;
+  }
+  return cloned;
+}
+
+function cloneTextCapabilitiesView(view: TextCapabilitiesView): TextCapabilitiesView {
+  return {
+    vision: view.vision,
+    reasoning: view.reasoning,
+    available_efforts: [...view.available_efforts],
+    enabled_efforts: [...view.enabled_efforts],
+    default_effort: view.default_effort,
+    max_output_tokens: view.max_output_tokens,
+  };
+}
+
+function cloneTextModelView(view: TextModelView | undefined): TextModelView | undefined {
+  if (!view) return undefined;
+  const baseline = cloneTextCapabilities(view.baseline);
+  const overrides = cloneTextOverrides(view.overrides);
+  return {
+    ...(view.same_as ? { same_as: view.same_as } : {}),
+    same_as_status: view.same_as_status,
+    ...(baseline ? { baseline } : {}),
+    ...(overrides ? { overrides } : {}),
+    effective: cloneTextCapabilitiesView(view.effective),
   };
 }
 
 function cloneDraftModel(model: ProviderDraftModel): ProviderDraftModel {
+  const text = cloneTextModelView(model.text);
   return {
     ...model,
-    ...(model.text_capabilities
-      ? { text_capabilities: cloneTextCapabilities(model.text_capabilities) }
-      : {}),
+    ...(text ? { text } : {}),
   };
 }
 
 function draftModelFromView(model: ProviderModelView): ProviderDraftModel {
+  const text = cloneTextModelView(model.text);
   return cloneDraftModel({
     model_id: model.model_id,
     display_name: model.display_name,
@@ -126,13 +143,14 @@ function draftModelFromView(model: ProviderModelView): ProviderDraftModel {
     node_kind: model.node_kind,
     source: model.source,
     enabled: model.enabled,
+    configured: model.configured,
     binding: model.binding,
     binding_status: model.binding_status,
     binding_display_name: model.binding_display_name,
     stale: model.stale,
     can_configure: model.can_configure,
     can_delete: model.can_delete,
-    ...(model.text_capabilities ? { text_capabilities: model.text_capabilities } : {}),
+    ...(text ? { text } : {}),
   });
 }
 
@@ -166,21 +184,21 @@ function draftModelFromBuiltin(
   model: PresetBuiltinModelInfo,
   enabled: boolean,
 ): ProviderDraftModel {
+  const text = cloneTextModelView(model.text);
   return cloneDraftModel({
     model_id: model.model_id,
     display_name: model.display_name,
     node_kind: model.node_kind,
     source: "builtin",
     enabled,
+    configured: false,
     binding: model.binding,
     binding_status: "resolved",
     binding_display_name: model.binding_display_name,
     stale: false,
     can_configure: model.can_configure,
     can_delete: false,
-    ...(model.text_capabilities
-      ? { text_capabilities: cloneTextCapabilities(model.text_capabilities) }
-      : {}),
+    ...(text ? { text } : {}),
   });
 }
 
@@ -235,40 +253,6 @@ export function findPresetBuiltin(
   modelID: string,
 ): PresetBuiltinModelInfo | undefined {
   return findPreset(catalog, presetID)?.builtin_models.find((model) => model.model_id === modelID);
-}
-
-export function findCatalogTextDefaults(
-  catalog: RegistryCatalog | undefined,
-  modelID: string,
-): {
-  vision: boolean;
-  reasoning: boolean;
-  max_output_tokens: number;
-  available_efforts?: string[];
-  enabled_efforts?: string[];
-  default_effort?: string;
-} {
-  for (const preset of catalog?.presets ?? []) {
-    for (const model of preset.builtin_models) {
-      if (model.model_id === modelID && model.text_capabilities) {
-        return {
-          vision: model.text_capabilities.vision,
-          reasoning: model.text_capabilities.reasoning,
-          max_output_tokens: model.text_capabilities.max_output_tokens,
-          ...(model.text_capabilities.available_efforts
-            ? { available_efforts: [...model.text_capabilities.available_efforts] }
-            : {}),
-          ...(model.text_capabilities.enabled_efforts
-            ? { enabled_efforts: [...model.text_capabilities.enabled_efforts] }
-            : {}),
-          ...(model.text_capabilities.default_effort
-            ? { default_effort: model.text_capabilities.default_effort }
-            : {}),
-        };
-      }
-    }
-  }
-  return { vision: false, reasoning: false, max_output_tokens: 0 };
 }
 
 export function catalogBindingDisplayName(
@@ -326,6 +310,28 @@ export function safeHostLabel(rawURL: string): string {
   }
 }
 
+function comparableOverrides(overrides: TextOverrides | undefined): unknown {
+  if (!overrides) return null;
+  const disabled =
+    overrides.disabled_efforts && overrides.disabled_efforts.length > 0
+      ? [...overrides.disabled_efforts]
+      : [];
+  if (
+    overrides.vision === undefined &&
+    overrides.reasoning === undefined &&
+    overrides.max_output_tokens === undefined &&
+    disabled.length === 0
+  ) {
+    return null;
+  }
+  return {
+    vision: overrides.vision ?? null,
+    reasoning: overrides.reasoning ?? null,
+    disabled_efforts: disabled,
+    max_output_tokens: overrides.max_output_tokens ?? null,
+  };
+}
+
 function draftModelComparable(model: ProviderDraftModel): unknown {
   return {
     model_id: model.model_id,
@@ -334,8 +340,102 @@ function draftModelComparable(model: ProviderDraftModel): unknown {
     enabled: model.enabled,
     alias: model.alias ?? "",
     binding: model.binding,
-    text_capabilities: model.text_capabilities ?? null,
+    same_as: model.node_kind === "text" ? (model.text?.same_as ?? "") : "",
+    overrides: model.node_kind === "text" ? comparableOverrides(model.text?.overrides) : null,
   };
+}
+
+export interface TextModelRefreshRequest {
+  modelID: string;
+  sameAs: string;
+  overrides?: TextOverrides;
+}
+
+export function textOverridesEqual(
+  left: TextOverrides | undefined,
+  right: TextOverrides | undefined,
+): boolean {
+  return JSON.stringify(comparableOverrides(left)) === JSON.stringify(comparableOverrides(right));
+}
+
+export function textModelViewSignature(view: TextModelView | undefined): string {
+  if (!view) return "";
+  const baseline = view.baseline
+    ? {
+        vision: view.baseline.vision,
+        reasoning: view.baseline.reasoning,
+        supported_efforts: view.baseline.supported_efforts ?? [],
+        default_effort: view.baseline.default_effort ?? "",
+        max_output_tokens: view.baseline.max_output_tokens,
+      }
+    : null;
+  return JSON.stringify({
+    same_as: view.same_as ?? "",
+    same_as_status: view.same_as_status,
+    baseline,
+    overrides: comparableOverrides(view.overrides),
+    effective: {
+      vision: view.effective.vision,
+      reasoning: view.effective.reasoning,
+      available_efforts: view.effective.available_efforts,
+      enabled_efforts: view.effective.enabled_efforts,
+      default_effort: view.effective.default_effort,
+      max_output_tokens: view.effective.max_output_tokens,
+    },
+  });
+}
+
+export function mergeDraftTextAfterRefresh(
+  draft: ProviderDraft,
+  saved: ProviderDraft,
+): { draft: ProviderDraft; requests: TextModelRefreshRequest[] } {
+  const savedModels = new Map(saved.models.map((model) => [model.model_id, model]));
+  const requests: TextModelRefreshRequest[] = [];
+  let changed = false;
+  const models = draft.models.map((model) => {
+    if (model.node_kind !== "text") return model;
+    const savedModel = savedModels.get(model.model_id);
+    if (!savedModel || savedModel.node_kind !== "text" || !savedModel.text) return model;
+    const sameAs = model.text?.same_as ?? "";
+    if (sameAs !== (savedModel.text.same_as ?? "")) return model;
+    const overrides = cloneTextOverrides(model.text?.overrides);
+    if (textOverridesEqual(overrides, savedModel.text.overrides)) {
+      const nextText = cloneTextModelView(savedModel.text);
+      if (!nextText) return model;
+      changed = true;
+      return { ...model, text: nextText };
+    }
+    requests.push({
+      modelID: model.model_id,
+      sameAs,
+      ...(overrides ? { overrides } : {}),
+    });
+    return model;
+  });
+  return { draft: changed ? { ...draft, models } : draft, requests };
+}
+
+export function applyRefreshedTextModel(
+  draft: ProviderDraft,
+  request: TextModelRefreshRequest,
+  text: TextModelView,
+): ProviderDraft {
+  let changed = false;
+  const models = draft.models.map((model) => {
+    if (
+      model.model_id !== request.modelID ||
+      model.node_kind !== "text" ||
+      (model.text?.same_as ?? "") !== request.sameAs ||
+      !textOverridesEqual(model.text?.overrides, request.overrides)
+    ) {
+      return model;
+    }
+    const nextText = cloneTextModelView(text);
+    if (!nextText) return model;
+    changed = true;
+    return { ...model, text: nextText };
+  });
+  return changed ? { ...draft, models } : draft;
 }
 
 export function isDraftDirty(baseline: ProviderDraft, draft: ProviderDraft): boolean {
@@ -402,27 +502,21 @@ export function deleteDraftModel(
   };
 }
 
-function textOverridesInput(model: ProviderDraftModel): TextOverrides | undefined {
-  const overrides = model.text_capabilities?.overrides;
-  if (!overrides) return undefined;
-  const wire: Record<string, boolean | number | string[] | null> = {};
-  if (typeof overrides.vision === "boolean") wire.vision = overrides.vision;
-  if (typeof overrides.reasoning === "boolean") wire.reasoning = overrides.reasoning;
-  if (Array.isArray(overrides.reasoning_efforts) && overrides.reasoning_efforts.length > 0) {
-    wire.reasoning_efforts = [...overrides.reasoning_efforts];
-  }
-  if ("max_output_tokens" in overrides && overrides.max_output_tokens !== undefined) {
-    wire.max_output_tokens = overrides.max_output_tokens;
-  }
-  if (Object.keys(wire).length === 0) return undefined;
-  return wire as unknown as TextOverrides;
+function providerModelTextInput(model: ProviderDraftModel): TextModelInput | undefined {
+  if (model.node_kind !== "text" || !model.configured) return undefined;
+  const overrides = cloneTextOverrides(model.text?.overrides);
+  const sameAs = model.text?.same_as?.trim() ?? "";
+  return {
+    ...(sameAs ? { same_as: sameAs } : {}),
+    ...(overrides ? { overrides } : {}),
+  };
 }
 
 function providerModelInputs(draft: ProviderDraft): ProviderModelInput[] {
   return draft.models
-    .filter((model) => model.enabled || model.can_delete)
+    .filter((model) => model.enabled || model.configured)
     .map((model) => {
-      const overrides = textOverridesInput(model);
+      const text = providerModelTextInput(model);
       return {
         model_id: model.model_id,
         node_kind: model.node_kind,
@@ -430,7 +524,7 @@ function providerModelInputs(draft: ProviderDraft): ProviderModelInput[] {
         enabled: model.enabled,
         ...(model.alias ? { alias: model.alias } : {}),
         ...(model.binding ? { binding: model.binding } : {}),
-        ...(overrides ? { text_overrides: overrides } : {}),
+        ...(text !== undefined ? { text } : {}),
       };
     });
 }
@@ -558,7 +652,7 @@ export function mergeDraftModelsFromDiscovery(
     return { ...cloneDraftModel(model), stale };
   });
   for (const view of result.models) {
-    if (view.source !== "remote" || view.can_delete || view.enabled || seenIDs.has(view.model_id)) {
+    if (view.source !== "remote" || view.configured || view.enabled || seenIDs.has(view.model_id)) {
       continue;
     }
     merged.push(

@@ -21,18 +21,21 @@ import (
 func modelInputsFromSummary(summary generation.ProviderSummary) []generation.ProviderModelInput {
 	inputs := make([]generation.ProviderModelInput, 0, len(summary.Models))
 	for _, model := range summary.Models {
-		var overrides *generation.TextOverrides
-		if model.TextCapabilities != nil {
-			overrides = model.TextCapabilities.Overrides
+		if !model.Enabled && !model.Configured {
+			continue
+		}
+		var text *generation.TextModelInput
+		if model.NodeKind == generation.NodeKindText && model.Configured && model.Text != nil {
+			text = &generation.TextModelInput{SameAs: model.Text.SameAs, Overrides: model.Text.Overrides}
 		}
 		input := generation.ProviderModelInput{
-			ModelID:       model.ModelID,
-			NodeKind:      model.NodeKind,
-			Source:        model.Source,
-			Enabled:       model.Enabled,
-			Alias:         model.Alias,
-			Binding:       model.Binding,
-			TextOverrides: overrides,
+			ModelID:  model.ModelID,
+			NodeKind: model.NodeKind,
+			Source:   model.Source,
+			Enabled:  model.Enabled,
+			Alias:    model.Alias,
+			Binding:  model.Binding,
+			Text:     text,
 		}
 		inputs = append(inputs, input)
 	}
@@ -73,8 +76,9 @@ func TestProviderStoreCRUDAtomicWriteAndBackupRotation(t *testing.T) {
 		t.Fatalf("H3 view = %#v", h3)
 	}
 	m3, ok := findModelView(summary, "MiniMax-M3")
-	if !ok || !m3.Enabled || m3.Binding != "llm/openai_chat" || m3.BindingStatus != generation.BindingStatusResolved ||
-		m3.BindingDisplayName != "OpenAI Chat" || !m3.CanConfigure || m3.CanDelete || m3.TextCapabilities == nil {
+	if !ok || !m3.Enabled || !m3.Configured || m3.Binding != "llm/openai_chat" || m3.BindingStatus != generation.BindingStatusResolved ||
+		m3.BindingDisplayName != "OpenAI Chat" || !m3.CanConfigure || m3.CanDelete || m3.Text == nil ||
+		m3.Text.SameAs != "MiniMax-M3" || m3.Text.Baseline == nil {
 		t.Fatalf("M3 view = %#v", m3)
 	}
 	disabled, ok := findModelView(summary, "image-01")
@@ -622,11 +626,12 @@ func TestProviderRegistryCatalogAndUnwiredTaskSubmission(t *testing.T) {
 	}
 	wantH3Binding := generation.ModelBinding("minimax", "MiniMax-H3").String()
 	if h3Info == nil || h3Info.Binding != wantH3Binding || h3Info.BindingDisplayName != "MiniMax Video V2" ||
-		h3Info.NodeKind != "video" || h3Info.CanConfigure || h3Info.TextCapabilities != nil {
+		h3Info.NodeKind != "video" || h3Info.CanConfigure || h3Info.Text != nil {
 		t.Fatalf("H3 builtin info = %#v", h3Info)
 	}
 	if m3Info == nil || m3Info.Binding != "llm/openai_chat" || m3Info.BindingDisplayName != "OpenAI Chat" ||
-		m3Info.NodeKind != "text" || !m3Info.CanConfigure || m3Info.TextCapabilities == nil {
+		m3Info.NodeKind != "text" || !m3Info.CanConfigure || m3Info.Text == nil ||
+		m3Info.Text.SameAs != "MiniMax-M3" || m3Info.Text.Baseline == nil {
 		t.Fatalf("M3 builtin info = %#v", m3Info)
 	}
 	if len(catalog.BuiltinMediaModels) != 20 || len(catalog.MediaProtocols) != 6 || len(catalog.LLMProtocols) != 4 {
@@ -681,4 +686,160 @@ func TestProviderRegistryCatalogAndUnwiredTaskSubmission(t *testing.T) {
 		return err == nil && cur.Status == generation.TaskStatusQueued &&
 			cur.SubmitEvidence == generation.SubmitEvidenceAccepted && cur.RemoteTaskID != ""
 	})
+}
+
+func TestProviderCacheLifecycleIntegration(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dataDir := t.TempDir()
+	writeProvidersFixture(t, dataDir, []generation.Provider{
+		{
+			ID: "prov-a", Name: "账号 A", BaseURL: "https://a.example.com/v1", APIKey: "key-a",
+			Models: []generation.ModelEntry{{
+				ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
+				Enabled: true, Binding: "protocol/minimax/video-v2",
+			}},
+		},
+		{
+			ID: "prov-b", Name: "账号 B", BaseURL: "https://b.example.com/v1", APIKey: "key-b",
+			Models: []generation.ModelEntry{{
+				ModelID: "b-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
+				Enabled: true, Binding: "protocol/minimax/video-v2",
+			}},
+		},
+	})
+	cachePath := filepath.Join(dataDir, "provider_cache.json")
+	writeProviderCacheFixture(t, dataDir,
+		map[string]any{
+			"prov-a": discoveryEntryFixture("https://a.example.com/v1", "key-a", true, []generation.DiscoveredModel{
+				{ModelID: "a-remote", DisplayName: "A Remote", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
+				{ModelID: "a-extra", DisplayName: "A Extra", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
+			}),
+			"prov-b": discoveryEntryFixture("https://b.example.com/v1", "key-b", true, []generation.DiscoveredModel{
+				{ModelID: "b-remote", DisplayName: "B Remote", NodeKind: generation.NodeKindVideo, Binding: "protocol/minimax/video-v2"},
+			}),
+		},
+		map[string]any{
+			"prov-a\x00a-remote\x00voice_id": optionsEntryFixture("https://a.example.com/v1", "key-a"),
+			"prov-b\x00b-remote\x00voice_id": optionsEntryFixture("https://b.example.com/v1", "key-b"),
+		},
+	)
+	service := newTestService(t, nil, dataDir)
+	summaryA := mustProviderSummary(t, service, "prov-a")
+	if _, ok := findModelView(summaryA, "a-extra"); !ok {
+		t.Fatalf("cache discovery not reflected in view = %#v", summaryA.Models)
+	}
+
+	// 仅改名不改变连接指纹，不得清理缓存
+	summaryA = mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
+		APIKeyMode: generation.UpdateAPIKeyModeKeep,
+		Models: []generation.ProviderModelInput{{
+			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
+			Enabled: true, Binding: "protocol/minimax/video-v2",
+		}},
+	})
+	raw, err := os.ReadFile(cachePath)
+	noErr(t, err)
+	var doc struct {
+		Discovery map[string]any `json:"discovery"`
+		Options   map[string]any `json:"options"`
+	}
+	noErr(t, json.Unmarshal(raw, &doc))
+	if _, ok := doc.Discovery["prov-a"]; !ok || len(doc.Discovery) != 2 || len(doc.Options) != 2 {
+		t.Fatalf("cache purged on name-only update: %#v", doc)
+	}
+
+	// 连接指纹变化仅清理该供应商双分区，其他供应商动态选项保留
+	summaryA = mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
+		APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "key-a-rotated",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
+			Enabled: true, Binding: "protocol/minimax/video-v2",
+		}},
+	})
+	if _, ok := findModelView(summaryA, "a-extra"); ok {
+		t.Fatalf("stale discovery leaked after key rotation = %#v", summaryA.Models)
+	}
+	raw, err = os.ReadFile(cachePath)
+	noErr(t, err)
+	doc = struct {
+		Discovery map[string]any `json:"discovery"`
+		Options   map[string]any `json:"options"`
+	}{}
+	noErr(t, json.Unmarshal(raw, &doc))
+	if _, ok := doc.Discovery["prov-a"]; ok || len(doc.Discovery) != 1 {
+		t.Fatalf("rotated provider discovery not purged: %#v", doc.Discovery)
+	}
+	if _, ok := doc.Discovery["prov-b"]; !ok {
+		t.Fatalf("unrelated provider discovery dropped: %#v", doc.Discovery)
+	}
+	if _, ok := doc.Options["prov-a\x00a-remote\x00voice_id"]; ok {
+		t.Fatalf("rotated provider options not purged: %#v", doc.Options)
+	}
+	if _, ok := doc.Options["prov-b\x00b-remote\x00voice_id"]; !ok {
+		t.Fatalf("unrelated provider options dropped: %#v", doc.Options)
+	}
+
+	noErr(t, service.DeleteProvider(ctx, "prov-b"))
+	raw, err = os.ReadFile(cachePath)
+	noErr(t, err)
+	doc = struct {
+		Discovery map[string]any `json:"discovery"`
+		Options   map[string]any `json:"options"`
+	}{}
+	noErr(t, json.Unmarshal(raw, &doc))
+	if len(doc.Discovery) != 0 || len(doc.Options) != 0 {
+		t.Fatalf("deleted provider cache not purged: %#v", doc)
+	}
+
+	// 缓存文件损坏绝不触发主配置保护态，后续写入静默重建
+	noErr(t, os.WriteFile(cachePath, []byte("{corrupt-cache"), 0o600))
+	state, err := service.ReloadProviders(ctx)
+	noErr(t, err)
+	if state.Status != generation.ProviderStoreStatusReady || state.Protection != nil || len(state.Providers) != 1 {
+		t.Fatalf("corrupt cache affected provider state = %#v", state)
+	}
+	mustUpdateProvider(t, service, generation.UpdateProviderInput{
+		ID: "prov-a", Name: "账号 A 改名", SiteID: "", BaseURL: "https://a.example.com/v1",
+		APIKeyMode: generation.UpdateAPIKeyModeReplace, APIKey: "key-a-another",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "a-remote", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceRemote,
+			Enabled: true, Binding: "protocol/minimax/video-v2",
+		}},
+	})
+	raw, err = os.ReadFile(cachePath)
+	noErr(t, err)
+	var rebuilt struct {
+		SchemaVersion int            `json:"schema_version"`
+		Discovery     map[string]any `json:"discovery"`
+		Options       map[string]any `json:"options"`
+	}
+	noErr(t, json.Unmarshal(raw, &rebuilt))
+	if rebuilt.SchemaVersion != 1 || len(rebuilt.Discovery) != 0 || len(rebuilt.Options) != 0 {
+		t.Fatalf("rebuilt cache = %#v raw=%s", rebuilt, raw)
+	}
+
+	resetDir := t.TempDir()
+	writeProviderCacheFixture(t, resetDir, map[string]any{"prov-x": discoveryEntryFixture("https://x.example.com", "k", true, nil)}, nil)
+	noErr(t, os.WriteFile(filepath.Join(resetDir, "providers.json"), []byte("{broken"), 0o600))
+	noErr(t, os.WriteFile(filepath.Join(resetDir, "providers.json.bak"), []byte("{broken-bak"), 0o600))
+	resetService := newTestService(t, nil, resetDir)
+	reset, err := resetService.ResetProvidersConfig(ctx)
+	noErr(t, err)
+	if reset.State.Status != generation.ProviderStoreStatusReady {
+		t.Fatalf("reset state = %#v", reset.State)
+	}
+	resetRaw, err := os.ReadFile(filepath.Join(resetDir, "provider_cache.json"))
+	noErr(t, err)
+	var resetCache struct {
+		SchemaVersion int            `json:"schema_version"`
+		Discovery     map[string]any `json:"discovery"`
+		Options       map[string]any `json:"options"`
+	}
+	noErr(t, json.Unmarshal(resetRaw, &resetCache))
+	if resetCache.SchemaVersion != 1 || len(resetCache.Discovery) != 0 || len(resetCache.Options) != 0 {
+		t.Fatalf("reset cache = %#v", resetCache)
+	}
 }

@@ -224,8 +224,8 @@ func createScriptedTextProvider(t *testing.T, f *taskEngineFixture, protocolID s
 		Models: []generation.ProviderModelInput{{
 			ModelID: modelID, NodeKind: generation.NodeKindText,
 			Source: generation.ModelSourceManual, Enabled: true,
-			Binding:       "llm/" + protocolID,
-			TextOverrides: &generation.TextOverrides{Vision: &vision, Reasoning: &reasoning},
+			Binding: "llm/" + protocolID,
+			Text:    &generation.TextModelInput{Overrides: &generation.TextOverrides{Vision: &vision, Reasoning: &reasoning}},
 		}},
 	})
 	if err != nil {

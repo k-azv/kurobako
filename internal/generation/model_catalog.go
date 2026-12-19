@@ -31,125 +31,6 @@ type resolvedProviderModel struct {
 	llm           LLMProtocol
 }
 
-func isEmptyTextOverrides(overrides *TextOverrides) bool {
-	if overrides == nil {
-		return true
-	}
-	return overrides.Vision == nil && overrides.Reasoning == nil && overrides.ReasoningEfforts == nil && overrides.MaxOutputTokens == nil
-}
-
-func parseReasoningEffort(raw string) (ReasoningEffort, bool) {
-	switch effort := ReasoningEffort(strings.TrimSpace(raw)); effort {
-	case ReasoningEffortOff,
-		ReasoningEffortMinimal,
-		ReasoningEffortLow,
-		ReasoningEffortMedium,
-		ReasoningEffortHigh,
-		ReasoningEffortXHigh,
-		ReasoningEffortMax:
-		return effort, true
-	default:
-		return "", false
-	}
-}
-
-func normalizeReasoningEffortsOverride(raw []string) ([]string, error) {
-	if raw == nil {
-		return nil, nil
-	}
-	selected := make(map[ReasoningEffort]bool, len(raw))
-	for _, item := range raw {
-		effort, ok := parseReasoningEffort(item)
-		if !ok {
-			return nil, fmt.Errorf("invalid reasoning effort %q", item)
-		}
-		selected[effort] = true
-	}
-	if len(selected) == 0 {
-		return nil, errors.New("reasoning_efforts must contain at least one effort")
-	}
-	normalized := make([]string, 0, len(selected))
-	for _, effort := range AllReasoningEfforts {
-		if selected[effort] {
-			normalized = append(normalized, string(effort))
-		}
-	}
-	return normalized, nil
-}
-
-func allReasoningEffortStrings() []string {
-	values := make([]string, len(AllReasoningEfforts))
-	for index, effort := range AllReasoningEfforts {
-		values[index] = string(effort)
-	}
-	return values
-}
-
-func normalizeSupportedEfforts(supported []ReasoningEffort) []string {
-	if len(supported) == 0 {
-		return allReasoningEffortStrings()
-	}
-	seen := make(map[ReasoningEffort]bool, len(supported))
-	for _, item := range supported {
-		if effort, ok := parseReasoningEffort(string(item)); ok {
-			seen[effort] = true
-		}
-	}
-	if len(seen) == 0 {
-		return allReasoningEffortStrings()
-	}
-	result := make([]string, 0, len(seen))
-	for _, effort := range AllReasoningEfforts {
-		if seen[effort] {
-			result = append(result, string(effort))
-		}
-	}
-	return result
-}
-
-func resolveEnabledEfforts(available, overrideEfforts []string) []string {
-	if len(overrideEfforts) == 0 {
-		return slices.Clone(available)
-	}
-	wanted := make(map[string]bool, len(overrideEfforts))
-	for _, item := range overrideEfforts {
-		if effort, ok := parseReasoningEffort(item); ok {
-			wanted[string(effort)] = true
-		}
-	}
-	filtered := make([]string, 0, len(available))
-	for _, effort := range available {
-		if wanted[effort] {
-			filtered = append(filtered, effort)
-		}
-	}
-	if len(filtered) == 0 {
-		return slices.Clone(available)
-	}
-	return filtered
-}
-
-func resolveDefaultReasoningEffort(metaDefault ReasoningEffort, enabled []string) string {
-	if len(enabled) == 0 {
-		return ""
-	}
-	if effort, ok := parseReasoningEffort(string(metaDefault)); ok && slices.Contains(enabled, string(effort)) {
-		return string(effort)
-	}
-	if slices.Contains(enabled, string(ReasoningEffortHigh)) {
-		return string(ReasoningEffortHigh)
-	}
-	if slices.Contains(enabled, string(ReasoningEffortMedium)) {
-		return string(ReasoningEffortMedium)
-	}
-	for _, effort := range enabled {
-		if effort != string(ReasoningEffortOff) {
-			return effort
-		}
-	}
-	return enabled[0]
-}
-
 func (service *Service) deriveBindingNodeKind(binding Binding, raw string) (string, error) {
 	switch binding.Kind {
 	case BindingKindModel:
@@ -192,7 +73,7 @@ func (service *Service) normalizeProviderModelsLocked(
 	}
 	existingByID := make(map[string]ModelEntry, len(existing))
 	for _, entry := range existing {
-		existingByID[entry.ModelID] = entry
+		existingByID[entry.ModelID] = cloneModelEntry(entry)
 	}
 	discoveredBindings := map[string]string{}
 	if discovery != nil {
@@ -232,7 +113,7 @@ func (service *Service) normalizeProviderModelsLocked(
 			})
 			continue
 		}
-		if !existed && entry.Source == ModelSourceRemote && !entry.Enabled {
+		if entry.NodeKind != NodeKindText && !existed && entry.Source == ModelSourceRemote && !entry.Enabled {
 			continue
 		}
 		result = append(result, entry)
@@ -262,12 +143,11 @@ func (service *Service) normalizeProviderModelInputLocked(
 	}
 	inputKind := strings.TrimSpace(input.NodeKind)
 	inputAlias := strings.TrimSpace(input.Alias)
-	overrides := cloneTextOverrides(input.TextOverrides)
 	source := input.Source
 	if source == "" {
 		if existed {
 			source = existingEntry.Source
-		} else if hasBuiltin && (inputBinding == "" || inputBinding == builtin.Binding) && inputAlias == "" && isEmptyTextOverrides(overrides) {
+		} else if hasBuiltin && (inputBinding == "" || inputBinding == builtin.Binding) && inputAlias == "" && isEmptyTextModelInput(input.Text) {
 			source = ModelSourceBuiltin
 		} else {
 			source = ModelSourceManual
@@ -347,25 +227,43 @@ func (service *Service) normalizeProviderModelInputLocked(
 			return ModelEntry{}, false, providerModelBindingInvalidError(fmt.Errorf("binding kind %s mismatches node kind %s", derivedKind, nodeKind))
 		}
 	}
-	if overrides != nil {
-		if nodeKind != NodeKindText {
-			return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
+	if nodeKind != NodeKindText && input.Text != nil {
+		return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
+	}
+	var textConfig *TextModelConfig
+	if nodeKind == NodeKindText {
+		var existingText *TextModelConfig
+		if existed && existingEntry.NodeKind == NodeKindText {
+			existingText = existingEntry.Text
 		}
-		if overrides.MaxOutputTokens != nil && *overrides.MaxOutputTokens <= 0 {
-			return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
-		}
-		if overrides.ReasoningEfforts != nil {
-			normalized, err := normalizeReasoningEffortsOverride(overrides.ReasoningEfforts)
+		switch {
+		case input.Text == nil && existingText != nil:
+			refreshed, err := refreshTextModelConfig(service.registry, existingText)
+			if err != nil {
+				return ModelEntry{}, false, err
+			}
+			textConfig = refreshed
+		case input.Text == nil:
+			textConfig = initTextModelConfig(service.registry, modelID)
+		default:
+			overrides, err := normalizeTextOverrides(input.Text.Overrides)
 			if err != nil {
 				return ModelEntry{}, false, invalidProviderConfigError("provider_config_invalid")
 			}
-			overrides.ReasoningEfforts = normalized
+			canonical, baseline, _, _, err := resolveTextBaselineForSaveOrPreview(service.registry, input.Text.SameAs, existingText)
+			if err != nil {
+				return ModelEntry{}, false, err
+			}
+			textConfig = &TextModelConfig{SameAs: canonical, Baseline: baseline, Overrides: overrides}
+		}
+		if textConfig == nil {
+			textConfig = &TextModelConfig{}
 		}
 	}
 
 	pureBuiltin := false
-	if hasBuiltin && source == ModelSourceBuiltin && nodeKind == builtin.NodeKind &&
-		(inputBinding == "" || inputBinding == builtin.Binding) && inputAlias == "" && overrides == nil {
+	if nodeKind != NodeKindText && hasBuiltin && source == ModelSourceBuiltin && nodeKind == builtin.NodeKind &&
+		(inputBinding == "" || inputBinding == builtin.Binding) && inputAlias == "" && input.Text == nil {
 		pureBuiltin = true
 		effectiveBinding = builtin.Binding
 	}
@@ -374,13 +272,13 @@ func (service *Service) normalizeProviderModelInputLocked(
 		persistedBinding = ""
 	}
 	return ModelEntry{
-		ModelID:       modelID,
-		NodeKind:      nodeKind,
-		Source:        source,
-		Enabled:       input.Enabled,
-		Alias:         inputAlias,
-		Binding:       persistedBinding,
-		TextOverrides: overrides,
+		ModelID:  modelID,
+		NodeKind: nodeKind,
+		Source:   source,
+		Enabled:  input.Enabled,
+		Alias:    inputAlias,
+		Binding:  persistedBinding,
+		Text:     textConfig,
 	}, pureBuiltin, nil
 }
 
@@ -498,9 +396,9 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 	if binding == "" && builtin != nil && entry.Source == ModelSourceBuiltin {
 		binding = builtin.Binding
 	}
-	isPureBuiltin := builtin != nil && entry.Source == ModelSourceBuiltin &&
+	isPureBuiltin := builtin != nil && entry.NodeKind != NodeKindText && entry.Source == ModelSourceBuiltin &&
 		(entry.Binding == "" || entry.Binding == builtin.Binding) &&
-		entry.Alias == "" && isEmptyTextOverrides(entry.TextOverrides)
+		entry.Alias == "" && entry.Text == nil
 	inDiscovery := discovery != nil
 
 	view := ProviderModelView{
@@ -509,6 +407,7 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 		NodeKind:      entry.NodeKind,
 		Source:        entry.Source,
 		Enabled:       explicitPresent && entry.Enabled,
+		Configured:    explicitPresent,
 		Binding:       binding,
 		BindingStatus: BindingStatusUnavailable,
 		Stale: entry.Source == ModelSourceRemote && explicitPresent && entry.Enabled &&
@@ -556,61 +455,26 @@ func buildResolvedProviderModel(reg *Registry, builtin *PresetBuiltinModel, expl
 		resolved.view.BindingDisplayName = rawBinding
 	}
 
-	displayName := entry.Alias
-	if displayName == "" && entry.NodeKind == NodeKindText {
-		if meta, ok := reg.LookupTextModel(entry.ModelID); ok && strings.TrimSpace(meta.DisplayName) != "" {
-			displayName = strings.TrimSpace(meta.DisplayName)
-		}
-	}
-	if displayName == "" && builtin != nil {
-		displayName = strings.TrimSpace(builtin.DisplayName)
-	}
-	if displayName == "" && discovery != nil {
-		displayName = strings.TrimSpace(discovery.DisplayName)
-	}
-	if displayName == "" {
-		displayName = entry.ModelID
-	}
-	resolved.view.DisplayName = displayName
+	resolved.view.DisplayName = resolveTextModelDisplayName(reg, entry.NodeKind, entry.ModelID, entry.Alias, builtin, discovery)
 
 	if entry.NodeKind == NodeKindText {
-		meta, _ := reg.LookupTextModel(entry.ModelID)
-		availableEfforts := normalizeSupportedEfforts(meta.SupportedEfforts)
-		overrides := cloneTextOverrides(entry.TextOverrides)
-		var overrideEfforts []string
-		if overrides != nil {
-			overrideEfforts = overrides.ReasoningEfforts
+		textConfig := entry.Text
+		if textConfig == nil {
+			textConfig = initTextModelConfig(reg, entry.ModelID)
 		}
-		enabledEfforts := resolveEnabledEfforts(availableEfforts, overrideEfforts)
-		defaultEffort := resolveDefaultReasoningEffort(meta.DefaultEffort, enabledEfforts)
-		textCaps := &TextCapabilitiesView{
-			Vision:           meta.Vision,
-			Reasoning:        meta.Reasoning,
-			AvailableEfforts: availableEfforts,
-			EnabledEfforts:   enabledEfforts,
-			DefaultEffort:    defaultEffort,
-			MaxOutputTokens:  meta.MaxOutputTokens,
-		}
-		if overrides != nil {
-			if overrides.Vision != nil {
-				textCaps.Vision = *overrides.Vision
-			}
-			if overrides.Reasoning != nil {
-				textCaps.Reasoning = *overrides.Reasoning
-			}
-			if overrides.MaxOutputTokens != nil {
-				textCaps.MaxOutputTokens = *overrides.MaxOutputTokens
-			}
-			textCaps.Overrides = overrides
-		}
-		resolved.view.TextCapabilities = textCaps
+		textView := textModelViewForConfig(reg, textConfig)
+		resolved.view.Text = &textView
 	}
 
 	canConfigure := entry.NodeKind == NodeKindText ||
 		resolved.view.BindingStatus == BindingStatusUnavailable ||
 		(explicitPresent && !isPureBuiltin)
 	resolved.view.CanConfigure = canConfigure
-	resolved.view.CanDelete = explicitPresent && !isPureBuiltin
+	if entry.NodeKind == NodeKindText {
+		resolved.view.CanDelete = explicitPresent && builtin == nil
+	} else {
+		resolved.view.CanDelete = explicitPresent && !isPureBuiltin
+	}
 	return resolved
 }
 
@@ -708,20 +572,14 @@ func (service *Service) RegistryCatalog() RegistryCatalog {
 		for _, builtin := range preset.BuiltinModels {
 			builtinCopy := builtin
 			resolved := buildResolvedProviderModel(service.registry, &builtinCopy, nil, nil, nil)
-			displayName := resolved.view.DisplayName
-			if builtin.NodeKind == NodeKindText {
-				if meta, ok := service.registry.LookupTextModel(builtin.ModelID); ok && strings.TrimSpace(meta.DisplayName) != "" {
-					displayName = meta.DisplayName
-				}
-			}
 			builtinModels = append(builtinModels, PresetBuiltinModelInfo{
 				ModelID:            builtin.ModelID,
-				DisplayName:        displayName,
+				DisplayName:        resolved.view.DisplayName,
 				NodeKind:           builtin.NodeKind,
 				Binding:            builtin.Binding,
 				BindingDisplayName: resolved.view.BindingDisplayName,
 				CanConfigure:       resolved.view.CanConfigure,
-				TextCapabilities:   resolved.view.TextCapabilities,
+				Text:               resolved.view.Text,
 			})
 		}
 		catalog.Presets = append(catalog.Presets, PresetInfo{

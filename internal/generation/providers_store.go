@@ -58,22 +58,20 @@ func validateModelEntryStructure(entry ModelEntry) (ModelEntry, error) {
 		return ModelEntry{}, errors.New("invalid model source")
 	}
 	entry.Alias = strings.TrimSpace(entry.Alias)
-	entry.TextOverrides = cloneTextOverrides(entry.TextOverrides)
-	if entry.TextOverrides != nil {
-		if entry.NodeKind != NodeKindText {
-			return ModelEntry{}, errors.New("text_overrides on non-text model")
+	if entry.NodeKind != NodeKindText {
+		if entry.Text != nil {
+			return ModelEntry{}, errors.New("text config on non-text model")
 		}
-		if entry.TextOverrides.MaxOutputTokens != nil && *entry.TextOverrides.MaxOutputTokens <= 0 {
-			return ModelEntry{}, errors.New("invalid max_output_tokens override")
-		}
-		if entry.TextOverrides.ReasoningEfforts != nil {
-			normalized, err := normalizeReasoningEffortsOverride(entry.TextOverrides.ReasoningEfforts)
-			if err != nil {
-				return ModelEntry{}, err
-			}
-			entry.TextOverrides.ReasoningEfforts = normalized
-		}
+		return entry, nil
 	}
+	if entry.Text == nil {
+		return ModelEntry{}, errors.New("text model missing text config")
+	}
+	textConfig, err := validateTextModelConfig(*entry.Text)
+	if err != nil {
+		return ModelEntry{}, err
+	}
+	entry.Text = textConfig
 	return entry, nil
 }
 

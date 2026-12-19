@@ -342,6 +342,19 @@ func (lookup fakeTextLookup) LookupTextModel(modelID string) (generation.TextMod
 	return metadata, ok
 }
 
+func (lookup fakeTextLookup) LookupExactTextModel(canonicalID string) (generation.TextModelMetadata, generation.TextCatalogSource, bool) {
+	metadata, ok := lookup[canonicalID]
+	return metadata, generation.TextCatalogSourceEmbedded, ok
+}
+
+func (lookup fakeTextLookup) ListTextModelReferences() []generation.TextModelReference {
+	references := make([]generation.TextModelReference, 0, len(lookup))
+	for id, metadata := range lookup {
+		references = append(references, generation.TextModelReference{ID: id, Name: metadata.DisplayName})
+	}
+	return references
+}
+
 func newFakeLLMRegistry(t *testing.T, behavior fakeLLMBehavior, lookup map[string]generation.TextModelMetadata) *generation.Registry {
 	t.Helper()
 	reg := generation.NewRegistry()

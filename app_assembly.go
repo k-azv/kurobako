@@ -14,6 +14,7 @@ import (
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/undo"
+	"github.com/rs/zerolog/log"
 )
 
 type appServiceOptions struct {
@@ -209,6 +210,9 @@ func assembleAppServices(ctx context.Context, options appServiceOptions) (_ *app
 	if err := catalog.LoadProviders(); err != nil {
 		cleanup()
 		return nil, err
+	}
+	if err := catalog.SyncTextModelBaselines(); err != nil {
+		log.Warn().Err(err).Msg("sync text model baselines")
 	}
 	if options.ConfigureService != nil {
 		if err := options.ConfigureService(catalog); err != nil {
