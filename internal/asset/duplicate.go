@@ -69,7 +69,7 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 	if err != nil {
 		return nil, err
 	}
-	outputIDs := make(map[string]string, len(rows.Values))
+	clonedOutputAssetIDMap := make(map[string]string, len(rows.Values))
 	statements := make([]sqlite.Statement, 0, len(rows.Values))
 	for _, row := range rows.Values {
 		if len(row) != 7 {
@@ -89,7 +89,7 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 		if !cloned {
 			continue
 		}
-		outputIDs[assetID] = newAssetID
+		clonedOutputAssetIDMap[assetID] = newAssetID
 		statements = append(statements, sqlite.Statement{
 			SQL: `INSERT INTO asset_metadata(
 				asset_id,project_id,provider_id,model_id,input_mode,prompt,params_json,created_at
@@ -97,7 +97,7 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 			Args: []any{newAssetID, dstProjectID, providerID, modelID, inputMode, prompt, paramsJSON, createdAt},
 		})
 	}
-	if len(outputIDs) == 0 {
+	if len(clonedOutputAssetIDMap) == 0 {
 		return statements, nil
 	}
 	inputRows, err := service.store.Query(ctx, `SELECT output_asset_id,slot_index,role,kind,name,COALESCE(input_asset_id,''),COALESCE(input_blob_id,''),removed
@@ -120,7 +120,7 @@ func (service *Service) cloneProjectMetadataStatements(ctx context.Context, srcP
 		if !outputOK || !slotOK || !roleOK || !kindOK || !nameOK || !inputAssetOK || !inputBlobOK || !removedOK {
 			return nil, fmt.Errorf("asset: stored metadata input clone row has unexpected column types")
 		}
-		newOutputAssetID, cloned := outputIDs[outputAssetID]
+		newOutputAssetID, cloned := clonedOutputAssetIDMap[outputAssetID]
 		if !cloned {
 			continue
 		}

@@ -8,6 +8,7 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"github.com/k-azv/kurobako/internal/node"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -239,6 +240,51 @@ func TestDuplicateProjectTruncatesNamesToUTF16Limit(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDuplicateProjectReturnsCommittedBaselineWhenPostCommitReadFails(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stub := &cloneDuplicationStub{}
+	migrations := append([]platform.Migration{}, project.Migrations()...)
+	migrations = append(migrations, project.CanvasMigrations()...)
+	store := testkit.OpenStore(t, migrations...)
+	changes := testkit.NewChanges(t)
+
+	setup := project.New(store, changes, project.Dependencies{Duplication: stub})
+	source, err := setup.CreateProject(ctx, "分镜")
+	if err != nil {
+		t.Fatal(err)
+	}
+	viewport := project.Viewport{X: 12.5, Y: -4.25, Zoom: 1.25}
+	if _, err := setup.UpdateViewport(ctx, source.ID, viewport); err != nil {
+		t.Fatal(err)
+	}
+
+	// 提交后的摘要读取查询 nodes 表，用未迁移的独立库让 GetProject 稳定失败
+	unpreparedNodes := node.New(testkit.OpenStore(t), nil, changes, nil)
+	svc := project.New(store, changes, project.Dependencies{
+		Nodes:       unpreparedNodes,
+		Duplication: stub,
+	})
+	rec := testkit.NewChangeRecorder(t, changes)
+
+	duplicated, err := svc.DuplicateProject(ctx, source.ID, "副本")
+	if err != nil {
+		t.Fatalf("DuplicateProject after post-commit read failure = %v", err)
+	}
+	if duplicated.ID == source.ID || duplicated.Name != "分镜 副本" || duplicated.Viewport != viewport ||
+		duplicated.CreatedAt <= 0 || duplicated.CreatedAt != duplicated.UpdatedAt || duplicated.PinnedAt != nil {
+		t.Fatalf("fallback duplicate = %#v", duplicated)
+	}
+	got := rec.Snapshot()
+	if len(got) != 1 || got[0].Resource != platform.ProjectResource || got[0].ID != duplicated.ID || got[0].Kind != "created" {
+		t.Fatalf("duplicate changes = %#v", got)
+	}
+	reloaded, err := setup.GetProject(ctx, duplicated.ID)
+	if err != nil || reloaded.Name != duplicated.Name || reloaded.Viewport != viewport || reloaded.CreatedAt != duplicated.CreatedAt {
+		t.Fatalf("committed duplicate = %#v, err=%v", reloaded, err)
 	}
 }
 

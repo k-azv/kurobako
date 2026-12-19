@@ -9,5 +9,6 @@
 //   - 应用初始化须在调用 CleanupIncompleteArchives 前执行 assets.RegisterBlobHolderChecker(libraries)，否则素材孤儿清理与持有者检查会漏掉资源库引用的 Blob
 //
 // 公开业务入口集中在 Service（资源库快照读取、素材与文本保存/导入/管理、文件夹管理、已保存提示词管理，
-// 授权读取方法 GetAuthorized*、项目删除语句构造 DeleteProjectStatements 与 BlobHolders），数据库迁移由 Migrations 提供
+// 授权读取方法 GetAuthorized*、项目删除语句构造 DeleteProjectStatements、项目克隆语句构造 CloneProjectStatements 与 BlobHolders），
+// 数据库迁移由 Migrations 提供
 package library

@@ -37,7 +37,7 @@ func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix str
 	ctx, finish := service.tracer.Start(ctx, "duplicate-project")
 	defer func() { finish(err) }()
 
-	var dstProjectID string
+	var committed Project
 	err = service.store.WithWrite(ctx, func(ctx context.Context) error {
 		source, operationErr := service.getProjectRow(ctx, id)
 		if operationErr != nil {
@@ -56,7 +56,7 @@ func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix str
 			return errors.New("project: duplication dependencies are required")
 		}
 		now := time.Now().UnixMilli()
-		dstProjectID, operationErr = newID()
+		dstProjectID, operationErr := newID()
 		if operationErr != nil {
 			return operationErr
 		}
@@ -80,22 +80,32 @@ func (service *Service) DuplicateProject(ctx context.Context, id, copySuffix str
 				Args: []any{mappedNodeID, dstProjectID, layout.x, layout.y, layout.width, layout.height, layout.zIndex},
 			})
 		}
-		_, operationErr = service.store.Transaction(ctx, statements)
-		return operationErr
+		if _, operationErr = service.store.Transaction(ctx, statements); operationErr != nil {
+			return operationErr
+		}
+		committed = Project{
+			ID:        dstProjectID,
+			Name:      name,
+			Viewport:  source.Viewport,
+			CreatedAt: now,
+			UpdatedAt: now,
+		}
+		return nil
 	})
 	if err != nil {
 		return Project{}, err
 	}
-	duplicated, err = service.GetProject(ctx, dstProjectID)
-	if err != nil {
-		return Project{}, err
-	}
+	loaded, loadErr := service.GetProject(ctx, committed.ID)
 	service.changes.Publish(platform.Change{
 		Resource: platform.ProjectResource,
-		ID:       dstProjectID,
+		ID:       committed.ID,
 		Kind:     "created",
 	})
-	return duplicated, nil
+	if loadErr != nil {
+		// Why: Transaction 已提交后不能把复制报告为失败，否则调用方丢失克隆卡片焦点且前端收不到 created 刷新；回退返回提交基线
+		return committed, nil
+	}
+	return loaded, nil
 }
 
 func (service *Service) projectNames(ctx context.Context) (map[string]bool, error) {
@@ -153,8 +163,7 @@ func nextDuplicateName(baseName, suffix string, existing map[string]bool, maxUni
 	suffix = strings.TrimSpace(suffix)
 	for counter := 1; ; counter++ {
 		suffixPart := ""
-		switch {
-		case suffix != "":
+		if suffix != "" {
 			suffixPart = " " + suffix
 		}
 		if counter > 1 {
@@ -183,14 +192,18 @@ func composeDuplicateName(baseName, suffixPart string, maxUnits int) string {
 	return prefix + suffixPart
 }
 
+func runeUTF16Units(r rune) int {
+	units := utf16.RuneLen(r)
+	if units <= 0 {
+		return 1
+	}
+	return units
+}
+
 func utf16Units(value string) int {
 	units := 0
 	for _, r := range value {
-		runeUnits := utf16.RuneLen(r)
-		if runeUnits <= 0 {
-			runeUnits = 1
-		}
-		units += runeUnits
+		units += runeUTF16Units(r)
 	}
 	return units
 }
@@ -201,10 +214,7 @@ func truncateUTF16(value string, maxUnits int) string {
 	}
 	units := 0
 	for index, r := range value {
-		runeUnits := utf16.RuneLen(r)
-		if runeUnits <= 0 {
-			runeUnits = 1
-		}
+		runeUnits := runeUTF16Units(r)
 		if units+runeUnits > maxUnits {
 			return value[:index]
 		}

@@ -11,8 +11,9 @@
 //   - 文本流式覆写撤销由启动装配调用 AttachTextOverwriteCoordinator 注入 undo 服务；Close 在任务退出后关闭并排空 textStream hub
 //
 // 公开业务入口集中在 Service（供应商 CRUD 与草稿级连通性探测、预设远端目录发现、模型目录与动态选项、
-// 任务提交/查询/撤回/放弃与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块删除与迁移入口包括
-// HasNonTerminalProjectTasks、DeleteProjectStatements、DeleteNodeVersionStatements 与 Migrations
+// 任务提交/查询/撤回/放弃与引擎 Start/Close/PauseForQuit/ResumeFromQuit）；跨模块克隆、删除与迁移入口包括
+// HasNonTerminalProjectTasks、DeleteProjectStatements、DeleteNodeVersionStatements、
+// CloneProjectVersionStatements 与 Migrations
 //
 // 统一注册表与能力契约不变量：
 //   - 全局 Registry 冻结后拒绝一切写操作并按注册顺序返回防御性拷贝；核心根包严禁导入任何厂商或 llm 实现子包
