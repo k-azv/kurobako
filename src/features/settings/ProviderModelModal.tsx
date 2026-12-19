@@ -536,11 +536,31 @@ export function ProviderModelModal({
             {nodeKind === "text" ? (
               <>
                 <div className="grid gap-1.5">
-                  <span
-                    className="text-xs font-semibold text-ink-secondary"
-                    data-testid="provider-model-modal-same-as-label"
-                  >
-                    {messages.providersModelSameAsLabel()}
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="text-xs font-semibold text-ink-secondary"
+                      data-testid="provider-model-modal-same-as-label"
+                    >
+                      {messages.providersModelSameAsLabel()}
+                    </span>
+                    <Tooltip>
+                      <TooltipTrigger
+                        delay={0}
+                        data-testid="provider-model-modal-same-as-help"
+                        render={
+                          <button
+                            type="button"
+                            className={helpButtonClass}
+                            aria-label={messages.providersModelSameAsTooltip()}
+                          />
+                        }
+                      >
+                        ?
+                      </TooltipTrigger>
+                      <TooltipContent side="top" align="center" className={tooltipClass}>
+                        {messages.providersModelSameAsTooltip()}
+                      </TooltipContent>
+                    </Tooltip>
                   </span>
                   <SameAsCombobox
                     label={messages.providersModelSameAsLabel()}

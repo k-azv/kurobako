@@ -6808,6 +6808,12 @@ export interface Messages {
    */
   providersModelSameAsLabel(): string;
   /**
+   * Tooltip explaining how the Same As reference derives capabilities.
+   *
+   * `Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, and API protocol unchanged.`
+   */
+  providersModelSameAsTooltip(): string;
+  /**
    * Placeholder shown when no Same As model is selected.
    *
    * `None`
@@ -6870,7 +6876,7 @@ export interface Messages {
   /**
    * Tooltip explaining the thinking override.
    *
-   * `When on, the generation panel offers thinking levels including off`
+   * `When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.`
    */
   providersModelOverrideReasoningTooltip(): string;
   /**
@@ -8359,6 +8365,7 @@ const catalog = createCatalog<Messages>({
     "providersModelBindingModeProtocol": [],
     "providersModelBindingProtocolLabel": [],
     "providersModelSameAsLabel": [],
+    "providersModelSameAsTooltip": [],
     "providersModelSameAsNone": [],
     "providersModelSameAsSearchPlaceholder": [],
     "providersModelSameAsClear": [],
@@ -9564,6 +9571,7 @@ const catalog = createCatalog<Messages>({
       "providersModelBindingModeProtocol": "Bind by Protocol",
       "providersModelBindingProtocolLabel": "API Protocol",
       "providersModelSameAsLabel": "Same As",
+      "providersModelSameAsTooltip": "Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, and API protocol unchanged.",
       "providersModelSameAsNone": "None",
       "providersModelSameAsSearchPlaceholder": "Search model name or ID",
       "providersModelSameAsClear": "Clear",
@@ -9574,7 +9582,7 @@ const catalog = createCatalog<Messages>({
       "providersModelUnavailableBadge": "Unavailable",
       "providersModelOverrideVision": "Image input",
       "providersModelOverrideReasoning": "Thinking",
-      "providersModelOverrideReasoningTooltip": "When on, the generation panel offers thinking levels including off",
+      "providersModelOverrideReasoningTooltip": "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.",
       "providersModelOverrideMaxOutput": "Max output",
       "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
       "providersModelOverrideDefaultPlaceholder": "Default",
@@ -10768,6 +10776,7 @@ const catalog = createCatalog<Messages>({
       "providersModelBindingModeProtocol": "按协议绑定",
       "providersModelBindingProtocolLabel": "API 协议",
       "providersModelSameAsLabel": "等同于",
+      "providersModelSameAsTooltip": "复用所选标准模型的能力并随 models.dev 自动更新，不会改动当前模型的 ID、名称和 API 协议",
       "providersModelSameAsNone": "无",
       "providersModelSameAsSearchPlaceholder": "搜索模型名称或 ID",
       "providersModelSameAsClear": "清除",
@@ -10778,7 +10787,7 @@ const catalog = createCatalog<Messages>({
       "providersModelUnavailableBadge": "不可用",
       "providersModelOverrideVision": "图片输入",
       "providersModelOverrideReasoning": "思考",
-      "providersModelOverrideReasoningTooltip": "开启后，画布生成面板可为该模型选择思考档位（含关闭）",
+      "providersModelOverrideReasoningTooltip": "开启后，启用思考调节并在下方筛选开放的档位；关闭则不传思考参数，使用模型默认行为",
       "providersModelOverrideMaxOutput": "最大输出",
       "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数，留空使用默认值",
       "providersModelOverrideDefaultPlaceholder": "默认",

@@ -17502,6 +17502,20 @@ func (msgs Messages) ProvidersModelSameAsLabel() string {
 	return Catalog.Format(msgs.locale, "providersModelSameAsLabel", nil)
 }
 
+// ProvidersModelSameAsTooltip says "Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, …"
+// in the language the app shows.
+//
+// Tooltip explaining how the Same As reference derives capabilities.
+func ProvidersModelSameAsTooltip() string { return In(i18n.Locale()).ProvidersModelSameAsTooltip() }
+
+// ProvidersModelSameAsTooltip says "Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, …"
+// in the language of msgs.
+//
+// Tooltip explaining how the Same As reference derives capabilities.
+func (msgs Messages) ProvidersModelSameAsTooltip() string {
+	return Catalog.Format(msgs.locale, "providersModelSameAsTooltip", nil)
+}
+
 // ProvidersModelSameAsNone says "None"
 // in the language the app shows.
 //
@@ -17662,7 +17676,7 @@ func (msgs Messages) ProvidersModelOverrideReasoning() string {
 	return Catalog.Format(msgs.locale, "providersModelOverrideReasoning", nil)
 }
 
-// ProvidersModelOverrideReasoningTooltip says "When on, the generation panel offers thinking levels including off"
+// ProvidersModelOverrideReasoningTooltip says "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the m…"
 // in the language the app shows.
 //
 // Tooltip explaining the thinking override.
@@ -17670,7 +17684,7 @@ func ProvidersModelOverrideReasoningTooltip() string {
 	return In(i18n.Locale()).ProvidersModelOverrideReasoningTooltip()
 }
 
-// ProvidersModelOverrideReasoningTooltip says "When on, the generation panel offers thinking levels including off"
+// ProvidersModelOverrideReasoningTooltip says "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the m…"
 // in the language of msgs.
 //
 // Tooltip explaining the thinking override.

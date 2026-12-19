@@ -96,6 +96,9 @@
   --effort-dot-border: rgba(244, 246, 250, 0.24);
   --elevation-effort-thumb: 0 0 0 1px rgba(244, 246, 250, 0.32), 0 2px 6px rgba(0, 0, 0, 0.6);
   --elevation-effort-thumb-off: 0 0 0 1px rgba(255, 255, 255, 0.22), 0 2px 6px rgba(0, 0, 0, 0.6);
+  --elevation-effort-thumb-locked: 0 0 0 1px color-mix(in srgb, var(--ink-primary) 18%, transparent);
+  --elevation-effort-thumb-locked-off: 0 0 0 1px
+    color-mix(in srgb, var(--ink-primary) 14%, transparent);
   --effort-pill-bg: rgba(255, 255, 255, 0.02);
   --effort-pill-border: rgba(255, 255, 255, 0.07);
   --effort-pill-ink: #6b7485;

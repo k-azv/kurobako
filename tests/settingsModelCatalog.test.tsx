@@ -408,13 +408,27 @@ describe("settings model catalog", () => {
     expect(view.byTestID("provider-model-modal-vision-label").textContent).toBe("图片输入");
     expect(view.byTestID("provider-model-modal-reasoning-label").textContent).toBe("思考");
     expect(view.byTestID("provider-model-modal-max-output-label").textContent).toBe("最大输出");
+    expect(view.byTestID("provider-model-modal-same-as-label").textContent).toBe("等同于");
+    const sameAsHelp = view.byTestID("provider-model-modal-same-as-help");
+    expect(sameAsHelp.textContent).toBe("?");
+    await act(async () => {
+      sameAsHelp.focus();
+    });
+    await waitFor(
+      () =>
+        document.querySelector(".ui-tooltip-popup")?.textContent?.trim() ===
+        "复用所选标准模型的能力并随 models.dev 自动更新，不会改动当前模型的 ID、名称和 API 协议",
+      "same-as tooltip",
+    );
     const reasoningHelp = view.byTestID("provider-model-modal-reasoning-help");
     expect(reasoningHelp.textContent).toBe("?");
     await act(async () => {
       reasoningHelp.focus();
     });
     await waitFor(
-      () => document.querySelector(".ui-tooltip-popup")?.textContent?.includes("思考档位") === true,
+      () =>
+        document.querySelector(".ui-tooltip-popup")?.textContent?.trim() ===
+        "开启后，启用思考调节并在下方筛选开放的档位；关闭则不传思考参数，使用模型默认行为",
       "reasoning tooltip",
     );
     const maxHelp = view.byTestID("provider-model-modal-max-output-help");

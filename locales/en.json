@@ -5836,6 +5836,10 @@
   "@providersModelSameAsLabel": {
     "description": "Label for the text model Same As reference selector."
   },
+  "providersModelSameAsTooltip": "Reuses capabilities from the selected standard model and stays in sync with models.dev. Keeps this model's ID, name, and API protocol unchanged.",
+  "@providersModelSameAsTooltip": {
+    "description": "Tooltip explaining how the Same As reference derives capabilities."
+  },
   "providersModelSameAsNone": "None",
   "@providersModelSameAsNone": {
     "description": "Placeholder shown when no Same As model is selected."
@@ -5888,7 +5892,7 @@
   "@providersModelOverrideReasoning": {
     "description": "Text capability override label for thinking."
   },
-  "providersModelOverrideReasoningTooltip": "When on, the generation panel offers thinking levels including off",
+  "providersModelOverrideReasoningTooltip": "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.",
   "@providersModelOverrideReasoningTooltip": {
     "description": "Tooltip explaining the thinking override."
   },

@@ -33,8 +33,8 @@ interface TextModelGroup {
   items: TextModelOption[];
 }
 
-function stopPercent(index: number, count: number): number {
-  if (count <= 1) return 50;
+function stopPercent(index: number, count: number, isOff = false): number {
+  if (count <= 1) return isOff ? 0 : 100;
   return (index / (count - 1)) * 100;
 }
 
@@ -125,14 +125,15 @@ function EffortSteppedSlider({
   const currentOption = rawIndex >= 0 ? options[rawIndex] : undefined;
   const currentLabel = parameterOptionLabel(parameter, currentOption ?? { value: activeValue });
   const isOff = activeValue.trim().toLowerCase() === "off";
-  const percent = stopPercent(currentIndex, options.length);
+  const isFixed = options.length === 1;
+  const percent = stopPercent(currentIndex, options.length, isOff);
 
   const pickByClientX = (clientX: number): void => {
-    if (disabled || options.length === 0) return;
+    if (disabled || isFixed || options.length === 0) return;
     const rect = railRef.current?.getBoundingClientRect();
     if (!rect) return;
     const ratio = Math.min(1, Math.max(0, (clientX - rect.left) / Math.max(1, rect.width)));
-    const targetIndex = options.length <= 1 ? 0 : Math.round(ratio * (options.length - 1));
+    const targetIndex = Math.round(ratio * (options.length - 1));
     const chosen = findNearestEnabledOption(options, targetIndex);
     if (chosen && chosen.value !== dragValueRef.current) {
       dragValueRef.current = chosen.value;
@@ -141,7 +142,7 @@ function EffortSteppedSlider({
   };
 
   const handlePointerDown = (event: PointerEvent<HTMLDivElement>): void => {
-    if (disabled || options.length === 0) return;
+    if (disabled || isFixed || options.length === 0) return;
     event.stopPropagation();
     draggingRef.current = true;
     dragValueRef.current = currentValue;
@@ -172,7 +173,7 @@ function EffortSteppedSlider({
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
-    if (disabled || options.length === 0) return;
+    if (disabled || isFixed || options.length === 0) return;
     let nextOption: EvaluatedParamOption | undefined;
     if (event.key === "ArrowRight" || event.key === "ArrowUp") {
       nextOption = stepEnabledOption(options, rawIndex >= 0 ? rawIndex : -1, 1);
@@ -197,17 +198,18 @@ function EffortSteppedSlider({
       <div
         className={cn(
           "effort-slider-control",
+          isFixed && "is-fixed",
           dragging && "is-dragging",
           disabled && "is-disabled",
         )}
         role="slider"
-        tabIndex={disabled ? -1 : 0}
+        tabIndex={disabled || isFixed ? -1 : 0}
         aria-label="Thinking Effort"
         aria-valuemin={0}
         aria-valuemax={Math.max(0, options.length - 1)}
         aria-valuenow={currentIndex}
         aria-valuetext={currentLabel}
-        aria-disabled={disabled || undefined}
+        aria-disabled={disabled || isFixed || undefined}
         data-testid="configuration-effort-slider"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -217,12 +219,12 @@ function EffortSteppedSlider({
       >
         <div ref={railRef} className="effort-slider-rail">
           <div
-            className={cn("effort-slider-indicator", isOff && "is-off")}
+            className={cn("effort-slider-indicator", isFixed && "is-muted-fill", isOff && "is-off")}
             style={{ width: isOff ? "0%" : `${percent}%` }}
           />
           <div className="effort-slider-dots">
             {options.map((option, index) => {
-              const dotPercent = stopPercent(index, options.length);
+              const dotPercent = stopPercent(index, options.length, isOff);
               const isFilled = !isOff && rawIndex >= 0 && index < rawIndex;
               const isActive = index === rawIndex;
               return (
@@ -239,27 +241,38 @@ function EffortSteppedSlider({
             })}
           </div>
           <div
-            className={cn("effort-slider-thumb", isOff && "is-off")}
+            className={cn(
+              "effort-slider-thumb",
+              isFixed && "is-locked-terminal",
+              isOff && "is-off",
+            )}
             style={{ left: `${percent}%` }}
           />
         </div>
       </div>
       <div className="effort-slider-ticks">
         {options.map((option, index) => {
-          const tickPercent = stopPercent(index, options.length);
+          const tickPercent = stopPercent(index, options.length, isOff);
           const tickLabel = parameterOptionLabel(parameter, option);
           const isActive = index === rawIndex;
           return (
             <button
               key={option.value}
               type="button"
-              className={cn("effort-slider-tick", isActive && "is-active")}
+              className={cn(
+                "effort-slider-tick",
+                isActive && "is-active",
+                isFixed && "is-fixed",
+                isFixed && (isOff ? "align-start" : "align-end"),
+                isFixed && isOff && "is-off",
+              )}
               style={{ left: `${tickPercent}%` }}
-              disabled={disabled || option.disabled}
+              disabled={disabled || option.disabled || isFixed}
               data-testid={`configuration-effort-tick-${option.value}`}
               aria-pressed={isActive}
               onClick={(event) => {
                 event.stopPropagation();
+                if (isFixed) return;
                 if (!disabled && !option.disabled && option.value !== currentValue) {
                   onSelect(option.value);
                 }
