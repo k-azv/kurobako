@@ -561,6 +561,7 @@ func TestAssembledProjectDuplicationPreservesFallbackCoverParity(t *testing.T) {
 	testkit.AssertForeignKeys(t, s.store)
 }
 
+// serial: 修改进程级 MYGO_LOCALE，验证绑定按当前界面语言读取副本后缀
 func TestProjectsAPIDuplicateProjectUsesActiveLocaleSuffix(t *testing.T) {
 	ctx := context.Background()
 	s := openAppServices(t)
