@@ -18,7 +18,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 
 | 套件 | 入口模块 | 核心验证职责 |
 | --- | --- | --- |
-| `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
+| `app_lifecycle` | [app_lifecycle.py](e2e/suites/app_lifecycle.py) | 单实例锁、退出落盘屏障、托盘隐藏恢复、项目首页搜索/重命名与视口持久化，以及项目管理跨功能闭环（编辑刷新最近编辑排序、置顶、跨置顶副本名去重与不继承置顶、新卡聚焦与底部轻提示打开副本、副本独立编辑与删除、源项目可打开、取消置顶及重启后名称自然排序持久化而搜索词清除）（并导出 `run_single_instance` 供 `single-instance` 子入口调用） |
 | `canvas_authoring` | [canvas_authoring.py](e2e/suites/canvas_authoring.py) | 空画布引导、节点创建/拖拽置顶/命名/IME、Tiptap 编辑与本地撤销隔离、Handle 磁吸连线、空媒体首填两步撤销、框选批量删除撤销与画布撤销轻提示定位、Select/Hand 工具模式与底部 HUD 布局、聚合输出口批量连线与单步撤销、业务右键菜单及 `RemoteDesktop` 虚拟指针原生菜单放行与抑制 |
 | `media_playback` | [media_playback.py](e2e/suites/media_playback.py) | 图/视/音本地导入/拖放/粘贴、PipeWire 真实播放与 Wavesurfer、单活跃仲裁、全局音量同步、查看器舞台菜单导出及 `RemoteDesktop` 虚拟指针在只读规格文本上的原生菜单放行与拦截 |
 | `config_and_providers` | [config_and_providers.py](e2e/suites/config_and_providers.py) | 设置大模态开关不卸载画布与视口、预设与自定义供应商及模型 `binding`（媒体「等同已有模型 / 按协议绑定」分组协议选择与文本 Scheme B 思考力度胶囊）、0 模型草稿 `Ping` 返回 `unsupported` 可保存、在途任务锁胶囊与禁用控件、生成面板汇总胶囊/音频独立音色胶囊（含手输自定义 ID）/文本合并模型与思考力度滑杆弹层/互斥自动吸附/`disabled` 模型原地一键启用/切模型换框重置与 `Ctrl+Z` 恢复、真实磁盘双损坏只读保护态经「重新加载」与「重置配置」退出 |
@@ -26,7 +26,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | `generation_tasks` | [generation_tasks.py](e2e/suites/generation_tasks.py) | 真实生产启动装配（先注册后加载 `providers.json`）全链路：MiniMax 全模态媒体生成、4 协议 `textStream` 流式渲染与默认折叠思考终态丢弃、非空节点主动停止「保留并还原」二选一、任务锁定、顶栏列表、取消/放弃、退出二次确认，以及真实双进程强制终止重启恢复闭环（`RemoteHandle` 轻退避续查归档、同步直出有效 URL 跨重启续下归档、过期/失效 URL 反馈与双损坏保护态挂起在途远端任务不误杀） |
 | `versions_and_viewer` | [versions_and_viewer.py](e2e/suites/versions_and_viewer.py) | 多版本胶片条与音频抽屉、快览与跨版导航、`Asset Metadata` 应用、统一项目撤销时间线与版本配置应用回执、生成信息结构化提示词与归档引用标签 |
 | `a11y_and_motion` | [a11y_and_motion.py](e2e/suites/a11y_and_motion.py) | `GSettings` 减弱动态即时卸载、`Mutter RemoteDesktop` 虚拟指针 `:hover` 与 `data-focus-modality` 输入模态区分、`Shift+F10` 菜单焦点归还、未保存确认框与版本缩略图的指针/键盘焦点环对比、可信 Tab 媒体双层焦点环、亮暗帧边缘像素对比及 HiDPI 90Hz DMA-BUF 合成器拖拽回归门禁 |
-| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面无硬编码中文与关键控件布局无裁切溢出，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
+| `i18n` | [i18n.py](e2e/suites/i18n.py) | 生产装配二进制在 `en`、`zh-Hans` 与 `en-XA` 下的 `<html lang>` 同步、原生应用菜单与托盘标签、退出确认钩子载荷与在途任务多语言复数弹窗及原生弹窗取消路径、核心界面与项目管理新文案（排序、置顶/取消置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警、相对时间）在双语下无硬编码漏翻与顶栏/卡片/弹层横向溢出、副本名称按创建瞬间语言冻结，以及清除 `MYGO_LOCALE` 的设置模态语言切换跨重启持久化闭环 |
 
 独立子入口 `single-instance` 由根目录 Go 集成测试 `go test -run TestSingleInstanceDesktopProcesses -count=1 .`（见 [main_linux_test.go](../main_linux_test.go)）调用，传入构建二进制与短路径 `--temp-root`，验证同数据目录二次启动激活既有窗口、锁文件不可写启动失败、不同数据目录并发运行、退出保存失败恢复窗口与 IPC、退出落盘屏障 SQLite 一致性及同目录重启恢复
 
@@ -44,6 +44,7 @@ python3 scripts/run_e2e.py single-instance --app /path/to/kurobako --temp-root /
 | [remote_desktop.py](e2e/remote_desktop.py) | 隔离 `GSETTINGS_BACKEND=keyfile` 减弱动态配置、`org.gnome.Mutter.RemoteDesktop` 可信键盘与虚拟指针注入、指针视口校准与事件探针及边缘像素亮度对比 |
 | [canvas_pointer.py](e2e/canvas_pointer.py) | 画布可信指针框选（真实 evdev 左键拖拽）、Select/Hand 与 `Space` 准模式、抓手拖动来源、底部 HUD 与导出回执避让辅助、聚合输出口批量连线与净增过滤验收 |
 | [undo_flow.py](e2e/undo_flow.py) | 统一项目撤销时间线共享流程：版本切换对话框与合并回执校验、可点击撤销轻提示定位、提示词与文本编辑器本地撤销隔离、空媒体节点首填两步撤销及提示词编辑会话提交验证 |
+| [i18n_checks.py](e2e/i18n_checks.py) | 多语言界面硬编码 CJK 漏翻与关键区域/控件横向溢出扫描原语，以及项目管理排序、置顶、卡片菜单、复制轻提示、删除确认/在途阻断/回收告警与相对时间双语文案和布局验收流程 |
 | [db.py](e2e/db.py) | 只读 URI 模式 SQLite 断言（`connect_readonly`、`query_readonly`）与可控保存失败触发器/夹具注入 |
 
 界面状态变更通过工具栏、右键菜单、Tiptap 编辑器、Handle、播放控件、生成面板、设置大模态与供应商页、任务列表、资源库与键盘快捷键驱动；`window.mygo.call` 与只读 SQLite 仅用于状态断言及少数前置条件准备。全部套件走 `main.go` 生产启动装配（先注册后加载 `providers.json`），供应商、模型绑定与保护态通过 `Generation.CreateProvider` / `GetProvidersState` / `GetRegistryCatalog` 等公开操作配合回环 `FakeProviderServer` 构造，其中 `i18n` 以 `MYGO_LOCALE` 分别覆盖 `en`、`zh-Hans` 与 `en-XA`
@@ -84,11 +85,15 @@ Agent 执行桌面自动验收时，只能使用 [run_e2e.py](run_e2e.py) 与 [h
 KUROBAKO_SCENE_DIR=/tmp/kurobako-scenes python3 scripts/run_e2e.py
 ```
 
-设置 `KUROBAKO_E2E_SCREENSHOT_DIR` 时，`versions_and_viewer` 与 `i18n` 通过 `SuiteContext.capture_visual` 额外输出查看器提示词引用直接输入高亮、查看器生成信息与多语言核心界面（英文项目首页、英文画布工作区+生成面板、英文媒体查看器、`en-XA` 伪本地化画布+生成面板）视觉盲审截图到该目录，未设置时零开销跳过；该目录应位于仓库之外，不纳入版本控制
+设置 `KUROBAKO_E2E_SCREENSHOT_DIR` 时，`app_lifecycle`、`versions_and_viewer` 与 `i18n` 通过 `SuiteContext.capture_visual` 额外输出项目首页项目管理关键状态（已置顶/全部项目分区与展开排序下拉、`⋯` 卡片菜单、删除确认弹窗、底部复制轻提示）、查看器提示词引用直接输入高亮、查看器生成信息与多语言核心界面（英文项目首页、英文画布工作区+生成面板、英文媒体查看器、`en-XA` 伪本地化画布+生成面板）视觉盲审截图到该目录，未设置时零开销跳过；该目录应位于仓库之外，不纳入版本控制
 
 | 套件 | 输出文件 | 覆盖场景 |
 | --- | --- | --- |
 | `app_lifecycle` | `kurobako-scene-01-projects.png` | 含 16:9 媒体封面与 `节点 · 素材` 计数的项目卡片网格 |
+| `app_lifecycle` | `project-management-01-pinned-sort.png` | 已置顶与全部项目分区及展开的排序下拉 |
+| `app_lifecycle` | `project-management-02-card-menu.png` | 项目卡片 `⋯` 菜单 |
+| `app_lifecycle` | `project-management-03-delete-dialog.png` | 删除项目确认弹窗 |
+| `app_lifecycle` | `project-management-04-duplicate-toast.png` | 复制副本后的聚焦新卡与底部带「打开」按钮轻提示 |
 | `canvas_authoring` | `kurobako-scene-02-canvas-nodes.png` | 空媒体节点、文本节点、图像节点、视频暂停态与静默态音频节点 |
 | `canvas_authoring` | `kurobako-scene-05-text-editor.png` | 双击文本节点后的 Tiptap WYSIWYG 编辑器 |
 | `canvas_authoring` | `kurobako-scene-11-canvas-tool-hand.png` | Hand 工具模式下的底部合并胶囊、画布抓手光标与多选矩形 |

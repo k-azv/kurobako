@@ -11,7 +11,7 @@
 | `DuplicateProject(ctx, id, copySuffix)` | 在单事务内复制项目及其画布、素材、版本、节点配置、连线与项目资源库 |
 | `ListProjects(ctx)` | 按置顶优先、最近更新时间倒序、`id` 升序返回 |
 | `GetProject(ctx, id)` | 读取单个项目 |
-| `SetProjectPinned(ctx, id, pinned)` | 写入或清空 `pinned_at`，不刷新 `updated_at` |
+| `SetProjectPinned(ctx, id, pinned)` | 写入当前毫秒 `pinned_at` 或清空为 `NULL`，不刷新 `updated_at`；不存在返回 `ErrProjectNotFound` |
 | `UpdateViewport(ctx, id, Viewport)` | 保存画布平移与缩放，不刷新 `updated_at` |
 | `DeleteProject(ctx, id)` | 校验未终结任务后级联删除 |
 | `ProjectExists(ctx, id)` | 查询记录是否存在，供素材写入校验 |
