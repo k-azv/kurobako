@@ -2768,17 +2768,9 @@
       }
     }
   },
-  "projectsCardMenuRename": "Rename (F2)",
-  "@projectsCardMenuRename": {
-    "description": "Rename action label in the project card menu including its keyboard shortcut."
-  },
   "projectsCardMenuDuplicate": "Duplicate",
   "@projectsCardMenuDuplicate": {
     "description": "Duplicate action label in the project card menu."
-  },
-  "projectsCardMenuDelete": "Delete (Del)",
-  "@projectsCardMenuDelete": {
-    "description": "Destructive delete action label in the project card menu including its keyboard shortcut."
   },
   "projectsDuplicateSuffix": "Copy",
   "@projectsDuplicateSuffix": {

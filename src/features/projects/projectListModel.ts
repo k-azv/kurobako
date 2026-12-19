@@ -39,9 +39,8 @@ export function isProjectPinned(project: Project): boolean {
 }
 
 function filterProjects(projects: readonly Project[], query: string): Project[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return [...projects];
-  return projects.filter((project) => project.name.toLowerCase().includes(normalized));
+  if (!query.trim()) return [...projects];
+  return projects.filter((project) => projectMatchesSearch(project.name, query));
 }
 
 export function projectMatchesSearch(name: string, query: string): boolean {

@@ -193,9 +193,11 @@ describe("project card menu and deletion", () => {
     const menu = home.byTestID("project-card-menu");
     expect(menu.textContent).toContain("打开");
     expect(menu.textContent).toContain("置顶");
-    expect(menu.textContent).toContain("重命名 (F2)");
+    expect(home.byTestID("project-context-rename").textContent).toBe("重命名 F2");
+    expect(home.byTestID("project-context-rename").querySelector("kbd")?.textContent).toBe("F2");
     expect(menu.textContent).toContain("复制");
-    expect(menu.textContent).toContain("删除 (Del)");
+    expect(home.byTestID("project-context-delete").textContent).toBe("删除 Del");
+    expect(home.byTestID("project-context-delete").querySelector("kbd")?.textContent).toBe("Del");
     expect(home.byTestID("project-context-delete").className).toContain("is-danger");
     expect(menu.querySelector('[role="separator"]')).not.toBeNull();
     await pressKey(document.activeElement!, "Escape");
@@ -364,39 +366,64 @@ describe("project card menu and deletion", () => {
     expect(attempts).toBe(1);
   });
 
-  test("discards stale delete responses after closing and isolates a newly opened target", async () => {
+  test("locks closing and cancelling while submitting so deletion and reclaim failure complete cleanly", async () => {
     const gates: Array<{ id: string; deferred: ReturnType<typeof Promise.withResolvers<void>> }> = [];
-    const home = await mountProjectHome([alpha(), beta()], {
+    const home = await mountProjectHome([alpha(), beta(), gamma()], {
       deleteProject: (id) => {
         const deferred = Promise.withResolvers<void>();
         gates.push({ id, deferred });
         return deferred.promise;
       },
     });
+    const assertLocked = async (projectName: string) => {
+      const dialog = home.byTestID("delete-project-dialog");
+      const closeButton = dialog.querySelector<HTMLButtonElement>(
+        'button[aria-label="关闭删除项目弹窗"]',
+      );
+      if (!closeButton) throw new Error("delete dialog close button missing");
+      expect(home.byTestID<HTMLButtonElement>("delete-project-confirm").disabled).toBe(true);
+      expect(home.byTestID<HTMLButtonElement>("delete-project-cancel").disabled).toBe(true);
+      expect(closeButton.disabled).toBe(true);
+      await home.tap("delete-project-cancel");
+      await click(closeButton);
+      await pressKey(dialog, "Escape");
+      await flushMicrotasks(2);
+      expect(home.queryTestID("delete-project-dialog")?.textContent).toContain(projectName);
+    };
+
     await home.openCardMenu("alpha");
     await home.tap("project-context-delete");
     await home.waitID("delete-project-dialog");
     await home.tap("delete-project-confirm");
     await waitFor(() => gates.length === 1, "alpha delete started");
-    expect(home.byTestID<HTMLButtonElement>("delete-project-confirm").disabled).toBe(true);
-    await home.tap("delete-project-cancel");
-    await waitFor(() => home.queryTestID("delete-project-dialog") === null, "alpha dialog closed");
-
-    await home.openCardMenu("beta");
-    await home.tap("project-context-delete");
-    await home.waitID("delete-project-dialog");
-    expect(home.byTestID("delete-project-dialog").textContent).toContain("Beta 站台");
-    expect(home.byTestID<HTMLButtonElement>("delete-project-confirm").disabled).toBe(false);
+    await assertLocked("Alpha 街道");
 
     await act(async () => {
       gates[0]!.deferred.resolve();
       await Promise.resolve();
     });
-    await flushMicrotasks(2);
-    expect(home.queryTestID("delete-project-dialog")).not.toBeNull();
-    expect(home.byTestID("delete-project-dialog").textContent).toContain("Beta 站台");
-    expect(home.cardIDs().join(",")).toBe("alpha,beta");
+    await waitFor(() => home.queryTestID("delete-project-dialog") === null, "alpha dialog closed");
+    await waitFor(() => home.cardIDs().join(",") === "beta,gamma", "alpha removed");
     expect(home.queryTestID("project-reclaim-warning")).toBeNull();
+    await waitFor(() => activeTestID() === "open-project-beta", "focus next card");
+
+    await home.openCardMenu("beta");
+    await home.tap("project-context-delete");
+    await home.waitID("delete-project-dialog");
+    await home.tap("delete-project-confirm");
+    await waitFor(() => gates.length === 2, "beta delete started");
+    await assertLocked("Beta 站台");
+
+    await act(async () => {
+      gates[1]!.deferred.reject(appError("project_reclaim_failed"));
+      await gates[1]!.deferred.promise.catch(() => {});
+    });
+    await waitFor(() => home.queryTestID("delete-project-dialog") === null, "beta dialog closed");
+    await waitFor(() => home.cardIDs().join(",") === "gamma", "beta removed after reclaim failure");
+    expect(home.byTestID("project-reclaim-warning").textContent).toContain(
+      "项目已删除，但部分文件未清理完成",
+    );
+    await waitFor(() => activeTestID() === "open-project-gamma", "focus remaining card");
   });
 
   test("focuses and selects search with Cmd/Ctrl+K and slash outside inputs and overlays", async () => {

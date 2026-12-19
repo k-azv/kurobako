@@ -23,6 +23,7 @@ export function DeleteProjectDialog({
   const [submitting, setSubmitting] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [errorCause, setErrorCause] = useState<unknown | null>(null);
+  // 隔离卸载或外部切换目标后的在途响应，避免跨目标写回状态
   const sessionRef = useRef(0);
   const targetID = project?.id ?? null;
 
@@ -75,7 +76,8 @@ export function DeleteProjectDialog({
     <Dialog
       open={project !== null}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        // 提交中禁止关闭弹窗，避免已提交的后端删除或 reclaim_failed 结果被中途丢弃
+        if (!next && !submitting) onClose();
       }}
     >
       <DialogContent
@@ -84,34 +86,35 @@ export function DeleteProjectDialog({
       >
         {project ? (
           <>
-            <header className="flex items-start justify-between gap-3">
-              <div className="flex min-w-0 items-start gap-2.5">
-                <span
-                  className="mt-0.5 grid size-7 flex-none place-items-center rounded-full bg-status-failed-soft text-status-failed"
-                  aria-hidden="true"
-                >
-                  <Trash2 size={14} />
-                </span>
-                <div className="min-w-0">
-                  <DialogTitle className="m-0 text-[15px] leading-[1.35] font-semibold text-ink-primary">
+            <header className="flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span
+                    className="grid size-7 flex-none place-items-center rounded-full bg-status-failed-soft text-status-failed"
+                    aria-hidden="true"
+                  >
+                    <Trash2 size={14} />
+                  </span>
+                  <DialogTitle className="m-0 truncate text-[15px] leading-[1.35] font-semibold text-ink-primary">
                     {messages.projectsDeleteDialogTitle()}
                   </DialogTitle>
-                  <DialogDescription className="mt-1 mb-0 text-xs leading-[1.55] text-ink-secondary">
-                    {messages.projectsDeleteDialogDescription(project.name)}
-                  </DialogDescription>
                 </div>
+                <Button
+                  className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+                  type="button"
+                  variant="icon"
+                  size="sm"
+                  disabled={submitting}
+                  aria-label={messages.projectsDeleteCloseAriaLabel()}
+                  title={messages.sharedActionClose()}
+                  onClick={onClose}
+                >
+                  <XIcon size={15} />
+                </Button>
               </div>
-              <Button
-                className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
-                type="button"
-                variant="icon"
-                size="sm"
-                aria-label={messages.projectsDeleteCloseAriaLabel()}
-                title={messages.sharedActionClose()}
-                onClick={onClose}
-              >
-                <XIcon size={15} />
-              </Button>
+              <DialogDescription className="m-0 text-xs leading-[1.55] text-ink-secondary [overflow-wrap:anywhere]">
+                {messages.projectsDeleteDialogDescription(project.name)}
+              </DialogDescription>
             </header>
             <p className="mt-3 mb-0 rounded-sm bg-interactive-subtle px-2.5 py-2 text-[11.5px] leading-[1.55] text-ink-secondary">
               {messages.projectsDeleteDialogGlobalLibraryNote()}
@@ -140,6 +143,7 @@ export function DeleteProjectDialog({
                 variant="secondary"
                 size="md"
                 data-testid="delete-project-cancel"
+                disabled={submitting}
                 onClick={onClose}
               >
                 {messages.sharedActionCancel()}

@@ -60,6 +60,7 @@ interface ProjectCardActions {
 
 interface ProjectCardProps {
   project: Project;
+  now: number;
   opening: boolean;
   menuOpen: boolean;
   actions: ProjectCardActions;
@@ -67,6 +68,7 @@ interface ProjectCardProps {
 
 export function ProjectCard({
   project,
+  now,
   opening,
   menuOpen,
   actions,
@@ -198,11 +200,12 @@ export function ProjectCard({
             {counts}
           </div>
           <div
-            className="truncate text-[11px] leading-[1.35] text-ink-muted"
+            className="relative z-[2] w-fit max-w-full cursor-pointer truncate text-[11px] leading-[1.35] text-ink-muted"
             data-testid="project-card-updated"
             title={updatedTitle}
+            onClick={() => actions.openCard(project)}
           >
-            {messages.projectsCardUpdatedAt(formatRelativeTime(project.updated_at))}
+            {messages.projectsCardUpdatedAt(formatRelativeTime(project.updated_at, now))}
           </div>
         </div>
       </div>
@@ -288,7 +291,8 @@ export function ProjectCardMenu({
         icon={<Pencil size={15} />}
         onClick={() => runAction(() => onRename(project))}
       >
-        {messages.projectsCardMenuRename()}
+        <span>{messages.sharedActionRename()}</span>{" "}
+        <kbd className="ml-auto pl-4 font-mono text-[11px] font-normal text-ink-muted">F2</kbd>
       </MenuItem>
       <MenuItem
         testID="project-context-duplicate"
@@ -305,7 +309,8 @@ export function ProjectCardMenu({
         icon={<Trash2 size={15} />}
         onClick={() => runAction(() => onDelete(project))}
       >
-        {messages.projectsCardMenuDelete()}
+        <span>{messages.sharedActionDelete()}</span>{" "}
+        <kbd className="ml-auto pl-4 font-mono text-[11px] font-normal text-ink-muted">Del</kbd>
       </MenuItem>
     </ContextMenu>
   );
@@ -320,6 +325,7 @@ function initialCoverStage(project: Project): CoverStage {
 }
 
 function ProjectCover({ project }: { project: Project }): ReactElement {
+  // 通过 key 重挂载以在封面 URL 或媒体类型变化时重置 CoverStage 降级状态
   const coverKey = `${project.cover_thumbnail_url ?? ""}|${project.cover_media_url}|${project.cover_media_kind ?? ""}`;
   return <ProjectCoverContent key={coverKey} project={project} />;
 }

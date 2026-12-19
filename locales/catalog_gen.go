@@ -8450,22 +8450,6 @@ func (msgs Messages) ProjectsCardUnpinAriaLabel(name string) string {
 	return Catalog.Format(msgs.locale, "projectsCardUnpinAriaLabel", map[string]any{"name": name})
 }
 
-// ProjectsCardMenuRename says "Rename (F2)"
-// in the language the app shows.
-//
-// Rename action label in the project card menu including its keyboard
-// shortcut.
-func ProjectsCardMenuRename() string { return In(i18n.Locale()).ProjectsCardMenuRename() }
-
-// ProjectsCardMenuRename says "Rename (F2)"
-// in the language of msgs.
-//
-// Rename action label in the project card menu including its keyboard
-// shortcut.
-func (msgs Messages) ProjectsCardMenuRename() string {
-	return Catalog.Format(msgs.locale, "projectsCardMenuRename", nil)
-}
-
 // ProjectsCardMenuDuplicate says "Duplicate"
 // in the language the app shows.
 //
@@ -8478,22 +8462,6 @@ func ProjectsCardMenuDuplicate() string { return In(i18n.Locale()).ProjectsCardM
 // Duplicate action label in the project card menu.
 func (msgs Messages) ProjectsCardMenuDuplicate() string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuDuplicate", nil)
-}
-
-// ProjectsCardMenuDelete says "Delete (Del)"
-// in the language the app shows.
-//
-// Destructive delete action label in the project card menu including its
-// keyboard shortcut.
-func ProjectsCardMenuDelete() string { return In(i18n.Locale()).ProjectsCardMenuDelete() }
-
-// ProjectsCardMenuDelete says "Delete (Del)"
-// in the language of msgs.
-//
-// Destructive delete action label in the project card menu including its
-// keyboard shortcut.
-func (msgs Messages) ProjectsCardMenuDelete() string {
-	return Catalog.Format(msgs.locale, "projectsCardMenuDelete", nil)
 }
 
 // ProjectsDuplicateSuffix says "Copy"

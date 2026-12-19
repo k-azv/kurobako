@@ -41,6 +41,7 @@ import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToo
 const PROJECT_GRID_CLASS =
   "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5";
 const DUPLICATE_TOAST_DURATION_MS = 6000;
+const RELATIVE_TIME_TICK_MS = 60_000;
 
 export interface ProjectHomeProps {
   searchQuery?: string;
@@ -76,12 +77,19 @@ function ProjectHomeContent({
   const [reclaimWarning, setReclaimWarning] = useState(false);
   const [duplicateToast, setDuplicateToast] = useState<{ id: string; name: string } | null>(null);
   const [pendingDuplicateFocusID, setPendingDuplicateFocusID] = useState<string | null>(null);
+  const [relativeTimeNow, setRelativeTimeNow] = useState(() => Date.now());
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
     };
+  }, []);
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setRelativeTimeNow(Date.now());
+    }, RELATIVE_TIME_TICK_MS);
+    return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
     if (!duplicateToast) return;
@@ -169,16 +177,11 @@ function ProjectHomeContent({
     setDeleteTarget(null);
     if (duplicateToast?.id === project.id) setDuplicateToast(null);
     if (outcome.reclaimFailed) setReclaimWarning(true);
-    requestAnimationFrame(() => {
-      const nextCard = nextFocusID
-        ? document.querySelector<HTMLElement>(`[data-testid="open-project-${nextFocusID}"]`)
-        : null;
-      if (nextCard) {
-        nextCard.focus({ preventScroll: true });
-      } else {
-        searchInputRef.current?.focus({ preventScroll: true });
-      }
-    });
+    focusTestIDNextFrame(
+      nextFocusID ? `open-project-${nextFocusID}` : null,
+      undefined,
+      searchInputRef.current,
+    );
   };
 
   const menuProject = cardMenu
@@ -296,6 +299,7 @@ function ProjectHomeContent({
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  now={relativeTimeNow}
                   opening={home.openingID === project.id}
                   menuOpen={cardMenu?.projectID === project.id}
                   actions={cards}
@@ -333,6 +337,7 @@ function ProjectHomeContent({
                 <ProjectCard
                   key={project.id}
                   project={project}
+                  now={relativeTimeNow}
                   opening={home.openingID === project.id}
                   menuOpen={cardMenu?.projectID === project.id}
                   actions={cards}
@@ -435,6 +440,18 @@ function restoreCardFocus(
     if (shouldRestore() && target?.isConnected) {
       target.focus({ preventScroll: true });
     }
+  });
+}
+
+function focusTestIDNextFrame(
+  testID: string | null,
+  shouldFocus: () => boolean = () => true,
+  fallback: HTMLElement | null = null,
+): void {
+  requestAnimationFrame(() => {
+    if (!shouldFocus()) return;
+    const target = testID ? document.querySelector<HTMLElement>(`[data-testid="${testID}"]`) : null;
+    (target ?? fallback)?.focus({ preventScroll: true });
   });
 }
 
@@ -551,14 +568,10 @@ function useProjectCardActions({
       updateProjectPinnedInCache(updated);
       setError(null);
       if (restoreAfterMove) {
-        const selector =
-          focusTarget === "pin"
-            ? `[data-testid="project-card-pin-${project.id}"]`
-            : `[data-testid="open-project-${project.id}"]`;
-        requestAnimationFrame(() => {
-          if (!shouldRestoreFocus()) return;
-          document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
-        });
+        focusTestIDNextFrame(
+          focusTarget === "pin" ? `project-card-pin-${project.id}` : `open-project-${project.id}`,
+          shouldRestoreFocus,
+        );
       }
     } catch (cause) {
       setError(cause);
@@ -581,14 +594,10 @@ function useProjectCardActions({
     } catch (cause) {
       if (isMounted()) {
         setError(cause);
-        requestAnimationFrame(() => {
-          if (!isMounted() || hasBlockingOverlay() || isTextEntryTarget(document.activeElement)) {
-            return;
-          }
-          document
-            .querySelector<HTMLElement>(`[data-testid="open-project-${project.id}"]`)
-            ?.focus({ preventScroll: true });
-        });
+        focusTestIDNextFrame(
+          `open-project-${project.id}`,
+          () => isMounted() && !hasBlockingOverlay() && !isTextEntryTarget(document.activeElement),
+        );
       }
     } finally {
       duplicatingIDsRef.current.delete(project.id);
@@ -725,50 +734,45 @@ function useProjects(onOpenProject?: (project: Project) => void) {
     error = formatApiError(projectsQuery.error, "general", errorFallback);
   }
 
-  const updateProjectInCache = useCallback(
-    (renamed: Project) => {
-      // 仅修补已缓存条目的名称，避免迟到重命名响应覆盖事件触发重查后已更新的封面与计数，并重新失效核对权威摘要
+  const patchProjectInCache = useCallback(
+    (incoming: Project, applyPatch: (candidate: Project) => Project) => {
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
         current
           ? current.map((candidate) =>
-              candidate.id === renamed.id ? { ...candidate, name: renamed.name } : candidate,
+              candidate.id === incoming.id ? applyPatch(candidate) : candidate,
             )
-          : [renamed],
+          : [incoming],
       );
-      queryClient.setQueryData<Project>(queryKeys.projects.detail(renamed.id), (current) =>
-        current ? { ...current, name: renamed.name } : renamed,
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(incoming.id), (current) =>
+        current ? applyPatch(current) : incoming,
       );
       void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(renamed.id) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(incoming.id) });
     },
     [queryClient],
+  );
+
+  const updateProjectInCache = useCallback(
+    (renamed: Project) => {
+      // 仅修补已缓存条目的名称，避免迟到重命名响应覆盖事件触发重查后已更新的封面与计数，并重新失效核对权威摘要
+      patchProjectInCache(renamed, (candidate) => ({ ...candidate, name: renamed.name }));
+    },
+    [patchProjectInCache],
   );
 
   const updateProjectPinnedInCache = useCallback(
     (updated: Project) => {
       // 仅修补 pinned_at，避免置顶响应覆盖事件刷新后的封面与计数，再重新失效核对权威排序
-      const applyPinned = (candidate: Project): Project => {
+      patchProjectInCache(updated, (candidate) => {
         if (updated.pinned_at !== undefined) {
           return { ...candidate, pinned_at: updated.pinned_at };
         }
         const next = { ...candidate };
         delete next.pinned_at;
         return next;
-      };
-      queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
-        current
-          ? current.map((candidate) =>
-              candidate.id === updated.id ? applyPinned(candidate) : candidate,
-            )
-          : [updated],
-      );
-      queryClient.setQueryData<Project>(queryKeys.projects.detail(updated.id), (current) =>
-        current ? applyPinned(current) : updated,
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
-      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(updated.id) });
+      });
     },
-    [queryClient],
+    [patchProjectInCache],
   );
 
   const addDuplicatedProjectToCache = useCallback(

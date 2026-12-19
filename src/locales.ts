@@ -3274,23 +3274,11 @@ export interface Messages {
    */
   projectsCardUnpinAriaLabel(name: string): string;
   /**
-   * Rename action label in the project card menu including its keyboard shortcut.
-   *
-   * `Rename (F2)`
-   */
-  projectsCardMenuRename(): string;
-  /**
    * Duplicate action label in the project card menu.
    *
    * `Duplicate`
    */
   projectsCardMenuDuplicate(): string;
-  /**
-   * Destructive delete action label in the project card menu including its keyboard shortcut.
-   *
-   * `Delete (Del)`
-   */
-  projectsCardMenuDelete(): string;
   /**
    * Suffix appended to the name of a duplicated project in the active interface language.
    *
@@ -7878,9 +7866,7 @@ const catalog = createCatalog<Messages>({
     "projectsCardUnpin": [],
     "projectsCardPinAriaLabel": ["name"],
     "projectsCardUnpinAriaLabel": ["name"],
-    "projectsCardMenuRename": [],
     "projectsCardMenuDuplicate": [],
-    "projectsCardMenuDelete": [],
     "projectsDuplicateSuffix": [],
     "projectsDuplicateToast": ["name"],
     "projectsDuplicateToastDismissAriaLabel": [],
@@ -9101,9 +9087,7 @@ const catalog = createCatalog<Messages>({
       "projectsCardUnpin": "Unpin",
       "projectsCardPinAriaLabel": "Pin project {name}",
       "projectsCardUnpinAriaLabel": "Unpin project {name}",
-      "projectsCardMenuRename": "Rename (F2)",
       "projectsCardMenuDuplicate": "Duplicate",
-      "projectsCardMenuDelete": "Delete (Del)",
       "projectsDuplicateSuffix": "Copy",
       "projectsDuplicateToast": "Duplicated as \"{name}\"",
       "projectsDuplicateToastDismissAriaLabel": "Dismiss duplicate notice",
@@ -10323,9 +10307,7 @@ const catalog = createCatalog<Messages>({
       "projectsCardUnpin": "取消置顶",
       "projectsCardPinAriaLabel": "置顶项目 {name}",
       "projectsCardUnpinAriaLabel": "取消置顶项目 {name}",
-      "projectsCardMenuRename": "重命名 (F2)",
       "projectsCardMenuDuplicate": "复制",
-      "projectsCardMenuDelete": "删除 (Del)",
       "projectsDuplicateSuffix": "副本",
       "projectsDuplicateToast": "已复制为「{name}」",
       "projectsDuplicateToastDismissAriaLabel": "关闭复制提示",
