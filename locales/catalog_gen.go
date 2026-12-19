@@ -8164,36 +8164,6 @@ func (msgs Messages) ProjectsRenameInputAriaLabel(name string) string {
 	return Catalog.Format(msgs.locale, "projectsRenameInputAriaLabel", map[string]any{"name": name})
 }
 
-// ProjectsRenameButtonAriaLabel says "Rename project {name}"
-// in the language the app shows.
-//
-// Accessible label for the inline rename button on a project card.
-func ProjectsRenameButtonAriaLabel(name string) string {
-	return In(i18n.Locale()).ProjectsRenameButtonAriaLabel(name)
-}
-
-// ProjectsRenameButtonAriaLabel says "Rename project {name}"
-// in the language of msgs.
-//
-// Accessible label for the inline rename button on a project card.
-func (msgs Messages) ProjectsRenameButtonAriaLabel(name string) string {
-	return Catalog.Format(msgs.locale, "projectsRenameButtonAriaLabel", map[string]any{"name": name})
-}
-
-// ProjectsRenameButtonTitle says "Rename project"
-// in the language the app shows.
-//
-// Tooltip title for the inline rename button on a project card.
-func ProjectsRenameButtonTitle() string { return In(i18n.Locale()).ProjectsRenameButtonTitle() }
-
-// ProjectsRenameButtonTitle says "Rename project"
-// in the language of msgs.
-//
-// Tooltip title for the inline rename button on a project card.
-func (msgs Messages) ProjectsRenameButtonTitle() string {
-	return Catalog.Format(msgs.locale, "projectsRenameButtonTitle", nil)
-}
-
 // ProjectsNodeCount says "{count, plural, one {# node} other {# nodes}}"
 // in the language the app shows.
 //
@@ -8254,6 +8224,180 @@ func ProjectsCardMenuAriaLabel(name string) string {
 // Accessible label for a project card's context menu.
 func (msgs Messages) ProjectsCardMenuAriaLabel(name string) string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsCardMenuButtonAriaLabel says "More actions for project {name}"
+// in the language the app shows.
+//
+// Accessible label for the project card more actions button.
+func ProjectsCardMenuButtonAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsCardMenuButtonAriaLabel(name)
+}
+
+// ProjectsCardMenuButtonAriaLabel says "More actions for project {name}"
+// in the language of msgs.
+//
+// Accessible label for the project card more actions button.
+func (msgs Messages) ProjectsCardMenuButtonAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuButtonAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsCardMenuButtonTitle says "More actions"
+// in the language the app shows.
+//
+// Tooltip title for the project card more actions button.
+func ProjectsCardMenuButtonTitle() string { return In(i18n.Locale()).ProjectsCardMenuButtonTitle() }
+
+// ProjectsCardMenuButtonTitle says "More actions"
+// in the language of msgs.
+//
+// Tooltip title for the project card more actions button.
+func (msgs Messages) ProjectsCardMenuButtonTitle() string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuButtonTitle", nil)
+}
+
+// ProjectsCardMenuRename says "Rename (F2)"
+// in the language the app shows.
+//
+// Rename action label in the project card menu including its keyboard
+// shortcut.
+func ProjectsCardMenuRename() string { return In(i18n.Locale()).ProjectsCardMenuRename() }
+
+// ProjectsCardMenuRename says "Rename (F2)"
+// in the language of msgs.
+//
+// Rename action label in the project card menu including its keyboard
+// shortcut.
+func (msgs Messages) ProjectsCardMenuRename() string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuRename", nil)
+}
+
+// ProjectsCardMenuDelete says "Delete (Del)"
+// in the language the app shows.
+//
+// Destructive delete action label in the project card menu including its
+// keyboard shortcut.
+func ProjectsCardMenuDelete() string { return In(i18n.Locale()).ProjectsCardMenuDelete() }
+
+// ProjectsCardMenuDelete says "Delete (Del)"
+// in the language of msgs.
+//
+// Destructive delete action label in the project card menu including its
+// keyboard shortcut.
+func (msgs Messages) ProjectsCardMenuDelete() string {
+	return Catalog.Format(msgs.locale, "projectsCardMenuDelete", nil)
+}
+
+// ProjectsDeleteDialogTitle says "Delete project?"
+// in the language the app shows.
+//
+// Title of the project deletion confirmation dialog.
+func ProjectsDeleteDialogTitle() string { return In(i18n.Locale()).ProjectsDeleteDialogTitle() }
+
+// ProjectsDeleteDialogTitle says "Delete project?"
+// in the language of msgs.
+//
+// Title of the project deletion confirmation dialog.
+func (msgs Messages) ProjectsDeleteDialogTitle() string {
+	return Catalog.Format(msgs.locale, "projectsDeleteDialogTitle", nil)
+}
+
+// ProjectsDeleteDialogDescription says "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone"
+// in the language the app shows.
+//
+// Explanation of the permanent scope removed when confirming project
+// deletion.
+func ProjectsDeleteDialogDescription(name string) string {
+	return In(i18n.Locale()).ProjectsDeleteDialogDescription(name)
+}
+
+// ProjectsDeleteDialogDescription says "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone"
+// in the language of msgs.
+//
+// Explanation of the permanent scope removed when confirming project
+// deletion.
+func (msgs Messages) ProjectsDeleteDialogDescription(name string) string {
+	return Catalog.Format(msgs.locale, "projectsDeleteDialogDescription", map[string]any{"name": name})
+}
+
+// ProjectsDeleteDialogGlobalLibraryNote says "Assets and prompts saved in the Global Library are kept"
+// in the language the app shows.
+//
+// Reassurance that deletion does not affect items stored in the Global
+// Library.
+func ProjectsDeleteDialogGlobalLibraryNote() string {
+	return In(i18n.Locale()).ProjectsDeleteDialogGlobalLibraryNote()
+}
+
+// ProjectsDeleteDialogGlobalLibraryNote says "Assets and prompts saved in the Global Library are kept"
+// in the language of msgs.
+//
+// Reassurance that deletion does not affect items stored in the Global
+// Library.
+func (msgs Messages) ProjectsDeleteDialogGlobalLibraryNote() string {
+	return Catalog.Format(msgs.locale, "projectsDeleteDialogGlobalLibraryNote", nil)
+}
+
+// ProjectsDeleteConfirm says "Delete permanently"
+// in the language the app shows.
+//
+// Destructive confirmation button label in the project deletion dialog.
+func ProjectsDeleteConfirm() string { return In(i18n.Locale()).ProjectsDeleteConfirm() }
+
+// ProjectsDeleteConfirm says "Delete permanently"
+// in the language of msgs.
+//
+// Destructive confirmation button label in the project deletion dialog.
+func (msgs Messages) ProjectsDeleteConfirm() string {
+	return Catalog.Format(msgs.locale, "projectsDeleteConfirm", nil)
+}
+
+// ProjectsDeleteOpenProject says "Open project"
+// in the language the app shows.
+//
+// Primary action label shown in the project deletion dialog when unfinished
+// tasks block deletion.
+func ProjectsDeleteOpenProject() string { return In(i18n.Locale()).ProjectsDeleteOpenProject() }
+
+// ProjectsDeleteOpenProject says "Open project"
+// in the language of msgs.
+//
+// Primary action label shown in the project deletion dialog when unfinished
+// tasks block deletion.
+func (msgs Messages) ProjectsDeleteOpenProject() string {
+	return Catalog.Format(msgs.locale, "projectsDeleteOpenProject", nil)
+}
+
+// ProjectsDeleteCloseAriaLabel says "Close delete project dialog"
+// in the language the app shows.
+//
+// Accessible label for closing the delete project dialog.
+func ProjectsDeleteCloseAriaLabel() string { return In(i18n.Locale()).ProjectsDeleteCloseAriaLabel() }
+
+// ProjectsDeleteCloseAriaLabel says "Close delete project dialog"
+// in the language of msgs.
+//
+// Accessible label for closing the delete project dialog.
+func (msgs Messages) ProjectsDeleteCloseAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsDeleteCloseAriaLabel", nil)
+}
+
+// ProjectsReclaimWarningDismissAriaLabel says "Dismiss deletion warning"
+// in the language the app shows.
+//
+// Accessible label for dismissing the post-deletion file cleanup warning
+// banner.
+func ProjectsReclaimWarningDismissAriaLabel() string {
+	return In(i18n.Locale()).ProjectsReclaimWarningDismissAriaLabel()
+}
+
+// ProjectsReclaimWarningDismissAriaLabel says "Dismiss deletion warning"
+// in the language of msgs.
+//
+// Accessible label for dismissing the post-deletion file cleanup warning
+// banner.
+func (msgs Messages) ProjectsReclaimWarningDismissAriaLabel() string {
+	return Catalog.Format(msgs.locale, "projectsReclaimWarningDismissAriaLabel", nil)
 }
 
 // ProjectsCreateCloseAriaLabel says "Close new project dialog"

@@ -251,7 +251,12 @@ describe("focus modality in dialogs and inline rename", () => {
       () => document.querySelector('[data-testid="project-list"]') !== null,
       "project list",
     );
-    await mouseClick(document.querySelector('[data-testid="rename-project-alpha"]')!);
+    await mouseClick(document.querySelector('[data-testid="project-card-more-alpha"]')!);
+    await waitFor(
+      () => document.querySelector('[data-testid="project-context-rename"]') !== null,
+      "project card menu",
+    );
+    await mouseClick(document.querySelector('[data-testid="project-context-rename"]')!);
     await waitFor(
       () => document.querySelector('[data-testid="rename-project-input-alpha"]') !== null,
       "rename input",

@@ -2628,20 +2628,6 @@
       }
     }
   },
-  "projectsRenameButtonAriaLabel": "Rename project {name}",
-  "@projectsRenameButtonAriaLabel": {
-    "description": "Accessible label for the inline rename button on a project card.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "Short Film"
-      }
-    }
-  },
-  "projectsRenameButtonTitle": "Rename project",
-  "@projectsRenameButtonTitle": {
-    "description": "Tooltip title for the inline rename button on a project card."
-  },
   "projectsNodeCount": "{count, plural, one {# node} other {# nodes}}",
   "@projectsNodeCount": {
     "description": "Localized node count segment in project card metadata.",
@@ -2685,6 +2671,62 @@
         "example": "Short Film"
       }
     }
+  },
+  "projectsCardMenuButtonAriaLabel": "More actions for project {name}",
+  "@projectsCardMenuButtonAriaLabel": {
+    "description": "Accessible label for the project card more actions button.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsCardMenuButtonTitle": "More actions",
+  "@projectsCardMenuButtonTitle": {
+    "description": "Tooltip title for the project card more actions button."
+  },
+  "projectsCardMenuRename": "Rename (F2)",
+  "@projectsCardMenuRename": {
+    "description": "Rename action label in the project card menu including its keyboard shortcut."
+  },
+  "projectsCardMenuDelete": "Delete (Del)",
+  "@projectsCardMenuDelete": {
+    "description": "Destructive delete action label in the project card menu including its keyboard shortcut."
+  },
+  "projectsDeleteDialogTitle": "Delete project?",
+  "@projectsDeleteDialogTitle": {
+    "description": "Title of the project deletion confirmation dialog."
+  },
+  "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
+  "@projectsDeleteDialogDescription": {
+    "description": "Explanation of the permanent scope removed when confirming project deletion.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
+  "@projectsDeleteDialogGlobalLibraryNote": {
+    "description": "Reassurance that deletion does not affect items stored in the Global Library."
+  },
+  "projectsDeleteConfirm": "Delete permanently",
+  "@projectsDeleteConfirm": {
+    "description": "Destructive confirmation button label in the project deletion dialog."
+  },
+  "projectsDeleteOpenProject": "Open project",
+  "@projectsDeleteOpenProject": {
+    "description": "Primary action label shown in the project deletion dialog when unfinished tasks block deletion."
+  },
+  "projectsDeleteCloseAriaLabel": "Close delete project dialog",
+  "@projectsDeleteCloseAriaLabel": {
+    "description": "Accessible label for closing the delete project dialog."
+  },
+  "projectsReclaimWarningDismissAriaLabel": "Dismiss deletion warning",
+  "@projectsReclaimWarningDismissAriaLabel": {
+    "description": "Accessible label for dismissing the post-deletion file cleanup warning banner."
   },
   "projectsCreateCloseAriaLabel": "Close new project dialog",
   "@projectsCreateCloseAriaLabel": {
