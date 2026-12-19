@@ -8,6 +8,7 @@ import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./h
 import { makeProject } from "./helpers/factories";
 import { setLocaleForTest } from "@/lib/i18n";
 import { registerCleanup } from "./setup";
+import { installFakeClock } from "./helpers/fakeTimers";
 import { useZhLocale } from "./helpers/zhLocale";
 
 useZhLocale();
@@ -707,6 +708,37 @@ describe("project duplication and toast", () => {
     await home.waitID("project-duplicate-toast");
     await home.tap("project-duplicate-toast-dismiss");
     expect(home.queryTestID("project-duplicate-toast")).toBeNull();
+  });
+
+  test("uses the current time for a freshly duplicated project between 60-second relative-time ticks", async () => {
+    const clock = installFakeClock();
+    const mountedAt = Date.now();
+    const home = await mountProjectHome(
+      [makeProject({ id: "alpha", name: "Alpha 街道", updated_at: mountedAt - 60_000 })],
+      {
+        duplicateProject: (id, projects) => {
+          const duplicated = makeProject({
+            id: `${id}-copy`,
+            name: "Alpha 街道 副本",
+            created_at: mountedAt + 30_000,
+            updated_at: mountedAt + 30_000,
+          });
+          projects.push(duplicated);
+          return duplicated;
+        },
+      },
+    );
+
+    await clock.advance(30_000);
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-duplicate");
+    await home.waitID("project-card-alpha-copy");
+    const updated = home
+      .byTestID("project-card-alpha-copy")
+      .querySelector<HTMLElement>('[data-testid="project-card-updated"]');
+    expect(updated?.textContent).toContain("现在");
+    expect(updated?.textContent).not.toContain("后");
+    expect(updated?.textContent).not.toContain("in ");
   });
 
   test("guards against duplicate concurrent submissions while a project is being duplicated", async () => {

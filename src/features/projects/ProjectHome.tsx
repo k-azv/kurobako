@@ -77,7 +77,7 @@ function ProjectHomeContent({
   const [reclaimWarning, setReclaimWarning] = useState(false);
   const [duplicateToast, setDuplicateToast] = useState<{ id: string; name: string } | null>(null);
   const [pendingDuplicateFocusID, setPendingDuplicateFocusID] = useState<string | null>(null);
-  const [relativeTimeNow, setRelativeTimeNow] = useState(() => Date.now());
+  const [, setRelativeTimeTick] = useState(0);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -87,7 +87,7 @@ function ProjectHomeContent({
   }, []);
   useEffect(() => {
     const timer = window.setInterval(() => {
-      setRelativeTimeNow(Date.now());
+      setRelativeTimeTick((tick) => tick + 1);
     }, RELATIVE_TIME_TICK_MS);
     return () => window.clearInterval(timer);
   }, []);
@@ -187,6 +187,8 @@ function ProjectHomeContent({
   const menuProject = cardMenu
     ? projects.find((project) => project.id === cardMenu.projectID)
     : undefined;
+  // 每次渲染读取当前时间，60 秒 tick 仅触发重渲染，避免新卡片沿用过期时间基准
+  const relativeTimeNow = Date.now();
 
   return (
     <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-68px))] pt-7 pb-16 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">

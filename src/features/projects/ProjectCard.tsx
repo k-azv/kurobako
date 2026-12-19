@@ -205,7 +205,9 @@ export function ProjectCard({
             title={updatedTitle}
             onClick={() => actions.openCard(project)}
           >
-            {messages.projectsCardUpdatedAt(formatRelativeTime(project.updated_at, now))}
+            {messages.projectsCardUpdatedAt(
+              formatRelativeTime(project.updated_at, Math.max(now, project.updated_at)),
+            )}
           </div>
         </div>
       </div>
