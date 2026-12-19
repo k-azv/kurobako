@@ -437,6 +437,53 @@ func TestAssembledProjectsAPIDeleteCanvasNodes(t *testing.T) {
 	assertCleanupChanges(t, okRec.Snapshot(), wantChanges)
 }
 
+func TestAssembledPinnedProjectLifecycle(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := openAppServices(t)
+	api := projectsAPI{service: s.projects, undo: s.undo}
+	older := must(api.CreateProject(ctx, "置顶目标"))(t)
+	newer := must(api.CreateProject(ctx, "最新项目"))(t)
+	const olderUpdated, newerUpdated int64 = 1_700_000_100_000, 1_700_000_200_000
+	mustExec(t, s.store,
+		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{olderUpdated, older.ID}},
+		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{newerUpdated, newer.ID}},
+	)
+	nodeRec := must(s.projects.CreateCanvasNode(ctx, older.ID, "image", 0, 0))(t)
+	mustExec(t, s.store, sqlite.Statement{
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('pinned-active-task',?,?,'image','running','p','m','reference','','{}',1,1)`,
+		Args: []any{older.ID, nodeRec.Node.ID},
+	})
+
+	pinned := must(api.SetProjectPinned(ctx, older.ID, true))(t)
+	if pinned.PinnedAt == nil || pinned.UpdatedAt != olderUpdated {
+		t.Fatalf("pinned project = %#v, want non-nil pinned_at and updated_at %d", pinned, olderUpdated)
+	}
+	listed := must(api.ListProjects(ctx))(t)
+	if len(listed) != 2 || listed[0].ID != older.ID || listed[1].ID != newer.ID {
+		t.Fatalf("ListProjects after pin = %#v", listed)
+	}
+
+	blockedRec := testkit.NewChangeRecorder(t, s.changes)
+	beforeDB := snapshotCleanupDB(t, s.store)
+	if err := api.DeleteProject(ctx, older.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
+		t.Fatalf("delete pinned project with active task = %v, want ErrProjectHasActiveTasks", err)
+	}
+	if len(blockedRec.Snapshot()) != 0 || !maps.Equal(beforeDB, snapshotCleanupDB(t, s.store)) {
+		t.Fatal("blocked deletion of pinned project modified state or emitted changes")
+	}
+
+	unpinned := must(api.SetProjectPinned(ctx, older.ID, false))(t)
+	if unpinned.PinnedAt != nil || unpinned.UpdatedAt != olderUpdated {
+		t.Fatalf("unpinned project = %#v, want nil pinned_at and updated_at %d", unpinned, olderUpdated)
+	}
+	must(api.SetProjectPinned(ctx, older.ID, true))(t)
+	mustExec(t, s.store, sqlite.Statement{SQL: "UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='pinned-active-task'"})
+	mustOK(t, api.DeleteProject(ctx, older.ID))
+	assertProjectRowsGone(t, s, older.ID, []string{nodeRec.Node.ID}, []string{"pinned-active-task"})
+	testkit.AssertForeignKeys(t, s.store)
+}
+
 func assertCleanupChanges(t *testing.T, got, want []platform.Change) {
 	t.Helper()
 	if len(got) != len(want) {

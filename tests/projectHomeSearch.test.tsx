@@ -59,12 +59,26 @@ async function mountProjectHome(initialProjects: Project[]) {
     [
       ...document.querySelectorAll<HTMLElement>('[data-testid="project-list"] [data-project-card]'),
     ].map((el) => el.dataset.testid?.replace("project-card-", "") ?? "");
-  const beginRenameAlpha = async () => {
-    await tap("rename-project-alpha");
-    await waitID("rename-project-input-alpha");
-    return view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+  const startRename = async (id: string) => {
+    await tap(`project-card-more-${id}`);
+    await waitID("project-card-menu");
+    await tap("project-context-rename");
+    await waitID(`rename-project-input-${id}`);
+    return view.byTestID<HTMLInputElement>(`rename-project-input-${id}`);
   };
-  return { ...view, projects, waitID, tap, setField, searchVal, search, cardIDs, beginRenameAlpha };
+  const beginRenameAlpha = () => startRename("alpha");
+  return {
+    ...view,
+    projects,
+    waitID,
+    tap,
+    setField,
+    searchVal,
+    search,
+    cardIDs,
+    startRename,
+    beginRenameAlpha,
+  };
 }
 
 const alpha = () => makeProject({ id: "alpha", name: "Alpha 街道" });
@@ -187,7 +201,7 @@ describe("project home search", () => {
 });
 
 describe("project card controls & rename focus", () => {
-  test("keeps the card free of nested interactive controls with open before rename", async () => {
+  test("keeps the card free of nested interactive controls with open before more menu", async () => {
     const home = await mountProjectHome([alpha()]);
     const card = home.byTestID("project-card-alpha");
     expect(card.getAttribute("role")).toBeNull();
@@ -198,12 +212,17 @@ describe("project card controls & rename focus", () => {
     const ctrls = [...card.querySelectorAll<HTMLElement>("button, input")].map(
       (el) => el.dataset.testid,
     );
-    expect(ctrls).toEqual(["open-project-alpha", "rename-project-alpha"]);
+    expect(ctrls).toEqual([
+      "open-project-alpha",
+      "project-card-pin-alpha",
+      "project-card-more-alpha",
+    ]);
+    expect(home.queryTestID("rename-project-alpha")).toBeNull();
 
     const open = home.byTestID("open-project-alpha");
     expect(open.tagName).toBe("BUTTON");
     expect(open.getAttribute("aria-label")).toBe("打开项目 Alpha 街道");
-    expect(open.contains(home.byTestID("rename-project-alpha"))).toBe(false);
+    expect(open.contains(home.byTestID("project-card-more-alpha"))).toBe(false);
   });
 
   test("opens the project from the card main button", async () => {
@@ -312,8 +331,10 @@ describe("project card controls & rename focus", () => {
     });
 
     const view = await render(<App />);
-    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project card");
-    await click(view.byTestID("rename-project-alpha"));
+    await waitFor(() => Boolean(view.queryTestID("project-card-more-alpha")), "project card");
+    await click(view.byTestID("project-card-more-alpha"));
+    await waitFor(() => Boolean(view.queryTestID("project-context-rename")), "card menu");
+    await click(view.byTestID("project-context-rename"));
     const input = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
     await setInput(input, "Alpha 新名");
     await act(async () => input.blur());
@@ -376,7 +397,13 @@ describe("project card controls & rename focus", () => {
     });
 
     const view = await render(<App />);
-    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project list");
+    await waitFor(() => Boolean(view.queryTestID("project-card-more-alpha")), "project list");
+    const startRename = async (id: string) => {
+      await click(view.byTestID(`project-card-more-${id}`));
+      await waitFor(() => Boolean(view.queryTestID("project-context-rename")), "card menu");
+      await click(view.byTestID("project-context-rename"));
+      return view.byTestID<HTMLInputElement>(`rename-project-input-${id}`);
+    };
 
     // #40: 搜索放大镜图标位于指向 project-search-input 的可见 label 内
     const searchLabel = document.querySelector<HTMLLabelElement>(
@@ -387,14 +414,12 @@ describe("project card controls & rename focus", () => {
     expect(searchLabel?.querySelector("svg")).not.toBeNull();
 
     // #79: A 重命名在途时切换到重命名 B，A 迟到失败不得污染 B 的错误提示或抢走焦点
-    await click(view.byTestID("rename-project-alpha"));
-    const alphaInput = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    const alphaInput = await startRename("alpha");
     await setInput(alphaInput, "Alpha 失败名");
     await act(async () => alphaInput.blur());
     expect(renameGates).toHaveLength(1);
 
-    await click(view.byTestID("rename-project-beta"));
-    const betaInput = view.byTestID<HTMLInputElement>("rename-project-input-beta");
+    const betaInput = await startRename("beta");
     expect(document.activeElement).toBe(betaInput);
 
     await act(async () => {
@@ -409,8 +434,7 @@ describe("project card controls & rename focus", () => {
     await pressKey(betaInput, "Escape");
     await waitFor(() => !view.queryTestID("rename-project-input-beta"), "beta rename closed");
 
-    await click(view.byTestID("rename-project-alpha"));
-    const alphaFirst = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    const alphaFirst = await startRename("alpha");
     await setInput(alphaFirst, "Gamma 街道");
     await act(async () => alphaFirst.blur());
     expect(renameGates).toHaveLength(2);
@@ -442,8 +466,7 @@ describe("project card controls & rename focus", () => {
     ).toBe("Gamma 街道");
 
     // #80: 提交重命名期间变更搜索条件为不再匹配新名称，响应返回后应聚焦到搜索框
-    await click(view.byTestID("rename-project-alpha"));
-    const alphaThird = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
+    const alphaThird = await startRename("alpha");
     await setInput(alphaThird, "Delta 街道");
     await pressKey(alphaThird, "Enter");
     expect(renameGates).toHaveLength(3);
@@ -562,7 +585,7 @@ describe("project home bilingual localization and live switching", () => {
     const counts = home.byTestID("project-card-counts");
     const updatedLine = home.byTestID("project-card-updated");
     const sortTrigger = home.byTestID("project-sort-trigger");
-    const renameButton = home.byTestID("rename-project-alpha");
+    const menuButton = home.byTestID("project-card-more-alpha");
 
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(searchInput.placeholder).toBe("搜索项目名称");
@@ -576,7 +599,8 @@ describe("project home bilingual localization and live switching", () => {
     );
     expect(sortTrigger.textContent?.trim()).toBe("最近编辑");
     expect(sortTrigger.getAttribute("aria-label")).toBe("排序项目");
-    expect(renameButton.getAttribute("title")).toBe("重命名项目");
+    expect(menuButton.getAttribute("title")).toBe("更多操作");
+    expect(menuButton.getAttribute("aria-label")).toBe("项目 Alpha 的更多操作");
 
     await home.tap("new-project-button");
     await home.waitID("create-project-dialog");
@@ -613,7 +637,8 @@ describe("project home bilingual localization and live switching", () => {
     );
     expect(sortTrigger.textContent?.trim()).toBe("Recently edited");
     expect(sortTrigger.getAttribute("aria-label")).toBe("Sort projects");
-    expect(renameButton.getAttribute("title")).toBe("Rename project");
+    expect(menuButton.getAttribute("title")).toBe("More actions");
+    expect(menuButton.getAttribute("aria-label")).toBe("More actions for project Alpha");
 
     await act(async () => {
       setLocaleForTest("zh-Hans");
@@ -621,6 +646,7 @@ describe("project home bilingual localization and live switching", () => {
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(counts.textContent).toBe("4 节点 · 7 素材");
     expect(updatedLine.textContent).toBe("编辑于 3分钟前");
+    expect(menuButton.getAttribute("title")).toBe("更多操作");
   });
 
   test("updates rename error fallback live across locales without exposing raw errors", async () => {
@@ -640,8 +666,10 @@ describe("project home bilingual localization and live switching", () => {
       },
     });
     const view = await render(<App />);
-    await waitFor(() => Boolean(view.queryTestID("rename-project-alpha")), "project card");
-    await click(view.byTestID("rename-project-alpha"));
+    await waitFor(() => Boolean(view.queryTestID("project-card-more-alpha")), "project card");
+    await click(view.byTestID("project-card-more-alpha"));
+    await waitFor(() => Boolean(view.queryTestID("project-context-rename")), "card menu");
+    await click(view.byTestID("project-context-rename"));
     const input = view.byTestID<HTMLInputElement>("rename-project-input-alpha");
     await setInput(input, "新名称");
     await act(async () => input.blur());

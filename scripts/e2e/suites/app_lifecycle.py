@@ -19,6 +19,7 @@ from e2e.dom import (
     open_project,
     pan_canvas,
     press_escape,
+    press_key,
     read_viewport,
     set_input,
     wait_for_saved,
@@ -612,7 +613,9 @@ def _verify_home_search(automation: Automation, alpha_id: str, alpha_name: str, 
     wait_for(automation, f"return [...document.querySelectorAll('[data-testid=\"project-card-title\"]')].some(e=>e.textContent.trim()==={json.dumps(persistent_name)});", "filtered new project")
 
     renamed = f"Renamed-{stamp} 新镜头"
-    click(automation, f"[data-testid=rename-project-{persistent_id}]")
+    click(automation, f"[data-testid=project-card-more-{persistent_id}]")
+    wait_selector(automation, "[data-testid=project-card-menu]", "persistent rename menu")
+    click(automation, "[data-testid=project-context-rename]")
     wait_selector(automation, f"[data-testid=rename-project-input-{persistent_id}]", "persistent rename input")
     set_input(
         automation,
@@ -679,7 +682,7 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
 
     renamed = _verify_project_card_menu(automation, project_id, renamed)
     card_renamed = f"{renamed} 卡片重命名"
-    click(automation, f'[data-testid="rename-project-{project_id}"]')
+    press_key(automation, f'[data-testid="open-project-{project_id}"]', "F2", code="F2", focus=True)
     wait_selector(automation, f'[data-testid="rename-project-input-{project_id}"]', "inline project rename input")
     set_input(
         automation,

@@ -3160,18 +3160,6 @@ export interface Messages {
    */
   projectsRenameInputAriaLabel(name: string): string;
   /**
-   * Accessible label for the inline rename button on a project card.
-   *
-   * `Rename project {name}`
-   */
-  projectsRenameButtonAriaLabel(name: string): string;
-  /**
-   * Tooltip title for the inline rename button on a project card.
-   *
-   * `Rename project`
-   */
-  projectsRenameButtonTitle(): string;
-  /**
    * Localized node count segment in project card metadata.
    *
    * `{count, plural, one {# node} other {# nodes}}`
@@ -3237,6 +3225,108 @@ export interface Messages {
    * `Menu for project {name}`
    */
   projectsCardMenuAriaLabel(name: string): string;
+  /**
+   * Accessible label for the project card more actions button.
+   *
+   * `More actions for project {name}`
+   */
+  projectsCardMenuButtonAriaLabel(name: string): string;
+  /**
+   * Tooltip title for the project card more actions button.
+   *
+   * `More actions`
+   */
+  projectsCardMenuButtonTitle(): string;
+  /**
+   * Section heading for pinned projects on the project home screen.
+   *
+   * `Pinned`
+   */
+  projectsSectionPinned(): string;
+  /**
+   * Section heading for unpinned projects shown below the pinned section on the project home screen.
+   *
+   * `All Projects`
+   */
+  projectsSectionAll(): string;
+  /**
+   * Action label and tooltip for pinning a project to the top section.
+   *
+   * `Pin`
+   */
+  projectsCardPin(): string;
+  /**
+   * Action label and tooltip for unpinning a project from the top section.
+   *
+   * `Unpin`
+   */
+  projectsCardUnpin(): string;
+  /**
+   * Accessible label for the pin button on an unpinned project card.
+   *
+   * `Pin project {name}`
+   */
+  projectsCardPinAriaLabel(name: string): string;
+  /**
+   * Accessible label for the pin button on a pinned project card.
+   *
+   * `Unpin project {name}`
+   */
+  projectsCardUnpinAriaLabel(name: string): string;
+  /**
+   * Rename action label in the project card menu including its keyboard shortcut.
+   *
+   * `Rename (F2)`
+   */
+  projectsCardMenuRename(): string;
+  /**
+   * Destructive delete action label in the project card menu including its keyboard shortcut.
+   *
+   * `Delete (Del)`
+   */
+  projectsCardMenuDelete(): string;
+  /**
+   * Title of the project deletion confirmation dialog.
+   *
+   * `Delete project?`
+   */
+  projectsDeleteDialogTitle(): string;
+  /**
+   * Explanation of the permanent scope removed when confirming project deletion.
+   *
+   * `Permanently delete "{name}"? This removes its canvas, nodes, project assets, and project library and cannot be undone`
+   */
+  projectsDeleteDialogDescription(name: string): string;
+  /**
+   * Reassurance that deletion does not affect items stored in the Global Library.
+   *
+   * `Assets and prompts saved in the Global Library are kept`
+   */
+  projectsDeleteDialogGlobalLibraryNote(): string;
+  /**
+   * Destructive confirmation button label in the project deletion dialog.
+   *
+   * `Delete permanently`
+   */
+  projectsDeleteConfirm(): string;
+  /**
+   * Primary action label shown in the project deletion dialog when unfinished tasks block deletion.
+   *
+   * `Open project`
+   */
+  projectsDeleteOpenProject(): string;
+  /**
+   * Accessible label for closing the delete project dialog.
+   *
+   * `Close delete project dialog`
+   */
+  projectsDeleteCloseAriaLabel(): string;
+  /**
+   * Accessible label for dismissing the post-deletion file cleanup warning banner.
+   *
+   * `Dismiss deletion warning`
+   */
+  projectsReclaimWarningDismissAriaLabel(): string;
   /**
    * Accessible label for closing the create project dialog.
    *
@@ -7745,8 +7835,6 @@ const catalog = createCatalog<Messages>({
     "projectsClearSearch": [],
     "projectsOpenCardAriaLabel": ["name"],
     "projectsRenameInputAriaLabel": ["name"],
-    "projectsRenameButtonAriaLabel": ["name"],
-    "projectsRenameButtonTitle": [],
     "projectsNodeCount": ["count"],
     "projectsAssetCount": ["count"],
     "projectsCardMeta": ["nodes", "assets"],
@@ -7758,6 +7846,23 @@ const catalog = createCatalog<Messages>({
     "projectsSortCreated": [],
     "projectsSortName": [],
     "projectsCardMenuAriaLabel": ["name"],
+    "projectsCardMenuButtonAriaLabel": ["name"],
+    "projectsCardMenuButtonTitle": [],
+    "projectsSectionPinned": [],
+    "projectsSectionAll": [],
+    "projectsCardPin": [],
+    "projectsCardUnpin": [],
+    "projectsCardPinAriaLabel": ["name"],
+    "projectsCardUnpinAriaLabel": ["name"],
+    "projectsCardMenuRename": [],
+    "projectsCardMenuDelete": [],
+    "projectsDeleteDialogTitle": [],
+    "projectsDeleteDialogDescription": ["name"],
+    "projectsDeleteDialogGlobalLibraryNote": [],
+    "projectsDeleteConfirm": [],
+    "projectsDeleteOpenProject": [],
+    "projectsDeleteCloseAriaLabel": [],
+    "projectsReclaimWarningDismissAriaLabel": [],
     "projectsCreateCloseAriaLabel": [],
     "projectsNamePlaceholder": [],
     "projectsNameAriaLabel": [],
@@ -8949,8 +9054,6 @@ const catalog = createCatalog<Messages>({
       "projectsClearSearch": "Clear search",
       "projectsOpenCardAriaLabel": "Open project {name}",
       "projectsRenameInputAriaLabel": "Project name {name}",
-      "projectsRenameButtonAriaLabel": "Rename project {name}",
-      "projectsRenameButtonTitle": "Rename project",
       "projectsNodeCount": "{count, plural, one {# node} other {# nodes}}",
       "projectsAssetCount": "{count, plural, one {# asset} other {# assets}}",
       "projectsCardMeta": "{nodes} · {assets}",
@@ -8962,6 +9065,23 @@ const catalog = createCatalog<Messages>({
       "projectsSortCreated": "Date created",
       "projectsSortName": "Name",
       "projectsCardMenuAriaLabel": "Menu for project {name}",
+      "projectsCardMenuButtonAriaLabel": "More actions for project {name}",
+      "projectsCardMenuButtonTitle": "More actions",
+      "projectsSectionPinned": "Pinned",
+      "projectsSectionAll": "All Projects",
+      "projectsCardPin": "Pin",
+      "projectsCardUnpin": "Unpin",
+      "projectsCardPinAriaLabel": "Pin project {name}",
+      "projectsCardUnpinAriaLabel": "Unpin project {name}",
+      "projectsCardMenuRename": "Rename (F2)",
+      "projectsCardMenuDelete": "Delete (Del)",
+      "projectsDeleteDialogTitle": "Delete project?",
+      "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
+      "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
+      "projectsDeleteConfirm": "Delete permanently",
+      "projectsDeleteOpenProject": "Open project",
+      "projectsDeleteCloseAriaLabel": "Close delete project dialog",
+      "projectsReclaimWarningDismissAriaLabel": "Dismiss deletion warning",
       "projectsCreateCloseAriaLabel": "Close new project dialog",
       "projectsNamePlaceholder": "Project name",
       "projectsNameAriaLabel": "Project name",
@@ -10152,8 +10272,6 @@ const catalog = createCatalog<Messages>({
       "projectsClearSearch": "清空搜索",
       "projectsOpenCardAriaLabel": "打开项目 {name}",
       "projectsRenameInputAriaLabel": "项目名称 {name}",
-      "projectsRenameButtonAriaLabel": "重命名项目 {name}",
-      "projectsRenameButtonTitle": "重命名项目",
       "projectsNodeCount": "{count, plural, other {# 节点}}",
       "projectsAssetCount": "{count, plural, other {# 素材}}",
       "projectsCardMeta": "{nodes} · {assets}",
@@ -10165,6 +10283,23 @@ const catalog = createCatalog<Messages>({
       "projectsSortCreated": "创建时间",
       "projectsSortName": "名称",
       "projectsCardMenuAriaLabel": "项目 {name} 菜单",
+      "projectsCardMenuButtonAriaLabel": "项目 {name} 的更多操作",
+      "projectsCardMenuButtonTitle": "更多操作",
+      "projectsSectionPinned": "已置顶",
+      "projectsSectionAll": "全部项目",
+      "projectsCardPin": "置顶",
+      "projectsCardUnpin": "取消置顶",
+      "projectsCardPinAriaLabel": "置顶项目 {name}",
+      "projectsCardUnpinAriaLabel": "取消置顶项目 {name}",
+      "projectsCardMenuRename": "重命名 (F2)",
+      "projectsCardMenuDelete": "删除 (Del)",
+      "projectsDeleteDialogTitle": "删除项目？",
+      "projectsDeleteDialogDescription": "永久删除「{name}」？本项目的画布、节点、本项目素材和项目资源库将被删除，且无法撤销",
+      "projectsDeleteDialogGlobalLibraryNote": "已存入全局资源库的素材与提示词将保留",
+      "projectsDeleteConfirm": "永久删除",
+      "projectsDeleteOpenProject": "打开项目",
+      "projectsDeleteCloseAriaLabel": "关闭删除项目弹窗",
+      "projectsReclaimWarningDismissAriaLabel": "关闭删除警告",
       "projectsCreateCloseAriaLabel": "关闭新建项目",
       "projectsNamePlaceholder": "项目名称",
       "projectsNameAriaLabel": "项目名称",

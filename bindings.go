@@ -56,6 +56,10 @@ func (api projectsAPI) RenameProject(ctx context.Context, id, name string) (proj
 	return wireValue(api.service.RenameProject(ctx, id, name))
 }
 
+func (api projectsAPI) SetProjectPinned(ctx context.Context, id string, pinned bool) (project.Project, error) {
+	return wireValue(api.service.SetProjectPinned(ctx, id, pinned))
+}
+
 func (api projectsAPI) ListProjects(ctx context.Context) ([]project.Project, error) {
 	return wireValue(api.service.ListProjects(ctx))
 }

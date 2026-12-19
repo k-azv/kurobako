@@ -8,13 +8,14 @@
 | --- | --- |
 | `CreateProject(ctx, name)` | 创建项目并返回默认视口 `{x: 0, y: 0, zoom: 1}` |
 | `RenameProject(ctx, id, name)` | 更新名称并返回当前记录 |
-| `ListProjects(ctx)` | 按最近更新时间倒序返回 |
+| `ListProjects(ctx)` | 按置顶优先、最近更新时间倒序、`id` 升序返回 |
 | `GetProject(ctx, id)` | 读取单个项目 |
+| `SetProjectPinned(ctx, id, pinned)` | 写入或清空 `pinned_at`，不刷新 `updated_at` |
 | `UpdateViewport(ctx, id, Viewport)` | 保存画布平移与缩放，不刷新 `updated_at` |
 | `DeleteProject(ctx, id)` | 校验未终结任务后级联删除 |
 | `ProjectExists(ctx, id)` | 查询记录是否存在，供素材写入校验 |
 
-名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）与可空 `cover_thumbnail_url`；创建、重命名与产生实际写入的画布内容操作更新 `updated_at`，画布视口写入保持原时间。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化，失败写入不发布
+名称去除首尾空白后不能为空；视口坐标必须有限，`zoom` 必须大于 0。`Project` 返回 `created_at`、`updated_at`（毫秒 Unix 时间戳）、可空 `pinned_at`（未置顶为 `NULL` / 省略）与可空 `cover_thumbnail_url`；创建、重命名与产生实际写入的画布内容操作更新 `updated_at`，置顶切换与画布视口写入保持原时间。`projects` 表建索引 `projects_pinned_updated(pinned_at IS NOT NULL DESC, updated_at DESC, id ASC)` 支撑默认列表顺序。节点数、素材数、封面媒体与封面缩略图摘要由 [node](../node/README.md) 的 `ProjectSummariesWithNodeOrder` 填充，project 批量读取 `canvas_nodes` 的 `z_index` 与 `rowid` 顺序并随请求传入，未执行 `CanvasMigrations` 则传入空顺序。成功写入后发布 `platform.ProjectResource` 变化（置顶切换发布 `pinned` / `unpinned`），失败写入不发布
 
 ## 项目删除
 
@@ -24,7 +25,7 @@
 
 ## 装配与生命周期
 
-执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [app_assembly.go](../../app_assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名与视口更新返回 `platform.ErrWritesStopped`
+执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [app_assembly.go](../../app_assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名、置顶切换与视口更新返回 `platform.ErrWritesStopped`
 
 ## 画布节点
 

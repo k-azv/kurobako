@@ -604,6 +604,7 @@ export interface Project {
   asset_count: number;
   created_at: number;
   updated_at: number;
+  pinned_at?: number;
   cover_media_url: string;
   cover_media_kind?: string;
   cover_thumbnail_url?: string;
@@ -1270,6 +1271,9 @@ export const Projects = {
   },
   restoreCanvasNodes(projectID: string, snapshot: RestoreCanvasSnapshot): Promise<RestoreNodesResult> {
     return call("Projects.RestoreCanvasNodes", projectID, snapshot);
+  },
+  setProjectPinned(id: string, pinned: boolean): Promise<Project> {
+    return call("Projects.SetProjectPinned", id, pinned);
   },
   updateNodePositions(projectID: string, positions: Position[]): Promise<void> {
     return call("Projects.UpdateNodePositions", projectID, positions);

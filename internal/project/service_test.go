@@ -139,4 +139,77 @@ func TestProjectRejectsChangesAfterShutdown(t *testing.T) {
 	if _, err := svc.CreateProject(ctx, "不应创建"); !errors.Is(err, platform.ErrWritesStopped) {
 		t.Fatalf("create after shutdown = %v", err)
 	}
+	if _, err := svc.SetProjectPinned(ctx, created.ID, true); !errors.Is(err, platform.ErrWritesStopped) {
+		t.Fatalf("pin after shutdown = %v", err)
+	}
+}
+
+func TestProjectPinningPreservesUpdatedAtAndOrdersPinnedFirst(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := testkit.OpenStore(t, project.Migrations()...)
+	changes := testkit.NewChanges(t)
+	rec := testkit.NewChangeRecorder(t, changes)
+	svc := project.New(store, changes, project.Dependencies{})
+
+	older, err := svc.CreateProject(ctx, "旧项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	newer, err := svc.CreateProject(ctx, "新项目")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if older.PinnedAt != nil || newer.PinnedAt != nil {
+		t.Fatalf("initial pinned_at = (%v, %v), want nil", older.PinnedAt, newer.PinnedAt)
+	}
+
+	const olderUpdated, newerUpdated int64 = 1_700_000_100_000, 1_700_000_200_000
+	if _, err := store.Transaction(ctx, []sqlite.Statement{
+		{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{olderUpdated, older.ID}},
+		{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{newerUpdated, newer.ID}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.SetProjectPinned(ctx, "missing", true); !errors.Is(err, project.ErrProjectNotFound) {
+		t.Fatalf("pin missing project = %v, want ErrProjectNotFound", err)
+	}
+
+	pinned, err := svc.SetProjectPinned(ctx, older.ID, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pinned.PinnedAt == nil || *pinned.PinnedAt <= 0 || pinned.UpdatedAt != olderUpdated {
+		t.Fatalf("pinned project = %#v, want non-nil pinned_at and updated_at %d", pinned, olderUpdated)
+	}
+
+	listed, err := svc.ListProjects(ctx)
+	if err != nil || len(listed) != 2 || listed[0].ID != older.ID || listed[1].ID != newer.ID {
+		t.Fatalf("ListProjects after pin = %#v, err=%v", listed, err)
+	}
+	if listed[0].PinnedAt == nil || listed[1].PinnedAt != nil {
+		t.Fatalf("ListProjects pinned_at = (%v, %v)", listed[0].PinnedAt, listed[1].PinnedAt)
+	}
+
+	unpinned, err := svc.SetProjectPinned(ctx, older.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unpinned.PinnedAt != nil || unpinned.UpdatedAt != olderUpdated {
+		t.Fatalf("unpinned project = %#v, want nil pinned_at and updated_at %d", unpinned, olderUpdated)
+	}
+
+	listed, err = svc.ListProjects(ctx)
+	if err != nil || len(listed) != 2 || listed[0].ID != newer.ID || listed[1].ID != older.ID {
+		t.Fatalf("ListProjects after unpin = %#v, err=%v", listed, err)
+	}
+
+	want := []platform.Change{
+		{Resource: platform.ProjectResource, ID: older.ID, Kind: "created"},
+		{Resource: platform.ProjectResource, ID: newer.ID, Kind: "created"},
+		{Resource: platform.ProjectResource, ID: older.ID, Kind: "pinned"},
+		{Resource: platform.ProjectResource, ID: older.ID, Kind: "unpinned"},
+	}
+	assertProjectChanges(t, rec.Snapshot(), want)
 }
