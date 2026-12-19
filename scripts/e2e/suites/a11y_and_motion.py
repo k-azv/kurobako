@@ -181,14 +181,14 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         f"document.querySelector('[data-testid=open-project-{project_id}]').focus();"
         "if(Array.isArray(window.__focusProbeLog))window.__focusProbeLog.length=0;return true;"
     )
-    rename_id = f"rename-project-{project_id}"
+    more_id = f"project-card-more-{project_id}"
     for _ in range(3):
         rd.press_tab()
         time.sleep(0.2)
-        if automation.eval("return document.activeElement?.getAttribute('data-testid');") == rename_id:
+        if automation.eval("return document.activeElement?.getAttribute('data-testid');") == more_id:
             break
     else:
-        raise AssertionError("trusted Tab did not reach the card rename control")
+        raise AssertionError("trusted Tab did not reach the card more actions control")
     probe_log = automation.eval("return {hasFocus:document.hasFocus(),active:document.activeElement?.getAttribute('data-testid'),log:window.__focusProbeLog??null};")
     tab_events = [
         e for e in (probe_log["log"] or []) if e["type"] == "keydown" and e.get("code") == "Tab"
