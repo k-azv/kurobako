@@ -56,6 +56,12 @@ func (api projectsAPI) RenameProject(ctx context.Context, id, name string) (proj
 	return wireValue(api.service.RenameProject(ctx, id, name))
 }
 
+func (api projectsAPI) DuplicateProject(ctx context.Context, id string) (project.Project, error) {
+	// mygo.App.Locale 在主循环未运行时经主线程屏障挂起；appMessages 经 i18n.Locale 读取同一当前界面语言
+	suffix := appMessages().ProjectsDuplicateSuffix()
+	return wireValue(api.service.DuplicateProject(ctx, id, suffix))
+}
+
 func (api projectsAPI) SetProjectPinned(ctx context.Context, id string, pinned bool) (project.Project, error) {
 	return wireValue(api.service.SetProjectPinned(ctx, id, pinned))
 }

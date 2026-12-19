@@ -87,3 +87,22 @@ func TestGeneratedCatalogResolvesLocaleTags(t *testing.T) {
 		}
 	}
 }
+
+func TestGeneratedCatalogResolvesDuplicateSuffix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		tag, want string
+	}{
+		{tag: "en", want: "Copy"},
+		{tag: "en-US", want: "Copy"},
+		{tag: "zh-Hans", want: "副本"},
+		{tag: "zh-CN", want: "副本"},
+		{tag: "zh", want: "副本"},
+		{tag: "fr", want: "Copy"},
+	} {
+		if got := locales.In(tc.tag).ProjectsDuplicateSuffix(); got != tc.want {
+			t.Errorf("locales.In(%q).ProjectsDuplicateSuffix() = %q, want %q", tc.tag, got, tc.want)
+		}
+	}
+}

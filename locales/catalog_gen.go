@@ -8482,6 +8482,22 @@ func (msgs Messages) ProjectsCardMenuDelete() string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuDelete", nil)
 }
 
+// ProjectsDuplicateSuffix says "Copy"
+// in the language the app shows.
+//
+// Suffix appended to the name of a duplicated project in the active
+// interface language.
+func ProjectsDuplicateSuffix() string { return In(i18n.Locale()).ProjectsDuplicateSuffix() }
+
+// ProjectsDuplicateSuffix says "Copy"
+// in the language of msgs.
+//
+// Suffix appended to the name of a duplicated project in the active
+// interface language.
+func (msgs Messages) ProjectsDuplicateSuffix() string {
+	return Catalog.Format(msgs.locale, "projectsDuplicateSuffix", nil)
+}
+
 // ProjectsDeleteDialogTitle says "Delete project?"
 // in the language the app shows.
 //

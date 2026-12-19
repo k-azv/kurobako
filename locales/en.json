@@ -2776,6 +2776,10 @@
   "@projectsCardMenuDelete": {
     "description": "Destructive delete action label in the project card menu including its keyboard shortcut."
   },
+  "projectsDuplicateSuffix": "Copy",
+  "@projectsDuplicateSuffix": {
+    "description": "Suffix appended to the name of a duplicated project in the active interface language."
+  },
   "projectsDeleteDialogTitle": "Delete project?",
   "@projectsDeleteDialogTitle": {
     "description": "Title of the project deletion confirmation dialog."

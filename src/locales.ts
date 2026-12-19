@@ -3286,6 +3286,12 @@ export interface Messages {
    */
   projectsCardMenuDelete(): string;
   /**
+   * Suffix appended to the name of a duplicated project in the active interface language.
+   *
+   * `Copy`
+   */
+  projectsDuplicateSuffix(): string;
+  /**
    * Title of the project deletion confirmation dialog.
    *
    * `Delete project?`
@@ -7856,6 +7862,7 @@ const catalog = createCatalog<Messages>({
     "projectsCardUnpinAriaLabel": ["name"],
     "projectsCardMenuRename": [],
     "projectsCardMenuDelete": [],
+    "projectsDuplicateSuffix": [],
     "projectsDeleteDialogTitle": [],
     "projectsDeleteDialogDescription": ["name"],
     "projectsDeleteDialogGlobalLibraryNote": [],
@@ -9075,6 +9082,7 @@ const catalog = createCatalog<Messages>({
       "projectsCardUnpinAriaLabel": "Unpin project {name}",
       "projectsCardMenuRename": "Rename (F2)",
       "projectsCardMenuDelete": "Delete (Del)",
+      "projectsDuplicateSuffix": "Copy",
       "projectsDeleteDialogTitle": "Delete project?",
       "projectsDeleteDialogDescription": "Permanently delete \"{name}\"? This removes its canvas, nodes, project assets, and project library and cannot be undone",
       "projectsDeleteDialogGlobalLibraryNote": "Assets and prompts saved in the Global Library are kept",
@@ -10293,6 +10301,7 @@ const catalog = createCatalog<Messages>({
       "projectsCardUnpinAriaLabel": "取消置顶项目 {name}",
       "projectsCardMenuRename": "重命名 (F2)",
       "projectsCardMenuDelete": "删除 (Del)",
+      "projectsDuplicateSuffix": "副本",
       "projectsDeleteDialogTitle": "删除项目？",
       "projectsDeleteDialogDescription": "永久删除「{name}」？本项目的画布、节点、本项目素材和项目资源库将被删除，且无法撤销",
       "projectsDeleteDialogGlobalLibraryNote": "已存入全局资源库的素材与提示词将保留",

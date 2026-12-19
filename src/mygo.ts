@@ -1254,6 +1254,9 @@ export const Projects = {
   deleteProject(id: string): Promise<void> {
     return call("Projects.DeleteProject", id);
   },
+  duplicateProject(id: string): Promise<Project> {
+    return call("Projects.DuplicateProject", id);
+  },
   getCanvas(id: string): Promise<Canvas> {
     return call("Projects.GetCanvas", id);
   },
