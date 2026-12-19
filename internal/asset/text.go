@@ -42,6 +42,7 @@ func (service *Service) CreateText(ctx context.Context, projectID, body string) 
 		if err != nil {
 			return err
 		}
+		statements = append(statements, platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
 		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})
@@ -94,6 +95,7 @@ func (service *Service) EditText(ctx context.Context, id, nodeID, body string) (
 		if err != nil {
 			return err
 		}
+		statements = append(statements, platform.TouchProjectStatement(assetRecord.ProjectID, time.Now().UnixMilli()))
 		_, err = service.store.Transaction(ctx, statements)
 		return err
 	})

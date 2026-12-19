@@ -327,6 +327,7 @@ func (service *Service) CompletePendingUpload(ctx context.Context, assetID, file
 					WHERE id=? AND status=?`,
 				Args: []any{blob.Kind, StatusReady, blob.ID, finalName, assetID, StatusPending},
 			},
+			platform.TouchProjectStatement(current.ProjectID, time.Now().UnixMilli()),
 		})
 		if txErr != nil {
 			return txErr

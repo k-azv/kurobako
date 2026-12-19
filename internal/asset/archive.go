@@ -19,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
 )
 
@@ -211,7 +212,9 @@ func (service *Service) importMedia(ctx context.Context, projectID, fileName, de
 		if err := service.ensureProjectExists(ctx, projectID); err != nil {
 			return err
 		}
-		if _, err := service.store.Transaction(ctx, prepared.Statements); err != nil {
+		statements := append(append([]sqlite.Statement{}, prepared.Statements...),
+			platform.TouchProjectStatement(projectID, time.Now().UnixMilli()))
+		if _, err := service.store.Transaction(ctx, statements); err != nil {
 			return err
 		}
 		prepared.Commit()
