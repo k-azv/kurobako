@@ -6,6 +6,7 @@ import type { Project } from "@/mygo";
 import { act } from "react";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
 import { makeProject } from "./helpers/factories";
+import { setLocaleForTest } from "@/lib/i18n";
 import { registerCleanup } from "./setup";
 import { useZhLocale } from "./helpers/zhLocale";
 
@@ -24,6 +25,7 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
   const projects = structuredClone(initialProjects);
   const client = createAppQueryClient();
   const deleteCalls: string[] = [];
+  const pinCalls: Array<{ id: string; pinned: boolean }> = [];
   let nextProject = 1;
   registerCleanup(() => {
     Reflect.deleteProperty(globalThis, "mygo");
@@ -41,6 +43,21 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
       if (idx < 0) throw appError("project_not_found");
       projects[idx] = { ...projects[idx]!, name: String(name) };
       return structuredClone(projects[idx]!);
+    },
+    "Projects.SetProjectPinned": (id, pinned) => {
+      const idx = projects.findIndex((item) => item.id === id);
+      if (idx < 0) throw appError("project_not_found");
+      const flag = Boolean(pinned);
+      pinCalls.push({ id: String(id), pinned: flag });
+      const current = projects[idx]!;
+      const next = { ...current };
+      if (flag) {
+        next.pinned_at = Date.now();
+      } else {
+        delete next.pinned_at;
+      }
+      projects[idx] = next;
+      return structuredClone(next);
     },
     "Projects.CreateProject": (name) => {
       const created = makeProject({ id: `created-${nextProject++}`, name: String(name) });
@@ -96,14 +113,22 @@ async function mountProjectHome(initialProjects: Project[], options: MountOption
     client.setQueryData(queryKeys.library.list("global", ""), snapshot);
     return snapshot;
   };
+  const sectionCardIDs = (section: "pinned" | "unpinned") =>
+    [
+      ...document.querySelectorAll<HTMLElement>(
+        `[data-testid="project-section-${section}"] [data-project-card]`,
+      ),
+    ].map((el) => el.dataset.testid?.replace("project-card-", "") ?? "");
   return {
     ...view,
     client,
     projects,
     deleteCalls,
+    pinCalls,
     waitID,
     tap,
     cardIDs,
+    sectionCardIDs,
     openCardMenu,
     seedProjectCaches,
     seedGlobalLibraryCache,
@@ -138,11 +163,13 @@ describe("project card menu and deletion", () => {
     await home.openCardMenu("alpha");
     expect(menuItemIDs()).toEqual([
       "project-context-open",
+      "project-context-pin",
       "project-context-rename",
       "project-context-delete",
     ]);
     const menu = home.byTestID("project-card-menu");
     expect(menu.textContent).toContain("打开");
+    expect(menu.textContent).toContain("置顶");
     expect(menu.textContent).toContain("重命名 (F2)");
     expect(menu.textContent).toContain("删除 (Del)");
     expect(home.byTestID("project-context-delete").className).toContain("is-danger");
@@ -160,6 +187,7 @@ describe("project card menu and deletion", () => {
     await home.waitID("project-card-menu");
     expect(menuItemIDs()).toEqual([
       "project-context-open",
+      "project-context-pin",
       "project-context-rename",
       "project-context-delete",
     ]);
@@ -172,6 +200,7 @@ describe("project card menu and deletion", () => {
     await home.waitID("project-card-menu");
     expect(menuItemIDs()).toEqual([
       "project-context-open",
+      "project-context-pin",
       "project-context-rename",
       "project-context-delete",
     ]);
@@ -447,5 +476,128 @@ describe("project card menu and deletion", () => {
     );
     await pressKey(document.activeElement!, "Escape");
     await waitFor(() => home.queryTestID("project-card-menu") === null, "shift F10 menu closed");
+  });
+});
+
+describe("project pinning and sections", () => {
+  test("toggles pin from the card button and menu and updates section headers across filters and locales", async () => {
+    const initialUpdatedAt = 1_700_000_123_000;
+    const home = await mountProjectHome([
+      makeProject({ id: "alpha", name: "Alpha 街道", updated_at: initialUpdatedAt }),
+      makeProject({ id: "beta", name: "Beta 站台", updated_at: initialUpdatedAt + 1000 }),
+      makeProject({ id: "gamma", name: "Gamma 片场", updated_at: initialUpdatedAt + 2000 }),
+    ]);
+
+    expect(home.queryTestID("project-section-pinned")).toBeNull();
+    expect(home.queryTestID("project-section-all-heading")).toBeNull();
+    expect(home.cardIDs()).toEqual(["gamma", "beta", "alpha"]);
+    expect(home.byTestID("project-card-pin-alpha").getAttribute("aria-pressed")).toBe("false");
+    expect(home.byTestID("project-card-pin-alpha").className).toContain("opacity-0");
+
+    await home.tap("project-card-pin-alpha");
+    await waitFor(() => home.queryTestID("project-section-pinned") !== null, "pinned section shown");
+    expect(home.pinCalls).toEqual([{ id: "alpha", pinned: true }]);
+    expect(home.projects.find((item) => item.id === "alpha")?.updated_at).toBe(initialUpdatedAt);
+    expect(home.byTestID("project-section-pinned-heading").textContent).toBe("已置顶");
+    expect(home.byTestID("project-section-all-heading").textContent).toBe("全部项目");
+    expect(home.sectionCardIDs("pinned")).toEqual(["alpha"]);
+    expect(home.sectionCardIDs("unpinned")).toEqual(["gamma", "beta"]);
+    expect(home.cardIDs()).toEqual(["alpha", "gamma", "beta"]);
+    expect(home.byTestID("project-card-pin-alpha").getAttribute("aria-pressed")).toBe("true");
+    expect(home.byTestID("project-card-pin-alpha").className).not.toContain("opacity-0");
+    await waitFor(() => activeTestID() === "project-card-pin-alpha", "pin button focus preserved");
+
+    const search = home.byTestID<HTMLInputElement>("project-search-input");
+    await setInput(search, "Beta");
+    expect(home.queryTestID("project-section-pinned")).toBeNull();
+    expect(home.queryTestID("project-section-all-heading")).toBeNull();
+    expect(home.sectionCardIDs("unpinned")).toEqual(["beta"]);
+
+    await setInput(search, "Alpha");
+    expect(home.byTestID("project-section-pinned-heading").textContent).toBe("已置顶");
+    expect(home.queryTestID("project-section-unpinned")).toBeNull();
+    expect(home.queryTestID("project-section-all-heading")).toBeNull();
+    expect(home.sectionCardIDs("pinned")).toEqual(["alpha"]);
+
+    await setInput(search, "不存在");
+    expect(home.queryTestID("project-section-pinned")).toBeNull();
+    expect(home.queryTestID("project-section-unpinned")).toBeNull();
+    expect(home.queryTestID("project-filter-empty")).not.toBeNull();
+
+    await setInput(search, "");
+    await act(async () => {
+      setLocaleForTest("en");
+    });
+    expect(home.byTestID("project-section-pinned-heading").textContent).toBe("Pinned");
+    expect(home.byTestID("project-section-all-heading").textContent).toBe("All Projects");
+    expect(home.byTestID("project-card-pin-alpha").getAttribute("aria-label")).toBe(
+      "Unpin project Alpha 街道",
+    );
+    expect(home.byTestID("project-card-pin-beta").getAttribute("aria-label")).toBe(
+      "Pin project Beta 站台",
+    );
+
+    await home.openCardMenu("alpha");
+    expect(home.byTestID("project-context-pin").textContent).toContain("Unpin");
+    await home.tap("project-context-pin");
+    await waitFor(() => home.queryTestID("project-section-pinned") === null, "unpinned section hidden");
+    expect(home.pinCalls).toEqual([
+      { id: "alpha", pinned: true },
+      { id: "alpha", pinned: false },
+    ]);
+    expect(home.queryTestID("project-section-all-heading")).toBeNull();
+    expect(home.cardIDs()).toEqual(["gamma", "beta", "alpha"]);
+    expect(home.projects.find((item) => item.id === "alpha")?.updated_at).toBe(initialUpdatedAt);
+  });
+
+  test("sorts multiple pinned and unpinned projects by the active sort mode", async () => {
+    const home = await mountProjectHome([
+      makeProject({ id: "ep10", name: "EP10", created_at: 1000, updated_at: 4000, pinned_at: 90 }),
+      makeProject({ id: "ep2", name: "EP2", created_at: 3000, updated_at: 2000, pinned_at: 100 }),
+      makeProject({ id: "ep1", name: "EP1", created_at: 2000, updated_at: 3000 }),
+      makeProject({ id: "ep3", name: "EP3", created_at: 4000, updated_at: 1000 }),
+    ]);
+
+    expect(home.sectionCardIDs("pinned")).toEqual(["ep10", "ep2"]);
+    expect(home.sectionCardIDs("unpinned")).toEqual(["ep1", "ep3"]);
+
+    await home.tap("project-sort-trigger");
+    await home.waitID("project-sort-popup");
+    await home.tap("project-sort-option-created");
+    await waitFor(
+      () =>
+        home.sectionCardIDs("pinned").join(",") === "ep2,ep10" &&
+        home.sectionCardIDs("unpinned").join(",") === "ep3,ep1",
+      "created order inside both sections",
+    );
+
+    await home.tap("project-sort-trigger");
+    await home.waitID("project-sort-popup");
+    await home.tap("project-sort-option-name");
+    await waitFor(
+      () =>
+        home.sectionCardIDs("pinned").join(",") === "ep2,ep10" &&
+        home.sectionCardIDs("unpinned").join(",") === "ep1,ep3",
+      "natural name order inside both sections",
+    );
+  });
+
+  test("recalculates sections and moves focus across the section boundary when deleting a pinned project", async () => {
+    const home = await mountProjectHome([
+      makeProject({ id: "alpha", name: "Alpha 街道", updated_at: 100, pinned_at: 500 }),
+      makeProject({ id: "beta", name: "Beta 站台", updated_at: 200 }),
+    ]);
+    expect(home.sectionCardIDs("pinned")).toEqual(["alpha"]);
+    expect(home.sectionCardIDs("unpinned")).toEqual(["beta"]);
+
+    await home.openCardMenu("alpha");
+    await home.tap("project-context-delete");
+    await home.waitID("delete-project-dialog");
+    await home.tap("delete-project-confirm");
+    await waitFor(() => home.queryTestID("delete-project-dialog") === null, "dialog closed");
+    await waitFor(() => home.queryTestID("project-section-pinned") === null, "pinned section cleared");
+    expect(home.queryTestID("project-section-all-heading")).toBeNull();
+    expect(home.cardIDs()).toEqual(["beta"]);
+    await waitFor(() => activeTestID() === "open-project-beta", "focus moves to first unpinned card");
   });
 });

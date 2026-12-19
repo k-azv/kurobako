@@ -8360,6 +8360,96 @@ func (msgs Messages) ProjectsCardMenuButtonTitle() string {
 	return Catalog.Format(msgs.locale, "projectsCardMenuButtonTitle", nil)
 }
 
+// ProjectsSectionPinned says "Pinned"
+// in the language the app shows.
+//
+// Section heading for pinned projects on the project home screen.
+func ProjectsSectionPinned() string { return In(i18n.Locale()).ProjectsSectionPinned() }
+
+// ProjectsSectionPinned says "Pinned"
+// in the language of msgs.
+//
+// Section heading for pinned projects on the project home screen.
+func (msgs Messages) ProjectsSectionPinned() string {
+	return Catalog.Format(msgs.locale, "projectsSectionPinned", nil)
+}
+
+// ProjectsSectionAll says "All Projects"
+// in the language the app shows.
+//
+// Section heading for unpinned projects shown below the pinned section on
+// the project home screen.
+func ProjectsSectionAll() string { return In(i18n.Locale()).ProjectsSectionAll() }
+
+// ProjectsSectionAll says "All Projects"
+// in the language of msgs.
+//
+// Section heading for unpinned projects shown below the pinned section on
+// the project home screen.
+func (msgs Messages) ProjectsSectionAll() string {
+	return Catalog.Format(msgs.locale, "projectsSectionAll", nil)
+}
+
+// ProjectsCardPin says "Pin"
+// in the language the app shows.
+//
+// Action label and tooltip for pinning a project to the top section.
+func ProjectsCardPin() string { return In(i18n.Locale()).ProjectsCardPin() }
+
+// ProjectsCardPin says "Pin"
+// in the language of msgs.
+//
+// Action label and tooltip for pinning a project to the top section.
+func (msgs Messages) ProjectsCardPin() string {
+	return Catalog.Format(msgs.locale, "projectsCardPin", nil)
+}
+
+// ProjectsCardUnpin says "Unpin"
+// in the language the app shows.
+//
+// Action label and tooltip for unpinning a project from the top section.
+func ProjectsCardUnpin() string { return In(i18n.Locale()).ProjectsCardUnpin() }
+
+// ProjectsCardUnpin says "Unpin"
+// in the language of msgs.
+//
+// Action label and tooltip for unpinning a project from the top section.
+func (msgs Messages) ProjectsCardUnpin() string {
+	return Catalog.Format(msgs.locale, "projectsCardUnpin", nil)
+}
+
+// ProjectsCardPinAriaLabel says "Pin project {name}"
+// in the language the app shows.
+//
+// Accessible label for the pin button on an unpinned project card.
+func ProjectsCardPinAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsCardPinAriaLabel(name)
+}
+
+// ProjectsCardPinAriaLabel says "Pin project {name}"
+// in the language of msgs.
+//
+// Accessible label for the pin button on an unpinned project card.
+func (msgs Messages) ProjectsCardPinAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsCardPinAriaLabel", map[string]any{"name": name})
+}
+
+// ProjectsCardUnpinAriaLabel says "Unpin project {name}"
+// in the language the app shows.
+//
+// Accessible label for the pin button on a pinned project card.
+func ProjectsCardUnpinAriaLabel(name string) string {
+	return In(i18n.Locale()).ProjectsCardUnpinAriaLabel(name)
+}
+
+// ProjectsCardUnpinAriaLabel says "Unpin project {name}"
+// in the language of msgs.
+//
+// Accessible label for the pin button on a pinned project card.
+func (msgs Messages) ProjectsCardUnpinAriaLabel(name string) string {
+	return Catalog.Format(msgs.locale, "projectsCardUnpinAriaLabel", map[string]any{"name": name})
+}
+
 // ProjectsCardMenuRename says "Rename (F2)"
 // in the language the app shows.
 //

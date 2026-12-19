@@ -212,7 +212,11 @@ describe("project card controls & rename focus", () => {
     const ctrls = [...card.querySelectorAll<HTMLElement>("button, input")].map(
       (el) => el.dataset.testid,
     );
-    expect(ctrls).toEqual(["open-project-alpha", "project-card-more-alpha"]);
+    expect(ctrls).toEqual([
+      "open-project-alpha",
+      "project-card-pin-alpha",
+      "project-card-more-alpha",
+    ]);
     expect(home.queryTestID("rename-project-alpha")).toBeNull();
 
     const open = home.byTestID("open-project-alpha");

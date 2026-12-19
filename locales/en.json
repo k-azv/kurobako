@@ -2732,6 +2732,42 @@
   "@projectsCardMenuButtonTitle": {
     "description": "Tooltip title for the project card more actions button."
   },
+  "projectsSectionPinned": "Pinned",
+  "@projectsSectionPinned": {
+    "description": "Section heading for pinned projects on the project home screen."
+  },
+  "projectsSectionAll": "All Projects",
+  "@projectsSectionAll": {
+    "description": "Section heading for unpinned projects shown below the pinned section on the project home screen."
+  },
+  "projectsCardPin": "Pin",
+  "@projectsCardPin": {
+    "description": "Action label and tooltip for pinning a project to the top section."
+  },
+  "projectsCardUnpin": "Unpin",
+  "@projectsCardUnpin": {
+    "description": "Action label and tooltip for unpinning a project from the top section."
+  },
+  "projectsCardPinAriaLabel": "Pin project {name}",
+  "@projectsCardPinAriaLabel": {
+    "description": "Accessible label for the pin button on an unpinned project card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
+  "projectsCardUnpinAriaLabel": "Unpin project {name}",
+  "@projectsCardUnpinAriaLabel": {
+    "description": "Accessible label for the pin button on a pinned project card.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Short Film"
+      }
+    }
+  },
   "projectsCardMenuRename": "Rename (F2)",
   "@projectsCardMenuRename": {
     "description": "Rename action label in the project card menu including its keyboard shortcut."

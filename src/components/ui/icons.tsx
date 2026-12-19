@@ -43,6 +43,8 @@ import {
   MoreHorizontal as KubaiMoreHorizontal,
   Pause as KubaiPause,
   Pencil as KubaiPencil,
+  Pin as KubaiPin,
+  PinOff as KubaiPinOff,
   Play as KubaiPlay,
   Plus as KubaiPlus,
   Quote as KubaiQuote,
@@ -142,6 +144,8 @@ export const MousePointer2: IconComponent = /* @__PURE__ */ withAutoTrigger(
 );
 export const Pause: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPause);
 export const Pencil: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPencil);
+export const Pin: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPin);
+export const PinOff: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPinOff);
 export const Play: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlay);
 export const Plus: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiPlus);
 export const Quote: IconComponent = /* @__PURE__ */ withAutoTrigger(KubaiQuote);

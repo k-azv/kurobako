@@ -28,7 +28,17 @@ export function saveProjectSortMode(mode: ProjectSortMode): void {
   }
 }
 
-export function filterProjects(projects: readonly Project[], query: string): Project[] {
+export interface ProjectSections {
+  pinned: Project[];
+  unpinned: Project[];
+  totalVisible: number;
+}
+
+export function isProjectPinned(project: Project): boolean {
+  return typeof project.pinned_at === "number" && project.pinned_at > 0;
+}
+
+function filterProjects(projects: readonly Project[], query: string): Project[] {
   const normalized = query.trim().toLowerCase();
   if (!normalized) return [...projects];
   return projects.filter((project) => project.name.toLowerCase().includes(normalized));
@@ -44,7 +54,7 @@ function compareProjectIDs(left: Project, right: Project): number {
   return 0;
 }
 
-export function sortProjects(
+function sortProjects(
   projects: readonly Project[],
   sortMode: ProjectSortMode,
   locale: string,
@@ -61,4 +71,29 @@ export function sortProjects(
     if (leftTime !== rightTime) return rightTime - leftTime;
     return compareProjectIDs(left, right);
   });
+}
+
+export function deriveProjectSections(
+  projects: readonly Project[],
+  searchQuery: string,
+  sortMode: ProjectSortMode,
+  locale: string,
+): ProjectSections {
+  const filtered = filterProjects(projects, searchQuery);
+  const pinned: Project[] = [];
+  const unpinned: Project[] = [];
+  for (const project of filtered) {
+    if (isProjectPinned(project)) {
+      pinned.push(project);
+    } else {
+      unpinned.push(project);
+    }
+  }
+  const sortedPinned = sortProjects(pinned, sortMode, locale);
+  const sortedUnpinned = sortProjects(unpinned, sortMode, locale);
+  return {
+    pinned: sortedPinned,
+    unpinned: sortedUnpinned,
+    totalVisible: sortedPinned.length + sortedUnpinned.length,
+  };
 }

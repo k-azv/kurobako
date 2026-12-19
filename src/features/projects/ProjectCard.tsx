@@ -6,7 +6,15 @@ import type {
   ReactElement,
   SetStateAction,
 } from "react";
-import { Ellipsis, FolderOpen, LoaderCircle, Pencil, Trash2 } from "@/components/ui/icons";
+import {
+  Ellipsis,
+  FolderOpen,
+  LoaderCircle,
+  Pencil,
+  Pin,
+  PinOff,
+  Trash2,
+} from "@/components/ui/icons";
 import { InputWell } from "@/components/ui/input-well";
 import {
   ContextMenu,
@@ -20,6 +28,7 @@ import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { isProjectPinned } from "./projectListModel";
 
 export type RenameDraft = {
   id: string;
@@ -42,6 +51,7 @@ interface ProjectCardActions {
   openCardContextMenu: (event: ReactMouseEvent<HTMLElement>, project: Project) => void;
   handleCardKeyDown: (event: ReactKeyboardEvent<HTMLElement>, project: Project) => void;
   openCardMenuFromMore: (event: ReactMouseEvent<HTMLButtonElement>, project: Project) => void;
+  togglePin: (project: Project, focusTarget: "pin" | "open") => Promise<void>;
   beginRename: (project: Project) => void;
   commitRename: (project: Project, nextName: string, restoreFocus: boolean) => Promise<void>;
   cancelRename: () => void;
@@ -62,6 +72,7 @@ export function ProjectCard({
 }: ProjectCardProps): ReactElement {
   const { messages } = useLocale();
   const renaming = actions.renameDraft?.id === project.id;
+  const pinned = isProjectPinned(project);
   const counts = messages.projectsCardMeta(
     messages.projectsNodeCount(project.node_count),
     messages.projectsAssetCount(project.asset_count),
@@ -138,18 +149,44 @@ export function ProjectCard({
             </span>
           )}
           {renaming ? null : (
-            <button
-              className="relative z-[2] grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary focus:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary"
-              data-testid={`project-card-more-${project.id}`}
-              type="button"
-              aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
-              aria-haspopup="menu"
-              aria-expanded={menuOpen}
-              title={messages.projectsCardMenuButtonTitle()}
-              onClick={(event) => actions.openCardMenuFromMore(event, project)}
-            >
-              <Ellipsis size={14} />
-            </button>
+            <div className="relative z-[2] flex flex-none items-center gap-0.5">
+              <button
+                className={cn(
+                  "grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 p-0 transition-[opacity,background-color,color] duration-200 ease-optical hover:bg-interactive-hover hover:text-ink-primary focus:opacity-100 focus:text-ink-primary",
+                  pinned
+                    ? "bg-interactive-rest text-ink-primary opacity-100"
+                    : "bg-transparent text-ink-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+                )}
+                data-testid={`project-card-pin-${project.id}`}
+                data-pinned={pinned ? "true" : "false"}
+                type="button"
+                aria-pressed={pinned}
+                aria-label={
+                  pinned
+                    ? messages.projectsCardUnpinAriaLabel(project.name)
+                    : messages.projectsCardPinAriaLabel(project.name)
+                }
+                title={pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  void actions.togglePin(project, "pin");
+                }}
+              >
+                <Pin size={12} aria-hidden="true" />
+              </button>
+              <button
+                className="grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary focus:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary"
+                data-testid={`project-card-more-${project.id}`}
+                type="button"
+                aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
+                aria-haspopup="menu"
+                aria-expanded={menuOpen}
+                title={messages.projectsCardMenuButtonTitle()}
+                onClick={(event) => actions.openCardMenuFromMore(event, project)}
+              >
+                <Ellipsis size={14} />
+              </button>
+            </div>
           )}
         </div>
         <div className="flex flex-col gap-0.5" data-testid="project-card-meta">
@@ -187,6 +224,7 @@ interface ProjectCardMenuProps {
   project: Project;
   onClose: () => void;
   onOpen: (projectID: string) => void;
+  onTogglePin: (project: Project) => void;
   onRename: (project: Project) => void;
   onDelete: (project: Project) => void;
 }
@@ -196,10 +234,12 @@ export function ProjectCardMenu({
   project,
   onClose,
   onOpen,
+  onTogglePin,
   onRename,
   onDelete,
 }: ProjectCardMenuProps): ReactElement {
   const { messages } = useLocale();
+  const pinned = isProjectPinned(project);
   const focusReturn = useMenuFocusReturn({
     menuKey: menu,
     returnFocus: menu.returnFocus,
@@ -230,6 +270,13 @@ export function ProjectCardMenu({
         onClick={() => runAction(() => onOpen(project.id))}
       >
         {messages.sharedActionOpen()}
+      </MenuItem>
+      <MenuItem
+        testID="project-context-pin"
+        icon={pinned ? <PinOff size={15} /> : <Pin size={15} />}
+        onClick={() => runAction(() => onTogglePin(project))}
+      >
+        {pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
       </MenuItem>
       <MenuItem
         testID="project-context-rename"

@@ -29,14 +29,17 @@ import {
   type RenameDraft,
 } from "./ProjectCard";
 import {
-  filterProjects,
+  deriveProjectSections,
+  isProjectPinned,
   loadProjectSortMode,
   projectMatchesSearch,
   saveProjectSortMode,
-  sortProjects,
   type ProjectSortMode,
 } from "./projectListModel";
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
+
+const PROJECT_GRID_CLASS =
+  "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5";
 
 export interface ProjectHomeProps {
   searchQuery?: string;
@@ -70,8 +73,8 @@ function ProjectHomeContent({
   }, []);
   const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [reclaimWarning, setReclaimWarning] = useState(false);
-  const visibleProjects = useMemo(
-    () => sortProjects(filterProjects(home.projects, searchQuery), sortMode, locale),
+  const sections = useMemo(
+    () => deriveProjectSections(home.projects, searchQuery, sortMode, locale),
     [home.projects, searchQuery, sortMode, locale],
   );
   const clearSearch = useCallback(() => {
@@ -80,6 +83,7 @@ function ProjectHomeContent({
   }, [setSearchQuery]);
   const cards = useProjectCardActions({
     updateProjectInCache: home.updateProjectInCache,
+    updateProjectPinnedInCache: home.updateProjectPinnedInCache,
     setError: home.setError,
     open: home.open,
     setCardMenu: home.setCardMenu,
@@ -112,7 +116,7 @@ function ProjectHomeContent({
 
   const handleProjectDeleted = (project: Project, outcome: { reclaimFailed: boolean }) => {
     const nextFocusID = adjacentProjectFocusID(
-      visibleProjects.map((candidate) => candidate.id),
+      [...sections.pinned, ...sections.unpinned].map((candidate) => candidate.id),
       project.id,
     );
     home.removeProject(project.id);
@@ -177,19 +181,19 @@ function ProjectHomeContent({
       ) : null}
 
       <section
-        className="grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5"
+        className="flex flex-col gap-7"
         data-testid="project-list"
         aria-label={messages.projectsListAriaLabel()}
       >
         {home.loading ? (
-          <div className="col-span-full flex min-h-[280px] items-center justify-center gap-3 text-center text-[13px] text-ink-muted">
+          <div className="flex min-h-[280px] items-center justify-center gap-3 text-center text-[13px] text-ink-muted">
             <LoaderCircle className="spin" size={18} />
             {messages.projectsLoading()}
           </div>
         ) : null}
 
         {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
-          <div className="col-span-full grid min-h-[280px] place-items-center content-center gap-3 text-center text-ink-muted">
+          <div className="grid min-h-[280px] place-items-center content-center gap-3 text-center text-ink-muted">
             <Layers3 size={26} strokeWidth={1.4} />
             <p className="m-0 text-sm font-semibold text-ink-secondary">
               {messages.projectsEmptyTitle()}
@@ -202,10 +206,10 @@ function ProjectHomeContent({
 
         {!home.loading &&
         projects.length > 0 &&
-        visibleProjects.length === 0 &&
+        sections.totalVisible === 0 &&
         searchQuery.trim() ? (
           <div
-            className="col-span-full grid min-h-[240px] place-items-center content-center gap-3 text-center text-ink-muted"
+            className="grid min-h-[240px] place-items-center content-center gap-3 text-center text-ink-muted"
             data-testid="project-filter-empty"
             role="status"
           >
@@ -219,15 +223,77 @@ function ProjectHomeContent({
           </div>
         ) : null}
 
-        {visibleProjects.map((project) => (
-          <ProjectCard
-            key={project.id}
-            project={project}
-            opening={home.openingID === project.id}
-            menuOpen={cardMenu?.projectID === project.id}
-            actions={cards}
-          />
-        ))}
+        {sections.pinned.length > 0 ? (
+          <section
+            className="flex flex-col gap-3"
+            data-testid="project-section-pinned"
+            aria-labelledby="project-section-pinned-heading"
+          >
+            <header className="flex items-center gap-2">
+              <h2
+                id="project-section-pinned-heading"
+                className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-secondary"
+                data-testid="project-section-pinned-heading"
+              >
+                {messages.projectsSectionPinned()}
+              </h2>
+              <span
+                className="font-mono text-[11px] leading-[1.35] font-medium text-ink-muted tabular-nums"
+                aria-hidden="true"
+              >
+                {sections.pinned.length}
+              </span>
+            </header>
+            <div className={PROJECT_GRID_CLASS}>
+              {sections.pinned.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  opening={home.openingID === project.id}
+                  menuOpen={cardMenu?.projectID === project.id}
+                  actions={cards}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {sections.unpinned.length > 0 ? (
+          <section
+            className="flex flex-col gap-3"
+            data-testid="project-section-unpinned"
+            aria-labelledby={sections.pinned.length > 0 ? "project-section-all-heading" : undefined}
+          >
+            {sections.pinned.length > 0 ? (
+              <header className="flex items-center gap-2">
+                <h2
+                  id="project-section-all-heading"
+                  className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-secondary"
+                  data-testid="project-section-all-heading"
+                >
+                  {messages.projectsSectionAll()}
+                </h2>
+                <span
+                  className="font-mono text-[11px] leading-[1.35] font-medium text-ink-muted tabular-nums"
+                  aria-hidden="true"
+                >
+                  {sections.unpinned.length}
+                </span>
+              </header>
+            ) : null}
+            <div className={PROJECT_GRID_CLASS}>
+              {sections.unpinned.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  opening={home.openingID === project.id}
+                  menuOpen={cardMenu?.projectID === project.id}
+                  actions={cards}
+                />
+              ))}
+            </div>
+          </section>
+        ) : null}
       </section>
 
       {cardMenu && menuProject ? (
@@ -237,6 +303,9 @@ function ProjectHomeContent({
           onClose={() => home.setCardMenu(null)}
           onOpen={(projectID) => {
             void home.open(projectID);
+          }}
+          onTogglePin={(project) => {
+            void cards.togglePin(project, "open");
           }}
           onRename={cards.beginRename}
           onDelete={(project) => {
@@ -273,6 +342,7 @@ function restoreCardFocus(
 
 interface UseProjectCardActionsOptions {
   updateProjectInCache: (renamed: Project) => void;
+  updateProjectPinnedInCache: (updated: Project) => void;
   setError: (error: unknown | null) => void;
   open: (id: string) => Promise<void>;
   setCardMenu: Dispatch<SetStateAction<ProjectCardMenuState | null>>;
@@ -283,6 +353,7 @@ interface UseProjectCardActionsOptions {
 
 function useProjectCardActions({
   updateProjectInCache,
+  updateProjectPinnedInCache,
   setError,
   open,
   setCardMenu,
@@ -295,6 +366,7 @@ function useProjectCardActions({
   const renameRestoreFocus = useRef(false);
   const renameSessionRef = useRef(0);
   const renameInputRef = useRef<HTMLInputElement | null>(null);
+  const pinningIDsRef = useRef<Set<string>>(new Set());
   const searchQueryRef = useRef(searchQuery);
   searchQueryRef.current = searchQuery;
 
@@ -354,6 +426,39 @@ function useProjectCardActions({
     renameCancelled.current = true;
     setRenameDraft(null);
     restoreCardFocus(openButton, () => renameSessionRef.current === session);
+  };
+
+  const togglePin = async (project: Project, focusTarget: "pin" | "open") => {
+    if (pinningIDsRef.current.has(project.id)) return;
+    pinningIDsRef.current.add(project.id);
+    const shouldRestoreFocus = () => {
+      const active = document.activeElement;
+      return (
+        !active ||
+        active === document.body ||
+        active.closest(`[data-project-card="${project.id}"]`) !== null
+      );
+    };
+    const restoreAfterMove = shouldRestoreFocus();
+    try {
+      const updated = await api.projects.setProjectPinned(project.id, !isProjectPinned(project));
+      updateProjectPinnedInCache(updated);
+      setError(null);
+      if (restoreAfterMove) {
+        const selector =
+          focusTarget === "pin"
+            ? `[data-testid="project-card-pin-${project.id}"]`
+            : `[data-testid="open-project-${project.id}"]`;
+        requestAnimationFrame(() => {
+          if (!shouldRestoreFocus()) return;
+          document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true });
+        });
+      }
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      pinningIDsRef.current.delete(project.id);
+    }
   };
 
   const openCard = (project: Project) => {
@@ -426,6 +531,7 @@ function useProjectCardActions({
     openCardContextMenu,
     handleCardKeyDown,
     openCardMenuFromMore,
+    togglePin,
     commitRename,
     cancelRename,
     beginRename,
@@ -499,6 +605,33 @@ function useProjects(onOpenProject?: (project: Project) => void) {
     [queryClient],
   );
 
+  const updateProjectPinnedInCache = useCallback(
+    (updated: Project) => {
+      // 仅修补 pinned_at，避免置顶响应覆盖事件刷新后的封面与计数，再重新失效核对权威排序
+      const applyPinned = (candidate: Project): Project => {
+        if (updated.pinned_at !== undefined) {
+          return { ...candidate, pinned_at: updated.pinned_at };
+        }
+        const next = { ...candidate };
+        delete next.pinned_at;
+        return next;
+      };
+      queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
+        current
+          ? current.map((candidate) =>
+              candidate.id === updated.id ? applyPinned(candidate) : candidate,
+            )
+          : [updated],
+      );
+      queryClient.setQueryData<Project>(queryKeys.projects.detail(updated.id), (current) =>
+        current ? applyPinned(current) : updated,
+      );
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.list() });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.projects.detail(updated.id) });
+    },
+    [queryClient],
+  );
+
   const removeProject = useCallback(
     (projectID: string) => {
       queryClient.setQueryData<Project[]>(queryKeys.projects.list(), (current) =>
@@ -567,6 +700,7 @@ function useProjects(onOpenProject?: (project: Project) => void) {
     projects,
     hasLoadedProjects,
     updateProjectInCache,
+    updateProjectPinnedInCache,
     removeProject,
     name,
     setName,

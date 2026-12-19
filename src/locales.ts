@@ -3238,6 +3238,42 @@ export interface Messages {
    */
   projectsCardMenuButtonTitle(): string;
   /**
+   * Section heading for pinned projects on the project home screen.
+   *
+   * `Pinned`
+   */
+  projectsSectionPinned(): string;
+  /**
+   * Section heading for unpinned projects shown below the pinned section on the project home screen.
+   *
+   * `All Projects`
+   */
+  projectsSectionAll(): string;
+  /**
+   * Action label and tooltip for pinning a project to the top section.
+   *
+   * `Pin`
+   */
+  projectsCardPin(): string;
+  /**
+   * Action label and tooltip for unpinning a project from the top section.
+   *
+   * `Unpin`
+   */
+  projectsCardUnpin(): string;
+  /**
+   * Accessible label for the pin button on an unpinned project card.
+   *
+   * `Pin project {name}`
+   */
+  projectsCardPinAriaLabel(name: string): string;
+  /**
+   * Accessible label for the pin button on a pinned project card.
+   *
+   * `Unpin project {name}`
+   */
+  projectsCardUnpinAriaLabel(name: string): string;
+  /**
    * Rename action label in the project card menu including its keyboard shortcut.
    *
    * `Rename (F2)`
@@ -7812,6 +7848,12 @@ const catalog = createCatalog<Messages>({
     "projectsCardMenuAriaLabel": ["name"],
     "projectsCardMenuButtonAriaLabel": ["name"],
     "projectsCardMenuButtonTitle": [],
+    "projectsSectionPinned": [],
+    "projectsSectionAll": [],
+    "projectsCardPin": [],
+    "projectsCardUnpin": [],
+    "projectsCardPinAriaLabel": ["name"],
+    "projectsCardUnpinAriaLabel": ["name"],
     "projectsCardMenuRename": [],
     "projectsCardMenuDelete": [],
     "projectsDeleteDialogTitle": [],
@@ -9025,6 +9067,12 @@ const catalog = createCatalog<Messages>({
       "projectsCardMenuAriaLabel": "Menu for project {name}",
       "projectsCardMenuButtonAriaLabel": "More actions for project {name}",
       "projectsCardMenuButtonTitle": "More actions",
+      "projectsSectionPinned": "Pinned",
+      "projectsSectionAll": "All Projects",
+      "projectsCardPin": "Pin",
+      "projectsCardUnpin": "Unpin",
+      "projectsCardPinAriaLabel": "Pin project {name}",
+      "projectsCardUnpinAriaLabel": "Unpin project {name}",
       "projectsCardMenuRename": "Rename (F2)",
       "projectsCardMenuDelete": "Delete (Del)",
       "projectsDeleteDialogTitle": "Delete project?",
@@ -10237,6 +10285,12 @@ const catalog = createCatalog<Messages>({
       "projectsCardMenuAriaLabel": "项目 {name} 菜单",
       "projectsCardMenuButtonAriaLabel": "项目 {name} 的更多操作",
       "projectsCardMenuButtonTitle": "更多操作",
+      "projectsSectionPinned": "已置顶",
+      "projectsSectionAll": "全部项目",
+      "projectsCardPin": "置顶",
+      "projectsCardUnpin": "取消置顶",
+      "projectsCardPinAriaLabel": "置顶项目 {name}",
+      "projectsCardUnpinAriaLabel": "取消置顶项目 {name}",
       "projectsCardMenuRename": "重命名 (F2)",
       "projectsCardMenuDelete": "删除 (Del)",
       "projectsDeleteDialogTitle": "删除项目？",
