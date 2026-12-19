@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/platform"
 	"github.com/k-azv/kurobako/internal/project"
 	"github.com/k-azv/kurobako/internal/testkit"
@@ -66,6 +67,55 @@ func assertProjectChanges(t *testing.T, got, want []platform.Change) {
 			t.Fatalf("changes = %#v, want %#v (monotonic revision)", got, want)
 		}
 		prevRev = got[i].Revision
+	}
+}
+
+func TestProjectTimestampsAndViewportUpdatePreservesUpdatedAt(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	store := testkit.OpenStore(t, project.Migrations()...)
+	svc := project.New(store, testkit.NewChanges(t), project.Dependencies{})
+
+	created, err := svc.CreateProject(ctx, "时间戳")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if created.CreatedAt <= 0 || created.UpdatedAt != created.CreatedAt {
+		t.Fatalf("created timestamps = (%d, %d)", created.CreatedAt, created.UpdatedAt)
+	}
+
+	const pastCreated, pastUpdated int64 = 1_700_000_000_000, 1_700_000_500_000
+	if _, err := store.Transaction(ctx, []sqlite.Statement{{
+		SQL:  "UPDATE projects SET created_at=?, updated_at=? WHERE id=?",
+		Args: []any{pastCreated, pastUpdated, created.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	updated, err := svc.UpdateViewport(ctx, created.ID, project.Viewport{X: 12, Y: -8, Zoom: 1.25})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if updated.CreatedAt != pastCreated || updated.UpdatedAt != pastUpdated {
+		t.Fatalf("UpdateViewport timestamps = (%d, %d), want (%d, %d)",
+			updated.CreatedAt, updated.UpdatedAt, pastCreated, pastUpdated)
+	}
+	detail, err := svc.GetProject(ctx, created.ID)
+	if err != nil || detail.CreatedAt != pastCreated || detail.UpdatedAt != pastUpdated {
+		t.Fatalf("GetProject timestamps = (%d, %d), err=%v", detail.CreatedAt, detail.UpdatedAt, err)
+	}
+	listed, err := svc.ListProjects(ctx)
+	if err != nil || len(listed) != 1 || listed[0].CreatedAt != pastCreated || listed[0].UpdatedAt != pastUpdated {
+		t.Fatalf("ListProjects timestamps = %#v, err=%v", listed, err)
+	}
+
+	renamed, err := svc.RenameProject(ctx, created.ID, "已重命名")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if renamed.CreatedAt != pastCreated || renamed.UpdatedAt <= pastUpdated {
+		t.Fatalf("RenameProject timestamps = (%d, %d), want created %d and updated > %d",
+			renamed.CreatedAt, renamed.UpdatedAt, pastCreated, pastUpdated)
 	}
 }
 

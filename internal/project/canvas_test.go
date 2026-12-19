@@ -167,6 +167,72 @@ func TestProjectSummariesIncludeMediaCountsAndCovers(t *testing.T) {
 	}
 }
 
+func TestProjectSummaryExposesCoverThumbnailForNodeAndAssetFallback(t *testing.T) {
+	t.Parallel()
+	f := newProjectFixture(t)
+
+	nodeProject, err := f.projects.CreateProject(f.ctx, "节点缩略图")
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeValue, err := f.projects.CreateCanvasNode(f.ctx, nodeProject.ID, "image", 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeAsset := f.importPNG(t, nodeProject.ID, "node-cover.png", 640, 360)
+	if nodeAsset.ThumbnailURL == "" {
+		t.Fatal("node cover image should expose a thumbnail URL")
+	}
+	if _, err := f.nodes.SetNodeContent(f.ctx, nodeValue.Node.ID, nodeAsset.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	fallbackProject, err := f.projects.CreateProject(f.ctx, "素材兜底缩略图")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fallbackAsset := f.importPNG(t, fallbackProject.ID, "project-cover.png", 640, 360)
+	if fallbackAsset.ThumbnailURL == "" {
+		t.Fatal("fallback cover image should expose a thumbnail URL")
+	}
+
+	for _, want := range []struct {
+		projectID string
+		mediaURL  string
+		thumbURL  string
+	}{
+		{nodeProject.ID, nodeAsset.MediaURL, nodeAsset.ThumbnailURL},
+		{fallbackProject.ID, fallbackAsset.MediaURL, fallbackAsset.ThumbnailURL},
+	} {
+		detail, err := f.projects.GetProject(f.ctx, want.projectID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if detail.CoverMediaURL != want.mediaURL || detail.CoverThumbnailURL != want.thumbURL {
+			t.Fatalf("GetProject cover = (%q, %q), want (%q, %q)",
+				detail.CoverMediaURL, detail.CoverThumbnailURL, want.mediaURL, want.thumbURL)
+		}
+		listed, err := f.projects.ListProjects(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, candidate := range listed {
+			if candidate.ID != want.projectID {
+				continue
+			}
+			found = true
+			if candidate.CoverMediaURL != want.mediaURL || candidate.CoverThumbnailURL != want.thumbURL {
+				t.Fatalf("ListProjects cover = (%q, %q), want (%q, %q)",
+					candidate.CoverMediaURL, candidate.CoverThumbnailURL, want.mediaURL, want.thumbURL)
+			}
+		}
+		if !found {
+			t.Fatalf("project %s missing from list", want.projectID)
+		}
+	}
+}
+
 func TestProjectSummariesWithoutCanvasOrder(t *testing.T) {
 	t.Parallel()
 	f := newProjectFixture(t)

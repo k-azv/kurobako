@@ -28,13 +28,16 @@ type Viewport struct {
 }
 
 type Project struct {
-	ID             string   `json:"id"`
-	Name           string   `json:"name"`
-	Viewport       Viewport `json:"viewport"`
-	NodeCount      int      `json:"node_count"`
-	AssetCount     int      `json:"asset_count"`
-	CoverMediaURL  string   `json:"cover_media_url"`
-	CoverMediaKind string   `json:"cover_media_kind,omitempty"`
+	ID                string   `json:"id"`
+	Name              string   `json:"name"`
+	Viewport          Viewport `json:"viewport"`
+	NodeCount         int      `json:"node_count"`
+	AssetCount        int      `json:"asset_count"`
+	CreatedAt         int64    `json:"created_at"`
+	UpdatedAt         int64    `json:"updated_at"`
+	CoverMediaURL     string   `json:"cover_media_url"`
+	CoverMediaKind    string   `json:"cover_media_kind,omitempty"`
+	CoverThumbnailURL string   `json:"cover_thumbnail_url,omitempty"`
 }
 
 type Dependencies struct {
@@ -135,7 +138,7 @@ func (service *Service) ListProjects(ctx context.Context) (projects []Project, e
 	ctx, finish := service.tracer.Start(ctx, "list-projects")
 	defer func() { finish(err) }()
 
-	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects ORDER BY updated_at DESC, id")
+	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at FROM projects ORDER BY updated_at DESC, id")
 	if err != nil {
 		return nil, err
 	}
@@ -188,7 +191,7 @@ func (service *Service) GetProject(ctx context.Context, id string) (project Proj
 }
 
 func (service *Service) getProjectRow(ctx context.Context, id string) (Project, error) {
-	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom FROM projects WHERE id = ?", id)
+	rows, err := service.store.Query(ctx, "SELECT id, name, viewport_x, viewport_y, viewport_zoom, created_at, updated_at FROM projects WHERE id = ?", id)
 	if err != nil {
 		return Project{}, err
 	}
@@ -214,6 +217,7 @@ func applyProjectSummary(project *Project, summary node.ProjectSummary) {
 	project.AssetCount = summary.AssetCount
 	project.CoverMediaURL = summary.CoverMediaURL
 	project.CoverMediaKind = summary.CoverMediaKind
+	project.CoverThumbnailURL = summary.CoverThumbnailURL
 }
 
 func (service *Service) UpdateViewport(ctx context.Context, id string, viewport Viewport) (updated Project, err error) {
@@ -223,11 +227,10 @@ func (service *Service) UpdateViewport(ctx context.Context, id string, viewport 
 	if err := validateViewport(viewport); err != nil {
 		return Project{}, err
 	}
-	now := time.Now().UnixMilli()
 	if err := service.update(ctx,
 		id,
-		"UPDATE projects SET viewport_x = ?, viewport_y = ?, viewport_zoom = ?, updated_at = ? WHERE id = ?",
-		viewport.X, viewport.Y, viewport.Zoom, now, id,
+		"UPDATE projects SET viewport_x = ?, viewport_y = ?, viewport_zoom = ? WHERE id = ?",
+		viewport.X, viewport.Y, viewport.Zoom, id,
 	); err != nil {
 		return Project{}, err
 	}
@@ -255,21 +258,25 @@ func (service *Service) update(ctx context.Context, id, sql string, args ...any)
 }
 
 func projectFromRow(row []any) (Project, error) {
-	if len(row) != 5 {
-		return Project{}, fmt.Errorf("project: expected 5 columns, got %d", len(row))
+	if len(row) != 7 {
+		return Project{}, fmt.Errorf("project: expected 7 columns, got %d", len(row))
 	}
 	id, idOK := row[0].(string)
 	name, nameOK := row[1].(string)
 	positionX, xOK := row[2].(float64)
 	positionY, yOK := row[3].(float64)
 	zoom, zoomOK := row[4].(float64)
-	if !idOK || !nameOK || !xOK || !yOK || !zoomOK {
+	createdAt, createdOK := row[5].(int64)
+	updatedAt, updatedOK := row[6].(int64)
+	if !idOK || !nameOK || !xOK || !yOK || !zoomOK || !createdOK || !updatedOK {
 		return Project{}, errors.New("project: stored project has unexpected column types")
 	}
 	return Project{
-		ID:       id,
-		Name:     name,
-		Viewport: Viewport{X: positionX, Y: positionY, Zoom: zoom},
+		ID:        id,
+		Name:      name,
+		Viewport:  Viewport{X: positionX, Y: positionY, Zoom: zoom},
+		CreatedAt: createdAt,
+		UpdatedAt: updatedAt,
 	}, nil
 }
 

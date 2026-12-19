@@ -602,8 +602,11 @@ export interface Project {
   viewport: Viewport;
   node_count: number;
   asset_count: number;
+  created_at: number;
+  updated_at: number;
   cover_media_url: string;
   cover_media_kind?: string;
+  cover_thumbnail_url?: string;
 }
 
 export interface ProjectSummary {
@@ -611,6 +614,7 @@ export interface ProjectSummary {
   asset_count: number;
   cover_media_url: string;
   cover_media_kind: string;
+  cover_thumbnail_url?: string;
 }
 
 /** PromptToken 是供应商无关的节点配置提示词片段；ref token 绑定 ReferenceSlot.id */
