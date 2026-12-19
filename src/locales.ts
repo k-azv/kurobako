@@ -3190,6 +3190,48 @@ export interface Messages {
    */
   projectsCardMeta(nodes: string, assets: string): string;
   /**
+   * Relative updated time line in project card metadata.
+   *
+   * `Edited {time}`
+   */
+  projectsCardUpdatedAt(time: string): string;
+  /**
+   * Full updated timestamp line in the project card metadata tooltip.
+   *
+   * `Updated {time}`
+   */
+  projectsCardUpdatedTitle(time: string): string;
+  /**
+   * Full creation timestamp line in the project card metadata tooltip.
+   *
+   * `Created {time}`
+   */
+  projectsCardCreatedTitle(time: string): string;
+  /**
+   * Accessible label for the project sort selector in the home toolbar.
+   *
+   * `Sort projects`
+   */
+  projectsSortLabel(): string;
+  /**
+   * Sort option ordering projects by last edited time, newest first.
+   *
+   * `Recently edited`
+   */
+  projectsSortUpdated(): string;
+  /**
+   * Sort option ordering projects by creation time, newest first.
+   *
+   * `Date created`
+   */
+  projectsSortCreated(): string;
+  /**
+   * Sort option ordering projects by name using natural numeric order.
+   *
+   * `Name`
+   */
+  projectsSortName(): string;
+  /**
    * Accessible label for a project card's context menu.
    *
    * `Menu for project {name}`
@@ -7708,6 +7750,13 @@ const catalog = createCatalog<Messages>({
     "projectsNodeCount": ["count"],
     "projectsAssetCount": ["count"],
     "projectsCardMeta": ["nodes", "assets"],
+    "projectsCardUpdatedAt": ["time"],
+    "projectsCardUpdatedTitle": ["time"],
+    "projectsCardCreatedTitle": ["time"],
+    "projectsSortLabel": [],
+    "projectsSortUpdated": [],
+    "projectsSortCreated": [],
+    "projectsSortName": [],
     "projectsCardMenuAriaLabel": ["name"],
     "projectsCreateCloseAriaLabel": [],
     "projectsNamePlaceholder": [],
@@ -8905,6 +8954,13 @@ const catalog = createCatalog<Messages>({
       "projectsNodeCount": "{count, plural, one {# node} other {# nodes}}",
       "projectsAssetCount": "{count, plural, one {# asset} other {# assets}}",
       "projectsCardMeta": "{nodes} · {assets}",
+      "projectsCardUpdatedAt": "Edited {time}",
+      "projectsCardUpdatedTitle": "Updated {time}",
+      "projectsCardCreatedTitle": "Created {time}",
+      "projectsSortLabel": "Sort projects",
+      "projectsSortUpdated": "Recently edited",
+      "projectsSortCreated": "Date created",
+      "projectsSortName": "Name",
       "projectsCardMenuAriaLabel": "Menu for project {name}",
       "projectsCreateCloseAriaLabel": "Close new project dialog",
       "projectsNamePlaceholder": "Project name",
@@ -10101,6 +10157,13 @@ const catalog = createCatalog<Messages>({
       "projectsNodeCount": "{count, plural, other {# 节点}}",
       "projectsAssetCount": "{count, plural, other {# 素材}}",
       "projectsCardMeta": "{nodes} · {assets}",
+      "projectsCardUpdatedAt": "编辑于 {time}",
+      "projectsCardUpdatedTitle": "更新于 {time}",
+      "projectsCardCreatedTitle": "创建于 {time}",
+      "projectsSortLabel": "排序项目",
+      "projectsSortUpdated": "最近编辑",
+      "projectsSortCreated": "创建时间",
+      "projectsSortName": "名称",
       "projectsCardMenuAriaLabel": "项目 {name} 菜单",
       "projectsCreateCloseAriaLabel": "关闭新建项目",
       "projectsNamePlaceholder": "项目名称",

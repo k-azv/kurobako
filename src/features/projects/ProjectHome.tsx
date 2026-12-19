@@ -29,7 +29,16 @@ import {
   shouldPreserveNativeContextMenuForKeyboard,
 } from "@/lib/desktopContextMenu";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
+import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import {
+  filterProjects,
+  loadProjectSortMode,
+  projectMatchesSearch,
+  saveProjectSortMode,
+  sortProjects,
+  type ProjectSortMode,
+} from "./projectListModel";
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
 
 type RenameDraft = {
@@ -63,15 +72,20 @@ function ProjectHomeContent({
   onSearchQueryChange,
   onOpenProject,
 }: ProjectHomeProps): React.JSX.Element {
-  const { messages } = useLocale();
+  const { messages, locale } = useLocale();
   const home = useProjects(onOpenProject);
   const [uncontrolledSearchQuery, setUncontrolledSearchQuery] = useState("");
   const searchQuery = controlledSearchQuery ?? uncontrolledSearchQuery;
   const setSearchQuery = onSearchQueryChange ?? setUncontrolledSearchQuery;
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const [sortMode, setSortMode] = useState<ProjectSortMode>(loadProjectSortMode);
+  const changeSortMode = useCallback((mode: ProjectSortMode) => {
+    setSortMode(mode);
+    saveProjectSortMode(mode);
+  }, []);
   const visibleProjects = useMemo(
-    () => filterProjects(home.projects, searchQuery),
-    [home.projects, searchQuery],
+    () => sortProjects(filterProjects(home.projects, searchQuery), sortMode, locale),
+    [home.projects, searchQuery, sortMode, locale],
   );
   const clearSearch = useCallback(() => {
     setSearchQuery("");
@@ -105,6 +119,8 @@ function ProjectHomeContent({
         setSearchQuery,
         clearSearch,
         searchInputRef,
+        sortMode,
+        setSortMode: changeSortMode,
         messages,
       })}
 
@@ -196,10 +212,11 @@ interface ProjectCardProps {
 function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElement {
   const { messages } = useLocale();
   const renaming = cards.renameDraft?.id === project.id;
-  const meta = messages.projectsCardMeta(
+  const counts = messages.projectsCardMeta(
     messages.projectsNodeCount(project.node_count),
     messages.projectsAssetCount(project.asset_count),
   );
+  const updatedTitle = `${messages.projectsCardUpdatedTitle(formatDateTime(project.updated_at))}\n${messages.projectsCardCreatedTitle(formatDateTime(project.created_at))}`;
   return (
     <article
       className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg bg-elevated text-left shadow-aperture-resting transition-[transform,box-shadow] duration-200 ease-optical hover:-translate-y-0.5 hover:shadow-aperture-focused"
@@ -283,12 +300,20 @@ function ProjectCard({ project, opening, cards }: ProjectCardProps): ReactElemen
             </button>
           )}
         </div>
-        <div
-          className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
-          data-testid="project-card-meta"
-          title={meta}
-        >
-          {meta}
+        <div className="flex flex-col gap-0.5" data-testid="project-card-meta">
+          <div
+            className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
+            data-testid="project-card-counts"
+          >
+            {counts}
+          </div>
+          <div
+            className="truncate text-[11px] leading-[1.35] text-ink-muted"
+            data-testid="project-card-updated"
+            title={updatedTitle}
+          >
+            {messages.projectsCardUpdatedAt(formatRelativeTime(project.updated_at))}
+          </div>
         </div>
       </div>
 
@@ -363,42 +388,71 @@ function ProjectCardMenu({
   );
 }
 
+type CoverStage = "thumbnail" | "media" | "placeholder";
+
+function initialCoverStage(project: Project): CoverStage {
+  if (project.cover_thumbnail_url) return "thumbnail";
+  if (project.cover_media_url) return "media";
+  return "placeholder";
+}
+
 function ProjectCover({ project }: { project: Project }): ReactElement {
+  const coverKey = `${project.cover_thumbnail_url ?? ""}|${project.cover_media_url}|${project.cover_media_kind ?? ""}`;
+  return <ProjectCoverContent key={coverKey} project={project} />;
+}
+
+function ProjectCoverContent({ project }: { project: Project }): ReactElement {
+  const [stage, setStage] = useState<CoverStage>(() => initialCoverStage(project));
   const baseClass = "block aspect-video w-full bg-base object-cover";
-  if (!project.cover_media_url) {
+  if (stage === "thumbnail" && project.cover_thumbnail_url) {
     return (
-      <div
-        className={cn(baseClass, "relative grid place-items-center bg-sunken")}
+      <img
+        className={baseClass}
         data-testid="project-card-cover"
-        data-placeholder="true"
-        aria-hidden="true"
-      >
-        <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
-      </div>
+        src={project.cover_thumbnail_url}
+        alt=""
+        decoding="async"
+        loading="lazy"
+        onError={() => setStage(project.cover_media_url ? "media" : "placeholder")}
+      />
     );
   }
-  if (project.cover_media_kind === "video") {
+  if (stage === "media" && project.cover_media_url) {
+    if (project.cover_media_kind === "video") {
+      return (
+        <video
+          className={baseClass}
+          data-testid="project-card-cover"
+          src={project.cover_media_url}
+          muted
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          onError={() => setStage("placeholder")}
+        />
+      );
+    }
     return (
-      <video
+      <img
         className={baseClass}
         data-testid="project-card-cover"
         src={project.cover_media_url}
-        muted
-        playsInline
-        preload="metadata"
-        aria-hidden="true"
+        alt=""
+        decoding="async"
+        loading="lazy"
+        onError={() => setStage("placeholder")}
       />
     );
   }
   return (
-    <img
-      className={baseClass}
+    <div
+      className={cn(baseClass, "relative grid place-items-center bg-sunken")}
       data-testid="project-card-cover"
-      src={project.cover_media_url}
-      alt=""
-      decoding="async"
-      loading="lazy"
-    />
+      data-placeholder="true"
+      aria-hidden="true"
+    >
+      <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
+    </div>
   );
 }
 
@@ -544,16 +598,6 @@ function cardOpenButton(input: HTMLInputElement | null): HTMLElement | null {
       ?.closest("[data-project-card]")
       ?.querySelector<HTMLElement>('[data-testid^="open-project-"]') ?? null
   );
-}
-
-function filterProjects(projects: Project[], query: string): Project[] {
-  const normalized = query.trim().toLowerCase();
-  if (!normalized) return projects;
-  return projects.filter((project) => projectMatchesSearch(project.name, normalized));
-}
-
-function projectMatchesSearch(name: string, query: string): boolean {
-  return name.toLowerCase().includes(query.trim().toLowerCase());
 }
 
 function useProjects(onOpenProject?: (project: Project) => void) {

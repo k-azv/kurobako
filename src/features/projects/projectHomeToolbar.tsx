@@ -1,13 +1,26 @@
 import type { Dispatch, SetStateAction } from "react";
 import { type FormEvent } from "react";
-import { LoaderCircle, Plus, Search, Settings, XIcon } from "@/components/ui/icons";
+import { ArrowUpDown, LoaderCircle, Plus, Search, Settings, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { useLocale } from "@/lib/i18n";
+import { PROJECT_SORT_MODES, type ProjectSortMode } from "./projectListModel";
 
 type ActiveMessages = ReturnType<typeof useLocale>["messages"];
+
+function projectSortLabel(messages: ActiveMessages, mode: ProjectSortMode): string {
+  switch (mode) {
+    case "updated":
+      return messages.projectsSortUpdated();
+    case "created":
+      return messages.projectsSortCreated();
+    case "name":
+      return messages.projectsSortName();
+  }
+}
 
 function ProjectSettingsButton() {
   const { openSettings } = useSettingsModalActions();
@@ -108,6 +121,8 @@ interface RenderProjectHeaderProps {
   setSearchQuery: (value: string) => void;
   clearSearch: () => void;
   searchInputRef: React.RefObject<HTMLInputElement | null>;
+  sortMode: ProjectSortMode;
+  setSortMode: (mode: ProjectSortMode) => void;
   messages: ActiveMessages;
 }
 
@@ -117,6 +132,8 @@ export function renderProjectHeader({
   setSearchQuery,
   clearSearch,
   searchInputRef,
+  sortMode,
+  setSortMode,
   messages,
 }: RenderProjectHeaderProps): React.JSX.Element {
   return (
@@ -175,6 +192,37 @@ export function renderProjectHeader({
         />
       </search>
       <div className="flex flex-none items-center gap-2">
+        <Select<ProjectSortMode>
+          value={sortMode}
+          onValueChange={(nextValue) => {
+            if (nextValue !== null) setSortMode(nextValue);
+          }}
+        >
+          <SelectTrigger
+            className="h-[33px]! min-h-0! shrink-0 gap-1.5! border-transparent! bg-interactive-rest! px-3.5! text-xs! font-medium! whitespace-nowrap! text-ink-secondary! shadow-none! hover:border-transparent! hover:bg-interactive-active! hover:text-ink-primary!"
+            data-testid="project-sort-trigger"
+            aria-label={messages.projectsSortLabel()}
+          >
+            <span className="inline-flex min-w-0 items-center gap-1.5">
+              <ArrowUpDown className="shrink-0" size={14} aria-hidden="true" />
+              <span className="truncate">{projectSortLabel(messages, sortMode)}</span>
+            </span>
+          </SelectTrigger>
+          <SelectContent
+            align="end"
+            side="bottom"
+            sideOffset={6}
+            alignItemWithTrigger={false}
+            className="w-[170px]"
+            data-testid="project-sort-popup"
+          >
+            {PROJECT_SORT_MODES.map((mode) => (
+              <SelectItem key={mode} value={mode} data-testid={`project-sort-option-${mode}`}>
+                {projectSortLabel(messages, mode)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <ProjectSettingsButton />
         <Button
           className="h-[33px]! shrink-0 gap-1! px-[11px]! text-[11px]! whitespace-nowrap! [&_svg]:size-[13px]"
