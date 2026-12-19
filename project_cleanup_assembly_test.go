@@ -445,15 +445,15 @@ func TestAssembledPinnedProjectLifecycle(t *testing.T) {
 	older := must(api.CreateProject(ctx, "置顶目标"))(t)
 	newer := must(api.CreateProject(ctx, "最新项目"))(t)
 	const olderUpdated, newerUpdated int64 = 1_700_000_100_000, 1_700_000_200_000
-	mustExec(t, s.store,
-		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{olderUpdated, older.ID}},
-		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{newerUpdated, newer.ID}},
-	)
 	nodeRec := must(s.projects.CreateCanvasNode(ctx, older.ID, "image", 0, 0))(t)
 	mustExec(t, s.store, sqlite.Statement{
 		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('pinned-active-task',?,?,'image','running','p','m','reference','','{}',1,1)`,
 		Args: []any{older.ID, nodeRec.Node.ID},
 	})
+	mustExec(t, s.store,
+		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{olderUpdated, older.ID}},
+		sqlite.Statement{SQL: "UPDATE projects SET updated_at=? WHERE id=?", Args: []any{newerUpdated, newer.ID}},
+	)
 
 	pinned := must(api.SetProjectPinned(ctx, older.ID, true))(t)
 	if pinned.PinnedAt == nil || pinned.UpdatedAt != olderUpdated {
