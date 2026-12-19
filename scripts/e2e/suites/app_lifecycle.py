@@ -48,6 +48,7 @@ from e2e.harness import (
     window_visible,
     with_pdeathsig,
 )
+from e2e.i18n_checks import wait_card_id_by_title, wait_card_titles
 
 
 def _check_deadline(deadline: float | None) -> None:
@@ -688,6 +689,16 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     assert card_info["cards"] >= 1 and card_info["cover"] and card_info["cover"]["placeholder"], card_info
     assert abs(card_info["cover"]["ratio"] - 16 / 9) < 0.03 and card_info["counts"].endswith("节点 · 0 素材"), card_info
     assert card_info["updated"].startswith("编辑于 "), card_info
+    updated_hit = automation.eval(
+        f"const u=document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-updated\"]');"
+        "const r=u.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
+        "return {testid:hit?.getAttribute('data-testid')??'',title:u.title??''};"
+    )
+    assert updated_hit["testid"] == "project-card-updated", updated_hit
+    updated_title_lines = updated_hit["title"].split("\n")
+    assert len(updated_title_lines) == 2, updated_hit
+    for line, prefix in zip(updated_title_lines, ("更新于 ", "创建于 ")):
+        assert line.startswith(prefix) and any(ch.isdigit() for ch in line[len(prefix):]), updated_hit
 
     renamed = _verify_project_card_menu(automation, project_id, renamed)
     card_renamed = f"{renamed} 卡片重命名"
@@ -755,37 +766,6 @@ def _run_restart(automation: Automation, _window: int, _pid: int, state: tuple[A
     automation.menu("文件", "退出 Kurobako")
 
 
-def _project_title_selector(section: str | None = None) -> str:
-    scope = (
-        f'[data-testid="project-section-{section}"] '
-        if section is not None
-        else '[data-testid="project-list"] '
-    )
-    return scope + '[data-project-card] [data-testid="project-card-title"]'
-
-
-def _wait_project_titles(
-    automation: Automation, expected: list[str], label: str, *, section: str | None = None
-) -> None:
-    wait_for(
-        automation,
-        f"const exp={json.dumps(expected)},got=[...document.querySelectorAll({json.dumps(_project_title_selector(section))})]"
-        ".map(e=>e.textContent.trim());return got.length===exp.length&&got.every((t,i)=>t===exp[i]);",
-        label,
-    )
-
-
-def _wait_project_card_id(automation: Automation, title: str, label: str) -> str:
-    value = wait_for(
-        automation,
-        "return [...document.querySelectorAll('[data-testid=\"project-list\"] [data-project-card]')]"
-        f".find(c=>c.querySelector('[data-testid=\"project-card-title\"]')?.textContent.trim()==={json.dumps(title)})"
-        "?.dataset.projectCard||null;",
-        label,
-    )
-    return str(value)
-
-
 def _wait_toast_message(automation: Automation, needle: str, label: str) -> None:
     wait_selector(automation, "[data-testid=project-duplicate-toast]", label, visible=True)
     wait_for(
@@ -846,15 +826,15 @@ def _run_project_management_first(
     pan_canvas(automation, 80, 40)
     back_to_projects(automation)
     wait_selector(automation, "[data-testid=project-list]", "project list after content edit")
-    _wait_project_titles(automation, [source_name, ep2_name, ep10_name], "recently edited ordering after canvas edit")
+    wait_card_titles(automation, [source_name, ep2_name, ep10_name], "recently edited ordering after canvas edit")
     persisted = mygo_call(automation, "Projects.GetProject", source_id)
     assert persisted["viewport"]["x"] > 1, persisted["viewport"]
     assert int(persisted["updated_at"]) == edited_updated_at, persisted
 
     _pin_project_from_card(automation, source_id, True)
     wait_selector(automation, "[data-testid=project-section-pinned]", "pinned section", visible=True)
-    _wait_project_titles(automation, [source_name], "pinned cards after pin", section="pinned")
-    _wait_project_titles(automation, [ep2_name, ep10_name], "unpinned cards after pin", section="unpinned")
+    wait_card_titles(automation, [source_name], "pinned cards after pin", section="pinned")
+    wait_card_titles(automation, [ep2_name, ep10_name], "unpinned cards after pin", section="unpinned")
     assert int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"]) == edited_updated_at
 
     click(automation, "[data-testid=project-sort-trigger]")
@@ -873,7 +853,7 @@ def _run_project_management_first(
     ctx.capture_visual(automation, "project-management-02-card-menu.png")
     click(automation, "[data-testid=project-context-duplicate]")
     clone_name = f"{source_name} 副本"
-    clone_id = _wait_project_card_id(automation, clone_name, "first duplicate clone card")
+    clone_id = wait_card_id_by_title(automation, clone_name, "first duplicate clone card")
     wait_for(
         automation,
         f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{clone_id}')};",
@@ -882,19 +862,19 @@ def _run_project_management_first(
     _wait_toast_message(automation, clone_name, "first duplicate toast")
     clone = mygo_call(automation, "Projects.GetProject", clone_id)
     assert not clone.get("pinned_at"), clone
-    _wait_project_titles(automation, [source_name], "pinned cards after first duplicate", section="pinned")
-    _wait_project_titles(
+    wait_card_titles(automation, [source_name], "pinned cards after first duplicate", section="pinned")
+    wait_card_titles(
         automation, [clone_name, ep2_name, ep10_name], "unpinned cards after first duplicate", section="unpinned"
     )
 
     _pin_project_from_card(automation, clone_id, True)
-    _wait_project_titles(automation, [clone_name, source_name], "pinned cards after pinning clone", section="pinned")
-    _wait_project_titles(automation, [ep2_name, ep10_name], "unpinned cards after pinning clone", section="unpinned")
+    wait_card_titles(automation, [clone_name, source_name], "pinned cards after pinning clone", section="pinned")
+    wait_card_titles(automation, [ep2_name, ep10_name], "unpinned cards after pinning clone", section="unpinned")
 
     _open_project_card_menu(automation, source_id)
     click(automation, "[data-testid=project-context-duplicate]")
     second_clone_name = f"{source_name} 副本 2"
-    second_clone_id = _wait_project_card_id(automation, second_clone_name, "cross-pinned deduplicated clone card")
+    second_clone_id = wait_card_id_by_title(automation, second_clone_name, "cross-pinned deduplicated clone card")
     wait_for(
         automation,
         f"return document.activeElement?.getAttribute('data-testid')==={json.dumps(f'open-project-{second_clone_id}')};",
@@ -903,7 +883,7 @@ def _run_project_management_first(
     _wait_toast_message(automation, second_clone_name, "second duplicate toast")
     second_clone = mygo_call(automation, "Projects.GetProject", second_clone_id)
     assert not second_clone.get("pinned_at"), second_clone
-    _wait_project_titles(
+    wait_card_titles(
         automation, [second_clone_name, ep2_name, ep10_name], "unpinned cards after second duplicate", section="unpinned"
     )
     ctx.capture_visual(automation, "project-management-04-duplicate-toast.png")
@@ -926,7 +906,7 @@ def _run_project_management_first(
     assert mygo_call(automation, "Nodes.GetNode", source_text_node)["text_body"] == "主片分镜初稿"
     back_to_projects(automation)
     wait_selector(automation, "[data-testid=project-list]", "project list after clone edit")
-    _wait_project_titles(
+    wait_card_titles(
         automation,
         [second_clone_name, ep2_name, ep10_name],
         "unpinned cards after clone edit",
@@ -962,11 +942,11 @@ def _run_project_management_first(
     _pin_project_from_card(automation, source_id, False)
     assert not mygo_call(automation, "Projects.GetProject", source_id).get("pinned_at")
     assert int(mygo_call(automation, "Projects.GetProject", source_id)["updated_at"]) == edited_updated_at
-    _wait_project_titles(automation, [clone_name], "pinned cards after unpinning source", section="pinned")
+    wait_card_titles(automation, [clone_name], "pinned cards after unpinning source", section="pinned")
     _pin_project_from_card(automation, clone_id, False)
     wait_selector(automation, "[data-testid=project-section-pinned]", "pinned section hidden", absent=True)
     wait_selector(automation, "[data-testid=project-section-all-heading]", "all heading hidden", absent=True)
-    _wait_project_titles(automation, [clone_name, source_name, ep2_name, ep10_name], "updated ordering after unpin")
+    wait_card_titles(automation, [clone_name, source_name, ep2_name, ep10_name], "updated ordering after unpin")
 
     click(automation, "[data-testid=project-sort-trigger]")
     wait_selector(automation, "[data-testid=project-sort-popup]", "sort popup reopen", visible=True)
@@ -981,12 +961,12 @@ def _run_project_management_first(
         "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='名称';",
         "sort trigger shows name sort",
     )
-    _wait_project_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "natural name sorting")
+    wait_card_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "natural name sorting")
 
     set_input(automation, "project-search-input", "Zulu")
     wait_for(
         automation,
-        f"const got=[...document.querySelectorAll({json.dumps(_project_title_selector())})].map(e=>e.textContent.trim());"
+        f"const got=[...document.querySelectorAll({json.dumps('[data-testid=\"project-list\"] [data-project-card] [data-testid=\"project-card-title\"]')})].map(e=>e.textContent.trim());"
         f"return got.length===2&&got.includes({json.dumps(source_name)})&&got.includes({json.dumps(clone_name)});",
         "search filter applied before restart",
     )
@@ -1015,7 +995,7 @@ def _run_project_management_restart(
         "return document.querySelector('[data-testid=\"project-sort-trigger\"]')?.textContent.trim()==='名称';",
         "sort preference persisted after restart",
     )
-    _wait_project_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "name sort persisted after restart")
+    wait_card_titles(automation, [ep2_name, ep10_name, source_name, clone_name], "name sort persisted after restart")
     assert automation.eval("return !document.querySelector('[data-testid=project-section-pinned]');")
     assert automation.eval("return localStorage.getItem('kurobako.projectSortMode');") == "name"
     assert mygo_call(automation, "Projects.GetProject", source_id)["id"] == source_id
