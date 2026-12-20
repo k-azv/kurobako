@@ -4,7 +4,6 @@ import {
   useLayoutEffect,
   useRef,
   useState,
-  type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
@@ -29,6 +28,7 @@ import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
+import { stackCardStyle, useInlineVersionTransition } from "./InlineVersionTransition";
 
 const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 
@@ -397,64 +397,70 @@ interface VersionStackTriggerProps {
   nodeID: string;
   kind: VersionKind;
   versions: NodeVersion[];
-  onClick: () => void;
+  hiddenVisual: boolean;
+  hoverSuppressed: boolean;
+  onClick: (buttonElement: HTMLButtonElement) => void;
   onPrefetch: () => void;
+  onPointerLeave: () => void;
 }
 
 function VersionStackTrigger({
   nodeID,
   kind,
   versions,
+  hiddenVisual,
+  hoverSuppressed,
   onClick,
   onPrefetch,
+  onPointerLeave,
 }: VersionStackTriggerProps): ReactElement {
   const { messages } = useLocale();
   const stack = versions.slice(-3);
   const stackFrameClass =
-    "absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm transition-[translate] duration-[180ms] ease-optical group-hover/stack:translate-x-0 group-hover/stack:translate-y-0";
+    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm";
   return (
     <button
-      className="group/stack nodrag nowheel relative block h-[34px] w-[52px] cursor-pointer border-0 bg-transparent p-0"
+      className={cn(
+        "version-stack-trigger group/stack nodrag nowheel relative block h-[34px] w-[52px] cursor-pointer border-0 bg-transparent p-0",
+        hiddenVisual && "opacity-0",
+      )}
       type="button"
       data-testid={`version-trigger-${nodeID}`}
+      data-hover-suppressed={hoverSuppressed ? "true" : undefined}
       aria-label={messages.nodeCardVersionHistoryAriaLabel()}
       aria-expanded="false"
       onPointerEnter={onPrefetch}
+      onPointerLeave={onPointerLeave}
       onFocus={onPrefetch}
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => {
         event.stopPropagation();
-        if (event.detail > 1) return;
-        onClick();
+        onClick(event.currentTarget);
       }}
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {stack.length ? (
-        stack.map((version, index) => {
-          const depth = stack.length - 1 - index;
-          return (
-            <span
-              key={version.id}
-              className={cn(
-                stackFrameClass,
-                "translate-x-(--stack-x) translate-y-(--stack-y) bg-sunken",
-              )}
-              style={
-                {
-                  zIndex: index + 1,
-                  "--stack-x": `${-depth * 3}px`,
-                  "--stack-y": `${-depth * 2}px`,
-                } as CSSProperties
-              }
-            >
-              <VersionVisual version={version} kind={kind} />
-            </span>
-          );
-        })
+        stack.map((version, index) => (
+          <span
+            key={version.id}
+            className={cn(stackFrameClass, "bg-sunken")}
+            style={stackCardStyle(stack.length - 1 - index, index + 1)}
+          >
+            <VersionVisual version={version} kind={kind} />
+          </span>
+        ))
       ) : (
         <>
-          <span className={cn(stackFrameClass, "bg-panel")} aria-hidden="true" />
-          <span className={cn(stackFrameClass, "bg-elevated")} aria-hidden="true" />
+          <span
+            className={cn(stackFrameClass, "bg-panel")}
+            style={stackCardStyle(1, 1)}
+            aria-hidden="true"
+          />
+          <span
+            className={cn(stackFrameClass, "bg-elevated")}
+            style={stackCardStyle(0, 2)}
+            aria-hidden="true"
+          />
         </>
       )}
     </button>
@@ -501,7 +507,7 @@ function VersionThumbnail({
     <div
       className={cn(
         "version-thumbnail group/thumb relative isolate block h-[29px] w-[44px] flex-none overflow-hidden rounded-xs bg-sunken",
-        selected ? "is-selected ring-[1.5px] ring-inset ring-ink-primary" : "shadow-rim-subtle",
+        selected && "is-selected",
       )}
       data-version-id={version.id}
       onContextMenu={onOpenMenu}
@@ -532,6 +538,12 @@ function VersionThumbnail({
           V{version.version_number}
         </span>
       </button>
+      {selected ? null : (
+        <span
+          className="pointer-events-none absolute inset-0 z-[2] rounded-xs shadow-rim-subtle"
+          aria-hidden="true"
+        />
+      )}
       {selected ? (
         <span
           className="pointer-events-none absolute bottom-0 left-0 z-[4] size-0 border-t-8 border-t-transparent border-l-8 border-l-ink-primary"
@@ -682,7 +694,7 @@ function renderVersionLoadError(
   );
 }
 
-export function renderFloatingVersionStack({
+export function FloatingVersionStack({
   root,
   expanded,
   nodeID,
@@ -708,7 +720,17 @@ export function renderFloatingVersionStack({
   menu,
   deleteDialog,
 }: RenderFloatingVersionStackProps): React.JSX.Element {
-  const messages = activeMessages();
+  const { messages } = useLocale();
+  const transition = useInlineVersionTransition({
+    stripRef: strip,
+    nodeID,
+    kind,
+    expanded,
+    orderedVersions,
+    selectedVersionID,
+    toggle,
+  });
+  const hideRealStrip = transition.transitioning && expanded;
   return (
     <div
       ref={root}
@@ -721,13 +743,19 @@ export function renderFloatingVersionStack({
       {expanded ? (
         <>
           <div
-            className="version-strip nodrag nowheel flex max-w-full items-center gap-1 rounded-sm bg-glass-popover p-0.5 shadow-card-sm"
+            className={cn(
+              // relative 建立局部 offsetParent，确保横向溢出与各缩放倍率下测量坐标不含外层偏移
+              "version-strip nodrag nowheel relative flex max-w-full items-center gap-1 rounded-sm bg-glass-popover p-0.5 shadow-card-sm",
+              hideRealStrip && "opacity-0",
+            )}
             data-testid={`version-strip-${nodeID}`}
+            data-transitioning={hideRealStrip ? "true" : undefined}
             aria-label={messages.nodeCardVersionHistoryAriaLabel()}
           >
             <div
               ref={strip}
-              className="version-strip-scroll flex min-w-0 flex-1 items-center gap-[5px] overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+              className="version-strip-scroll relative flex min-w-0 flex-1 items-center gap-[5px] overflow-x-auto overflow-y-hidden overscroll-x-contain [scrollbar-width:none]"
+              onScroll={(event) => transition.onStripScroll(event.currentTarget)}
             >
               {orderedVersions.map((version) => (
                 <VersionThumbnail
@@ -769,7 +797,7 @@ export function renderFloatingVersionStack({
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => {
                 event.stopPropagation();
-                toggle();
+                transition.collapse(event.currentTarget);
               }}
               onDoubleClick={(event) => event.stopPropagation()}
             >
@@ -783,10 +811,14 @@ export function renderFloatingVersionStack({
           nodeID={nodeID}
           kind={kind}
           versions={orderedVersions}
-          onClick={toggle}
+          hiddenVisual={transition.transitioning && !expanded}
+          hoverSuppressed={transition.hoverSuppressed}
+          onClick={transition.expand}
           onPrefetch={prefetchVersions}
+          onPointerLeave={transition.clearHoverSuppression}
         />
       )}
+      {transition.stage}
       {dialog}
       {deleteDialog}
       {menu}

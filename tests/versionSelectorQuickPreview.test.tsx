@@ -1,5 +1,9 @@
 import { act } from "react";
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import {
+  buildInlineStackSnapshot,
+  type MeasuredStripGeometry,
+} from "@/features/canvas/nodes/InlineVersionTransition";
 import { VersionSelector } from "@/features/canvas/nodes/VersionSelector";
 import { createStore } from "zustand/vanilla";
 import { VersionSelectorContext, type ExpandedVersionStoreState } from "@/features/canvas/contexts";
@@ -308,5 +312,42 @@ describe("version selector pointer preview, menu, and shared list", () => {
       ["v1", "v2"],
       ["v1", "v2", "v3"],
     ]);
+  });
+
+  test("computes zoom-invariant stack-to-strip card geometry across 3 and 5 scrolled versions", () => {
+    const makeGeom = (versions: NodeVersion[], scrollLeft = 0): MeasuredStripGeometry => {
+      const contentWidth = versions.length * 44 + Math.max(0, versions.length - 1) * 5;
+      const clientWidth = Math.min(contentWidth, 184);
+      return { stripWidth: clientWidth + 24, scrollLeft, clientWidth };
+    };
+
+    const three = [ver("v1", 1), ver("v2", 2), ver("v3", 3)];
+    const snap3 = buildInlineStackSnapshot(three, "v3", makeGeom(three), true)!;
+    expect(snap3.hasOverflow).toBe(false);
+    expect(snap3.cards).toHaveLength(3);
+    expect(snap3.cards[0]).toMatchObject({
+      stackX: -10,
+      stackY: -4,
+      stripX: -120,
+      inStack: true,
+      stripOpacity: 1,
+    });
+    expect(snap3.cards[2]).toMatchObject({
+      stackX: 0,
+      stackY: 0,
+      stripX: -22,
+      selected: true,
+    });
+    expect(snap3.cards[0]!.delaySec).toBe(0);
+    expect(snap3.cards[0]!.delaySec).toBeLessThan(snap3.cards[2]!.delaySec);
+    expect(snap3.collapsedShellWidth).toBe(54);
+
+    const five = [ver("v1", 1), ver("v2", 2), ver("v3", 3), ver("v4", 4), ver("v5", 5)];
+    const snap5 = buildInlineStackSnapshot(five, "v5", makeGeom(five, 56))!;
+    expect(snap5.hasOverflow).toBe(true);
+    expect(snap5.cards.map((card) => card.version.id)).toEqual(["v2", "v3", "v4", "v5"]);
+    expect(snap5.cards[0]!.inStack).toBe(false);
+    expect(snap5.cards[0]!.stripOpacity).toBe(1);
+    expect(snap5.collapsedClipLeft).toBeGreaterThan(2);
   });
 });

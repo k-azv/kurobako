@@ -111,21 +111,33 @@
   animation-delay: 0.2s;
 }
 
-.version-strip {
-  animation: versionStripIn 280ms var(--motion-ease-optical);
+.version-stack-card {
+  translate: var(--stack-x, 0px) var(--stack-y, 0px);
+  transition: translate 180ms var(--motion-ease-optical);
 }
-@keyframes versionStripIn {
-  from {
-    opacity: 0;
-    transform: translateY(3px) scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
+
+.version-stack-trigger:not([data-hover-suppressed="true"]):hover .version-stack-card,
+:where(:root[data-focus-modality="keyboard"])
+  .version-stack-trigger:not([data-hover-suppressed="true"]):focus
+  .version-stack-card {
+  translate: var(--stack-hover-x, 0px) var(--stack-hover-y, 0px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .version-stack-card {
+    transition: none;
   }
 }
+
 .version-strip-scroll::-webkit-scrollbar {
   display: none;
+}
+
+/* 展开飞行阶段隐藏真实卡片上的悬停动作键，交接后再沿既有 160ms transition-opacity 平滑淡入，避免 0ms 硬弹 */
+.version-strip[data-transitioning="true"] .version-delete,
+.version-strip[data-transitioning="true"] .version-apply {
+  opacity: 0 !important;
+  pointer-events: none !important;
 }
 
 .version-thumbnail::before {

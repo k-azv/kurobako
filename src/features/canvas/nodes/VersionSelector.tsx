@@ -39,7 +39,7 @@ import {
 import { translateLibraryError } from "@/lib/errorMessages";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { focusConnectedElement } from "@/lib/focus";
-import { renderAudioVersionStack, renderFloatingVersionStack } from "./versionSelectorViews";
+import { FloatingVersionStack, renderAudioVersionStack } from "./versionSelectorViews";
 
 const VERSION_POINTER_DOUBLE_CLICK_WINDOW_MS = 600;
 const VERSION_APPLIED_FLASH_MS = 1500;
@@ -354,9 +354,6 @@ export function VersionSelector({
     if (!expanded || placement !== "inline") return;
     const element = strip.current;
     if (!element) return;
-    const frame = requestAnimationFrame(() => {
-      element.scrollLeft = element.scrollWidth;
-    });
     const onWheel = (event: WheelEvent) => {
       event.stopPropagation();
       if (versions.length < 4) return;
@@ -365,7 +362,6 @@ export function VersionSelector({
     };
     element.addEventListener("wheel", onWheel, { passive: false });
     return () => {
-      cancelAnimationFrame(frame);
       element.removeEventListener("wheel", onWheel);
     };
   }, [expanded, placement, versions.length]);
@@ -627,5 +623,7 @@ export function VersionSelector({
   if (placement === "audio") {
     return renderAudioVersionStack({ ...sharedProps, drawer, latestFirst });
   }
-  return renderFloatingVersionStack({ ...sharedProps, strip, orderedVersions: versions, kind });
+  return (
+    <FloatingVersionStack {...sharedProps} strip={strip} orderedVersions={versions} kind={kind} />
+  );
 }

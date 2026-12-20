@@ -723,12 +723,15 @@ describe("version selector deletion, feedback, and switch preview", () => {
     expect(frames).toHaveLength(2);
     expect(frames[0]!.className).toContain("h-[26px]");
     expect(frames[0]!.className).toContain("w-[42px]");
+    expect(frames[0]!.className).toContain("version-stack-card");
     expect(frames[0]!.style.getPropertyValue("--stack-x")).toBe("-3px");
     expect(frames[0]!.style.getPropertyValue("--stack-y")).toBe("-2px");
-    expect(frames[0]!.className).toContain("translate-x-(--stack-x)");
-    expect(frames[0]!.className).toContain("group-hover/stack:translate-x-0");
-    expect(frames[0]!.className).toContain("transition-[translate]");
+    expect(frames[0]!.style.getPropertyValue("--stack-hover-x")).toBe("-5px");
+    expect(frames[0]!.style.getPropertyValue("--stack-hover-y")).toBe("-2px");
     expect(frames[0]!.style.transform).toBe("");
+    const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
+    expect(nodesCss).toContain("translate: var(--stack-x, 0px) var(--stack-y, 0px)");
+    expect(nodesCss).toContain("translate: var(--stack-hover-x, 0px) var(--stack-hover-y, 0px)");
     await tap(imageView, "version-trigger-node");
     const thumbBox = imageView.container.querySelector<HTMLElement>('[data-version-id="v1"]')!;
     expect(thumbBox.className).toContain("h-[29px]");
