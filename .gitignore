@@ -3,5 +3,6 @@ __pycache__/
 /dist/
 /build/
 /.mygo/
+/.scratch/
 mygo_windows_*.syso
 .env
