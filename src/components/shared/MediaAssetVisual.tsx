@@ -100,6 +100,7 @@ export function VersionVisual({
   kind: VersionKind;
 }): React.JSX.Element {
   const { messages } = useLocale();
+  const [failedPoster, setFailedPoster] = useState<string | null>(null);
   const media = version.media;
   if (!media?.media_url) {
     return <MediaAssetVisual kind={kind} mode="icon" />;
@@ -122,12 +123,26 @@ export function VersionVisual({
       </span>
     );
   }
+  const alt = media.name || messages.sharedVersionAlt(version.version_number);
   if (kind === "video") {
+    const poster = mediaPosterThumbnailURL(media);
+    if (poster && poster !== failedPoster) {
+      return (
+        <img
+          className="block size-full object-cover"
+          src={poster}
+          alt={alt}
+          draggable={false}
+          decoding="async"
+          onError={() => setFailedPoster(poster)}
+        />
+      );
+    }
     return (
       <video
         className="block size-full object-cover"
         src={media.media_url}
-        aria-label={media.name || messages.sharedVersionAlt(version.version_number)}
+        aria-label={alt}
         muted
         playsInline
         preload="metadata"
@@ -137,11 +152,10 @@ export function VersionVisual({
   return (
     <img
       className="block size-full object-cover"
-      src={media.media_url}
-      alt={media.name || messages.sharedVersionAlt(version.version_number)}
+      src={mediaThumbnailURL(media) ?? media.media_url}
+      alt={alt}
       draggable={false}
       decoding="async"
-      loading="lazy"
     />
   );
 }
