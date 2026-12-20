@@ -34,8 +34,7 @@ web
 
 ## Brand Commitments
 
-- 产品名称：Kurobako（源自日本动画制作现场传递原画、律表与设定资料的「黒箱 / 制作進行箱」）
-- 交互参考基线：参考 Updream 的节点画布与配置浮窗交互组织方式
+- 产品名称：Kurobako
 
 ## Evidence on Hand
 
