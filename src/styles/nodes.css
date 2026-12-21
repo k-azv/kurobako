@@ -243,9 +243,23 @@
   }
 }
 
+/* 缩略图内微按钮尺寸紧凑，收敛暗色衬边宽度避免 4px inset 阴影盖住图标中心 */
+:where(:root[data-focus-modality="keyboard"])
+  .version-thumbnail
+  :is(.version-delete, .version-apply)[data-media-focus="inset"]:focus {
+  box-shadow: inset 0 0 0 2px var(--focus-media-backdrop);
+}
+
 /* LightningCSS 会将与 transform: none 并存的 translate: none 优化掉，此处仅清除 Tailwind -translate-x-1/2 设置的 translate 属性 */
 .video-node-card:has(.inline-version-selector) .video-inline-scrubber {
   right: 74px;
   left: auto;
   translate: none;
+}
+
+.video-node-card:has(.version-strip) .video-inline-scrubber {
+  right: auto;
+  bottom: 46px;
+  left: 50%;
+  translate: -50% 0;
 }

@@ -8,6 +8,7 @@ import { ConfigOverwriteDialog } from "@/components/shared/ConfigOverwriteDialog
 import { CanvasToolbar } from "@/features/canvas/CanvasToolbar";
 import { TextDocumentContext } from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
+import { ImageNode } from "@/features/canvas/nodes/ImageNode";
 import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { VideoNode } from "@/features/canvas/nodes/VideoNode";
 import { TextEditor } from "@/features/canvas/TextEditor";
@@ -99,6 +100,7 @@ describe("canvas nodes and focus handoff regressions", () => {
       mime_type: "video/mp4",
       name: "镜头.mp4",
       media_url: "/shot.mp4",
+      thumbnail_url: "/shot-poster.jpg",
       duration_ms: 8000,
       width: 640,
       height: 360,
@@ -118,13 +120,18 @@ describe("canvas nodes and focus handoff regressions", () => {
     );
 
     const playBtn = view.byTestID<HTMLButtonElement>("video-play-video-1");
-    expect(playBtn.className).toContain("transition-[background,scale]");
+    expect(playBtn.className).toContain("transition-[background,scale,opacity]");
+    expect(playBtn.className).not.toContain("opacity-0");
 
     const videoEl = view.container.querySelector<HTMLVideoElement>("video")!;
+    expect(videoEl.getAttribute("poster")).toBe("/shot-poster.jpg");
     await act(async () => {
       Object.defineProperty(videoEl, "paused", { configurable: true, value: false });
       videoEl.dispatchEvent(new Event("play"));
     });
+    expect(playBtn.className).toContain("opacity-0");
+    expect(playBtn.className).toContain("group-hover/video:opacity-100");
+    expect(playBtn.className).toContain("focus:opacity-100");
     expect(
       view.container.querySelector(".video-node-card .inline-version-selector"),
     ).not.toBeNull();
@@ -132,6 +139,72 @@ describe("canvas nodes and focus handoff regressions", () => {
 
     const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
     expect(nodesCss).toContain("translate: none;");
+    expect(nodesCss).toContain(".video-node-card:has(.version-strip) .video-inline-scrubber");
+    expect(nodesCss).toContain("bottom: 46px;");
+  });
+
+  test("ImageNode renders darkroom fallback on load error and clears error when URL changes", async () => {
+    const origObserver = globalThis.IntersectionObserver;
+    class ImmediateObserver {
+      constructor(private readonly callback: IntersectionObserverCallback) {}
+      observe() {
+        this.callback(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          this as unknown as IntersectionObserver,
+        );
+      }
+      disconnect() {}
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    }
+    globalThis.IntersectionObserver = ImmediateObserver as unknown as typeof IntersectionObserver;
+    try {
+      const okDataURL = "data:image/png;base64,iVBORw0KGgo=";
+      const broken = makeMediaPreview({
+        name: "破图.png",
+        media_url: okDataURL,
+        thumbnail_url: okDataURL,
+      });
+      const view = await render(
+        <ReactFlowProvider>
+          <ImageNode
+            id="image-1"
+            data={{ media: broken, name: "图片 1", versionCount: 1, selectedVersionID: "v1" }}
+          />
+        </ReactFlowProvider>,
+      );
+
+      const img = view.container.querySelector<HTMLImageElement>("img")!;
+      expect(img.getAttribute("src")).toBe(okDataURL);
+      await act(async () => {
+        img.dispatchEvent(new Event("error"));
+      });
+      expect(view.container.querySelector("img")).toBeNull();
+      expect(view.queryTestID("image-node-fallback")).not.toBeNull();
+
+      const recoveredURL = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+      const recovered = makeMediaPreview({
+        name: "恢复.png",
+        media_url: recoveredURL,
+        thumbnail_url: recoveredURL,
+      });
+      await view.rerender(
+        <ReactFlowProvider>
+          <ImageNode
+            id="image-1"
+            data={{ media: recovered, name: "图片 1", versionCount: 1, selectedVersionID: "v1" }}
+          />
+        </ReactFlowProvider>,
+      );
+      expect(view.queryTestID("image-node-fallback")).toBeNull();
+      expect(view.container.querySelector<HTMLImageElement>("img")?.getAttribute("src")).toBe(
+        recoveredURL,
+      );
+    } finally {
+      globalThis.IntersectionObserver = origObserver;
+    }
   });
 
   test("TextEditor, CanvasToolbar, and ConfigOverwriteDialog preserve scale/transform overrides", async () => {

@@ -43,6 +43,7 @@ import { SerialQueue } from "@/lib/asyncQueue";
 import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { focusConnectedElement } from "@/lib/focus";
 import { activeMessages } from "@/lib/i18n";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import {
   configurationTaskActionFeedback,
   type ProjectTaskView,
@@ -211,6 +212,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
 
   const canvas = useRef<HTMLDivElement>(null);
   const flow = useRef<FlowInstance | null>(null);
+  const reducedMotion = usePrefersReducedMotion();
   const nodes = useCanvasStore((state) => state.nodes);
   const edges = useCanvasStore((state) => state.edges);
   const storeRecords = useCanvasStore((state) => state.records);
@@ -813,7 +815,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       );
       void instance.setCenter(positionX + width / 2, positionY + height / 2, {
         zoom: instance.getZoom(),
-        duration: 260,
+        duration: reducedMotion ? 0 : 260,
       });
       const requestSeq = ++focusHandoffRequest.current;
       if (focusHandoffFrame.current !== null) {
@@ -855,7 +857,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       focusHandoffFrame.current = requestAnimationFrame(focusCard);
       return true;
     },
-    [openConfigurationNode, replaceNodes],
+    [openConfigurationNode, reducedMotion, replaceNodes],
   );
 
   useImperativeHandle(

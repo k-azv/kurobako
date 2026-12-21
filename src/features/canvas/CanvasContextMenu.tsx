@@ -308,10 +308,14 @@ export function createCanvasKeyboardMenu({
   ) => CanvasMenu;
 } {
   const nodeElement = (nodeID: string): HTMLElement | null =>
-    canvas.current?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`) ?? null;
+    canvas.current?.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${CSS.escape(nodeID)}"]`,
+    ) ?? null;
 
   const edgeElement = (edgeID: string): SVGGElement | null =>
-    canvas.current?.querySelector<SVGGElement>(`.react-flow__edge[data-id="${edgeID}"]`) ?? null;
+    canvas.current?.querySelector<SVGGElement>(
+      `.react-flow__edge[data-id="${CSS.escape(edgeID)}"]`,
+    ) ?? null;
 
   const elementAnchor = (selector: string): MenuAnchor => {
     const bounds = canvas.current?.querySelector<HTMLElement>(selector)?.getBoundingClientRect();
@@ -330,10 +334,12 @@ export function createCanvasKeyboardMenu({
     }
     const bounds = [
       ...targets.nodeIDs.map((nodeID) =>
-        container?.querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"]`),
+        container?.querySelector<HTMLElement>(`.react-flow__node[data-id="${CSS.escape(nodeID)}"]`),
       ),
       ...targets.edges.map((edge) =>
-        container?.querySelector<HTMLElement>(`.react-flow__edge[data-id="${edge.id}"]`),
+        container?.querySelector<HTMLElement>(
+          `.react-flow__edge[data-id="${CSS.escape(edge.id)}"]`,
+        ),
       ),
     ]
       .filter((element): element is HTMLElement => Boolean(element))
@@ -382,7 +388,12 @@ export function createCanvasKeyboardMenu({
       focusTarget instanceof HTMLElement
         ? focusTarget.closest<HTMLElement>(".react-flow__node[data-id]")
         : null;
-    if (focusTarget && nodeTarget === focusTarget) {
+    const mainCardTarget = nodeTarget?.querySelector("[data-canvas-main-card]") ?? null;
+    if (
+      focusTarget &&
+      nodeTarget &&
+      (focusTarget === nodeTarget || focusTarget === mainCardTarget)
+    ) {
       const nodeID = nodeTarget.dataset.id;
       const node = nodeID
         ? nodesRef.current.find((candidate) => candidate.id === nodeID)
@@ -396,7 +407,7 @@ export function createCanvasKeyboardMenu({
           selectionMenu(
             selectedNodes,
             menuRectAnchor(nodeTarget.getBoundingClientRect()),
-            nodeTarget,
+            focusTarget,
           ),
         );
         return true;
@@ -404,7 +415,7 @@ export function createCanvasKeyboardMenu({
       setMenu({
         kind: "node",
         anchor: menuRectAnchor(nodeTarget.getBoundingClientRect()),
-        returnFocus: nodeTarget,
+        returnFocus: focusTarget,
         fallbackFocus: canvas.current,
         nodeID,
         selectedIDs: [nodeID],
@@ -446,7 +457,7 @@ export function createCanvasKeyboardMenu({
       const node = selectedNodes[0]!;
       setMenu({
         kind: "node",
-        anchor: elementAnchor(`.react-flow__node[data-id="${node.id}"]`),
+        anchor: elementAnchor(`.react-flow__node[data-id="${CSS.escape(node.id)}"]`),
         returnFocus,
         fallbackFocus: canvas.current,
         nodeID: node.id,
@@ -459,7 +470,7 @@ export function createCanvasKeyboardMenu({
     if (selectedEdge) {
       setMenu({
         kind: "edge",
-        anchor: elementAnchor(`.react-flow__edge[data-id="${selectedEdge.id}"]`),
+        anchor: elementAnchor(`.react-flow__edge[data-id="${CSS.escape(selectedEdge.id)}"]`),
         returnFocus,
         fallbackFocus: canvas.current,
         edgeID: selectedEdge.id,

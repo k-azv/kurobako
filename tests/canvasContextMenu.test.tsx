@@ -1,11 +1,15 @@
-import { describe, expect, test } from "bun:test";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { describe, expect, spyOn, test } from "bun:test";
 import type { Edge } from "@xyflow/react";
 import {
   CanvasContextMenu,
   collectSelectionMenuTargets,
+  createCanvasKeyboardMenu,
   selectionMenuDeleteLabel,
+  type CanvasMenu,
 } from "@/features/canvas/CanvasContextMenu";
 import { menuPointAnchor } from "@/components/ui/menu";
+import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import type { CanvasNode } from "@/mygo";
 import { click, flushMicrotasks, render } from "./helpers/dom";
 import { makeCanvasNode, makeMediaPreview, makeNode } from "./helpers/factories";
@@ -210,5 +214,86 @@ describe("canvas selection and context menus", () => {
     expect(menuSeq(menuTestID)).toEqual(
       spec.split(",").map((token) => (token === "|" ? "separator" : `${prefix}${token}`)),
     );
+  });
+
+  test("opens node menu on Shift+F10 when focus is on main card and escapes special IDs", () => {
+    const specialID = "node:a.b";
+    const escapeSpy = spyOn(Object.getPrototypeOf(CSS), "escape");
+    try {
+      const canvasEl = document.createElement("div");
+      const nodeEl = document.createElement("div");
+      nodeEl.className = "react-flow__node";
+      nodeEl.dataset.id = specialID;
+      const mainCard = document.createElement("div");
+      mainCard.dataset.canvasMainCard = specialID;
+      nodeEl.appendChild(mainCard);
+      canvasEl.appendChild(nodeEl);
+
+      let opened: CanvasMenu | null = null;
+      const flowNode = {
+        id: specialID,
+        type: "image",
+        position: { x: 0, y: 0 },
+        selected: true,
+        data: {
+          name: "特殊节点",
+          currentAssetID: "",
+          media: null,
+          revision: 0,
+          versionCount: 0,
+          selectedVersionID: "",
+        },
+      } as CanvasFlowNode;
+
+      const keyboard = createCanvasKeyboardMenu({
+        canvas: { current: canvasEl },
+        edges: [],
+        taskViewRef: {
+          current: {
+            activeTaskByNode: new Map(),
+            latestTaskByNode: new Map(),
+            nodeDisplayTaskByNode: new Map(),
+            lockedNodeIDs: new Set(),
+            nonTerminalCount: 0,
+            unhandledFailedCount: 0,
+            pinnedTasks: [],
+            recentCompletedTasks: [],
+            clearableCompletedIDs: [],
+          },
+        },
+        nodesRef: { current: [flowNode] },
+        setMenu: (value) => {
+          opened = typeof value === "function" ? value(opened) : value;
+        },
+      });
+
+      expect(keyboard.nodeElement(specialID)).toBe(nodeEl);
+      expect(escapeSpy).toHaveBeenCalledWith(specialID);
+      let prevented = false;
+      let stopped = false;
+      const handled = keyboard.openContextMenuFromKeyboard({
+        key: "F10",
+        shiftKey: true,
+        target: mainCard,
+        currentTarget: canvasEl,
+        preventDefault: () => {
+          prevented = true;
+        },
+        stopPropagation: () => {
+          stopped = true;
+        },
+      } as unknown as ReactKeyboardEvent<HTMLDivElement>);
+
+      expect(handled).toBe(true);
+      expect(prevented).toBe(true);
+      expect(stopped).toBe(true);
+      expect(opened).toMatchObject({
+        kind: "node",
+        nodeID: specialID,
+        returnFocus: mainCard,
+      });
+    } finally {
+      escapeSpy.mockRestore();
+    }
   });
 });

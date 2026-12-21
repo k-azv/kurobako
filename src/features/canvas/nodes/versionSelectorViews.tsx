@@ -26,7 +26,7 @@ import { VersionVisual } from "@/components/shared/MediaAssetVisual";
 import { formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
-import { activeMessages, useLocale } from "@/lib/i18n";
+import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { stackCardStyle, useInlineVersionTransition } from "./InlineVersionTransition";
 
@@ -219,7 +219,7 @@ function AudioVersionTrack(props: AudioVersionTrackProps): ReactElement {
   );
 }
 
-interface AudioVersionTrackFrameProps extends AudioVersionTrackProps {
+interface AudioVersionTrackFrameProps extends Omit<AudioVersionTrackProps, "nodeID"> {
   playing: boolean;
   paused: boolean;
   onToggle?: () => void;
@@ -229,7 +229,6 @@ interface AudioVersionTrackFrameProps extends AudioVersionTrackProps {
 }
 
 function AudioVersionTrackFrame({
-  nodeID,
   version,
   selected,
   taskLocked,
@@ -267,7 +266,7 @@ function AudioVersionTrackFrame({
       )}
       data-version-id={version.id}
       data-media-focus="outer"
-      role={interactive ? "button" : "group"}
+      role="group"
       tabIndex={0}
       aria-label={
         interactive
@@ -388,7 +387,6 @@ function AudioVersionTrackFrame({
           </button>
         )}
       </span>
-      <span className="sr-only">{nodeID}</span>
     </div>
   );
 }
@@ -468,7 +466,6 @@ function VersionStackTrigger({
 }
 
 interface VersionThumbnailProps {
-  nodeID: string;
   kind: VersionKind;
   version: NodeVersion;
   selected: boolean;
@@ -485,7 +482,6 @@ interface VersionThumbnailProps {
 }
 
 function VersionThumbnail({
-  nodeID,
   kind,
   version,
   selected,
@@ -534,7 +530,7 @@ function VersionThumbnail({
         }}
       >
         <VersionVisual version={version} kind={kind} />
-        <span className="pointer-events-none absolute top-0.5 left-0.5 rounded-xs bg-media-overlay px-0.5 font-mono text-[11px] font-semibold leading-[1.35] tabular-nums text-ink-primary">
+        <span className="pointer-events-none absolute top-0.5 left-0.5 max-w-[calc(100%-18px)] truncate rounded-xs bg-media-overlay px-0.5 font-mono text-[11px] font-semibold leading-[1.35] tabular-nums text-ink-primary">
           V{version.version_number}
         </span>
       </button>
@@ -551,7 +547,7 @@ function VersionThumbnail({
         />
       ) : (
         <button
-          className="version-delete nodrag nowheel pointer-events-none absolute top-px right-0.5 z-[4] grid size-3 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+          className="version-delete nodrag nowheel pointer-events-none absolute top-0 right-0 z-[4] grid h-[14px] w-[16px] cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
@@ -570,7 +566,7 @@ function VersionThumbnail({
       )}
       <button
         className={cn(
-          "version-apply nodrag nowheel absolute right-0.5 bottom-px z-[4] grid size-3.5 cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[160ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
+          "version-apply nodrag nowheel absolute right-0 bottom-0 z-[4] grid h-[14px] w-[16px] cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 transition-opacity duration-[160ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
           applying || applied
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100",
@@ -593,7 +589,6 @@ function VersionThumbnail({
       >
         {renderApplyButtonIcon(applyState, 9)}
       </button>
-      <span className="sr-only">{nodeID}</span>
     </div>
   );
 }
@@ -631,15 +626,20 @@ interface RenderFloatingVersionStackProps extends VersionStackSharedProps {
   kind: VersionKind;
 }
 
-function renderVersionListPlaceholder(
-  nodeID: string,
-  empty: boolean,
-  loadError: string,
-  retryLoad: () => void,
-  placement: "inline" | "audio",
-): ReactElement | null {
-  const messages = activeMessages();
-  if (!empty) return null;
+interface VersionListPlaceholderProps {
+  nodeID: string;
+  loadError: string;
+  retryLoad: () => void;
+  placement: "inline" | "audio";
+}
+
+function VersionListPlaceholder({
+  nodeID,
+  loadError,
+  retryLoad,
+  placement,
+}: VersionListPlaceholderProps): ReactElement {
+  const { messages } = useLocale();
   if (loadError) {
     return (
       <button
@@ -760,7 +760,6 @@ export function FloatingVersionStack({
               {orderedVersions.map((version) => (
                 <VersionThumbnail
                   key={version.id}
-                  nodeID={nodeID}
                   kind={kind}
                   version={version}
                   selected={version.id === selectedVersionID}
@@ -780,13 +779,14 @@ export function FloatingVersionStack({
                   onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
                 />
               ))}
-              {renderVersionListPlaceholder(
-                nodeID,
-                !orderedVersions.length,
-                loadError,
-                retryLoad,
-                "inline",
-              )}
+              {!orderedVersions.length ? (
+                <VersionListPlaceholder
+                  nodeID={nodeID}
+                  loadError={loadError}
+                  retryLoad={retryLoad}
+                  placement="inline"
+                />
+              ) : null}
             </div>
             <button
               className="version-collapse nodrag nowheel grid h-6 w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary"
@@ -903,11 +903,18 @@ function AudioVersionDrawer({
             onOpenMenuKeyDown={(event) => openVersionMenuFromKeyboard(version, event)}
           />
         ))}
-        {renderVersionListPlaceholder(nodeID, !latestFirst.length, loadError, retryLoad, "audio")}
+        {!latestFirst.length ? (
+          <VersionListPlaceholder
+            nodeID={nodeID}
+            loadError={loadError}
+            retryLoad={retryLoad}
+            placement="audio"
+          />
+        ) : null}
       </div>
       {renderVersionLoadError(nodeID, !latestFirst.length, loadError)}
       <button
-        className="audio-version-collapse nodrag nowheel mx-auto flex h-3.5 w-[52px] flex-none cursor-pointer items-center justify-center rounded-pill border-0 bg-panel p-0 text-ink-secondary shadow-card-sm hover:bg-well hover:text-ink-primary"
+        className="audio-version-collapse nodrag nowheel relative mx-auto flex h-3.5 w-[52px] flex-none cursor-pointer items-center justify-center rounded-pill border-0 bg-panel p-0 text-ink-secondary shadow-card-sm hover:bg-well hover:text-ink-primary before:absolute before:inset-x-[-8px] before:-top-1 before:-bottom-1.5 before:content-['']"
         type="button"
         data-media-focus="outer"
         data-testid={`version-collapse-${nodeID}`}
@@ -925,7 +932,7 @@ function AudioVersionDrawer({
   );
 }
 
-export function renderAudioVersionStack({
+function AudioVersionStack({
   root,
   expanded,
   drawer,
@@ -950,7 +957,7 @@ export function renderAudioVersionStack({
   menu,
   deleteDialog,
 }: RenderAudioVersionStackProps): React.JSX.Element {
-  const messages = activeMessages();
+  const { messages } = useLocale();
   return (
     <div
       ref={root}
@@ -985,7 +992,7 @@ export function renderAudioVersionStack({
         />
       ) : (
         <button
-          className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0"
+          className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0 before:absolute before:inset-x-0 before:top-0 before:h-6 before:content-['']"
           type="button"
           data-testid={`version-trigger-${nodeID}`}
           aria-label={messages.nodeCardVersionHistoryAriaLabel()}
@@ -1020,4 +1027,8 @@ export function renderAudioVersionStack({
       {menu}
     </div>
   );
+}
+
+export function renderAudioVersionStack(props: RenderAudioVersionStackProps): React.JSX.Element {
+  return <AudioVersionStack {...props} />;
 }

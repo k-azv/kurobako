@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ImageIcon } from "@/components/ui/icons";
 import type { MediaPreview, TaskSummary } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
 import { EmptyMediaNode, NodeFrame } from "./NodeFrame";
@@ -44,6 +45,7 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
   const { messages } = useLocale();
   const holder = useRef<HTMLDivElement>(null);
   const [entered, setEntered] = useState(false);
+  const [failedURL, setFailedURL] = useState<string | null>(null);
 
   useEffect(() => {
     if (entered) return;
@@ -62,6 +64,38 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
 
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
   const previewURL = media.thumbnail_url || media.media_url;
+  const alt = media.name || messages.nodeCardImageContentFallback();
+  const loadFailed = Boolean(previewURL && failedURL === previewURL);
+  let content: React.JSX.Element;
+  if (!entered) {
+    content = (
+      <span className="text-[11px] text-ink-muted">
+        {messages.nodeCardImagePreviewPlaceholder()}
+      </span>
+    );
+  } else if (!previewURL || loadFailed) {
+    content = (
+      <div
+        className="flex size-full flex-col items-center justify-center gap-1.5 bg-base text-ink-muted"
+        role="img"
+        aria-label={alt}
+        data-testid="image-node-fallback"
+      >
+        <ImageIcon size={20} aria-hidden="true" />
+        <span className="text-[11px]">{messages.nodeCardImagePreviewPlaceholder()}</span>
+      </div>
+    );
+  } else {
+    content = (
+      <img
+        src={previewURL}
+        alt={alt}
+        draggable={false}
+        decoding="async"
+        onError={() => setFailedURL(previewURL)}
+      />
+    );
+  }
   return (
     <div
       ref={holder}
@@ -71,18 +105,7 @@ function LazyImagePreview({ media }: { media: MediaPreview }) {
       data-media-height={media.height}
       data-media-ratio={ratio}
     >
-      {entered ? (
-        <img
-          src={previewURL}
-          alt={media.name || messages.nodeCardImageContentFallback()}
-          draggable={false}
-          decoding="async"
-        />
-      ) : (
-        <span className="text-[11px] text-ink-muted">
-          {messages.nodeCardImagePreviewPlaceholder()}
-        </span>
-      )}
+      {content}
     </div>
   );
 }

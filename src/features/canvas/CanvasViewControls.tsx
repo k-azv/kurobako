@@ -4,6 +4,7 @@ import { Divider } from "@/components/ui/divider";
 import { Hand, Minus, MousePointer2, Plus, Scan } from "@/components/ui/icons";
 import type { Viewport } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
@@ -35,6 +36,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
   onRegisterViewportSync,
 }: CanvasViewControlsProps): ReactElement {
   const { messages } = useLocale();
+  const reducedMotion = usePrefersReducedMotion();
   const zoomPercent = useStore(selectZoomPercent);
   const toolMode = useCanvasStore(selectToolMode);
   const { fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
@@ -95,7 +97,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         className={iconBtnClass}
         type="button"
         data-testid="zoom-out"
-        onClick={() => void zoomOut({ duration: 160 })}
+        onClick={() => void zoomOut({ duration: reducedMotion ? 0 : 160 })}
         aria-label={messages.canvasZoomOut()}
         title={messages.canvasZoomOut()}
       >
@@ -105,7 +107,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         className="grid h-[30px] w-[50px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent font-mono text-[11px] font-semibold text-ink-secondary tabular-nums transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
         type="button"
         data-testid="zoom-level"
-        onClick={() => void zoomTo(1, { duration: 160 })}
+        onClick={() => void zoomTo(1, { duration: reducedMotion ? 0 : 160 })}
         aria-label={messages.canvasZoomReset()}
         title={messages.canvasZoomReset()}
       >
@@ -115,7 +117,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         className={iconBtnClass}
         type="button"
         data-testid="zoom-in"
-        onClick={() => void zoomIn({ duration: 160 })}
+        onClick={() => void zoomIn({ duration: reducedMotion ? 0 : 160 })}
         aria-label={messages.canvasZoomIn()}
         title={messages.canvasZoomIn()}
       >
@@ -128,7 +130,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
         className={iconBtnClass}
         type="button"
         data-testid="zoom-fit"
-        onClick={() => void fitView({ padding: 0.2, duration: 220 })}
+        onClick={() => void fitView({ padding: 0.2, duration: reducedMotion ? 0 : 220 })}
         aria-label={messages.canvasFitView()}
         title={messages.canvasFitView()}
       >

@@ -736,13 +736,22 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const thumbBox = imageView.container.querySelector<HTMLElement>('[data-version-id="v1"]')!;
     expect(thumbBox.className).toContain("h-[29px]");
     expect(thumbBox.className).toContain("w-[44px]");
-    expect(imageView.byTestID("version-apply-v1").className).toContain("size-3.5");
-    expect(imageView.byTestID("version-apply-v1").className).toContain("bottom-px");
-    expect(imageView.byTestID("version-delete-v2").className).toContain("size-3");
-    expect(imageView.byTestID("version-delete-v2").className).toContain("top-px");
+    expect(imageView.byTestID("version-apply-v1").className).toContain("h-[14px]");
+    expect(imageView.byTestID("version-apply-v1").className).toContain("w-[16px]");
+    expect(imageView.byTestID("version-apply-v1").className).toContain("bottom-0");
+    expect(imageView.byTestID("version-delete-v2").className).toContain("h-[14px]");
+    expect(imageView.byTestID("version-delete-v2").className).toContain("w-[16px]");
+    expect(imageView.byTestID("version-delete-v2").className).toContain("top-0");
+    expect(thumbBox.querySelector(".sr-only")).toBeNull();
+    expect(
+      thumbBox.querySelector(".version-thumbnail-select > span:last-child")?.className,
+    ).toContain("max-w-[calc(100%-18px)]");
     await imageView.unmount();
 
     const audioView = await mount(versions, { kind: "audio", placement: "audio" });
+    const audioTrack = audioView.container.querySelector<HTMLElement>('[data-version-id="v2"]')!;
+    expect(audioTrack.getAttribute("role")).toBe("group");
+    expect(audioTrack.querySelector(".sr-only")).toBeNull();
     const unselectedBars = audioView.container.querySelectorAll<HTMLElement>(
       '[data-version-id="v2"] .audio-version-wave > span',
     );

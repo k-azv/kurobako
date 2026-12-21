@@ -42,6 +42,7 @@ import type {
 import { canvasFeedbackBottom } from "@/lib/canvasHudLayout";
 import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import type { TextEditingSession } from "./canvasAssetActions";
 import { connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
 import {
@@ -530,7 +531,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     exportState,
     overlays,
     textEditorRef,
-    nodesRef,
     textSaver,
     closeTextEditor,
     notice,
@@ -557,6 +557,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
     setExpandedVersionNodeID,
   } = context;
   const { messages } = useLocale();
+  const reducedMotion = usePrefersReducedMotion();
 
   const [panning, setPanning] = useState(false);
   const multiSelectionMembers = useMemo(() => {
@@ -736,7 +737,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         )
                       }
                       onFitView={() => {
-                        void flow.current?.fitView({ padding: 0.2, duration: 220 });
+                        void flow.current?.fitView({
+                          padding: 0.2,
+                          duration: reducedMotion ? 0 : 220,
+                        });
                       }}
                       onPreview={openViewer}
                       onMetadata={(nodeID) => openViewer(nodeID, true)}
@@ -766,7 +770,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         initialBody={editing.body}
                         sourceRect={editing.sourceRect}
                         readOnly={Boolean(
-                          nodesRef.current.find((node) => node.id === editing.id)?.data.taskLocked,
+                          nodes.find((node) => node.id === editing.id)?.data.taskLocked,
                         )}
                         onChange={(body) => textSaver.stageText(editing.id, body)}
                         onFlush={() => textSaver.flushText(editing.id)}
@@ -789,15 +793,15 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                         variant="hud"
                         radius="sm"
                         rim="none"
-                        className="canvas-error pointer-events-auto max-w-[min(640px,100%)] border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
+                        className="canvas-error pointer-events-auto flex max-w-[min(640px,100%)] flex-col gap-1.5 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
                         role="alert"
                         data-testid="canvas-error"
                       >
                         {error ? <span>{error}</span> : null}
                         {positionError ? (
-                          <>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span>{messages.canvasPositionSaveFailed(positionError)}</span>
-                            <span className="ml-2 inline-flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1.5">
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -808,14 +812,14 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                                 {messages.canvasRetrySavePosition()}
                               </Button>
                             </span>
-                          </>
+                          </div>
                         ) : null}
                         {detachedPromptError ? (
-                          <>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span>
                               {messages.canvasDetachedPromptSaveFailed(detachedPromptError)}
                             </span>
-                            <span className="ml-2 inline-flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1.5">
                               <Button
                                 variant="secondary"
                                 size="sm"
@@ -835,7 +839,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                                 {messages.canvasDiscardUnsavedPrompt()}
                               </Button>
                             </span>
-                          </>
+                          </div>
                         ) : null}
                       </Surface>
                     ) : null}
