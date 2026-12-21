@@ -24,6 +24,7 @@ import {
   useMenuFocusReturn,
   type MenuAnchor,
 } from "@/components/ui/menu";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Project } from "@/api/client";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
@@ -83,27 +84,40 @@ export function ProjectCard({
   const updatedTitle = `${messages.projectsCardUpdatedTitle(formatDateTime(project.updated_at))}\n${messages.projectsCardCreatedTitle(formatDateTime(project.created_at))}`;
   return (
     <article
-      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg bg-elevated text-left shadow-aperture-resting transition-[transform,box-shadow] duration-200 ease-optical hover:-translate-y-0.5 hover:shadow-aperture-focused"
+      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg border border-border-subtle bg-panel text-left shadow-card-sm transition-[transform,border-color] duration-150 ease-optical hover:-translate-y-px hover:border-border-emphasis has-[button[data-testid^='open-project-']:active]:translate-y-0 has-[button[data-testid^='open-project-']:active]:scale-[0.992]"
       data-project-card={project.id}
       data-testid={`project-card-${project.id}`}
       aria-busy={opening}
       onContextMenu={(event) => actions.openCardContextMenu(event, project)}
       onKeyDown={(event) => actions.handleCardKeyDown(event, project)}
     >
-      <button
-        className="absolute inset-0 z-[1] cursor-pointer rounded-lg border-0 bg-transparent p-0"
-        data-media-focus="inset"
-        data-testid={`open-project-${project.id}`}
-        type="button"
-        aria-label={messages.projectsOpenCardAriaLabel(project.name)}
-        title={project.name}
-        onClick={() => actions.openCard(project)}
-      />
+      <Tooltip>
+        <TooltipTrigger
+          delay={480}
+          render={
+            <button
+              className="absolute inset-0 z-[1] cursor-pointer rounded-lg border-0 bg-transparent p-0"
+              data-media-focus="inset"
+              data-testid={`open-project-${project.id}`}
+              type="button"
+              aria-label={messages.projectsOpenCardAriaLabel(project.name)}
+              onClick={() => actions.openCard(project)}
+            />
+          }
+        />
+        <TooltipContent
+          side="top"
+          sideOffset={8}
+          className="max-w-[280px] [overflow-wrap:anywhere]"
+        >
+          {project.name}
+        </TooltipContent>
+      </Tooltip>
 
       <ProjectCover project={project} />
 
-      <div className="flex flex-col gap-1.5 px-4 pt-4 pb-3.5">
-        <div className="flex min-h-[18px] min-w-0 items-center gap-1.5">
+      <div className="flex flex-col gap-1.5 px-3.5 pt-3 pb-3">
+        <div className="flex min-h-6 min-w-0 items-center gap-1.5">
           {renaming ? (
             <InputWell
               ref={actions.renameInputRef}
@@ -144,78 +158,108 @@ export function ProjectCard({
             />
           ) : (
             <span
-              className="min-w-0 flex-1 truncate text-[13px] leading-[1.35] font-semibold text-ink-primary"
+              className="min-w-0 flex-1 truncate text-[13px] leading-[1.35] font-semibold tracking-[-0.005em] text-ink-primary"
               data-testid="project-card-title"
-              title={project.name}
             >
               {project.name}
             </span>
           )}
           {renaming ? null : (
-            <div className="relative z-[2] flex flex-none items-center gap-0.5">
-              <button
-                className={cn(
-                  "grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 p-0 transition-[opacity,background-color,color] duration-200 ease-optical hover:bg-interactive-hover hover:text-ink-primary focus:opacity-100 focus:text-ink-primary",
-                  pinned
-                    ? "bg-interactive-rest text-ink-primary opacity-100"
-                    : "bg-transparent text-ink-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-                )}
-                data-testid={`project-card-pin-${project.id}`}
-                data-pinned={pinned ? "true" : "false"}
-                type="button"
-                aria-pressed={pinned}
-                aria-label={
-                  pinned
-                    ? messages.projectsCardUnpinAriaLabel(project.name)
-                    : messages.projectsCardPinAriaLabel(project.name)
-                }
-                title={pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  void actions.togglePin(project, "pin");
-                }}
-              >
-                <Pin size={12} aria-hidden="true" />
-              </button>
-              <button
-                className="grid size-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary focus:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary"
-                data-testid={`project-card-more-${project.id}`}
-                type="button"
-                aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
-                aria-haspopup="menu"
-                aria-expanded={menuOpen}
-                title={messages.projectsCardMenuButtonTitle()}
-                onClick={(event) => actions.openCardMenuFromMore(event, project)}
-              >
-                <Ellipsis size={14} />
-              </button>
+            <div className="relative z-[2] flex flex-none items-center gap-1">
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      className={cn(
+                        "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[opacity,background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:opacity-100 focus:text-ink-primary",
+                        pinned
+                          ? "text-ink-primary opacity-100"
+                          : "text-ink-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+                      )}
+                      data-testid={`project-card-pin-${project.id}`}
+                      data-pinned={pinned ? "true" : "false"}
+                      type="button"
+                      aria-pressed={pinned}
+                      aria-label={
+                        pinned
+                          ? messages.projectsCardUnpinAriaLabel(project.name)
+                          : messages.projectsCardPinAriaLabel(project.name)
+                      }
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void actions.togglePin(project, "pin");
+                      }}
+                    >
+                      <Pin size={13} aria-hidden="true" />
+                    </button>
+                  }
+                />
+                <TooltipContent side="top" sideOffset={6}>
+                  {pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
+                </TooltipContent>
+              </Tooltip>
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      className="grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:text-ink-primary aria-expanded:bg-interactive-active aria-expanded:text-ink-primary"
+                      data-testid={`project-card-more-${project.id}`}
+                      type="button"
+                      aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
+                      aria-haspopup="menu"
+                      aria-expanded={menuOpen}
+                      onClick={(event) => actions.openCardMenuFromMore(event, project)}
+                    >
+                      <Ellipsis size={14} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="top" sideOffset={6}>
+                  {messages.projectsCardMenuButtonTitle()}
+                </TooltipContent>
+              </Tooltip>
             </div>
           )}
         </div>
         <div className="flex flex-col gap-0.5" data-testid="project-card-meta">
           <div
-            className="truncate font-mono text-[11px] leading-[1.35] text-ink-muted tabular-nums"
+            className="truncate font-mono text-[11px] leading-[1.4] tracking-[-0.015em] text-ink-secondary tabular-nums"
             data-testid="project-card-counts"
           >
             {counts}
           </div>
-          <div
-            className="relative z-[2] w-fit max-w-full cursor-pointer truncate text-[11px] leading-[1.35] text-ink-muted"
-            data-testid="project-card-updated"
-            title={updatedTitle}
-            onClick={() => actions.openCard(project)}
-          >
-            {messages.projectsCardUpdatedAt(
-              formatRelativeTime(project.updated_at, Math.max(now, project.updated_at)),
-            )}
-          </div>
+          <Tooltip>
+            <TooltipTrigger
+              delay={320}
+              render={
+                <div
+                  className="relative z-[2] w-fit max-w-full cursor-pointer truncate text-[11px] leading-[1.4] text-ink-muted tabular-nums"
+                  data-testid="project-card-updated"
+                  onClick={() => actions.openCard(project)}
+                >
+                  {messages.projectsCardUpdatedAt(
+                    formatRelativeTime(project.updated_at, Math.max(now, project.updated_at)),
+                  )}
+                </div>
+              }
+            />
+            <TooltipContent
+              side="bottom"
+              align="start"
+              sideOffset={6}
+              className="whitespace-pre-line font-mono text-[11px] tabular-nums"
+            >
+              {updatedTitle}
+            </TooltipContent>
+          </Tooltip>
         </div>
       </div>
 
       {opening ? (
         <span
-          className="absolute inset-0 z-[3] grid place-items-center bg-canvas/40 text-ink-primary"
-          style={{ backdropFilter: "blur(var(--blur-subtle))" }}
+          className="absolute inset-0 z-[3] grid place-items-center bg-canvas/72 text-ink-primary"
           aria-hidden="true"
         >
           <LoaderCircle className="spin" size={18} />
@@ -334,7 +378,8 @@ function ProjectCover({ project }: { project: Project }): ReactElement {
 
 function ProjectCoverContent({ project }: { project: Project }): ReactElement {
   const [stage, setStage] = useState<CoverStage>(() => initialCoverStage(project));
-  const baseClass = "block aspect-video w-full bg-base object-cover";
+  const baseClass =
+    "block aspect-video w-full border-b border-border-subtle bg-sunken object-cover";
   if (stage === "thumbnail" && project.cover_thumbnail_url) {
     return (
       <img
@@ -377,12 +422,21 @@ function ProjectCoverContent({ project }: { project: Project }): ReactElement {
   }
   return (
     <div
-      className={cn(baseClass, "relative grid place-items-center bg-sunken")}
+      className={cn(baseClass, "relative grid place-items-center overflow-hidden bg-base")}
+      style={{
+        backgroundImage: "radial-gradient(var(--canvas-dot) 1px, transparent 1px)",
+        backgroundSize: "14px 14px",
+        backgroundPosition: "center",
+      }}
       data-testid="project-card-cover"
       data-placeholder="true"
       aria-hidden="true"
     >
-      <span className="size-[42px] rounded-full border border-border-strong ring-1 ring-inset ring-rim-resting" />
+      <span className="relative flex items-center gap-2 opacity-65 transition-opacity duration-150 ease-optical group-hover:opacity-90">
+        <span className="h-6 w-8 rounded-xs border border-border-strong bg-panel" />
+        <span className="h-px w-3 bg-border-emphasis" />
+        <span className="h-7 w-10 rounded-xs border border-border-emphasis bg-elevated" />
+      </span>
     </div>
   );
 }

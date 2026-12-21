@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { act } from "react";
 import { App } from "@/App";
-import { formatDateTime } from "@/lib/formatters";
 import { setLocaleForTest } from "@/lib/i18n";
 import type { Project } from "@/mygo";
 import { click, flushMicrotasks, pressKey, render, setInput, waitFor } from "./helpers/dom";
@@ -501,9 +500,7 @@ describe("project card metadata and cover fallback", () => {
     expect(home.byTestID("project-card-updated").textContent).toBe("编辑于 3分钟前");
     expect(home.byTestID("project-card-counts").getAttribute("title")).toBeNull();
     expect(home.byTestID("project-card-meta").getAttribute("title")).toBeNull();
-    expect(home.byTestID("project-card-updated").getAttribute("title")).toBe(
-      `更新于 ${formatDateTime(updatedAt)}\n创建于 ${formatDateTime(createdAt)}`,
-    );
+    expect(home.byTestID("project-card-updated").getAttribute("title")).toBeNull();
   });
 
   test("prefers cached thumbnails and degrades video and image covers step by step", async () => {
@@ -595,12 +592,10 @@ describe("project home bilingual localization and live switching", () => {
     expect(openButton.getAttribute("aria-label")).toBe("打开项目 Alpha");
     expect(counts.textContent).toBe("4 节点 · 7 素材");
     expect(updatedLine.textContent).toBe("编辑于 3分钟前");
-    expect(updatedLine.getAttribute("title")).toBe(
-      `更新于 ${formatDateTime(updatedAt)}\n创建于 ${formatDateTime(createdAt)}`,
-    );
+    expect(updatedLine.getAttribute("title")).toBeNull();
     expect(sortTrigger.textContent?.trim()).toBe("最近编辑");
     expect(sortTrigger.getAttribute("aria-label")).toBe("排序项目");
-    expect(menuButton.getAttribute("title")).toBe("更多操作");
+    expect(menuButton.getAttribute("title")).toBeNull();
     expect(menuButton.getAttribute("aria-label")).toBe("项目 Alpha 的更多操作");
 
     await home.tap("new-project-button");
@@ -633,12 +628,10 @@ describe("project home bilingual localization and live switching", () => {
     expect(openButton.getAttribute("aria-label")).toBe("Open project Alpha");
     expect(counts.textContent).toBe("4 nodes · 7 assets");
     expect(updatedLine.textContent).toBe("Edited 3 minutes ago");
-    expect(updatedLine.getAttribute("title")).toBe(
-      `Updated ${formatDateTime(updatedAt)}\nCreated ${formatDateTime(createdAt)}`,
-    );
+    expect(updatedLine.getAttribute("title")).toBeNull();
     expect(sortTrigger.textContent?.trim()).toBe("Recently edited");
     expect(sortTrigger.getAttribute("aria-label")).toBe("Sort projects");
-    expect(menuButton.getAttribute("title")).toBe("More actions");
+    expect(menuButton.getAttribute("title")).toBeNull();
     expect(menuButton.getAttribute("aria-label")).toBe("More actions for project Alpha");
 
     await act(async () => {
@@ -647,7 +640,7 @@ describe("project home bilingual localization and live switching", () => {
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(counts.textContent).toBe("4 节点 · 7 素材");
     expect(updatedLine.textContent).toBe("编辑于 3分钟前");
-    expect(menuButton.getAttribute("title")).toBe("更多操作");
+    expect(menuButton.getAttribute("title")).toBeNull();
   });
 
   test("updates rename error fallback live across locales without exposing raw errors", async () => {

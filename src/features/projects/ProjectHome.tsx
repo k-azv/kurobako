@@ -13,6 +13,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, CircleAlert, Layers3, LoaderCircle, Search, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { menuPointAnchor, menuRectAnchor } from "@/components/ui/menu";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { api, formatApiError, type Project } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import {
@@ -39,7 +40,7 @@ import {
 import { renderProjectHeader, renderProjectCreateDialog } from "./projectHomeToolbar";
 
 const PROJECT_GRID_CLASS =
-  "grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))] content-start gap-3.5";
+  "grid grid-cols-[repeat(auto-fill,minmax(228px,1fr))] content-start gap-4";
 const DUPLICATE_TOAST_DURATION_MS = 6000;
 const RELATIVE_TIME_TICK_MS = 60_000;
 
@@ -191,246 +192,286 @@ function ProjectHomeContent({
   const relativeTimeNow = Date.now();
 
   return (
-    <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-68px))] pt-7 pb-16 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">
-      {renderProjectHeader({
-        beginCreate: home.beginCreate,
-        searchQuery,
-        setSearchQuery,
-        clearSearch,
-        searchInputRef,
-        sortMode,
-        setSortMode: changeSortMode,
-        messages,
-      })}
+    <TooltipProvider delay={320}>
+      <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-56px))] pt-7 pb-16 max-[920px]:w-[calc(100%-32px)] max-[920px]:pt-5 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">
+        {renderProjectHeader({
+          beginCreate: home.beginCreate,
+          searchQuery,
+          setSearchQuery,
+          clearSearch,
+          searchInputRef,
+          sortMode,
+          setSortMode: changeSortMode,
+          messages,
+        })}
 
-      {reclaimWarning ? (
-        <div
-          className="mb-4 flex items-center gap-2.5 rounded-sm border border-status-warning-border bg-status-warning-soft px-3 py-2.5 text-xs leading-relaxed text-status-warning"
-          data-testid="project-reclaim-warning"
-          role="status"
-        >
-          <CircleAlert className="flex-none" size={14} aria-hidden="true" />
-          <span className="min-w-0 flex-1">{messages.errProjectReclaimFailed()}</span>
-          <button
-            className="grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-status-warning transition-colors duration-150 ease-optical hover:bg-status-warning/15 hover:text-ink-primary"
-            data-testid="project-reclaim-warning-dismiss"
-            type="button"
-            aria-label={messages.projectsReclaimWarningDismissAriaLabel()}
-            onClick={() => setReclaimWarning(false)}
-          >
-            <XIcon size={13} />
-          </button>
-        </div>
-      ) : null}
-
-      {error && !createOpen ? (
-        <p
-          data-testid="project-list-error"
-          className="mb-4 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2.5 text-xs leading-relaxed text-status-failed"
-        >
-          {error}
-        </p>
-      ) : null}
-
-      <section
-        className="flex flex-col gap-7"
-        data-testid="project-list"
-        aria-label={messages.projectsListAriaLabel()}
-      >
-        {home.loading ? (
-          <div className="flex min-h-[280px] items-center justify-center gap-3 text-center text-[13px] text-ink-muted">
-            <LoaderCircle className="spin" size={18} />
-            {messages.projectsLoading()}
-          </div>
-        ) : null}
-
-        {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
-          <div className="grid min-h-[280px] place-items-center content-center gap-3 text-center text-ink-muted">
-            <Layers3 size={26} strokeWidth={1.4} />
-            <p className="m-0 text-sm font-semibold text-ink-secondary">
-              {messages.projectsEmptyTitle()}
-            </p>
-            <Button type="button" variant="secondary" size="md" onClick={home.beginCreate}>
-              {messages.projectsNewProject()}
-            </Button>
-          </div>
-        ) : null}
-
-        {!home.loading &&
-        projects.length > 0 &&
-        sections.totalVisible === 0 &&
-        searchQuery.trim() ? (
+        {reclaimWarning ? (
           <div
-            className="grid min-h-[240px] place-items-center content-center gap-3 text-center text-ink-muted"
-            data-testid="project-filter-empty"
+            className="mb-4 flex items-center gap-2.5 rounded-sm border border-status-warning-border bg-status-warning-soft px-3 py-2.5 text-xs leading-relaxed text-status-warning"
+            data-testid="project-reclaim-warning"
             role="status"
           >
-            <Search size={26} strokeWidth={1.4} />
-            <p className="m-0 text-sm font-semibold text-ink-secondary">
-              {messages.projectsSearchEmptyTitle()}
-            </p>
-            <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
-              {messages.projectsClearSearch()}
-            </Button>
+            <CircleAlert className="flex-none" size={14} aria-hidden="true" />
+            <span className="min-w-0 flex-1">{messages.errProjectReclaimFailed()}</span>
+            <button
+              className="grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-status-warning transition-colors duration-150 ease-optical hover:bg-status-warning/15 hover:text-ink-primary"
+              data-testid="project-reclaim-warning-dismiss"
+              type="button"
+              aria-label={messages.projectsReclaimWarningDismissAriaLabel()}
+              onClick={() => setReclaimWarning(false)}
+            >
+              <XIcon size={13} />
+            </button>
           </div>
         ) : null}
 
-        {sections.pinned.length > 0 ? (
-          <section
-            className="flex flex-col gap-3"
-            data-testid="project-section-pinned"
-            aria-labelledby="project-section-pinned-heading"
+        {error && !createOpen ? (
+          <p
+            data-testid="project-list-error"
+            className="mb-4 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2.5 text-xs leading-relaxed text-status-failed"
           >
-            <header className="flex items-center gap-2">
-              <h2
-                id="project-section-pinned-heading"
-                className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-secondary"
-                data-testid="project-section-pinned-heading"
-              >
-                {messages.projectsSectionPinned()}
-              </h2>
+            {error}
+          </p>
+        ) : null}
+
+        <section
+          className="flex flex-col gap-7"
+          data-testid="project-list"
+          aria-label={messages.projectsListAriaLabel()}
+        >
+          {home.loading ? (
+            <div className="flex flex-col gap-5" role="status" aria-live="polite">
+              <div className={PROJECT_GRID_CLASS} aria-hidden="true">
+                {[0, 1, 2].map((index) => (
+                  <div
+                    key={index}
+                    className="overflow-hidden rounded-lg border border-border-subtle bg-panel"
+                  >
+                    <div className="aspect-video w-full border-b border-border-subtle bg-base" />
+                    <div className="flex flex-col gap-2 px-3.5 py-3">
+                      <div className="h-3.5 w-3/5 rounded-xs bg-interactive-hover" />
+                      <div className="h-2.5 w-2/5 rounded-xs bg-interactive-rest" />
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="flex items-center justify-center gap-2 text-xs text-ink-muted">
+                <LoaderCircle className="spin" size={14} aria-hidden="true" />
+                <span>{messages.projectsLoading()}</span>
+              </div>
+            </div>
+          ) : null}
+
+          {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
+            <div className="grid min-h-[300px] place-items-center content-center gap-3.5 rounded-lg border border-border-subtle bg-sunken/60 px-6 text-center text-ink-muted">
               <span
-                className="font-mono text-[11px] leading-[1.35] font-medium text-ink-muted tabular-nums"
+                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary shadow-rim-highlight"
                 aria-hidden="true"
               >
-                {sections.pinned.length}
+                <Layers3 size={20} strokeWidth={1.6} />
               </span>
-            </header>
-            <div className={PROJECT_GRID_CLASS}>
-              {sections.pinned.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  now={relativeTimeNow}
-                  opening={home.openingID === project.id}
-                  menuOpen={cardMenu?.projectID === project.id}
-                  actions={cards}
-                />
-              ))}
+              <p className="m-0 text-sm font-semibold text-ink-primary">
+                {messages.projectsEmptyTitle()}
+              </p>
+              <Button type="button" variant="primary" size="md" onClick={home.beginCreate}>
+                {messages.projectsNewProject()}
+              </Button>
             </div>
-          </section>
-        ) : null}
+          ) : null}
 
-        {sections.unpinned.length > 0 ? (
-          <section
-            className="flex flex-col gap-3"
-            data-testid="project-section-unpinned"
-            aria-labelledby={sections.pinned.length > 0 ? "project-section-all-heading" : undefined}
-          >
-            {sections.pinned.length > 0 ? (
-              <header className="flex items-center gap-2">
+          {!home.loading &&
+          projects.length > 0 &&
+          sections.totalVisible === 0 &&
+          searchQuery.trim() ? (
+            <div
+              className="grid min-h-[260px] place-items-center content-center gap-3.5 rounded-lg border border-border-subtle bg-sunken/60 px-6 text-center text-ink-muted"
+              data-testid="project-filter-empty"
+              role="status"
+            >
+              <span
+                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary shadow-rim-highlight"
+                aria-hidden="true"
+              >
+                <Search size={20} strokeWidth={1.6} />
+              </span>
+              <p className="m-0 text-sm font-semibold text-ink-primary">
+                {messages.projectsSearchEmptyTitle()}
+              </p>
+              <Button type="button" variant="secondary" size="md" onClick={clearSearch}>
+                {messages.projectsClearSearch()}
+              </Button>
+            </div>
+          ) : null}
+
+          {sections.pinned.length > 0 ? (
+            <section
+              className="flex flex-col gap-3.5"
+              data-testid="project-section-pinned"
+              aria-labelledby="project-section-pinned-heading"
+            >
+              <header className="flex items-center gap-2.5">
                 <h2
-                  id="project-section-all-heading"
-                  className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-secondary"
-                  data-testid="project-section-all-heading"
+                  id="project-section-pinned-heading"
+                  className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-primary"
+                  data-testid="project-section-pinned-heading"
                 >
-                  {messages.projectsSectionAll()}
+                  {messages.projectsSectionPinned()}
                 </h2>
                 <span
-                  className="font-mono text-[11px] leading-[1.35] font-medium text-ink-muted tabular-nums"
+                  className="rounded-xs bg-interactive-rest px-1.5 py-px font-mono text-[11px] leading-[1.35] font-medium text-ink-secondary tabular-nums"
                   aria-hidden="true"
                 >
-                  {sections.unpinned.length}
+                  {sections.pinned.length}
                 </span>
+                <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
               </header>
-            ) : null}
-            <div className={PROJECT_GRID_CLASS}>
-              {sections.unpinned.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  now={relativeTimeNow}
-                  opening={home.openingID === project.id}
-                  menuOpen={cardMenu?.projectID === project.id}
-                  actions={cards}
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
-      </section>
+              <div className={PROJECT_GRID_CLASS}>
+                {sections.pinned.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    now={relativeTimeNow}
+                    opening={home.openingID === project.id}
+                    menuOpen={cardMenu?.projectID === project.id}
+                    actions={cards}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
 
-      {cardMenu && menuProject ? (
-        <ProjectCardMenu
-          menu={cardMenu}
-          project={menuProject}
-          duplicating={cards.duplicatingIDs.has(menuProject.id)}
-          onClose={() => home.setCardMenu(null)}
-          onOpen={(projectID) => {
-            void home.open(projectID);
-          }}
-          onTogglePin={(project) => {
-            void cards.togglePin(project, "open");
-          }}
-          onRename={cards.beginRename}
-          onDuplicate={(project) => {
-            void cards.duplicate(project);
-          }}
-          onDelete={(project) => {
-            home.setCardMenu(null);
-            setDeleteTarget(project);
-          }}
-        />
-      ) : null}
+          {sections.unpinned.length > 0 ? (
+            <section
+              className="flex flex-col gap-3.5"
+              data-testid="project-section-unpinned"
+              aria-labelledby={
+                sections.pinned.length > 0 ? "project-section-all-heading" : undefined
+              }
+            >
+              {sections.pinned.length > 0 ? (
+                <header className="flex items-center gap-2.5">
+                  <h2
+                    id="project-section-all-heading"
+                    className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-primary"
+                    data-testid="project-section-all-heading"
+                  >
+                    {messages.projectsSectionAll()}
+                  </h2>
+                  <span
+                    className="rounded-xs bg-interactive-rest px-1.5 py-px font-mono text-[11px] leading-[1.35] font-medium text-ink-secondary tabular-nums"
+                    aria-hidden="true"
+                  >
+                    {sections.unpinned.length}
+                  </span>
+                  <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
+                </header>
+              ) : null}
+              <div className={PROJECT_GRID_CLASS}>
+                {sections.unpinned.map((project) => (
+                  <ProjectCard
+                    key={project.id}
+                    project={project}
+                    now={relativeTimeNow}
+                    opening={home.openingID === project.id}
+                    menuOpen={cardMenu?.projectID === project.id}
+                    actions={cards}
+                  />
+                ))}
+              </div>
+            </section>
+          ) : null}
+        </section>
 
-      {duplicateToast ? (
-        <div
-          className="fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-pill border border-border-subtle bg-glass-hud py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill ring-1 ring-inset ring-rim-resting"
-          style={{ backdropFilter: "blur(var(--blur-panel))" }}
-          data-testid="project-duplicate-toast"
-          role="status"
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          <span
-            className="grid size-5 flex-none place-items-center rounded-full bg-status-done-soft text-status-done"
-            aria-hidden="true"
-          >
-            <Check size={12} />
-          </span>
-          <span className="min-w-0 flex-1 truncate">
-            {messages.projectsDuplicateToast(duplicateToast.name)}
-          </span>
-          <Button
-            className="h-[26px]! flex-none px-3! text-[11.5px]! font-semibold!"
-            data-testid="project-duplicate-toast-open"
-            type="button"
-            variant="primary"
-            size="sm"
-            onClick={() => {
-              const targetID = duplicateToast.id;
-              setDuplicateToast(null);
-              void home.open(targetID);
+        {cardMenu && menuProject ? (
+          <ProjectCardMenu
+            menu={cardMenu}
+            project={menuProject}
+            duplicating={cards.duplicatingIDs.has(menuProject.id)}
+            onClose={() => home.setCardMenu(null)}
+            onOpen={(projectID) => {
+              void home.open(projectID);
             }}
-          >
-            {messages.sharedActionOpen()}
-          </Button>
-          <Button
-            className="size-6! flex-none bg-transparent! p-0! text-ink-muted! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
-            data-testid="project-duplicate-toast-dismiss"
-            type="button"
-            variant="icon"
-            size="sm"
-            aria-label={messages.projectsDuplicateToastDismissAriaLabel()}
-            title={messages.sharedActionClose()}
-            onClick={() => setDuplicateToast(null)}
-          >
-            <XIcon size={13} aria-hidden="true" />
-          </Button>
-        </div>
-      ) : null}
+            onTogglePin={(project) => {
+              void cards.togglePin(project, "open");
+            }}
+            onRename={cards.beginRename}
+            onDuplicate={(project) => {
+              void cards.duplicate(project);
+            }}
+            onDelete={(project) => {
+              home.setCardMenu(null);
+              setDeleteTarget(project);
+            }}
+          />
+        ) : null}
 
-      <DeleteProjectDialog
-        project={deleteTarget}
-        onClose={() => setDeleteTarget(null)}
-        onOpenProject={(project) => {
-          void home.open(project.id);
-        }}
-        onDeleted={handleProjectDeleted}
-      />
+        {duplicateToast ? (
+          <div
+            className="ui-feedback-toast fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border-subtle bg-elevated py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill ring-1 ring-inset ring-rim-highlight"
+            data-testid="project-duplicate-toast"
+            role="status"
+            aria-live="polite"
+            aria-atomic="true"
+          >
+            <span
+              className="grid size-5 flex-none place-items-center rounded-xs bg-status-done-soft text-status-done"
+              aria-hidden="true"
+            >
+              <Check size={12} />
+            </span>
+            <span className="min-w-0 flex-1 truncate">
+              {messages.projectsDuplicateToast(duplicateToast.name)}
+            </span>
+            <Button
+              className="h-7 flex-none border border-border-strong bg-well px-3 text-[11px] font-semibold text-ink-primary shadow-none hover:not-disabled:bg-interactive-active"
+              data-testid="project-duplicate-toast-open"
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() => {
+                const targetID = duplicateToast.id;
+                setDuplicateToast(null);
+                void home.open(targetID);
+              }}
+            >
+              {messages.sharedActionOpen()}
+            </Button>
+            <Tooltip>
+              <TooltipTrigger
+                delay={300}
+                render={
+                  <Button
+                    className="size-6 flex-none rounded-xs bg-transparent p-0 text-ink-muted shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
+                    data-testid="project-duplicate-toast-dismiss"
+                    type="button"
+                    variant="icon"
+                    size="sm"
+                    aria-label={messages.projectsDuplicateToastDismissAriaLabel()}
+                    onClick={() => setDuplicateToast(null)}
+                  >
+                    <XIcon size={13} aria-hidden="true" />
+                  </Button>
+                }
+              />
+              <TooltipContent side="top" sideOffset={6}>
+                {messages.sharedActionClose()}
+              </TooltipContent>
+            </Tooltip>
+          </div>
+        ) : null}
 
-      {renderProjectCreateDialog({ ...home, messages })}
-    </main>
+        <DeleteProjectDialog
+          project={deleteTarget}
+          onClose={() => setDeleteTarget(null)}
+          onOpenProject={(project) => {
+            void home.open(project.id);
+          }}
+          onDeleted={handleProjectDeleted}
+        />
+
+        {renderProjectCreateDialog({ ...home, messages })}
+      </main>
+    </TooltipProvider>
   );
 }
 

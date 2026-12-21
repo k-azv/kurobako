@@ -95,7 +95,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expect(view.byRole("group", "Version quick preview")).not.toBeNull();
       expectAttr(view.byTestID("viewer-version-previous"), "aria-label", "Previous version");
       expect(view.byTestID("viewer-use-version").textContent).toBe("Select This Version");
-      expectAttr(view.byRole("button", "Save As"), "title", "Save As");
+      expect(view.byRole("button", "Save As").getAttribute("title")).toBeNull();
       expect(view.byTestID("media-viewer").textContent).not.toMatch(CJK);
       await pressKey(view.byTestID("media-viewer-stage"), "ArrowRight");
       await flushMicrotasks();
@@ -110,7 +110,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-version-status"), "V2 / 共 2 版");
       expect(view.byTestID("viewer-version-selected").textContent).toBe("当前选用");
       expectAttr(view.byTestID("viewer-version-previous"), "aria-label", "上一版");
-      expectAttr(view.byRole("button", "关闭"), "title", "关闭");
+      expect(view.byRole("button", "关闭").getAttribute("title")).toBeNull();
       await view.unmount();
       await switchLocale("en");
       await cleanupDom();
@@ -261,12 +261,12 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-parameter-duration"), "5s");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "Adaptive");
       expectText(view.byTestID("viewer-parameter-format"), "Audio format", "mp3");
-      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "prompt_optimizer", "true");
+      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "Prompt Optimizer", "prompt_optimizer", "On", "true");
       expectText(view.byTestID("viewer-parameter-custom_flag"), "精确值");
       expect(view.byTestID("viewer-prompt-ref-0").textContent).toBe("@Hero shot");
       const invalidRef = view.byTestID("viewer-prompt-ref-invalid");
       expect(invalidRef.textContent).toBe("@Invalid reference");
-      expectAttr(invalidRef, "title", "The input for this reference was removed or not recorded");
+      expect(invalidRef.getAttribute("title")).toBeNull();
       expectAttr(view.byTestID("viewer-copy-prompt"), "aria-label", "Copy prompt");
       expectText(view.byTestID("viewer-raw-info"), "Raw Info / JSON", "Provider ID");
       expectAttr(view.byTestID("viewer-raw-info").querySelector("pre"), "aria-label", "Raw parameter JSON");
@@ -284,7 +284,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-parameter-duration"), "5 秒");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "自适应");
       expectText(view.byTestID("viewer-parameter-format"), "音频格式", "mp3");
-      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "prompt_optimizer", "true");
+      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "Prompt Optimizer", "prompt_optimizer", "开启", "true");
       expect(panel().querySelector("caption")?.textContent).toBe("生成参数");
       expect(view.byTestID("viewer-prompt-ref-invalid").textContent).toBe("@已失效参考");
       expectAttr(view.byTestID("viewer-copy-prompt"), "aria-label", "复制提示词");

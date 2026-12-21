@@ -176,7 +176,7 @@ describe("project card menu and deletion", () => {
     expect(home.queryTestID("rename-project-alpha")).toBeNull();
     const more = home.byTestID("project-card-more-alpha");
     expect(more.tagName).toBe("BUTTON");
-    expect(more.getAttribute("title")).toBe("更多操作");
+    expect(more.getAttribute("title")).toBeNull();
     expect(more.getAttribute("aria-label")).toBe("项目 Alpha 街道 的更多操作");
     expect(more.getAttribute("aria-haspopup")).toBe("menu");
     expect(

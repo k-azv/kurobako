@@ -1,7 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { CircleAlert, FolderOpen, LoaderCircle, Trash2, XIcon } from "@/components/ui/icons";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { CircleAlert, FolderOpen, LoaderCircle, Trash2 } from "@/components/ui/icons";
 import { api, type Project } from "@/api/client";
 import { formatApiError, parseAppError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
@@ -80,65 +86,44 @@ export function DeleteProjectDialog({
         if (!next && !submitting) onClose();
       }}
     >
-      <DialogContent
-        className="w-[min(420px,calc(100vw-32px))]! rounded-xl! p-[18px]!"
-        data-testid="delete-project-dialog"
-      >
+      <DialogContent size="compact" data-testid="delete-project-dialog">
         {project ? (
           <>
-            <header className="flex flex-col gap-2.5">
-              <div className="flex items-center justify-between gap-3">
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <span
-                    className="grid size-7 flex-none place-items-center rounded-full bg-status-failed-soft text-status-failed"
-                    aria-hidden="true"
-                  >
-                    <Trash2 size={14} />
-                  </span>
-                  <DialogTitle className="m-0 truncate text-[15px] leading-[1.35] font-semibold text-ink-primary">
-                    {messages.projectsDeleteDialogTitle()}
-                  </DialogTitle>
-                </div>
-                <Button
-                  className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
-                  type="button"
-                  variant="icon"
-                  size="sm"
-                  disabled={submitting}
-                  aria-label={messages.projectsDeleteCloseAriaLabel()}
-                  title={messages.sharedActionClose()}
-                  onClick={onClose}
-                >
-                  <XIcon size={15} />
-                </Button>
-              </div>
-              <DialogDescription className="m-0 text-xs leading-[1.55] text-ink-secondary [overflow-wrap:anywhere]">
+            <DialogHeader
+              closeLabel={messages.projectsDeleteCloseAriaLabel()}
+              closeDisabled={submitting}
+              onClose={onClose}
+            >
+              <DialogTitle className="m-0 text-[15px] leading-[1.35] font-semibold tracking-[-0.01em] text-ink-primary">
+                {messages.projectsDeleteDialogTitle()}
+              </DialogTitle>
+              <DialogDescription className="mt-2 mb-0 text-xs leading-[1.55] text-ink-secondary [overflow-wrap:anywhere]">
                 {messages.projectsDeleteDialogDescription(project.name)}
               </DialogDescription>
-            </header>
-            <p className="mt-3 mb-0 rounded-sm bg-interactive-subtle px-2.5 py-2 text-[11.5px] leading-[1.55] text-ink-secondary">
+            </DialogHeader>
+            <p className="mt-3.5 mb-0 rounded-sm border border-border-subtle bg-panel px-3 py-2 text-[11px] leading-[1.55] text-ink-secondary">
               {messages.projectsDeleteDialogGlobalLibraryNote()}
             </p>
             {blocked ? (
               <p
-                className="mt-3 mb-0 flex items-start gap-1.5 rounded-sm bg-status-warning-soft px-2.5 py-2 text-[11.5px] leading-[1.55] text-status-warning ring-1 ring-inset ring-status-warning-border"
+                className="mt-3 mb-0 flex items-start gap-2 rounded-sm border border-status-warning-border bg-status-warning-soft px-3 py-2 text-[11px] leading-[1.55] text-status-warning"
                 role="alert"
                 data-testid="delete-project-blocked"
               >
-                <CircleAlert className="mt-0.5 flex-none" size={12} aria-hidden="true" />
+                <CircleAlert className="mt-0.5 flex-none" size={13} aria-hidden="true" />
                 <span>{messages.errProjectHasActiveTasks()}</span>
               </p>
             ) : null}
             {errorText ? (
               <p
-                className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-[11.5px] leading-[1.55] text-status-failed [overflow-wrap:anywhere]"
+                className="mt-3 mb-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2 text-[11px] leading-[1.55] text-status-failed [overflow-wrap:anywhere]"
                 role="alert"
                 data-testid="delete-project-error"
               >
                 {errorText}
               </p>
             ) : null}
-            <div className="mt-[18px] flex justify-end gap-2">
+            <div className="mt-5 flex justify-end gap-2">
               <Button
                 variant="secondary"
                 size="md"
@@ -160,7 +145,7 @@ export function DeleteProjectDialog({
                 </Button>
               ) : (
                 <Button
-                  className="bg-status-danger-strong! px-5! text-[12.5px]! text-ink-on-strong! hover:not-disabled:transform-none! hover:not-disabled:bg-status-danger-strong-hover!"
+                  className="bg-status-danger-strong text-ink-on-strong shadow-none hover:not-disabled:bg-status-danger-strong-hover"
                   variant="primary"
                   size="md"
                   data-testid="delete-project-confirm"

@@ -2,9 +2,10 @@ import type { Dispatch, SetStateAction } from "react";
 import { type FormEvent } from "react";
 import { ArrowUpDown, LoaderCircle, Plus, Search, Settings, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { useLocale } from "@/lib/i18n";
 import { PROJECT_SORT_MODES, type ProjectSortMode } from "./projectListModel";
@@ -27,7 +28,7 @@ function ProjectSettingsButton() {
   const { messages } = useLocale();
   return (
     <Button
-      className="shrink-0 gap-1.5 bg-interactive-rest! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
+      className="h-9 shrink-0 gap-1.5 rounded-sm border border-border-subtle bg-panel px-3 text-xs font-medium text-ink-secondary shadow-none hover:not-disabled:border-border-strong hover:not-disabled:bg-well hover:not-disabled:text-ink-primary"
       data-testid="open-settings-button"
       type="button"
       variant="secondary"
@@ -70,7 +71,7 @@ export function renderProjectCreateDialog({
       }}
     >
       <DialogContent
-        className="w-[min(400px,calc(100vw-32px))]! rounded-xl! p-[18px]!"
+        size="compact"
         data-testid="create-project-dialog"
         onKeyDown={(event) => {
           if (event.key === "Escape" && creating) {
@@ -79,28 +80,21 @@ export function renderProjectCreateDialog({
           }
         }}
       >
-        <form className="grid gap-3" onSubmit={createProject}>
-          <header className="flex items-center justify-between gap-3">
-            <DialogTitle className="m-0 text-[15px] font-semibold">
+        <form className="grid gap-3.5" onSubmit={createProject}>
+          <DialogHeader
+            className="items-center"
+            closeLabel={messages.projectsCreateCloseAriaLabel()}
+            closeDisabled={creating}
+            onClose={() => setCreateOpen(false)}
+          >
+            <DialogTitle className="m-0 text-[15px] leading-[1.35] font-semibold tracking-[-0.01em] text-ink-primary">
               {messages.projectsNewProject()}
             </DialogTitle>
-            <Button
-              className="size-[27px]! flex-none bg-interactive-rest! p-0! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
-              type="button"
-              variant="icon"
-              size="sm"
-              aria-label={messages.projectsCreateCloseAriaLabel()}
-              title={messages.sharedActionClose()}
-              disabled={creating}
-              onClick={() => setCreateOpen(false)}
-            >
-              <XIcon size={15} />
-            </Button>
-          </header>
+          </DialogHeader>
           <InputWell
             data-testid="create-project-input"
-            radius="lg"
-            className="h-[42px] text-[13px]"
+            radius="sm"
+            className="h-10 text-[13px]"
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder={messages.projectsNamePlaceholder()}
@@ -110,7 +104,7 @@ export function renderProjectCreateDialog({
           />
           {error && createOpen ? (
             <p
-              className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              className="m-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
               role="alert"
             >
               {error}
@@ -155,12 +149,39 @@ export function renderProjectHeader({
   messages,
 }: RenderProjectHeaderProps): React.JSX.Element {
   return (
-    <header className="mb-[21px] flex min-w-0 items-center justify-between gap-4 max-[760px]:mb-[18px] max-[760px]:flex-wrap">
-      <span className="flex-none text-[15px] font-semibold tracking-[0.02em] whitespace-nowrap text-ink-primary">
-        Kurobako
-      </span>
+    <header className="mb-6 flex min-w-0 items-center justify-between gap-3 max-[900px]:gap-2.5 max-[760px]:mb-4 max-[760px]:flex-wrap">
+      <div className="flex flex-none items-center gap-2.5">
+        <span
+          className="grid size-6 place-items-center rounded-xs border border-border-strong bg-panel text-ink-primary shadow-rim-highlight"
+          aria-hidden="true"
+        >
+          <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+            <rect
+              x="1.5"
+              y="1.5"
+              width="11"
+              height="11"
+              rx="2"
+              stroke="currentColor"
+              strokeWidth="1.35"
+            />
+            <rect
+              x="4.5"
+              y="4.5"
+              width="5"
+              height="5"
+              rx="0.75"
+              fill="currentColor"
+              fillOpacity="0.88"
+            />
+          </svg>
+        </span>
+        <span className="text-[15px] font-semibold tracking-[-0.01em] whitespace-nowrap text-ink-primary">
+          Kurobako
+        </span>
+      </div>
       <search
-        className="relative ml-auto flex max-w-[250px] min-w-0 flex-1 items-center max-[760px]:order-3 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:max-w-none"
+        className="relative ml-auto flex max-w-[260px] min-w-[160px] flex-1 items-center max-[760px]:order-3 max-[760px]:ml-0 max-[760px]:w-full max-[760px]:max-w-none max-[760px]:min-w-0"
         aria-label={messages.projectsSearchLabel()}
       >
         <label className="sr-only" htmlFor="project-search-input">
@@ -172,8 +193,8 @@ export function renderProjectHeader({
           data-testid="project-search-input"
           name="project-search"
           type="search"
-          radius="pill"
-          className="h-[34px] w-full border-transparent bg-interactive-rest pr-1.5 pl-3 text-xs shadow-rim-subtle hover:bg-interactive-hover focus-within:border-border-strong focus-within:bg-input"
+          radius="sm"
+          className="h-9 w-full border-border-subtle bg-input pr-1.5 pl-3 text-xs hover:border-border-strong hover:bg-input-hover focus-within:border-border-emphasis focus-within:bg-input"
           inputClassName="[&::-webkit-search-cancel-button]:hidden"
           leading={
             <span className="flex cursor-text items-center text-ink-muted" aria-hidden="true">
@@ -182,16 +203,25 @@ export function renderProjectHeader({
           }
           trailing={
             searchQuery ? (
-              <button
-                className="grid size-[25px] shrink-0 cursor-pointer place-items-center rounded-full border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
-                data-testid="project-search-clear"
-                type="button"
-                aria-label={messages.projectsClearSearchAriaLabel()}
-                title={messages.projectsClearSearch()}
-                onClick={clearSearch}
-              >
-                <XIcon size={13} />
-              </button>
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
+                      data-testid="project-search-clear"
+                      type="button"
+                      aria-label={messages.projectsClearSearchAriaLabel()}
+                      onClick={clearSearch}
+                    >
+                      <XIcon size={13} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="bottom" sideOffset={6}>
+                  {messages.projectsClearSearch()}
+                </TooltipContent>
+              </Tooltip>
             ) : undefined
           }
           value={searchQuery}
@@ -205,7 +235,7 @@ export function renderProjectHeader({
           }}
         />
       </search>
-      <div className="flex flex-none flex-wrap items-center gap-2 max-[760px]:max-w-full">
+      <div className="flex flex-none flex-wrap items-center gap-2 max-[900px]:gap-1.5 max-[760px]:max-w-full">
         <Select<ProjectSortMode>
           value={sortMode}
           onValueChange={(nextValue) => {
@@ -213,7 +243,7 @@ export function renderProjectHeader({
           }}
         >
           <SelectTrigger
-            className="h-[34px]! min-h-0! shrink-0 gap-1.5 border-transparent! bg-interactive-rest! px-3.5 text-xs font-medium whitespace-nowrap text-ink-secondary shadow-none! hover:border-transparent! hover:bg-interactive-active! hover:text-ink-primary!"
+            className="h-9! min-h-0! shrink-0 gap-1.5 rounded-sm! border-border-subtle! bg-panel! px-3 text-xs font-medium whitespace-nowrap text-ink-secondary shadow-none! hover:not-disabled:border-border-strong! hover:not-disabled:bg-well! hover:not-disabled:text-ink-primary!"
             data-testid="project-sort-trigger"
             aria-label={messages.projectsSortLabel()}
           >
@@ -239,7 +269,7 @@ export function renderProjectHeader({
         </Select>
         <ProjectSettingsButton />
         <Button
-          className="shrink-0 gap-1.5 px-3"
+          className="h-9 shrink-0 gap-1.5 px-3.5"
           data-testid="new-project-button"
           type="button"
           variant="primary"

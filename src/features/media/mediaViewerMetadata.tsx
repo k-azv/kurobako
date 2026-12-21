@@ -17,7 +17,7 @@ import {
   RotateCcw,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { Surface } from "@/components/ui/surface";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -76,6 +76,7 @@ type ParametersResult =
 interface ParameterSpecificationRow {
   readonly key: string;
   readonly label: string;
+  readonly rawKey?: string;
   readonly value: string;
   readonly rawValue: string;
 }
@@ -188,6 +189,21 @@ function resolveGenerationInfo(
   };
 }
 
+function humanizeParameterKey(key: string): string {
+  if (!key.includes("_")) return key;
+  return key
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function resolveBooleanDisplayValue(rawValue: string): string | null {
+  if (rawValue === "true") return activeMessages().catalogOptionOn();
+  if (rawValue === "false") return activeMessages().catalogOptionOff();
+  return null;
+}
+
 function resolveParameterRows(metadata: AssetMetadata | null): ParametersResult {
   if (!metadata) return { ok: true, rows: [] };
   const parsed = parseParams(metadata.params_json);
@@ -214,7 +230,15 @@ function resolveParameterRows(metadata: AssetMetadata | null): ParametersResult 
       });
       continue;
     }
-    rows.push({ key, label: key, value: rawValue, rawValue });
+    const friendlyLabel = humanizeParameterKey(key);
+    const booleanValue = resolveBooleanDisplayValue(rawValue);
+    rows.push({
+      key,
+      label: friendlyLabel,
+      rawKey: friendlyLabel !== key ? key : undefined,
+      value: booleanValue ?? rawValue,
+      rawValue,
+    });
   }
   return { ok: true, rows };
 }
@@ -340,148 +364,156 @@ function MetadataPanelContent({
   const visibleFailed = applyFeedback ? applyFailed : Boolean(reloadError);
 
   return (
-    <Surface
-      as="section"
-      variant="panel"
-      radius="md"
-      className="mx-3.5 mb-0.5 grid max-h-[min(34vh,310px)] flex-[0_1_auto] gap-3 overflow-y-auto bg-glass-panel px-3.5 pt-[13px] pb-3.5 shadow-card-sm [scrollbar-width:thin]"
-      style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
-      data-testid="viewer-metadata-panel"
-      aria-label={messages.viewerMetadataLabel()}
-    >
-      {applyControl ? (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            className="h-7! flex-none gap-[5px]! px-3.5! text-[11px]! font-bold!"
-            data-testid="viewer-apply-config"
-            disabled={applyControl.disabled || applyControl.applying}
-            onClick={applyControl.onApply}
-          >
-            {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
-            <span>{messages.viewerMetaApplyConfig()}</span>
-          </Button>
-          {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="h-7! flex-none gap-1! bg-status-done-soft! px-2.5! text-[11px]! font-semibold! text-status-done! shadow-none! ring-0! hover:not-disabled:bg-status-done/22! hover:not-disabled:text-status-done!"
-              data-testid="viewer-apply-undo"
-              aria-label={receiptUndoActionLabel}
-              title={receiptUndoActionLabel}
-              disabled={
-                applyControl.disabled ||
-                applyControl.applying ||
-                Boolean(applyControl.undoingReceipt)
-              }
-              aria-busy={applyControl.undoingReceipt || undefined}
-              onClick={applyControl.onUndoReceipt}
-            >
-              {applyControl.undoingReceipt ? (
-                <LoaderCircle className="spin" size={12} aria-hidden="true" />
-              ) : (
-                <RotateCcw size={12} aria-hidden="true" />
-              )}
-              <span>{messages.sharedActionUndo()}</span>
-            </Button>
-          ) : null}
-          {reloadError && applyControl.onRetryReload ? (
-            <VersionApplyReloadActions
-              canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
-              reloading={Boolean(applyControl.reloadingError)}
-              undoing={Boolean(applyControl.undoingReloadError)}
-              retryTestID="viewer-retry-reload"
-              undoTestID="viewer-reload-undo"
-              buttonClassName="h-7! flex-none gap-1! border! border-border-strong! bg-interactive-rest! px-2.5! text-[11px]! font-normal! text-ink-primary! shadow-none! ring-0! hover:not-disabled:bg-interactive-active!"
-              iconSize={12}
-              onRetry={applyControl.onRetryReload}
-              onUndo={applyControl.onUndoReloadError}
-            />
-          ) : null}
-          {visibleFeedback ? (
-            <p
-              className={cn(
-                "m-0 min-w-0 text-[11px] leading-[1.45] text-ink-secondary [overflow-wrap:anywhere]",
-                visibleFailed && "text-status-failed",
-              )}
-              role={visibleFailed ? "alert" : "status"}
-              data-testid="viewer-apply-feedback"
-            >
-              {visibleFeedback}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
-      {metadata ? (
-        <>
-          <GenerationFacts generation={generation} />
-          <div className="grid gap-1.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-                {messages.viewerMetaSectionPrompt()}
-              </span>
-              {archivedPromptTokensHaveContent(metadata.prompt) ? (
-                <div className="flex items-center gap-1.5">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    className="h-[22px]! gap-1! bg-interactive-rest! px-2! font-sans text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-hover! hover:text-ink-primary!"
-                    data-testid="viewer-copy-prompt"
-                    aria-label={messages.viewerMetaCopyPromptAriaLabel()}
-                    onClick={() => void copyPrompt()}
-                  >
-                    {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
-                    <span>
-                      {promptCopyState === "copied"
-                        ? messages.viewerMetaCopied()
-                        : messages.viewerMetaCopy()}
-                    </span>
-                  </Button>
-                  {promptCopyState === "failed" ? (
-                    <span className="text-[11px] text-status-failed" role="alert">
-                      {messages.viewerMetaCopyFailed()}
-                    </span>
-                  ) : null}
-                </div>
+    <TooltipProvider delay={280}>
+      <section
+        className="ui-feedback-toast scroll-fade-bottom flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-border-subtle bg-panel px-4 pt-3.5 pb-6 max-[760px]:border-t max-[760px]:border-l-0"
+        data-testid="viewer-metadata-panel"
+        aria-label={messages.viewerMetadataLabel()}
+      >
+        {applyControl ? (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                className="h-7 flex-none gap-1.5 px-3 text-[11px] font-semibold"
+                data-testid="viewer-apply-config"
+                disabled={applyControl.disabled || applyControl.applying}
+                onClick={applyControl.onApply}
+              >
+                {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
+                <span>{messages.viewerMetaApplyConfig()}</span>
+              </Button>
+              {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="h-7 flex-none gap-1 border border-status-done/25 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done shadow-none hover:not-disabled:bg-status-done/20 hover:not-disabled:text-status-done"
+                  data-testid="viewer-apply-undo"
+                  aria-label={receiptUndoActionLabel}
+                  title={receiptUndoActionLabel}
+                  disabled={
+                    applyControl.disabled ||
+                    applyControl.applying ||
+                    Boolean(applyControl.undoingReceipt)
+                  }
+                  aria-busy={applyControl.undoingReceipt || undefined}
+                  onClick={applyControl.onUndoReceipt}
+                >
+                  {applyControl.undoingReceipt ? (
+                    <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                  ) : (
+                    <RotateCcw size={12} aria-hidden="true" />
+                  )}
+                  <span>{messages.sharedActionUndo()}</span>
+                </Button>
+              ) : null}
+              {reloadError && applyControl.onRetryReload ? (
+                <VersionApplyReloadActions
+                  canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
+                  reloading={Boolean(applyControl.reloadingError)}
+                  undoing={Boolean(applyControl.undoingReloadError)}
+                  retryTestID="viewer-retry-reload"
+                  undoTestID="viewer-reload-undo"
+                  buttonClassName="h-7 flex-none gap-1 border border-border-strong bg-interactive-rest px-2.5 text-[11px] font-normal text-ink-primary shadow-none hover:not-disabled:bg-interactive-active"
+                  iconSize={12}
+                  onRetry={applyControl.onRetryReload}
+                  onUndo={applyControl.onUndoReloadError}
+                />
               ) : null}
             </div>
-            <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
-          </div>
-          <div className="grid gap-1.5">
-            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-              {messages.viewerMetaSectionParameters()}
-            </span>
-            {parameters.ok ? (
-              renderParameterTable(parameters.rows)
-            ) : (
+            {visibleFeedback ? (
               <p
-                className="m-0 text-[11px] text-status-failed select-text"
-                role="alert"
-                data-testid="viewer-params-error"
+                className={cn(
+                  "m-0 min-w-0 rounded-xs px-2 py-1.5 text-[11px] leading-[1.45] [overflow-wrap:anywhere]",
+                  visibleFailed
+                    ? "bg-status-failed-soft text-status-failed"
+                    : "bg-interactive-subtle text-ink-secondary",
+                )}
+                role={visibleFailed ? "alert" : "status"}
+                data-testid="viewer-apply-feedback"
               >
-                {parameters.message}
+                {visibleFeedback}
               </p>
-            )}
+            ) : null}
           </div>
-          <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
-          <div className="grid gap-1.5">
-            <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-              {messages.viewerMetaSectionDirectInputs()}
-            </span>
-            {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
-          </div>
-        </>
-      ) : null}
-      {error ? (
-        <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
-          {error}
-        </p>
-      ) : null}
-    </Surface>
+        ) : null}
+        {metadata ? (
+          <>
+            <div
+              className={
+                applyControl ? "grid gap-2.5 border-t border-border-subtle pt-3" : "grid gap-2.5"
+              }
+            >
+              <GenerationFacts generation={generation} />
+            </div>
+            <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                  {messages.viewerMetaSectionPrompt()}
+                </span>
+                {archivedPromptTokensHaveContent(metadata.prompt) ? (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="h-6 gap-1 rounded-xs bg-interactive-rest px-2 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
+                      data-testid="viewer-copy-prompt"
+                      aria-label={messages.viewerMetaCopyPromptAriaLabel()}
+                      onClick={() => void copyPrompt()}
+                    >
+                      {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
+                      <span>
+                        {promptCopyState === "copied"
+                          ? messages.viewerMetaCopied()
+                          : messages.viewerMetaCopy()}
+                      </span>
+                    </Button>
+                    {promptCopyState === "failed" ? (
+                      <span className="text-[11px] text-status-failed" role="alert">
+                        {messages.viewerMetaCopyFailed()}
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+              <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
+            </div>
+            <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                {messages.viewerMetaSectionParameters()}
+              </span>
+              {parameters.ok ? (
+                renderParameterTable(parameters.rows)
+              ) : (
+                <p
+                  className="m-0 text-[11px] text-status-failed select-text"
+                  role="alert"
+                  data-testid="viewer-params-error"
+                >
+                  {parameters.message}
+                </p>
+              )}
+            </div>
+            <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
+            <div className="grid gap-2 border-t border-border-subtle pt-3">
+              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                {messages.viewerMetaSectionDirectInputs()}
+              </span>
+              {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
+            </div>
+          </>
+        ) : null}
+        {error ? (
+          <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
+            {error}
+          </p>
+        ) : null}
+      </section>
+    </TooltipProvider>
   );
 }
 
@@ -489,29 +521,28 @@ function GenerationFacts({ generation }: { generation: GenerationInfo }) {
   const { messages } = useLocale();
   return (
     <>
-      <div
-        className="grid grid-cols-3 gap-2 max-[680px]:grid-cols-1"
-        data-testid="viewer-metadata-facts"
-      >
+      <div className="grid grid-cols-1 gap-2.5" data-testid="viewer-metadata-facts">
         <MetadataFact
           label={messages.viewerMetaFactModel()}
           value={generation.model}
           testID="viewer-metadata-model"
         />
-        <MetadataFact
-          label={messages.viewerMetaFactProvider()}
-          value={generation.provider}
-          testID="viewer-metadata-provider"
-        />
-        <MetadataFact
-          label={messages.viewerMetaFactInputMode()}
-          value={generation.inputMode}
-          testID="viewer-metadata-mode"
-        />
+        <div className="grid grid-cols-2 gap-3 border-t border-border-subtle pt-2.5">
+          <MetadataFact
+            label={messages.viewerMetaFactProvider()}
+            value={generation.provider}
+            testID="viewer-metadata-provider"
+          />
+          <MetadataFact
+            label={messages.viewerMetaFactInputMode()}
+            value={generation.inputMode}
+            testID="viewer-metadata-mode"
+          />
+        </div>
       </div>
       {generation.notice ? (
         <p
-          className="-mt-1 mb-0 rounded-sm bg-interactive-rest px-[9px] py-[7px] text-[11px] leading-normal text-ink-secondary"
+          className="m-0 rounded-xs bg-status-warning-soft px-2.5 py-1.5 text-[11px] leading-normal text-status-warning"
           data-testid="viewer-metadata-degradation"
         >
           {generation.notice}
@@ -524,12 +555,9 @@ function GenerationFacts({ generation }: { generation: GenerationInfo }) {
 function MetadataFact({ label, value, testID }: { label: string; value: string; testID?: string }) {
   const { messages } = useLocale();
   return (
-    <div
-      className="grid min-w-0 gap-[3px] rounded-sm bg-interactive-subtle px-[9px] py-2"
-      data-testid={testID}
-    >
+    <div className="grid min-w-0 gap-0.5" data-testid={testID}>
       <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">{label}</span>
-      <strong className="text-[11px] leading-[1.4] font-semibold text-ink-primary [overflow-wrap:anywhere]">
+      <strong className="text-xs leading-[1.4] font-semibold text-ink-primary [overflow-wrap:anywhere]">
         {value || messages.sharedConfigUnrecorded()}
       </strong>
     </div>
@@ -539,39 +567,42 @@ function MetadataFact({ label, value, testID }: { label: string; value: string; 
 function renderParameterTable(rows: ParameterSpecificationRow[]) {
   const messages = activeMessages();
   return rows.length ? (
-    <div className="overflow-x-auto rounded-sm bg-input/65">
+    <div className="overflow-x-auto">
       <table className="w-full border-collapse text-left text-[11px] tabular-nums">
         <caption className="sr-only">{messages.viewerMetaParametersCaption()}</caption>
-        <thead>
+        <thead className="sr-only">
           <tr>
-            <th
-              className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
-              scope="col"
-            >
-              {messages.viewerMetaParamColName()}
-            </th>
-            <th
-              className="px-[9px] py-[7px] align-top font-mono text-[11px] font-medium tracking-[0.04em] text-ink-muted"
-              scope="col"
-            >
-              {messages.viewerMetaParamColValue()}
-            </th>
+            <th scope="col">{messages.viewerMetaParamColName()}</th>
+            <th scope="col">{messages.viewerMetaParamColValue()}</th>
           </tr>
         </thead>
         <tbody>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <tr key={row.key} data-testid={`viewer-parameter-${row.key}`}>
               <th
-                className="w-[34%] border-t border-border-subtle px-[9px] py-[7px] align-top font-medium text-ink-secondary"
+                className={cn(
+                  "w-[44%] py-1.5 pr-3 align-top font-normal text-ink-secondary [overflow-wrap:anywhere]",
+                  index > 0 && "border-t border-border-subtle",
+                )}
                 scope="row"
               >
-                {row.label}
+                <span className="block text-ink-secondary">{row.label}</span>
+                {row.rawKey ? (
+                  <code className="mt-0.5 block font-mono text-[11px] text-ink-muted">
+                    {row.rawKey}
+                  </code>
+                ) : null}
               </th>
-              <td className="border-t border-border-subtle px-[9px] py-[7px] align-top text-ink-primary [overflow-wrap:anywhere]">
+              <td
+                className={cn(
+                  "py-1.5 align-top font-medium text-ink-primary [overflow-wrap:anywhere]",
+                  index > 0 && "border-t border-border-subtle",
+                )}
+              >
                 <span>{row.value}</span>
                 {row.value !== row.rawValue ? (
                   <code
-                    className="mt-0.5 block font-mono text-[11px] break-all text-ink-muted"
+                    className="mt-0.5 block font-mono text-[11px] font-normal break-all text-ink-muted"
                     data-testid={`viewer-parameter-raw-${row.key}`}
                   >
                     {row.rawValue}
@@ -602,19 +633,19 @@ function RawGenerationInfo({
   const { messages } = useLocale();
   return (
     <details
-      className="group grid gap-2 border-t border-border-subtle pt-[9px]"
+      className="group grid gap-2 border-t border-border-subtle pt-3"
       data-testid="viewer-raw-info"
     >
-      <summary className="w-fit cursor-pointer font-mono text-[11px] tracking-[0.04em] text-ink-muted group-open:text-ink-secondary">
+      <summary className="w-fit cursor-pointer font-mono text-[11px] tracking-[0.04em] text-ink-muted transition-colors duration-150 ease-optical hover:text-ink-primary group-open:text-ink-secondary">
         {messages.viewerMetaRawInfoSummary()}
       </summary>
-      <dl className="m-0 grid grid-cols-3 gap-[7px] max-[680px]:grid-cols-1">
+      <dl className="m-0 grid grid-cols-1 gap-2">
         <RawFact label={messages.viewerMetaRawProviderId()} value={metadata.provider_id} />
         <RawFact label={messages.viewerMetaRawModelId()} value={metadata.model_id} />
         <RawFact label={messages.viewerMetaRawInputModeId()} value={metadata.input_mode} />
       </dl>
       <pre
-        className="m-0 max-h-[140px] overflow-auto rounded-sm bg-input/70 px-2.5 py-[9px] font-mono text-[11px] leading-normal text-ink-secondary select-text"
+        className="m-0 max-h-[140px] overflow-auto rounded-sm bg-sunken px-2.5 py-2 font-mono text-[11px] leading-normal text-ink-secondary select-text"
         role="region"
         aria-label={messages.viewerMetaRawParamsJsonAriaLabel()}
         tabIndex={0}
@@ -626,7 +657,7 @@ function RawGenerationInfo({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-[26px]! gap-[5px]! bg-interactive-hover! px-2.5! font-sans text-[11px]! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
+          className="h-6 gap-1.5 rounded-xs bg-interactive-rest px-2.5 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
           data-testid="viewer-copy-raw-json"
           onClick={() => void copy()}
         >
@@ -650,7 +681,7 @@ function RawGenerationInfo({
 function RawFact({ label, value }: { label: string; value: string }) {
   const { messages } = useLocale();
   return (
-    <div className="grid min-w-0 gap-0.5 rounded-xs bg-interactive-subtle px-2 py-[7px]">
+    <div className="grid min-w-0 gap-0.5">
       <dt className="font-mono text-[11px] text-ink-muted">{label}</dt>
       <dd className="m-0 font-mono text-[11px] text-ink-secondary [overflow-wrap:anywhere]">
         {value || messages.sharedConfigUnrecorded()}
@@ -678,7 +709,7 @@ function MetadataPromptView({
   if (!archivedPromptTokensHaveContent(metadata.prompt)) {
     return (
       <p
-        className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.55] whitespace-pre-wrap text-ink-secondary select-text"
+        className="m-0 max-h-28 overflow-y-auto rounded-xs bg-sunken px-2.5 py-2 text-xs leading-[1.55] whitespace-pre-wrap text-ink-muted select-text"
         data-testid="viewer-metadata-prompt"
       >
         {messages.viewerMetaNoPrompt()}
@@ -687,7 +718,7 @@ function MetadataPromptView({
   }
   return (
     <p
-      className="m-0 max-h-24 overflow-y-auto rounded-sm bg-input/70 px-2.5 py-[9px] text-[11px] leading-[1.65] whitespace-pre-wrap text-ink-secondary select-text"
+      className="m-0 max-h-28 overflow-y-auto rounded-xs bg-sunken px-2.5 py-2 text-xs leading-[1.65] whitespace-pre-wrap text-ink-secondary select-text"
       data-testid="viewer-metadata-prompt"
     >
       {metadata.prompt.map((token, index) => {
@@ -697,15 +728,23 @@ function MetadataPromptView({
         const resolved = resolveArchivedPromptRef(token, inputsBySlotIndex);
         if (!resolved.valid || resolved.slotIndex === null) {
           return (
-            <span
-              key={index}
-              className="mx-0.5 inline-flex max-w-full items-center rounded-xs border border-status-failed/30 bg-status-failed-soft px-1.5 py-px align-baseline font-medium text-status-failed [overflow-wrap:anywhere]"
-              data-testid="viewer-prompt-ref-invalid"
-              data-invalid="true"
-              title={messages.viewerMetaInvalidPromptRefTitle()}
-            >
-              @{resolved.label}
-            </span>
+            <Tooltip key={index}>
+              <TooltipTrigger
+                delay={280}
+                render={
+                  <span
+                    className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-status-failed-border bg-status-failed-soft px-1.5 py-px align-baseline text-[11px] font-medium text-status-failed [overflow-wrap:anywhere]"
+                    data-testid="viewer-prompt-ref-invalid"
+                    data-invalid="true"
+                  >
+                    @{resolved.label}
+                  </span>
+                }
+              />
+              <TooltipContent side="top" sideOffset={6}>
+                {messages.viewerMetaInvalidPromptRefTitle()}
+              </TooltipContent>
+            </Tooltip>
           );
         }
         const slotIndex = resolved.slotIndex;
@@ -713,7 +752,7 @@ function MetadataPromptView({
           <span
             key={index}
             tabIndex={0}
-            className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-border-subtle bg-interactive-rest px-1.5 py-px align-baseline font-medium text-ink-primary transition-colors hover:border-border-emphasis hover:bg-interactive-hover focus-visible:border-border-emphasis focus-visible:bg-interactive-hover focus-visible:outline-none [overflow-wrap:anywhere]"
+            className="mx-0.5 inline-flex max-w-full cursor-default items-center rounded-xs border border-border-subtle bg-interactive-rest px-1.5 py-px align-baseline text-[11px] font-medium text-ink-primary transition-colors duration-150 ease-optical hover:border-border-emphasis hover:bg-interactive-hover focus-visible:border-border-emphasis focus-visible:bg-interactive-hover focus-visible:outline-none [overflow-wrap:anywhere]"
             data-testid={`viewer-prompt-ref-${slotIndex}`}
             onMouseEnter={() => onHighlightSlot(slotIndex)}
             onMouseLeave={() => onHighlightSlot(null)}
@@ -735,17 +774,14 @@ function renderMetadataInputs(
 ) {
   const messages = activeMessages();
   const rowBase =
-    "flex min-w-0 items-center gap-[9px] rounded-sm bg-interactive-subtle px-2 py-1.5 transition-colors";
+    "flex min-w-0 items-center gap-2.5 rounded-xs px-1.5 py-1.5 transition-[background-color,box-shadow] duration-150 ease-optical";
   const visualBase =
-    "grid size-[34px] flex-none place-items-center overflow-hidden rounded-xs bg-input text-ink-secondary";
+    "grid size-8 flex-none place-items-center overflow-hidden rounded-xs bg-sunken text-ink-secondary";
 
   return metadata.inputs.length ? (
-    <div className="grid gap-1.5">
-      {metadata.inputs.map((input) => {
+    <div className="grid gap-1">
+      {metadata.inputs.map((input, index) => {
         const highlighted = highlightedSlotIndex === input.slot_index;
-        const highlightClass = highlighted
-          ? "bg-interactive-hover ring-1 ring-border-emphasis"
-          : "";
         const slotMeta = messages.viewerMetaInputSlotMeta(
           mediaKindLabel(input.kind),
           roleLabel(input.role),
@@ -754,33 +790,42 @@ function renderMetadataInputs(
         return input.removed ? (
           <div
             key={input.slot_index}
-            className={cn(rowBase, "bg-interactive-subtle/50 text-ink-muted", highlightClass)}
+            className={cn(
+              rowBase,
+              "bg-status-failed-soft/55 text-status-failed",
+              index > 0 && "border-t border-border-subtle/60",
+              highlighted && "bg-status-failed-soft ring-1 ring-inset ring-status-failed/45",
+            )}
             data-testid={`metadata-input-removed-${input.slot_index}`}
             data-highlighted={highlighted ? "true" : undefined}
           >
-            <span className={cn(visualBase, "text-ink-muted opacity-65")}>
-              <CircleSlash2 size={16} />
+            <span className={cn(visualBase, "bg-status-failed-soft text-status-failed")}>
+              <CircleSlash2 size={15} />
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
-              <strong className="truncate text-[11px] font-semibold text-ink-primary">
+              <strong className="truncate text-[11px] font-semibold text-status-failed line-through decoration-status-failed/50">
                 {input.name || messages.sharedConfigUnnamedInput()}
               </strong>
-              <small className="font-mono text-[11px] text-ink-muted">{slotMeta}</small>
+              <small className="font-mono text-[11px] text-status-failed-muted">{slotMeta}</small>
             </span>
-            <em className="flex-none text-[11px] text-ink-muted not-italic">
+            <em className="flex-none rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] font-medium text-status-failed not-italic">
               {messages.viewerMetaInputRemovedBadge()}
             </em>
           </div>
         ) : (
           <div
             key={input.slot_index}
-            className={cn(rowBase, highlightClass)}
+            className={cn(
+              rowBase,
+              index > 0 && "border-t border-border-subtle/60",
+              highlighted && "bg-interactive-hover ring-1 ring-inset ring-border-emphasis",
+            )}
             data-testid={`metadata-input-${input.slot_index}`}
             data-highlighted={highlighted ? "true" : undefined}
           >
             <span className={visualBase}>
               {input.kind === "text" ? (
-                <FileText size={16} />
+                <FileText size={15} />
               ) : (
                 <MediaAssetVisual
                   kind={input.kind}
