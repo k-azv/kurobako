@@ -891,29 +891,20 @@ export function SortableReferenceSlot({
         measureTextWidth(value, captionRef.current),
       );
   const tooltipText =
-    !chooseRole && displayName && (fixedRole || captionLayout.truncated) ? displayName : "";
+    displayName && (fixedRole || captionLayout.truncated || chooseRole) ? displayName : "";
 
-  const article = (
-    <article
-      ref={setNodeRef}
+  const dragHandle = (
+    <div
       className={cn(
-        "reference-slot group relative w-[54px] flex-none touch-none outline-none",
-        readOnly ? "is-readonly cursor-default" : "cursor-grab active:cursor-grabbing",
-        sortable.isDragging && "is-dragging opacity-25",
+        "reference-slot-drag relative size-[54px] flex-none rounded-md outline-none",
+        readOnly ? "cursor-default" : "cursor-grab active:cursor-grabbing",
       )}
-      data-testid={`reference-slot-${number}`}
-      data-slot-id={slot.id}
-      data-slot-asset={slot.asset_id}
-      data-ref-highlighted={highlighted ? "true" : undefined}
+      data-testid={`reference-slot-${number}-drag`}
       aria-label={messages.panelReferenceSlotAriaLabel(number)}
       {...sortable.attributes}
       {...sortable.listeners}
       tabIndex={readOnly && !tooltipText ? -1 : 0}
       aria-disabled={readOnly || undefined}
-      style={{
-        transform: CSS.Translate.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
     >
       <MediaFrame
         radius="md"
@@ -934,6 +925,37 @@ export function SortableReferenceSlot({
         />
         <LinkedReferenceBadge kind={slot.kind} overlay />
       </MediaFrame>
+    </div>
+  );
+
+  return (
+    <article
+      ref={setNodeRef}
+      className={cn(
+        "reference-slot group relative w-[54px] flex-none touch-none",
+        readOnly && "is-readonly",
+        sortable.isDragging && "is-dragging opacity-25",
+      )}
+      data-testid={`reference-slot-${number}`}
+      data-slot-id={slot.id}
+      data-slot-asset={slot.asset_id}
+      data-ref-highlighted={highlighted ? "true" : undefined}
+      aria-label={messages.panelReferenceSlotAriaLabel(number)}
+      style={{
+        transform: CSS.Translate.toString(sortable.transform),
+        transition: sortable.transition,
+      }}
+    >
+      {tooltipText ? (
+        <Tooltip disabled={isDragActive}>
+          <TooltipTrigger delay={0} render={dragHandle} />
+          <TooltipContent side="top" align="center">
+            {tooltipText}
+          </TooltipContent>
+        </Tooltip>
+      ) : (
+        dragHandle
+      )}
       <div
         ref={captionRef}
         className={cn(
@@ -996,19 +1018,6 @@ export function SortableReferenceSlot({
         <XIcon size={10} />
       </button>
     </article>
-  );
-
-  if (!tooltipText) {
-    return article;
-  }
-
-  return (
-    <Tooltip disabled={isDragActive}>
-      <TooltipTrigger delay={0} render={article} />
-      <TooltipContent side="top" align="center">
-        {tooltipText}
-      </TooltipContent>
-    </Tooltip>
   );
 }
 
@@ -1094,7 +1103,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   const slots = (
     <div
       className={cn(
-        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg p-1.5 transition-shadow duration-160 ease-optical",
+        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg pt-2 pr-2 pb-1.5 pl-1.5 transition-shadow duration-160 ease-optical",
         hasTrailing ? "min-w-0 flex-1" : "shrink-0",
         dropHover && "is-drop-hover ring-1 ring-inset ring-focus-ring",
       )}

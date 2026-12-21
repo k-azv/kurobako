@@ -93,14 +93,20 @@ describe("parameter popover", () => {
     expect(view.switchFor("english_normalization").getAttribute("aria-label")).toBe(
       "English Normalization",
     );
+    const toggleLabel = panel.querySelector<HTMLLabelElement>(
+      '[data-testid="configuration-more-label-english_normalization"]',
+    )!;
+    expect(toggleLabel.htmlFor).toBe(view.switchFor("english_normalization").id);
     await click(view.switchFor("english_normalization"));
     expect(view.switchFor("english_normalization").getAttribute("aria-checked")).toBe("false");
 
     const formatRow = panel.querySelector('[data-parameter-key="audio_format"]')!;
-    expect(
-      formatRow.querySelector('[data-testid="configuration-more-label-audio_format"]')?.textContent,
-    ).toBe("音频格式");
+    const formatLabel = formatRow.querySelector<HTMLLabelElement>(
+      '[data-testid="configuration-more-label-audio_format"]',
+    )!;
+    expect(formatLabel.textContent).toBe("音频格式");
     const combobox = formatRow.querySelector<HTMLButtonElement>('[role="combobox"]')!;
+    expect(formatLabel.htmlFor).toBe(combobox.id);
     expect(combobox.textContent).toBe("mp3");
     await click(combobox);
     await flushMicrotasks();

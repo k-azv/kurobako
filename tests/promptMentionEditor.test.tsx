@@ -417,16 +417,29 @@ describe("PromptEditor @ mention floating candidate menu", () => {
     await waitFor(() => views.size === 1, "editor mounted");
     const editorView = [...views][0]!;
 
-    // Type "@" to open candidate menu
+    // Email address "@" must NOT open candidate menu
     await act(async () => {
-      editorView.dispatch(editorView.state.tr.insertText("让@", 1));
+      editorView.dispatch(editorView.state.tr.insertText("user@example.com", 1));
+    });
+    expect(document.querySelector('[data-testid="prompt-mention-menu"]')).toBeNull();
+    expect(editorView.dom.getAttribute("aria-expanded")).toBe("false");
+
+    // Reset and type CJK + "@" to open candidate menu
+    await act(async () => {
+      editorView.dispatch(
+        editorView.state.tr.delete(1, editorView.state.doc.content.size - 1).insertText("让@", 1),
+      );
     });
     await waitFor(
       () => document.querySelector('[data-testid="prompt-mention-menu"]') !== null,
       "mention menu opened",
     );
+    const menu = document.querySelector<HTMLElement>('[data-testid="prompt-mention-menu"]')!;
     const items = document.querySelectorAll('[data-testid="prompt-mention-item"]');
     expect(items).toHaveLength(3);
+    expect(editorView.dom.getAttribute("aria-expanded")).toBe("true");
+    expect(editorView.dom.getAttribute("aria-controls")).toBe(menu.id);
+    expect(editorView.dom.getAttribute("aria-activedescendant")).toBe(items[0]!.id);
 
     // Filter by fixed role "尾帧"
     await act(async () => {

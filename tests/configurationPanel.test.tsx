@@ -701,7 +701,12 @@ describe("generate readiness surface", () => {
     expect(trigger.getAttribute("data-unavailable")).toBe("true");
     const generate = view.byTestID<HTMLButtonElement>("configuration-generate");
     await waitFor(() => generate.disabled, "generate disabled");
-    expect(generate.title).toContain("所选模型已停用");
+    expect(generate.getAttribute("title")).toBeNull();
+    expect(generate.dataset.unavailableReason).toContain("所选模型已停用");
+    const slot = view.byTestID("configuration-generate-slot");
+    await act(async () => slot.focus());
+    await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "disabled tooltip");
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).toContain("所选模型已停用");
   });
 
   test("catches rejected onUndo shortcut inside configuration dock and displays error feedback", async () => {

@@ -77,7 +77,9 @@ function modelMatches(option: ModelOption, query: string): boolean {
   const normalizedQuery = query.trim().toLocaleLowerCase();
   return (
     !normalizedQuery ||
-    `${option.label} ${option.providerName}`.toLocaleLowerCase().includes(normalizedQuery)
+    `${option.label} ${option.providerName} ${option.modelID}`
+      .toLocaleLowerCase()
+      .includes(normalizedQuery)
   );
 }
 
@@ -387,13 +389,14 @@ function GenerateControl({
   const { messages } = useLocale();
   const slotClass =
     "configuration-generate-slot grid size-[34px] flex-none place-items-center rounded-full outline-none ml-auto";
+  const hasTooltip = readiness.disabled && Boolean(readiness.reason);
   const button = (
     <button
-      className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,scale] duration-160 ease-optical enabled:hover:bg-accent-hover enabled:hover:scale-[1.03] disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-ink-primary/14 data-[generate-state=invalid]:text-ink-muted data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-border-strong"
+      className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,scale] duration-160 ease-optical enabled:hover:bg-accent-hover enabled:hover:scale-[1.03] disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-status-failed-soft data-[generate-state=invalid]:text-status-failed data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-status-failed-border"
       data-testid="configuration-generate"
       type="button"
       aria-label={messages.panelGenerateAction()}
-      title={readiness.reason || messages.panelGenerateAction()}
+      title={hasTooltip ? undefined : readiness.reason || messages.panelGenerateAction()}
       disabled={readiness.disabled}
       data-generate-state={readiness.state}
       data-unavailable-reason={readiness.reason || undefined}
@@ -407,7 +410,7 @@ function GenerateControl({
       )}
     </button>
   );
-  if (!(readiness.disabled && readiness.reason)) {
+  if (!hasTooltip) {
     return (
       <span className={slotClass} data-testid="configuration-generate-slot">
         {button}
@@ -472,7 +475,6 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
       .join(" · ");
     const lockedItem = summaryItems.find((item) => item.locked);
     const lockText = lockedItem ? summaryLockSource(lockedItem, parameters) : "";
-    const label = showSummary && summaryText ? summaryText : messages.panelParametersButtonLabel();
     return (
       <button
         {...buttonProps}
@@ -488,7 +490,7 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
             ? messages.panelParametersSummaryAriaLabel(summaryText)
             : messages.panelParametersButtonLabel()
         }
-        title={lockedItem && lockText ? messages.panelParamLockedTooltip(lockText) : label}
+        title={lockedItem && lockText ? messages.panelParamLockedTooltip(lockText) : undefined}
       >
         {showSummary && summaryText ? (
           <span className="min-w-0 truncate tabular-nums">{summaryText}</span>
@@ -510,6 +512,49 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
     );
   },
 );
+
+function StaticParametersSummary({
+  summaryItems,
+  parameters,
+  showSummary,
+}: Pick<ParametersTriggerProps, "summaryItems" | "parameters" | "showSummary">): ReactElement {
+  const { messages } = useLocale();
+  const summaryText = summaryItems
+    .map((item) => summaryItemLabel(item, parameters))
+    .filter(Boolean)
+    .join(" · ");
+  const lockedItem = summaryItems.find((item) => item.locked);
+  const lockText = lockedItem ? summaryLockSource(lockedItem, parameters) : "";
+  return (
+    <span
+      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary"
+      data-testid="configuration-parameters-trigger"
+      aria-label={
+        showSummary && summaryText
+          ? messages.panelParametersSummaryAriaLabel(summaryText)
+          : messages.panelParametersButtonLabel()
+      }
+      title={lockedItem && lockText ? messages.panelParamLockedTooltip(lockText) : undefined}
+    >
+      {showSummary && summaryText ? (
+        <span className="min-w-0 truncate tabular-nums">{summaryText}</span>
+      ) : (
+        <>
+          <Settings size={13} aria-hidden="true" />
+          <span>{messages.panelParametersButtonLabel()}</span>
+        </>
+      )}
+      {lockedItem ? (
+        <Lock
+          size={11}
+          aria-hidden="true"
+          className="flex-none text-ink-muted"
+          data-testid="configuration-summary-lock"
+        />
+      ) : null}
+    </span>
+  );
+}
 
 export const ConfigurationFooter = memo(function ConfigurationFooter({
   audio = false,
@@ -568,14 +613,6 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   const modelStatus = evaluated?.protected_mode ? "unavailable" : evaluated?.model_status;
   let summaryCapsule: ReactElement | null = null;
   if (showSummaryCapsule) {
-    const trigger = (
-      <ParametersTrigger
-        summaryItems={summaryItems}
-        parameters={parameters}
-        showSummary={showSummary}
-        disabled={parametersReadOnly || suspended}
-      />
-    );
     summaryCapsule =
       popoverParameters.length > 0 ? (
         <ConfigurationParameterPopover
@@ -585,16 +622,27 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
           suspended={suspended}
           readOnly={parametersReadOnly}
           onChange={changeParameter}
-          trigger={trigger}
+          trigger={
+            <ParametersTrigger
+              summaryItems={summaryItems}
+              parameters={parameters}
+              showSummary={showSummary}
+              disabled={parametersReadOnly || suspended}
+            />
+          }
         />
       ) : (
-        trigger
+        <StaticParametersSummary
+          summaryItems={summaryItems}
+          parameters={parameters}
+          showSummary={showSummary}
+        />
       );
   }
 
   return (
     <div
-      className="configuration-footer flex min-w-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap max-[760px]:gap-1"
+      className="configuration-footer flex min-w-0 shrink-0 flex-nowrap items-center gap-[5px] overflow-visible whitespace-nowrap max-[760px]:gap-1"
       data-testid="configuration-footer"
     >
       <ConfigurationSelect

@@ -52,6 +52,7 @@ import {
   ConfigurationModelStatusBanner,
   ConfigurationNotice,
   ConfigurationPromptWell,
+  ConfigurationScrollBody,
   ConfigurationTaskFeedback,
   ConfigurationTextReferences,
   ConfigurationWarningStrip,
@@ -74,6 +75,7 @@ import {
   resolveReferenceSlotKind,
   shouldRefreshForChange,
   type SelectedNodeAnchor,
+  type TypeChangeRecovery,
 } from "./configFormHelpers";
 import { PromptEditor, type PromptEditorHandle } from "./PromptEditor";
 import { usePromptReferences } from "./promptReferences";
@@ -103,11 +105,6 @@ export interface NodeConfigurationProps {
   closeCanvasLayer: () => void;
   registerPromptEditorFlush?: (flush: (() => void) | null) => void;
   onHighlightReferenceEdge?: (edge: HighlightedReferenceEdge | null) => void;
-}
-
-interface TypeChangeRecovery {
-  nodeType: string;
-  reloadConfig: boolean;
 }
 
 export function NodeConfiguration(props: NodeConfigurationProps): ReactElement {
@@ -1166,72 +1163,74 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             quotaEntries={quotaEntries}
           />
 
-          <ConfigurationReferences
-            dropHover={dropHover}
-            readOnly={readOnly}
-            setDropHover={setDropHover}
-            addBrowserFile={referenceActions.addBrowserFile}
-            addLocalPath={referenceActions.addLocalPath}
-            active={active}
-            nodeDeleted={nodeDeleted}
-            setError={setError}
-            setPickerOpen={setPickerOpen}
-            mediaSlots={mediaSlots}
-            sensors={sensors}
-            dragStart={dragStart}
-            dragEnd={dragEnd}
-            setActiveSlot={setActiveSlot}
-            slotKind={slotKind}
-            suspended={suspended}
-            roles={roles}
-            roleKinds={roleKinds}
-            roleMeta={mode?.role_meta}
-            sources={sources}
-            nameFor={nodeNames.nameFor}
-            highlightedSlotID={highlightedSlotID}
-            orderedImageMode={orderedImageMode}
-            changeReferenceRole={referenceActions.changeReferenceRole}
-            removeReferenceSlot={referenceActions.removeReferenceSlot}
-            activeSlotValue={activeSlotValue}
-            trailing={inlineConfigurationQuota(evaluated?.modes, quotaEntries)}
-          />
-
-          <ConfigurationPromptWell>
-            <ConfigurationTextReferences
-              slots={textSlots}
+          <ConfigurationScrollBody>
+            <ConfigurationReferences
+              dropHover={dropHover}
+              readOnly={readOnly}
+              setDropHover={setDropHover}
+              addBrowserFile={referenceActions.addBrowserFile}
+              addLocalPath={referenceActions.addLocalPath}
+              active={active}
+              nodeDeleted={nodeDeleted}
+              setError={setError}
+              setPickerOpen={setPickerOpen}
+              mediaSlots={mediaSlots}
+              sensors={sensors}
+              dragStart={dragStart}
+              dragEnd={dragEnd}
+              setActiveSlot={setActiveSlot}
+              slotKind={slotKind}
+              suspended={suspended}
+              roles={roles}
+              roleKinds={roleKinds}
+              roleMeta={mode?.role_meta}
               sources={sources}
               nameFor={nodeNames.nameFor}
               highlightedSlotID={highlightedSlotID}
-              readOnly={readOnly}
-              onRemove={referenceActions.removeTextReference}
+              orderedImageMode={orderedImageMode}
+              changeReferenceRole={referenceActions.changeReferenceRole}
+              removeReferenceSlot={referenceActions.removeReferenceSlot}
+              activeSlotValue={activeSlotValue}
+              trailing={inlineConfigurationQuota(evaluated?.modes, quotaEntries)}
             />
-            <PromptEditor
-              ref={promptEditorRef}
-              nodeID={nodeID}
-              resetKey={`${nodeID}:${promptResetEpoch}`}
-              value={promptEditing.value}
-              references={promptReferences}
-              readOnly={readOnly}
-              disabled={!config}
-              onChange={editPrompt}
-              onBlur={flushPrompt}
-              onHighlightSlot={setHighlightedSlotID}
+
+            <ConfigurationPromptWell>
+              <ConfigurationTextReferences
+                slots={textSlots}
+                sources={sources}
+                nameFor={nodeNames.nameFor}
+                highlightedSlotID={highlightedSlotID}
+                readOnly={readOnly}
+                onRemove={referenceActions.removeTextReference}
+              />
+              <PromptEditor
+                ref={promptEditorRef}
+                nodeID={nodeID}
+                resetKey={`${nodeID}:${promptResetEpoch}`}
+                value={promptEditing.value}
+                references={promptReferences}
+                readOnly={readOnly}
+                disabled={!config}
+                onChange={editPrompt}
+                onBlur={flushPrompt}
+                onHighlightSlot={setHighlightedSlotID}
+              />
+            </ConfigurationPromptWell>
+
+            <ConfigurationNotice noticeText={notice} onClose={() => setNotice("")} />
+            <ConfigurationWarningStrip warnings={readiness.warnings} />
+
+            <ConfigurationFeedback
+              error={error || mutationError || invalidPromptRefReason}
+              saveError={promptEditing.error}
+              onRetrySave={() => void promptEditing.retry().catch(() => {})}
+              onRetryMutation={onRetryMutation}
+              retryMutationLabel={
+                typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
+              }
+              onDismissError={mutationError ? clearMutationError : undefined}
             />
-          </ConfigurationPromptWell>
-
-          <ConfigurationNotice noticeText={notice} onClose={() => setNotice("")} />
-          <ConfigurationWarningStrip warnings={readiness.warnings} />
-
-          <ConfigurationFeedback
-            error={error || mutationError || invalidPromptRefReason}
-            saveError={promptEditing.error}
-            onRetrySave={() => void promptEditing.retry().catch(() => {})}
-            onRetryMutation={onRetryMutation}
-            retryMutationLabel={
-              typeChangeRecovery ? messages.panelRetryLoad() : messages.sharedActionRetry()
-            }
-            onDismissError={mutationError ? clearMutationError : undefined}
-          />
+          </ConfigurationScrollBody>
 
           <ConfigurationFooter
             audio={audio}

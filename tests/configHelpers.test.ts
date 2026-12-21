@@ -87,7 +87,18 @@ describe("configurationLayout bottom HUD reservation", () => {
         anchor({ centerX: 430, y: 80, bottom: 206, bottomHudInset: stackedInset }),
       );
       expect(withStacked.top! + withStacked.maxHeight).toBe(shortViewport.height - stackedInset);
+
+      // Left-edge node clears the floating left toolbar (66px right edge + 10px gap = 76px)
+      const leftEdge = configurationLayout(anchor({ centerX: 180, y: 80, bottom: 206 }));
+      expect(leftEdge.left - leftEdge.width / 2).toBeGreaterThanOrEqual(76);
+      expect(leftEdge.left + leftEdge.width / 2).toBeLessThanOrEqual(shortViewport.width - 16);
     }, shortViewport);
+
+    withViewport(() => {
+      const narrow = configurationLayout(anchor({ centerX: 120, y: 80, bottom: 206 }));
+      expect(narrow.leftInset).toBe(16);
+      expect(narrow.left - narrow.width / 2).toBe(16);
+    }, { width: 640, height: 560 });
   });
 
   test("viewport placement reserves the dynamic bottom HUD inset", () => {

@@ -94,20 +94,22 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
     );
 
     const slotEl = view.byTestID("reference-slot-1");
+    const dragHandle = view.byTestID("reference-slot-1-drag");
     expect(view.byTestID("reference-slot-1-caption").textContent).toBe("首帧");
+    expect(slotEl.getAttribute("role")).toBeNull();
     expect(slotEl.getAttribute("title")).toBeNull();
 
     // Hover shows ONLY full source name (no role prefix, no source-kind badge, no ordinal)
-    await hoverElement(slotEl);
+    await hoverElement(dragHandle);
     await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "fixed hover tooltip");
     expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe("主角设定_正脸");
 
-    await leaveElement(slotEl);
+    await leaveElement(dragHandle);
     await waitFor(() => !document.querySelector(".ui-tooltip-popup"), "fixed tooltip closed");
 
     // Keyboard focus also shows ONLY full source name
     await act(async () => {
-      slotEl.focus();
+      dragHandle.focus();
     });
     await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "fixed focus tooltip");
     expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe("主角设定_正脸");
@@ -167,22 +169,22 @@ describe("SortableReferenceSlot two-tier captions and zero-redundancy tooltips",
       </TooltipProvider>,
     );
 
-    const longSlot = longView.byTestID("reference-slot-1");
+    const longDragHandle = longView.byTestID("reference-slot-1-drag");
     const captionText = longView.byTestID("reference-slot-1-caption").textContent ?? "";
     expect(captionText).toContain("…");
     expect(captionText.startsWith("主")).toBe(true);
     expect(captionText.endsWith("脸")).toBe(true);
     expect(captionText).not.toBe("主角设定_正脸");
 
-    await hoverElement(longSlot);
+    await hoverElement(longDragHandle);
     await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "long hover tooltip");
     expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe("主角设定_正脸");
 
-    await leaveElement(longSlot);
+    await leaveElement(longDragHandle);
     await waitFor(() => !document.querySelector(".ui-tooltip-popup"), "long tooltip closed");
 
     await act(async () => {
-      longSlot.focus();
+      longDragHandle.focus();
     });
     await waitFor(() => Boolean(document.querySelector(".ui-tooltip-popup")), "long focus tooltip");
     expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe("主角设定_正脸");

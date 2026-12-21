@@ -266,6 +266,10 @@ describe("configuration comboboxes", () => {
     await waitFor(() => Boolean(view.queryTestID("refresh-options-button")), "refresh button");
     await click(view.byTestID("refresh-options-button"));
     expect(status()).toBe("加载中");
+    expect(view.byTestID<HTMLButtonElement>("refresh-options-button").disabled).toBe(true);
+    expect(view.byTestID("refresh-options-button").getAttribute("aria-busy")).toBe("true");
+    await click(view.byTestID("refresh-options-button"));
+    expect(listOptions.mock.calls.filter((call) => call[3] === true)).toHaveLength(1);
     await act(async () =>
       refreshLoad.resolve(
         dynamicOptions([{ value: "voice-a", label: "音色 A" }], {

@@ -42,7 +42,7 @@
   width: var(--configuration-audio-width);
   /* 锚点限位随宽度逐帧计算，拖动画布时直接更新锚点 */
   left: clamp(
-    calc(16px + var(--configuration-half-width)),
+    calc(var(--configuration-left-inset, 16px) + var(--configuration-half-width)),
     var(--configuration-anchor-x),
     calc(100vw - 16px - var(--configuration-half-width))
   );
@@ -61,6 +61,9 @@
 }
 
 .node-configuration,
+.configuration-scroll-body,
+.configuration-feedback,
+.configuration-warning,
 .configuration-more-popover,
 .configuration-model-popover,
 .reference-picker-panel,
@@ -93,12 +96,25 @@
   pointer-events: none;
 }
 
+:where(:root[data-focus-modality="keyboard"]) .reference-slot-drag:focus > .reference-slot-visual,
 :where(:root[data-focus-modality="keyboard"]) .reference-slot:focus > .reference-slot-visual {
   outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
+@media (hover: none) {
+  .reference-slot-remove:not(.hidden) {
+    pointer-events: auto;
+    opacity: 1;
+  }
+}
+
 :where(:root[data-focus-modality="keyboard"]) .configuration-generate-slot:focus {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+:where(:root[data-focus-modality="keyboard"]) .configuration-text-pill:focus {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

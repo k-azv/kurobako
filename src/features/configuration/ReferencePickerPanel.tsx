@@ -1,5 +1,5 @@
 import type { Dispatch, ReactNode, SetStateAction } from "react";
-import { memo, useEffect, useId, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import {
@@ -177,7 +178,7 @@ export const ReferencePicker = memo(function ReferencePicker({
       }}
     >
       <DialogContent
-        className="reference-picker-dialog flex! h-[min(580px,calc(100vh-48px))] w-[min(820px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! px-5! py-[18px]!"
+        className="reference-picker-dialog flex! max-h-[min(580px,calc(100vh-48px))] min-h-[340px] w-[min(820px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! px-5! py-[18px]!"
         finalFocus={finalFocus}
         data-testid="reference-picker-dialog"
         onKeyDownCapture={(event) => {
@@ -240,14 +241,25 @@ function ReferencePickerPanelContent({
   const [query, setQuery] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [actionErrorCause, setActionErrorCause] = useState<unknown | null>(null);
+  const sessionRef = useRef(0);
+  const isCurrentSession = useCallback((session: number) => sessionRef.current === session, []);
 
   useEffect(() => {
+    sessionRef.current += 1;
+    setChoosing(false);
     if (!open) return;
     setSource("canvas");
     setLibraryScope("all");
     setQuery("");
     setActionErrorCause(null);
-  }, [open, projectID]);
+  }, [currentNodeID, open, projectID]);
+
+  useEffect(
+    () => () => {
+      sessionRef.current += 1;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (suspended && open) onOpenChange(false);
@@ -262,7 +274,10 @@ function ReferencePickerPanelContent({
         const textIDs = canvasNodes
           .filter(({ node }) => node.type === "text" && node.current_asset_id)
           .map(({ node }) => node.id);
-        const textBodies = await Promise.all(textIDs.map((id) => api.nodes.getNode(id)));
+        const textResults = await Promise.allSettled(textIDs.map((id) => api.nodes.getNode(id)));
+        const textBodies = textResults.flatMap((result) =>
+          result.status === "fulfilled" ? [result.value] : [],
+        );
         return canvasNodeReferenceChoices(canvasNodes, undefined, textBodies);
       }),
     enabled: open,
@@ -337,6 +352,8 @@ function ReferencePickerPanelContent({
   const addBlockReason = referenceAddBlockReason(referenceAdmission, reservedKinds);
 
   const { upload, choose, chooseCanvasNode, chooseLibraryItem } = createReferencePickerActions({
+    getSession: () => sessionRef.current,
+    isCurrentSession,
     setChoosing,
     imageOnlyUpload,
     onChoose,
@@ -617,6 +634,8 @@ function renderLocalUploadContent({
 }
 
 interface CreateReferencePickerActionsOptions {
+  getSession: () => number;
+  isCurrentSession: (session: number) => boolean;
   setChoosing: Dispatch<SetStateAction<boolean>>;
   imageOnlyUpload: boolean;
   onChoose: (asset: { id: string; kind: string }) => Promise<void>;
@@ -628,6 +647,8 @@ interface CreateReferencePickerActionsOptions {
 }
 
 function createReferencePickerActions({
+  getSession,
+  isCurrentSession,
   setChoosing,
   imageOnlyUpload,
   onChoose,
@@ -638,63 +659,71 @@ function createReferencePickerActions({
   onChoosePath,
 }: CreateReferencePickerActionsOptions) {
   const choose = async (asset: { id: string; kind: string }) => {
+    const session = getSession();
     setChoosing(true);
     try {
       await onChoose(asset);
+      if (!isCurrentSession(session)) return false;
       setError(null);
       onOpenChange(false);
       return true;
     } catch (cause) {
-      setError(cause);
+      if (isCurrentSession(session)) setError(cause);
       return false;
     } finally {
-      setChoosing(false);
+      if (isCurrentSession(session)) setChoosing(false);
     }
   };
 
   const chooseCanvasNode = async (nodeID: string) => {
     if (!onChooseCanvasNode) return false;
+    const session = getSession();
     setChoosing(true);
     try {
       await onChooseCanvasNode(nodeID);
+      if (!isCurrentSession(session)) return false;
       setError(null);
       onOpenChange(false);
       return true;
     } catch (cause) {
-      setError(cause);
+      if (isCurrentSession(session)) setError(cause);
       return false;
     } finally {
-      setChoosing(false);
+      if (isCurrentSession(session)) setChoosing(false);
     }
   };
 
   const chooseLibraryItem = async (item: AssetItem) => {
+    const session = getSession();
     setChoosing(true);
     try {
       await onChooseLibraryItem(item);
+      if (!isCurrentSession(session)) return;
       setError(null);
       onOpenChange(false);
     } catch (cause) {
-      setError(cause);
+      if (isCurrentSession(session)) setError(cause);
     } finally {
-      setChoosing(false);
+      if (isCurrentSession(session)) setChoosing(false);
     }
   };
 
   const upload = async () => {
+    const session = getSession();
     setChoosing(true);
     try {
       const path = imageOnlyUpload
         ? await api.mediaFiles.chooseImage()
         : await api.mediaFiles.chooseMedia();
-      if (!path) return;
+      if (!path || !isCurrentSession(session)) return;
       await onChoosePath(path);
+      if (!isCurrentSession(session)) return;
       setError(null);
       onOpenChange(false);
     } catch (cause) {
-      setError(cause);
+      if (isCurrentSession(session)) setError(cause);
     } finally {
-      setChoosing(false);
+      if (isCurrentSession(session)) setChoosing(false);
     }
   };
   return { upload, choose, chooseCanvasNode, chooseLibraryItem };
@@ -852,11 +881,11 @@ function LibraryChoices({
         </span>
       </div>
       {filteredItems.length ? (
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
+        <div className="grid min-h-[180px] grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
           {filteredItems.map((item, index) => {
             const rejection = rejectionForKind(item.kind);
             const reasonID = `reference-library-reason-${item.id}-${index}`;
-            return (
+            const button = (
               <button
                 key={item.id}
                 type="button"
@@ -866,7 +895,6 @@ function LibraryChoices({
                 data-blocked={rejection ? "true" : undefined}
                 aria-disabled={rejection ? "true" : undefined}
                 aria-describedby={rejection ? reasonID : undefined}
-                title={rejection || undefined}
                 disabled={choosing}
                 onClick={() => {
                   if (rejection) return;
@@ -905,6 +933,15 @@ function LibraryChoices({
                   </span>
                 </span>
               </button>
+            );
+            if (!rejection) return button;
+            return (
+              <Tooltip key={item.id}>
+                <TooltipTrigger delay={0} render={button} />
+                <TooltipContent side="top" align="center">
+                  {rejection}
+                </TooltipContent>
+              </Tooltip>
             );
           })}
         </div>
@@ -970,7 +1007,7 @@ function AssetChoices({
     );
   }
   return (
-    <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
+    <div className="grid min-h-[180px] grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
       {visibleChoices.map((choice, index) => {
         const alreadyReferenced = Boolean(choice.nodeID && referencedNodeSet?.has(choice.nodeID));
         const rejection = alreadyReferenced
@@ -980,9 +1017,10 @@ function AssetChoices({
         const testID = choice.assetID
           ? `reference-asset-${choice.assetID}`
           : `reference-node-${choice.nodeID ?? index}`;
-        return (
+        const itemKey = `${choice.nodeID ?? choice.assetID}-${index}`;
+        const button = (
           <button
-            key={`${choice.nodeID ?? choice.assetID}-${index}`}
+            key={itemKey}
             type="button"
             className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle"
             data-testid={testID}
@@ -992,7 +1030,6 @@ function AssetChoices({
             data-blocked={rejection ? "true" : undefined}
             aria-disabled={rejection ? "true" : undefined}
             aria-describedby={rejection ? reasonID : undefined}
-            title={rejection || undefined}
             disabled={choosing}
             onClick={() => {
               if (rejection) return;
@@ -1029,6 +1066,15 @@ function AssetChoices({
               </small>
             </span>
           </button>
+        );
+        if (!rejection) return button;
+        return (
+          <Tooltip key={itemKey}>
+            <TooltipTrigger delay={0} render={button} />
+            <TooltipContent side="top" align="center">
+              {rejection}
+            </TooltipContent>
+          </Tooltip>
         );
       })}
     </div>

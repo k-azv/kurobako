@@ -1,33 +1,128 @@
-import type { ReactElement } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactElement } from "react";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import type { PromptReferenceItem } from "./promptReferences";
 
+const MENU_MAX_HEIGHT = 256;
+const MENU_WIDTH = 280;
+const MENU_MARGIN = 12;
+
+export interface MentionAnchorCoords {
+  anchorLeft: number;
+  anchorTop: number;
+  anchorBottom: number;
+}
+
+export function resolveMentionAnchorCoords(
+  editor: {
+    view: {
+      coordsAtPos: (pos: number) => { left: number; top: number; bottom: number };
+      dom: HTMLElement;
+    };
+  },
+  pos: number,
+): MentionAnchorCoords {
+  const margin = 12;
+  const gap = 6;
+  try {
+    const coords = editor.view.coordsAtPos(pos);
+    if (coords && (coords.left !== 0 || coords.bottom !== 0)) {
+      return {
+        anchorLeft: coords.left,
+        anchorTop: coords.top - gap,
+        anchorBottom: coords.bottom + gap,
+      };
+    }
+  } catch {
+    // 退回编辑器容器边界
+  }
+  const rect = editor.view.dom.getBoundingClientRect();
+  return {
+    anchorLeft: rect.left || margin,
+    anchorTop: rect.top - gap,
+    anchorBottom: rect.bottom + gap,
+  };
+}
+
+function estimateMentionMenuHeight(itemCount: number): number {
+  if (itemCount <= 0) return 48;
+  return Math.min(MENU_MAX_HEIGHT, 12 + itemCount * 42);
+}
+
+function clampMentionPosition(
+  anchorLeft: number,
+  anchorTop: number,
+  anchorBottom: number,
+  menuHeight: number,
+): { left: number; top: number } {
+  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
+  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
+  const width = Math.min(MENU_WIDTH, Math.max(0, viewportWidth - MENU_MARGIN * 2));
+  const left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
+  const top =
+    anchorBottom + menuHeight > viewportHeight - MENU_MARGIN
+      ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
+      : Math.max(MENU_MARGIN, anchorBottom);
+  return { left, top };
+}
+
 interface PromptMentionMenuProps {
+  id: string;
   items: PromptReferenceItem[];
   hasAnyReferences: boolean;
   activeIndex: number;
-  left: number;
-  top: number;
+  anchorLeft: number;
+  anchorTop: number;
+  anchorBottom: number;
   onHoverIndex: (index: number) => void;
   onSelect: (item: PromptReferenceItem) => void;
 }
 
 export function PromptMentionMenu({
+  id,
   items,
   hasAnyReferences,
   activeIndex,
-  left,
-  top,
+  anchorLeft,
+  anchorTop,
+  anchorBottom,
   onHoverIndex,
   onSelect,
 }: PromptMentionMenuProps): ReactElement {
   const { messages } = useLocale();
+  const menuRef = useRef<HTMLDivElement>(null);
+  const optionRefs = useRef<Map<number, HTMLButtonElement>>(new Map());
+  const [coords, setCoords] = useState<{ left: number; top: number }>(() =>
+    clampMentionPosition(
+      anchorLeft,
+      anchorTop,
+      anchorBottom,
+      estimateMentionMenuHeight(items.length),
+    ),
+  );
+
+  useLayoutEffect(() => {
+    const measuredHeight = menuRef.current?.offsetHeight || estimateMentionMenuHeight(items.length);
+    const next = clampMentionPosition(anchorLeft, anchorTop, anchorBottom, measuredHeight);
+    setCoords((current) =>
+      Math.abs(current.left - next.left) < 1 && Math.abs(current.top - next.top) < 1
+        ? current
+        : next,
+    );
+  }, [anchorBottom, anchorLeft, anchorTop, items.length]);
+
+  useEffect(() => {
+    if (items.length === 0) return;
+    optionRefs.current.get(activeIndex)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeIndex, items.length]);
+
   return (
     <div
-      className="prompt-mention-menu fixed z-90 flex max-h-[256px] w-[280px] flex-col gap-0.5 overflow-y-auto rounded-md bg-glass-menu p-1.5 shadow-floating-composer ring-1 ring-inset ring-rim-focused"
-      style={{ left, top }}
+      ref={menuRef}
+      id={id}
+      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md bg-glass-menu p-1.5 shadow-floating-composer ring-1 ring-inset ring-rim-focused"
+      style={{ left: coords.left, top: coords.top }}
       role="listbox"
       aria-label={messages.panelMentionMenuAriaLabel()}
       data-testid="prompt-mention-menu"
@@ -46,7 +141,13 @@ export function PromptMentionMenu({
           return (
             <button
               key={item.slotID}
+              ref={(node) => {
+                if (node) optionRefs.current.set(index, node);
+                else optionRefs.current.delete(index);
+              }}
+              id={`${id}-option-${index}`}
               type="button"
+              tabIndex={-1}
               role="option"
               aria-selected={active}
               data-testid="prompt-mention-item"

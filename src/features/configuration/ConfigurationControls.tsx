@@ -31,6 +31,7 @@ import {
   type SelectRootProps,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   constraintMessage,
   lockSourceLabel,
@@ -97,6 +98,7 @@ function evaluatedOptions(parameter: EvaluatedParam): EvaluatedParamOption[] {
 }
 
 export interface ParameterControlProps {
+  id?: string;
   layout?: "footer" | "row";
   parameter: EvaluatedParam;
   providerID: string;
@@ -107,6 +109,7 @@ export interface ParameterControlProps {
 }
 
 export const ParameterControl = memo(function ParameterControl({
+  id,
   layout = "row",
   parameter,
   providerID,
@@ -119,6 +122,7 @@ export const ParameterControl = memo(function ParameterControl({
   if (parameter.kind === "searchable_select") {
     return (
       <SearchableSelectControl
+        id={id}
         layout={layout}
         parameter={parameter}
         providerID={providerID}
@@ -132,6 +136,7 @@ export const ParameterControl = memo(function ParameterControl({
   if (parameter.kind === "toggle") {
     return (
       <ToggleParameterControl
+        id={id}
         layout={layout}
         parameter={parameter}
         readOnly={readOnly}
@@ -141,6 +146,7 @@ export const ParameterControl = memo(function ParameterControl({
   }
   return (
     <SelectParameterControl
+      id={id}
       layout={layout}
       parameter={parameter}
       suspended={suspended}
@@ -151,6 +157,7 @@ export const ParameterControl = memo(function ParameterControl({
 });
 
 interface SelectParameterControlProps {
+  id?: string;
   layout: "footer" | "row";
   parameter: EvaluatedParam;
   suspended: boolean;
@@ -159,6 +166,7 @@ interface SelectParameterControlProps {
 }
 
 function SelectParameterControl({
+  id,
   layout,
   parameter,
   suspended,
@@ -191,6 +199,7 @@ function SelectParameterControl({
       }}
     >
       <SelectTrigger
+        id={id}
         className={cn(
           "configuration-parameter overflow-hidden text-xs! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
           layout === "row"
@@ -212,22 +221,31 @@ function SelectParameterControl({
         {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
       </SelectTrigger>
       <SelectContent finalFocus={!suspended}>
-        {items.map((item) => (
-          <SelectItem
-            key={item.value}
-            value={item.value}
-            disabled={item.disabled}
-            title={item.title}
-          >
-            {item.label}
-          </SelectItem>
-        ))}
+        {items.map((item) => {
+          const selectItem = (
+            <SelectItem key={item.value} value={item.value} disabled={item.disabled}>
+              {item.label}
+            </SelectItem>
+          );
+          if (item.disabled && item.title) {
+            return (
+              <Tooltip key={item.value}>
+                <TooltipTrigger delay={0} render={selectItem} />
+                <TooltipContent side="right" align="center">
+                  {item.title}
+                </TooltipContent>
+              </Tooltip>
+            );
+          }
+          return selectItem;
+        })}
       </SelectContent>
     </ConfigurationSelect>
   );
 }
 
 interface ToggleParameterControlProps {
+  id?: string;
   layout: "footer" | "row";
   parameter: EvaluatedParam;
   readOnly: boolean;
@@ -235,13 +253,15 @@ interface ToggleParameterControlProps {
 }
 
 function ToggleParameterControl({
+  id,
   layout,
   parameter,
   readOnly,
   onChange,
 }: ToggleParameterControlProps): ReactElement {
-  const { messages } = useLocale();
-  const id = useId();
+  useLocale();
+  const fallbackId = useId();
+  const controlID = id ?? fallbackId;
   const label = parameterText(parameter);
   const state = parameterState(parameter);
   const title = parameterReasonText(parameter);
@@ -250,7 +270,7 @@ function ToggleParameterControl({
   if (layout === "row") {
     return (
       <Switch
-        id={id}
+        id={controlID}
         aria-label={label}
         checked={checked}
         disabled={disabled}
@@ -264,7 +284,10 @@ function ToggleParameterControl({
   return (
     <button
       className={cn(
-        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[9px] text-xs whitespace-nowrap text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 px-[9px] text-xs whitespace-nowrap transition-colors duration-160 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+        checked
+          ? "bg-interactive-active font-medium text-ink-primary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong"
+          : "bg-interactive-rest text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary",
         state === "invalid" && "text-status-failed ring-1 ring-inset ring-status-failed-border",
         state === "warning" &&
           "bg-status-warning-soft text-status-warning ring-1 ring-inset ring-status-warning-border",
@@ -277,13 +300,14 @@ function ToggleParameterControl({
       disabled={disabled}
       onClick={() => onChange(checked ? "false" : "true")}
     >
-      <span>{`${label} · ${checked ? messages.catalogOptionOn() : messages.catalogOptionOff()}`}</span>
+      <span>{label}</span>
       {state ? <CircleAlert size={11} aria-hidden="true" /> : null}
     </button>
   );
 }
 
 interface SearchableSelectControlProps {
+  id?: string;
   layout: "footer" | "row";
   parameter: EvaluatedParam;
   providerID: string;
@@ -315,19 +339,23 @@ function useDynamicOptions(providerID: string, modelID: string, parameter: Evalu
   const [refreshPhase, setRefreshPhase] = useState<"idle" | "loading" | "done">("idle");
   const [refreshFailure, setRefreshFailure] = useState("");
   const epoch = useRef(0);
+  const refreshInFlightRef = useRef(false);
   useEffect(() => {
     epoch.current += 1;
+    refreshInFlightRef.current = false;
     setRefreshPhase("idle");
     setRefreshFailure("");
   }, [providerID, modelID, parameter.key]);
   useEffect(
     () => () => {
       epoch.current += 1;
+      refreshInFlightRef.current = false;
     },
     [],
   );
   const refresh = useCallback(() => {
-    if (!enabled) return;
+    if (!enabled || refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
     const current = ++epoch.current;
     setRefreshPhase("loading");
     setRefreshFailure("");
@@ -335,11 +363,13 @@ function useDynamicOptions(providerID: string, modelID: string, parameter: Evalu
       .listOptions(providerID, modelID, parameter.key, true)
       .then((fresh) => {
         if (epoch.current !== current) return;
+        refreshInFlightRef.current = false;
         queryClient.setQueryData(queryKey, fresh);
         setRefreshPhase("done");
       })
       .catch((cause) => {
         if (epoch.current !== current) return;
+        refreshInFlightRef.current = false;
         setRefreshPhase("idle");
         setRefreshFailure(formatConfigurationError(cause));
       });
@@ -350,6 +380,7 @@ function useDynamicOptions(providerID: string, modelID: string, parameter: Evalu
     queryError: query.error ? formatConfigurationError(query.error) : "",
     refreshFailure,
     refreshPhase,
+    isRefreshing: refreshPhase === "loading",
     refresh,
   };
 }
@@ -375,6 +406,7 @@ interface SearchableOptionPopupProps {
   options: SearchableOption[];
   searchRef: RefObject<HTMLInputElement | null>;
   loading: boolean;
+  isRefreshing: boolean;
   providerAvailable: boolean;
   statusText: string;
   error: string;
@@ -392,6 +424,7 @@ function SearchableOptionPopup({
   options,
   searchRef,
   loading,
+  isRefreshing,
   providerAvailable,
   statusText,
   error,
@@ -402,6 +435,7 @@ function SearchableOptionPopup({
   onChooseCustom,
 }: SearchableOptionPopupProps): ReactElement {
   const { messages } = useLocale();
+  const busy = loading || isRefreshing;
   const trimmed = search.trim();
   const showCustomAction =
     parameter.allow_custom_value &&
@@ -420,15 +454,12 @@ function SearchableOptionPopup({
             data-testid="refresh-options-button"
             type="button"
             aria-label={messages.panelRefreshParameterAriaLabel(label)}
+            aria-busy={isRefreshing ? "true" : undefined}
             title={messages.panelRefreshTitle()}
-            disabled={loading || readOnly || !providerAvailable}
+            disabled={busy || readOnly || !providerAvailable}
             onClick={onRefresh}
           >
-            <RefreshCw
-              className={loading ? "spin" : ""}
-              size={12}
-              trigger={loading ? "none" : "auto"}
-            />
+            <RefreshCw className={busy ? "spin" : ""} size={12} trigger={busy ? "none" : "auto"} />
           </button>
         ) : null}
       </ComboboxSearch>
@@ -452,10 +483,14 @@ function SearchableOptionPopup({
       </ComboboxEmpty>
       {showCustomAction ? (
         <button
-          className="configuration-dynamic-custom mt-[5px] flex w-full cursor-pointer items-center rounded-xs border-0 bg-transparent px-2 py-1.5 text-left text-xs text-ink-primary hover:bg-interactive-hover"
+          className="configuration-dynamic-custom mt-[5px] flex w-full cursor-pointer items-center rounded-xs border-0 bg-transparent px-2 py-1.5 text-left text-xs text-ink-primary hover:not-disabled:bg-interactive-hover disabled:cursor-not-allowed disabled:opacity-45"
           data-testid="configuration-use-custom-value"
           type="button"
-          onClick={() => onChooseCustom(trimmed)}
+          disabled={readOnly}
+          onClick={() => {
+            if (readOnly) return;
+            onChooseCustom(trimmed);
+          }}
         >
           {messages.panelUseCustomValue(trimmed)}
         </button>
@@ -478,6 +513,7 @@ function SearchableOptionPopup({
 }
 
 function SearchableSelectControl({
+  id,
   layout,
   parameter,
   providerID,
@@ -491,11 +527,8 @@ function SearchableSelectControl({
   const [search, setSearch] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const label = parameterText(parameter);
-  const { data, loading, queryError, refreshFailure, refreshPhase, refresh } = useDynamicOptions(
-    providerID,
-    modelID,
-    parameter,
-  );
+  const { data, loading, queryError, refreshFailure, refreshPhase, isRefreshing, refresh } =
+    useDynamicOptions(providerID, modelID, parameter);
   const rawOptions: ParamOption[] =
     data && data.options.length > 0 ? data.options : parameter.options;
   const options: SearchableOption[] = rawOptions.map((option) => ({
@@ -537,9 +570,6 @@ function SearchableSelectControl({
       inputValue={search}
       onInputValueChange={(nextSearch) => {
         setSearch(nextSearch);
-        if (refreshPhase === "done") {
-          // 输入过滤时保留已完成态直至重新打开弹层
-        }
       }}
       open={suspended || disabled ? false : open}
       onOpenChange={(nextOpen) => {
@@ -554,6 +584,7 @@ function SearchableSelectControl({
       }}
     >
       <ComboboxTrigger
+        id={id}
         className={cn(
           "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
           layout === "row"
@@ -585,6 +616,7 @@ function SearchableSelectControl({
           options={options}
           searchRef={searchRef}
           loading={loading}
+          isRefreshing={isRefreshing}
           providerAvailable={Boolean(providerID)}
           statusText={statusText}
           error={error}
@@ -691,6 +723,7 @@ function ParameterRow({
         ) : null}
       </label>
       <ParameterControl
+        id={id}
         layout="row"
         parameter={parameter}
         providerID={providerID}
@@ -742,6 +775,7 @@ export const ConfigurationParameterPopover = memo(function ConfigurationParamete
         data-testid={contentTestID}
         align="end"
         sideOffset={8}
+        finalFocus={() => !readOnly && !suspended}
       >
         <header className="mb-2.5 flex items-center justify-between gap-3 text-xs font-semibold text-ink-primary">
           <span>{messages.panelParametersButtonLabel()}</span>

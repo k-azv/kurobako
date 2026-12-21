@@ -25,15 +25,23 @@ export const footerBaseWidth = 640;
 
 const configurationGap = 12;
 const configurationMargin = 16;
+// 左侧浮动工具栏右缘为 18(left) + 7*2(padding) + 34(button) = 66px，留 10px 间距
+const leftToolbarSafeMargin = 76;
 const configurationMinimumHeight = 220;
 
 export interface ConfigurationDockLayout {
   left: number;
+  leftInset: number;
   top?: number;
   bottom?: number;
   width: number;
   maxHeight: number;
   placement: "above" | "below" | "viewport";
+}
+
+export interface TypeChangeRecovery {
+  nodeType: string;
+  reloadConfig: boolean;
 }
 
 export function footerMaxWidth(viewportWidth: number, margin = 16): number {
@@ -42,6 +50,12 @@ export function footerMaxWidth(viewportWidth: number, margin = 16): number {
 
 export function footerDockWidth(viewportWidth: number, margin = 16): number {
   return Math.min(footerMaxWidth(viewportWidth, margin), footerBaseWidth);
+}
+
+function resolveLeftSafeInset(viewportWidth: number, dockWidth: number): number {
+  return viewportWidth >= leftToolbarSafeMargin + dockWidth + configurationMargin
+    ? leftToolbarSafeMargin
+    : configurationMargin;
 }
 
 export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDockLayout {
@@ -53,11 +67,10 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   );
   const width = footerDockWidth(viewportWidth, configurationMargin);
   const halfWidth = width / 2;
-  const maximumLeft = Math.max(
-    configurationMargin + halfWidth,
-    viewportWidth - configurationMargin - halfWidth,
-  );
-  const left = Math.min(Math.max(anchor.centerX, configurationMargin + halfWidth), maximumLeft);
+  const leftInset = resolveLeftSafeInset(viewportWidth, width);
+  const minimumLeft = leftInset + halfWidth;
+  const maximumLeft = Math.max(minimumLeft, viewportWidth - configurationMargin - halfWidth);
+  const left = Math.min(Math.max(anchor.centerX, minimumLeft), maximumLeft);
   const effectiveBottom = Math.max(anchor.bottom, anchor.drawerBottom ?? anchor.bottom);
   const effectiveTop = Math.min(anchor.y, anchor.nameTop ?? anchor.y);
   const availableBelow = viewportHeight - effectiveBottom - configurationGap - bottomHudInset;
@@ -72,6 +85,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   if (placement === "viewport") {
     return {
       left,
+      leftInset,
       top: configurationMargin,
       width,
       maxHeight: Math.max(1, viewportHeight - configurationMargin - bottomHudInset),
@@ -87,6 +101,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
     );
     return {
       left,
+      leftInset,
       bottom,
       width,
       maxHeight: Math.max(1, viewportHeight - configurationMargin - bottom),
@@ -100,6 +115,7 @@ export function configurationLayout(anchor: SelectedNodeAnchor): ConfigurationDo
   );
   return {
     left,
+    leftInset,
     top,
     width,
     maxHeight: Math.max(1, viewportHeight - bottomHudInset - top),

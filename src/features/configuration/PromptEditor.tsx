@@ -18,6 +18,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -37,7 +38,11 @@ import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
 import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
 import { cn } from "@/lib/utils";
-import { PromptMentionMenu } from "./PromptMentionMenu";
+import {
+  PromptMentionMenu,
+  resolveMentionAnchorCoords,
+  type MentionAnchorCoords,
+} from "./PromptMentionMenu";
 import {
   filterPromptReferences,
   resolvePromptRefState,
@@ -125,6 +130,11 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
     );
   }
 
+  let invalidAriaLabel: string | undefined;
+  if (!resolved.valid) {
+    invalidAriaLabel = resolved.reason ? `${resolved.label} — ${resolved.reason}` : resolved.label;
+  }
+
   const pill = (
     <span
       className={cn(
@@ -136,6 +146,8 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
       data-testid="prompt-ref-pill"
       data-slot-id={slotID}
       data-valid={resolved.valid ? "true" : "false"}
+      aria-invalid={!resolved.valid ? "true" : undefined}
+      aria-label={invalidAriaLabel}
       tabIndex={0}
       onMouseEnter={handleHighlightEnter}
       onMouseLeave={handleHighlightLeave}
@@ -360,12 +372,12 @@ interface MentionMatch {
   query: string;
 }
 
-interface MentionPopoverState {
+interface MentionPopoverState extends MentionAnchorCoords {
   match: MentionMatch;
   activeIndex: number;
-  left: number;
-  top: number;
 }
+
+const MENTION_DISALLOWED_PREV_RE = /[A-Za-z0-9._%+-]/;
 
 function detectMentionMatch(state: EditorState): MentionMatch | null {
   const { selection } = state;
@@ -375,41 +387,11 @@ function detectMentionMatch(state: EditorState): MentionMatch | null {
   const textBefore = $from.parent.textBetween(0, $from.parentOffset, "\uFFFC", "\uFFFC");
   const atIndex = textBefore.lastIndexOf("@");
   if (atIndex < 0) return null;
+  if (atIndex > 0 && MENTION_DISALLOWED_PREV_RE.test(textBefore[atIndex - 1]!)) return null;
   const query = textBefore.slice(atIndex + 1);
   if (/[\s\uFFFC]/.test(query)) return null;
   const from = $from.pos - (textBefore.length - atIndex);
   return { from, to: $from.pos, query };
-}
-
-function resolveMentionCoords(editor: Editor, pos: number): { left: number; top: number } {
-  const menuWidth = 280;
-  const menuHeight = 256;
-  const margin = 12;
-  let rawLeft = margin;
-  let rawTop = margin;
-  try {
-    const coords = editor.view.coordsAtPos(pos);
-    if (coords && (coords.left !== 0 || coords.bottom !== 0)) {
-      rawLeft = coords.left;
-      rawTop = coords.bottom + 6;
-    } else {
-      const rect = editor.view.dom.getBoundingClientRect();
-      rawLeft = rect.left;
-      rawTop = rect.bottom + 6;
-    }
-  } catch {
-    const rect = editor.view.dom.getBoundingClientRect();
-    rawLeft = rect.left;
-    rawTop = rect.bottom + 6;
-  }
-  const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
-  const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
-  const left = Math.max(margin, Math.min(rawLeft, viewportWidth - menuWidth - margin));
-  const top =
-    rawTop + menuHeight > viewportHeight - margin
-      ? Math.max(margin, rawTop - menuHeight - 28)
-      : Math.max(margin, rawTop);
-  return { left, top };
 }
 
 function findLastTokensIndex(
@@ -517,6 +499,7 @@ export const PromptEditor = memo(
     const [mentionState, setMentionState] = useState<MentionPopoverState | null>(null);
     const mentionStateRef = useRef<MentionPopoverState | null>(null);
     const dismissedAtPosRef = useRef<number | null>(null);
+    const mentionMenuID = useId();
 
     if (appliedNodeID.current !== nodeID) {
       lastValidLabelsRef.current = new Map();
@@ -579,7 +562,7 @@ export const PromptEditor = memo(
           dismissedAtPosRef.current = null;
         }
         dismissedAtPosRef.current = null;
-        const coords = resolveMentionCoords(instance, match.to);
+        const coords = resolveMentionAnchorCoords(instance, match.to);
         const filtered = filterPromptReferences(referencesRef.current.items, match.query);
         const previous = mentionStateRef.current;
         const sameTrigger =
@@ -590,8 +573,7 @@ export const PromptEditor = memo(
         const next: MentionPopoverState = {
           match,
           activeIndex: nextIndex,
-          left: coords.left,
-          top: coords.top,
+          ...coords,
         };
         mentionStateRef.current = next;
         setMentionState(next);
@@ -715,7 +697,7 @@ export const PromptEditor = memo(
       closeMention,
     });
 
-    usePromptEditableSync(editor, readOnly, disabled, closeMention);
+    usePromptEditableSync(editor, readOnly, disabled, closeMention, compositionRef);
 
     usePromptEditorSync({
       editor,
@@ -747,6 +729,53 @@ export const PromptEditor = memo(
         mentionState ? filterPromptReferences(references.items, mentionState.match.query) : [],
       [mentionState, references.items],
     );
+    const isMentionOpen = Boolean(mentionState && !readOnly && !disabled);
+    const clampedMentionIndex = Math.min(
+      mentionState?.activeIndex ?? 0,
+      Math.max(0, mentionItems.length - 1),
+    );
+    const activeMentionOptionID =
+      isMentionOpen && mentionItems.length > 0
+        ? `${mentionMenuID}-option-${clampedMentionIndex}`
+        : undefined;
+
+    useEffect(() => {
+      if (!editor || editor.isDestroyed) return;
+      const root = editor.view.dom;
+      root.setAttribute("aria-expanded", String(isMentionOpen));
+      if (isMentionOpen) root.setAttribute("aria-controls", mentionMenuID);
+      else root.removeAttribute("aria-controls");
+      if (activeMentionOptionID) {
+        root.setAttribute("aria-activedescendant", activeMentionOptionID);
+      } else {
+        root.removeAttribute("aria-activedescendant");
+      }
+    }, [activeMentionOptionID, editor, isMentionOpen, mentionMenuID]);
+
+    useEffect(() => {
+      if (!isMentionOpen || !editor || editor.isDestroyed) return;
+      const reposition = () => {
+        const current = mentionStateRef.current;
+        if (!current) return;
+        const coords = resolveMentionAnchorCoords(editor, current.match.to);
+        if (
+          Math.abs(current.anchorLeft - coords.anchorLeft) < 0.5 &&
+          Math.abs(current.anchorTop - coords.anchorTop) < 0.5 &&
+          Math.abs(current.anchorBottom - coords.anchorBottom) < 0.5
+        ) {
+          return;
+        }
+        const next = { ...current, ...coords };
+        mentionStateRef.current = next;
+        setMentionState(next);
+      };
+      document.addEventListener("scroll", reposition, true);
+      window.addEventListener("resize", reposition);
+      return () => {
+        document.removeEventListener("scroll", reposition, true);
+        window.removeEventListener("resize", reposition);
+      };
+    }, [editor, isMentionOpen]);
 
     useEffect(() => {
       const host = editorHostRef.current;
@@ -765,17 +794,16 @@ export const PromptEditor = memo(
         <div ref={editorHostRef} className="w-full min-w-0">
           <EditorContent editor={editor} />
         </div>
-        {mentionState && !readOnly && !disabled
+        {isMentionOpen && mentionState
           ? createPortal(
               <PromptMentionMenu
+                id={mentionMenuID}
                 items={mentionItems}
                 hasAnyReferences={references.items.length > 0}
-                activeIndex={Math.min(
-                  mentionState.activeIndex,
-                  Math.max(0, mentionItems.length - 1),
-                )}
-                left={mentionState.left}
-                top={mentionState.top}
+                activeIndex={clampedMentionIndex}
+                anchorLeft={mentionState.anchorLeft}
+                anchorTop={mentionState.anchorTop}
+                anchorBottom={mentionState.anchorBottom}
                 onHoverIndex={(index) => {
                   const next = mentionStateRef.current
                     ? { ...mentionStateRef.current, activeIndex: index }
@@ -798,8 +826,10 @@ function usePromptEditableSync(
   readOnly: boolean,
   disabled: boolean,
   closeMention: () => void,
+  compositionRef: RefObject<ImeComposition | null>,
 ) {
   const { messages } = useLocale();
+  const lastPlaceholderRef = useRef<string | null>(null);
   useEffect(() => {
     if (!editor) return;
     const nextEditable = !readOnly && !disabled;
@@ -813,9 +843,17 @@ function usePromptEditableSync(
     root.setAttribute("aria-readonly", String(readOnly || disabled));
     root.setAttribute("aria-disabled", String(disabled));
     root.setAttribute("aria-label", messages.panelPromptInputAriaLabel());
-    // 空文档占位符由 Placeholder 装饰函数按当前语言重算，刷新视图即可替换而不改文档
-    editor.view.updateState(editor.state);
-  }, [closeMention, disabled, editor, messages, readOnly]);
+    const nextPlaceholder = messages.panelPromptPlaceholder();
+    const isComposing =
+      compositionRef.current?.isActive || (editor.view.composing && editor.view.hasFocus());
+    if (lastPlaceholderRef.current === null) {
+      lastPlaceholderRef.current = nextPlaceholder;
+    } else if (!isComposing && lastPlaceholderRef.current !== nextPlaceholder) {
+      // 空文档占位符由 Placeholder 装饰函数按当前语言重算，仅在非 IME 且文案真变化时刷新视图
+      lastPlaceholderRef.current = nextPlaceholder;
+      editor.view.updateState(editor.state);
+    }
+  }, [closeMention, compositionRef, disabled, editor, messages, readOnly]);
 }
 
 interface UsePromptNodeSwitchOptions {
@@ -1048,9 +1086,11 @@ function usePromptEditorInstance({
       editorProps: {
         attributes: {
           class:
-            "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.65] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false][aria-disabled=false]]:cursor-text [&[contenteditable=false]]:select-text",
+            "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false][aria-disabled=false]]:cursor-text [&[contenteditable=false]]:select-text",
           "data-testid": "configuration-prompt-input",
-          role: "textbox",
+          role: "combobox",
+          "aria-autocomplete": "list",
+          "aria-expanded": "false",
           "aria-label": activeMessages().panelPromptInputAriaLabel(),
           "aria-multiline": "true",
           "aria-readonly": String(readOnly || disabled),
@@ -1058,7 +1098,13 @@ function usePromptEditorInstance({
         },
         handleKeyDown(_view, event) {
           const activeMention = mentionStateRef.current;
-          if (!activeMention || handlers.current.readOnly) return false;
+          if (
+            !activeMention ||
+            handlers.current.readOnly ||
+            isImeComposingKeyEvent(event, compositionRef.current)
+          ) {
+            return false;
+          }
           const items = filterPromptReferences(
             referencesRef.current.items,
             activeMention.match.query,

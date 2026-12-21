@@ -282,7 +282,7 @@ describe("reference slot drag reorder & transitions", () => {
       pointerType: "mouse",
       isPrimary: true,
     };
-    const src = view.byTestID(`reference-slot-${fromNum}`);
+    const src = view.byTestID(`reference-slot-${fromNum}-drag`);
     await act(async () => {
       src.dispatchEvent(
         new PointerEvent("pointerdown", { ...base, button: 0, buttons: 1, clientX: sx, clientY: sy }),
@@ -535,7 +535,7 @@ describe("reference slot drag reorder & transitions", () => {
 
     const view = await renderDock(nodeID);
     await waitFor(() => Boolean(view.queryTestID("reference-slot-2")), "slots mounted");
-    const slot1 = view.byTestID("reference-slot-1");
+    const slot1 = view.byTestID("reference-slot-1-drag");
     await act(async () => slot1.focus());
     await pressKey(slot1, " ", { code: "Space" });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));
@@ -644,7 +644,7 @@ describe("reference slot drag reorder & transitions", () => {
     expect(overlayAnims()[0]!.cancels).toBeGreaterThanOrEqual(1);
 
     const animCountBeforeSecond = animations.length;
-    const slot1 = view.byTestID("reference-slot-1");
+    const slot1 = view.byTestID("reference-slot-1-drag");
     await act(async () => slot1.focus());
     await pressKey(slot1, " ", { code: "Space" });
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)));

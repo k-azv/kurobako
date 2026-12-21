@@ -123,7 +123,7 @@ async function mountPrompt(initial: { value: string | PromptToken[]; resetKey: s
     capture,
     ref,
     changes,
-    dom: vh.container.querySelector<HTMLElement>('[role="textbox"]')!,
+    dom: vh.container.querySelector<HTMLElement>('[role="combobox"]')!,
     view: [...capture.views][0]!,
     update: async (next: Partial<typeof initial>) => (
       (props = { ...props, ...next }),

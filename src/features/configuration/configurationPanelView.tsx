@@ -260,7 +260,7 @@ function ConfigurationTextReferencePill({
       data-slot-id={slot.id}
       data-ref-highlighted={highlighted ? "true" : undefined}
       className={cn(
-        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary outline-none transition-colors duration-160 ease-optical",
+        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary transition-colors duration-160 ease-optical",
         highlighted
           ? "bg-interactive-strong ring-1 ring-inset ring-focus-ring"
           : "bg-interactive-hover ring-0",
@@ -333,6 +333,14 @@ export function ConfigurationPromptWell({ children }: { children: ReactNode }): 
   );
 }
 
+export function ConfigurationScrollBody({ children }: { children: ReactNode }): ReactElement {
+  return (
+    <div className="configuration-scroll-body flex min-h-0 flex-1 flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain py-0.5">
+      {children}
+    </div>
+  );
+}
+
 export interface ConfigurationFeedbackProps {
   error: string;
   saveError?: string | null;
@@ -357,12 +365,12 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
   if (!messages.length) return null;
   return (
     <div
-      className="configuration-feedback rounded-sm bg-status-failed-soft px-2.5 py-[7px] text-[13px] leading-[1.45] text-status-failed select-text"
+      className="configuration-feedback max-h-[96px] overflow-y-auto overscroll-contain rounded-sm bg-status-failed-soft px-2.5 py-[7px] text-[13px] leading-[1.45] text-status-failed select-text"
       data-testid="configuration-feedback"
       role="alert"
     >
       {messages.map((message, index) => (
-        <p key={message} className={cn("m-0 truncate", index > 0 && "mt-[3px]")}>
+        <p key={message} className={cn("m-0 break-words", index > 0 && "mt-[3px]")}>
           {message}
         </p>
       ))}
@@ -416,14 +424,14 @@ export const ConfigurationWarningStrip = memo(function ConfigurationWarningStrip
   if (!warnings.length) return null;
   return (
     <div
-      className="configuration-warning flex items-start gap-[7px] rounded-sm border border-status-warning-border bg-status-warning-soft px-[9px] py-1.5 text-xs leading-[1.45] text-ink-secondary select-text"
+      className="configuration-warning flex max-h-[84px] items-start gap-[7px] overflow-y-auto overscroll-contain rounded-sm border border-status-warning-border bg-status-warning-soft px-[9px] py-1.5 text-xs leading-[1.45] text-ink-secondary select-text"
       data-testid="configuration-warning"
       role="status"
     >
       <CircleAlert className="mt-0.5 flex-none text-status-warning" size={12} aria-hidden="true" />
       <div className="grid min-w-0 gap-[3px]">
         {warnings.map((warning) => (
-          <p key={warning} className="m-0 truncate">
+          <p key={warning} className="m-0 break-words">
             {warning}
           </p>
         ))}
@@ -618,7 +626,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   if (modes.length <= 1) return null;
   return (
     <div
-      className="flex min-w-0 items-center justify-between gap-2.5"
+      className="flex min-h-[25px] min-w-0 shrink-0 items-center justify-between gap-2.5"
       data-generate-state={readiness.state}
     >
       <div
@@ -633,7 +641,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
             <button
               key={value.id}
               className={cn(
-                "h-[25px] cursor-pointer rounded-xs border-0 px-2.5 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                "h-[25px] shrink-0 cursor-pointer rounded-xs border-0 px-2.5 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
                 active
                   ? "is-active bg-interactive-active font-semibold text-ink-primary disabled:bg-interactive-rest disabled:text-ink-secondary"
                   : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary disabled:bg-transparent disabled:text-ink-muted",
@@ -907,7 +915,7 @@ export function ConfigurationDockShell({
       variant="popover"
       rim="resting"
       radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-auto px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical motion-reduce:transition-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical motion-reduce:transition-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
       aria-label={messages.panelRegionAriaLabel()}
       aria-hidden={suspended}
@@ -969,6 +977,7 @@ function dockStyle(
     ? {
         "--configuration-audio-width": `${layout.width}px`,
         "--configuration-anchor-x": `${anchorCenterX}px`,
+        "--configuration-left-inset": `${layout.leftInset}px`,
       }
     : { left: layout.left, width: layout.width };
   return { ...horizontal, top: layout.top, bottom: layout.bottom, maxHeight: layout.maxHeight };
