@@ -257,7 +257,7 @@ export function TaskAbandonDialog({
           </div>
         </DialogHeader>
 
-        <DialogDescription className="mt-4 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary ring-1 ring-inset ring-status-warning-border">
+        <DialogDescription className="mt-4 mb-0 rounded-sm border border-status-warning-border bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary">
           {messages.tasksAbandonDialogDescription()}
         </DialogDescription>
 

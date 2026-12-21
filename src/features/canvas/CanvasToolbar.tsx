@@ -109,16 +109,19 @@ function CanvasNodeCreateMenu({
 
 export function CanvasToolbar({
   hasNodes = true,
+  dimPrimary = false,
   onAdd,
   onImport,
   onOpenLibrary,
 }: {
   hasNodes?: boolean;
+  dimPrimary?: boolean;
   onAdd: (kind: NodeKind) => void;
   onImport: () => void;
   onOpenLibrary: () => void;
 }): React.JSX.Element {
   const { messages } = useLocale();
+  const emphasizeAdd = hasNodes && !dimPrimary;
   return (
     <Surface
       variant="hud"
@@ -130,7 +133,7 @@ export function CanvasToolbar({
     >
       <CanvasNodeCreateMenu
         triggerClassName={
-          hasNodes
+          emphasizeAdd
             ? "grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.95]"
             : "grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-interactive-active text-ink-primary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-strong active:scale-[0.95]"
         }

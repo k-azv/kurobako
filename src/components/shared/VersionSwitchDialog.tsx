@@ -112,7 +112,7 @@ function VersionDialogShell({
     >
       <DialogContent
         ref={dialogRef}
-        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg bg-elevated px-3.5 pt-3 pb-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting outline-none pointer-events-auto transform-none"
+        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg border border-rim-resting bg-elevated px-3.5 pt-3 pb-3.5 text-ink-primary shadow-floating-composer outline-none pointer-events-auto transform-none"
         backdropClassName="version-dialog-backdrop"
         viewportClassName="version-dialog-viewport z-[120] p-0"
         data-testid={testID}
@@ -459,7 +459,7 @@ function VersionSwitchBody({
     return (
       <>
         <p
-          className="m-0 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-[1.45] tabular-nums text-status-failed ring-1 ring-inset ring-status-failed-border"
+          className="m-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-2 py-[7px] text-[11px] leading-[1.45] tabular-nums text-status-failed"
           data-status={partial.status}
           data-testid="version-switch-partial"
           role="alert"
@@ -667,7 +667,7 @@ export function VersionDeleteDialog({
     >
       <div
         className={cn(
-          "relative grid w-full place-items-center overflow-hidden rounded-sm bg-sunken ring-1 ring-inset ring-rim-resting",
+          "relative grid w-full place-items-center overflow-hidden rounded-sm border border-rim-resting bg-sunken",
           kind === "audio" ? "h-[72px]" : "h-[118px]",
         )}
         data-testid="version-delete-preview"

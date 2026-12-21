@@ -4,7 +4,7 @@
     align-items: center;
     justify-content: center;
     gap: 8px;
-    border: 0;
+    border: 1px solid transparent;
     border-radius: var(--corner-sm);
     cursor: pointer;
     font-weight: 600;
@@ -15,7 +15,6 @@
       border-color var(--motion-fast) var(--motion-ease-optical),
       color var(--motion-fast) var(--motion-ease-optical),
       transform var(--motion-micro) var(--motion-ease-optical),
-      box-shadow var(--motion-fast) var(--motion-ease-optical),
       opacity var(--motion-fast) var(--motion-ease-optical);
   }
 
@@ -40,8 +39,9 @@
 
   /* 低存在感暗底禁用主按钮，避免 opacity: 0.45 在暗工作台上形成刺眼灰白块 */
   .ui-button--primary:disabled {
+    border-color: var(--border-disabled);
     background: var(--surface-disabled);
-    box-shadow: var(--elevation-rim-disabled);
+    box-shadow: none;
     color: var(--ink-disabled);
     opacity: 1;
   }
@@ -56,14 +56,16 @@
   }
 
   .ui-button--danger-subtle {
+    border-color: var(--status-failed-border);
     background: var(--status-failed-soft);
-    box-shadow: inset 0 0 0 1px var(--status-failed-border);
+    box-shadow: none;
     color: var(--status-failed);
   }
 
   .ui-button--danger-subtle:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--status-failed) 38%, transparent);
     background: var(--status-failed-soft-strong);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-failed) 38%, transparent);
+    box-shadow: none;
     color: color-mix(in srgb, var(--status-failed) 92%, var(--ink-primary));
   }
 
@@ -74,8 +76,9 @@
   }
 
   .ui-button--warning {
+    border-color: var(--status-warning-border);
     background: var(--status-warning-soft);
-    box-shadow: inset 0 0 0 1px var(--status-warning-border);
+    box-shadow: none;
     color: var(--status-warning);
   }
 
@@ -84,14 +87,16 @@
   }
 
   .ui-button--secondary {
+    border-color: var(--rim-resting);
     background: var(--interactive-hover);
-    box-shadow: var(--elevation-rim-subtle);
+    box-shadow: none;
     color: var(--ink-primary);
   }
 
   .ui-button--secondary:hover:not(:disabled) {
+    border-color: var(--rim-focused);
     background: var(--interactive-active);
-    box-shadow: var(--elevation-rim-strong);
+    box-shadow: none;
   }
 
   .ui-button--ghost {
@@ -227,11 +232,10 @@
   .ui-tooltip-popup {
     max-width: 240px;
     padding: 6px 9px;
-    border: 0;
+    border: 1px solid var(--rim-focused);
     border-radius: var(--corner-sm);
     background: var(--surface-elevated);
-    box-shadow:
-      var(--elevation-hud-pill), var(--elevation-rim-highlight), var(--elevation-rim-strong);
+    box-shadow: var(--elevation-hud-pill);
     color: var(--ink-primary);
     font-size: var(--type-sm);
     line-height: 1.45;
@@ -270,7 +274,7 @@
     background: var(--surface-scrim);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
-    transition: opacity var(--motion-fast) var(--motion-ease-optical);
+    transition: opacity var(--motion-micro) var(--motion-ease-optical);
   }
 
   .ui-dialog-backdrop ~ .ui-dialog-backdrop {
@@ -291,10 +295,10 @@
     max-height: min(720px, calc(100vh - 48px));
     padding: 20px;
     overflow: auto;
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-xl);
     background: var(--surface-base);
-    box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
     transform: scale(1);
@@ -381,14 +385,17 @@
     opacity: 0.48;
   }
 
-  .ui-dialog[data-starting-style],
   .ui-dialog[data-ending-style],
   .ui-dialog-backdrop[data-starting-style],
   .ui-dialog-backdrop[data-ending-style] {
     opacity: 0;
   }
 
-  .ui-dialog[data-starting-style],
+  .ui-dialog[data-starting-style] {
+    opacity: 1;
+    transform: scale(0.98);
+  }
+
   .ui-dialog[data-ending-style] {
     transform: scale(0.98);
   }
@@ -400,10 +407,10 @@
   .ui-popover {
     max-height: var(--available-height, calc(100vh - 16px));
     overflow-y: auto;
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-lg);
     background: var(--surface-glass-popover);
-    box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
     transform-origin: var(--transform-origin);
@@ -412,7 +419,11 @@
       transform var(--motion-normal) var(--motion-ease-optical);
   }
 
-  .ui-popover[data-starting-style],
+  .ui-popover[data-starting-style] {
+    opacity: 1;
+    transform: translateY(-4px) scale(0.98);
+  }
+
   .ui-popover[data-ending-style] {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
@@ -492,10 +503,10 @@
     max-height: min(280px, var(--available-height, 280px));
     padding: 4px;
     overflow-y: auto;
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-md);
     background: var(--surface-glass-popover);
-    box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
     transform-origin: var(--transform-origin);
@@ -504,7 +515,11 @@
       transform var(--motion-normal) var(--motion-ease-optical);
   }
 
-  .ui-select-popup[data-starting-style],
+  .ui-select-popup[data-starting-style] {
+    opacity: 1;
+    transform: translateY(-4px) scale(0.98);
+  }
+
   .ui-select-popup[data-ending-style] {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
@@ -571,10 +586,10 @@
   }
 
   .ui-combobox-popup {
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-md);
     background: var(--surface-glass-popover);
-    box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
     transform-origin: var(--transform-origin);
@@ -583,7 +598,11 @@
       transform var(--motion-normal) var(--motion-ease-optical);
   }
 
-  .ui-combobox-popup[data-starting-style],
+  .ui-combobox-popup[data-starting-style] {
+    opacity: 1;
+    transform: translateY(-4px) scale(0.98);
+  }
+
   .ui-combobox-popup[data-ending-style] {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
@@ -782,10 +801,10 @@
     padding: 4px;
     overflow-y: auto;
     overscroll-behavior: contain;
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-md);
     background: var(--surface-glass-menu);
-    box-shadow: var(--elevation-floating-composer), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-floating-composer);
     color: var(--ink-primary);
     outline: none;
     transform-origin: var(--transform-origin);
@@ -794,7 +813,11 @@
       transform var(--motion-normal) var(--motion-ease-optical);
   }
 
-  .ui-menu-popup[data-starting-style],
+  .ui-menu-popup[data-starting-style] {
+    opacity: 1;
+    transform: translateY(-4px) scale(0.98);
+  }
+
   .ui-menu-popup[data-ending-style] {
     opacity: 0;
     transform: translateY(-4px) scale(0.98);
@@ -1091,11 +1114,9 @@
     height: 10px;
     border-radius: 50%;
     background: var(--ink-primary);
-    box-shadow: var(--elevation-thumb);
     transition:
       transform var(--motion-fast) var(--motion-ease-optical),
-      opacity var(--motion-fast) var(--motion-ease-optical),
-      box-shadow var(--motion-fast) var(--motion-ease-optical);
+      opacity var(--motion-fast) var(--motion-ease-optical);
   }
 
   .ui-slider-thumb:hover:not([data-disabled]),
@@ -1284,12 +1305,11 @@
     width: 38px;
     height: 38px;
     padding: 0;
-    border: 0;
+    border: 1px solid var(--rim-resting);
     border-radius: 50%;
     place-items: center;
     background: var(--surface-glass-hud);
-    box-shadow:
-      var(--elevation-hud-pill), var(--elevation-rim-highlight), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-hud-pill);
     color: var(--ink-secondary);
     cursor: pointer;
     transition:
@@ -1310,10 +1330,10 @@
 
   .volume-popover--horizontal,
   .volume-popover--vertical {
+    border: 1px solid var(--rim-resting);
     border-radius: var(--corner-pill);
     background: var(--surface-elevated);
-    box-shadow:
-      var(--elevation-hud-pill), var(--elevation-rim-highlight), var(--elevation-rim-subtle);
+    box-shadow: var(--elevation-hud-pill);
   }
 
   .volume-popover--horizontal {
@@ -1453,7 +1473,6 @@
     height: 14px;
     border-radius: var(--corner-pill);
     background: var(--ink-secondary);
-    box-shadow: var(--elevation-thumb);
     pointer-events: none;
     transition:
       transform var(--motion-normal) var(--motion-ease-optical),
@@ -1481,13 +1500,13 @@
 
   /* WebKitGTK HiDPI 拖拽合成对多层阴影敏感，常驻 HUD 浮层收拢为紧凑阴影 + 1px 顶边微高光 */
   .ui-surface-hud {
-    box-shadow:
-      var(--elevation-hud-pill), var(--elevation-rim-highlight), var(--elevation-rim-subtle);
+    border: 1px solid var(--rim-resting);
+    box-shadow: var(--elevation-hud-pill);
   }
 
   .ui-surface-hud--focused {
-    box-shadow:
-      var(--elevation-hud-pill), var(--elevation-rim-highlight), var(--elevation-rim-strong);
+    border: 1px solid var(--rim-focused);
+    box-shadow: var(--elevation-hud-pill);
   }
 
   .ui-feedback-toast {
@@ -1496,7 +1515,7 @@
       transform var(--motion-normal) var(--motion-ease-optical);
 
     @starting-style {
-      opacity: 0;
+      opacity: 1;
       transform: translateY(6px);
     }
   }
@@ -1579,8 +1598,7 @@
     background-color var(--motion-fast) var(--motion-ease-optical),
     border-color var(--motion-fast) var(--motion-ease-optical),
     color var(--motion-fast) var(--motion-ease-optical),
-    transform var(--motion-micro) var(--motion-ease-optical),
-    box-shadow var(--motion-fast) var(--motion-ease-optical);
+    transform var(--motion-micro) var(--motion-ease-optical);
 }
 
 .effort-level-pill:not(:disabled):hover {
@@ -1596,7 +1614,7 @@
 .effort-level-pill[aria-pressed="true"] {
   border-color: var(--effort-pill-active-border);
   background: var(--effort-pill-active-bg);
-  box-shadow: var(--elevation-effort-pill-active);
+  box-shadow: none;
   color: var(--ink-primary);
 }
 

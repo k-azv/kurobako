@@ -60,7 +60,7 @@
   /* 状态色（克制高对比语义阶梯） */
   --status-done: #8fc4ab;
   --status-running: #f4f6fa;
-  --status-failed: #e28e8e;
+  --status-failed: #f3a6a6;
   --status-warning: #d4aa72;
   --status-danger-strong: #a33232;
   --status-danger-strong-hover: #8c2929;
@@ -94,11 +94,9 @@
   --elevation-rim-highlight: inset 0 1px 0 0 var(--rim-highlight);
   --elevation-rim-strong: inset 0 0 0 1px var(--rim-focused);
   --elevation-rim-disabled: inset 0 0 0 1px var(--border-disabled);
-  --elevation-aperture-resting: 0 0 0 1px var(--border-subtle), 0 8px 20px rgba(0, 0, 0, 0.36);
-  --elevation-aperture-hover: 0 0 0 1px var(--border-emphasis), 0 10px 24px rgba(0, 0, 0, 0.42);
-  --elevation-aperture-focused:
-    0 0 0 1px rgba(8, 9, 12, 0.92), 0 0 0 2.5px var(--focus-media-ring),
-    0 10px 24px rgba(0, 0, 0, 0.45);
+  --elevation-aperture-resting: none;
+  --elevation-aperture-hover: none;
+  --elevation-aperture-focused: 0 0 0 1px rgba(8, 9, 12, 0.92), 0 0 0 2.5px var(--focus-media-ring);
   --elevation-floating-composer:
     0 12px 30px rgba(0, 0, 0, 0.56), inset 0 1px 0 0 var(--rim-highlight);
   --elevation-hud-pill: 0 6px 16px rgba(0, 0, 0, 0.4);

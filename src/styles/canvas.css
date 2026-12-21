@@ -91,6 +91,16 @@
   will-change: transform;
 }
 
+.react-flow__node .node-main-card {
+  border: 1px solid var(--border-subtle);
+  box-shadow: none;
+  transition: border-color var(--motion-fast) var(--motion-ease-optical);
+}
+
+.react-flow__node.dragging .node-main-card {
+  transition: none;
+}
+
 .react-flow__edge-path {
   stroke: var(--canvas-edge);
   stroke-width: 1.5;
@@ -193,10 +203,12 @@
 }
 
 .react-flow__node:not(.selected):hover .node-main-card {
-  box-shadow: var(--elevation-aperture-hover);
+  border-color: var(--border-emphasis);
+  box-shadow: none;
 }
 
 .react-flow__node.selected .node-main-card {
+  border-color: transparent;
   box-shadow: var(--elevation-aperture-focused);
 }
 
@@ -282,9 +294,10 @@
   gap: 4px;
   height: 20px;
   padding: 0 7px;
+  border: 1px solid var(--rim-focused);
   border-radius: var(--corner-pill);
   background: var(--surface-elevated);
-  box-shadow: var(--elevation-rim-highlight), var(--elevation-rim-strong);
+  box-shadow: none;
   color: var(--ink-primary);
   font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;

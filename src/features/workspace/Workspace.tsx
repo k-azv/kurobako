@@ -240,7 +240,7 @@ function WorkspaceContent({
         data-viewport-y={displayedViewport.y.toFixed(4)}
         data-viewport-zoom={displayedViewport.zoom.toFixed(4)}
       >
-        <div className="pointer-events-none absolute top-4 right-[18px] left-[18px] z-50 flex items-center justify-between gap-3 max-[960px]:gap-2 max-[760px]:inset-x-3 max-[480px]:flex-wrap max-[480px]:items-start max-[480px]:gap-1.5">
+        <div className="workspace-top-hud pointer-events-none absolute top-4 right-[18px] left-[18px] z-50 flex items-center justify-between gap-3 max-[960px]:gap-2 max-[760px]:inset-x-3 max-[480px]:flex-wrap max-[480px]:items-start max-[480px]:gap-1.5">
           <WorkspaceProjectPill
             leaving={save.leaving}
             name={save.name}
@@ -261,7 +261,7 @@ function WorkspaceContent({
         </div>
 
         <button
-          className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full border-0 bg-glass-hud p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.95] max-[760px]:left-3"
+          className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full bg-glass-hud p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.95] max-[760px]:left-3"
           data-testid="workspace-settings-button"
           type="button"
           aria-label={messages.settingsTitle()}
@@ -441,7 +441,7 @@ function WorkspaceProjectPill({
           status === "pending" && "text-ink-primary/85",
           status === "saved" && "text-status-done",
           status === "error" &&
-            "rounded-xs bg-status-failed-soft/70 px-2 py-0.5 text-status-failed ring-1 ring-inset ring-status-failed-border",
+            "rounded-xs border border-status-failed-border bg-status-failed-soft/70 px-2 py-0.5 text-status-failed",
         )}
         data-testid="save-status"
         data-state={status}

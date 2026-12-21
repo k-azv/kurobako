@@ -44,7 +44,7 @@ import { useLocale } from "@/lib/i18n";
 import { hasDraggedFiles } from "@/lib/mediaAssets";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import type { TextEditingSession } from "./canvasAssetActions";
-import { connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
+import { canvasEdgeTypes, connectionAllowed, type ConnectionDragState } from "./CanvasConnection";
 import {
   CanvasContextMenu,
   createEdgeMenuHandler,
@@ -428,6 +428,7 @@ function CanvasFlowSurface(input: CanvasFlowSurfaceProps): ReactElement {
       nodes={input.nodes}
       edges={input.edges}
       nodeTypes={canvasNodeTypes}
+      edgeTypes={canvasEdgeTypes}
       defaultViewport={input.viewport}
       onInit={handlers.onInit}
       onNodesChange={handlers.onNodesChange}
@@ -709,6 +710,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                   <CanvasToolbar
                     hasNodes={nodes.length > 0}
+                    dimPrimary={context.configurationNode !== null}
                     onAdd={(kind) => {
                       void add(kind);
                     }}

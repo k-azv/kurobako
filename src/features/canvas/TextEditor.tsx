@@ -633,7 +633,7 @@ function TextEditorSurface({
       >
         <motion.section
           ref={windowRef}
-          className="text-editor-window flex h-[min(620px,72vh)] w-[min(1024px,80vw)] origin-top-left flex-col overflow-hidden rounded-lg bg-panel shadow-floating-composer ring-1 ring-inset ring-rim-resting max-[760px]:h-[min(620px,calc(100vh-24px))] max-[760px]:w-[calc(100vw-24px)]"
+          className="text-editor-window flex h-[min(620px,72vh)] w-[min(1024px,80vw)] origin-top-left flex-col overflow-hidden rounded-lg border border-rim-resting bg-panel shadow-floating-composer max-[760px]:h-[min(620px,calc(100vh-24px))] max-[760px]:w-[calc(100vw-24px)]"
           data-testid="text-editor-window"
           initial={surfaceMotion.windowInitial}
           animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}

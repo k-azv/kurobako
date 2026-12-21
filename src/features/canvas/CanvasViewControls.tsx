@@ -26,13 +26,12 @@ const iconBtnClass =
   "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 bg-transparent text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]";
 
 const toolBtnBaseClass =
-  "grid size-[30px] cursor-pointer place-items-center rounded-pill border-0 transition-[background-color,color,box-shadow,transform] duration-150 ease-optical active:scale-[0.94]";
+  "grid size-[30px] cursor-pointer place-items-center rounded-pill border border-transparent transition-[background-color,color,border-color,transform] duration-150 ease-optical active:scale-[0.94]";
 
 const toolBtnRestingClass =
   "bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary";
 
-const toolBtnActiveClass =
-  "bg-interactive-strong text-ink-primary shadow-rim-highlight ring-1 ring-inset ring-rim-focused";
+const toolBtnActiveClass = "border-rim-focused bg-interactive-strong text-ink-primary";
 
 export const CanvasViewControls = memo(function CanvasViewControls({
   onRegisterViewportSync,

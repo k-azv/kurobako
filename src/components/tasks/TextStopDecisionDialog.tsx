@@ -79,7 +79,7 @@ export function TextStopDecisionDialog({
         </DialogDescription>
 
         <section
-          className="mt-3 rounded-sm bg-input px-3 py-2.5 ring-1 ring-inset ring-rim-resting"
+          className="mt-3 rounded-sm border border-rim-resting bg-input px-3 py-2.5"
           aria-label={messages.tasksStopDecisionPreviewLabel()}
         >
           <p className="m-0 text-[11px] font-semibold text-ink-muted">

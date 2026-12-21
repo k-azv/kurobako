@@ -30,8 +30,8 @@ const HUD_ELEVATION_CLASSES: Record<SurfaceRim, string> = {
 };
 
 const RIM_CLASSES: Record<SurfaceRim, string> = {
-  resting: "ring-1 ring-inset ring-rim-resting",
-  focused: "ring-1 ring-inset ring-rim-focused",
+  resting: "border border-rim-resting",
+  focused: "border border-rim-focused",
   none: "",
 };
 

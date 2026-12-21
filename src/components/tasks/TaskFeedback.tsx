@@ -169,7 +169,7 @@ export function TaskFailureGuidance({
   return (
     <section
       className={cn(
-        "grid min-w-0 gap-[7px] rounded-sm bg-status-failed-soft/50 px-2.5 py-[9px] ring-1 ring-inset ring-status-failed-border",
+        "grid min-w-0 gap-[7px] rounded-sm border border-status-failed-border bg-status-failed-soft/50 px-2.5 py-[9px]",
         compact && "gap-1.5 p-2",
       )}
       data-testid={`task-failure-guidance-${task.id}`}

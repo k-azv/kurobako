@@ -102,7 +102,7 @@ export function TaskListPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className={cn(
-          "task-trigger ui-surface-hud inline-flex h-[38px] max-w-[min(240px,44vw)] flex-none cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[12px] font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.98]",
+          "task-trigger ui-surface-hud inline-flex h-[38px] max-w-[min(240px,44vw)] flex-none cursor-pointer items-center gap-2 rounded-pill px-[13px] text-[12px] font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.98]",
           open ? "bg-well text-ink-primary" : "bg-glass-hud text-ink-secondary",
         )}
         data-testid="task-list-trigger"
@@ -198,7 +198,7 @@ export function TaskListPopover({
 
         {empty && taskListError ? (
           <div
-            className="grid justify-items-center gap-2.5 rounded-md bg-status-failed-soft/60 px-4 py-5 text-center ring-1 ring-inset ring-status-failed-border"
+            className="grid justify-items-center gap-2.5 rounded-md border border-status-failed-border bg-status-failed-soft/60 px-4 py-5 text-center"
             data-testid="task-list-error-state"
             role="alert"
           >
@@ -312,7 +312,7 @@ function TaskItem({
     <>
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className="block h-7 w-11 flex-none overflow-hidden rounded-xs ring-1 ring-inset ring-rim-resting"
+          className="block h-7 w-11 flex-none overflow-hidden rounded-xs border border-rim-resting"
           data-testid="task-node-thumbnail"
         >
           <NodeThumbnail className="size-full" kind={nodeKind} media={node?.media} />
@@ -342,7 +342,7 @@ function TaskItem({
           tabular
           variant={statusVariant}
           className={cn(
-            "flex-none px-1.5 font-sans leading-[1.35] ring-0",
+            "flex-none border-0 px-1.5 font-sans leading-[1.35]",
             task.status === "succeeded" && "bg-interactive-subtle",
             statusVariant === "status" && "bg-interactive-subtle text-ink-secondary",
             showProgress && "text-ink-primary",
@@ -401,7 +401,7 @@ function TaskItem({
   return (
     <article
       className={cn(
-        "relative overflow-hidden rounded-md bg-interactive-subtle shadow-rim-subtle transition-colors duration-150 ease-optical hover:bg-interactive-rest",
+        "relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-colors duration-150 ease-optical hover:bg-interactive-rest",
         task.status === "failed" && "bg-status-failed-soft/35 hover:bg-status-failed-soft/50",
       )}
       data-testid={`task-item-${task.id}`}
@@ -506,7 +506,7 @@ function TaskItemControls({
   return (
     <>
       {actions.length > 0 ? (
-        <div className="flex flex-wrap gap-1 px-2.5 pb-2.5">
+        <div className="flex flex-wrap gap-1 px-2.5 pt-1 pb-2.5">
           {actions.map((action) => {
             const actionStyle = taskActionButtonProps(action);
             return (
@@ -728,7 +728,7 @@ function renderTaskListBody({
                     size="xs"
                     tabular
                     variant="status"
-                    className="h-[17px] min-w-[18px] bg-interactive-rest px-1 text-ink-muted ring-0"
+                    className="h-[17px] min-w-[18px] border-0 bg-interactive-rest px-1 text-ink-muted"
                   >
                     {view.recentCompletedTasks.length}
                   </Chip>

@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactElement } from "react";
+import { memo, useEffect, useRef, type ReactElement } from "react";
 import {
+  BaseEdge,
   Position,
   getBezierPath,
   useReactFlow,
@@ -8,6 +9,9 @@ import {
   type Connection,
   type ConnectionLineComponentProps,
   type Edge,
+  type EdgeProps,
+  type EdgeTypes,
+  type Node,
 } from "@xyflow/react";
 import type { CanvasFlowNode } from "@/features/canvas/nodes/NodeFrame";
 import { netAggregateSourceIDs } from "./aggregateSources";
@@ -564,3 +568,98 @@ export function createCanvasConnectionLine(drag: {
     return <CanvasConnectionLine {...props} drag={drag} />;
   };
 }
+
+const EDGE_CLEARANCE_PX = 28;
+const DEFAULT_OBSTACLE_WIDTH_PX = 224;
+const DEFAULT_OBSTACLE_HEIGHT_PX = 144;
+
+interface ObstacleArcInput {
+  source: string;
+  target: string;
+  sourceX: number;
+  sourceY: number;
+  targetX: number;
+  targetY: number;
+  nodes: readonly Pick<Node, "id" | "position" | "measured">[];
+}
+
+function computeObstacleArcY(input: ObstacleArcInput): number | null {
+  const { source, target, sourceX, sourceY, targetX, targetY, nodes } = input;
+  const minX = Math.min(sourceX, targetX);
+  const maxX = Math.max(sourceX, targetX);
+  if (maxX - minX < 180) return null;
+  const deltaX = targetX - sourceX;
+  let obstacleTop = Infinity;
+  let obstacleBottom = -Infinity;
+  let collided = false;
+  for (const node of nodes) {
+    if (node.id === source || node.id === target) continue;
+    const nodeLeft = node.position.x;
+    const nodeTop = node.position.y;
+    const nodeWidth = node.measured?.width ?? DEFAULT_OBSTACLE_WIDTH_PX;
+    const nodeHeight = node.measured?.height ?? DEFAULT_OBSTACLE_HEIGHT_PX;
+    if (nodeLeft + nodeWidth <= minX + 16 || nodeLeft >= maxX - 16) continue;
+    const midX = nodeLeft + nodeWidth / 2;
+    const progress =
+      Math.abs(deltaX) > 1 ? Math.max(0, Math.min(1, (midX - sourceX) / deltaX)) : 0.5;
+    const lineY = sourceY + (targetY - sourceY) * progress;
+    if (lineY >= nodeTop - 14 && lineY <= nodeTop + nodeHeight + 14) {
+      collided = true;
+      obstacleTop = Math.min(obstacleTop, nodeTop);
+      obstacleBottom = Math.max(obstacleBottom, nodeTop + nodeHeight);
+    }
+  }
+  if (!collided) return null;
+  const avgY = (sourceY + targetY) / 2;
+  const belowY = obstacleBottom + EDGE_CLEARANCE_PX;
+  const aboveY = obstacleTop - EDGE_CLEARANCE_PX;
+  return Math.abs(belowY - avgY) <= Math.abs(avgY - aboveY) ? belowY : aboveY;
+}
+
+const CanvasEdge = memo(function CanvasEdge({
+  id,
+  source,
+  target,
+  sourceX,
+  sourceY,
+  targetX,
+  targetY,
+  sourcePosition,
+  targetPosition,
+  markerEnd,
+  style,
+}: EdgeProps): ReactElement {
+  const arcY = useStore((state) =>
+    computeObstacleArcY({
+      source,
+      target,
+      sourceX,
+      sourceY,
+      targetX,
+      targetY,
+      nodes: state.nodes,
+    }),
+  );
+  let path: string;
+  if (arcY !== null) {
+    const span = Math.max(80, Math.abs(targetX - sourceX) * 0.28);
+    const dir = targetX >= sourceX ? 1 : -1;
+    const c1x = sourceX + dir * span;
+    const c2x = targetX - dir * span;
+    path = `M ${sourceX} ${sourceY} C ${c1x} ${arcY}, ${c2x} ${arcY}, ${targetX} ${targetY}`;
+  } else {
+    [path] = getBezierPath({
+      sourceX,
+      sourceY,
+      sourcePosition,
+      targetX,
+      targetY,
+      targetPosition,
+    });
+  }
+  return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />;
+});
+
+export const canvasEdgeTypes: EdgeTypes = {
+  default: CanvasEdge,
+};

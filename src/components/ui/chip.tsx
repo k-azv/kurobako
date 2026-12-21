@@ -15,13 +15,12 @@ export interface ChipProps extends Omit<HTMLAttributes<HTMLElement>, "className"
 }
 
 const VARIANT_CLASSES: Record<ChipVariant, string> = {
-  parameter: "bg-well text-ink-primary ring-1 ring-inset ring-rim-resting",
-  status: "bg-interactive-rest text-ink-secondary ring-1 ring-inset ring-rim-resting",
+  parameter: "border border-rim-resting bg-well text-ink-primary",
+  status: "border border-rim-resting bg-interactive-rest text-ink-secondary",
   subtle: "bg-interactive-subtle text-ink-muted",
   done: "bg-status-done-soft text-status-done",
-  warning:
-    "bg-status-warning-soft text-status-warning ring-1 ring-inset ring-status-warning-border",
-  danger: "bg-status-failed-soft text-status-failed ring-1 ring-inset ring-status-failed-border",
+  warning: "border border-status-warning-border bg-status-warning-soft text-status-warning",
+  danger: "border border-status-failed-border bg-status-failed-soft text-status-failed",
 };
 
 const SIZE_CLASSES: Record<ChipSize, string> = {
