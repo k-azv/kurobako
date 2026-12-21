@@ -621,7 +621,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
       noticeElement = (
         <button
           type="button"
-          className="ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-pill border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary transition-colors duration-150 ease-optical hover:border-rim-focused hover:bg-interactive-hover motion-reduce:transition-none"
+          className="ui-feedback-toast ui-surface-hud pointer-events-auto max-w-[min(560px,100%)] cursor-pointer rounded-md border border-status-done/30 bg-elevated px-3.5 py-2 text-xs font-medium text-ink-primary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:border-rim-focused hover:bg-well active:scale-[0.99] motion-reduce:transition-none"
           data-testid="canvas-notice"
           onClick={activateNotice}
         >
@@ -632,8 +632,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
       noticeElement = (
         <Surface
           variant="hud"
-          radius="pill"
-          className="pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-glass-panel px-3.5 py-[9px] text-xs font-medium text-ink-primary"
+          radius="md"
+          className="ui-feedback-toast pointer-events-none max-w-[min(560px,100%)] border border-status-done/30 bg-elevated px-3.5 py-2 text-xs font-medium text-ink-primary"
           role="status"
           data-testid="canvas-notice"
         >
@@ -708,6 +708,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   ) : null}
 
                   <CanvasToolbar
+                    hasNodes={nodes.length > 0}
                     onAdd={(kind) => {
                       void add(kind);
                     }}
@@ -739,7 +740,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       onFitView={() => {
                         void flow.current?.fitView({
                           padding: 0.2,
-                          duration: reducedMotion ? 0 : 220,
+                          duration: reducedMotion ? 0 : 200,
                         });
                       }}
                       onPreview={openViewer}
@@ -782,7 +783,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   {configOverwriteOverlay}
 
                   <div
-                    className="pointer-events-none absolute inset-x-0 z-[80] flex flex-col items-center gap-2 px-6"
+                    className="canvas-bottom-feedback pointer-events-none absolute inset-x-0 flex flex-col items-center gap-2 px-6"
                     style={{ bottom: canvasFeedbackBottom }}
                     data-testid="canvas-bottom-feedback"
                   >
@@ -791,9 +792,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     {error || positionError || detachedPromptError ? (
                       <Surface
                         variant="hud"
-                        radius="sm"
+                        radius="md"
                         rim="none"
-                        className="canvas-error pointer-events-auto flex max-w-[min(640px,100%)] flex-col gap-1.5 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] text-status-failed"
+                        className="canvas-error ui-feedback-toast pointer-events-auto flex max-w-[min(640px,100%)] flex-col gap-1.5 border border-status-failed-border bg-elevated px-[13px] py-2 text-[11px] text-status-failed"
                         role="alert"
                         data-testid="canvas-error"
                       >
@@ -847,9 +848,9 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                     {!hasOpenViewer && versionApplyError ? (
                       <Surface
                         variant="hud"
-                        radius="sm"
+                        radius="md"
                         rim="none"
-                        className="pointer-events-auto flex max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-panel px-[13px] py-[9px] text-[11px] leading-[1.45] text-status-failed"
+                        className="ui-feedback-toast pointer-events-auto flex max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-[13px] py-2 text-[11px] leading-[1.45] text-status-failed"
                         role="alert"
                         data-testid="version-apply-error"
                         data-error-kind={versionApplyError.kind}

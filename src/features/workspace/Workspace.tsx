@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Divider } from "@/components/ui/divider";
 import { InputWell } from "@/components/ui/input-well";
 import { Surface } from "@/components/ui/surface";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { TaskAbandonDialog } from "@/components/tasks/TaskAbandonDialog";
 import { TextStopDecisionDialog } from "@/components/tasks/TextStopDecisionDialog";
@@ -229,83 +230,85 @@ function WorkspaceContent({
 
   const displayedViewport = liveViewportRef.current;
   return (
-    <main
-      ref={workspaceRef}
-      className="relative isolate h-screen w-screen overflow-hidden bg-canvas"
-      data-testid="workspace"
-      data-project-id={project.id}
-      data-viewport-x={displayedViewport.x.toFixed(4)}
-      data-viewport-y={displayedViewport.y.toFixed(4)}
-      data-viewport-zoom={displayedViewport.zoom.toFixed(4)}
-    >
-      <div className="pointer-events-none absolute top-4 right-[18px] left-[18px] z-50 flex items-center justify-between gap-3 max-[760px]:inset-x-3 max-[480px]:flex-wrap max-[480px]:items-start max-[480px]:gap-1.5">
-        <WorkspaceProjectPill
-          leaving={save.leaving}
-          name={save.name}
-          status={save.status}
-          saveError={save.saveError}
-          onLeave={save.leaveToProjects}
-          onNameChange={save.updateName}
-          onNameBlur={save.commitName}
-          onRetry={save.retrySave}
-        />
-        <WorkspaceHudRight
-          taskListOpen={taskListOpen}
-          onTaskListOpenChange={handleTaskListOpenChange}
-          tasks={tasks}
-          nodeProjection={nodeProjection}
-          canvasReadState={canvasReadState}
-        />
-      </div>
-
-      <button
-        className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full border-0 bg-glass-hud p-0 text-ink-secondary transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary max-[760px]:left-3"
-        data-testid="workspace-settings-button"
-        type="button"
-        aria-label={messages.settingsTitle()}
-        title={messages.settingsTitle()}
-        onClick={() => openSettings({ section: "general" })}
+    <TooltipProvider delay={280} closeDelay={80}>
+      <main
+        ref={workspaceRef}
+        className="relative isolate h-screen w-screen overflow-hidden bg-canvas"
+        data-testid="workspace"
+        data-project-id={project.id}
+        data-viewport-x={displayedViewport.x.toFixed(4)}
+        data-viewport-y={displayedViewport.y.toFixed(4)}
+        data-viewport-zoom={displayedViewport.zoom.toFixed(4)}
       >
-        <Settings size={17} aria-hidden="true" />
-      </button>
+        <div className="pointer-events-none absolute top-4 right-[18px] left-[18px] z-50 flex items-center justify-between gap-3 max-[960px]:gap-2 max-[760px]:inset-x-3 max-[480px]:flex-wrap max-[480px]:items-start max-[480px]:gap-1.5">
+          <WorkspaceProjectPill
+            leaving={save.leaving}
+            name={save.name}
+            status={save.status}
+            saveError={save.saveError}
+            onLeave={save.leaveToProjects}
+            onNameChange={save.updateName}
+            onNameBlur={save.commitName}
+            onRetry={save.retrySave}
+          />
+          <WorkspaceHudRight
+            taskListOpen={taskListOpen}
+            onTaskListOpenChange={handleTaskListOpenChange}
+            tasks={tasks}
+            nodeProjection={nodeProjection}
+            canvasReadState={canvasReadState}
+          />
+        </div>
 
-      <section className="absolute inset-0 overflow-hidden bg-canvas">
-        <Canvas
-          ref={canvasRef}
-          projectID={project.id}
-          viewport={project.viewport}
-          taskView={tasks.taskView}
-          onNodeProjectionChange={setNodeProjection}
-          onCanvasReadStateChange={setCanvasReadState}
-          onFocusNode={focusLibraryNode}
-          pendingTaskActions={tasks.pendingTaskActions}
-          taskActionErrors={tasks.taskActionErrors}
-          taskActionNotices={tasks.taskActionNotices}
-          onTaskAction={tasks.requestTaskAction}
-          onDismissTaskActionError={tasks.dismissTaskActionError}
-          onMove={handleViewportMove}
-          renderOverlays={renderWorkspaceOverlays}
+        <button
+          className="hud-pill ui-surface-hud absolute bottom-4 left-[18px] z-50 grid size-[38px] cursor-pointer place-items-center rounded-full border-0 bg-glass-hud p-0 text-ink-secondary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.95] max-[760px]:left-3"
+          data-testid="workspace-settings-button"
+          type="button"
+          aria-label={messages.settingsTitle()}
+          title={messages.settingsTitle()}
+          onClick={() => openSettings({ section: "general" })}
         >
-          <CanvasViewControls onRegisterViewportSync={save.registerViewportSync} />
-        </Canvas>
-      </section>
+          <Settings size={17} aria-hidden="true" />
+        </button>
 
-      <TaskAbandonDialog
-        open={tasks.abandonTask !== null}
-        task={tasks.abandonTask}
-        pendingAction={tasks.abandonTaskAction}
-        onClose={tasks.closeAbandonDialog}
-        onRefresh={tasks.refreshAbandonTask}
-        onConfirm={tasks.confirmAbandonTask}
-      />
+        <section className="absolute inset-0 overflow-hidden bg-canvas">
+          <Canvas
+            ref={canvasRef}
+            projectID={project.id}
+            viewport={project.viewport}
+            taskView={tasks.taskView}
+            onNodeProjectionChange={setNodeProjection}
+            onCanvasReadStateChange={setCanvasReadState}
+            onFocusNode={focusLibraryNode}
+            pendingTaskActions={tasks.pendingTaskActions}
+            taskActionErrors={tasks.taskActionErrors}
+            taskActionNotices={tasks.taskActionNotices}
+            onTaskAction={tasks.requestTaskAction}
+            onDismissTaskActionError={tasks.dismissTaskActionError}
+            onMove={handleViewportMove}
+            renderOverlays={renderWorkspaceOverlays}
+          >
+            <CanvasViewControls onRegisterViewportSync={save.registerViewportSync} />
+          </Canvas>
+        </section>
 
-      <TextStopDecisionDialog
-        open={tasks.stopDecision !== null}
-        task={tasks.stopDecision?.task ?? null}
-        frozenText={tasks.stopDecision?.frozenText ?? ""}
-        onResolve={tasks.resolveStopDecision}
-      />
-    </main>
+        <TaskAbandonDialog
+          open={tasks.abandonTask !== null}
+          task={tasks.abandonTask}
+          pendingAction={tasks.abandonTaskAction}
+          onClose={tasks.closeAbandonDialog}
+          onRefresh={tasks.refreshAbandonTask}
+          onConfirm={tasks.confirmAbandonTask}
+        />
+
+        <TextStopDecisionDialog
+          open={tasks.stopDecision !== null}
+          task={tasks.stopDecision?.task ?? null}
+          frozenText={tasks.stopDecision?.frozenText ?? ""}
+          onResolve={tasks.resolveStopDecision}
+        />
+      </main>
+    </TooltipProvider>
   );
 }
 
@@ -380,47 +383,65 @@ function WorkspaceProjectPill({
     <Surface
       variant="hud"
       radius="pill"
-      className="hud-pill project-hud pointer-events-auto flex min-h-[38px] min-w-0 items-center gap-2 px-3.5 py-1.5 max-[480px]:flex-[1_1_100%] max-[480px]:rounded-lg"
+      className="hud-pill project-hud pointer-events-auto flex min-h-[38px] max-w-full min-w-0 items-center gap-2 px-3.5 py-1.5 max-[960px]:gap-1.5 max-[480px]:flex-[1_1_100%] max-[480px]:rounded-lg"
       data-testid="project-hud"
     >
-      <Button
-        className="size-[26px]! flex-none p-0! text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
-        data-testid="back-to-projects"
-        type="button"
-        variant="icon"
-        size="sm"
-        onClick={() => void onLeave()}
-        disabled={leaving}
-        aria-label={messages.workspaceBackToProjects()}
-        title={messages.workspaceBackToProjects()}
-      >
-        {leaving ? <LoaderCircle className="spin" size={16} /> : <ArrowLeft size={16} />}
-      </Button>
-
-      <InputWell
-        radius="xs"
-        size="sm"
-        className="h-[27px] w-[min(32vw,260px)] min-w-[110px] border-transparent bg-transparent px-[7px] py-[3px] text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input max-[760px]:w-[min(38vw,180px)] max-[480px]:w-auto max-[480px]:min-w-0 max-[480px]:flex-[1_1_90px]"
-        data-testid="project-name"
-        aria-label={messages.workspaceProjectNameAriaLabel()}
-        value={name}
-        onChange={(event) => onNameChange(event.target.value)}
-        onBlur={onNameBlur}
-        onKeyDown={(event) => {
-          if (event.key === "Enter") {
-            event.currentTarget.blur();
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              className="size-[26px]! flex-none p-0! text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
+              data-testid="back-to-projects"
+              type="button"
+              variant="icon"
+              size="sm"
+              onClick={() => void onLeave()}
+              disabled={leaving}
+              aria-label={messages.workspaceBackToProjects()}
+            />
           }
-        }}
-        maxLength={120}
-      />
+        >
+          {leaving ? <LoaderCircle className="spin" size={16} /> : <ArrowLeft size={16} />}
+        </TooltipTrigger>
+        <TooltipContent side="bottom" sideOffset={10}>
+          {messages.workspaceBackToProjects()}
+        </TooltipContent>
+      </Tooltip>
 
-      <Divider orientation="vertical" className="h-3.5" aria-hidden="true" />
+      <div className="project-name-sizer grid max-w-[min(32vw,260px)] min-w-0 items-center transition-[min-width] duration-150 ease-optical focus-within:min-w-[min(180px,30vw)] max-[960px]:max-w-[min(30vw,190px)] max-[960px]:focus-within:min-w-[min(150px,28vw)] max-[760px]:max-w-[min(34vw,150px)] max-[480px]:max-w-none max-[480px]:flex-[1_1_90px] max-[480px]:focus-within:min-w-0">
+        <span
+          aria-hidden="true"
+          className="invisible col-start-1 row-start-1 min-w-[64px] truncate px-[7px] py-[3px] text-[13px] font-semibold whitespace-pre"
+        >
+          {name || " "}
+        </span>
+        <InputWell
+          radius="xs"
+          size="sm"
+          className="col-start-1 row-start-1 h-[27px] w-full min-w-[64px] border-transparent bg-transparent px-[7px] py-[3px] text-[13px] font-semibold text-ellipsis text-ink-primary hover:bg-interactive-rest focus:border-border-strong focus:bg-input"
+          data-testid="project-name"
+          aria-label={messages.workspaceProjectNameAriaLabel()}
+          value={name}
+          onChange={(event) => onNameChange(event.target.value)}
+          onBlur={onNameBlur}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.currentTarget.blur();
+            }
+          }}
+          maxLength={120}
+        />
+      </div>
+
+      <Divider orientation="vertical" className="h-3.5 bg-border-strong" aria-hidden="true" />
 
       <span
         className={cn(
-          "inline-flex min-w-[76px] items-center justify-end gap-[5px] font-mono text-[11px] font-semibold whitespace-nowrap text-ink-muted tabular-nums max-[760px]:min-w-0 max-[480px]:flex-wrap",
+          "inline-flex flex-none items-center justify-end gap-[5px] font-mono text-[11px] font-semibold whitespace-nowrap tabular-nums max-[480px]:flex-wrap",
+          status === "pending" && "text-ink-primary/85",
           status === "saved" && "text-status-done",
-          status === "error" && "text-status-failed",
+          status === "error" &&
+            "rounded-xs bg-status-failed-soft/70 px-2 py-0.5 text-status-failed ring-1 ring-inset ring-status-failed-border",
         )}
         data-testid="save-status"
         data-state={status}
@@ -443,12 +464,12 @@ function WorkspaceProjectPill({
             <CircleAlert size={13} />
             <span title={saveError}>{messages.workspaceSaveFailed()}</span>
             <button
-              className="inline-flex h-[23px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-transparent px-[7px] text-[11px] font-semibold whitespace-nowrap text-status-failed transition-colors hover:bg-status-failed-soft"
+              className="inline-flex h-[20px] cursor-pointer items-center gap-1 rounded-xs border-0 bg-status-failed-soft px-1.5 text-[11px] font-semibold whitespace-nowrap text-status-failed transition-[background-color,color,transform] duration-150 ease-optical hover:bg-status-failed-soft-strong active:scale-[0.97]"
               data-testid="retry-save"
               type="button"
               onClick={() => void onRetry()}
             >
-              <RotateCcw size={12} />
+              <RotateCcw size={11} />
               {messages.sharedActionRetry()}
             </button>
           </>

@@ -87,31 +87,39 @@
   font-family: var(--type-sans);
 }
 
-.react-flow__node.dragging {
-  will-change: transform;
-}
-
 .react-flow__edge-path {
   stroke: var(--canvas-edge);
   stroke-width: 1.5;
-  transition: stroke var(--motion-fast) var(--motion-ease-optical);
+  stroke-linecap: round;
+  transition:
+    stroke var(--motion-fast) var(--motion-ease-optical),
+    stroke-width var(--motion-fast) var(--motion-ease-optical);
 }
 
 .react-flow__edge:hover .react-flow__edge-path {
   stroke: var(--canvas-edge-hover);
+  stroke-width: 2;
 }
 
 .react-flow__edge.selected .react-flow__edge-path {
   stroke: var(--canvas-edge-selected);
+  stroke-width: 2;
 }
 
 .react-flow__edge.is-ref-highlighted .react-flow__edge-path {
   stroke: var(--canvas-edge-selected);
-  stroke-width: 2;
+  stroke-width: 2.25;
 }
 
 .react-flow__connection-path {
   stroke: var(--canvas-connection);
+  stroke-width: 1.75;
+  stroke-linecap: round;
+}
+
+.canvas-connection-preview[data-snap="true"] {
+  stroke: var(--ink-primary);
+  stroke-width: 2;
 }
 
 .react-flow__selection,
@@ -232,6 +240,10 @@
   transform: translate(-50%, -50%) scale(1.06);
 }
 
+.canvas-aggregate-port:active {
+  transform: translate(-50%, -50%) scale(0.95);
+}
+
 .canvas-aggregate-wire {
   position: absolute;
   inset: 0;
@@ -250,11 +262,13 @@
 .canvas-aggregate-wire-path {
   fill: none;
   stroke: var(--canvas-connection);
-  stroke-width: 1.5;
+  stroke-width: 1.75;
+  stroke-linecap: round;
 }
 
 .canvas-aggregate-wire-path[data-snap="true"] {
   stroke: var(--ink-primary);
+  stroke-width: 2;
 }
 
 .canvas-aggregate-pill {
@@ -265,10 +279,10 @@
   height: 20px;
   padding: 0 7px;
   border-radius: var(--corner-pill);
-  background: var(--surface-glass-hud);
-  box-shadow: var(--elevation-rim-strong);
+  background: var(--surface-elevated);
+  box-shadow: var(--elevation-rim-highlight), var(--elevation-rim-strong);
   color: var(--ink-primary);
-  font-size: 11px;
+  font-size: var(--type-xs);
   font-variant-numeric: tabular-nums;
   line-height: 1;
   transform: translate(8px, -50%);
@@ -316,6 +330,27 @@
   animation-name: config-apply-ttl-drain;
   animation-timing-function: linear;
   animation-fill-mode: forwards;
+}
+
+/* 高于 .ui-dialog-backdrop (90) 使全站通知在模态打开时保持明亮清晰，同时低于 TextEditor/Menu/Tooltip (2000+) */
+.canvas-bottom-feedback {
+  z-index: 95;
+}
+
+@media (max-height: 640px) {
+  .canvas-bottom-feedback {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+    padding-inline: 16px;
+  }
+
+  .canvas-bottom-feedback .canvas-error,
+  .canvas-bottom-feedback [data-testid="version-apply-error"],
+  .canvas-bottom-feedback [data-testid="canvas-notice"] {
+    padding: 6px 11px;
+  }
 }
 
 :where(:root[data-focus-modality="keyboard"]) .config-apply-summary:focus {

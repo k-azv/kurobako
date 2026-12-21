@@ -62,7 +62,11 @@ const nodeData = (name: string, media?: MediaPreview) => ({ name, media, version
 describe("canvas chrome bilingual rendering", () => {
   test("toolbar, onboarding guide, and view controls follow runtime locale switches", async () => {
     setLocaleForTest("en");
-    const toolbar = await render(<CanvasToolbar onAdd={noop} onImport={noop} onOpenLibrary={noop} />);
+    const toolbar = await render(
+      <TooltipProvider>
+        <CanvasToolbar onAdd={noop} onImport={noop} onOpenLibrary={noop} />
+      </TooltipProvider>,
+    );
     expectAttr(toolbar.byTestID("toolbar-add"), "aria-label", "Add Node");
     await click(toolbar.byTestID("toolbar-add"));
     await waitFor(() => Boolean(toolbar.queryTestID("add-text")), "create popover");
@@ -71,8 +75,8 @@ describe("canvas chrome bilingual rendering", () => {
     expect(document.body.textContent).not.toMatch(CJK);
     await switchLocale("zh-Hans");
     expectAttr(toolbar.byTestID("toolbar-add"), "aria-label", "添加节点");
-    expectAttr(toolbar.byTestID("toolbar-library"), "title", "资源库");
-    expectAttr(toolbar.byTestID("toolbar-import"), "title", "导入本地媒体");
+    expectAttr(toolbar.byTestID("toolbar-library"), "aria-label", "资源库");
+    expectAttr(toolbar.byTestID("toolbar-import"), "aria-label", "导入本地媒体");
     expectText(toolbar.queryTestID("add-text"), "文本");
     expectText(document.body, "新建节点");
     await toolbar.unmount();
@@ -84,16 +88,22 @@ describe("canvas chrome bilingual rendering", () => {
     expectText(guide.byTestID("empty-canvas-add"), "添加节点");
     expectText(guide.byTestID("empty-canvas-import"), "导入本地媒体");
     await guide.unmount();
-    const controls = await render(<ReactFlowProvider><CanvasViewControls onRegisterViewportSync={noop} /></ReactFlowProvider>);
+    const controls = await render(
+      <TooltipProvider>
+        <ReactFlowProvider>
+          <CanvasViewControls onRegisterViewportSync={noop} />
+        </ReactFlowProvider>
+      </TooltipProvider>,
+    );
     await switchLocale("en");
-    expectAttr(controls.byTestID("canvas-tool-select"), "title", "Select (V)");
-    expectAttr(controls.byTestID("zoom-out"), "title", "Zoom out");
+    expectAttr(controls.byTestID("canvas-tool-select"), "aria-label", "Select tool (V)");
+    expectAttr(controls.byTestID("zoom-out"), "aria-label", "Zoom out");
     expectAttr(controls.byTestID("zoom-level"), "aria-label", "Reset to 100%");
-    expectAttr(controls.byTestID("zoom-fit"), "title", "Fit view");
+    expectAttr(controls.byTestID("zoom-fit"), "aria-label", "Fit view");
     await switchLocale("zh-Hans");
-    expectAttr(controls.byTestID("canvas-tool-select"), "title", "选择 (V)");
-    expectAttr(controls.byTestID("canvas-tool-hand"), "title", "抓手 (H)");
-    expectAttr(controls.byTestID("zoom-out"), "title", "缩小");
+    expectAttr(controls.byTestID("canvas-tool-select"), "aria-label", "选择工具 (V)");
+    expectAttr(controls.byTestID("canvas-tool-hand"), "aria-label", "抓手工具 (H)");
+    expectAttr(controls.byTestID("zoom-out"), "aria-label", "缩小");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "适应画布");
   });
 

@@ -102,59 +102,47 @@ export function TaskListPopover({
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger
         className={cn(
-          "task-trigger inline-flex h-[38px] flex-none cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[11.5px] font-semibold whitespace-nowrap ui-surface-hud transition-[background-color,color] duration-150 ease-optical hover:bg-well hover:text-ink-primary",
+          "task-trigger ui-surface-hud inline-flex h-[38px] max-w-[min(240px,44vw)] flex-none cursor-pointer items-center gap-2 rounded-pill border-0 px-[13px] text-[12px] font-semibold whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical hover:bg-well hover:text-ink-primary active:scale-[0.98]",
           open ? "bg-well text-ink-primary" : "bg-glass-hud text-ink-secondary",
         )}
         data-testid="task-list-trigger"
         type="button"
         aria-label={triggerAriaLabel}
       >
-        <ListTodo size={15} />
-        <span className="max-[760px]:hidden">{messages.tasksListTitle()}</span>
+        <ListTodo className="flex-none" size={15} />
+        <span className="min-w-0 truncate max-[760px]:hidden">{messages.tasksListTitle()}</span>
         {view.nonTerminalCount > 0 ? (
-          <Chip
-            size="xs"
-            tabular
-            variant="status"
-            className="min-w-5 gap-[3px] bg-interactive-rest px-[5px] leading-none text-status-running ring-0"
+          <span
+            className="inline-flex flex-none items-center gap-1 font-mono text-[11px] leading-none font-semibold text-status-running tabular-nums"
             data-testid="task-summary-active"
             aria-label={messages.tasksActiveCountAriaLabel(view.nonTerminalCount)}
-            title={messages.tasksActiveCountAriaLabel(view.nonTerminalCount)}
           >
-            <LoaderCircle className="spin" size={12} />
-            <span className="min-w-1.5 text-center tabular-nums">{view.nonTerminalCount}</span>
-          </Chip>
+            <LoaderCircle className="spin" size={13} />
+            <span className="text-center tabular-nums">{view.nonTerminalCount}</span>
+          </span>
         ) : null}
         {view.unhandledFailedCount > 0 ? (
-          <Chip
-            size="xs"
-            tabular
-            variant="danger"
-            className="min-w-5 gap-[3px] px-[5px] leading-none ring-0"
+          <span
+            className="inline-flex flex-none items-center gap-1 font-mono text-[11px] leading-none font-semibold text-status-failed tabular-nums"
             data-testid="task-summary-failed"
             aria-label={messages.tasksFailedCountAriaLabel(view.unhandledFailedCount)}
-            title={messages.tasksFailedCountAriaLabel(view.unhandledFailedCount)}
           >
-            <CircleAlert size={12} />
-            <span className="min-w-1.5 text-center tabular-nums">{view.unhandledFailedCount}</span>
-          </Chip>
+            <CircleAlert size={13} />
+            <span className="text-center tabular-nums">{view.unhandledFailedCount}</span>
+          </span>
         ) : null}
         {view.nonTerminalCount === 0 && view.unhandledFailedCount === 0 ? (
-          <Chip
-            size="xs"
-            tabular
-            variant="done"
-            className="w-5 min-w-5 bg-interactive-rest px-0 leading-none"
+          <span
+            className="inline-flex flex-none items-center text-status-done"
             data-testid="task-summary-idle"
             aria-label={messages.tasksIdleStatus()}
-            title={messages.tasksIdleStatus()}
           >
-            <Check size={12} />
-          </Chip>
+            <Check size={13} />
+          </span>
         ) : null}
       </PopoverTrigger>
       <PopoverContent
-        className="w-[min(356px,calc(100vw-36px))]! p-2.5!"
+        className="w-[min(356px,calc(100vw-36px))]! bg-elevated! p-2.5!"
         data-testid="task-list-popover"
         align="end"
         sideOffset={10}
@@ -375,7 +363,7 @@ function TaskItem({
 
       {showProgress ? (
         <span
-          className="task-progress relative block h-0.5 w-full overflow-hidden rounded-pill bg-interactive-hover"
+          className="task-progress relative block h-[3px] w-full overflow-hidden rounded-pill bg-interactive-strong"
           role="progressbar"
           aria-label={messages.tasksProgressAriaLabel()}
           aria-valuemin={0}
@@ -481,6 +469,31 @@ interface TaskItemControlsProps {
   onDismiss: (taskID: string) => void;
 }
 
+function taskActionButtonProps(action: TaskAction): {
+  variant: "ghost" | "secondary";
+  className: string;
+} {
+  if (action === "abandon") {
+    return {
+      variant: "ghost",
+      className:
+        "h-6! gap-1! rounded-xs! px-[9px]! text-[11px]! font-semibold text-ink-muted! shadow-none! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed! disabled:cursor-wait disabled:opacity-55!",
+    };
+  }
+  if (action === "cancel" || action === "withdraw") {
+    return {
+      variant: "secondary",
+      className:
+        "h-6! gap-1! rounded-xs! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-primary! shadow-none! enabled:hover:bg-interactive-active! disabled:cursor-wait disabled:opacity-55!",
+    };
+  }
+  return {
+    variant: "ghost",
+    className:
+      "h-6! gap-1! rounded-xs! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!",
+  };
+}
+
 function TaskItemControls({
   taskID,
   actions,
@@ -493,25 +506,28 @@ function TaskItemControls({
   return (
     <>
       {actions.length > 0 ? (
-        <div className="flex flex-wrap gap-[5px] px-2.5 pb-2.5">
-          {actions.map((action) => (
-            <Button
-              key={action}
-              className="h-6! gap-1! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! enabled:hover:bg-interactive-active! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!"
-              data-testid={`task-action-${action}-${taskID}`}
-              type="button"
-              variant="secondary"
-              size="sm"
-              disabled={pendingAction !== undefined}
-              onClick={(event) => {
-                event.stopPropagation();
-                onAction(action, taskID);
-              }}
-            >
-              {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
-              {TASK_ACTION_LABELS[action]}
-            </Button>
-          ))}
+        <div className="flex flex-wrap gap-1 px-2.5 pb-2.5">
+          {actions.map((action) => {
+            const actionStyle = taskActionButtonProps(action);
+            return (
+              <Button
+                key={action}
+                className={actionStyle.className}
+                data-testid={`task-action-${action}-${taskID}`}
+                type="button"
+                variant={actionStyle.variant}
+                size="sm"
+                disabled={pendingAction !== undefined}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onAction(action, taskID);
+                }}
+              >
+                {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
+                {TASK_ACTION_LABELS[action]}
+              </Button>
+            );
+          })}
         </div>
       ) : null}
       {terminal ? (
@@ -656,16 +672,21 @@ function renderTaskListBody({
 }: RenderTaskListBodyProps) {
   const messages = activeMessages();
   return (
-    <div className="task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]">
+    <div
+      className={cn(
+        "task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]",
+        !empty && "scroll-fade-bottom pb-3",
+      )}
+    >
       {empty ? (
         <div
-          className="grid justify-items-center rounded-md bg-interactive-subtle/70 px-4 pt-[26px] pb-6 text-center text-ink-muted"
+          className="grid justify-items-center rounded-md border border-border-subtle bg-panel px-4 py-8 text-center text-ink-muted"
           data-testid="task-list-empty"
         >
-          <span className="grid size-[38px] place-items-center rounded-full border border-border-subtle bg-interactive-subtle text-ink-muted">
-            <ListTodo size={20} />
+          <span className="grid size-[40px] place-items-center rounded-full border border-border-subtle bg-well text-ink-secondary">
+            <ListTodo size={18} />
           </span>
-          <p className="mt-3 mb-0 text-xs font-semibold text-ink-secondary">
+          <p className="mt-3 mb-0 text-[12px] font-semibold text-ink-primary">
             {messages.tasksEmptyTitle()}
           </p>
         </div>

@@ -3,21 +3,23 @@
 }
 
 .task-progress[data-indeterminate="true"] .task-progress-fill {
-  width: 44%;
+  width: 48%;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    color-mix(in srgb, var(--status-running) 85%, transparent) 50%,
+    color-mix(in srgb, var(--status-running) 22%, transparent) 22%,
+    var(--status-running) 50%,
+    color-mix(in srgb, var(--status-running) 22%, transparent) 78%,
     transparent 100%
   );
-  animation: task-progress-sweep 1.35s var(--motion-ease-optical) infinite;
+  animation: task-progress-sweep 1.25s var(--motion-ease-optical) infinite;
 }
 
 @keyframes task-progress-sweep {
   from {
-    transform: translateX(-110%);
+    transform: translateX(-100%);
   }
   to {
-    transform: translateX(240%);
+    transform: translateX(210%);
   }
 }

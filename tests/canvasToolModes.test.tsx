@@ -59,16 +59,16 @@ describe("canvas tool modes", () => {
     expect(view.byTestID("canvas-tool-hand").getAttribute("aria-pressed")).toBe("false");
     expect(view.byTestID("canvas-tool-select").textContent?.trim()).toBe("");
     expect(view.byTestID("canvas-tool-hand").textContent?.trim()).toBe("");
-    expect(view.byTestID("canvas-tool-select").getAttribute("title")).toBe("选择 (V)");
-    expect(view.byTestID("canvas-tool-hand").getAttribute("title")).toBe("抓手 (H)");
-    expect(view.byTestID("canvas-tool-select").className).toContain("bg-ink-primary");
+    expect(view.byTestID("canvas-tool-select").getAttribute("aria-label")).toBe("选择工具 (V)");
+    expect(view.byTestID("canvas-tool-hand").getAttribute("aria-label")).toBe("抓手工具 (H)");
+    expect(view.byTestID("canvas-tool-select").className).toContain("bg-interactive-strong");
     expect(view.byTestID("canvas-tool-select").className).not.toContain("bg-transparent");
     expect(view.byTestID("canvas-tool-hand").className).toContain("bg-transparent");
 
     await pressWindowKey("h");
     await waitFor(() => canvas.dataset.canvasTool === "hand", "hand shortcut");
     expect(view.byTestID("canvas-tool-hand").getAttribute("aria-pressed")).toBe("true");
-    expect(view.byTestID("canvas-tool-hand").className).toContain("bg-ink-primary");
+    expect(view.byTestID("canvas-tool-hand").className).toContain("bg-interactive-strong");
     expect(view.byTestID("canvas-tool-hand").className).not.toContain("bg-transparent");
     expect(view.byTestID("canvas-tool-select").className).toContain("bg-transparent");
 

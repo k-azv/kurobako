@@ -201,7 +201,7 @@ describe("canvas selection and context menus", () => {
       "blank canvas pane",
       "canvas-context-menu",
       undefined,
-      "add-text,add-image,add-video,add-audio,|,import-media,|,fit-view",
+      "add-text,add-image,add-video,add-audio,|,import-media,fit-view",
     ],
   ])("groups items cleanly for %s", async (_label, menuTestID, record, spec) => {
     const prefix = record ? "node-context-" : "context-";

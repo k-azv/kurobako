@@ -302,7 +302,7 @@ test("textEditorMotion skips source transform under reduced motion and keeps tra
   const rVals = [reduced.backdropDuration, reduced.windowDuration, reduced.windowInitial];
   expect(rVals).toEqual([0, 0, false]);
   expect(reduced.windowExit).toEqual({ opacity: 0 });
-  expect([full.backdropDuration, full.windowDuration]).toEqual([0.22, 0.32]);
+  expect([full.backdropDuration, full.windowDuration]).toEqual([0.15, 0.2]);
   expect(full.windowInitial).toMatchObject({ opacity: 0.35 });
   expect(full.windowExit).toEqual(full.windowInitial);
 });

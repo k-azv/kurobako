@@ -870,7 +870,6 @@ function renderPaneMenu({
       >
         {messages.canvasImportLocalMedia()}
       </MenuItem>
-      <MenuSeparator />
       <MenuItem
         testID="context-fit-view"
         icon={<Scan size={15} />}

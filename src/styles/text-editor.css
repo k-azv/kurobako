@@ -4,10 +4,12 @@
 }
 
 .text-editor-body .tiptap {
+  max-width: 700px;
   min-height: 100%;
-  padding: 24px 30px;
+  margin-inline: auto;
+  padding: 28px 32px;
   color: var(--ink-primary);
-  font-size: 14px;
+  font-size: var(--type-md);
   line-height: 1.75;
   outline: none;
 }
@@ -75,8 +77,8 @@
   pointer-events: none;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 760px), (max-height: 640px) {
   .text-editor-body .tiptap {
-    padding: 22px 24px;
+    padding: 20px 22px;
   }
 }

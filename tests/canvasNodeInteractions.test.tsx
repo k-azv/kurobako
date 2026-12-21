@@ -167,13 +167,12 @@ describe("canvas nodes and focus handoff regressions", () => {
     }
   });
 
-  test("TextEditor, CanvasToolbar, and ConfigOverwriteDialog preserve scale/transform overrides", async () => {
+  test("TextEditor, CanvasToolbar, and ConfigOverwriteDialog follow unified motion rules", async () => {
     const toolbarView = await render(
       <CanvasToolbar onAdd={() => {}} onImport={() => {}} onOpenLibrary={() => {}} />,
     );
-    expect(toolbarView.byTestID("toolbar-add").className).toContain(
-      "transition-[background,color,scale]",
-    );
+    expect(toolbarView.byTestID("toolbar-add").className).toContain("duration-150");
+    expect(toolbarView.byTestID("toolbar-add").className).not.toContain("hover:scale-");
     await toolbarView.unmount();
 
     const editorView = await render(
@@ -186,9 +185,8 @@ describe("canvas nodes and focus handoff regressions", () => {
         onClose={() => {}}
       />,
     );
-    expect(editorView.byTestID("close-text-editor").className).toContain(
-      "transition-[background,border-color,scale]",
-    );
+    expect(editorView.byTestID("close-text-editor").className).toContain("ui-button--primary");
+    expect(editorView.byTestID("close-text-editor").className).not.toContain("hover:scale-");
     await editorView.unmount();
 
     const dialogView = await render(
