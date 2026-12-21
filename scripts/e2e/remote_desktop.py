@@ -514,7 +514,7 @@ def sample_stage_edge(automation: Automation, path: Path, *, bright: bool, stage
     pixels = {
         "backdrop": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 1)),
         "ring": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 3)),
-        "media": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 12)),
+        "media": pixel_rgb(w, rgb_bytes, x, min(h - 1, y0 + 18)),
         "below": pixel_rgb(w, rgb_bytes, x, below_y),
     }
     lum = {k: relative_luminance(v) for k, v in pixels.items()}
