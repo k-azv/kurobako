@@ -142,14 +142,14 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         "color:s.color,fontSize:s.fontSize,fontWeight:s.fontWeight,height:s.height,borderRadius:s.borderRadius};"
     )
     assert btn_style == {
-        "borderStyle": "solid",
-        "borderWidth": "1px",
-        "backgroundColor": "rgba(255, 255, 255, 0.06)",
-        "color": "rgb(244, 246, 250)",
+        "borderStyle": "none",
+        "borderWidth": "0px",
+        "backgroundColor": "rgb(244, 246, 250)",
+        "color": "rgb(9, 10, 13)",
         "fontSize": "11px",
         "fontWeight": "700",
         "height": "28px",
-        "borderRadius": "999px",
+        "borderRadius": "6px",
     }, btn_style
 
     dom.type_in_editor(automation, "减弱动态效果正文")

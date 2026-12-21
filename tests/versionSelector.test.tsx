@@ -868,7 +868,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     }
   });
 
-  test("toggles CSS top/bottom drawer transition on audio drawer open/resize and disables it on canvas pan", async () => {
+  test("toggles WAAPI drawer transition on audio drawer open/resize and disables it on canvas pan", async () => {
     const globals = globalThis as Record<string, unknown>;
     const prevMygo = globals.mygo;
     globals.mygo = {
@@ -914,8 +914,7 @@ describe("version selector deletion, feedback, and switch preview", () => {
     const view = await render(dockFor(164));
     const dock = () => view.byTestID("node-configuration-dock");
     expect(dock().dataset.drawerTransition).toBe("false");
-    expect(dock().className).toContain("data-[drawer-transition=true]:transition-[top,bottom]");
-    expect(dock().className).toContain("motion-reduce:transition-none");
+    expect(dock().className).not.toContain("transition-[top,bottom]");
 
     await view.rerender(dockFor(188));
     expect(dock().dataset.drawerTransition).toBe("false");
