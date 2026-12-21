@@ -29,7 +29,7 @@ import {
 } from "./providerDraft";
 import { SameAsCombobox } from "./SameAsCombobox";
 import { SEGMENT_TRACK, modelKindIcon } from "./settingsShared";
-import { parsePositiveInteger, useTextModelResolution } from "./useTextModelResolution";
+import { parseNonNegativeInteger, useTextModelResolution } from "./useTextModelResolution";
 
 const NODE_KINDS = ["video", "image", "audio", "text"] as const;
 const ALL_EFFORT_LEVELS: readonly ReasoningEffort[] = [
@@ -209,7 +209,7 @@ export function ProviderModelModal({
     effective?.enabled_efforts && effective.enabled_efforts.length > 0
       ? effective.enabled_efforts
       : candidateEfforts;
-  const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
+  const parsedMax = maxOutput.trim() === "" ? null : parseNonNegativeInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
   const baselineMaxOutput = resolution.currentBaseline?.max_output_tokens ?? 0;
   const defaultMaxOutputTokens =
@@ -317,7 +317,7 @@ export function ProviderModelModal({
         return;
       }
       const settledParsedMax =
-        settled.maxOutput.trim() === "" ? null : parsePositiveInteger(settled.maxOutput);
+        settled.maxOutput.trim() === "" ? null : parseNonNegativeInteger(settled.maxOutput);
       const settledMaxInvalid =
         settled.maxOutputTouched && settled.maxOutput.trim() !== "" && settledParsedMax === null;
       if (settledMaxInvalid) {

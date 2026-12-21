@@ -6038,7 +6038,7 @@
   "@providersModelOverrideMaxOutput": {
     "description": "Text capability override label for maximum output tokens."
   },
-  "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
+  "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default, or enter 0 to use the API default",
   "@providersModelOverrideMaxOutputTooltip": {
     "description": "Tooltip explaining the maximum output override."
   },
@@ -6354,7 +6354,7 @@
   "@providersFilterTypeAriaLabel": {
     "description": "Accessible label for the provider or model type filter button group."
   },
-  "providersModelOverrideMaxOutputInvalid": "Enter an integer greater than 0",
+  "providersModelOverrideMaxOutputInvalid": "Leave empty for default, enter 0 for API default, or a positive integer.",
   "@providersModelOverrideMaxOutputInvalid": {
     "description": "Inline validation error when max output tokens is invalid."
   }

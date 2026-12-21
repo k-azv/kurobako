@@ -68,11 +68,11 @@ interface ActiveRequest {
   promise: Promise<void>;
 }
 
-export function parsePositiveInteger(raw: string): number | null {
+export function parseNonNegativeInteger(raw: string): number | null {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return null;
   const value = Number.parseInt(trimmed, 10);
-  return value > 0 ? value : null;
+  return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
 export function useTextModelResolution({
@@ -406,7 +406,7 @@ export function useTextModelResolution({
   };
 
   const updateMaxOutput = (raw: string, touched: boolean): void => {
-    const nextValue = raw.replace(/\D+/g, "");
+    const nextValue = raw;
     commitMaxOutput(nextValue, touched ? true : maxOutputTouchedRef.current);
     const next: TextOverrides = intentRef.current.overrides
       ? { ...intentRef.current.overrides }
@@ -416,7 +416,7 @@ export function useTextModelResolution({
       applyOverrides(next);
       return;
     }
-    const parsed = parsePositiveInteger(nextValue);
+    const parsed = parseNonNegativeInteger(nextValue);
     if (parsed === null) return;
     const baselineMax = currentBaseline()?.max_output_tokens ?? 0;
     if (isBaselineKnown() && parsed === baselineMax) delete next.max_output_tokens;

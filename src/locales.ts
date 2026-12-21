@@ -7032,7 +7032,7 @@ export interface Messages {
   /**
    * Tooltip explaining the maximum output override.
    *
-   * `Maximum tokens in one reply; leave blank for default`
+   * `Maximum tokens in one reply; leave blank for default, or enter 0 to use the API default`
    */
   providersModelOverrideMaxOutputTooltip(): string;
   /**
@@ -7410,7 +7410,7 @@ export interface Messages {
   /**
    * Inline validation error when max output tokens is invalid.
    *
-   * `Enter an integer greater than 0`
+   * `Leave empty for default, enter 0 for API default, or a positive integer.`
    */
   providersModelOverrideMaxOutputInvalid(): string;
 }
@@ -9832,7 +9832,7 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideReasoning": "Thinking",
       "providersModelOverrideReasoningTooltip": "When on, enables thinking controls with the levels selected below. When off, omits thinking parameters and uses the model's default behavior.",
       "providersModelOverrideMaxOutput": "Max output",
-      "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default",
+      "providersModelOverrideMaxOutputTooltip": "Maximum tokens in one reply; leave blank for default, or enter 0 to use the API default",
       "providersModelOverrideDefaultPlaceholder": "Default",
       "providersModelTagVision": "Image input",
       "providersModelTagThinking": "Thinking",
@@ -9895,7 +9895,7 @@ const catalog = createCatalog<Messages>({
       "providersProtectionAgentPromptRequirements": "Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair into valid JSON (schema_version: 1), and keep 0600 permissions.",
       "providersUnsavedChangesHint": "Unsaved changes",
       "providersFilterTypeAriaLabel": "Filter by type",
-      "providersModelOverrideMaxOutputInvalid": "Enter an integer greater than 0",
+      "providersModelOverrideMaxOutputInvalid": "Leave empty for default, enter 0 for API default, or a positive integer.",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -11069,7 +11069,7 @@ const catalog = createCatalog<Messages>({
       "providersModelOverrideReasoning": "思考",
       "providersModelOverrideReasoningTooltip": "开启后，启用思考调节并在下方筛选开放的档位；关闭则不传思考参数，使用模型默认行为",
       "providersModelOverrideMaxOutput": "最大输出",
-      "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数，留空使用默认值",
+      "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数；留空使用默认值，填 0 使用 API 默认值",
       "providersModelOverrideDefaultPlaceholder": "默认",
       "providersModelTagVision": "图片输入",
       "providersModelTagThinking": "思考",
@@ -11132,7 +11132,7 @@ const catalog = createCatalog<Messages>({
       "providersProtectionAgentPromptRequirements": "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
       "providersUnsavedChangesHint": "有未保存的修改",
       "providersFilterTypeAriaLabel": "按类型筛选",
-      "providersModelOverrideMaxOutputInvalid": "请输入大于 0 的整数",
+      "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
     },
   },
 });

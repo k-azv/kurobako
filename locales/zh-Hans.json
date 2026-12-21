@@ -1171,7 +1171,7 @@
   "providersModelOverrideReasoning": "思考",
   "providersModelOverrideReasoningTooltip": "开启后，启用思考调节并在下方筛选开放的档位；关闭则不传思考参数，使用模型默认行为",
   "providersModelOverrideMaxOutput": "最大输出",
-  "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数，留空使用默认值",
+  "providersModelOverrideMaxOutputTooltip": "单次回复的最大 token 数；留空使用默认值，填 0 使用 API 默认值",
   "providersModelOverrideDefaultPlaceholder": "默认",
   "providersModelTagVision": "图片输入",
   "providersModelTagThinking": "思考",
@@ -1234,5 +1234,5 @@
   "providersProtectionAgentPromptRequirements": "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
   "providersUnsavedChangesHint": "有未保存的修改",
   "providersFilterTypeAriaLabel": "按类型筛选",
-  "providersModelOverrideMaxOutputInvalid": "请输入大于 0 的整数"
+  "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数"
 }

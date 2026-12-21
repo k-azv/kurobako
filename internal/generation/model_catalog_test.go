@@ -283,13 +283,65 @@ func TestModelCatalogPersistenceMergeAndTextOverrides(t *testing.T) {
 	invalidOverrides := modelInputsFromSummary(reloaded)
 	for index := range invalidOverrides {
 		if invalidOverrides[index].ModelID == "deepseek-v4-pro" {
-			invalidOverrides[index].Text = &generation.TextModelInput{Overrides: &generation.TextOverrides{MaxOutputTokens: intPtr(0)}}
+			invalidOverrides[index].Text = &generation.TextModelInput{Overrides: &generation.TextOverrides{MaxOutputTokens: intPtr(-1)}}
 		}
 	}
 	if _, err := restarted.UpdateProvider(ctx, generation.UpdateProviderInput{
 		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: invalidOverrides,
 	}); appErrorCode(t, err).Code != "provider_config_invalid" {
 		t.Fatalf("invalid max output override err = %v", err)
+	}
+	zeroOverrides := modelInputsFromSummary(reloaded)
+	for index := range zeroOverrides {
+		if zeroOverrides[index].ModelID == "deepseek-v4-pro" {
+			zeroOverrides[index].Text = &generation.TextModelInput{Overrides: &generation.TextOverrides{MaxOutputTokens: intPtr(0)}}
+		}
+	}
+	reloaded = mustUpdateProvider(t, restarted, generation.UpdateProviderInput{
+		ID: reloaded.ID, Name: reloaded.Name, SiteID: "cn", APIKeyMode: generation.UpdateAPIKeyModeKeep, Models: zeroOverrides,
+	})
+	writer, _ = findModelView(reloaded, "deepseek-v4-pro")
+	if writer.Text == nil || writer.Text.Overrides == nil ||
+		writer.Text.Overrides.MaxOutputTokens == nil || *writer.Text.Overrides.MaxOutputTokens != 0 ||
+		writer.Text.Effective.MaxOutputTokens != 0 {
+		t.Fatalf("zero max output override view = %#v", writer.Text)
+	}
+	modelsRaw = persistedModelsRaw(t, dataDir, created.ID)
+	writerRaw, _ = rawModelByID(modelsRaw, "deepseek-v4-pro")
+	textMap, _ = writerRaw["text"].(map[string]any)
+	overrideMap, _ = textMap["overrides"].(map[string]any)
+	if overrideMap["max_output_tokens"] != float64(0) {
+		t.Fatalf("persisted zero max output override = %#v", textMap)
+	}
+	// 显式 max_output_tokens=0 覆盖非零底板，表示走协议层 API 默认值
+	baselineDataDir := t.TempDir()
+	writeModelsDevCacheFixture(t, baselineDataDir, map[string]any{
+		"gpt-4o": modelsDevTestModel("gpt-4o", "GPT-4o", true, false, nil, "", 16384, generation.BindingLLMOpenAIChat),
+	})
+	baselineService := newTestService(t, nil, baselineDataDir)
+	baselineProvider := mustCreateProvider(t, baselineService, generation.CreateProviderInput{
+		Name: "Baseline Override", PresetID: "", BaseURL: "https://relay.example.com/v1", APIKey: "key-zero",
+		Models: []generation.ProviderModelInput{{
+			ModelID: "relay-4o", NodeKind: generation.NodeKindText, Source: generation.ModelSourceManual,
+			Enabled: true, Binding: generation.BindingLLMOpenAIChat,
+			Text: &generation.TextModelInput{
+				SameAs:    "gpt-4o",
+				Overrides: &generation.TextOverrides{MaxOutputTokens: intPtr(0)},
+			},
+		}},
+	})
+	relay, ok := findModelView(baselineProvider, "relay-4o")
+	if !ok || relay.Text == nil || relay.Text.Baseline == nil || relay.Text.Baseline.MaxOutputTokens != 16384 ||
+		relay.Text.Overrides == nil || relay.Text.Overrides.MaxOutputTokens == nil || *relay.Text.Overrides.MaxOutputTokens != 0 ||
+		relay.Text.Effective.MaxOutputTokens != 0 {
+		t.Fatalf("zero override on baseline view = %#v", relay.Text)
+	}
+	reloadedBaseline := mustProviderSummary(t, newTestService(t, nil, baselineDataDir), baselineProvider.ID)
+	reloadedRelay, _ := findModelView(reloadedBaseline, "relay-4o")
+	if reloadedRelay.Text == nil || reloadedRelay.Text.Overrides == nil ||
+		reloadedRelay.Text.Overrides.MaxOutputTokens == nil || *reloadedRelay.Text.Overrides.MaxOutputTokens != 0 ||
+		reloadedRelay.Text.Effective.MaxOutputTokens != 0 {
+		t.Fatalf("reloaded zero override on baseline = %#v", reloadedRelay.Text)
 	}
 	mediaText := append(modelInputsFromSummary(reloaded), generation.ProviderModelInput{
 		ModelID: "MiniMax-H3", NodeKind: generation.NodeKindVideo, Source: generation.ModelSourceBuiltin,

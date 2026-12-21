@@ -436,7 +436,10 @@ describe("settings model catalog", () => {
       maxHelp.focus();
     });
     await waitFor(
-      () => document.querySelector(".ui-tooltip-popup")?.textContent?.includes("最大") === true,
+      () => {
+        const text = document.querySelector(".ui-tooltip-popup")?.textContent ?? "";
+        return text.includes("最大") && text.includes("0") && text.includes("API 默认");
+      },
       "max output tooltip",
     );
 
@@ -776,7 +779,7 @@ describe("settings model catalog", () => {
     expect(restoredKnown.text?.overrides).toBeUndefined();
   });
 
-  test("maxOutput invalid input shows inline alert, empty efforts fall back to all 7, and submit resolve failure shows role=alert", async () => {
+  test("maxOutput allows 0 as API default, rejects negative/decimal/non-numeric, empty efforts fall back to all 7, and submit resolve failure shows role=alert", async () => {
     const provider = makeProvider({
       id: "prov-err",
       name: "Error Provider",
@@ -808,7 +811,7 @@ describe("settings model catalog", () => {
                 available_efforts: [],
                 enabled_efforts: [],
                 default_effort: "medium",
-                max_output_tokens: 4096,
+                max_output_tokens: req.text?.overrides?.max_output_tokens ?? 0,
               },
               ...(req.text?.overrides ? { overrides: req.text.overrides } : {}),
             },
@@ -829,27 +832,150 @@ describe("settings model catalog", () => {
     expect(view.queryTestID("provider-model-modal-efforts")?.querySelectorAll("button").length).toBe(7);
 
     const maxInput = view.byTestID<HTMLInputElement>("provider-model-modal-max-output");
+    const confirmButton = view.byTestID<HTMLButtonElement>("provider-model-modal-confirm");
+
+    // 0 表示走 API 默认值，无底板时也允许保存且不报错
     await setInput(maxInput, "0");
-    await waitFor(
-      () => view.queryTestID("provider-model-modal-max-output-error") !== null,
-      "max output inline error",
-    );
-    expect(maxInput.getAttribute("aria-invalid")).toBe("true");
-    expect(view.byTestID("provider-model-modal-max-output-error").getAttribute("role")).toBe("alert");
+    await flushMicrotasks(2);
+    expect(view.queryTestID("provider-model-modal-max-output-error")).toBeNull();
+    expect(maxInput.getAttribute("aria-invalid")).toBeNull();
+    expect(confirmButton.disabled).toBe(false);
+
+    for (const invalidValue of ["-1", "1.5", "abc"]) {
+      await setInput(maxInput, invalidValue);
+      await waitFor(
+        () => view.queryTestID("provider-model-modal-max-output-error") !== null,
+        `max output inline error for ${invalidValue}`,
+      );
+      expect(maxInput.value).toBe(invalidValue);
+      expect(maxInput.getAttribute("aria-invalid")).toBe("true");
+      expect(view.byTestID("provider-model-modal-max-output-error").getAttribute("role")).toBe(
+        "alert",
+      );
+      expect(confirmButton.disabled).toBe(true);
+    }
 
     await setInput(maxInput, "8192");
     await waitFor(
       () => view.queryTestID("provider-model-modal-max-output-error") === null,
       "max output error cleared",
     );
+    expect(confirmButton.disabled).toBe(false);
 
     shouldFailResolve = true;
-    await click(view.byTestID("provider-model-modal-confirm"));
+    await click(confirmButton);
     await waitFor(
       () => view.queryTestID("provider-model-modal-error") !== null,
       "resolve failure alert shown",
     );
     expect(view.byTestID("provider-model-modal-error").getAttribute("role")).toBe("alert");
     expect(view.queryTestID("provider-model-modal")).not.toBeNull();
+  });
+
+  test("maxOutput 0 overrides non-zero baseline, persists explicit 0, and reopens displaying 0", async () => {
+    const provider = makeProvider({
+      id: "prov-zero",
+      name: "Zero Override Provider",
+      preset_id: "",
+      site_id: "",
+      base_url: "https://relay.example.com/v1",
+      effective_base_url: "https://relay.example.com/v1",
+      has_api_key: true,
+      api_key_masked: "sk-1********2222",
+      active_task_count: 0,
+      models: [],
+    });
+    const baseline = {
+      vision: true,
+      reasoning: true,
+      supported_efforts: ["off", "low", "high", "max"] as const,
+      default_effort: "high" as const,
+      max_output_tokens: 65536,
+    };
+    const backend = installBackend(
+      { status: "ready", providers: [provider] },
+      {
+        resolveTextModel: (req) => {
+          const overrides = req.text?.overrides;
+          const maxOutputTokens =
+            overrides?.max_output_tokens !== undefined
+              ? overrides.max_output_tokens
+              : baseline.max_output_tokens;
+          return {
+            display_name: "MiniMax-M3",
+            default_protocol: "llm/openai_chat",
+            text: {
+              same_as: "MiniMax-M3",
+              same_as_status: "resolved",
+              baseline: { ...baseline, supported_efforts: [...baseline.supported_efforts] },
+              ...(overrides ? { overrides } : {}),
+              effective: {
+                vision: overrides?.vision ?? baseline.vision,
+                reasoning: overrides?.reasoning ?? baseline.reasoning,
+                available_efforts: [...baseline.supported_efforts],
+                enabled_efforts: [...baseline.supported_efforts],
+                default_effort: baseline.default_effort,
+                max_output_tokens: maxOutputTokens,
+              },
+            },
+          };
+        },
+      },
+    );
+
+    const view = await mountHost();
+    await openAddModal(view);
+    await click(view.byTestID("provider-model-modal-kind-text"));
+    await setInput(view.byTestID("provider-model-modal-id"), "MiniMax-M3");
+    await waitFor(
+      () =>
+        view.byTestID<HTMLInputElement>("provider-model-modal-max-output").placeholder === "65536",
+      "baseline placeholder shown",
+    );
+
+    const maxInput = view.byTestID<HTMLInputElement>("provider-model-modal-max-output");
+    await setInput(maxInput, "0");
+    await flushMicrotasks(2);
+    expect(view.queryTestID("provider-model-modal-max-output-error")).toBeNull();
+    expect(view.byTestID<HTMLButtonElement>("provider-model-modal-confirm").disabled).toBe(false);
+
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(
+      () => view.queryTestID("provider-model-row-MiniMax-M3") !== null,
+      "model added with zero override",
+    );
+    await click(view.byTestID("providers-save-button"));
+    await waitFor(
+      () => backend.calls.some((entry) => entry.method === "Generation.UpdateProvider"),
+      "save called with zero override",
+    );
+    const saved = callArg<UpdateProviderInput>(backend, "Generation.UpdateProvider");
+    const savedModel = saved.models.find((item) => item.model_id === "MiniMax-M3")!;
+    expect(savedModel.text).toEqual({
+      same_as: "MiniMax-M3",
+      overrides: { max_output_tokens: 0 },
+    });
+
+    // 重新打开编辑弹窗应回显 "0"；清空则移除覆写恢复沿用底板默认值
+    await openRowMenu(view, "MiniMax-M3");
+    await click(view.byTestID("provider-model-configure-MiniMax-M3"));
+    await waitFor(() => view.queryTestID("provider-model-modal") !== null, "reopen modal");
+    const reopenedInput = view.byTestID<HTMLInputElement>("provider-model-modal-max-output");
+    expect(reopenedInput.value).toBe("0");
+    expect(reopenedInput.placeholder).toBe("65536");
+
+    await setInput(reopenedInput, "");
+    await waitFor(() => reopenedInput.value === "", "cleared override");
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(() => view.queryTestID("provider-model-modal") === null, "modal closed");
+    await click(view.byTestID("providers-save-button"));
+    await waitFor(
+      () =>
+        backend.calls.filter((entry) => entry.method === "Generation.UpdateProvider").length >= 2,
+      "second save after clearing zero override",
+    );
+    const secondSave = callArg<UpdateProviderInput>(backend, "Generation.UpdateProvider", 1);
+    const clearedModel = secondSave.models.find((item) => item.model_id === "MiniMax-M3")!;
+    expect(clearedModel.text).toEqual({ same_as: "MiniMax-M3" });
   });
 });

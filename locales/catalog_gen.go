@@ -18076,7 +18076,7 @@ func (msgs Messages) ProvidersModelOverrideMaxOutput() string {
 	return Catalog.Format(msgs.locale, "providersModelOverrideMaxOutput", nil)
 }
 
-// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default"
+// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default, or enter 0 to use the API default"
 // in the language the app shows.
 //
 // Tooltip explaining the maximum output override.
@@ -18084,7 +18084,7 @@ func ProvidersModelOverrideMaxOutputTooltip() string {
 	return In(i18n.Locale()).ProvidersModelOverrideMaxOutputTooltip()
 }
 
-// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default"
+// ProvidersModelOverrideMaxOutputTooltip says "Maximum tokens in one reply; leave blank for default, or enter 0 to use the API default"
 // in the language of msgs.
 //
 // Tooltip explaining the maximum output override.
@@ -19044,7 +19044,7 @@ func (msgs Messages) ProvidersFilterTypeAriaLabel() string {
 	return Catalog.Format(msgs.locale, "providersFilterTypeAriaLabel", nil)
 }
 
-// ProvidersModelOverrideMaxOutputInvalid says "Enter an integer greater than 0"
+// ProvidersModelOverrideMaxOutputInvalid says "Leave empty for default, enter 0 for API default, or a positive integer."
 // in the language the app shows.
 //
 // Inline validation error when max output tokens is invalid.
@@ -19052,7 +19052,7 @@ func ProvidersModelOverrideMaxOutputInvalid() string {
 	return In(i18n.Locale()).ProvidersModelOverrideMaxOutputInvalid()
 }
 
-// ProvidersModelOverrideMaxOutputInvalid says "Enter an integer greater than 0"
+// ProvidersModelOverrideMaxOutputInvalid says "Leave empty for default, enter 0 for API default, or a positive integer."
 // in the language of msgs.
 //
 // Inline validation error when max output tokens is invalid.

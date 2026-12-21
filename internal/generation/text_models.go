@@ -226,7 +226,7 @@ func normalizeTextOverrides(raw *TextOverrides) (*TextOverrides, error) {
 	if raw == nil {
 		return nil, nil
 	}
-	if raw.MaxOutputTokens != nil && *raw.MaxOutputTokens <= 0 {
+	if raw.MaxOutputTokens != nil && *raw.MaxOutputTokens < 0 {
 		return nil, errors.New("invalid max_output_tokens override")
 	}
 	disabled, err := normalizeReasoningEffortList(raw.DisabledEfforts)
