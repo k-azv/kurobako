@@ -37,6 +37,7 @@ import { cn } from "@/lib/utils";
 import { shouldPreserveNativeContextMenu } from "@/lib/desktopContextMenu";
 import { activeFocusElement, restoreFocusAfterNativeCommand } from "@/lib/focus";
 import { useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import {
   AssetUsageDialog,
   LibraryDeleteDialog,
@@ -116,18 +117,17 @@ export interface LibraryModalProps {
 export function LibraryModal(props: LibraryModalProps): ReactElement | null {
   // 跨弹窗开关保留在途互斥锁；延迟初始化避免关闭态构造实例
   const assetOperations = useRef<ProjectAssetOperationGate | null>(null);
+  const [prevOpen, setPrevOpen] = useState(props.open);
   const [rendered, setRendered] = useState(props.open);
   const [session, setSession] = useState(0);
-  const prevOpenRef = useRef(props.open);
 
-  useEffect(() => {
-    const wasOpen = prevOpenRef.current;
-    prevOpenRef.current = props.open;
-    if (props.open && !wasOpen) {
+  if (props.open !== prevOpen) {
+    setPrevOpen(props.open);
+    if (props.open) {
       setSession((current) => current + 1);
       setRendered(true);
     }
-  }, [props.open]);
+  }
 
   if (!rendered) return null;
   if (!assetOperations.current) {
@@ -771,7 +771,7 @@ function LibraryModalBody({
   };
 
   const handleModalKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.nativeEvent.isComposing) return;
+    if (isImeComposingKeyEvent(event.nativeEvent, null)) return;
     if (event.target instanceof Element && event.target.closest(".ui-menu-popup")) return;
     if (event.key === "Escape") {
       if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {

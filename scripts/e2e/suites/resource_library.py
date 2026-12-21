@@ -137,6 +137,21 @@ def _click_popup_item(automation: Automation, label: str) -> None:
     click_text(automation, ".ui-menu-popup [role=menuitem]", label)
 
 
+def _trigger_asset_menu_action(automation: Automation, asset_id: str, action: str) -> None:
+    _open_popup_menu(automation, f"[data-testid=library-asset-menu-{asset_id}]")
+    sel = f"[data-testid=library-asset-context-{action}-{asset_id}]"
+    wait_selector(automation, sel, f"asset menu {action}")
+    click(automation, sel)
+
+
+def _trigger_asset_delete(automation: Automation, asset_id: str) -> None:
+    _open_popup_menu(automation, f"[data-testid=library-asset-menu-{asset_id}]")
+    sel = f"[data-testid=library-asset-context-delete-{asset_id}]"
+    wait_selector(automation, sel, "asset menu delete")
+    click(automation, sel)
+    _click_popup_item(automation, "确认删除")
+
+
 def _install_call_gate(automation: Automation, method: str, *, error: str | None = None, hold: bool = False) -> None:
     automation.eval(
         f"(()=>{{const h=window.webkit.messageHandlers.mygo,orig=h.postMessage.bind(h);"
@@ -290,7 +305,7 @@ def _verify_filters_geometry_and_menus(ctx: SuiteContext, automation: Automation
     wait_selector(automation, f"[data-testid={menu_id}]", "keyboard menu close", absent=True)
 
     # 预览快捷键与菜单项保持资源库打开，Escape 逐层关闭
-    click(automation, f"[data-testid=library-asset-preview-{image_asset_id}]")
+    _trigger_asset_menu_action(automation, image_asset_id, "preview")
     open_viewer(automation)
     close_viewer(automation)
     assert exists(automation, "[data-testid=library-modal]")
@@ -417,7 +432,7 @@ def _verify_library_folders_and_cross_items(
     alive_asset = mygo_call(automation, "Assets.ImportMediaFile", project_a, str(alive_path))
     removed_asset = mygo_call(automation, "Assets.ImportMediaFile", project_a, str(removed_path))
     _open_tab(automation, "assets")
-    click(automation, f"[data-testid=library-asset-save-{alive_asset['id']}]")
+    _trigger_asset_menu_action(automation, alive_asset["id"], "save")
     wait_selector(automation, "[data-testid=save-library-dialog]", "save asset dialog")
     set_input(automation, "save-library-name", "项目媒体")
     click(automation, "[data-testid=save-library-scope-project]")
@@ -549,9 +564,7 @@ def _verify_two_tier_deletion(
 ) -> None:
     # 一级删除保护：核对缩略图/节点名/整行定位关闭两层且 DOM 焦点落主卡
     _open_tab(automation, "assets")
-    del_btn = f"[data-testid=library-asset-delete-{output_asset_id}]"
-    wait_selector(automation, del_btn, "tier 1 delete button")
-    click(automation, del_btn)
+    _trigger_asset_delete(automation, output_asset_id)
     wait_selector(automation, "[data-testid=asset-usage-dialog]", "tier 1 usage dialog")
     node_name = get_node(automation, output_node)["name"]
     row_ok = automation.eval(
@@ -564,7 +577,7 @@ def _verify_two_tier_deletion(
     _assert_layer_keys_isolated(automation, project_a, "[data-testid=asset-usage-dialog] button", "usage dialog key isolation")
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     wait_for(automation, "return !document.querySelector('[data-testid=asset-usage-dialog]') && !!document.querySelector('[data-testid=library-modal]');", "tier 1 escape")
-    click(automation, del_btn)
+    _trigger_asset_delete(automation, output_asset_id)
     wait_selector(automation, f"[data-testid=asset-usage-{output_node}]", "tier 1 locate row")
     click(automation, f"[data-testid=asset-usage-{output_node}]")
     wait_for(
@@ -585,7 +598,7 @@ def _verify_two_tier_deletion(
     _open_tab(automation, "assets")
     click(automation, "[data-testid=library-filter-image]")
     wait_selector(automation, f"[data-testid=library-asset-{removed_asset_id}]", "removed asset card")
-    click(automation, f"[data-testid=library-asset-delete-{removed_asset_id}]")
+    _trigger_asset_delete(automation, removed_asset_id)
     wait_for(automation, "return document.querySelector('[data-testid=asset-usage-dialog]')?.dataset.tier==='2';", "tier 2 dialog")
     assert exists(automation, f"[data-testid=asset-usage-output-{output_asset_id}]")
     removed_rec = mygo_call(automation, "Assets.GetAsset", removed_asset_id)
@@ -625,7 +638,7 @@ def _verify_detach_ownership(automation: Automation, project_a: str, image_path:
     keep_a, out_a, ref_a = make_ref_pair()
     keep_b, out_b, ref_b = make_ref_pair()
     _open_tab(automation, "assets")
-    click(automation, f"[data-testid=library-asset-delete-{ref_a}]")
+    _trigger_asset_delete(automation, ref_a)
     wait_selector(automation, f"[data-testid=asset-usage-output-{out_a}]", "dialog A")
     _install_call_gate(automation, "Assets.DeleteProjectAsset", hold=True)
     click(automation, "[data-testid=confirm-detach-delete]")
@@ -633,14 +646,14 @@ def _verify_detach_ownership(automation: Automation, project_a: str, image_path:
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     wait_for(
         automation,
-        f"return !document.querySelector('[data-testid=asset-usage-dialog]') && document.querySelector('[data-testid=library-asset-delete-{ref_a}]')?.disabled===true;",
+        f"return !document.querySelector('[data-testid=asset-usage-dialog]') && document.querySelector('[data-testid=library-asset-menu-{ref_a}]')?.disabled===true;",
         "dismissed dialog retains lock on A",
     )
-    click(automation, f"[data-testid=library-asset-delete-{ref_b}]")
+    _trigger_asset_delete(automation, ref_b)
     wait_selector(automation, f"[data-testid=asset-usage-output-{out_b}]", "dialog B")
     _record_metadata(automation, project_a, extra_output, [(mygo_call(automation, "Assets.GetAsset", ref_a), "more.png")], "p", "m", "expanded")
     assert _release_call_gate(automation)["released"]
-    wait_for(automation, f"return document.querySelector('[data-testid=library-asset-delete-{ref_a}]')?.disabled===false;", "A lock released")
+    wait_for(automation, f"return document.querySelector('[data-testid=library-asset-menu-{ref_a}]')?.disabled===false;", "A lock released")
     assert automation.eval(f"return !document.querySelector('[data-testid=confirm-detach-delete]').disabled && !!document.querySelector('[data-testid=asset-usage-output-{out_b}]') && !document.querySelector('[data-testid=asset-usage-output-{extra_output}]');")
     press_escape(automation, "[data-testid=asset-usage-dialog]")
     close_library(automation)

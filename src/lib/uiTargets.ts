@@ -1,4 +1,5 @@
-const textEntryControls = "input,textarea,select,[contenteditable='true']";
+const textEntryControls =
+  "input:not([type='range']):not([type='checkbox']):not([type='radio']),textarea,select,[contenteditable='true']";
 const textEntrySelector = `${textEntryControls},.text-editor-window`;
 const toolShortcutBlockedSelector = `${textEntrySelector},audio,video,[role='slider'],.media-scrubber,[data-media-playback-control]`;
 const spaceShortcutBlockedSelector = `${toolShortcutBlockedSelector},button,a[href],[role='button'],[role='switch'],[role='checkbox'],[role='menuitem']`;
@@ -39,7 +40,7 @@ export function blocksCanvasSpaceShortcut(target: EventTarget | null): boolean {
 
 export function isPlaybackSuspendedFocusTarget(target: unknown): boolean {
   if (!(target instanceof Element)) return false;
-  if (target.closest(".volume-control")) return false;
+  if (target.closest(".volume-control, .media-scrubber")) return false;
   return Boolean(target.closest(PLAYBACK_SUSPENDED_FOCUS_SELECTOR));
 }
 

@@ -214,11 +214,11 @@ export function ProviderProtectionBanner({
                     {path}
                   </span>
                   <Button
-                    className="size-6! flex-none p-0!"
+                    className="flex-none"
                     data-testid={`providers-reset-backup-copy-${index}`}
                     type="button"
                     variant="icon"
-                    size="sm"
+                    size="xs"
                     aria-label={messages.libraryActionCopy()}
                     title={messages.libraryActionCopy()}
                     onClick={() => copyBackupPath(path, index)}

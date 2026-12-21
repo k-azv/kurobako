@@ -158,7 +158,18 @@ def _delete_project_asset(automation: harness.Automation, asset_id: str, *, conf
     dom.click(automation, "[data-testid=library-filter-image]")
     sel = f"[data-testid=library-asset-{asset_id}]"
     dom.wait_selector(automation, sel, "library asset card")
-    dom.click(automation, f"[data-testid=library-asset-delete-{asset_id}]")
+    menu_trigger = f"[data-testid=library-asset-menu-{asset_id}]"
+    dom.wait_selector(automation, menu_trigger, "library asset menu trigger")
+    automation.eval(f"document.querySelector({json.dumps(menu_trigger)}).click();return true;")
+    delete_item = f"[data-testid=library-asset-context-delete-{asset_id}]"
+    dom.wait_selector(automation, delete_item, "library asset delete item")
+    dom.click(automation, delete_item)
+    harness.wait_for(
+        automation,
+        f"return document.querySelector({json.dumps(delete_item)})?.textContent?.trim()==='确认删除';",
+        "library asset confirm delete item",
+    )
+    dom.click(automation, delete_item)
     if confirm_detach:
         harness.wait_for(automation, "return document.querySelector('[data-testid=asset-usage-dialog]')?.dataset.tier==='2';", "tier 2 deletion dialog")
         dom.click(automation, "[data-testid=confirm-detach-delete]")

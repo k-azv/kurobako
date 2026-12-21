@@ -1,6 +1,7 @@
 import {
   useCallback,
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -17,6 +18,7 @@ import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
+import { cn } from "@/lib/utils";
 import {
   api,
   formatApiError,
@@ -550,6 +552,7 @@ function PromptAttachmentsSection({
   nonImageInputsCount,
 }: PromptAttachmentsSectionProps): ReactElement {
   const { messages } = useLocale();
+  const checkboxPrefix = useId();
   return (
     <section className="grid gap-[7px]">
       <header className="flex items-center justify-between text-xs font-semibold text-ink-secondary">
@@ -594,36 +597,52 @@ function PromptAttachmentsSection({
               );
             }
             const attachmentName = input.name || messages.libraryAttachmentFallbackName();
+            const checkboxID = `${checkboxPrefix}-${input.slot_index}`;
+            const isSelected = selected.has(input.slot_index);
             return (
-              <label
+              <div
                 key={input.slot_index}
-                className="flex min-w-0 cursor-pointer items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 has-[input:checked]:border-border-emphasis has-[input:checked]:bg-interactive-rest"
+                className={cn(
+                  "flex min-w-0 items-center gap-[9px] rounded-sm border p-1.5 transition-colors duration-150 ease-optical",
+                  isSelected
+                    ? "border-border-emphasis bg-interactive-rest"
+                    : "border-border-subtle bg-interactive-subtle",
+                  saving && "opacity-60",
+                )}
                 data-testid={`save-prompt-attachment-${input.slot_index}`}
               >
-                <MediaFrame
-                  as="span"
-                  radius="xs"
-                  rim={false}
-                  className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                <label
+                  htmlFor={checkboxID}
+                  className={cn(
+                    "flex min-w-0 flex-1 items-center gap-[9px]",
+                    saving ? "cursor-not-allowed" : "cursor-pointer",
+                  )}
                 >
-                  <MediaAssetVisual
-                    kind="image"
-                    media={previews[input.input_asset_id]}
-                    name={input.name}
-                  />
-                </MediaFrame>
-                <span className="grid min-w-0 flex-1 gap-0.5">
-                  <strong className="truncate text-xs font-semibold" title={attachmentName}>
-                    {attachmentName}
-                  </strong>
-                  <small className="truncate text-[11px] text-ink-muted">
-                    {roleLabel(input.role)}
-                  </small>
-                </span>
+                  <MediaFrame
+                    as="span"
+                    radius="xs"
+                    rim={false}
+                    className="grid h-[34px] w-11 flex-none place-items-center bg-base text-ink-muted [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                  >
+                    <MediaAssetVisual
+                      kind="image"
+                      media={previews[input.input_asset_id]}
+                      name={input.name}
+                    />
+                  </MediaFrame>
+                  <span className="grid min-w-0 flex-1 gap-0.5">
+                    <strong className="truncate text-xs font-semibold" title={attachmentName}>
+                      {attachmentName}
+                    </strong>
+                    <small className="truncate text-[11px] text-ink-muted">
+                      {roleLabel(input.role)}
+                    </small>
+                  </span>
+                </label>
                 <Checkbox
-                  checked={selected.has(input.slot_index)}
+                  id={checkboxID}
+                  checked={isSelected}
                   disabled={saving}
-                  aria-label={attachmentName}
                   onCheckedChange={(checked) => {
                     setSelected((current) => {
                       const next = new Set(current);
@@ -636,7 +655,7 @@ function PromptAttachmentsSection({
                     });
                   }}
                 />
-              </label>
+              </div>
             );
           })}
         </div>

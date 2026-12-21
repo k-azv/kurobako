@@ -102,7 +102,7 @@ export function TextAreaWell({
     <textarea
       {...props}
       className={cn(
-        "w-full border border-border-subtle bg-input px-3 py-2.5 text-[13px] leading-relaxed text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-45",
+        "ui-textarea-well w-full border border-border-subtle bg-input px-3 py-2.5 text-[13px] leading-relaxed text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-45",
         TEXTAREA_RADIUS_CLASSES[radius],
         className,
       )}

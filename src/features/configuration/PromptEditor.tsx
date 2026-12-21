@@ -742,9 +742,13 @@ export const PromptEditor = memo(
     useEffect(() => {
       if (!editor || editor.isDestroyed) return;
       const root = editor.view.dom;
-      root.setAttribute("aria-expanded", String(isMentionOpen));
-      if (isMentionOpen) root.setAttribute("aria-controls", mentionMenuID);
-      else root.removeAttribute("aria-controls");
+      if (isMentionOpen) {
+        root.setAttribute("aria-expanded", "true");
+        root.setAttribute("aria-controls", mentionMenuID);
+      } else {
+        root.removeAttribute("aria-expanded");
+        root.removeAttribute("aria-controls");
+      }
       if (activeMentionOptionID) {
         root.setAttribute("aria-activedescendant", activeMentionOptionID);
       } else {
@@ -754,9 +758,11 @@ export const PromptEditor = memo(
 
     useEffect(() => {
       if (!isMentionOpen || !editor || editor.isDestroyed) return;
+      let frame = 0;
       const reposition = () => {
+        frame = 0;
         const current = mentionStateRef.current;
-        if (!current) return;
+        if (!current || editor.isDestroyed) return;
         const coords = resolveMentionAnchorCoords(editor, current.match.to);
         if (
           Math.abs(current.anchorLeft - coords.anchorLeft) < 0.5 &&
@@ -769,11 +775,19 @@ export const PromptEditor = memo(
         mentionStateRef.current = next;
         setMentionState(next);
       };
-      document.addEventListener("scroll", reposition, true);
-      window.addEventListener("resize", reposition);
+      const scheduleReposition = (event?: Event) => {
+        const target = event?.type === "scroll" ? event.target : null;
+        if (target instanceof Element && target.closest('[data-testid="prompt-mention-menu"]')) {
+          return;
+        }
+        if (frame === 0) frame = window.requestAnimationFrame(reposition);
+      };
+      document.addEventListener("scroll", scheduleReposition, true);
+      window.addEventListener("resize", scheduleReposition);
       return () => {
-        document.removeEventListener("scroll", reposition, true);
-        window.removeEventListener("resize", reposition);
+        if (frame !== 0) window.cancelAnimationFrame(frame);
+        document.removeEventListener("scroll", scheduleReposition, true);
+        window.removeEventListener("resize", scheduleReposition);
       };
     }, [editor, isMentionOpen]);
 
@@ -1088,9 +1102,8 @@ function usePromptEditorInstance({
           class:
             "configuration-prompt-input w-full min-h-12 p-0 border-0 outline-none bg-transparent text-ink-primary text-[13px] leading-[1.55] wrap-anywhere whitespace-pre-wrap aria-disabled:cursor-not-allowed [&[contenteditable=false][aria-disabled=false]]:cursor-text [&[contenteditable=false]]:select-text",
           "data-testid": "configuration-prompt-input",
-          role: "combobox",
+          role: "textbox",
           "aria-autocomplete": "list",
-          "aria-expanded": "false",
           "aria-label": activeMessages().panelPromptInputAriaLabel(),
           "aria-multiline": "true",
           "aria-readonly": String(readOnly || disabled),

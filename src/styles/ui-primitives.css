@@ -44,7 +44,7 @@
 
   .ui-button--danger {
     background: var(--status-danger-strong);
-    color: var(--ink-primary);
+    color: var(--ink-on-strong);
   }
 
   .ui-button--danger:hover:not(:disabled) {

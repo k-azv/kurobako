@@ -422,7 +422,7 @@ describe("PromptEditor @ mention floating candidate menu", () => {
       editorView.dispatch(editorView.state.tr.insertText("user@example.com", 1));
     });
     expect(document.querySelector('[data-testid="prompt-mention-menu"]')).toBeNull();
-    expect(editorView.dom.getAttribute("aria-expanded")).toBe("false");
+    expect(editorView.dom.getAttribute("aria-expanded")).toBeNull();
 
     // Reset and type CJK + "@" to open candidate menu
     await act(async () => {

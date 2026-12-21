@@ -527,6 +527,7 @@ function StaticParametersSummary({
   const lockText = lockedItem ? summaryLockSource(lockedItem, parameters) : "";
   return (
     <span
+      role="group"
       className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary"
       data-testid="configuration-parameters-trigger"
       aria-label={

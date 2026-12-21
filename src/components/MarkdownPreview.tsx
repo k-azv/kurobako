@@ -59,8 +59,8 @@ function MarkdownImage({
   alt: string;
   title?: string;
 }): React.JSX.Element {
-  const [broken, setBroken] = useState(false);
-  if (broken || !src) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  if (!src || failedSrc === src) {
     return (
       <span
         className="inline-flex max-w-full items-center gap-1.5 rounded-xs border border-border-subtle bg-sunken px-2 py-1 text-[11px] text-ink-muted"
@@ -80,7 +80,7 @@ function MarkdownImage({
       loading="lazy"
       decoding="async"
       className="max-w-full rounded-sm border border-border-subtle"
-      onError={() => setBroken(true)}
+      onError={() => setFailedSrc(src)}
     />
   );
 }
