@@ -775,4 +775,81 @@ describe("settings model catalog", () => {
     expect(restoredKnown.text?.same_as).toBe("MiniMax-M3");
     expect(restoredKnown.text?.overrides).toBeUndefined();
   });
+
+  test("maxOutput invalid input shows inline alert, empty efforts fall back to all 7, and submit resolve failure shows role=alert", async () => {
+    const provider = makeProvider({
+      id: "prov-err",
+      name: "Error Provider",
+      preset_id: "minimax",
+      site_id: "cn",
+      base_url: "",
+      effective_base_url: "https://api.minimaxi.com",
+      has_api_key: true,
+      api_key_masked: "sk-1********2222",
+      active_task_count: 0,
+      models: [],
+    });
+    let shouldFailResolve = false;
+    installBackend(
+      { status: "ready", providers: [provider] },
+      {
+        resolveTextModel: (req) => {
+          if (shouldFailResolve) {
+            throw new Error("resolve boom");
+          }
+          return {
+            display_name: "Custom Edge",
+            default_protocol: "llm/openai_chat",
+            text: {
+              same_as_status: "",
+              effective: {
+                vision: false,
+                reasoning: Boolean(req.text?.overrides?.reasoning),
+                available_efforts: [],
+                enabled_efforts: [],
+                default_effort: "medium",
+                max_output_tokens: 4096,
+              },
+              ...(req.text?.overrides ? { overrides: req.text.overrides } : {}),
+            },
+          };
+        },
+      },
+    );
+
+    const view = await mountHost();
+    await openAddModal(view);
+    await click(view.byTestID("provider-model-modal-kind-text"));
+    await setInput(view.byTestID("provider-model-modal-id"), "custom-edge");
+    await click(view.byTestID("provider-model-modal-reasoning"));
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-effort-max") !== null,
+      "fallback 7 efforts shown",
+    );
+    expect(view.queryTestID("provider-model-modal-efforts")?.querySelectorAll("button").length).toBe(7);
+
+    const maxInput = view.byTestID<HTMLInputElement>("provider-model-modal-max-output");
+    await setInput(maxInput, "0");
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-max-output-error") !== null,
+      "max output inline error",
+    );
+    expect(maxInput.getAttribute("aria-invalid")).toBe("true");
+    expect(view.byTestID("provider-model-modal-max-output-error").getAttribute("role")).toBe("alert");
+
+    await setInput(maxInput, "8192");
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-max-output-error") === null,
+      "max output error cleared",
+    );
+
+    shouldFailResolve = true;
+    await click(view.byTestID("provider-model-modal-confirm"));
+    await waitFor(
+      () => view.queryTestID("provider-model-modal-error") !== null,
+      "resolve failure alert shown",
+    );
+    expect(view.byTestID("provider-model-modal-error").getAttribute("role")).toBe("alert");
+    expect(view.queryTestID("provider-model-modal")).not.toBeNull();
+  });
 });

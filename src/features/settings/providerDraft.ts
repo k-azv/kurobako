@@ -21,6 +21,7 @@ import type {
   TextOverrides,
   UpdateProviderInput,
 } from "@/api/client";
+import { activeMessages } from "@/lib/i18n";
 
 export interface ProviderDraftModel {
   model_id: string;
@@ -686,17 +687,16 @@ export function futureCorruptBackupPaths(protection: ProviderProtectionInfo): st
 }
 
 export function buildProtectionAgentPrompt(protection: ProviderProtectionInfo): string {
+  const messages = activeMessages();
   const lines = [
-    "请帮我检查并修复 Kurobako 损坏的供应商配置文件：",
-    `主文件：${protection.config_path}`,
-    `备份文件：${protection.backup_path}`,
-    "解析错误：",
+    messages.providersProtectionAgentPromptIntro(),
+    messages.providersProtectionAgentPromptPrimary(protection.config_path),
+    messages.providersProtectionAgentPromptBackup(protection.backup_path),
+    messages.providersProtectionAgentPromptErrorsHeading(),
   ];
   for (const file of protection.files) {
     lines.push(`- ${file.target}: ${file.path}${file.parse_error ? ` (${file.parse_error})` : ""}`);
   }
-  lines.push(
-    "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
-  );
+  lines.push(messages.providersProtectionAgentPromptRequirements());
   return lines.join("\n");
 }

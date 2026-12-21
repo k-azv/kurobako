@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
-import { Lock, XIcon } from "@/components/ui/icons";
+import { LoaderCircle, Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
@@ -15,7 +15,7 @@ import type {
   TextModelView,
   TextOverrides,
 } from "@/api/client";
-import { reasoningEffortLabel } from "@/lib/catalogLabels";
+import { mediaKindLabel, reasoningEffortLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -142,7 +142,8 @@ export function ProviderModelModal({
     disabled,
     onDefaultProtocol: commitBinding,
   });
-  const { textView, sameAs, maxOutput, maxOutputTouched } = resolution;
+  const { textView, sameAs, maxOutput, maxOutputTouched, intendedSameAs, intendedOverrides } =
+    resolution;
   const [confirming, setConfirming] = useState(false);
   const modalInputRef = useRef({ modelID, alias, nodeKind });
   modalInputRef.current = { modelID, alias, nodeKind };
@@ -150,10 +151,10 @@ export function ProviderModelModal({
   useEffect(() => {
     if (!isEdit || nodeKind !== "text" || !savedText) return;
     if (savedTextSignature === syncedSavedTextRef.current) return;
-    const intendedSameAs = resolution.intendedSameAs.trim();
-    if (intendedSameAs !== (savedText.same_as ?? "").trim()) return;
+    const normalizedSameAs = intendedSameAs.trim();
+    if (normalizedSameAs !== (savedText.same_as ?? "").trim()) return;
     syncedSavedTextRef.current = savedTextSignature;
-    const normalizedOverrides = cloneTextOverrides(resolution.intendedOverrides);
+    const normalizedOverrides = cloneTextOverrides(intendedOverrides);
     if (textOverridesEqual(normalizedOverrides, savedText.overrides)) {
       resolution.applySavedText(savedText);
       return;
@@ -164,7 +165,7 @@ export function ProviderModelModal({
       model_id: trimmed,
       ...(providerID ? { provider_id: providerID } : {}),
       text: {
-        ...(intendedSameAs ? { same_as: intendedSameAs } : {}),
+        ...(normalizedSameAs ? { same_as: normalizedSameAs } : {}),
         ...(normalizedOverrides ? { overrides: normalizedOverrides } : {}),
       },
     });
@@ -175,24 +176,9 @@ export function ProviderModelModal({
     savedTextSignature,
     modelID,
     providerID,
-    resolution.intendedSameAs,
-    resolution.intendedOverrides,
+    intendedSameAs,
+    intendedOverrides,
   ]);
-
-  const kindLabel = (kind: string): string => {
-    switch (kind) {
-      case "video":
-        return messages.catalogKindVideo();
-      case "image":
-        return messages.catalogKindImage();
-      case "audio":
-        return messages.catalogKindAudio();
-      case "text":
-        return messages.catalogKindText();
-      default:
-        return kind;
-    }
-  };
 
   const builtinModels = (catalog?.builtin_media_models ?? []).filter(
     (item) => item.node_kind === nodeKind,
@@ -215,8 +201,14 @@ export function ProviderModelModal({
   const effective = textView?.effective;
   const displayVision = effective?.vision ?? false;
   const displayReasoning = effective?.reasoning ?? false;
-  const candidateEfforts: readonly ReasoningEffort[] = effective?.available_efforts ?? [];
-  const activeEfforts: readonly ReasoningEffort[] = effective?.enabled_efforts ?? [];
+  const candidateEfforts: readonly ReasoningEffort[] =
+    effective?.available_efforts && effective.available_efforts.length > 0
+      ? effective.available_efforts
+      : ALL_EFFORT_LEVELS;
+  const activeEfforts: readonly ReasoningEffort[] =
+    effective?.enabled_efforts && effective.enabled_efforts.length > 0
+      ? effective.enabled_efforts
+      : candidateEfforts;
   const parsedMax = maxOutput.trim() === "" ? null : parsePositiveInteger(maxOutput);
   const maxOutputInvalid = maxOutputTouched && maxOutput.trim() !== "" && parsedMax === null;
   const baselineMaxOutput = resolution.currentBaseline?.max_output_tokens ?? 0;
@@ -310,7 +302,7 @@ export function ProviderModelModal({
     if (event.key !== "Escape") return;
     event.preventDefault();
     event.stopPropagation();
-    onCancel();
+    if (!confirming) onCancel();
   };
 
   const confirm = async (): Promise<void> => {
@@ -426,14 +418,19 @@ export function ProviderModelModal({
     "grid size-4 flex-none cursor-help place-items-center rounded-pill border border-border-subtle bg-transparent p-0 text-[11px] font-semibold text-ink-muted hover:border-border-emphasis hover:text-ink-primary";
 
   return (
-    <Dialog open onOpenChange={(next) => !next && onCancel()}>
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next && !confirming) onCancel();
+      }}
+    >
       <TooltipProvider>
         <DialogContent
-          className="w-[min(460px,100%)]! rounded-xl! p-0!"
+          className="flex! max-h-[calc(100vh-32px)]! w-[min(496px,calc(100vw-32px))]! flex-col! overflow-hidden! rounded-xl! p-0!"
           data-testid="provider-model-modal"
           onKeyDown={handleKeyDown}
         >
-          <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-[18px] py-3.5">
+          <div className="flex flex-none items-center justify-between gap-3 border-b border-border-subtle px-[18px] py-3.5">
             <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
               {isEdit
                 ? messages.providersModelModalEditTitle()
@@ -446,14 +443,17 @@ export function ProviderModelModal({
               variant="icon"
               size="sm"
               aria-label={messages.sharedActionClose()}
-              disabled={disabled}
+              disabled={disabled || confirming}
               onClick={onCancel}
             >
               <XIcon size={14} aria-hidden="true" />
             </Button>
           </div>
 
-          <div className="flex flex-col gap-3.5 px-[18px] py-4">
+          <div
+            className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4 [scrollbar-width:thin]"
+            style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+          >
             <div className="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
               <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-model-id`}>
                 <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
@@ -526,7 +526,7 @@ export function ProviderModelModal({
                       onClick={() => resetForNodeKind(kind)}
                     >
                       {modelKindIcon(kind)}
-                      {kindLabel(kind)}
+                      {mediaKindLabel(kind)}
                     </button>
                   );
                 })}
@@ -573,7 +573,10 @@ export function ProviderModelModal({
                 </div>
 
                 <div className="grid gap-1.5">
-                  <span className="text-xs font-semibold text-ink-secondary">
+                  <span
+                    id={`${idPrefix}-llm-protocol-label`}
+                    className="text-xs font-semibold text-ink-secondary"
+                  >
                     {messages.providersModelBindingProtocolLabel()}
                   </span>
                   <Select<string>
@@ -585,6 +588,7 @@ export function ProviderModelModal({
                     <SelectTrigger
                       className="font-medium hover:bg-input-hover"
                       data-testid="provider-model-modal-binding-select"
+                      aria-labelledby={`${idPrefix}-llm-protocol-label`}
                       disabled={disabled}
                     >
                       <span className="truncate">{selectedLLMLabel}</span>
@@ -674,7 +678,7 @@ export function ProviderModelModal({
                             <button
                               key={level}
                               type="button"
-                              className="effort-level-pill"
+                              className="effort-level-pill whitespace-nowrap px-2.5!"
                               data-testid={`provider-model-modal-effort-${level}`}
                               aria-pressed={pressed}
                               disabled={disabled}
@@ -689,12 +693,13 @@ export function ProviderModelModal({
                   ) : null}
                   <div className="flex items-start justify-between gap-3">
                     <span className="flex h-8 items-center gap-1.5">
-                      <span
+                      <label
+                        htmlFor={`${idPrefix}-max-output`}
                         className="text-xs font-semibold text-ink-secondary"
                         data-testid="provider-model-modal-max-output-label"
                       >
                         {messages.providersModelOverrideMaxOutput()}
-                      </span>
+                      </label>
                       <Tooltip>
                         <TooltipTrigger
                           delay={0}
@@ -716,17 +721,36 @@ export function ProviderModelModal({
                     </span>
                     <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
                       <InputWell
-                        className="w-[116px] text-right"
+                        id={`${idPrefix}-max-output`}
+                        className={cn(
+                          "w-[116px] text-right",
+                          maxOutputInvalid &&
+                            "border-status-failed-border! focus:border-status-failed!",
+                        )}
                         inputClassName="text-right tabular-nums"
                         radius="md"
                         type="text"
                         inputMode="numeric"
+                        aria-invalid={maxOutputInvalid ? "true" : undefined}
+                        aria-describedby={
+                          maxOutputInvalid ? `${idPrefix}-max-output-error` : undefined
+                        }
                         data-testid="provider-model-modal-max-output"
                         value={maxOutput}
                         placeholder={maxOutputPlaceholder}
                         disabled={disabled}
                         onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                       />
+                      {maxOutputInvalid ? (
+                        <span
+                          id={`${idPrefix}-max-output-error`}
+                          className="text-[11px] leading-normal text-status-failed"
+                          data-testid="provider-model-modal-max-output-error"
+                          role="alert"
+                        >
+                          {messages.providersModelOverrideMaxOutputInvalid()}
+                        </span>
+                      ) : null}
                       <div className="flex flex-wrap justify-end gap-1">
                         {SIZE_PICKS.map((pick) => {
                           const active = parsedMax === pick.value && maxOutput.trim() !== "";
@@ -793,7 +817,10 @@ export function ProviderModelModal({
                   </div>
                 </div>
                 <div className="grid gap-1.5">
-                  <span className="text-xs font-semibold text-ink-secondary">
+                  <span
+                    id={`${idPrefix}-media-binding-label`}
+                    className="text-xs font-semibold text-ink-secondary"
+                  >
                     {bindingMode === "builtin"
                       ? messages.providersModelSameAsPlaceholder()
                       : messages.providersModelBindingProtocolLabel()}
@@ -807,6 +834,7 @@ export function ProviderModelModal({
                     <SelectTrigger
                       className="font-medium hover:bg-input-hover"
                       data-testid="provider-model-modal-binding-select"
+                      aria-labelledby={`${idPrefix}-media-binding-label`}
                       disabled={disabled || !hasMediaOptions}
                     >
                       {bindingMode === "protocol" && selectedProtocol ? (
@@ -906,12 +934,22 @@ export function ProviderModelModal({
             )}
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
+          {nodeKind === "text" && resolution.resolveError ? (
+            <p
+              className="m-0 flex-none border-t border-status-failed-border bg-status-failed-soft px-[18px] py-2 text-xs leading-normal text-status-failed"
+              data-testid="provider-model-modal-error"
+              role="alert"
+            >
+              {resolution.resolveError}
+            </p>
+          ) : null}
+
+          <div className="flex flex-none items-center justify-end gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
             <Button
               data-testid="provider-model-modal-cancel"
               type="button"
               size="sm"
-              disabled={disabled}
+              disabled={disabled || confirming}
               onClick={onCancel}
             >
               {messages.sharedActionCancel()}
@@ -922,8 +960,10 @@ export function ProviderModelModal({
               variant="primary"
               size="sm"
               disabled={confirmDisabled}
+              aria-busy={confirming || undefined}
               onClick={() => void confirm()}
             >
+              {confirming ? <LoaderCircle className="spin" size={13} aria-hidden="true" /> : null}
               {messages.sharedActionConfirm()}
             </Button>
           </div>

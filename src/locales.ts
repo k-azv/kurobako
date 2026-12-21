@@ -7365,6 +7365,54 @@ export interface Messages {
    * `Back to Thinking Effort`
    */
   panelBackToEffortAriaLabel(): string;
+  /**
+   * Intro line of the diagnostic prompt copied for an agent when provider configs are corrupted.
+   *
+   * `Please help me inspect and repair the corrupted Kurobako provider configuration files:`
+   */
+  providersProtectionAgentPromptIntro(): string;
+  /**
+   * Primary config file path line in the copied agent repair prompt.
+   *
+   * `Primary file: {path}`
+   */
+  providersProtectionAgentPromptPrimary(path: string): string;
+  /**
+   * Backup config file path line in the copied agent repair prompt.
+   *
+   * `Backup file: {path}`
+   */
+  providersProtectionAgentPromptBackup(path: string): string;
+  /**
+   * Heading introducing the list of parse errors in the copied agent repair prompt.
+   *
+   * `Parse errors:`
+   */
+  providersProtectionAgentPromptErrorsHeading(): string;
+  /**
+   * Final requirements instruction line in the copied agent repair prompt.
+   *
+   * `Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair into valid JSON (schema_version: 1), and keep 0600 permissions.`
+   */
+  providersProtectionAgentPromptRequirements(): string;
+  /**
+   * Screen-reader label for the unsaved-changes dot next to a provider row.
+   *
+   * `Unsaved changes`
+   */
+  providersUnsavedChangesHint(): string;
+  /**
+   * Accessible label for the provider or model type filter button group.
+   *
+   * `Filter by type`
+   */
+  providersFilterTypeAriaLabel(): string;
+  /**
+   * Inline validation error when max output tokens is invalid.
+   *
+   * `Enter an integer greater than 0`
+   */
+  providersModelOverrideMaxOutputInvalid(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8602,6 +8650,14 @@ const catalog = createCatalog<Messages>({
     "panelModelAndEffortAriaLabel": [],
     "panelSwitchModelAriaLabel": [],
     "panelBackToEffortAriaLabel": [],
+    "providersProtectionAgentPromptIntro": [],
+    "providersProtectionAgentPromptPrimary": ["path"],
+    "providersProtectionAgentPromptBackup": ["path"],
+    "providersProtectionAgentPromptErrorsHeading": [],
+    "providersProtectionAgentPromptRequirements": [],
+    "providersUnsavedChangesHint": [],
+    "providersFilterTypeAriaLabel": [],
+    "providersModelOverrideMaxOutputInvalid": [],
   },
   messages: {
     "en": {
@@ -9832,6 +9888,14 @@ const catalog = createCatalog<Messages>({
       "panelModelAndEffortAriaLabel": "Model and Thinking Effort",
       "panelSwitchModelAriaLabel": "Switch model",
       "panelBackToEffortAriaLabel": "Back to Thinking Effort",
+      "providersProtectionAgentPromptIntro": "Please help me inspect and repair the corrupted Kurobako provider configuration files:",
+      "providersProtectionAgentPromptPrimary": "Primary file: {path}",
+      "providersProtectionAgentPromptBackup": "Backup file: {path}",
+      "providersProtectionAgentPromptErrorsHeading": "Parse errors:",
+      "providersProtectionAgentPromptRequirements": "Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair into valid JSON (schema_version: 1), and keep 0600 permissions.",
+      "providersUnsavedChangesHint": "Unsaved changes",
+      "providersFilterTypeAriaLabel": "Filter by type",
+      "providersModelOverrideMaxOutputInvalid": "Enter an integer greater than 0",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -11061,6 +11125,14 @@ const catalog = createCatalog<Messages>({
       "panelModelAndEffortAriaLabel": "模型与思考强度",
       "panelSwitchModelAriaLabel": "切换模型",
       "panelBackToEffortAriaLabel": "返回思考强度",
+      "providersProtectionAgentPromptIntro": "请帮我检查并修复 Kurobako 损坏的供应商配置文件：",
+      "providersProtectionAgentPromptPrimary": "主文件：{path}",
+      "providersProtectionAgentPromptBackup": "备份文件：{path}",
+      "providersProtectionAgentPromptErrorsHeading": "解析错误：",
+      "providersProtectionAgentPromptRequirements": "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
+      "providersUnsavedChangesHint": "有未保存的修改",
+      "providersFilterTypeAriaLabel": "按类型筛选",
+      "providersModelOverrideMaxOutputInvalid": "请输入大于 0 的整数",
     },
   },
 });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from "react";
+import { useEffect, useId, useRef, useState, type JSX } from "react";
 import {
   Check,
   ChevronDown,
@@ -94,6 +94,7 @@ export function ProviderDetailForm({
   onDelete,
 }: ProviderDetailFormProps): JSX.Element {
   const { messages } = useLocale();
+  const idPrefix = useId();
   const [showKey, setShowKey] = useState(false);
   const [pingLoading, setPingLoading] = useState(false);
   const [pingFeedback, setPingFeedback] = useState<PingFeedbackState | null>(null);
@@ -276,9 +277,12 @@ export function ProviderDetailForm({
         </div>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[18px] pt-4 pb-5">
-        <div className="grid grid-cols-2 gap-3 max-[620px]:grid-cols-1">
-          <label className="grid min-w-0 gap-1.5">
+      <div
+        className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[18px] pt-4 pb-8 [scrollbar-width:thin]"
+        style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+      >
+        <div className="grid grid-cols-1 gap-3 @[520px]:grid-cols-2">
+          <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-name`}>
             <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
               {messages.providersFieldName()}
               <span className="text-status-failed" aria-hidden="true">
@@ -286,6 +290,7 @@ export function ProviderDetailForm({
               </span>
             </span>
             <InputWell
+              id={`${idPrefix}-name`}
               radius="md"
               data-testid="providers-name-input"
               value={draft.name}
@@ -296,7 +301,10 @@ export function ProviderDetailForm({
           </label>
 
           <div className="grid min-w-0 gap-1.5">
-            <span className="flex items-center gap-2 text-xs font-semibold text-ink-secondary">
+            <label
+              htmlFor={`${idPrefix}-api-key`}
+              className="flex items-center gap-2 text-xs font-semibold text-ink-secondary"
+            >
               API Key
               {draft.hasSavedAPIKey && !draft.clearSavedAPIKey ? (
                 <span
@@ -307,8 +315,9 @@ export function ProviderDetailForm({
                   {draft.apiKeyMasked}
                 </span>
               ) : null}
-            </span>
+            </label>
             <InputWell
+              id={`${idPrefix}-api-key`}
               className="min-w-0"
               radius="md"
               data-testid="providers-api-key-input"
@@ -378,13 +387,16 @@ export function ProviderDetailForm({
         </div>
 
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={`${idPrefix}-base-url`}
+              className="flex items-center gap-1 text-xs font-semibold text-ink-secondary"
+            >
               Base URL
               <span className="text-status-failed" aria-hidden="true">
                 *
               </span>
-            </span>
+            </label>
             {isPreset ? (
               <div
                 className={SEGMENT_TRACK}
@@ -432,6 +444,7 @@ export function ProviderDetailForm({
           </div>
           <div className="flex items-center gap-2">
             <InputWell
+              id={`${idPrefix}-base-url`}
               className="min-w-0 flex-1"
               radius="md"
               data-testid="providers-base-url-input"
@@ -474,7 +487,11 @@ export function ProviderDetailForm({
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2" data-testid="providers-ping-row">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          data-testid="providers-ping-row"
+          aria-live="polite"
+        >
           <Button
             className="flex-none"
             data-testid="providers-ping-button"
@@ -493,7 +510,7 @@ export function ProviderDetailForm({
           </Button>
           {pingError ? (
             <Chip
-              className="flex-none"
+              className="min-w-0 max-w-full break-words"
               data-testid="providers-ping-error"
               size="sm"
               variant="danger"
@@ -582,10 +599,9 @@ export function ProviderDetailForm({
         <div>
           {draft.id ? (
             <Button
-              className="border! border-status-failed-border! bg-status-failed-soft! text-status-failed! hover:not-disabled:bg-status-failed-soft-strong!"
               data-testid="providers-delete-button"
               type="button"
-              variant="ghost"
+              variant="danger"
               size="sm"
               disabled={locked || busy}
               title={locked ? activeTasksLabel : undefined}

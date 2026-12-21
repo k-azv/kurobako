@@ -18931,3 +18931,131 @@ func PanelBackToEffortAriaLabel() string { return In(i18n.Locale()).PanelBackToE
 func (msgs Messages) PanelBackToEffortAriaLabel() string {
 	return Catalog.Format(msgs.locale, "panelBackToEffortAriaLabel", nil)
 }
+
+// ProvidersProtectionAgentPromptIntro says "Please help me inspect and repair the corrupted Kurobako provider configuration files:"
+// in the language the app shows.
+//
+// Intro line of the diagnostic prompt copied for an agent when provider
+// configs are corrupted.
+func ProvidersProtectionAgentPromptIntro() string {
+	return In(i18n.Locale()).ProvidersProtectionAgentPromptIntro()
+}
+
+// ProvidersProtectionAgentPromptIntro says "Please help me inspect and repair the corrupted Kurobako provider configuration files:"
+// in the language of msgs.
+//
+// Intro line of the diagnostic prompt copied for an agent when provider
+// configs are corrupted.
+func (msgs Messages) ProvidersProtectionAgentPromptIntro() string {
+	return Catalog.Format(msgs.locale, "providersProtectionAgentPromptIntro", nil)
+}
+
+// ProvidersProtectionAgentPromptPrimary says "Primary file: {path}"
+// in the language the app shows.
+//
+// Primary config file path line in the copied agent repair prompt.
+func ProvidersProtectionAgentPromptPrimary(path string) string {
+	return In(i18n.Locale()).ProvidersProtectionAgentPromptPrimary(path)
+}
+
+// ProvidersProtectionAgentPromptPrimary says "Primary file: {path}"
+// in the language of msgs.
+//
+// Primary config file path line in the copied agent repair prompt.
+func (msgs Messages) ProvidersProtectionAgentPromptPrimary(path string) string {
+	return Catalog.Format(msgs.locale, "providersProtectionAgentPromptPrimary", map[string]any{"path": path})
+}
+
+// ProvidersProtectionAgentPromptBackup says "Backup file: {path}"
+// in the language the app shows.
+//
+// Backup config file path line in the copied agent repair prompt.
+func ProvidersProtectionAgentPromptBackup(path string) string {
+	return In(i18n.Locale()).ProvidersProtectionAgentPromptBackup(path)
+}
+
+// ProvidersProtectionAgentPromptBackup says "Backup file: {path}"
+// in the language of msgs.
+//
+// Backup config file path line in the copied agent repair prompt.
+func (msgs Messages) ProvidersProtectionAgentPromptBackup(path string) string {
+	return Catalog.Format(msgs.locale, "providersProtectionAgentPromptBackup", map[string]any{"path": path})
+}
+
+// ProvidersProtectionAgentPromptErrorsHeading says "Parse errors:"
+// in the language the app shows.
+//
+// Heading introducing the list of parse errors in the copied agent repair
+// prompt.
+func ProvidersProtectionAgentPromptErrorsHeading() string {
+	return In(i18n.Locale()).ProvidersProtectionAgentPromptErrorsHeading()
+}
+
+// ProvidersProtectionAgentPromptErrorsHeading says "Parse errors:"
+// in the language of msgs.
+//
+// Heading introducing the list of parse errors in the copied agent repair
+// prompt.
+func (msgs Messages) ProvidersProtectionAgentPromptErrorsHeading() string {
+	return Catalog.Format(msgs.locale, "providersProtectionAgentPromptErrorsHeading", nil)
+}
+
+// ProvidersProtectionAgentPromptRequirements says "Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair…"
+// in the language the app shows.
+//
+// Final requirements instruction line in the copied agent repair prompt.
+func ProvidersProtectionAgentPromptRequirements() string {
+	return In(i18n.Locale()).ProvidersProtectionAgentPromptRequirements()
+}
+
+// ProvidersProtectionAgentPromptRequirements says "Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair…"
+// in the language of msgs.
+//
+// Final requirements instruction line in the copied agent repair prompt.
+func (msgs Messages) ProvidersProtectionAgentPromptRequirements() string {
+	return Catalog.Format(msgs.locale, "providersProtectionAgentPromptRequirements", nil)
+}
+
+// ProvidersUnsavedChangesHint says "Unsaved changes"
+// in the language the app shows.
+//
+// Screen-reader label for the unsaved-changes dot next to a provider row.
+func ProvidersUnsavedChangesHint() string { return In(i18n.Locale()).ProvidersUnsavedChangesHint() }
+
+// ProvidersUnsavedChangesHint says "Unsaved changes"
+// in the language of msgs.
+//
+// Screen-reader label for the unsaved-changes dot next to a provider row.
+func (msgs Messages) ProvidersUnsavedChangesHint() string {
+	return Catalog.Format(msgs.locale, "providersUnsavedChangesHint", nil)
+}
+
+// ProvidersFilterTypeAriaLabel says "Filter by type"
+// in the language the app shows.
+//
+// Accessible label for the provider or model type filter button group.
+func ProvidersFilterTypeAriaLabel() string { return In(i18n.Locale()).ProvidersFilterTypeAriaLabel() }
+
+// ProvidersFilterTypeAriaLabel says "Filter by type"
+// in the language of msgs.
+//
+// Accessible label for the provider or model type filter button group.
+func (msgs Messages) ProvidersFilterTypeAriaLabel() string {
+	return Catalog.Format(msgs.locale, "providersFilterTypeAriaLabel", nil)
+}
+
+// ProvidersModelOverrideMaxOutputInvalid says "Enter an integer greater than 0"
+// in the language the app shows.
+//
+// Inline validation error when max output tokens is invalid.
+func ProvidersModelOverrideMaxOutputInvalid() string {
+	return In(i18n.Locale()).ProvidersModelOverrideMaxOutputInvalid()
+}
+
+// ProvidersModelOverrideMaxOutputInvalid says "Enter an integer greater than 0"
+// in the language of msgs.
+//
+// Inline validation error when max output tokens is invalid.
+func (msgs Messages) ProvidersModelOverrideMaxOutputInvalid() string {
+	return Catalog.Format(msgs.locale, "providersModelOverrideMaxOutputInvalid", nil)
+}

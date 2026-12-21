@@ -95,8 +95,11 @@ export function SettingsModal({
         ) : (
           <>
             <h2 className="sr-only">{sectionTitle}</h2>
-            <ProvidersSettingsPane targetProviderId={targetProviderId} />
-            <div className="absolute top-[14px] right-[18px] z-10">{closeButton}</div>
+            <ProvidersSettingsPane
+              targetProviderId={targetProviderId}
+              headerTitle={sectionTitle}
+              closeButton={closeButton}
+            />
           </>
         )}
       </section>

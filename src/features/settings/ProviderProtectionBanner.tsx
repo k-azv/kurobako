@@ -17,8 +17,10 @@ export interface ProviderProtectionBannerProps {
   error: string | null;
   onReload: () => void;
   onOpenConfig: (target: ProviderConfigFileTarget) => void;
-  onReset: () => Promise<void>;
+  onReset: () => Promise<boolean>;
 }
+
+const COPIED_RESET_DELAY_MS = 2000;
 
 export function ProviderProtectionBanner({
   protection,
@@ -31,44 +33,62 @@ export function ProviderProtectionBanner({
   const { messages } = useLocale();
   const [copied, setCopied] = useState(false);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetAttemptFailed, setResetAttemptFailed] = useState(false);
   const [copiedBackupIndex, setCopiedBackupIndex] = useState<number | null>(null);
+  const mountedRef = useRef(true);
   const copiedTimerRef = useRef<number | null>(null);
   const backupCopiedTimerRef = useRef<number | null>(null);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
       if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
       if (backupCopiedTimerRef.current !== null) window.clearTimeout(backupCopiedTimerRef.current);
-    },
-    [],
-  );
+    };
+  }, []);
 
   const copyForAgent = (): void => {
-    void copyText(buildProtectionAgentPrompt(protection));
-    setCopied(true);
-    if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
-    copiedTimerRef.current = window.setTimeout(() => {
-      copiedTimerRef.current = null;
-      setCopied(false);
-    }, 1500);
+    void copyText(buildProtectionAgentPrompt(protection)).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopied(true);
+      if (copiedTimerRef.current !== null) window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => {
+        copiedTimerRef.current = null;
+        setCopied(false);
+      }, COPIED_RESET_DELAY_MS);
+    });
   };
 
   const copyBackupPath = (path: string, index: number): void => {
-    void copyText(path);
-    setCopiedBackupIndex(index);
-    if (backupCopiedTimerRef.current !== null) window.clearTimeout(backupCopiedTimerRef.current);
-    backupCopiedTimerRef.current = window.setTimeout(() => {
-      backupCopiedTimerRef.current = null;
-      setCopiedBackupIndex(null);
-    }, 1500);
+    void copyText(path).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopiedBackupIndex(index);
+      if (backupCopiedTimerRef.current !== null) window.clearTimeout(backupCopiedTimerRef.current);
+      backupCopiedTimerRef.current = window.setTimeout(() => {
+        backupCopiedTimerRef.current = null;
+        setCopiedBackupIndex(null);
+      }, COPIED_RESET_DELAY_MS);
+    });
   };
 
   const backupPaths = futureCorruptBackupPaths(protection);
 
+  const openResetConfirm = (): void => {
+    setResetAttemptFailed(false);
+    setResetConfirmOpen(true);
+  };
+
+  const closeResetConfirm = (): void => {
+    if (busy) return;
+    setResetConfirmOpen(false);
+    setResetAttemptFailed(false);
+  };
+
   return (
     <>
       <div
-        className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft py-3 pr-[56px] pl-[18px]"
+        className="flex flex-none flex-wrap items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft px-[22px] py-3"
         data-testid="providers-protection-banner"
         role="alert"
       >
@@ -126,18 +146,17 @@ export function ProviderProtectionBanner({
             {copied ? messages.providersActionCopied() : messages.providersActionCopyForAgent()}
           </Button>
           <Button
-            className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
             data-testid="providers-action-reset-config"
             type="button"
             size="sm"
-            variant="primary"
+            variant="danger"
             disabled={busy}
-            onClick={() => setResetConfirmOpen(true)}
+            onClick={openResetConfirm}
           >
             {messages.providersActionResetConfig()}
           </Button>
         </div>
-        {error ? (
+        {error && !resetConfirmOpen ? (
           <p
             className="m-0 w-full text-xs leading-normal text-status-failed"
             data-testid="providers-protection-error"
@@ -147,7 +166,12 @@ export function ProviderProtectionBanner({
         ) : null}
       </div>
 
-      <Dialog open={resetConfirmOpen} onOpenChange={(next) => !next && setResetConfirmOpen(false)}>
+      <Dialog
+        open={resetConfirmOpen}
+        onOpenChange={(next) => {
+          if (!next) closeResetConfirm();
+        }}
+      >
         <DialogContent
           className="w-[min(460px,100%)]! rounded-xl! p-5!"
           data-testid="providers-reset-confirm"
@@ -155,11 +179,15 @@ export function ProviderProtectionBanner({
             if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
-            if (!busy) setResetConfirmOpen(false);
+            closeResetConfirm();
           }}
         >
           <div className="flex items-start gap-3">
-            <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} />
+            <CircleAlert
+              className="mt-0.5 flex-none text-status-failed"
+              size={17}
+              aria-hidden="true"
+            />
             <div className="min-w-0 flex-1">
               <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
                 {messages.providersResetConfirmTitle()}
@@ -169,59 +197,79 @@ export function ProviderProtectionBanner({
               </DialogDescription>
             </div>
           </div>
-          <div className="mt-3.5 flex flex-col gap-1.5">
-            <span className="text-xs font-semibold text-ink-secondary">
-              {messages.providersResetCorruptBackupLabel()}
-            </span>
-            {backupPaths.map((path, index) => (
-              <div
-                key={path}
-                className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-input px-2.5 py-1.5"
-              >
-                <span
-                  className="min-w-0 flex-1 font-mono text-[11px] break-all text-ink-primary select-text"
-                  data-testid={`providers-reset-backup-path-${index}`}
+          {backupPaths.length > 0 ? (
+            <div className="mt-3.5 flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-ink-secondary">
+                {messages.providersResetCorruptBackupLabel()}
+              </span>
+              {backupPaths.map((path, index) => (
+                <div
+                  key={path}
+                  className="flex items-center justify-between gap-2 rounded-md border border-border-subtle bg-input px-2.5 py-1.5"
                 >
-                  {path}
-                </span>
-                <Button
-                  className="size-6! flex-none p-0!"
-                  data-testid={`providers-reset-backup-copy-${index}`}
-                  type="button"
-                  variant="icon"
-                  size="sm"
-                  aria-label={messages.libraryActionCopy()}
-                  title={messages.libraryActionCopy()}
-                  onClick={() => copyBackupPath(path, index)}
-                >
-                  {copiedBackupIndex === index ? (
-                    <Check size={12} aria-hidden="true" />
-                  ) : (
-                    <Copy size={12} aria-hidden="true" />
-                  )}
-                </Button>
-              </div>
-            ))}
-          </div>
+                  <span
+                    className="min-w-0 flex-1 font-mono text-[11px] break-all text-ink-primary select-text"
+                    data-testid={`providers-reset-backup-path-${index}`}
+                  >
+                    {path}
+                  </span>
+                  <Button
+                    className="size-6! flex-none p-0!"
+                    data-testid={`providers-reset-backup-copy-${index}`}
+                    type="button"
+                    variant="icon"
+                    size="sm"
+                    aria-label={messages.libraryActionCopy()}
+                    title={messages.libraryActionCopy()}
+                    onClick={() => copyBackupPath(path, index)}
+                  >
+                    {copiedBackupIndex === index ? (
+                      <Check size={12} aria-hidden="true" />
+                    ) : (
+                      <Copy size={12} aria-hidden="true" />
+                    )}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ) : null}
+          {resetAttemptFailed && error ? (
+            <p
+              className="mt-3 mb-0 rounded-md border border-status-failed-border bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              data-testid="providers-reset-confirm-error"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
           <div className="mt-4 flex flex-wrap justify-end gap-2">
             <Button
               data-testid="providers-reset-confirm-cancel"
               type="button"
               size="sm"
               disabled={busy}
-              onClick={() => setResetConfirmOpen(false)}
+              onClick={closeResetConfirm}
             >
               {messages.sharedActionCancel()}
             </Button>
             <Button
-              className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
               data-testid="providers-reset-confirm-accept"
               type="button"
-              variant="primary"
+              variant="danger"
               size="sm"
               disabled={busy}
+              aria-busy={busy || undefined}
               onClick={() => {
-                void onReset().then(() => setResetConfirmOpen(false));
+                setResetAttemptFailed(false);
+                void onReset().then((ok) => {
+                  if (!mountedRef.current) return;
+                  if (ok) {
+                    setResetConfirmOpen(false);
+                    setResetAttemptFailed(false);
+                  } else {
+                    setResetAttemptFailed(true);
+                  }
+                });
               }}
             >
               {busy ? <LoaderCircle className="spin" size={13} aria-hidden="true" /> : null}

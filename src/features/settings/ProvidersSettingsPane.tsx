@@ -1,6 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type JSX } from "react";
+import { useCallback, useEffect, useRef, useState, type JSX, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, CircleAlert, Copy, Lock, Plus, Server, XIcon } from "@/components/ui/icons";
+import {
+  Check,
+  CircleAlert,
+  Copy,
+  LoaderCircle,
+  Lock,
+  Plus,
+  Server,
+  XIcon,
+} from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { api, formatApiError } from "@/api/client";
@@ -39,14 +48,20 @@ import { copyText } from "./settingsShared";
 
 export interface ProvidersSettingsPaneProps {
   targetProviderId: string | null;
+  headerTitle?: string;
+  closeButton?: ReactNode;
 }
 
 interface DirtyPrompt {
   proceed: () => void;
 }
 
+const COPIED_RESET_DELAY_MS = 2000;
+
 export function ProvidersSettingsPane({
   targetProviderId,
+  headerTitle,
+  closeButton,
 }: ProvidersSettingsPaneProps): JSX.Element {
   const { messages } = useLocale();
   const queryClient = useQueryClient();
@@ -79,6 +94,18 @@ export function ProvidersSettingsPane({
   const lastTargetRef = useRef<string | null>(targetProviderId);
   const dirtyRef = useRef(false);
   const refreshSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const copiedBackupTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copiedBackupTimerRef.current !== null) {
+        window.clearTimeout(copiedBackupTimerRef.current);
+      }
+    };
+  }, []);
 
   let dirty = false;
   if (activeDraft) {
@@ -362,8 +389,8 @@ export function ProvidersSettingsPane({
     }
   };
 
-  const resetProvidersConfig = async (): Promise<void> => {
-    if (busy) return;
+  const resetProvidersConfig = async (): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     setBannerError(null);
     try {
@@ -374,16 +401,27 @@ export function ProvidersSettingsPane({
       setActiveDraft(null);
       setBaseline(null);
       setPickerOpen(false);
+      return true;
     } catch (cause) {
       setBannerError(formatApiError(cause, "provider"));
+      return false;
     } finally {
       setBusy(false);
     }
   };
 
   const copyResetBackup = (path: string, index: number): void => {
-    void copyText(path);
-    setCopiedBackupIndex(index);
+    void copyText(path).then((ok) => {
+      if (!ok || !mountedRef.current) return;
+      setCopiedBackupIndex(index);
+      if (copiedBackupTimerRef.current !== null) {
+        window.clearTimeout(copiedBackupTimerRef.current);
+      }
+      copiedBackupTimerRef.current = window.setTimeout(() => {
+        copiedBackupTimerRef.current = null;
+        setCopiedBackupIndex(null);
+      }, COPIED_RESET_DELAY_MS);
+    });
   };
 
   const liveSummary = activeDraft?.id
@@ -430,6 +468,10 @@ export function ProvidersSettingsPane({
   }
 
   const stateError = stateQuery.isError ? formatApiError(stateQuery.error, "provider") : null;
+  const isInitialLoading = stateQuery.isPending && !providersState;
+  const isInitialError = stateQuery.isError && !providersState;
+  const hideRail =
+    protectedMode || (railRows.length === 0 && (pickerOpen || isInitialLoading || isInitialError));
 
   let rightPane: JSX.Element;
   if (pickerOpen) {
@@ -445,17 +487,18 @@ export function ProvidersSettingsPane({
   } else if (protectedMode) {
     rightPane = (
       <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-5"
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-5 [scrollbar-width:thin]"
+        style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
         data-testid="providers-protection-details"
       >
-        <div className="flex flex-col gap-2.5 rounded-lg border border-border-subtle bg-base p-3.5">
+        <div className="flex max-w-[760px] flex-col gap-2.5 rounded-lg border border-border-subtle bg-base p-4">
           <span className="text-xs font-medium text-ink-secondary">
             {messages.providersProtectionDetailsHint()}
           </span>
           {(protection?.files ?? []).map((file) => (
             <div
               key={file.file_id}
-              className="flex flex-col gap-1 rounded-md border border-border-subtle bg-input px-2.5 py-2"
+              className="flex flex-col gap-1 rounded-md border border-border-subtle bg-input px-3 py-2.5"
               data-testid={`providers-protection-file-${file.target}`}
             >
               <span className="font-mono text-[11px] break-all text-ink-primary select-text">
@@ -490,6 +533,43 @@ export function ProvidersSettingsPane({
         onDelete={() => setDeleteConfirmOpen(true)}
       />
     );
+  } else if (isInitialLoading) {
+    rightPane = (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-2.5 px-6 text-center text-ink-muted"
+        data-testid="providers-loading-state"
+        role="status"
+      >
+        <LoaderCircle className="spin" size={20} aria-hidden="true" />
+        <span className="text-[13px]">{messages.sharedStateLoading()}</span>
+      </div>
+    );
+  } else if (isInitialError && stateError) {
+    rightPane = (
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-3 px-6 text-center"
+        data-testid="providers-error-state"
+        role="alert"
+      >
+        <CircleAlert size={22} className="text-status-failed" aria-hidden="true" />
+        <span className="max-w-[420px] text-[13px] leading-normal text-status-failed">
+          {stateError}
+        </span>
+        <Button
+          data-testid="providers-retry-button"
+          type="button"
+          size="sm"
+          variant="secondary"
+          disabled={stateQuery.isFetching}
+          onClick={() => void stateQuery.refetch()}
+        >
+          {stateQuery.isFetching ? (
+            <LoaderCircle className="spin" size={13} aria-hidden="true" />
+          ) : null}
+          {messages.sharedActionRetry()}
+        </Button>
+      </div>
+    );
   } else {
     rightPane = (
       <div
@@ -515,10 +595,22 @@ export function ProvidersSettingsPane({
 
   return (
     <div
-      className="flex min-h-0 flex-1 flex-col"
+      className="relative flex min-h-0 flex-1 flex-col"
       data-testid="settings-providers-pane"
       data-target-provider-id={targetProviderId ?? ""}
     >
+      {protectedMode && closeButton ? (
+        <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
+          <span className="m-0 truncate text-[15px] font-semibold text-ink-primary">
+            {headerTitle ?? messages.settingsNavProviders()}
+          </span>
+          {closeButton}
+        </header>
+      ) : null}
+      {!protectedMode && closeButton ? (
+        <div className="absolute top-[14px] right-[18px] z-10">{closeButton}</div>
+      ) : null}
+
       {protectedMode && protection ? (
         <ProviderProtectionBanner
           protection={protection}
@@ -530,97 +622,123 @@ export function ProvidersSettingsPane({
         />
       ) : null}
 
-      {stateError ? (
-        <p
-          className="m-0 flex-none border-b border-status-failed-border bg-status-failed-soft py-2 pr-[56px] pl-[18px] text-xs text-status-failed"
+      {stateError && !isInitialError ? (
+        <div
+          className="flex flex-none items-center justify-between gap-3 border-b border-status-failed-border bg-status-failed-soft py-2 pr-[56px] pl-[18px] text-xs text-status-failed"
           data-testid="providers-state-error"
           role="alert"
         >
-          {stateError}
-        </p>
+          <span className="min-w-0 break-words">{stateError}</span>
+          <Button
+            data-testid="providers-state-retry-button"
+            type="button"
+            size="xs"
+            variant="ghost"
+            disabled={stateQuery.isFetching}
+            onClick={() => void stateQuery.refetch()}
+          >
+            {messages.sharedActionRetry()}
+          </Button>
+        </div>
       ) : null}
 
       <div className="flex min-h-0 flex-1">
-        <aside className="flex w-[220px] flex-none flex-col border-r border-border-subtle bg-base">
-          <div
-            className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2"
-            data-testid="providers-rail-list"
-            role="list"
-            aria-label={messages.providersListAriaLabel()}
-          >
-            {railRows.map((row) => (
-              <button
-                key={row.key}
-                className={cn(
-                  "flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm border-0 bg-transparent px-2.5 py-2.5 text-left text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
-                  row.active && "bg-well text-ink-primary shadow-rim-subtle",
-                )}
-                data-testid={`provider-row-${row.key}`}
-                data-dirty={row.dirtyRow ? "true" : undefined}
-                type="button"
-                disabled={busy || protectedMode}
-                onClick={() => {
-                  if (row.isNew) return;
-                  if (activeDraft?.id === row.key && !pickerOpen) return;
-                  selectProviderRow(row.key);
-                }}
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className={cn(
-                        "truncate text-[13px] font-medium text-ink-primary",
-                        row.active && "font-semibold",
-                      )}
-                    >
-                      {row.draft.name.trim() || messages.providersPickerCustomButton()}
-                    </span>
-                    {row.dirtyRow ? (
-                      <span
-                        className="size-[6px] flex-none rounded-full bg-ink-primary"
-                        data-testid="provider-dirty-dot"
-                        aria-hidden="true"
-                      />
-                    ) : null}
-                  </span>
-                  {row.host ? (
-                    <span className="truncate font-mono text-[11px] font-medium text-ink-muted">
-                      {row.host}
-                    </span>
-                  ) : null}
-                </span>
-                <span className="flex flex-none items-center gap-1.5">
-                  {row.activeTasks > 0 ? (
-                    <Lock
-                      className="flex-none text-status-warning"
-                      size={12}
-                      data-testid="provider-task-lock"
-                      aria-label={messages.providersLockedAriaLabel()}
-                      title={messages.providersLockedAriaLabel()}
-                    />
-                  ) : null}
-                  <span className="font-mono text-[11px] tabular-nums text-ink-muted">
-                    {row.enabledCount}
-                  </span>
-                </span>
-              </button>
-            ))}
-          </div>
-          <div className="flex-none border-t border-border-subtle p-2.5">
-            <Button
-              className="w-full"
-              data-testid="providers-add-button"
-              type="button"
-              size="sm"
-              variant="secondary"
-              disabled={busy || protectedMode}
-              onClick={openPicker}
+        {!hideRail ? (
+          <aside className="flex w-[220px] flex-none flex-col border-r border-border-subtle bg-base">
+            <div
+              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2 [scrollbar-width:thin]"
+              style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+              data-testid="providers-rail-list"
+              role="list"
+              aria-label={messages.providersListAriaLabel()}
             >
-              <Plus size={13} aria-hidden="true" />
-              {messages.providersAddButton()}
-            </Button>
-          </div>
-        </aside>
+              {railRows.map((row) => (
+                <div key={row.key} role="listitem">
+                  <button
+                    className={cn(
+                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm border-0 bg-transparent px-2.5 py-2.5 text-left text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
+                      row.active && "bg-well text-ink-primary shadow-rim-subtle",
+                    )}
+                    data-testid={`provider-row-${row.key}`}
+                    data-dirty={row.dirtyRow ? "true" : undefined}
+                    type="button"
+                    aria-current={row.active ? "true" : undefined}
+                    disabled={busy || protectedMode}
+                    onClick={() => {
+                      if (row.isNew) {
+                        if (pickerOpen) {
+                          setPickerOpen(false);
+                          setFormError(null);
+                        }
+                        return;
+                      }
+                      if (activeDraft?.id === row.key && !pickerOpen) return;
+                      selectProviderRow(row.key);
+                    }}
+                  >
+                    <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className={cn(
+                            "truncate text-[13px] font-medium text-ink-primary",
+                            row.active && "font-semibold",
+                          )}
+                        >
+                          {row.draft.name.trim() || messages.providersPickerCustomButton()}
+                        </span>
+                        {row.dirtyRow ? (
+                          <>
+                            <span
+                              className="size-[6px] flex-none rounded-full bg-ink-primary"
+                              data-testid="provider-dirty-dot"
+                              aria-hidden="true"
+                            />
+                            <span className="sr-only">
+                              {messages.providersUnsavedChangesHint()}
+                            </span>
+                          </>
+                        ) : null}
+                      </span>
+                      {row.host ? (
+                        <span className="truncate font-mono text-[11px] font-medium text-ink-muted">
+                          {row.host}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="flex flex-none items-center gap-1.5">
+                      {row.activeTasks > 0 ? (
+                        <Lock
+                          className="flex-none text-status-warning"
+                          size={12}
+                          data-testid="provider-task-lock"
+                          aria-label={messages.providersLockedAriaLabel()}
+                          title={messages.providersLockedAriaLabel()}
+                        />
+                      ) : null}
+                      <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                        {row.enabledCount}
+                      </span>
+                    </span>
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="flex-none border-t border-border-subtle p-2.5">
+              <Button
+                className="w-full"
+                data-testid="providers-add-button"
+                type="button"
+                size="sm"
+                variant="secondary"
+                disabled={busy || protectedMode}
+                onClick={openPicker}
+              >
+                <Plus size={13} aria-hidden="true" />
+                {messages.providersAddButton()}
+              </Button>
+            </div>
+          </aside>
+        ) : null}
 
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {rightPane}
@@ -693,7 +811,11 @@ export function ProvidersSettingsPane({
           }}
         >
           <div className="flex items-start gap-3">
-            <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} />
+            <CircleAlert
+              className="mt-0.5 flex-none text-status-failed"
+              size={17}
+              aria-hidden="true"
+            />
             <div className="min-w-0">
               <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
                 {messages.providersDirtyTitle()}
@@ -714,10 +836,9 @@ export function ProvidersSettingsPane({
               {messages.providersDirtyContinue()}
             </Button>
             <Button
-              className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
               data-testid="providers-dirty-discard"
               type="button"
-              variant="primary"
+              variant="danger"
               size="sm"
               onClick={confirmDiscard}
             >
@@ -729,7 +850,9 @@ export function ProvidersSettingsPane({
 
       <Dialog
         open={deleteConfirmOpen}
-        onOpenChange={(next) => !next && setDeleteConfirmOpen(false)}
+        onOpenChange={(next) => {
+          if (!next && !busy) setDeleteConfirmOpen(false);
+        }}
       >
         <DialogContent
           className="w-[min(420px,100%)]! rounded-xl! p-5!"
@@ -738,11 +861,15 @@ export function ProvidersSettingsPane({
             if (event.key !== "Escape") return;
             event.preventDefault();
             event.stopPropagation();
-            setDeleteConfirmOpen(false);
+            if (!busy) setDeleteConfirmOpen(false);
           }}
         >
           <div className="flex items-start gap-3">
-            <CircleAlert className="mt-0.5 flex-none text-status-failed" size={17} />
+            <CircleAlert
+              className="mt-0.5 flex-none text-status-failed"
+              size={17}
+              aria-hidden="true"
+            />
             <div className="min-w-0">
               <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
                 {messages.providersDeleteConfirmTitle()}
@@ -757,19 +884,21 @@ export function ProvidersSettingsPane({
               data-testid="providers-delete-confirm-cancel"
               type="button"
               size="sm"
+              disabled={busy}
               onClick={() => setDeleteConfirmOpen(false)}
             >
               {messages.sharedActionCancel()}
             </Button>
             <Button
-              className="bg-status-danger-strong! text-ink-on-strong! hover:bg-status-danger-strong-hover! hover:text-ink-on-strong!"
               data-testid="providers-delete-confirm-accept"
               type="button"
-              variant="primary"
+              variant="danger"
               size="sm"
               disabled={busy}
+              aria-busy={busy || undefined}
               onClick={() => void deleteProvider()}
             >
+              {busy ? <LoaderCircle className="spin" size={13} aria-hidden="true" /> : null}
               {messages.sharedActionDelete()}
             </Button>
           </div>

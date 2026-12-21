@@ -14,7 +14,11 @@ import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
-import { providerOpenConfigTarget } from "@/features/settings/providerDraft";
+import {
+  buildProtectionAgentPrompt,
+  providerOpenConfigTarget,
+} from "@/features/settings/providerDraft";
+import { setLocaleForTest } from "@/lib/i18n";
 
 useZhLocale();
 
@@ -470,11 +474,14 @@ describe("providers settings pane", () => {
 
     await click(view.byTestID("providers-add-button"));
     await waitFor(() => view.queryTestID("providers-picker") !== null, "picker open");
+    expect(view.queryTestID("providers-rail-list")).toBeNull();
+    expect(view.queryTestID("providers-add-button")).toBeNull();
     expect(view.queryTestID("providers-picker-preset-minimax")).not.toBeNull();
     expect(view.queryTestID("providers-picker-preset-visual")).not.toBeNull();
     expect(view.queryTestID("providers-picker-preset-reader")).not.toBeNull();
 
     const search = view.byTestID<HTMLInputElement>("providers-picker-search");
+    expect(document.activeElement).toBe(search);
     await setInput(search, "mini");
     await waitFor(() => view.queryTestID("providers-picker-preset-visual") === null, "filter by query");
     expect(view.queryTestID("providers-picker-preset-minimax")).not.toBeNull();
@@ -631,6 +638,8 @@ describe("providers settings pane", () => {
       "protection banner",
     );
     const banner = view.byTestID("providers-protection-banner");
+    expect(view.queryTestID("providers-rail-list")).toBeNull();
+    expect(view.queryTestID("providers-add-button")).toBeNull();
     expect(banner.textContent).toContain("无法读取供应商配置 · 只读保护态");
     expect(banner.textContent).toContain("已暂停配置写入与新任务提交");
     expect(banner.textContent).toContain("重新加载");
@@ -661,7 +670,7 @@ describe("providers settings pane", () => {
     expect(prompt).toContain("先保留原文件副本");
     expect(view.byTestID("providers-action-copy-agent").textContent).toContain("已复制");
     expect(document.body.textContent).not.toContain("请帮我检查并修复 Kurobako");
-    await clock.advance(1500);
+    await clock.advance(2000);
     await waitFor(
       () => view.byTestID("providers-action-copy-agent").textContent?.includes("复制给 Agent") === true,
       "copy feedback reset",
@@ -777,6 +786,68 @@ describe("providers settings pane", () => {
       "deep-linked settings providers",
     );
     expect(view.byTestID("settings-nav-providers").getAttribute("aria-current")).toBe("page");
+  });
+
+  test("reset failure keeps confirm dialog open with inline alert, retry succeeds, and agent prompt localizes", async () => {
+    const protection: ProviderProtectionInfo = {
+      config_path: "/data/kurobako/providers.json",
+      backup_path: "/data/kurobako/providers.json.bak",
+      files: [
+        {
+          file_id: "primary",
+          target: "primary",
+          path: "/data/kurobako/providers.json",
+          exists: true,
+          parse_error: "invalid JSON",
+        },
+      ],
+    };
+    setLocaleForTest("en");
+    const enPrompt = buildProtectionAgentPrompt(protection);
+    expect(enPrompt).toContain("Primary file: /data/kurobako/providers.json");
+    expect(enPrompt).toContain("Parse errors:");
+    expect(enPrompt).not.toContain("主文件");
+    setLocaleForTest("zh-Hans");
+
+    let failOnce = true;
+    installProviderBackend({
+      state: { status: "read_only_protected", providers: [], protection },
+      onReset: () => {
+        if (failOnce) {
+          failOnce = false;
+          throw new Error("disk read-only");
+        }
+        return {
+          backups: [],
+          state: { status: "ready", providers: [] },
+        };
+      },
+    });
+    const view = await mountSettingsHost();
+    await openProviders(view);
+    await waitFor(() => view.queryTestID("providers-protection-banner") !== null, "protection banner");
+
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async () => Promise.reject(new Error("denied")) },
+    });
+    await click(view.byTestID("providers-action-copy-agent"));
+    await flushMicrotasks(2);
+    expect(view.byTestID("providers-action-copy-agent").textContent).toContain("复制给 Agent");
+
+    await click(view.byTestID("providers-action-reset-config"));
+    await waitFor(() => view.queryTestID("providers-reset-confirm") !== null, "reset confirm");
+    await click(view.byTestID("providers-reset-confirm-accept"));
+    await waitFor(
+      () => view.queryTestID("providers-reset-confirm-error") !== null,
+      "inline reset error",
+    );
+    expect(view.queryTestID("providers-reset-confirm")).not.toBeNull();
+    expect(view.byTestID("providers-reset-confirm-error").getAttribute("role")).toBe("alert");
+
+    await click(view.byTestID("providers-reset-confirm-accept"));
+    await waitFor(() => view.queryTestID("providers-reset-confirm") === null, "reset closed on retry");
+    expect(view.queryTestID("providers-protection-banner")).toBeNull();
   });
 });
 

@@ -19,10 +19,12 @@ export function modelKindIcon(nodeKind: string, size = 13): JSX.Element {
   }
 }
 
-export async function copyText(text: string): Promise<void> {
+export async function copyText(text: string): Promise<boolean> {
+  if (!navigator.clipboard?.writeText) return false;
   try {
-    await navigator.clipboard?.writeText(text);
+    await navigator.clipboard.writeText(text);
+    return true;
   } catch {
-    // 剪贴板不可用时保持界面稳定
+    return false;
   }
 }

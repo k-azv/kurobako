@@ -1226,5 +1226,13 @@
   "validationVideoAdaptiveRatioRequiresMedia": "自适应宽高比需要至少一个媒体参考素材",
   "panelModelAndEffortAriaLabel": "模型与思考强度",
   "panelSwitchModelAriaLabel": "切换模型",
-  "panelBackToEffortAriaLabel": "返回思考强度"
+  "panelBackToEffortAriaLabel": "返回思考强度",
+  "providersProtectionAgentPromptIntro": "请帮我检查并修复 Kurobako 损坏的供应商配置文件：",
+  "providersProtectionAgentPromptPrimary": "主文件：{path}",
+  "providersProtectionAgentPromptBackup": "备份文件：{path}",
+  "providersProtectionAgentPromptErrorsHeading": "解析错误：",
+  "providersProtectionAgentPromptRequirements": "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
+  "providersUnsavedChangesHint": "有未保存的修改",
+  "providersFilterTypeAriaLabel": "按类型筛选",
+  "providersModelOverrideMaxOutputInvalid": "请输入大于 0 的整数"
 }

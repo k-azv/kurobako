@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { formatApiError } from "@/api/client";
 import type { DiscoverModelsResult, RegistryCatalog } from "@/api/client";
+import { mediaKindLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { ProviderModelModal } from "./ProviderModelModal";
@@ -81,21 +82,6 @@ export function ProviderModelsSection({
       setDiscoveryError(formatApiError(cause, "provider"));
     } finally {
       setDiscovering(false);
-    }
-  };
-
-  const kindLabel = (kind: ModelKindFilter): string => {
-    switch (kind) {
-      case "video":
-        return messages.catalogKindVideo();
-      case "image":
-        return messages.catalogKindImage();
-      case "audio":
-        return messages.catalogKindAudio();
-      case "text":
-        return messages.catalogKindText();
-      default:
-        return messages.providersFilterAll();
     }
   };
 
@@ -192,7 +178,11 @@ export function ProviderModelsSection({
         </div>
       ) : null}
 
-      <div className={SEGMENT_TRACK} role="group">
+      <div
+        className={SEGMENT_TRACK}
+        role="group"
+        aria-label={messages.providersFilterTypeAriaLabel()}
+      >
         {FILTER_KEYS.map((key) => {
           const active = typeFilter === key;
           return (
@@ -210,7 +200,7 @@ export function ProviderModelsSection({
               disabled={disabled}
               onClick={() => setTypeFilter(key)}
             >
-              {kindLabel(key)}
+              {key === "all" ? messages.providersFilterAll() : mediaKindLabel(key)}
             </button>
           );
         })}

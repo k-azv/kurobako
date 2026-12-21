@@ -6313,5 +6313,49 @@
   "panelBackToEffortAriaLabel": "Back to Thinking Effort",
   "@panelBackToEffortAriaLabel": {
     "description": "Accessible label for the back button inside the text model picker view that returns to the thinking effort slider."
+  },
+  "providersProtectionAgentPromptIntro": "Please help me inspect and repair the corrupted Kurobako provider configuration files:",
+  "@providersProtectionAgentPromptIntro": {
+    "description": "Intro line of the diagnostic prompt copied for an agent when provider configs are corrupted."
+  },
+  "providersProtectionAgentPromptPrimary": "Primary file: {path}",
+  "@providersProtectionAgentPromptPrimary": {
+    "description": "Primary config file path line in the copied agent repair prompt.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/home/user/.config/Kurobako/providers.json"
+      }
+    }
+  },
+  "providersProtectionAgentPromptBackup": "Backup file: {path}",
+  "@providersProtectionAgentPromptBackup": {
+    "description": "Backup config file path line in the copied agent repair prompt.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "/home/user/.config/Kurobako/providers.json.bak"
+      }
+    }
+  },
+  "providersProtectionAgentPromptErrorsHeading": "Parse errors:",
+  "@providersProtectionAgentPromptErrorsHeading": {
+    "description": "Heading introducing the list of parse errors in the copied agent repair prompt."
+  },
+  "providersProtectionAgentPromptRequirements": "Requirements: Keep a copy of the original files first, preserve existing api_key and models whenever possible, repair into valid JSON (schema_version: 1), and keep 0600 permissions.",
+  "@providersProtectionAgentPromptRequirements": {
+    "description": "Final requirements instruction line in the copied agent repair prompt."
+  },
+  "providersUnsavedChangesHint": "Unsaved changes",
+  "@providersUnsavedChangesHint": {
+    "description": "Screen-reader label for the unsaved-changes dot next to a provider row."
+  },
+  "providersFilterTypeAriaLabel": "Filter by type",
+  "@providersFilterTypeAriaLabel": {
+    "description": "Accessible label for the provider or model type filter button group."
+  },
+  "providersModelOverrideMaxOutputInvalid": "Enter an integer greater than 0",
+  "@providersModelOverrideMaxOutputInvalid": {
+    "description": "Inline validation error when max output tokens is invalid."
   }
 }

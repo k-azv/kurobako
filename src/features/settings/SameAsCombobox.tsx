@@ -9,9 +9,10 @@ import {
   ComboboxSearch,
   ComboboxTrigger,
 } from "@/components/ui/combobox";
+import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { ChevronDown, XIcon } from "@/components/ui/icons";
-import { api } from "@/api/client";
+import { api, formatApiError } from "@/api/client";
 import type { TextModelReference } from "@/api/client";
 import { fetchWithTopicFreshness, queryKeys } from "@/api/queries";
 import { useLocale } from "@/lib/i18n";
@@ -75,6 +76,9 @@ export function SameAsCombobox({
   });
   const references = referencesQuery.data ?? EMPTY_REFERENCES;
   const loading = referencesQuery.isPending && !referencesQuery.data;
+  const loadError = referencesQuery.isError
+    ? formatApiError(referencesQuery.error, "provider")
+    : null;
   const selectedReference = value
     ? references.find((reference) => reference.id === value)
     : undefined;
@@ -156,22 +160,46 @@ export function SameAsCombobox({
               data-testid="provider-model-modal-same-as-search"
               disabled={disabled}
             />
-            <ComboboxList className="max-h-[240px] [&_small]:flex-none [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-muted [&_span]:min-w-0 [&_span]:truncate">
-              {(reference: TextModelReference) => (
-                <ComboboxItem
-                  key={reference.id}
-                  value={reference}
-                  className={reference.id === value ? "is-active" : undefined}
-                  data-testid={`provider-model-modal-same-as-option-${reference.id}`}
+            {loadError ? (
+              <div
+                className="flex flex-col items-start gap-2 px-2 py-2"
+                data-testid="provider-model-modal-same-as-error"
+                role="alert"
+              >
+                <span className="text-xs leading-normal text-status-failed break-words">
+                  {loadError}
+                </span>
+                <Button
+                  data-testid="provider-model-modal-same-as-retry"
+                  type="button"
+                  size="xs"
+                  variant="secondary"
+                  disabled={referencesQuery.isFetching}
+                  onClick={() => void referencesQuery.refetch()}
                 >
-                  <span>{reference.name || reference.id}</span>
-                  <small>{reference.id}</small>
-                </ComboboxItem>
-              )}
-            </ComboboxList>
-            <ComboboxEmpty className="m-0 px-2 py-2 text-xs text-ink-muted">
-              {loading ? messages.panelLoading() : messages.panelNoMatchingOptions()}
-            </ComboboxEmpty>
+                  {messages.sharedActionRetry()}
+                </Button>
+              </div>
+            ) : (
+              <>
+                <ComboboxList className="max-h-[240px] [&_small]:flex-none [&_small]:font-mono [&_small]:text-[11px] [&_small]:text-ink-muted [&_span]:min-w-0 [&_span]:truncate">
+                  {(reference: TextModelReference) => (
+                    <ComboboxItem
+                      key={reference.id}
+                      value={reference}
+                      className={reference.id === value ? "is-active" : undefined}
+                      data-testid={`provider-model-modal-same-as-option-${reference.id}`}
+                    >
+                      <span>{reference.name || reference.id}</span>
+                      <small>{reference.id}</small>
+                    </ComboboxItem>
+                  )}
+                </ComboboxList>
+                <ComboboxEmpty className="m-0 px-2 py-2 text-xs text-ink-muted">
+                  {loading ? messages.panelLoading() : messages.panelNoMatchingOptions()}
+                </ComboboxEmpty>
+              </>
+            )}
           </ComboboxPopup>
         </ComboboxRoot>
         {value ? (

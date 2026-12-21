@@ -1,8 +1,9 @@
-import { useState, type JSX, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react";
 import { ArrowLeft, Plus, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { InputWell } from "@/components/ui/input-well";
 import type { PresetInfo } from "@/api/client";
+import { mediaKindLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { modelKindIcon } from "./settingsShared";
@@ -32,21 +33,11 @@ export function ProviderPickerView({
   const { messages } = useLocale();
   const [query, setQuery] = useState("");
   const [typeFilter, setTypeFilter] = useState<ProviderKindFilter>("all");
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
-  const kindLabel = (kind: string): string => {
-    switch (kind) {
-      case "video":
-        return messages.catalogKindVideo();
-      case "image":
-        return messages.catalogKindImage();
-      case "audio":
-        return messages.catalogKindAudio();
-      case "text":
-        return messages.catalogKindText();
-      default:
-        return kind;
-    }
-  };
+  useEffect(() => {
+    searchInputRef.current?.focus();
+  }, []);
 
   const needle = query.trim().toLowerCase();
   const filtered = presets.filter((preset) => {
@@ -125,10 +116,14 @@ export function ProviderPickerView({
         </Button>
       </header>
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4">
-        <div className="flex items-center gap-2">
+      <div
+        className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4 [scrollbar-width:thin]"
+        style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <InputWell
-            className="min-w-0 flex-1"
+            ref={searchInputRef}
+            className="min-w-[180px] flex-1"
             radius="sm"
             size="sm"
             data-testid="providers-picker-search"
@@ -145,11 +140,15 @@ export function ProviderPickerView({
               }
             }}
           />
-          <div className="flex flex-none items-center gap-1" role="group">
+          <div
+            className="flex flex-none flex-wrap items-center gap-1"
+            role="group"
+            aria-label={messages.providersFilterTypeAriaLabel()}
+          >
             {filters.map((filter) => {
               const active = typeFilter === filter.key;
               const label =
-                filter.key === "all" ? messages.providersFilterAll() : kindLabel(filter.key);
+                filter.key === "all" ? messages.providersFilterAll() : mediaKindLabel(filter.key);
               return (
                 <button
                   key={filter.key}
@@ -186,7 +185,7 @@ export function ProviderPickerView({
                   </span>
                   <span className="flex items-center gap-1.5 text-ink-muted">
                     {preset.supported_node_kinds.map((kind) => (
-                      <span key={kind} title={kindLabel(kind)}>
+                      <span key={kind} title={mediaKindLabel(kind)}>
                         {modelKindIcon(kind, 14)}
                       </span>
                     ))}
@@ -198,6 +197,7 @@ export function ProviderPickerView({
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2.5 rounded-lg border border-border-subtle bg-base px-4 py-7 text-xs text-ink-muted">
+            <span>{messages.panelSearchNoMatches()}</span>
             <Button
               data-testid="providers-picker-fallback-custom"
               type="button"
