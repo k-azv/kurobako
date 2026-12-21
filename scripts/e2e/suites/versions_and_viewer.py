@@ -1166,34 +1166,32 @@ def _verify_short_viewport_feedback(ctx: harness.SuiteContext, provider_url: str
         dom.wait_selector(automation, "[data-testid=version-apply-error]", "short apply error")
         harness.wait_for(
             automation,
-            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
-            "const dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]');"
-            "return Boolean(dk&&fb)&&dk.bottom<=fb.top-8;",
+            "const r=s=>document.querySelector(s)?.getBoundingClientRect(),"
+            "settled=s=>{const e=document.querySelector(s);return Boolean(e)&&e.getAnimations().every(a=>a.playState!=='running');},"
+            "dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]');"
+            "return Boolean(dk&&fb)&&dk.bottom<=fb.top-8&&settled('[data-testid=version-apply-error]')&&settled('[data-testid=config-apply-notice]');",
             "short viewport error layout settled",
         )
         layout = automation.eval(
-            "const r=s=>{const e=document.querySelector(s);return e?e.getBoundingClientRect():null};"
+            "const r=s=>document.querySelector(s)?.getBoundingClientRect()||null;"
             "document.querySelector('[data-testid=configuration-generate]')?.scrollIntoView({block:'nearest'});"
             "await new Promise(requestAnimationFrame);"
             "const dk=r('[data-testid=node-configuration-dock]'),fb=r('[data-testid=canvas-bottom-feedback]'),"
             "bar=r('[data-testid=canvas-view-controls]'),gen=r('[data-testid=configuration-generate]'),"
+            "err=r('[data-testid=version-apply-error]'),nt=r('[data-testid=config-apply-notice]'),"
             "undo=r('[data-testid=undo-config-apply]'),errClose=r('[data-testid=dismiss-version-apply-error]');"
             "const hit=(rc,sel)=>Boolean(rc&&document.elementFromPoint(rc.left+rc.width/2,rc.top+rc.height/2)?.closest(sel));"
             "return {vw:innerWidth,vh:innerHeight,dkB:dk.bottom,fbT:fb.top,fbB:fb.bottom,barT:bar.top,barB:bar.bottom,"
-            "genB:gen.bottom,hitGen:hit(gen,'[data-testid=configuration-generate]'),hitUndo:hit(undo,'[data-testid=undo-config-apply]'),"
-            "hitErrClose:hit(errClose,'[data-testid=dismiss-version-apply-error]'),hitBar:hit(bar,'[data-testid=canvas-view-controls]')};"
+            "errT:err.top,errB:err.bottom,ntT:nt.top,ntB:nt.bottom,genB:gen.bottom,hitGen:hit(gen,'[data-testid=configuration-generate]'),"
+            "hitUndo:hit(undo,'[data-testid=undo-config-apply]'),hitErrClose:hit(errClose,'[data-testid=dismiss-version-apply-error]'),hitBar:hit(bar,'[data-testid=canvas-view-controls]')};"
         )
         assert layout["vw"] == 860 and layout["vh"] == 560, layout
         assert layout["dkB"] <= layout["fbT"] - 8 and layout["fbB"] <= layout["barT"] - 8 and layout["barB"] <= layout["vh"] - 8, layout
+        assert abs(layout["errT"] - layout["ntT"]) <= 1 and abs(layout["errB"] - layout["ntB"]) <= 1, layout
         assert layout["genB"] <= layout["dkB"] + 0.5, layout
         assert layout["hitGen"] and layout["hitUndo"] and layout["hitErrClose"] and layout["hitBar"], layout
         ctx.capture_scene(automation, "07-short-viewport-bottom-feedback.png")
         dom.flush_pending(automation)
         automation.menu("文件", "退出 Kurobako")
 
-    harness.run_two_phase_suite(
-        ctx,
-        _flow,
-        None,
-        content_size="860x560",
-    )
+    harness.run_two_phase_suite(ctx, _flow, None, content_size="860x560")
