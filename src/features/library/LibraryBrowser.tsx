@@ -8,7 +8,6 @@ import {
   type SetStateAction,
 } from "react";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import {
   ArrowUp,
   ChevronRight,
@@ -213,7 +212,7 @@ export function LibraryBrowserPanel({
           <Button
             variant="secondary"
             size="sm"
-            className="size-7! flex-none rounded-xs! border border-border-subtle bg-interactive-subtle! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary! disabled:cursor-default! disabled:opacity-36!"
+            className="size-7 flex-none p-0 text-ink-secondary hover:not-disabled:text-ink-primary disabled:border disabled:border-border-strong disabled:bg-surface-disabled disabled:text-ink-disabled disabled:opacity-100"
             data-testid="library-nav-up"
             aria-label={messages.libraryNavUp()}
             title={messages.libraryNavUp()}
@@ -276,35 +275,32 @@ export function LibraryBrowserPanel({
             )}
           </nav>
           <div className="flex max-w-full flex-none flex-wrap items-center gap-1.5">
-            <Chip
-              interactive
-              size="md"
-              variant="status"
-              className="gap-[5px] border border-border-subtle px-2.5 text-[11.5px] ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5 px-2.5 text-[11.5px]"
               data-testid="library-create-folder"
               onClick={() => startCreateFolder(selectedFolderID)}
             >
               <FolderPlus size={13} />
               {messages.libraryActionNewFolder()}
-            </Chip>
-            <Chip
-              interactive
-              size="md"
-              variant="status"
-              className="gap-[5px] border border-border-subtle px-2.5 text-[11.5px] ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary disabled:cursor-wait disabled:opacity-60"
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              className="gap-1.5 px-2.5 text-[11.5px] disabled:cursor-wait"
               data-testid="library-import-media"
               disabled={choosingMedia}
               onClick={() => void importMedia()}
             >
               {choosingMedia ? <LoaderCircle className="spin" size={13} /> : <Upload size={13} />}
               {messages.libraryActionImportMedia()}
-            </Chip>
+            </Button>
             {clipboard !== null ? (
-              <Chip
-                interactive
-                size="md"
-                variant="done"
-                className="gap-[5px] border border-status-done/35 px-2.5 text-[11.5px] hover:not-disabled:border-status-done/55 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-ink-primary"
+              <Button
+                variant="secondary"
+                size="sm"
+                className="gap-1.5 border border-status-done/35 bg-status-done-soft px-2.5 text-[11.5px] text-status-done shadow-none hover:not-disabled:border-status-done/55 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-ink-primary"
                 data-testid="library-paste"
                 disabled={
                   pasting || folderFilter === "all" || clipboard.folderID === selectedFolderID
@@ -313,28 +309,26 @@ export function LibraryBrowserPanel({
               >
                 <ClipboardPaste size={13} />
                 {messages.libraryActionPasteHere()}
-              </Chip>
+              </Button>
             ) : null}
           </div>
         </div>
 
         <div className="flex items-center justify-between gap-2.5" data-testid="library-subbar">
           <div
-            className="flex flex-wrap gap-[5px]"
+            className="flex flex-wrap gap-1"
             role="group"
             aria-label={messages.libraryItemTypeFilterAriaLabel()}
           >
             {itemFilters.map(([value, label, testID]) => (
-              <Chip
+              <button
                 key={value}
-                interactive
-                size="md"
-                variant="status"
+                type="button"
                 className={cn(
-                  "h-[27px] border-0 px-[11px] text-[11.5px] ring-0",
+                  "inline-flex h-[26px] cursor-pointer items-center rounded-xs border-0 px-2.5 text-[11.5px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]",
                   itemFilter === value
                     ? "bg-interactive-active font-semibold text-ink-primary"
-                    : "font-medium text-ink-secondary hover:bg-interactive-active hover:text-ink-primary",
+                    : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
                 )}
                 aria-pressed={itemFilter === value}
                 data-testid={testID}
@@ -345,7 +339,7 @@ export function LibraryBrowserPanel({
                 }}
               >
                 {label}
-              </Chip>
+              </button>
             ))}
           </div>
           <div className="flex-none px-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">

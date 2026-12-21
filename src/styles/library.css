@@ -31,8 +31,23 @@
 }
 
 :where(:root[data-focus-modality="keyboard"]) [data-library-card]:not([data-media-focus]):focus {
-  outline: 2px solid var(--rim-focused);
+  outline: 2px solid var(--focus-ring);
   outline-offset: -2px;
+}
+
+.library-step-fade {
+  animation: libraryStepFade var(--motion-fast) var(--motion-ease-optical);
+}
+
+@keyframes libraryStepFade {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .ui-dialog-backdrop.is-dragging-out,

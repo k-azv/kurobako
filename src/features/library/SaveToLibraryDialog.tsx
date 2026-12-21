@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { LoaderCircle, XIcon } from "@/components/ui/icons";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { LoaderCircle } from "@/components/ui/icons";
 import { InputWell } from "@/components/ui/input-well";
 import {
   api,
@@ -224,7 +230,8 @@ function SaveToLibraryDialogContent({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(480px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="default"
+        className="flex w-[min(480px,100%)] flex-col gap-3.5"
         data-testid="save-library-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -233,33 +240,25 @@ function SaveToLibraryDialogContent({
         }}
       >
         <form
-          className="flex flex-col gap-[13px]"
+          className="flex flex-col gap-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <header className="flex items-start justify-between gap-3.5">
-            <div>
-              <DialogTitle className="m-0 text-[15px] font-semibold">
-                {messages.libraryActionSaveToLibrary()}
-              </DialogTitle>
-              <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-                {source?.kind === "text"
-                  ? messages.librarySaveTextDescription()
-                  : messages.librarySaveMediaDescription()}
-              </DialogDescription>
-            </div>
-            <Button
-              variant="icon"
-              size="sm"
-              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label={messages.librarySaveToLibraryCloseAriaLabel()}
-              onClick={() => handleDialogOpenChange(false)}
-            >
-              <XIcon size={16} />
-            </Button>
-          </header>
+          <DialogHeader
+            closeLabel={messages.librarySaveToLibraryCloseAriaLabel()}
+            onClose={() => handleDialogOpenChange(false)}
+          >
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {messages.libraryActionSaveToLibrary()}
+            </DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              {source?.kind === "text"
+                ? messages.librarySaveTextDescription()
+                : messages.librarySaveMediaDescription()}
+            </DialogDescription>
+          </DialogHeader>
           <label className="grid gap-1.5">
             <span className="text-xs font-semibold text-ink-secondary">
               {messages.libraryFieldName()}
@@ -305,7 +304,7 @@ function SaveToLibraryDialogContent({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
+              className="px-5"
               type="submit"
               data-testid="save-library-submit"
               disabled={saving || catalogNotReady || !name.trim()}

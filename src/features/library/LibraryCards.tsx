@@ -273,7 +273,7 @@ function CardActionMenu({
         type="button"
         data-media-focus={mediaOverlay ? "outer" : undefined}
         className={cn(
-          "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 p-0 transition-all duration-150 ease-optical disabled:cursor-wait disabled:opacity-55",
+          "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 p-0 transition-[background-color,color,opacity,transform] duration-150 ease-optical active:scale-[0.96] disabled:cursor-wait disabled:opacity-55",
           mediaOverlay
             ? "bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
             : "bg-transparent text-ink-secondary hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
@@ -391,7 +391,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
       ref={cardRef}
       {...cardInteractions(
         cn(
-          "group relative flex min-w-0 cursor-grab touch-none items-center gap-[9px] rounded-md bg-elevated p-[9px_10px] transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_48px] [content-visibility:auto]",
+          "group relative flex min-w-0 cursor-grab touch-none items-center gap-[9px] rounded-md bg-elevated p-[9px_10px] transition-[background-color,box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_48px] [content-visibility:auto]",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
             : "ring-1 ring-inset ring-rim-resting hover:bg-well hover:ring-rim-focused",
@@ -503,16 +503,18 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   const previewLabel =
     item.kind === "text" ? messages.libraryActionViewText() : messages.libraryActionPreview();
   const metricText = assetItemMetricText(item);
+  const isText = item.kind === "text";
   return (
     <article
       ref={cardRef}
-      data-media-focus="inset"
+      data-media-focus={isText ? undefined : "inset"}
       {...cardInteractions(
         cn(
-          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
+          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm transition-[box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
+          isText ? "bg-elevated" : "bg-base",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
-            : "ring-1 ring-inset ring-rim-resting",
+            : "ring-1 ring-inset ring-rim-resting hover:ring-rim-focused",
         ),
         {
           cut,
@@ -527,24 +529,25 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       data-testid={`library-item-${item.id}`}
       aria-label={messages.libraryItemCardAriaLabel(item.name)}
     >
-      <MediaFrame
-        radius="sm"
-        rim={false}
-        className="absolute inset-0 size-full rounded-none! bg-base [&>.media-asset-icon]:pb-6 [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
-      >
-        {item.kind === "text" ? (
-          <div className="flex h-full gap-2 bg-linear-to-b from-elevated to-base p-2.5 pb-10 text-ink-secondary">
-            <span className="grid size-7 flex-none place-items-center rounded-xs bg-interactive-rest">
-              <FileText size={18} />
-            </span>
-            <p className="m-0 line-clamp-3 text-[11.5px] leading-[1.45]">
-              {excerpt(item.text_body ?? "")}
-            </p>
+      {isText ? (
+        <div className="flex min-h-0 flex-1 flex-col gap-1.5 bg-elevated p-2.5 pb-11 text-ink-secondary">
+          <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+            <FileText size={12} className="flex-none" aria-hidden="true" />
+            <span className="truncate">{messages.libraryTextExcerptKind()}</span>
           </div>
-        ) : (
+          <p className="m-0 line-clamp-3 text-[11.5px] leading-[1.45] text-ink-secondary">
+            {excerpt(item.text_body ?? "")}
+          </p>
+        </div>
+      ) : (
+        <MediaFrame
+          radius="sm"
+          rim={false}
+          className="absolute inset-0 size-full rounded-none! bg-base [&>.media-asset-icon]:pb-6 [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
+        >
           <MediaAssetVisual kind={item.kind} media={item.media} name={item.name} />
-        )}
-      </MediaFrame>
+        </MediaFrame>
+      )}
       <div
         className={cn(
           "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
@@ -556,7 +559,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
         <button
           type="button"
           data-media-focus="outer"
-          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-[9px] text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-colors duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-item-add-${item.id}`}
           aria-label={messages.libraryAddItemToCanvasAriaLabel(item.name)}
           title={messages.libraryActionAddToCanvas()}
@@ -606,7 +609,14 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           }
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-[1px] bg-linear-to-t from-canvas/95 via-canvas/60 to-transparent px-2.5 pt-[22px] pb-2 has-[input]:pointer-events-auto">
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-px px-2.5 pb-1.5 has-[input]:pointer-events-auto",
+          isText
+            ? "border-t border-border-subtle bg-base pt-1.5"
+            : "bg-linear-to-t from-canvas/92 via-canvas/48 to-transparent pt-3.5",
+        )}
+      >
         {renaming ? (
           <InlineNameInput
             initialValue={item.name}
@@ -621,7 +631,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           </strong>
         )}
         <span
-          className="truncate font-mono text-[11px] tabular-nums text-ink-secondary"
+          className="truncate font-mono text-[11px] tracking-[-0.01em] tabular-nums text-ink-secondary"
           title={metricText}
         >
           {metricText}
@@ -673,7 +683,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       ref={cardRef}
       {...cardInteractions(
         cn(
-          "group relative flex aspect-video min-h-[118px] min-w-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-sm bg-elevated bg-linear-to-br from-interactive-subtle via-transparent to-transparent p-2.5 transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_118px] [content-visibility:auto]",
+          "group relative flex aspect-video min-h-[118px] min-w-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-sm bg-elevated bg-linear-to-br from-interactive-subtle via-transparent to-transparent p-2.5 transition-[background-color,box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_118px] [content-visibility:auto]",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
             : "ring-1 ring-inset ring-rim-resting hover:ring-rim-focused",
@@ -754,31 +764,36 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       </p>
       <div className="mt-auto flex min-w-0 items-center justify-between gap-2 pt-0.5">
         {visibleThumbs.length ? (
-          <div className="flex min-w-0 items-center -space-x-1.5">
-            {visibleThumbs.map((attachment) => (
-              <MediaFrame
-                key={attachment.id}
-                radius="xs"
-                rim={false}
-                className="h-5 w-7 flex-none bg-base ring-1 ring-elevated [&_img]:block [&_img]:size-full [&_img]:object-cover [&_small]:hidden [&_video]:block [&_video]:size-full [&_video]:object-cover"
-              >
-                <MediaAssetVisual
-                  kind={attachment.kind}
-                  media={attachment.media}
-                  name={attachment.name}
-                />
-              </MediaFrame>
-            ))}
-            {extraCount > 0 ? (
-              <Chip
-                variant="status"
-                size="xs"
-                tabular
-                className="z-1 h-5 rounded-xs! bg-well px-1 text-[11px] ring-1 ring-elevated"
-              >
-                +{formatNumber(extraCount)}
-              </Chip>
-            ) : null}
+          <div className="flex min-w-0 items-center gap-1.5">
+            <div className="flex flex-none items-center -space-x-1.5">
+              {visibleThumbs.map((attachment) => (
+                <MediaFrame
+                  key={attachment.id}
+                  radius="xs"
+                  rim={false}
+                  className="h-5 w-7 flex-none bg-base ring-1 ring-border-strong shadow-thumb [&_img]:block [&_img]:size-full [&_img]:object-cover [&_small]:hidden [&_video]:block [&_video]:size-full [&_video]:object-cover"
+                >
+                  <MediaAssetVisual
+                    kind={attachment.kind}
+                    media={attachment.media}
+                    name={attachment.name}
+                  />
+                </MediaFrame>
+              ))}
+              {extraCount > 0 ? (
+                <Chip
+                  variant="status"
+                  size="xs"
+                  tabular
+                  className="z-1 h-5 rounded-xs! bg-well px-1 text-[11px] ring-1 ring-border-strong"
+                >
+                  +{formatNumber(extraCount)}
+                </Chip>
+              ) : null}
+            </div>
+            <span className="flex-none font-mono text-[11px] tabular-nums text-ink-muted">
+              {formatNumber(prompt.attachments.length)}
+            </span>
           </div>
         ) : (
           <span className="min-w-0 flex-1" aria-hidden="true" />
@@ -855,10 +870,10 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       data-media-focus="inset"
       {...cardInteractions(
         cn(
-          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
+          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-[box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
-            : "ring-1 ring-inset ring-rim-resting",
+            : "ring-1 ring-inset ring-rim-resting hover:ring-rim-focused",
         ),
         {
           onSelect,
@@ -893,7 +908,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
         <button
           type="button"
           data-media-focus="outer"
-          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-[9px] text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-colors duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-asset-add-${asset.id}`}
           aria-label={messages.libraryAddAssetToCanvasAriaLabel(name)}
           title={statusHint || messages.libraryActionAddToCanvas()}
@@ -952,12 +967,12 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
           }
         />
       </div>
-      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-[1px] bg-linear-to-t from-canvas/95 via-canvas/60 to-transparent px-2.5 pt-[22px] pb-2">
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-px bg-linear-to-t from-canvas/92 via-canvas/48 to-transparent px-2.5 pt-3.5 pb-1.5">
         <strong className="truncate text-xs font-semibold text-ink-primary" title={name}>
           {name}
         </strong>
         <span
-          className="truncate font-mono text-[11px] tabular-nums text-ink-secondary"
+          className="truncate font-mono text-[11px] tracking-[-0.01em] tabular-nums text-ink-secondary"
           title={metricSummary}
         >
           {metricSummary}

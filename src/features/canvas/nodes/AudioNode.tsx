@@ -124,7 +124,7 @@ function AudioPlayer({
         <div className="flex w-full min-w-0 flex-none items-center gap-2.5">
           <button
             ref={playButtonRef}
-            className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,scale] duration-[160ms] ease-optical hover:scale-[1.05] hover:bg-interactive-strong"
+            className="audio-play-circle nodrag grid size-8 flex-none cursor-pointer place-items-center rounded-full border-0 bg-interactive-hover text-ink-primary transition-[background,scale] duration-[150ms] ease-optical hover:scale-[1.04] hover:bg-interactive-strong active:scale-[0.96]"
             type="button"
             data-media-focus="outer"
             data-media-playback-control="true"
@@ -174,8 +174,10 @@ function AudioPlayer({
           ref={scrubberRowRef}
           inert={playback.paused}
           className={cn(
-            "audio-scrubber-row flex flex-none items-center overflow-hidden transition-[max-height,opacity,margin-top] duration-[260ms,220ms,260ms] ease-optical",
-            playback.paused ? "max-h-0 opacity-0" : "mt-2 max-h-[22px] opacity-100",
+            "audio-scrubber-row mt-2 flex h-[22px] flex-none items-center overflow-hidden transition-[opacity,transform] duration-[150ms] ease-optical",
+            playback.paused
+              ? "pointer-events-none -translate-y-1 opacity-0"
+              : "translate-y-0 opacity-100",
           )}
           onFocus={() => {
             scrubberFocusedRef.current = true;

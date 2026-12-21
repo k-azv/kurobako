@@ -154,12 +154,11 @@ export function NodeFrame({
         />
         <div
           className={cn(
-            "node-main-card relative z-[6] w-[224px] overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow,height] duration-[180ms,300ms] ease-optical",
+            "node-main-card relative z-[6] w-[224px] overflow-hidden rounded-sm bg-panel shadow-aperture-resting outline-none transition-[box-shadow] duration-[150ms] ease-optical",
             `${variant}-node-card`,
             variant === "text" && "min-h-[126px] max-h-[188px] bg-elevated",
             variant === "video" && "bg-sunken",
-            variant === "audio" &&
-              "flex h-16 flex-col px-3.5 py-3 transition-[height,box-shadow] duration-[300ms,180ms] ease-optical",
+            variant === "audio" && "flex h-16 flex-col px-3.5 py-3",
             mainCardClassName,
           )}
           data-canvas-main-card={nodeID}
@@ -179,11 +178,13 @@ export function NodeFrame({
                   aria-hidden="true"
                 >
                   <span
-                    className="node-task-progress-fill block h-full bg-status-running transition-[width] duration-[260ms] ease-optical"
+                    className="node-task-progress-fill block h-full origin-left bg-status-running transition-transform duration-[200ms] ease-optical"
                     style={
                       taskOverlay.progress === undefined
                         ? undefined
-                        : { width: `${taskOverlay.progress}%` }
+                        : {
+                            transform: `scaleX(${Math.max(0, Math.min(100, taskOverlay.progress)) / 100})`,
+                          }
                     }
                   />
                 </div>

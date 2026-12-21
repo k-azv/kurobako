@@ -24,10 +24,17 @@ import {
   XIcon,
 } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
 import { Surface } from "@/components/ui/surface";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Menu,
   MenuContent,
@@ -119,6 +126,36 @@ type TreeSharedProps = Pick<
   onExpandFolder: (folderID: string) => void;
 };
 
+function TruncatedTreeLabel({ text }: { text: string }): ReactElement {
+  const spanRef = useRef<HTMLSpanElement>(null);
+  const [truncated, setTruncated] = useState(false);
+
+  const checkTruncation = () => {
+    const el = spanRef.current;
+    if (el) setTruncated(el.scrollWidth > el.clientWidth + 1);
+  };
+
+  return (
+    <Tooltip disabled={!truncated}>
+      <TooltipTrigger
+        render={
+          <span
+            ref={spanRef}
+            className="min-w-0 flex-1 truncate"
+            onPointerEnter={checkTruncation}
+            onFocus={checkTruncation}
+          >
+            {text}
+          </span>
+        }
+      />
+      <TooltipContent side="right" sideOffset={8}>
+        {text}
+      </TooltipContent>
+    </Tooltip>
+  );
+}
+
 function LibraryTreeRow({
   folder,
   depth,
@@ -197,14 +234,14 @@ function LibraryTreeRow({
     <>
       <div
         className="group flex h-[30px] min-h-[30px] min-w-0 items-center gap-0.5 rounded-xs pr-1 transition-colors duration-150 ease-optical"
-        style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
+        style={{ paddingLeft: `${6 + Math.min(depth, 5) * 10}px` }}
         data-drop-folder-id={folder.id}
         data-drop-active={shared.dropTargetFolderID === folder.id ? "true" : undefined}
       >
         {hasChildren ? (
           <button
             type="button"
-            className="grid h-[22px] w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors hover:bg-interactive-hover hover:text-ink-primary"
+            className="grid h-[22px] w-3.5 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
             aria-label={
               isExpanded
                 ? messages.libraryFolderCollapseAriaLabel(folder.name)
@@ -220,7 +257,7 @@ function LibraryTreeRow({
           </button>
         ) : (
           <span
-            className="grid h-[22px] w-4 flex-none place-items-center rounded-xs text-ink-muted"
+            className="grid h-[22px] w-3.5 flex-none place-items-center rounded-xs text-ink-muted"
             aria-hidden="true"
           />
         )}
@@ -239,7 +276,7 @@ function LibraryTreeRow({
             data-library-tree-item
             aria-current={isActive ? "location" : undefined}
             className={cn(
-              "flex h-[30px] min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-[7px] text-left text-xs transition-colors duration-150 ease-optical",
+              "flex h-[30px] min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-1.5 text-left text-xs transition-colors duration-150 ease-optical",
               isActive
                 ? "bg-interactive-active font-semibold text-ink-primary"
                 : "text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
@@ -254,9 +291,7 @@ function LibraryTreeRow({
             onKeyDown={handleKeyDown}
           >
             <FolderIcon size={14} className="flex-none" />
-            <span className="min-w-0 flex-1 truncate" title={folder.name}>
-              {folder.name}
-            </span>
+            <TruncatedTreeLabel text={folder.name} />
             <span
               className={cn(
                 "flex-none font-mono text-[11px] tabular-nums",
@@ -271,7 +306,7 @@ function LibraryTreeRow({
           <MenuTrigger
             type="button"
             className={cn(
-              "grid size-[22px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-all duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
+              "grid size-[22px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,opacity] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
               isActive
                 ? "opacity-100"
                 : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
@@ -434,68 +469,66 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
     );
 
   return (
-    <Surface
-      as="aside"
-      variant="sunken"
-      rim="none"
-      radius="md"
-      className="flex w-36 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[200px]"
-      aria-label={
-        scope === "global-library"
-          ? messages.libraryTreeGlobalAriaLabel()
-          : messages.libraryTreeProjectAriaLabel()
-      }
-    >
-      <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        <button
-          type="button"
-          data-library-tree-item
-          aria-current={allActive ? "location" : undefined}
-          className={treeItemClass(allActive)}
-          data-testid="library-folder-all"
-          onClick={() => onSelectFolder("all")}
-        >
-          <Library size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate" title={messages.libraryAllItems()}>
-            {messages.libraryAllItems()}
-          </span>
-          <span
-            className={cn(
-              "flex-none font-mono text-[11px] tabular-nums",
-              allActive ? "text-ink-secondary" : "text-ink-muted",
-            )}
+    <TooltipProvider delay={280}>
+      <Surface
+        as="aside"
+        variant="sunken"
+        rim="none"
+        radius="md"
+        className="flex w-44 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[224px]"
+        aria-label={
+          scope === "global-library"
+            ? messages.libraryTreeGlobalAriaLabel()
+            : messages.libraryTreeProjectAriaLabel()
+        }
+      >
+        <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+          <button
+            type="button"
+            data-library-tree-item
+            aria-current={allActive ? "location" : undefined}
+            className={treeItemClass(allActive)}
+            data-testid="library-folder-all"
+            onClick={() => onSelectFolder("all")}
           >
-            {formatNumber(items.length + prompts.length)}
-          </span>
-        </button>
-        <button
-          type="button"
-          data-library-tree-item
-          aria-current={rootActive ? "location" : undefined}
-          className={treeItemClass(rootActive)}
-          data-testid="library-folder-root"
-          data-drop-folder-id=""
-          data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
-          onClick={() => onSelectFolder("")}
-        >
-          <FolderOpen size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate" title={messages.libraryRootFolder()}>
-            {messages.libraryRootFolder()}
-          </span>
-          <span
-            className={cn(
-              "flex-none font-mono text-[11px] tabular-nums",
-              rootActive ? "text-ink-secondary" : "text-ink-muted",
-            )}
+            <Library size={14} className="flex-none" />
+            <TruncatedTreeLabel text={messages.libraryAllItems()} />
+            <span
+              className={cn(
+                "flex-none font-mono text-[11px] tabular-nums",
+                allActive ? "text-ink-secondary" : "text-ink-muted",
+              )}
+            >
+              {formatNumber(items.length + prompts.length)}
+            </span>
+          </button>
+          <button
+            type="button"
+            data-library-tree-item
+            aria-current={rootActive ? "location" : undefined}
+            className={treeItemClass(rootActive)}
+            data-testid="library-folder-root"
+            data-drop-folder-id=""
+            data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
+            onClick={() => onSelectFolder("")}
           >
-            {formatNumber(directCountMap.get("") ?? 0)}
-          </span>
-        </button>
-        {(childrenMap.get("") ?? []).map((folder) => (
-          <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
-        ))}
-      </div>
-    </Surface>
+            <FolderOpen size={14} className="flex-none" />
+            <TruncatedTreeLabel text={messages.libraryRootFolder()} />
+            <span
+              className={cn(
+                "flex-none font-mono text-[11px] tabular-nums",
+                rootActive ? "text-ink-secondary" : "text-ink-muted",
+              )}
+            >
+              {formatNumber(directCountMap.get("") ?? 0)}
+            </span>
+          </button>
+          {(childrenMap.get("") ?? []).map((folder) => (
+            <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
+          ))}
+        </div>
+      </Surface>
+    </TooltipProvider>
   );
 }
 
@@ -598,7 +631,8 @@ export function FolderMoveDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(440px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="compact"
+        className="flex flex-col gap-3.5"
         data-testid="library-move-dialog"
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -609,24 +643,16 @@ export function FolderMoveDialog({
           }
         }}
       >
-        <header className="flex items-start justify-between gap-3.5">
-          <div>
-            <DialogTitle className="m-0 text-[15px] font-semibold">{title}</DialogTitle>
-            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              {messages.libraryMoveDialogDescription(targetName)}
-            </DialogDescription>
-          </div>
-          <Button
-            variant="icon"
-            size="sm"
-            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label={messages.libraryMoveDialogCloseAriaLabel()}
-            disabled={busy}
-            onClick={() => onOpenChange(false)}
-          >
-            <XIcon size={16} />
-          </Button>
-        </header>
+        <DialogHeader
+          closeLabel={messages.libraryMoveDialogCloseAriaLabel()}
+          closeDisabled={busy}
+          onClose={() => onOpenChange(false)}
+        >
+          <DialogTitle className="m-0 text-[15px] font-semibold">{title}</DialogTitle>
+          <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+            {messages.libraryMoveDialogDescription(targetName)}
+          </DialogDescription>
+        </DialogHeader>
         <div
           ref={listboxRef}
           className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-[5px]"
@@ -731,41 +757,39 @@ export function ScopeSwitch({
   disabled = false,
 }: ScopeSwitchProps): ReactElement {
   const { messages } = useLocale();
-  const scopeButtonClass = (active: boolean) =>
-    cn(
-      "h-7 flex-none cursor-pointer rounded-xs border-0 px-3 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-      active
-        ? "bg-interactive-active font-semibold text-ink-primary"
-        : "bg-transparent text-ink-muted hover:text-ink-primary",
-    );
-
   return (
-    <div
-      className="flex w-fit max-w-full flex-wrap gap-[3px] rounded-sm bg-input p-[3px]"
-      role="group"
-      aria-label={messages.librarySaveScopeAriaLabel()}
+    <Tabs
+      value={scope}
+      onValueChange={(value) => {
+        if (!disabled && (value === "project" || value === "global")) {
+          onChange(value);
+        }
+      }}
+      className="gap-0"
     >
-      <button
-        type="button"
-        className={scopeButtonClass(scope === "project")}
-        aria-pressed={scope === "project"}
-        data-testid={`${prefix}-scope-project`}
-        disabled={disabled}
-        onClick={() => onChange("project")}
+      <TabsList
+        variant="segmented"
+        className="w-fit max-w-full"
+        aria-label={messages.librarySaveScopeAriaLabel()}
       >
-        {messages.libraryScopeProject()}
-      </button>
-      <button
-        type="button"
-        className={scopeButtonClass(scope === "global")}
-        aria-pressed={scope === "global"}
-        data-testid={`${prefix}-scope-global`}
-        disabled={disabled}
-        onClick={() => onChange("global")}
-      >
-        {messages.libraryScopeGlobal()}
-      </button>
-    </div>
+        <TabsTab
+          value="project"
+          className="flex-none whitespace-nowrap"
+          data-testid={`${prefix}-scope-project`}
+          disabled={disabled}
+        >
+          {messages.libraryScopeProject()}
+        </TabsTab>
+        <TabsTab
+          value="global"
+          className="flex-none whitespace-nowrap"
+          data-testid={`${prefix}-scope-global`}
+          disabled={disabled}
+        >
+          {messages.libraryScopeGlobal()}
+        </TabsTab>
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -874,11 +898,10 @@ export function FolderSelect({
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs font-semibold text-ink-secondary">{resolvedLabel}</span>
         {onCreateFolder && !creating ? (
-          <Chip
-            interactive
-            size="sm"
-            variant="status"
-            className="flex-none gap-[5px] border border-border-subtle bg-interactive-subtle px-[9px] text-[11px] font-semibold text-ink-secondary ring-0 hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary"
+          <Button
+            variant="secondary"
+            size="xs"
+            className="flex-none gap-1 px-2 text-ink-secondary hover:not-disabled:text-ink-primary"
             data-testid={`${testID}-create-toggle`}
             disabled={disabled}
             onClick={() => {
@@ -889,7 +912,7 @@ export function FolderSelect({
           >
             <FolderPlus size={12} />
             <span>{messages.libraryActionNewFolder()}</span>
-          </Chip>
+          </Button>
         ) : null}
       </div>
       <Select
@@ -902,11 +925,7 @@ export function FolderSelect({
           }
         }}
       >
-        <SelectTrigger
-          type="button"
-          className="w-full! rounded-sm! px-[11px]!"
-          data-testid={testID}
-        >
+        <SelectTrigger type="button" className="w-full px-[11px]" data-testid={testID}>
           <SelectValue>
             {(current) =>
               labelMap.get(String(current ?? ROOT_FOLDER_VALUE)) ?? messages.libraryRootFolder()
@@ -970,7 +989,7 @@ export function FolderSelect({
           <Button
             variant="secondary"
             size="sm"
-            className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+            className="size-8 flex-none p-0 text-ink-secondary hover:not-disabled:text-ink-primary"
             aria-label={messages.libraryConfirmNewFolderAriaLabel()}
             data-testid={`${testID}-create-submit`}
             disabled={disabled || creatingBusy || !newName.trim()}
@@ -981,7 +1000,7 @@ export function FolderSelect({
           <Button
             variant="secondary"
             size="sm"
-            className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+            className="size-8 flex-none p-0 text-ink-secondary hover:not-disabled:text-ink-primary"
             aria-label={messages.libraryCancelNewFolderAriaLabel()}
             disabled={disabled || creatingBusy}
             onClick={() => {

@@ -6,7 +6,8 @@ import {
   textStreamReasoning,
   useTextTaskStream,
 } from "@/api/textStream";
-import { activeMessages } from "@/lib/i18n";
+import { FileText } from "@/components/ui/icons";
+import { activeMessages, useLocale } from "@/lib/i18n";
 import { isMissingNode } from "@/lib/errorMessages";
 import { cn } from "@/lib/utils";
 import { NodeFrame } from "./NodeFrame";
@@ -30,6 +31,7 @@ export function TextNode({
     latestTask?: TaskSummary | null;
   };
 }): React.JSX.Element {
+  const { messages } = useLocale();
   const documents = useContext(TextDocumentContext);
   const editing = useContext(EditingTextContext);
   const holder = useRef<HTMLDivElement>(null);
@@ -124,10 +126,16 @@ export function TextNode({
       <div
         ref={holder}
         className={cn(
-          "max-h-[188px] cursor-default overflow-hidden px-[18px]",
-          data.displayTask ? "pt-9 pb-4" : "py-4",
+          "max-h-[188px] cursor-default overflow-hidden px-4",
+          data.displayTask ? "pt-9 pb-4" : "pt-2.5 pb-4",
         )}
       >
+        {data.displayTask ? null : (
+          <div className="mb-2 flex items-center gap-1.5 border-b border-border-subtle pb-1.5 text-[11px] font-medium text-ink-muted">
+            <FileText size={11} className="flex-none" aria-hidden="true" />
+            <span>{messages.sharedMediaKindText()}</span>
+          </div>
+        )}
         {reasoning ? (
           <TextReasoningBar
             reasoning={reasoning}

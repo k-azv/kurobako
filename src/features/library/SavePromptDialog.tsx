@@ -12,9 +12,14 @@ import {
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { CircleSlash2, LoaderCircle } from "@/components/ui/icons";
 import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
@@ -338,7 +343,8 @@ function SavePromptDialogContent({
   return (
     <Dialog open={open} onOpenChange={handleDialogOpenChange}>
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(560px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="default"
+        className="flex flex-col overflow-hidden p-0"
         data-testid="save-prompt-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -352,142 +358,132 @@ function SavePromptDialogContent({
         }}
       >
         <form
-          className="flex flex-col gap-[13px]"
+          className="flex min-h-0 flex-1 flex-col"
           onSubmit={(event) => {
             event.preventDefault();
             void submit();
           }}
         >
-          <header className="flex items-start justify-between gap-3.5">
-            <div>
-              <DialogTitle className="m-0 text-[15px] font-semibold">
-                {messages.librarySavePromptTitle()}
-              </DialogTitle>
-              <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-                {messages.librarySavePromptDescription()}
-              </DialogDescription>
-            </div>
-            <Button
-              variant="icon"
-              size="sm"
-              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label={messages.librarySavePromptCloseAriaLabel()}
-              disabled={saving}
-              onClick={() => handleDialogOpenChange(false)}
-            >
-              <XIcon size={16} />
-            </Button>
-          </header>
-          {loading ? (
-            <div className="flex min-h-[150px] items-center justify-center gap-2 text-[11px] text-ink-muted">
-              <LoaderCircle className="spin" size={20} />
-              <span>{messages.librarySavePromptLoadingMetadata()}</span>
-            </div>
-          ) : (
-            <>
-              <label className="grid gap-1.5">
-                <span className="text-xs font-semibold text-ink-secondary">
-                  {messages.libraryFieldName()}
-                </span>
-                <InputWell
-                  autoFocus
-                  radius="sm"
-                  size="md"
-                  className="h-[34px] px-2.5 text-xs"
-                  data-testid="save-prompt-name"
-                  value={name}
-                  placeholder={suggestedName}
-                  onChange={(event) => {
-                    setNameEdited(true);
-                    setName(event.target.value);
-                  }}
+          <DialogHeader
+            className="flex-none px-5 pt-4 pb-3"
+            closeLabel={messages.librarySavePromptCloseAriaLabel()}
+            closeDisabled={saving}
+            onClose={() => handleDialogOpenChange(false)}
+          >
+            <DialogTitle className="m-0 text-[15px] font-semibold">
+              {messages.librarySavePromptTitle()}
+            </DialogTitle>
+            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+              {messages.librarySavePromptDescription()}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="library-scroll scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-3.5">
+            {loading ? (
+              <div className="flex min-h-[150px] items-center justify-center gap-2 text-xs text-ink-muted">
+                <LoaderCircle className="spin" size={18} />
+                <span>{messages.librarySavePromptLoadingMetadata()}</span>
+              </div>
+            ) : (
+              <>
+                <label className="grid gap-1.5">
+                  <span className="text-xs font-semibold text-ink-secondary">
+                    {messages.libraryFieldName()}
+                  </span>
+                  <InputWell
+                    autoFocus
+                    radius="sm"
+                    size="md"
+                    className="h-[34px] px-2.5 text-xs"
+                    data-testid="save-prompt-name"
+                    value={name}
+                    placeholder={suggestedName}
+                    onChange={(event) => {
+                      setNameEdited(true);
+                      setName(event.target.value);
+                    }}
+                  />
+                </label>
+                <ScopeSwitch
+                  prefix="save-prompt"
+                  scope={scope}
+                  disabled={saving}
+                  onChange={handleScopeChange}
                 />
-              </label>
-              <ScopeSwitch
-                prefix="save-prompt"
-                scope={scope}
-                disabled={saving}
-                onChange={handleScopeChange}
-              />
-              <FolderSelect
-                testID="save-prompt-folder"
-                folders={folders}
-                value={folderID}
-                disabled={saving || catalogNotReady}
-                resetKey={`${open}:${scope}:${sourceKey}`}
-                onChange={setFolderID}
-                onCreateFolder={createFolder}
-              />
-              {metadata ? (
-                <Surface
-                  as="section"
-                  variant="sunken"
-                  rim="none"
-                  radius="md"
-                  className="grid gap-2 border border-border-subtle bg-input px-3 py-2.5"
-                  aria-label={messages.librarySavePromptRecipePreviewAriaLabel()}
-                >
-                  <div className="flex flex-wrap gap-[5px]">
-                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
-                      {mediaKindLabel(nodeKind)}
-                    </Chip>
-                    <Chip
-                      variant="status"
-                      size="xs"
-                      className="px-2 ring-0 text-ink-secondary"
-                      title={metadata.model_id || undefined}
-                    >
-                      {modelDisplayName || messages.libraryModelUnrecorded()}
-                    </Chip>
-                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
-                      {libraryInputModeLabel(metadata.input_mode)}
-                    </Chip>
-                  </div>
-                  <p
-                    className="m-0 line-clamp-3 text-xs leading-[1.55] break-words text-ink-primary"
-                    data-testid="save-prompt-preview-text"
+                <FolderSelect
+                  testID="save-prompt-folder"
+                  folders={folders}
+                  value={folderID}
+                  disabled={saving || catalogNotReady}
+                  resetKey={`${open}:${scope}:${sourceKey}`}
+                  onChange={setFolderID}
+                  onCreateFolder={createFolder}
+                />
+                {metadata ? (
+                  <Surface
+                    as="section"
+                    variant="sunken"
+                    rim="none"
+                    radius="md"
+                    className="grid gap-2 border border-border-subtle bg-input px-3 py-2.5"
+                    aria-label={messages.librarySavePromptRecipePreviewAriaLabel()}
                   >
-                    {archivedPromptTokensHaveContent(metadata.prompt)
-                      ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs)
-                      : messages.sharedConfigEmptyPrompt()}
-                  </p>
-                  {paramEntries.length ? (
-                    <div className="flex flex-wrap gap-[5px]">
-                      {paramEntries.map(([paramKey, paramValue]) => (
-                        <Chip
-                          key={paramKey}
-                          variant="subtle"
-                          size="xs"
-                          tabular
-                          className="px-2 font-normal"
-                        >
-                          {parameterLabel(paramKey)}:{" "}
-                          {parameterOptionLabel({ key: paramKey }, { value: paramValue })}
-                        </Chip>
-                      ))}
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] font-medium text-ink-secondary">
+                      <span>{mediaKindLabel(nodeKind)}</span>
+                      <span className="text-ink-muted" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="truncate" title={metadata.model_id || undefined}>
+                        {modelDisplayName || messages.libraryModelUnrecorded()}
+                      </span>
+                      <span className="text-ink-muted" aria-hidden="true">
+                        ·
+                      </span>
+                      <span>{libraryInputModeLabel(metadata.input_mode)}</span>
                     </div>
-                  ) : null}
-                </Surface>
-              ) : null}
-              <PromptAttachmentsSection
-                selected={selected}
-                imageInputs={imageInputs}
-                previews={previews}
-                saving={saving}
-                setSelected={setSelected}
-                nonImageInputsCount={nonImageInputsCount}
-              />
-            </>
-          )}
-          {error ? (
-            <p
-              className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
-              role="alert"
-            >
-              {error}
-            </p>
-          ) : null}
-          <div className="flex justify-end gap-2 pt-0.5">
+                    <p
+                      className="m-0 line-clamp-3 text-xs leading-[1.55] break-words text-ink-primary"
+                      data-testid="save-prompt-preview-text"
+                    >
+                      {archivedPromptTokensHaveContent(metadata.prompt)
+                        ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs)
+                        : messages.sharedConfigEmptyPrompt()}
+                    </p>
+                    {paramEntries.length ? (
+                      <dl className="m-0 flex flex-wrap gap-x-3 gap-y-1 border-t border-border-subtle pt-2 text-[11px]">
+                        {paramEntries.map(([paramKey, paramValue]) => (
+                          <div key={paramKey} className="inline-flex items-baseline">
+                            <dt className="text-ink-muted whitespace-pre">
+                              {parameterLabel(paramKey)}:{" "}
+                            </dt>
+                            <dd className="m-0 font-mono font-medium tabular-nums text-ink-secondary">
+                              {parameterOptionLabel({ key: paramKey }, { value: paramValue })}
+                            </dd>
+                          </div>
+                        ))}
+                      </dl>
+                    ) : null}
+                  </Surface>
+                ) : null}
+                <PromptAttachmentsSection
+                  selected={selected}
+                  imageInputs={imageInputs}
+                  previews={previews}
+                  saving={saving}
+                  setSelected={setSelected}
+                  nonImageInputsCount={nonImageInputsCount}
+                />
+              </>
+            )}
+            {error ? (
+              <p
+                className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+                role="alert"
+              >
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <footer className="flex flex-none justify-end gap-2 border-t border-border-subtle bg-base px-5 py-3">
             <Button
               variant="secondary"
               size="md"
@@ -499,7 +495,7 @@ function SavePromptDialogContent({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
+              className="px-5"
               type="submit"
               data-testid="save-prompt-submit"
               disabled={saving || loading || !metadata || catalogNotReady || !name.trim()}
@@ -507,7 +503,7 @@ function SavePromptDialogContent({
               {saving ? <LoaderCircle className="spin" size={14} /> : null}
               {messages.librarySavePromptTitle()}
             </Button>
-          </div>
+          </footer>
         </form>
       </DialogContent>
     </Dialog>
@@ -569,7 +565,7 @@ function PromptAttachmentsSection({
               return (
                 <div
                   key={input.slot_index}
-                  className="flex min-w-0 cursor-default items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 opacity-62"
+                  className="flex min-w-0 cursor-default items-center gap-[9px] rounded-sm border border-border-subtle bg-interactive-subtle p-1.5 text-ink-muted"
                   data-testid={`save-prompt-attachment-removed-${input.slot_index}`}
                   data-removed="true"
                 >

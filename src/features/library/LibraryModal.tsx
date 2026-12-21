@@ -12,10 +12,8 @@ import {
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useStore } from "zustand";
-import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Library, LoaderCircle, XIcon } from "@/components/ui/icons";
+import { Dialog, DialogCloseButton, DialogContent, DialogTitle } from "@/components/ui/dialog";
+import { Library, LoaderCircle } from "@/components/ui/icons";
 import { menuPointAnchor, menuRectAnchor, type MenuAnchor } from "@/components/ui/menu";
 import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
@@ -1033,8 +1031,9 @@ function LibraryModalBody({
       onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent
+        size="wide"
         className={cn(
-          "flex h-[min(560px,calc(100vh-48px))] max-h-none! w-[min(860px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! p-[14px_18px_18px]!",
+          "flex h-[min(560px,calc(100vh-48px))] w-[min(860px,100%)] flex-col gap-3.5 p-[14px_18px_18px]",
           drag?.active && drag.mode === "canvas-drop" && "opacity-15",
         )}
         backdropClassName={
@@ -1057,7 +1056,8 @@ function LibraryModalBody({
             data-testid="library-modal-header"
           >
             <TabsList
-              className="inline-flex w-fit max-w-full min-w-0 gap-1 overflow-x-auto rounded-md bg-input p-1"
+              variant="segmented"
+              className="w-fit max-w-full min-w-0"
               aria-label={messages.libraryScopeTabsAriaLabel()}
             >
               <TabsTab
@@ -1083,16 +1083,12 @@ function LibraryModalBody({
               </TabsTab>
             </TabsList>
             <DialogTitle className="sr-only">{messages.libraryDialogTitle()}</DialogTitle>
-            <Button
-              variant="icon"
-              size="sm"
-              className="ml-auto h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
+            <DialogCloseButton
+              className="ml-auto flex-none"
               aria-label={messages.libraryCloseAriaLabel()}
               title={messages.libraryCloseAriaLabel()}
               onClick={() => requestOpenChange(false)}
-            >
-              <XIcon size={17} />
-            </Button>
+            />
           </header>
           <TabsPanel
             value="project-library"
@@ -1118,23 +1114,21 @@ function LibraryModalBody({
                 data-testid="library-kind-filters"
               >
                 {assetKindFilters.map(([value, label]) => (
-                  <Chip
+                  <button
                     key={value}
-                    interactive
-                    size="md"
-                    variant="status"
+                    type="button"
                     className={cn(
-                      "h-[27px] border-0 px-[11px] text-[11.5px] ring-0",
+                      "inline-flex h-[26px] cursor-pointer items-center rounded-xs border-0 px-2.5 text-[11.5px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]",
                       assetFilter === value
                         ? "bg-interactive-active font-semibold text-ink-primary"
-                        : "font-normal text-ink-secondary hover:bg-interactive-active hover:text-ink-primary",
+                        : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
                     )}
                     aria-pressed={assetFilter === value}
                     data-testid={`library-filter-${value}`}
                     onClick={() => setAssetFilter(value)}
                   >
                     {label}
-                  </Chip>
+                  </button>
                 ))}
               </div>
               <span className="flex-none font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">

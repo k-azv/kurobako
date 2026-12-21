@@ -14,8 +14,14 @@ import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { NodeThumbnail } from "@/components/NodeThumbnail";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Check, Copy, Crosshair, LoaderCircle, XIcon } from "@/components/ui/icons";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Check, Copy, Crosshair, LoaderCircle } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Surface } from "@/components/ui/surface";
 import {
@@ -78,7 +84,8 @@ export function AssetUsageDialog({
   return (
     <Dialog open={Boolean(usage)} onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className={isTier2 ? "w-[min(520px,100%)]!" : "w-[min(420px,100%)]!"}
+        size={isTier2 ? "default" : "compact"}
+        className={isTier2 ? "w-[min(520px,100%)]" : undefined}
         data-testid="asset-usage-dialog"
         data-tier={isTier2 ? "2" : undefined}
         onKeyDown={(event) => {
@@ -89,74 +96,75 @@ export function AssetUsageDialog({
           }
         }}
       >
-        <DialogTitle className="m-0 text-[15px] font-semibold">
-          {isTier2 ? messages.libraryUsageDetachTitle() : messages.libraryUsageBlockedTitle()}
-        </DialogTitle>
-        <DialogDescription className="mt-1.5 mb-0 text-[11.5px] leading-[1.55] text-ink-secondary">
-          {isTier2
-            ? messages.libraryUsageDetachDescription(assetName)
-            : messages.libraryUsageBlockedDescription(assetName)}
-        </DialogDescription>
-        {isTier2 && usage.scopeExpanded ? (
-          <p
-            className="mt-2.5 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-2 text-[11.5px] leading-[1.55] text-status-warning"
-            role="status"
-            data-testid="asset-usage-expanded"
-          >
-            {messages.libraryUsageScopeExpandedNotice()}
-          </p>
-        ) : null}
-        <div className="library-scroll mt-4 grid max-h-[220px] gap-1.5 overflow-y-auto">
-          {isTier2
-            ? usageOutputGroups(usage.usages).map((group) => (
-                <div
-                  key={group.outputAssetID}
-                  className="grid w-full gap-0.5 rounded-sm bg-interactive-subtle px-2.5 py-2 text-left"
-                  data-testid={`asset-usage-output-${group.outputAssetID}`}
-                >
-                  <strong className="text-[11px] font-semibold">
-                    {group.outputName || group.outputAssetID}
-                  </strong>
-                  <span className="text-[11px] text-ink-muted">
-                    {group.entries.map((entry) => metadataSlotLabel(entry.location)).join(" · ")}
-                  </span>
-                </div>
-              ))
-            : renderUsageReferences(usage?.usages ?? [], nodeProjection, onLocateNode)}
-        </div>
-        {error ? (
-          <p
-            id="asset-usage-error"
-            className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
-            role="alert"
-          >
-            {error}
-          </p>
-        ) : null}
-        <div className="mt-4 flex justify-end gap-2">
-          {isTier2 ? (
-            <Button
-              variant="secondary"
-              size="md"
-              className="h-8! text-[11.5px]!"
-              data-testid="cancel-detach-delete"
-              disabled={deleting === usage.asset.id}
-              onClick={onClose}
+        <div key={isTier2 ? "tier-2" : "tier-1"} className="library-step-fade">
+          <DialogTitle className="m-0 text-[15px] font-semibold">
+            {isTier2 ? messages.libraryUsageDetachTitle() : messages.libraryUsageBlockedTitle()}
+          </DialogTitle>
+          <DialogDescription className="mt-1.5 mb-0 text-[11.5px] leading-[1.55] text-ink-secondary">
+            {isTier2
+              ? messages.libraryUsageDetachDescription(assetName)
+              : messages.libraryUsageBlockedDescription(assetName)}
+          </DialogDescription>
+          {isTier2 && usage.scopeExpanded ? (
+            <p
+              className="mt-2.5 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-2 text-[11.5px] leading-[1.55] text-status-warning"
+              role="status"
+              data-testid="asset-usage-expanded"
             >
-              {messages.sharedActionCancel()}
-            </Button>
+              {messages.libraryUsageScopeExpandedNotice()}
+            </p>
           ) : null}
-          <Button
-            variant="primary"
-            size="md"
-            className="h-8! px-4! text-[11.5px]! font-semibold! hover:not-disabled:transform-none!"
-            data-testid={isTier2 ? "confirm-detach-delete" : undefined}
-            disabled={isTier2 && deleting === usage.asset.id}
-            aria-describedby={error ? "asset-usage-error" : undefined}
-            onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
-          >
-            {isTier2 ? messages.libraryUsageConfirmDetach() : messages.libraryUsageAcknowledge()}
-          </Button>
+          <div className="library-scroll mt-4 grid max-h-[220px] gap-1.5 overflow-y-auto">
+            {isTier2
+              ? usageOutputGroups(usage.usages).map((group) => (
+                  <div
+                    key={group.outputAssetID}
+                    className="grid w-full gap-0.5 rounded-sm bg-interactive-subtle px-2.5 py-2 text-left"
+                    data-testid={`asset-usage-output-${group.outputAssetID}`}
+                  >
+                    <strong className="text-[11px] font-semibold">
+                      {group.outputName || group.outputAssetID}
+                    </strong>
+                    <span className="text-[11px] text-ink-muted">
+                      {group.entries.map((entry) => metadataSlotLabel(entry.location)).join(" · ")}
+                    </span>
+                  </div>
+                ))
+              : renderUsageReferences(usage?.usages ?? [], nodeProjection, onLocateNode)}
+          </div>
+          {error ? (
+            <p
+              id="asset-usage-error"
+              className="mt-3 mb-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              role="alert"
+            >
+              {error}
+            </p>
+          ) : null}
+          <div className="mt-4 flex justify-end gap-2">
+            {isTier2 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                data-testid="cancel-detach-delete"
+                disabled={deleting === usage.asset.id}
+                onClick={onClose}
+              >
+                {messages.sharedActionCancel()}
+              </Button>
+            ) : null}
+            <Button
+              variant="primary"
+              size="sm"
+              className="px-4"
+              data-testid={isTier2 ? "confirm-detach-delete" : undefined}
+              disabled={isTier2 && deleting === usage.asset.id}
+              aria-describedby={error ? "asset-usage-error" : undefined}
+              onClick={() => (isTier2 ? onConfirmDetach() : onClose())}
+            >
+              {isTier2 ? messages.libraryUsageConfirmDetach() : messages.libraryUsageAcknowledge()}
+            </Button>
+          </div>
         </div>
       </DialogContent>
     </Dialog>
@@ -348,7 +356,8 @@ export function LibraryTextPreviewDialog({
   return (
     <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(480px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="default"
+        className="flex w-[min(520px,100%)] flex-col overflow-hidden p-0"
         data-testid="library-text-preview-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -357,49 +366,45 @@ export function LibraryTextPreviewDialog({
           onOpenChange(false);
         }}
       >
-        <header className="flex items-start justify-between gap-3.5">
-          <div>
-            <DialogTitle className="m-0 text-[15px] font-semibold">
-              {item?.name || messages.libraryScriptTextFallback()}
-            </DialogTitle>
-            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              {messages.libraryTextPreviewDescription()}
-            </DialogDescription>
-          </div>
-          <div className="flex flex-none items-center gap-2">
+        <DialogHeader
+          className="flex-none px-5 pt-4 pb-3"
+          closeLabel={messages.libraryTextPreviewCloseAriaLabel()}
+          onClose={() => onOpenChange(false)}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <DialogTitle className="m-0 text-[15px] font-semibold">
+                {item?.name || messages.libraryScriptTextFallback()}
+              </DialogTitle>
+              <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+                {messages.libraryTextPreviewDescription()}
+              </DialogDescription>
+            </div>
             {item?.text_body ? (
-              <Chip
-                interactive
-                size="md"
-                variant="status"
-                className="gap-[5px] border border-border-subtle px-[11px] text-[11.5px] ring-0 hover:border-border-strong hover:bg-interactive-active hover:text-ink-primary"
+              <Button
+                variant="secondary"
+                size="xs"
+                className="flex-none gap-1 px-2.5"
                 onClick={() => void copyBody()}
               >
-                {copied ? <Check size={13} /> : <Copy size={13} />}
+                {copied ? <Check size={12} /> : <Copy size={12} />}
                 <span>
                   {copied ? messages.libraryActionCopied() : messages.libraryActionCopyText()}
                 </span>
-              </Chip>
+              </Button>
             ) : null}
-            <Button
-              variant="icon"
-              size="sm"
-              className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-              aria-label={messages.libraryTextPreviewCloseAriaLabel()}
-              onClick={() => onOpenChange(false)}
-            >
-              <XIcon size={16} />
-            </Button>
           </div>
-        </header>
-        <div className="library-text-preview-body library-scroll m-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
-          {item?.text_body?.trim() ? (
-            <MarkdownPreview source={item.text_body} />
-          ) : (
-            <p className="m-0 text-xs text-ink-muted">{messages.libraryEmptyScriptText()}</p>
-          )}
+        </DialogHeader>
+        <div className="px-5 pb-3.5 min-h-0 flex-1 overflow-hidden">
+          <div className="library-text-preview-body library-scroll scroll-fade-bottom m-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
+            {item?.text_body?.trim() ? (
+              <MarkdownPreview source={item.text_body} />
+            ) : (
+              <p className="m-0 text-xs text-ink-muted">{messages.libraryEmptyScriptText()}</p>
+            )}
+          </div>
         </div>
-        <div className="flex justify-end gap-2 pt-0.5">
+        <footer className="flex flex-none justify-end gap-2 border-t border-border-subtle bg-base px-5 py-3">
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
             {messages.sharedActionClose()}
           </Button>
@@ -407,7 +412,7 @@ export function LibraryTextPreviewDialog({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
+              className="px-5"
               onClick={() => {
                 onOpenChange(false);
                 onAddToCanvas(item);
@@ -416,7 +421,7 @@ export function LibraryTextPreviewDialog({
               {messages.libraryActionAddToCanvas()}
             </Button>
           ) : null}
-        </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
@@ -529,7 +534,8 @@ function SavedPromptDetailDialogContent({
   return (
     <Dialog open={Boolean(prompt)} onOpenChange={onOpenChange}>
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(560px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="default"
+        className="flex flex-col overflow-hidden p-0"
         data-testid="saved-prompt-detail-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -538,146 +544,140 @@ function SavedPromptDetailDialogContent({
           onOpenChange(false);
         }}
       >
-        <header className="flex items-start justify-between gap-3.5">
-          <div>
-            <DialogTitle className="m-0 text-[15px] font-semibold">
-              {prompt?.name || messages.librarySavedPromptFallback()}
-            </DialogTitle>
-            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              {messages.libraryPromptDetailDescription()}
-            </DialogDescription>
-          </div>
-          <Button
-            variant="icon"
-            size="sm"
-            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label={messages.libraryPromptDetailCloseAriaLabel()}
-            onClick={() => onOpenChange(false)}
-          >
-            <XIcon size={16} />
-          </Button>
-        </header>
-        {prompt ? (
-          <div className="grid min-w-0 gap-[13px]">
-            <div className="flex min-w-0 flex-wrap gap-[5px]">
-              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
-                {mediaKindLabel(prompt.node_kind)}
-              </Chip>
-              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
-                {prompt.model_id || messages.libraryModelUnrecorded()}
-              </Chip>
-              <Chip
-                variant={providerDisplay.removed ? "warning" : "status"}
-                size="xs"
-                data-testid="saved-prompt-provider-status"
-                data-warning={providerDisplay.removed ? "true" : undefined}
-                className={cn(
-                  "h-auto min-h-6 min-w-0 max-w-full px-2 py-0.5 font-normal whitespace-normal wrap-anywhere",
-                  !providerDisplay.removed && "ring-0",
-                )}
-              >
-                {providerDisplay.text}
-              </Chip>
-              <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
-                {libraryInputModeLabel(prompt.input_mode)}
-              </Chip>
-            </div>
-            <section className="grid gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-ink-muted">
-                  {messages.librarySectionPrompt()}
-                </span>
-                {hasPromptContent ? (
-                  <Chip
-                    interactive
-                    size="md"
-                    variant="status"
-                    className="gap-[5px] border border-border-subtle px-[11px] text-[11.5px] ring-0 hover:border-border-strong hover:bg-interactive-active hover:text-ink-primary"
-                    onClick={() => void copyPrompt()}
-                  >
-                    {copied ? <Check size={12} /> : <Copy size={12} />}
-                    <span>
-                      {copied ? messages.libraryActionCopied() : messages.libraryActionCopy()}
-                    </span>
-                  </Chip>
-                ) : null}
+        <DialogHeader
+          className="flex-none px-5 pt-4 pb-3"
+          closeLabel={messages.libraryPromptDetailCloseAriaLabel()}
+          onClose={() => onOpenChange(false)}
+        >
+          <DialogTitle className="m-0 text-[15px] font-semibold">
+            {prompt?.name || messages.librarySavedPromptFallback()}
+          </DialogTitle>
+          <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+            {messages.libraryPromptDetailDescription()}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="library-scroll scroll-fade-bottom min-h-0 flex-1 overflow-y-auto px-5 pb-3.5">
+          {prompt ? (
+            <div className="grid min-w-0 gap-[13px]">
+              <div className="flex min-w-0 flex-wrap gap-[5px]">
+                <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                  {mediaKindLabel(prompt.node_kind)}
+                </Chip>
+                <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                  {prompt.model_id || messages.libraryModelUnrecorded()}
+                </Chip>
+                <Chip
+                  variant={providerDisplay.removed ? "warning" : "status"}
+                  size="xs"
+                  data-testid="saved-prompt-provider-status"
+                  data-warning={providerDisplay.removed ? "true" : undefined}
+                  className={cn(
+                    "h-auto min-h-6 min-w-0 max-w-full px-2 py-0.5 font-normal whitespace-normal wrap-anywhere",
+                    !providerDisplay.removed && "ring-0",
+                  )}
+                >
+                  {providerDisplay.text}
+                </Chip>
+                <Chip variant="status" size="xs" className="h-6 px-2 font-normal ring-0">
+                  {libraryInputModeLabel(prompt.input_mode)}
+                </Chip>
               </div>
-              <pre
-                className="m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary"
-                data-testid="saved-prompt-detail-text"
-              >
-                {hasPromptContent ? promptDisplayText : messages.sharedConfigEmptyPrompt()}
-              </pre>
-            </section>
-            <section className="grid gap-1.5">
-              <span className="text-xs font-semibold text-ink-muted">
-                {messages.librarySectionParameters()}
-              </span>
-              {paramEntries.length ? (
-                <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-1.5">
-                  {paramEntries.map(([paramKey, paramValue]) => (
-                    <Surface
-                      key={paramKey}
-                      variant="panel"
-                      rim="resting"
-                      radius="sm"
-                      className="grid gap-0.5 bg-interactive-subtle px-[9px] py-[7px]"
+              <section className="grid gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-ink-muted">
+                    {messages.librarySectionPrompt()}
+                  </span>
+                  {hasPromptContent ? (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      className="gap-1 px-2.5"
+                      onClick={() => void copyPrompt()}
                     >
-                      <span className="text-[11px] text-ink-muted">{paramKey}</span>
-                      <strong className="truncate font-mono text-[11.5px] font-semibold tabular-nums text-ink-primary">
-                        {paramValue}
-                      </strong>
-                    </Surface>
-                  ))}
-                </div>
-              ) : (
-                <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
-                  {messages.libraryDefaultParameters()}
-                </p>
-              )}
-            </section>
-            <section className="grid gap-1.5">
-              <span className="text-xs font-semibold text-ink-muted">
-                {messages.librarySectionReferenceImages()}
-              </span>
-              {prompt.attachments.length ? (
-                <div className="flex flex-wrap gap-1.5">
-                  {prompt.attachments.map((attachment) => (
-                    <div
-                      key={attachment.id}
-                      className="flex w-[150px] items-center gap-1.5 rounded-sm bg-interactive-subtle p-[5px]"
-                    >
-                      <MediaFrame
-                        radius="xs"
-                        rim={false}
-                        className="h-8 w-[38px] flex-none [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
-                      >
-                        <MediaAssetVisual
-                          kind={attachment.kind}
-                          media={attachment.media}
-                          name={attachment.name}
-                        />
-                      </MediaFrame>
-                      <span className="grid min-w-0 gap-[1px]">
-                        <strong className="truncate text-xs font-semibold">
-                          {attachment.name || messages.libraryAttachmentFallbackName()}
-                        </strong>
-                        <small className="truncate text-[11px] text-ink-muted">
-                          {roleLabel(attachment.role)}
-                        </small>
+                      {copied ? <Check size={12} /> : <Copy size={12} />}
+                      <span>
+                        {copied ? messages.libraryActionCopied() : messages.libraryActionCopy()}
                       </span>
-                    </div>
-                  ))}
+                    </Button>
+                  ) : null}
                 </div>
-              ) : (
-                <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
-                  {messages.libraryNoReferenceImages()}
-                </p>
-              )}
-            </section>
-          </div>
-        ) : null}
-        <div className="flex justify-end gap-2 pt-0.5">
+                <pre
+                  className="library-scroll m-0 max-h-[200px] overflow-auto rounded-sm bg-input p-2.5 font-mono text-[11px] leading-[1.6] break-words whitespace-pre-wrap text-ink-secondary"
+                  data-testid="saved-prompt-detail-text"
+                >
+                  {hasPromptContent ? promptDisplayText : messages.sharedConfigEmptyPrompt()}
+                </pre>
+              </section>
+              <section className="grid gap-1.5">
+                <span className="text-xs font-semibold text-ink-muted">
+                  {messages.librarySectionParameters()}
+                </span>
+                {paramEntries.length ? (
+                  <div className="grid grid-cols-[repeat(auto-fill,minmax(136px,1fr))] gap-1.5">
+                    {paramEntries.map(([paramKey, paramValue]) => (
+                      <Surface
+                        key={paramKey}
+                        variant="panel"
+                        rim="resting"
+                        radius="sm"
+                        className="grid gap-0.5 bg-interactive-subtle px-[9px] py-[7px]"
+                      >
+                        <span className="text-[11px] text-ink-muted">{paramKey}</span>
+                        <strong className="truncate font-mono text-[11.5px] font-semibold tabular-nums text-ink-primary">
+                          {paramValue}
+                        </strong>
+                      </Surface>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                    {messages.libraryDefaultParameters()}
+                  </p>
+                )}
+              </section>
+              <section className="grid gap-1.5">
+                <span className="text-xs font-semibold text-ink-muted">
+                  {messages.librarySectionReferenceImages()}
+                </span>
+                {prompt.attachments.length ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {prompt.attachments.map((attachment) => (
+                      <div
+                        key={attachment.id}
+                        className="flex w-[150px] items-center gap-1.5 rounded-sm bg-interactive-subtle p-[5px]"
+                      >
+                        <MediaFrame
+                          radius="xs"
+                          rim={false}
+                          className="h-8 w-[38px] flex-none ring-1 ring-border-strong [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                        >
+                          <MediaAssetVisual
+                            kind={attachment.kind}
+                            media={attachment.media}
+                            name={attachment.name}
+                          />
+                        </MediaFrame>
+                        <span className="grid min-w-0 gap-[1px]">
+                          <strong className="truncate text-xs font-semibold">
+                            {attachment.name || messages.libraryAttachmentFallbackName()}
+                          </strong>
+                          <small className="truncate text-[11px] text-ink-muted">
+                            {roleLabel(attachment.role)}
+                          </small>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="m-0 rounded-sm border border-dashed border-border-subtle p-[11px] text-xs text-ink-muted">
+                    {messages.libraryNoReferenceImages()}
+                  </p>
+                )}
+              </section>
+            </div>
+          ) : null}
+        </div>
+        <footer className="flex flex-none justify-end gap-2 border-t border-border-subtle bg-base px-5 py-3">
           <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
             {messages.sharedActionClose()}
           </Button>
@@ -685,14 +685,14 @@ function SavedPromptDetailDialogContent({
             <Button
               variant="primary"
               size="md"
-              className="px-6! text-[13px]! hover:not-disabled:transform-none!"
+              className="px-5"
               data-testid="saved-prompt-detail-apply"
               onClick={() => onApply(prompt)}
             >
               {resolvedApplyLabel}
             </Button>
           ) : null}
-        </div>
+        </footer>
       </DialogContent>
     </Dialog>
   );
@@ -722,7 +722,8 @@ export function LibraryDeleteDialog({
       }}
     >
       <DialogContent
-        className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(400px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
+        size="compact"
+        className="flex flex-col gap-3.5"
         data-testid="library-delete-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
@@ -732,28 +733,20 @@ export function LibraryDeleteDialog({
           onCancel();
         }}
       >
-        <header className="flex items-start justify-between gap-3.5">
-          <div>
-            <DialogTitle className="m-0 text-[15px] font-semibold">
-              {pendingDelete?.kind === "folder"
-                ? messages.libraryDeleteEmptyFolderTitle()
-                : messages.libraryConfirmDelete()}
-            </DialogTitle>
-            <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
-              {messages.libraryDeleteConfirmDescription(pendingDelete?.name ?? "")}
-            </DialogDescription>
-          </div>
-          <Button
-            variant="icon"
-            size="sm"
-            className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
-            aria-label={messages.libraryDeleteCloseAriaLabel()}
-            disabled={deleting}
-            onClick={onCancel}
-          >
-            <XIcon size={16} />
-          </Button>
-        </header>
+        <DialogHeader
+          closeLabel={messages.libraryDeleteCloseAriaLabel()}
+          closeDisabled={deleting}
+          onClose={onCancel}
+        >
+          <DialogTitle className="m-0 text-[15px] font-semibold">
+            {pendingDelete?.kind === "folder"
+              ? messages.libraryDeleteEmptyFolderTitle()
+              : messages.libraryConfirmDelete()}
+          </DialogTitle>
+          <DialogDescription className="mt-1 mb-0 text-xs leading-normal text-ink-muted">
+            {messages.libraryDeleteConfirmDescription(pendingDelete?.name ?? "")}
+          </DialogDescription>
+        </DialogHeader>
         {error ? (
           <p
             className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
@@ -827,7 +820,7 @@ function renderUsageReferences(
     return node && nodeID ? (
       <button
         key={`${nodeID}-${entry.location}`}
-        className="group flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-sm border-0 bg-interactive-subtle px-2.5 py-2 text-left text-inherit font-inherit transition-all duration-150 ease-optical hover:bg-interactive-rest hover:ring-1 hover:ring-inset hover:ring-rim-focused"
+        className="group flex min-h-12 w-full cursor-pointer items-center gap-2.5 rounded-sm border-0 bg-interactive-subtle px-2.5 py-2 text-left text-inherit font-inherit transition-[background-color,box-shadow,color] duration-150 ease-optical hover:bg-interactive-rest hover:ring-1 hover:ring-inset hover:ring-rim-focused"
         data-testid={testID}
         data-locatable="true"
         type="button"

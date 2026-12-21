@@ -719,8 +719,9 @@ describe("version selector deletion, feedback, and switch preview", () => {
       trigger.focus();
     });
     await flushMicrotasks(2);
-    const frames = trigger.querySelectorAll<HTMLElement>(":scope > span");
+    const frames = trigger.querySelectorAll<HTMLElement>(":scope > span.version-stack-card");
     expect(frames).toHaveLength(2);
+    expect(trigger.textContent?.trim()).toBe("2");
     expect(frames[0]!.className).toContain("h-[26px]");
     expect(frames[0]!.className).toContain("w-[42px]");
     expect(frames[0]!.className).toContain("version-stack-card");

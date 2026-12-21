@@ -107,7 +107,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     await flushMicrotasks(3);
     const dialog = view.byTestID("save-library-dialog");
     expect(view.byRole("heading", "Save to Library")).not.toBeNull();
-    expectText(view.byRole("group", "Save scope"), "Project Library");
+    expectText(view.byRole("tablist", "Save scope"), "Project Library");
     expect(view.byTestID("save-library-scope-global").textContent).toBe("Global Library");
     expect(dialog.textContent).not.toMatch(CJK);
     await click(view.byTestID("save-library-folder-create-toggle"));
@@ -115,7 +115,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     await switchLocale("zh-Hans");
     expect(view.byRole("heading", "保存到资源库")).not.toBeNull();
     expect(view.byRole("button", "关闭保存资源库窗口")).not.toBeNull();
-    expectText(view.byRole("group", "保存范围"), "项目资源库");
+    expectText(view.byRole("tablist", "保存范围"), "项目资源库");
     expectText(view.byTestID("save-library-folder"), "根目录");
     expect(view.byTestID<HTMLInputElement>("save-library-folder-create-input").placeholder).toBe("在根目录新建文件夹");
     expect(view.byRole("button", "确认新建文件夹")).not.toBeNull();

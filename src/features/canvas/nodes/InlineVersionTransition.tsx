@@ -8,13 +8,13 @@ import {
 } from "react";
 import { motion, useReducedMotion } from "motion/react";
 import type { NodeVersion } from "@/api/client";
-import { ChevronRight } from "@/components/ui/icons";
+import { Check, ChevronRight } from "@/components/ui/icons";
 import { VersionVisual } from "@/components/shared/MediaAssetVisual";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { cn } from "@/lib/utils";
 
-const EXPAND_DURATION_SEC = 0.32;
-const COLLAPSE_DURATION_SEC = 0.24;
+const EXPAND_DURATION_SEC = 0.22;
+const COLLAPSE_DURATION_SEC = 0.18;
 const OPTICAL_EASE = [0.22, 1, 0.36, 1] as const;
 
 const STACK_CARD_WIDTH = 42;
@@ -179,9 +179,9 @@ function renderTransitionStage(
   const clipVariants = snapshot.hasOverflow
     ? {
         collapsed: {
-          clipPath: `inset(-12px -12px -12px ${snapshot.collapsedClipLeft}px round 5px)`,
+          clipPath: `inset(-12px -12px -12px ${snapshot.collapsedClipLeft}px round 6px)`,
         },
-        expanded: { clipPath: `inset(-12px -12px -12px ${STRIP_PADDING_PX}px round 5px)` },
+        expanded: { clipPath: `inset(-12px -12px -12px ${STRIP_PADDING_PX}px round 6px)` },
       }
     : undefined;
 
@@ -204,8 +204,8 @@ function renderTransitionStage(
         transition={{
           width: { duration: shellDuration, ease: OPTICAL_EASE },
           opacity: expanding
-            ? { duration: 0.14, ease: OPTICAL_EASE }
-            : { duration: 0.13, delay: 0.05, ease: OPTICAL_EASE },
+            ? { duration: 0.12, ease: OPTICAL_EASE }
+            : { duration: 0.11, delay: 0.04, ease: OPTICAL_EASE },
         }}
         onAnimationComplete={(definition) => {
           if (definition === targetState) onComplete();
@@ -213,19 +213,19 @@ function renderTransitionStage(
       />
       <motion.span
         className={cn(
-          "absolute top-0.5 right-0.5 bottom-0.5 my-auto grid h-6 w-4 place-items-center rounded-xs",
+          "absolute top-0.5 right-0.5 bottom-0.5 my-auto grid h-6 w-[18px] place-items-center rounded-xs",
           !expanding && collapseHovered
-            ? "bg-interactive-strong text-ink-primary"
-            : "bg-interactive-hover text-ink-secondary",
+            ? "bg-interactive-active text-ink-primary"
+            : "bg-interactive-strong text-ink-primary",
         )}
         variants={HANDLE_VARIANTS}
         transition={
           expanding
-            ? { duration: 0.24, delay: 0.06, ease: OPTICAL_EASE }
-            : { duration: 0.12, ease: OPTICAL_EASE }
+            ? { duration: 0.18, delay: 0.04, ease: OPTICAL_EASE }
+            : { duration: 0.1, ease: OPTICAL_EASE }
         }
       >
-        <ChevronRight size={11} />
+        <ChevronRight size={12} />
       </motion.span>
       <motion.div
         className="absolute inset-0 overflow-visible"
@@ -274,16 +274,18 @@ function renderTransitionStage(
                   variants={FADE_IN}
                   transition={
                     expanding
-                      ? { duration: 0.14, delay: 0.09, ease: OPTICAL_EASE }
-                      : { duration: 0.065, ease: OPTICAL_EASE }
+                      ? { duration: 0.12, delay: 0.06, ease: OPTICAL_EASE }
+                      : { duration: 0.06, ease: OPTICAL_EASE }
                   }
                 >
-                  <span className="absolute top-0.5 left-0.5 rounded-xs bg-media-overlay px-0.5 font-mono text-[11px] font-semibold leading-[1.35] tabular-nums text-ink-primary">
+                  <span className="absolute top-[2px] left-[2px] rounded-micro bg-media-overlay px-[3px] py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
                     V{card.version.version_number}
                   </span>
                   {card.selected ? (
                     <span className="absolute inset-0 rounded-xs border-[1.5px] border-solid border-ink-primary">
-                      <span className="absolute bottom-0 left-0 size-0 border-t-8 border-t-transparent border-l-8 border-l-ink-primary" />
+                      <span className="absolute top-[2px] right-[2px] grid size-[13px] place-items-center rounded-micro bg-ink-primary text-ink-inverse">
+                        <Check size={9} strokeWidth={2.5} />
+                      </span>
                     </span>
                   ) : null}
                 </motion.div>

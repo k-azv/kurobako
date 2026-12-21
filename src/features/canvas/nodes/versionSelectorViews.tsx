@@ -10,6 +10,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useReducedMotion } from "motion/react";
 import type { NodeVersion } from "@/api/client";
 import {
   Check,
@@ -35,7 +36,7 @@ const waveformHeights = [6, 10, 14, 8, 12, 16, 9, 13, 7, 11, 15, 9] as const;
 type VersionApplyButtonState = "idle" | "applying" | "applied";
 
 const AUDIO_APPLY_TONE_CLASS: Record<VersionApplyButtonState, string> = {
-  idle: "text-ink-secondary opacity-[0.72] group-hover/track:not-disabled:opacity-[0.95] disabled:text-ink-muted",
+  idle: "text-ink-secondary opacity-90 group-hover/track:not-disabled:text-ink-primary group-hover/track:not-disabled:opacity-100 disabled:text-ink-muted",
   applying: "text-ink-primary opacity-100",
   applied:
     "bg-status-done-soft text-status-done opacity-100 hover:not-disabled:bg-status-done-soft hover:not-disabled:text-status-done",
@@ -255,12 +256,12 @@ function AudioVersionTrackFrame({
     <div
       ref={surfaceRef}
       className={cn(
-        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] shadow-card-sm outline-none transition-[background,box-shadow,translate] duration-[160ms] ease-optical",
+        "audio-version-track group/track nodrag nowheel flex flex-none items-center gap-[5px] rounded-md px-2.5 py-[7px] outline-none transition-[background-color,box-shadow,translate] duration-[150ms] ease-optical",
         selected
-          ? "is-selected bg-well shadow-aperture-resting ring-1 ring-inset ring-border-emphasis"
-          : "bg-glass-menu",
+          ? "is-selected bg-well ring-1 ring-inset ring-border-emphasis"
+          : "bg-glass-menu ring-1 ring-inset ring-rim-resting",
         interactive
-          ? "cursor-pointer hover:-translate-y-px hover:bg-well [:root[data-focus-modality='keyboard']_&]:focus:-translate-y-px [:root[data-focus-modality='keyboard']_&]:focus:bg-well"
+          ? "cursor-pointer hover:-translate-y-px hover:bg-well hover:ring-border-strong [:root[data-focus-modality='keyboard']_&]:focus:-translate-y-px [:root[data-focus-modality='keyboard']_&]:focus:bg-well"
           : "cursor-default",
         playing && "is-playing",
       )}
@@ -341,7 +342,7 @@ function AudioVersionTrackFrame({
       <span className="audio-version-actions">
         <button
           className={cn(
-            "audio-version-action nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed",
+            "audio-version-action nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[background-color,color,opacity] duration-[150ms] ease-optical hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary hover:not-disabled:opacity-100 disabled:cursor-not-allowed",
             AUDIO_APPLY_TONE_CLASS[applyState],
           )}
           type="button"
@@ -359,7 +360,7 @@ function AudioVersionTrackFrame({
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          {renderApplyButtonIcon(applyState, 10)}
+          {renderApplyButtonIcon(applyState, 11)}
         </button>
         {selected ? (
           <span
@@ -369,7 +370,7 @@ function AudioVersionTrackFrame({
           />
         ) : (
           <button
-            className="audio-version-action is-delete nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-secondary opacity-[0.72] transition-[background-color,color,opacity] duration-[160ms] ease-optical group-hover/track:not-disabled:opacity-[0.95] hover:not-disabled:bg-interactive-active hover:not-disabled:text-status-failed hover:not-disabled:opacity-100 disabled:cursor-not-allowed disabled:text-ink-muted"
+            className="audio-version-action is-delete nodrag nowheel grid h-5 w-[18px] cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-secondary opacity-90 transition-[background-color,color,opacity] duration-[150ms] ease-optical group-hover/track:not-disabled:text-ink-primary group-hover/track:not-disabled:opacity-100 hover:not-disabled:bg-status-failed-soft hover:not-disabled:text-status-failed hover:not-disabled:opacity-100 disabled:cursor-not-allowed disabled:text-ink-muted"
             type="button"
             data-media-focus="outer"
             data-testid={`version-delete-${version.id}`}
@@ -383,7 +384,7 @@ function AudioVersionTrackFrame({
             }}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            <XIcon size={9} />
+            <XIcon size={10} />
           </button>
         )}
       </span>
@@ -394,6 +395,7 @@ function AudioVersionTrackFrame({
 interface VersionStackTriggerProps {
   nodeID: string;
   kind: VersionKind;
+  versionCount: number;
   versions: NodeVersion[];
   hiddenVisual: boolean;
   hoverSuppressed: boolean;
@@ -405,6 +407,7 @@ interface VersionStackTriggerProps {
 function VersionStackTrigger({
   nodeID,
   kind,
+  versionCount,
   versions,
   hiddenVisual,
   hoverSuppressed,
@@ -461,6 +464,12 @@ function VersionStackTrigger({
           />
         </>
       )}
+      <span
+        className="pointer-events-none absolute right-[2px] bottom-[2px] z-10 inline-flex h-[15px] min-w-[16px] items-center justify-center rounded-micro bg-media-overlay px-1 font-mono text-[11px] font-semibold leading-none tabular-nums text-ink-primary ring-1 ring-inset ring-border-strong"
+        aria-hidden="true"
+      >
+        {versionCount}
+      </span>
     </button>
   );
 }
@@ -530,7 +539,7 @@ function VersionThumbnail({
         }}
       >
         <VersionVisual version={version} kind={kind} />
-        <span className="pointer-events-none absolute top-0.5 left-0.5 max-w-[calc(100%-18px)] truncate rounded-xs bg-media-overlay px-0.5 font-mono text-[11px] font-semibold leading-[1.35] tabular-nums text-ink-primary">
+        <span className="pointer-events-none absolute top-[2px] left-[2px] max-w-[calc(100%-18px)] truncate rounded-micro bg-media-overlay px-[3px] py-px font-mono text-[11px] font-semibold leading-[1.15] tabular-nums text-ink-primary">
           V{version.version_number}
         </span>
       </button>
@@ -542,12 +551,14 @@ function VersionThumbnail({
       )}
       {selected ? (
         <span
-          className="pointer-events-none absolute bottom-0 left-0 z-[4] size-0 border-t-8 border-t-transparent border-l-8 border-l-ink-primary"
+          className="pointer-events-none absolute top-[2px] right-[2px] z-[4] grid size-[13px] place-items-center rounded-micro bg-ink-primary text-ink-inverse"
           aria-hidden="true"
-        />
+        >
+          <Check size={9} strokeWidth={2.5} />
+        </span>
       ) : (
         <button
-          className="version-delete nodrag nowheel pointer-events-none absolute top-0 right-0 z-[4] grid h-[14px] w-[16px] cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[160ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
+          className="version-delete nodrag nowheel pointer-events-none absolute top-[1px] right-[1px] z-[4] grid h-[14px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-[150ms] ease-optical group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100 hover:not-disabled:bg-well disabled:cursor-not-allowed disabled:text-ink-muted [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100"
           type="button"
           data-media-focus="inset"
           data-testid={`version-delete-${version.id}`}
@@ -566,7 +577,7 @@ function VersionThumbnail({
       )}
       <button
         className={cn(
-          "version-apply nodrag nowheel absolute right-0 bottom-0 z-[4] grid h-[14px] w-[16px] cursor-pointer place-items-center rounded-pill border-0 bg-media-overlay p-0 transition-opacity duration-[160ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
+          "version-apply nodrag nowheel absolute right-[1px] bottom-[1px] z-[4] grid h-[14px] w-[15px] cursor-pointer place-items-center rounded-xs border-0 bg-media-overlay p-0 transition-opacity duration-[150ms] ease-optical hover:not-disabled:bg-well disabled:cursor-not-allowed [:root[data-focus-modality='keyboard']_&]:focus:pointer-events-auto [:root[data-focus-modality='keyboard']_&]:focus:opacity-100",
           applying || applied
             ? "pointer-events-auto opacity-100"
             : "pointer-events-none opacity-0 group-focus-within/thumb:pointer-events-auto group-focus-within/thumb:opacity-100 group-hover/thumb:pointer-events-auto group-hover/thumb:opacity-100",
@@ -597,6 +608,7 @@ interface VersionStackSharedProps {
   root: RefObject<HTMLDivElement | null>;
   expanded: boolean;
   nodeID: string;
+  versionCount: number;
   selectedVersionID: string;
   taskLocked: boolean;
   loadError: string;
@@ -698,6 +710,7 @@ export function FloatingVersionStack({
   root,
   expanded,
   nodeID,
+  versionCount,
   strip,
   orderedVersions,
   kind,
@@ -789,7 +802,7 @@ export function FloatingVersionStack({
               ) : null}
             </div>
             <button
-              className="version-collapse nodrag nowheel grid h-6 w-4 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-hover p-0 text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary"
+              className="version-collapse nodrag nowheel grid h-6 w-[18px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-interactive-strong p-0 text-ink-primary transition-colors duration-[150ms] ease-optical hover:bg-interactive-active active:scale-[0.96]"
               type="button"
               data-media-focus="outer"
               data-testid={`version-collapse-${nodeID}`}
@@ -801,7 +814,7 @@ export function FloatingVersionStack({
               }}
               onDoubleClick={(event) => event.stopPropagation()}
             >
-              <ChevronRight size={11} />
+              <ChevronRight size={12} />
             </button>
           </div>
           {renderVersionLoadError(nodeID, !orderedVersions.length, loadError)}
@@ -810,6 +823,7 @@ export function FloatingVersionStack({
         <VersionStackTrigger
           nodeID={nodeID}
           kind={kind}
+          versionCount={versionCount}
           versions={orderedVersions}
           hiddenVisual={transition.transitioning && !expanded}
           hoverSuppressed={transition.hoverSuppressed}
@@ -851,11 +865,23 @@ function AudioVersionDrawer({
   retryLoad,
 }: Omit<
   RenderAudioVersionStackProps,
-  "root" | "expanded" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
+  "root" | "expanded" | "versionCount" | "prefetchVersions" | "dialog" | "menu" | "deleteDialog"
 >): ReactElement {
   const { messages } = useLocale();
+  const listRef = useRef<HTMLDivElement>(null);
+  const [showBottomFade, setShowBottomFade] = useState(false);
   const [auditionedIDs, setAuditionedIDs] = useState<Set<string>>(() => new Set());
   const [autoPlayVersionID, setAutoPlayVersionID] = useState<string | null>(null);
+  const updateBottomFade = useCallback(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const overflows = el.scrollHeight > el.clientHeight + 2;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 4;
+    setShowBottomFade(overflows && !atBottom);
+  }, []);
+  useLayoutEffect(() => {
+    updateBottomFade();
+  }, [latestFirst.length, updateBottomFade]);
   const startAudition = useCallback((versionID: string) => {
     setAuditionedIDs((current) => {
       if (current.has(versionID)) return current;
@@ -874,13 +900,20 @@ function AudioVersionDrawer({
   return (
     <div
       ref={drawer}
-      className="audio-version-drawer nowheel pointer-events-auto absolute top-[7px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
+      className="audio-version-drawer nowheel pointer-events-auto absolute top-[10px] left-0 flex w-[224px] flex-col gap-1.5 border-0 bg-transparent p-0"
       data-testid={`audio-version-drawer-${nodeID}`}
       data-node-id={nodeID}
       data-actions-expanded={actionsExpanded ? "true" : "false"}
       aria-label={messages.nodeCardVersionHistoryAriaLabel()}
     >
-      <div className="audio-version-list flex max-h-[180px] flex-col gap-1.5 overflow-y-auto overscroll-contain [scrollbar-width:thin]">
+      <div
+        ref={listRef}
+        onScroll={updateBottomFade}
+        className={cn(
+          "audio-version-list flex max-h-[156px] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1.5 pb-0.5 [scrollbar-width:thin]",
+          showBottomFade && "scroll-fade-bottom",
+        )}
+      >
         {latestFirst.map((version) => (
           <AudioVersionTrack
             key={version.id}
@@ -958,6 +991,39 @@ function AudioVersionStack({
   deleteDialog,
 }: RenderAudioVersionStackProps): React.JSX.Element {
   const { messages } = useLocale();
+  const reducedMotion = useReducedMotion() === true;
+  const prevExpandedRef = useRef(expanded);
+  const snapshotRef = useRef<{ rowCount: number; height: number } | null>(null);
+  const [exitGhost, setExitGhost] = useState<{
+    key: number;
+    rowCount: number;
+    height: number;
+  } | null>(null);
+  const exitSeqRef = useRef(0);
+
+  useLayoutEffect(() => {
+    if (expanded) {
+      snapshotRef.current = {
+        rowCount: Math.max(1, Math.min(latestFirst.length, 3)),
+        height: drawer.current?.offsetHeight ?? 0,
+      };
+    }
+    const wasExpanded = prevExpandedRef.current;
+    prevExpandedRef.current = expanded;
+    if (!wasExpanded || expanded || reducedMotion) {
+      if (expanded) setExitGhost(null);
+      return;
+    }
+    const snap = snapshotRef.current;
+    if (!snap || snap.rowCount <= 0) return;
+    const key = ++exitSeqRef.current;
+    setExitGhost({ key, rowCount: snap.rowCount, height: snap.height });
+    const timer = window.setTimeout(() => {
+      setExitGhost((current) => (current?.key === key ? null : current));
+    }, 170);
+    return () => window.clearTimeout(timer);
+  }, [drawer, expanded, latestFirst.length, reducedMotion]);
+
   return (
     <div
       ref={root}
@@ -1008,20 +1074,38 @@ function AudioVersionStack({
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <span
-            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated shadow-card-sm transition-[background,translate] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
+            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated ring-1 ring-inset ring-border-subtle transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
             aria-hidden="true"
           />
           <span
-            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-glass-popover shadow-card-sm transition-[background,translate] duration-[180ms,280ms] ease-optical group-hover/lip:translate-y-[5px]"
+            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-well ring-1 ring-inset ring-border-strong transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-[5px]"
             aria-hidden="true"
           >
             <span
-              className="audio-version-grip mb-[3px] h-[2.5px] w-7 rounded-pill bg-ink-on-strong/28 transition-[background,width] duration-[200ms] ease-optical group-hover/lip:w-[34px] group-hover/lip:bg-focus-ring"
+              className="audio-version-grip mb-[3px] h-[3px] w-8 rounded-pill bg-ink-secondary/60 transition-[background-color,width] duration-[150ms] ease-optical group-hover/lip:w-10 group-hover/lip:bg-ink-primary"
               aria-hidden="true"
             />
           </span>
         </button>
       )}
+      {exitGhost ? (
+        <div
+          key={exitGhost.key}
+          className="audio-version-drawer-exit pointer-events-none absolute top-[10px] left-0 z-[15] flex w-[224px] flex-col gap-1.5 overflow-hidden"
+          style={exitGhost.height > 0 ? { maxHeight: `${exitGhost.height}px` } : undefined}
+          aria-hidden="true"
+          onAnimationEnd={() =>
+            setExitGhost((current) => (current?.key === exitGhost.key ? null : current))
+          }
+        >
+          {Array.from({ length: exitGhost.rowCount }).map((_entry, index) => (
+            <span
+              key={index}
+              className="block h-[42px] w-full rounded-md bg-glass-menu ring-1 ring-inset ring-rim-resting"
+            />
+          ))}
+        </div>
+      ) : null}
       {dialog}
       {deleteDialog}
       {menu}
