@@ -507,7 +507,7 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     expect(back.getAttribute("aria-label")).toBe("返回项目列表");
     expect(nameInput.getAttribute("aria-label")).toBe("项目名称");
     expect(saveStatus.textContent).toBe("已保存");
-    expect(trigger.getAttribute("aria-label")).toBe("任务列表");
+    expect(trigger.getAttribute("aria-label")).toBe("任务列表，任务已就绪");
     expect(idleChip.getAttribute("aria-label")).toBe("任务已就绪");
     await click(trigger);
     await waitFor(() => Boolean(view.queryTestID("task-list-popover")), "task popover open");
@@ -521,7 +521,7 @@ describe("Workspace bilingual HUD, save status, and task list", () => {
     expect(back.getAttribute("aria-label")).toBe("Back to projects");
     expect(nameInput.getAttribute("aria-label")).toBe("Project name");
     expect(saveStatus.textContent).toBe("Saved");
-    expect(trigger.getAttribute("aria-label")).toBe("Tasks");
+    expect(trigger.getAttribute("aria-label")).toBe("Tasks, Tasks ready");
     expect(idleChip.getAttribute("aria-label")).toBe("Tasks ready");
     expect(view.byTestID("task-list-popover").textContent).toContain("No tasks yet");
 

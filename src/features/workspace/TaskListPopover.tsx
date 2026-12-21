@@ -79,9 +79,20 @@ export function TaskListPopover({
   onEditConfig,
   onOpenProviders,
 }: TaskListPopoverProps): ReactElement {
-  const { messages } = useLocale();
+  const { messages, locale } = useLocale();
   const canClearFinished = view.clearableCompletedIDs.length > 0;
   const empty = view.pinnedTasks.length === 0 && view.recentCompletedTasks.length === 0;
+  const triggerSummaryParts = [messages.tasksListTitle()];
+  if (view.nonTerminalCount > 0) {
+    triggerSummaryParts.push(messages.tasksActiveCountAriaLabel(view.nonTerminalCount));
+  }
+  if (view.unhandledFailedCount > 0) {
+    triggerSummaryParts.push(messages.tasksFailedCountAriaLabel(view.unhandledFailedCount));
+  }
+  if (view.nonTerminalCount === 0 && view.unhandledFailedCount === 0) {
+    triggerSummaryParts.push(messages.tasksIdleStatus());
+  }
+  const triggerAriaLabel = triggerSummaryParts.join(locale === "zh-Hans" ? "，" : ", ");
 
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
@@ -92,7 +103,7 @@ export function TaskListPopover({
         )}
         data-testid="task-list-trigger"
         type="button"
-        aria-label={messages.tasksListTitle()}
+        aria-label={triggerAriaLabel}
       >
         <ListTodo size={15} />
         <span className="max-[760px]:hidden">{messages.tasksListTitle()}</span>
@@ -145,7 +156,10 @@ export function TaskListPopover({
         sideOffset={10}
       >
         <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-[9px]">
-          <PopoverTitle className="m-0 truncate text-[12.5px] font-semibold">
+          <PopoverTitle
+            className="m-0 truncate text-[12.5px] font-semibold"
+            title={messages.tasksListTitle()}
+          >
             {messages.tasksListTitle()}
           </PopoverTitle>
           {canClearFinished ? (
@@ -162,7 +176,7 @@ export function TaskListPopover({
           ) : null}
         </header>
 
-        {taskListError ? (
+        {taskListError && !empty ? (
           <p
             className="mx-0.5 mt-0 mb-2 flex items-start gap-1.5 rounded-sm bg-status-failed-soft px-[9px] py-2 text-[11px] leading-[1.45] text-status-failed"
             role="alert"
@@ -172,22 +186,40 @@ export function TaskListPopover({
           </p>
         ) : null}
 
-        {renderTaskListBody({
-          empty,
-          view,
-          pendingTaskActions,
-          taskActionErrors,
-          taskActionNotices,
-          onAction,
-          onDismissActionError,
-          onDismissTaskActionNotice,
-          onDismiss,
-          onFocusNode,
-          nodeProjection,
-          canvasReadState,
-          onEditConfig,
-          onOpenProviders,
-        })}
+        {empty && taskListError ? (
+          <div
+            className="grid justify-items-center gap-2.5 rounded-md bg-status-failed-soft/60 px-4 py-5 text-center ring-1 ring-inset ring-status-failed-border"
+            data-testid="task-list-error-state"
+            role="alert"
+          >
+            <span className="grid size-[36px] place-items-center rounded-full bg-status-failed-soft text-status-failed">
+              <CircleAlert size={18} />
+            </span>
+            <p className="m-0 text-xs leading-[1.5] text-status-failed [overflow-wrap:anywhere]">
+              {taskListError}
+            </p>
+            <Button variant="secondary" size="xs" type="button" onClick={() => onOpenChange(false)}>
+              {messages.sharedActionClose()}
+            </Button>
+          </div>
+        ) : (
+          renderTaskListBody({
+            empty,
+            view,
+            pendingTaskActions,
+            taskActionErrors,
+            taskActionNotices,
+            onAction,
+            onDismissActionError,
+            onDismissTaskActionNotice,
+            onDismiss,
+            onFocusNode,
+            nodeProjection,
+            canvasReadState,
+            onEditConfig,
+            onOpenProviders,
+          })
+        )}
       </PopoverContent>
     </Popover>
   );
@@ -340,8 +372,10 @@ function TaskItem({
     </>
   );
 
-  const mainClasses =
-    "flex w-full flex-col gap-[7px] border-0 bg-transparent pt-2.5 pr-[30px] pb-[9px] pl-2.5 text-left text-inherit";
+  const mainClasses = cn(
+    "flex w-full flex-col gap-[7px] border-0 bg-transparent pt-2.5 pb-[9px] pl-2.5 text-left text-inherit",
+    terminal ? "pr-[30px]" : "pr-2.5",
+  );
 
   return (
     <article

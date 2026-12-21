@@ -10,6 +10,7 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { CircleSlash2, LoaderCircle, XIcon } from "@/components/ui/icons";
@@ -28,9 +29,16 @@ import {
 } from "@/api/client";
 import { EnsureQueryClientProvider, queryKeys } from "@/api/queries";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
-import { libraryInputModeLabel, mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
+import {
+  libraryInputModeLabel,
+  mediaKindLabel,
+  parameterLabel,
+  parameterOptionLabel,
+  roleLabel,
+} from "@/lib/catalogLabels";
 import { isRemovedAttachmentError } from "@/lib/errorMessages";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import {
   archivedPromptTokensDisplayText,
   archivedPromptTokensHaveContent,
@@ -99,6 +107,11 @@ function SavePromptDialogContent({
     queryKey: queryKeys.library.list(scope, scopeProjectID),
     queryFn: () => api.library.listLibrary(scope, scopeProjectID),
     enabled: open,
+  });
+  const providersQuery = useQuery({
+    queryKey: queryKeys.providers.state(),
+    queryFn: () => api.generation.getProvidersState(),
+    enabled: open && Boolean(metadata?.provider_id && metadata?.model_id),
   });
   const folders = libraryQuery.data?.folders ?? EMPTY_FOLDERS;
   const catalogNotReady = libraryQuery.isPending || libraryQuery.isError;
@@ -180,7 +193,15 @@ function SavePromptDialogContent({
     () => (metadata ? parseParamEntries(metadata.params_json) : []),
     [metadata],
   );
-  const suggestedName = suggestPromptName(metadata);
+  const modelDisplayName = useMemo(() => {
+    if (!metadata?.model_id) return "";
+    const provider = providersQuery.data?.providers.find(
+      (entry) => entry.id === metadata.provider_id,
+    );
+    const model = provider?.models.find((entry) => entry.model_id === metadata.model_id);
+    return model?.display_name || metadata.model_id;
+  }, [metadata?.model_id, metadata?.provider_id, providersQuery.data?.providers]);
+  const suggestedName = suggestPromptName(metadata, modelDisplayName);
 
   useEffect(() => {
     if (!open || nameEdited || !suggestedName) return;
@@ -188,13 +209,22 @@ function SavePromptDialogContent({
   }, [nameEdited, open, suggestedName]);
 
   const handleDialogOpenChange = useCallback(
-    (nextOpen: boolean) => {
+    (nextOpen: boolean, eventDetails?: { event?: Event; reason?: string }) => {
+      if (!nextOpen && saving) return;
+      if (
+        !nextOpen &&
+        eventDetails?.reason === "escape-key" &&
+        eventDetails.event instanceof KeyboardEvent &&
+        isImeComposingKeyEvent(eventDetails.event, null)
+      ) {
+        return;
+      }
       if (!nextOpen) {
         dialogSessionRef.current += 1;
       }
       onOpenChange(nextOpen);
     },
-    [onOpenChange],
+    [onOpenChange, saving],
   );
 
   const handleScopeChange = (nextScope: SaveLibraryScope) => {
@@ -275,7 +305,8 @@ function SavePromptDialogContent({
         return;
       }
       onSaved?.(prompt, formatSaveDestination(requestScope, requestFolders, requestFolderID));
-      handleDialogOpenChange(false);
+      dialogSessionRef.current += 1;
+      onOpenChange(false);
     } catch (cause) {
       if (
         !openRef.current ||
@@ -309,7 +340,12 @@ function SavePromptDialogContent({
         data-testid="save-prompt-dialog"
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.defaultPrevented) return;
+          if (isImeComposingKeyEvent(event.nativeEvent, null)) {
+            event.stopPropagation();
+            return;
+          }
           event.preventDefault();
+          if (saving) return;
           handleDialogOpenChange(false);
         }}
       >
@@ -334,6 +370,7 @@ function SavePromptDialogContent({
               size="sm"
               className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
               aria-label={messages.librarySavePromptCloseAriaLabel()}
+              disabled={saving}
               onClick={() => handleDialogOpenChange(false)}
             >
               <XIcon size={16} />
@@ -392,8 +429,13 @@ function SavePromptDialogContent({
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
                       {mediaKindLabel(nodeKind)}
                     </Chip>
-                    <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
-                      {metadata.model_id || messages.libraryModelUnrecorded()}
+                    <Chip
+                      variant="status"
+                      size="xs"
+                      className="px-2 ring-0 text-ink-secondary"
+                      title={metadata.model_id || undefined}
+                    >
+                      {modelDisplayName || messages.libraryModelUnrecorded()}
                     </Chip>
                     <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
                       {libraryInputModeLabel(metadata.input_mode)}
@@ -417,7 +459,8 @@ function SavePromptDialogContent({
                           tabular
                           className="px-2 font-normal"
                         >
-                          {paramKey}: {paramValue}
+                          {parameterLabel(paramKey)}:{" "}
+                          {parameterOptionLabel({ key: paramKey }, { value: paramValue })}
                         </Chip>
                       ))}
                     </div>
@@ -428,6 +471,7 @@ function SavePromptDialogContent({
                 selected={selected}
                 imageInputs={imageInputs}
                 previews={previews}
+                saving={saving}
                 setSelected={setSelected}
                 nonImageInputsCount={nonImageInputsCount}
               />
@@ -442,7 +486,12 @@ function SavePromptDialogContent({
             </p>
           ) : null}
           <div className="flex justify-end gap-2 pt-0.5">
-            <Button variant="secondary" size="md" onClick={() => handleDialogOpenChange(false)}>
+            <Button
+              variant="secondary"
+              size="md"
+              disabled={saving}
+              onClick={() => handleDialogOpenChange(false)}
+            >
               {messages.sharedActionCancel()}
             </Button>
             <Button
@@ -463,14 +512,15 @@ function SavePromptDialogContent({
   );
 }
 
-function suggestPromptName(metadata: AssetMetadata | null): string {
+function suggestPromptName(metadata: AssetMetadata | null, modelDisplayName = ""): string {
   if (!metadata) return "";
   const messages = activeMessages();
   const promptPrefix = archivedPromptTokensHaveContent(metadata.prompt)
     ? archivedPromptTokensDisplayText(metadata.prompt, metadata.inputs).trim().slice(0, 28)
     : "";
   if (promptPrefix) return promptPrefix;
-  if (metadata.model_id) return messages.librarySuggestedPromptNameWithModel(metadata.model_id);
+  const resolvedModel = modelDisplayName || metadata.model_id;
+  if (resolvedModel) return messages.librarySuggestedPromptNameWithModel(resolvedModel);
   return messages.libraryUnnamedPrompt();
 }
 
@@ -486,6 +536,7 @@ interface PromptAttachmentsSectionProps {
   selected: Set<number>;
   imageInputs: AssetMetadataInput[];
   previews: Record<string, MediaPreview>;
+  saving: boolean;
   setSelected: Dispatch<SetStateAction<Set<number>>>;
   nonImageInputsCount: number;
 }
@@ -494,6 +545,7 @@ function PromptAttachmentsSection({
   selected,
   imageInputs,
   previews,
+  saving,
   setSelected,
   nonImageInputsCount,
 }: PromptAttachmentsSectionProps): ReactElement {
@@ -510,6 +562,7 @@ function PromptAttachmentsSection({
         <div className="library-scroll grid max-h-[230px] gap-[5px] overflow-y-auto">
           {imageInputs.map((input) => {
             if (!isAvailableAttachment(input)) {
+              const removedName = input.name || messages.libraryHistoricalRefImageFallback();
               return (
                 <div
                   key={input.slot_index}
@@ -525,22 +578,22 @@ function PromptAttachmentsSection({
                     <CircleSlash2 size={18} />
                   </MediaFrame>
                   <span className="grid min-w-0 flex-1 gap-0.5">
-                    <strong className="truncate text-xs font-semibold">
-                      {input.name || messages.libraryHistoricalRefImageFallback()}
+                    <strong className="truncate text-xs font-semibold" title={removedName}>
+                      {removedName}
                     </strong>
                     <small className="truncate text-[11px] text-ink-muted">
                       {messages.libraryAttachmentRemovedMeta(roleLabel(input.role))}
                     </small>
                   </span>
-                  <input
-                    type="checkbox"
-                    className="size-3.5 flex-none accent-accent"
+                  <Checkbox
                     disabled
                     checked={false}
+                    aria-label={`${removedName} · ${messages.libraryAttachmentRemovedMeta(roleLabel(input.role))}`}
                   />
                 </div>
               );
             }
+            const attachmentName = input.name || messages.libraryAttachmentFallbackName();
             return (
               <label
                 key={input.slot_index}
@@ -560,21 +613,21 @@ function PromptAttachmentsSection({
                   />
                 </MediaFrame>
                 <span className="grid min-w-0 flex-1 gap-0.5">
-                  <strong className="truncate text-xs font-semibold">
-                    {input.name || messages.libraryAttachmentFallbackName()}
+                  <strong className="truncate text-xs font-semibold" title={attachmentName}>
+                    {attachmentName}
                   </strong>
                   <small className="truncate text-[11px] text-ink-muted">
                     {roleLabel(input.role)}
                   </small>
                 </span>
-                <input
-                  type="checkbox"
-                  className="size-3.5 flex-none accent-accent"
+                <Checkbox
                   checked={selected.has(input.slot_index)}
-                  onChange={(event) => {
+                  disabled={saving}
+                  aria-label={attachmentName}
+                  onCheckedChange={(checked) => {
                     setSelected((current) => {
                       const next = new Set(current);
-                      if (event.target.checked) {
+                      if (checked) {
                         next.add(input.slot_index);
                       } else {
                         next.delete(input.slot_index);

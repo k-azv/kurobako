@@ -138,6 +138,32 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
       if (method === "Assets.GetAssetMetadata") return metadata;
       if (method === "Assets.GetMediaPreviews") return {};
+      if (method === "Generation.GetProvidersState") {
+        return {
+          status: "ready",
+          providers: [
+            makeProvider({
+              id: "provider-1",
+              models: [
+                {
+                  model_id: "model-1",
+                  display_name: "Studio Model",
+                  node_kind: "image",
+                  source: "builtin",
+                  enabled: true,
+                  configured: true,
+                  binding: "",
+                  binding_status: "resolved",
+                  binding_display_name: "",
+                  stale: false,
+                  can_configure: true,
+                  can_delete: false,
+                },
+              ],
+            }),
+          ],
+        };
+      }
       throw new Error(`unexpected call ${method}`);
     });
     const view = await render(savePromptDialog());
@@ -146,16 +172,17 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
     expect(view.byRole("heading", "Save Prompt")).not.toBeNull();
     expect(view.byTestID<HTMLInputElement>("save-prompt-name").value).toBe("Rainy night");
     expect(dialog.querySelector('[aria-label="Recipe preview"]')).not.toBeNull();
-    expectText(dialog, "Reference Generation", "duration: 5", "Reference Images", "2 selected");
+    expectText(dialog, "Studio Model", "Reference Generation", "Duration: 5s", "Reference Images", "2 selected");
     expect(view.byTestID("save-prompt-preview-text").textContent).toBe("Rainy night");
     expectText(view.byTestID("save-prompt-attachment-removed-1"), "Historical reference image", "Reference · Removed (unavailable)");
     expectText(view.byTestID("save-prompt-attachment-3"), "Reference image");
+    expect(dialog.querySelector('[data-testid="save-prompt-attachment-removed-1"] [role="checkbox"]')?.getAttribute("aria-label")).toContain("Removed (unavailable)");
     expect(dialog.textContent).not.toMatch(CJK);
     await switchLocale("zh-Hans");
     expect(view.byRole("heading", "保存提示词")).not.toBeNull();
     expect(view.byRole("button", "关闭保存提示词窗口")).not.toBeNull();
     expect(dialog.querySelector('[aria-label="配方预览"]')).not.toBeNull();
-    expectText(dialog, "参考生成", "参考图片", "2 张已选");
+    expectText(dialog, "Studio Model", "参考生成", "时长: 5 秒", "参考图片", "2 张已选");
     expectText(view.byTestID("save-prompt-attachment-removed-1"), "历史参考图片", "参考 · 已移除（不可用）");
     expect(view.byTestID("save-prompt-submit").textContent).toBe("保存提示词");
   });
@@ -168,6 +195,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
       if (method === "Assets.GetAssetMetadata") return metadataMode === "empty" ? metadata : null;
       if (method === "Assets.GetMediaPreviews") return {};
+      if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
       throw new Error(`unexpected call ${method}`);
     });
     const first = await render(savePromptDialog());

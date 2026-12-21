@@ -27,7 +27,7 @@ function ProjectSettingsButton() {
   const { messages } = useLocale();
   return (
     <Button
-      className="h-[33px]! shrink-0 gap-1.5! bg-interactive-rest! px-3.5! text-xs! font-medium! whitespace-nowrap! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
+      className="shrink-0 gap-1.5 bg-interactive-rest! text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
       data-testid="open-settings-button"
       type="button"
       variant="secondary"
@@ -62,10 +62,22 @@ export function renderProjectCreateDialog({
   messages,
 }: RenderProjectCreateDialogProps): React.JSX.Element {
   return (
-    <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+    <Dialog
+      open={createOpen}
+      onOpenChange={(next) => {
+        if (!next && creating) return;
+        setCreateOpen(next);
+      }}
+    >
       <DialogContent
         className="w-[min(400px,calc(100vw-32px))]! rounded-xl! p-[18px]!"
         data-testid="create-project-dialog"
+        onKeyDown={(event) => {
+          if (event.key === "Escape" && creating) {
+            event.preventDefault();
+            event.stopPropagation();
+          }
+        }}
       >
         <form className="grid gap-3" onSubmit={createProject}>
           <header className="flex items-center justify-between gap-3">
@@ -79,6 +91,7 @@ export function renderProjectCreateDialog({
               size="sm"
               aria-label={messages.projectsCreateCloseAriaLabel()}
               title={messages.sharedActionClose()}
+              disabled={creating}
               onClick={() => setCreateOpen(false)}
             >
               <XIcon size={15} />
@@ -96,7 +109,12 @@ export function renderProjectCreateDialog({
             autoFocus
           />
           {error && createOpen ? (
-            <p className="m-0 text-[11px] leading-normal text-status-failed">{error}</p>
+            <p
+              className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+              role="alert"
+            >
+              {error}
+            </p>
           ) : null}
           <Button
             className="w-full"
@@ -137,7 +155,7 @@ export function renderProjectHeader({
   messages,
 }: RenderProjectHeaderProps): React.JSX.Element {
   return (
-    <header className="mb-[22px] flex min-w-0 items-center justify-between gap-4 max-[760px]:mb-[18px] max-[760px]:flex-wrap">
+    <header className="mb-[21px] flex min-w-0 items-center justify-between gap-4 max-[760px]:mb-[18px] max-[760px]:flex-wrap">
       <span className="flex-none text-[15px] font-semibold tracking-[0.02em] whitespace-nowrap text-ink-primary">
         Kurobako
       </span>
@@ -155,16 +173,12 @@ export function renderProjectHeader({
           name="project-search"
           type="search"
           radius="pill"
-          className="h-[33px] w-full border-transparent bg-interactive-rest pr-1.5 pl-3 text-xs shadow-rim-subtle hover:bg-interactive-hover focus-within:border-border-strong focus-within:bg-input"
+          className="h-[34px] w-full border-transparent bg-interactive-rest pr-1.5 pl-3 text-xs shadow-rim-subtle hover:bg-interactive-hover focus-within:border-border-strong focus-within:bg-input"
           inputClassName="[&::-webkit-search-cancel-button]:hidden"
           leading={
-            <label
-              htmlFor="project-search-input"
-              className="flex cursor-text items-center text-ink-muted"
-              aria-hidden="true"
-            >
+            <span className="flex cursor-text items-center text-ink-muted" aria-hidden="true">
               <Search className="shrink-0" size={14} aria-hidden="true" />
-            </label>
+            </span>
           }
           trailing={
             searchQuery ? (
@@ -191,7 +205,7 @@ export function renderProjectHeader({
           }}
         />
       </search>
-      <div className="flex flex-none items-center gap-2">
+      <div className="flex flex-none flex-wrap items-center gap-2 max-[760px]:max-w-full">
         <Select<ProjectSortMode>
           value={sortMode}
           onValueChange={(nextValue) => {
@@ -199,7 +213,7 @@ export function renderProjectHeader({
           }}
         >
           <SelectTrigger
-            className="h-[33px]! min-h-0! shrink-0 gap-1.5! border-transparent! bg-interactive-rest! px-3.5! text-xs! font-medium! whitespace-nowrap! text-ink-secondary! shadow-none! hover:border-transparent! hover:bg-interactive-active! hover:text-ink-primary!"
+            className="h-[34px]! min-h-0! shrink-0 gap-1.5 border-transparent! bg-interactive-rest! px-3.5 text-xs font-medium whitespace-nowrap text-ink-secondary shadow-none! hover:border-transparent! hover:bg-interactive-active! hover:text-ink-primary!"
             data-testid="project-sort-trigger"
             aria-label={messages.projectsSortLabel()}
           >
@@ -225,14 +239,14 @@ export function renderProjectHeader({
         </Select>
         <ProjectSettingsButton />
         <Button
-          className="h-[33px]! shrink-0 gap-1! px-[11px]! text-[11px]! whitespace-nowrap! [&_svg]:size-[13px]"
+          className="shrink-0 gap-1.5 px-3"
           data-testid="new-project-button"
           type="button"
           variant="primary"
-          size="lg"
+          size="md"
           onClick={beginCreate}
         >
-          <Plus size={15} />
+          <Plus size={14} aria-hidden="true" />
           {messages.projectsNewProject()}
         </Button>
       </div>

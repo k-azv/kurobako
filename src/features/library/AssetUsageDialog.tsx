@@ -701,6 +701,7 @@ function SavedPromptDetailDialogContent({
 export interface LibraryDeleteDialogProps {
   pendingDelete: PendingDelete | null;
   deleting: boolean;
+  error?: string;
   onCancel: () => void;
   onConfirm: () => void;
 }
@@ -708,6 +709,7 @@ export interface LibraryDeleteDialogProps {
 export function LibraryDeleteDialog({
   pendingDelete,
   deleting,
+  error = "",
   onCancel,
   onConfirm,
 }: LibraryDeleteDialogProps): ReactElement {
@@ -716,7 +718,7 @@ export function LibraryDeleteDialog({
     <Dialog
       open={Boolean(pendingDelete)}
       onOpenChange={(next) => {
-        if (!next) onCancel();
+        if (!next && !deleting) onCancel();
       }}
     >
       <DialogContent
@@ -726,6 +728,7 @@ export function LibraryDeleteDialog({
           if (event.key !== "Escape") return;
           event.preventDefault();
           event.stopPropagation();
+          if (deleting) return;
           onCancel();
         }}
       >
@@ -745,19 +748,29 @@ export function LibraryDeleteDialog({
             size="sm"
             className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
             aria-label={messages.libraryDeleteCloseAriaLabel()}
+            disabled={deleting}
             onClick={onCancel}
           >
             <XIcon size={16} />
           </Button>
         </header>
+        {error ? (
+          <p
+            className="m-0 rounded-sm bg-status-failed-soft px-2.5 py-2 text-xs leading-normal text-status-failed"
+            role="alert"
+            data-testid="library-delete-error"
+          >
+            {error}
+          </p>
+        ) : null}
         <div className="flex justify-end gap-2 pt-0.5">
-          <Button variant="secondary" size="md" onClick={onCancel}>
+          <Button variant="secondary" size="md" disabled={deleting} onClick={onCancel}>
             {messages.sharedActionCancel()}
           </Button>
           <Button
-            variant="primary"
+            variant="danger"
             size="md"
-            className="bg-status-danger-strong! px-5! text-[12.5px]! text-ink-on-strong! hover:not-disabled:transform-none! hover:not-disabled:bg-status-danger-strong-hover!"
+            className="px-5 text-[12.5px]"
             data-testid="library-delete-confirm"
             disabled={deleting}
             onClick={onConfirm}

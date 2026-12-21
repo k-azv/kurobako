@@ -405,13 +405,14 @@ describe("project card controls & rename focus", () => {
       return view.byTestID<HTMLInputElement>(`rename-project-input-${id}`);
     };
 
-    // #40: 搜索放大镜图标位于指向 project-search-input 的可见 label 内
-    const searchLabel = document.querySelector<HTMLLabelElement>(
-      'search label[for="project-search-input"]:not(.sr-only)',
+    // 搜索框仅保留唯一的 sr-only label，图标容器不再重复绑定 label
+    const searchLabels = document.querySelectorAll('search label[for="project-search-input"]');
+    expect(searchLabels).toHaveLength(1);
+    expect(searchLabels[0]?.className).toContain("sr-only");
+    expect((searchLabels[0] as HTMLLabelElement | undefined)?.control).toBe(
+      view.byTestID("project-search-input"),
     );
-    expect(searchLabel).not.toBeNull();
-    expect(searchLabel?.control).toBe(view.byTestID("project-search-input"));
-    expect(searchLabel?.querySelector("svg")).not.toBeNull();
+    expect(document.querySelector('search [aria-hidden="true"] svg')).not.toBeNull();
 
     // #79: A 重命名在途时切换到重命名 B，A 迟到失败不得污染 B 的错误提示或抢走焦点
     const alphaInput = await startRename("alpha");

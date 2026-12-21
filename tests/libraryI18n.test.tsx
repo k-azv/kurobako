@@ -165,7 +165,7 @@ describe("library modal, browser, cards, and tree bilingual rendering", () => {
     expectText(view.byTestID("library-asset-asset-failed"), "Upload failed; cannot add to canvas");
     expectAttr(view.byTestID("library-asset-asset-pending"), "aria-label", "Asset Pending Clip");
     expectAttr(view.byTestID("library-asset-menu-asset-ready"), "aria-label", "Asset actions for Voice Take");
-    expectAttr(view.byTestID("library-asset-delete-asset-ready"), "title", "Delete Asset");
+    expect(view.queryTestID("library-asset-delete-asset-ready")).toBeNull();
     await click(view.byTestID("library-asset-menu-asset-ready"));
     await flushMicrotasks();
     expect(menuItemTexts(view.byTestID("library-asset-context-menu-asset-ready"))).toEqual(["Preview", "Add to Canvas", "Save to Library", "Delete Asset"]);

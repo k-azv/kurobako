@@ -7,6 +7,7 @@ import {
   SavedPromptDetailDialog,
 } from "@/features/library/AssetUsageDialog";
 import { SavePromptDialog } from "@/features/library/SavePromptDialog";
+import { FolderMoveDialog } from "@/features/library/LibraryTreeSidebar";
 import { SaveToLibraryDialog } from "@/features/library/SaveToLibraryDialog";
 import { archivedPromptTokensFromText } from "@/lib/promptTokens";
 import type { AssetItem, AssetMetadata, Folder, LibrarySnapshot, SavedPrompt } from "@/mygo";
@@ -202,6 +203,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
           if (method === "Assets.GetAssetMetadata") return metadata;
           if (method === "Library.ListLibrary") return projectList.promise;
           if (method === "Library.SavePromptFromAsset") return savePromptDeferred.promise;
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           throw new Error(`unexpected call ${method}`);
         },
         on: () => () => {},
@@ -276,6 +278,7 @@ describe("SaveToLibraryDialog and SavePromptDialog guards", () => {
             saveCalls += 1;
             return makePrompt();
           }
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           throw new Error(`unexpected call ${method}`);
         },
         on: () => () => {},
@@ -481,6 +484,7 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
             } satisfies AssetMetadata;
           }
           if (method === "Assets.GetMediaPreviews") return {};
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           throw new Error(`unexpected call ${method}`);
         },
         on: () => () => {},
@@ -581,5 +585,120 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
       (el) => el.textContent?.trim() === "复制",
     );
     expect(pureRefCopy).toBeTruthy();
+  });
+
+  test("FolderMoveDialog supports Arrow/Home/End keyboard navigation and locks close while busy", async () => {
+    const folders = [makeFolder("f1", "Alpha"), makeFolder("f2", "Beta")];
+    const confirmed: string[] = [];
+    const openChanges: boolean[] = [];
+    const view = await render(
+      <FolderMoveDialog
+        open
+        title="移动文件夹"
+        targetName="Alpha"
+        folders={folders}
+        currentFolderID=""
+        onOpenChange={(next) => openChanges.push(next)}
+        onConfirm={async (folderID) => {
+          confirmed.push(folderID);
+        }}
+      />,
+    );
+    const listbox = view.byRole("listbox", "目标文件夹");
+    await act(async () => {
+      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
+    });
+    expect(view.byTestID("library-move-option-f1").getAttribute("aria-selected")).toBe("true");
+    await act(async () => {
+      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
+    });
+    expect(view.byTestID("library-move-option-f2").getAttribute("aria-selected")).toBe("true");
+    await act(async () => {
+      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(confirmed).toEqual(["f2"]);
+
+    await view.rerender(
+      <FolderMoveDialog
+        open
+        busy
+        title="移动文件夹"
+        targetName="Alpha"
+        folders={folders}
+        currentFolderID=""
+        onOpenChange={(next) => openChanges.push(next)}
+        onConfirm={async (folderID) => {
+          confirmed.push(folderID);
+        }}
+      />,
+    );
+    await act(async () => {
+      view.byTestID("library-move-dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(openChanges).toEqual([]);
+    expect(view.byRole<HTMLButtonElement>("button", "关闭移动窗口").disabled).toBe(true);
+    expect(view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
+  });
+
+  test("SavePromptDialog ignores IME Escape (keyCode 229) and locks close while saving", async () => {
+    const saveDeferred = Promise.withResolvers<SavedPrompt>();
+    const openChanges: boolean[] = [];
+    const metadata: AssetMetadata = {
+      asset_id: "asset-ime",
+      project_id: "project",
+      provider_id: "provider-1",
+      model_id: "model-1",
+      input_mode: "reference",
+      prompt: [{ type: "text", text: "IME 测试" }],
+      params_json: "{}",
+      created_at: 0,
+      inputs: [],
+    };
+    registerCleanup(() => {
+      Reflect.deleteProperty(globalThis, "mygo");
+    });
+    Object.assign(globalThis, {
+      mygo: {
+        call: async (method: string) => {
+          if (method === "Assets.GetAssetMetadata") return metadata;
+          if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
+          if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
+          if (method === "Library.SavePromptFromAsset") return saveDeferred.promise;
+          throw new Error(`unexpected call ${method}`);
+        },
+        on: () => () => {},
+      },
+    });
+    const view = await render(
+      <SavePromptDialog
+        open
+        projectID="project"
+        sourceNodeID="node-1"
+        sourceAssetID="asset-ime"
+        nodeKind="image"
+        onOpenChange={(next) => openChanges.push(next)}
+      />,
+    );
+    await flushMicrotasks(3);
+    const dialog = view.byTestID("save-prompt-dialog");
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true }));
+    });
+    expect(openChanges).toEqual([]);
+
+    await click(view.byTestID("save-prompt-submit"));
+    await flushMicrotasks();
+    await act(async () => {
+      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+    });
+    expect(openChanges).toEqual([]);
+    expect(view.byRole<HTMLButtonElement>("button", "关闭保存提示词窗口").disabled).toBe(true);
+    expect(view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
+
+    await act(async () => {
+      saveDeferred.resolve(makePrompt());
+    });
+    await flushMicrotasks(2);
+    expect(openChanges).toEqual([false]);
   });
 });

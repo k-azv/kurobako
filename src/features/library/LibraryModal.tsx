@@ -118,14 +118,17 @@ export function LibraryModal(props: LibraryModalProps): ReactElement | null {
   const assetOperations = useRef<ProjectAssetOperationGate | null>(null);
   const [rendered, setRendered] = useState(props.open);
   const [session, setSession] = useState(0);
-  const prevOpen = useRef(props.open);
-  if (props.open && !prevOpen.current) {
-    setSession((current) => current + 1);
-  }
-  prevOpen.current = props.open;
-  if (props.open && !rendered) {
-    setRendered(true);
-  }
+  const prevOpenRef = useRef(props.open);
+
+  useEffect(() => {
+    const wasOpen = prevOpenRef.current;
+    prevOpenRef.current = props.open;
+    if (props.open && !wasOpen) {
+      setSession((current) => current + 1);
+      setRendered(true);
+    }
+  }, [props.open]);
+
   if (!rendered) return null;
   if (!assetOperations.current) {
     assetOperations.current = createProjectAssetOperationGate();
@@ -192,6 +195,7 @@ function LibraryModalBody({
   const [movingBusy, setMovingBusy] = useState(false);
   const [moveError, setMoveError] = useState<LibraryErrorState>(null);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const [pendingDeleteError, setPendingDeleteError] = useState<LibraryErrorState>(null);
   const [textPreview, setTextPreview] = useState<AssetItem | null>(null);
   const [promptDetail, setPromptDetail] = useState<SavedPrompt | null>(null);
 
@@ -230,12 +234,6 @@ function LibraryModalBody({
   } else if (scope !== "project-assets" && libraryQuery.isError) {
     loadError = formatApiError(libraryQuery.error, "library");
   }
-
-  const refreshLibrary = useCallback(async () => {
-    await queryClient.invalidateQueries({
-      queryKey: queryKeys.library.list(libraryScopeKey, libraryProjectID),
-    });
-  }, [libraryProjectID, libraryScopeKey, queryClient]);
 
   const refreshAssets = useCallback(async () => {
     await queryClient.invalidateQueries({
@@ -287,29 +285,31 @@ function LibraryModalBody({
     return excluded;
   }, [moveTarget, snapshot.folders]);
 
+  const invalidateLibraryScope = useCallback(
+    (requestScope: string, requestProjectID: string) =>
+      queryClient.invalidateQueries({
+        queryKey: queryKeys.library.list(requestScope, requestProjectID),
+      }),
+    [queryClient],
+  );
+
   const moveFolder = useCallback(
     async (folder: Folder, parentID: string) => {
-      const requestScope = libraryScopeKey;
-      const requestProjectID = libraryProjectID;
+      const [requestScope, requestProjectID] = [libraryScopeKey, libraryProjectID];
       await api.library.moveFolder(folder.id, parentID);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.library.list(requestScope, requestProjectID),
-      });
+      await invalidateLibraryScope(requestScope, requestProjectID);
     },
-    [libraryProjectID, libraryScopeKey, queryClient],
+    [invalidateLibraryScope, libraryProjectID, libraryScopeKey],
   );
 
   const moveItem = useCallback(
     async (kind: "asset" | "prompt", id: string, folderID: string) => {
-      const requestScope = libraryScopeKey;
-      const requestProjectID = libraryProjectID;
+      const [requestScope, requestProjectID] = [libraryScopeKey, libraryProjectID];
       if (kind === "asset") await api.library.moveAssetItem(id, folderID);
       else await api.library.moveSavedPrompt(id, folderID);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.library.list(requestScope, requestProjectID),
-      });
+      await invalidateLibraryScope(requestScope, requestProjectID);
     },
-    [libraryProjectID, libraryScopeKey, queryClient],
+    [invalidateLibraryScope, libraryProjectID, libraryScopeKey],
   );
 
   const openMoveDialog = useCallback((target: MoveTarget) => {
@@ -422,6 +422,7 @@ function LibraryModalBody({
     blankMenuReturnFocusRef.current = null;
     closeMoveDialog();
     setPendingDelete(null);
+    setPendingDeleteError(null);
     closeUsage();
     setTextPreview(null);
     setPromptDetail(null);
@@ -466,21 +467,44 @@ function LibraryModalBody({
     setCreatingFolderParent(targetParent);
   };
 
+  const runScopedMutation = async (
+    action: (requestScope: string, requestProjectID: string) => Promise<unknown>,
+    options?: {
+      deleteID?: string;
+      suppressGlobalError?: boolean;
+      onSuccess?: () => void;
+    },
+  ): Promise<LibraryErrorState> => {
+    const sessionVersion = responseVersion.current;
+    const requestScope = libraryScopeKey;
+    const requestProjectID = libraryProjectID;
+    const isCurrent = () => sessionVersion === responseVersion.current && openRef.current;
+    if (options?.deleteID) setDeleting(options.deleteID);
+    try {
+      await action(requestScope, requestProjectID);
+      if (isCurrent()) {
+        options?.onSuccess?.();
+        setError(null);
+      }
+      await invalidateLibraryScope(requestScope, requestProjectID);
+      return null;
+    } catch (cause) {
+      const failure: LibraryErrorState = { kind: "cause", cause };
+      if (!options?.suppressGlobalError && isCurrent()) setError(failure);
+      return failure;
+    } finally {
+      if (options?.deleteID) {
+        setDeleting((current) => (current === options.deleteID ? "" : current));
+      }
+    }
+  };
+
   const commitCreateFolder = async (name: string) => {
     const parentID = creatingFolderParent ?? selectedFolderID;
     setCreatingFolderParent(null);
-    try {
-      await api.library.createFolder({
-        scope: libraryScopeKey,
-        project_id: libraryProjectID,
-        parent_id: parentID,
-        name,
-      });
-      setError(null);
-      await refreshLibrary();
-    } catch (cause) {
-      setError({ kind: "cause", cause });
-    }
+    await runScopedMutation((scopeKey, projID) =>
+      api.library.createFolder({ scope: scopeKey, project_id: projID, parent_id: parentID, name }),
+    );
   };
 
   const commitRename = async (
@@ -491,27 +515,20 @@ function LibraryModalBody({
   ) => {
     setInlineEdit(null);
     if (!nextName || nextName === currentName) return;
-    try {
+    await runScopedMutation(async () => {
       if (kind === "folder") await api.library.renameFolder(id, nextName);
       else if (kind === "asset") await api.library.renameAssetItem(id, nextName);
       else await api.library.renameSavedPrompt(id, nextName);
-      setError(null);
-      await refreshLibrary();
-    } catch (cause) {
-      setError({ kind: "cause", cause });
-    }
+    });
   };
 
-  const deleteFolder = async (folderID: string) => {
-    const sessionVersion = responseVersion.current;
-    const requestScope = libraryScopeKey;
-    const requestProjectID = libraryProjectID;
+  const deleteFolder = (folderID: string, options?: { suppressGlobalError?: boolean }) => {
     const removedParentID = folderByID.get(folderID)?.parent_id ?? "";
     const initialDescendants = descendantFolderIDs(snapshot.folders, folderID);
-    setDeleting(folderID);
-    try {
-      await api.library.deleteFolder(folderID);
-      if (sessionVersion === responseVersion.current && openRef.current) {
+    return runScopedMutation(() => api.library.deleteFolder(folderID), {
+      deleteID: folderID,
+      suppressGlobalError: options?.suppressGlobalError,
+      onSuccess: () => {
         setFolderFilter((currentFilter) => {
           if (
             currentFilter === folderID ||
@@ -528,46 +545,31 @@ function LibraryModalBody({
         setSelection((current) =>
           current?.kind === "folder" && current.id === folderID ? null : current,
         );
-        setError(null);
-      }
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.library.list(requestScope, requestProjectID),
-      });
-    } catch (cause) {
-      if (sessionVersion === responseVersion.current && openRef.current) {
-        setError({ kind: "cause", cause });
-      }
-    } finally {
-      setDeleting((current) => (current === folderID ? "" : current));
-    }
+      },
+    });
   };
 
-  const deleteItem = async (kind: "asset" | "prompt", id: string) => {
-    const sessionVersion = responseVersion.current;
-    const requestScope = libraryScopeKey;
-    const requestProjectID = libraryProjectID;
-    setDeleting(id);
-    try {
-      if (kind === "asset") await api.library.deleteAssetItem(id);
-      else await api.library.deleteSavedPrompt(id);
-      if (sessionVersion === responseVersion.current && openRef.current) {
-        setSelection((current) => (current?.kind === kind && current.id === id ? null : current));
-        setClipboard((current) => (current?.kind === kind && current.id === id ? null : current));
-        setError(null);
-      }
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.library.list(requestScope, requestProjectID),
-      });
-    } catch (cause) {
-      if (sessionVersion === responseVersion.current && openRef.current) {
-        setError({ kind: "cause", cause });
-      }
-    } finally {
-      setDeleting((current) => (current === id ? "" : current));
-    }
-  };
+  const deleteItem = (
+    kind: "asset" | "prompt",
+    id: string,
+    options?: { suppressGlobalError?: boolean },
+  ) =>
+    runScopedMutation(
+      () =>
+        kind === "asset" ? api.library.deleteAssetItem(id) : api.library.deleteSavedPrompt(id),
+      {
+        deleteID: id,
+        suppressGlobalError: options?.suppressGlobalError,
+        onSuccess: () => {
+          setSelection((current) => (current?.kind === kind && current.id === id ? null : current));
+          setClipboard((current) => (current?.kind === kind && current.id === id ? null : current));
+        },
+      },
+    );
 
   const importMedia = async () => {
+    const sessionVersion = responseVersion.current;
+    const requestFolderID = selectedFolderID;
     const focusTrigger = activeFocusElement();
     const focusFallback = document.querySelector<HTMLElement>("[data-testid=library-import-media]");
     setChoosingMedia(true);
@@ -578,20 +580,24 @@ function LibraryModalBody({
       } finally {
         restoreFocusAfterNativeCommand(focusTrigger, focusFallback);
       }
-      if (!path) return;
-      await api.library.importMediaFile({
-        scope: libraryScopeKey,
-        project_id: libraryProjectID,
-        folder_id: selectedFolderID,
-        name: path.split(/[\\/]/).pop() ?? "",
-        source_path: path,
-      });
-      setError(null);
-      await refreshLibrary();
+      if (!path || sessionVersion !== responseVersion.current || !openRef.current) return;
+      await runScopedMutation((scopeKey, projID) =>
+        api.library.importMediaFile({
+          scope: scopeKey,
+          project_id: projID,
+          folder_id: requestFolderID,
+          name: path.split(/[\\/]/).pop() ?? "",
+          source_path: path,
+        }),
+      );
     } catch (cause) {
-      setError({ kind: "cause", cause });
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setError({ kind: "cause", cause });
+      }
     } finally {
-      setChoosingMedia(false);
+      if (sessionVersion === responseVersion.current && openRef.current) {
+        setChoosingMedia(false);
+      }
     }
   };
 
@@ -719,11 +725,22 @@ function LibraryModalBody({
   };
 
   const confirmPendingDelete = async () => {
-    if (!pendingDelete) return;
+    if (!pendingDelete || deleting === pendingDelete.id) return;
     const target = pendingDelete;
-    setPendingDelete(null);
-    if (target.kind === "folder") await deleteFolder(target.id);
-    else await deleteItem(target.kind, target.id);
+    const sessionVersion = responseVersion.current;
+    setPendingDeleteError(null);
+    const failure =
+      target.kind === "folder"
+        ? await deleteFolder(target.id, { suppressGlobalError: true })
+        : await deleteItem(target.kind, target.id, { suppressGlobalError: true });
+    if (sessionVersion !== responseVersion.current || !openRef.current) return;
+    if (failure) {
+      setPendingDeleteError(failure);
+      return;
+    }
+    setPendingDelete((current) =>
+      current && current.kind === target.kind && current.id === target.id ? null : current,
+    );
   };
 
   const navigateUp = () => {
@@ -757,42 +774,26 @@ function LibraryModalBody({
     if (event.nativeEvent.isComposing) return;
     if (event.target instanceof Element && event.target.closest(".ui-menu-popup")) return;
     if (event.key === "Escape") {
-      if (inlineEdit) {
-        event.preventDefault();
-        event.stopPropagation();
-        setInlineEdit(null);
-        return;
-      }
-      if (creatingFolderParent !== null) {
-        event.preventDefault();
-        event.stopPropagation();
-        setCreatingFolderParent(null);
-        return;
-      }
-      if (blankMenuAnchor) {
-        event.preventDefault();
-        event.stopPropagation();
-        setBlankMenuAnchor(null);
-        blankMenuReturnFocusRef.current = null;
-        return;
-      }
       if (moveTarget || textPreview || promptDetail || usage || pendingDelete) {
         event.stopPropagation();
         return;
       }
-      if (drag?.active) {
-        event.preventDefault();
-        event.stopPropagation();
-        if (drag.payload.kind === "project-asset" || drag.mode === "canvas-drop") {
-          requestOpenChange(false);
-        } else {
-          cancelDrag();
-        }
-        return;
-      }
       event.preventDefault();
       event.stopPropagation();
-      requestOpenChange(false);
+      if (inlineEdit) setInlineEdit(null);
+      else if (creatingFolderParent !== null) setCreatingFolderParent(null);
+      else if (blankMenuAnchor) {
+        setBlankMenuAnchor(null);
+        blankMenuReturnFocusRef.current = null;
+      } else if (
+        drag?.active &&
+        drag.payload.kind !== "project-asset" &&
+        drag.mode !== "canvas-drop"
+      ) {
+        cancelDrag();
+      } else {
+        requestOpenChange(false);
+      }
       return;
     }
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
@@ -895,6 +896,7 @@ function LibraryModalBody({
       const record = resolveSelectedRecord(selection);
       if (record) {
         event.preventDefault();
+        setPendingDeleteError(null);
         setPendingDelete({ kind: selection.kind, id: record.id, name: record.name });
       }
     }
@@ -1009,8 +1011,12 @@ function LibraryModalBody({
         startCreateFolder={startCreateFolder}
         commitCreateFolder={commitCreateFolder}
         commitRename={commitRename}
-        deleteFolder={deleteFolder}
-        deleteItem={deleteItem}
+        deleteFolder={async (folderID) => {
+          await deleteFolder(folderID);
+        }}
+        deleteItem={async (kind, id) => {
+          await deleteItem(kind, id);
+        }}
         importMedia={importMedia}
         pasteClipboard={pasteClipboard}
         addAssetItemToCanvas={addAssetItemToCanvas}
@@ -1207,7 +1213,11 @@ function LibraryModalBody({
       <LibraryDeleteDialog
         pendingDelete={pendingDelete}
         deleting={Boolean(pendingDelete && deleting === pendingDelete.id)}
-        onCancel={() => setPendingDelete(null)}
+        error={libraryErrorText(pendingDeleteError)}
+        onCancel={() => {
+          setPendingDelete(null);
+          setPendingDeleteError(null);
+        }}
         onConfirm={() => void confirmPendingDelete()}
       />
 

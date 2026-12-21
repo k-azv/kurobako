@@ -3,6 +3,12 @@
   scrollbar-color: var(--interactive-strong) transparent;
 }
 
+@media (hover: none) {
+  .library-card-actions {
+    opacity: 1;
+  }
+}
+
 .library-breadcrumbs {
   scrollbar-width: none;
 }

@@ -447,7 +447,9 @@ describe("TaskListPopover and NodeThumbnail", () => {
       canvasReadState: "ready",
       nodeProjection,
     });
-    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("任务列表");
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe(
+      "任务列表，1 个未结束任务，1 个失败任务",
+    );
     expect(view.byTestID("task-item-running").textContent).toContain("生成中 · 45%");
     expect(view.byTestID("task-item-failed").textContent).toContain("图片节点");
     expect(view.byTestID("task-item-failed").textContent).toContain("节点已移除");
@@ -459,7 +461,9 @@ describe("TaskListPopover and NodeThumbnail", () => {
     await act(async () => {
       setLocaleForTest("en");
     });
-    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("Tasks");
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe(
+      "Tasks, 1 active task, 1 failed task",
+    );
     expect(view.byTestID("task-item-running").textContent).toContain("Generating · 45%");
     expect(view.byTestID("task-item-failed").textContent).toContain("Image Node");
     expect(view.byTestID("task-item-failed").textContent).toContain("Node removed");
@@ -478,7 +482,9 @@ describe("TaskListPopover and NodeThumbnail", () => {
     await act(async () => {
       setLocaleForTest("zh-Hans");
     });
-    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe("任务列表");
+    expect(view.byTestID("task-list-trigger").getAttribute("aria-label")).toBe(
+      "任务列表，1 个未结束任务，1 个失败任务",
+    );
     expect(view.byTestID("task-item-running").textContent).toContain("生成中 · 45%");
   });
 
@@ -494,5 +500,14 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(openClasses).toContain("bg-well");
     expect(openClasses).toContain("text-ink-primary");
     expect(openClasses).not.toContain("bg-glass-hud");
+  });
+
+  test("renders a single unified error card instead of stacking error banner over empty state", async () => {
+    const view = await renderList([], { open: true, taskListError: "任务列表加载失败" });
+    const errorState = view.byTestID("task-list-error-state");
+    expect(errorState.getAttribute("role")).toBe("alert");
+    expect(errorState.textContent).toContain("任务列表加载失败");
+    expect(view.queryTestID("task-list-empty")).toBeNull();
+    expect(view.byTestID("task-list-popover").querySelectorAll('[role="alert"]')).toHaveLength(1);
   });
 });

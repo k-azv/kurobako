@@ -53,6 +53,7 @@ import {
 } from "@/lib/desktopContextMenu";
 import { formatNumber } from "@/lib/formatters";
 import { activeMessages, useLocale } from "@/lib/i18n";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { cn } from "@/lib/utils";
 import { InlineNameInput } from "./InlineNameInput";
 import {
@@ -196,7 +197,7 @@ function LibraryTreeRow({
     <>
       <div
         className="group flex h-[30px] min-h-[30px] min-w-0 items-center gap-0.5 rounded-xs pr-1 transition-colors duration-150 ease-optical"
-        style={{ paddingLeft: `${8 + depth * 14}px` }}
+        style={{ paddingLeft: `${8 + Math.min(depth, 5) * 14}px` }}
         data-drop-folder-id={folder.id}
         data-drop-active={shared.dropTargetFolderID === folder.id ? "true" : undefined}
       >
@@ -253,7 +254,9 @@ function LibraryTreeRow({
             onKeyDown={handleKeyDown}
           >
             <FolderIcon size={14} className="flex-none" />
-            <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+            <span className="min-w-0 flex-1 truncate" title={folder.name}>
+              {folder.name}
+            </span>
             <span
               className={cn(
                 "flex-none font-mono text-[11px] tabular-nums",
@@ -271,7 +274,7 @@ function LibraryTreeRow({
               "grid size-[22px] flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-all duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary aria-expanded:bg-interactive-hover aria-expanded:text-ink-primary aria-expanded:opacity-100",
               isActive
                 ? "opacity-100"
-                : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
+                : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100",
             )}
             aria-label={messages.libraryFolderActionsAriaLabel(folder.name)}
             data-testid={`library-folder-menu-${folder.id}`}
@@ -453,7 +456,9 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
           onClick={() => onSelectFolder("all")}
         >
           <Library size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate">{messages.libraryAllItems()}</span>
+          <span className="min-w-0 flex-1 truncate" title={messages.libraryAllItems()}>
+            {messages.libraryAllItems()}
+          </span>
           <span
             className={cn(
               "flex-none font-mono text-[11px] tabular-nums",
@@ -474,7 +479,9 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
           onClick={() => onSelectFolder("")}
         >
           <FolderOpen size={14} className="flex-none" />
-          <span className="min-w-0 flex-1 truncate">{messages.libraryRootFolder()}</span>
+          <span className="min-w-0 flex-1 truncate" title={messages.libraryRootFolder()}>
+            {messages.libraryRootFolder()}
+          </span>
           <span
             className={cn(
               "flex-none font-mono text-[11px] tabular-nums",
@@ -519,6 +526,7 @@ export function FolderMoveDialog({
 }: FolderMoveDialogProps): ReactElement {
   const { messages } = useLocale();
   const [selectedFolderID, setSelectedFolderID] = useState(currentFolderID);
+  const listboxRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -533,13 +541,62 @@ export function FolderMoveDialog({
     [excludedFolderIDs, folders],
   );
 
+  const optionIDs = useMemo(() => ["", ...options.map((entry) => entry.folder.id)], [options]);
+
+  const selectAndFocusIndex = (index: number) => {
+    const clamped = Math.max(0, Math.min(optionIDs.length - 1, index));
+    const nextID = optionIDs[clamped];
+    if (nextID === undefined) return;
+    setSelectedFolderID(nextID);
+    const buttons = listboxRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]');
+    buttons?.[clamped]?.focus();
+  };
+
+  const handleListboxKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (busy) return;
+    const currentIndex = Math.max(0, optionIDs.indexOf(selectedFolderID));
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        selectAndFocusIndex(currentIndex + 1);
+        return;
+      case "ArrowUp":
+        event.preventDefault();
+        selectAndFocusIndex(currentIndex - 1);
+        return;
+      case "Home":
+        event.preventDefault();
+        selectAndFocusIndex(0);
+        return;
+      case "End":
+        event.preventDefault();
+        selectAndFocusIndex(optionIDs.length - 1);
+        return;
+      case "Enter":
+        if (selectedFolderID !== currentFolderID) {
+          event.preventDefault();
+          event.stopPropagation();
+          void onConfirm(selectedFolderID);
+        }
+        return;
+      default:
+        return;
+    }
+  };
+
   const handleOptionDoubleClick = (targetFolderID: string) => {
     if (busy || targetFolderID === currentFolderID) return;
     void onConfirm(targetFolderID);
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && busy) return;
+        onOpenChange(next);
+      }}
+    >
       <DialogContent
         className="flex max-h-[min(720px,calc(100vh-48px))]! w-[min(440px,100%)]! flex-col gap-[13px] overflow-y-auto! rounded-xl! p-[18px]!"
         data-testid="library-move-dialog"
@@ -547,6 +604,7 @@ export function FolderMoveDialog({
           if (event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
+            if (busy) return;
             onOpenChange(false);
           }
         }}
@@ -563,22 +621,26 @@ export function FolderMoveDialog({
             size="sm"
             className="h-[30px]! w-[30px]! flex-none bg-interactive-rest text-ink-secondary hover:bg-interactive-active hover:text-ink-primary"
             aria-label={messages.libraryMoveDialogCloseAriaLabel()}
+            disabled={busy}
             onClick={() => onOpenChange(false)}
           >
             <XIcon size={16} />
           </Button>
         </header>
         <div
+          ref={listboxRef}
           className="library-scroll flex max-h-[260px] flex-col gap-0.5 overflow-y-auto rounded-sm border border-border-subtle bg-input p-[5px]"
           role="listbox"
           aria-label={messages.libraryMoveTargetListAriaLabel()}
+          onKeyDown={handleListboxKeyDown}
         >
           <button
             type="button"
             role="option"
             aria-selected={selectedFolderID === ""}
+            disabled={busy}
             className={cn(
-              "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical",
+              "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55",
               selectedFolderID === ""
                 ? "bg-interactive-active font-semibold text-ink-primary"
                 : "bg-transparent text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
@@ -588,7 +650,9 @@ export function FolderMoveDialog({
             onDoubleClick={() => handleOptionDoubleClick("")}
           >
             <FolderIcon size={14} />
-            <span className="min-w-0 flex-1 truncate">{messages.libraryRootFolder()}</span>
+            <span className="min-w-0 flex-1 truncate" title={messages.libraryRootFolder()}>
+              {messages.libraryRootFolder()}
+            </span>
             {currentFolderID === "" ? (
               <small className="flex-none text-[11px] text-ink-muted">
                 {messages.libraryMoveCurrentBadge()}
@@ -601,19 +665,22 @@ export function FolderMoveDialog({
               type="button"
               role="option"
               aria-selected={selectedFolderID === folder.id}
+              disabled={busy}
               className={cn(
-                "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical",
+                "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-xs border-0 px-3 py-1.5 text-left text-xs transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55",
                 selectedFolderID === folder.id
                   ? "bg-interactive-active font-semibold text-ink-primary"
                   : "bg-transparent text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary",
               )}
               data-testid={`library-move-option-${folder.id}`}
-              style={{ paddingLeft: `${12 + depth * 16}px` }}
+              style={{ paddingLeft: `${12 + Math.min(depth, 5) * 16}px` }}
               onClick={() => setSelectedFolderID(folder.id)}
               onDoubleClick={() => handleOptionDoubleClick(folder.id)}
             >
               <FolderIcon size={14} />
-              <span className="min-w-0 flex-1 truncate">{folder.name}</span>
+              <span className="min-w-0 flex-1 truncate" title={folder.name}>
+                {folder.name}
+              </span>
               {currentFolderID === folder.id ? (
                 <small className="flex-none text-[11px] text-ink-muted">
                   {messages.libraryMoveCurrentBadge()}
@@ -631,7 +698,7 @@ export function FolderMoveDialog({
           </p>
         ) : null}
         <div className="flex justify-end gap-2 pt-0.5">
-          <Button variant="secondary" size="md" onClick={() => onOpenChange(false)}>
+          <Button variant="secondary" size="md" disabled={busy} onClick={() => onOpenChange(false)}>
             {messages.sharedActionCancel()}
           </Button>
           <Button
@@ -730,6 +797,7 @@ export function FolderSelect({
   const [creatingBusy, setCreatingBusy] = useState(false);
   const [createError, setCreateError] = useState<LibraryErrorState>(null);
   const createSessionRef = useRef(0);
+  const composingRef = useRef(false);
 
   useEffect(() => {
     createSessionRef.current += 1;
@@ -876,11 +944,18 @@ export function FolderSelect({
             }
             value={newName}
             onChange={(event) => setNewName(event.target.value)}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={() => {
+              composingRef.current = false;
+            }}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing) return;
+              if (isImeComposingKeyEvent(event.nativeEvent, null) || composingRef.current) return;
               if (event.key === "Escape") {
                 event.preventDefault();
                 event.stopPropagation();
+                if (creatingBusy) return;
                 setCreating(false);
                 setCreateError(null);
                 return;
@@ -908,6 +983,7 @@ export function FolderSelect({
             size="sm"
             className="h-8! w-8! flex-none rounded-xs! border border-border-subtle bg-interactive-rest! p-0! text-ink-secondary! ring-0! shadow-none! hover:not-disabled:border-border-strong hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
             aria-label={messages.libraryCancelNewFolderAriaLabel()}
+            disabled={disabled || creatingBusy}
             onClick={() => {
               setCreating(false);
               setCreateError(null);

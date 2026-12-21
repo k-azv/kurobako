@@ -235,9 +235,11 @@ function CardActionMenu({
   triggerTestID,
   triggerLabel,
   triggerClassName,
+  triggerDisabled = false,
   mediaOverlay = false,
   menuTestID,
   deleteLabel,
+  deleteTestID,
   deleting,
   deleteHandoffFocus = false,
   primaryItems,
@@ -250,33 +252,40 @@ function CardActionMenu({
   triggerTestID: string;
   triggerLabel: string;
   triggerClassName?: string;
+  triggerDisabled?: boolean;
   mediaOverlay?: boolean;
   menuTestID: string;
   deleteLabel: string;
+  deleteTestID?: string;
   deleting: boolean;
   deleteHandoffFocus?: boolean;
   primaryItems: ReactNode;
-  onStartRename: () => void;
+  onStartRename?: () => void;
   onCut?: () => void;
-  onMove: () => void;
+  onMove?: () => void;
   onDelete: () => void;
 }) {
   const { messages } = useLocale();
+  const hasEditItems = Boolean(onStartRename || onCut || onMove);
   return (
     <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
       <MenuTrigger
         type="button"
         data-media-focus={mediaOverlay ? "outer" : undefined}
         className={cn(
-          "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 p-0 transition-all duration-150 ease-optical",
+          "grid size-6 flex-none cursor-pointer place-items-center rounded-full border-0 p-0 transition-all duration-150 ease-optical disabled:cursor-wait disabled:opacity-55",
           mediaOverlay
-            ? "bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:bg-interactive-strong hover:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
-            : "bg-transparent text-ink-secondary hover:bg-interactive-strong hover:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
+            ? "bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
+            : "bg-transparent text-ink-secondary hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
           triggerClassName,
         )}
         aria-label={triggerLabel}
         data-testid={triggerTestID}
-        onPointerDown={menu.prepareTrigger}
+        disabled={triggerDisabled}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          menu.prepareTrigger();
+        }}
         onClick={(event) => {
           event.stopPropagation();
           menu.prepareTrigger();
@@ -292,38 +301,47 @@ function CardActionMenu({
         data-testid={menuTestID}
       >
         {primaryItems}
-        <MenuSeparator />
-        <MenuItem
-          onClick={() => {
-            menu.inlineEditActiveRef.current = true;
-            menu.handoffFocus();
-            onStartRename();
-          }}
-        >
-          <Pencil size={14} />
-          {messages.sharedActionRename()}
-        </MenuItem>
-        {onCut ? (
-          <MenuItem onClick={onCut}>
-            <Scissors size={14} />
-            {messages.libraryActionCut()}
-          </MenuItem>
+        {hasEditItems ? (
+          <>
+            <MenuSeparator />
+            {onStartRename ? (
+              <MenuItem
+                onClick={() => {
+                  menu.inlineEditActiveRef.current = true;
+                  menu.handoffFocus();
+                  onStartRename();
+                }}
+              >
+                <Pencil size={14} />
+                {messages.sharedActionRename()}
+              </MenuItem>
+            ) : null}
+            {onCut ? (
+              <MenuItem onClick={onCut}>
+                <Scissors size={14} />
+                {messages.libraryActionCut()}
+              </MenuItem>
+            ) : null}
+            {onMove ? (
+              <MenuItem
+                onClick={() => {
+                  menu.handoffFocus();
+                  onMove();
+                }}
+              >
+                <FolderInput size={14} />
+                {messages.libraryActionMoveTo()}
+              </MenuItem>
+            ) : null}
+          </>
         ) : null}
-        <MenuItem
-          onClick={() => {
-            menu.handoffFocus();
-            onMove();
-          }}
-        >
-          <FolderInput size={14} />
-          {messages.libraryActionMoveTo()}
-        </MenuItem>
         <MenuSeparator />
         <MenuItem
           danger
           confirming={menu.confirmDelete}
-          disabled={deleting}
+          disabled={deleting || triggerDisabled}
           closeOnClick={menu.confirmDelete}
+          testID={deleteTestID}
           onClick={() => {
             if (!menu.confirmDelete) {
               menu.setConfirmDelete(true);
@@ -409,7 +427,9 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
             onCancel={onCancelRename}
           />
         ) : (
-          <strong className="truncate text-xs font-semibold text-ink-primary">{folder.name}</strong>
+          <strong className="truncate text-xs font-semibold text-ink-primary" title={folder.name}>
+            {folder.name}
+          </strong>
         )}
         <span className="font-mono text-[11px] tabular-nums text-ink-muted">
           {messages.libraryItemCount(itemCount)}
@@ -422,7 +442,7 @@ export const LibraryFolderCard = memo(function LibraryFolderCard({
         triggerClassName={
           selected
             ? "opacity-100"
-            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
+            : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100"
         }
         menuTestID={`library-folder-context-menu-${folder.id}`}
         deleteLabel={messages.libraryActionDeleteEmptyFolder()}
@@ -482,15 +502,16 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
   const menu = useCardMenu(renaming, onSelect, cardRef);
   const previewLabel =
     item.kind === "text" ? messages.libraryActionViewText() : messages.libraryActionPreview();
+  const metricText = assetItemMetricText(item);
   return (
     <article
       ref={cardRef}
       data-media-focus="inset"
       {...cardInteractions(
         cn(
-          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_130px] [content-visibility:auto]",
+          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
           selected
-            ? "border-[1.5px] border-focus-ring shadow-card-sm"
+            ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
             : "ring-1 ring-inset ring-rim-resting",
         ),
         {
@@ -529,7 +550,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
           "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
           selected
             ? "opacity-100"
-            : "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
+            : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
         )}
       >
         <button
@@ -595,10 +616,15 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
             onCancel={onCancelRename}
           />
         ) : (
-          <strong className="truncate text-xs font-semibold text-ink-primary">{item.name}</strong>
+          <strong className="truncate text-xs font-semibold text-ink-primary" title={item.name}>
+            {item.name}
+          </strong>
         )}
-        <span className="truncate font-mono text-[11px] tabular-nums text-ink-secondary">
-          {assetItemMetricText(item)}
+        <span
+          className="truncate font-mono text-[11px] tabular-nums text-ink-secondary"
+          title={metricText}
+        >
+          {metricText}
         </span>
       </div>
     </article>
@@ -647,10 +673,10 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       ref={cardRef}
       {...cardInteractions(
         cn(
-          "relative flex min-h-[152px] min-w-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-sm bg-elevated bg-linear-to-br from-interactive-subtle via-transparent to-transparent p-2.5 transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_152px] [content-visibility:auto]",
+          "group relative flex aspect-video min-h-[118px] min-w-0 cursor-grab touch-none flex-col gap-1.5 overflow-hidden rounded-sm bg-elevated bg-linear-to-br from-interactive-subtle via-transparent to-transparent p-2.5 transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_118px] [content-visibility:auto]",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
-            : "ring-1 ring-inset ring-rim-resting",
+            : "ring-1 ring-inset ring-rim-resting hover:ring-rim-focused",
         ),
         {
           cut,
@@ -665,10 +691,27 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       data-testid={`library-prompt-${prompt.id}`}
       aria-label={messages.librarySavedPromptCardAriaLabel(prompt.name)}
     >
-      <div className="flex items-center justify-between gap-2">
-        <Chip variant="status" size="xs" className="px-2 ring-0 text-ink-secondary">
+      <div className="flex min-w-0 items-center gap-1.5">
+        <Chip variant="status" size="xs" className="flex-none px-1.5 ring-0 text-ink-secondary">
           {mediaKindLabel(prompt.node_kind)}
         </Chip>
+        {renaming ? (
+          <InlineNameInput
+            className="min-w-0 flex-1"
+            initialValue={prompt.name}
+            testID={`library-prompt-rename-${prompt.id}`}
+            ariaLabel={messages.libraryRenamePromptAriaLabel(prompt.name)}
+            onCommit={onCommitRename}
+            onCancel={onCancelRename}
+          />
+        ) : (
+          <strong
+            className="min-w-0 flex-1 truncate text-xs font-semibold text-ink-primary"
+            title={prompt.name}
+          >
+            {prompt.name}
+          </strong>
+        )}
         <CardActionMenu
           menu={menu}
           triggerTestID={`library-prompt-menu-${prompt.id}`}
@@ -706,47 +749,44 @@ export const SavedPromptCard = memo(function SavedPromptCard({
           }
         />
       </div>
-      {renaming ? (
-        <InlineNameInput
-          initialValue={prompt.name}
-          testID={`library-prompt-rename-${prompt.id}`}
-          ariaLabel={messages.libraryRenamePromptAriaLabel(prompt.name)}
-          onCommit={onCommitRename}
-          onCancel={onCancelRename}
-        />
-      ) : (
-        <strong className="truncate text-xs font-semibold text-ink-primary">{prompt.name}</strong>
-      )}
-      <p className="m-0 line-clamp-2 min-h-8 text-[11.5px] leading-[1.45] text-ink-secondary">
+      <p className="m-0 line-clamp-2 min-w-0 text-[11px] leading-[1.45] text-ink-secondary">
         {excerpt(archivedPromptTokensDisplayText(prompt.prompt, prompt.attachments))}
       </p>
-      {visibleThumbs.length ? (
-        <div className="flex items-center gap-[5px]">
-          {visibleThumbs.map((attachment) => (
-            <MediaFrame
-              key={attachment.id}
-              radius="xs"
-              className="h-6 w-9 flex-none bg-base [&_img]:block [&_img]:size-full [&_img]:object-cover [&_small]:hidden [&_video]:block [&_video]:size-full [&_video]:object-cover"
-            >
-              <MediaAssetVisual
-                kind={attachment.kind}
-                media={attachment.media}
-                name={attachment.name}
-              />
-            </MediaFrame>
-          ))}
-          {extraCount > 0 ? (
-            <Chip variant="status" size="xs" tabular className="h-6 rounded-xs! px-1.5 ring-0">
-              +{formatNumber(extraCount)}
-            </Chip>
-          ) : null}
-        </div>
-      ) : null}
-      <div className="mt-auto flex min-w-0 items-center gap-1 pt-0.5">
+      <div className="mt-auto flex min-w-0 items-center justify-between gap-2 pt-0.5">
+        {visibleThumbs.length ? (
+          <div className="flex min-w-0 items-center -space-x-1.5">
+            {visibleThumbs.map((attachment) => (
+              <MediaFrame
+                key={attachment.id}
+                radius="xs"
+                rim={false}
+                className="h-5 w-7 flex-none bg-base ring-1 ring-elevated [&_img]:block [&_img]:size-full [&_img]:object-cover [&_small]:hidden [&_video]:block [&_video]:size-full [&_video]:object-cover"
+              >
+                <MediaAssetVisual
+                  kind={attachment.kind}
+                  media={attachment.media}
+                  name={attachment.name}
+                />
+              </MediaFrame>
+            ))}
+            {extraCount > 0 ? (
+              <Chip
+                variant="status"
+                size="xs"
+                tabular
+                className="z-1 h-5 rounded-xs! bg-well px-1 text-[11px] ring-1 ring-elevated"
+              >
+                +{formatNumber(extraCount)}
+              </Chip>
+            ) : null}
+          </div>
+        ) : (
+          <span className="min-w-0 flex-1" aria-hidden="true" />
+        )}
         <Button
-          variant="primary"
-          size="sm"
-          className="h-[26px]! w-full gap-[5px]! px-2.5! text-[11.5px]! hover:not-disabled:transform-none!"
+          variant="secondary"
+          size="xs"
+          className="flex-none whitespace-nowrap px-2 text-ink-primary"
           data-testid={`library-prompt-apply-${prompt.id}`}
           disabled={applying}
           onClick={(event) => {
@@ -754,7 +794,7 @@ export const SavedPromptCard = memo(function SavedPromptCard({
             onApply();
           }}
         >
-          {applying ? <LoaderCircle className="spin" size={12} /> : null}
+          {applying ? <LoaderCircle className="spin" size={11} /> : null}
           {primaryLabel}
         </Button>
       </div>
@@ -778,7 +818,7 @@ export interface ProjectAssetCardProps {
 
 export const ProjectAssetCard = memo(function ProjectAssetCard({
   asset,
-  selected: _selected = false,
+  selected = false,
   busy = false,
   adding = false,
   deleting = false,
@@ -801,21 +841,25 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
   const metricText =
     asset.kind === "audio" ? formatDuration(asset.duration_ms) : formatByteSize(asset.size_bytes);
   const dimensions = formatDimensions(asset.width, asset.height);
+  const metricSummary =
+    statusHint || [mediaKindLabel(asset.kind), dimensions, metricText].filter(Boolean).join(" · ");
 
   const runMenuAction = (action: () => void) => {
     menu.handoffFocus();
     action();
   };
 
-  const overlayIconBtnClass =
-    "grid size-6 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-secondary transition-colors duration-150 ease-optical hover:not-disabled:bg-media-overlay hover:not-disabled:text-ink-primary disabled:cursor-wait disabled:opacity-55";
-
   return (
     <article
       ref={cardRef}
       data-media-focus="inset"
       {...cardInteractions(
-        "group relative flex h-[146px] cursor-grab touch-none flex-col overflow-hidden rounded-md bg-elevated shadow-card-sm active:cursor-grabbing [contain-intrinsic-size:auto_146px] [content-visibility:auto]",
+        cn(
+          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm bg-base transition-all duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
+          selected
+            ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
+            : "ring-1 ring-inset ring-rim-resting",
+        ),
         {
           onSelect,
           onActivate: onPreview,
@@ -834,105 +878,50 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
       <MediaFrame
         radius="sm"
         rim={false}
-        className="min-h-0 flex-1 rounded-none! bg-base [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+        className="absolute inset-0 size-full rounded-none! bg-base [&>.media-asset-icon]:pb-6 [&_img]:block [&_img]:size-full [&_img]:object-cover [&_video]:block [&_video]:size-full [&_video]:object-cover"
       >
         <MediaAssetVisual kind={asset.kind} media={asset} name={asset.name} />
       </MediaFrame>
-      <div className="grid gap-[1px] bg-linear-to-t from-canvas/95 to-canvas/70 px-[9px] pt-2 pb-[9px]">
-        <strong className="truncate text-[11.5px] font-semibold text-ink-primary">{name}</strong>
-        <span className="truncate font-mono text-[11px] tabular-nums text-ink-muted">
-          {mediaKindLabel(asset.kind)}
-          {dimensions ? ` · ${dimensions}` : ""}
-        </span>
-        <small className="truncate font-mono text-[11px] tabular-nums text-ink-muted">
-          {statusHint || metricText}
-        </small>
-      </div>
-      <div className="absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-between gap-[5px] opacity-0 transition-opacity duration-150 ease-optical group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+      <div
+        className={cn(
+          "absolute inset-x-1.5 top-1.5 z-2 flex items-center justify-end gap-[5px] transition-opacity duration-150 ease-optical",
+          selected
+            ? "opacity-100"
+            : "library-card-actions opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100",
+        )}
+      >
         <button
-          className={cn(overlayIconBtnClass, "text-ink-primary")}
-          data-media-focus="outer"
-          data-testid={`library-asset-preview-${asset.id}`}
           type="button"
-          aria-label={messages.libraryPreviewAssetAriaLabel(name)}
-          title={messages.libraryPreviewAssetTitle()}
-          disabled={busy}
+          data-media-focus="outer"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-[9px] text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-colors duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse disabled:cursor-wait disabled:opacity-60"
+          data-testid={`library-asset-add-${asset.id}`}
+          aria-label={messages.libraryAddAssetToCanvasAriaLabel(name)}
+          title={statusHint || messages.libraryActionAddToCanvas()}
+          disabled={busy || notReady}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={(event) => {
             event.stopPropagation();
-            onPreview();
+            if (!notReady) onAddToCanvas();
           }}
           onDoubleClick={(event) => event.stopPropagation()}
         >
-          <Eye size={13} />
+          {adding ? <LoaderCircle className="spin" size={12} /> : <Plus size={12} />}
+          <span>{messages.libraryActionAddToCanvas()}</span>
         </button>
-        <div className="flex items-center gap-1">
-          <button
-            className={cn(
-              overlayIconBtnClass,
-              "text-ink-primary hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse",
-            )}
-            data-media-focus="outer"
-            type="button"
-            aria-label={messages.libraryAddAssetToCanvasAriaLabel(name)}
-            title={statusHint || messages.libraryActionAddToCanvas()}
-            data-testid={`library-asset-add-${asset.id}`}
-            disabled={busy || notReady}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              if (!notReady) onAddToCanvas();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {adding ? <LoaderCircle className="spin" size={13} /> : <Plus size={13} />}
-          </button>
-          <button
-            className={overlayIconBtnClass}
-            data-media-focus="outer"
-            type="button"
-            aria-label={messages.librarySaveAssetAriaLabel(name)}
-            title={messages.libraryActionSaveToLibrary()}
-            data-testid={`library-asset-save-${asset.id}`}
-            disabled={busy}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSaveToLibrary();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            <Save size={13} />
-          </button>
-          <Menu open={menu.menuOpen} onOpenChange={menu.onOpenChange}>
-            <MenuTrigger
-              type="button"
-              data-media-focus="outer"
-              className={cn(
-                overlayIconBtnClass,
-                "aria-expanded:bg-media-overlay aria-expanded:text-ink-primary",
-              )}
-              aria-label={messages.libraryAssetActionsAriaLabel(name)}
-              data-testid={`library-asset-menu-${asset.id}`}
-              disabled={busy}
-              onPointerDown={(event) => {
-                event.stopPropagation();
-                menu.prepareTrigger();
-              }}
-              onClick={(event) => {
-                event.stopPropagation();
-                menu.prepareTrigger();
-              }}
-            >
-              <Ellipsis size={14} />
-            </MenuTrigger>
-            <MenuContent
-              open={menu.menuOpen}
-              anchor={menu.menuAnchor ?? undefined}
-              align={menu.menuAnchor ? "start" : "end"}
-              finalFocus={menu.finalFocus}
-              data-testid={`library-asset-context-menu-${asset.id}`}
-            >
+        <CardActionMenu
+          menu={menu}
+          mediaOverlay
+          triggerTestID={`library-asset-menu-${asset.id}`}
+          triggerLabel={messages.libraryAssetActionsAriaLabel(name)}
+          triggerDisabled={busy}
+          menuTestID={`library-asset-context-menu-${asset.id}`}
+          deleteLabel={messages.libraryActionDeleteAsset()}
+          deleteTestID={`library-asset-context-delete-${asset.id}`}
+          deleting={deleting}
+          deleteHandoffFocus
+          onDelete={onDelete}
+          primaryItems={
+            <>
               <MenuItem
                 disabled={busy}
                 testID={`library-asset-context-preview-${asset.id}`}
@@ -959,39 +948,20 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
                 <Save size={14} />
                 {messages.libraryActionSaveToLibrary()}
               </MenuItem>
-              <MenuSeparator />
-              <MenuItem
-                danger
-                disabled={busy}
-                testID={`library-asset-context-delete-${asset.id}`}
-                onClick={() => runMenuAction(onDelete)}
-              >
-                <Trash2 size={14} />
-                {messages.libraryActionDeleteAsset()}
-              </MenuItem>
-            </MenuContent>
-          </Menu>
-          <button
-            className={cn(
-              overlayIconBtnClass,
-              "hover:not-disabled:bg-status-danger-strong hover:not-disabled:text-ink-on-strong",
-            )}
-            data-media-focus="outer"
-            data-testid={`library-asset-delete-${asset.id}`}
-            type="button"
-            aria-label={messages.libraryDeleteAssetAriaLabel(name)}
-            title={messages.libraryActionDeleteAsset()}
-            disabled={busy}
-            onPointerDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              onDelete();
-            }}
-            onDoubleClick={(event) => event.stopPropagation()}
-          >
-            {deleting ? <LoaderCircle className="spin" size={13} /> : <Trash2 size={13} />}
-          </button>
-        </div>
+            </>
+          }
+        />
+      </div>
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-[1px] bg-linear-to-t from-canvas/95 via-canvas/60 to-transparent px-2.5 pt-[22px] pb-2">
+        <strong className="truncate text-xs font-semibold text-ink-primary" title={name}>
+          {name}
+        </strong>
+        <span
+          className="truncate font-mono text-[11px] tabular-nums text-ink-secondary"
+          title={metricSummary}
+        >
+          {metricSummary}
+        </span>
       </div>
     </article>
   );
