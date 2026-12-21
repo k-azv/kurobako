@@ -336,6 +336,8 @@ function WorkspaceHudRight({
           taskActionErrors={tasks.taskActionErrors}
           taskActionNotices={tasks.taskActionNotices}
           taskListError={tasks.taskListError}
+          isRetryingTaskList={tasks.isRetryingTaskList}
+          onRetryTaskList={tasks.retryTaskList}
           onAction={tasks.requestTaskAction}
           onDismissActionError={tasks.dismissTaskActionError}
           onDismissTaskActionNotice={tasks.dismissTaskActionError}

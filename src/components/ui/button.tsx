@@ -2,7 +2,14 @@ import { Button as BaseButton } from "@base-ui/react/button";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "icon" | "danger" | "warning";
+type ButtonVariant =
+  | "primary"
+  | "secondary"
+  | "ghost"
+  | "icon"
+  | "danger"
+  | "danger-subtle"
+  | "warning";
 type ButtonSize = "xs" | "sm" | "md" | "lg";
 
 export type ButtonProps = Omit<ComponentProps<typeof BaseButton>, "className"> & {
@@ -17,6 +24,7 @@ const variants: Record<ButtonVariant, string> = {
   ghost: "ui-button--ghost",
   icon: "ui-button--icon",
   danger: "ui-button--danger",
+  "danger-subtle": "ui-button--danger-subtle",
   warning: "ui-button--warning",
 };
 

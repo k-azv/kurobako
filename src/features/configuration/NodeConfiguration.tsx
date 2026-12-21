@@ -1153,17 +1153,17 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
             }}
           />
 
-          <ConfigurationModeRow
-            modes={evaluated?.modes}
-            inputMode={config?.input_mode}
-            hasConfig={Boolean(config)}
-            readOnly={readOnly || pendingModelSwitch}
-            readiness={readiness}
-            changeInputMode={changeInputMode}
-            quotaEntries={quotaEntries}
-          />
-
           <ConfigurationScrollBody>
+            <ConfigurationModeRow
+              modes={evaluated?.modes}
+              inputMode={config?.input_mode}
+              hasConfig={Boolean(config)}
+              readOnly={readOnly || pendingModelSwitch}
+              readiness={readiness}
+              changeInputMode={changeInputMode}
+              quotaEntries={quotaEntries}
+            />
+
             <ConfigurationReferences
               dropHover={dropHover}
               readOnly={readOnly}

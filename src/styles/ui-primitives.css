@@ -55,6 +55,28 @@
     transform: translateY(1px);
   }
 
+  .ui-button--danger-subtle {
+    background: var(--status-failed-soft);
+    box-shadow: inset 0 0 0 1px var(--status-failed-border);
+    color: var(--status-failed);
+  }
+
+  .ui-button--danger-subtle:hover:not(:disabled) {
+    background: var(--status-failed-soft-strong);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--status-failed) 38%, transparent);
+    color: color-mix(in srgb, var(--status-failed) 92%, var(--ink-primary));
+  }
+
+  .ui-button--danger-subtle:active:not(:disabled) {
+    transform: translateY(1px);
+  }
+
+  .ui-button--danger-subtle:disabled {
+    cursor: not-allowed;
+    color: var(--status-failed-muted);
+    opacity: 0.45;
+  }
+
   .ui-button--warning {
     background: var(--status-warning-soft);
     box-shadow: inset 0 0 0 1px var(--status-warning-border);

@@ -48,6 +48,8 @@ export interface TaskListPopoverProps {
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskListError: string;
+  isRetryingTaskList?: boolean;
+  onRetryTaskList?: () => void;
   onAction: (action: TaskAction, taskID: string) => void;
   onDismissActionError: (taskID: string) => void;
   onDismissTaskActionNotice: (taskID: string) => void;
@@ -68,6 +70,8 @@ export function TaskListPopover({
   taskActionErrors,
   taskActionNotices,
   taskListError,
+  isRetryingTaskList = false,
+  onRetryTaskList,
   onAction,
   onDismissActionError,
   onDismissTaskActionNotice,
@@ -177,13 +181,31 @@ export function TaskListPopover({
         </header>
 
         {taskListError && !empty ? (
-          <p
-            className="mx-0.5 mt-0 mb-2 flex items-start gap-1.5 rounded-sm bg-status-failed-soft px-[9px] py-2 text-[11px] leading-[1.45] text-status-failed"
+          <div
+            className="mx-0.5 mt-0 mb-2 flex items-center justify-between gap-2 rounded-sm bg-status-failed-soft px-[9px] py-2 text-[11px] leading-[1.45] text-status-failed"
+            data-testid="task-list-error-banner"
             role="alert"
           >
-            <CircleAlert className="mt-px flex-none" size={13} />
-            <span>{taskListError}</span>
-          </p>
+            <span className="flex min-w-0 flex-1 items-start gap-1.5">
+              <CircleAlert className="mt-px flex-none" size={13} aria-hidden="true" />
+              <span className="min-w-0 [overflow-wrap:anywhere]">{taskListError}</span>
+            </span>
+            <Button
+              className="flex-none"
+              data-testid="task-list-banner-retry-button"
+              variant="secondary"
+              size="xs"
+              type="button"
+              disabled={isRetryingTaskList || !onRetryTaskList}
+              aria-busy={isRetryingTaskList || undefined}
+              onClick={() => onRetryTaskList?.()}
+            >
+              {isRetryingTaskList ? (
+                <LoaderCircle className="spin" size={12} aria-hidden="true" />
+              ) : null}
+              {messages.sharedActionRetry()}
+            </Button>
+          </div>
         ) : null}
 
         {empty && taskListError ? (
@@ -198,8 +220,19 @@ export function TaskListPopover({
             <p className="m-0 text-xs leading-[1.5] text-status-failed [overflow-wrap:anywhere]">
               {taskListError}
             </p>
-            <Button variant="secondary" size="xs" type="button" onClick={() => onOpenChange(false)}>
-              {messages.sharedActionClose()}
+            <Button
+              data-testid="task-list-retry-button"
+              variant="secondary"
+              size="xs"
+              type="button"
+              disabled={isRetryingTaskList || !onRetryTaskList}
+              aria-busy={isRetryingTaskList || undefined}
+              onClick={() => onRetryTaskList?.()}
+            >
+              {isRetryingTaskList ? (
+                <LoaderCircle className="spin" size={12} aria-hidden="true" />
+              ) : null}
+              {messages.sharedActionRetry()}
             </Button>
           </div>
         ) : (

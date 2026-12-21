@@ -67,6 +67,8 @@ export interface WorkspaceTasksResult {
   taskActionErrors: Readonly<Record<string, TaskActionFailure>>;
   taskActionNotices: Readonly<Record<string, TaskActionNotice>>;
   taskListError: string;
+  isRetryingTaskList: boolean;
+  retryTaskList: () => void;
   refreshOnOpen: () => void;
   requestTaskAction: (action: TaskAction, taskID: string) => void;
   focusTaskNode: (nodeID: string) => void;
@@ -298,6 +300,9 @@ export function useWorkspaceTasks({
   const refreshOnOpen = useCallback(() => {
     void refetchTasks();
   }, [refetchTasks]);
+  const retryTaskList = useCallback(() => {
+    void refetchTasks();
+  }, [refetchTasks]);
 
   const focusTaskNode = useCallback(
     (nodeID: string) => {
@@ -389,6 +394,8 @@ export function useWorkspaceTasks({
     taskActionErrors,
     taskActionNotices,
     taskListError: tasksQuery.isError ? formatApiError(tasksQuery.error, "task") : "",
+    isRetryingTaskList: tasksQuery.isFetching,
+    retryTaskList,
     refreshOnOpen,
     requestTaskAction,
     focusTaskNode,

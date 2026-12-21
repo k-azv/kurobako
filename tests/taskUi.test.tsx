@@ -68,6 +68,7 @@ async function renderList(
 ) {
   await cleanupDom();
   const mocks = {
+    onRetryTaskList: mock(() => {}),
     onAction: mock(() => {}),
     onDismissActionError: mock(() => {}),
     onDismissTaskActionNotice: mock(() => {}),
@@ -509,5 +510,44 @@ describe("TaskListPopover and NodeThumbnail", () => {
     expect(errorState.textContent).toContain("任务列表加载失败");
     expect(view.queryTestID("task-list-empty")).toBeNull();
     expect(view.byTestID("task-list-popover").querySelectorAll('[role="alert"]')).toHaveLength(1);
+    const retryBtn = view.byTestID<HTMLButtonElement>("task-list-retry-button");
+    expect(retryBtn.textContent).toBe("重试");
+    expect(retryBtn.disabled).toBe(false);
+    await click(retryBtn);
+    expect(view.onRetryTaskList).toHaveBeenCalledTimes(1);
+
+    const retryingView = await renderList([], {
+      open: true,
+      taskListError: "任务列表加载失败",
+      isRetryingTaskList: true,
+    });
+    const busyRetryBtn = retryingView.byTestID<HTMLButtonElement>("task-list-retry-button");
+    expect(busyRetryBtn.disabled).toBe(true);
+    expect(busyRetryBtn.getAttribute("aria-busy")).toBe("true");
+    expect(busyRetryBtn.querySelector("svg.spin")).not.toBeNull();
+
+    const bannerView = await renderList([task("active", "queued", { created_at: 200 })], {
+      open: true,
+      taskListError: "刷新任务失败",
+    });
+    const banner = bannerView.byTestID("task-list-error-banner");
+    expect(banner.getAttribute("role")).toBe("alert");
+    expect(banner.textContent).toContain("刷新任务失败");
+    const bannerRetry = bannerView.byTestID<HTMLButtonElement>("task-list-banner-retry-button");
+    expect(bannerRetry.textContent).toBe("重试");
+    await click(bannerRetry);
+    expect(bannerView.onRetryTaskList).toHaveBeenCalledTimes(1);
+
+    const bannerBusyView = await renderList([task("active", "queued", { created_at: 200 })], {
+      open: true,
+      taskListError: "刷新任务失败",
+      isRetryingTaskList: true,
+    });
+    const busyBannerRetry = bannerBusyView.byTestID<HTMLButtonElement>(
+      "task-list-banner-retry-button",
+    );
+    expect(busyBannerRetry.disabled).toBe(true);
+    expect(busyBannerRetry.getAttribute("aria-busy")).toBe("true");
+    expect(busyBannerRetry.querySelector("svg.spin")).not.toBeNull();
   });
 });

@@ -601,7 +601,7 @@ export function ProviderDetailForm({
             <Button
               data-testid="providers-delete-button"
               type="button"
-              variant="danger"
+              variant="danger-subtle"
               size="sm"
               disabled={locked || busy}
               title={locked ? activeTasksLabel : undefined}

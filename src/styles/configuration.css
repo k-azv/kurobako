@@ -360,3 +360,32 @@
   cursor: not-allowed;
   opacity: 0.45;
 }
+
+@media (max-height: 640px) {
+  .node-configuration {
+    gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .configuration-scroll-body {
+    gap: 6px;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+
+  .configuration-slots {
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+
+  .configuration-prompt-well {
+    gap: 5px;
+    padding-top: 5px;
+    padding-bottom: 5px;
+  }
+
+  .configuration-prompt-input {
+    min-height: 40px;
+  }
+}
