@@ -554,6 +554,10 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
         and theme_probe["after"]["muted"] == "rgb(120, 45, 90)"
         and theme_probe["after"]["bg"] == "rgb(34, 51, 68)"
     ), theme_probe
+    # 等待 2×rAF 让移除临时主题覆写后的真实颜色重绘完成，避免随后 capture_scene 拍到残留探针色
+    automation.eval(
+        "await new Promise(requestAnimationFrame);await new Promise(requestAnimationFrame);return true;"
+    )
 
 
 def run(ctx: harness.SuiteContext) -> None:

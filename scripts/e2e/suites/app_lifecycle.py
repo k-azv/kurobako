@@ -872,6 +872,7 @@ def _run_project_management_first(
     )
 
     _open_project_card_menu(automation, source_id)
+    wait_dialog_settled(automation, "[data-testid=project-card-menu]", "project card menu settled")
     ctx.capture_visual(automation, "project-management-02-card-menu.png")
     click(automation, "[data-testid=project-context-duplicate]")
     clone_name = f"{source_name} 副本"
@@ -941,6 +942,7 @@ def _run_project_management_first(
     assert second_clone_name in automation.eval(
         "return document.querySelector('[data-testid=delete-project-dialog]')?.textContent??'';"
     )
+    wait_dialog_settled(automation, "[data-testid=delete-project-dialog]", "delete clone dialog settled")
     ctx.capture_visual(automation, "project-management-03-delete-dialog.png")
     click(automation, "[data-testid=delete-project-confirm]")
     wait_selector(automation, "[data-testid=delete-project-dialog]", "delete clone dialog closed", absent=True)
