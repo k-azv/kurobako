@@ -152,7 +152,7 @@ export function renderProjectHeader({
     <header className="mb-6 flex min-w-0 items-center justify-between gap-3 max-[900px]:gap-2.5 max-[760px]:mb-4 max-[760px]:flex-wrap">
       <div className="flex flex-none items-center gap-2.5">
         <span
-          className="grid size-6 place-items-center rounded-xs border border-border-strong bg-panel text-ink-primary shadow-rim-highlight"
+          className="grid size-6 place-items-center rounded-xs border border-border-strong bg-panel text-ink-primary"
           aria-hidden="true"
         >
           <svg width="13" height="13" viewBox="0 0 14 14" fill="none">

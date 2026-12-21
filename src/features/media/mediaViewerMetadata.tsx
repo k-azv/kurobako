@@ -198,13 +198,30 @@ function humanizeParameterKey(key: string): string {
     .join(" ");
 }
 
+const KNOWN_ZH_PARAMETER_LABELS: Readonly<Record<string, string>> = {
+  prompt_optimizer: "提示词优化",
+  prompt_expansion_mode: "提示词扩写",
+  disable_prompt_enhanced: "禁用提示词增强",
+  emotion: "情绪",
+  english_normalization: "英文文本规整",
+  instrumental: "纯音乐",
+};
+
+function resolveLocalizedParameterLabel(key: string, locale: string): string {
+  if (locale.toLowerCase().startsWith("zh")) {
+    const localized = KNOWN_ZH_PARAMETER_LABELS[key];
+    if (localized) return localized;
+  }
+  return humanizeParameterKey(key);
+}
+
 function resolveBooleanDisplayValue(rawValue: string): string | null {
   if (rawValue === "true") return activeMessages().catalogOptionOn();
   if (rawValue === "false") return activeMessages().catalogOptionOff();
   return null;
 }
 
-function resolveParameterRows(metadata: AssetMetadata | null): ParametersResult {
+function resolveParameterRows(metadata: AssetMetadata | null, locale: string): ParametersResult {
   if (!metadata) return { ok: true, rows: [] };
   const parsed = parseParams(metadata.params_json);
   if (!parsed.ok) return parsed;
@@ -230,7 +247,7 @@ function resolveParameterRows(metadata: AssetMetadata | null): ParametersResult 
       });
       continue;
     }
-    const friendlyLabel = humanizeParameterKey(key);
+    const friendlyLabel = resolveLocalizedParameterLabel(key, locale);
     const booleanValue = resolveBooleanDisplayValue(rawValue);
     rows.push({
       key,
@@ -320,7 +337,7 @@ function MetadataPanelContent({
     () => resolveGenerationInfo(metadata, catalog),
     [catalog, locale, metadata],
   );
-  const parameters = useMemo(() => resolveParameterRows(metadata), [locale, metadata]);
+  const parameters = useMemo(() => resolveParameterRows(metadata, locale), [locale, metadata]);
   const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [promptCopyState, setPromptCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const [highlightedSlotIndex, setHighlightedSlotIndex] = useState<number | null>(null);
@@ -803,14 +820,24 @@ function renderMetadataInputs(
               <CircleSlash2 size={15} />
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
-              <strong className="truncate text-[11px] font-semibold text-status-failed line-through decoration-status-failed/50">
-                {input.name || messages.sharedConfigUnnamedInput()}
-              </strong>
-              <small className="font-mono text-[11px] text-status-failed-muted">{slotMeta}</small>
+              <span className="flex min-w-0 items-center justify-between gap-2">
+                <strong
+                  className="min-w-0 flex-1 truncate text-[11px] font-semibold text-status-failed line-through decoration-status-failed/50"
+                  title={input.name || messages.sharedConfigUnnamedInput()}
+                >
+                  {input.name || messages.sharedConfigUnnamedInput()}
+                </strong>
+                <em className="shrink-0 rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] leading-[1.2] font-medium whitespace-nowrap text-status-failed not-italic">
+                  {messages.viewerMetaInputRemovedBadge()}
+                </em>
+              </span>
+              <small
+                className="truncate font-mono text-[11px] text-status-failed-muted"
+                title={slotMeta}
+              >
+                {slotMeta}
+              </small>
             </span>
-            <em className="flex-none rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] font-medium text-status-failed not-italic">
-              {messages.viewerMetaInputRemovedBadge()}
-            </em>
           </div>
         ) : (
           <div
@@ -835,10 +862,15 @@ function renderMetadataInputs(
               )}
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
-              <strong className="truncate text-[11px] font-semibold text-ink-primary">
+              <strong
+                className="truncate text-[11px] font-semibold text-ink-primary"
+                title={input.name || messages.sharedConfigUnnamedInput()}
+              >
                 {input.name || messages.sharedConfigUnnamedInput()}
               </strong>
-              <small className="font-mono text-[11px] text-ink-muted">{slotMeta}</small>
+              <small className="truncate font-mono text-[11px] text-ink-muted" title={slotMeta}>
+                {slotMeta}
+              </small>
             </span>
           </div>
         );

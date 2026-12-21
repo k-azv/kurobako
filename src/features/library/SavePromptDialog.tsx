@@ -585,6 +585,7 @@ function PromptAttachmentsSection({
                     </small>
                   </span>
                   <Checkbox
+                    className="rounded-micro"
                     disabled
                     checked={false}
                     aria-label={`${removedName} · ${messages.libraryAttachmentRemovedMeta(roleLabel(input.role))}`}
@@ -637,6 +638,7 @@ function PromptAttachmentsSection({
                 </label>
                 <Checkbox
                   id={checkboxID}
+                  className="rounded-micro"
                   checked={isSelected}
                   disabled={saving}
                   onCheckedChange={(checked) => {

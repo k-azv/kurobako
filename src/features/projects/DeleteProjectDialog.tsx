@@ -7,7 +7,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { CircleAlert, FolderOpen, LoaderCircle, Trash2 } from "@/components/ui/icons";
+import {
+  CircleAlert,
+  FolderOpen,
+  LoaderCircle,
+  Trash2,
+  TriangleAlert,
+} from "@/components/ui/icons";
 import { api, type Project } from "@/api/client";
 import { formatApiError, parseAppError } from "@/lib/errorMessages";
 import { useLocale } from "@/lib/i18n";
@@ -94,8 +100,13 @@ export function DeleteProjectDialog({
               closeDisabled={submitting}
               onClose={onClose}
             >
-              <DialogTitle className="m-0 text-[15px] leading-[1.35] font-semibold tracking-[-0.01em] text-ink-primary">
-                {messages.projectsDeleteDialogTitle()}
+              <DialogTitle className="m-0 flex items-center gap-2 text-[15px] leading-[1.35] font-semibold tracking-[-0.01em] text-ink-primary">
+                <TriangleAlert
+                  className="flex-none text-status-failed"
+                  size={16}
+                  aria-hidden="true"
+                />
+                <span>{messages.projectsDeleteDialogTitle()}</span>
               </DialogTitle>
               <DialogDescription className="mt-2 mb-0 text-xs leading-[1.55] text-ink-secondary [overflow-wrap:anywhere]">
                 {messages.projectsDeleteDialogDescription(project.name)}

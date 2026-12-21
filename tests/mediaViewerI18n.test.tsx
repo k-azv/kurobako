@@ -284,7 +284,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(view.byTestID("viewer-parameter-duration"), "5 秒");
       expectText(view.byTestID("viewer-parameter-aspect_ratio"), "自适应");
       expectText(view.byTestID("viewer-parameter-format"), "音频格式", "mp3");
-      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "Prompt Optimizer", "prompt_optimizer", "开启", "true");
+      expectText(view.byTestID("viewer-parameter-prompt_optimizer"), "提示词优化", "prompt_optimizer", "开启", "true");
       expect(panel().querySelector("caption")?.textContent).toBe("生成参数");
       expect(view.byTestID("viewer-prompt-ref-invalid").textContent).toBe("@已失效参考");
       expectAttr(view.byTestID("viewer-copy-prompt"), "aria-label", "复制提示词");

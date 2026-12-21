@@ -418,7 +418,7 @@ function VersionStackTrigger({
   const { messages } = useLocale();
   const stack = versions.slice(-3);
   const stackFrameClass =
-    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs shadow-card-sm";
+    "version-stack-card absolute right-0 bottom-0 block h-[26px] w-[42px] overflow-hidden rounded-xs border border-canvas shadow-card-sm";
   return (
     <button
       className={cn(
@@ -739,6 +739,7 @@ export function FloatingVersionStack({
     nodeID,
     kind,
     expanded,
+    versionCount,
     orderedVersions,
     selectedVersionID,
     toggle,
@@ -910,8 +911,8 @@ function AudioVersionDrawer({
         ref={listRef}
         onScroll={updateBottomFade}
         className={cn(
-          "audio-version-list flex max-h-[156px] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-1.5 pb-0.5 [scrollbar-width:thin]",
-          showBottomFade && "scroll-fade-bottom",
+          "audio-version-list flex max-h-[156px] flex-col gap-1.5 overflow-y-auto overscroll-contain pr-3 pb-0.5 [scrollbar-width:thin]",
+          showBottomFade && "has-bottom-fade",
         )}
       >
         {latestFirst.map((version) => (

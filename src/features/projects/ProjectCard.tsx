@@ -84,7 +84,7 @@ export function ProjectCard({
   const updatedTitle = `${messages.projectsCardUpdatedTitle(formatDateTime(project.updated_at))}\n${messages.projectsCardCreatedTitle(formatDateTime(project.created_at))}`;
   return (
     <article
-      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg border border-border-subtle bg-panel text-left shadow-card-sm transition-[transform,border-color] duration-150 ease-optical hover:-translate-y-px hover:border-border-emphasis has-[button[data-testid^='open-project-']:active]:translate-y-0 has-[button[data-testid^='open-project-']:active]:scale-[0.992]"
+      className="group relative min-w-0 cursor-pointer overflow-hidden rounded-lg border border-border-subtle bg-panel text-left transition-[transform,border-color] duration-150 ease-optical hover:-translate-y-px hover:border-border-emphasis has-[button[data-testid^='open-project-']:active]:translate-y-0 has-[button[data-testid^='open-project-']:active]:scale-[0.992]"
       data-project-card={project.id}
       data-testid={`project-card-${project.id}`}
       aria-busy={opening}

@@ -265,7 +265,7 @@ function ProjectHomeContent({
           {!home.loading && home.hasLoadedProjects && projects.length === 0 ? (
             <div className="grid min-h-[300px] place-items-center content-center gap-3.5 rounded-lg border border-border-subtle bg-sunken/60 px-6 text-center text-ink-muted">
               <span
-                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary shadow-rim-highlight"
+                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary"
                 aria-hidden="true"
               >
                 <Layers3 size={20} strokeWidth={1.6} />
@@ -289,7 +289,7 @@ function ProjectHomeContent({
               role="status"
             >
               <span
-                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary shadow-rim-highlight"
+                className="grid size-11 place-items-center rounded-md border border-border-subtle bg-panel text-ink-secondary"
                 aria-hidden="true"
               >
                 <Search size={20} strokeWidth={1.6} />
@@ -407,7 +407,7 @@ function ProjectHomeContent({
 
         {duplicateToast ? (
           <div
-            className="ui-feedback-toast fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border-subtle bg-elevated py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill ring-1 ring-inset ring-rim-highlight"
+            className="ui-feedback-toast fixed bottom-5 left-1/2 z-50 flex w-max max-w-[min(520px,calc(100vw-32px))] -translate-x-1/2 items-center gap-2.5 rounded-md border border-border-subtle bg-elevated py-2 pr-2 pl-3 text-xs font-medium text-ink-primary shadow-hud-pill"
             data-testid="project-duplicate-toast"
             role="status"
             aria-live="polite"

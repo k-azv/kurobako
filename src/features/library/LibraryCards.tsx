@@ -510,7 +510,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       data-media-focus={isText ? undefined : "inset"}
       {...cardInteractions(
         cn(
-          "group relative flex aspect-video min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm transition-[box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_112px] [content-visibility:auto]",
+          "group relative flex aspect-video min-h-[118px] min-w-0 cursor-grab touch-none flex-col overflow-hidden rounded-sm transition-[box-shadow,opacity] duration-150 ease-optical active:cursor-grabbing [contain-intrinsic-size:auto_118px] [content-visibility:auto]",
           isText ? "bg-elevated" : "bg-base",
           selected
             ? "shadow-card-sm ring-[1.5px] ring-inset ring-focus-ring"
@@ -530,12 +530,12 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       aria-label={messages.libraryItemCardAriaLabel(item.name)}
     >
       {isText ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-1.5 bg-elevated p-2.5 pb-11 text-ink-secondary">
-          <div className="flex items-center gap-1.5 text-[11px] font-medium text-ink-muted">
+        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden bg-elevated px-2.5 pt-2 pb-2 text-ink-secondary">
+          <div className="flex flex-none items-center gap-1.5 text-[11px] leading-[1.35] font-medium text-ink-muted">
             <FileText size={12} className="flex-none" aria-hidden="true" />
             <span className="truncate">{messages.libraryTextExcerptKind()}</span>
           </div>
-          <p className="m-0 line-clamp-3 text-[11.5px] leading-[1.45] text-ink-secondary">
+          <p className="m-0 line-clamp-2 flex-none text-[11.5px] leading-[1.45] text-ink-secondary">
             {excerpt(item.text_body ?? "")}
           </p>
         </div>
@@ -611,10 +611,10 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       </div>
       <div
         className={cn(
-          "pointer-events-none absolute inset-x-0 bottom-0 z-1 grid gap-px px-2.5 pb-1.5 has-[input]:pointer-events-auto",
+          "pointer-events-none inset-x-0 bottom-0 z-1 grid gap-px px-2.5 pb-1.5 has-[input]:pointer-events-auto",
           isText
-            ? "border-t border-border-subtle bg-base pt-1.5"
-            : "bg-linear-to-t from-canvas/92 via-canvas/48 to-transparent pt-3.5",
+            ? "relative flex-none border-t border-border-subtle bg-base pt-1.5"
+            : "absolute bg-linear-to-t from-canvas/92 via-canvas/48 to-transparent pt-3.5",
         )}
       >
         {renaming ? (
