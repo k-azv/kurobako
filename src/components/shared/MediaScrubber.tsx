@@ -17,6 +17,7 @@ export function MediaScrubber({
   label,
   testID,
   showTime = false,
+  variant = "default",
   className = "",
   onSeek,
 }: {
@@ -25,6 +26,7 @@ export function MediaScrubber({
   label: string;
   testID?: string;
   showTime?: boolean;
+  variant?: "default" | "edge";
   className?: string;
   onSeek: (value: number) => void;
 }): React.JSX.Element {
@@ -37,7 +39,11 @@ export function MediaScrubber({
 
   return (
     <div
-      className={cn("media-scrubber flex min-w-0 flex-1 items-center gap-[7px]", className)}
+      className={cn(
+        "media-scrubber flex min-w-0 flex-1 items-center gap-[7px]",
+        variant === "edge" && "media-scrubber--edge",
+        className,
+      )}
       data-testid={testID}
     >
       <Slider

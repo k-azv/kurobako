@@ -1,21 +1,26 @@
 import { act } from "react";
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { ReactFlowProvider } from "@xyflow/react";
+import { createStore } from "zustand/vanilla";
 import { MarkdownPreview } from "@/components/MarkdownPreview";
 import { ConfigOverwriteDialog } from "@/components/shared/ConfigOverwriteDialog";
 import { CanvasToolbar } from "@/features/canvas/CanvasToolbar";
-import { TextDocumentContext } from "@/features/canvas/contexts";
+import {
+  TextDocumentContext,
+  VersionSelectorContext,
+  type ExpandedVersionStoreState,
+} from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
 import { ImageNode } from "@/features/canvas/nodes/ImageNode";
 import { TextNode } from "@/features/canvas/nodes/TextNode";
 import { VideoNode } from "@/features/canvas/nodes/VideoNode";
 import { TextEditor } from "@/features/canvas/TextEditor";
-import type { CanvasNode, Project } from "@/mygo";
+import { Nodes, type CanvasNode, type Project } from "@/mygo";
 import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
 import { click, flushMicrotasks, render, waitFor } from "./helpers/dom";
-import { makeCanvasNode, makeMediaPreview, makeProject } from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview, makeProject, makeVersion } from "./helpers/factories";
 
 describe("canvas nodes and focus handoff regressions", () => {
   test("canvas text card disables in-card selection while library text previews stay selectable", async () => {
@@ -95,7 +100,7 @@ describe("canvas nodes and focus handoff regressions", () => {
     expect(document.activeElement).toBe(playBtn);
   });
 
-  test("VideoNode transitions scale on play button and clears translate on multi-version scrubber", async () => {
+  test("VideoNode uses edge scrubber and swaps exclusively with multi-version controls on playback", async () => {
     const media = makeMediaPreview({
       mime_type: "video/mp4",
       name: "镜头.mp4",
@@ -105,42 +110,114 @@ describe("canvas nodes and focus handoff regressions", () => {
       width: 640,
       height: 360,
     });
-    const view = await render(
-      <ReactFlowProvider>
-        <VideoNode
-          id="video-1"
-          data={{
-            media,
-            name: "视频 1",
-            versionCount: 2,
-            selectedVersionID: "v1",
-          }}
-        />
-      </ReactFlowProvider>,
-    );
-
-    const playBtn = view.byTestID<HTMLButtonElement>("video-play-video-1");
-    expect(playBtn.className).toContain("transition-[background,scale,opacity]");
-    expect(playBtn.className).not.toContain("opacity-0");
-
-    const videoEl = view.container.querySelector<HTMLVideoElement>("video")!;
-    expect(videoEl.getAttribute("poster")).toBe("/shot-poster.jpg");
-    await act(async () => {
-      Object.defineProperty(videoEl, "paused", { configurable: true, value: false });
-      videoEl.dispatchEvent(new Event("play"));
+    const versions = [
+      makeVersion({ id: "v1", version_number: 1, media }),
+      makeVersion({ id: "v2", version_number: 2, media }),
+    ];
+    const listSpy = spyOn(Nodes, "listNodeVersions").mockResolvedValue(versions);
+    const expandedStore = createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null }));
+    const noopAsync = async () => ({
+      status: "applied" as const,
+      message: "",
     });
-    expect(playBtn.className).toContain("opacity-0");
-    expect(playBtn.className).toContain("group-hover/video:opacity-100");
-    expect(playBtn.className).toContain("focus:opacity-100");
-    expect(
-      view.container.querySelector(".video-node-card .inline-version-selector"),
-    ).not.toBeNull();
-    expect(view.container.querySelector(".video-node-card .video-inline-scrubber")).not.toBeNull();
+    try {
+      const view = await render(
+        <ReactFlowProvider>
+          <VersionSelectorContext
+            value={{
+              expandedStore,
+              setExpandedNodeID: (next) => {
+                if (expandedStore.getState().expandedNodeID !== next) {
+                  expandedStore.setState({ expandedNodeID: next });
+                }
+              },
+              onRequestSwitchVersion: async () => ({ apply: null }),
+              onPreviewVersionConfig: async () => ({
+                basis: { revision: 0, wire_signature: "[]" },
+                preview: null,
+              }),
+              onApplyVersionConfig: noopAsync,
+              onDeleteVersion: async () => ({ remaining: [], collapsed: true }),
+              onRetryVersionConfig: noopAsync,
+              onRetryVersionCanvasReload: noopAsync,
+              onOpenVersionViewer: () => {},
+              onVersionListChange: () => {},
+              onAudioDrawerResize: () => {},
+            }}
+          >
+            <VideoNode
+              id="video-1"
+              data={{
+                media,
+                name: "视频 1",
+                versionCount: 2,
+                selectedVersionID: "v2",
+              }}
+            />
+          </VersionSelectorContext>
+        </ReactFlowProvider>,
+      );
 
-    const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
-    expect(nodesCss).toContain("translate: none;");
-    expect(nodesCss).toContain(".video-node-card:has(.version-strip) .video-inline-scrubber");
-    expect(nodesCss).toContain("bottom: 46px;");
+      const playBtn = view.byTestID<HTMLButtonElement>("video-play-video-1");
+      expect(playBtn.className).toContain("transition-[background,scale,opacity]");
+      expect(playBtn.className).not.toContain("opacity-0");
+      expect(view.queryTestID("version-trigger-video-1")).not.toBeNull();
+      expect(view.container.querySelector(".video-inline-scrubber")).toBeNull();
+
+      // 展开版本条并把焦点移入其中，随后开始播放应自动收起版本条、交还焦点并独占贴底细线进度条
+      await click(view.byTestID("version-trigger-video-1"));
+      await waitFor(() => Boolean(view.queryTestID("version-strip-video-1")), "video version strip");
+      const collapseBtn = view.byTestID<HTMLButtonElement>("version-collapse-video-1");
+      await act(async () => {
+        collapseBtn.focus();
+      });
+      expect(document.activeElement).toBe(collapseBtn);
+
+      const videoEl = view.container.querySelector<HTMLVideoElement>("video")!;
+      expect(videoEl.getAttribute("poster")).toBe("/shot-poster.jpg");
+      await act(async () => {
+        Object.defineProperty(videoEl, "paused", { configurable: true, value: false });
+        videoEl.dispatchEvent(new Event("play"));
+      });
+      await flushMicrotasks();
+
+      expect(expandedStore.getState().expandedNodeID).toBeNull();
+      expect(document.activeElement).toBe(playBtn);
+      expect(playBtn.className).toContain("opacity-0");
+      expect(playBtn.className).toContain("group-hover/video:opacity-100");
+      expect(playBtn.className).toContain("focus:opacity-100");
+      expect(view.container.querySelector(".video-node-card .inline-version-selector")).toBeNull();
+      expect(view.queryTestID("version-strip-video-1")).toBeNull();
+      expect(view.queryTestID("version-trigger-video-1")).toBeNull();
+
+      const scrubberWrap = view.container.querySelector<HTMLElement>(
+        ".video-node-card .video-inline-scrubber",
+      )!;
+      expect(scrubberWrap).not.toBeNull();
+      expect(scrubberWrap.className).toContain("inset-x-0");
+      expect(scrubberWrap.className).toContain("bottom-0");
+      expect(scrubberWrap.className).not.toContain("w-[142px]");
+      expect(scrubberWrap.className).not.toContain("rounded-pill");
+      expect(scrubberWrap.querySelector(".media-scrubber--edge")).not.toBeNull();
+
+      // 暂停后隐藏进度条并恢复折叠态多版本叠片（不自动重新展开版本条）
+      await act(async () => {
+        Object.defineProperty(videoEl, "paused", { configurable: true, value: true });
+        videoEl.dispatchEvent(new Event("pause"));
+      });
+      expect(view.container.querySelector(".video-inline-scrubber")).toBeNull();
+      expect(view.queryTestID("version-trigger-video-1")).not.toBeNull();
+      expect(view.queryTestID("version-strip-video-1")).toBeNull();
+
+      const nodesCss = readFileSync(join(import.meta.dir, "../src/styles/nodes.css"), "utf8");
+      expect(nodesCss).not.toContain(".video-node-card:has(.inline-version-selector)");
+      expect(nodesCss).not.toContain(".video-node-card:has(.version-strip)");
+      expect(nodesCss).not.toContain("bottom: 46px;");
+      const uiCss = readFileSync(join(import.meta.dir, "../src/styles/ui-primitives.css"), "utf8");
+      expect(uiCss).toContain(".media-scrubber--edge .media-scrubber-track");
+    } finally {
+      listSpy.mockRestore();
+    }
   });
 
   test("ImageNode renders darkroom fallback on load error and clears error when URL changes", async () => {

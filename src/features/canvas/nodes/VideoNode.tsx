@@ -1,5 +1,7 @@
+import { useCallback, useContext, useLayoutEffect, useRef } from "react";
 import { Pause, Play } from "@/components/ui/icons";
 import type { MediaPreview, TaskSummary } from "@/api/client";
+import { VersionSelectorContext } from "@/features/canvas/contexts";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { MediaScrubber } from "@/components/shared/MediaScrubber";
@@ -62,12 +64,31 @@ function VideoPlayer({
   };
 }) {
   const { messages } = useLocale();
+  const versionCtx = useContext(VersionSelectorContext);
+  const playButtonRef = useRef<HTMLButtonElement>(null);
   const playback = usePlaybackLifecycle<HTMLVideoElement>({
     nodeID: id,
     media,
     failureMessage: messages.nodeCardVideoPlaybackFailed(),
   });
   const ratio = media.width > 0 && media.height > 0 ? media.width / media.height : 16 / 9;
+
+  const collapseVersionsForPlayback = useCallback(() => {
+    const active = document.activeElement;
+    const card = playButtonRef.current?.closest(".video-node-card");
+    if (active && card?.contains(active) && active.closest("[data-version-selector]")) {
+      playButtonRef.current?.focus({ preventScroll: true });
+    }
+    if (versionCtx.expandedStore.getState().expandedNodeID === id) {
+      versionCtx.setExpandedNodeID(null);
+    }
+  }, [id, versionCtx]);
+
+  useLayoutEffect(() => {
+    if (!playback.paused && versionCtx.expandedStore.getState().expandedNodeID === id) {
+      versionCtx.setExpandedNodeID(null);
+    }
+  }, [id, playback.paused, versionCtx]);
 
   return (
     <NodeFrame
@@ -89,8 +110,13 @@ function VideoPlayer({
           draggable={false}
           style={{ aspectRatio: ratio }}
           {...playback.handlers}
+          onPlay={() => {
+            collapseVersionsForPlayback();
+            playback.handlers.onPlay();
+          }}
         />
         <button
+          ref={playButtonRef}
           className={cn(
             "video-inline-play nodrag absolute top-1/2 left-1/2 z-[5] grid size-[38px] -translate-x-1/2 -translate-y-1/2 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay text-ink-primary ring-1 ring-inset ring-interactive-strong transition-[background,scale,opacity] duration-[180ms] ease-optical hover:scale-[1.06] hover:bg-glass-panel motion-reduce:transition-none",
             !playback.paused && "opacity-0 group-hover/video:opacity-100 focus:opacity-100",
@@ -113,12 +139,13 @@ function VideoPlayer({
         </button>
         {playback.paused ? null : (
           <div
-            className="video-inline-scrubber nodrag absolute bottom-2 left-1/2 z-[5] w-[142px] -translate-x-1/2 rounded-pill bg-media-overlay px-2 py-[5px] transition-[bottom,left,right,translate] duration-[200ms] ease-optical motion-reduce:transition-none"
+            className="video-inline-scrubber nodrag absolute inset-x-0 bottom-0 z-[5] bg-linear-to-t from-canvas/70 to-transparent px-2.5 pb-[7px]"
             onPointerDown={(event) => event.stopPropagation()}
             onClick={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
           >
             <MediaScrubber
+              variant="edge"
               testID={`video-scrubber-${id}`}
               label={messages.nodeCardVideoProgress()}
               value={playback.position}
@@ -139,13 +166,15 @@ function VideoPlayer({
           </span>
         ) : null}
       </div>
-      <VersionSelector
-        nodeID={id}
-        kind="video"
-        versionCount={data.versionCount}
-        selectedVersionID={data.selectedVersionID}
-        taskLocked={Boolean(data.taskLocked)}
-      />
+      {playback.paused ? (
+        <VersionSelector
+          nodeID={id}
+          kind="video"
+          versionCount={data.versionCount}
+          selectedVersionID={data.selectedVersionID}
+          taskLocked={Boolean(data.taskLocked)}
+        />
+      ) : null}
     </NodeFrame>
   );
 }

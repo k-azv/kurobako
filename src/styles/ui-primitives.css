@@ -908,12 +908,46 @@
     opacity: 1;
   }
 
+  .media-scrubber--edge .media-scrubber-control {
+    height: 22px;
+    align-items: flex-end;
+  }
+
+  .media-scrubber--edge .media-scrubber-track {
+    height: 2px;
+    background: var(--border-emphasis);
+    transition:
+      height var(--motion-fast) var(--motion-ease-optical),
+      background var(--motion-fast) var(--motion-ease-optical);
+  }
+
+  .media-scrubber--edge .media-scrubber-control:hover .media-scrubber-track,
+  .media-scrubber--edge .media-scrubber-control:focus-within .media-scrubber-track,
+  .media-scrubber--edge .media-scrubber-root[data-dragging] .media-scrubber-track {
+    height: 4px;
+    background: color-mix(in srgb, var(--ink-primary) 34%, transparent);
+  }
+
+  .media-scrubber--edge .media-scrubber-thumb {
+    width: 8px;
+    height: 8px;
+    transform: scale(0.45);
+  }
+
+  .media-scrubber--edge .media-scrubber-control:hover .media-scrubber-thumb,
+  .media-scrubber--edge .media-scrubber-control:focus-within .media-scrubber-thumb,
+  .media-scrubber--edge .media-scrubber-root[data-dragging] .media-scrubber-thumb {
+    opacity: 1;
+    transform: scale(1);
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .ui-collapsible-chevron,
     .ui-collapsible-panel,
     .ui-slider-thumb,
     .ui-select-icon,
-    .media-scrubber-track {
+    .media-scrubber-track,
+    .media-scrubber--edge .media-scrubber-track {
       transition: none;
     }
   }
