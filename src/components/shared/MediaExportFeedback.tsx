@@ -25,11 +25,11 @@ export function MediaExportFeedback({
   return (
     <div
       className={cn(
-        "flex min-w-0 items-start gap-2 rounded-sm border border-border-subtle bg-glass-panel text-[11px] leading-[1.45] text-ink-primary select-text",
+        "ui-feedback-toast flex min-w-0 items-start gap-2 rounded-md border border-border-subtle bg-elevated text-[11px] leading-[1.45] text-ink-primary select-text",
         placement === "viewer"
           ? "mx-3.5 mt-2 flex-none px-2.5 py-2"
-          : "w-max max-w-[min(620px,100%)] px-3 py-[9px] shadow-hud-pill",
-        saved && "border-status-done/25",
+          : "w-max max-w-[min(620px,100%)] px-3 py-2 shadow-hud-pill",
+        saved && "border-status-done/28",
         failed && "border-status-failed-border bg-sunken text-status-failed",
       )}
       role={failed ? "alert" : "status"}

@@ -4,7 +4,13 @@ import { join } from "node:path";
 import { render } from "./helpers/dom";
 import { VolumeControl } from "../src/components/shared/VolumeControl";
 import { Chip } from "../src/components/ui/chip";
-import { Dialog, DialogContent, DialogTitle } from "../src/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+} from "../src/components/ui/dialog";
+import { Tabs, TabsList, TabsTab } from "../src/components/ui/tabs";
 import { Divider } from "../src/components/ui/divider";
 import { Ellipsis } from "../src/components/ui/icons";
 import { InputWell, TextAreaWell } from "../src/components/ui/input-well";
@@ -280,6 +286,42 @@ describe("UI primitives", () => {
     expect(
       backdrops[1]!.compareDocumentPosition(viewports[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  test("Dialog size variants, DialogHeader close button, and segmented TabsList expose expected classes", async () => {
+    const view = await render(
+      <div>
+        <Dialog open>
+          <DialogContent size="compact" data-testid="dialog-compact">
+            <DialogHeader closeLabel="关闭">
+              <DialogTitle>Compact</DialogTitle>
+            </DialogHeader>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent size="wide" data-testid="dialog-wide">
+            <DialogTitle>Wide</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent size="stage" data-testid="dialog-stage">
+            <DialogTitle>Stage</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <Tabs defaultValue="a">
+          <TabsList variant="segmented" data-testid="tabs-segmented">
+            <TabsTab value="a">A</TabsTab>
+            <TabsTab value="b">B</TabsTab>
+          </TabsList>
+        </Tabs>
+      </div>,
+    );
+
+    expect(view.byTestID("dialog-compact").className).toContain("ui-dialog--compact");
+    expect(view.byTestID("dialog-wide").className).toContain("ui-dialog--wide");
+    expect(view.byTestID("dialog-stage").className).toContain("ui-dialog--stage");
+    expect(view.byRole("button", "关闭").className).toContain("ui-dialog-close");
+    expect(view.byTestID("tabs-segmented").className).toContain("ui-tabs-list--segmented");
   });
 
   test("Ellipsis stays static on button hover by default instead of playing the loading-like dot animation", async () => {

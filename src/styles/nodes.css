@@ -21,7 +21,7 @@
   border: 1.5px solid var(--border-handle) !important;
   border-radius: var(--corner-pill) !important;
   background: var(--surface-well) !important;
-  opacity: 0.72;
+  opacity: 0.28;
   pointer-events: all !important;
   transition:
     opacity var(--motion-fast) var(--motion-ease-optical),
@@ -225,22 +225,9 @@
 }
 
 .ui-dialog-backdrop.version-dialog-backdrop {
-  background: transparent;
+  background: color-mix(in srgb, var(--surface-canvas) 44%, transparent);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
-}
-.ui-dialog.version-dialog {
-  animation: versionSwitchIn 180ms var(--motion-ease-optical);
-}
-@keyframes versionSwitchIn {
-  from {
-    opacity: 0;
-    transform: translateY(-3px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 /* 缩略图内微按钮尺寸紧凑，收敛暗色衬边宽度避免 4px inset 阴影盖住图标中心 */

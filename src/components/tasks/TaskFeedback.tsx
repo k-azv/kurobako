@@ -44,8 +44,8 @@ export function TaskActionErrorNotice({
   return (
     <div
       className={cn(
-        "flex min-w-0 items-start gap-1.5 rounded-sm bg-status-failed-soft px-2 py-[7px] text-[11px] leading-[1.45] text-status-failed",
-        compact && "rounded-xs px-[7px] py-1.5",
+        "ui-feedback-toast flex min-w-0 items-start gap-1.5 rounded-md bg-status-failed-soft px-2.5 py-2 text-[11px] leading-[1.45] text-status-failed",
+        compact && "rounded-sm px-2 py-1.5",
       )}
       data-testid={`task-action-error-${task.id}`}
       data-task-action={failure.action}
@@ -106,8 +106,8 @@ export function TaskActionOutcomeNotice({
   return (
     <div
       className={cn(
-        "flex min-w-0 items-start gap-1.5 rounded-sm bg-interactive-subtle px-2 py-[7px] text-[11px] leading-[1.45] text-ink-secondary",
-        compact && "rounded-xs px-[7px] py-1.5",
+        "ui-feedback-toast flex min-w-0 items-start gap-1.5 rounded-md bg-interactive-subtle px-2.5 py-2 text-[11px] leading-[1.45] text-ink-secondary",
+        compact && "rounded-sm px-2 py-1.5",
       )}
       data-testid={`task-action-notice-${taskID}`}
       data-task-action={notice.action}

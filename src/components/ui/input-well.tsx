@@ -57,10 +57,10 @@ export function InputWell({
     return (
       <div
         className={cn(
-          "ui-input-well flex items-center gap-2 border border-border-subtle bg-input text-ink-primary transition-colors hover:bg-input-hover focus-within:border-border-emphasis",
+          "ui-input-well flex items-center gap-2 border border-border-subtle bg-input text-ink-primary transition-colors duration-150 ease-optical not-has-[input:disabled]:hover:bg-input-hover focus-within:border-border-emphasis",
           INPUT_SIZE_CLASSES[size],
           INPUT_RADIUS_CLASSES[radius],
-          disabled && "cursor-not-allowed opacity-45",
+          disabled && "cursor-not-allowed opacity-48",
           className,
         )}
       >
@@ -83,7 +83,7 @@ export function InputWell({
       {...props}
       disabled={disabled}
       className={cn(
-        "w-full border border-border-subtle bg-input text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-45",
+        "w-full border border-border-subtle bg-input text-ink-primary placeholder:text-ink-muted transition-colors duration-150 ease-optical hover:not-disabled:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-48",
         INPUT_SIZE_CLASSES[size],
         INPUT_RADIUS_CLASSES[radius],
         className,
@@ -102,7 +102,7 @@ export function TextAreaWell({
     <textarea
       {...props}
       className={cn(
-        "ui-textarea-well w-full border border-border-subtle bg-input px-3 py-2.5 text-[13px] leading-relaxed text-ink-primary placeholder:text-ink-muted transition-colors hover:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-45",
+        "ui-textarea-well w-full border border-border-subtle bg-input px-3 py-2.5 text-[13px] leading-relaxed text-ink-primary placeholder:text-ink-muted transition-colors duration-150 ease-optical hover:not-disabled:bg-input-hover focus:border-border-emphasis disabled:cursor-not-allowed disabled:opacity-48",
         TEXTAREA_RADIUS_CLASSES[radius],
         className,
       )}

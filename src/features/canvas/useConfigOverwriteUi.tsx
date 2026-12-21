@@ -19,20 +19,13 @@ import {
 } from "@/lib/configOverwrite";
 import { isMissingUndoAssetError } from "@/lib/errorMessages";
 import { activeMessages } from "@/lib/i18n";
+import { readPrefersReducedMotion, usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { undoNoticeMessage } from "@/lib/undoMessages";
 import { errorMessage } from "./canvasAssetActions";
 import { canvasStore } from "./canvasStore";
 
 const RECEIPT_UNDO_TTL_MS = 6000;
-const RECEIPT_EXIT_FADE_MS = 220;
-
-function prefersReducedMotion(): boolean {
-  return (
-    typeof window !== "undefined" &&
-    typeof window.matchMedia === "function" &&
-    window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
-}
+const RECEIPT_EXIT_FADE_MS = 200;
 
 interface ActiveConfigReceipt {
   receipt: ConfigApplicationReceipt & { id: string };
@@ -311,10 +304,14 @@ export function useConfigOverwriteUi(options: {
   const isReceiptExiting = Boolean(ui.receiptState?.exiting);
   const isTimerRunning = Boolean(activeReceiptID && !ui.receiptPaused && !isReceiptExiting);
 
+  const reducedMotion = usePrefersReducedMotion();
+  const reducedMotionRef = useRef(reducedMotion);
+  reducedMotionRef.current = reducedMotion;
+
   useEffect(() => {
     if (!activeReceiptID || !isTimerRunning) return;
     const expireReceipt = () => {
-      const immediate = prefersReducedMotion();
+      const immediate = reducedMotionRef.current || readPrefersReducedMotion();
       updateState((current) => {
         if (current.receiptState?.receipt.id !== activeReceiptID) return current;
         if (immediate) return { ...current, receiptState: null };

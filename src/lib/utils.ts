@@ -8,8 +8,10 @@ const twMerge = extendTailwindMerge({
       radius: ["micro", "xs", "sm", "md", "lg", "xl", "2xl", "pill"],
       shadow: [
         "rim-subtle",
+        "rim-highlight",
         "rim-strong",
         "aperture-resting",
+        "aperture-hover",
         "aperture-focused",
         "floating-composer",
         "hud-pill",

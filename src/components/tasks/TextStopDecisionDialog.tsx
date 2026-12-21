@@ -52,13 +52,14 @@ export function TextStopDecisionDialog({
   return (
     <Dialog open={open} onOpenChange={() => {}}>
       <DialogContent
-        className="w-[min(500px,100%)]! p-5!"
+        size="compact"
+        className="w-[min(500px,100%)]"
         data-testid="text-stop-decision-dialog"
         aria-busy={busy}
       >
         <div className="flex items-start gap-[11px]">
           <span
-            className="grid size-8 flex-none place-items-center rounded-full bg-status-warning-soft text-status-warning"
+            className="grid size-8 flex-none place-items-center rounded-sm bg-status-warning-soft text-status-warning"
             aria-hidden="true"
           >
             <CircleAlert size={18} />

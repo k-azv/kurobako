@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { CircleAlert, LoaderCircle, RefreshCw } from "@/components/ui/icons";
 import {
   isTerminalTaskStatus,
@@ -227,27 +233,29 @@ export function TaskAbandonDialog({
         if (!next && !busy) onClose();
       }}
     >
-      <DialogContent
-        className="w-[min(430px,100%)] p-5"
-        data-testid="task-abandon-dialog"
-        aria-busy={busy}
-      >
-        <div className="flex items-start gap-[11px]">
-          <span
-            className="grid size-8 flex-none place-items-center rounded-full bg-status-warning-soft text-status-warning"
-            aria-hidden="true"
-          >
-            <CircleAlert size={18} />
-          </span>
-          <div className="min-w-0">
-            <DialogTitle className="mt-0 mb-[3px] text-sm leading-[1.4] font-semibold text-ink-primary">
-              {messages.tasksAbandonDialogTitle()}
-            </DialogTitle>
-            <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
-              {nodeKindTaskTitle(task.node_kind)} · {task.model_id}
-            </p>
+      <DialogContent size="compact" data-testid="task-abandon-dialog" aria-busy={busy}>
+        <DialogHeader
+          closeLabel={messages.sharedActionBack()}
+          closeDisabled={busy}
+          onClose={onClose}
+        >
+          <div className="flex items-start gap-[11px]">
+            <span
+              className="grid size-8 flex-none place-items-center rounded-sm bg-status-warning-soft text-status-warning"
+              aria-hidden="true"
+            >
+              <CircleAlert size={18} />
+            </span>
+            <div className="min-w-0">
+              <DialogTitle className="mt-0 mb-[3px] text-sm leading-[1.4] font-semibold text-ink-primary">
+                {messages.tasksAbandonDialogTitle()}
+              </DialogTitle>
+              <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">
+                {nodeKindTaskTitle(task.node_kind)} · {task.model_id}
+              </p>
+            </div>
           </div>
-        </div>
+        </DialogHeader>
 
         <DialogDescription className="mt-4 mb-0 rounded-sm bg-status-warning-soft px-2.5 py-[9px] text-xs leading-[1.55] text-ink-secondary ring-1 ring-inset ring-status-warning-border">
           {messages.tasksAbandonDialogDescription()}

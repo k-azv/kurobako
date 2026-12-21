@@ -19,7 +19,7 @@ export function TextReasoningBar({
   return (
     <Collapsible className={cn("min-w-0", className)}>
       <CollapsibleTrigger
-        className="min-h-6 gap-1.5 rounded-xs bg-interactive-subtle px-2! py-0! text-[11px] leading-[1.35] font-semibold text-ink-muted transition-colors duration-150 ease-optical hover:bg-interactive-rest hover:text-ink-secondary"
+        className="min-h-6 gap-1.5 rounded-xs bg-interactive-subtle px-2 py-0 text-[11px] leading-[1.35] font-semibold text-ink-muted transition-colors duration-150 ease-optical hover:bg-interactive-rest hover:text-ink-secondary"
         data-testid="text-reasoning-trigger"
         type="button"
       >

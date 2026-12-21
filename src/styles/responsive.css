@@ -8,13 +8,36 @@
   }
 }
 
+@keyframes task-progress-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 0.9;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+  }
+
+  /* 保留加载指示器（.spin）与 TTL 倒计时语义（.config-apply-ttl-fill），禁用装饰性位移与无限扫描 */
+  *:not(.spin):not(.config-apply-ttl-fill):not(.task-progress-fill):not(.node-task-progress-fill),
+  *::before,
+  *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+  }
+
+  .task-progress[data-indeterminate="true"] .task-progress-fill,
+  .node-task-progress[data-indeterminate="true"] .node-task-progress-fill {
+    width: 100%;
+    transform: none;
+    animation: task-progress-pulse 1.8s ease-in-out infinite !important;
   }
 }

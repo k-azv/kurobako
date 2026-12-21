@@ -112,7 +112,7 @@ function VersionDialogShell({
     >
       <DialogContent
         ref={dialogRef}
-        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg bg-glass-popover px-3.5 pt-3 pb-3.5 text-ink-primary outline-none pointer-events-auto transform-none"
+        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg bg-elevated px-3.5 pt-3 pb-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting outline-none pointer-events-auto transform-none"
         backdropClassName="version-dialog-backdrop"
         viewportClassName="version-dialog-viewport z-[120] p-0"
         data-testid={testID}

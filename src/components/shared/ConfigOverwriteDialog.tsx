@@ -1,6 +1,12 @@
 import { useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -157,10 +163,10 @@ export function ConfigApplyNotice({
 
   return (
     <Surface
-      variant="hud"
-      radius="pill"
+      variant="elevated"
+      radius="md"
       className={cn(
-        "config-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 bg-glass-popover py-[7px] pr-[9px] pl-[13px] text-xs",
+        "config-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 px-3 py-2 text-xs shadow-hud-pill",
         exiting ? "pointer-events-none" : "pointer-events-auto",
       )}
       role="status"
@@ -221,7 +227,7 @@ export function ConfigApplyNotice({
       </Button>
       {ttlMs && ttlMs > 0 ? (
         <span
-          className="config-apply-ttl-track pointer-events-none absolute right-3 bottom-0 left-3 h-0.5 overflow-hidden rounded-micro bg-status-done/16"
+          className="config-apply-ttl-track pointer-events-none absolute right-0 bottom-0 left-0 h-0.5 overflow-hidden bg-status-done/16"
           aria-hidden="true"
           data-testid="config-apply-ttl"
         >
@@ -262,7 +268,8 @@ export function ConfigOverwriteDialog({
       }}
     >
       <DialogContent
-        className="config-overwrite-dialog grid max-h-[min(640px,calc(100vh-24px))] w-[min(390px,calc(100vw-24px))] gap-3 overflow-auto rounded-lg border border-border-subtle bg-glass-popover p-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting"
+        size="compact"
+        className="config-overwrite-dialog grid max-h-[min(640px,calc(100vh-24px))] w-[min(390px,calc(100vw-24px))] gap-3 overflow-auto bg-elevated text-ink-primary"
         viewportClassName="z-[130]"
         data-testid="config-overwrite-dialog"
         initialFocus={cancelRef}
@@ -272,24 +279,14 @@ export function ConfigOverwriteDialog({
           onCancel();
         }}
       >
-        <header className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
-              {messages.sharedConfigOverwriteTitle()}
-            </DialogTitle>
-            <DialogDescription className="config-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
-              {messages.sharedConfigOverwriteDescription(preview.sourceLabel)}
-            </DialogDescription>
-          </div>
-          <Button
-            variant="icon"
-            className="size-6 flex-none rounded-xs p-0 text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
-            aria-label={messages.sharedConfigOverwriteClose()}
-            onClick={onCancel}
-          >
-            <XIcon size={14} />
-          </Button>
-        </header>
+        <DialogHeader closeLabel={messages.sharedConfigOverwriteClose()} onClose={onCancel}>
+          <DialogTitle className="config-overwrite-title m-0 text-sm font-semibold leading-[1.4]">
+            {messages.sharedConfigOverwriteTitle()}
+          </DialogTitle>
+          <DialogDescription className="config-overwrite-description mt-[3px] mb-0 text-xs leading-[1.45] text-ink-secondary">
+            {messages.sharedConfigOverwriteDescription(preview.sourceLabel)}
+          </DialogDescription>
+        </DialogHeader>
         <ConfigOverwriteSummary preview={preview} />
         <footer className="flex justify-end gap-1.5">
           <Button

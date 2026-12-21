@@ -93,7 +93,7 @@
 
 .react-flow__edge-path {
   stroke: var(--canvas-edge);
-  stroke-width: 1.25;
+  stroke-width: 1.5;
   transition: stroke var(--motion-fast) var(--motion-ease-optical);
 }
 
@@ -178,6 +178,10 @@
 :where(:root[data-focus-modality="keyboard"]) .node-main-card:focus {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
+}
+
+.react-flow__node:not(.selected):hover .node-main-card {
+  box-shadow: var(--elevation-aperture-hover);
 }
 
 .react-flow__node.selected .node-main-card {
@@ -287,8 +291,13 @@
 
 .config-apply-notice {
   transition:
-    opacity 220ms var(--motion-ease-optical),
-    transform 220ms var(--motion-ease-optical);
+    opacity var(--motion-normal) var(--motion-ease-optical),
+    transform var(--motion-normal) var(--motion-ease-optical);
+
+  @starting-style {
+    opacity: 0;
+    transform: translateY(6px);
+  }
 }
 
 .config-apply-notice[data-exiting="true"] {

@@ -59,7 +59,7 @@ export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactEl
         ref={triggerRef}
         type="button"
         className={cn(
-          "node-name-trigger nodrag w-full min-w-0 cursor-default truncate rounded-xs border-0 bg-transparent px-1 py-px text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary opacity-[0.72] transition-[background-color,color,opacity] duration-[160ms] ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
+          "node-name-trigger nodrag w-full min-w-0 cursor-default truncate rounded-xs border-0 bg-transparent px-1 py-px text-left text-[11px] font-medium leading-[1.35] tracking-[0.01em] text-ink-secondary opacity-[0.72] transition-[background-color,color,opacity] duration-150 ease-optical hover:bg-interactive-rest motion-reduce:transition-none",
           isEditing ? "hidden" : "block",
         )}
         hidden={isEditing}

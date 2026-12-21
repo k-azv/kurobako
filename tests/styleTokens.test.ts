@@ -778,9 +778,9 @@ ${prepareCssForTestDom(compiled)}
     host.appendChild(probe);
     document.body.appendChild(host);
 
-    expect(getComputedStyle(probe).backgroundColor).toBe("#08090c");
+    expect(getComputedStyle(probe).backgroundColor).toBe("#090a0d");
     expect(getComputedStyle(probe).color).toBe("#f4f6fa");
-    expect(getComputedStyle(probe).borderRadius).toBe("10px");
+    expect(getComputedStyle(probe).borderRadius).toBe("8px");
 
     host.setAttribute("data-theme", "test-override");
     expect(getComputedStyle(probe).backgroundColor).toBe("#1a2030");
@@ -794,6 +794,7 @@ ${prepareCssForTestDom(compiled)}
     expect(cn("rounded-sm", "rounded-pill")).toBe("rounded-pill");
     expect(cn("shadow-hud-pill", "shadow-none")).toBe("shadow-none");
     expect(cn("shadow-rim-subtle", "shadow-aperture-focused")).toBe("shadow-aperture-focused");
+    expect(cn("shadow-aperture-hover", "shadow-aperture-resting")).toBe("shadow-aperture-resting");
     expect(cn("bg-panel", "bg-elevated")).toBe("bg-elevated");
     expect(cn("ease-optical", "ease-linear")).toBe("ease-linear");
   });
