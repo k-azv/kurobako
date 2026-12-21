@@ -142,8 +142,8 @@ def _verify_reduced_motion_and_home_tab(automation: harness.Automation, rd: Remo
         "color:s.color,fontSize:s.fontSize,fontWeight:s.fontWeight,height:s.height,borderRadius:s.borderRadius};"
     )
     assert btn_style == {
-        "borderStyle": "none",
-        "borderWidth": "0px",
+        "borderStyle": "solid",
+        "borderWidth": "1px",
         "backgroundColor": "rgb(244, 246, 250)",
         "color": "rgb(9, 10, 13)",
         "fontSize": "11px",
