@@ -166,7 +166,7 @@ export function ConfigApplyNotice({
       variant="elevated"
       radius="md"
       className={cn(
-        "config-apply-notice relative flex max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 px-3 py-2 text-xs shadow-hud-pill",
+        "config-apply-notice relative flex min-h-[42px] max-w-[min(560px,100%)] items-center gap-2 overflow-hidden border border-status-done/28 px-3 py-1.5 text-xs shadow-hud-pill",
         exiting ? "pointer-events-none" : "pointer-events-auto",
       )}
       role="status"

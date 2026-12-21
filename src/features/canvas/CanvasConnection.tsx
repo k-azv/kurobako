@@ -569,7 +569,7 @@ export function createCanvasConnectionLine(drag: {
   };
 }
 
-const EDGE_CLEARANCE_PX = 28;
+const EDGE_CLEARANCE_PX = 40;
 const DEFAULT_OBSTACLE_WIDTH_PX = 224;
 const DEFAULT_OBSTACLE_HEIGHT_PX = 144;
 

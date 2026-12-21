@@ -362,15 +362,18 @@
   .canvas-bottom-feedback {
     flex-direction: row;
     flex-wrap: wrap;
+    align-items: stretch;
     justify-content: center;
     gap: 6px;
     padding-inline: 16px;
   }
 
   .canvas-bottom-feedback .canvas-error,
+  .canvas-bottom-feedback .config-apply-notice,
   .canvas-bottom-feedback [data-testid="version-apply-error"],
   .canvas-bottom-feedback [data-testid="canvas-notice"] {
-    padding: 6px 11px;
+    min-height: 42px;
+    padding: 6px 12px;
   }
 }
 

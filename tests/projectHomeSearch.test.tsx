@@ -497,7 +497,7 @@ describe("project card metadata and cover fallback", () => {
       }),
     ]);
     expect(home.byTestID("project-card-counts").textContent).toBe("4 节点 · 7 素材");
-    expect(home.byTestID("project-card-updated").textContent).toBe("编辑于 3分钟前");
+    expect(home.byTestID("project-card-updated").textContent).toBe("编辑于 3 分钟前");
     expect(home.byTestID("project-card-counts").getAttribute("title")).toBeNull();
     expect(home.byTestID("project-card-meta").getAttribute("title")).toBeNull();
     expect(home.byTestID("project-card-updated").getAttribute("title")).toBeNull();
@@ -591,7 +591,7 @@ describe("project home bilingual localization and live switching", () => {
     expect(newButton.textContent).toBe("新建项目");
     expect(openButton.getAttribute("aria-label")).toBe("打开项目 Alpha");
     expect(counts.textContent).toBe("4 节点 · 7 素材");
-    expect(updatedLine.textContent).toBe("编辑于 3分钟前");
+    expect(updatedLine.textContent).toBe("编辑于 3 分钟前");
     expect(updatedLine.getAttribute("title")).toBeNull();
     expect(sortTrigger.textContent?.trim()).toBe("最近编辑");
     expect(sortTrigger.getAttribute("aria-label")).toBe("排序项目");
@@ -639,7 +639,7 @@ describe("project home bilingual localization and live switching", () => {
     });
     expect(list.getAttribute("aria-label")).toBe("项目列表");
     expect(counts.textContent).toBe("4 节点 · 7 素材");
-    expect(updatedLine.textContent).toBe("编辑于 3分钟前");
+    expect(updatedLine.textContent).toBe("编辑于 3 分钟前");
     expect(menuButton.getAttribute("title")).toBeNull();
   });
 

@@ -49,9 +49,9 @@ describe("locale-driven Intl formatters", () => {
     expect(formatRelativeTime(instant, instant)).toBe("now");
 
     setLocaleForTest("zh-Hans");
-    expect(formatRelativeTime(twoHoursEarlier, instant)).toBe("2小时前");
+    expect(formatRelativeTime(twoHoursEarlier, instant)).toBe("2 小时前");
     expect(formatRelativeTime(oneDayEarlier, instant)).toBe("昨天");
-    expect(formatRelativeTime(threeMinutesLater, instant)).toBe("3分钟后");
+    expect(formatRelativeTime(threeMinutesLater, instant)).toBe("3 分钟后");
     expect(formatRelativeTime(instant, instant)).toBe("现在");
   });
 

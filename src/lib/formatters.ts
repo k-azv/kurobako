@@ -76,10 +76,15 @@ export function formatRelativeTime(value: DateInput, now: DateInput = Date.now()
     milliseconds: 1000,
   };
   const amount = Math.sign(delta) * Math.round(absolute / selected.milliseconds);
-  return new Intl.RelativeTimeFormat(activeLocale(), { numeric: "auto" }).format(
+  const localeTag = activeLocale();
+  const formatted = new Intl.RelativeTimeFormat(localeTag, { numeric: "auto" }).format(
     amount,
     selected.unit,
   );
+  if (localeTag.toLowerCase().startsWith("zh")) {
+    return formatted.replace(/(\d)([\u4e00-\u9fff])/g, "$1 $2");
+  }
+  return formatted;
 }
 
 export function formatConjunctionList(items: readonly string[]): string {

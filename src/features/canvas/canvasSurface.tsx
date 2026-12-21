@@ -793,10 +793,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                     {error || positionError || detachedPromptError ? (
                       <Surface
-                        variant="hud"
+                        variant="elevated"
                         radius="md"
                         rim="none"
-                        className="canvas-error ui-feedback-toast pointer-events-auto flex max-w-[min(640px,100%)] flex-col gap-1.5 border border-status-failed-border bg-elevated px-[13px] py-2 text-[11px] text-status-failed"
+                        className="canvas-error ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-col justify-center gap-1.5 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] text-status-failed shadow-hud-pill"
                         role="alert"
                         data-testid="canvas-error"
                       >
@@ -849,10 +849,10 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
 
                     {!hasOpenViewer && versionApplyError ? (
                       <Surface
-                        variant="hud"
+                        variant="elevated"
                         radius="md"
                         rim="none"
-                        className="ui-feedback-toast pointer-events-auto flex max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-[13px] py-2 text-[11px] leading-[1.45] text-status-failed"
+                        className="ui-feedback-toast pointer-events-auto flex min-h-[42px] max-w-[min(640px,100%)] flex-wrap items-center gap-2 border border-status-failed-border bg-elevated px-3 py-1.5 text-[11px] leading-[1.45] text-status-failed shadow-hud-pill"
                         role="alert"
                         data-testid="version-apply-error"
                         data-error-kind={versionApplyError.kind}
