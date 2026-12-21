@@ -752,14 +752,11 @@ export function ProvidersSettingsPane({
           </aside>
         ) : null}
 
-        <div
-          key={rightPaneKey}
-          className="relative flex min-h-0 min-w-0 flex-1 flex-col transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-y-1 starting:opacity-0"
-        >
+        <div key={rightPaneKey} className="relative flex min-h-0 min-w-0 flex-1 flex-col">
           {rightPane}
           {resetBackups !== null ? (
             <div
-              className="absolute right-4 bottom-5 z-80 flex w-[min(460px,calc(100%-32px))] items-start gap-2.5 rounded-md border border-border-strong bg-elevated px-3.5 py-3 shadow-hud-pill"
+              className="absolute right-4 bottom-5 z-80 flex w-[min(460px,calc(100%-32px))] items-start gap-2.5 rounded-md border border-border-strong bg-elevated px-3.5 py-3"
               data-testid="providers-reset-toast"
               role="status"
             >

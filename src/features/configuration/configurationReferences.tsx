@@ -57,7 +57,7 @@ import { ConfigurationSelect, formatConfigurationError } from "./ConfigurationCo
 import { adjustReservedKinds, referenceKindRejection } from "./configFormHelpers";
 import {
   isFixedSemanticRole,
-  measureTextWidth,
+  createTextWidthMeasurer,
   resolveReferenceDisplayNames,
   truncateMiddleToWidth,
 } from "./referenceDisplayName";
@@ -802,7 +802,7 @@ export function SortableReferenceSlot({
   onRoleChange,
   onRemove,
 }: SortableReferenceSlotProps): ReactElement {
-  const { messages } = useLocale();
+  const { locale, messages } = useLocale();
   const sortable = useSortable({
     id,
     disabled: readOnly,
@@ -828,8 +828,10 @@ export function SortableReferenceSlot({
         setCaptionWidth((current) => (Math.abs(current - measured) >= 0.5 ? measured : current));
       }
     };
-    syncWidth();
-    if (typeof ResizeObserver === "undefined") return;
+    if (typeof ResizeObserver === "undefined") {
+      syncWidth();
+      return;
+    }
     const observer = new ResizeObserver(syncWidth);
     observer.observe(element);
     return () => observer.disconnect();
@@ -841,11 +843,13 @@ export function SortableReferenceSlot({
   );
   const chooseRole = !orderedImageMode && compatibleRoles.length > 1;
   const fixedRole = isFixedSemanticRole(slot.role, roleMeta);
-  const captionLayout = fixedRole
-    ? { text: roleLabel(slot.role), truncated: false }
-    : truncateMiddleToWidth(displayName, captionWidth, (value) =>
-        measureTextWidth(value, captionRef.current),
-      );
+  const captionLayout = useMemo(() => {
+    if (fixedRole) {
+      return { text: roleLabel(slot.role), truncated: false };
+    }
+    const measure = createTextWidthMeasurer(captionRef.current);
+    return truncateMiddleToWidth(displayName, captionWidth, measure);
+  }, [captionWidth, displayName, fixedRole, locale, slot.role]);
   const tooltipText =
     displayName && (fixedRole || captionLayout.truncated || chooseRole) ? displayName : "";
 
@@ -867,9 +871,7 @@ export function SortableReferenceSlot({
         rim={false}
         className={cn(
           "reference-slot-visual size-[54px] flex-none border bg-interactive-subtle transition-colors duration-150 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
-          highlighted
-            ? "border-focus-ring ring-2 ring-inset ring-focus-ring"
-            : "border-border-subtle",
+          highlighted ? "border-2 border-focus-ring" : "border-border-subtle",
         )}
         data-testid={`reference-slot-${number}-visual`}
       >
@@ -897,10 +899,14 @@ export function SortableReferenceSlot({
       data-slot-asset={slot.asset_id}
       data-ref-highlighted={highlighted ? "true" : undefined}
       aria-label={messages.panelReferenceSlotAriaLabel(number)}
-      style={{
-        transform: CSS.Translate.toString(sortable.transform),
-        transition: sortable.transition,
-      }}
+      style={
+        sortable.transform || sortable.transition
+          ? {
+              transform: CSS.Translate.toString(sortable.transform),
+              transition: sortable.transition,
+            }
+          : undefined
+      }
     >
       {tooltipText ? (
         <Tooltip disabled={isDragActive}>
@@ -1060,9 +1066,9 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
   const slots = (
     <div
       className={cn(
-        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg pt-2 pr-2 pb-1.5 pl-1.5 transition-[border-color,background-color] duration-150 ease-optical",
+        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg border pt-2 pr-2 pb-1.5 pl-1.5 transition-[border-color,background-color] duration-150 ease-optical",
         hasTrailing ? "min-w-0 flex-1" : "shrink-0",
-        dropHover && "is-drop-hover ring-1 ring-inset ring-focus-ring",
+        dropHover ? "is-drop-hover border-focus-ring" : "border-transparent",
       )}
       data-testid="configuration-slots"
       data-empty={isEmpty ? "true" : undefined}
@@ -1179,7 +1185,7 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
                   radius="md"
                   rim={false}
                   aria-hidden="true"
-                  className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing bg-interactive-subtle shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                  className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing border border-focus-ring bg-interactive-subtle shadow-aperture-focused [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
                   data-testid="reference-slot-drag-overlay"
                 >
                   <MediaAssetVisual

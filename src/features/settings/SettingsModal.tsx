@@ -74,10 +74,7 @@ export function SettingsModal({
       </nav>
       <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
         {section === "general" ? (
-          <div
-            key="general"
-            className="flex min-h-0 flex-1 flex-col transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-y-1 starting:opacity-0"
-          >
+          <div key="general" className="flex min-h-0 flex-1 flex-col">
             <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
               <h2 className="m-0 truncate text-[15px] font-semibold text-ink-primary">
                 {sectionTitle}
@@ -89,10 +86,7 @@ export function SettingsModal({
             </div>
           </div>
         ) : (
-          <div
-            key="providers"
-            className="flex min-h-0 flex-1 flex-col transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-y-1 starting:opacity-0"
-          >
+          <div key="providers" className="flex min-h-0 flex-1 flex-col">
             <h2 className="sr-only">{sectionTitle}</h2>
             <ProvidersSettingsPane
               targetProviderId={targetProviderId}

@@ -164,9 +164,12 @@ export const ReferencePicker = memo(function ReferencePicker({
   resolveCloseFocus,
   onOpenChange,
   ...panelProps
-}: ReferencePickerProps): React.JSX.Element {
+}: ReferencePickerProps): React.JSX.Element | null {
   const { messages } = useLocale();
   const visible = open && !suspended;
+  const [mounted, setMounted] = useState(visible);
+  if (visible && !mounted) setMounted(true);
+  if (!mounted) return null;
   let finalFocus: boolean | (() => HTMLElement | true) = true;
   if (suspended) finalFocus = false;
   else if (resolveCloseFocus) finalFocus = () => resolveCloseFocus();
@@ -1130,7 +1133,7 @@ function PickerFilterEmpty({
         <Button
           variant="secondary"
           size="sm"
-          className="h-[30px]! bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! ring-1 ring-inset ring-interactive-active hover:bg-interactive-active! hover:text-ink-primary!"
+          className="h-[30px]! border border-interactive-active bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-clear"
           onClick={onClear}
         >
@@ -1139,7 +1142,7 @@ function PickerFilterEmpty({
         <Button
           variant="secondary"
           size="sm"
-          className="h-[30px]! bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! ring-1 ring-inset ring-interactive-active hover:bg-interactive-active! hover:text-ink-primary!"
+          className="h-[30px]! border border-interactive-active bg-interactive-rest! px-[13px]! text-xs! font-normal! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
           data-testid="reference-filter-local"
           disabled={!canSwitchLocal}
           title={canSwitchLocal ? undefined : messages.pickerNoAddableMediaTitle()}

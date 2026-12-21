@@ -1233,7 +1233,7 @@ function NodeConfigurationContent(props: NodeConfigurationProps): ReactElement {
           </ConfigurationScrollBody>
 
           <ConfigurationFooter
-            audio={audio}
+            nodeType={nodeType}
             modelPopoverOpen={modelPopoverOpen}
             setModelPopoverOpen={setModelPopoverOpen}
             readOnly={readOnly}

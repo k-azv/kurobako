@@ -59,7 +59,7 @@ function clampMentionPosition(
   const viewportWidth = typeof window !== "undefined" ? window.innerWidth : 1280;
   const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
   const width = Math.min(MENU_WIDTH, Math.max(0, viewportWidth - MENU_MARGIN * 2));
-  const left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
+  let left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
   let maxBottom = viewportHeight - MENU_MARGIN;
   if (typeof document !== "undefined") {
     const footer = document.querySelector<HTMLElement>('[data-testid="configuration-footer"]');
@@ -73,10 +73,28 @@ function clampMentionPosition(
       maxBottom = Math.min(maxBottom, footerRect.top - 8);
     }
   }
-  const top =
-    anchorBottom + menuHeight > maxBottom
-      ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
-      : Math.max(MENU_MARGIN, anchorBottom);
+  const flipsAbove = anchorBottom + menuHeight > maxBottom;
+  const top = flipsAbove
+    ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
+    : Math.max(MENU_MARGIN, anchorBottom);
+  if (flipsAbove && typeof document !== "undefined") {
+    const quota = document.querySelector<HTMLElement>('[data-testid="configuration-quota"]');
+    const quotaRect = quota?.getBoundingClientRect();
+    if (
+      quotaRect &&
+      quotaRect.width > 0 &&
+      quotaRect.height > 0 &&
+      top < quotaRect.bottom + 6 &&
+      top + menuHeight > quotaRect.top - 6 &&
+      left < quotaRect.right + 6 &&
+      left + width > quotaRect.left - 6
+    ) {
+      const shiftedLeft = quotaRect.left - width - 8;
+      if (shiftedLeft >= MENU_MARGIN) {
+        left = shiftedLeft;
+      }
+    }
+  }
   return { left, top };
 }
 
@@ -134,7 +152,7 @@ export function PromptMentionMenu({
     <div
       ref={menuRef}
       id={id}
-      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md bg-glass-menu p-1.5 shadow-floating-composer ring-1 ring-inset ring-rim-focused"
+      className="prompt-mention-menu fixed z-[110] flex max-h-[256px] w-[280px] max-w-[calc(100vw-24px)] flex-col gap-0.5 overflow-y-auto rounded-md border border-rim-focused bg-glass-menu p-1.5 shadow-floating-composer"
       style={{ left: coords.left, top: coords.top }}
       role="listbox"
       aria-label={messages.panelMentionMenuAriaLabel()}

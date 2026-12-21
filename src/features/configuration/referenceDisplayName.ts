@@ -147,25 +147,39 @@ function resolveElementFont(element?: HTMLElement | null): { font: string; fontS
   return { font: `${weight} ${fontSizePx}px ${family}`, fontSizePx };
 }
 
+export function createTextWidthMeasurer(
+  element?: HTMLElement | null,
+  fallbackFontSizePx = DEFAULT_FONT_SIZE_PX,
+): (text: string) => number {
+  const ctx = getCanvasMeasureContext();
+  if (ctx) {
+    const { font } = resolveElementFont(element);
+    ctx.font = font;
+    return (text: string) => {
+      if (!text) return 0;
+      ctx.font = font;
+      return ctx.measureText(text).width;
+    };
+  }
+  const fontSizePx = element ? resolveElementFont(element).fontSizePx : fallbackFontSizePx;
+  return (text: string) => {
+    if (!text) return 0;
+    let width = 0;
+    for (const ch of Array.from(text)) {
+      if (ch === "…") width += fontSizePx * 0.9;
+      else if (WIDE_CHAR_RE.test(ch)) width += fontSizePx;
+      else if (NARROW_ASCII_RE.test(ch)) width += fontSizePx * 0.38;
+      else width += fontSizePx * 0.62;
+    }
+    return width;
+  };
+}
+
 export function measureTextWidth(
   text: string,
   element?: HTMLElement | null,
   fallbackFontSizePx = DEFAULT_FONT_SIZE_PX,
 ): number {
   if (!text) return 0;
-  const ctx = getCanvasMeasureContext();
-  if (ctx) {
-    const { font } = resolveElementFont(element);
-    ctx.font = font;
-    return ctx.measureText(text).width;
-  }
-  const fontSizePx = element ? resolveElementFont(element).fontSizePx : fallbackFontSizePx;
-  let width = 0;
-  for (const ch of Array.from(text)) {
-    if (ch === "…") width += fontSizePx * 0.9;
-    else if (WIDE_CHAR_RE.test(ch)) width += fontSizePx;
-    else if (NARROW_ASCII_RE.test(ch)) width += fontSizePx * 0.38;
-    else width += fontSizePx * 0.62;
-  }
-  return width;
+  return createTextWidthMeasurer(element, fallbackFontSizePx)(text);
 }

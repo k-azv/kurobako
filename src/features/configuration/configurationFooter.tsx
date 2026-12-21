@@ -350,7 +350,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
 });
 
 export interface ConfigurationFooterProps {
-  audio?: boolean;
+  nodeType: string;
   modelPopoverOpen: boolean;
   setModelPopoverOpen: Dispatch<SetStateAction<boolean>>;
   readOnly: boolean;
@@ -561,7 +561,7 @@ function StaticParametersSummary({
 }
 
 export const ConfigurationFooter = memo(function ConfigurationFooter({
-  audio = false,
+  nodeType: fallbackNodeType,
   modelPopoverOpen,
   setModelPopoverOpen,
   readOnly,
@@ -592,7 +592,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
   const nodeTypeItems = node?.type_locked
     ? nodeTypes.filter((item) => item.value === node.type)
     : nodeTypes;
-  const nodeType = node?.type ?? (audio ? "audio" : "");
+  const nodeType = node?.type ?? fallbackNodeType;
   const parameters = evaluated?.parameters ?? [];
   const reasoningParam =
     nodeType === "text"

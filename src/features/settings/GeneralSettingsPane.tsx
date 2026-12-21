@@ -83,46 +83,48 @@ export function GeneralSettingsPane(): React.JSX.Element {
   const errorText = errorMessage ?? queryErrorText;
 
   return (
-    <div className="flex w-full max-w-[560px] flex-col gap-3">
-      <div className="flex items-center justify-between gap-6 rounded-md border border-border-subtle bg-base px-4 py-3.5">
-        <span id={languageLabelId} className="text-[13px] font-semibold text-ink-primary">
-          {messages.settingsLanguageLabel()}
-        </span>
-        <Select<string | null> value={selectValue} onValueChange={handleValueChange}>
-          <SelectTrigger
-            className="min-w-[188px] font-medium hover:bg-input-hover"
-            data-testid="settings-language-trigger"
-            aria-labelledby={languageLabelId}
-            disabled={!settings || mutation.isPending}
-          >
-            <span className="inline-flex min-w-0 items-center gap-[7px]">
-              <Globe size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-              <span className="truncate">{currentLabel}</span>
-            </span>
-          </SelectTrigger>
-          <SelectContent
-            align="end"
-            side="bottom"
-            sideOffset={6}
-            alignItemWithTrigger={false}
-            className="max-h-[240px] w-[210px]"
-            data-testid="settings-language-popup"
-          >
-            <SelectItem value={SYSTEM_LOCALE_VALUE} data-testid="settings-language-option-system">
-              {messages.settingsLanguageSystem()}
-            </SelectItem>
-            <SelectSeparator />
-            {settings?.supported_locales.map((option) => (
-              <SelectItem
-                key={option.tag}
-                value={option.tag}
-                data-testid={`settings-language-option-${option.tag}`}
-              >
-                {option.autonym}
+    <div className="flex w-full max-w-[600px] flex-col gap-3">
+      <div className="flex flex-col divide-y divide-border-subtle border-b border-border-subtle">
+        <div className="flex items-center justify-between gap-6 py-3.5">
+          <span id={languageLabelId} className="text-[13px] font-semibold text-ink-primary">
+            {messages.settingsLanguageLabel()}
+          </span>
+          <Select<string | null> value={selectValue} onValueChange={handleValueChange}>
+            <SelectTrigger
+              className="min-w-[188px] font-medium hover:bg-input-hover"
+              data-testid="settings-language-trigger"
+              aria-labelledby={languageLabelId}
+              disabled={!settings || mutation.isPending}
+            >
+              <span className="inline-flex min-w-0 items-center gap-[7px]">
+                <Globe size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
+                <span className="truncate">{currentLabel}</span>
+              </span>
+            </SelectTrigger>
+            <SelectContent
+              align="end"
+              side="bottom"
+              sideOffset={6}
+              alignItemWithTrigger={false}
+              className="max-h-[240px] w-[210px]"
+              data-testid="settings-language-popup"
+            >
+              <SelectItem value={SYSTEM_LOCALE_VALUE} data-testid="settings-language-option-system">
+                {messages.settingsLanguageSystem()}
               </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+              <SelectSeparator />
+              {settings?.supported_locales.map((option) => (
+                <SelectItem
+                  key={option.tag}
+                  value={option.tag}
+                  data-testid={`settings-language-option-${option.tag}`}
+                >
+                  {option.autonym}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
       {errorText ? (
         <p className="m-0 text-[13px] leading-normal text-status-failed" role="alert">

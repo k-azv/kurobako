@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type JSX, type KeyboardEvent } from "react";
-import { LoaderCircle, Lock, XIcon } from "@/components/ui/icons";
+import { Check, LoaderCircle, Lock, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
@@ -675,12 +675,25 @@ export function ProviderModelModal({
                             <button
                               key={level}
                               type="button"
-                              className="effort-level-pill whitespace-nowrap px-2.5!"
+                              className={cn(
+                                "inline-flex h-[26px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-sm border px-2.5 text-xs select-none transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
+                                pressed
+                                  ? "border-border-emphasis bg-interactive-strong font-semibold text-ink-primary hover:not-disabled:border-ink-primary/50 hover:not-disabled:bg-interactive-strong"
+                                  : "border-border-subtle bg-input font-medium text-ink-muted hover:not-disabled:border-border-strong hover:not-disabled:text-ink-secondary",
+                              )}
                               data-testid={`provider-model-modal-effort-${level}`}
                               aria-pressed={pressed}
                               disabled={disabled}
                               onClick={() => toggleEffort(level)}
                             >
+                              {pressed ? (
+                                <Check
+                                  size={11}
+                                  strokeWidth={2.5}
+                                  className="shrink-0 text-ink-primary"
+                                  aria-hidden="true"
+                                />
+                              ) : null}
                               {reasoningEffortLabel(level)}
                             </button>
                           );

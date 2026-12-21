@@ -140,8 +140,8 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
       className={cn(
         "prompt-ref-pill mx-0.5 inline-flex max-w-[200px] items-center gap-1 rounded-xs py-px pr-1.5 pl-1 align-middle text-xs leading-[1.35] font-medium select-none outline-none transition-colors duration-150 ease-optical",
         resolved.valid
-          ? "bg-interactive-active text-ink-primary ring-1 ring-inset ring-border-strong hover:bg-interactive-strong"
-          : "is-invalid bg-status-failed-soft text-status-failed ring-1 ring-inset ring-status-failed-border",
+          ? "border border-border-strong bg-interactive-active text-ink-primary hover:bg-interactive-strong"
+          : "is-invalid border border-status-failed-border bg-status-failed-soft text-status-failed",
       )}
       data-testid="prompt-ref-pill"
       data-slot-id={slotID}
@@ -1054,6 +1054,29 @@ interface UsePromptEditorInstanceOptions {
 // @tiptap/react v3 在 deps 为空数组时每次重渲染都会触发 editor.setOptions -> view.updateState，
 // 传入恒定单元素依赖数组可既跨 nodeID 复用实例，又避免重渲染干扰 IME 组合态
 const PROMPT_EDITOR_INSTANCE_KEY = "prompt-editor";
+const PROMPT_EDITOR_EXTENSIONS = [
+  StarterKit.configure({
+    blockquote: false,
+    bold: false,
+    bulletList: false,
+    code: false,
+    codeBlock: false,
+    dropcursor: false,
+    gapcursor: false,
+    heading: false,
+    horizontalRule: false,
+    italic: false,
+    link: false,
+    listItem: false,
+    listKeymap: false,
+    orderedList: false,
+    strike: false,
+    trailingNode: false,
+    underline: false,
+  }),
+  PromptRefNode,
+  Placeholder.configure({ placeholder: () => activeMessages().panelPromptPlaceholder() }),
+];
 
 function usePromptEditorInstance({
   readOnly,
@@ -1070,33 +1093,12 @@ function usePromptEditorInstance({
   insertMentionItem,
   setMentionState,
 }: UsePromptEditorInstanceOptions) {
+  const [initialContent] = useState(() => promptTokensToDocument(value));
   const editor = useEditor(
     {
       editable: !readOnly && !disabled,
-      content: promptTokensToDocument(value),
-      extensions: [
-        StarterKit.configure({
-          blockquote: false,
-          bold: false,
-          bulletList: false,
-          code: false,
-          codeBlock: false,
-          dropcursor: false,
-          gapcursor: false,
-          heading: false,
-          horizontalRule: false,
-          italic: false,
-          link: false,
-          listItem: false,
-          listKeymap: false,
-          orderedList: false,
-          strike: false,
-          trailingNode: false,
-          underline: false,
-        }),
-        PromptRefNode,
-        Placeholder.configure({ placeholder: () => activeMessages().panelPromptPlaceholder() }),
-      ],
+      content: initialContent,
+      extensions: PROMPT_EDITOR_EXTENSIONS,
       editorProps: {
         attributes: {
           class:
@@ -1115,9 +1117,8 @@ function usePromptEditorInstance({
             !activeMention ||
             handlers.current.readOnly ||
             isImeComposingKeyEvent(event, compositionRef.current)
-          ) {
+          )
             return false;
-          }
           const items = filterPromptReferences(
             referencesRef.current.items,
             activeMention.match.query,
@@ -1130,18 +1131,13 @@ function usePromptEditorInstance({
             setMentionState(null);
             return true;
           }
-          if (event.key === "ArrowDown" && items.length > 0) {
+          if ((event.key === "ArrowDown" || event.key === "ArrowUp") && items.length > 0) {
             event.preventDefault();
-            const nextIndex = (activeMention.activeIndex + 1) % items.length;
-            const next = { ...activeMention, activeIndex: nextIndex };
-            mentionStateRef.current = next;
-            setMentionState(next);
-            return true;
-          }
-          if (event.key === "ArrowUp" && items.length > 0) {
-            event.preventDefault();
-            const nextIndex = (activeMention.activeIndex - 1 + items.length) % items.length;
-            const next = { ...activeMention, activeIndex: nextIndex };
+            const step = event.key === "ArrowDown" ? 1 : -1;
+            const next = {
+              ...activeMention,
+              activeIndex: (activeMention.activeIndex + step + items.length) % items.length,
+            };
             mentionStateRef.current = next;
             setMentionState(next);
             return true;

@@ -21,7 +21,7 @@ export function ProviderRecoveryNotice(): JSX.Element | null {
 
   return (
     <div
-      className="fixed right-4 bottom-4 z-80 flex w-[min(380px,calc(100vw-32px))] items-start gap-2.5 rounded-lg border border-border-strong bg-elevated px-3.5 py-3 shadow-floating-composer"
+      className="fixed right-4 bottom-4 z-80 flex w-[min(380px,calc(100vw-32px))] items-start gap-2.5 rounded-lg border border-border-strong bg-elevated px-3.5 py-3"
       data-testid="providers-recovery-notice"
       role="status"
     >

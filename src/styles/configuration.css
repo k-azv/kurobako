@@ -1,16 +1,14 @@
 .node-configuration {
   transform: translateX(-50%);
   transform-origin: top center;
-  animation: composer-in var(--motion-fast) var(--motion-ease-optical);
+  animation: composer-in var(--motion-micro) var(--motion-ease-optical);
 }
 
 @keyframes composer-in {
   from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(-6px);
+    transform: translateX(-50%) translateY(-5px);
   }
   to {
-    opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
 }
@@ -22,11 +20,9 @@
 
 @keyframes composer-in-above {
   from {
-    opacity: 0;
-    transform: translateX(-50%) translateY(6px);
+    transform: translateX(-50%) translateY(5px);
   }
   to {
-    opacity: 1;
     transform: translateX(-50%) translateY(0);
   }
 }
@@ -371,15 +367,23 @@
 
 @media (max-height: 640px) {
   .node-configuration {
-    gap: 6px;
-    padding-top: 8px;
-    padding-bottom: 8px;
+    gap: 5px;
+    padding-top: 6px;
+    padding-bottom: 6px;
   }
 
   .configuration-scroll-body {
-    gap: 6px;
+    gap: 5px;
     padding-top: 0;
     padding-bottom: 0;
+  }
+
+  .configuration-mode-row {
+    min-height: 26px;
+  }
+
+  .configuration-mode-tabs > button {
+    height: 22px;
   }
 
   .configuration-slots {
@@ -388,7 +392,7 @@
   }
 
   .configuration-slots[data-empty="true"] {
-    min-height: 30px;
+    min-height: 26px;
     padding: 0;
     align-items: center;
   }
@@ -396,7 +400,7 @@
   .reference-slot-add[data-empty="true"] {
     display: inline-flex;
     width: auto;
-    height: 28px;
+    height: 26px;
     align-items: center;
     gap: 5px;
     padding: 0 10px;
@@ -410,12 +414,14 @@
   }
 
   .configuration-prompt-well {
-    gap: 5px;
-    padding-top: 5px;
-    padding-bottom: 5px;
+    gap: 4px;
+    padding-top: 4px;
+    padding-bottom: 4px;
   }
 
   .configuration-prompt-input {
-    min-height: 44px;
+    min-height: 36px;
+    max-height: 84px;
+    overflow-y: auto;
   }
 }

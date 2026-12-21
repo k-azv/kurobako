@@ -100,7 +100,7 @@ export const ConfigurationTaskBar = memo(function ConfigurationTaskBar({
       variant="elevated"
       radius="sm"
       rim="resting"
-      className="configuration-task-bar flex min-h-[34px] min-w-0 flex-col items-stretch gap-1.5 bg-interactive-rest px-2.5 py-1.5 pr-2 data-[task-status=uncertain]:bg-status-warning-soft data-[task-status=uncertain]:ring-status-warning-border"
+      className="configuration-task-bar flex min-h-[34px] min-w-0 flex-col items-stretch gap-1.5 border border-transparent bg-interactive-rest px-2.5 py-1.5 pr-2 data-[task-status=uncertain]:border-status-warning-border data-[task-status=uncertain]:bg-status-warning-soft"
       data-testid="configuration-task-bar"
       data-task-status={task.status}
       aria-live="polite"
@@ -236,7 +236,7 @@ function ConfigurationTextReferencePill({
   const nameRef = useRef<HTMLSpanElement>(null);
   const [nameTruncated, setNameTruncated] = useState(false);
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     const element = nameRef.current;
     if (!element) return;
     const syncTruncation = () => {
@@ -264,8 +264,8 @@ function ConfigurationTextReferencePill({
       className={cn(
         "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary transition-colors duration-150 ease-optical",
         highlighted
-          ? "bg-interactive-strong ring-1 ring-inset ring-focus-ring"
-          : "bg-interactive-hover ring-0",
+          ? "border border-focus-ring bg-interactive-strong"
+          : "border border-transparent bg-interactive-hover",
       )}
     >
       <b
@@ -380,7 +380,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
         <Button
           variant="secondary"
           size="sm"
-          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! border! border-status-failed-border! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! hover:bg-status-failed-border!"
           data-testid="retry-config-save"
           onClick={onRetrySave}
         >
@@ -392,7 +392,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
         <Button
           variant="secondary"
           size="sm"
-          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! border! border-status-failed-border! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! hover:bg-status-failed-border!"
           data-testid="retry-mutation-error"
           onClick={onRetryMutation}
         >
@@ -404,7 +404,7 @@ export const ConfigurationFeedback = memo(function ConfigurationFeedback({
         <Button
           variant="secondary"
           size="sm"
-          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! ring-1 ring-inset ring-status-failed-border hover:bg-status-failed-border!"
+          className="configuration-retry-save mt-1.5 mr-1.5 h-6! gap-1! border! border-status-failed-border! bg-status-failed-soft-strong! px-2! text-[11px]! text-status-failed! shadow-none! hover:bg-status-failed-border!"
           data-testid="clear-mutation-error"
           onClick={onDismissError}
         >
@@ -503,10 +503,10 @@ export const ConfigurationModelStatusBanner = memo(function ConfigurationModelSt
   return (
     <div
       className={cn(
-        "configuration-model-status-banner flex min-w-0 items-center gap-[7px] rounded-sm px-2.5 py-[7px] text-xs leading-[1.45] select-text ring-1 ring-inset",
+        "configuration-model-status-banner flex min-w-0 items-center gap-[7px] rounded-sm border px-2.5 py-[7px] text-xs leading-[1.45] select-text",
         warning
-          ? "bg-status-warning-soft text-ink-secondary ring-status-warning-border"
-          : "bg-status-failed-soft text-status-failed ring-status-failed-border",
+          ? "border-status-warning-border bg-status-warning-soft text-ink-secondary"
+          : "border-status-failed-border bg-status-failed-soft text-status-failed",
       )}
       data-testid="configuration-model-status-banner"
       data-model-status={variant}
@@ -628,7 +628,7 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   if (modes.length <= 1) return null;
   return (
     <div
-      className="flex min-h-[28px] min-w-0 shrink-0 items-center justify-between gap-2.5"
+      className="configuration-mode-row flex min-h-[28px] min-w-0 shrink-0 items-center justify-between gap-2.5"
       data-generate-state={readiness.state}
     >
       <Tabs className="flex! min-w-0 flex-1" value={inputMode ?? ""}>
@@ -886,18 +886,16 @@ export function ConfigurationDockShell({
     if (!element) return;
     if (previousNodeIDRef.current !== nodeID) {
       previousNodeIDRef.current = nodeID;
-      previousTopRef.current = element.getBoundingClientRect().top;
+      previousTopRef.current = null;
+      return;
+    }
+    if (!drawerTransition) {
       return;
     }
     const nextTop = element.getBoundingClientRect().top;
     const prevTop = previousTopRef.current;
     previousTopRef.current = nextTop;
-    if (
-      !drawerTransition ||
-      reducedMotion ||
-      prevTop === null ||
-      typeof element.animate !== "function"
-    ) {
+    if (reducedMotion || prevTop === null || typeof element.animate !== "function") {
       return;
     }
     const deltaY = prevTop - nextTop;
@@ -910,6 +908,17 @@ export function ConfigurationDockShell({
       { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
     );
   }, [dock, drawerTransition, layout.bottom, layout.top, nodeID, reducedMotion]);
+
+  useEffect(() => {
+    if (drawerTransition) return;
+    const frame = requestAnimationFrame(() => {
+      const element = dock.current;
+      if (element) {
+        previousTopRef.current = element.getBoundingClientRect().top;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [dock, drawerTransition, layout.bottom, layout.top, nodeID]);
 
   useEffect(() => {
     return onFileDrop((drop) => {
@@ -941,9 +950,9 @@ export function ConfigurationDockShell({
       as="aside"
       ref={dock}
       variant="popover"
-      rim="resting"
+      rim="none"
       radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 border border-rim-resting px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
       aria-label={messages.panelRegionAriaLabel()}
       aria-hidden={suspended}
