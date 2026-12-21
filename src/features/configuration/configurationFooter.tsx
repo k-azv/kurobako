@@ -132,7 +132,7 @@ function ModelPopupContent({
       <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
         <span className="font-mono text-xs text-ink-muted">{messages.panelSelectModel()}</span>
         <button
-          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2 text-xs text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-xs border-0 bg-interactive-rest px-2 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
           data-testid="config-manage-providers"
           type="button"
           onClick={onManageProviders}
@@ -279,10 +279,9 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
     >
       <ComboboxTrigger
         className={cn(
-          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-pill! border-0! bg-interactive-rest! px-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
-          disabledModel && "text-status-warning! ring-1 ring-inset ring-status-warning-border",
-          unavailableModel &&
-            "is-invalid text-status-failed! ring-1 ring-inset ring-status-failed-border",
+          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-sm! border-0! bg-interactive-rest! px-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
+          disabledModel && "border! border-status-warning-border! text-status-warning!",
+          unavailableModel && "is-invalid border! border-status-failed-border! text-status-failed!",
         )}
         data-testid="configuration-model-trigger"
         data-unavailable={disabledModel || unavailableModel ? "true" : undefined}
@@ -392,7 +391,10 @@ function GenerateControl({
   const hasTooltip = readiness.disabled && Boolean(readiness.reason);
   const button = (
     <button
-      className="grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,scale] duration-160 ease-optical enabled:hover:bg-accent-hover enabled:hover:scale-[1.03] disabled:cursor-not-allowed disabled:bg-ink-primary/52 disabled:opacity-55 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-ink-primary/14 data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:ring-1 data-[generate-state=incomplete]:ring-inset data-[generate-state=incomplete]:ring-border-subtle data-[generate-state=invalid]:bg-status-failed-soft data-[generate-state=invalid]:text-status-failed data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:ring-1 data-[generate-state=invalid]:ring-inset data-[generate-state=invalid]:ring-status-failed-border"
+      className={cn(
+        "grid size-[34px] flex-none cursor-pointer place-items-center rounded-full border-0 bg-ink-primary p-0 text-ink-inverse transition-[background-color,transform] duration-150 ease-optical enabled:hover:bg-accent-hover enabled:active:scale-[0.96] disabled:cursor-not-allowed disabled:bg-surface-disabled disabled:text-ink-disabled disabled:opacity-100 data-[generate-state=busy]:cursor-progress data-[generate-state=busy]:bg-ink-primary/50 data-[generate-state=busy]:text-ink-inverse data-[generate-state=busy]:opacity-100 data-[generate-state=incomplete]:bg-surface-disabled data-[generate-state=incomplete]:text-ink-muted data-[generate-state=incomplete]:opacity-100 data-[generate-state=incomplete]:border data-[generate-state=incomplete]:border-border-disabled data-[generate-state=invalid]:bg-status-failed-soft data-[generate-state=invalid]:text-status-failed data-[generate-state=invalid]:opacity-100 data-[generate-state=invalid]:border data-[generate-state=invalid]:border-status-failed-border",
+        hasTooltip && "pointer-events-none",
+      )}
       data-testid="configuration-generate"
       type="button"
       aria-label={messages.panelGenerateAction()}
@@ -480,7 +482,7 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
         {...buttonProps}
         ref={ref}
         className={cn(
-          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-sm border-0 bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
           className,
         )}
         data-testid="configuration-parameters-trigger"
@@ -508,6 +510,7 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
             data-testid="configuration-summary-lock"
           />
         ) : null}
+        <ChevronDown size={11} aria-hidden="true" className="flex-none text-ink-muted" />
       </button>
     );
   },
@@ -528,7 +531,7 @@ function StaticParametersSummary({
   return (
     <span
       role="group"
-      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary"
+      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-sm bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary"
       data-testid="configuration-parameters-trigger"
       aria-label={
         showSummary && summaryText

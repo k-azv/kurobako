@@ -113,8 +113,8 @@ describe("configuration reference origins & entry", () => {
     const caption = view.byTestID("reference-slot-1-caption");
     const linkBadge = visual.querySelector<HTMLElement>(linkSelector);
     expect(linkBadge).not.toBeNull();
-    expect(linkBadge?.querySelector("svg")?.getAttribute("width")).toBe("10");
-    expect(linkBadge?.querySelector("svg")?.getAttribute("height")).toBe("10");
+    expect(linkBadge?.querySelector("svg")?.getAttribute("width")).toBe("11");
+    expect(linkBadge?.querySelector("svg")?.getAttribute("height")).toBe("11");
     expect(caption.textContent).toBe(label);
     expect(caption.querySelector(linkSelector)).toBeNull();
     expect(view.queryTestID("reference-slot-remove-1")).not.toBeNull();
@@ -652,7 +652,7 @@ describe("generate readiness surface", () => {
 
     const view = await renderDock(nodeID, { type: "text" });
     await waitFor(
-      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "关闭",
       "merged reasoning effort shown",
     );
     expect(view.queryTestID("configuration-parameters-trigger")).toBeNull();

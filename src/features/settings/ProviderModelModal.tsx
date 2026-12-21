@@ -415,7 +415,7 @@ export function ProviderModelModal({
 
   const tooltipClass = "max-w-[260px]";
   const helpButtonClass =
-    "grid size-4 flex-none cursor-help place-items-center rounded-pill border border-border-subtle bg-transparent p-0 text-[11px] font-semibold text-ink-muted hover:border-border-emphasis hover:text-ink-primary";
+    "grid size-[18px] flex-none cursor-help place-items-center rounded-full border border-border-strong bg-transparent p-0 text-[11px] font-semibold text-ink-secondary transition-colors duration-150 ease-optical hover:border-border-emphasis hover:bg-interactive-hover hover:text-ink-primary";
 
   return (
     <Dialog
@@ -426,34 +426,29 @@ export function ProviderModelModal({
     >
       <TooltipProvider>
         <DialogContent
-          className="flex! max-h-[calc(100vh-32px)]! w-[min(496px,calc(100vw-32px))]! flex-col! overflow-hidden! rounded-xl! p-0!"
+          className="flex max-h-[calc(100vh-32px)] w-[min(512px,calc(100vw-32px))] flex-col overflow-hidden p-0"
           data-testid="provider-model-modal"
           onKeyDown={handleKeyDown}
         >
-          <div className="flex flex-none items-center justify-between gap-3 border-b border-border-subtle px-[18px] py-3.5">
+          <header className="ui-dialog-header flex-none border-b border-border-subtle px-[18px] py-3.5">
             <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
               {isEdit
                 ? messages.providersModelModalEditTitle()
                 : messages.providersModelModalAddTitle()}
             </DialogTitle>
-            <Button
-              className="size-6! flex-none bg-transparent! p-0! text-ink-muted! hover:not-disabled:bg-interactive-active! hover:not-disabled:text-ink-primary!"
+            <button
+              className="ui-dialog-close"
               data-testid="provider-model-modal-close"
               type="button"
-              variant="icon"
-              size="sm"
               aria-label={messages.sharedActionClose()}
               disabled={disabled || confirming}
               onClick={onCancel}
             >
-              <XIcon size={14} aria-hidden="true" />
-            </Button>
-          </div>
+              <XIcon size={15} aria-hidden="true" />
+            </button>
+          </header>
 
-          <div
-            className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] py-4 [scrollbar-width:thin]"
-            style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
-          >
+          <div className="scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] pt-4 pb-6">
             <div className="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
               <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-model-id`}>
                 <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
@@ -464,7 +459,7 @@ export function ProviderModelModal({
                 </span>
                 <InputWell
                   id={`${idPrefix}-model-id`}
-                  radius="md"
+                  radius="sm"
                   data-testid="provider-model-modal-id"
                   value={modelID}
                   disabled={disabled || isEdit}
@@ -488,7 +483,7 @@ export function ProviderModelModal({
                 </span>
                 <InputWell
                   id={`${idPrefix}-alias`}
-                  radius="md"
+                  radius="sm"
                   data-testid="provider-model-modal-alias"
                   value={alias}
                   placeholder={messages.providersModelAliasPlaceholder()}
@@ -514,10 +509,10 @@ export function ProviderModelModal({
                     <button
                       key={kind}
                       className={cn(
-                        "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-pill border-0 px-2 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                        "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-xs border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
                         active
-                          ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
-                          : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
+                          ? "bg-interactive-active text-ink-primary"
+                          : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
                       )}
                       data-testid={`provider-model-modal-kind-${kind}`}
                       type="button"
@@ -666,11 +661,13 @@ export function ProviderModelModal({
                   </div>
                   {displayReasoning ? (
                     <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
-                      <span className="text-xs font-medium text-ink-muted">Thinking Effort</span>
+                      <span className="text-xs font-medium text-ink-secondary">
+                        {messages.panelThinkingEffortLabel()}
+                      </span>
                       <div
                         className="flex flex-wrap items-center gap-1.5 py-px"
                         role="group"
-                        aria-label="Thinking Effort"
+                        aria-label={messages.panelThinkingEffortLabel()}
                       >
                         {candidateEfforts.map((level) => {
                           const pressed = activeEfforts.includes(level);
@@ -691,8 +688,8 @@ export function ProviderModelModal({
                       </div>
                     </div>
                   ) : null}
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="flex h-8 items-center gap-1.5">
+                  <div className="flex flex-col gap-1.5">
+                    <span className="flex items-center gap-1.5">
                       <label
                         htmlFor={`${idPrefix}-max-output`}
                         className="text-xs font-semibold text-ink-secondary"
@@ -719,16 +716,16 @@ export function ProviderModelModal({
                         </TooltipContent>
                       </Tooltip>
                     </span>
-                    <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <InputWell
                         id={`${idPrefix}-max-output`}
                         className={cn(
-                          "w-[116px] text-right",
+                          "w-[132px] flex-none",
                           maxOutputInvalid &&
                             "border-status-failed-border! focus:border-status-failed!",
                         )}
                         inputClassName="text-right tabular-nums"
-                        radius="md"
+                        radius="sm"
                         type="text"
                         inputMode="numeric"
                         aria-invalid={maxOutputInvalid ? "true" : undefined}
@@ -741,27 +738,17 @@ export function ProviderModelModal({
                         disabled={disabled}
                         onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                       />
-                      {maxOutputInvalid ? (
-                        <span
-                          id={`${idPrefix}-max-output-error`}
-                          className="text-[11px] leading-normal text-status-failed"
-                          data-testid="provider-model-modal-max-output-error"
-                          role="alert"
-                        >
-                          {messages.providersModelOverrideMaxOutputInvalid()}
-                        </span>
-                      ) : null}
-                      <div className="flex flex-wrap justify-end gap-1">
+                      <div className="flex flex-wrap items-center gap-1">
                         {SIZE_PICKS.map((pick) => {
                           const active = parsedMax === pick.value && maxOutput.trim() !== "";
                           return (
                             <button
                               key={pick.value}
                               className={cn(
-                                "h-5 cursor-pointer rounded-pill border px-1.5 font-mono text-[11px] font-medium tabular-nums transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                                "h-6 cursor-pointer rounded-xs border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
                                 active
                                   ? "border-border-emphasis bg-interactive-active text-ink-primary"
-                                  : "border-border-subtle bg-transparent text-ink-muted hover:text-ink-primary",
+                                  : "border-border-subtle bg-transparent text-ink-secondary hover:border-border-strong hover:text-ink-primary",
                               )}
                               data-testid={`provider-model-modal-size-${pick.value}`}
                               type="button"
@@ -777,6 +764,16 @@ export function ProviderModelModal({
                         })}
                       </div>
                     </div>
+                    {maxOutputInvalid ? (
+                      <span
+                        id={`${idPrefix}-max-output-error`}
+                        className="text-[11px] leading-normal text-status-failed"
+                        data-testid="provider-model-modal-max-output-error"
+                        role="alert"
+                      >
+                        {messages.providersModelOverrideMaxOutputInvalid()}
+                      </span>
+                    ) : null}
                   </div>
                 </div>
               </>
@@ -797,10 +794,10 @@ export function ProviderModelModal({
                         <button
                           key={modeOption}
                           className={cn(
-                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-pill border-0 px-2 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-xs border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
                             selected
-                              ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
-                              : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
+                              ? "bg-interactive-active text-ink-primary"
+                              : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
                           )}
                           data-testid={`provider-model-modal-mode-${modeOption}`}
                           type="button"
@@ -948,7 +945,7 @@ export function ProviderModelModal({
             <Button
               data-testid="provider-model-modal-cancel"
               type="button"
-              size="sm"
+              size="md"
               disabled={disabled || confirming}
               onClick={onCancel}
             >
@@ -958,12 +955,12 @@ export function ProviderModelModal({
               data-testid="provider-model-modal-confirm"
               type="button"
               variant="primary"
-              size="sm"
+              size="md"
               disabled={confirmDisabled}
               aria-busy={confirming || undefined}
               onClick={() => void confirm()}
             >
-              {confirming ? <LoaderCircle className="spin" size={13} aria-hidden="true" /> : null}
+              {confirming ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : null}
               {messages.sharedActionConfirm()}
             </Button>
           </div>

@@ -71,10 +71,10 @@ function pingVariantFor(passed: number, failed: number): "done" | "danger" | "wa
 
 function segmentButtonClass(active: boolean): string {
   return cn(
-    "h-[28px] shrink-0 cursor-pointer whitespace-nowrap rounded-pill border-0 px-2.5 font-sans text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-45",
+    "h-7 shrink-0 cursor-pointer whitespace-nowrap rounded-xs border-0 px-2.5 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
     active
-      ? "bg-interactive-active text-ink-primary shadow-rim-subtle"
-      : "bg-transparent text-ink-muted hover:not-disabled:text-ink-primary",
+      ? "bg-interactive-active text-ink-primary"
+      : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
   );
 }
 
@@ -277,10 +277,7 @@ export function ProviderDetailForm({
         </div>
       </header>
 
-      <div
-        className="@container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[18px] pt-4 pb-8 [scrollbar-width:thin]"
-        style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
-      >
+      <div className="scroll-fade-bottom @container flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-[18px] pt-4 pb-8">
         <div className="grid grid-cols-1 gap-3 @[520px]:grid-cols-2">
           <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-name`}>
             <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
@@ -291,7 +288,7 @@ export function ProviderDetailForm({
             </span>
             <InputWell
               id={`${idPrefix}-name`}
-              radius="md"
+              radius="sm"
               data-testid="providers-name-input"
               value={draft.name}
               maxLength={120}
@@ -303,12 +300,12 @@ export function ProviderDetailForm({
           <div className="grid min-w-0 gap-1.5">
             <label
               htmlFor={`${idPrefix}-api-key`}
-              className="flex items-center gap-2 text-xs font-semibold text-ink-secondary"
+              className="flex min-w-0 items-center justify-between gap-2 text-xs font-semibold text-ink-secondary"
             >
-              API Key
+              <span className="shrink-0">API Key</span>
               {draft.hasSavedAPIKey && !draft.clearSavedAPIKey ? (
                 <span
-                  className="truncate font-mono text-[11px] font-medium text-ink-muted"
+                  className="max-w-[160px] truncate rounded-xs bg-interactive-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-secondary"
                   data-testid="providers-api-key-masked"
                   title={draft.apiKeyMasked}
                 >
@@ -319,7 +316,7 @@ export function ProviderDetailForm({
             <InputWell
               id={`${idPrefix}-api-key`}
               className="min-w-0"
-              radius="md"
+              radius="sm"
               data-testid="providers-api-key-input"
               type={showKey ? "text" : "password"}
               autoComplete="off"
@@ -446,7 +443,7 @@ export function ProviderDetailForm({
             <InputWell
               id={`${idPrefix}-base-url`}
               className="min-w-0 flex-1"
-              radius="md"
+              radius="sm"
               data-testid="providers-base-url-input"
               value={displayedBaseURL}
               placeholder="https://example.com/v1"

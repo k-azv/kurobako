@@ -31,15 +31,9 @@
   }
 }
 
-@property --configuration-audio-width {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 556px;
-}
-
 .node-configuration[data-audio="true"] {
-  --configuration-half-width: calc(var(--configuration-audio-width) / 2);
-  width: var(--configuration-audio-width);
+  --configuration-half-width: calc(var(--configuration-audio-width, 556px) / 2);
+  width: var(--configuration-audio-width, 556px);
   /* 锚点限位随宽度逐帧计算，拖动画布时直接更新锚点 */
   left: clamp(
     calc(var(--configuration-left-inset, 16px) + var(--configuration-half-width)),
@@ -172,12 +166,14 @@
   top: 0;
   bottom: 0;
   left: 0;
+  width: 100%;
   border-radius: var(--corner-pill);
   background: var(--ink-primary);
   pointer-events: none;
+  transform-origin: left center;
   transition:
-    width 130ms var(--motion-ease-optical),
-    opacity 130ms var(--motion-ease-optical);
+    transform var(--motion-micro) var(--motion-ease-optical),
+    opacity var(--motion-micro) var(--motion-ease-optical);
 }
 
 .effort-slider-indicator.is-off {
@@ -204,8 +200,8 @@
   background: var(--effort-dot-bg);
   transform: translate(-50%, -50%);
   transition:
-    background 120ms var(--motion-ease-optical),
-    border-color 120ms var(--motion-ease-optical);
+    background-color var(--motion-micro) var(--motion-ease-optical),
+    border-color var(--motion-micro) var(--motion-ease-optical);
 }
 
 .effort-slider-dot.is-filled {
@@ -217,9 +213,17 @@
   opacity: 0;
 }
 
+.effort-slider-thumb-track {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  transition: transform var(--motion-micro) var(--motion-ease-optical);
+}
+
 .effort-slider-thumb {
   position: absolute;
   top: 50%;
+  left: 0;
   width: 14px;
   height: 14px;
   border: 2px solid var(--surface-panel);
@@ -229,9 +233,8 @@
   pointer-events: none;
   transform: translate(-50%, -50%);
   transition:
-    left 130ms var(--motion-ease-optical),
-    transform 110ms var(--motion-ease-optical),
-    background 130ms var(--motion-ease-optical);
+    transform var(--motion-micro) var(--motion-ease-optical),
+    background-color var(--motion-micro) var(--motion-ease-optical);
 }
 
 .effort-slider-thumb.is-off {
@@ -257,6 +260,7 @@
 }
 
 .effort-slider-control.is-dragging .effort-slider-indicator,
+.effort-slider-control.is-dragging .effort-slider-thumb-track,
 .effort-slider-control.is-dragging .effort-slider-thumb {
   transition: none;
 }
@@ -274,12 +278,12 @@
 .effort-slider-tick {
   position: absolute;
   top: 0;
-  padding: 0 4px;
+  padding: 0 2px;
   border: 0;
   background: transparent;
   color: var(--ink-muted);
   cursor: pointer;
-  font-size: 11px;
+  font-size: var(--type-xs);
   font-weight: 500;
   white-space: nowrap;
   transform: translateX(-50%);
@@ -287,11 +291,11 @@
 }
 
 .effort-slider-tick:first-child:not(:last-child) {
-  transform: translateX(-22%);
+  transform: translateX(-4px);
 }
 
 .effort-slider-tick:last-child:not(:first-child) {
-  transform: translateX(-78%);
+  transform: translateX(calc(-100% + 4px));
 }
 
 .effort-slider-tick:not(:disabled):hover {
@@ -361,6 +365,10 @@
   opacity: 0.45;
 }
 
+.reference-slot-add-label {
+  display: none;
+}
+
 @media (max-height: 640px) {
   .node-configuration {
     gap: 6px;
@@ -379,6 +387,28 @@
     padding-bottom: 2px;
   }
 
+  .configuration-slots[data-empty="true"] {
+    min-height: 30px;
+    padding: 0;
+    align-items: center;
+  }
+
+  .reference-slot-add[data-empty="true"] {
+    display: inline-flex;
+    width: auto;
+    height: 28px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 10px;
+  }
+
+  .reference-slot-add[data-empty="true"] .reference-slot-add-label {
+    display: inline;
+    font-size: var(--type-sm);
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
   .configuration-prompt-well {
     gap: 5px;
     padding-top: 5px;
@@ -386,6 +416,6 @@
   }
 
   .configuration-prompt-input {
-    min-height: 40px;
+    min-height: 44px;
   }
 }

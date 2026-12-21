@@ -668,11 +668,13 @@ describe("NodeConfiguration node reuse and debounced prompt persistence", () => 
       "model popover",
     );
     await click(document.querySelector<HTMLElement>('[data-model-id="model-b"]')!);
-    await waitFor(() => modeBtn().disabled, "mode tabs disabled during model switch");
+    const isModeDisabled = () =>
+      modeBtn().disabled || modeBtn().getAttribute("aria-disabled") === "true";
+    await waitFor(isModeDisabled, "mode tabs disabled during model switch");
     expect(view.byTestID<HTMLButtonElement>("configuration-parameters-trigger").disabled).toBe(true);
 
     await act(async () => modelSwitchGate.resolve());
-    await waitFor(() => modeBtn().textContent === "mode-b" && !modeBtn().disabled, "model switched");
+    await waitFor(() => modeBtn().textContent === "mode-b" && !isModeDisabled(), "model switched");
 
     // 切换输入模式携带 expected_provider_id / expected_model_id
     await click(modeBtn());

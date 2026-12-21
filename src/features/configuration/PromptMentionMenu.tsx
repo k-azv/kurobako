@@ -60,8 +60,21 @@ function clampMentionPosition(
   const viewportHeight = typeof window !== "undefined" ? window.innerHeight : 720;
   const width = Math.min(MENU_WIDTH, Math.max(0, viewportWidth - MENU_MARGIN * 2));
   const left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
+  let maxBottom = viewportHeight - MENU_MARGIN;
+  if (typeof document !== "undefined") {
+    const footer = document.querySelector<HTMLElement>('[data-testid="configuration-footer"]');
+    const footerRect = footer?.getBoundingClientRect();
+    if (
+      footerRect &&
+      footerRect.height > 0 &&
+      left < footerRect.right &&
+      left + width > footerRect.left
+    ) {
+      maxBottom = Math.min(maxBottom, footerRect.top - 8);
+    }
+  }
   const top =
-    anchorBottom + menuHeight > viewportHeight - MENU_MARGIN
+    anchorBottom + menuHeight > maxBottom
       ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
       : Math.max(MENU_MARGIN, anchorBottom);
   return { left, top };
@@ -154,7 +167,7 @@ export function PromptMentionMenu({
               data-slot-id={item.slotID}
               data-active={active ? "true" : undefined}
               className={cn(
-                "flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-160 ease-optical",
+                "flex w-full cursor-pointer items-center gap-2 rounded-sm border-0 px-2 py-1.5 text-left transition-colors duration-150 ease-optical",
                 active
                   ? "bg-interactive-active text-ink-primary"
                   : "bg-transparent text-ink-primary hover:bg-interactive-hover",

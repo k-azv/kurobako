@@ -178,7 +178,8 @@ export const ReferencePicker = memo(function ReferencePicker({
       }}
     >
       <DialogContent
-        className="reference-picker-dialog flex! max-h-[min(580px,calc(100vh-48px))] min-h-[340px] w-[min(820px,100%)]! flex-col gap-3.5 overflow-hidden! rounded-xl! px-5! py-[18px]!"
+        size="wide"
+        className="reference-picker-dialog flex max-h-[min(580px,calc(100vh-48px))] w-[min(820px,calc(100vw-48px))] flex-col gap-3.5 overflow-hidden px-5 py-[18px] max-[760px]:w-[calc(100vw-24px)]"
         finalFocus={finalFocus}
         data-testid="reference-picker-dialog"
         onKeyDownCapture={(event) => {
@@ -380,15 +381,14 @@ function ReferencePickerPanelContent({
           {title}
           {description}
         </div>
-        <Button
-          variant="icon"
-          size="sm"
-          className="size-[30px]! shrink-0 bg-interactive-rest! text-ink-secondary! hover:bg-interactive-active! hover:text-ink-primary!"
+        <button
+          className="ui-dialog-close"
+          type="button"
           aria-label={messages.pickerCloseAriaLabel()}
           onClick={() => onOpenChange(false)}
         >
-          <XIcon size={17} />
-        </Button>
+          <XIcon size={15} aria-hidden="true" />
+        </button>
       </header>
 
       {source !== "local" ? (
@@ -494,7 +494,8 @@ function ReferencePickerTabs({
       onValueChange={(value) => onSourceChange(value as ReferenceSource)}
     >
       <TabsList
-        className="inline-flex w-fit gap-1 rounded-sm bg-input p-1"
+        variant="segmented"
+        className="w-fit"
         aria-label={messages.pickerSourcesAriaLabel()}
       >
         {REFERENCE_SOURCES.map((source) => (
@@ -847,41 +848,40 @@ function LibraryChoices({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3">
-        <div
-          className="flex gap-[5px]"
-          role="group"
-          aria-label={messages.pickerLibraryScopeAriaLabel()}
+        <Tabs
+          className="flex!"
+          value={scopeFilter}
+          onValueChange={(nextValue) => {
+            if (nextValue === "all" || nextValue === "project" || nextValue === "global") {
+              onScopeFilterChange(nextValue);
+            }
+          }}
         >
-          {(
-            [
-              ["all", messages.pickerScopeAll(), "reference-library-scope-all"],
-              ["project", messages.pickerScopeProject(), "reference-library-scope-project"],
-              ["global", messages.pickerScopeGlobal(), "reference-library-scope-global"],
-            ] as const
-          ).map(([value, label, testID]) => (
-            <button
-              key={value}
-              type="button"
-              className={cn(
-                "h-7 cursor-pointer rounded-pill border-0 px-3 text-xs transition-colors",
-                scopeFilter === value
-                  ? "bg-interactive-active font-semibold text-ink-primary"
-                  : "bg-interactive-rest font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
-              )}
-              aria-pressed={scopeFilter === value}
-              data-testid={testID}
-              onClick={() => onScopeFilterChange(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+          <TabsList variant="segmented" aria-label={messages.pickerLibraryScopeAriaLabel()}>
+            {(
+              [
+                ["all", messages.pickerScopeAll(), "reference-library-scope-all"],
+                ["project", messages.pickerScopeProject(), "reference-library-scope-project"],
+                ["global", messages.pickerScopeGlobal(), "reference-library-scope-global"],
+              ] as const
+            ).map(([value, label, testID]) => (
+              <TabsTab
+                key={value}
+                value={value}
+                className="h-6 px-2.5 text-xs"
+                data-testid={testID}
+              >
+                {label}
+              </TabsTab>
+            ))}
+          </TabsList>
+        </Tabs>
         <span className="font-mono text-[11px] tabular-nums text-ink-muted">
           {messages.pickerItemCount(filteredItems.length)}
         </span>
       </div>
       {filteredItems.length ? (
-        <div className="grid min-h-[180px] grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5 pb-1">
           {filteredItems.map((item, index) => {
             const rejection = rejectionForKind(item.kind);
             const reasonID = `reference-library-reason-${item.id}-${index}`;
@@ -1007,7 +1007,7 @@ function AssetChoices({
     );
   }
   return (
-    <div className="grid min-h-[180px] grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5">
+    <div className="grid grid-cols-[repeat(auto-fill,minmax(215px,1fr))] content-start gap-2.5 pb-1">
       {visibleChoices.map((choice, index) => {
         const alreadyReferenced = Boolean(choice.nodeID && referencedNodeSet?.has(choice.nodeID));
         const rejection = alreadyReferenced
@@ -1022,7 +1022,7 @@ function AssetChoices({
           <button
             key={itemKey}
             type="button"
-            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle"
+            className="flex min-w-0 cursor-pointer items-center gap-2.5 rounded-md border border-border-subtle bg-interactive-subtle p-[9px] text-left text-ink-primary transition-colors duration-150 ease-optical hover:not-data-[blocked=true]:border-interactive-strong hover:not-data-[blocked=true]:bg-interactive-rest data-[blocked=true]:cursor-not-allowed data-[blocked=true]:border-status-failed-border data-[blocked=true]:opacity-72 data-[referenced=true]:border-border-subtle data-[referenced=true]:bg-sunken/70 data-[referenced=true]:opacity-58"
             data-testid={testID}
             data-node-id={choice.nodeID}
             data-asset-id={choice.assetID || undefined}
@@ -1053,17 +1053,30 @@ function AssetChoices({
                 <MediaAssetVisual kind={choice.kind} media={choice.media} name={choice.name} />
               )}
             </MediaFrame>
-            <span className="grid min-w-0 gap-1">
-              <strong className="truncate text-[12.5px] font-semibold">{choice.name}</strong>
-              <small
-                id={rejection ? reasonID : undefined}
-                className={cn(
-                  "truncate text-[11px]",
-                  !alreadyReferenced && rejection ? "text-status-failed" : "text-ink-muted",
+            <span className="grid min-w-0 flex-1 gap-1">
+              <strong className="truncate text-[13px] font-semibold">{choice.name}</strong>
+              <span className="flex min-w-0 items-center gap-1.5">
+                {alreadyReferenced ? (
+                  <Chip
+                    id={reasonID}
+                    variant="subtle"
+                    size="xs"
+                    className="h-auto flex-none px-[7px] py-px text-[11px] leading-[1.4]"
+                  >
+                    {messages.pickerAlreadyReferenced()}
+                  </Chip>
+                ) : (
+                  <small
+                    id={rejection ? reasonID : undefined}
+                    className={cn(
+                      "truncate text-[11px]",
+                      rejection ? "text-status-failed" : "text-ink-muted",
+                    )}
+                  >
+                    {rejection || referenceChoiceCaption(choice)}
+                  </small>
                 )}
-              >
-                {rejection || referenceChoiceCaption(choice)}
-              </small>
+              </span>
             </span>
           </button>
         );
@@ -1103,7 +1116,7 @@ function PickerFilterEmpty({
   const { messages } = useLocale();
   return (
     <div
-      className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted"
+      className="flex h-full min-h-[140px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted"
       data-testid="reference-filter-empty"
     >
       <span className="grid place-items-center text-ink-secondary">
@@ -1149,7 +1162,7 @@ function PickerEmpty({
   detail: string;
 }): React.JSX.Element {
   return (
-    <div className="flex h-full min-h-[180px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
+    <div className="flex h-full min-h-[140px] flex-col items-center justify-center gap-2 rounded-lg border border-dashed border-border-subtle p-5 text-center text-ink-muted">
       <span className="grid place-items-center text-ink-secondary">{icon}</span>
       <strong className="text-[13px] font-semibold text-ink-secondary">{title}</strong>
       {detail ? <small className="text-xs text-ink-muted">{detail}</small> : null}

@@ -17,6 +17,7 @@ import { onFileDrop } from "mygo-runtime";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   TaskActionErrorNotice,
@@ -25,6 +26,7 @@ import {
 } from "@/components/tasks/TaskFeedback";
 import { TextLengthHint } from "@/components/shared/TextLengthHint";
 import { CircleAlert, LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import {
   api,
@@ -260,7 +262,7 @@ function ConfigurationTextReferencePill({
       data-slot-id={slot.id}
       data-ref-highlighted={highlighted ? "true" : undefined}
       className={cn(
-        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary transition-colors duration-160 ease-optical",
+        "configuration-text-pill h-auto max-w-[240px] gap-[5px] py-0.5 pr-[7px] pl-1 text-xs font-normal text-ink-primary transition-colors duration-150 ease-optical",
         highlighted
           ? "bg-interactive-strong ring-1 ring-inset ring-focus-ring"
           : "bg-interactive-hover ring-0",
@@ -325,7 +327,7 @@ function resolveTextReferenceLabel(source?: Node, liveName?: string): string {
 export function ConfigurationPromptWell({ children }: { children: ReactNode }): ReactElement {
   return (
     <div
-      className="configuration-prompt-well flex flex-col gap-[7px] rounded-lg bg-input px-3 py-2.5 transition-colors duration-160 ease-optical focus-within:bg-input-hover"
+      className="configuration-prompt-well flex flex-col gap-[7px] rounded-lg border border-border-subtle bg-input px-3 py-2.5 transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-strong focus-within:bg-input-hover"
       data-testid="configuration-prompt-well"
     >
       {children}
@@ -558,8 +560,8 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
           <span
             key={entry.kind}
             className={cn(
-              "quota-chip inline-flex items-center gap-1 font-mono text-[11px] tabular-nums",
-              exceeded ? "is-exceeded text-status-failed" : "text-ink-muted",
+              "quota-chip inline-flex items-center gap-1 font-mono text-[11px] font-medium tabular-nums",
+              exceeded ? "is-exceeded text-status-failed" : "text-ink-secondary",
             )}
             data-testid={`quota-chip-${entry.kind}`}
             data-exceeded={exceeded ? "true" : undefined}
@@ -582,7 +584,7 @@ const ConfigurationQuota = memo(function ConfigurationQuota({
               size={12}
               strokeWidth={1.5}
               aria-hidden="true"
-              className={exceeded ? "opacity-100" : "opacity-70"}
+              className={exceeded ? "opacity-100" : "opacity-90"}
             />
             <span>
               {entry.used}/{entry.maximum}
@@ -626,39 +628,32 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
   if (modes.length <= 1) return null;
   return (
     <div
-      className="flex min-h-[25px] min-w-0 shrink-0 items-center justify-between gap-2.5"
+      className="flex min-h-[28px] min-w-0 shrink-0 items-center justify-between gap-2.5"
       data-generate-state={readiness.state}
     >
-      <div
-        className="configuration-mode-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
-        role="group"
-        aria-label={messages.panelInputModeAriaLabel()}
-        data-testid="configuration-mode-tabs"
-      >
-        {modes.map((value) => {
-          const active = value.id === inputMode;
-          return (
-            <button
+      <Tabs className="flex! min-w-0 flex-1" value={inputMode ?? ""}>
+        <TabsList
+          variant="segmented"
+          className="configuration-mode-tabs min-w-0 flex-nowrap"
+          aria-label={messages.panelInputModeAriaLabel()}
+          data-testid="configuration-mode-tabs"
+        >
+          {modes.map((value) => (
+            <TabsTab
               key={value.id}
-              className={cn(
-                "h-[25px] shrink-0 cursor-pointer rounded-xs border-0 px-2.5 text-xs whitespace-nowrap transition-colors disabled:cursor-not-allowed disabled:opacity-45",
-                active
-                  ? "is-active bg-interactive-active font-semibold text-ink-primary disabled:bg-interactive-rest disabled:text-ink-secondary"
-                  : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary disabled:bg-transparent disabled:text-ink-muted",
-              )}
-              type="button"
-              aria-pressed={active}
+              value={value.id}
               disabled={readOnly}
+              className={cn("h-6 px-2.5 text-xs", value.id === inputMode && "is-active")}
               onClick={() => {
-                if (!hasConfig) return;
+                if (!hasConfig || readOnly) return;
                 changeInputMode(value.id);
               }}
             >
               {catalogModeLabel(value.id)}
-            </button>
-          );
-        })}
-      </div>
+            </TabsTab>
+          ))}
+        </TabsList>
+      </Tabs>
       <ConfigurationQuota entries={quotaEntries} className="ml-auto" />
     </div>
   );
@@ -882,6 +877,39 @@ export function ConfigurationDockShell({
 }: ConfigurationDockShellProps): ReactElement {
   const { messages } = useLocale();
   const settingsModal = useSettingsModal();
+  const reducedMotion = usePrefersReducedMotion();
+  const previousTopRef = useRef<number | null>(null);
+  const previousNodeIDRef = useRef(nodeID);
+
+  useLayoutEffect(() => {
+    const element = dock.current;
+    if (!element) return;
+    if (previousNodeIDRef.current !== nodeID) {
+      previousNodeIDRef.current = nodeID;
+      previousTopRef.current = element.getBoundingClientRect().top;
+      return;
+    }
+    const nextTop = element.getBoundingClientRect().top;
+    const prevTop = previousTopRef.current;
+    previousTopRef.current = nextTop;
+    if (
+      !drawerTransition ||
+      reducedMotion ||
+      prevTop === null ||
+      typeof element.animate !== "function"
+    ) {
+      return;
+    }
+    const deltaY = prevTop - nextTop;
+    if (Math.abs(deltaY) < 1) return;
+    element.animate(
+      [
+        { transform: `translate3d(-50%, ${deltaY}px, 0)` },
+        { transform: "translate3d(-50%, 0, 0)" },
+      ],
+      { duration: 200, easing: "cubic-bezier(0.22, 1, 0.36, 1)" },
+    );
+  }, [dock, drawerTransition, layout.bottom, layout.top, nodeID, reducedMotion]);
 
   useEffect(() => {
     return onFileDrop((drop) => {
@@ -915,7 +943,7 @@ export function ConfigurationDockShell({
       variant="popover"
       rim="resting"
       radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 px-4 py-3.5 outline-none data-[drawer-transition=true]:transition-[top,bottom] data-[drawer-transition=true]:duration-[320ms] data-[drawer-transition=true]:ease-optical motion-reduce:transition-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
       aria-label={messages.panelRegionAriaLabel()}
       aria-hidden={suspended}

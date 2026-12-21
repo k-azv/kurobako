@@ -626,32 +626,32 @@ export function useNodeReferenceActions({
     [sessionID],
   );
 
-  const addBrowserFile = useCallback(
-    async (file: File) => {
+  const runReferenceUpload = useCallback(
+    async (
+      reservedKind: string | undefined,
+      perform: (context: ReferenceUploadContext) => Promise<NodeConfig | undefined>,
+      rethrowFailure: boolean,
+    ) => {
       if (readOnlyRef.current) return;
       const session = sessionID.current;
       const currentConfig = configRef.current;
       if (!currentConfig) return;
-      const reservedKind = mediaKindFromFile(file);
       await runTrackedUpload(session, reservedKind, async () => {
         try {
-          const saved = await uploadReferenceBrowserFile(
-            {
-              projectID,
-              nodeID,
-              config: currentConfig,
-              sourceTypes,
-              getReservedKinds: () =>
-                reservedKind
-                  ? adjustReservedKinds(reservedUploadKindsRef.current, reservedKind, -1)
-                  : reservedUploadKindsRef.current,
-              isStillWritable: () =>
-                isCurrentSession(session) &&
-                !taskLockedRef.current &&
-                !submittingValidationRef.current,
-            },
-            file,
-          );
+          const saved = await perform({
+            projectID,
+            nodeID,
+            config: currentConfig,
+            sourceTypes,
+            getReservedKinds: () =>
+              reservedKind
+                ? adjustReservedKinds(reservedUploadKindsRef.current, reservedKind, -1)
+                : reservedUploadKindsRef.current,
+            isStillWritable: () =>
+              isCurrentSession(session) &&
+              !taskLockedRef.current &&
+              !submittingValidationRef.current,
+          });
           if (!saved || !isCurrentSession(session)) return false;
           applyConfig(saved);
           setError("");
@@ -668,6 +668,7 @@ export function useNodeReferenceActions({
             return true;
           }
           reportMutationError(cause, session);
+          if (rethrowFailure) throw cause;
           return false;
         }
       });
@@ -691,69 +692,24 @@ export function useNodeReferenceActions({
     ],
   );
 
+  const addBrowserFile = useCallback(
+    (file: File) =>
+      runReferenceUpload(
+        mediaKindFromFile(file),
+        (context) => uploadReferenceBrowserFile(context, file),
+        false,
+      ),
+    [runReferenceUpload],
+  );
+
   const addLocalPath = useCallback(
-    async (path: string) => {
-      if (readOnlyRef.current) return;
-      const session = sessionID.current;
-      const currentConfig = configRef.current;
-      if (!currentConfig) return;
-      const reservedKind = mediaKindFromPath(path);
-      await runTrackedUpload(session, reservedKind, async () => {
-        try {
-          const saved = await importReferenceLocalPath(
-            {
-              projectID,
-              nodeID,
-              config: currentConfig,
-              sourceTypes,
-              getReservedKinds: () =>
-                reservedKind
-                  ? adjustReservedKinds(reservedUploadKindsRef.current, reservedKind, -1)
-                  : reservedUploadKindsRef.current,
-              isStillWritable: () =>
-                isCurrentSession(session) &&
-                !taskLockedRef.current &&
-                !submittingValidationRef.current,
-            },
-            path,
-          );
-          if (!saved || !isCurrentSession(session)) return false;
-          applyConfig(saved);
-          setError("");
-          clearMutationErrorState();
-          return true;
-        } catch (cause) {
-          if (!isCurrentSession(session)) return false;
-          if (isReferenceAdmissionRejectionError(cause)) {
-            setNotice(
-              cause instanceof Error
-                ? cause.message
-                : renderReferenceAdmissionReason({ reason_code: "media_not_accepted" }),
-            );
-            return true;
-          }
-          reportMutationError(cause, session);
-          throw cause;
-        }
-      });
-    },
-    [
-      applyConfig,
-      clearMutationErrorState,
-      isCurrentSession,
-      nodeID,
-      projectID,
-      readOnlyRef,
-      reportMutationError,
-      runTrackedUpload,
-      configRef,
-      sessionID,
-      setError,
-      setNotice,
-      sourceTypes,
-      submittingValidationRef,
-      taskLockedRef,
-    ],
+    (path: string) =>
+      runReferenceUpload(
+        mediaKindFromPath(path),
+        (context) => importReferenceLocalPath(context, path),
+        true,
+      ),
+    [runReferenceUpload],
   );
 
   const addLocalPathRef = useRef(addLocalPath);
@@ -796,13 +752,13 @@ export function LinkedReferenceBadge({
       className={cn(
         "configuration-linked-reference inline-grid flex-none place-items-center pointer-events-none",
         overlay
-          ? "absolute right-1 bottom-1 size-3.5 rounded-full bg-media-overlay text-ink-primary/85"
+          ? "absolute right-1 bottom-1 size-[18px] rounded-full border border-canvas bg-media-overlay text-ink-primary"
           : "text-ink-secondary",
       )}
       role="img"
       aria-label={messages.panelLinkedReferenceAriaLabel()}
     >
-      <Link size={10} aria-hidden="true" />
+      <Link size={overlay ? 11 : 10} aria-hidden="true" />
     </span>
   );
 }
@@ -910,7 +866,7 @@ export function SortableReferenceSlot({
         radius="md"
         rim={false}
         className={cn(
-          "reference-slot-visual size-[54px] flex-none border bg-interactive-subtle shadow-card-sm transition-shadow duration-160 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
+          "reference-slot-visual size-[54px] flex-none border bg-interactive-subtle transition-colors duration-150 ease-optical [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover",
           highlighted
             ? "border-focus-ring ring-2 ring-inset ring-focus-ring"
             : "border-border-subtle",
@@ -1001,7 +957,7 @@ export function SortableReferenceSlot({
       </div>
       <button
         className={cn(
-          "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border-0 bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-160 ease-optical",
+          "reference-slot-remove pointer-events-none absolute -top-[5px] -right-[5px] grid size-4 cursor-pointer place-items-center rounded-full border border-border-subtle bg-media-overlay p-0 text-ink-primary opacity-0 transition-opacity duration-150 ease-optical",
           !isDragActive &&
             "group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100",
           readOnly && "hidden",
@@ -1100,14 +1056,16 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       dragEnd,
       setActiveSlot,
     });
+  const isEmpty = mediaSlots.length === 0;
   const slots = (
     <div
       className={cn(
-        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg pt-2 pr-2 pb-1.5 pl-1.5 transition-shadow duration-160 ease-optical",
+        "configuration-slots flex min-h-[54px] items-start gap-[9px] overflow-x-auto rounded-lg pt-2 pr-2 pb-1.5 pl-1.5 transition-[border-color,background-color] duration-150 ease-optical",
         hasTrailing ? "min-w-0 flex-1" : "shrink-0",
         dropHover && "is-drop-hover ring-1 ring-inset ring-focus-ring",
       )}
       data-testid="configuration-slots"
+      data-empty={isEmpty ? "true" : undefined}
       onDragOver={(event) => {
         if (hasDraggedFiles(event.dataTransfer)) {
           event.preventDefault();
@@ -1159,81 +1117,85 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       }}
     >
       <button
-        className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary shadow-card-sm enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
+        className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary transition-[background-color,border-color,color] duration-150 ease-optical enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
         data-testid="reference-slot-add"
+        data-empty={isEmpty ? "true" : undefined}
         type="button"
         aria-label={messages.panelAddReference()}
         title={messages.panelAddReference()}
         disabled={readOnly}
-        onClick={() => {
-          setPickerOpen(true);
-        }}
+        onClick={() => setPickerOpen(true)}
       >
         <Plus size={17} />
+        {isEmpty ? (
+          <span className="reference-slot-add-label">{messages.panelAddReference()}</span>
+        ) : null}
       </button>
-      {mediaSlots.length ? (
+      {mediaSlots.length > 0 ? (
         <Divider orientation="vertical" className="slot-divider mt-[11px] h-8 bg-border-subtle" />
       ) : null}
-      <DndContext
-        sensors={sensors}
-        collisionDetection={closestCenter}
-        onDragStart={handleDragStart}
-        onDragEnd={handleDragEnd}
-        onDragCancel={handleDragCancel}
-      >
-        <SortableContext
-          items={mediaSlots.map(({ id }) => id)}
-          strategy={horizontalListSortingStrategy}
+      {mediaSlots.length > 0 ? (
+        <DndContext
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragStart={handleDragStart}
+          onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
         >
-          {mediaSlots.map(({ slot, id }, position) => (
-            <SortableReferenceSlot
-              key={id}
-              id={id}
-              number={position + 1}
-              slot={slot}
-              kind={slotKind(slot)}
-              displayName={displayNames[position] ?? ""}
-              suspended={suspended}
-              readOnly={readOnly}
-              roles={roles}
-              roleKinds={roleKinds}
-              roleMeta={roleMeta}
-              orderedImageMode={orderedImageMode}
-              highlighted={highlightedSlotID === id}
-              reducedMotion={reducedMotion}
-              registerSlotNode={registerSlotNode}
-              onRoleChange={(role) => changeReferenceRole(id, role)}
-              onRemove={() => removeReferenceSlot(id)}
-            />
-          ))}
-        </SortableContext>
-        {createPortal(
-          <DragOverlay
-            style={{ zIndex: 95, pointerEvents: "none" }}
-            transition={reducedMotion ? "none" : overlayTransition}
-            dropAnimation={reducedMotion ? null : dropAnimation}
+          <SortableContext
+            items={mediaSlots.map(({ id }) => id)}
+            strategy={horizontalListSortingStrategy}
           >
-            {activeSlotValue ? (
-              <MediaFrame
-                radius="md"
-                rim={false}
-                aria-hidden="true"
-                className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing bg-interactive-subtle shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
-                data-testid="reference-slot-drag-overlay"
-              >
-                <MediaAssetVisual
-                  kind={slotKind(activeSlotValue)}
-                  media={activeSlotValue.media}
-                  name={activeSlotValue.media?.name}
-                  mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
-                />
-                <LinkedReferenceBadge kind={activeSlotValue.kind} overlay />
-              </MediaFrame>
-            ) : null}
-          </DragOverlay>,
-          document.body,
-        )}
-      </DndContext>
+            {mediaSlots.map(({ slot, id }, position) => (
+              <SortableReferenceSlot
+                key={id}
+                id={id}
+                number={position + 1}
+                slot={slot}
+                kind={slotKind(slot)}
+                displayName={displayNames[position] ?? ""}
+                suspended={suspended}
+                readOnly={readOnly}
+                roles={roles}
+                roleKinds={roleKinds}
+                roleMeta={roleMeta}
+                orderedImageMode={orderedImageMode}
+                highlighted={highlightedSlotID === id}
+                reducedMotion={reducedMotion}
+                registerSlotNode={registerSlotNode}
+                onRoleChange={(role) => changeReferenceRole(id, role)}
+                onRemove={() => removeReferenceSlot(id)}
+              />
+            ))}
+          </SortableContext>
+          {createPortal(
+            <DragOverlay
+              style={{ zIndex: 95, pointerEvents: "none" }}
+              transition={reducedMotion ? "none" : overlayTransition}
+              dropAnimation={reducedMotion ? null : dropAnimation}
+            >
+              {activeSlotValue ? (
+                <MediaFrame
+                  radius="md"
+                  rim={false}
+                  aria-hidden="true"
+                  className="reference-slot-drag-overlay z-95 size-[54px] flex-none cursor-grabbing bg-interactive-subtle shadow-aperture-focused ring-1 ring-inset ring-focus-ring [&_img]:size-full [&_img]:object-cover [&_video]:size-full [&_video]:object-cover"
+                  data-testid="reference-slot-drag-overlay"
+                >
+                  <MediaAssetVisual
+                    kind={slotKind(activeSlotValue)}
+                    media={activeSlotValue.media}
+                    name={activeSlotValue.media?.name}
+                    mode={slotKind(activeSlotValue) === "image" ? "thumbnail" : "icon"}
+                  />
+                  <LinkedReferenceBadge kind={activeSlotValue.kind} overlay />
+                </MediaFrame>
+              ) : null}
+            </DragOverlay>,
+            document.body,
+          )}
+        </DndContext>
+      ) : null}
     </div>
   );
 

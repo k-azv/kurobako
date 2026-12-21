@@ -1234,5 +1234,14 @@
   "providersProtectionAgentPromptRequirements": "要求：先保留原文件副本，尽量恢复既有 api_key 与 models，修复为合法 JSON（schema_version: 1）并保持 0600 权限。",
   "providersUnsavedChangesHint": "有未保存的修改",
   "providersFilterTypeAriaLabel": "按类型筛选",
-  "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数"
+  "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
+  "panelThinkingEffortLabel": "思考强度",
+  "panelEffortOff": "关闭",
+  "panelEffortMinimal": "极低",
+  "panelEffortLow": "低",
+  "panelEffortMedium": "中",
+  "panelEffortHigh": "高",
+  "panelEffortXHigh": "极高",
+  "panelEffortMax": "最高",
+  "panelEffortFixedHint": "模型固定"
 }

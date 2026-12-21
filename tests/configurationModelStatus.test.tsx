@@ -220,7 +220,7 @@ describe("generation panel model status banner", () => {
     expect(banner()!.dataset.modelStatus).toBe("disabled");
     expect(view.byTestID("configuration-model-trigger").dataset.modelStatus).toBe("disabled");
     expect(view.byTestID("configuration-model-trigger").className).toContain(
-      "ring-status-warning-border",
+      "border-status-warning-border",
     );
     const generateButton = () => view.byTestID<HTMLButtonElement>("configuration-generate");
     expect(generateButton().disabled).toBe(true);

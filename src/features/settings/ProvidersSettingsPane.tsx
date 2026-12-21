@@ -473,6 +473,11 @@ export function ProvidersSettingsPane({
   const hideRail =
     protectedMode || (railRows.length === 0 && (pickerOpen || isInitialLoading || isInitialError));
 
+  let rightPaneKey = "empty";
+  if (pickerOpen) rightPaneKey = "picker";
+  else if (protectedMode) rightPaneKey = "protected";
+  else if (activeDraft) rightPaneKey = activeDraft.key;
+
   let rightPane: JSX.Element;
   if (pickerOpen) {
     rightPane = (
@@ -487,30 +492,31 @@ export function ProvidersSettingsPane({
   } else if (protectedMode) {
     rightPane = (
       <div
-        className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto px-[22px] py-5 [scrollbar-width:thin]"
-        style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+        className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto px-[22px] py-5"
         data-testid="providers-protection-details"
       >
-        <div className="flex max-w-[760px] flex-col gap-2.5 rounded-lg border border-border-subtle bg-base p-4">
-          <span className="text-xs font-medium text-ink-secondary">
+        <div className="flex max-w-[760px] flex-col">
+          <span className="pb-2.5 text-xs font-medium text-ink-secondary">
             {messages.providersProtectionDetailsHint()}
           </span>
-          {(protection?.files ?? []).map((file) => (
-            <div
-              key={file.file_id}
-              className="flex flex-col gap-1 rounded-md border border-border-subtle bg-input px-3 py-2.5"
-              data-testid={`providers-protection-file-${file.target}`}
-            >
-              <span className="font-mono text-[11px] break-all text-ink-primary select-text">
-                {file.path}
-              </span>
-              {file.parse_error ? (
-                <span className="text-[11px] leading-normal text-ink-secondary select-text">
-                  {file.parse_error}
+          <div className="divide-y divide-border-subtle border-y border-border-subtle">
+            {(protection?.files ?? []).map((file) => (
+              <div
+                key={file.file_id}
+                className="flex flex-col gap-1 py-3"
+                data-testid={`providers-protection-file-${file.target}`}
+              >
+                <span className="font-mono text-[11px] break-all text-ink-primary select-text">
+                  {file.path}
                 </span>
-              ) : null}
-            </div>
-          ))}
+                {file.parse_error ? (
+                  <span className="text-[11px] leading-normal text-ink-secondary select-text">
+                    {file.parse_error}
+                  </span>
+                ) : null}
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     );
@@ -644,10 +650,12 @@ export function ProvidersSettingsPane({
 
       <div className="flex min-h-0 flex-1">
         {!hideRail ? (
-          <aside className="flex w-[220px] flex-none flex-col border-r border-border-subtle bg-base">
+          <aside className="flex w-[220px] flex-none flex-col border-r border-border-subtle bg-base max-[880px]:w-[192px]">
             <div
-              className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2 [scrollbar-width:thin]"
-              style={{ scrollbarColor: "var(--interactive-strong) transparent" }}
+              className={cn(
+                "flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-2 pb-4",
+                railRows.length > 6 && "scroll-fade-bottom",
+              )}
               data-testid="providers-rail-list"
               role="list"
               aria-label={messages.providersListAriaLabel()}
@@ -656,8 +664,8 @@ export function ProvidersSettingsPane({
                 <div key={row.key} role="listitem">
                   <button
                     className={cn(
-                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm border-0 bg-transparent px-2.5 py-2.5 text-left text-ink-secondary transition-colors hover:bg-interactive-subtle hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45",
-                      row.active && "bg-well text-ink-primary shadow-rim-subtle",
+                      "flex w-full cursor-pointer items-center justify-between gap-2 rounded-sm border border-transparent bg-transparent px-2.5 py-2.5 text-left text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:bg-interactive-subtle hover:text-ink-primary active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-45",
+                      row.active && "border-border-subtle bg-well text-ink-primary",
                     )}
                     data-testid={`provider-row-${row.key}`}
                     data-dirty={row.dirtyRow ? "true" : undefined}
@@ -715,7 +723,11 @@ export function ProvidersSettingsPane({
                           title={messages.providersLockedAriaLabel()}
                         />
                       ) : null}
-                      <span className="font-mono text-[11px] tabular-nums text-ink-muted">
+                      <span
+                        className="rounded-xs bg-interactive-subtle px-1.5 py-0.5 font-mono text-[11px] font-medium tabular-nums text-ink-secondary"
+                        title={messages.providersModelCount(row.enabledCount)}
+                        aria-label={messages.providersModelCount(row.enabledCount)}
+                      >
                         {row.enabledCount}
                       </span>
                     </span>
@@ -740,11 +752,14 @@ export function ProvidersSettingsPane({
           </aside>
         ) : null}
 
-        <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+        <div
+          key={rightPaneKey}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-y-1 starting:opacity-0"
+        >
           {rightPane}
           {resetBackups !== null ? (
             <div
-              className="absolute right-4 bottom-5 z-80 flex w-[min(460px,calc(100%-32px))] items-start gap-2.5 rounded-lg border border-border-strong bg-glass-hud px-3.5 py-3 shadow-hud-pill"
+              className="absolute right-4 bottom-5 z-80 flex w-[min(460px,calc(100%-32px))] items-start gap-2.5 rounded-md border border-border-strong bg-elevated px-3.5 py-3 shadow-hud-pill"
               data-testid="providers-reset-toast"
               role="status"
             >
@@ -801,7 +816,7 @@ export function ProvidersSettingsPane({
 
       <Dialog open={pendingGuard !== null} onOpenChange={(next) => !next && setPendingGuard(null)}>
         <DialogContent
-          className="w-[min(400px,100%)]! rounded-xl! p-5!"
+          size="compact"
           data-testid="providers-dirty-dialog"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;
@@ -855,7 +870,7 @@ export function ProvidersSettingsPane({
         }}
       >
         <DialogContent
-          className="w-[min(420px,100%)]! rounded-xl! p-5!"
+          size="compact"
           data-testid="providers-delete-confirm"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;

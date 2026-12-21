@@ -13,7 +13,7 @@ import type { KeyedReferenceSlot } from "./referenceSlotOrdering";
 
 const OPTICAL_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
 export const SORTABLE_TRANSITION = { duration: 200, easing: OPTICAL_EASING };
-const DROP_ANIMATION_DURATION = 180;
+const DROP_ANIMATION_DURATION = 150;
 const DROP_ANIMATION_SIDE_EFFECTS = defaultDropAnimationSideEffects({
   styles: {
     active: {

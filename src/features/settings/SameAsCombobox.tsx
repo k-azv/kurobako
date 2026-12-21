@@ -204,7 +204,7 @@ export function SameAsCombobox({
         </ComboboxRoot>
         {value ? (
           <button
-            className="grid size-8 flex-none cursor-pointer place-items-center rounded-pill border border-border-subtle bg-transparent p-0 text-ink-muted hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary disabled:cursor-not-allowed disabled:opacity-45"
+            className="grid size-8 flex-none cursor-pointer place-items-center rounded-sm border border-border-subtle bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45"
             data-testid="provider-model-modal-same-as-clear"
             type="button"
             aria-label={messages.providersModelSameAsClear()}

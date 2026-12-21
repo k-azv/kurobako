@@ -92,10 +92,10 @@ export function ProviderProtectionBanner({
         data-testid="providers-protection-banner"
         role="alert"
       >
-        <div className="flex min-w-0 items-start gap-2.5">
+        <div className="flex min-w-[240px] flex-1 items-start gap-2.5">
           <CircleAlert
             className="mt-0.5 flex-none text-status-failed"
-            size={17}
+            size={16}
             aria-hidden="true"
           />
           <div className="min-w-0">
@@ -107,12 +107,12 @@ export function ProviderProtectionBanner({
             </div>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             data-testid="providers-action-reload"
             type="button"
             size="sm"
-            variant="secondary"
+            variant="primary"
             disabled={busy}
             onClick={onReload}
           >
@@ -149,7 +149,7 @@ export function ProviderProtectionBanner({
             data-testid="providers-action-reset-config"
             type="button"
             size="sm"
-            variant="danger"
+            variant="danger-subtle"
             disabled={busy}
             onClick={openResetConfirm}
           >
@@ -173,7 +173,7 @@ export function ProviderProtectionBanner({
         }}
       >
         <DialogContent
-          className="w-[min(460px,100%)]! rounded-xl! p-5!"
+          size="compact"
           data-testid="providers-reset-confirm"
           onKeyDown={(event) => {
             if (event.key !== "Escape") return;

@@ -7413,6 +7413,60 @@ export interface Messages {
    * `Leave empty for default, enter 0 for API default, or a positive integer.`
    */
   providersModelOverrideMaxOutputInvalid(): string;
+  /**
+   * Heading and accessible label for the text model thinking effort control.
+   *
+   * `Thinking Effort`
+   */
+  panelThinkingEffortLabel(): string;
+  /**
+   * Thinking effort level label for off.
+   *
+   * `Off`
+   */
+  panelEffortOff(): string;
+  /**
+   * Thinking effort level label for minimal.
+   *
+   * `Minimal`
+   */
+  panelEffortMinimal(): string;
+  /**
+   * Thinking effort level label for low.
+   *
+   * `Low`
+   */
+  panelEffortLow(): string;
+  /**
+   * Thinking effort level label for medium.
+   *
+   * `Medium`
+   */
+  panelEffortMedium(): string;
+  /**
+   * Thinking effort level label for high.
+   *
+   * `High`
+   */
+  panelEffortHigh(): string;
+  /**
+   * Thinking effort level label for extra high.
+   *
+   * `XHigh`
+   */
+  panelEffortXHigh(): string;
+  /**
+   * Thinking effort level label for max.
+   *
+   * `Max`
+   */
+  panelEffortMax(): string;
+  /**
+   * Short label indicating the model only supports a single fixed thinking effort level.
+   *
+   * `Fixed`
+   */
+  panelEffortFixedHint(): string;
 }
 
 const catalog = createCatalog<Messages>({
@@ -8658,6 +8712,15 @@ const catalog = createCatalog<Messages>({
     "providersUnsavedChangesHint": [],
     "providersFilterTypeAriaLabel": [],
     "providersModelOverrideMaxOutputInvalid": [],
+    "panelThinkingEffortLabel": [],
+    "panelEffortOff": [],
+    "panelEffortMinimal": [],
+    "panelEffortLow": [],
+    "panelEffortMedium": [],
+    "panelEffortHigh": [],
+    "panelEffortXHigh": [],
+    "panelEffortMax": [],
+    "panelEffortFixedHint": [],
   },
   messages: {
     "en": {
@@ -9896,6 +9959,15 @@ const catalog = createCatalog<Messages>({
       "providersUnsavedChangesHint": "Unsaved changes",
       "providersFilterTypeAriaLabel": "Filter by type",
       "providersModelOverrideMaxOutputInvalid": "Leave empty for default, enter 0 for API default, or a positive integer.",
+      "panelThinkingEffortLabel": "Thinking Effort",
+      "panelEffortOff": "Off",
+      "panelEffortMinimal": "Minimal",
+      "panelEffortLow": "Low",
+      "panelEffortMedium": "Medium",
+      "panelEffortHigh": "High",
+      "panelEffortXHigh": "XHigh",
+      "panelEffortMax": "Max",
+      "panelEffortFixedHint": "Fixed",
     },
     "zh-Hans": {
       "shellMenuFile": "文件",
@@ -11133,6 +11205,15 @@ const catalog = createCatalog<Messages>({
       "providersUnsavedChangesHint": "有未保存的修改",
       "providersFilterTypeAriaLabel": "按类型筛选",
       "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
+      "panelThinkingEffortLabel": "思考强度",
+      "panelEffortOff": "关闭",
+      "panelEffortMinimal": "极低",
+      "panelEffortLow": "低",
+      "panelEffortMedium": "中",
+      "panelEffortHigh": "高",
+      "panelEffortXHigh": "极高",
+      "panelEffortMax": "最高",
+      "panelEffortFixedHint": "模型固定",
     },
   },
 });

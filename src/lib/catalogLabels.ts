@@ -166,21 +166,26 @@ export function isStandardParameterKey(key: string): boolean {
   return STANDARD_PARAMETER_KEYS.has(key);
 }
 
-const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
-  off: "Off",
-  minimal: "Minimal",
-  low: "Low",
-  medium: "Medium",
-  high: "High",
-  xhigh: "XHigh",
-  max: "Max",
-};
-
 export function reasoningEffortLabel(value: string): string {
-  const normalized = value.trim().toLowerCase();
-  return Object.hasOwn(REASONING_EFFORT_LABELS, normalized)
-    ? REASONING_EFFORT_LABELS[normalized]!
-    : value;
+  const messages = activeMessages();
+  switch (value.trim().toLowerCase()) {
+    case "off":
+      return messages.panelEffortOff();
+    case "minimal":
+      return messages.panelEffortMinimal();
+    case "low":
+      return messages.panelEffortLow();
+    case "medium":
+      return messages.panelEffortMedium();
+    case "high":
+      return messages.panelEffortHigh();
+    case "xhigh":
+      return messages.panelEffortXHigh();
+    case "max":
+      return messages.panelEffortMax();
+    default:
+      return value;
+  }
 }
 
 export function parameterLabel(
@@ -233,10 +238,7 @@ export function parameterOptionLabel(
     return messages.catalogOptionDurationSeconds(Number.parseInt(value, 10));
   }
   if (parameter.key === "reasoning_effort") {
-    const normalized = value.trim().toLowerCase();
-    if (Object.hasOwn(REASONING_EFFORT_LABELS, normalized)) {
-      return REASONING_EFFORT_LABELS[normalized]!;
-    }
+    return reasoningEffortLabel(value);
   }
   switch (value) {
     case "adaptive":

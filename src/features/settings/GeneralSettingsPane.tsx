@@ -83,14 +83,14 @@ export function GeneralSettingsPane(): React.JSX.Element {
   const errorText = errorMessage ?? queryErrorText;
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-4 rounded-lg border border-border-subtle bg-base px-4 py-3.5">
+    <div className="flex w-full max-w-[560px] flex-col gap-3">
+      <div className="flex items-center justify-between gap-6 rounded-md border border-border-subtle bg-base px-4 py-3.5">
         <span id={languageLabelId} className="text-[13px] font-semibold text-ink-primary">
           {messages.settingsLanguageLabel()}
         </span>
         <Select<string | null> value={selectValue} onValueChange={handleValueChange}>
           <SelectTrigger
-            className="min-w-[184px] font-medium hover:bg-input-hover"
+            className="min-w-[188px] font-medium hover:bg-input-hover"
             data-testid="settings-language-trigger"
             aria-labelledby={languageLabelId}
             disabled={!settings || mutation.isPending}

@@ -457,7 +457,7 @@ describe("reference slot drag reorder & transitions", () => {
       { transform: "translate3d(35px, 0, 0)" },
       { transform: "translate3d(0px, 0, 0)" },
     ]);
-    expect(siblingAnim!.options).toMatchObject({ duration: 180 });
+    expect(siblingAnim!.options).toMatchObject({ duration: 150 });
     expect((siblingAnim!.options as KeyframeAnimationOptions).fill).toBeUndefined();
   });
 

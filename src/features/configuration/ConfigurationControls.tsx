@@ -284,13 +284,13 @@ function ToggleParameterControl({
   return (
     <button
       className={cn(
-        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 px-[9px] text-xs whitespace-nowrap transition-colors duration-160 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-sm border-0 px-[9px] text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
         checked
-          ? "bg-interactive-active font-medium text-ink-primary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong"
+          ? "border border-border-strong bg-interactive-active font-medium text-ink-primary hover:not-disabled:bg-interactive-strong"
           : "bg-interactive-rest text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary",
-        state === "invalid" && "text-status-failed ring-1 ring-inset ring-status-failed-border",
+        state === "invalid" && "border border-status-failed-border text-status-failed",
         state === "warning" &&
-          "bg-status-warning-soft text-status-warning ring-1 ring-inset ring-status-warning-border",
+          "border border-status-warning-border bg-status-warning-soft text-status-warning",
       )}
       data-param-state={state}
       type="button"
@@ -589,7 +589,7 @@ function SearchableSelectControl({
           "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-pill! border-0! px-[9px]! text-ink-secondary! hover:text-ink-primary!",
+            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-sm! border-0! px-[9px]! text-ink-secondary! hover:text-ink-primary!",
         )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"

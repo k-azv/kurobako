@@ -138,7 +138,7 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
   const pill = (
     <span
       className={cn(
-        "prompt-ref-pill mx-0.5 inline-flex max-w-[200px] items-center gap-1 rounded-xs py-px pr-1.5 pl-1 align-middle text-xs leading-[1.35] font-medium select-none outline-none transition-colors duration-160 ease-optical",
+        "prompt-ref-pill mx-0.5 inline-flex max-w-[200px] items-center gap-1 rounded-xs py-px pr-1.5 pl-1 align-middle text-xs leading-[1.35] font-medium select-none outline-none transition-colors duration-150 ease-optical",
         resolved.valid
           ? "bg-interactive-active text-ink-primary ring-1 ring-inset ring-border-strong hover:bg-interactive-strong"
           : "is-invalid bg-status-failed-soft text-status-failed ring-1 ring-inset ring-status-failed-border",

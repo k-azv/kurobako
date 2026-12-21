@@ -12,7 +12,7 @@ import {
   type ReactElement,
   type SetStateAction,
 } from "react";
-import { Check, ChevronDown, ChevronRight, Search } from "@/components/ui/icons";
+import { Check, ChevronDown, ChevronRight, Lock, Search } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import type { EvaluatedParam, EvaluatedParamOption, ModelSummary } from "@/api/client";
 import { parameterOptionLabel } from "@/lib/catalogLabels";
@@ -114,6 +114,7 @@ function EffortSteppedSlider({
   onDragValueChange,
   onSelect,
 }: EffortSteppedSliderProps): ReactElement {
+  const { messages } = useLocale();
   const railRef = useRef<HTMLDivElement>(null);
   const draggingRef = useRef(false);
   const dragValueRef = useRef<string | null>(null);
@@ -127,6 +128,7 @@ function EffortSteppedSlider({
   const isOff = activeValue.trim().toLowerCase() === "off";
   const isFixed = options.length === 1;
   const percent = stopPercent(currentIndex, options.length, isOff);
+  const indicatorScale = isOff ? 0 : percent / 100;
 
   const pickByClientX = (clientX: number): void => {
     if (disabled || isFixed || options.length === 0) return;
@@ -204,12 +206,13 @@ function EffortSteppedSlider({
         )}
         role="slider"
         tabIndex={disabled || isFixed ? -1 : 0}
-        aria-label="Thinking Effort"
+        aria-label={messages.panelThinkingEffortLabel()}
         aria-valuemin={0}
         aria-valuemax={Math.max(0, options.length - 1)}
         aria-valuenow={currentIndex}
         aria-valuetext={currentLabel}
         aria-disabled={disabled || isFixed || undefined}
+        title={isFixed ? messages.panelEffortFixedHint() : undefined}
         data-testid="configuration-effort-slider"
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -220,7 +223,8 @@ function EffortSteppedSlider({
         <div ref={railRef} className="effort-slider-rail">
           <div
             className={cn("effort-slider-indicator", isFixed && "is-muted-fill", isOff && "is-off")}
-            style={{ width: isOff ? "0%" : `${percent}%` }}
+            style={{ transform: `scaleX(${indicatorScale})` }}
+            data-effort-percent={isOff ? 0 : percent}
           />
           <div className="effort-slider-dots">
             {options.map((option, index) => {
@@ -241,13 +245,18 @@ function EffortSteppedSlider({
             })}
           </div>
           <div
-            className={cn(
-              "effort-slider-thumb",
-              isFixed && "is-locked-terminal",
-              isOff && "is-off",
-            )}
-            style={{ left: `${percent}%` }}
-          />
+            className="effort-slider-thumb-track"
+            style={{ transform: `translateX(${percent}%)` }}
+            data-effort-percent={percent}
+          >
+            <div
+              className={cn(
+                "effort-slider-thumb",
+                isFixed && "is-locked-terminal",
+                isOff && "is-off",
+              )}
+            />
+          </div>
         </div>
       </div>
       <div className="effort-slider-ticks">
@@ -488,8 +497,9 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
   const effortDisabled =
     parametersReadOnly || suspended || Boolean(reasoningParam?.disabled || reasoningParam?.locked);
   const providerSuffix = modelDisplay.provider ? ` ${modelDisplay.provider}` : "";
+  const isEffortFixed = effortOptions.length === 1;
   const triggerAriaLabel = hasThinking
-    ? `${modelDisplay.name}${providerSuffix} Thinking Effort ${currentEffortLabel}`
+    ? `${modelDisplay.name}${providerSuffix} ${messages.panelThinkingEffortLabel()} ${currentEffortLabel}`
     : `${modelDisplay.name}${providerSuffix}`;
 
   let flatCounter = 0;
@@ -509,10 +519,10 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         render={
           <button
             className={cn(
-              "configuration-model-trigger inline-flex h-[30px] min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-pill border-0 bg-interactive-rest pr-[9px] pl-[11px] text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors hover:bg-interactive-hover aria-expanded:bg-interactive-active disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
-              disabledModel && "text-status-warning ring-1 ring-inset ring-status-warning-border",
+              "configuration-model-trigger inline-flex h-[30px] min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-sm border-0 bg-interactive-rest pr-[9px] pl-[11px] text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors duration-150 ease-optical hover:bg-interactive-hover aria-expanded:bg-interactive-active disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+              disabledModel && "border border-status-warning-border text-status-warning",
               unavailableModel &&
-                "is-invalid text-status-failed ring-1 ring-inset ring-status-failed-border",
+                "is-invalid border border-status-failed-border text-status-failed",
             )}
             data-testid="configuration-model-trigger"
             data-unavailable={disabledModel || unavailableModel ? "true" : undefined}
@@ -564,7 +574,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         />
       </PopoverTrigger>
       <PopoverContent
-        className="configuration-model-popover w-[304px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg! border! border-border-subtle! bg-glass-popover! p-0! shadow-floating-composer!"
+        className="configuration-model-popover w-[336px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg! border! border-border-subtle! bg-glass-popover! p-0! shadow-floating-composer!"
         data-testid="configuration-model-popover"
         align="start"
         side="top"
@@ -573,11 +583,20 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
       >
         {effectiveView === "effort" && reasoningParam ? (
           <div
-            className="flex flex-col gap-2.5 px-3.5 pt-[13px] pb-1.5"
+            key="effort"
+            className="flex flex-col gap-2.5 px-3.5 pt-[13px] pb-1.5 transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-x-[-6px] starting:opacity-0"
             data-testid="configuration-effort-view"
           >
             <div className="flex items-center justify-between gap-2.5">
-              <span className="text-xs font-medium text-ink-secondary">Thinking Effort</span>
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
+                <span>{messages.panelThinkingEffortLabel()}</span>
+                {isEffortFixed ? (
+                  <span className="inline-flex items-center gap-1 rounded-xs bg-interactive-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
+                    <Lock size={10} aria-hidden="true" />
+                    {messages.panelEffortFixedHint()}
+                  </span>
+                ) : null}
+              </span>
               <span
                 className={cn(
                   "text-xs font-semibold tabular-nums",
@@ -626,12 +645,16 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
             </button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2 p-2.5" data-testid="configuration-models-view">
+          <div
+            key="models"
+            className="flex flex-col gap-2 p-2.5 transition-[opacity,transform] duration-150 ease-optical motion-reduce:transition-none starting:translate-x-[6px] starting:opacity-0"
+            data-testid="configuration-models-view"
+          >
             <div className="flex items-center gap-1 px-0.5 pt-px">
               {hasThinking ? (
                 <button
                   type="button"
-                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border-0 bg-transparent text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+                  className="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border-0 bg-transparent text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
                   data-testid="configuration-back-to-effort"
                   aria-label={messages.panelBackToEffortAriaLabel()}
                   onClick={(event) => {
@@ -647,7 +670,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
               </span>
             </div>
 
-            <div className="flex h-[30px] items-center gap-[7px] rounded-sm border border-border-subtle bg-input px-[9px] text-ink-muted">
+            <div className="flex h-[30px] items-center gap-[7px] rounded-sm border border-border-strong bg-input px-[9px] text-ink-muted transition-[background-color,border-color] duration-150 ease-optical focus-within:border-border-emphasis focus-within:bg-input-hover">
               <Search size={13} aria-hidden="true" />
               <input
                 ref={searchRef}
@@ -674,7 +697,10 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
 
             <div
               id={listboxId}
-              className="flex max-h-[236px] flex-col gap-2 overflow-y-auto pr-0.5"
+              className={cn(
+                "flex max-h-[236px] flex-col gap-2 overflow-y-auto pr-0.5 pb-2",
+                visible.length > 5 && "scroll-fade-bottom",
+              )}
               role="listbox"
               aria-label={messages.panelSelectModel()}
             >
