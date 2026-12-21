@@ -220,6 +220,44 @@ def verify_project_management_i18n(
         f"{tag} sort popup closed",
     )
 
+    def _read_tooltip(selector: str, label: str) -> str:
+        automation.eval(
+            f"const el=document.querySelector({json.dumps(selector)});if(!el)throw new Error('missing '+{json.dumps(selector)});"
+            "const r=el.getBoundingClientRect();"
+            "const opts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
+            "el.dispatchEvent(new PointerEvent('pointerover',opts));"
+            "el.dispatchEvent(new MouseEvent('mouseover',opts));"
+            "el.dispatchEvent(new PointerEvent('pointerenter',{...opts,bubbles:false}));"
+            "el.dispatchEvent(new MouseEvent('mouseenter',{...opts,bubbles:false}));"
+            "el.dispatchEvent(new PointerEvent('pointermove',opts));"
+            "el.dispatchEvent(new MouseEvent('mousemove',opts));"
+            "return true;"
+        )
+        wait_for(
+            automation,
+            "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0 && ts[ts.length-1].textContent.trim().length>0;",
+            label,
+            timeout=5.0,
+        )
+        text = automation.eval(
+            "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts[ts.length-1]?.textContent??'';"
+        )
+        automation.eval(
+            f"const el=document.querySelector({json.dumps(selector)});"
+            "const opts={bubbles:true,cancelable:true,view:window,pointerType:'mouse'};"
+            "el?.dispatchEvent(new PointerEvent('pointerout',opts));"
+            "el?.dispatchEvent(new MouseEvent('mouseout',opts));"
+            "el?.dispatchEvent(new PointerEvent('pointerleave',{...opts,bubbles:false}));"
+            "el?.dispatchEvent(new MouseEvent('mouseleave',{...opts,bubbles:false}));return true;"
+        )
+        wait_for(
+            automation,
+            "return document.querySelectorAll('.ui-tooltip-popup').length===0;",
+            f"{label} closed",
+            timeout=5.0,
+        )
+        return text
+
     card = automation.eval(
         f"""
         const c=document.querySelector('[data-testid="project-card-{project_id}"]');
@@ -228,9 +266,9 @@ def verify_project_management_i18n(
         const more=c?.querySelector('[data-testid="project-card-more-{project_id}"]');
         return {{
           counts:(c?.querySelector('[data-testid="project-card-counts"]')?.textContent??'').trim(),
-          updated:(u?.textContent??'').trim(), updatedTitle:u?.title??'',
-          pinAria:pin?.getAttribute('aria-label')??'', pinTitle:pin?.title??'', pinPressed:pin?.getAttribute('aria-pressed')??'',
-          moreAria:more?.getAttribute('aria-label')??'', moreTitle:more?.title??''
+          updated:(u?.textContent??'').trim(),
+          pinAria:pin?.getAttribute('aria-label')??'', pinPressed:pin?.getAttribute('aria-pressed')??'',
+          moreAria:more?.getAttribute('aria-label')??''
         }};
         """
     )
@@ -238,13 +276,25 @@ def verify_project_management_i18n(
     assert card["updated"].startswith(expected["card_updated_prefix"]) and len(card["updated"]) > len(
         expected["card_updated_prefix"]
     ), card
-    assert card["updatedTitle"].startswith(expected["card_updated_title_prefix"]) and (
+    updated_tooltip = _read_tooltip(
+        f'[data-testid="project-card-{project_id}"] [data-testid="project-card-updated"]',
+        f"{tag} project card updated tooltip",
+    )
+    assert updated_tooltip.startswith(expected["card_updated_title_prefix"]) and (
         "\n" + expected["card_created_title_prefix"]
-    ) in card["updatedTitle"], card
-    assert card["pinTitle"] == expected["pin"], card
+    ) in updated_tooltip, updated_tooltip
+    pin_tooltip = _read_tooltip(
+        f'[data-testid="project-card-pin-{project_id}"]',
+        f"{tag} project card pin tooltip",
+    )
+    assert pin_tooltip == expected["pin"], pin_tooltip
     assert card["pinAria"] == expected["pin_aria"].format(name=project_name), card
     assert card["pinPressed"] == "false", card
-    assert card["moreTitle"] == expected["more_title"], card
+    more_tooltip = _read_tooltip(
+        f'[data-testid="project-card-more-{project_id}"]',
+        f"{tag} project card more tooltip",
+    )
+    assert more_tooltip == expected["more_title"], more_tooltip
     assert card["moreAria"] == expected["more_aria"].format(name=project_name), card
 
     dom.click(automation, f"[data-testid=project-card-more-{project_id}]")
@@ -286,14 +336,18 @@ def verify_project_management_i18n(
     assert dom.text_of(automation, "[data-testid=project-section-all-heading]") == expected["section_all"]
     pinned_card = automation.eval(
         f"const p=document.querySelector('[data-testid=\"project-card-pin-{project_id}\"]');"
-        "return {aria:p?.getAttribute('aria-label')??'',title:p?.title??'',pressed:p?.getAttribute('aria-pressed')??'',pinned:p?.dataset.pinned??''};"
+        "return {aria:p?.getAttribute('aria-label')??'',pressed:p?.getAttribute('aria-pressed')??'',pinned:p?.dataset.pinned??''};"
     )
     assert pinned_card == {
         "aria": expected["unpin_aria"].format(name=project_name),
-        "title": expected["unpin"],
         "pressed": "true",
         "pinned": "true",
     }, pinned_card
+    unpin_tooltip = _read_tooltip(
+        f'[data-testid="project-card-pin-{project_id}"]',
+        f"{tag} project card unpin tooltip",
+    )
+    assert unpin_tooltip == expected["unpin"], unpin_tooltip
     if tag == "en":
         assert_no_cjk(automation, "en pinned sections")
     assert_layout_clean(automation, f"{tag} pinned sections")

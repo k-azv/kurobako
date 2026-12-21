@@ -87,6 +87,10 @@
   font-family: var(--type-sans);
 }
 
+.react-flow__node.dragging {
+  will-change: transform;
+}
+
 .react-flow__edge-path {
   stroke: var(--canvas-edge);
   stroke-width: 1.5;

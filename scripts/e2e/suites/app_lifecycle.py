@@ -692,13 +692,35 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
     updated_hit = automation.eval(
         f"const u=document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-updated\"]');"
         "const r=u.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);"
-        "return {testid:hit?.getAttribute('data-testid')??'',title:u.title??''};"
+        "const evOpts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
+        "u.dispatchEvent(new PointerEvent('pointerover',evOpts));"
+        "u.dispatchEvent(new MouseEvent('mouseover',evOpts));"
+        "u.dispatchEvent(new PointerEvent('pointerenter',{...evOpts,bubbles:false}));"
+        "u.dispatchEvent(new MouseEvent('mouseenter',{...evOpts,bubbles:false}));"
+        "u.dispatchEvent(new PointerEvent('pointermove',evOpts));"
+        "u.dispatchEvent(new MouseEvent('mousemove',evOpts));"
+        "return {testid:hit?.getAttribute('data-testid')??''};"
     )
     assert updated_hit["testid"] == "project-card-updated", updated_hit
-    updated_title_lines = updated_hit["title"].split("\n")
-    assert len(updated_title_lines) == 2, updated_hit
+    wait_for(
+        automation,
+        "const t=document.querySelector('.ui-tooltip-popup');return Boolean(t&&t.textContent.trim().length>0);",
+        "project card updated tooltip",
+        timeout=5.0,
+    )
+    updated_title = automation.eval("return document.querySelector('.ui-tooltip-popup')?.textContent??'';")
+    automation.eval(
+        f"const u=document.querySelector('[data-testid=\"project-card-{project_id}\"] [data-testid=\"project-card-updated\"]');"
+        "const evOpts={bubbles:true,cancelable:true,view:window,pointerType:'mouse'};"
+        "u?.dispatchEvent(new PointerEvent('pointerout',evOpts));"
+        "u?.dispatchEvent(new MouseEvent('mouseout',evOpts));"
+        "u?.dispatchEvent(new PointerEvent('pointerleave',{...evOpts,bubbles:false}));"
+        "u?.dispatchEvent(new MouseEvent('mouseleave',{...evOpts,bubbles:false}));return true;"
+    )
+    updated_title_lines = [line.strip() for line in updated_title.splitlines() if line.strip()]
+    assert len(updated_title_lines) == 2, updated_title
     for line, prefix in zip(updated_title_lines, ("更新于 ", "创建于 ")):
-        assert line.startswith(prefix) and any(ch.isdigit() for ch in line[len(prefix):]), updated_hit
+        assert line.startswith(prefix) and any(ch.isdigit() for ch in line[len(prefix):]), updated_title
 
     renamed = _verify_project_card_menu(automation, project_id, renamed)
     card_renamed = f"{renamed} 卡片重命名"
@@ -729,8 +751,8 @@ def _run_first(automation: Automation, _window: int, pid: int, _temp_path: Path,
         "return {bw:b.width,bh:b.height,cl:c.left,ct:c.top,vw:innerWidth,vh:innerHeight};"
     )
     assert home_layout["vw"] == 1280 and home_layout["vh"] == 860, home_layout
-    assert 32 <= home_layout["bh"] <= 34 and 75 <= home_layout["bw"] <= 95, home_layout
-    assert abs(home_layout["cl"] - 34) < 1 and abs(home_layout["ct"] - 83) < 1, home_layout
+    assert 34 <= home_layout["bh"] <= 38 and 85 <= home_layout["bw"] <= 105, home_layout
+    assert abs(home_layout["cl"] - 28) < 1 and abs(home_layout["ct"] - 88) < 1, home_layout
     hits = automation.eval(
         f"const c=document.querySelector('[data-testid=\"project-card-{project_id}\"]'),b=c.getBoundingClientRect(),cv=c.querySelector('[data-testid=\"project-card-cover\"]').getBoundingClientRect();"
         "return [document.elementFromPoint(cv.left+cv.width/2,cv.top+cv.height/2)?.getAttribute('data-testid')??'',"

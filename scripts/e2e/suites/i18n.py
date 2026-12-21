@@ -664,8 +664,33 @@ def _verify_locale_persistence(ctx: SuiteContext) -> None:
                 wait_for(
                     automation,
                     f"const b=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
-                    f"return b?.getAttribute('aria-label')==={json.dumps(f'项目 {frozen_en_clone} 的更多操作')}&&b?.title==='更多操作';",
+                    f"return b?.getAttribute('aria-label')==={json.dumps(f'项目 {frozen_en_clone} 的更多操作')};",
                     "clone card chrome localized to zh-Hans",
+                )
+                automation.eval(
+                    f"const el=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+                    "const r=el.getBoundingClientRect();"
+                    "const opts={bubbles:true,cancelable:true,view:window,clientX:r.left+r.width/2,clientY:r.top+r.height/2,pointerType:'mouse'};"
+                    "el.dispatchEvent(new PointerEvent('pointerover',opts));"
+                    "el.dispatchEvent(new MouseEvent('mouseover',opts));"
+                    "el.dispatchEvent(new PointerEvent('pointerenter',{...opts,bubbles:false}));"
+                    "el.dispatchEvent(new MouseEvent('mouseenter',{...opts,bubbles:false}));"
+                    "el.dispatchEvent(new PointerEvent('pointermove',opts));"
+                    "el.dispatchEvent(new MouseEvent('mousemove',opts));return true;"
+                )
+                wait_for(
+                    automation,
+                    "const ts=document.querySelectorAll('.ui-tooltip-popup');return ts.length>0 && ts[ts.length-1].textContent.trim()==='更多操作';",
+                    "clone card more tooltip localized to zh-Hans",
+                    timeout=5.0,
+                )
+                automation.eval(
+                    f"const el=document.querySelector('[data-testid=\"project-card-more-{frozen_en_clone_id}\"]');"
+                    "const opts={bubbles:true,cancelable:true,view:window,pointerType:'mouse'};"
+                    "el?.dispatchEvent(new PointerEvent('pointerout',opts));"
+                    "el?.dispatchEvent(new MouseEvent('mouseout',opts));"
+                    "el?.dispatchEvent(new PointerEvent('pointerleave',{...opts,bubbles:false}));"
+                    "el?.dispatchEvent(new MouseEvent('mouseleave',{...opts,bubbles:false}));return true;"
                 )
                 wait_for(
                     automation,

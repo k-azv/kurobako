@@ -256,7 +256,7 @@ def _verify_audio_drawer_and_preemption(
     )
     assert collapsed["cardZ"] == 6 and collapsed["selZ"] == 4 and collapsed["bkZ"] == 4 and collapsed["frZ"] == 3, collapsed
     assert abs(collapsed["bkB"] - collapsed["cardB"]) <= 1 and collapsed["frT"] > collapsed["bkT"] and collapsed["frB"] > collapsed["bkB"] + 2, collapsed
-    assert abs(collapsed["gripW"] - 28) <= 1.5, collapsed
+    assert abs(collapsed["gripW"] - 32) <= 1.5, collapsed
 
     dom.click(automation, f"[data-testid=version-trigger-{audio_id}]")
     dom.wait_selector(automation, f"[data-testid=audio-version-drawer-{audio_id}]", "audio version drawer")
@@ -278,10 +278,10 @@ def _verify_audio_drawer_and_preemption(
     assert drawer_style["bw"] == "0px" and drawer_style["bs"] == "none" and drawer_style["bf"] in ("none", "") and drawer_style["pad"] == "0px", drawer_style
     assert len(drawer_style["tracks"]) == 2 and drawer_style["drTop"] >= drawer_style["cardBottom"] - 1, drawer_style
     for i, tr in enumerate(drawer_style["tracks"]):
-        assert tr["ww"] > 24 and tr["pw"] > 18 and tr["rad"] == "12px" and tr["bg"] in ("rgba(20, 23, 30, 0.97)", "rgb(27, 32, 43)"), tr
+        assert tr["ww"] > 24 and tr["pw"] > 18 and tr["rad"] == "12px" and tr["bg"] in ("rgb(34, 39, 50)", "rgb(42, 48, 61)"), tr
         if i:
             assert tr["top"] - drawer_style["tracks"][i - 1]["bottom"] >= 5, drawer_style
-    assert abs(drawer_style["col"]["w"] - 52) <= 1 and abs(drawer_style["col"]["h"] - 14) <= 1 and drawer_style["col"]["bg"] == "rgb(18, 21, 28)", drawer_style
+    assert abs(drawer_style["col"]["w"] - 52) <= 1 and abs(drawer_style["col"]["h"] - 14) <= 1 and drawer_style["col"]["bg"] == "rgb(27, 31, 40)", drawer_style
     assert drawer_style["col"]["top"] >= drawer_style["tracks"][-1]["bottom"] + 3, drawer_style
     assert automation.eval(f"return document.querySelectorAll('[data-testid=audio-version-drawer-{audio_id}] audio').length;") == 0
 

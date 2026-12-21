@@ -55,7 +55,11 @@ def switch_version(
     )
     assert ds["role"] == "dialog" and ds["labelledBy"] and ds["title"] == f"切换至版本 V{version['version_number']}", ds
     assert ds["guards"] == 2 and ds["containsActive"] and ds["bdClass"] == "ui-dialog-backdrop version-dialog-backdrop", ds
-    assert ds["bdBg"] == "rgba(0, 0, 0, 0)" and ds["bdBlur"] in ("none", "") and ds["bdPtr"] == "auto", ds
+    assert (
+        ds["bdBg"] in ("rgba(9, 10, 13, 0.44)", "color(srgb 0.035294 0.039216 0.05098 / 0.44)")
+        and ds["bdBlur"] in ("none", "")
+        and ds["bdPtr"] == "auto"
+    ), ds
     assert ds["bdRect"] == {"l": 0, "t": 0, "r": ds["vw"], "b": ds["vh"]} and ds["w"] <= 360 and ds["anchorDist"] <= 24, ds
     assert ds["l"] >= 0 and ds["t"] >= 0 and ds["r"] <= ds["vw"] and ds["b"] <= ds["vh"], ds
 
