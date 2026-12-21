@@ -138,32 +138,7 @@ describe("library dialogs bilingual rendering and live locale switches", () => {
       if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
       if (method === "Assets.GetAssetMetadata") return metadata;
       if (method === "Assets.GetMediaPreviews") return {};
-      if (method === "Generation.GetProvidersState") {
-        return {
-          status: "ready",
-          providers: [
-            makeProvider({
-              id: "provider-1",
-              models: [
-                {
-                  model_id: "model-1",
-                  display_name: "Studio Model",
-                  node_kind: "image",
-                  source: "builtin",
-                  enabled: true,
-                  configured: true,
-                  binding: "",
-                  binding_status: "resolved",
-                  binding_display_name: "",
-                  stale: false,
-                  can_configure: true,
-                  can_delete: false,
-                },
-              ],
-            }),
-          ],
-        };
-      }
+      if (method === "Generation.GetProvidersState") return { status: "ready", providers: [makeProvider({ id: "provider-1", models: [{ model_id: "model-1", display_name: "Studio Model", node_kind: "image", source: "builtin", enabled: true, configured: true, binding: "", binding_status: "resolved", binding_display_name: "", stale: false, can_configure: true, can_delete: false }] })] };
       throw new Error(`unexpected call ${method}`);
     });
     const view = await render(savePromptDialog());

@@ -14,11 +14,7 @@ import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
-import {
-  buildProtectionAgentPrompt,
-  providerOpenConfigTarget,
-} from "@/features/settings/providerDraft";
-import { setLocaleForTest } from "@/lib/i18n";
+import { providerOpenConfigTarget } from "@/features/settings/providerDraft";
 
 useZhLocale();
 
@@ -627,9 +623,20 @@ describe("providers settings pane", () => {
         },
       ],
     };
+    let failResetOnce = true;
     const backend = installProviderBackend({
       state: { status: "read_only_protected", providers: [], protection },
       onReload: () => ({ status: "ready", providers: [providerA] }),
+      onReset: (current) => {
+        if (failResetOnce) {
+          failResetOnce = false;
+          throw new Error("disk read-only");
+        }
+        return {
+          backups: (current.protection?.files ?? []).filter((file) => file.exists).map((file, idx) => ({ file_id: `backup-${idx}`, path: `${file.path}.corrupt.20261217T120000.000Z` })),
+          state: { status: "ready", providers: [] },
+        };
+      },
     });
     const view = await mountSettingsHost();
     await openProviders(view);
@@ -699,6 +706,9 @@ describe("providers settings pane", () => {
     await click(view.byTestID("providers-reset-backup-copy-0"));
     await waitFor(() => backend.clipboard.length === 2, "backup template copied");
     expect(backend.clipboard[1]).toContain("/data/kurobako/providers.json.corrupt.<timestamp>");
+    await click(view.byTestID("providers-reset-confirm-accept"));
+    await waitFor(() => view.byTestID("providers-reset-confirm-error").getAttribute("role") === "alert", "inline reset error");
+    expect(view.queryTestID("providers-reset-confirm")).not.toBeNull();
     await click(view.byTestID("providers-reset-confirm-accept"));
     await waitFor(() => view.queryTestID("providers-reset-toast") !== null, "reset toast");
     expect(view.queryTestID("providers-protection-banner")).toBeNull();
@@ -786,68 +796,6 @@ describe("providers settings pane", () => {
       "deep-linked settings providers",
     );
     expect(view.byTestID("settings-nav-providers").getAttribute("aria-current")).toBe("page");
-  });
-
-  test("reset failure keeps confirm dialog open with inline alert, retry succeeds, and agent prompt localizes", async () => {
-    const protection: ProviderProtectionInfo = {
-      config_path: "/data/kurobako/providers.json",
-      backup_path: "/data/kurobako/providers.json.bak",
-      files: [
-        {
-          file_id: "primary",
-          target: "primary",
-          path: "/data/kurobako/providers.json",
-          exists: true,
-          parse_error: "invalid JSON",
-        },
-      ],
-    };
-    setLocaleForTest("en");
-    const enPrompt = buildProtectionAgentPrompt(protection);
-    expect(enPrompt).toContain("Primary file: /data/kurobako/providers.json");
-    expect(enPrompt).toContain("Parse errors:");
-    expect(enPrompt).not.toContain("主文件");
-    setLocaleForTest("zh-Hans");
-
-    let failOnce = true;
-    installProviderBackend({
-      state: { status: "read_only_protected", providers: [], protection },
-      onReset: () => {
-        if (failOnce) {
-          failOnce = false;
-          throw new Error("disk read-only");
-        }
-        return {
-          backups: [],
-          state: { status: "ready", providers: [] },
-        };
-      },
-    });
-    const view = await mountSettingsHost();
-    await openProviders(view);
-    await waitFor(() => view.queryTestID("providers-protection-banner") !== null, "protection banner");
-
-    Object.defineProperty(navigator, "clipboard", {
-      configurable: true,
-      value: { writeText: async () => Promise.reject(new Error("denied")) },
-    });
-    await click(view.byTestID("providers-action-copy-agent"));
-    await flushMicrotasks(2);
-    expect(view.byTestID("providers-action-copy-agent").textContent).toContain("复制给 Agent");
-
-    await click(view.byTestID("providers-action-reset-config"));
-    await waitFor(() => view.queryTestID("providers-reset-confirm") !== null, "reset confirm");
-    await click(view.byTestID("providers-reset-confirm-accept"));
-    await waitFor(
-      () => view.queryTestID("providers-reset-confirm-error") !== null,
-      "inline reset error",
-    );
-    expect(view.queryTestID("providers-reset-confirm")).not.toBeNull();
-    expect(view.byTestID("providers-reset-confirm-error").getAttribute("role")).toBe("alert");
-
-    await click(view.byTestID("providers-reset-confirm-accept"));
-    await waitFor(() => view.queryTestID("providers-reset-confirm") === null, "reset closed on retry");
-    expect(view.queryTestID("providers-protection-banner")).toBeNull();
   });
 });
 

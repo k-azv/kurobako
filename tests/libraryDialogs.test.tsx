@@ -587,80 +587,37 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     expect(pureRefCopy).toBeTruthy();
   });
 
-  test("FolderMoveDialog supports Arrow/Home/End keyboard navigation and locks close while busy", async () => {
+  test("FolderMoveDialog supports Arrow/End navigation and locks close while busy", async () => {
     const folders = [makeFolder("f1", "Alpha"), makeFolder("f2", "Beta")];
     const confirmed: string[] = [];
     const openChanges: boolean[] = [];
-    const view = await render(
-      <FolderMoveDialog
-        open
-        title="移动文件夹"
-        targetName="Alpha"
-        folders={folders}
-        currentFolderID=""
-        onOpenChange={(next) => openChanges.push(next)}
-        onConfirm={async (folderID) => {
-          confirmed.push(folderID);
-        }}
-      />,
-    );
+    const props = { open: true, title: "移动文件夹", targetName: "Alpha", folders, currentFolderID: "", onOpenChange: (next: boolean) => openChanges.push(next), onConfirm: async (id: string) => void confirmed.push(id) };
+    const view = await render(<FolderMoveDialog {...props} />);
     const listbox = view.byRole("listbox", "目标文件夹");
-    await act(async () => {
-      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
-    });
-    expect(view.byTestID("library-move-option-f1").getAttribute("aria-selected")).toBe("true");
-    await act(async () => {
-      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true, cancelable: true }));
-    });
-    expect(view.byTestID("library-move-option-f2").getAttribute("aria-selected")).toBe("true");
-    await act(async () => {
-      listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
-    });
+    for (const [key, expected] of [["ArrowDown", "f1"], ["End", "f2"]] as const) {
+      await act(async () => void listbox.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+      expect(view.byTestID(`library-move-option-${expected}`).getAttribute("aria-selected")).toBe("true");
+    }
+    await act(async () => void listbox.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
     expect(confirmed).toEqual(["f2"]);
 
-    await view.rerender(
-      <FolderMoveDialog
-        open
-        busy
-        title="移动文件夹"
-        targetName="Alpha"
-        folders={folders}
-        currentFolderID=""
-        onOpenChange={(next) => openChanges.push(next)}
-        onConfirm={async (folderID) => {
-          confirmed.push(folderID);
-        }}
-      />,
-    );
-    await act(async () => {
-      view.byTestID("library-move-dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
+    await view.rerender(<FolderMoveDialog {...props} busy />);
+    await act(async () => void view.byTestID("library-move-dialog").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect(openChanges).toEqual([]);
     expect(view.byRole<HTMLButtonElement>("button", "关闭移动窗口").disabled).toBe(true);
     expect(view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
   });
 
-  test("SavePromptDialog ignores IME Escape (keyCode 229) and locks close while saving", async () => {
+  test("SavePromptDialog toggles attachment checkbox once, ignores IME Escape, and locks close while saving", async () => {
     const saveDeferred = Promise.withResolvers<SavedPrompt>();
     const openChanges: boolean[] = [];
-    const metadata: AssetMetadata = {
-      asset_id: "asset-ime",
-      project_id: "project",
-      provider_id: "provider-1",
-      model_id: "model-1",
-      input_mode: "reference",
-      prompt: [{ type: "text", text: "IME 测试" }],
-      params_json: "{}",
-      created_at: 0,
-      inputs: [],
-    };
-    registerCleanup(() => {
-      Reflect.deleteProperty(globalThis, "mygo");
-    });
+    const metadata: AssetMetadata = { asset_id: "asset-ime", project_id: "project", provider_id: "provider-1", model_id: "model-1", input_mode: "reference", prompt: [{ type: "text", text: "IME 测试" }], params_json: "{}", created_at: 0, inputs: [{ slot_index: 0, role: "reference", kind: "image", name: "Ref.png", input_asset_id: "in-1", input_blob_id: "blob-1", removed: false }] };
+    registerCleanup(() => { Reflect.deleteProperty(globalThis, "mygo"); });
     Object.assign(globalThis, {
       mygo: {
         call: async (method: string) => {
           if (method === "Assets.GetAssetMetadata") return metadata;
+          if (method === "Assets.GetMediaPreviews") return {};
           if (method === "Library.ListLibrary") return { folders: [], asset_items: [], prompts: [] };
           if (method === "Generation.GetProvidersState") return { status: "ready", providers: [] };
           if (method === "Library.SavePromptFromAsset") return saveDeferred.promise;
@@ -669,35 +626,25 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
         on: () => () => {},
       },
     });
-    const view = await render(
-      <SavePromptDialog
-        open
-        projectID="project"
-        sourceNodeID="node-1"
-        sourceAssetID="asset-ime"
-        nodeKind="image"
-        onOpenChange={(next) => openChanges.push(next)}
-      />,
-    );
+    const view = await render(<SavePromptDialog open projectID="project" sourceNodeID="node-1" sourceAssetID="asset-ime" nodeKind="image" onOpenChange={(next) => openChanges.push(next)} />);
     await flushMicrotasks(3);
-    const dialog = view.byTestID("save-prompt-dialog");
-    await act(async () => {
-      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true }));
-    });
-    expect(openChanges).toEqual([]);
+    const checkbox = view.byTestID("save-prompt-attachment-0").querySelector<HTMLElement>('[role="checkbox"]')!;
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
+    await click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("false");
+    await click(checkbox);
+    expect(checkbox.getAttribute("aria-checked")).toBe("true");
 
+    const dialog = view.byTestID("save-prompt-dialog");
+    await act(async () => void dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", keyCode: 229, bubbles: true, cancelable: true })));
+    expect(openChanges).toEqual([]);
     await click(view.byTestID("save-prompt-submit"));
     await flushMicrotasks();
-    await act(async () => {
-      dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
-    });
+    await act(async () => void dialog.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
     expect(openChanges).toEqual([]);
     expect(view.byRole<HTMLButtonElement>("button", "关闭保存提示词窗口").disabled).toBe(true);
     expect(view.byRole<HTMLButtonElement>("button", "取消").disabled).toBe(true);
-
-    await act(async () => {
-      saveDeferred.resolve(makePrompt());
-    });
+    await act(async () => saveDeferred.resolve(makePrompt()));
     await flushMicrotasks(2);
     expect(openChanges).toEqual([false]);
   });

@@ -818,42 +818,26 @@ describe("LibraryModal race guards and upload readiness", () => {
 
   test("keeps LibraryDeleteDialog open with spinner while deleting and shows error inline on failure", async () => {
     const deleteDeferred = Promise.withResolvers<void>();
-    const folder: Folder = {
-      id: "folder-del",
-      name: "待删除目录",
-      scope: "project",
-      project_id: "project",
-      created_at: 0,
-      updated_at: 0,
-    };
+    const folder: Folder = { id: "folder-del", name: "待删除目录", scope: "project", project_id: "project", created_at: 0, updated_at: 0 };
     const view = await setupModal({
-      listLibrary: (scope) =>
-        scope === "project"
-          ? { folders: [folder], asset_items: [], prompts: [] }
-          : { folders: [], asset_items: [], prompts: [] },
+      listLibrary: (scope) => ({ folders: scope === "project" ? [folder] : [], asset_items: [], prompts: [] }),
       extraCalls: { "Library.DeleteFolder": () => deleteDeferred.promise },
     });
-
     await click(view.byTestID("library-folder-card-folder-del"));
     await pressKey(view.byTestID("library-folder-card-folder-del"), "Delete");
     await flushMicrotasks();
-    expect(view.byTestID("library-delete-dialog")).not.toBeNull();
-
     await click(view.byTestID("library-delete-confirm"));
     await flushMicrotasks();
     expect(view.byTestID<HTMLButtonElement>("library-delete-confirm").disabled).toBe(true);
     expect(view.byTestID("library-delete-dialog").querySelector(".spin")).not.toBeNull();
-
     await pressKey(view.byTestID("library-delete-dialog"), "Escape");
     await flushMicrotasks();
     expect(view.queryTestID("library-delete-dialog")).not.toBeNull();
-
     await act(async () => {
       deleteDeferred.reject(new Error('kurobako_err:{"code":"folder_not_empty"}'));
       await deleteDeferred.promise.catch(() => {});
     });
     await flushMicrotasks(2);
-    expect(view.queryTestID("library-delete-dialog")).not.toBeNull();
     expect(view.byTestID("library-delete-error").textContent).toContain("该文件夹不为空");
     expect(view.byTestID<HTMLButtonElement>("library-delete-confirm").disabled).toBe(false);
   });
