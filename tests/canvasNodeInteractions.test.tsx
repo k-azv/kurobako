@@ -67,7 +67,7 @@ describe("canvas nodes and focus handoff regressions", () => {
     const playBtn = view.byTestID<HTMLButtonElement>("audio-play-audio-1");
     const audioEl = view.container.querySelector<HTMLAudioElement>("audio")!;
     const scrubberRow = view.container.querySelector<HTMLElement>(".audio-scrubber-row")!;
-    const slider = view.container.querySelector<HTMLElement>('[role="slider"]')!;
+    const slider = view.container.querySelector<HTMLElement>('input[type="range"]')!;
 
     expect(playBtn.className).toContain("transition-[background,scale]");
     expect(scrubberRow.hasAttribute("inert")).toBe(true);

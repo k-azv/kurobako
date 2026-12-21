@@ -221,7 +221,7 @@ describe("MediaViewer version preview, selection, export, and dismiss", () => {
 
     const vv = await openViewer({ kind: "video" });
     await pressKey(
-      vv.byTestID("viewer-video-scrubber").querySelector('[role="slider"]')!,
+      vv.byTestID("viewer-video-scrubber").querySelector('input[type="range"]')!,
       "ArrowRight",
     );
     await flushMicrotasks();

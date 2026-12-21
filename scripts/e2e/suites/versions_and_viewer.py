@@ -876,7 +876,7 @@ def _verify_pointer_viewer_and_menus(automation: harness.Automation, fake: _Vers
 
     dom.click(automation, "[data-testid=viewer-use-version]")
     dom.wait_selector(automation, "[data-testid=version-switch-dialog]", "viewer use version confirm")
-    assert not bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;"))
+    assert not bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').getAttribute('aria-checked') === 'true';"))
     dom.click(automation, "[data-testid=version-switch-confirm]")
     harness.wait_until(lambda: dom.get_node(automation, image_id)["selected_version_id"] == img_v2["id"], "viewer use version applied")
     harness.wait_for(

@@ -390,18 +390,18 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     _assert_ring(_computed_style(automation, audio_play), "canvas audio play")
     dom.click(automation, audio_play)
     dom.wait_selector(automation, f"[data-testid=audio-scrubber-{audio_id}]", "audio scrubber visible", visible=True)
-    audio_scrubber = f"[data-testid=audio-scrubber-{audio_id}] [role=slider]"
+    audio_scrubber = f"[data-testid=audio-scrubber-{audio_id}] input[type=range]"
     tab_roundtrip(automation, rd, audio_scrubber, "canvas audio scrubber")
-    _assert_ring(_computed_style(automation, audio_scrubber), "canvas audio scrubber")
+    _assert_ring(_computed_style(automation, f"[data-testid=audio-scrubber-{audio_id}] .media-scrubber-track"), "canvas audio scrubber")
 
     video_play = f"[data-testid=video-play-{video_id}]"
     tab_roundtrip(automation, rd, video_play, "canvas video play")
     _assert_ring(_computed_style(automation, video_play), "canvas video play", allow_inset_rim=True)
     dom.click(automation, video_play)
     dom.wait_selector(automation, f"[data-testid=video-scrubber-{video_id}]", "video scrubber visible")
-    video_scrubber = f"[data-testid=video-scrubber-{video_id}] [role=slider]"
+    video_scrubber = f"[data-testid=video-scrubber-{video_id}] input[type=range]"
     tab_roundtrip(automation, rd, video_scrubber, "canvas video scrubber")
-    _assert_ring(_computed_style(automation, video_scrubber), "canvas video scrubber")
+    _assert_ring(_computed_style(automation, f"[data-testid=video-scrubber-{video_id}] .media-scrubber-track"), "canvas video scrubber")
     dom.click(automation, video_play)
 
     for key, nid, bright in (("bright", bright_id, True), ("dark", dark_id, False)):
@@ -419,9 +419,10 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
         dom.close_viewer(automation)
 
     _open_viewer_card(automation, video_id)
-    for sel, lbl in (("[data-testid=viewer-video-play]", "viewer video play"), ("[data-testid=viewer-video-scrubber] [role=slider]", "viewer video scrubber")):
-        tab_roundtrip(automation, rd, sel, lbl)
-        _assert_ring(_computed_style(automation, sel), lbl)
+    tab_roundtrip(automation, rd, "[data-testid=viewer-video-play]", "viewer video play")
+    _assert_ring(_computed_style(automation, "[data-testid=viewer-video-play]"), "viewer video play")
+    tab_roundtrip(automation, rd, "[data-testid=viewer-video-scrubber] input[type=range]", "viewer video scrubber")
+    _assert_ring(_computed_style(automation, "[data-testid=viewer-video-scrubber] .media-scrubber-track"), "viewer video scrubber")
     automation.eval("document.querySelector('[data-testid=viewer-volume-mute]').focus();return true;")
     rd.press_tab()
     time.sleep(0.18)

@@ -152,14 +152,14 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(videoPlay, "aria-label", "Play video");
     const audioPlay = view.byTestID<HTMLButtonElement>("audio-play-audio-1");
     expectAttr(audioPlay, "aria-label", "Play audio");
-    expectAttr(view.container.querySelector('[role="slider"]'), "aria-label", "Audio progress");
+    expectAttr(view.container.querySelector('input[type="range"]'), "aria-label", "Audio progress");
     expect(view.container.textContent).not.toMatch(CJK);
     const video = view.container.querySelector<HTMLVideoElement>("video")!;
     await act(async () => {
       Object.defineProperty(video, "paused", { configurable: true, value: false });
       video.dispatchEvent(new Event("play"));
     });
-    await waitFor(() => Array.from(view.container.querySelectorAll<HTMLElement>('[role="slider"]')).some((slider) => slider.getAttribute("aria-label") === "Video progress"), "video scrubber label");
+    await waitFor(() => Array.from(view.container.querySelectorAll<HTMLElement>('input[type="range"]')).some((slider) => slider.getAttribute("aria-label") === "Video progress"), "video scrubber label");
     await switchLocale("zh-Hans");
     expect(view.container.querySelector('[aria-label="导入图片"]')).not.toBeNull();
     expectText(view.container, "图片预览", "音频内容");

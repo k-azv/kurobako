@@ -11,6 +11,7 @@ import {
   type SetStateAction,
 } from "react";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { LoaderCircle } from "@/components/ui/icons";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
@@ -78,17 +79,27 @@ function VersionDialogShell({
       setPlaced(true);
     };
     place();
-    const frame = requestAnimationFrame(place);
+    let frame = requestAnimationFrame(place);
+    let scrollFrame = 0;
+    const schedulePlace = () => {
+      if (scrollFrame !== 0) return;
+      scrollFrame = requestAnimationFrame(() => {
+        scrollFrame = 0;
+        place();
+      });
+    };
     const dialog = dialogRef.current;
     const observer = dialog ? new ResizeObserver(place) : null;
     if (dialog) observer?.observe(dialog);
-    window.addEventListener("resize", place);
-    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", schedulePlace);
+    window.addEventListener("scroll", schedulePlace, true);
     return () => {
       cancelAnimationFrame(frame);
+      if (scrollFrame !== 0) cancelAnimationFrame(scrollFrame);
+      frame = 0;
       observer?.disconnect();
-      window.removeEventListener("resize", place);
-      window.removeEventListener("scroll", place, true);
+      window.removeEventListener("resize", schedulePlace);
+      window.removeEventListener("scroll", schedulePlace, true);
     };
   }, [anchorRef]);
 
@@ -101,7 +112,7 @@ function VersionDialogShell({
     >
       <DialogContent
         ref={dialogRef}
-        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg border border-border-subtle bg-glass-popover px-3.5 pt-3 pb-3.5 text-ink-primary shadow-floating-composer ring-1 ring-inset ring-rim-resting outline-none pointer-events-auto transform-none"
+        className="version-dialog fixed grid max-h-[calc(100vh-20px)] w-[min(320px,calc(100vw-20px))] gap-2.5 overflow-auto rounded-lg bg-glass-popover px-3.5 pt-3 pb-3.5 text-ink-primary outline-none pointer-events-auto transform-none"
         backdropClassName="version-dialog-backdrop"
         viewportClassName="version-dialog-viewport z-[120] p-0"
         data-testid={testID}
@@ -443,6 +454,7 @@ function VersionSwitchBody({
   onApplyConfigChange,
 }: VersionSwitchBodyProps): React.JSX.Element {
   const { messages } = useLocale();
+  const applyCheckboxID = useId();
   if (partial) {
     return (
       <>
@@ -479,17 +491,24 @@ function VersionSwitchBody({
   }
   return (
     <>
-      <label className="flex cursor-pointer items-center gap-2 select-none text-xs leading-[1.4] text-ink-secondary">
-        <input
-          type="checkbox"
-          className="m-0 size-3.5 accent-ink-primary"
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id={applyCheckboxID}
           data-testid="version-switch-apply-checkbox"
           checked={applyConfig}
           disabled={busy}
-          onChange={(event) => onApplyConfigChange(event.target.checked)}
+          onCheckedChange={(checked) => onApplyConfigChange(checked)}
         />
-        <span>{messages.sharedVersionApplyConfigLabel()}</span>
-      </label>
+        <label
+          htmlFor={applyCheckboxID}
+          className={cn(
+            "cursor-pointer select-none text-xs leading-[1.4] text-ink-secondary",
+            busy && "cursor-not-allowed opacity-45",
+          )}
+        >
+          {messages.sharedVersionApplyConfigLabel()}
+        </label>
+      </div>
       {applyConfig && previewLoading ? (
         <p className="m-0 text-[11px] leading-[1.45] tabular-nums text-ink-secondary" role="status">
           {messages.sharedVersionLoadingPreview()}
@@ -538,7 +557,7 @@ function VersionSwitchFooter({
     <footer className="flex justify-end gap-1.5">
       <Button
         variant="secondary"
-        className="nodrag nowheel h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
+        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
         data-testid="version-switch-cancel"
         disabled={busy}
         onClick={onClose}
@@ -547,13 +566,15 @@ function VersionSwitchFooter({
       </Button>
       <Button
         variant="primary"
-        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold hover:not-disabled:transform-none! disabled:opacity-[0.55]"
+        className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
         data-testid={retryControl.testID}
         disabled={disabled}
         aria-busy={busy || previewLoading || (!previewRetryRequired && previewBlocked)}
         onClick={onClick}
       >
-        {busy || previewLoading ? <LoaderCircle className="spin" size={12} /> : null}
+        {busy || previewLoading ? (
+          <LoaderCircle className="spin" size={12} aria-hidden="true" />
+        ) : null}
         <span>{retryControl.label}</span>
       </Button>
     </footer>
@@ -663,7 +684,7 @@ export function VersionDeleteDialog({
         <Button
           ref={cancelRef}
           variant="secondary"
-          className="nodrag nowheel h-[30px] gap-[5px] bg-interactive-hover px-3.5 text-xs font-semibold text-ink-secondary shadow-none ring-0 hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
+          className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold text-ink-secondary hover:not-disabled:text-ink-primary disabled:opacity-[0.55]"
           data-testid="version-delete-cancel"
           disabled={busy}
           onClick={onClose}
@@ -671,14 +692,14 @@ export function VersionDeleteDialog({
           {messages.sharedActionCancel()}
         </Button>
         <Button
-          variant="secondary"
-          className="nodrag nowheel h-[30px] gap-[5px] bg-status-danger-strong px-3.5 text-xs font-semibold text-ink-on-strong shadow-none ring-0 hover:not-disabled:bg-status-danger-strong-hover disabled:opacity-[0.55]"
+          variant="danger"
+          className="nodrag nowheel h-[30px] gap-[5px] px-3.5 text-xs font-semibold disabled:opacity-[0.55]"
           data-testid="version-delete-confirm"
           disabled={busy || Boolean(blockedReason)}
           aria-busy={busy}
           onClick={confirm}
         >
-          {busy ? <LoaderCircle className="spin" size={12} /> : null}
+          {busy ? <LoaderCircle className="spin" size={12} aria-hidden="true" /> : null}
           <span>{messages.sharedVersionDeleteConfirm()}</span>
         </Button>
       </footer>

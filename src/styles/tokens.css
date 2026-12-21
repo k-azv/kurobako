@@ -258,7 +258,10 @@
   :where(:root[data-focus-modality="keyboard"]) button:focus,
   :where(:root[data-focus-modality="keyboard"]) input:focus,
   :where(:root[data-focus-modality="keyboard"]) textarea:focus,
-  :where(:root[data-focus-modality="keyboard"]) select:focus {
+  :where(:root[data-focus-modality="keyboard"]) select:focus,
+  :where(:root[data-focus-modality="keyboard"]) a[href]:focus,
+  :where(:root[data-focus-modality="keyboard"]) summary:focus,
+  :where(:root[data-focus-modality="keyboard"]) [tabindex="0"]:focus {
     outline: 2px solid var(--focus-ring);
     outline-offset: 2px;
   }

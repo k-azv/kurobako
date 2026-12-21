@@ -127,10 +127,10 @@ describe("mediaAssets and MediaScrubber", () => {
     const view = await render(
       <MediaScrubber value={20} max={100} label="进度" onSeek={(val) => seeks.push(val)} />,
     );
-    const track = view.byRole("slider");
-    track.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
+    const control = view.container.querySelector<HTMLElement>(".media-scrubber-control")!;
+    control.getBoundingClientRect = () => ({ left: 0, width: 100 }) as DOMRect;
     const pointer = (type: string, button: number, buttons: number, pointerId: number) =>
-      dispatchPointer(track, type, { button, buttons, clientX: 75, pointerId });
+      dispatchPointer(control, type, { button, buttons, clientX: 75, pointerId });
 
     await pointer("pointerdown", 2, 2, 9);
     await pointer("pointerup", 2, 0, 9);

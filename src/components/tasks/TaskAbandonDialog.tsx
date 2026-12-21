@@ -61,26 +61,27 @@ function TaskAbandonActions({
           size="sm"
           data-testid="task-abandon-refresh"
           disabled={busy}
+          aria-busy={refreshing || pendingAction === "refresh"}
           onClick={onQuery}
         >
           {refreshing || pendingAction === "refresh" ? (
-            <LoaderCircle className="spin" size={12} />
+            <LoaderCircle className="spin" size={12} aria-hidden="true" />
           ) : (
-            <RefreshCw size={12} />
+            <RefreshCw size={12} aria-hidden="true" />
           )}
           {messages.tasksAbandonRefreshButton()}
         </Button>
       ) : null}
       <Button
-        variant="ghost"
-        className="bg-status-warning-soft! text-status-warning! ring-1 ring-inset ring-status-warning-border enabled:hover:bg-status-warning/20! enabled:hover:text-status-warning!"
+        variant="warning"
         size="sm"
         data-testid="task-abandon-confirm"
         disabled={busy || !canAbandon}
+        aria-busy={abandoning || pendingAction === "abandon"}
         onClick={onAbandon}
       >
         {abandoning || pendingAction === "abandon" ? (
-          <LoaderCircle className="spin" size={12} />
+          <LoaderCircle className="spin" size={12} aria-hidden="true" />
         ) : null}
         {messages.tasksAbandonConfirmButton()}
       </Button>
@@ -220,9 +221,14 @@ export function TaskAbandonDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !busy) onClose();
+      }}
+    >
       <DialogContent
-        className="w-[min(430px,100%)]! p-5!"
+        className="w-[min(430px,100%)] p-5"
         data-testid="task-abandon-dialog"
         aria-busy={busy}
       >
@@ -234,7 +240,7 @@ export function TaskAbandonDialog({
             <CircleAlert size={18} />
           </span>
           <div className="min-w-0">
-            <DialogTitle className="mt-0 mb-[3px] text-[15px] leading-[1.35] font-semibold text-ink-primary">
+            <DialogTitle className="mt-0 mb-[3px] text-sm leading-[1.4] font-semibold text-ink-primary">
               {messages.tasksAbandonDialogTitle()}
             </DialogTitle>
             <p className="m-0 font-mono text-[11px] leading-[1.4] text-ink-muted tabular-nums">

@@ -1,5 +1,6 @@
 import MarkdownIt from "markdown-it";
-import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { Fragment, memo, useMemo, useState, type ReactNode } from "react";
+import { ImageIcon } from "@/components/ui/icons";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
@@ -22,8 +23,8 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   const { messages } = useLocale();
   const empty = !source.trim();
   const content = useMemo(
-    () => (empty ? null : renderTokenSequence(markdown.parse(source, {}), "root")),
-    [empty, source],
+    () => (empty ? null : renderTokenSequence(markdown.parse(source, {}), "root", selectable)),
+    [empty, selectable, source],
   );
   if (empty) {
     return (
@@ -40,8 +41,8 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   return (
     <div
       className={cn(
-        "markdown-preview max-h-[156px] overflow-hidden",
-        selectable ? "select-text" : "select-none",
+        "markdown-preview",
+        selectable ? "select-text" : "markdown-preview--clamped select-none",
       )}
     >
       {content}
@@ -49,7 +50,46 @@ export const MarkdownPreview = memo(function MarkdownPreview({
   );
 });
 
-function renderTokenSequence(tokens: MarkdownToken[], keyPrefix: string): ReactNode[] {
+function MarkdownImage({
+  src,
+  alt,
+  title,
+}: {
+  src: string;
+  alt: string;
+  title?: string;
+}): React.JSX.Element {
+  const [broken, setBroken] = useState(false);
+  if (broken || !src) {
+    return (
+      <span
+        className="inline-flex max-w-full items-center gap-1.5 rounded-xs border border-border-subtle bg-sunken px-2 py-1 text-[11px] text-ink-muted"
+        role="img"
+        aria-label={alt || title || src}
+      >
+        <ImageIcon className="flex-none" size={12} aria-hidden="true" />
+        <span className="truncate">{alt || title || src}</span>
+      </span>
+    );
+  }
+  return (
+    <img
+      src={src}
+      alt={alt}
+      title={title}
+      loading="lazy"
+      decoding="async"
+      className="max-w-full rounded-sm border border-border-subtle"
+      onError={() => setBroken(true)}
+    />
+  );
+}
+
+function renderTokenSequence(
+  tokens: MarkdownToken[],
+  keyPrefix: string,
+  selectable: boolean,
+): ReactNode[] {
   const rendered: ReactNode[] = [];
   let index = 0;
   while (index < tokens.length) {
@@ -57,12 +97,12 @@ function renderTokenSequence(tokens: MarkdownToken[], keyPrefix: string): ReactN
     if (token.nesting === 1) {
       const closeIndex = findClosingToken(tokens, index);
       const children = tokens.slice(index + 1, closeIndex);
-      rendered.push(renderOpenToken(token, children, `${keyPrefix}-${index}`));
+      rendered.push(renderOpenToken(token, children, `${keyPrefix}-${index}`, selectable));
       index = closeIndex + 1;
       continue;
     }
     if (token.nesting === 0) {
-      rendered.push(renderStandaloneToken(token, `${keyPrefix}-${index}`));
+      rendered.push(renderStandaloneToken(token, `${keyPrefix}-${index}`, selectable));
     }
     index += 1;
   }
@@ -81,14 +121,22 @@ function findClosingToken(tokens: MarkdownToken[], startIndex: number) {
   return tokens.length - 1;
 }
 
-function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: string): ReactNode {
-  const content = renderTokenSequence(children, key);
+function renderOpenToken(
+  token: MarkdownToken,
+  children: MarkdownToken[],
+  key: string,
+  selectable: boolean,
+): ReactNode {
+  const content = renderTokenSequence(children, key, selectable);
   switch (token.type) {
     case "paragraph_open":
       return token.hidden ? (
         <Fragment key={key}>{content}</Fragment>
       ) : (
-        <p key={key} className="mt-0 mb-[7px] text-[12.5px] leading-[1.6] text-ink-secondary">
+        <p
+          key={key}
+          className="mt-0 mb-[7px] last:mb-0 text-[12.5px] leading-[1.6] text-ink-secondary"
+        >
           {content}
         </p>
       );
@@ -98,20 +146,20 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
       return (
         <blockquote
           key={key}
-          className="mt-0 mb-[7px] border-l-2 border-border-emphasis pl-[9px] text-[11.5px] leading-[1.55] text-ink-muted"
+          className="mt-0 mb-[7px] last:mb-0 border-l-2 border-border-emphasis pl-[9px] text-[11.5px] leading-[1.55] text-ink-muted"
         >
           {content}
         </blockquote>
       );
     case "bullet_list_open":
       return (
-        <ul key={key} className="mt-0 mb-[7px] pl-[17px]">
+        <ul key={key} className="mt-0 mb-[7px] last:mb-0 pl-[17px]">
           {content}
         </ul>
       );
     case "ordered_list_open":
       return (
-        <ol key={key} start={orderedListStart(token)} className="mt-0 mb-[7px] pl-[17px]">
+        <ol key={key} start={orderedListStart(token)} className="mt-0 mb-[7px] last:mb-0 pl-[17px]">
           {content}
         </ol>
       );
@@ -122,12 +170,36 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
         </li>
       );
     case "strong_open":
-      return <strong key={key}>{content}</strong>;
+      return (
+        <strong key={key} className="font-semibold text-ink-primary">
+          {content}
+        </strong>
+      );
     case "em_open":
-      return <em key={key}>{content}</em>;
+      return (
+        <em key={key} className="italic text-ink-secondary">
+          {content}
+        </em>
+      );
     case "s_open":
-      return <s key={key}>{content}</s>;
+      return (
+        <del key={key} className="line-through text-ink-muted">
+          {content}
+        </del>
+      );
     case "link_open":
+      if (!selectable) {
+        return (
+          <a
+            key={key}
+            tabIndex={-1}
+            aria-disabled="true"
+            className="pointer-events-none text-ink-primary/85 underline decoration-border-emphasis underline-offset-2"
+          >
+            {content}
+          </a>
+        );
+      }
       return (
         <a
           key={key}
@@ -135,6 +207,7 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
           title={token.attrGet("title") ?? undefined}
           target="_blank"
           rel="noreferrer"
+          className="rounded-micro text-ink-primary/85 underline decoration-border-emphasis underline-offset-2 transition-colors duration-160 ease-optical hover:text-ink-primary hover:decoration-ink-primary"
         >
           {content}
         </a>
@@ -145,20 +218,43 @@ function renderOpenToken(token: MarkdownToken, children: MarkdownToken[], key: s
 }
 
 function renderHeading(tag: string, content: ReactNode[]) {
-  const cls = "mt-0 mb-1.5 text-[13.5px] font-semibold leading-[1.4] text-ink-primary";
   switch (tag) {
     case "h1":
-      return <h1 className={cls}>{content}</h1>;
+      return (
+        <h1 className="mt-0 mb-2 text-[16px] font-semibold leading-[1.3] tracking-[-0.01em] text-ink-primary">
+          {content}
+        </h1>
+      );
     case "h2":
-      return <h2 className={cls}>{content}</h2>;
+      return (
+        <h2 className="mt-0 mb-1.5 text-[14.5px] font-semibold leading-[1.35] text-ink-primary">
+          {content}
+        </h2>
+      );
     case "h3":
-      return <h3 className={cls}>{content}</h3>;
+      return (
+        <h3 className="mt-0 mb-1.5 text-[13px] font-semibold leading-[1.4] text-ink-primary">
+          {content}
+        </h3>
+      );
     case "h4":
-      return <h4 className={cls}>{content}</h4>;
+      return (
+        <h4 className="mt-0 mb-1 text-[12px] font-semibold leading-[1.4] text-ink-primary">
+          {content}
+        </h4>
+      );
     case "h5":
-      return <h5 className={cls}>{content}</h5>;
+      return (
+        <h5 className="mt-0 mb-1 text-[11px] font-semibold leading-[1.4] text-ink-secondary">
+          {content}
+        </h5>
+      );
     default:
-      return <h6 className={cls}>{content}</h6>;
+      return (
+        <h6 className="mt-0 mb-1 text-[11px] font-semibold leading-[1.4] text-ink-secondary">
+          {content}
+        </h6>
+      );
   }
 }
 
@@ -167,25 +263,34 @@ function orderedListStart(token: MarkdownToken) {
   return Number.isFinite(start) ? start : 1;
 }
 
-function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
+function renderStandaloneToken(token: MarkdownToken, key: string, selectable: boolean): ReactNode {
   switch (token.type) {
     case "inline":
-      return <Fragment key={key}>{renderTokenSequence(token.children ?? [], key)}</Fragment>;
+      return (
+        <Fragment key={key}>{renderTokenSequence(token.children ?? [], key, selectable)}</Fragment>
+      );
     case "text":
     case "html_inline":
     case "html_block":
       return token.content;
     case "code_inline":
       return (
-        <code key={key} className="rounded-xs bg-input px-1 py-px font-mono text-[11px]">
+        <code
+          key={key}
+          className="rounded-xs bg-input px-1 py-px font-mono text-[11px] text-ink-primary"
+        >
           {token.content}
         </code>
       );
     case "code_block":
     case "fence":
       return (
-        <pre key={key}>
-          <code className="rounded-xs bg-input px-1 py-px font-mono text-[11px]">
+        <pre
+          key={key}
+          tabIndex={selectable ? 0 : undefined}
+          className="markdown-code-block mt-0 mb-[7px] last:mb-0 overflow-x-auto rounded-sm bg-sunken p-2.5 font-mono text-[11px] leading-[1.55] text-ink-primary"
+        >
+          <code className="bg-transparent p-0 font-mono text-[11px] text-inherit">
             {token.content}
           </code>
         </pre>
@@ -195,16 +300,14 @@ function renderStandaloneToken(token: MarkdownToken, key: string): ReactNode {
     case "softbreak":
       return " ";
     case "hr":
-      return <hr key={key} />;
+      return <hr key={key} className="my-3 h-px border-0 bg-border-subtle" />;
     case "image":
       return (
-        <img
+        <MarkdownImage
           key={key}
           src={token.attrGet("src") ?? ""}
           alt={token.content}
           title={token.attrGet("title") ?? undefined}
-          loading="lazy"
-          decoding="async"
         />
       );
     default:

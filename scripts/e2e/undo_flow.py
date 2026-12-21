@@ -59,12 +59,12 @@ def switch_version(
     assert ds["bdRect"] == {"l": 0, "t": 0, "r": ds["vw"], "b": ds["vh"]} and ds["w"] <= 360 and ds["anchorDist"] <= 24, ds
     assert ds["l"] >= 0 and ds["t"] >= 0 and ds["r"] <= ds["vw"] and ds["b"] <= ds["vh"], ds
 
-    checked = bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;"))
-    assert automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]')?.closest('label')?.textContent?.trim();") == "同时应用此版本配置"
+    checked = bool(automation.eval("return document.querySelector('[data-testid=version-switch-apply-checkbox]').getAttribute('aria-checked') === 'true';"))
+    assert automation.eval("const cb=document.querySelector('[data-testid=version-switch-apply-checkbox]');return cb?.parentElement?.querySelector('label')?.textContent?.trim();") == "同时应用此版本配置"
     assert not checked or apply_config, f"{label} unexpectedly defaulted to apply_config=True"
     if apply_config and not checked:
         el_click(automation, "[data-testid=version-switch-apply-checkbox]")
-        wait_for(automation, "return document.querySelector('[data-testid=version-switch-apply-checkbox]').checked;", f"{label} checked")
+        wait_for(automation, "return document.querySelector('[data-testid=version-switch-apply-checkbox]').getAttribute('aria-checked') === 'true';", f"{label} checked")
     if apply_config:
         summary_cond = (
             "Boolean(d?.querySelector('.config-overwrite-summary'))" if expect_preview else "true"

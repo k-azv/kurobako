@@ -1,5 +1,6 @@
-import { CircleAlert, Info, XIcon } from "@/components/ui/icons";
+import { ChevronDown, CircleAlert, Info, LoaderCircle, XIcon } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import {
@@ -35,6 +36,7 @@ export function TaskActionErrorNotice({
   const { messages } = useLocale();
   const actionLabel = TASK_ACTION_LABELS[failure.action];
   const retryable = canRetryTaskAction(task, failure);
+  const retrying = pendingAction === failure.action;
   const retryLabel =
     failure.action === "refresh"
       ? messages.tasksActionRefresh()
@@ -59,20 +61,22 @@ export function TaskActionErrorNotice({
           <Button
             type="button"
             variant="ghost"
-            size="sm"
-            className="h-6! min-w-6! px-[7px]! text-[11px]! font-semibold whitespace-nowrap text-ink-secondary! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait"
+            size="xs"
+            className="min-w-6 font-semibold disabled:cursor-wait"
             data-testid={`task-action-error-retry-${task.id}`}
             disabled={pendingAction !== undefined}
+            aria-busy={retrying}
             onClick={() => onRetry(failure.action, task.id)}
           >
+            {retrying ? <LoaderCircle className="spin" size={11} aria-hidden="true" /> : null}
             {retryLabel}
           </Button>
         ) : null}
         <Button
-          className="size-6! p-0! text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
           type="button"
           variant="icon"
-          size="sm"
+          size="xs"
+          className="text-ink-muted hover:text-ink-primary"
           data-testid={`task-action-error-dismiss-${task.id}`}
           aria-label={messages.tasksActionErrorDismissAriaLabel(actionLabel)}
           title={messages.tasksActionErrorDismissTitle()}
@@ -116,10 +120,10 @@ export function TaskActionOutcomeNotice({
         {taskActionNoticeMessage(notice)}
       </span>
       <Button
-        className="size-6! p-0! text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
         type="button"
         variant="icon"
-        size="sm"
+        size="xs"
+        className="text-ink-muted hover:text-ink-primary"
         data-testid={`task-action-notice-dismiss-${taskID}`}
         aria-label={messages.tasksCancelNoticeDismissAriaLabel()}
         title={messages.tasksCancelNoticeDismissAriaLabel()}
@@ -175,7 +179,9 @@ export function TaskFailureGuidance({
     >
       <div className="flex min-w-0 items-start gap-1.5 text-ink-secondary">
         <CircleAlert className="mt-px flex-none text-status-failed" size={13} aria-hidden="true" />
-        <p className="m-0 text-[11px] leading-normal">{guidance.message}</p>
+        <p className="m-0 min-w-0 text-[11px] leading-normal [overflow-wrap:anywhere]">
+          {guidance.message}
+        </p>
       </div>
       {availableActions.length ? (
         <div className="flex flex-wrap gap-[5px]">
@@ -184,8 +190,8 @@ export function TaskFailureGuidance({
               key={action}
               type="button"
               variant="secondary"
-              size="sm"
-              className="h-6! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! hover:bg-interactive-active! hover:text-ink-primary!"
+              size="xs"
+              className="px-[9px] text-ink-secondary hover:not-disabled:text-ink-primary"
               data-testid={`task-failure-${action}-${task.id}`}
               onClick={callbacks[action]}
             >
@@ -195,15 +201,24 @@ export function TaskFailureGuidance({
         </div>
       ) : null}
       {technicalMessage ? (
-        <details
-          className="text-[11px] leading-normal text-ink-muted"
-          data-testid={`task-failure-details-${task.id}`}
-        >
-          <summary className="inline-flex min-h-6 cursor-pointer list-inside items-center font-semibold [[data-focus-modality='keyboard']_&]:focus:rounded-xs [[data-focus-modality='keyboard']_&]:focus:outline-2 [[data-focus-modality='keyboard']_&]:focus:outline-offset-2 [[data-focus-modality='keyboard']_&]:focus:outline-focus-ring">
-            {messages.tasksFailureTechnicalDetails()}
-          </summary>
-          <p className="mt-1 mb-0 select-text [overflow-wrap:anywhere]">{technicalMessage}</p>
-        </details>
+        <Collapsible className="min-w-0" data-testid={`task-failure-details-${task.id}`}>
+          <CollapsibleTrigger
+            type="button"
+            className="min-h-6 w-auto gap-1 py-0 text-[11px] font-semibold text-ink-muted hover:text-ink-secondary"
+          >
+            <span>{messages.tasksFailureTechnicalDetails()}</span>
+            <ChevronDown
+              className="ui-collapsible-chevron flex-none"
+              size={12}
+              aria-hidden="true"
+            />
+          </CollapsibleTrigger>
+          <CollapsiblePanel keepMounted className="pt-1">
+            <p className="m-0 rounded-xs bg-sunken px-2 py-1.5 font-mono text-[11px] leading-normal text-ink-muted select-text [overflow-wrap:anywhere]">
+              {technicalMessage}
+            </p>
+          </CollapsiblePanel>
+        </Collapsible>
       ) : null}
     </section>
   );

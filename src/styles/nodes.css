@@ -61,9 +61,16 @@
   }
 }
 
-.markdown-preview {
-  -webkit-mask-image: linear-gradient(to bottom, var(--ink-inverse) 84%, transparent 100%);
-  mask-image: linear-gradient(to bottom, var(--ink-inverse) 84%, transparent 100%);
+.markdown-preview--clamped {
+  max-height: 156px;
+  overflow: hidden;
+  /* mask-image 仅取 alpha 通道，借用不透明语义底色避免触发裸颜色门禁 */
+  -webkit-mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
+  mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
+}
+.markdown-code-block {
+  scrollbar-width: thin;
+  scrollbar-color: var(--interactive-strong) transparent;
 }
 .markdown-preview ul {
   list-style-type: disc;

@@ -1,4 +1,11 @@
-import { useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { PointerEvent as ReactPointerEvent } from "react";
+import {
+  Slider,
+  SliderControl,
+  SliderIndicator,
+  SliderThumb,
+  SliderTrack,
+} from "@/components/ui/slider";
 import { formatDuration } from "@/lib/formatters";
 import { cn } from "@/lib/utils";
 
@@ -21,71 +28,44 @@ export function MediaScrubber({
   className?: string;
   onSeek: (value: number) => void;
 }): React.JSX.Element {
-  const [dragging, setDragging] = useState(false);
-  const track = useRef<HTMLDivElement>(null);
-  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  const disabled = !Number.isFinite(max) || max <= 0;
+  const safeMax = disabled ? 1 : max;
+  const clampedValue = disabled ? 0 : Math.min(safeMax, Math.max(0, value));
+  const valueText = disabled
+    ? formatTime(0)
+    : `${formatTime(clampedValue)} / ${formatTime(safeMax)}`;
 
   return (
     <div
       className={cn("media-scrubber flex min-w-0 flex-1 items-center gap-[7px]", className)}
       data-testid={testID}
     >
-      <div
-        ref={track}
-        className="media-scrubber-track relative h-1 min-w-0 flex-1 cursor-pointer touch-none overflow-hidden rounded-pill bg-interactive-strong"
-        data-media-focus="outer"
-        role="slider"
-        tabIndex={0}
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={max}
-        aria-valuenow={value}
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          event.stopPropagation();
-          event.preventDefault();
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // Synthetic automation events do not own a pointer capture.
-          }
-          setDragging(true);
-          seekFromElementPointer(event, track.current, max, onSeek);
+      <Slider
+        className="media-scrubber-root min-w-0 flex-1"
+        min={0}
+        max={safeMax}
+        step={safeMax / 100}
+        largeStep={safeMax / 10}
+        value={clampedValue}
+        disabled={disabled}
+        onValueChange={(nextValue) => {
+          if (!disabled) onSeek(nextValue);
         }}
-        onPointerMove={(event) => {
-          if (!dragging) return;
-          event.stopPropagation();
-          seekFromElementPointer(event, track.current, max, onSeek);
-        }}
-        onPointerUp={(event) => {
-          if (event.button !== 0) {
-            setDragging(false);
-            return;
-          }
-          event.stopPropagation();
-          seekFromElementPointer(event, track.current, max, onSeek);
-          setDragging(false);
-        }}
-        onPointerCancel={() => setDragging(false)}
-        onKeyDown={(event) => {
-          const delta = event.shiftKey ? max / 10 : max / 100;
-          if (event.key === "ArrowLeft" || event.key === "ArrowDown") {
-            event.preventDefault();
-            event.stopPropagation();
-            onSeek(Math.max(0, value - delta));
-          }
-          if (event.key === "ArrowRight" || event.key === "ArrowUp") {
-            event.preventDefault();
-            event.stopPropagation();
-            onSeek(Math.min(max, value + delta));
-          }
-        }}
+        onPointerDown={(event) => event.stopPropagation()}
+        onClick={(event) => event.stopPropagation()}
+        onDoubleClick={(event) => event.stopPropagation()}
       >
-        <span
-          className="media-scrubber-fill pointer-events-none absolute inset-y-0 left-0 rounded-pill bg-ink-primary"
-          style={{ width: `${ratio * 100}%` }}
-        />
-      </div>
+        <SliderControl className="media-scrubber-control">
+          <SliderTrack className="media-scrubber-track" data-media-focus-within="outer">
+            <SliderIndicator className="media-scrubber-fill" />
+            <SliderThumb
+              className="media-scrubber-thumb"
+              aria-label={label}
+              aria-valuetext={valueText}
+            />
+          </SliderTrack>
+        </SliderControl>
+      </Slider>
       {showTime ? (
         <span className="media-scrubber-time font-mono text-[11px] whitespace-nowrap text-ink-primary/80 tabular-nums">
           {formatTime(value)} / {formatTime(max)}

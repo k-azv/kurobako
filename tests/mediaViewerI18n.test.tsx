@@ -89,7 +89,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectAttr(view.byTestID("media-viewer"), "aria-label", "Media viewer");
       expect(view.byRole("heading", "Media Asset")).not.toBeNull();
       expectAttr(view.byTestID("viewer-video-play"), "aria-label", "Play video");
-      expectAttr(view.byTestID("viewer-video-scrubber").querySelector('[role="slider"]'), "aria-label", "Video progress");
+      expectAttr(view.byTestID("viewer-video-scrubber").querySelector('input[type="range"]'), "aria-label", "Video progress");
       expect(view.byTestID("viewer-specs").textContent).toBe("1920×1080 · 23.98 fps · 1:05 · 1.5 MB");
       expect(view.byTestID("viewer-version-status").textContent).toBe("V1 / 2 versions");
       expect(view.byRole("group", "Version quick preview")).not.toBeNull();
@@ -187,7 +187,7 @@ describe("media viewer and metadata bilingual rendering", () => {
       expectText(audioView.byTestID("viewer-waveform-error"), "波形初始化失败：Network error");
       expect(audioView.byTestID("viewer-waveform-retry").textContent).toBe("点击重试");
       expectAttr(audioView.byTestID("viewer-audio-play"), "aria-label", "播放音频");
-      expectAttr(audioView.byTestID("viewer-audio-scrubber").querySelector('[role="slider"]'), "aria-label", "音频进度");
+      expectAttr(audioView.byTestID("viewer-audio-scrubber").querySelector('input[type="range"]'), "aria-label", "音频进度");
       await click(audioView.byTestID("viewer-waveform-retry"));
       await flushMicrotasks(3);
       expect(audioView.queryTestID("viewer-waveform-error")).toBeNull();
