@@ -45,7 +45,7 @@ export function SettingsModal({
       finalFocus={finalFocus}
     >
       <nav
-        className="flex w-[156px] flex-none flex-col gap-1 border-r border-border-subtle bg-sunken px-3 pt-[18px] pb-3.5 max-[880px]:w-[140px] max-[880px]:px-2.5"
+        className="flex w-[168px] flex-none flex-col gap-1 border-r border-border-subtle bg-sunken px-3 pt-[18px] pb-3.5 max-[880px]:w-[144px] max-[880px]:px-2.5"
         aria-label={messages.settingsNavAriaLabel()}
       >
         <DialogTitle className="m-0 px-2.5 pt-0.5 pb-3.5 text-[15px] font-semibold text-ink-primary">
@@ -72,16 +72,16 @@ export function SettingsModal({
           <span className="truncate">{messages.settingsNavProviders()}</span>
         </button>
       </nav>
-      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
+      <section className="relative flex min-h-0 min-w-0 flex-1 flex-col bg-base">
         {section === "general" ? (
           <div key="general" className="flex min-h-0 flex-1 flex-col">
-            <header className="flex h-14 flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-[22px]">
-              <h2 className="m-0 truncate text-[15px] font-semibold text-ink-primary">
+            <header className="flex h-[54px] flex-none items-center justify-between gap-3 border-b border-border-subtle pr-[18px] pl-6">
+              <h2 className="m-0 truncate text-[15px] font-semibold tracking-[-0.01em] text-ink-primary">
                 {sectionTitle}
               </h2>
               {closeButton}
             </header>
-            <div className="flex min-h-0 flex-1 flex-col gap-[18px] overflow-y-auto px-[22px] pt-6 pb-8">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 pt-5 pb-8">
               <GeneralSettingsPane />
             </div>
           </div>

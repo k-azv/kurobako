@@ -701,8 +701,8 @@ export function ProviderModelModal({
                       </div>
                     </div>
                   ) : null}
-                  <div className="flex flex-col gap-1.5">
-                    <span className="flex items-center gap-1.5">
+                  <div className="flex items-start justify-between gap-3">
+                    <span className="flex h-[34px] items-center gap-1.5">
                       <label
                         htmlFor={`${idPrefix}-max-output`}
                         className="text-xs font-semibold text-ink-secondary"
@@ -729,11 +729,11 @@ export function ProviderModelModal({
                         </TooltipContent>
                       </Tooltip>
                     </span>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
                       <InputWell
                         id={`${idPrefix}-max-output`}
                         className={cn(
-                          "w-[132px] flex-none",
+                          "w-[120px] text-right",
                           maxOutputInvalid &&
                             "border-status-failed-border! focus:border-status-failed!",
                         )}
@@ -751,17 +751,17 @@ export function ProviderModelModal({
                         disabled={disabled}
                         onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                       />
-                      <div className="flex flex-wrap items-center gap-1">
+                      <div className="flex flex-wrap justify-end gap-1">
                         {SIZE_PICKS.map((pick) => {
                           const active = parsedMax === pick.value && maxOutput.trim() !== "";
                           return (
                             <button
                               key={pick.value}
                               className={cn(
-                                "h-6 cursor-pointer rounded-xs border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
+                                "h-[22px] cursor-pointer rounded-pill border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
                                 active
                                   ? "border-border-emphasis bg-interactive-active text-ink-primary"
-                                  : "border-border-subtle bg-transparent text-ink-secondary hover:border-border-strong hover:text-ink-primary",
+                                  : "border-border-subtle bg-transparent text-ink-muted hover:border-border-strong hover:text-ink-primary",
                               )}
                               data-testid={`provider-model-modal-size-${pick.value}`}
                               type="button"
@@ -776,17 +776,17 @@ export function ProviderModelModal({
                           );
                         })}
                       </div>
+                      {maxOutputInvalid ? (
+                        <span
+                          id={`${idPrefix}-max-output-error`}
+                          className="text-right text-[11px] leading-normal text-status-failed"
+                          data-testid="provider-model-modal-max-output-error"
+                          role="alert"
+                        >
+                          {messages.providersModelOverrideMaxOutputInvalid()}
+                        </span>
+                      ) : null}
                     </div>
-                    {maxOutputInvalid ? (
-                      <span
-                        id={`${idPrefix}-max-output-error`}
-                        className="text-[11px] leading-normal text-status-failed"
-                        data-testid="provider-model-modal-max-output-error"
-                        role="alert"
-                      >
-                        {messages.providersModelOverrideMaxOutputInvalid()}
-                      </span>
-                    ) : null}
                   </div>
                 </div>
               </>

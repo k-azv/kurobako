@@ -83,30 +83,42 @@ export function GeneralSettingsPane(): React.JSX.Element {
   const errorText = errorMessage ?? queryErrorText;
 
   return (
-    <div className="flex w-full max-w-[600px] flex-col gap-3">
-      <div className="flex flex-col divide-y divide-border-subtle border-b border-border-subtle">
-        <div className="flex items-center justify-between gap-6 py-3.5">
-          <span id={languageLabelId} className="text-[13px] font-semibold text-ink-primary">
-            {messages.settingsLanguageLabel()}
-          </span>
+    <div className="flex w-full flex-col gap-3">
+      <div
+        className="divide-y divide-border-subtle overflow-hidden rounded-lg border border-rim-resting bg-panel shadow-rim-highlight"
+        role="group"
+        aria-label={messages.settingsNavGeneral()}
+      >
+        <div className="flex min-h-[58px] items-center justify-between gap-6 px-4 py-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <span
+              className="grid size-8 flex-none place-items-center rounded-sm border border-border-subtle bg-interactive-subtle text-ink-secondary"
+              aria-hidden="true"
+            >
+              <Globe size={15} />
+            </span>
+            <span
+              id={languageLabelId}
+              className="truncate text-[13px] leading-[1.35] font-semibold text-ink-primary"
+            >
+              {messages.settingsLanguageLabel()}
+            </span>
+          </div>
           <Select<string | null> value={selectValue} onValueChange={handleValueChange}>
             <SelectTrigger
-              className="min-w-[188px] font-medium hover:bg-input-hover"
+              className="h-[34px] min-w-[196px] rounded-sm border-border-strong bg-input px-3 text-[13px] font-medium text-ink-primary hover:border-border-emphasis hover:bg-input-hover"
               data-testid="settings-language-trigger"
               aria-labelledby={languageLabelId}
               disabled={!settings || mutation.isPending}
             >
-              <span className="inline-flex min-w-0 items-center gap-[7px]">
-                <Globe size={14} className="shrink-0 text-ink-secondary" aria-hidden="true" />
-                <span className="truncate">{currentLabel}</span>
-              </span>
+              <span className="truncate">{currentLabel}</span>
             </SelectTrigger>
             <SelectContent
               align="end"
               side="bottom"
               sideOffset={6}
               alignItemWithTrigger={false}
-              className="max-h-[240px] w-[210px]"
+              className="max-h-[240px] w-[212px]"
               data-testid="settings-language-popup"
             >
               <SelectItem value={SYSTEM_LOCALE_VALUE} data-testid="settings-language-option-system">
@@ -127,7 +139,10 @@ export function GeneralSettingsPane(): React.JSX.Element {
         </div>
       </div>
       {errorText ? (
-        <p className="m-0 text-[13px] leading-normal text-status-failed" role="alert">
+        <p
+          className="m-0 rounded-sm border border-status-failed-border bg-status-failed-soft px-3 py-2 text-[12px] leading-normal text-status-failed"
+          role="alert"
+        >
           {errorText}
         </p>
       ) : null}

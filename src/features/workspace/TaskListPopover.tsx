@@ -142,21 +142,21 @@ export function TaskListPopover({
         ) : null}
       </PopoverTrigger>
       <PopoverContent
-        className="w-[min(356px,calc(100vw-36px))]! bg-elevated! p-2.5!"
+        className="w-[min(332px,calc(100vw-32px))]! p-2!"
         data-testid="task-list-popover"
         align="end"
-        sideOffset={10}
+        sideOffset={8}
       >
-        <header className="flex items-center justify-between gap-3 px-1 pt-0.5 pb-[9px]">
+        <header className="flex items-center justify-between gap-2 px-1.5 pt-0.5 pb-2">
           <PopoverTitle
-            className="m-0 truncate text-[12.5px] font-semibold"
+            className="m-0 truncate text-[12px] leading-[1.3] font-semibold tracking-[-0.005em] text-ink-primary"
             title={messages.tasksListTitle()}
           >
             {messages.tasksListTitle()}
           </PopoverTitle>
           {canClearFinished ? (
             <Button
-              className="h-6! flex-none px-2! text-[11px]! font-semibold whitespace-nowrap text-ink-muted! hover:bg-interactive-rest! hover:text-ink-secondary!"
+              className="h-[22px]! flex-none rounded-pill! px-2! text-[11px]! font-medium whitespace-nowrap text-ink-muted! hover:bg-interactive-hover! hover:text-ink-primary!"
               data-testid="task-clear-all-finished"
               type="button"
               variant="ghost"
@@ -312,20 +312,20 @@ function TaskItem({
     <>
       <span className="flex min-w-0 items-center gap-2">
         <span
-          className="block h-7 w-11 flex-none overflow-hidden rounded-xs border border-rim-resting"
+          className="block h-[28px] w-[44px] flex-none overflow-hidden rounded-xs border border-rim-resting bg-sunken"
           data-testid="task-node-thumbnail"
         >
           <NodeThumbnail className="size-full" kind={nodeKind} media={node?.media} />
         </span>
-        <span className="flex min-w-0 flex-1 flex-col gap-px">
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span
-            className="truncate text-xs leading-[1.35] font-semibold text-ink-primary"
+            className="truncate text-[12px] leading-[1.3] font-semibold text-ink-primary"
             data-testid="task-item-title"
             title={nodeName}
           >
             {nodeName}
           </span>
-          <span className="flex min-w-0 items-center gap-[5px] font-mono text-[11px] leading-[1.35] font-semibold whitespace-nowrap text-ink-muted tabular-nums">
+          <span className="flex min-w-0 items-center gap-[5px] font-mono text-[11px] leading-[1.3] font-medium whitespace-nowrap text-ink-muted tabular-nums">
             <span className="truncate" data-testid="task-item-model" title={task.model_id}>
               {task.model_id}
             </span>
@@ -342,10 +342,13 @@ function TaskItem({
           tabular
           variant={statusVariant}
           className={cn(
-            "flex-none border-0 px-1.5 font-sans leading-[1.35]",
-            task.status === "succeeded" && "bg-interactive-subtle",
-            statusVariant === "status" && "bg-interactive-subtle text-ink-secondary",
-            showProgress && "text-ink-primary",
+            "h-[20px] flex-none rounded-pill px-2 font-sans text-[11px] leading-none font-medium",
+            task.status === "succeeded" && "border-0 bg-status-done-soft text-status-done",
+            statusVariant === "warning" &&
+              "border border-status-warning-border bg-status-warning-soft text-status-warning",
+            statusVariant === "danger" &&
+              "border border-status-failed-border bg-status-failed-soft text-status-failed",
+            showProgress && "border border-rim-resting bg-interactive-rest text-ink-primary",
           )}
         >
           {taskStatusLabel(task)}
@@ -394,15 +397,16 @@ function TaskItem({
   );
 
   const mainClasses = cn(
-    "flex w-full flex-col gap-[7px] border-0 bg-transparent pt-2.5 pb-[9px] pl-2.5 text-left text-inherit",
-    terminal ? "pr-[30px]" : "pr-2.5",
+    "flex w-full flex-col gap-2 border-0 bg-transparent px-2.5 pt-2.5 pb-2 text-left text-inherit",
+    terminal && "pr-[28px]",
   );
 
   return (
     <article
       className={cn(
-        "relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-colors duration-150 ease-optical hover:bg-interactive-rest",
-        task.status === "failed" && "bg-status-failed-soft/35 hover:bg-status-failed-soft/50",
+        "relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-colors duration-150 ease-optical hover:border-border-strong hover:bg-interactive-rest",
+        task.status === "failed" &&
+          "border-status-failed-border/70 bg-status-failed-soft/35 hover:bg-status-failed-soft/50",
       )}
       data-testid={`task-item-${task.id}`}
       data-node-id={task.node_id}
@@ -469,29 +473,26 @@ interface TaskItemControlsProps {
   onDismiss: (taskID: string) => void;
 }
 
-function taskActionButtonProps(action: TaskAction): {
-  variant: "ghost" | "secondary";
-  className: string;
-} {
+const TASK_ACTION_BASE_CLASS =
+  "h-[24px]! gap-1! rounded-pill! border! px-2.5! text-[11px]! leading-none font-semibold shadow-none! transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-wait disabled:opacity-50!";
+
+function taskActionButtonClassName(action: TaskAction): string {
   if (action === "abandon") {
-    return {
-      variant: "ghost",
-      className:
-        "h-6! gap-1! rounded-xs! px-[9px]! text-[11px]! font-semibold text-ink-muted! shadow-none! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed! disabled:cursor-wait disabled:opacity-55!",
-    };
+    return cn(
+      TASK_ACTION_BASE_CLASS,
+      "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-status-failed-border! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed!",
+    );
   }
   if (action === "cancel" || action === "withdraw") {
-    return {
-      variant: "secondary",
-      className:
-        "h-6! gap-1! rounded-xs! bg-interactive-hover! px-[9px]! text-[11px]! font-semibold text-ink-primary! shadow-none! enabled:hover:bg-interactive-active! disabled:cursor-wait disabled:opacity-55!",
-    };
+    return cn(
+      TASK_ACTION_BASE_CLASS,
+      "border-border-strong! bg-interactive-hover! text-ink-primary! enabled:hover:border-border-emphasis! enabled:hover:bg-interactive-active!",
+    );
   }
-  return {
-    variant: "ghost",
-    className:
-      "h-6! gap-1! rounded-xs! px-[9px]! text-[11px]! font-semibold text-ink-secondary! shadow-none! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary! disabled:cursor-wait disabled:opacity-55!",
-  };
+  return cn(
+    TASK_ACTION_BASE_CLASS,
+    "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-border-strong! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary!",
+  );
 }
 
 function TaskItemControls({
@@ -506,28 +507,25 @@ function TaskItemControls({
   return (
     <>
       {actions.length > 0 ? (
-        <div className="flex flex-wrap gap-1 px-2.5 pt-1 pb-2.5">
-          {actions.map((action) => {
-            const actionStyle = taskActionButtonProps(action);
-            return (
-              <Button
-                key={action}
-                className={actionStyle.className}
-                data-testid={`task-action-${action}-${taskID}`}
-                type="button"
-                variant={actionStyle.variant}
-                size="sm"
-                disabled={pendingAction !== undefined}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onAction(action, taskID);
-                }}
-              >
-                {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
-                {TASK_ACTION_LABELS[action]}
-              </Button>
-            );
-          })}
+        <div className="flex flex-wrap items-center gap-1.5 px-2.5 pt-0.5 pb-2.5">
+          {actions.map((action) => (
+            <Button
+              key={action}
+              className={taskActionButtonClassName(action)}
+              data-testid={`task-action-${action}-${taskID}`}
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={pendingAction !== undefined}
+              onClick={(event) => {
+                event.stopPropagation();
+                onAction(action, taskID);
+              }}
+            >
+              {pendingAction === action ? <LoaderCircle className="spin" size={11} /> : null}
+              {TASK_ACTION_LABELS[action]}
+            </Button>
+          ))}
         </div>
       ) : null}
       {terminal ? (
@@ -671,19 +669,20 @@ function renderTaskListBody({
   onOpenProviders,
 }: RenderTaskListBodyProps) {
   const messages = activeMessages();
+  const totalTaskCount = view.pinnedTasks.length + view.recentCompletedTasks.length;
   return (
     <div
       className={cn(
-        "task-list-body flex max-h-[min(520px,calc(100vh-160px))] flex-col gap-1.5 overflow-y-auto pr-0.5 [scrollbar-width:thin]",
-        !empty && "scroll-fade-bottom pb-3",
+        "task-list-body flex max-h-[min(480px,calc(100vh-152px))] flex-col gap-1.5 overflow-y-auto [scrollbar-width:thin]",
+        totalTaskCount > 4 ? "scroll-fade-bottom pb-2.5" : "pb-0",
       )}
     >
       {empty ? (
         <div
-          className="grid justify-items-center rounded-md border border-border-subtle bg-panel px-4 py-8 text-center text-ink-muted"
+          className="grid justify-items-center rounded-md border border-border-subtle bg-interactive-subtle px-4 py-7 text-center text-ink-muted"
           data-testid="task-list-empty"
         >
-          <span className="grid size-[40px] place-items-center rounded-full border border-border-subtle bg-well text-ink-secondary">
+          <span className="grid size-[36px] place-items-center rounded-full border border-border-subtle bg-interactive-rest text-ink-secondary">
             <ListTodo size={18} />
           </span>
           <p className="mt-3 mb-0 text-[12px] font-semibold text-ink-primary">

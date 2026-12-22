@@ -1,7 +1,3 @@
-.task-list-body {
-  scrollbar-gutter: stable;
-}
-
 .task-progress {
   background: color-mix(in srgb, var(--ink-primary) 16%, transparent);
 }
