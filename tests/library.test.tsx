@@ -841,4 +841,66 @@ describe("LibraryModal race guards and upload readiness", () => {
     expect(view.byTestID("library-delete-error").textContent).toContain("该文件夹不为空");
     expect(view.byTestID<HTMLButtonElement>("library-delete-confirm").disabled).toBe(false);
   });
+
+  test("close button fires onOpenChange once and truncated folder button hosts tooltip on focus", async () => {
+    const openChanges: boolean[] = [];
+    const longName = "非常长的文件夹名称用于验证键盘聚焦时提示框绑定在外层按钮上";
+    const folder: Folder = {
+      id: "folder-long",
+      name: longName,
+      scope: "project",
+      project_id: "project",
+      created_at: 0,
+      updated_at: 0,
+    };
+    const prevResizeObserver = globalThis.ResizeObserver;
+    const observers: Array<{ callback: ResizeObserverCallback; targets: Element[] }> = [];
+    globalThis.ResizeObserver = class MockResizeObserver {
+      callback: ResizeObserverCallback;
+      targets: Element[] = [];
+      constructor(callback: ResizeObserverCallback) {
+        this.callback = callback;
+        observers.push(this);
+      }
+      observe(target: Element) {
+        this.targets.push(target);
+      }
+      unobserve() {}
+      disconnect() {}
+    };
+    registerCleanup(() => {
+      globalThis.ResizeObserver = prevResizeObserver;
+    });
+
+    const view = await setupModal({
+      listLibrary: (scope) => ({
+        folders: scope === "project" ? [folder] : [],
+        asset_items: [],
+        prompts: [],
+      }),
+      onOpenChange: (next) => openChanges.push(next),
+    });
+
+    const folderButton = view.byTestID<HTMLButtonElement>("library-folder-folder-long");
+    const labelSpan = folderButton.querySelector("span")!;
+    Object.defineProperty(labelSpan, "clientWidth", { value: 80, configurable: true });
+    Object.defineProperty(labelSpan, "scrollWidth", { value: 240, configurable: true });
+    await act(async () => {
+      for (const observer of observers) {
+        if (observer.targets.includes(labelSpan)) {
+          observer.callback([], observer as unknown as ResizeObserver);
+        }
+      }
+    });
+    await act(async () => {
+      folderButton.focus();
+    });
+    await flushMicrotasks(3);
+    expect(document.querySelector(".ui-tooltip-popup")?.textContent).toBe(longName);
+    expect(labelSpan.closest('[role="tooltip"]')).toBeNull();
+
+    await click(view.byRole("button", "关闭资源库"));
+    await flushMicrotasks();
+    expect(openChanges).toEqual([false]);
+  });
 });

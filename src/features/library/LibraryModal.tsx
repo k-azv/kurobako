@@ -44,7 +44,7 @@ import {
   createLibraryAssetUsageActions,
   useAssetUsageReport,
 } from "./AssetUsageDialog";
-import { LibraryBrowserPanel } from "./LibraryBrowser";
+import { LibraryBrowserPanel, libraryFilterTabClass } from "./LibraryBrowser";
 import {
   DragGhost,
   ProjectAssetCard,
@@ -1087,7 +1087,6 @@ function LibraryModalBody({
               className="ml-auto flex-none"
               aria-label={messages.libraryCloseAriaLabel()}
               title={messages.libraryCloseAriaLabel()}
-              onClick={() => requestOpenChange(false)}
             />
           </header>
           <TabsPanel
@@ -1117,12 +1116,7 @@ function LibraryModalBody({
                   <button
                     key={value}
                     type="button"
-                    className={cn(
-                      "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
-                      assetFilter === value
-                        ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
-                        : "font-medium text-ink-muted hover:text-ink-primary",
-                    )}
+                    className={libraryFilterTabClass(assetFilter === value)}
                     aria-pressed={assetFilter === value}
                     data-testid={`library-filter-${value}`}
                     onClick={() => setAssetFilter(value)}

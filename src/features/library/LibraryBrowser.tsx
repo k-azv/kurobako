@@ -43,6 +43,15 @@ import {
   type SelectionState,
 } from "./libraryTypes";
 
+export function libraryFilterTabClass(active: boolean): string {
+  return cn(
+    "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
+    active
+      ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
+      : "font-medium text-ink-muted hover:text-ink-primary",
+  );
+}
+
 export interface LibraryBrowserPanelProps {
   scope: LibraryScope;
   snapshot: LibrarySnapshot;
@@ -327,12 +336,7 @@ export function LibraryBrowserPanel({
               <button
                 key={value}
                 type="button"
-                className={cn(
-                  "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
-                  itemFilter === value
-                    ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
-                    : "font-medium text-ink-muted hover:text-ink-primary",
-                )}
+                className={libraryFilterTabClass(itemFilter === value)}
                 aria-pressed={itemFilter === value}
                 data-testid={testID}
                 onClick={() => {

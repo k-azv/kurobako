@@ -304,7 +304,7 @@ export interface LibraryTextPreviewDialogProps {
 }
 
 function useTransientCopy(resetKey: unknown) {
-  const [copied, setCopied] = useState(false);
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
   const timerRef = useRef<number | null>(null);
   const sessionRef = useRef(0);
 
@@ -318,12 +318,19 @@ function useTransientCopy(resetKey: unknown) {
   useEffect(() => {
     sessionRef.current += 1;
     clearTimer();
-    setCopied(false);
+    setCopyState("idle");
     return () => {
       sessionRef.current += 1;
       clearTimer();
     };
   }, [clearTimer, resetKey]);
+
+  const scheduleReset = (session: number) => {
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      if (session === sessionRef.current) setCopyState("idle");
+    }, 1500);
+  };
 
   const copyText = async (text: string) => {
     const session = sessionRef.current;
@@ -331,17 +338,17 @@ function useTransientCopy(resetKey: unknown) {
       await navigator.clipboard.writeText(text);
       if (session !== sessionRef.current) return;
       clearTimer();
-      setCopied(true);
-      timerRef.current = window.setTimeout(() => {
-        timerRef.current = null;
-        if (session === sessionRef.current) setCopied(false);
-      }, 1500);
+      setCopyState("copied");
+      scheduleReset(session);
     } catch {
-      // 受限环境可能不支持剪贴板 API
+      if (session !== sessionRef.current) return;
+      clearTimer();
+      setCopyState("failed");
+      scheduleReset(session);
     }
   };
 
-  return { copied, copyText };
+  return { copyState, copyText };
 }
 
 export function LibraryTextPreviewDialog({
@@ -350,7 +357,7 @@ export function LibraryTextPreviewDialog({
   onAddToCanvas,
 }: LibraryTextPreviewDialogProps): ReactElement {
   const { messages } = useLocale();
-  const { copied, copyText } = useTransientCopy(item?.id);
+  const { copyState, copyText } = useTransientCopy(item?.id);
 
   return (
     <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
@@ -375,24 +382,33 @@ export function LibraryTextPreviewDialog({
               </DialogDescription>
             </div>
             {item?.text_body ? (
-              <Button
-                variant="secondary"
-                size="xs"
-                className="flex-none gap-1 px-2.5"
-                onClick={() => {
-                  if (item.text_body) void copyText(item.text_body);
-                }}
-              >
-                {copied ? <Check size={12} /> : <Copy size={12} />}
-                <span>
-                  {copied ? messages.libraryActionCopied() : messages.libraryActionCopyText()}
-                </span>
-              </Button>
+              <div className="flex flex-none items-center gap-2">
+                {copyState === "failed" ? (
+                  <span className="text-[11px] text-status-failed" role="alert">
+                    {messages.viewerMetaCopyFailed()}
+                  </span>
+                ) : null}
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  className="flex-none gap-1 px-2.5"
+                  onClick={() => {
+                    if (item.text_body) void copyText(item.text_body);
+                  }}
+                >
+                  {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
+                  <span>
+                    {copyState === "copied"
+                      ? messages.libraryActionCopied()
+                      : messages.libraryActionCopyText()}
+                  </span>
+                </Button>
+              </div>
             ) : null}
           </div>
         </DialogHeader>
-        <div className="px-5 pb-3.5 min-h-0 flex-1 overflow-hidden">
-          <div className="library-text-preview-body library-scroll scroll-fade-bottom m-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-5 pb-3.5">
+          <div className="library-text-preview-body library-scroll scroll-fade-bottom m-0 min-h-0 max-h-[min(520px,calc(100vh-180px))] overflow-auto rounded-md border border-border-subtle bg-input p-3.5 font-sans text-[12.5px] leading-[1.65] break-words text-ink-secondary">
             {item?.text_body?.trim() ? (
               <MarkdownPreview source={item.text_body} />
             ) : (
@@ -446,7 +462,7 @@ function SavedPromptDetailDialogContent({
 }: SavedPromptDetailDialogProps): ReactElement {
   const { messages } = useLocale();
   const resolvedApplyLabel = applyLabel ?? messages.libraryActionApply();
-  const { copied, copyText } = useTransientCopy(prompt);
+  const { copyState, copyText } = useTransientCopy(prompt);
 
   const providersQuery = useQuery({
     queryKey: queryKeys.providers.state(),
@@ -543,19 +559,28 @@ function SavedPromptDetailDialogContent({
                     {messages.librarySectionPrompt()}
                   </span>
                   {hasPromptContent ? (
-                    <Button
-                      variant="secondary"
-                      size="xs"
-                      className="gap-1 px-2.5"
-                      onClick={() => {
-                        if (hasPromptContent) void copyText(promptDisplayText);
-                      }}
-                    >
-                      {copied ? <Check size={12} /> : <Copy size={12} />}
-                      <span>
-                        {copied ? messages.libraryActionCopied() : messages.libraryActionCopy()}
-                      </span>
-                    </Button>
+                    <div className="flex flex-none items-center gap-2">
+                      {copyState === "failed" ? (
+                        <span className="text-[11px] text-status-failed" role="alert">
+                          {messages.viewerMetaCopyFailed()}
+                        </span>
+                      ) : null}
+                      <Button
+                        variant="secondary"
+                        size="xs"
+                        className="gap-1 px-2.5"
+                        onClick={() => {
+                          if (hasPromptContent) void copyText(promptDisplayText);
+                        }}
+                      >
+                        {copyState === "copied" ? <Check size={12} /> : <Copy size={12} />}
+                        <span>
+                          {copyState === "copied"
+                            ? messages.libraryActionCopied()
+                            : messages.libraryActionCopy()}
+                        </span>
+                      </Button>
+                    </div>
                   ) : null}
                 </div>
                 <pre

@@ -764,8 +764,8 @@ export const SavedPromptCard = memo(function SavedPromptCard({
       </p>
       <div className="mt-auto flex min-w-0 items-center justify-between gap-2 pt-0.5">
         {visibleThumbs.length ? (
-          <div className="flex min-w-0 items-center gap-1.5">
-            <div className="flex flex-none items-center -space-x-1.5">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+            <div className="flex min-w-0 shrink items-center -space-x-1.5 overflow-hidden">
               {visibleThumbs.map((attachment) => (
                 <MediaFrame
                   key={attachment.id}

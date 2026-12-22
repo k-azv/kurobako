@@ -1,12 +1,16 @@
 import {
+  useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
+  type ComponentPropsWithoutRef,
   type KeyboardEvent,
   type MouseEvent,
   type PointerEvent,
   type ReactElement,
+  type ReactNode,
 } from "react";
 import {
   Check,
@@ -126,25 +130,58 @@ type TreeSharedProps = Pick<
   onExpandFolder: (folderID: string) => void;
 };
 
-function TruncatedTreeLabel({ text }: { text: string }): ReactElement {
-  const spanRef = useRef<HTMLSpanElement>(null);
+function TreeItemTooltipButton({
+  icon,
+  label,
+  count,
+  countClassName,
+  onPointerEnter,
+  onFocus,
+  ...props
+}: Omit<ComponentPropsWithoutRef<"button">, "children"> & {
+  icon: ReactNode;
+  label: string;
+  count: number;
+  countClassName: string;
+}): ReactElement {
+  const labelRef = useRef<HTMLSpanElement>(null);
   const [truncated, setTruncated] = useState(false);
 
-  const checkTruncation = () => {
-    const el = spanRef.current;
+  const checkTruncation = useCallback(() => {
+    const el = labelRef.current;
     if (el) setTruncated(el.scrollWidth > el.clientWidth + 1);
-  };
+  }, []);
+
+  useLayoutEffect(() => {
+    const el = labelRef.current;
+    checkTruncation();
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(checkTruncation);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [checkTruncation, label]);
 
   return (
-    <TooltipHint label={text} side="right" disabled={!truncated}>
-      <span
-        ref={spanRef}
-        className="min-w-0 flex-1 truncate"
-        onPointerEnter={checkTruncation}
-        onFocus={checkTruncation}
+    <TooltipHint label={label} side="right" disabled={!truncated}>
+      <button
+        {...props}
+        type="button"
+        data-library-tree-item
+        onPointerEnter={(event) => {
+          checkTruncation();
+          onPointerEnter?.(event);
+        }}
+        onFocus={(event) => {
+          checkTruncation();
+          onFocus?.(event);
+        }}
       >
-        {text}
-      </span>
+        {icon}
+        <span ref={labelRef} className="min-w-0 flex-1 truncate">
+          {label}
+        </span>
+        <span className={countClassName}>{formatNumber(count)}</span>
+      </button>
     </TooltipHint>
   );
 }
@@ -264,9 +301,7 @@ function LibraryTreeRow({
             onCancel={shared.onCancelRename}
           />
         ) : (
-          <button
-            type="button"
-            data-library-tree-item
+          <TreeItemTooltipButton
             aria-current={isActive ? "location" : undefined}
             className={cn(
               "flex h-[30px] min-h-[30px] w-full min-w-0 flex-1 cursor-pointer items-center gap-1.5 rounded-xs border-0 bg-transparent px-1.5 text-left text-xs transition-colors duration-150 ease-optical",
@@ -282,18 +317,14 @@ function LibraryTreeRow({
             onPointerDown={(event) => shared.onBeginFolderDrag(folder, event)}
             onContextMenu={handleContextMenu}
             onKeyDown={handleKeyDown}
-          >
-            <FolderIcon size={14} className="flex-none" />
-            <TruncatedTreeLabel text={folder.name} />
-            <span
-              className={cn(
-                "flex-none font-mono text-[11px] tabular-nums",
-                isActive ? "text-ink-secondary" : "text-ink-muted",
-              )}
-            >
-              {formatNumber(count)}
-            </span>
-          </button>
+            icon={<FolderIcon size={14} className="flex-none" />}
+            label={folder.name}
+            count={count}
+            countClassName={cn(
+              "flex-none font-mono text-[11px] tabular-nums",
+              isActive ? "text-ink-secondary" : "text-ink-muted",
+            )}
+          />
         )}
         <Menu open={menuOpen} onOpenChange={handleOpenChange}>
           <MenuTrigger
@@ -475,46 +506,34 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
       }
     >
       <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        <button
-          type="button"
-          data-library-tree-item
+        <TreeItemTooltipButton
           aria-current={allActive ? "location" : undefined}
           className={treeItemClass(allActive)}
           data-testid="library-folder-all"
           onClick={() => onSelectFolder("all")}
-        >
-          <Library size={14} className="flex-none" />
-          <TruncatedTreeLabel text={messages.libraryAllItems()} />
-          <span
-            className={cn(
-              "flex-none font-mono text-[11px] tabular-nums",
-              allActive ? "text-ink-secondary" : "text-ink-muted",
-            )}
-          >
-            {formatNumber(items.length + prompts.length)}
-          </span>
-        </button>
-        <button
-          type="button"
-          data-library-tree-item
+          icon={<Library size={14} className="flex-none" />}
+          label={messages.libraryAllItems()}
+          count={items.length + prompts.length}
+          countClassName={cn(
+            "flex-none font-mono text-[11px] tabular-nums",
+            allActive ? "text-ink-secondary" : "text-ink-muted",
+          )}
+        />
+        <TreeItemTooltipButton
           aria-current={rootActive ? "location" : undefined}
           className={treeItemClass(rootActive)}
           data-testid="library-folder-root"
           data-drop-folder-id=""
           data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
           onClick={() => onSelectFolder("")}
-        >
-          <FolderOpen size={14} className="flex-none" />
-          <TruncatedTreeLabel text={messages.libraryRootFolder()} />
-          <span
-            className={cn(
-              "flex-none font-mono text-[11px] tabular-nums",
-              rootActive ? "text-ink-secondary" : "text-ink-muted",
-            )}
-          >
-            {formatNumber(directCountMap.get("") ?? 0)}
-          </span>
-        </button>
+          icon={<FolderOpen size={14} className="flex-none" />}
+          label={messages.libraryRootFolder()}
+          count={directCountMap.get("") ?? 0}
+          countClassName={cn(
+            "flex-none font-mono text-[11px] tabular-nums",
+            rootActive ? "text-ink-secondary" : "text-ink-muted",
+          )}
+        />
         {(childrenMap.get("") ?? []).map((folder) => (
           <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
         ))}

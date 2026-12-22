@@ -648,4 +648,45 @@ describe("AssetUsageDialog provider lookup and copy timers", () => {
     await flushMicrotasks(2);
     expect(openChanges).toEqual([false]);
   });
+
+  test("LibraryTextPreviewDialog clears copied state and shows failure alert when clipboard rejects", async () => {
+    const prevClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard");
+    let shouldFail = false;
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async () => {
+          if (shouldFail) throw new Error("clipboard denied");
+        },
+      },
+    });
+    registerCleanup(() => {
+      if (prevClipboard) Object.defineProperty(navigator, "clipboard", prevClipboard);
+      else Reflect.deleteProperty(navigator, "clipboard");
+    });
+
+    const item: AssetItem = {
+      ...meta,
+      id: "text-item-1",
+      kind: "text",
+      name: "脚本正文",
+      text_body: "测试正文内容",
+      blob_id: "blob-text-1",
+    };
+    const view = await render(
+      <LibraryTextPreviewDialog item={item} onOpenChange={() => {}} />,
+    );
+    const copyButton = view.byRole("button", "复制正文");
+    await click(copyButton);
+    await flushMicrotasks(2);
+    expect(view.byTestID("library-text-preview-dialog").textContent).toContain("已复制");
+    expect(view.byTestID("library-text-preview-dialog").querySelector('[role="alert"]')).toBeNull();
+
+    shouldFail = true;
+    await click(view.byRole("button", "已复制"));
+    await flushMicrotasks(2);
+    const dialog = view.byTestID("library-text-preview-dialog");
+    expect(dialog.textContent).not.toContain("已复制");
+    expect(dialog.querySelector('[role="alert"]')?.textContent).toBe("复制失败");
+  });
 });
