@@ -1,6 +1,8 @@
 .node-configuration {
   transform: translateX(-50%);
   transform-origin: top center;
+  backdrop-filter: blur(var(--blur-panel));
+  -webkit-backdrop-filter: blur(var(--blur-panel));
   animation: composer-in var(--motion-micro) var(--motion-ease-optical);
 }
 
@@ -60,6 +62,11 @@
 .prompt-mention-menu {
   scrollbar-width: thin;
   scrollbar-color: var(--interactive-strong) transparent;
+}
+
+.prompt-mention-menu {
+  backdrop-filter: blur(var(--blur-panel));
+  -webkit-backdrop-filter: blur(var(--blur-panel));
 }
 
 .configuration-mode-tabs,

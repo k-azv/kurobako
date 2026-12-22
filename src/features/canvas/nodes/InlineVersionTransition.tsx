@@ -60,7 +60,6 @@ interface InlineStackSnapshot {
   collapsedShellWidth: number;
   collapsedClipLeft: number;
   hasOverflow: boolean;
-  versionCount: number;
   cards: InlineTransitionCard[];
 }
 
@@ -111,7 +110,6 @@ export function buildInlineStackSnapshot(
   selectedVersionID: string,
   geometry: MeasuredStripGeometry,
   stackHovered = false,
-  versionCount = versions.length,
 ): InlineStackSnapshot | null {
   if (!versions.length || geometry.stripWidth <= 0) return null;
 
@@ -158,7 +156,6 @@ export function buildInlineStackSnapshot(
       geometry.stripWidth - collapsedShellWidth - COLLAPSED_CLIP_MARGIN_PX,
     ),
     hasOverflow,
-    versionCount,
     cards,
   };
 }
@@ -305,18 +302,6 @@ function renderTransitionStage(
           );
         })}
       </motion.div>
-      <motion.span
-        className="pointer-events-none absolute right-[2px] bottom-[2px] z-10 inline-flex h-[15px] min-w-[16px] items-center justify-center rounded-micro bg-media-overlay px-1 font-mono text-[11px] font-semibold leading-none tabular-nums text-ink-primary ring-1 ring-inset ring-border-strong"
-        variants={FADE_OUT}
-        transition={
-          expanding
-            ? { duration: 0.08, ease: OPTICAL_EASE }
-            : { duration: 0.12, delay: 0.08, ease: OPTICAL_EASE }
-        }
-        aria-hidden="true"
-      >
-        {snapshot.versionCount}
-      </motion.span>
     </motion.div>
   );
 }
@@ -326,7 +311,6 @@ interface UseInlineVersionTransitionParams {
   nodeID: string;
   kind: VersionKind;
   expanded: boolean;
-  versionCount: number;
   orderedVersions: NodeVersion[];
   selectedVersionID: string;
   toggle: () => void;
@@ -335,7 +319,7 @@ interface UseInlineVersionTransitionParams {
 export function useInlineVersionTransition(
   params: UseInlineVersionTransitionParams,
 ): InlineVersionTransitionHandle {
-  const { stripRef, nodeID, expanded, versionCount, orderedVersions, selectedVersionID } = params;
+  const { stripRef, nodeID, expanded, orderedVersions, selectedVersionID } = params;
   const reducedMotion = useReducedMotion() === true;
   const ctrlRef = useRef({
     seq: 0,
@@ -394,7 +378,6 @@ export function useInlineVersionTransition(
             selectedVersionID,
             ctrl.lastGeometry,
             ready && hovered,
-            versionCount,
           )
         : null;
     if (!snapshot) {

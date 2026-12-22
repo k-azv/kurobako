@@ -105,7 +105,7 @@ async function mountSingleEffortNode(nodeID: string, effort: "max" | "off") {
       closeCanvasLayer={() => {}}
     />,
   );
-  const expectedLabel = effort === "off" ? "关闭" : "最高";
+  const expectedLabel = effort === "off" ? "Off" : "Max";
   await waitFor(
     () => view.queryTestID("configuration-effort-pill-label")?.textContent === expectedLabel,
     "single effort pill rendered",
@@ -213,30 +213,30 @@ describe("text node merged model + thinking effort popover", () => {
     );
 
     await waitFor(
-      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "关闭",
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
       "initial merged pill rendered",
     );
     const trigger = view.byTestID("configuration-model-trigger");
     expect(trigger.textContent).toContain("DeepSeek");
     expect(trigger.textContent).toContain("Magpie");
-    expect(trigger.textContent).toContain("关闭");
+    expect(trigger.textContent).toContain("Off");
     expect(trigger.textContent).not.toContain("·");
     expect(view.byTestID("configuration-effort-pill-label").className).toContain("text-ink-muted");
     expect(view.queryTestID("configuration-parameter-reasoning_effort")).toBeNull();
 
     await click(trigger);
     await waitFor(() => Boolean(view.queryTestID("configuration-effort-view")), "view 1 open");
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("关闭");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Off");
     expect(view.queryTestID("config-manage-providers")).toBeNull();
 
     // Tick click updates effort to High
     await click(view.byTestID("configuration-effort-tick-high"));
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "高",
+      () => view.byTestID("configuration-effort-readout").textContent === "High",
       "tick click updated effort",
     );
     expect(patches.at(-1)).toMatchObject({ params: { reasoning_effort: "high" } });
-    expect(view.byTestID("configuration-effort-pill-label").textContent).toBe("高");
+    expect(view.byTestID("configuration-effort-pill-label").textContent).toBe("High");
     expect(view.byTestID("configuration-effort-pill-label").className).toContain(
       "text-ink-secondary",
     );
@@ -245,12 +245,12 @@ describe("text node merged model + thinking effort popover", () => {
     const slider = view.byTestID("configuration-effort-slider");
     await pressKey(slider, "ArrowRight");
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "最高",
+      () => view.byTestID("configuration-effort-readout").textContent === "Max",
       "arrow right moved to Max",
     );
     await pressKey(slider, "ArrowLeft");
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "高",
+      () => view.byTestID("configuration-effort-readout").textContent === "High",
       "arrow left moved back to High",
     );
 
@@ -277,7 +277,7 @@ describe("text node merged model + thinking effort popover", () => {
       );
     });
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "关闭",
+      () => view.byTestID("configuration-effort-readout").textContent === "Off",
       "pointer click snapped to Off",
     );
 
@@ -300,7 +300,7 @@ describe("text node merged model + thinking effort popover", () => {
         view.queryTestID("configuration-effort-tick-xhigh") !== null,
       "switched thinking model returned to view 1 with new levels",
     );
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("高");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("High");
     expect(view.queryTestID("configuration-effort-tick-off")).toBeNull();
 
     // Switch to non-thinking model -> popover closes and hides effort separator/label
@@ -431,19 +431,19 @@ describe("text node merged model + thinking effort popover", () => {
     );
 
     await waitFor(
-      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "关闭",
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
       "out-of-range initial effort pill rendered",
     );
     await click(view.byTestID("configuration-model-trigger"));
     await waitFor(() => Boolean(view.queryTestID("configuration-effort-view")), "effort view open");
     // Out-of-range "off" is displayed in readout but NOT appended to the rail ticks
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("关闭");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Off");
     expect(view.queryTestID("configuration-effort-tick-off")).toBeNull();
 
     // Update to valid "low" before testing drag
     await click(view.byTestID("configuration-effort-tick-low"));
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "低",
+      () => view.byTestID("configuration-effort-readout").textContent === "Low",
       "low selected",
     );
     const callsBeforeDrag = updateCalls.length;
@@ -472,7 +472,7 @@ describe("text node merged model + thinking effort popover", () => {
         new PointerEvent("pointermove", { bubbles: true, clientX: 300, pointerId: 1 }),
       );
     });
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("高");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("High");
     expect(updateCalls.length).toBe(callsBeforeDrag);
     await act(async () => {
       slider.dispatchEvent(
@@ -482,7 +482,7 @@ describe("text node merged model + thinking effort popover", () => {
         new PointerEvent("pointerup", { bubbles: true, clientX: 100, pointerId: 1 }),
       );
     });
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("低");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Low");
     expect(updateCalls.length).toBe(callsBeforeDrag);
 
     // Drag Low -> Max with delayed IPC => exactly ONE IPC call on pointerup
@@ -508,7 +508,7 @@ describe("text node merged model + thinking effort popover", () => {
       pendingGate = null;
     });
     await waitFor(
-      () => view.byTestID("configuration-effort-readout").textContent === "最高",
+      () => view.byTestID("configuration-effort-readout").textContent === "Max",
       "delayed drag commit settled on Max",
     );
 
@@ -569,7 +569,7 @@ describe("text node merged model + thinking effort popover", () => {
       slider.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }));
     });
     expect(updateCalls).toHaveLength(0);
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("最高");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Max");
   });
 
   test("locks single-option off slider at the left empty endpoint without updates", async () => {
@@ -608,6 +608,6 @@ describe("text node merged model + thinking effort popover", () => {
       slider.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
     });
     expect(updateCalls).toHaveLength(0);
-    expect(view.byTestID("configuration-effort-readout").textContent).toBe("关闭");
+    expect(view.byTestID("configuration-effort-readout").textContent).toBe("Off");
   });
 });

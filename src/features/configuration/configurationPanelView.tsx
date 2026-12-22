@@ -17,7 +17,6 @@ import { onFileDrop } from "mygo-runtime";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
-import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   TaskActionErrorNotice,
@@ -631,29 +630,36 @@ export const ConfigurationModeRow = memo(function ConfigurationModeRow({
       className="configuration-mode-row flex min-h-[28px] min-w-0 shrink-0 items-center justify-between gap-2.5"
       data-generate-state={readiness.state}
     >
-      <Tabs className="flex! min-w-0 flex-1" value={inputMode ?? ""}>
-        <TabsList
-          variant="segmented"
-          className="configuration-mode-tabs min-w-0 flex-nowrap"
-          aria-label={messages.panelInputModeAriaLabel()}
-          data-testid="configuration-mode-tabs"
-        >
-          {modes.map((value) => (
-            <TabsTab
+      <div
+        className="configuration-mode-tabs flex min-w-0 flex-1 items-center gap-1 overflow-x-auto"
+        role="group"
+        aria-label={messages.panelInputModeAriaLabel()}
+        data-testid="configuration-mode-tabs"
+      >
+        {modes.map((value) => {
+          const active = value.id === inputMode;
+          return (
+            <button
               key={value.id}
-              value={value.id}
+              type="button"
+              aria-pressed={active}
               disabled={readOnly}
-              className={cn("h-6 px-2.5 text-xs", value.id === inputMode && "is-active")}
+              className={cn(
+                "h-[25px] shrink-0 cursor-pointer rounded-pill border-0 px-2.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-45",
+                active
+                  ? "is-active bg-interactive-active font-semibold text-ink-primary disabled:bg-interactive-rest disabled:text-ink-secondary"
+                  : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-rest hover:text-ink-primary disabled:bg-transparent disabled:text-ink-muted",
+              )}
               onClick={() => {
                 if (!hasConfig || readOnly) return;
                 changeInputMode(value.id);
               }}
             >
               {catalogModeLabel(value.id)}
-            </TabsTab>
-          ))}
-        </TabsList>
-      </Tabs>
+            </button>
+          );
+        })}
+      </div>
       <ConfigurationQuota entries={quotaEntries} className="ml-auto" />
     </div>
   );
@@ -952,7 +958,7 @@ export function ConfigurationDockShell({
       variant="popover"
       rim="none"
       radius="2xl"
-      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 border border-rim-resting px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
+      className="node-configuration nodrag nowheel fixed z-70 flex flex-col gap-2.5 overflow-x-hidden overflow-y-auto overscroll-contain scroll-py-3.5 border border-rim-resting bg-glass-panel! px-4 py-3.5 outline-none data-[suspended=true]:pointer-events-none data-[suspended=true]:invisible max-[760px]:px-3 max-[760px]:py-3"
       role="dialog"
       aria-label={messages.panelRegionAriaLabel()}
       aria-hidden={suspended}

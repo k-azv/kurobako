@@ -395,7 +395,6 @@ function AudioVersionTrackFrame({
 interface VersionStackTriggerProps {
   nodeID: string;
   kind: VersionKind;
-  versionCount: number;
   versions: NodeVersion[];
   hiddenVisual: boolean;
   hoverSuppressed: boolean;
@@ -407,7 +406,6 @@ interface VersionStackTriggerProps {
 function VersionStackTrigger({
   nodeID,
   kind,
-  versionCount,
   versions,
   hiddenVisual,
   hoverSuppressed,
@@ -464,12 +462,6 @@ function VersionStackTrigger({
           />
         </>
       )}
-      <span
-        className="pointer-events-none absolute right-[2px] bottom-[2px] z-10 inline-flex h-[15px] min-w-[16px] items-center justify-center rounded-micro bg-media-overlay px-1 font-mono text-[11px] font-semibold leading-none tabular-nums text-ink-primary ring-1 ring-inset ring-border-strong"
-        aria-hidden="true"
-      >
-        {versionCount}
-      </span>
     </button>
   );
 }
@@ -710,7 +702,6 @@ export function FloatingVersionStack({
   root,
   expanded,
   nodeID,
-  versionCount,
   strip,
   orderedVersions,
   kind,
@@ -739,7 +730,6 @@ export function FloatingVersionStack({
     nodeID,
     kind,
     expanded,
-    versionCount,
     orderedVersions,
     selectedVersionID,
     toggle,
@@ -824,7 +814,6 @@ export function FloatingVersionStack({
         <VersionStackTrigger
           nodeID={nodeID}
           kind={kind}
-          versionCount={versionCount}
           versions={orderedVersions}
           hiddenVisual={transition.transitioning && !expanded}
           hoverSuppressed={transition.hoverSuppressed}

@@ -519,7 +519,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         render={
           <button
             className={cn(
-              "configuration-model-trigger inline-flex h-[30px] min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-sm border-0 bg-interactive-rest pr-[9px] pl-[11px] text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors duration-150 ease-optical hover:bg-interactive-hover aria-expanded:bg-interactive-active disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+              "configuration-model-trigger inline-flex h-[30px] min-h-[30px] min-w-0 flex-[0_1_auto] cursor-pointer items-center justify-start gap-0 overflow-hidden rounded-pill border-0 bg-interactive-rest pr-[9px] pl-[11px] text-left text-xs font-medium whitespace-nowrap text-ink-primary transition-colors duration-150 ease-optical hover:bg-interactive-hover aria-expanded:bg-interactive-active disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
               disabledModel && "border border-status-warning-border text-status-warning",
               unavailableModel &&
                 "is-invalid border border-status-failed-border text-status-failed",
@@ -574,7 +574,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
         />
       </PopoverTrigger>
       <PopoverContent
-        className="configuration-model-popover w-[336px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg! border! border-border-subtle! bg-glass-popover! p-0! shadow-floating-composer!"
+        className="configuration-model-popover w-[356px] max-w-[calc(100vw-24px)] overflow-hidden rounded-lg! border! border-border-subtle! bg-glass-popover! p-0! shadow-floating-composer!"
         data-testid="configuration-model-popover"
         align="start"
         side="top"

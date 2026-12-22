@@ -132,7 +132,7 @@ function ModelPopupContent({
       <header className="flex items-center justify-between gap-3 px-[3px] pt-0.5 pb-[9px]">
         <span className="font-mono text-xs text-ink-muted">{messages.panelSelectModel()}</span>
         <button
-          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-xs border-0 bg-interactive-rest px-2 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
+          className="inline-flex h-[25px] cursor-pointer items-center gap-1 rounded-pill border-0 bg-interactive-rest px-2.5 text-xs text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary"
           data-testid="config-manage-providers"
           type="button"
           onClick={onManageProviders}
@@ -279,7 +279,7 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
     >
       <ComboboxTrigger
         className={cn(
-          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-sm! border-0! bg-interactive-rest! px-2! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
+          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-pill! border-0! bg-interactive-rest! pl-[11px]! pr-[9px]! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
           disabledModel && "border! border-status-warning-border! text-status-warning!",
           unavailableModel && "is-invalid border! border-status-failed-border! text-status-failed!",
         )}
@@ -482,7 +482,7 @@ const ParametersTrigger = forwardRef<HTMLButtonElement, ParametersTriggerProps>(
         {...buttonProps}
         ref={ref}
         className={cn(
-          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-sm border-0 bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
+          "configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] cursor-pointer items-center gap-1 overflow-hidden rounded-pill border-0 bg-interactive-rest px-[11px] text-xs whitespace-nowrap text-ink-secondary transition-colors duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest",
           className,
         )}
         data-testid="configuration-parameters-trigger"
@@ -531,7 +531,7 @@ function StaticParametersSummary({
   return (
     <span
       role="group"
-      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-sm bg-interactive-rest px-[10px] text-xs whitespace-nowrap text-ink-secondary"
+      className="configuration-more-trigger inline-flex h-[30px] min-h-[30px] max-w-[220px] flex-[0_1_auto] items-center gap-1 overflow-hidden rounded-pill bg-interactive-rest px-[11px] text-xs whitespace-nowrap text-ink-secondary"
       data-testid="configuration-parameters-trigger"
       aria-label={
         showSummary && summaryText
@@ -659,7 +659,7 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         }}
       >
         <SelectTrigger
-          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[9px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
+          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden rounded-pill! border-0! bg-interactive-rest! px-[10px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
           aria-label={messages.panelNodeTypeLabel()}
           title={
             node?.type_locked ? messages.panelNodeTypeLockedTitle() : messages.panelNodeTypeLabel()

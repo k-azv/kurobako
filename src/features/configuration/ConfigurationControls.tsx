@@ -204,7 +204,7 @@ function SelectParameterControl({
           "configuration-parameter overflow-hidden text-xs! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! border-0! px-2! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
+            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! rounded-pill! border-0! px-[10px]! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
           stateClass,
           state === "invalid" && "border! border-status-failed-border! text-status-failed!",
           state === "warning"
@@ -284,7 +284,7 @@ function ToggleParameterControl({
   return (
     <button
       className={cn(
-        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-sm border-0 px-[9px] text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
+        "configuration-toggle inline-flex h-[30px] min-h-[30px] w-auto min-w-[38px] max-w-[160px] flex-[0_1_auto] cursor-pointer items-center justify-center gap-1 overflow-hidden rounded-pill border-0 px-[10px] text-xs whitespace-nowrap transition-colors duration-150 ease-optical disabled:cursor-not-allowed disabled:opacity-55 [&>span]:truncate [&>svg]:flex-none",
         checked
           ? "border border-border-strong bg-interactive-active font-medium text-ink-primary hover:not-disabled:bg-interactive-strong"
           : "bg-interactive-rest text-ink-secondary hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary",
@@ -589,7 +589,7 @@ function SearchableSelectControl({
           "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
           layout === "row"
             ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-sm! border-0! px-[9px]! text-ink-secondary! hover:text-ink-primary!",
+            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-pill! border-0! px-[10px]! text-ink-secondary! hover:text-ink-primary!",
         )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"
@@ -769,7 +769,7 @@ export const ConfigurationParameterPopover = memo(function ConfigurationParamete
       <PopoverTrigger render={trigger} />
       <PopoverContent
         className={cn(
-          "configuration-more-popover w-[min(288px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-lg! border! border-rim-focused! bg-panel! px-3.5! py-3! shadow-floating-composer!",
+          "configuration-more-popover w-[min(288px,calc(100vw-24px))] overflow-y-auto overscroll-contain rounded-lg! border! border-rim-focused! bg-glass-popover! px-3.5! py-3! shadow-floating-composer!",
           contentClassName,
         )}
         data-testid={contentTestID}

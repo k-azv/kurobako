@@ -652,7 +652,7 @@ describe("generate readiness surface", () => {
 
     const view = await renderDock(nodeID, { type: "text" });
     await waitFor(
-      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "关闭",
+      () => view.queryTestID("configuration-effort-pill-label")?.textContent === "Off",
       "merged reasoning effort shown",
     );
     expect(view.queryTestID("configuration-parameters-trigger")).toBeNull();

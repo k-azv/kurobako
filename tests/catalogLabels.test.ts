@@ -199,26 +199,26 @@ describe("catalogLabels bilingual rendering", () => {
     );
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "off" }),
-    ).toBe("关闭");
+    ).toBe("Off");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "minimal" }),
-    ).toBe("极低");
+    ).toBe("Minimal");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "low" }),
-    ).toBe("低");
+    ).toBe("Low");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "medium" }),
-    ).toBe("中");
+    ).toBe("Medium");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "high" }),
-    ).toBe("高");
+    ).toBe("High");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "xhigh" }),
-    ).toBe("极高");
+    ).toBe("XHigh");
     expect(
       parameterOptionLabel({ key: "reasoning_effort", kind: "select" }, { value: "max" }),
-    ).toBe("最高");
-    expect(reasoningEffortLabel("xhigh")).toBe("极高");
+    ).toBe("Max");
+    expect(reasoningEffortLabel("xhigh")).toBe("XHigh");
     expect(
       parameterOptionLabel(
         { key: "voice_id", kind: "searchable_select" },

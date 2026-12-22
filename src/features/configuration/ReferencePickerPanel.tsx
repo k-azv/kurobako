@@ -851,34 +851,38 @@ function LibraryChoices({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">
       <div className="flex items-center justify-between gap-3">
-        <Tabs
-          className="flex!"
-          value={scopeFilter}
-          onValueChange={(nextValue) => {
-            if (nextValue === "all" || nextValue === "project" || nextValue === "global") {
-              onScopeFilterChange(nextValue);
-            }
-          }}
+        <div
+          className="flex gap-[5px]"
+          role="group"
+          aria-label={messages.pickerLibraryScopeAriaLabel()}
         >
-          <TabsList variant="segmented" aria-label={messages.pickerLibraryScopeAriaLabel()}>
-            {(
-              [
-                ["all", messages.pickerScopeAll(), "reference-library-scope-all"],
-                ["project", messages.pickerScopeProject(), "reference-library-scope-project"],
-                ["global", messages.pickerScopeGlobal(), "reference-library-scope-global"],
-              ] as const
-            ).map(([value, label, testID]) => (
-              <TabsTab
+          {(
+            [
+              ["all", messages.pickerScopeAll(), "reference-library-scope-all"],
+              ["project", messages.pickerScopeProject(), "reference-library-scope-project"],
+              ["global", messages.pickerScopeGlobal(), "reference-library-scope-global"],
+            ] as const
+          ).map(([value, label, testID]) => {
+            const active = scopeFilter === value;
+            return (
+              <button
                 key={value}
-                value={value}
-                className="h-6 px-2.5 text-xs"
+                type="button"
+                aria-pressed={active}
                 data-testid={testID}
+                className={cn(
+                  "h-7 cursor-pointer rounded-pill border-0 px-3 text-xs transition-colors duration-150 ease-optical",
+                  active
+                    ? "bg-interactive-active font-semibold text-ink-primary"
+                    : "bg-interactive-subtle font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+                )}
+                onClick={() => onScopeFilterChange(value)}
               >
                 {label}
-              </TabsTab>
-            ))}
-          </TabsList>
-        </Tabs>
+              </button>
+            );
+          })}
+        </div>
         <span className="font-mono text-[11px] tabular-nums text-ink-muted">
           {messages.pickerItemCount(filteredItems.length)}
         </span>
