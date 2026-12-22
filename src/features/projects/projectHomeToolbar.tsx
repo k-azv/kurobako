@@ -28,7 +28,7 @@ function ProjectSettingsButton() {
   const { messages } = useLocale();
   return (
     <Button
-      className="h-9 shrink-0 gap-1.5 rounded-sm border border-border-subtle bg-panel px-3 text-xs font-medium text-ink-secondary shadow-none hover:not-disabled:border-border-strong hover:not-disabled:bg-well hover:not-disabled:text-ink-primary"
+      className="h-9 shrink-0 gap-1.5 border border-border-subtle bg-panel px-3 text-xs font-medium text-ink-secondary shadow-none hover:not-disabled:border-border-strong hover:not-disabled:bg-well hover:not-disabled:text-ink-primary"
       data-testid="open-settings-button"
       type="button"
       variant="secondary"
@@ -193,7 +193,7 @@ export function renderProjectHeader({
           data-testid="project-search-input"
           name="project-search"
           type="search"
-          radius="sm"
+          radius="pill"
           className="h-9 w-full border-border-subtle bg-input pr-1.5 pl-3 text-xs hover:border-border-strong hover:bg-input-hover focus-within:border-border-emphasis focus-within:bg-input"
           inputClassName="[&::-webkit-search-cancel-button]:hidden"
           leading={
@@ -208,7 +208,7 @@ export function renderProjectHeader({
                   delay={300}
                   render={
                     <button
-                      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
+                      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
                       data-testid="project-search-clear"
                       type="button"
                       aria-label={messages.projectsClearSearchAriaLabel()}
@@ -243,13 +243,26 @@ export function renderProjectHeader({
           }}
         >
           <SelectTrigger
-            className="h-9! min-h-0! shrink-0 gap-1.5 rounded-sm! border-border-subtle! bg-panel! px-3 text-xs font-medium whitespace-nowrap text-ink-secondary shadow-none! hover:not-disabled:border-border-strong! hover:not-disabled:bg-well! hover:not-disabled:text-ink-primary!"
+            shape="pill"
+            className="h-9! min-h-0! shrink-0 gap-1.5 border-border-subtle! bg-panel! px-3 text-xs font-medium whitespace-nowrap text-ink-secondary shadow-none! hover:not-disabled:border-border-strong! hover:not-disabled:bg-well! hover:not-disabled:text-ink-primary!"
             data-testid="project-sort-trigger"
             aria-label={messages.projectsSortLabel()}
           >
             <span className="inline-flex min-w-0 items-center gap-1.5">
               <ArrowUpDown className="shrink-0" size={14} aria-hidden="true" />
-              <span className="truncate">{projectSortLabel(messages, sortMode)}</span>
+              <span className="inline-grid min-w-0 items-center text-left">
+                <span className="col-start-1 row-start-1 truncate">
+                  {projectSortLabel(messages, sortMode)}
+                </span>
+                {PROJECT_SORT_MODES.map((mode) => (
+                  <span
+                    key={mode}
+                    aria-hidden="true"
+                    data-sizer={projectSortLabel(messages, mode)}
+                    className="pointer-events-none invisible col-start-1 row-start-1 h-0 overflow-hidden whitespace-nowrap select-none before:content-[attr(data-sizer)]"
+                  />
+                ))}
+              </span>
             </span>
           </SelectTrigger>
           <SelectContent

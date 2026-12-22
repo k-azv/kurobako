@@ -1064,15 +1064,15 @@ function AudioVersionStack({
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <span
-            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated ring-1 ring-inset ring-border-subtle transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
+            className="audio-version-lip is-back absolute top-[-7px] right-[7px] left-[7px] z-[4] block h-3.5 rounded-t-none rounded-b-sm bg-elevated shadow-card-sm transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-0.5 group-hover/lip:bg-well"
             aria-hidden="true"
           />
           <span
-            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-well ring-1 ring-inset ring-border-strong transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-[5px]"
+            className="audio-version-lip is-front absolute top-[-1px] right-3.5 left-3.5 z-[3] flex h-3.5 items-end justify-center rounded-t-none rounded-b-sm bg-glass-popover shadow-card-sm transition-[background-color,translate] duration-[150ms] ease-optical group-hover/lip:translate-y-[5px]"
             aria-hidden="true"
           >
             <span
-              className="audio-version-grip mb-[3px] h-[3px] w-8 rounded-pill bg-ink-secondary/60 transition-[background-color,width] duration-[150ms] ease-optical group-hover/lip:w-10 group-hover/lip:bg-ink-primary"
+              className="audio-version-grip mb-[3px] h-[2.5px] w-7 rounded-pill bg-ink-on-strong/28 transition-[background-color,width] duration-[200ms] ease-optical group-hover/lip:w-[34px] group-hover/lip:bg-focus-ring"
               aria-hidden="true"
             />
           </span>

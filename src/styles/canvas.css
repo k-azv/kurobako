@@ -94,7 +94,9 @@
 .react-flow__node .node-main-card {
   border: 0;
   box-shadow: none;
-  transition: outline-color var(--motion-fast) var(--motion-ease-optical);
+  transition:
+    outline-color var(--motion-fast) var(--motion-ease-optical),
+    box-shadow var(--motion-fast) var(--motion-ease-optical);
 }
 
 .react-flow__node:not(:focus):not(.selected) .node-main-card:not(:focus) {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import type {
   Dispatch,
   KeyboardEvent as ReactKeyboardEvent,
@@ -76,6 +76,21 @@ export function ProjectCard({
 }: ProjectCardProps): ReactElement {
   const { messages } = useLocale();
   const renaming = actions.renameDraft?.id === project.id;
+  const titleRef = useRef<HTMLSpanElement>(null);
+  const [titleTruncated, setTitleTruncated] = useState(false);
+  const checkTitleTruncation = useCallback(() => {
+    const el = titleRef.current;
+    setTitleTruncated(Boolean(el && el.scrollWidth > el.clientWidth + 1));
+  }, []);
+
+  useLayoutEffect(() => {
+    if (renaming) {
+      setTitleTruncated(false);
+      return;
+    }
+    checkTitleTruncation();
+  }, [checkTitleTruncation, project.name, renaming]);
+
   const pinned = isProjectPinned(project);
   const counts = messages.projectsCardMeta(
     messages.projectsNodeCount(project.node_count),
@@ -91,7 +106,7 @@ export function ProjectCard({
       onContextMenu={(event) => actions.openCardContextMenu(event, project)}
       onKeyDown={(event) => actions.handleCardKeyDown(event, project)}
     >
-      <Tooltip>
+      <Tooltip disabled={renaming || !titleTruncated}>
         <TooltipTrigger
           delay={480}
           render={
@@ -101,6 +116,8 @@ export function ProjectCard({
               data-testid={`open-project-${project.id}`}
               type="button"
               aria-label={messages.projectsOpenCardAriaLabel(project.name)}
+              onPointerEnter={checkTitleTruncation}
+              onFocus={checkTitleTruncation}
               onClick={() => actions.openCard(project)}
             />
           }
@@ -158,6 +175,7 @@ export function ProjectCard({
             />
           ) : (
             <span
+              ref={titleRef}
               className="min-w-0 flex-1 truncate text-[13px] leading-[1.35] font-semibold tracking-[-0.005em] text-ink-primary"
               data-testid="project-card-title"
             >

@@ -200,11 +200,12 @@ function SelectParameterControl({
     >
       <SelectTrigger
         id={id}
+        shape={layout === "row" ? "rect" : "pill"}
         className={cn(
           "configuration-parameter overflow-hidden text-xs! disabled:cursor-not-allowed disabled:opacity-45 [&>span]:min-w-0 [&>span]:truncate [&>svg]:flex-none [&>svg]:opacity-85",
           layout === "row"
-            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! rounded-pill! border-0! px-[10px]! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
+            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
+            : "h-[30px] min-h-[30px]! w-auto! min-w-[38px] max-w-[160px] flex-[0_1_auto] gap-[3px]! border-0! px-[10px]! max-[760px]:px-[7px]! max-[760px]:text-[11px]!",
           stateClass,
           state === "invalid" && "border! border-status-failed-border! text-status-failed!",
           state === "warning"
@@ -585,11 +586,12 @@ function SearchableSelectControl({
     >
       <ComboboxTrigger
         id={id}
+        shape={layout === "row" ? "rect" : "pill"}
         className={cn(
           "configuration-dynamic-trigger inline-flex! overflow-hidden bg-interactive-rest! text-xs! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest! [&>span]:min-w-0 [&>span]:flex-1 [&>span]:truncate [&>svg]:flex-none [&>svg]:text-ink-muted",
           layout === "row"
-            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! rounded-sm! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
-            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! rounded-pill! border-0! px-[10px]! text-ink-secondary! hover:text-ink-primary!",
+            ? "h-7 min-h-7! w-auto! min-w-[112px] max-w-[60%] flex-none! justify-between! gap-2! border! border-border-subtle! px-2.5! tabular-nums text-ink-primary!"
+            : "h-[30px] min-h-[30px]! min-w-[38px] max-w-[112px] flex-[0_1_auto] gap-1! border-0! px-[10px]! text-ink-secondary! hover:text-ink-primary!",
         )}
         data-testid={`configuration-dynamic-${parameter.key}`}
         type="button"

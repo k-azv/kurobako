@@ -278,8 +278,9 @@ export const ConfigurationModelPicker = memo(function ConfigurationModelPicker({
       }}
     >
       <ComboboxTrigger
+        shape="pill"
         className={cn(
-          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden rounded-pill! border-0! bg-interactive-rest! pl-[11px]! pr-[9px]! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
+          "configuration-model-trigger inline-flex! h-[30px] min-h-[30px]! min-w-[140px] max-w-none flex-[0_1_auto] cursor-pointer items-center! justify-start! gap-[3px]! overflow-hidden border-0! bg-interactive-rest! pl-[11px]! pr-[9px]! text-left text-xs! text-ink-primary! hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-42 disabled:hover:bg-interactive-rest!",
           disabledModel && "border! border-status-warning-border! text-status-warning!",
           unavailableModel && "is-invalid border! border-status-failed-border! text-status-failed!",
         )}
@@ -659,7 +660,8 @@ export const ConfigurationFooter = memo(function ConfigurationFooter({
         }}
       >
         <SelectTrigger
-          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden rounded-pill! border-0! bg-interactive-rest! px-[10px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
+          shape="pill"
+          className="h-[30px] min-h-[30px]! w-auto! max-w-none min-w-0! flex-none! gap-1! overflow-hidden border-0! bg-interactive-rest! px-[10px]! text-xs! whitespace-nowrap hover:bg-interactive-hover! disabled:cursor-not-allowed disabled:opacity-45 max-[760px]:px-[7px]! max-[760px]:text-[11px]! [&_span]:overflow-visible [&_span]:text-clip"
           aria-label={messages.panelNodeTypeLabel()}
           title={
             node?.type_locked ? messages.panelNodeTypeLockedTitle() : messages.panelNodeTypeLabel()

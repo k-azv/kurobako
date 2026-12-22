@@ -1062,7 +1062,6 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       dragEnd,
       setActiveSlot,
     });
-  const isEmpty = mediaSlots.length === 0;
   const slots = (
     <div
       className={cn(
@@ -1071,7 +1070,6 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         dropHover ? "is-drop-hover border-focus-ring" : "border-transparent",
       )}
       data-testid="configuration-slots"
-      data-empty={isEmpty ? "true" : undefined}
       onDragOver={(event) => {
         if (hasDraggedFiles(event.dataTransfer)) {
           event.preventDefault();
@@ -1125,7 +1123,6 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
       <button
         className="reference-slot-add grid size-[54px] flex-none place-items-center rounded-md border border-dashed border-interactive-strong bg-interactive-subtle text-ink-secondary transition-[background-color,border-color,color] duration-150 ease-optical enabled:cursor-pointer enabled:hover:border-border-emphasis enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary disabled:cursor-not-allowed disabled:border-border-subtle disabled:bg-interactive-subtle disabled:text-ink-muted disabled:opacity-45"
         data-testid="reference-slot-add"
-        data-empty={isEmpty ? "true" : undefined}
         type="button"
         aria-label={messages.panelAddReference()}
         title={messages.panelAddReference()}
@@ -1133,9 +1130,6 @@ export const ConfigurationReferences = memo(function ConfigurationReferences({
         onClick={() => setPickerOpen(true)}
       >
         <Plus size={17} />
-        {isEmpty ? (
-          <span className="reference-slot-add-label">{messages.panelAddReference()}</span>
-        ) : null}
       </button>
       {mediaSlots.length > 0 ? (
         <Divider orientation="vertical" className="slot-divider mt-[11px] h-8 bg-border-subtle" />

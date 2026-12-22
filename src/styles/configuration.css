@@ -368,10 +368,6 @@
   opacity: 0.45;
 }
 
-.reference-slot-add-label {
-  display: none;
-}
-
 @media (max-height: 640px) {
   .node-configuration {
     gap: 5px;
@@ -396,28 +392,6 @@
   .configuration-slots {
     padding-top: 2px;
     padding-bottom: 2px;
-  }
-
-  .configuration-slots[data-empty="true"] {
-    min-height: 26px;
-    padding: 0;
-    align-items: center;
-  }
-
-  .reference-slot-add[data-empty="true"] {
-    display: inline-flex;
-    width: auto;
-    height: 26px;
-    align-items: center;
-    gap: 5px;
-    padding: 0 10px;
-  }
-
-  .reference-slot-add[data-empty="true"] .reference-slot-add-label {
-    display: inline;
-    font-size: var(--type-sm);
-    font-weight: 500;
-    white-space: nowrap;
   }
 
   .configuration-prompt-well {

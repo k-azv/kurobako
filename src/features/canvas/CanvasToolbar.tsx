@@ -108,20 +108,15 @@ function CanvasNodeCreateMenu({
 }
 
 export function CanvasToolbar({
-  hasNodes = true,
-  dimPrimary = false,
   onAdd,
   onImport,
   onOpenLibrary,
 }: {
-  hasNodes?: boolean;
-  dimPrimary?: boolean;
   onAdd: (kind: NodeKind) => void;
   onImport: () => void;
   onOpenLibrary: () => void;
 }): React.JSX.Element {
   const { messages } = useLocale();
-  const emphasizeAdd = hasNodes && !dimPrimary;
   return (
     <Surface
       variant="hud"
@@ -132,11 +127,7 @@ export function CanvasToolbar({
       onClick={(event) => event.stopPropagation()}
     >
       <CanvasNodeCreateMenu
-        triggerClassName={
-          emphasizeAdd
-            ? "grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.95]"
-            : "grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-interactive-active text-ink-primary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-strong active:scale-[0.95]"
-        }
+        triggerClassName="grid size-[34px] cursor-pointer place-items-center rounded-pill border-0 bg-accent text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.95]"
         triggerContent={<Plus size={17} strokeWidth={2.1} />}
         triggerTestID="toolbar-add"
         tooltipSide="right"
@@ -203,10 +194,10 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
       aria-label={messages.canvasEmptyGuideAriaLabel()}
     >
       <CanvasNodeCreateMenu
-        triggerClassName="pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-pill border-0 bg-accent px-3.5 text-[12px] font-semibold text-ink-inverse transition-[background-color,color,transform] duration-150 ease-optical hover:bg-accent-hover active:scale-[0.97]"
+        triggerClassName="pointer-events-auto inline-flex h-[34px] cursor-pointer items-center gap-[7px] rounded-pill border-0 bg-interactive-active px-[13px] text-[12px] font-semibold text-ink-primary transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-strong active:scale-[0.97]"
         triggerContent={
           <>
-            <Plus size={15} strokeWidth={2.2} />
+            <Plus size={15} />
             <span>{messages.canvasAddNode()}</span>
           </>
         }
@@ -217,7 +208,7 @@ export function EmptyCanvasGuide({ onAdd, onImport }: EmptyCanvasGuideProps): Re
       <Button
         variant="ghost"
         size="md"
-        className="pointer-events-auto h-[34px] gap-[7px] rounded-pill! px-3.5 text-[12px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+        className="pointer-events-auto h-[34px] gap-[7px] px-3.5 text-[12px] font-semibold text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
         data-testid="empty-canvas-import"
         onClick={() => {
           void onImport();

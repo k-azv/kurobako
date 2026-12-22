@@ -709,8 +709,6 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   ) : null}
 
                   <CanvasToolbar
-                    hasNodes={nodes.length > 0}
-                    dimPrimary={context.configurationNode !== null}
                     onAdd={(kind) => {
                       void add(kind);
                     }}
