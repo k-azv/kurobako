@@ -1,6 +1,7 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import type { ComponentProps, ReactNode } from "react";
 import { cn } from "@/lib/utils";
+import { isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { XIcon } from "./icons";
 
 type DialogSize = "compact" | "default" | "wide" | "stage";
@@ -96,7 +97,8 @@ export function DialogContent({
             if (
               onEscapeDismiss !== undefined &&
               event.key === "Escape" &&
-              !event.defaultPrevented
+              !event.defaultPrevented &&
+              !isImeComposingKeyEvent(event.nativeEvent, null)
             ) {
               event.preventDefault();
               event.stopPropagation();

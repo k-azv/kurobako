@@ -351,9 +351,6 @@ export function LibraryTextPreviewDialog({
 }: LibraryTextPreviewDialogProps): ReactElement {
   const { messages } = useLocale();
   const { copied, copyText } = useTransientCopy(item?.id);
-  const copyBody = () => {
-    if (item?.text_body) void copyText(item.text_body);
-  };
 
   return (
     <Dialog open={Boolean(item)} onOpenChange={onOpenChange}>
@@ -382,7 +379,9 @@ export function LibraryTextPreviewDialog({
                 variant="secondary"
                 size="xs"
                 className="flex-none gap-1 px-2.5"
-                onClick={() => void copyBody()}
+                onClick={() => {
+                  if (item.text_body) void copyText(item.text_body);
+                }}
               >
                 {copied ? <Check size={12} /> : <Copy size={12} />}
                 <span>
@@ -492,10 +491,6 @@ function SavedPromptDetailDialogContent({
     [messages, prompt],
   );
 
-  const copyPrompt = () => {
-    if (hasPromptContent) void copyText(promptDisplayText);
-  };
-
   return (
     <Dialog open={Boolean(prompt)} onOpenChange={onOpenChange}>
       <DialogContent
@@ -552,7 +547,9 @@ function SavedPromptDetailDialogContent({
                       variant="secondary"
                       size="xs"
                       className="gap-1 px-2.5"
-                      onClick={() => void copyPrompt()}
+                      onClick={() => {
+                        if (hasPromptContent) void copyText(promptDisplayText);
+                      }}
                     >
                       {copied ? <Check size={12} /> : <Copy size={12} />}
                       <span>

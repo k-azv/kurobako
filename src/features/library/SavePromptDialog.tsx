@@ -346,16 +346,7 @@ function SavePromptDialogContent({
         size="default"
         className="flex flex-col overflow-hidden p-0"
         data-testid="save-prompt-dialog"
-        onKeyDown={(event) => {
-          if (event.key !== "Escape" || event.defaultPrevented) return;
-          if (isImeComposingKeyEvent(event.nativeEvent, null)) {
-            event.stopPropagation();
-            return;
-          }
-          event.preventDefault();
-          if (saving) return;
-          handleDialogOpenChange(false);
-        }}
+        onEscapeDismiss={saving ? null : () => handleDialogOpenChange(false)}
       >
         <form
           className="flex min-h-0 flex-1 flex-col"
