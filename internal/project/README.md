@@ -32,7 +32,7 @@
 
 ## 装配与生命周期
 
-执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 与 `Duplication` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [app_assembly.go](../../app_assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名、置顶切换、视口更新与项目复制返回 `platform.ErrWritesStopped`
+执行 `Migrations()` 与 `CanvasMigrations()` 后通过 `New(store, changes, deps)` 构造服务，`deps` 提供节点服务与应用装配层的 `Deletion` 与 `Duplication` 实现；应用以 `Projects` 名称发布 IPC 接口，装配见 [internal/app/assembly.go](../app/assembly.go)。项目记录与视口在事务提交后返回成功，关闭并重新打开同一路径可恢复；退出协调器停止写入后，创建、重命名、置顶切换、视口更新与项目复制返回 `platform.ErrWritesStopped`
 
 ## 画布节点
 

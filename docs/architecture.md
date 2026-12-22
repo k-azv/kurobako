@@ -126,7 +126,7 @@
 - **第一级（硬拦截，禁止删除）**：仍被现存节点当前内容、现存节点配置独立素材槽位、未完成任务冻结输入、现存节点生成版本产出（Output）或编排文档片段（待 `edit` 模块落地后接入）引用时拒绝删除并列出位置，不提供强制删除出口
 - **第二级（软拦截，支持确认断链删除）**：无第一级引用但仍被项目内其他存活成果 `Asset Metadata` 作为单跳直接输入引用时默认拦截并列出受影响成果；用户二次确认后在事务内将对应输入槽位标记为已移除（保留原文件名、类型、角色及完整提示词/模型/参数）并删除该本项目素材
 
-各模块只查自身表：`asset` 定义只读 Usage Checker 接口，当前启动装配（[app_assembly.go](../app_assembly.go)）注册 `node` 与 `generation` 实现（未来 `edit` 落地后按同一接口注册，`library` 不注册）；删除或文本写时分离检查在 Go 统一写锁下汇总占用，不另建跨模块引用计数表
+各模块只查自身表：`asset` 定义只读 Usage Checker 接口，当前启动装配（[internal/app/assembly.go](../internal/app/assembly.go)）注册 `node` 与 `generation` 实现（未来 `edit` 落地后按同一接口注册，`library` 不注册）；删除或文本写时分离检查在 Go 统一写锁下汇总占用，不另建跨模块引用计数表
 
 ### 搜索范围
 
@@ -136,7 +136,8 @@
 
 后端按业务模块组织，前端按工作区与交互视图组织：
 
-- `main.go`、`mygo.config.ts`：单一可执行入口与构建配置，分流桌面、CLI 与无窗口后台实例
+- `main.go`、`desktop.go`、`bindings.go`、`mygo.config.ts`：单一可执行入口、桌面壳与 MyGo IPC 绑定，分流桌面、CLI 与无窗口后台实例
+- `internal/app/`：无头跨平台业务服务装配层（[assembly.go](../internal/app/assembly.go)、[upload_handler.go](../internal/app/upload_handler.go)），集中组合领域迁移、跨模块回调适配与本地媒体上传 HTTP 路由并承载 Go 跨模块集成测试，不依赖桌面 GUI、本地化目录包或具体供应商实现
 - `locales/`：MyGo ARB 目录（`en` 源语言与 `zh-Hans`）及生成的 Go 嵌入目录包；对应前端生成模块为 `src/locales.ts`，`bun run check:i18n` 校验目录集合与 `mygo i18n check` 零警告，运行期另支持 `en-XA` 伪本地化验收
 - `internal/<模块名>/`：Go 业务模块包（`project`、`node`、`asset`、`generation`、`undo`、`edit`、`search`、`library`），扁平组织各自公开操作、SQL 与测试
 - `internal/platform/`：共用基础能力（SQLite 与迁移、回环媒体流、本地套接字、事件通知、OpenTelemetry）
@@ -284,7 +285,7 @@ flowchart TD
 
 ### 启动、关闭与外部入口
 
-启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [app_assembly.go](../app_assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带持久化定位符的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
+启动按用户数据目录执行 fail-closed 单实例锁与激活端点绑定（同目录已有实例即唤醒并退出，校验失败中止启动；不同目录相互隔离），随后依次执行旧库结构核对（当前 Schema `v9`，与内存基线同时比对 `schema_migrations` 与 `sqlite_schema`，任一不匹配即删库重建）、SQLite 打开与迁移、未完成媒体归档清理（失败中止启动），再经 [internal/app/assembly.go](../internal/app/assembly.go) 装配服务/上传/引擎/调度器并经 [bindings.go](../bindings.go) 绑定公开操作；任务引擎 `Start` 在启动调度循环前按优先级 1→4 执行启动恢复扫描，只读保护态下对携带持久化定位符的任务零出站静默挂起并在修复配置后重扫，原供应商缺失的在途远端任务转 `uncertain(provider_missing)`；界面按当前工作区按需加载（见 [platform 单实例所有权](../internal/platform/README.md#单实例所有权)、[project 装配与生命周期](../internal/project/README.md#装配与生命周期)、[asset Blob 回收](../internal/asset/README.md#blob-回收)）。原生应用菜单、系统托盘菜单、退出确认弹窗与文件对话框按当前界面语言生成，退出确认按进行中任务数展示本地化复数文案；界面语言偏好经根包 `App` 绑定命名空间白名单校验后交由 MyGo 持久化，并热重建应用菜单与系统托盘菜单（[app_locale.go](../app_locale.go)）
 
 关闭窗口保留托盘并继续后台任务，重开或点击托盘拉起窗口。明确退出时若存在本地活跃任务（不含仅剩 `uncertain` 或终态）先弹窗确认；确认或系统 `SessionEnding` 后进入退出协调：暂停新提交与派发，在 4s 宽限期等待已过 `ambiguous` 媒体凭据落盘并同步结算预上传与全部文本流（含 `awaiting_decision`），再排空前端与工作区保存。非系统结束保存失败则经 `ResumeFromQuit` 恢复调度并重显窗口，已失去执行协程且无定位符的孤儿提交收口为 `uncertain` 且绝不重发 POST；保存成功后按序停写、关通知/调度/媒体服务/DB 并释放单实例锁（见 [platform 退出协调](../internal/platform/README.md#退出协调)、[generation 启动恢复与退出协作](../internal/generation/README.md#启动与退出生命周期)）
 
