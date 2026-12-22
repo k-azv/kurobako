@@ -38,9 +38,9 @@ type desktop struct {
 	pendingActivate atomic.Bool
 }
 
-func (a *desktop) configure(services *app.Services) {
+func (a *desktop) configure(services *app.Services, openConfigPath func(string) error) {
 	files := &desktopFiles{}
-	bindServices(services.Nodes, services.Catalog, services.Assets, files, services.Projects, services.Libraries, services.Undo, services.OpenConfigPath)
+	bindServices(services.Nodes, services.Catalog, services.Assets, files, services.Projects, services.Libraries, services.Undo, openConfigPath)
 	a.services = services
 	a.catalog = services.Catalog
 	a.coordinator = platform.NewQuitCoordinator(

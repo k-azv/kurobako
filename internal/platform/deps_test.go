@@ -35,6 +35,8 @@ const (
 	modulePrefix     = "github.com/k-azv/kurobako"
 	internalPrefix   = modulePrefix + "/internal/"
 	generationPrefix = internalPrefix + "generation"
+	mygoPrefix       = "github.com/egoist/mygo"
+	mygoSQLitePkg    = mygoPrefix + "/plugins/sqlite"
 )
 
 func checkModuleDependencies(packages []listedPackage) []string {
@@ -64,6 +66,13 @@ func checkModuleDependencies(packages []listedPackage) []string {
 		"app":  "project node asset generation library undo platform",
 	}
 	for _, pkg := range packages {
+		if pkg.ImportPath == internalPrefix+"app" || strings.HasPrefix(pkg.ImportPath, internalPrefix+"app/") {
+			for _, imp := range pkg.Imports {
+				if (imp == mygoPrefix || strings.HasPrefix(imp, mygoPrefix+"/")) && imp != mygoSQLitePkg {
+					addFailure("headless app package %s must not import desktop GUI package %s", pkg.ImportPath, imp)
+				}
+			}
+		}
 		if !strings.HasPrefix(pkg.ImportPath, internalPrefix) {
 			continue
 		}
@@ -171,7 +180,7 @@ func TestModuleDependencyRules(t *testing.T) {
 	conformancePrefix := generationPrefix + "/conformance"
 	base := []listedPackage{
 		{ImportPath: modulePrefix, Imports: []string{internalPrefix + "app", generationPrefix, llmPrefix, providerPrefix}},
-		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "undo", internalPrefix + "platform"}},
+		{ImportPath: internalPrefix + "app", Imports: []string{projectPackage, nodePackage, internalPrefix + "asset", generationPrefix, internalPrefix + "library", internalPrefix + "undo", internalPrefix + "platform", mygoSQLitePkg}},
 		{ImportPath: generationPrefix, Imports: []string{internalPrefix + "asset", internalPrefix + "platform"}},
 		{ImportPath: llmPrefix, Imports: []string{generationPrefix, internalPrefix + "platform", internalPrefix + "asset"}},
 		{ImportPath: providerPrefix, Imports: []string{generationPrefix, internalPrefix + "asset", internalPrefix + "platform"}},
@@ -202,6 +211,8 @@ func TestModuleDependencyRules(t *testing.T) {
 		{"G5 app imports provider", "must not import implementation subpackage", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{providerPrefix}}},
 		{"app imports testkit", "forbidden dependency app -> testkit", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{internalPrefix + "testkit"}}},
 		{"app imports locales", "forbidden locales dependency", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{modulePrefix + "/locales"}}},
+		{"app imports mygo gui", "must not import desktop GUI package", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{mygoPrefix}}},
+		{"app imports mygo i18n", "must not import desktop GUI package", listedPackage{ImportPath: internalPrefix + "app", Imports: []string{mygoPrefix + "/i18n"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

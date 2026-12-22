@@ -64,9 +64,8 @@ func main() {
 	}
 	var modelsDev *llm.ModelsDevCatalog
 	serviceOptions := app.Options{
-		DataDir:        dataDir,
-		DBPath:         dbPath,
-		OpenConfigPath: mygo.Shell.OpenPath,
+		DataDir: dataDir,
+		DBPath:  dbPath,
 		RegisterRegistry: func(reg *generation.Registry) error {
 			var err error
 			modelsDev, err = llm.Register(reg, llm.Options{DataDir: dataDir})
@@ -89,7 +88,7 @@ func main() {
 		})
 		modelsDev.RefreshAsync(context.Background())
 	}
-	shell.configure(services)
+	shell.configure(services, mygo.Shell.OpenPath)
 
 	if err := mygo.App.Run(); err != nil {
 		_ = shell.shutdown(context.Background())

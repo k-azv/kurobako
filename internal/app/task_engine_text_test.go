@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -142,36 +141,7 @@ func TestAssembledTextEmptyNodeGenerationAndFailureLeaveUndoUntouched(t *testing
 func TestAssembledTextStreamOutlastsMediaRequestTimeout(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var startOnce, releaseOnce sync.Once
-	releaseFn := func() { releaseOnce.Do(func() { close(release) }) }
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		flusher, _ := w.(http.Flusher)
-		delta, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]string{"content": "流式生成完成"}}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		startOnce.Do(func() { close(started) })
-		select {
-		case <-release:
-		case <-r.Context().Done():
-			return
-		}
-		_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
-		_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-		if flusher != nil {
-			flusher.Flush()
-		}
-	}))
-	t.Cleanup(func() {
-		releaseFn()
-		srv.Close()
-	})
+	srv, started, releaseFn := startBlockingTextStream(t, "流式生成完成", true)
 	s := openAppServices(t, withFastEngine)
 	proj := must(s.Projects.CreateProject(ctx, "文本流超时"))(t)
 	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)
@@ -242,29 +212,7 @@ func TestAssembledTextRevisionPersistsAndDownstreamFollowsAcrossReopen(t *testin
 func TestAssembledTextRestartConvergesUncommittedStreamToFailed(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	started := make(chan struct{})
-	gate := make(chan struct{})
-	var startOnce, gateOnce sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		flusher, _ := w.(http.Flusher)
-		delta, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]string{"content": "半截正文"}}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		startOnce.Do(func() { close(started) })
-		select {
-		case <-r.Context().Done():
-		case <-gate:
-		}
-	}))
-	t.Cleanup(func() {
-		gateOnce.Do(func() { close(gate) })
-		srv.Close()
-	})
+	srv, started, _ := startBlockingTextStream(t, "半截正文", false)
 	dataDir := t.TempDir()
 	dbPath := filepath.Join(dataDir, "kurobako.db")
 	s := openAppServicesAt(t, dataDir, dbPath, withFastEngine)

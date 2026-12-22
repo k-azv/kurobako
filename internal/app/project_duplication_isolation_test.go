@@ -269,7 +269,7 @@ func assertRemainingProjectReadable(t *testing.T, fixture *blobIsolationFixture,
 		if _, err := s.Assets.GetBlob(ctx, blob.ID); err != nil {
 			t.Fatalf("shared blob %s missing while holder remains: %v", blob.ID, err)
 		}
-		assertCleanupFile(t, s, blob.RelativePath, true)
+		assertManagedFile(t, s, blob.RelativePath, true)
 	}
 }
 
@@ -303,13 +303,13 @@ func TestAssembledProjectDuplicationBidirectionalDeleteIsolatesSharedBlobs(t *te
 				if _, err := s.Assets.GetBlob(ctx, dead.ID); !errors.Is(err, asset.ErrBlobNotFound) {
 					t.Fatalf("project-only blob %s = %v, want ErrBlobNotFound", dead.ID, err)
 				}
-				assertCleanupFile(t, s, dead.RelativePath, false)
+				assertManagedFile(t, s, dead.RelativePath, false)
 			}
 			for _, alive := range []asset.Blob{fixture.mediaBlob, fixture.globBlb} {
 				if _, err := s.Assets.GetBlob(ctx, alive.ID); err != nil {
 					t.Fatalf("global-held blob %s missing: %v", alive.ID, err)
 				}
-				assertCleanupFile(t, s, alive.RelativePath, true)
+				assertManagedFile(t, s, alive.RelativePath, true)
 			}
 			if after := must(s.Libraries.ListLibrary(ctx, library.ScopeGlobal, ""))(t); !reflect.DeepEqual(after, fixture.globalBefore) {
 				t.Fatalf("global library changed after final delete: %+v", after)
@@ -341,14 +341,14 @@ func newCloneFailureFixture(t *testing.T) (*Services, project.Project, string) {
 func assertCloneFailureAtomic(t *testing.T, s *Services, projectID string) {
 	t.Helper()
 	ctx := context.Background()
-	beforeDB := snapshotCleanupDB(t, s.Store)
+	beforeDB := snapshotDB(t, s.Store)
 	beforeFiles := managedFiles(t, s.Media.Root())
 	beforeProjects := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM projects")
 	rec := testkit.NewChangeRecorder(t, s.Changes)
 	if _, err := s.Projects.DuplicateProject(ctx, projectID, "Copy"); err == nil {
 		t.Fatal("DuplicateProject succeeded despite dirty source data")
 	}
-	if !maps.Equal(beforeDB, snapshotCleanupDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
+	if !maps.Equal(beforeDB, snapshotDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
 		len(rec.Snapshot()) != 0 || testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM projects") != beforeProjects {
 		t.Fatalf("failed duplicate leaked state/files/changes=%#v", rec.Snapshot())
 	}
@@ -401,12 +401,12 @@ func TestAssembledProjectDuplicationRollsBackOnMidTransactionFailure(t *testing.
 		sqlite.Statement{SQL: "INSERT INTO node_config(node_id,config,revision) VALUES(?,?,1)", Args: []any{nodeID, `{"provider_id":"","model_id":"","input_mode":"","prompt":[],"params":{},"references":[]}`}},
 		sqlite.Statement{SQL: `CREATE TRIGGER reject_clone_canvas BEFORE INSERT ON canvas_nodes BEGIN SELECT RAISE(ABORT,'project clone rollback sentinel'); END`},
 	)
-	beforeDB, beforeFiles := snapshotCleanupDB(t, s.Store), managedFiles(t, s.Media.Root())
+	beforeDB, beforeFiles := snapshotDB(t, s.Store), managedFiles(t, s.Media.Root())
 	rec := testkit.NewChangeRecorder(t, s.Changes)
 	if _, err := s.Projects.DuplicateProject(ctx, proj.ID, "Copy"); err == nil || !strings.Contains(err.Error(), "project clone rollback sentinel") {
 		t.Fatalf("mid-transaction duplicate error = %v, want rollback sentinel", err)
 	}
-	if !maps.Equal(beforeDB, snapshotCleanupDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
+	if !maps.Equal(beforeDB, snapshotDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
 		len(rec.Snapshot()) != 0 || testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM projects") != 1 {
 		t.Fatal("rolled-back duplicate leaked rows, files, or changes")
 	}

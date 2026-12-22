@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -274,4 +275,79 @@ func cachedAssemblyMP4(t *testing.T) []byte {
 		t.Fatalf("cached assembly mp4: %v", assemblyMP4Err)
 	}
 	return assemblyMP4Data
+}
+
+func startBlockingTextStream(t *testing.T, chunk string, finishOnRelease bool) (*httptest.Server, <-chan struct{}, func()) {
+	t.Helper()
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	releaseFn := func() { releaseOnce.Do(func() { close(release) }) }
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		flusher, _ := w.(http.Flusher)
+		delta, _ := json.Marshal(map[string]any{
+			"choices": []any{map[string]any{"delta": map[string]string{"content": chunk}}},
+		})
+		_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		startOnce.Do(func() { close(started) })
+		select {
+		case <-release:
+		case <-r.Context().Done():
+			return
+		}
+		if finishOnRelease {
+			_, _ = fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n")
+			_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+		}
+	}))
+	t.Cleanup(func() {
+		releaseFn()
+		srv.Close()
+	})
+	return srv, started, releaseFn
+}
+
+var assemblySnapshotTables = []string{
+	"asset_metadata", "asset_metadata_inputs", "blobs", "canvas_nodes", "generation_tasks",
+	"generation_task_inputs", "generation_versions", "library_asset_items", "library_folders",
+	"node_config", "node_config_assets", "node_references", "nodes", "project_assets", "projects",
+	"saved_prompt_attachments", "saved_prompts",
+}
+
+func snapshotDB(t *testing.T, store *platform.Store) map[string]string {
+	t.Helper()
+	out := make(map[string]string, len(assemblySnapshotTables))
+	for _, table := range assemblySnapshotTables {
+		out[table] = fmt.Sprintf("%#v", must(store.Query(context.Background(), "SELECT * FROM "+table+" ORDER BY rowid"))(t).Values)
+	}
+	return out
+}
+
+func assertManagedFile(t *testing.T, s *Services, relPath string, want bool) {
+	t.Helper()
+	_, err := os.Stat(filepath.Join(s.Media.Root(), filepath.FromSlash(relPath)))
+	if (err == nil) != want {
+		t.Fatalf("file %s exists=%v (err=%v), want %v", relPath, err == nil, err, want)
+	}
+}
+
+func assertChanges(t *testing.T, got, want []platform.Change) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("changes = %#v, want %#v", got, want)
+	}
+	var prevRev uint64
+	for i := range want {
+		if got[i].Resource != want[i].Resource || got[i].ID != want[i].ID || got[i].Kind != want[i].Kind || got[i].Revision <= prevRev {
+			t.Fatalf("changes = %#v, want %#v (monotonic revision)", got, want)
+		}
+		prevRev = got[i].Revision
+	}
 }

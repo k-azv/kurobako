@@ -2,11 +2,8 @@ package app
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
@@ -16,34 +13,6 @@ import (
 	"github.com/k-azv/kurobako/internal/testkit"
 	"github.com/k-azv/kurobako/internal/undo"
 )
-
-func startBlockingTextStream(t *testing.T, chunk string) (*httptest.Server, <-chan struct{}) {
-	t.Helper()
-	started := make(chan struct{})
-	release := make(chan struct{})
-	var startOnce, releaseOnce sync.Once
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/event-stream")
-		flusher, _ := w.(http.Flusher)
-		delta, _ := json.Marshal(map[string]any{
-			"choices": []any{map[string]any{"delta": map[string]string{"content": chunk}}},
-		})
-		_, _ = fmt.Fprintf(w, "data: %s\n\n", delta)
-		if flusher != nil {
-			flusher.Flush()
-		}
-		startOnce.Do(func() { close(started) })
-		select {
-		case <-release:
-		case <-r.Context().Done():
-		}
-	}))
-	t.Cleanup(func() {
-		releaseOnce.Do(func() { close(release) })
-		srv.Close()
-	})
-	return srv, started
-}
 
 func TestAssembledProjectUpdatedAtGenerationArchiveAndTaskLifecycle(t *testing.T) {
 	t.Parallel()
@@ -179,7 +148,7 @@ func TestAssembledProjectUpdatedAtViewportReconcileAndTextStopRestore(t *testing
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			srv, started := startBlockingTextStream(t, tc.chunk)
+			srv, started, _ := startBlockingTextStream(t, tc.chunk, false)
 			s := openAppServices(t, withFastEngine)
 			proj := must(s.Projects.CreateProject(ctx, "更新时间-"+tc.name))(t)
 			nodeView := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "text", 0, 0))(t)

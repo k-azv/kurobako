@@ -317,7 +317,7 @@ func TestAssembledProjectDuplicationFullCloneFidelity(t *testing.T) {
 		clone.CoverThumbnailURL != srcBefore.CoverThumbnailURL {
 		t.Fatalf("cloned project = %+v, source = %+v", clone, srcBefore)
 	}
-	assertCleanupChanges(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: clone.ID, Kind: "created"}})
+	assertChanges(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: clone.ID, Kind: "created"}})
 
 	srcAssets, assetMap := pairedReadyAssets(t, s, src.ID, clone.ID)
 	srcPendingCount := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM project_assets WHERE project_id=? AND status<>'ready'", src.ID)
@@ -406,6 +406,10 @@ func TestAssembledProjectDuplicationFullCloneFidelity(t *testing.T) {
 			t.Fatalf("clone node selected version = %q, want %q", cloneNode.SelectedVersionID, wantSelected)
 		}
 	}
+	srcTextNode := must(s.Nodes.GetNode(ctx, textNodeView.Node.ID))(t)
+	if srcTextNode.Name != "剧本节点" || srcTextNode.NameIsAuto || srcTextNode.TextBody != "修订后的剧本正文" {
+		t.Fatalf("source text node = %+v", srcTextNode)
+	}
 	srcGenVersions := must(s.Nodes.ListNodeVersions(ctx, genNodeView.Node.ID))(t)
 	cloneGenNode := must(s.Nodes.GetNode(ctx, nodeMap[genNodeView.Node.ID]))(t)
 	if len(srcGenVersions) != 2 || srcGenVersions[0].TaskID == "" || srcGenVersions[1].TaskID == "" ||
@@ -429,6 +433,13 @@ func TestAssembledProjectDuplicationFullCloneFidelity(t *testing.T) {
 		textSlot.ID != "slot-text" || textSlot.Kind != "node_reference" || textSlot.Role != "reference" ||
 		textSlot.SourceNodeID != nodeMap[textNodeView.Node.ID] {
 		t.Fatalf("clone video config slots = %+v / %+v", imageSlot, textSlot)
+	}
+	if len(cloneVideoConfig.Prompt) != 4 ||
+		cloneVideoConfig.Prompt[1].Type != generation.PromptTokenTypeRef || cloneVideoConfig.Prompt[1].SlotID != "slot-image" ||
+		cloneVideoConfig.Prompt[1].FallbackLabel != "参考" ||
+		cloneVideoConfig.Prompt[3].Type != generation.PromptTokenTypeRef || cloneVideoConfig.Prompt[3].SlotID != "slot-text" ||
+		cloneVideoConfig.Prompt[3].FallbackLabel != "剧本" {
+		t.Fatalf("clone video config prompt = %+v", cloneVideoConfig.Prompt)
 	}
 	srcEmptyConfig := must(s.Nodes.GetNodeConfig(ctx, emptyNodeView.Node.ID))(t)
 	cloneEmptyConfig := must(s.Nodes.GetNodeConfig(ctx, nodeMap[emptyNodeView.Node.ID]))(t)

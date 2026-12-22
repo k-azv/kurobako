@@ -24,46 +24,46 @@ type Options struct {
 	MediaRoot        string
 	Engine           generation.EngineOptions
 	RegisterRegistry func(*generation.Registry) error
-	OpenConfigPath   func(string) error
-	ConfigureService func(*generation.Service) error
 }
 
 type Services struct {
-	Store          *platform.Store
-	Media          *platform.MediaServer
-	Changes        *platform.Changes
-	Assets         *asset.Service
-	Catalog        *generation.Service
-	Nodes          *node.Service
-	Projects       *project.Service
-	Libraries      *library.Service
-	Undo           *undo.Service
-	OpenConfigPath func(string) error
+	Store     *platform.Store
+	Media     *platform.MediaServer
+	Changes   *platform.Changes
+	Assets    *asset.Service
+	Catalog   *generation.Service
+	Nodes     *node.Service
+	Projects  *project.Service
+	Libraries *library.Service
+	Undo      *undo.Service
 
 	closeOnce sync.Once
 	closeErr  error
 }
 
-// Close 幂等关闭任务引擎、事件总线、数据库与媒体服务
+// 必须先停写并关闭任务引擎与承载上传路由的回环媒体服务，最后关闭 SQLite，避免在途任务或 HTTP 上传访问已关闭句柄
 func (s *Services) Close() error {
 	if s == nil {
 		return nil
 	}
 	s.closeOnce.Do(func() {
-		var catalogErr, storeErr, mediaErr error
-		if s.Catalog != nil {
-			catalogErr = s.Catalog.Close()
+		var catalogErr, mediaErr, storeErr error
+		if s.Store != nil {
+			s.Store.StopWrites()
 		}
 		if s.Changes != nil {
 			s.Changes.Close()
 		}
-		if s.Store != nil {
-			storeErr = s.Store.Close()
+		if s.Catalog != nil {
+			catalogErr = s.Catalog.Close()
 		}
 		if s.Media != nil {
 			mediaErr = s.Media.Close()
 		}
-		s.closeErr = errors.Join(catalogErr, storeErr, mediaErr)
+		if s.Store != nil {
+			storeErr = s.Store.Close()
+		}
+		s.closeErr = errors.Join(catalogErr, mediaErr, storeErr)
 	})
 	return s.closeErr
 }
@@ -242,12 +242,6 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	if err := catalog.SyncTextModelBaselines(); err != nil {
 		log.Warn().Err(err).Msg("sync text model baselines")
 	}
-	if options.ConfigureService != nil {
-		if err := options.ConfigureService(catalog); err != nil {
-			cleanup()
-			return nil, err
-		}
-	}
 	nodes := node.New(store, assets, changes, catalog)
 	if err := nodes.ReconcileConfigAssetIndex(ctx); err != nil {
 		cleanup()
@@ -283,6 +277,6 @@ func Assemble(ctx context.Context, options Options) (_ *Services, err error) {
 	return &Services{
 		Store: store, Media: media, Changes: changes, Assets: assets,
 		Catalog: catalog, Nodes: nodes, Projects: projects, Libraries: libraries,
-		Undo: undoService, OpenConfigPath: options.OpenConfigPath,
+		Undo: undoService,
 	}, nil
 }

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/plugins/sqlite"
 	"github.com/k-azv/kurobako/internal/app"
 	"github.com/k-azv/kurobako/internal/asset"
 	"github.com/k-azv/kurobako/internal/generation"
@@ -249,7 +250,7 @@ func TestAssemblyShutdownCancelsBlockedWorkerAndKeepsIntermediateState(t *testin
 	saveDesktopConfig(t, s, nodeView.Node.ID, prov.ID, "image-01", generation.NodeKindImage, "reference", "关闭等待",
 		[]node.ReferenceSlot{{Kind: "independent_asset", AssetID: input.ID, Role: "reference"}})
 	shell := &desktop{}
-	shell.configure(s)
+	shell.configure(s, nil)
 	task, err := s.Nodes.SubmitNodeTask(ctx, nodeView.Node.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -296,7 +297,7 @@ func TestQuitCancelDoesNotPauseScheduler(t *testing.T) {
 	fake.SetInitialV2Status("queued")
 	s := openDesktopServices(t, withFastDesktopEngine)
 	shell := &desktop{}
-	shell.configure(s)
+	shell.configure(s, nil)
 	t.Cleanup(func() { _ = shell.shutdown(context.Background()) })
 
 	proj := must(s.Projects.CreateProject(ctx, "退出取消"))(t)
@@ -334,7 +335,7 @@ func TestQuitConfirmationDelayDoesNotConsumeFinalizeBudget(t *testing.T) {
 	fake.SetInitialV2Status("queued")
 	s := openDesktopServices(t, withFastDesktopEngine)
 	shell := &desktop{}
-	shell.configure(s)
+	shell.configure(s, nil)
 	const budget = 250 * time.Millisecond
 	shell.quitFinalizeTimeout = budget
 	proj := must(s.Projects.CreateProject(ctx, "确认耗时"))(t)
@@ -387,7 +388,7 @@ func TestQuitDoesNotConfirmForOnlyUncertainTasks(t *testing.T) {
 	})
 	s := openDesktopServices(t, withFastDesktopEngine)
 	shell := &desktop{}
-	shell.configure(s)
+	shell.configure(s, nil)
 	proj := must(s.Projects.CreateProject(ctx, "待确认退出"))(t)
 	prov := createDesktopMediaProvider(t, s, "待确认账号", fake.URL())
 	cn := must(s.Projects.CreateCanvasNode(ctx, proj.ID, "video", 0, 0))(t)
@@ -425,7 +426,7 @@ func TestQuitSaveFailureResumesSchedulerAndRestartRecoversRemoteTask(t *testing.
 	fake.SetMediaBytes(nil, nil, cachedDesktopMP4(t))
 	s := openDesktopServicesAt(t, dataDir, dbPath, withFastDesktopEngine)
 	shell := &desktop{}
-	shell.configure(s)
+	shell.configure(s, nil)
 
 	proj := must(s.Projects.CreateProject(ctx, "保存失败恢复"))(t)
 	prov := createDesktopMediaProvider(t, s, "保存失败账号", fake.URL())
@@ -610,7 +611,56 @@ func TestBindingsDeleteProjectClearsUndoRoutesFirstFillAndEncodesWireErrors(t *t
 		t.Fatalf("pending upload survived DeleteProject: err=%v", err)
 	}
 
-	// 3. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
+	// 3. 活跃任务阻断 DeleteProject/DeleteCanvasNodes 返回结构化错误且不清空撤销栈；解锁后经绑定删除并由 undoAPI 撤销恢复
+	activeProj := must(projAPI.CreateProject(ctx, "绑定守卫与转发"))(t)
+	pinned := must(projAPI.SetProjectPinned(ctx, activeProj.ID, true))(t)
+	if pinned.PinnedAt == nil {
+		t.Fatalf("SetProjectPinned = %#v", pinned)
+	}
+	if listed := must(projAPI.ListProjects(ctx))(t); len(listed) != 1 || listed[0].ID != activeProj.ID {
+		t.Fatalf("ListProjects = %#v", listed)
+	}
+	genAPI := generationAPI{service: services.Catalog}
+	undoBinding := undoAPI{service: services.Undo}
+	lockedNode := must(projAPI.CreateCanvasNode(ctx, activeProj.ID, "image", 0, 0))(t)
+	if _, err := services.Store.Transaction(ctx, []sqlite.Statement{{
+		SQL:  `INSERT INTO generation_tasks(id,project_id,node_id,node_kind,status,provider_id,model_id,input_mode,prompt,params_json,created_at,updated_at) VALUES('bind-active-task',?,?,'image','queued','p','m','reference','','{}',1,1)`,
+		Args: []any{activeProj.ID, lockedNode.Node.ID},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if task := must(genAPI.GetTask(ctx, "bind-active-task"))(t); task.ID != "bind-active-task" || task.Status != generation.TaskStatusQueued {
+		t.Fatalf("generationAPI.GetTask = %#v", task)
+	}
+	if tasks := must(genAPI.ListProjectTasks(ctx, activeProj.ID))(t); len(tasks) != 1 || tasks[0].ID != "bind-active-task" {
+		t.Fatalf("generationAPI.ListProjectTasks = %#v", tasks)
+	}
+	if err := projAPI.DeleteProject(ctx, activeProj.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) || !strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("blocked DeleteProject = %v", err)
+	}
+	if st := must(undoBinding.State(ctx, activeProj.ID))(t); !st.CanUndo || st.Depth != 1 {
+		t.Fatalf("blocked DeleteProject cleared undo stack: %#v", st)
+	}
+	if err := projAPI.DeleteCanvasNodes(ctx, activeProj.ID, []string{lockedNode.Node.ID}); !errors.Is(err, generation.ErrNodeLocked) || !strings.HasPrefix(err.Error(), platform.AppErrorPrefix) {
+		t.Fatalf("blocked DeleteCanvasNodes = %v", err)
+	}
+	if _, err := services.Store.Transaction(ctx, []sqlite.Statement{{
+		SQL: `UPDATE generation_tasks SET status='succeeded',updated_at=2 WHERE id='bind-active-task'`,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	mustOK(t, projAPI.DeleteCanvasNodes(ctx, activeProj.ID, []string{lockedNode.Node.ID}))
+	if canvas := must(projAPI.GetCanvas(ctx, activeProj.ID))(t); len(canvas.Nodes) != 0 {
+		t.Fatalf("canvas after DeleteCanvasNodes = %#v", canvas)
+	}
+	if undone := must(undoBinding.Undo(ctx, activeProj.ID))(t); !undone.Applied || undone.Kind != undo.KindDeleteSelection {
+		t.Fatalf("undoAPI.Undo after DeleteCanvasNodes = %#v", undone)
+	}
+	if canvas := must(projAPI.GetCanvas(ctx, activeProj.ID))(t); len(canvas.Nodes) != 1 || canvas.Nodes[0].Node.ID != lockedNode.Node.ID {
+		t.Fatalf("canvas after undoAPI.Undo = %#v", canvas)
+	}
+
+	// 4. 绑定层错误统一编码为结构化 kurobako_err: 协议载荷
 	_, missingErr := nodeAPI.GetNode(ctx, "missing-node")
 	if missingErr == nil || !strings.HasPrefix(missingErr.Error(), platform.AppErrorPrefix) {
 		t.Fatalf("binding error = %v", missingErr)

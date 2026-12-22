@@ -45,22 +45,6 @@ func (c *projectCleanupHolderChecker) blobIDs() []string {
 	return append([]string(nil), c.queried...)
 }
 
-var projectCleanupTables = []string{
-	"asset_metadata", "asset_metadata_inputs", "blobs", "canvas_nodes", "generation_tasks",
-	"generation_task_inputs", "generation_versions", "library_asset_items", "library_folders",
-	"node_config", "node_config_assets", "node_references", "nodes", "project_assets", "projects",
-	"saved_prompt_attachments", "saved_prompts",
-}
-
-func snapshotCleanupDB(t *testing.T, store *platform.Store) map[string]string {
-	t.Helper()
-	out := make(map[string]string, len(projectCleanupTables))
-	for _, table := range projectCleanupTables {
-		out[table] = fmt.Sprintf("%#v", must(store.Query(context.Background(), "SELECT * FROM "+table+" ORDER BY rowid"))(t).Values)
-	}
-	return out
-}
-
 func assertCleanupHolders(t *testing.T, s *Services, blobID string, pa, li, att int64) {
 	t.Helper()
 	gotPA := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM project_assets WHERE blob_id=?", blobID)
@@ -68,14 +52,6 @@ func assertCleanupHolders(t *testing.T, s *Services, blobID string, pa, li, att 
 	gotAtt := testkit.RowCount(t, s.Store, "SELECT COUNT(*) FROM saved_prompt_attachments WHERE blob_id=?", blobID)
 	if gotPA != pa || gotLI != li || gotAtt != att {
 		t.Fatalf("blob %s holders = (%d,%d,%d), want (%d,%d,%d)", blobID, gotPA, gotLI, gotAtt, pa, li, att)
-	}
-}
-
-func assertCleanupFile(t *testing.T, s *Services, relPath string, want bool) {
-	t.Helper()
-	_, err := os.Stat(filepath.Join(s.Media.Root(), filepath.FromSlash(relPath)))
-	if (err == nil) != want {
-		t.Fatalf("file %s exists=%v (err=%v), want %v", relPath, err == nil, err, want)
 	}
 }
 
@@ -206,11 +182,11 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 
 	// 存在未终结任务时必须拒绝删除且零副作用
 	blockedRec := testkit.NewChangeRecorder(t, s.Changes)
-	beforeDB, beforeFiles := snapshotCleanupDB(t, s.Store), managedFiles(t, s.Media.Root())
+	beforeDB, beforeFiles := snapshotDB(t, s.Store), managedFiles(t, s.Media.Root())
 	if err := s.Projects.DeleteProject(ctx, srcProj.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
 		t.Fatalf("delete with active task = %v, want ErrProjectHasActiveTasks", err)
 	}
-	if len(blockedRec.Snapshot()) != 0 || !maps.Equal(beforeDB, snapshotCleanupDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) {
+	if len(blockedRec.Snapshot()) != 0 || !maps.Equal(beforeDB, snapshotDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) {
 		t.Fatal("blocked project deletion modified state or emitted changes")
 	}
 
@@ -240,12 +216,12 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 		if _, err := s.Assets.GetBlob(ctx, dead.id); !errors.Is(err, asset.ErrBlobNotFound) {
 			t.Fatalf("dead blob %s = %v", dead.id, err)
 		}
-		assertCleanupFile(t, s, dead.rel, false)
+		assertManagedFile(t, s, dead.rel, false)
 	}
 	// 全局条目与共享 Blob 必须存活且可继续复用
 	globalItemBlob, gInBlob := must(s.Assets.GetBlob(ctx, globalItem.BlobID))(t), must(s.Assets.GetBlob(ctx, gIn.BlobID))(t)
-	assertCleanupFile(t, s, globalItemBlob.RelativePath, true)
-	assertCleanupFile(t, s, gInBlob.RelativePath, true)
+	assertManagedFile(t, s, globalItemBlob.RelativePath, true)
+	assertManagedFile(t, s, gInBlob.RelativePath, true)
 	if _, err := s.Assets.ImportImageFile(ctx, srcProj.ID, testkit.WritePNG(t, "", "rej.png", 2, 2)); err == nil {
 		t.Fatalf("write to deleted project = %v", err)
 	} else if appErr, ok := platform.AsAppError(err); !ok || appErr.Code != "project_not_found" {
@@ -262,11 +238,11 @@ func TestAssembledProjectDeletionLifecycle(t *testing.T) {
 	}
 	assertCleanupHolders(t, s, gIn.BlobID, 0, 1, 1)
 	mustOK(t, s.Libraries.DeleteAssetItem(ctx, gSharedItem.ID))
-	assertCleanupFile(t, s, gInBlob.RelativePath, true)
+	assertManagedFile(t, s, gInBlob.RelativePath, true)
 	mustOK(t, s.Libraries.DeleteAssetItem(ctx, globalItem.ID))
 	mustOK(t, s.Libraries.DeleteSavedPrompt(ctx, gPrompt.ID))
-	assertCleanupFile(t, s, globalItemBlob.RelativePath, false)
-	assertCleanupFile(t, s, gInBlob.RelativePath, false)
+	assertManagedFile(t, s, globalItemBlob.RelativePath, false)
+	assertManagedFile(t, s, gInBlob.RelativePath, false)
 }
 
 func TestAssembledProjectDeletionSQLOrder(t *testing.T) {
@@ -311,12 +287,12 @@ func TestAssembledProjectDeletionRollbackSkipsPostCommit(t *testing.T) {
 		SQL: `CREATE TRIGGER reject_project_delete BEFORE DELETE ON projects BEGIN SELECT RAISE(ABORT,'project cleanup rollback sentinel'); END`,
 	})
 	rec := testkit.NewChangeRecorder(t, s.Changes)
-	beforeDB, beforeFiles := snapshotCleanupDB(t, s.Store), managedFiles(t, s.Media.Root())
+	beforeDB, beforeFiles := snapshotDB(t, s.Store), managedFiles(t, s.Media.Root())
 
 	if err := s.Projects.DeleteProject(ctx, pid); err == nil || !strings.Contains(err.Error(), "project cleanup rollback sentinel") {
 		t.Fatalf("rollback failure = %v", err)
 	}
-	if !maps.Equal(beforeDB, snapshotCleanupDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
+	if !maps.Equal(beforeDB, snapshotDB(t, s.Store)) || !slices.Equal(beforeFiles, managedFiles(t, s.Media.Root())) ||
 		len(checker.blobIDs()) != 0 || len(rec.Snapshot()) != 0 {
 		t.Fatal("rollback leaked state, post-commit check, or change event")
 	}
@@ -356,9 +332,9 @@ func TestAssembledProjectDeletionPostCommitIsolation(t *testing.T) {
 			if _, paErr := s.Assets.GetBlob(ctx, pa.BlobID); (paErr == nil) != tc.failAsset {
 				t.Fatalf("asset blob err = %v, failAsset=%v", paErr, tc.failAsset)
 			}
-			assertCleanupFile(t, s, pa.RelativePath, tc.failAsset)
-			assertCleanupFile(t, s, liBlob.RelativePath, true)
-			assertCleanupChanges(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: proj.ID, Kind: "deleted"}})
+			assertManagedFile(t, s, pa.RelativePath, tc.failAsset)
+			assertManagedFile(t, s, liBlob.RelativePath, true)
+			assertChanges(t, rec.Snapshot(), []platform.Change{{Resource: platform.ProjectResource, ID: proj.ID, Kind: "deleted"}})
 			testkit.AssertForeignKeys(t, s.Store)
 		})
 	}
@@ -392,13 +368,13 @@ func TestAssembledRestartCleanupIncompleteArchives(t *testing.T) {
 	must(restarted.Assets.GetBlob(ctx, gItem.BlobID))(t)
 	must(restarted.Assets.GetBlob(ctx, gIn.BlobID))(t)
 	must(restarted.Libraries.GetSavedPrompt(ctx, gPrompt.ID))(t)
-	assertCleanupFile(t, restarted, gItemBlob.RelativePath, true)
-	assertCleanupFile(t, restarted, gInBlob.RelativePath, true)
+	assertManagedFile(t, restarted, gItemBlob.RelativePath, true)
+	assertManagedFile(t, restarted, gInBlob.RelativePath, true)
 	if _, err := restarted.Assets.GetBlob(ctx, "zero-blob"); !errors.Is(err, asset.ErrBlobNotFound) {
 		t.Fatalf("orphan blob = %v", err)
 	}
 	for _, rel := range []string{orphanRel, "restart-unregistered.png", "restart-interrupted.tmp"} {
-		assertCleanupFile(t, restarted, rel, false)
+		assertManagedFile(t, restarted, rel, false)
 	}
 }
 
@@ -433,7 +409,7 @@ func TestAssembledDeleteCanvasNodes(t *testing.T) {
 		{Resource: platform.NodeResource, ID: lockedNode.Node.ID, Kind: "deleted"},
 		{Resource: platform.NodeResource, ID: downstream.Node.ID, Kind: "updated"},
 	}
-	assertCleanupChanges(t, okRec.Snapshot(), wantChanges)
+	assertChanges(t, okRec.Snapshot(), wantChanges)
 }
 
 func TestAssembledPinnedProjectLifecycle(t *testing.T) {
@@ -463,11 +439,11 @@ func TestAssembledPinnedProjectLifecycle(t *testing.T) {
 	}
 
 	blockedRec := testkit.NewChangeRecorder(t, s.Changes)
-	beforeDB := snapshotCleanupDB(t, s.Store)
+	beforeDB := snapshotDB(t, s.Store)
 	if err := s.Projects.DeleteProject(ctx, older.ID); !errors.Is(err, project.ErrProjectHasActiveTasks) {
 		t.Fatalf("delete pinned project with active task = %v, want ErrProjectHasActiveTasks", err)
 	}
-	if len(blockedRec.Snapshot()) != 0 || !maps.Equal(beforeDB, snapshotCleanupDB(t, s.Store)) {
+	if len(blockedRec.Snapshot()) != 0 || !maps.Equal(beforeDB, snapshotDB(t, s.Store)) {
 		t.Fatal("blocked deletion of pinned project modified state or emitted changes")
 	}
 
@@ -480,18 +456,4 @@ func TestAssembledPinnedProjectLifecycle(t *testing.T) {
 	mustOK(t, s.Projects.DeleteProject(ctx, older.ID))
 	assertProjectRowsGone(t, s, older.ID, []string{nodeRec.Node.ID}, []string{"pinned-active-task"})
 	testkit.AssertForeignKeys(t, s.Store)
-}
-
-func assertCleanupChanges(t *testing.T, got, want []platform.Change) {
-	t.Helper()
-	if len(got) != len(want) {
-		t.Fatalf("changes = %#v, want %#v", got, want)
-	}
-	var prevRev uint64
-	for i := range want {
-		if got[i].Resource != want[i].Resource || got[i].ID != want[i].ID || got[i].Kind != want[i].Kind || got[i].Revision <= prevRev {
-			t.Fatalf("changes = %#v, want %#v (monotonic revision)", got, want)
-		}
-		prevRev = got[i].Revision
-	}
 }

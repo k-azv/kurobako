@@ -117,7 +117,7 @@ func TestAssemblyPublishesProviderTasksChangedOnCreateAndTerminal(t *testing.T) 
 	}
 }
 
-func TestAssembleAppServicesSyncsLinkedBaselineOnStartup(t *testing.T) {
+func TestAssembleSyncsLinkedBaselineOnStartup(t *testing.T) {
 	t.Parallel()
 	dataDir := t.TempDir()
 	visionOverride := false
@@ -196,7 +196,7 @@ func TestAssembleAppServicesSyncsLinkedBaselineOnStartup(t *testing.T) {
 	}
 }
 
-func TestAssembleAppServicesErrorPathsAndIdempotentClose(t *testing.T) {
+func TestAssembleErrorPathsAndIdempotentClose(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	if _, err := Assemble(ctx, Options{}); err == nil {
