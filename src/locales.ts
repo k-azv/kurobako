@@ -4384,6 +4384,54 @@ export interface Messages {
    */
   canvasFitView(): string;
   /**
+   * Accessible label for the canvas bottom bar button that opens node search with its shortcut.
+   *
+   * `Search nodes (Ctrl+F)`
+   */
+  canvasSearchTriggerAriaLabel(): string;
+  /**
+   * Tooltip title for the canvas bottom bar node search button with its shortcut.
+   *
+   * `Search (Ctrl+F)`
+   */
+  canvasSearchTriggerTitle(): string;
+  /**
+   * Accessible label for the floating canvas node search bar landmark.
+   *
+   * `Search canvas nodes`
+   */
+  canvasSearchBarAriaLabel(): string;
+  /**
+   * Accessible label for the canvas node search text input.
+   *
+   * `Search node names`
+   */
+  canvasSearchInputAriaLabel(): string;
+  /**
+   * Placeholder shown in the empty canvas node search input.
+   *
+   * `Search node names`
+   */
+  canvasSearchInputPlaceholder(): string;
+  /**
+   * Accessible label for closing the floating canvas node search bar.
+   *
+   * `Close search`
+   */
+  canvasSearchCloseAriaLabel(): string;
+  /**
+   * Screen reader status announced when the canvas node search query has no matches.
+   *
+   * `No matching nodes`
+   */
+  canvasSearchStatusNoMatches(): string;
+  /**
+   * Screen reader status announced for the active canvas node search match and total count.
+   *
+   * `{current} of {total} matching nodes`
+   */
+  canvasSearchStatusMatches(current: number, total: number): string;
+  /**
    * Node count segment in the multi-selection delete menu item.
    *
    * `{count, plural, one {# node} other {# nodes}}`
@@ -8159,6 +8207,14 @@ const catalog = createCatalog<Messages>({
     "canvasZoomReset": [],
     "canvasZoomIn": [],
     "canvasFitView": [],
+    "canvasSearchTriggerAriaLabel": [],
+    "canvasSearchTriggerTitle": [],
+    "canvasSearchBarAriaLabel": [],
+    "canvasSearchInputAriaLabel": [],
+    "canvasSearchInputPlaceholder": [],
+    "canvasSearchCloseAriaLabel": [],
+    "canvasSearchStatusNoMatches": [],
+    "canvasSearchStatusMatches": ["current", "total"],
     "canvasSelectionNodeCount": ["count"],
     "canvasSelectionEdgeCount": ["count"],
     "canvasMenuDeleteSelection": ["items"],
@@ -9398,6 +9454,14 @@ const catalog = createCatalog<Messages>({
       "canvasZoomReset": "Reset to 100%",
       "canvasZoomIn": "Zoom in",
       "canvasFitView": "Fit view",
+      "canvasSearchTriggerAriaLabel": "Search nodes (Ctrl+F)",
+      "canvasSearchTriggerTitle": "Search (Ctrl+F)",
+      "canvasSearchBarAriaLabel": "Search canvas nodes",
+      "canvasSearchInputAriaLabel": "Search node names",
+      "canvasSearchInputPlaceholder": "Search node names",
+      "canvasSearchCloseAriaLabel": "Close search",
+      "canvasSearchStatusNoMatches": "No matching nodes",
+      "canvasSearchStatusMatches": "{current} of {total} matching nodes",
       "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
       "canvasSelectionEdgeCount": "{count, plural, one {# link} other {# links}}",
       "canvasMenuDeleteSelection": "Delete {items}",
@@ -10636,6 +10700,14 @@ const catalog = createCatalog<Messages>({
       "canvasZoomReset": "重置为 100%",
       "canvasZoomIn": "放大",
       "canvasFitView": "适应画布",
+      "canvasSearchTriggerAriaLabel": "搜索节点 (Ctrl+F)",
+      "canvasSearchTriggerTitle": "搜索 (Ctrl+F)",
+      "canvasSearchBarAriaLabel": "搜索画布节点",
+      "canvasSearchInputAriaLabel": "搜索节点名称",
+      "canvasSearchInputPlaceholder": "搜索节点名称",
+      "canvasSearchCloseAriaLabel": "关闭搜索",
+      "canvasSearchStatusNoMatches": "没有匹配的节点",
+      "canvasSearchStatusMatches": "第 {current} 个，共 {total} 个匹配节点",
       "canvasSelectionNodeCount": "{count, plural, other {# 个节点}}",
       "canvasSelectionEdgeCount": "{count, plural, other {# 条连线}}",
       "canvasMenuDeleteSelection": "删除 {items}",

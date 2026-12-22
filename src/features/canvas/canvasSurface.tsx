@@ -9,7 +9,9 @@ import type {
   RefObject,
   SetStateAction,
 } from "react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useStore } from "zustand";
+import type { StoreApi } from "zustand/vanilla";
 import {
   Background,
   ReactFlow,
@@ -58,8 +60,10 @@ import {
 } from "./CanvasContextMenu";
 import { canvasStore, type CanvasTextSaver, type DragSession } from "./canvasStore";
 import type { CanvasToolMode } from "./canvasToolMode";
+import { CanvasSearchBar } from "./CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "./CanvasToolbar";
 import {
+  CanvasSearchContext,
   EditingTextContext,
   MultiSelectionContext,
   NodeResizeContext,
@@ -246,7 +250,7 @@ export interface CanvasSurfaceProps
   editing: TextEditingSession | null;
   playbackSuspension: {
     suspended: boolean;
-    selectedNodeID: string | null;
+    selectedNodeStore: StoreApi<{ readonly selectedNodeID: string | null }>;
     arbitrator: CanvasPlaybackArbitrator;
     registerFocusListener: (listener: (suspended: boolean) => void) => () => void;
     registerPauseHandler: (pause: () => void) => () => void;
@@ -559,6 +563,11 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
   } = context;
   const { messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
+  const searchContext = useContext(CanvasSearchContext);
+  const hasActiveSearchQuery = useStore(
+    searchContext.store,
+    (state) => state.open && state.normalizedQuery.length > 0,
+  );
 
   const [panning, setPanning] = useState(false);
   const multiSelectionMembers = useMemo(() => {
@@ -656,6 +665,7 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                   className="ticket-canvas"
                   tabIndex={0}
                   data-canvas-tool={toolMode}
+                  data-search-active={hasActiveSearchQuery ? "true" : undefined}
                   data-canvas-panning={panning && toolMode === "hand" ? "true" : undefined}
                   onPointerDownCapture={(event) => {
                     if (event.button !== 0 || !isBlankCanvasTarget(event.target)) return;
@@ -690,6 +700,8 @@ export function CanvasSurface(context: CanvasSurfaceProps): ReactElement {
                       selectOnlyNode={selectOnlyNode}
                     />
                   </MultiSelectionContext>
+
+                  <CanvasSearchBar />
 
                   {canvasReadState === "ready" && nodes.length === 0 ? (
                     <EmptyCanvasGuide

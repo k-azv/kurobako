@@ -1,7 +1,7 @@
-import { memo, useEffect, type ReactElement } from "react";
+import { memo, useContext, useEffect, type ReactElement } from "react";
 import { Panel, useReactFlow, useStore, type ReactFlowState } from "@xyflow/react";
 import { Divider } from "@/components/ui/divider";
-import { Hand, Minus, MousePointer2, Plus, Scan } from "@/components/ui/icons";
+import { Hand, Minus, MousePointer2, Plus, Scan, Search } from "@/components/ui/icons";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { Viewport } from "@/api/client";
 import { useLocale } from "@/lib/i18n";
@@ -9,6 +9,7 @@ import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import { canvasStore, useCanvasStore } from "./canvasStore";
 import { effectiveCanvasToolMode, type CanvasToolMode } from "./canvasToolMode";
+import { CanvasSearchContext } from "./contexts";
 
 export interface CanvasViewControlsProps {
   onRegisterViewportSync: (fn: (next: Viewport) => void) => void;
@@ -38,6 +39,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({
 }: CanvasViewControlsProps): ReactElement {
   const { messages } = useLocale();
   const reducedMotion = usePrefersReducedMotion();
+  const searchContext = useContext(CanvasSearchContext);
   const zoomPercent = useStore(selectZoomPercent);
   const toolMode = useCanvasStore(selectToolMode);
   const { fitView, setViewport, zoomIn, zoomOut, zoomTo } = useReactFlow();
@@ -141,6 +143,17 @@ export const CanvasViewControls = memo(function CanvasViewControls({
           aria-label={messages.canvasFitView()}
         >
           <Scan size={15} />
+        </button>
+      </TooltipHint>
+      <TooltipHint label={messages.canvasSearchTriggerTitle()} sideOffset={10}>
+        <button
+          className={iconBtnClass}
+          type="button"
+          data-testid="canvas-search-trigger"
+          onClick={() => searchContext.openSearch()}
+          aria-label={messages.canvasSearchTriggerAriaLabel()}
+        >
+          <Search size={15} />
         </button>
       </TooltipHint>
     </Panel>

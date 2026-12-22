@@ -56,6 +56,7 @@ import {
   blocksCanvasToolShortcut,
   hasBlockingOverlay,
   hasOpenEscapeLayer,
+  isInsideCanvasSearch,
   isInsideConfigurationDock,
   isTextEntryTarget,
 } from "@/lib/uiTargets";
@@ -81,13 +82,19 @@ import {
 } from "./canvasStore";
 import { effectiveCanvasToolMode } from "./canvasToolMode";
 import { CanvasSurface } from "./canvasSurface";
-import type { ExpandedVersionStoreState, VersionSelectorContextValue } from "./contexts";
+import {
+  CanvasSearchContext,
+  type ExpandedVersionStoreState,
+  type VersionSelectorContextValue,
+} from "./contexts";
 import { createCanvasVersionOperations } from "./configOverwritePreview";
 import type { CanvasFlowNode } from "./nodes/NodeFrame";
 import type { FlowInstance } from "./projectAssetPlacement";
 import type { TextEditorHandle } from "./TextEditor";
 import { useCanvasAnchor } from "./useCanvasAnchor";
+import { useCanvasNodeFocus } from "./useCanvasNodeFocus";
 import { useCanvasNodeNaming } from "./useCanvasNodeNaming";
+import { useCanvasSearch } from "./useCanvasSearch";
 import { useConfigOverwriteUi } from "./useConfigOverwriteUi";
 import { useCanvasPlayback } from "./usePlaybackLifecycle";
 
@@ -266,6 +273,10 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     () => createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
     [],
   );
+  const selectedNodeStore = useMemo(
+    () => createStore<{ readonly selectedNodeID: string | null }>(() => ({ selectedNodeID: null })),
+    [],
+  );
   const getExpandedVersionNodeID = useCallback(
     () => expandedStore.getState().expandedNodeID,
     [expandedStore],
@@ -291,6 +302,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const [textRevisions, setTextRevisions] = useState<Record<string, number>>({});
   const [onboardingFocusNodeID, setOnboardingFocusNodeID] = useState<string | null>(null);
 
+  useEffect(() => {
+    if (selectedNodeStore.getState().selectedNodeID === selectedNodeID) return;
+    selectedNodeStore.setState({ selectedNodeID });
+  }, [selectedNodeID, selectedNodeStore]);
+
   const connectionDrag = useRef<ConnectionDragState | null>(null);
   const aggregateDragRef = useRef(false);
   const dragSessions = useRef(new Map<string, DragSession>());
@@ -304,8 +320,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const textEditorRef = useRef<TextEditorHandle | null>(null);
   const anchorCallback = useRef(onSelectionAnchorChange);
   const noticeTimer = useRef<number | undefined>(undefined);
-  const focusHandoffFrame = useRef<number | null>(null);
-  const focusHandoffRequest = useRef(0);
   const audioDrawerHeights = useRef(new Map<string, number>());
   const desktopDropRef = useRef<(drop: FileDrop) => void>(() => {});
   const taskViewRef = useRef(taskView);
@@ -407,11 +421,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   useEffect(
     () => () => {
       if (noticeTimer.current !== undefined) window.clearTimeout(noticeTimer.current);
-      focusHandoffRequest.current += 1;
-      if (focusHandoffFrame.current !== null) {
-        cancelAnimationFrame(focusHandoffFrame.current);
-        focusHandoffFrame.current = null;
-      }
     },
     [],
   );
@@ -699,6 +708,31 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     viewport,
   });
 
+  const { scheduleAnchor, openConfigurationNode } = anchor;
+
+  const { centerAndSelectNode, handoffFocusToNodeCard, focusNode } = useCanvasNodeFocus({
+    canvas,
+    flow,
+    reducedMotion,
+    openConfigurationNode,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+  });
+
+  const {
+    context: searchContext,
+    openSearch,
+    closeSearch,
+    searchComposingRef,
+  } = useCanvasSearch({
+    projectID,
+    canvas,
+    flow,
+    nodes,
+    centerAndSelectNode,
+    handoffFocusToNodeCard,
+  });
+
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape" && (connectionDrag.current || aggregateDragRef.current)) return;
@@ -712,6 +746,11 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         insideNodeNameEditor: () =>
           event.target instanceof Element && Boolean(event.target.closest(".node-name-editor")),
         hasCanvasLayer: () => Boolean(configurationNode || expandedStore.getState().expandedNodeID),
+        isConnectionDragging: () => Boolean(connectionDrag.current || aggregateDragRef.current),
+        isTextEntryTarget: () => isTextEntryTarget(event.target),
+        insideSearchBar: () => isInsideCanvasSearch(event.target),
+        isSearchOpen: () => searchContext.store.getState().open,
+        isSearchComposing: () => searchComposingRef.current,
       });
       if (decision.kind === "block_penetration") {
         event.preventDefault();
@@ -719,12 +758,29 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
         return;
       }
       if (decision.kind === "execute_canvas_action") {
-        if (decision.action === "close_canvas_layer") {
-          event.preventDefault();
-          event.stopPropagation();
-          setExpandedVersionNodeID(null);
-          setConfigurationNode(null);
+        switch (decision.action) {
+          case "close_canvas_layer":
+            event.preventDefault();
+            event.stopPropagation();
+            setExpandedVersionNodeID(null);
+            setConfigurationNode(null);
+            return;
+          case "open_search":
+            event.preventDefault();
+            event.stopPropagation();
+            openSearch();
+            return;
+          case "close_search":
+            event.preventDefault();
+            event.stopPropagation();
+            closeSearch();
+            return;
         }
+      }
+      if (
+        event.key === "Escape" &&
+        (event.isComposing || event.keyCode === 229 || searchComposingRef.current)
+      ) {
         return;
       }
 
@@ -766,7 +822,16 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
     };
     window.addEventListener("keydown", handleKeyDown, true);
     return () => window.removeEventListener("keydown", handleKeyDown, true);
-  }, [configurationNode, expandedStore, setExpandedVersionNodeID]);
+  }, [
+    closeSearch,
+    configurationNode,
+    expandedStore,
+    openSearch,
+    searchComposingRef,
+    searchContext.store,
+    setConfigurationNode,
+    setExpandedVersionNodeID,
+  ]);
 
   useEffect(() => {
     const releaseSpacePan = () => {
@@ -783,82 +848,6 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       window.removeEventListener("blur", releaseSpacePan);
     };
   }, []);
-
-  const { scheduleAnchor, openConfigurationNode } = anchor;
-
-  const focusNode = useCallback(
-    (
-      nodeID: string,
-      options?: { openConfig?: boolean; allowRecordFallback?: boolean },
-    ): boolean => {
-      const instance = flow.current;
-      if (!instance) return false;
-      const node = instance.getNode(nodeID);
-      const record = options?.allowRecordFallback
-        ? canvasStore.getState().records.find((entry) => entry.node.id === nodeID)
-        : undefined;
-      if (!node && !record) return false;
-      const positionX = node?.position.x ?? record!.x;
-      const positionY = node?.position.y ?? record!.y;
-      const width = node?.measured?.width ?? node?.width ?? record?.width ?? 224;
-      const height = node?.measured?.height ?? node?.height ?? record?.height ?? 126;
-      if (options?.openConfig) {
-        openConfigurationNode(nodeID);
-      } else {
-        setConfigurationNode((current) => (current === nodeID ? current : null));
-      }
-      replaceNodes((current) =>
-        current.map((value) => {
-          const selected = value.id === nodeID;
-          return value.selected === selected ? value : { ...value, selected };
-        }),
-      );
-      void instance.setCenter(positionX + width / 2, positionY + height / 2, {
-        zoom: instance.getZoom(),
-        duration: reducedMotion ? 0 : 260,
-      });
-      const requestSeq = ++focusHandoffRequest.current;
-      if (focusHandoffFrame.current !== null) {
-        cancelAnimationFrame(focusHandoffFrame.current);
-        focusHandoffFrame.current = null;
-      }
-      let attempts = 0;
-      const canRetryHandoff = (): boolean => {
-        if (attempts === 0) return true;
-        const active = document.activeElement;
-        return active === null || active === document.body || active === canvas.current;
-      };
-      const focusCard = (): void => {
-        if (requestSeq !== focusHandoffRequest.current) return;
-        if (!canRetryHandoff()) {
-          focusHandoffFrame.current = null;
-          return;
-        }
-        const cards = canvas.current?.querySelectorAll<HTMLElement>("[data-canvas-main-card]");
-        const card = cards
-          ? [...cards].find((element) => element.dataset.canvasMainCard === nodeID)
-          : null;
-        if (card && focusConnectedElement(card) && document.activeElement === card) {
-          focusHandoffFrame.current = null;
-          return;
-        }
-        attempts += 1;
-        if (attempts >= 10) {
-          focusHandoffFrame.current = null;
-          const active = document.activeElement;
-          if (active === null || active === document.body) {
-            focusConnectedElement(canvas.current);
-          }
-          return;
-        }
-        focusHandoffFrame.current = requestAnimationFrame(focusCard);
-      };
-      // 刚恢复节点需等待首帧挂载与可见性测量完成，有限帧重试避免焦点跌回 body
-      focusHandoffFrame.current = requestAnimationFrame(focusCard);
-      return true;
-    },
-    [openConfigurationNode, reducedMotion, replaceNodes],
-  );
 
   useImperativeHandle(
     ref,
@@ -889,7 +878,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   const playbackSuspension = useMemo(
     () => ({
       suspended: Boolean(viewer || editing),
-      selectedNodeID,
+      selectedNodeStore,
       arbitrator: playback.arbitrator,
       registerFocusListener: playback.registerFocusListener,
       registerPauseHandler: playback.registerPauseHandler,
@@ -899,7 +888,7 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
       playback.arbitrator,
       playback.registerFocusListener,
       playback.registerPauseHandler,
-      selectedNodeID,
+      selectedNodeStore,
       viewer,
     ],
   );
@@ -1192,74 +1181,76 @@ export const Canvas = memo(function Canvas(props: CanvasProps): ReactElement {
   };
 
   return (
-    <CanvasSurface
-      {...assetActions}
-      {...nodeActions}
-      {...interactions}
-      {...keyboardMenu}
-      nodes={nodes}
-      edges={displayedEdges}
-      viewport={viewport}
-      flow={flow}
-      canvas={canvas}
-      connectionLineComponent={connectionLineComponent}
-      edgesRef={edgesRef}
-      nodesRef={nodesRef}
-      records={records}
-      connectionDrag={connectionDrag}
-      onMove={onMove}
-      anchorFrame={anchorFrame}
-      setConfigurationAnchorPending={setConfigurationAnchorPending}
-      dragSessions={dragSessions}
-      setDragging={setDragging}
-      commitMovedPositions={positionSaver.commitMovedPositions}
-      retryFailedPositions={positionSaver.retryFailedPositions}
-      detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
-      retryDetachedPromptSaves={retryDetachedPromptSaves}
-      discardDetachedPromptSaves={discardDetachedPromptSaves}
-      getExpandedVersionNodeID={getExpandedVersionNodeID}
-      setExpandedVersionNodeID={setExpandedVersionNodeID}
-      configurationNode={configurationNode}
-      setConfigurationNode={setConfigurationNode}
-      openConfigurationNode={anchor.openConfigurationNode}
-      scheduleAnchor={anchor.scheduleAnchor}
-      replaceNodes={replaceNodes}
-      setMenu={setMenu}
-      menu={menu}
-      nodeMenuRecord={nodeMenuRecord}
-      versionSelectorContext={versionSelectorContext}
-      textDocuments={textDocuments}
-      editing={editing}
-      playbackSuspension={playbackSuspension}
-      notifyNodeResize={notifyNodeResize}
-      nodeNameContext={nodeNaming.context}
-      renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
-      setLibraryOpen={setLibraryOpen}
-      hasOpenViewer={Boolean(viewer)}
-      exportState={mediaExport.state}
-      overlays={renderOverlays?.(overlaySlot)}
-      textEditorRef={textEditorRef}
-      textSaver={textSaver}
-      notice={notice}
-      focusCanvasNode={focusNode}
-      dismissNotice={dismissNotice}
-      error={error}
-      positionError={positionError}
-      canvasReadState={canvasReadState}
-      toolMode={toolMode}
-      aggregateDragRef={aggregateDragRef}
-      aggregateCommit={commitAggregateReferences}
-      onOnboardingNodeCreated={setOnboardingFocusNodeID}
-      configOverwriteOverlay={configOverwriteUi.overlay}
-      configApplyNotice={configOverwriteUi.configApplyNotice}
-      versionApplyError={configOverwriteUi.versionApplyError}
-      reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
-      undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
-      onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
-      onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
-      onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
-    >
-      {children}
-    </CanvasSurface>
+    <CanvasSearchContext value={searchContext}>
+      <CanvasSurface
+        {...assetActions}
+        {...nodeActions}
+        {...interactions}
+        {...keyboardMenu}
+        nodes={nodes}
+        edges={displayedEdges}
+        viewport={viewport}
+        flow={flow}
+        canvas={canvas}
+        connectionLineComponent={connectionLineComponent}
+        edgesRef={edgesRef}
+        nodesRef={nodesRef}
+        records={records}
+        connectionDrag={connectionDrag}
+        onMove={onMove}
+        anchorFrame={anchorFrame}
+        setConfigurationAnchorPending={setConfigurationAnchorPending}
+        dragSessions={dragSessions}
+        setDragging={setDragging}
+        commitMovedPositions={positionSaver.commitMovedPositions}
+        retryFailedPositions={positionSaver.retryFailedPositions}
+        detachedPromptError={detachedPromptFailures[0]?.error ?? ""}
+        retryDetachedPromptSaves={retryDetachedPromptSaves}
+        discardDetachedPromptSaves={discardDetachedPromptSaves}
+        getExpandedVersionNodeID={getExpandedVersionNodeID}
+        setExpandedVersionNodeID={setExpandedVersionNodeID}
+        configurationNode={configurationNode}
+        setConfigurationNode={setConfigurationNode}
+        openConfigurationNode={anchor.openConfigurationNode}
+        scheduleAnchor={anchor.scheduleAnchor}
+        replaceNodes={replaceNodes}
+        setMenu={setMenu}
+        menu={menu}
+        nodeMenuRecord={nodeMenuRecord}
+        versionSelectorContext={versionSelectorContext}
+        textDocuments={textDocuments}
+        editing={editing}
+        playbackSuspension={playbackSuspension}
+        notifyNodeResize={notifyNodeResize}
+        nodeNameContext={nodeNaming.context}
+        renameNodeFromMenu={nodeNaming.renameNodeFromMenu}
+        setLibraryOpen={setLibraryOpen}
+        hasOpenViewer={Boolean(viewer)}
+        exportState={mediaExport.state}
+        overlays={renderOverlays?.(overlaySlot)}
+        textEditorRef={textEditorRef}
+        textSaver={textSaver}
+        notice={notice}
+        focusCanvasNode={focusNode}
+        dismissNotice={dismissNotice}
+        error={error}
+        positionError={positionError}
+        canvasReadState={canvasReadState}
+        toolMode={toolMode}
+        aggregateDragRef={aggregateDragRef}
+        aggregateCommit={commitAggregateReferences}
+        onOnboardingNodeCreated={setOnboardingFocusNodeID}
+        configOverwriteOverlay={configOverwriteUi.overlay}
+        configApplyNotice={configOverwriteUi.configApplyNotice}
+        versionApplyError={configOverwriteUi.versionApplyError}
+        reloadingVersionApplyError={configOverwriteUi.reloadingVersionApplyError}
+        undoingVersionApplyError={configOverwriteUi.undoingVersionApplyError}
+        onRetryVersionApplyReload={configOverwriteUi.retryVersionApplyReload}
+        onUndoVersionApplyError={configOverwriteUi.undoVersionApplyError}
+        onDismissVersionApplyError={configOverwriteUi.dismissVersionApplyError}
+      >
+        {children}
+      </CanvasSurface>
+    </CanvasSearchContext>
   );
 });

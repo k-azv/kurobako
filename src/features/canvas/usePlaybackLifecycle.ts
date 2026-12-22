@@ -260,12 +260,12 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   const [selectionSuspended, setSelectionSuspended] = useState(false);
   const {
     suspended: suspensionActive,
-    selectedNodeID,
+    selectedNodeStore,
     arbitrator,
     registerFocusListener,
     registerPauseHandler,
   } = useContext(PlaybackSuspensionContext);
-  const previousSelectedRef = useRef(selectedNodeID);
+  const previousSelectedRef = useRef(selectedNodeStore.getState().selectedNodeID);
   const activeConsumer = useMediaConsumers(media.media_url);
   const player = useManagedMediaElement(media.media_url, visible || activeConsumer);
   const playback = useMediaPlayback({
@@ -300,16 +300,22 @@ export function usePlaybackLifecycle<MediaElement extends HTMLMediaElement>({
   );
 
   useEffect(() => {
-    const previous = previousSelectedRef.current;
-    previousSelectedRef.current = selectedNodeID;
-    if (selectedNodeID === null || selectedNodeID === nodeID) {
-      setSelectionSuspended(false);
-      return;
-    }
-    if (previous !== selectedNodeID) {
-      setSelectionSuspended(true);
-    }
-  }, [nodeID, selectedNodeID]);
+    const syncSelection = () => {
+      const previous = previousSelectedRef.current;
+      const selected = selectedNodeStore.getState().selectedNodeID;
+      previousSelectedRef.current = selected;
+      if (selected === null || selected === nodeID) {
+        setSelectionSuspended(false);
+        return;
+      }
+      if (previous !== selected) {
+        setSelectionSuspended(true);
+      }
+    };
+    const unsubscribe = selectedNodeStore.subscribe(syncSelection);
+    syncSelection();
+    return unsubscribe;
+  }, [nodeID, selectedNodeStore]);
 
   const anotherNodePlaying = useStore(
     arbitrator.store,

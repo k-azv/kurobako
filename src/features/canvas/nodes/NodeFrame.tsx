@@ -1,11 +1,18 @@
 import { Handle, Position, useUpdateNodeInternals, type Node as FlowNode } from "@xyflow/react";
 import { useContext, useEffect, useRef, type ReactNode, type RefObject } from "react";
+import { useStore } from "zustand";
 import type { MediaPreview, TaskSummary } from "@/api/client";
 import type { NodeKind } from "@/components/nodeKinds";
 import { taskNodeOverlayState, useTaskErrorMessage } from "@/lib/taskState";
 import { CircleAlert, LoaderCircle } from "@/components/ui/icons";
 import { Chip } from "@/components/ui/chip";
-import { NodeResizeContext, MultiSelectionContext } from "@/features/canvas/contexts";
+import type { CanvasSearchNodeState } from "@/features/canvas/canvasSearch";
+import {
+  CanvasSearchContext,
+  NodeResizeContext,
+  MultiSelectionContext,
+  type CanvasSearchStoreState,
+} from "@/features/canvas/contexts";
 import { NodeNameControl } from "@/components/shared/NodeNameControl";
 import { useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -23,6 +30,16 @@ interface CanvasNodeData extends Record<string, unknown> {
 }
 
 export type CanvasFlowNode = FlowNode<CanvasNodeData, NodeKind>;
+
+function selectSearchNodeState(
+  state: CanvasSearchStoreState,
+  nodeID: string,
+): CanvasSearchNodeState {
+  if (!state.open || state.normalizedQuery === "" || !state.rangesByNodeID.has(nodeID)) {
+    return "none";
+  }
+  return state.activeNodeID === nodeID ? "current" : "match";
+}
 
 export function EmptyMediaNode({
   kind,
@@ -125,6 +142,9 @@ export function NodeFrame({
   const taskOverlay = taskNodeOverlayState(displayTask);
   const taskError = useTaskErrorMessage(displayTask);
   const multiSelected = useContext(MultiSelectionContext)?.has(nodeID) ?? false;
+  const searchStore = useContext(CanvasSearchContext).store;
+  const searchMatchState = useStore(searchStore, (state) => selectSearchNodeState(state, nodeID));
+  const searchRanges = useStore(searchStore, (state) => state.rangesByNodeID.get(nodeID));
 
   return (
     <article
@@ -136,10 +156,16 @@ export function NodeFrame({
       )}
       data-task-locked={taskLocked ? "true" : undefined}
       data-multi-selected={multiSelected ? "true" : undefined}
+      data-search-match={searchMatchState === "none" ? undefined : searchMatchState}
       aria-busy={taskLocked ? "true" : undefined}
     >
       <div className="relative w-[224px]">
-        <NodeNameControl nodeID={nodeID} name={name} />
+        <NodeNameControl
+          nodeID={nodeID}
+          name={name}
+          highlightRanges={searchRanges}
+          highlightActive={searchMatchState === "current"}
+        />
         <Handle
           type="target"
           position={Position.Left}

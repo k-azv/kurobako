@@ -44,7 +44,12 @@ import {
 } from "@/lib/mediaAssets";
 import { activeMessages } from "@/lib/i18n";
 import { hasTaskLockedNode, type ProjectTaskView } from "@/lib/taskState";
-import { hasBlockingOverlay, isInsideConfigurationDock, isTextEntryTarget } from "@/lib/uiTargets";
+import {
+  hasBlockingOverlay,
+  isInsideCanvasSearch,
+  isInsideConfigurationDock,
+  isTextEntryTarget,
+} from "@/lib/uiTargets";
 import {
   connectionAllowed,
   pointerClientPoint,
@@ -969,6 +974,7 @@ export function useCanvasInteractions(options: UseCanvasInteractionsInput): {
           isTextEntryTarget(event.target) && hasBlockingOverlay(event.target),
         isTextEntryTarget: () => isTextEntryTarget(event.target),
         insideConfigurationDock: () => isInsideConfigurationDock(event.target),
+        insideSearchBar: () => isInsideCanvasSearch(event.target),
         hasSelection: () =>
           nodesRef.current.some((node) => node.selected) || edges.some((edge) => edge.selected),
       });

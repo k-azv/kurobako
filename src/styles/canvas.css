@@ -99,7 +99,9 @@
     box-shadow var(--motion-fast) var(--motion-ease-optical);
 }
 
-.react-flow__node:not(:focus):not(.selected) .node-main-card:not(:focus) {
+.react-flow__node:not(:focus):not(.selected)
+  .canvas-node:not([data-search-match])
+  .node-main-card:not(:focus) {
   outline: 1px solid var(--border-subtle);
   outline-offset: -1px;
 }
@@ -200,7 +202,8 @@
 
 .react-flow__node:hover .node-name-trigger,
 .react-flow__node.selected .node-name-trigger,
-.node-name-control.is-editing .node-name-trigger {
+.node-name-control.is-editing .node-name-trigger,
+.react-flow__node .canvas-node[data-search-match] .node-name-trigger {
   color: var(--ink-primary);
   opacity: 1;
 }
@@ -211,9 +214,34 @@
   outline-offset: 2px;
 }
 
-.react-flow__node:not(.selected):not(:focus):hover .node-main-card:not(:focus) {
+.react-flow__node:not(.selected):not(:focus):hover
+  .canvas-node:not([data-search-match])
+  .node-main-card:not(:focus) {
   outline-color: var(--border-emphasis);
   box-shadow: none;
+}
+
+.react-flow__node:not(:focus) .canvas-node[data-search-match="match"] .node-main-card:not(:focus) {
+  outline: 1px solid var(--rim-snap);
+  outline-offset: 1px;
+}
+
+.react-flow__node:not(:focus)
+  .canvas-node[data-search-match="current"]
+  .node-main-card:not(:focus) {
+  outline: 2px solid var(--ink-primary);
+  outline-offset: 2px;
+}
+
+.ticket-canvas[data-search-active="true"] .canvas-node:not([data-search-match]) .node-main-card {
+  opacity: 0.62;
+}
+
+.ticket-canvas[data-search-active="true"]
+  .canvas-node:not([data-search-match])
+  .node-name-control:not(.is-editing)
+  .node-name-trigger {
+  opacity: 0.45;
 }
 
 .react-flow__node.selected .node-main-card {

@@ -1,11 +1,18 @@
 import { act } from "react";
 import { afterEach, describe, expect, test } from "bun:test";
 import { ReactFlowProvider } from "@xyflow/react";
+import { createStore } from "zustand/vanilla";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { menuPointAnchor } from "@/components/ui/menu";
 import { CanvasContextMenu, selectionMenuDeleteLabel } from "@/features/canvas/CanvasContextMenu";
+import { CanvasSearchBar } from "@/features/canvas/CanvasSearchBar";
 import { CanvasToolbar, EmptyCanvasGuide } from "@/features/canvas/CanvasToolbar";
 import { CanvasViewControls } from "@/features/canvas/CanvasViewControls";
+import {
+  CanvasSearchContext,
+  createIdleCanvasSearchState,
+  type CanvasSearchStoreState,
+} from "@/features/canvas/contexts";
 import { AudioNode } from "@/features/canvas/nodes/AudioNode";
 import { ImageNode } from "@/features/canvas/nodes/ImageNode";
 import { VideoNode } from "@/features/canvas/nodes/VideoNode";
@@ -100,11 +107,68 @@ describe("canvas chrome bilingual rendering", () => {
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "Zoom out");
     expectAttr(controls.byTestID("zoom-level"), "aria-label", "Reset to 100%");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "Fit view");
+    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "Search nodes (Ctrl+F)");
     await switchLocale("zh-Hans");
     expectAttr(controls.byTestID("canvas-tool-select"), "aria-label", "选择工具 (V)");
     expectAttr(controls.byTestID("canvas-tool-hand"), "aria-label", "抓手工具 (H)");
     expectAttr(controls.byTestID("zoom-out"), "aria-label", "缩小");
     expectAttr(controls.byTestID("zoom-fit"), "aria-label", "适应画布");
+    expectAttr(controls.byTestID("canvas-search-trigger"), "aria-label", "搜索节点 (Ctrl+F)");
+  });
+
+  test("canvas search bar follows runtime locale switches", async () => {
+    setLocaleForTest("en");
+    const store = createStore<CanvasSearchStoreState>(() => ({
+      ...createIdleCanvasSearchState(),
+      open: true,
+      query: "rain",
+      normalizedQuery: "rain",
+      matches: [{ nodeID: "node-a", ranges: [{ start: 0, end: 4 }] }],
+      rangesByNodeID: new Map([["node-a", [{ start: 0, end: 4 }]]]),
+      activeNodeID: "node-a",
+    }));
+    const noop = () => {};
+    const search = await render(
+      <CanvasSearchContext
+        value={{
+          store,
+          openSearch: noop,
+          closeSearch: noop,
+          setQuery: noop,
+          setComposing: noop,
+        }}
+      >
+        <CanvasSearchBar />
+      </CanvasSearchContext>,
+    );
+    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "Search canvas nodes");
+    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "Search node names");
+    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "Search node names");
+    expectAttr(search.byTestID("canvas-search-close"), "aria-label", "Close search");
+    expectText(search.byTestID("canvas-search-count"), "1 / 1");
+    expectText(search.byTestID("canvas-search-status"), "1 of 1 matching nodes");
+
+    await switchLocale("zh-Hans");
+    expectAttr(search.byTestID("canvas-search-bar"), "aria-label", "搜索画布节点");
+    expectAttr(search.byTestID("canvas-search-input"), "aria-label", "搜索节点名称");
+    expectAttr(search.byTestID("canvas-search-input"), "placeholder", "搜索节点名称");
+    expectAttr(search.byTestID("canvas-search-close"), "aria-label", "关闭搜索");
+    expectText(search.byTestID("canvas-search-status"), "第 1 个，共 1 个匹配节点");
+
+    await act(async () => {
+      store.setState({
+        query: "missing",
+        normalizedQuery: "missing",
+        matches: [],
+        rangesByNodeID: new Map(),
+        activeNodeID: null,
+      });
+    });
+    expectText(search.byTestID("canvas-search-count"), "0 / 0");
+    expectText(search.byTestID("canvas-search-status"), "没有匹配的节点");
+    await switchLocale("en");
+    expectText(search.byTestID("canvas-search-count"), "0 / 0");
+    expectText(search.byTestID("canvas-search-status"), "No matching nodes");
   });
 
   test("context menu items and selection delete labels switch languages while open", async () => {

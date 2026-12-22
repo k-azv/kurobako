@@ -3790,6 +3790,48 @@
   "@canvasFitView": {
     "description": "Accessible label, tooltip, and menu item to fit all nodes into the canvas viewport."
   },
+  "canvasSearchTriggerAriaLabel": "Search nodes (Ctrl+F)",
+  "@canvasSearchTriggerAriaLabel": {
+    "description": "Accessible label for the canvas bottom bar button that opens node search with its shortcut."
+  },
+  "canvasSearchTriggerTitle": "Search (Ctrl+F)",
+  "@canvasSearchTriggerTitle": {
+    "description": "Tooltip title for the canvas bottom bar node search button with its shortcut."
+  },
+  "canvasSearchBarAriaLabel": "Search canvas nodes",
+  "@canvasSearchBarAriaLabel": {
+    "description": "Accessible label for the floating canvas node search bar landmark."
+  },
+  "canvasSearchInputAriaLabel": "Search node names",
+  "@canvasSearchInputAriaLabel": {
+    "description": "Accessible label for the canvas node search text input."
+  },
+  "canvasSearchInputPlaceholder": "Search node names",
+  "@canvasSearchInputPlaceholder": {
+    "description": "Placeholder shown in the empty canvas node search input."
+  },
+  "canvasSearchCloseAriaLabel": "Close search",
+  "@canvasSearchCloseAriaLabel": {
+    "description": "Accessible label for closing the floating canvas node search bar."
+  },
+  "canvasSearchStatusNoMatches": "No matching nodes",
+  "@canvasSearchStatusNoMatches": {
+    "description": "Screen reader status announced when the canvas node search query has no matches."
+  },
+  "canvasSearchStatusMatches": "{current} of {total} matching nodes",
+  "@canvasSearchStatusMatches": {
+    "description": "Screen reader status announced for the active canvas node search match and total count.",
+    "placeholders": {
+      "current": {
+        "type": "int",
+        "example": "1"
+      },
+      "total": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
   "canvasSelectionNodeCount": "{count, plural, one {# node} other {# nodes}}",
   "@canvasSelectionNodeCount": {
     "description": "Node count segment in the multi-selection delete menu item.",

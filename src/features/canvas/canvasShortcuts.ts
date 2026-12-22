@@ -1,4 +1,4 @@
-import { isUndoRedoShortcut, isUndoShortcut } from "@/lib/uiTargets";
+import { isCanvasSearchShortcut, isUndoRedoShortcut, isUndoShortcut } from "@/lib/uiTargets";
 import type { CanvasToolMode } from "./canvasToolMode";
 
 export interface CanvasShortcutKeyEvent {
@@ -8,6 +8,8 @@ export interface CanvasShortcutKeyEvent {
   readonly shiftKey: boolean;
   readonly altKey: boolean;
   readonly defaultPrevented: boolean;
+  readonly isComposing?: boolean;
+  readonly keyCode?: number;
 }
 
 type FactValue = boolean | (() => boolean);
@@ -20,6 +22,11 @@ export interface CanvasCaptureShortcutFacts {
   readonly insideConfigurationDock: FactValue;
   readonly insideNodeNameEditor: FactValue;
   readonly hasCanvasLayer: FactValue;
+  readonly isConnectionDragging: FactValue;
+  readonly isTextEntryTarget: FactValue;
+  readonly insideSearchBar: FactValue;
+  readonly isSearchOpen: FactValue;
+  readonly isSearchComposing: FactValue;
 }
 
 export interface CanvasBubbleShortcutFacts {
@@ -28,6 +35,7 @@ export interface CanvasBubbleShortcutFacts {
   readonly insideBlockingOverlayTextEntry: FactValue;
   readonly isTextEntryTarget: FactValue;
   readonly insideConfigurationDock: FactValue;
+  readonly insideSearchBar: FactValue;
   readonly hasSelection: FactValue;
 }
 
@@ -43,7 +51,7 @@ export interface CanvasToolShortcutFacts {
   readonly spacePanActive: boolean;
 }
 
-type CanvasCaptureAction = "close_canvas_layer";
+type CanvasCaptureAction = "close_canvas_layer" | "open_search" | "close_search";
 
 type CanvasBubbleAction = "undo" | "delete_selection";
 
@@ -72,6 +80,10 @@ function readFact(value: FactValue): boolean {
   return typeof value === "function" ? value() : value;
 }
 
+function isImeComposing(keyEvent: CanvasShortcutKeyEvent): boolean {
+  return keyEvent.isComposing === true || keyEvent.keyCode === 229;
+}
+
 function decideOverlayUndoIsolation(
   keyEvent: CanvasShortcutKeyEvent,
   hasBlockingOverlay: FactValue,
@@ -93,16 +105,43 @@ export function decideCanvasCaptureShortcut(
   );
   if (isolation === "delegate_to_editor") return { kind: "delegate_to_editor" };
   if (isolation === "block_penetration") return { kind: "block_penetration" };
-  if (facts.keyEvent.key === "Escape" && !facts.keyEvent.defaultPrevented) {
+  if (isCanvasSearchShortcut(facts.keyEvent)) {
+    if (facts.keyEvent.defaultPrevented || isImeComposing(facts.keyEvent)) {
+      return { kind: "delegate_to_editor" };
+    }
     if (
+      readFact(facts.isConnectionDragging) ||
+      readFact(facts.hasBlockingOverlay) ||
       readFact(facts.hasOpenEscapeLayer) ||
-      readFact(facts.insideConfigurationDock) ||
-      readFact(facts.insideNodeNameEditor)
+      readFact(facts.insideNodeNameEditor) ||
+      (readFact(facts.isTextEntryTarget) && !readFact(facts.insideSearchBar))
     ) {
+      return { kind: "delegate_to_editor" };
+    }
+    return { kind: "execute_canvas_action", action: "open_search" };
+  }
+  if (facts.keyEvent.key === "Escape") {
+    if (
+      facts.keyEvent.defaultPrevented ||
+      isImeComposing(facts.keyEvent) ||
+      readFact(facts.isSearchComposing)
+    ) {
+      return { kind: "delegate_to_editor" };
+    }
+    if (readFact(facts.hasOpenEscapeLayer) || readFact(facts.insideNodeNameEditor)) {
+      return { kind: "delegate_to_editor" };
+    }
+    if (readFact(facts.insideSearchBar) && readFact(facts.isSearchOpen)) {
+      return { kind: "execute_canvas_action", action: "close_search" };
+    }
+    if (readFact(facts.insideConfigurationDock)) {
       return { kind: "delegate_to_editor" };
     }
     if (readFact(facts.hasCanvasLayer)) {
       return { kind: "execute_canvas_action", action: "close_canvas_layer" };
+    }
+    if (readFact(facts.isSearchOpen)) {
+      return { kind: "execute_canvas_action", action: "close_search" };
     }
     return { kind: "delegate_to_editor" };
   }
@@ -126,7 +165,11 @@ export function decideCanvasBubbleShortcut(
   if (isolation === "not_undo_redo" && readFact(facts.hasBlockingOverlay)) {
     return { kind: "delegate_to_editor" };
   }
-  if (readFact(facts.isTextEntryTarget) || readFact(facts.insideConfigurationDock)) {
+  if (
+    readFact(facts.isTextEntryTarget) ||
+    readFact(facts.insideConfigurationDock) ||
+    readFact(facts.insideSearchBar)
+  ) {
     return { kind: "delegate_to_editor" };
   }
   if (undo) {

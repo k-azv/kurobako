@@ -4,6 +4,18 @@
   pointer-events: none;
 }
 
+.node-name-search-mark {
+  border-radius: var(--corner-micro);
+  background: var(--interactive-strong);
+  color: var(--ink-primary);
+  font: inherit;
+}
+
+.node-name-search-mark[data-search-current="true"] {
+  background: var(--ink-primary);
+  color: var(--ink-inverse);
+}
+
 .node-main-card[data-connection-target="true"]::after {
   position: absolute;
   z-index: 18;

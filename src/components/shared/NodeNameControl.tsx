@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactElement } from "react";
+import {
+  Fragment,
+  createContext,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { useStore } from "zustand";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
@@ -32,12 +41,52 @@ export const NodeNameContext = createContext<NodeNameContextValue>({
   saveRename: async () => false,
 });
 
+export interface NodeNameHighlightRange {
+  readonly start: number;
+  readonly end: number;
+}
+
 export interface NodeNameControlProps {
   nodeID: string;
   name: string;
+  highlightRanges?: readonly NodeNameHighlightRange[];
+  highlightActive?: boolean;
 }
 
-export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactElement {
+function renderHighlightedName(
+  name: string,
+  ranges: readonly NodeNameHighlightRange[],
+  active: boolean,
+): ReactNode[] {
+  const parts: ReactNode[] = [];
+  let cursor = 0;
+  ranges.forEach((range, index) => {
+    if (range.start > cursor) {
+      parts.push(<Fragment key={`text-${index}`}>{name.slice(cursor, range.start)}</Fragment>);
+    }
+    parts.push(
+      <mark
+        key={`mark-${index}`}
+        className="node-name-search-mark"
+        data-search-current={active ? "true" : undefined}
+      >
+        {name.slice(range.start, range.end)}
+      </mark>,
+    );
+    cursor = range.end;
+  });
+  if (cursor < name.length) {
+    parts.push(<Fragment key="text-tail">{name.slice(cursor)}</Fragment>);
+  }
+  return parts;
+}
+
+export function NodeNameControl({
+  nodeID,
+  name,
+  highlightRanges,
+  highlightActive = false,
+}: NodeNameControlProps): ReactElement {
   const { messages } = useLocale();
   const context = useContext(NodeNameContext);
   const triggerRef = useRef<HTMLButtonElement>(null);
@@ -79,7 +128,9 @@ export function NodeNameControl({ nodeID, name }: NodeNameControlProps): ReactEl
           begin();
         }}
       >
-        {name}
+        {highlightRanges && highlightRanges.length > 0
+          ? renderHighlightedName(name, highlightRanges, highlightActive)
+          : name}
       </button>
       {isEditing ? <NodeNameEditor nodeID={nodeID} initialValue={name} /> : null}
     </span>

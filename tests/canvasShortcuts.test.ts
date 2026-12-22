@@ -31,6 +31,11 @@ const capFacts = (ov: Partial<CanvasCaptureShortcutFacts> = {}): CanvasCaptureSh
   insideConfigurationDock: false,
   insideNodeNameEditor: false,
   hasCanvasLayer: false,
+  isConnectionDragging: false,
+  isTextEntryTarget: false,
+  insideSearchBar: false,
+  isSearchOpen: false,
+  isSearchComposing: false,
   ...ov,
 });
 const bubFacts = (ov: Partial<CanvasBubbleShortcutFacts> = {}): CanvasBubbleShortcutFacts => ({
@@ -39,6 +44,7 @@ const bubFacts = (ov: Partial<CanvasBubbleShortcutFacts> = {}): CanvasBubbleShor
   insideBlockingOverlayTextEntry: false,
   isTextEntryTarget: false,
   insideConfigurationDock: false,
+  insideSearchBar: false,
   hasSelection: false,
   ...ov,
 });
@@ -58,6 +64,8 @@ const toolFacts = (ov: Partial<CanvasToolShortcutFacts> = {}): CanvasToolShortcu
 const delegate = { kind: "delegate_to_editor" } as const;
 const block = { kind: "block_penetration" } as const;
 const closeLayer = { kind: "execute_canvas_action", action: "close_canvas_layer" } as const;
+const openSearch = { kind: "execute_canvas_action", action: "open_search" } as const;
+const closeSearch = { kind: "execute_canvas_action", action: "close_search" } as const;
 const undoAct = { kind: "execute_canvas_action", action: "undo" } as const;
 const deleteAct = { kind: "execute_canvas_action", action: "delete_selection" } as const;
 
@@ -123,8 +131,25 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
     ["open escape layer", {}, { hasBlockingOverlay: true, hasOpenEscapeLayer: true }, delegate],
     ["configuration dock", {}, { insideConfigurationDock: true, hasCanvasLayer: true }, delegate],
     ["node name editor", {}, { insideNodeNameEditor: true, hasCanvasLayer: true }, delegate],
+    ["search bar input closes search", {}, { insideSearchBar: true, isSearchOpen: true }, closeSearch],
+    [
+      "search bar input while canvas layer is open closes only search",
+      {},
+      { insideSearchBar: true, isSearchOpen: true, hasCanvasLayer: true },
+      closeSearch,
+    ],
+    ["canvas focus closes open search before selection", {}, { isSearchOpen: true }, closeSearch],
+    [
+      "canvas layer closes before open search when canvas focused",
+      {},
+      { isSearchOpen: true, hasCanvasLayer: true },
+      closeLayer,
+    ],
     ["no canvas layer", {}, {}, delegate],
     ["unowned canvas layer", {}, { hasBlockingOverlay: true, hasCanvasLayer: true }, closeLayer],
+    ["composing Escape delegates", { isComposing: true }, { insideSearchBar: true, isSearchOpen: true }, delegate],
+    ["keyCode 229 Escape delegates", { keyCode: 229 }, { isSearchOpen: true }, delegate],
+    ["search composing Escape delegates", {}, { isSearchComposing: true, isSearchOpen: true }, delegate],
   ])("Capture Escape (%s)", (_label, evt, facts, expected) =>
     expect(
       decideCanvasCaptureShortcut(
@@ -133,10 +158,105 @@ describe("decideCanvasCaptureShortcut & decideCanvasBubbleShortcut", () => {
     ).toEqual(expected),
   );
 
+  test.each<[string, KeyOv, Partial<CanvasCaptureShortcutFacts>, CanvasCaptureShortcutDecision]>([
+    ["Ctrl+F opens search", { key: "f", ctrlKey: true }, {}, openSearch],
+    ["Cmd+F opens search", { key: "F", metaKey: true }, {}, openSearch],
+    ["Ctrl+F in hand mode opens search", { key: "f", ctrlKey: true }, {}, openSearch],
+    [
+      "Ctrl+F inside open search bar refocuses",
+      { key: "f", ctrlKey: true },
+      { insideSearchBar: true, isSearchOpen: true },
+      openSearch,
+    ],
+    [
+      "Ctrl+F inside search input refocuses",
+      { key: "f", ctrlKey: true },
+      { insideSearchBar: true, isTextEntryTarget: true, isSearchOpen: true },
+      openSearch,
+    ],
+    [
+      "Ctrl+F in configuration dock non-text area opens search",
+      { key: "f", ctrlKey: true },
+      { insideConfigurationDock: true },
+      openSearch,
+    ],
+    [
+      "Ctrl+F with blocked modifiers delegates",
+      { key: "f", ctrlKey: true, shiftKey: true },
+      {},
+      delegate,
+    ],
+    ["Ctrl+Alt+F delegates", { key: "f", ctrlKey: true, altKey: true }, {}, delegate],
+    ["prevented Ctrl+F delegates", { key: "f", ctrlKey: true, defaultPrevented: true }, {}, delegate],
+    ["composing Ctrl+F delegates", { key: "f", ctrlKey: true, isComposing: true }, {}, delegate],
+    ["keyCode 229 Ctrl+F delegates", { key: "f", ctrlKey: true, keyCode: 229 }, {}, delegate],
+    ["dragging connection blocks Ctrl+F", { key: "f", ctrlKey: true }, { isConnectionDragging: true }, delegate],
+    ["blocking overlay blocks Ctrl+F", { key: "f", ctrlKey: true }, { hasBlockingOverlay: true }, delegate],
+    ["escape layer blocks Ctrl+F", { key: "f", ctrlKey: true }, { hasOpenEscapeLayer: true }, delegate],
+    ["node name editor blocks Ctrl+F", { key: "f", ctrlKey: true }, { insideNodeNameEditor: true }, delegate],
+    [
+      "prompt or rename input blocks Ctrl+F",
+      { key: "f", ctrlKey: true },
+      { isTextEntryTarget: true },
+      delegate,
+    ],
+  ])("Capture search shortcut (%s)", (_label, evt, facts, expected) =>
+    expect(
+      decideCanvasCaptureShortcut(
+        capFacts({ keyEvent: keyEvt(evt), ...facts }),
+      ),
+    ).toEqual(expected),
+  );
+
+  test("reads no lazy facts for ordinary keys and Ctrl+F allowed path avoids unrelated facts", () => {
+    let reads = 0;
+    const read = () => ((reads += 1), true);
+    expect(
+      decideCanvasCaptureShortcut(
+        capFacts({
+          keyEvent: keyEvt({ key: "f" }),
+          hasBlockingOverlay: read,
+          hasOpenEscapeLayer: read,
+          isSearchOpen: read,
+        }),
+      ),
+    ).toEqual(delegate);
+    expect(reads).toBe(0);
+
+    expect(
+      decideCanvasCaptureShortcut(
+        capFacts({
+          keyEvent: keyEvt({ key: "f", ctrlKey: true }),
+          hasBlockingOverlay: false,
+          isConnectionDragging: false,
+          hasOpenEscapeLayer: false,
+          insideNodeNameEditor: false,
+          isTextEntryTarget: false,
+          insideSearchBar: false,
+          isSearchOpen: read,
+          isSearchComposing: read,
+        }),
+      ),
+    ).toEqual(openSearch);
+    expect(reads).toBe(0);
+  });
+
   test.each<[string, KeyOv, Partial<CanvasBubbleShortcutFacts>, CanvasBubbleShortcutDecision]>([
     ["default prevented", { key: "z", ctrlKey: true, defaultPrevented: true }, {}, delegate],
     ["blocking overlay ordinary key", { key: "a" }, { hasBlockingOverlay: true }, delegate],
     ["text entry target", { key: "z", ctrlKey: true }, { isTextEntryTarget: true }, delegate],
+    [
+      "search bar button blocks undo",
+      { key: "z", ctrlKey: true },
+      { insideSearchBar: true },
+      delegate,
+    ],
+    [
+      "search bar button blocks delete",
+      { key: "Delete" },
+      { insideSearchBar: true, hasSelection: true },
+      delegate,
+    ],
     [
       "configuration dock",
       { key: "z", ctrlKey: true },

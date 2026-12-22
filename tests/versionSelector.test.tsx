@@ -131,13 +131,16 @@ function Harness({
       createStore<ExpandedVersionStoreState>(() => ({ expandedNodeID: null })),
   );
   const [arbitrator] = useState(() => createCanvasPlaybackCoordinator());
+  const [selectedNodeStore] = useState(() =>
+    createStore<{ readonly selectedNodeID: string | null }>(() => ({ selectedNodeID: null })),
+  );
   const del = onDelete ?? (async () => ({ remaining: versions.slice(0, 1), collapsed: true }));
   const sw = onSwitch ?? (async () => ({ apply: null }));
   return (
     <PlaybackSuspensionContext
       value={{
         suspended: false,
-        selectedNodeID: null,
+        selectedNodeStore,
         arbitrator,
         registerFocusListener: () => () => {},
         registerPauseHandler: () => () => {},

@@ -1,12 +1,14 @@
 import { createContext } from "react";
 import { createStore, type StoreApi } from "zustand/vanilla";
 import type { NodeVersion } from "@/api/client";
+import type { NodeNameHighlightRange } from "@/components/shared/NodeNameControl";
 import type {
   VersionApplyOutcome,
   VersionDeleteResult,
   VersionSwitchResult,
 } from "@/components/shared/workspaceContracts";
 import type { ConfigPreviewPlan } from "@/lib/configOverwrite";
+import type { CanvasSearchMatch } from "./canvasSearch";
 import type { CanvasPlaybackArbitrator, PlaybackFocusRegistry } from "./usePlaybackLifecycle";
 
 export const TextDocumentContext = createContext<{
@@ -27,7 +29,7 @@ export const MultiSelectionContext = createContext<ReadonlySet<string> | null>(n
 
 interface PlaybackSuspensionContextValue extends PlaybackFocusRegistry {
   suspended: boolean;
-  selectedNodeID: string | null;
+  selectedNodeStore: StoreApi<{ readonly selectedNodeID: string | null }>;
   arbitrator: CanvasPlaybackArbitrator;
 }
 
@@ -35,9 +37,13 @@ const defaultPlaybackStore = createStore<{ readonly playingID: string | null }>(
   playingID: null,
 }));
 
+const defaultSelectedNodeStore = createStore<{ readonly selectedNodeID: string | null }>(() => ({
+  selectedNodeID: null,
+}));
+
 export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContextValue>({
   suspended: false,
-  selectedNodeID: null,
+  selectedNodeStore: defaultSelectedNodeStore,
   arbitrator: {
     store: defaultPlaybackStore,
     startPlayback: () => {},
@@ -51,6 +57,50 @@ export const PlaybackSuspensionContext = createContext<PlaybackSuspensionContext
 });
 
 export const NodeResizeContext = createContext<(nodeID: string) => void>(() => {});
+
+export interface CanvasSearchStoreState {
+  readonly open: boolean;
+  readonly query: string;
+  readonly normalizedQuery: string;
+  readonly matches: readonly CanvasSearchMatch[];
+  readonly rangesByNodeID: ReadonlyMap<string, readonly NodeNameHighlightRange[]>;
+  readonly activeNodeID: string | null;
+  readonly locatedNodeID: string | null;
+  readonly focusRequestSeq: number;
+}
+
+export function createIdleCanvasSearchState(): CanvasSearchStoreState {
+  return {
+    open: false,
+    query: "",
+    normalizedQuery: "",
+    matches: [],
+    rangesByNodeID: new Map(),
+    activeNodeID: null,
+    locatedNodeID: null,
+    focusRequestSeq: 0,
+  };
+}
+
+const defaultCanvasSearchStore = createStore<CanvasSearchStoreState>(() =>
+  createIdleCanvasSearchState(),
+);
+
+export interface CanvasSearchContextValue {
+  store: StoreApi<CanvasSearchStoreState>;
+  openSearch: () => void;
+  closeSearch: () => void;
+  setQuery: (query: string) => void;
+  setComposing: (composing: boolean) => void;
+}
+
+export const CanvasSearchContext = createContext<CanvasSearchContextValue>({
+  store: defaultCanvasSearchStore,
+  openSearch: () => {},
+  closeSearch: () => {},
+  setQuery: () => {},
+  setComposing: () => {},
+});
 
 export interface ExpandedVersionStoreState {
   readonly expandedNodeID: string | null;
