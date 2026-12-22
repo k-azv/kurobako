@@ -272,7 +272,10 @@ function parseParams(value: string): ParsedParams {
   try {
     const parsed: unknown = JSON.parse(value || "{}");
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      return { ok: false, message: activeMessages().viewerMetaParamsParseError() };
+      return {
+        ok: false,
+        message: activeMessages().viewerMetaParamsParseError(),
+      };
     }
     return { ok: true, values: parsed as Record<string, unknown> };
   } catch {
@@ -383,152 +386,159 @@ function MetadataPanelContent({
   return (
     <TooltipProvider delay={280}>
       <section
-        className="ui-feedback-toast scroll-fade-bottom flex min-h-0 flex-col gap-3 overflow-y-auto border-l border-border-subtle bg-panel px-4 pt-3.5 pb-6 max-[760px]:border-t max-[760px]:border-l-0"
+        className="viewer-inspector scroll-fade-bottom flex min-h-0 flex-col overflow-y-auto border-l border-border-subtle max-[760px]:border-t max-[760px]:border-l-0"
         data-testid="viewer-metadata-panel"
         aria-label={messages.viewerMetadataLabel()}
       >
-        {applyControl ? (
-          <div className="flex flex-col gap-2">
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                variant="primary"
-                size="sm"
-                className="h-7 flex-none gap-1.5 px-3 text-[11px] font-semibold"
-                data-testid="viewer-apply-config"
-                disabled={applyControl.disabled || applyControl.applying}
-                onClick={applyControl.onApply}
-              >
-                {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
-                <span>{messages.viewerMetaApplyConfig()}</span>
-              </Button>
-              {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
+        <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-14 pl-4">
+          <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">
+            {messages.viewerMetadataLabel()}
+          </span>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 pt-3.5 pb-6">
+          {applyControl ? (
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="primary"
                   size="sm"
-                  className="h-7 flex-none gap-1 border border-status-done/25 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done shadow-none hover:not-disabled:bg-status-done/20 hover:not-disabled:text-status-done"
-                  data-testid="viewer-apply-undo"
-                  aria-label={receiptUndoActionLabel}
-                  title={receiptUndoActionLabel}
-                  disabled={
-                    applyControl.disabled ||
-                    applyControl.applying ||
-                    Boolean(applyControl.undoingReceipt)
-                  }
-                  aria-busy={applyControl.undoingReceipt || undefined}
-                  onClick={applyControl.onUndoReceipt}
+                  className="h-7 flex-none gap-1.5 px-3 text-[11px] font-semibold"
+                  data-testid="viewer-apply-config"
+                  disabled={applyControl.disabled || applyControl.applying}
+                  onClick={applyControl.onApply}
                 >
-                  {applyControl.undoingReceipt ? (
-                    <LoaderCircle className="spin" size={12} aria-hidden="true" />
-                  ) : (
-                    <RotateCcw size={12} aria-hidden="true" />
-                  )}
-                  <span>{messages.sharedActionUndo()}</span>
+                  {applyControl.applying ? <LoaderCircle className="spin" size={12} /> : null}
+                  <span>{messages.viewerMetaApplyConfig()}</span>
                 </Button>
-              ) : null}
-              {reloadError && applyControl.onRetryReload ? (
-                <VersionApplyReloadActions
-                  canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
-                  reloading={Boolean(applyControl.reloadingError)}
-                  undoing={Boolean(applyControl.undoingReloadError)}
-                  retryTestID="viewer-retry-reload"
-                  undoTestID="viewer-reload-undo"
-                  buttonClassName="h-7 flex-none gap-1 border border-border-strong bg-interactive-rest px-2.5 text-[11px] font-normal text-ink-primary shadow-none hover:not-disabled:bg-interactive-active"
-                  iconSize={12}
-                  onRetry={applyControl.onRetryReload}
-                  onUndo={applyControl.onUndoReloadError}
-                />
-              ) : null}
-            </div>
-            {visibleFeedback ? (
-              <p
-                className={cn(
-                  "m-0 min-w-0 rounded-xs px-2 py-1.5 text-[11px] leading-[1.45] [overflow-wrap:anywhere]",
-                  visibleFailed
-                    ? "bg-status-failed-soft text-status-failed"
-                    : "bg-interactive-subtle text-ink-secondary",
-                )}
-                role={visibleFailed ? "alert" : "status"}
-                data-testid="viewer-apply-feedback"
-              >
-                {visibleFeedback}
-              </p>
-            ) : null}
-          </div>
-        ) : null}
-        {metadata ? (
-          <>
-            <div
-              className={
-                applyControl ? "grid gap-2.5 border-t border-border-subtle pt-3" : "grid gap-2.5"
-              }
-            >
-              <GenerationFacts generation={generation} />
-            </div>
-            <div className="grid gap-1.5 border-t border-border-subtle pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-                  {messages.viewerMetaSectionPrompt()}
-                </span>
-                {archivedPromptTokensHaveContent(metadata.prompt) ? (
-                  <div className="flex items-center gap-1.5">
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      className="h-6 gap-1 rounded-xs bg-interactive-rest px-2 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
-                      data-testid="viewer-copy-prompt"
-                      aria-label={messages.viewerMetaCopyPromptAriaLabel()}
-                      onClick={() => void copyPrompt()}
-                    >
-                      {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
-                      <span>
-                        {promptCopyState === "copied"
-                          ? messages.viewerMetaCopied()
-                          : messages.viewerMetaCopy()}
-                      </span>
-                    </Button>
-                    {promptCopyState === "failed" ? (
-                      <span className="text-[11px] text-status-failed" role="alert">
-                        {messages.viewerMetaCopyFailed()}
-                      </span>
-                    ) : null}
-                  </div>
+                {applyControl.activeReceipt?.undoCommandID && applyControl.onUndoReceipt ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="h-7 flex-none gap-1 border border-status-done/25 bg-status-done-soft px-2.5 text-[11px] font-semibold text-status-done shadow-none hover:not-disabled:bg-status-done/20 hover:not-disabled:text-status-done"
+                    data-testid="viewer-apply-undo"
+                    aria-label={receiptUndoActionLabel}
+                    title={receiptUndoActionLabel}
+                    disabled={
+                      applyControl.disabled ||
+                      applyControl.applying ||
+                      Boolean(applyControl.undoingReceipt)
+                    }
+                    aria-busy={applyControl.undoingReceipt || undefined}
+                    onClick={applyControl.onUndoReceipt}
+                  >
+                    {applyControl.undoingReceipt ? (
+                      <LoaderCircle className="spin" size={12} aria-hidden="true" />
+                    ) : (
+                      <RotateCcw size={12} aria-hidden="true" />
+                    )}
+                    <span>{messages.sharedActionUndo()}</span>
+                  </Button>
+                ) : null}
+                {reloadError && applyControl.onRetryReload ? (
+                  <VersionApplyReloadActions
+                    canUndo={Boolean(reloadError.pendingReceipt.undoCommandID)}
+                    reloading={Boolean(applyControl.reloadingError)}
+                    undoing={Boolean(applyControl.undoingReloadError)}
+                    retryTestID="viewer-retry-reload"
+                    undoTestID="viewer-reload-undo"
+                    buttonClassName="h-7 flex-none gap-1 border border-border-strong bg-interactive-rest px-2.5 text-[11px] font-normal text-ink-primary shadow-none hover:not-disabled:bg-interactive-active"
+                    iconSize={12}
+                    onRetry={applyControl.onRetryReload}
+                    onUndo={applyControl.onUndoReloadError}
+                  />
                 ) : null}
               </div>
-              <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
-            </div>
-            <div className="grid gap-1.5 border-t border-border-subtle pt-3">
-              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-                {messages.viewerMetaSectionParameters()}
-              </span>
-              {parameters.ok ? (
-                renderParameterTable(parameters.rows)
-              ) : (
+              {visibleFeedback ? (
                 <p
-                  className="m-0 text-[11px] text-status-failed select-text"
-                  role="alert"
-                  data-testid="viewer-params-error"
+                  className={cn(
+                    "m-0 min-w-0 rounded-xs px-2 py-1.5 text-[11px] leading-[1.45] [overflow-wrap:anywhere]",
+                    visibleFailed
+                      ? "bg-status-failed-soft text-status-failed"
+                      : "bg-interactive-subtle text-ink-secondary",
+                  )}
+                  role={visibleFailed ? "alert" : "status"}
+                  data-testid="viewer-apply-feedback"
                 >
-                  {parameters.message}
+                  {visibleFeedback}
                 </p>
-              )}
+              ) : null}
             </div>
-            <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
-            <div className="grid gap-2 border-t border-border-subtle pt-3">
-              <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
-                {messages.viewerMetaSectionDirectInputs()}
-              </span>
-              {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
-            </div>
-          </>
-        ) : null}
-        {error ? (
-          <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
-            {error}
-          </p>
-        ) : null}
+          ) : null}
+          {metadata ? (
+            <>
+              <div
+                className={
+                  applyControl ? "grid gap-2.5 border-t border-border-subtle pt-3" : "grid gap-2.5"
+                }
+              >
+                <GenerationFacts generation={generation} />
+              </div>
+              <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                    {messages.viewerMetaSectionPrompt()}
+                  </span>
+                  {archivedPromptTokensHaveContent(metadata.prompt) ? (
+                    <div className="flex items-center gap-1.5">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        size="sm"
+                        className="h-6 gap-1 rounded-xs bg-interactive-rest px-2 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
+                        data-testid="viewer-copy-prompt"
+                        aria-label={messages.viewerMetaCopyPromptAriaLabel()}
+                        onClick={() => void copyPrompt()}
+                      >
+                        {promptCopyState === "copied" ? <Check size={11} /> : <Copy size={11} />}
+                        <span>
+                          {promptCopyState === "copied"
+                            ? messages.viewerMetaCopied()
+                            : messages.viewerMetaCopy()}
+                        </span>
+                      </Button>
+                      {promptCopyState === "failed" ? (
+                        <span className="text-[11px] text-status-failed" role="alert">
+                          {messages.viewerMetaCopyFailed()}
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                </div>
+                <MetadataPromptView metadata={metadata} onHighlightSlot={setHighlightedSlotIndex} />
+              </div>
+              <div className="grid gap-1.5 border-t border-border-subtle pt-3">
+                <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                  {messages.viewerMetaSectionParameters()}
+                </span>
+                {parameters.ok ? (
+                  renderParameterTable(parameters.rows)
+                ) : (
+                  <p
+                    className="m-0 text-[11px] text-status-failed select-text"
+                    role="alert"
+                    data-testid="viewer-params-error"
+                  >
+                    {parameters.message}
+                  </p>
+                )}
+              </div>
+              <RawGenerationInfo metadata={metadata} copyState={copyState} copy={copyRawJSON} />
+              <div className="grid gap-2 border-t border-border-subtle pt-3">
+                <span className="font-mono text-[11px] tracking-[0.04em] text-ink-muted">
+                  {messages.viewerMetaSectionDirectInputs()}
+                </span>
+                {renderMetadataInputs(metadata, previews, highlightedSlotIndex)}
+              </div>
+            </>
+          ) : null}
+          {error ? (
+            <p className="m-0 text-[11px] text-status-failed select-text" role="alert">
+              {error}
+            </p>
+          ) : null}
+        </div>
       </section>
     </TooltipProvider>
   );
@@ -1069,7 +1079,11 @@ export function useMediaViewerMetadata(
     const resolvedFallback = !message && result.ok ? fallback : null;
     if (!message && !resolvedFallback) return;
     if (result.ok) {
-      setApplyFeedbackState({ failed: false, message, fallback: resolvedFallback });
+      setApplyFeedbackState({
+        failed: false,
+        message,
+        fallback: resolvedFallback,
+      });
       scheduleFeedbackClear(epoch);
       return;
     }

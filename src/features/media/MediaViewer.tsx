@@ -71,9 +71,6 @@ import { MetadataPanel, useMediaViewerMetadata } from "./mediaViewerMetadata";
 
 export type { ViewerMedia };
 
-const VIEWER_TOOL_BUTTON_CLASS =
-  "grid size-7 flex-none cursor-pointer place-items-center rounded-sm border border-transparent bg-transparent p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical enabled:hover:bg-interactive-hover enabled:hover:text-ink-primary active:not-disabled:scale-[0.95] disabled:cursor-wait disabled:opacity-45 aria-pressed:border-border-emphasis aria-pressed:bg-interactive-active aria-pressed:text-ink-primary";
-
 export interface ViewerStageMenuState {
   anchor: MenuAnchor;
   returnFocus: HTMLElement | null;
@@ -179,6 +176,7 @@ function MediaViewerContent({
   const [element, setElement] = useState<HTMLMediaElement | null>(null);
   useManagedMediaElement(media.media_url, value.kind !== "image", element);
   const [stageMenu, setStageMenu] = useState<ViewerStageMenuState | null>(null);
+  const [viewerHovered, setViewerHovered] = useState(false);
 
   useEffect(() => registerMediaConsumer(media.media_url), [media.media_url]);
 
@@ -205,6 +203,12 @@ function MediaViewerContent({
   );
   const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
+  const chromeVisible =
+    value.kind === "audio" ||
+    viewerHovered ||
+    showMetadataPanel ||
+    exportBusy ||
+    Boolean(stageMenu);
   const exportCurrent = () => exportMedia(versionState.effectiveValue);
   const toggleMetadata = () => metadataState.setMetadataOpen((current) => !current);
   const closePendingSelection = () => {
@@ -229,7 +233,7 @@ function MediaViewerContent({
     close();
   };
 
-  const stopHeaderContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
+  const stopControlContextMenu = (event: ReactMouseEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();
     setStageMenu(null);
@@ -246,106 +250,46 @@ function MediaViewerContent({
       >
         <DialogContent
           size="stage"
-          className="media-viewer flex max-h-[calc(100vh-32px)] w-[min(1040px,calc(100vw-48px))] flex-col bg-base text-ink-primary max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]"
+          className="media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]"
           data-testid="media-viewer"
+          data-chrome-visible={chromeVisible ? "true" : "false"}
           aria-label={messages.viewerDialogAriaLabel()}
           finalFocus={restoreViewerFocus}
+          onPointerEnter={() => setViewerHovered(true)}
+          onPointerLeave={() => setViewerHovered(false)}
           onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
         >
           <DialogTitle className="sr-only">{viewerName}</DialogTitle>
-          <header
-            className="flex h-11 flex-none items-center justify-between gap-3 border-b border-border-subtle bg-base px-3.5"
-            data-testid="viewer-header"
+          <div
+            className="viewer-stage-chrome absolute top-2.5 right-3 z-[12]"
             data-viewer-control="true"
-            onContextMenu={stopHeaderContextMenu}
+            onContextMenu={stopControlContextMenu}
           >
-            <div className="min-w-0 flex-1 truncate text-[13px] leading-[1.35] font-semibold tracking-[-0.005em] text-ink-primary select-text">
-              {viewerName}
-            </div>
-            <div className="flex flex-none items-center gap-1.5">
-              <div
-                className="flex items-center gap-1"
-                data-testid="viewer-stage-tools"
-                data-viewer-control="true"
-              >
-                <Tooltip>
-                  <TooltipTrigger
-                    delay={300}
-                    render={
-                      <button
-                        className={VIEWER_TOOL_BUTTON_CLASS}
-                        data-media-focus="outer"
-                        type="button"
-                        aria-label={messages.viewerActionSaveAs()}
-                        aria-busy={exportBusy}
-                        disabled={exportBusy}
-                        onContextMenu={stopHeaderContextMenu}
-                        onClick={exportCurrent}
-                      >
-                        {exportBusy ? (
-                          <LoaderCircle className="spin" size={14} />
-                        ) : (
-                          <Download size={14} />
-                        )}
-                      </button>
-                    }
-                  />
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    {exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
-                  </TooltipContent>
-                </Tooltip>
-                {metadataAvailable ? (
-                  <Tooltip>
-                    <TooltipTrigger
-                      delay={300}
-                      render={
-                        <button
-                          className={VIEWER_TOOL_BUTTON_CLASS}
-                          data-media-focus="outer"
-                          type="button"
-                          aria-label={messages.viewerMetadataLabel()}
-                          aria-pressed={metadataState.metadataOpen}
-                          data-testid="viewer-metadata-toggle"
-                          onContextMenu={stopHeaderContextMenu}
-                          onClick={toggleMetadata}
-                        >
-                          <Info size={14} />
-                        </button>
-                      }
-                    />
-                    <TooltipContent side="bottom" sideOffset={6}>
-                      {messages.viewerMetadataLabel()}
-                    </TooltipContent>
-                  </Tooltip>
-                ) : null}
-              </div>
-              <span className="mx-0.5 h-4 w-px flex-none bg-border-subtle" aria-hidden="true" />
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      className="ui-dialog-close"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.sharedActionClose()}
-                      onContextMenu={stopHeaderContextMenu}
-                      onClick={close}
-                    >
-                      <XIcon size={15} aria-hidden="true" />
-                    </button>
-                  }
-                />
-                <TooltipContent side="bottom" sideOffset={6}>
-                  {messages.sharedActionClose()}
-                </TooltipContent>
-              </Tooltip>
-            </div>
-          </header>
+            <Tooltip>
+              <TooltipTrigger
+                delay={300}
+                render={
+                  <button
+                    className="viewer-stage-orb"
+                    data-media-focus="outer"
+                    type="button"
+                    aria-label={messages.sharedActionClose()}
+                    onContextMenu={stopControlContextMenu}
+                    onClick={close}
+                  >
+                    <XIcon size={15} aria-hidden="true" />
+                  </button>
+                }
+              />
+              <TooltipContent side="bottom" sideOffset={6}>
+                {messages.sharedActionClose()}
+              </TooltipContent>
+            </Tooltip>
+          </div>
           <div
             className={
               showMetadataPanel
-                ? "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_316px] overflow-hidden max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(200px,1fr)_minmax(0,40vh)]"
+                ? "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_316px] overflow-hidden max-[960px]:grid-cols-[minmax(0,1fr)_284px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(200px,1fr)_minmax(0,44vh)]"
                 : "grid min-h-0 flex-1 grid-cols-1 overflow-hidden"
             }
           >
@@ -357,6 +301,69 @@ function MediaViewerContent({
                 playback={playback}
                 setMediaElement={setElement}
                 element={element}
+                tools={
+                  <div
+                    className={
+                      showMetadataPanel
+                        ? "viewer-stage-chrome absolute top-2.5 right-3 z-[6] flex items-center gap-2"
+                        : "viewer-stage-chrome absolute top-2.5 right-[54px] z-[6] flex items-center gap-2"
+                    }
+                    data-testid="viewer-stage-tools"
+                    data-viewer-control="true"
+                    onContextMenu={stopControlContextMenu}
+                  >
+                    <Tooltip>
+                      <TooltipTrigger
+                        delay={300}
+                        render={
+                          <button
+                            className="viewer-stage-orb"
+                            data-media-focus="outer"
+                            type="button"
+                            aria-label={messages.viewerActionSaveAs()}
+                            aria-busy={exportBusy}
+                            disabled={exportBusy}
+                            onContextMenu={stopControlContextMenu}
+                            onClick={exportCurrent}
+                          >
+                            {exportBusy ? (
+                              <LoaderCircle className="spin" size={14} />
+                            ) : (
+                              <Download size={14} />
+                            )}
+                          </button>
+                        }
+                      />
+                      <TooltipContent side="bottom" sideOffset={6}>
+                        {exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
+                      </TooltipContent>
+                    </Tooltip>
+                    {metadataAvailable ? (
+                      <Tooltip>
+                        <TooltipTrigger
+                          delay={300}
+                          render={
+                            <button
+                              className="viewer-stage-orb"
+                              data-media-focus="outer"
+                              type="button"
+                              aria-label={messages.viewerMetadataLabel()}
+                              aria-pressed={metadataState.metadataOpen}
+                              data-testid="viewer-metadata-toggle"
+                              onContextMenu={stopControlContextMenu}
+                              onClick={toggleMetadata}
+                            >
+                              <Info size={14} />
+                            </button>
+                          }
+                        />
+                        <TooltipContent side="bottom" sideOffset={6}>
+                          {messages.viewerMetadataLabel()}
+                        </TooltipContent>
+                      </Tooltip>
+                    ) : null}
+                  </div>
+                }
               />
               <MediaExportFeedback state={exportState} placement="viewer" />
             </div>
@@ -559,107 +566,126 @@ function ViewerFooter({
   onSelectVersion,
 }: ViewerFooterProps) {
   const { messages } = useLocale();
+  const viewerName = media.name || messages.viewerMediaFallbackName();
   const stepButtonClass =
     "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border border-transparent bg-interactive-rest p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical hover:not-disabled:border-border-subtle hover:not-disabled:bg-interactive-active hover:not-disabled:text-ink-primary active:not-disabled:scale-[0.94] disabled:cursor-default disabled:opacity-35";
 
   return (
     <footer
-      className="flex min-h-11 flex-none items-center justify-between gap-3 border-t border-border-subtle bg-base px-3.5 py-2 select-text"
+      className="flex min-h-[46px] flex-none items-center justify-between gap-3 border-t border-border-subtle bg-base px-4 py-2 select-text"
       data-testid="viewer-footer"
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+        <span
+          className="max-w-[min(340px,42vw)] truncate text-[12.5px] leading-[1.35] font-semibold tracking-[-0.005em] text-ink-primary select-text"
+          title={viewerName}
+        >
+          {viewerName}
+        </span>
+        <span className="text-ink-muted/60 select-none" aria-hidden="true">
+          ·
+        </span>
         <div
           className="cursor-text font-mono text-[11px] leading-[1.35] text-ink-secondary tabular-nums select-text [overflow-wrap:anywhere]"
           data-testid="viewer-specs"
         >
           {viewerSpecs(kind, media)}
         </div>
-        {versions.length ? (
-          <div
-            className="flex items-center gap-1.5"
-            role="group"
-            aria-label={messages.viewerVersionNavAriaLabel()}
-          >
-            <Tooltip>
-              <TooltipTrigger
-                delay={300}
-                render={
-                  <button
-                    type="button"
-                    className={stepButtonClass}
-                    data-testid="viewer-version-previous"
-                    aria-label={messages.viewerVersionPrevious()}
-                    disabled={!previousVersion}
-                    onClick={() => onNavigate(-1)}
-                  >
-                    <ArrowLeft size={13} />
-                  </button>
-                }
-              />
-              <TooltipContent side="top" sideOffset={6}>
-                {messages.viewerVersionPrevious()}
-              </TooltipContent>
-            </Tooltip>
-            <span
-              className="inline-flex min-w-[92px] items-baseline justify-center gap-px font-mono text-[11px] whitespace-nowrap text-ink-secondary tabular-nums"
-              data-testid="viewer-version-status"
-              role="status"
-              aria-live="polite"
-            >
-              <b className="font-semibold text-ink-primary">
-                {previewVersion
-                  ? messages.sharedVersionBadge(previewVersion.version_number)
-                  : messages.viewerVersionHistoryFallback()}
-              </b>
-              <span>{messages.viewerVersionTotal(versions.length)}</span>
-              {previewVersion?.id === selectedVersionID ? (
-                <Chip
-                  size="xs"
-                  variant="status"
-                  className="ml-1.5 h-auto bg-interactive-active px-1.5 py-px font-sans text-[11px] leading-tight text-ink-primary ring-0"
-                  data-testid="viewer-version-selected"
-                >
-                  {messages.viewerVersionSelectedBadge()}
-                </Chip>
-              ) : null}
-            </span>
-            <Tooltip>
-              <TooltipTrigger
-                delay={300}
-                render={
-                  <button
-                    type="button"
-                    className={stepButtonClass}
-                    data-testid="viewer-version-next"
-                    aria-label={messages.viewerVersionNext()}
-                    disabled={!nextVersion}
-                    onClick={() => onNavigate(1)}
-                  >
-                    <ArrowRight size={13} />
-                  </button>
-                }
-              />
-              <TooltipContent side="top" sideOffset={6}>
-                {messages.viewerVersionNext()}
-              </TooltipContent>
-            </Tooltip>
-          </div>
-        ) : null}
       </div>
-      {previewVersion && canSelectVersion ? (
-        <div ref={selectionAnchor} className="flex flex-none">
-          {showSelectVersion ? (
-            <Button
-              type="button"
-              variant="primary"
-              size="sm"
-              className="h-7 gap-1.5 px-3 text-[11px] font-semibold"
-              data-testid="viewer-use-version"
-              onClick={onSelectVersion}
+      {versions.length || (previewVersion && canSelectVersion) ? (
+        <div className="flex flex-none items-center">
+          {versions.length ? (
+            <div
+              className="flex items-center gap-1.5"
+              role="group"
+              aria-label={messages.viewerVersionNavAriaLabel()}
             >
-              <Check size={13} />
-              <span>{messages.viewerUseThisVersion()}</span>
-            </Button>
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      type="button"
+                      className={stepButtonClass}
+                      data-testid="viewer-version-previous"
+                      aria-label={messages.viewerVersionPrevious()}
+                      disabled={!previousVersion}
+                      onClick={() => onNavigate(-1)}
+                    >
+                      <ArrowLeft size={13} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="top" sideOffset={6}>
+                  {messages.viewerVersionPrevious()}
+                </TooltipContent>
+              </Tooltip>
+              <span
+                className="inline-flex min-w-[92px] items-baseline justify-center gap-px font-mono text-[11px] whitespace-nowrap text-ink-secondary tabular-nums"
+                data-testid="viewer-version-status"
+                role="status"
+                aria-live="polite"
+              >
+                <b className="font-semibold text-ink-primary">
+                  {previewVersion
+                    ? messages.sharedVersionBadge(previewVersion.version_number)
+                    : messages.viewerVersionHistoryFallback()}
+                </b>
+                <span>{messages.viewerVersionTotal(versions.length)}</span>
+                {previewVersion?.id === selectedVersionID ? (
+                  <Chip
+                    size="xs"
+                    variant="status"
+                    className="ml-1.5 h-auto bg-interactive-active px-1.5 py-px font-sans text-[11px] leading-tight text-ink-primary ring-0"
+                    data-testid="viewer-version-selected"
+                  >
+                    {messages.viewerVersionSelectedBadge()}
+                  </Chip>
+                ) : null}
+              </span>
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      type="button"
+                      className={stepButtonClass}
+                      data-testid="viewer-version-next"
+                      aria-label={messages.viewerVersionNext()}
+                      disabled={!nextVersion}
+                      onClick={() => onNavigate(1)}
+                    >
+                      <ArrowRight size={13} />
+                    </button>
+                  }
+                />
+                <TooltipContent side="top" sideOffset={6}>
+                  {messages.viewerVersionNext()}
+                </TooltipContent>
+              </Tooltip>
+            </div>
+          ) : null}
+          {previewVersion && canSelectVersion ? (
+            <div
+              ref={selectionAnchor}
+              className={
+                showSelectVersion && versions.length ? "ml-3 flex flex-none" : "flex flex-none"
+              }
+            >
+              {showSelectVersion ? (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  className="h-[28px] gap-1.5 rounded-pill! px-3 text-[11px] font-semibold"
+                  data-testid="viewer-use-version"
+                  onClick={onSelectVersion}
+                >
+                  <Check size={13} />
+                  <span>{messages.viewerUseThisVersion()}</span>
+                </Button>
+              ) : null}
+            </div>
           ) : null}
         </div>
       ) : null}
@@ -727,7 +753,7 @@ function MediaViewerStage({
   return (
     <div
       ref={stage}
-      className="relative flex h-[min(62vh,520px)] min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-sunken p-3 max-[760px]:p-2"
+      className="relative flex h-[min(68vh,600px)] min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-canvas p-0"
       data-media-focus="inset-overlay"
       role="group"
       aria-label={messages.viewerStageAriaLabel()}
@@ -739,7 +765,7 @@ function MediaViewerStage({
     >
       {kind === "image" ? (
         <img
-          className="h-full w-full max-w-none rounded-xs object-contain"
+          className="h-full w-full max-w-none object-contain"
           src={media.media_url}
           alt={media.name || messages.sharedMediaImageAltFallback()}
           decoding="async"
@@ -749,7 +775,7 @@ function MediaViewerStage({
       {kind === "video" ? (
         <video
           ref={setMediaElement}
-          className="h-full w-full max-w-none rounded-xs bg-canvas object-contain"
+          className="h-full w-full max-w-none bg-canvas object-contain"
           aria-label={media.name || messages.sharedMediaVideoAltFallback()}
           playsInline
           preload="metadata"
@@ -768,8 +794,9 @@ function MediaViewerStage({
       {tools}
       {kind === "video" ? (
         <div
-          className="absolute inset-x-4 bottom-4 z-[2] flex items-center gap-2.5 rounded-pill border border-border-subtle bg-media-overlay px-2.5 py-1.5 shadow-hud-pill"
+          className="viewer-video-bar absolute inset-x-4 bottom-3.5 z-[4] flex items-center gap-2.5 px-2.5 py-1.5"
           data-testid="media-viewer-video-controls"
+          data-playing={!playback.paused ? "true" : "false"}
           data-viewer-control="true"
         >
           <button
