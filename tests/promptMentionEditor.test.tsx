@@ -769,7 +769,11 @@ describe("PromptEditor English mention menu and fallback labels", () => {
     const prevInnerHeight = window.innerHeight;
     Object.defineProperty(window, "innerHeight", { value: 240, configurable: true });
     registerCleanup(() => {
-      Object.defineProperty(window, "innerHeight", { value: prevInnerHeight, configurable: true });
+      Object.defineProperty(window, "innerHeight", {
+        value: prevInnerHeight,
+        writable: true,
+        configurable: true,
+      });
     });
     const slots: ReferenceSlot[] = Array.from({ length: 8 }, (_item, index) => ({
       ...independentReferenceSlot(
