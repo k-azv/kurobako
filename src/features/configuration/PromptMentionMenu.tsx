@@ -50,6 +50,14 @@ function estimateMentionMenuHeight(itemCount: number): number {
   return Math.min(MENU_MAX_HEIGHT, 12 + itemCount * 42);
 }
 
+function readElementRect(testID: string): DOMRect | null {
+  if (typeof document === "undefined") return null;
+  const rect = document
+    .querySelector<HTMLElement>(`[data-testid="${testID}"]`)
+    ?.getBoundingClientRect();
+  return rect && rect.width > 0 && rect.height > 0 ? rect : null;
+}
+
 function clampMentionPosition(
   anchorLeft: number,
   anchorTop: number,
@@ -61,39 +69,24 @@ function clampMentionPosition(
   const width = Math.min(MENU_WIDTH, Math.max(0, viewportWidth - MENU_MARGIN * 2));
   let left = Math.max(MENU_MARGIN, Math.min(anchorLeft, viewportWidth - width - MENU_MARGIN));
   let maxBottom = viewportHeight - MENU_MARGIN;
-  if (typeof document !== "undefined") {
-    const footer = document.querySelector<HTMLElement>('[data-testid="configuration-footer"]');
-    const footerRect = footer?.getBoundingClientRect();
-    if (
-      footerRect &&
-      footerRect.height > 0 &&
-      left < footerRect.right &&
-      left + width > footerRect.left
-    ) {
-      maxBottom = Math.min(maxBottom, footerRect.top - 8);
-    }
+  const footerRect = readElementRect("configuration-footer");
+  if (footerRect && left < footerRect.right && left + width > footerRect.left) {
+    maxBottom = Math.min(maxBottom, footerRect.top - 8);
   }
   const flipsAbove = anchorBottom + menuHeight > maxBottom;
   const top = flipsAbove
     ? Math.max(MENU_MARGIN, anchorTop - menuHeight)
     : Math.max(MENU_MARGIN, anchorBottom);
-  if (flipsAbove && typeof document !== "undefined") {
-    const quota = document.querySelector<HTMLElement>('[data-testid="configuration-quota"]');
-    const quotaRect = quota?.getBoundingClientRect();
-    if (
-      quotaRect &&
-      quotaRect.width > 0 &&
-      quotaRect.height > 0 &&
-      top < quotaRect.bottom + 6 &&
-      top + menuHeight > quotaRect.top - 6 &&
-      left < quotaRect.right + 6 &&
-      left + width > quotaRect.left - 6
-    ) {
-      const shiftedLeft = quotaRect.left - width - 8;
-      if (shiftedLeft >= MENU_MARGIN) {
-        left = shiftedLeft;
-      }
-    }
+  const quotaRect = flipsAbove ? readElementRect("configuration-quota") : null;
+  if (
+    quotaRect &&
+    top < quotaRect.bottom + 6 &&
+    top + menuHeight > quotaRect.top - 6 &&
+    left < quotaRect.right + 6 &&
+    left + width > quotaRect.left - 6
+  ) {
+    const shiftedLeft = quotaRect.left - width - 8;
+    if (shiftedLeft >= MENU_MARGIN) left = shiftedLeft;
   }
   return { left, top };
 }

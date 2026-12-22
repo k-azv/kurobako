@@ -381,43 +381,33 @@ function ProjectCoverContent({ project }: { project: Project }): ReactElement {
   const [stage, setStage] = useState<CoverStage>(() => initialCoverStage(project));
   const baseClass =
     "block aspect-video w-full border-b border-border-subtle bg-sunken object-cover";
-  if (stage === "thumbnail" && project.cover_thumbnail_url) {
+  if (stage === "media" && project.cover_media_url && project.cover_media_kind === "video") {
     return (
-      <img
-        className={baseClass}
-        data-testid="project-card-cover"
-        src={project.cover_thumbnail_url}
-        alt=""
-        decoding="async"
-        loading="lazy"
-        onError={() => setStage(project.cover_media_url ? "media" : "placeholder")}
-      />
-    );
-  }
-  if (stage === "media" && project.cover_media_url) {
-    if (project.cover_media_kind === "video") {
-      return (
-        <video
-          className={baseClass}
-          data-testid="project-card-cover"
-          src={project.cover_media_url}
-          muted
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-          onError={() => setStage("placeholder")}
-        />
-      );
-    }
-    return (
-      <img
+      <video
         className={baseClass}
         data-testid="project-card-cover"
         src={project.cover_media_url}
+        muted
+        playsInline
+        preload="metadata"
+        aria-hidden="true"
+        onError={() => setStage("placeholder")}
+      />
+    );
+  }
+  const imageSrc = stage === "thumbnail" ? project.cover_thumbnail_url : project.cover_media_url;
+  if (stage !== "placeholder" && imageSrc) {
+    return (
+      <img
+        className={baseClass}
+        data-testid="project-card-cover"
+        src={imageSrc}
         alt=""
         decoding="async"
         loading="lazy"
-        onError={() => setStage("placeholder")}
+        onError={() =>
+          setStage(stage === "thumbnail" && project.cover_media_url ? "media" : "placeholder")
+        }
       />
     );
   }

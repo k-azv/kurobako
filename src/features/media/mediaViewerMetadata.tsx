@@ -189,15 +189,6 @@ function resolveGenerationInfo(
   };
 }
 
-function humanizeParameterKey(key: string): string {
-  if (!key.includes("_")) return key;
-  return key
-    .split("_")
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 const KNOWN_ZH_PARAMETER_LABELS: Readonly<Record<string, string>> = {
   prompt_optimizer: "提示词优化",
   prompt_expansion_mode: "提示词扩写",
@@ -208,17 +199,15 @@ const KNOWN_ZH_PARAMETER_LABELS: Readonly<Record<string, string>> = {
 };
 
 function resolveLocalizedParameterLabel(key: string, locale: string): string {
-  if (locale.toLowerCase().startsWith("zh")) {
-    const localized = KNOWN_ZH_PARAMETER_LABELS[key];
-    if (localized) return localized;
+  if (locale.toLowerCase().startsWith("zh") && KNOWN_ZH_PARAMETER_LABELS[key]) {
+    return KNOWN_ZH_PARAMETER_LABELS[key];
   }
-  return humanizeParameterKey(key);
-}
-
-function resolveBooleanDisplayValue(rawValue: string): string | null {
-  if (rawValue === "true") return activeMessages().catalogOptionOn();
-  if (rawValue === "false") return activeMessages().catalogOptionOff();
-  return null;
+  if (!key.includes("_")) return key;
+  return key
+    .split("_")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
 }
 
 function resolveParameterRows(metadata: AssetMetadata | null, locale: string): ParametersResult {
@@ -247,13 +236,15 @@ function resolveParameterRows(metadata: AssetMetadata | null, locale: string): P
       });
       continue;
     }
-    const friendlyLabel = resolveLocalizedParameterLabel(key, locale);
-    const booleanValue = resolveBooleanDisplayValue(rawValue);
+    const label = resolveLocalizedParameterLabel(key, locale);
+    let displayValue = rawValue;
+    if (rawValue === "true") displayValue = messages.catalogOptionOn();
+    else if (rawValue === "false") displayValue = messages.catalogOptionOff();
     rows.push({
       key,
-      label: friendlyLabel,
-      rawKey: friendlyLabel !== key ? key : undefined,
-      value: booleanValue ?? rawValue,
+      label,
+      rawKey: label !== key ? key : undefined,
+      value: displayValue,
       rawValue,
     });
   }
@@ -808,76 +799,74 @@ function renderMetadataInputs(
     <div className="grid gap-1">
       {metadata.inputs.map((input, index) => {
         const highlighted = highlightedSlotIndex === input.slot_index;
+        const displayName = input.name || messages.sharedConfigUnnamedInput();
         const slotMeta = messages.viewerMetaInputSlotMeta(
           mediaKindLabel(input.kind),
           roleLabel(input.role),
           input.slot_index + 1,
         );
-        return input.removed ? (
+        let visual = <CircleSlash2 size={15} />;
+        if (!input.removed) {
+          visual =
+            input.kind === "text" ? (
+              <FileText size={15} />
+            ) : (
+              <MediaAssetVisual
+                kind={input.kind}
+                media={previews[input.input_asset_id]}
+                name={input.name}
+              />
+            );
+        }
+        return (
           <div
             key={input.slot_index}
             className={cn(
               rowBase,
-              "bg-status-failed-soft/55 text-status-failed",
               index > 0 && "border-t border-border-subtle/60",
-              highlighted && "bg-status-failed-soft ring-1 ring-inset ring-status-failed/45",
+              input.removed && "bg-status-failed-soft/55 text-status-failed",
+              highlighted &&
+                (input.removed
+                  ? "bg-status-failed-soft ring-1 ring-inset ring-status-failed/45"
+                  : "bg-interactive-hover ring-1 ring-inset ring-border-emphasis"),
             )}
-            data-testid={`metadata-input-removed-${input.slot_index}`}
+            data-testid={`metadata-input-${input.removed ? "removed-" : ""}${input.slot_index}`}
             data-highlighted={highlighted ? "true" : undefined}
           >
-            <span className={cn(visualBase, "bg-status-failed-soft text-status-failed")}>
-              <CircleSlash2 size={15} />
+            <span
+              className={cn(
+                visualBase,
+                input.removed && "bg-status-failed-soft text-status-failed",
+              )}
+            >
+              {visual}
             </span>
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className="flex min-w-0 items-center justify-between gap-2">
                 <strong
-                  className="min-w-0 flex-1 truncate text-[11px] font-semibold text-status-failed line-through decoration-status-failed/50"
-                  title={input.name || messages.sharedConfigUnnamedInput()}
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-[11px] font-semibold",
+                    input.removed
+                      ? "text-status-failed line-through decoration-status-failed/50"
+                      : "text-ink-primary",
+                  )}
+                  title={displayName}
                 >
-                  {input.name || messages.sharedConfigUnnamedInput()}
+                  {displayName}
                 </strong>
-                <em className="shrink-0 rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] leading-[1.2] font-medium whitespace-nowrap text-status-failed not-italic">
-                  {messages.viewerMetaInputRemovedBadge()}
-                </em>
+                {input.removed ? (
+                  <em className="shrink-0 rounded-xs bg-status-failed-soft px-1.5 py-0.5 text-[11px] leading-[1.2] font-medium whitespace-nowrap text-status-failed not-italic">
+                    {messages.viewerMetaInputRemovedBadge()}
+                  </em>
+                ) : null}
               </span>
               <small
-                className="truncate font-mono text-[11px] text-status-failed-muted"
+                className={cn(
+                  "truncate font-mono text-[11px]",
+                  input.removed ? "text-status-failed-muted" : "text-ink-muted",
+                )}
                 title={slotMeta}
               >
-                {slotMeta}
-              </small>
-            </span>
-          </div>
-        ) : (
-          <div
-            key={input.slot_index}
-            className={cn(
-              rowBase,
-              index > 0 && "border-t border-border-subtle/60",
-              highlighted && "bg-interactive-hover ring-1 ring-inset ring-border-emphasis",
-            )}
-            data-testid={`metadata-input-${input.slot_index}`}
-            data-highlighted={highlighted ? "true" : undefined}
-          >
-            <span className={visualBase}>
-              {input.kind === "text" ? (
-                <FileText size={15} />
-              ) : (
-                <MediaAssetVisual
-                  kind={input.kind}
-                  media={previews[input.input_asset_id]}
-                  name={input.name}
-                />
-              )}
-            </span>
-            <span className="grid min-w-0 flex-1 gap-0.5">
-              <strong
-                className="truncate text-[11px] font-semibold text-ink-primary"
-                title={input.name || messages.sharedConfigUnnamedInput()}
-              >
-                {input.name || messages.sharedConfigUnnamedInput()}
-              </strong>
-              <small className="truncate font-mono text-[11px] text-ink-muted" title={slotMeta}>
                 {slotMeta}
               </small>
             </span>
@@ -1101,27 +1090,19 @@ export function useMediaViewerMetadata(
     await runFeedbackAction(() => versionApplyFeedback.onUndoReceipt());
   };
 
+  const reloadActionBlocked =
+    !reloadError ||
+    !versionApplyFeedback ||
+    versionApplyFeedback.reloadingError ||
+    versionApplyFeedback.undoingError;
+
   const retryReload = async () => {
-    if (
-      !reloadError ||
-      !versionApplyFeedback ||
-      versionApplyFeedback.reloadingError ||
-      versionApplyFeedback.undoingError
-    ) {
-      return;
-    }
+    if (reloadActionBlocked) return;
     await runFeedbackAction(() => versionApplyFeedback.onRetryReload(reloadError), "reloaded");
   };
 
   const undoReloadError = async () => {
-    if (
-      !reloadError ||
-      !versionApplyFeedback ||
-      versionApplyFeedback.reloadingError ||
-      versionApplyFeedback.undoingError
-    ) {
-      return;
-    }
+    if (reloadActionBlocked) return;
     await runFeedbackAction(() => versionApplyFeedback.onUndoError(reloadError));
   };
 

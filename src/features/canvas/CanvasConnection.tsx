@@ -573,93 +573,50 @@ const EDGE_CLEARANCE_PX = 40;
 const DEFAULT_OBSTACLE_WIDTH_PX = 224;
 const DEFAULT_OBSTACLE_HEIGHT_PX = 144;
 
-interface ObstacleArcInput {
-  source: string;
-  target: string;
-  sourceX: number;
-  sourceY: number;
-  targetX: number;
-  targetY: number;
-  nodes: readonly Pick<Node, "id" | "position" | "measured">[];
-}
-
-function computeObstacleArcY(input: ObstacleArcInput): number | null {
-  const { source, target, sourceX, sourceY, targetX, targetY, nodes } = input;
+function computeObstacleArcY(
+  edge: Pick<EdgeProps, "source" | "target" | "sourceX" | "sourceY" | "targetX" | "targetY">,
+  nodes: readonly Pick<Node, "id" | "position" | "measured">[],
+): number | null {
+  const { source, target, sourceX, sourceY, targetX, targetY } = edge;
   const minX = Math.min(sourceX, targetX);
   const maxX = Math.max(sourceX, targetX);
   if (maxX - minX < 180) return null;
   const deltaX = targetX - sourceX;
   let obstacleTop = Infinity;
   let obstacleBottom = -Infinity;
-  let collided = false;
   for (const node of nodes) {
     if (node.id === source || node.id === target) continue;
-    const nodeLeft = node.position.x;
-    const nodeTop = node.position.y;
     const nodeWidth = node.measured?.width ?? DEFAULT_OBSTACLE_WIDTH_PX;
     const nodeHeight = node.measured?.height ?? DEFAULT_OBSTACLE_HEIGHT_PX;
-    if (nodeLeft + nodeWidth <= minX + 16 || nodeLeft >= maxX - 16) continue;
-    const midX = nodeLeft + nodeWidth / 2;
+    if (node.position.x + nodeWidth <= minX + 16 || node.position.x >= maxX - 16) continue;
+    const midX = node.position.x + nodeWidth / 2;
     const progress =
       Math.abs(deltaX) > 1 ? Math.max(0, Math.min(1, (midX - sourceX) / deltaX)) : 0.5;
     const lineY = sourceY + (targetY - sourceY) * progress;
-    if (lineY >= nodeTop - 14 && lineY <= nodeTop + nodeHeight + 14) {
-      collided = true;
-      obstacleTop = Math.min(obstacleTop, nodeTop);
-      obstacleBottom = Math.max(obstacleBottom, nodeTop + nodeHeight);
+    if (lineY >= node.position.y - 14 && lineY <= node.position.y + nodeHeight + 14) {
+      obstacleTop = Math.min(obstacleTop, node.position.y);
+      obstacleBottom = Math.max(obstacleBottom, node.position.y + nodeHeight);
     }
   }
-  if (!collided) return null;
+  if (!Number.isFinite(obstacleTop)) return null;
   const avgY = (sourceY + targetY) / 2;
   const belowY = obstacleBottom + EDGE_CLEARANCE_PX;
   const aboveY = obstacleTop - EDGE_CLEARANCE_PX;
   return Math.abs(belowY - avgY) <= Math.abs(avgY - aboveY) ? belowY : aboveY;
 }
 
-const CanvasEdge = memo(function CanvasEdge({
-  id,
-  source,
-  target,
-  sourceX,
-  sourceY,
-  targetX,
-  targetY,
-  sourcePosition,
-  targetPosition,
-  markerEnd,
-  style,
-}: EdgeProps): ReactElement {
-  const arcY = useStore((state) =>
-    computeObstacleArcY({
-      source,
-      target,
-      sourceX,
-      sourceY,
-      targetX,
-      targetY,
-      nodes: state.nodes,
-    }),
-  );
+const CanvasEdge = memo(function CanvasEdge(props: EdgeProps): ReactElement {
+  const { id, sourceX, sourceY, targetX, targetY, markerEnd, style } = props;
+  const arcY = useStore((state) => computeObstacleArcY(props, state.nodes));
   let path: string;
   if (arcY !== null) {
     const span = Math.max(80, Math.abs(targetX - sourceX) * 0.28);
     const dir = targetX >= sourceX ? 1 : -1;
-    const c1x = sourceX + dir * span;
-    const c2x = targetX - dir * span;
-    path = `M ${sourceX} ${sourceY} C ${c1x} ${arcY}, ${c2x} ${arcY}, ${targetX} ${targetY}`;
+    path = `M ${sourceX} ${sourceY} C ${sourceX + dir * span} ${arcY}, ${targetX - dir * span} ${arcY}, ${targetX} ${targetY}`;
   } else {
-    [path] = getBezierPath({
-      sourceX,
-      sourceY,
-      sourcePosition,
-      targetX,
-      targetY,
-      targetPosition,
-    });
+    [path] = getBezierPath(props);
   }
   return <BaseEdge id={id} path={path} markerEnd={markerEnd} style={style} />;
 });
 
-export const canvasEdgeTypes: EdgeTypes = {
-  default: CanvasEdge,
-};
+export const canvasEdgeTypes: EdgeTypes = { default: CanvasEdge };

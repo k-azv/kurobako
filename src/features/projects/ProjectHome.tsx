@@ -190,6 +190,46 @@ function ProjectHomeContent({
     : undefined;
   // 每次渲染读取当前时间，60 秒 tick 仅触发重渲染，避免新卡片沿用过期时间基准
   const relativeTimeNow = Date.now();
+  const renderProjectSection = (
+    testID: string,
+    list: Project[],
+    headingID?: string,
+    heading?: string,
+  ) =>
+    list.length > 0 ? (
+      <section className="flex flex-col gap-3.5" data-testid={testID} aria-labelledby={headingID}>
+        {heading && headingID ? (
+          <header className="flex items-center gap-2.5">
+            <h2
+              id={headingID}
+              className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-primary"
+              data-testid={headingID}
+            >
+              {heading}
+            </h2>
+            <span
+              className="rounded-xs bg-interactive-rest px-1.5 py-px font-mono text-[11px] leading-[1.35] font-medium text-ink-secondary tabular-nums"
+              aria-hidden="true"
+            >
+              {list.length}
+            </span>
+            <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
+          </header>
+        ) : null}
+        <div className={PROJECT_GRID_CLASS}>
+          {list.map((project) => (
+            <ProjectCard
+              key={project.id}
+              project={project}
+              now={relativeTimeNow}
+              opening={home.openingID === project.id}
+              menuOpen={cardMenu?.projectID === project.id}
+              actions={cards}
+            />
+          ))}
+        </div>
+      </section>
+    ) : null;
 
   return (
     <main className="mx-auto min-h-screen w-[min(1240px,calc(100%-56px))] pt-7 pb-16 max-[920px]:w-[calc(100%-32px)] max-[920px]:pt-5 max-[760px]:w-[min(calc(100%-28px),620px)] max-[760px]:pt-[18px]">
@@ -302,81 +342,19 @@ function ProjectHomeContent({
           </div>
         ) : null}
 
-        {sections.pinned.length > 0 ? (
-          <section
-            className="flex flex-col gap-3.5"
-            data-testid="project-section-pinned"
-            aria-labelledby="project-section-pinned-heading"
-          >
-            <header className="flex items-center gap-2.5">
-              <h2
-                id="project-section-pinned-heading"
-                className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-primary"
-                data-testid="project-section-pinned-heading"
-              >
-                {messages.projectsSectionPinned()}
-              </h2>
-              <span
-                className="rounded-xs bg-interactive-rest px-1.5 py-px font-mono text-[11px] leading-[1.35] font-medium text-ink-secondary tabular-nums"
-                aria-hidden="true"
-              >
-                {sections.pinned.length}
-              </span>
-              <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
-            </header>
-            <div className={PROJECT_GRID_CLASS}>
-              {sections.pinned.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  now={relativeTimeNow}
-                  opening={home.openingID === project.id}
-                  menuOpen={cardMenu?.projectID === project.id}
-                  actions={cards}
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
+        {renderProjectSection(
+          "project-section-pinned",
+          sections.pinned,
+          "project-section-pinned-heading",
+          messages.projectsSectionPinned(),
+        )}
 
-        {sections.unpinned.length > 0 ? (
-          <section
-            className="flex flex-col gap-3.5"
-            data-testid="project-section-unpinned"
-            aria-labelledby={sections.pinned.length > 0 ? "project-section-all-heading" : undefined}
-          >
-            {sections.pinned.length > 0 ? (
-              <header className="flex items-center gap-2.5">
-                <h2
-                  id="project-section-all-heading"
-                  className="m-0 text-xs leading-[1.35] font-semibold tracking-[0.02em] text-ink-primary"
-                  data-testid="project-section-all-heading"
-                >
-                  {messages.projectsSectionAll()}
-                </h2>
-                <span
-                  className="rounded-xs bg-interactive-rest px-1.5 py-px font-mono text-[11px] leading-[1.35] font-medium text-ink-secondary tabular-nums"
-                  aria-hidden="true"
-                >
-                  {sections.unpinned.length}
-                </span>
-                <span className="h-px flex-1 bg-border-subtle" aria-hidden="true" />
-              </header>
-            ) : null}
-            <div className={PROJECT_GRID_CLASS}>
-              {sections.unpinned.map((project) => (
-                <ProjectCard
-                  key={project.id}
-                  project={project}
-                  now={relativeTimeNow}
-                  opening={home.openingID === project.id}
-                  menuOpen={cardMenu?.projectID === project.id}
-                  actions={cards}
-                />
-              ))}
-            </div>
-          </section>
-        ) : null}
+        {renderProjectSection(
+          "project-section-unpinned",
+          sections.unpinned,
+          sections.pinned.length > 0 ? "project-section-all-heading" : undefined,
+          sections.pinned.length > 0 ? messages.projectsSectionAll() : undefined,
+        )}
       </section>
 
       {cardMenu && menuProject ? (

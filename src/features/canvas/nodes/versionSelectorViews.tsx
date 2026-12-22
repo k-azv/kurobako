@@ -10,7 +10,6 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
-import { useReducedMotion } from "motion/react";
 import type { NodeVersion } from "@/api/client";
 import {
   Check,
@@ -28,6 +27,7 @@ import { formatPlaybackTime } from "@/components/shared/MediaScrubber";
 import type { VersionKind } from "@/components/shared/workspaceContracts";
 import { usePlaybackLifecycle } from "@/features/canvas/usePlaybackLifecycle";
 import { useLocale } from "@/lib/i18n";
+import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import { stackCardStyle, useInlineVersionTransition } from "./InlineVersionTransition";
 
@@ -958,30 +958,16 @@ function AudioVersionDrawer({
 function AudioVersionStack({
   root,
   expanded,
-  drawer,
-  nodeID,
-  latestFirst,
-  selectedVersionID,
-  taskLocked,
-  loadError,
-  applyingVersionID,
-  appliedVersionID,
-  requestSwitch,
-  requestPointerSwitch,
-  previewVersion,
-  applyVersion,
-  deleteVersion,
-  openVersionMenu,
-  openVersionMenuFromKeyboard,
-  toggle,
+  versionCount: _versionCount,
   prefetchVersions,
-  retryLoad,
   dialog,
   menu,
   deleteDialog,
+  ...drawerProps
 }: RenderAudioVersionStackProps): React.JSX.Element {
   const { messages } = useLocale();
-  const reducedMotion = useReducedMotion() === true;
+  const { drawer, nodeID, latestFirst, toggle } = drawerProps;
+  const reducedMotion = usePrefersReducedMotion();
   const prevExpandedRef = useRef(expanded);
   const snapshotRef = useRef<{ rowCount: number; height: number } | null>(null);
   const [exitGhost, setExitGhost] = useState<{
@@ -1027,25 +1013,7 @@ function AudioVersionStack({
       onDoubleClick={(event) => event.stopPropagation()}
     >
       {expanded ? (
-        <AudioVersionDrawer
-          drawer={drawer}
-          nodeID={nodeID}
-          latestFirst={latestFirst}
-          selectedVersionID={selectedVersionID}
-          taskLocked={taskLocked}
-          loadError={loadError}
-          applyingVersionID={applyingVersionID}
-          appliedVersionID={appliedVersionID}
-          requestSwitch={requestSwitch}
-          requestPointerSwitch={requestPointerSwitch}
-          previewVersion={previewVersion}
-          applyVersion={applyVersion}
-          deleteVersion={deleteVersion}
-          openVersionMenu={openVersionMenu}
-          openVersionMenuFromKeyboard={openVersionMenuFromKeyboard}
-          toggle={toggle}
-          retryLoad={retryLoad}
-        />
+        <AudioVersionDrawer {...drawerProps} />
       ) : (
         <button
           className="group/lip nodrag nowheel pointer-events-auto relative mx-auto block h-3.5 w-[224px] cursor-pointer border-0 bg-transparent p-0 before:absolute before:inset-x-0 before:top-0 before:h-6 before:content-['']"

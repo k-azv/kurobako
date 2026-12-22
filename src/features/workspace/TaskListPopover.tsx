@@ -473,23 +473,21 @@ interface TaskItemControlsProps {
 const TASK_ACTION_BASE_CLASS =
   "h-[24px]! gap-1! rounded-pill! border! px-2.5! text-[11px]! leading-none font-semibold shadow-none! transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-wait disabled:opacity-50!";
 
+const TASK_ACTION_CANCEL_CLASS =
+  "border-border-strong! bg-interactive-hover! text-ink-primary! enabled:hover:border-border-emphasis! enabled:hover:bg-interactive-active!";
+
+const TASK_ACTION_DEFAULT_CLASS =
+  "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-border-strong! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary!";
+
+const TASK_ACTION_TONE_CLASS: Partial<Record<TaskAction, string>> = {
+  abandon:
+    "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-status-failed-border! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed!",
+  cancel: TASK_ACTION_CANCEL_CLASS,
+  withdraw: TASK_ACTION_CANCEL_CLASS,
+};
+
 function taskActionButtonClassName(action: TaskAction): string {
-  if (action === "abandon") {
-    return cn(
-      TASK_ACTION_BASE_CLASS,
-      "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-status-failed-border! enabled:hover:bg-status-failed-soft! enabled:hover:text-status-failed!",
-    );
-  }
-  if (action === "cancel" || action === "withdraw") {
-    return cn(
-      TASK_ACTION_BASE_CLASS,
-      "border-border-strong! bg-interactive-hover! text-ink-primary! enabled:hover:border-border-emphasis! enabled:hover:bg-interactive-active!",
-    );
-  }
-  return cn(
-    TASK_ACTION_BASE_CLASS,
-    "border-rim-resting! bg-interactive-subtle! text-ink-secondary! enabled:hover:border-border-strong! enabled:hover:bg-interactive-hover! enabled:hover:text-ink-primary!",
-  );
+  return cn(TASK_ACTION_BASE_CLASS, TASK_ACTION_TONE_CLASS[action] ?? TASK_ACTION_DEFAULT_CLASS);
 }
 
 function TaskItemControls({
