@@ -94,7 +94,7 @@ export function DialogContent({
   ...props
 }: DialogContentProps): React.JSX.Element {
   return (
-    <DialogPrimitive.Portal>
+    <DialogPrimitive.Portal className="ui-dialog-portal">
       {/* 嵌套 Dialog 默认省略 Backdrop，需强制渲染以在其 Portal 内遮住父弹窗 */}
       <DialogPrimitive.Backdrop
         forceRender

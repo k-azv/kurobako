@@ -211,10 +211,13 @@
   }
 
   .ui-checkbox[data-disabled] {
-    border-color: var(--border-strong);
-    background: var(--interactive-subtle);
     cursor: not-allowed;
     opacity: 0.56;
+  }
+
+  .ui-checkbox[data-disabled]:not([data-checked], [data-indeterminate]) {
+    border-color: var(--border-strong);
+    background: var(--interactive-subtle);
   }
 
   :where(:root[data-focus-modality="keyboard"]) .ui-checkbox:focus {
@@ -287,7 +290,10 @@
     transition: opacity var(--motion-micro) var(--motion-ease-optical);
   }
 
-  .ui-dialog-backdrop ~ .ui-dialog-backdrop {
+  .ui-dialog-portal:has(> .ui-dialog-backdrop:not([hidden]))
+    ~ .ui-dialog-portal
+    > .ui-dialog-backdrop,
+  .ui-dialog-portal .ui-dialog-portal > .ui-dialog-backdrop {
     background: var(--surface-scrim-nested);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -1361,16 +1367,11 @@
       transform var(--motion-normal) var(--motion-ease-optical);
   }
 
-  .media-viewer[data-chrome-visible="false"]:not(:hover):not(:focus-within)
-    .viewer-video-bar[data-playing="true"] {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  @media (hover: none) {
-    .media-viewer[data-chrome-visible="false"] .viewer-video-bar[data-playing="true"] {
-      opacity: 1;
-      transform: translateY(0);
+  @media (hover: hover) {
+    .media-viewer[data-chrome-visible="false"]:not(:hover):not(:focus-within)
+      .viewer-video-bar[data-playing="true"] {
+      opacity: 0;
+      transform: translateY(6px);
     }
   }
 

@@ -258,6 +258,7 @@ describe("UI primitives", () => {
     expect(css).toContain(
       '.ui-popover-trigger[data-popup-open]:not(.bg-accent, [data-param-state="warning"])',
     );
+    expect(css).toContain(".ui-checkbox[data-disabled]:not([data-checked], [data-indeterminate])");
     expect(css).not.toContain(".volume-fill {");
     expect(css).not.toContain(".volume-track {");
   });
@@ -288,6 +289,37 @@ describe("UI primitives", () => {
     expect(
       backdrops[1]!.compareDocumentPosition(viewports[1]!) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+
+    const nestedRule =
+      ".ui-dialog-portal:has(> .ui-dialog-backdrop:not([hidden])) ~ .ui-dialog-portal > .ui-dialog-backdrop, .ui-dialog-portal .ui-dialog-portal > .ui-dialog-backdrop";
+    for (const backdrop of backdrops) {
+      expect(backdrop.closest(".ui-dialog-portal")).not.toBeNull();
+    }
+    expect(backdrops[0]!.matches(nestedRule)).toBe(false);
+    expect(backdrops[1]!.matches(nestedRule)).toBe(true);
+
+    await view.unmount();
+
+    const siblingView = await render(
+      <>
+        <Dialog open>
+          <DialogContent data-testid="dialog-sibling-a">
+            <DialogTitle>Sibling A</DialogTitle>
+          </DialogContent>
+        </Dialog>
+        <Dialog open>
+          <DialogContent data-testid="dialog-sibling-b">
+            <DialogTitle>Sibling B</DialogTitle>
+          </DialogContent>
+        </Dialog>
+      </>,
+    );
+    expect(siblingView.byTestID("dialog-sibling-a")).toBeDefined();
+    expect(siblingView.byTestID("dialog-sibling-b")).toBeDefined();
+    const siblingBackdrops = Array.from(document.querySelectorAll(".ui-dialog-backdrop"));
+    expect(siblingBackdrops).toHaveLength(2);
+    expect(siblingBackdrops[0]!.matches(nestedRule)).toBe(false);
+    expect(siblingBackdrops[1]!.matches(nestedRule)).toBe(true);
   });
 
   test("Dialog size variants, DialogHeader close button, and segmented TabsList expose expected classes", async () => {

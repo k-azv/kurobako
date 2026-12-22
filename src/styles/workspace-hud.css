@@ -55,4 +55,5 @@
   border-color: var(--border-emphasis);
   background: var(--interactive-rest);
   box-shadow: 0 0 0 1.5px var(--focus-ring);
+  outline: 1.5px solid transparent;
 }
