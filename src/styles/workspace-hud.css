@@ -55,3 +55,13 @@
     height: 34px;
   }
 }
+
+:where(:root[data-focus-modality="keyboard"]) .task-card [data-testid="task-item-main"]:focus {
+  outline: none;
+}
+
+:where(:root[data-focus-modality="keyboard"]) .task-card:has([data-testid="task-item-main"]:focus) {
+  border-color: var(--border-emphasis);
+  background: var(--interactive-rest);
+  box-shadow: 0 0 0 1.5px var(--focus-ring);
+}

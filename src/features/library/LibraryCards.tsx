@@ -273,10 +273,10 @@ function CardActionMenu({
         type="button"
         data-media-focus={mediaOverlay ? "outer" : undefined}
         className={cn(
-          "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 p-0 transition-[background-color,color,opacity,transform] duration-150 ease-optical active:scale-[0.96] disabled:cursor-wait disabled:opacity-55",
+          "grid size-6 flex-none cursor-pointer place-items-center border-0 p-0 transition-[background-color,color,opacity,transform] duration-150 ease-optical active:scale-[0.96] disabled:cursor-wait disabled:opacity-55",
           mediaOverlay
-            ? "bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
-            : "bg-transparent text-ink-secondary hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
+            ? "rounded-pill bg-media-overlay text-ink-secondary ring-1 ring-inset ring-border-strong hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary"
+            : "rounded-xs bg-transparent text-ink-secondary hover:not-disabled:bg-interactive-strong hover:not-disabled:text-ink-primary aria-expanded:bg-interactive-strong aria-expanded:text-ink-primary",
           triggerClassName,
         )}
         aria-label={triggerLabel}
@@ -530,15 +530,15 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       aria-label={messages.libraryItemCardAriaLabel(item.name)}
     >
       {isText ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-1 overflow-hidden bg-elevated px-2.5 pt-2 pb-2 text-ink-secondary">
-          <div className="flex flex-none items-center gap-1.5 text-[11px] leading-[1.35] font-medium text-ink-muted">
-            <FileText size={12} className="flex-none" aria-hidden="true" />
-            <span className="truncate">{messages.libraryTextExcerptKind()}</span>
+        <>
+          <div className="absolute inset-0 overflow-hidden bg-elevated px-2.5 pt-2.5 pb-7 text-[11.5px] leading-[1.5] text-ink-secondary [overflow-wrap:anywhere]">
+            <p className="m-0">{excerpt(item.text_body ?? "")}</p>
           </div>
-          <p className="m-0 line-clamp-2 flex-none text-[11.5px] leading-[1.45] text-ink-secondary">
-            {excerpt(item.text_body ?? "")}
-          </p>
-        </div>
+          <div
+            className="library-text-card-blur pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[58%]"
+            aria-hidden="true"
+          />
+        </>
       ) : (
         <MediaFrame
           radius="sm"
@@ -559,7 +559,7 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
         <button
           type="button"
           data-media-focus="outer"
-          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-item-add-${item.id}`}
           aria-label={messages.libraryAddItemToCanvasAriaLabel(item.name)}
           title={messages.libraryActionAddToCanvas()}
@@ -611,10 +611,10 @@ export const LibraryAssetItemCard = memo(function LibraryAssetItemCard({
       </div>
       <div
         className={cn(
-          "pointer-events-none inset-x-0 bottom-0 z-1 grid gap-px px-2.5 pb-1.5 has-[input]:pointer-events-auto",
+          "pointer-events-none absolute inset-x-0 bottom-0 z-[1] grid gap-px bg-linear-to-t px-2.5 pb-1.5 has-[input]:pointer-events-auto",
           isText
-            ? "relative flex-none border-t border-border-subtle bg-base pt-1.5"
-            : "absolute bg-linear-to-t from-canvas/92 via-canvas/48 to-transparent pt-3.5",
+            ? "from-canvas/95 via-canvas/72 to-transparent pt-6"
+            : "from-canvas/92 via-canvas/48 to-transparent pt-3.5",
         )}
       >
         {renaming ? (
@@ -908,7 +908,7 @@ export const ProjectAssetCard = memo(function ProjectAssetCard({
         <button
           type="button"
           data-media-focus="outer"
-          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-xs border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
+          className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-pill border-0 bg-media-overlay px-2 text-[11px] font-semibold text-ink-primary ring-1 ring-inset ring-border-strong transition-[background-color,color,transform] duration-150 ease-optical hover:not-disabled:bg-accent hover:not-disabled:text-ink-inverse active:scale-[0.97] disabled:cursor-wait disabled:opacity-60"
           data-testid={`library-asset-add-${asset.id}`}
           aria-label={messages.libraryAddAssetToCanvasAriaLabel(name)}
           title={statusHint || messages.libraryActionAddToCanvas()}

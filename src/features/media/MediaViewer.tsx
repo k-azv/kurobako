@@ -8,10 +8,10 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type ReactElement,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { useWavesurfer } from "@wavesurfer/react";
+import { useReducedMotion } from "motion/react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
@@ -201,6 +201,22 @@ function MediaViewerContent({
     metadataState.metadataOpen &&
     (metadataState.metadata || metadataState.metadataError || canApplyConfig),
   );
+  const reducedMotion = useReducedMotion() === true;
+  const prevMetadataOpenRef = useRef(showMetadataPanel);
+  const [inspectorExiting, setInspectorExiting] = useState(false);
+
+  useLayoutEffect(() => {
+    const wasOpen = prevMetadataOpenRef.current;
+    prevMetadataOpenRef.current = showMetadataPanel;
+    if (showMetadataPanel || reducedMotion) {
+      setInspectorExiting(false);
+      return;
+    }
+    if (!wasOpen) return;
+    setInspectorExiting(true);
+    const timer = window.setTimeout(() => setInspectorExiting(false), 260);
+    return () => window.clearTimeout(timer);
+  }, [reducedMotion, showMetadataPanel]);
   const metadataAvailable = Boolean(metadataState.metadata || metadataState.metadataError);
   const exportBusy = exportState.status === "choosing" || exportState.status === "writing";
   const chromeVisible =
@@ -261,10 +277,67 @@ function MediaViewerContent({
         >
           <DialogTitle className="sr-only">{viewerName}</DialogTitle>
           <div
-            className="viewer-stage-chrome absolute top-2.5 right-3 z-[12]"
+            className="viewer-stage-chrome absolute top-2.5 right-3 z-[12] flex items-center gap-2"
             data-viewer-control="true"
             onContextMenu={stopControlContextMenu}
           >
+            <div
+              className="flex items-center gap-2"
+              data-testid="viewer-stage-tools"
+              data-viewer-control="true"
+              onContextMenu={stopControlContextMenu}
+            >
+              <Tooltip>
+                <TooltipTrigger
+                  delay={300}
+                  render={
+                    <button
+                      className="viewer-stage-orb"
+                      data-media-focus="outer"
+                      type="button"
+                      aria-label={messages.viewerActionSaveAs()}
+                      aria-busy={exportBusy}
+                      disabled={exportBusy}
+                      onContextMenu={stopControlContextMenu}
+                      onClick={exportCurrent}
+                    >
+                      {exportBusy ? (
+                        <LoaderCircle className="spin" size={14} />
+                      ) : (
+                        <Download size={14} />
+                      )}
+                    </button>
+                  }
+                />
+                <TooltipContent side="bottom" sideOffset={6}>
+                  {exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
+                </TooltipContent>
+              </Tooltip>
+              {metadataAvailable ? (
+                <Tooltip>
+                  <TooltipTrigger
+                    delay={300}
+                    render={
+                      <button
+                        className="viewer-stage-orb"
+                        data-media-focus="outer"
+                        type="button"
+                        aria-label={messages.viewerMetadataLabel()}
+                        aria-pressed={metadataState.metadataOpen}
+                        data-testid="viewer-metadata-toggle"
+                        onContextMenu={stopControlContextMenu}
+                        onClick={toggleMetadata}
+                      >
+                        <Info size={14} />
+                      </button>
+                    }
+                  />
+                  <TooltipContent side="bottom" sideOffset={6}>
+                    {messages.viewerMetadataLabel()}
+                  </TooltipContent>
+                </Tooltip>
+              ) : null}
+            </div>
             <Tooltip>
               <TooltipTrigger
                 delay={300}
@@ -286,14 +359,8 @@ function MediaViewerContent({
               </TooltipContent>
             </Tooltip>
           </div>
-          <div
-            className={
-              showMetadataPanel
-                ? "grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_316px] overflow-hidden max-[960px]:grid-cols-[minmax(0,1fr)_284px] max-[760px]:grid-cols-1 max-[760px]:grid-rows-[minmax(200px,1fr)_minmax(0,44vh)]"
-                : "grid min-h-0 flex-1 grid-cols-1 overflow-hidden"
-            }
-          >
-            <div className="flex min-h-0 min-w-0 flex-col">
+          <div className="flex min-h-0 flex-1 overflow-hidden max-[760px]:flex-col">
+            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
               <MediaViewerStage
                 kind={value.kind}
                 onMenuChange={setStageMenu}
@@ -301,99 +368,44 @@ function MediaViewerContent({
                 playback={playback}
                 setMediaElement={setElement}
                 element={element}
-                tools={
-                  <div
-                    className={
-                      showMetadataPanel
-                        ? "viewer-stage-chrome absolute top-2.5 right-3 z-[6] flex items-center gap-2"
-                        : "viewer-stage-chrome absolute top-2.5 right-[54px] z-[6] flex items-center gap-2"
-                    }
-                    data-testid="viewer-stage-tools"
-                    data-viewer-control="true"
-                    onContextMenu={stopControlContextMenu}
-                  >
-                    <Tooltip>
-                      <TooltipTrigger
-                        delay={300}
-                        render={
-                          <button
-                            className="viewer-stage-orb"
-                            data-media-focus="outer"
-                            type="button"
-                            aria-label={messages.viewerActionSaveAs()}
-                            aria-busy={exportBusy}
-                            disabled={exportBusy}
-                            onContextMenu={stopControlContextMenu}
-                            onClick={exportCurrent}
-                          >
-                            {exportBusy ? (
-                              <LoaderCircle className="spin" size={14} />
-                            ) : (
-                              <Download size={14} />
-                            )}
-                          </button>
-                        }
-                      />
-                      <TooltipContent side="bottom" sideOffset={6}>
-                        {exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
-                      </TooltipContent>
-                    </Tooltip>
-                    {metadataAvailable ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          delay={300}
-                          render={
-                            <button
-                              className="viewer-stage-orb"
-                              data-media-focus="outer"
-                              type="button"
-                              aria-label={messages.viewerMetadataLabel()}
-                              aria-pressed={metadataState.metadataOpen}
-                              data-testid="viewer-metadata-toggle"
-                              onContextMenu={stopControlContextMenu}
-                              onClick={toggleMetadata}
-                            >
-                              <Info size={14} />
-                            </button>
-                          }
-                        />
-                        <TooltipContent side="bottom" sideOffset={6}>
-                          {messages.viewerMetadataLabel()}
-                        </TooltipContent>
-                      </Tooltip>
-                    ) : null}
-                  </div>
-                }
               />
               <MediaExportFeedback state={exportState} placement="viewer" />
             </div>
-            {showMetadataPanel ? (
-              <MetadataPanel
-                metadata={metadataState.metadata}
-                previews={metadataState.metadataPreviews}
-                error={metadataState.metadataError}
-                kind={value.kind}
-                applyControl={
-                  canApplyConfig
-                    ? {
-                        applying: metadataState.applyingConfig,
-                        disabled: Boolean(value.taskLocked),
-                        feedback: metadataState.applyFeedback,
-                        failed: metadataState.applyFailed,
-                        onApply: () => void metadataState.applyConfig(),
-                        activeReceipt: metadataState.activeReceipt,
-                        undoingReceipt: metadataState.undoingReceipt,
-                        onUndoReceipt: () => void metadataState.undoReceipt(),
-                        reloadError: metadataState.reloadError,
-                        reloadingError: metadataState.reloadingError,
-                        undoingReloadError: metadataState.undoingReloadError,
-                        onRetryReload: () => void metadataState.retryReload(),
-                        onUndoReloadError: () => void metadataState.undoReloadError(),
-                      }
-                    : undefined
-                }
-              />
-            ) : null}
+            <div
+              className="viewer-inspector-slot"
+              data-metadata-open={showMetadataPanel ? "true" : "false"}
+            >
+              {showMetadataPanel ? (
+                <MetadataPanel
+                  metadata={metadataState.metadata}
+                  previews={metadataState.metadataPreviews}
+                  error={metadataState.metadataError}
+                  kind={value.kind}
+                  applyControl={
+                    canApplyConfig
+                      ? {
+                          applying: metadataState.applyingConfig,
+                          disabled: Boolean(value.taskLocked),
+                          feedback: metadataState.applyFeedback,
+                          failed: metadataState.applyFailed,
+                          onApply: () => void metadataState.applyConfig(),
+                          activeReceipt: metadataState.activeReceipt,
+                          undoingReceipt: metadataState.undoingReceipt,
+                          onUndoReceipt: () => void metadataState.undoReceipt(),
+                          reloadError: metadataState.reloadError,
+                          reloadingError: metadataState.reloadingError,
+                          undoingReloadError: metadataState.undoingReloadError,
+                          onRetryReload: () => void metadataState.retryReload(),
+                          onUndoReloadError: () => void metadataState.undoReloadError(),
+                        }
+                      : undefined
+                  }
+                />
+              ) : null}
+              {!showMetadataPanel && inspectorExiting ? (
+                <div className="viewer-inspector-exit-shell" aria-hidden="true" />
+              ) : null}
+            </div>
           </div>
           <ViewerFooter
             kind={value.kind}
@@ -700,7 +712,6 @@ interface MediaViewerStageProps {
   playback: UseMediaPlaybackResult;
   setMediaElement: (next: HTMLMediaElement | null) => void;
   element: HTMLMediaElement | null;
-  tools?: ReactNode;
 }
 
 function MediaViewerStage({
@@ -710,7 +721,6 @@ function MediaViewerStage({
   playback,
   setMediaElement,
   element,
-  tools,
 }: MediaViewerStageProps): React.JSX.Element {
   const { messages } = useLocale();
   const stage = useRef<HTMLDivElement>(null);
@@ -791,7 +801,6 @@ function MediaViewerStage({
           element={element}
         />
       ) : null}
-      {tools}
       {kind === "video" ? (
         <div
           className="viewer-video-bar absolute inset-x-4 bottom-3.5 z-[4] flex items-center gap-2.5 px-2.5 py-1.5"

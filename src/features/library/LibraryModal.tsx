@@ -1106,9 +1106,9 @@ function LibraryModalBody({
             value="project-assets"
             className="flex min-h-0 flex-1 flex-col overflow-hidden"
           >
-            <div className="flex items-center justify-between gap-3 pb-2.5">
+            <div className="mb-2.5 flex items-center justify-between gap-3 border-b border-border-subtle">
               <div
-                className="flex flex-wrap gap-[5px]"
+                className="flex flex-wrap items-center gap-3.5 px-0.5"
                 role="group"
                 aria-label={messages.libraryAssetKindFilterAriaLabel()}
                 data-testid="library-kind-filters"
@@ -1118,10 +1118,10 @@ function LibraryModalBody({
                     key={value}
                     type="button"
                     className={cn(
-                      "inline-flex h-[26px] cursor-pointer items-center rounded-xs border-0 px-2.5 text-[11.5px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]",
+                      "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
                       assetFilter === value
-                        ? "bg-interactive-active font-semibold text-ink-primary"
-                        : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+                        ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
+                        : "font-medium text-ink-muted hover:text-ink-primary",
                     )}
                     aria-pressed={assetFilter === value}
                     data-testid={`library-filter-${value}`}
@@ -1131,7 +1131,7 @@ function LibraryModalBody({
                   </button>
                 ))}
               </div>
-              <span className="flex-none font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+              <span className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
                 {messages.libraryItemCount(filteredAssets.length)}
               </span>
             </div>

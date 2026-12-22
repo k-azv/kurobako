@@ -390,7 +390,7 @@ function MetadataPanelContent({
         data-testid="viewer-metadata-panel"
         aria-label={messages.viewerMetadataLabel()}
       >
-        <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-14 pl-4">
+        <header className="flex h-[54px] flex-none items-center border-b border-border-subtle pr-[132px] pl-4">
           <span className="truncate text-[13px] font-semibold tracking-[-0.005em] text-ink-primary">
             {messages.viewerMetadataLabel()}
           </span>
@@ -486,7 +486,7 @@ function MetadataPanelContent({
                         type="button"
                         variant="secondary"
                         size="sm"
-                        className="h-6 gap-1 rounded-xs bg-interactive-rest px-2 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
+                        className="h-6 gap-1 bg-interactive-rest px-2 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
                         data-testid="viewer-copy-prompt"
                         aria-label={messages.viewerMetaCopyPromptAriaLabel()}
                         onClick={() => void copyPrompt()}
@@ -684,7 +684,7 @@ function RawGenerationInfo({
           type="button"
           variant="secondary"
           size="sm"
-          className="h-6 gap-1.5 rounded-xs bg-interactive-rest px-2.5 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
+          className="h-6 gap-1.5 bg-interactive-rest px-2.5 font-sans text-[11px] text-ink-secondary shadow-none hover:not-disabled:bg-interactive-hover hover:not-disabled:text-ink-primary"
           data-testid="viewer-copy-raw-json"
           onClick={() => void copy()}
         >

@@ -87,3 +87,20 @@ body.library-dragging .ui-dialog-viewport {
 .react-flow__node.is-library-drop-invalid .empty-media-node {
   border-color: color-mix(in srgb, var(--status-failed) 56%, transparent);
 }
+
+.library-text-card-blur {
+  backdrop-filter: blur(var(--blur-subtle));
+  -webkit-backdrop-filter: blur(var(--blur-subtle));
+  -webkit-mask-image: linear-gradient(
+    to top,
+    var(--surface-canvas) 0%,
+    var(--surface-canvas) 52%,
+    transparent 100%
+  );
+  mask-image: linear-gradient(
+    to top,
+    var(--surface-canvas) 0%,
+    var(--surface-canvas) 52%,
+    transparent 100%
+  );
+}

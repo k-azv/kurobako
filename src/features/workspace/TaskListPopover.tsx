@@ -404,7 +404,7 @@ function TaskItem({
   return (
     <article
       className={cn(
-        "relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-colors duration-150 ease-optical hover:border-border-strong hover:bg-interactive-rest",
+        "task-card relative overflow-hidden rounded-md border border-rim-resting bg-interactive-subtle transition-[border-color,background-color,box-shadow] duration-150 ease-optical hover:border-border-strong hover:bg-interactive-rest",
         task.status === "failed" &&
           "border-status-failed-border/70 bg-status-failed-soft/35 hover:bg-status-failed-soft/50",
       )}
@@ -419,10 +419,7 @@ function TaskItem({
         </div>
       ) : (
         <button
-          className={cn(
-            mainClasses,
-            "cursor-pointer [[data-focus-modality='keyboard']_&]:focus:rounded-md [[data-focus-modality='keyboard']_&]:focus:outline-2 [[data-focus-modality='keyboard']_&]:focus:-outline-offset-2 [[data-focus-modality='keyboard']_&]:focus:outline-focus-ring",
-          )}
+          className={cn(mainClasses, "cursor-pointer")}
           data-testid="task-item-main"
           type="button"
           aria-label={messages.tasksItemFocusAriaLabel(
@@ -673,7 +670,7 @@ function renderTaskListBody({
   return (
     <div
       className={cn(
-        "task-list-body flex max-h-[min(480px,calc(100vh-152px))] flex-col gap-1.5 overflow-y-auto [scrollbar-width:thin]",
+        "task-list-body -mx-0.5 flex max-h-[min(480px,calc(100vh-152px))] flex-col gap-1.5 overflow-y-auto px-0.5 pt-0.5 [scrollbar-width:thin]",
         totalTaskCount > 4 ? "scroll-fade-bottom pb-2.5" : "pb-0",
       )}
     >

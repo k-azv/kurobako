@@ -314,9 +314,12 @@ export function LibraryBrowserPanel({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2.5" data-testid="library-subbar">
+        <div
+          className="flex items-center justify-between gap-2.5 border-b border-border-subtle"
+          data-testid="library-subbar"
+        >
           <div
-            className="flex flex-wrap gap-1"
+            className="flex flex-wrap items-center gap-3.5 px-0.5"
             role="group"
             aria-label={messages.libraryItemTypeFilterAriaLabel()}
           >
@@ -325,10 +328,10 @@ export function LibraryBrowserPanel({
                 key={value}
                 type="button"
                 className={cn(
-                  "inline-flex h-[26px] cursor-pointer items-center rounded-xs border-0 px-2.5 text-[11.5px] whitespace-nowrap transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98]",
+                  "relative inline-flex h-[28px] cursor-pointer items-center border-0 bg-transparent px-0.5 text-xs whitespace-nowrap transition-colors duration-150 ease-optical",
                   itemFilter === value
-                    ? "bg-interactive-active font-semibold text-ink-primary"
-                    : "bg-transparent font-medium text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary",
+                    ? "font-semibold text-ink-primary after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-t-micro after:bg-ink-primary after:content-['']"
+                    : "font-medium text-ink-muted hover:text-ink-primary",
                 )}
                 aria-pressed={itemFilter === value}
                 data-testid={testID}
@@ -342,7 +345,7 @@ export function LibraryBrowserPanel({
               </button>
             ))}
           </div>
-          <div className="flex-none px-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
+          <div className="flex-none px-0.5 pb-0.5 font-mono text-[11px] whitespace-nowrap tabular-nums text-ink-muted">
             {messages.libraryItemCount(itemCount)}
           </div>
         </div>
