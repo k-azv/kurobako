@@ -294,8 +294,8 @@ def _verify_focus_rings(automation: harness.Automation, rd: RemoteDesktopSession
     dom.click(automation, "[data-testid=zoom-level]")
     harness.wait_for(automation, "return Math.abs(Number(document.querySelector('[data-testid=workspace]').dataset.viewportZoom)-1)<0.01;", "zoom 1.0")
 
-    bright_path = write_png(media_dir / "bright.png", 820, 440, (250, 250, 250))
-    dark_path = write_png(media_dir / "dark.png", 820, 440, (8, 9, 12))
+    bright_path = write_png(media_dir / "bright.png", 1040, 640, (250, 250, 250))
+    dark_path = write_png(media_dir / "dark.png", 1040, 640, (8, 9, 12))
     video_path = media_dir / "bright.mp4"
     make_mp4(video_path, color="0xffffff", duration=1.2)
 

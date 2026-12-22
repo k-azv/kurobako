@@ -308,7 +308,8 @@ def verify_project_management_i18n(
         "pressed": "true",
         "pinned": "true",
     }, pinned_card
-    unpin_tooltip = _read_tooltip(
+    unpin_tooltip = dom.read_tooltip(
+        automation,
         f'[data-testid="project-card-pin-{project_id}"]',
         f"{tag} project card unpin tooltip",
     )
