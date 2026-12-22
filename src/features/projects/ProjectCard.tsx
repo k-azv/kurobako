@@ -24,7 +24,7 @@ import {
   useMenuFocusReturn,
   type MenuAnchor,
 } from "@/components/ui/menu";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import type { Project } from "@/api/client";
 import { enterKeyboardFocusModality } from "@/lib/focusModality";
 import { formatDateTime, formatRelativeTime } from "@/lib/formatters";
@@ -106,30 +106,23 @@ export function ProjectCard({
       onContextMenu={(event) => actions.openCardContextMenu(event, project)}
       onKeyDown={(event) => actions.handleCardKeyDown(event, project)}
     >
-      <Tooltip disabled={renaming || !titleTruncated}>
-        <TooltipTrigger
-          delay={480}
-          render={
-            <button
-              className="absolute inset-0 z-[1] cursor-pointer rounded-lg border-0 bg-transparent p-0"
-              data-media-focus="inset"
-              data-testid={`open-project-${project.id}`}
-              type="button"
-              aria-label={messages.projectsOpenCardAriaLabel(project.name)}
-              onPointerEnter={checkTitleTruncation}
-              onFocus={checkTitleTruncation}
-              onClick={() => actions.openCard(project)}
-            />
-          }
+      <TooltipHint
+        label={project.name}
+        delay={480}
+        disabled={renaming || !titleTruncated}
+        contentClassName="max-w-[280px] [overflow-wrap:anywhere]"
+      >
+        <button
+          className="absolute inset-0 z-[1] cursor-pointer rounded-lg border-0 bg-transparent p-0"
+          data-media-focus="inset"
+          data-testid={`open-project-${project.id}`}
+          type="button"
+          aria-label={messages.projectsOpenCardAriaLabel(project.name)}
+          onPointerEnter={checkTitleTruncation}
+          onFocus={checkTitleTruncation}
+          onClick={() => actions.openCard(project)}
         />
-        <TooltipContent
-          side="top"
-          sideOffset={8}
-          className="max-w-[280px] [overflow-wrap:anywhere]"
-        >
-          {project.name}
-        </TooltipContent>
-      </Tooltip>
+      </TooltipHint>
 
       <ProjectCover project={project} />
 
@@ -184,60 +177,52 @@ export function ProjectCard({
           )}
           {renaming ? null : (
             <div className="relative z-[2] flex flex-none items-center gap-1">
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      className={cn(
-                        "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[opacity,background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:opacity-100 focus:text-ink-primary",
-                        pinned
-                          ? "text-ink-primary opacity-100"
-                          : "text-ink-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
-                      )}
-                      data-testid={`project-card-pin-${project.id}`}
-                      data-pinned={pinned ? "true" : "false"}
-                      type="button"
-                      aria-pressed={pinned}
-                      aria-label={
-                        pinned
-                          ? messages.projectsCardUnpinAriaLabel(project.name)
-                          : messages.projectsCardPinAriaLabel(project.name)
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        void actions.togglePin(project, "pin");
-                      }}
-                    >
-                      <Pin size={13} aria-hidden="true" />
-                    </button>
+              <TooltipHint
+                label={pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
+                delay={300}
+                sideOffset={6}
+              >
+                <button
+                  className={cn(
+                    "grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 transition-[opacity,background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:opacity-100 focus:text-ink-primary",
+                    pinned
+                      ? "text-ink-primary opacity-100"
+                      : "text-ink-muted opacity-0 group-focus-within:opacity-100 group-hover:opacity-100",
+                  )}
+                  data-testid={`project-card-pin-${project.id}`}
+                  data-pinned={pinned ? "true" : "false"}
+                  type="button"
+                  aria-pressed={pinned}
+                  aria-label={
+                    pinned
+                      ? messages.projectsCardUnpinAriaLabel(project.name)
+                      : messages.projectsCardPinAriaLabel(project.name)
                   }
-                />
-                <TooltipContent side="top" sideOffset={6}>
-                  {pinned ? messages.projectsCardUnpin() : messages.projectsCardPin()}
-                </TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      className="grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:text-ink-primary aria-expanded:bg-interactive-active aria-expanded:text-ink-primary"
-                      data-testid={`project-card-more-${project.id}`}
-                      type="button"
-                      aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
-                      aria-haspopup="menu"
-                      aria-expanded={menuOpen}
-                      onClick={(event) => actions.openCardMenuFromMore(event, project)}
-                    >
-                      <Ellipsis size={14} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="top" sideOffset={6}>
-                  {messages.projectsCardMenuButtonTitle()}
-                </TooltipContent>
-              </Tooltip>
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    void actions.togglePin(project, "pin");
+                  }}
+                >
+                  <Pin size={13} aria-hidden="true" />
+                </button>
+              </TooltipHint>
+              <TooltipHint
+                label={messages.projectsCardMenuButtonTitle()}
+                delay={300}
+                sideOffset={6}
+              >
+                <button
+                  className="grid size-6 flex-none cursor-pointer place-items-center rounded-xs border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94] focus:text-ink-primary aria-expanded:bg-interactive-active aria-expanded:text-ink-primary"
+                  data-testid={`project-card-more-${project.id}`}
+                  type="button"
+                  aria-label={messages.projectsCardMenuButtonAriaLabel(project.name)}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  onClick={(event) => actions.openCardMenuFromMore(event, project)}
+                >
+                  <Ellipsis size={14} />
+                </button>
+              </TooltipHint>
             </div>
           )}
         </div>
@@ -248,30 +233,24 @@ export function ProjectCard({
           >
             {counts}
           </div>
-          <Tooltip>
-            <TooltipTrigger
-              delay={320}
-              render={
-                <div
-                  className="relative z-[2] w-fit max-w-full cursor-pointer truncate text-[11px] leading-[1.4] text-ink-muted tabular-nums"
-                  data-testid="project-card-updated"
-                  onClick={() => actions.openCard(project)}
-                >
-                  {messages.projectsCardUpdatedAt(
-                    formatRelativeTime(project.updated_at, Math.max(now, project.updated_at)),
-                  )}
-                </div>
-              }
-            />
-            <TooltipContent
-              side="bottom"
-              align="start"
-              sideOffset={6}
-              className="whitespace-pre-line font-mono text-[11px] tabular-nums"
+          <TooltipHint
+            label={updatedTitle}
+            delay={320}
+            side="bottom"
+            align="start"
+            sideOffset={6}
+            contentClassName="whitespace-pre-line font-mono text-[11px] tabular-nums"
+          >
+            <div
+              className="relative z-[2] w-fit max-w-full cursor-pointer truncate text-[11px] leading-[1.4] text-ink-muted tabular-nums"
+              data-testid="project-card-updated"
+              onClick={() => actions.openCard(project)}
             >
-              {updatedTitle}
-            </TooltipContent>
-          </Tooltip>
+              {messages.projectsCardUpdatedAt(
+                formatRelativeTime(project.updated_at, Math.max(now, project.updated_at)),
+              )}
+            </div>
+          </TooltipHint>
         </div>
       </div>
 

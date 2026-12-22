@@ -32,7 +32,7 @@ import { createPortal } from "react-dom";
 import type { PromptToken } from "@/api/client";
 import { MediaAssetVisual } from "@/components/shared/MediaAssetVisual";
 import { CircleAlert, XIcon } from "@/components/ui/icons";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { parseStructuredPromptPasteHTML, promptTokensEqual } from "@/lib/promptTokens";
@@ -195,12 +195,9 @@ function PromptRefNodeView({ node, deleteNode }: NodeViewProps): ReactElement {
       contentEditable={false}
     >
       {tooltipText ? (
-        <Tooltip>
-          <TooltipTrigger delay={0} render={pill} />
-          <TooltipContent side="top" align="center">
-            {tooltipText}
-          </TooltipContent>
-        </Tooltip>
+        <TooltipHint label={tooltipText} delay={0}>
+          {pill}
+        </TooltipHint>
       ) : (
         pill
       )}

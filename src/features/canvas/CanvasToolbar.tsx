@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Library, Plus, Upload } from "@/components/ui/icons";
 import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { Surface } from "@/components/ui/surface";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { nodeKinds, type NodeKind } from "@/components/nodeKinds";
 import { focusConnectedElement } from "@/lib/focus";
 import { useLocale } from "@/lib/i18n";
@@ -53,12 +53,15 @@ function CanvasNodeCreateMenu({
       }}
     >
       {tooltipSide ? (
-        <Tooltip open={!open && tooltipOpen} onOpenChange={setTooltipOpen}>
-          <TooltipTrigger render={trigger} />
-          <TooltipContent side={tooltipSide} sideOffset={10}>
-            {messages.canvasAddNode()}
-          </TooltipContent>
-        </Tooltip>
+        <TooltipHint
+          label={messages.canvasAddNode()}
+          side={tooltipSide}
+          sideOffset={10}
+          open={!open && tooltipOpen}
+          onOpenChange={setTooltipOpen}
+        >
+          {trigger}
+        </TooltipHint>
       ) : (
         trigger
       )}
@@ -134,45 +137,31 @@ export function CanvasToolbar({
         onAdd={onAdd}
       />
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="icon"
-              size="md"
-              className="rounded-pill! text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
-              data-testid="toolbar-library"
-              aria-label={messages.canvasToolbarLibrary()}
-              onClick={onOpenLibrary}
-            />
-          }
+      <TooltipHint label={messages.canvasToolbarLibrary()} side="right" sideOffset={10}>
+        <Button
+          variant="icon"
+          size="md"
+          className="rounded-pill! text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+          data-testid="toolbar-library"
+          aria-label={messages.canvasToolbarLibrary()}
+          onClick={onOpenLibrary}
         >
           <Library size={16} />
-        </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={10}>
-          {messages.canvasToolbarLibrary()}
-        </TooltipContent>
-      </Tooltip>
+        </Button>
+      </TooltipHint>
 
-      <Tooltip>
-        <TooltipTrigger
-          render={
-            <Button
-              variant="icon"
-              size="md"
-              className="rounded-pill! text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
-              data-testid="toolbar-import"
-              aria-label={messages.canvasImportLocalMedia()}
-              onClick={onImport}
-            />
-          }
+      <TooltipHint label={messages.canvasImportLocalMedia()} side="right" sideOffset={10}>
+        <Button
+          variant="icon"
+          size="md"
+          className="rounded-pill! text-ink-secondary hover:bg-interactive-hover hover:text-ink-primary"
+          data-testid="toolbar-import"
+          aria-label={messages.canvasImportLocalMedia()}
+          onClick={onImport}
         >
           <Upload size={16} />
-        </TooltipTrigger>
-        <TooltipContent side="right" sideOffset={10}>
-          {messages.canvasImportLocalMedia()}
-        </TooltipContent>
-      </Tooltip>
+        </Button>
+      </TooltipHint>
     </Surface>
   );
 }

@@ -34,7 +34,7 @@ import {
 import { InputWell } from "@/components/ui/input-well";
 import { Surface } from "@/components/ui/surface";
 import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   Menu,
   MenuContent,
@@ -136,23 +136,16 @@ function TruncatedTreeLabel({ text }: { text: string }): ReactElement {
   };
 
   return (
-    <Tooltip disabled={!truncated}>
-      <TooltipTrigger
-        render={
-          <span
-            ref={spanRef}
-            className="min-w-0 flex-1 truncate"
-            onPointerEnter={checkTruncation}
-            onFocus={checkTruncation}
-          >
-            {text}
-          </span>
-        }
-      />
-      <TooltipContent side="right" sideOffset={8}>
+    <TooltipHint label={text} side="right" disabled={!truncated}>
+      <span
+        ref={spanRef}
+        className="min-w-0 flex-1 truncate"
+        onPointerEnter={checkTruncation}
+        onFocus={checkTruncation}
+      >
         {text}
-      </TooltipContent>
-    </Tooltip>
+      </span>
+    </TooltipHint>
   );
 }
 
@@ -469,66 +462,64 @@ export function LibraryTreeSidebar(props: LibraryTreeSidebarProps): ReactElement
     );
 
   return (
-    <TooltipProvider delay={280}>
-      <Surface
-        as="aside"
-        variant="sunken"
-        rim="none"
-        radius="md"
-        className="flex w-44 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[224px]"
-        aria-label={
-          scope === "global-library"
-            ? messages.libraryTreeGlobalAriaLabel()
-            : messages.libraryTreeProjectAriaLabel()
-        }
-      >
-        <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-          <button
-            type="button"
-            data-library-tree-item
-            aria-current={allActive ? "location" : undefined}
-            className={treeItemClass(allActive)}
-            data-testid="library-folder-all"
-            onClick={() => onSelectFolder("all")}
+    <Surface
+      as="aside"
+      variant="sunken"
+      rim="none"
+      radius="md"
+      className="flex w-44 flex-none flex-col gap-[3px] overflow-hidden bg-input p-2 md:w-[224px]"
+      aria-label={
+        scope === "global-library"
+          ? messages.libraryTreeGlobalAriaLabel()
+          : messages.libraryTreeProjectAriaLabel()
+      }
+    >
+      <div className="library-scroll flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
+        <button
+          type="button"
+          data-library-tree-item
+          aria-current={allActive ? "location" : undefined}
+          className={treeItemClass(allActive)}
+          data-testid="library-folder-all"
+          onClick={() => onSelectFolder("all")}
+        >
+          <Library size={14} className="flex-none" />
+          <TruncatedTreeLabel text={messages.libraryAllItems()} />
+          <span
+            className={cn(
+              "flex-none font-mono text-[11px] tabular-nums",
+              allActive ? "text-ink-secondary" : "text-ink-muted",
+            )}
           >
-            <Library size={14} className="flex-none" />
-            <TruncatedTreeLabel text={messages.libraryAllItems()} />
-            <span
-              className={cn(
-                "flex-none font-mono text-[11px] tabular-nums",
-                allActive ? "text-ink-secondary" : "text-ink-muted",
-              )}
-            >
-              {formatNumber(items.length + prompts.length)}
-            </span>
-          </button>
-          <button
-            type="button"
-            data-library-tree-item
-            aria-current={rootActive ? "location" : undefined}
-            className={treeItemClass(rootActive)}
-            data-testid="library-folder-root"
-            data-drop-folder-id=""
-            data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
-            onClick={() => onSelectFolder("")}
+            {formatNumber(items.length + prompts.length)}
+          </span>
+        </button>
+        <button
+          type="button"
+          data-library-tree-item
+          aria-current={rootActive ? "location" : undefined}
+          className={treeItemClass(rootActive)}
+          data-testid="library-folder-root"
+          data-drop-folder-id=""
+          data-drop-active={dropTargetFolderID === "" ? "true" : undefined}
+          onClick={() => onSelectFolder("")}
+        >
+          <FolderOpen size={14} className="flex-none" />
+          <TruncatedTreeLabel text={messages.libraryRootFolder()} />
+          <span
+            className={cn(
+              "flex-none font-mono text-[11px] tabular-nums",
+              rootActive ? "text-ink-secondary" : "text-ink-muted",
+            )}
           >
-            <FolderOpen size={14} className="flex-none" />
-            <TruncatedTreeLabel text={messages.libraryRootFolder()} />
-            <span
-              className={cn(
-                "flex-none font-mono text-[11px] tabular-nums",
-                rootActive ? "text-ink-secondary" : "text-ink-muted",
-              )}
-            >
-              {formatNumber(directCountMap.get("") ?? 0)}
-            </span>
-          </button>
-          {(childrenMap.get("") ?? []).map((folder) => (
-            <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
-          ))}
-        </div>
-      </Surface>
-    </TooltipProvider>
+            {formatNumber(directCountMap.get("") ?? 0)}
+          </span>
+        </button>
+        {(childrenMap.get("") ?? []).map((folder) => (
+          <LibraryTreeRow key={folder.id} folder={folder} depth={0} shared={shared} />
+        ))}
+      </div>
+    </Surface>
   );
 }
 

@@ -17,7 +17,7 @@ import { onFileDrop } from "mygo-runtime";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Surface } from "@/components/ui/surface";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   TaskActionErrorNotice,
   TaskActionOutcomeNotice,
@@ -308,12 +308,9 @@ function ConfigurationTextReferencePill({
   }
 
   return (
-    <Tooltip>
-      <TooltipTrigger delay={0} render={chip} />
-      <TooltipContent side="top" align="center">
-        {tooltipBody}
-      </TooltipContent>
-    </Tooltip>
+    <TooltipHint label={tooltipBody} delay={0}>
+      {chip}
+    </TooltipHint>
   );
 }
 

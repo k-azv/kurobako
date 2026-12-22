@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { MotionConfig } from "motion/react";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { Project } from "@/api/client";
 import { ProjectHome } from "@/features/projects/ProjectHome";
 import { SettingsModalProvider } from "@/features/settings/SettingsModalProvider";
@@ -43,17 +44,19 @@ export function App(): React.JSX.Element {
 
   return (
     <MotionConfig reducedMotion="user">
-      <SettingsModalProvider>
-        {openProject ? (
-          <Workspace key={openProject.id} project={openProject} onBack={handleReturnToProjects} />
-        ) : (
-          <ProjectHome
-            searchQuery={projectSearchQuery}
-            onSearchQueryChange={setProjectSearchQuery}
-            onOpenProject={setOpenProject}
-          />
-        )}
-      </SettingsModalProvider>
+      <TooltipProvider delay={300} closeDelay={80}>
+        <SettingsModalProvider>
+          {openProject ? (
+            <Workspace key={openProject.id} project={openProject} onBack={handleReturnToProjects} />
+          ) : (
+            <ProjectHome
+              searchQuery={projectSearchQuery}
+              onSearchQueryChange={setProjectSearchQuery}
+              onOpenProject={setOpenProject}
+            />
+          )}
+        </SettingsModalProvider>
+      </TooltipProvider>
     </MotionConfig>
   );
 }

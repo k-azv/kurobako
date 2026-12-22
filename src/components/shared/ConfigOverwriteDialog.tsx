@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dialog";
 import { LoaderCircle, RotateCcw, XIcon } from "@/components/ui/icons";
 import { Surface } from "@/components/ui/surface";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { mediaKindLabel, roleLabel } from "@/lib/catalogLabels";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -136,27 +136,19 @@ export function ConfigApplyNotice({
   );
 
   const labelNode = skippedSummary ? (
-    <Tooltip>
-      <TooltipTrigger
-        delay={0}
-        render={
-          <span
-            tabIndex={0}
-            data-testid="config-apply-summary"
-            className="config-apply-summary min-w-0 truncate rounded-xs"
-          />
-        }
+    <TooltipHint
+      label={label}
+      delay={0}
+      contentClassName="max-w-[min(420px,calc(100vw-32px))] [overflow-wrap:anywhere]"
+    >
+      <span
+        tabIndex={0}
+        data-testid="config-apply-summary"
+        className="config-apply-summary min-w-0 truncate rounded-xs"
       >
         {label}
-      </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        align="center"
-        className="max-w-[min(420px,calc(100vw-32px))] [overflow-wrap:anywhere]"
-      >
-        {label}
-      </TooltipContent>
-    </Tooltip>
+      </span>
+    </TooltipHint>
   ) : (
     <span className="min-w-0 truncate">{label}</span>
   );

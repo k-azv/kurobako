@@ -1,36 +1,51 @@
 import { Tooltip as TooltipPrimitive } from "@base-ui/react/tooltip";
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
 type PositionerProps = ComponentProps<typeof TooltipPrimitive.Positioner>;
 
-export type TooltipContentProps = Omit<ComponentProps<typeof TooltipPrimitive.Popup>, "className"> &
-  Pick<PositionerProps, "align" | "side" | "sideOffset"> & {
-    className?: string;
-    children?: ReactNode;
-  };
+export interface TooltipHintProps {
+  label: ReactNode;
+  children: ReactElement;
+  align?: PositionerProps["align"];
+  side?: PositionerProps["side"];
+  sideOffset?: number;
+  delay?: number;
+  disabled?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  contentClassName?: string;
+}
 
 export const TooltipProvider = TooltipPrimitive.Provider;
-export const Tooltip = TooltipPrimitive.Root;
-export const TooltipTrigger = TooltipPrimitive.Trigger;
 
-export function TooltipContent({
+export function TooltipHint({
+  label,
+  children,
   align = "center",
   side = "top",
   sideOffset = 8,
-  className,
-  ...props
-}: TooltipContentProps): React.JSX.Element {
+  delay,
+  disabled,
+  open,
+  onOpenChange,
+  contentClassName,
+}: TooltipHintProps): React.JSX.Element {
   return (
-    <TooltipPrimitive.Portal>
-      <TooltipPrimitive.Positioner
-        align={align}
-        side={side}
-        sideOffset={sideOffset}
-        className="ui-tooltip-positioner"
-      >
-        <TooltipPrimitive.Popup {...props} className={cn("ui-tooltip-popup", className)} />
-      </TooltipPrimitive.Positioner>
-    </TooltipPrimitive.Portal>
+    <TooltipPrimitive.Root disabled={disabled} open={open} onOpenChange={onOpenChange}>
+      <TooltipPrimitive.Trigger delay={delay} render={children} />
+      <TooltipPrimitive.Portal>
+        <TooltipPrimitive.Positioner
+          align={align}
+          side={side}
+          sideOffset={sideOffset}
+          className="ui-tooltip-positioner"
+        >
+          <TooltipPrimitive.Popup className={cn("ui-tooltip-popup", contentClassName)}>
+            {label}
+          </TooltipPrimitive.Popup>
+        </TooltipPrimitive.Positioner>
+      </TooltipPrimitive.Portal>
+    </TooltipPrimitive.Root>
   );
 }

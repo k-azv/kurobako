@@ -14,7 +14,7 @@ import { useWavesurfer } from "@wavesurfer/react";
 import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   ArrowLeft,
   ArrowRight,
@@ -241,216 +241,199 @@ function MediaViewerContent({
   const viewerName = media.name || messages.viewerMediaFallbackName();
 
   return (
-    <TooltipProvider delay={320}>
-      <Dialog
-        open
-        onOpenChange={(open) => {
-          if (!open) dismiss();
-        }}
+    <Dialog
+      open
+      onOpenChange={(open) => {
+        if (!open) dismiss();
+      }}
+    >
+      <DialogContent
+        size="stage"
+        className={cn(
+          "media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]",
+          value.kind !== "audio" && "min-[761px]:h-[min(82vh,680px)]",
+        )}
+        data-testid="media-viewer"
+        data-chrome-visible={chromeVisible ? "true" : "false"}
+        aria-label={messages.viewerDialogAriaLabel()}
+        finalFocus={restoreViewerFocus}
+        onPointerEnter={() => setViewerHovered(true)}
+        onPointerLeave={() => setViewerHovered(false)}
+        onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
       >
-        <DialogContent
-          size="stage"
-          className={cn(
-            "media-viewer relative flex max-h-[calc(100vh-32px)] w-[min(1080px,calc(100vw-48px))] flex-col overflow-hidden rounded-xl border border-rim-resting bg-canvas text-ink-primary shadow-floating-composer max-[760px]:max-h-[calc(100vh-24px)] max-[760px]:w-[calc(100vw-24px)]",
-            value.kind !== "audio" && "min-[761px]:h-[min(82vh,680px)]",
-          )}
-          data-testid="media-viewer"
-          data-chrome-visible={chromeVisible ? "true" : "false"}
-          aria-label={messages.viewerDialogAriaLabel()}
-          finalFocus={restoreViewerFocus}
-          onPointerEnter={() => setViewerHovered(true)}
-          onPointerLeave={() => setViewerHovered(false)}
-          onKeyDown={(event) => handleViewerKeyDown(event, dismiss, navigateVersion)}
+        <DialogTitle className="sr-only">{viewerName}</DialogTitle>
+        <div
+          className="viewer-stage-chrome absolute top-2.5 right-3 z-[12] flex items-center gap-2"
+          data-viewer-control="true"
+          onContextMenu={stopControlContextMenu}
         >
-          <DialogTitle className="sr-only">{viewerName}</DialogTitle>
           <div
-            className="viewer-stage-chrome absolute top-2.5 right-3 z-[12] flex items-center gap-2"
+            className="flex items-center gap-2"
+            data-testid="viewer-stage-tools"
             data-viewer-control="true"
             onContextMenu={stopControlContextMenu}
           >
-            <div
-              className="flex items-center gap-2"
-              data-testid="viewer-stage-tools"
-              data-viewer-control="true"
-              onContextMenu={stopControlContextMenu}
+            <TooltipHint
+              label={exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
+              delay={300}
+              side="bottom"
+              sideOffset={6}
             >
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      className="viewer-stage-orb"
-                      data-media-focus="outer"
-                      type="button"
-                      aria-label={messages.viewerActionSaveAs()}
-                      aria-busy={exportBusy}
-                      disabled={exportBusy}
-                      onContextMenu={stopControlContextMenu}
-                      onClick={exportCurrent}
-                    >
-                      {exportBusy ? (
-                        <LoaderCircle className="spin" size={14} />
-                      ) : (
-                        <Download size={14} />
-                      )}
-                    </button>
-                  }
-                />
-                <TooltipContent side="bottom" sideOffset={6}>
-                  {exportBusy ? messages.viewerActionSaving() : messages.viewerActionSaveAs()}
-                </TooltipContent>
-              </Tooltip>
-              {metadataAvailable ? (
-                <Tooltip>
-                  <TooltipTrigger
-                    delay={300}
-                    render={
-                      <button
-                        className="viewer-stage-orb"
-                        data-media-focus="outer"
-                        type="button"
-                        aria-label={messages.viewerMetadataLabel()}
-                        aria-pressed={metadataState.metadataOpen}
-                        data-testid="viewer-metadata-toggle"
-                        onContextMenu={stopControlContextMenu}
-                        onClick={toggleMetadata}
-                      >
-                        <Info size={14} />
-                      </button>
-                    }
-                  />
-                  <TooltipContent side="bottom" sideOffset={6}>
-                    {messages.viewerMetadataLabel()}
-                  </TooltipContent>
-                </Tooltip>
-              ) : null}
-            </div>
-            <Tooltip>
-              <TooltipTrigger
+              <button
+                className="viewer-stage-orb"
+                data-media-focus="outer"
+                type="button"
+                aria-label={messages.viewerActionSaveAs()}
+                aria-busy={exportBusy}
+                disabled={exportBusy}
+                onContextMenu={stopControlContextMenu}
+                onClick={exportCurrent}
+              >
+                {exportBusy ? <LoaderCircle className="spin" size={14} /> : <Download size={14} />}
+              </button>
+            </TooltipHint>
+            {metadataAvailable ? (
+              <TooltipHint
+                label={messages.viewerMetadataLabel()}
                 delay={300}
-                render={
-                  <button
-                    className="viewer-stage-orb"
-                    data-media-focus="outer"
-                    type="button"
-                    aria-label={messages.sharedActionClose()}
-                    onContextMenu={stopControlContextMenu}
-                    onClick={close}
-                  >
-                    <XIcon size={15} aria-hidden="true" />
-                  </button>
+                side="bottom"
+                sideOffset={6}
+              >
+                <button
+                  className="viewer-stage-orb"
+                  data-media-focus="outer"
+                  type="button"
+                  aria-label={messages.viewerMetadataLabel()}
+                  aria-pressed={metadataState.metadataOpen}
+                  data-testid="viewer-metadata-toggle"
+                  onContextMenu={stopControlContextMenu}
+                  onClick={toggleMetadata}
+                >
+                  <Info size={14} />
+                </button>
+              </TooltipHint>
+            ) : null}
+          </div>
+          <TooltipHint
+            label={messages.sharedActionClose()}
+            delay={300}
+            side="bottom"
+            sideOffset={6}
+          >
+            <button
+              className="viewer-stage-orb"
+              data-media-focus="outer"
+              type="button"
+              aria-label={messages.sharedActionClose()}
+              onContextMenu={stopControlContextMenu}
+              onClick={close}
+            >
+              <XIcon size={15} aria-hidden="true" />
+            </button>
+          </TooltipHint>
+        </div>
+        <div className="flex min-h-0 flex-1 overflow-hidden max-[760px]:flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <MediaViewerStage
+              kind={value.kind}
+              onMenuChange={setStageMenu}
+              media={media}
+              playback={playback}
+              setMediaElement={setElement}
+              element={element}
+            />
+            <MediaExportFeedback state={exportState} placement="viewer" />
+          </div>
+          <div
+            className="viewer-inspector-slot"
+            data-metadata-open={showMetadataPanel ? "true" : "false"}
+          >
+            {hasMetadataPanel ? (
+              <MetadataPanel
+                open={showMetadataPanel}
+                metadata={metadataState.metadata}
+                previews={metadataState.metadataPreviews}
+                error={metadataState.metadataError}
+                kind={value.kind}
+                applyControl={
+                  canApplyConfig
+                    ? {
+                        applying: metadataState.applyingConfig,
+                        disabled: Boolean(value.taskLocked),
+                        feedback: metadataState.applyFeedback,
+                        failed: metadataState.applyFailed,
+                        onApply: () => void metadataState.applyConfig(),
+                        activeReceipt: metadataState.activeReceipt,
+                        undoingReceipt: metadataState.undoingReceipt,
+                        onUndoReceipt: () => void metadataState.undoReceipt(),
+                        reloadError: metadataState.reloadError,
+                        reloadingError: metadataState.reloadingError,
+                        undoingReloadError: metadataState.undoingReloadError,
+                        onRetryReload: () => void metadataState.retryReload(),
+                        onUndoReloadError: () => void metadataState.undoReloadError(),
+                      }
+                    : undefined
                 }
               />
-              <TooltipContent side="bottom" sideOffset={6}>
-                {messages.sharedActionClose()}
-              </TooltipContent>
-            </Tooltip>
+            ) : null}
           </div>
-          <div className="flex min-h-0 flex-1 overflow-hidden max-[760px]:flex-col">
-            <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-              <MediaViewerStage
-                kind={value.kind}
-                onMenuChange={setStageMenu}
-                media={media}
-                playback={playback}
-                setMediaElement={setElement}
-                element={element}
-              />
-              <MediaExportFeedback state={exportState} placement="viewer" />
-            </div>
-            <div
-              className="viewer-inspector-slot"
-              data-metadata-open={showMetadataPanel ? "true" : "false"}
-            >
-              {hasMetadataPanel ? (
-                <MetadataPanel
-                  open={showMetadataPanel}
-                  metadata={metadataState.metadata}
-                  previews={metadataState.metadataPreviews}
-                  error={metadataState.metadataError}
-                  kind={value.kind}
-                  applyControl={
-                    canApplyConfig
-                      ? {
-                          applying: metadataState.applyingConfig,
-                          disabled: Boolean(value.taskLocked),
-                          feedback: metadataState.applyFeedback,
-                          failed: metadataState.applyFailed,
-                          onApply: () => void metadataState.applyConfig(),
-                          activeReceipt: metadataState.activeReceipt,
-                          undoingReceipt: metadataState.undoingReceipt,
-                          onUndoReceipt: () => void metadataState.undoReceipt(),
-                          reloadError: metadataState.reloadError,
-                          reloadingError: metadataState.reloadingError,
-                          undoingReloadError: metadataState.undoingReloadError,
-                          onRetryReload: () => void metadataState.retryReload(),
-                          onUndoReloadError: () => void metadataState.undoReloadError(),
-                        }
-                      : undefined
-                  }
-                />
-              ) : null}
-            </div>
-          </div>
-          <ViewerFooter
-            kind={value.kind}
-            media={media}
-            versions={versionState.versions}
-            previewVersion={versionState.previewVersion}
-            previousVersion={versionState.previousVersion}
-            nextVersion={versionState.nextVersion}
-            selectedVersionID={versionState.selectedVersionID}
-            canSelectVersion={Boolean(versionSwitchFlow)}
-            showSelectVersion={
-              Boolean(versionSwitchFlow) &&
-              !value.taskLocked &&
-              versionState.previewVersion?.id !== versionState.selectedVersionID
-            }
-            selectionAnchor={selectionAnchor}
-            onNavigate={navigateVersion}
-            onSelectVersion={() => {
-              if (versionState.previewVersion) setPendingSelection(versionState.previewVersion);
-            }}
+        </div>
+        <ViewerFooter
+          kind={value.kind}
+          media={media}
+          versions={versionState.versions}
+          previewVersion={versionState.previewVersion}
+          previousVersion={versionState.previousVersion}
+          nextVersion={versionState.nextVersion}
+          selectedVersionID={versionState.selectedVersionID}
+          canSelectVersion={Boolean(versionSwitchFlow)}
+          showSelectVersion={
+            Boolean(versionSwitchFlow) &&
+            !value.taskLocked &&
+            versionState.previewVersion?.id !== versionState.selectedVersionID
+          }
+          selectionAnchor={selectionAnchor}
+          onNavigate={navigateVersion}
+          onSelectVersion={() => {
+            if (versionState.previewVersion) setPendingSelection(versionState.previewVersion);
+          }}
+        />
+        {stageMenu ? (
+          <MediaViewerStageMenu
+            menu={stageMenu}
+            metadataAvailable={metadataAvailable}
+            metadataOpen={showMetadataPanel}
+            exportBusy={exportBusy}
+            onClose={() => setStageMenu(null)}
+            onExport={exportCurrent}
+            onToggleMetadata={toggleMetadata}
           />
-          {stageMenu ? (
-            <MediaViewerStageMenu
-              menu={stageMenu}
-              metadataAvailable={metadataAvailable}
-              metadataOpen={showMetadataPanel}
-              exportBusy={exportBusy}
-              onClose={() => setStageMenu(null)}
-              onExport={exportCurrent}
-              onToggleMetadata={toggleMetadata}
-            />
-          ) : null}
-          {pendingSelection && versionSwitchFlow && value.nodeID ? (
-            <VersionSwitchDialog
-              anchorRef={selectionAnchor}
-              version={pendingSelection}
-              onClose={closePendingSelection}
-              onPreviewApply={() =>
-                versionSwitchFlow.onPreviewVersionConfig(value.nodeID!, pendingSelection.id)
-              }
-              onConfirm={(applyConfig, previewPlan) =>
-                versionSwitchFlow.onRequestSwitchVersion(
-                  value.nodeID!,
-                  pendingSelection,
-                  applyConfig,
-                  previewPlan,
-                )
-              }
-              onRetryApply={(target, previewPlan) =>
-                versionSwitchFlow.onRetryVersionConfig(value.nodeID!, target, previewPlan)
-              }
-              onRetryCanvasReload={() =>
-                versionSwitchFlow.onRetryVersionCanvasReload(value.nodeID!)
-              }
-              onSelectionCommitted={(version) => versionState.setSelectedVersionID(version.id)}
-            />
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </TooltipProvider>
+        ) : null}
+        {pendingSelection && versionSwitchFlow && value.nodeID ? (
+          <VersionSwitchDialog
+            anchorRef={selectionAnchor}
+            version={pendingSelection}
+            onClose={closePendingSelection}
+            onPreviewApply={() =>
+              versionSwitchFlow.onPreviewVersionConfig(value.nodeID!, pendingSelection.id)
+            }
+            onConfirm={(applyConfig, previewPlan) =>
+              versionSwitchFlow.onRequestSwitchVersion(
+                value.nodeID!,
+                pendingSelection,
+                applyConfig,
+                previewPlan,
+              )
+            }
+            onRetryApply={(target, previewPlan) =>
+              versionSwitchFlow.onRetryVersionConfig(value.nodeID!, target, previewPlan)
+            }
+            onRetryCanvasReload={() => versionSwitchFlow.onRetryVersionCanvasReload(value.nodeID!)}
+            onSelectionCommitted={(version) => versionState.setSelectedVersionID(version.id)}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -597,26 +580,18 @@ function ViewerFooter({
               role="group"
               aria-label={messages.viewerVersionNavAriaLabel()}
             >
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      type="button"
-                      className={stepButtonClass}
-                      data-testid="viewer-version-previous"
-                      aria-label={messages.viewerVersionPrevious()}
-                      disabled={!previousVersion}
-                      onClick={() => onNavigate(-1)}
-                    >
-                      <ArrowLeft size={13} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="top" sideOffset={6}>
-                  {messages.viewerVersionPrevious()}
-                </TooltipContent>
-              </Tooltip>
+              <TooltipHint label={messages.viewerVersionPrevious()} delay={300} sideOffset={6}>
+                <button
+                  type="button"
+                  className={stepButtonClass}
+                  data-testid="viewer-version-previous"
+                  aria-label={messages.viewerVersionPrevious()}
+                  disabled={!previousVersion}
+                  onClick={() => onNavigate(-1)}
+                >
+                  <ArrowLeft size={13} />
+                </button>
+              </TooltipHint>
               <span
                 className="inline-flex min-w-[92px] items-baseline justify-center gap-px font-mono text-[11px] whitespace-nowrap text-ink-secondary tabular-nums"
                 data-testid="viewer-version-status"
@@ -640,26 +615,18 @@ function ViewerFooter({
                   </Chip>
                 ) : null}
               </span>
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      type="button"
-                      className={stepButtonClass}
-                      data-testid="viewer-version-next"
-                      aria-label={messages.viewerVersionNext()}
-                      disabled={!nextVersion}
-                      onClick={() => onNavigate(1)}
-                    >
-                      <ArrowRight size={13} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="top" sideOffset={6}>
-                  {messages.viewerVersionNext()}
-                </TooltipContent>
-              </Tooltip>
+              <TooltipHint label={messages.viewerVersionNext()} delay={300} sideOffset={6}>
+                <button
+                  type="button"
+                  className={stepButtonClass}
+                  data-testid="viewer-version-next"
+                  aria-label={messages.viewerVersionNext()}
+                  disabled={!nextVersion}
+                  onClick={() => onNavigate(1)}
+                >
+                  <ArrowRight size={13} />
+                </button>
+              </TooltipHint>
             </div>
           ) : null}
           {previewVersion && canSelectVersion ? (

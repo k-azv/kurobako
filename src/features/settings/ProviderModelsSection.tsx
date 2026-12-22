@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Chip } from "@/components/ui/chip";
 import { Menu, MenuContent, MenuItem, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { formatApiError } from "@/api/client";
 import type { DiscoverModelsResult, RegistryCatalog } from "@/api/client";
 import { mediaKindLabel } from "@/lib/catalogLabels";
@@ -287,28 +287,22 @@ export function ProviderModelsSection({
                         {model.binding_display_name || model.binding}
                       </span>
                       {missingSameAsID ? (
-                        <TooltipProvider>
-                          <Tooltip>
-                            <TooltipTrigger
-                              delay={0}
-                              data-testid={`provider-model-same-as-missing-${model.model_id}`}
-                              render={
-                                <span
-                                  tabIndex={0}
-                                  className="inline-flex min-w-0 cursor-help items-center gap-1 text-status-warning"
-                                />
-                              }
-                            >
-                              <TriangleAlert className="flex-none" size={11} aria-hidden="true" />
-                              <span className="truncate">
-                                {messages.providersModelLinkedMissingNotice(missingSameAsID)}
-                              </span>
-                            </TooltipTrigger>
-                            <TooltipContent side="top" align="center" className="max-w-[260px]">
-                              {messages.providersModelSameAsMissingNotice(missingSameAsID)}
-                            </TooltipContent>
-                          </Tooltip>
-                        </TooltipProvider>
+                        <TooltipHint
+                          label={messages.providersModelSameAsMissingNotice(missingSameAsID)}
+                          delay={0}
+                          contentClassName="max-w-[260px]"
+                        >
+                          <span
+                            tabIndex={0}
+                            data-testid={`provider-model-same-as-missing-${model.model_id}`}
+                            className="inline-flex min-w-0 cursor-help items-center gap-1 text-status-warning"
+                          >
+                            <TriangleAlert className="flex-none" size={11} aria-hidden="true" />
+                            <span className="truncate">
+                              {messages.providersModelLinkedMissingNotice(missingSameAsID)}
+                            </span>
+                          </span>
+                        </TooltipHint>
                       ) : null}
                     </div>
                   </div>

@@ -17,7 +17,7 @@ import { Markdown } from "tiptap-markdown";
 import { Button } from "@/components/ui/button";
 import { Divider } from "@/components/ui/divider";
 import { Bold, Heading1, Italic, List, ListOrdered, Quote } from "@/components/ui/icons";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { ImeComposition, isImeComposingKeyEvent } from "@/lib/imeComposition";
 import { activeMessages, useLocale } from "@/lib/i18n";
 import { stopLocalUndoRedoEvent } from "@/lib/uiTargets";
@@ -397,30 +397,23 @@ function FormatButton({
   children: React.ReactNode;
 }) {
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            variant="ghost"
-            className={cn(
-              "h-7 w-[30px] flex-none rounded-xs border p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.95] disabled:cursor-default disabled:opacity-[0.42]",
-              active
-                ? "border-border-strong bg-interactive-active text-ink-primary"
-                : "border-transparent bg-transparent hover:border-border-strong hover:bg-interactive-hover hover:text-ink-primary",
-            )}
-            aria-label={label}
-            aria-pressed={active}
-            disabled={disabled}
-            onClick={onClick}
-          />
-        }
+    <TooltipHint label={label} side="bottom">
+      <Button
+        variant="ghost"
+        className={cn(
+          "h-7 w-[30px] flex-none rounded-xs border p-0 text-ink-secondary transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.95] disabled:cursor-default disabled:opacity-[0.42]",
+          active
+            ? "border-border-strong bg-interactive-active text-ink-primary"
+            : "border-transparent bg-transparent hover:border-border-strong hover:bg-interactive-hover hover:text-ink-primary",
+        )}
+        aria-label={label}
+        aria-pressed={active}
+        disabled={disabled}
+        onClick={onClick}
       >
         {children}
-      </TooltipTrigger>
-      <TooltipContent side="bottom" sideOffset={8}>
-        {label}
-      </TooltipContent>
-    </Tooltip>
+      </Button>
+    </TooltipHint>
   );
 }
 
@@ -622,70 +615,68 @@ function TextEditorSurface({
   }, [compositionRef, editor]);
   const backdropFilter = surfaceMotion.backdropDuration === 0 ? "none" : "blur(var(--blur-scrim))";
   return (
-    <TooltipProvider delay={280} closeDelay={80}>
-      <motion.div
-        className="fixed inset-0 z-[2000] grid place-items-center bg-scrim p-6 max-[760px]:p-3"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: surfaceMotion.backdropDuration, ease: EDITOR_WINDOW_EASE }}
-        style={{
-          pointerEvents: isPresent ? "auto" : "none",
-          backdropFilter,
-          WebkitBackdropFilter: backdropFilter,
+    <motion.div
+      className="fixed inset-0 z-[2000] grid place-items-center bg-scrim p-6 max-[760px]:p-3"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: surfaceMotion.backdropDuration, ease: EDITOR_WINDOW_EASE }}
+      style={{
+        pointerEvents: isPresent ? "auto" : "none",
+        backdropFilter,
+        WebkitBackdropFilter: backdropFilter,
+      }}
+      onPointerDown={closeEditor}
+    >
+      <motion.section
+        ref={windowRef}
+        className="text-editor-window flex h-[min(620px,72vh)] w-[min(1024px,80vw)] origin-top-left flex-col overflow-hidden rounded-lg border border-rim-resting bg-panel shadow-floating-composer max-[760px]:h-[min(620px,calc(100vh-24px))] max-[760px]:w-[calc(100vw-24px)]"
+        data-testid="text-editor-window"
+        initial={surfaceMotion.windowInitial}
+        animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
+        exit={surfaceMotion.windowExit}
+        transition={{ duration: surfaceMotion.windowDuration, ease: EDITOR_WINDOW_EASE }}
+        style={{ pointerEvents: isPresent ? "auto" : "none" }}
+        role="dialog"
+        aria-modal="true"
+        aria-label={messages.editorDialogAriaLabel()}
+        data-node-id={nodeID}
+        onPointerDown={(event) => event.stopPropagation()}
+        onKeyDown={(event) => {
+          event.stopPropagation();
+          if (event.key === "Tab") {
+            if (!event.defaultPrevented) {
+              trapFocus(event, windowRef.current);
+            }
+            return;
+          }
+          if (event.key === "Escape") {
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            event.preventDefault();
+            closeEditor();
+          }
         }}
-        onPointerDown={closeEditor}
       >
-        <motion.section
-          ref={windowRef}
-          className="text-editor-window flex h-[min(620px,72vh)] w-[min(1024px,80vw)] origin-top-left flex-col overflow-hidden rounded-lg border border-rim-resting bg-panel shadow-floating-composer max-[760px]:h-[min(620px,calc(100vh-24px))] max-[760px]:w-[calc(100vw-24px)]"
-          data-testid="text-editor-window"
-          initial={surfaceMotion.windowInitial}
-          animate={{ x: 0, y: 0, scaleX: 1, scaleY: 1, opacity: 1 }}
-          exit={surfaceMotion.windowExit}
-          transition={{ duration: surfaceMotion.windowDuration, ease: EDITOR_WINDOW_EASE }}
-          style={{ pointerEvents: isPresent ? "auto" : "none" }}
-          role="dialog"
-          aria-modal="true"
-          aria-label={messages.editorDialogAriaLabel()}
-          data-node-id={nodeID}
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => {
-            event.stopPropagation();
-            if (event.key === "Tab") {
-              if (!event.defaultPrevented) {
-                trapFocus(event, windowRef.current);
-              }
-              return;
-            }
-            if (event.key === "Escape") {
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-              event.preventDefault();
-              closeEditor();
-            }
-          }}
+        <header
+          className="flex min-w-0 items-center justify-between gap-2.5 border-b border-border-subtle bg-interactive-subtle px-3 py-2.5"
+          data-testid="text-editor-toolbar"
         >
-          <header
-            className="flex min-w-0 items-center justify-between gap-2.5 border-b border-border-subtle bg-interactive-subtle px-3 py-2.5"
-            data-testid="text-editor-toolbar"
+          <TextEditorFormatToolbar editor={editor} readOnly={readOnly} />
+          <Button
+            variant="primary"
+            size="sm"
+            className="h-7 flex-none px-3.5 text-[11px] font-bold"
+            aria-label={messages.editorDoneAriaLabel()}
+            data-testid="close-text-editor"
+            onClick={closeEditor}
           >
-            <TextEditorFormatToolbar editor={editor} readOnly={readOnly} />
-            <Button
-              variant="primary"
-              size="sm"
-              className="h-7 flex-none px-3.5 text-[11px] font-bold"
-              aria-label={messages.editorDoneAriaLabel()}
-              data-testid="close-text-editor"
-              onClick={closeEditor}
-            >
-              {messages.editorDone()}
-            </Button>
-          </header>
-          <div className="text-editor-body min-h-0 flex-1 overflow-auto" ref={bodyRef}>
-            <EditorContent editor={editor} />
-          </div>
-        </motion.section>
-      </motion.div>
-    </TooltipProvider>
+            {messages.editorDone()}
+          </Button>
+        </header>
+        <div className="text-editor-body min-h-0 flex-1 overflow-auto" ref={bodyRef}>
+          <EditorContent editor={editor} />
+        </div>
+      </motion.section>
+    </motion.div>
   );
 }

@@ -222,8 +222,9 @@
     transform var(--motion-fast) var(--motion-ease-optical);
 }
 
-.audio-version-drawer:is(:hover, :focus-within, [data-actions-expanded="true"])
-  .audio-version-actions {
+.audio-version-drawer:hover .audio-version-actions,
+.audio-version-drawer:focus-within .audio-version-actions,
+.audio-version-drawer[data-actions-expanded="true"] .audio-version-actions {
   width: 38px;
   margin-left: 0;
   opacity: 1;

@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { InputWell } from "@/components/ui/input-well";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { Library, LoaderCircle, Search, Upload, XIcon } from "@/components/ui/icons";
 import { cn } from "@/lib/utils";
 import {
@@ -943,12 +943,9 @@ function LibraryChoices({
             );
             if (!rejection) return button;
             return (
-              <Tooltip key={item.id}>
-                <TooltipTrigger delay={0} render={button} />
-                <TooltipContent side="top" align="center">
-                  {rejection}
-                </TooltipContent>
-              </Tooltip>
+              <TooltipHint key={item.id} label={rejection} delay={0}>
+                {button}
+              </TooltipHint>
             );
           })}
         </div>
@@ -1089,12 +1086,9 @@ function AssetChoices({
         );
         if (!rejection) return button;
         return (
-          <Tooltip key={itemKey}>
-            <TooltipTrigger delay={0} render={button} />
-            <TooltipContent side="top" align="center">
-              {rejection}
-            </TooltipContent>
-          </Tooltip>
+          <TooltipHint key={itemKey} label={rejection} delay={0}>
+            {button}
+          </TooltipHint>
         );
       })}
     </div>

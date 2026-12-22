@@ -27,7 +27,7 @@ import { Divider } from "@/components/ui/divider";
 import { AudioLines, Film, ImageIcon, Link, Plus, XIcon } from "@/components/ui/icons";
 import { MediaFrame } from "@/components/ui/media-frame";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { usePrefersReducedMotion } from "@/lib/reducedMotion";
 import { cn } from "@/lib/utils";
 import {
@@ -909,12 +909,9 @@ export function SortableReferenceSlot({
       }
     >
       {tooltipText ? (
-        <Tooltip disabled={isDragActive}>
-          <TooltipTrigger delay={0} render={dragHandle} />
-          <TooltipContent side="top" align="center">
-            {tooltipText}
-          </TooltipContent>
-        </Tooltip>
+        <TooltipHint label={tooltipText} delay={0} disabled={isDragActive}>
+          {dragHandle}
+        </TooltipHint>
       ) : (
         dragHandle
       )}

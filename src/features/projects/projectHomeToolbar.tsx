@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import { useSettingsModalActions } from "@/components/shared/settingsModalContext";
 import { useLocale } from "@/lib/i18n";
 import { PROJECT_SORT_MODES, type ProjectSortMode } from "./projectListModel";
@@ -203,25 +203,22 @@ export function renderProjectHeader({
           }
           trailing={
             searchQuery ? (
-              <Tooltip>
-                <TooltipTrigger
-                  delay={300}
-                  render={
-                    <button
-                      className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
-                      data-testid="project-search-clear"
-                      type="button"
-                      aria-label={messages.projectsClearSearchAriaLabel()}
-                      onClick={clearSearch}
-                    >
-                      <XIcon size={13} />
-                    </button>
-                  }
-                />
-                <TooltipContent side="bottom" sideOffset={6}>
-                  {messages.projectsClearSearch()}
-                </TooltipContent>
-              </Tooltip>
+              <TooltipHint
+                label={messages.projectsClearSearch()}
+                delay={300}
+                side="bottom"
+                sideOffset={6}
+              >
+                <button
+                  className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-pill border-0 bg-transparent p-0 text-ink-muted transition-[background-color,color,transform] duration-150 ease-optical hover:bg-interactive-hover hover:text-ink-primary active:scale-[0.94]"
+                  data-testid="project-search-clear"
+                  type="button"
+                  aria-label={messages.projectsClearSearchAriaLabel()}
+                  onClick={clearSearch}
+                >
+                  <XIcon size={13} />
+                </button>
+              </TooltipHint>
             ) : undefined
           }
           value={searchQuery}

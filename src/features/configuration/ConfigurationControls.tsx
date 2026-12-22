@@ -31,7 +31,7 @@ import {
   type SelectRootProps,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   constraintMessage,
   lockSourceLabel,
@@ -230,12 +230,9 @@ function SelectParameterControl({
           );
           if (item.disabled && item.title) {
             return (
-              <Tooltip key={item.value}>
-                <TooltipTrigger delay={0} render={selectItem} />
-                <TooltipContent side="right" align="center">
-                  {item.title}
-                </TooltipContent>
-              </Tooltip>
+              <TooltipHint key={item.value} label={item.title} side="right" delay={0}>
+                {selectItem}
+              </TooltipHint>
             );
           }
           return selectItem;

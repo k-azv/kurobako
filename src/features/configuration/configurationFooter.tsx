@@ -28,7 +28,7 @@ import {
   ComboboxTrigger,
 } from "@/components/ui/combobox";
 import { SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import {
   type EvaluatedNodeConfig,
   type EvaluatedParam,
@@ -421,19 +421,11 @@ function GenerateControl({
     );
   }
   return (
-    <Tooltip>
-      <TooltipTrigger
-        delay={0}
-        render={
-          <span className={slotClass} data-testid="configuration-generate-slot" tabIndex={0} />
-        }
-      >
+    <TooltipHint label={readiness.reason} delay={0}>
+      <span className={slotClass} data-testid="configuration-generate-slot" tabIndex={0}>
         {button}
-      </TooltipTrigger>
-      <TooltipContent side="top" align="center">
-        {readiness.reason}
-      </TooltipContent>
-    </Tooltip>
+      </span>
+    </TooltipHint>
   );
 }
 

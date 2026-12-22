@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type JSX, type KeyboardEvent } from "react
 import { ArrowLeft, Plus, Search } from "@/components/ui/icons";
 import { Button } from "@/components/ui/button";
 import { InputWell } from "@/components/ui/input-well";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import type { PresetInfo } from "@/api/client";
 import { mediaKindLabel } from "@/lib/catalogLabels";
 import { useLocale } from "@/lib/i18n";
@@ -137,42 +137,37 @@ export function ProviderPickerView({
               }
             }}
           />
-          <TooltipProvider>
-            <div
-              className="flex flex-none flex-wrap items-center gap-1"
-              role="group"
-              aria-label={messages.providersFilterTypeAriaLabel()}
-            >
-              {filters.map((filter) => {
-                const active = typeFilter === filter.key;
-                const label =
-                  filter.key === "all" ? messages.providersFilterAll() : mediaKindLabel(filter.key);
-                const button = (
-                  <button
-                    key={filter.key}
-                    className={cn(FILTER_BUTTON_BASE, active && FILTER_BUTTON_ACTIVE)}
-                    data-testid={`providers-picker-type-${filter.key}`}
-                    type="button"
-                    aria-label={label}
-                    aria-pressed={active}
-                    disabled={busy}
-                    onClick={() => setTypeFilter(filter.key)}
-                  >
-                    {filter.content}
-                  </button>
-                );
-                if (filter.key === "all") return button;
-                return (
-                  <Tooltip key={filter.key}>
-                    <TooltipTrigger delay={0} render={button} />
-                    <TooltipContent side="top" align="center">
-                      {label}
-                    </TooltipContent>
-                  </Tooltip>
-                );
-              })}
-            </div>
-          </TooltipProvider>
+          <div
+            className="flex flex-none flex-wrap items-center gap-1"
+            role="group"
+            aria-label={messages.providersFilterTypeAriaLabel()}
+          >
+            {filters.map((filter) => {
+              const active = typeFilter === filter.key;
+              const label =
+                filter.key === "all" ? messages.providersFilterAll() : mediaKindLabel(filter.key);
+              const button = (
+                <button
+                  key={filter.key}
+                  className={cn(FILTER_BUTTON_BASE, active && FILTER_BUTTON_ACTIVE)}
+                  data-testid={`providers-picker-type-${filter.key}`}
+                  type="button"
+                  aria-label={label}
+                  aria-pressed={active}
+                  disabled={busy}
+                  onClick={() => setTypeFilter(filter.key)}
+                >
+                  {filter.content}
+                </button>
+              );
+              if (filter.key === "all") return button;
+              return (
+                <TooltipHint key={filter.key} label={label} delay={0}>
+                  {button}
+                </TooltipHint>
+              );
+            })}
+          </div>
         </div>
 
         {filtered.length > 0 ? (

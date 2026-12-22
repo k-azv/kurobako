@@ -5,7 +5,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { InputWell } from "@/components/ui/input-well";
 import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
+import { TooltipHint } from "@/components/ui/tooltip";
 import type {
   MediaProtocolInfo,
   ReasoningEffort,
@@ -424,554 +424,538 @@ export function ProviderModelModal({
         if (!next && !confirming) onCancel();
       }}
     >
-      <TooltipProvider>
-        <DialogContent
-          className="flex max-h-[calc(100vh-32px)] w-[min(560px,calc(100vw-32px))] flex-col overflow-hidden p-0"
-          data-testid="provider-model-modal"
-          onKeyDown={handleKeyDown}
-        >
-          <header className="ui-dialog-header flex-none border-b border-border-subtle px-[18px] py-3.5">
-            <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
-              {isEdit
-                ? messages.providersModelModalEditTitle()
-                : messages.providersModelModalAddTitle()}
-            </DialogTitle>
-            <button
-              className="ui-dialog-close"
-              data-testid="provider-model-modal-close"
-              type="button"
-              aria-label={messages.sharedActionClose()}
-              disabled={disabled || confirming}
-              onClick={onCancel}
-            >
-              <XIcon size={15} aria-hidden="true" />
-            </button>
-          </header>
+      <DialogContent
+        className="flex max-h-[calc(100vh-32px)] w-[min(560px,calc(100vw-32px))] flex-col overflow-hidden p-0"
+        data-testid="provider-model-modal"
+        onKeyDown={handleKeyDown}
+      >
+        <header className="ui-dialog-header flex-none border-b border-border-subtle px-[18px] py-3.5">
+          <DialogTitle className="m-0 text-[15px] font-semibold text-ink-primary">
+            {isEdit
+              ? messages.providersModelModalEditTitle()
+              : messages.providersModelModalAddTitle()}
+          </DialogTitle>
+          <button
+            className="ui-dialog-close"
+            data-testid="provider-model-modal-close"
+            type="button"
+            aria-label={messages.sharedActionClose()}
+            disabled={disabled || confirming}
+            onClick={onCancel}
+          >
+            <XIcon size={15} aria-hidden="true" />
+          </button>
+        </header>
 
-          <div className="scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] pt-4 pb-6">
-            <div className="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
-              <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-model-id`}>
-                <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
-                  {messages.providersModelIdLabel()}
-                  <span className="text-status-failed" aria-hidden="true">
-                    *
-                  </span>
-                </span>
-                <InputWell
-                  id={`${idPrefix}-model-id`}
-                  radius="sm"
-                  data-testid="provider-model-modal-id"
-                  value={modelID}
-                  disabled={disabled || isEdit}
-                  onChange={(event) =>
-                    handleModelIDChange(
-                      event.target.value,
-                      (event.nativeEvent as { isComposing?: boolean }).isComposing === true,
-                    )
-                  }
-                  onCompositionStart={() => resolution.handleCompositionStart()}
-                  onCompositionEnd={(event) =>
-                    resolution.handleCompositionEnd(event.currentTarget.value)
-                  }
-                  onPaste={() => resolution.handlePaste()}
-                  onBlur={() => resolution.handleBlur()}
-                />
-              </label>
-              <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-alias`}>
-                <span className="text-xs font-semibold text-ink-secondary">
-                  {messages.providersModelAliasLabel()}
-                </span>
-                <InputWell
-                  id={`${idPrefix}-alias`}
-                  radius="sm"
-                  data-testid="provider-model-modal-alias"
-                  value={alias}
-                  placeholder={messages.providersModelAliasPlaceholder()}
-                  disabled={disabled}
-                  onChange={(event) => setAlias(event.target.value)}
-                />
-              </label>
-            </div>
-
-            <div className="grid gap-1.5">
+        <div className="scroll-fade-bottom flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-[18px] pt-4 pb-6">
+          <div className="grid grid-cols-2 gap-3 max-[520px]:grid-cols-1">
+            <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-model-id`}>
               <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
-                {messages.providersModelNodeKindLabel()}
-                {isEdit ? <Lock className="text-ink-muted" size={11} aria-hidden="true" /> : null}
+                {messages.providersModelIdLabel()}
+                <span className="text-status-failed" aria-hidden="true">
+                  *
+                </span>
               </span>
-              <div
-                className={SEGMENT_TRACK}
-                role="group"
-                aria-label={messages.providersModelNodeKindLabel()}
-              >
-                {NODE_KINDS.map((kind) => {
-                  const active = nodeKind === kind;
-                  return (
-                    <button
-                      key={kind}
-                      className={cn(
-                        "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
-                        active
-                          ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
-                          : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
-                      )}
-                      data-testid={`provider-model-modal-kind-${kind}`}
-                      type="button"
-                      aria-pressed={active}
-                      disabled={disabled || isEdit}
-                      onClick={() => resetForNodeKind(kind)}
-                    >
-                      {modelKindIcon(kind)}
-                      {mediaKindLabel(kind)}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+              <InputWell
+                id={`${idPrefix}-model-id`}
+                radius="sm"
+                data-testid="provider-model-modal-id"
+                value={modelID}
+                disabled={disabled || isEdit}
+                onChange={(event) =>
+                  handleModelIDChange(
+                    event.target.value,
+                    (event.nativeEvent as { isComposing?: boolean }).isComposing === true,
+                  )
+                }
+                onCompositionStart={() => resolution.handleCompositionStart()}
+                onCompositionEnd={(event) =>
+                  resolution.handleCompositionEnd(event.currentTarget.value)
+                }
+                onPaste={() => resolution.handlePaste()}
+                onBlur={() => resolution.handleBlur()}
+              />
+            </label>
+            <label className="grid min-w-0 gap-1.5" htmlFor={`${idPrefix}-alias`}>
+              <span className="text-xs font-semibold text-ink-secondary">
+                {messages.providersModelAliasLabel()}
+              </span>
+              <InputWell
+                id={`${idPrefix}-alias`}
+                radius="sm"
+                data-testid="provider-model-modal-alias"
+                value={alias}
+                placeholder={messages.providersModelAliasPlaceholder()}
+                disabled={disabled}
+                onChange={(event) => setAlias(event.target.value)}
+              />
+            </label>
+          </div>
 
-            {nodeKind === "text" ? (
-              <>
-                <div className="grid gap-1.5">
+          <div className="grid gap-1.5">
+            <span className="flex items-center gap-1 text-xs font-semibold text-ink-secondary">
+              {messages.providersModelNodeKindLabel()}
+              {isEdit ? <Lock className="text-ink-muted" size={11} aria-hidden="true" /> : null}
+            </span>
+            <div
+              className={SEGMENT_TRACK}
+              role="group"
+              aria-label={messages.providersModelNodeKindLabel()}
+            >
+              {NODE_KINDS.map((kind) => {
+                const active = nodeKind === kind;
+                return (
+                  <button
+                    key={kind}
+                    className={cn(
+                      "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1.5 truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+                      active
+                        ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
+                        : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
+                    )}
+                    data-testid={`provider-model-modal-kind-${kind}`}
+                    type="button"
+                    aria-pressed={active}
+                    disabled={disabled || isEdit}
+                    onClick={() => resetForNodeKind(kind)}
+                  >
+                    {modelKindIcon(kind)}
+                    {mediaKindLabel(kind)}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {nodeKind === "text" ? (
+            <>
+              <div className="grid gap-1.5">
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className="text-xs font-semibold text-ink-secondary"
+                    data-testid="provider-model-modal-same-as-label"
+                  >
+                    {messages.providersModelSameAsLabel()}
+                  </span>
+                  <TooltipHint
+                    label={messages.providersModelSameAsTooltip()}
+                    delay={0}
+                    contentClassName={tooltipClass}
+                  >
+                    <button
+                      type="button"
+                      className={helpButtonClass}
+                      data-testid="provider-model-modal-same-as-help"
+                      aria-label={messages.providersModelSameAsTooltip()}
+                    >
+                      ?
+                    </button>
+                  </TooltipHint>
+                </span>
+                <SameAsCombobox
+                  label={messages.providersModelSameAsLabel()}
+                  value={sameAs}
+                  missing={textView?.same_as_status === "missing"}
+                  disabled={disabled || !modelID.trim()}
+                  onSelect={resolution.selectSameAs}
+                  onClear={resolution.clearSameAs}
+                />
+              </div>
+
+              <div className="grid gap-1.5">
+                <span
+                  id={`${idPrefix}-llm-protocol-label`}
+                  className="text-xs font-semibold text-ink-secondary"
+                >
+                  {messages.providersModelBindingProtocolLabel()}
+                </span>
+                <Select<string>
+                  value={binding}
+                  onValueChange={(nextValue) => {
+                    if (typeof nextValue === "string") selectBinding(nextValue);
+                  }}
+                >
+                  <SelectTrigger
+                    className="font-medium hover:bg-input-hover"
+                    data-testid="provider-model-modal-binding-select"
+                    aria-labelledby={`${idPrefix}-llm-protocol-label`}
+                    disabled={disabled}
+                  >
+                    <span className="truncate">{selectedLLMLabel}</span>
+                  </SelectTrigger>
+                  <SelectContent
+                    align="start"
+                    side="bottom"
+                    sideOffset={6}
+                    alignItemWithTrigger={false}
+                    data-testid="provider-model-modal-binding-popup"
+                  >
+                    {llmOptions.map((option) => (
+                      <SelectItem
+                        key={option.binding}
+                        value={option.binding}
+                        data-testid={`provider-model-modal-binding-option-${option.binding}`}
+                      >
+                        {option.label}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-2.5 border-t border-border-subtle pt-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span
+                    className="text-xs font-semibold text-ink-secondary"
+                    data-testid="provider-model-modal-vision-label"
+                  >
+                    {messages.providersModelOverrideVision()}
+                  </span>
+                  <Switch
+                    checked={displayVision}
+                    disabled={disabled}
+                    aria-label={messages.providersModelOverrideVision()}
+                    data-testid="provider-model-modal-vision"
+                    onCheckedChange={toggleVision}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-1.5">
                     <span
                       className="text-xs font-semibold text-ink-secondary"
-                      data-testid="provider-model-modal-same-as-label"
+                      data-testid="provider-model-modal-reasoning-label"
                     >
-                      {messages.providersModelSameAsLabel()}
+                      {messages.providersModelOverrideReasoning()}
                     </span>
-                    <Tooltip>
-                      <TooltipTrigger
-                        delay={0}
-                        data-testid="provider-model-modal-same-as-help"
-                        render={
-                          <button
-                            type="button"
-                            className={helpButtonClass}
-                            aria-label={messages.providersModelSameAsTooltip()}
-                          />
-                        }
+                    <TooltipHint
+                      label={messages.providersModelOverrideReasoningTooltip()}
+                      delay={0}
+                      contentClassName={tooltipClass}
+                    >
+                      <button
+                        type="button"
+                        className={helpButtonClass}
+                        data-testid="provider-model-modal-reasoning-help"
+                        aria-label={messages.providersModelOverrideReasoningTooltip()}
                       >
                         ?
-                      </TooltipTrigger>
-                      <TooltipContent side="top" align="center" className={tooltipClass}>
-                        {messages.providersModelSameAsTooltip()}
-                      </TooltipContent>
-                    </Tooltip>
+                      </button>
+                    </TooltipHint>
                   </span>
-                  <SameAsCombobox
-                    label={messages.providersModelSameAsLabel()}
-                    value={sameAs}
-                    missing={textView?.same_as_status === "missing"}
-                    disabled={disabled || !modelID.trim()}
-                    onSelect={resolution.selectSameAs}
-                    onClear={resolution.clearSameAs}
+                  <Switch
+                    checked={displayReasoning}
+                    disabled={disabled}
+                    aria-label={messages.providersModelOverrideReasoning()}
+                    data-testid="provider-model-modal-reasoning"
+                    onCheckedChange={toggleReasoning}
                   />
                 </div>
-
-                <div className="grid gap-1.5">
-                  <span
-                    id={`${idPrefix}-llm-protocol-label`}
-                    className="text-xs font-semibold text-ink-secondary"
-                  >
-                    {messages.providersModelBindingProtocolLabel()}
-                  </span>
-                  <Select<string>
-                    value={binding}
-                    onValueChange={(nextValue) => {
-                      if (typeof nextValue === "string") selectBinding(nextValue);
-                    }}
-                  >
-                    <SelectTrigger
-                      className="font-medium hover:bg-input-hover"
-                      data-testid="provider-model-modal-binding-select"
-                      aria-labelledby={`${idPrefix}-llm-protocol-label`}
-                      disabled={disabled}
+                {displayReasoning ? (
+                  <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
+                    <span className="text-xs font-medium text-ink-secondary">Thinking Effort</span>
+                    <div
+                      className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                      role="group"
+                      aria-label="Thinking Effort"
                     >
-                      <span className="truncate">{selectedLLMLabel}</span>
-                    </SelectTrigger>
-                    <SelectContent
-                      align="start"
-                      side="bottom"
-                      sideOffset={6}
-                      alignItemWithTrigger={false}
-                      data-testid="provider-model-modal-binding-popup"
-                    >
-                      {llmOptions.map((option) => (
-                        <SelectItem
-                          key={option.binding}
-                          value={option.binding}
-                          data-testid={`provider-model-modal-binding-option-${option.binding}`}
-                        >
-                          {option.label}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="flex flex-col gap-2.5 border-t border-border-subtle pt-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <span
+                      {candidateEfforts.map((level) => {
+                        const pressed = activeEfforts.includes(level);
+                        return (
+                          <button
+                            key={level}
+                            type="button"
+                            className="effort-level-pill"
+                            data-testid={`provider-model-modal-effort-${level}`}
+                            aria-pressed={pressed}
+                            disabled={disabled}
+                            onClick={() => toggleEffort(level)}
+                          >
+                            <Check
+                              size={11}
+                              strokeWidth={2.5}
+                              className="effort-level-pill-check"
+                              aria-hidden="true"
+                            />
+                            <span>{reasoningEffortLabel(level)}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : null}
+                <div className="flex items-start justify-between gap-3">
+                  <span className="flex h-[34px] items-center gap-1.5">
+                    <label
+                      htmlFor={`${idPrefix}-max-output`}
                       className="text-xs font-semibold text-ink-secondary"
-                      data-testid="provider-model-modal-vision-label"
+                      data-testid="provider-model-modal-max-output-label"
                     >
-                      {messages.providersModelOverrideVision()}
-                    </span>
-                    <Switch
-                      checked={displayVision}
+                      {messages.providersModelOverrideMaxOutput()}
+                    </label>
+                    <TooltipHint
+                      label={messages.providersModelOverrideMaxOutputTooltip()}
+                      delay={0}
+                      contentClassName={tooltipClass}
+                    >
+                      <button
+                        type="button"
+                        className={helpButtonClass}
+                        data-testid="provider-model-modal-max-output-help"
+                        aria-label={messages.providersModelOverrideMaxOutputTooltip()}
+                      >
+                        ?
+                      </button>
+                    </TooltipHint>
+                  </span>
+                  <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
+                    <InputWell
+                      id={`${idPrefix}-max-output`}
+                      className={cn(
+                        "w-[120px] text-right",
+                        maxOutputInvalid &&
+                          "border-status-failed-border! focus:border-status-failed!",
+                      )}
+                      inputClassName="text-right tabular-nums"
+                      radius="sm"
+                      type="text"
+                      inputMode="numeric"
+                      aria-invalid={maxOutputInvalid ? "true" : undefined}
+                      aria-describedby={
+                        maxOutputInvalid ? `${idPrefix}-max-output-error` : undefined
+                      }
+                      data-testid="provider-model-modal-max-output"
+                      value={maxOutput}
+                      placeholder={maxOutputPlaceholder}
                       disabled={disabled}
-                      aria-label={messages.providersModelOverrideVision()}
-                      data-testid="provider-model-modal-vision"
-                      onCheckedChange={toggleVision}
+                      onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
                     />
-                  </div>
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap justify-end gap-1">
+                      {SIZE_PICKS.map((pick) => {
+                        const active = parsedMax === pick.value && maxOutput.trim() !== "";
+                        return (
+                          <button
+                            key={pick.value}
+                            className={cn(
+                              "h-[22px] cursor-pointer rounded-pill border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
+                              active
+                                ? "border-border-emphasis bg-interactive-active text-ink-primary"
+                                : "border-border-subtle bg-transparent text-ink-muted hover:border-border-strong hover:text-ink-primary",
+                            )}
+                            data-testid={`provider-model-modal-size-${pick.value}`}
+                            type="button"
+                            aria-pressed={active}
+                            disabled={disabled}
+                            onClick={() =>
+                              resolution.updateMaxOutput(active ? "" : String(pick.value), true)
+                            }
+                          >
+                            {pick.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {maxOutputInvalid ? (
                       <span
-                        className="text-xs font-semibold text-ink-secondary"
-                        data-testid="provider-model-modal-reasoning-label"
+                        id={`${idPrefix}-max-output-error`}
+                        className="text-right text-[11px] leading-normal text-status-failed"
+                        data-testid="provider-model-modal-max-output-error"
+                        role="alert"
                       >
-                        {messages.providersModelOverrideReasoning()}
+                        {messages.providersModelOverrideMaxOutputInvalid()}
                       </span>
-                      <Tooltip>
-                        <TooltipTrigger
-                          delay={0}
-                          data-testid="provider-model-modal-reasoning-help"
-                          render={
-                            <button
-                              type="button"
-                              className={helpButtonClass}
-                              aria-label={messages.providersModelOverrideReasoningTooltip()}
-                            />
-                          }
-                        >
-                          ?
-                        </TooltipTrigger>
-                        <TooltipContent side="top" align="center" className={tooltipClass}>
-                          {messages.providersModelOverrideReasoningTooltip()}
-                        </TooltipContent>
-                      </Tooltip>
-                    </span>
-                    <Switch
-                      checked={displayReasoning}
-                      disabled={disabled}
-                      aria-label={messages.providersModelOverrideReasoning()}
-                      data-testid="provider-model-modal-reasoning"
-                      onCheckedChange={toggleReasoning}
-                    />
+                    ) : null}
                   </div>
-                  {displayReasoning ? (
-                    <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
-                      <span className="text-xs font-medium text-ink-secondary">
-                        Thinking Effort
-                      </span>
-                      <div
-                        className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-                        role="group"
-                        aria-label="Thinking Effort"
-                      >
-                        {candidateEfforts.map((level) => {
-                          const pressed = activeEfforts.includes(level);
-                          return (
-                            <button
-                              key={level}
-                              type="button"
-                              className="effort-level-pill"
-                              data-testid={`provider-model-modal-effort-${level}`}
-                              aria-pressed={pressed}
-                              disabled={disabled}
-                              onClick={() => toggleEffort(level)}
-                            >
-                              <Check
-                                size={11}
-                                strokeWidth={2.5}
-                                className="effort-level-pill-check"
-                                aria-hidden="true"
-                              />
-                              <span>{reasoningEffortLabel(level)}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  ) : null}
-                  <div className="flex items-start justify-between gap-3">
-                    <span className="flex h-[34px] items-center gap-1.5">
-                      <label
-                        htmlFor={`${idPrefix}-max-output`}
-                        className="text-xs font-semibold text-ink-secondary"
-                        data-testid="provider-model-modal-max-output-label"
-                      >
-                        {messages.providersModelOverrideMaxOutput()}
-                      </label>
-                      <Tooltip>
-                        <TooltipTrigger
-                          delay={0}
-                          data-testid="provider-model-modal-max-output-help"
-                          render={
-                            <button
-                              type="button"
-                              className={helpButtonClass}
-                              aria-label={messages.providersModelOverrideMaxOutputTooltip()}
-                            />
-                          }
-                        >
-                          ?
-                        </TooltipTrigger>
-                        <TooltipContent side="top" align="center" className={tooltipClass}>
-                          {messages.providersModelOverrideMaxOutputTooltip()}
-                        </TooltipContent>
-                      </Tooltip>
-                    </span>
-                    <div className="flex min-w-0 flex-1 flex-col items-end gap-1.5">
-                      <InputWell
-                        id={`${idPrefix}-max-output`}
+                </div>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="grid gap-1.5">
+                <span className="text-xs font-semibold text-ink-secondary">
+                  {messages.providersModelBindingModeLabel()}
+                </span>
+                <div
+                  className={SEGMENT_TRACK}
+                  role="group"
+                  aria-label={messages.providersModelBindingModeLabel()}
+                >
+                  {(["builtin", "protocol"] as const).map((modeOption) => {
+                    const selected = bindingMode === modeOption;
+                    return (
+                      <button
+                        key={modeOption}
                         className={cn(
-                          "w-[120px] text-right",
-                          maxOutputInvalid &&
-                            "border-status-failed-border! focus:border-status-failed!",
+                          "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
+                          selected
+                            ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
+                            : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
                         )}
-                        inputClassName="text-right tabular-nums"
-                        radius="sm"
-                        type="text"
-                        inputMode="numeric"
-                        aria-invalid={maxOutputInvalid ? "true" : undefined}
-                        aria-describedby={
-                          maxOutputInvalid ? `${idPrefix}-max-output-error` : undefined
-                        }
-                        data-testid="provider-model-modal-max-output"
-                        value={maxOutput}
-                        placeholder={maxOutputPlaceholder}
+                        data-testid={`provider-model-modal-mode-${modeOption}`}
+                        type="button"
+                        aria-pressed={selected}
                         disabled={disabled}
-                        onChange={(event) => resolution.updateMaxOutput(event.target.value, true)}
-                      />
-                      <div className="flex flex-wrap justify-end gap-1">
-                        {SIZE_PICKS.map((pick) => {
-                          const active = parsedMax === pick.value && maxOutput.trim() !== "";
-                          return (
-                            <button
-                              key={pick.value}
-                              className={cn(
-                                "h-[22px] cursor-pointer rounded-pill border px-2 font-mono text-[11px] font-medium tabular-nums transition-[background-color,border-color,color,transform] duration-150 ease-optical active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-45",
-                                active
-                                  ? "border-border-emphasis bg-interactive-active text-ink-primary"
-                                  : "border-border-subtle bg-transparent text-ink-muted hover:border-border-strong hover:text-ink-primary",
-                              )}
-                              data-testid={`provider-model-modal-size-${pick.value}`}
-                              type="button"
-                              aria-pressed={active}
-                              disabled={disabled}
-                              onClick={() =>
-                                resolution.updateMaxOutput(active ? "" : String(pick.value), true)
-                              }
-                            >
-                              {pick.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      {maxOutputInvalid ? (
-                        <span
-                          id={`${idPrefix}-max-output-error`}
-                          className="text-right text-[11px] leading-normal text-status-failed"
-                          data-testid="provider-model-modal-max-output-error"
-                          role="alert"
-                        >
-                          {messages.providersModelOverrideMaxOutputInvalid()}
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
+                        onClick={() => selectBindingMode(modeOption)}
+                      >
+                        {modeOption === "builtin"
+                          ? messages.providersModelBindingModeSameAs()
+                          : messages.providersModelBindingModeProtocol()}
+                      </button>
+                    );
+                  })}
                 </div>
-              </>
-            ) : (
-              <>
-                <div className="grid gap-1.5">
-                  <span className="text-xs font-semibold text-ink-secondary">
-                    {messages.providersModelBindingModeLabel()}
-                  </span>
-                  <div
-                    className={SEGMENT_TRACK}
-                    role="group"
-                    aria-label={messages.providersModelBindingModeLabel()}
+              </div>
+              <div className="grid gap-1.5">
+                <span
+                  id={`${idPrefix}-media-binding-label`}
+                  className="text-xs font-semibold text-ink-secondary"
+                >
+                  {bindingMode === "builtin"
+                    ? messages.providersModelSameAsPlaceholder()
+                    : messages.providersModelBindingProtocolLabel()}
+                </span>
+                <Select<string>
+                  value={binding}
+                  onValueChange={(nextValue) => {
+                    if (typeof nextValue === "string") commitBinding(nextValue);
+                  }}
+                >
+                  <SelectTrigger
+                    className="font-medium hover:bg-input-hover"
+                    data-testid="provider-model-modal-binding-select"
+                    aria-labelledby={`${idPrefix}-media-binding-label`}
+                    disabled={disabled || !hasMediaOptions}
                   >
-                    {(["builtin", "protocol"] as const).map((modeOption) => {
-                      const selected = bindingMode === modeOption;
-                      return (
-                        <button
-                          key={modeOption}
-                          className={cn(
-                            "inline-flex h-7 min-w-0 flex-1 cursor-pointer items-center justify-center truncate rounded-sm border-0 px-2 font-sans text-xs font-semibold transition-[background-color,color,transform] duration-150 ease-optical active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-45",
-                            selected
-                              ? "bg-interactive-active text-ink-primary shadow-rim-highlight"
-                              : "bg-transparent text-ink-muted hover:not-disabled:bg-interactive-subtle hover:not-disabled:text-ink-primary",
-                          )}
-                          data-testid={`provider-model-modal-mode-${modeOption}`}
-                          type="button"
-                          aria-pressed={selected}
-                          disabled={disabled}
-                          onClick={() => selectBindingMode(modeOption)}
-                        >
-                          {modeOption === "builtin"
-                            ? messages.providersModelBindingModeSameAs()
-                            : messages.providersModelBindingModeProtocol()}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-                <div className="grid gap-1.5">
-                  <span
-                    id={`${idPrefix}-media-binding-label`}
-                    className="text-xs font-semibold text-ink-secondary"
-                  >
-                    {bindingMode === "builtin"
-                      ? messages.providersModelSameAsPlaceholder()
-                      : messages.providersModelBindingProtocolLabel()}
-                  </span>
-                  <Select<string>
-                    value={binding}
-                    onValueChange={(nextValue) => {
-                      if (typeof nextValue === "string") commitBinding(nextValue);
-                    }}
-                  >
-                    <SelectTrigger
-                      className="font-medium hover:bg-input-hover"
-                      data-testid="provider-model-modal-binding-select"
-                      aria-labelledby={`${idPrefix}-media-binding-label`}
-                      disabled={disabled || !hasMediaOptions}
-                    >
-                      {bindingMode === "protocol" && selectedProtocol ? (
-                        <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
-                          {selectedProtocol.namespace_name ? (
-                            <span className="shrink-0 font-medium text-ink-primary">
-                              {selectedProtocol.namespace_name}
-                            </span>
-                          ) : null}
-                          <span className="truncate font-mono text-xs text-ink-secondary">
-                            {selectedProtocol.endpoint_path ||
-                              selectedProtocol.display_name ||
-                              selectedProtocol.protocol_id}
+                    {bindingMode === "protocol" && selectedProtocol ? (
+                      <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
+                        {selectedProtocol.namespace_name ? (
+                          <span className="shrink-0 font-medium text-ink-primary">
+                            {selectedProtocol.namespace_name}
                           </span>
+                        ) : null}
+                        <span className="truncate font-mono text-xs text-ink-secondary">
+                          {selectedProtocol.endpoint_path ||
+                            selectedProtocol.display_name ||
+                            selectedProtocol.protocol_id}
                         </span>
-                      ) : null}
-                      {bindingMode === "builtin" && selectedBuiltin ? (
-                        <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
-                          {selectedBuiltin.namespace_name ? (
-                            <span className="shrink-0 font-medium text-ink-primary">
-                              {selectedBuiltin.namespace_name}
-                            </span>
-                          ) : null}
-                          <span className="truncate text-ink-secondary">
-                            {selectedBuiltin.display_name}
+                      </span>
+                    ) : null}
+                    {bindingMode === "builtin" && selectedBuiltin ? (
+                      <span className="inline-flex min-w-0 items-baseline gap-2 overflow-hidden">
+                        {selectedBuiltin.namespace_name ? (
+                          <span className="shrink-0 font-medium text-ink-primary">
+                            {selectedBuiltin.namespace_name}
                           </span>
+                        ) : null}
+                        <span className="truncate text-ink-secondary">
+                          {selectedBuiltin.display_name}
                         </span>
-                      ) : null}
-                      {!(
-                        (bindingMode === "protocol" && selectedProtocol) ||
-                        (bindingMode === "builtin" && selectedBuiltin)
-                      ) ? (
-                        <span className="truncate">{binding}</span>
-                      ) : null}
-                    </SelectTrigger>
-                    <SelectContent
-                      align="start"
-                      side="bottom"
-                      sideOffset={6}
-                      alignItemWithTrigger={false}
-                      data-testid="provider-model-modal-binding-popup"
-                    >
-                      {bindingMode === "protocol"
-                        ? protocolGroups.map((group) => (
-                            <div key={group.namespace} className="flex flex-col gap-1">
-                              {group.namespaceName ? (
-                                <div
-                                  className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-ink-muted"
-                                  data-testid={`provider-model-modal-protocol-group-${group.namespace}`}
-                                >
-                                  {group.namespaceName}
-                                </div>
-                              ) : null}
-                              {group.items.map((item) => (
-                                <SelectItem
-                                  key={item.binding}
-                                  value={item.binding}
-                                  className="items-start! rounded-sm! px-2.5! py-2!"
-                                  data-testid={`provider-model-modal-binding-option-${item.binding}`}
-                                >
-                                  <span className="flex min-w-0 flex-col gap-0.5">
-                                    <span className="font-mono text-xs font-semibold leading-[1.35] text-ink-primary">
-                                      {item.endpoint_path || item.display_name || item.protocol_id}
+                      </span>
+                    ) : null}
+                    {!(
+                      (bindingMode === "protocol" && selectedProtocol) ||
+                      (bindingMode === "builtin" && selectedBuiltin)
+                    ) ? (
+                      <span className="truncate">{binding}</span>
+                    ) : null}
+                  </SelectTrigger>
+                  <SelectContent
+                    align="start"
+                    side="bottom"
+                    sideOffset={6}
+                    alignItemWithTrigger={false}
+                    data-testid="provider-model-modal-binding-popup"
+                  >
+                    {bindingMode === "protocol"
+                      ? protocolGroups.map((group) => (
+                          <div key={group.namespace} className="flex flex-col gap-1">
+                            {group.namespaceName ? (
+                              <div
+                                className="px-2.5 pt-1 pb-0.5 text-[11px] font-semibold text-ink-muted"
+                                data-testid={`provider-model-modal-protocol-group-${group.namespace}`}
+                              >
+                                {group.namespaceName}
+                              </div>
+                            ) : null}
+                            {group.items.map((item) => (
+                              <SelectItem
+                                key={item.binding}
+                                value={item.binding}
+                                className="items-start! rounded-sm! px-2.5! py-2!"
+                                data-testid={`provider-model-modal-binding-option-${item.binding}`}
+                              >
+                                <span className="flex min-w-0 flex-col gap-0.5">
+                                  <span className="font-mono text-xs font-semibold leading-[1.35] text-ink-primary">
+                                    {item.endpoint_path || item.display_name || item.protocol_id}
+                                  </span>
+                                  {item.example_models && item.example_models.length > 0 ? (
+                                    <span className="break-words text-[11px] leading-[1.45] text-ink-muted">
+                                      {item.example_models.join(", ")}
                                     </span>
-                                    {item.example_models && item.example_models.length > 0 ? (
-                                      <span className="break-words text-[11px] leading-[1.45] text-ink-muted">
-                                        {item.example_models.join(", ")}
-                                      </span>
-                                    ) : null}
-                                  </span>
-                                </SelectItem>
-                              ))}
-                            </div>
-                          ))
-                        : builtinModels.map((item) => (
-                            <SelectItem
-                              key={item.binding}
-                              value={item.binding}
-                              data-testid={`provider-model-modal-binding-option-${item.binding}`}
-                            >
-                              <span className="inline-flex min-w-0 items-baseline gap-2">
-                                {item.namespace_name ? (
-                                  <span className="shrink-0 font-medium text-ink-primary">
-                                    {item.namespace_name}
-                                  </span>
-                                ) : null}
-                                <span className="truncate text-ink-secondary">
-                                  {item.display_name}
+                                  ) : null}
                                 </span>
+                              </SelectItem>
+                            ))}
+                          </div>
+                        ))
+                      : builtinModels.map((item) => (
+                          <SelectItem
+                            key={item.binding}
+                            value={item.binding}
+                            data-testid={`provider-model-modal-binding-option-${item.binding}`}
+                          >
+                            <span className="inline-flex min-w-0 items-baseline gap-2">
+                              {item.namespace_name ? (
+                                <span className="shrink-0 font-medium text-ink-primary">
+                                  {item.namespace_name}
+                                </span>
+                              ) : null}
+                              <span className="truncate text-ink-secondary">
+                                {item.display_name}
                               </span>
-                            </SelectItem>
-                          ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
-          </div>
+                            </span>
+                          </SelectItem>
+                        ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </>
+          )}
+        </div>
 
-          {nodeKind === "text" && resolution.resolveError ? (
-            <p
-              className="m-0 flex-none border-t border-status-failed-border bg-status-failed-soft px-[18px] py-2 text-xs leading-normal text-status-failed"
-              data-testid="provider-model-modal-error"
-              role="alert"
-            >
-              {resolution.resolveError}
-            </p>
-          ) : null}
+        {nodeKind === "text" && resolution.resolveError ? (
+          <p
+            className="m-0 flex-none border-t border-status-failed-border bg-status-failed-soft px-[18px] py-2 text-xs leading-normal text-status-failed"
+            data-testid="provider-model-modal-error"
+            role="alert"
+          >
+            {resolution.resolveError}
+          </p>
+        ) : null}
 
-          <div className="flex flex-none items-center justify-end gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
-            <Button
-              data-testid="provider-model-modal-cancel"
-              type="button"
-              size="md"
-              disabled={disabled || confirming}
-              onClick={onCancel}
-            >
-              {messages.sharedActionCancel()}
-            </Button>
-            <Button
-              data-testid="provider-model-modal-confirm"
-              type="button"
-              variant="primary"
-              size="md"
-              disabled={confirmDisabled}
-              aria-busy={confirming || undefined}
-              onClick={() => void confirm()}
-            >
-              {confirming ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : null}
-              {messages.sharedActionConfirm()}
-            </Button>
-          </div>
-        </DialogContent>
-      </TooltipProvider>
+        <div className="flex flex-none items-center justify-end gap-2 border-t border-border-subtle bg-base px-[18px] py-3">
+          <Button
+            data-testid="provider-model-modal-cancel"
+            type="button"
+            size="md"
+            disabled={disabled || confirming}
+            onClick={onCancel}
+          >
+            {messages.sharedActionCancel()}
+          </Button>
+          <Button
+            data-testid="provider-model-modal-confirm"
+            type="button"
+            variant="primary"
+            size="md"
+            disabled={confirmDisabled}
+            aria-busy={confirming || undefined}
+            onClick={() => void confirm()}
+          >
+            {confirming ? <LoaderCircle className="spin" size={14} aria-hidden="true" /> : null}
+            {messages.sharedActionConfirm()}
+          </Button>
+        </div>
+      </DialogContent>
     </Dialog>
   );
 }
