@@ -1,10 +1,26 @@
 import { act, useContext } from "react";
 import { describe, expect, spyOn, test } from "bun:test";
 import { Canvas } from "@/features/canvas/Canvas";
+import { canvasStore } from "@/features/canvas/canvasStore";
 import { PlaybackSuspensionContext } from "@/features/canvas/contexts";
 import { deriveProjectTaskView } from "@/lib/taskState";
-import type { CanvasNode, Node, NodeVersion, Position, UndoResult } from "@/mygo";
-import { createWorkspaceBackend, mountWorkspace } from "./helpers/coordinators";
+import type { CanvasNode, UndoResult } from "@/mygo";
+import { createWorkspaceBackend } from "./helpers/coordinators";
+import {
+  baseNodes,
+  canvasElement,
+  dispatchNativeInput,
+  expectCenteredOn,
+  mountSearchWorkspace,
+  nodeAttribute,
+  panCanvasWithWheel,
+  pressCtrlF,
+  project,
+  renameNodeViaUI,
+  selectedNodeIDs,
+  viewportOf,
+  viewportTransform,
+} from "./helpers/canvasSearch";
 import {
   click,
   flushMicrotasks,
@@ -14,161 +30,11 @@ import {
   waitFor,
   type RenderedView,
 } from "./helpers/dom";
-import {
-  makeCanvasNode,
-  makeMediaPreview,
-  makeNode,
-  makeProject,
-  makeVersion,
-} from "./helpers/factories";
+import { makeCanvasNode, makeMediaPreview, makeNode, makeVersion } from "./helpers/factories";
 import { useZhLocale } from "./helpers/zhLocale";
 import { registerCleanup } from "./setup";
 
 useZhLocale();
-
-const project = makeProject({ name: "画布节点搜索" });
-
-function baseNodes(): CanvasNode[] {
-  return [
-    makeCanvasNode({
-      node: makeNode({ id: "node-low", name: "雨夜-镜头3", type: "image" }),
-      x: 80,
-      y: 400,
-      z_index: 1,
-    }),
-    makeCanvasNode({
-      node: makeNode({ id: "node-other", name: "晴天参考", type: "image" }),
-      x: 520,
-      y: 400,
-      z_index: 2,
-    }),
-    makeCanvasNode({
-      node: makeNode({ id: "node-side", name: "雨夜-镜头2", type: "image" }),
-      x: 520,
-      y: 100,
-      z_index: 3,
-    }),
-    makeCanvasNode({
-      node: makeNode({ id: "node-top", name: "雨夜-镜头1", type: "image" }),
-      x: 80,
-      y: 100,
-      z_index: 4,
-    }),
-  ];
-}
-
-interface MountOptions {
-  nodes?: CanvasNode[];
-  versions?: NodeVersion[];
-  undoResult?: () => UndoResult | undefined;
-}
-
-async function mountSearchWorkspace(options: MountOptions = {}) {
-  let canvasNodes = options.nodes ?? baseNodes();
-  const versions = options.versions ?? [];
-  const backend = createWorkspaceBackend({
-    project,
-    nodes: canvasNodes,
-    handle: async (method, args) => {
-      if (method === "Projects.GetCanvas") {
-        return { project: structuredClone(project), nodes: structuredClone(canvasNodes) };
-      }
-      if (method === "Nodes.GetNode") {
-        const found = canvasNodes.find((entry) => entry.node.id === String(args[0]))?.node;
-        if (!found) throw new Error(`node not found: ${String(args[0])}`);
-        return structuredClone(found);
-      }
-      if (method === "Nodes.RenameNode") {
-        const nodeID = String(args[0]);
-        const trimmed = String(args[1]).trim();
-        let updated: Node | null = null;
-        canvasNodes = canvasNodes.map((entry) => {
-          if (entry.node.id !== nodeID) return entry;
-          updated = { ...entry.node, name: trimmed || "图片节点", name_is_auto: trimmed === "" };
-          return { ...entry, node: updated };
-        });
-        if (!updated) throw new Error(`node not found: ${nodeID}`);
-        return structuredClone(updated);
-      }
-      if (method === "Nodes.ListNodeVersions") return structuredClone(versions);
-      if (method === "Projects.UpdateNodePositions") {
-        const positions = args[1] as Position[];
-        canvasNodes = canvasNodes.map((entry) => {
-          const position = positions.find((candidate) => candidate.id === entry.node.id);
-          if (!position) return entry;
-          return { ...entry, x: position.x, y: position.y, z_index: position.z_index };
-        });
-        return [];
-      }
-      if (method === "Undo.Undo") {
-        return structuredClone(
-          options.undoResult?.() ?? {
-            applied: false,
-            state: { project_id: project.id, can_undo: false, depth: 0 },
-          },
-        );
-      }
-      return undefined;
-    },
-  });
-  const view = await mountWorkspace({ mygo: backend.mygo, project });
-  await waitFor(() => Boolean(document.querySelector(".react-flow__node")), "canvas nodes");
-  return {
-    view,
-    backend,
-    replaceNodes: (next: CanvasNode[]) => {
-      canvasNodes = next;
-    },
-    currentNodes: () => canvasNodes,
-  };
-}
-
-function canvasElement(view: RenderedView): HTMLElement {
-  const element = view.container.querySelector<HTMLElement>(".ticket-canvas");
-  if (!element) throw new Error("missing canvas");
-  return element;
-}
-
-function selectedNodeIDs(): string[] {
-  return Array.from(document.querySelectorAll<HTMLElement>(".react-flow__node.selected"))
-    .map((element) => element.dataset.id ?? "")
-    .sort();
-}
-
-function nodeAttribute(view: RenderedView, nodeID: string, name: string): string | null {
-  return view.container
-    .querySelector<HTMLElement>(`.react-flow__node[data-id="${nodeID}"] .canvas-node`)
-    ?.getAttribute(name) ?? null;
-}
-
-async function pressCtrlF(target: EventTarget): Promise<KeyboardEvent> {
-  const event = new KeyboardEvent("keydown", {
-    key: "f",
-    ctrlKey: true,
-    bubbles: true,
-    cancelable: true,
-  });
-  await act(async () => {
-    target.dispatchEvent(event);
-  });
-  return event;
-}
-
-async function renameNodeViaUI(view: RenderedView, nodeID: string, name: string): Promise<void> {
-  const label = view.byTestID(`node-name-label-floating-${nodeID}`);
-  label.focus();
-  await act(async () => {
-    label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
-  });
-  const editor = view.byTestID<HTMLInputElement>(`node-name-input-floating-${nodeID}`);
-  await waitFor(() => document.activeElement === editor, "rename input focus");
-  await setInput(editor, name);
-  await pressKey(editor, "Enter");
-  await waitFor(
-    () => view.queryTestID(`node-name-input-floating-${nodeID}`) === null,
-    "rename commit",
-  );
-}
 
 describe("canvas node search integration", () => {
   test("Ctrl+F and the bottom trigger open the search bar, locate the first spatial match, and hand off focus on close", async () => {
@@ -196,6 +62,7 @@ describe("canvas node search integration", () => {
       () => view.queryTestID("canvas-search-status")?.textContent === "第 1 个，共 3 个匹配节点",
       "match status",
     );
+    expectCenteredOn(view, 80, 100);
     expect(canvas.getAttribute("data-search-active")).toBe("true");
     expect(nodeAttribute(view, "node-top", "data-search-match")).toBe("current");
     expect(nodeAttribute(view, "node-side", "data-search-match")).toBe("match");
@@ -307,6 +174,148 @@ describe("canvas node search integration", () => {
     expect(selectedNodeIDs()).toEqual(["node-other"]);
     expect(view.queryTestID("node-configuration-dock")?.dataset.nodeId).toBe("node-other");
     expect(canvas.hasAttribute("data-search-active")).toBe(false);
+  });
+
+  test("IME composition echoes candidate input without locating until compositionend commits", async () => {
+    const { view } = await mountSearchWorkspace();
+    const canvas = canvasElement(view);
+    canvas.focus();
+    await pressCtrlF(canvas);
+    const input = view.byTestID<HTMLInputElement>("canvas-search-input");
+    await setInput(input, "晴天");
+    await waitFor(
+      () => view.queryTestID("canvas-search-count")?.textContent === "1 / 1",
+      "pre-composition match",
+    );
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expectCenteredOn(view, 520, 400);
+    const beforeTransform = viewportTransform(view);
+    const beforeViewport = viewportOf(view);
+
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    });
+    await dispatchNativeInput(input, "雨夜");
+    expect(input.value).toBe("雨夜");
+    expect(view.queryTestID("canvas-search-count")?.textContent).toBe("1 / 1");
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expect(viewportTransform(view)).toBe(beforeTransform);
+    expect(viewportOf(view)).toEqual(beforeViewport);
+
+    await pressKey(input, "Escape");
+    expect(view.queryTestID("canvas-search-bar")).not.toBeNull();
+    await act(async () => {
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+      setter?.call(input, "晴天");
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    });
+    await waitFor(() => input.value === "晴天", "cancelled composition restores committed query");
+    expect(view.queryTestID("canvas-search-count")?.textContent).toBe("1 / 1");
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expect(viewportTransform(view)).toBe(beforeTransform);
+    expect(viewportOf(view)).toEqual(beforeViewport);
+
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    });
+    await dispatchNativeInput(input, "雨夜");
+    expect(input.value).toBe("雨夜");
+    expect(selectedNodeIDs()).toEqual(["node-other"]);
+    expect(viewportTransform(view)).toBe(beforeTransform);
+    await act(async () => {
+      input.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "雨夜" }));
+    });
+    await waitFor(
+      () => view.queryTestID("canvas-search-count")?.textContent === "1 / 3",
+      "committed composition matches",
+    );
+    expect(selectedNodeIDs()).toEqual(["node-top"]);
+    expectCenteredOn(view, 80, 100);
+    expect(document.activeElement).toBe(input);
+  });
+
+  test("Ctrl+F stays isolated from text inputs, inline rename, and blocking dialogs", async () => {
+    const { view } = await mountSearchWorkspace();
+    const projectName = view.byTestID<HTMLInputElement>("project-name");
+    projectName.focus();
+    const nameEvent = await pressCtrlF(projectName);
+    expect(nameEvent.defaultPrevented).toBe(false);
+    expect(view.queryTestID("canvas-search-bar")).toBeNull();
+    expect(document.activeElement).toBe(projectName);
+
+    const label = view.byTestID("node-name-label-floating-node-side");
+    label.focus();
+    await act(async () => {
+      label.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true }));
+    });
+    const renameInput = view.byTestID<HTMLInputElement>("node-name-input-floating-node-side");
+    await waitFor(() => document.activeElement === renameInput, "rename editor focus");
+    const renameEvent = await pressCtrlF(renameInput);
+    expect(renameEvent.defaultPrevented).toBe(false);
+    expect(view.queryTestID("canvas-search-bar")).toBeNull();
+    expect(document.activeElement).toBe(renameInput);
+    await pressKey(renameInput, "Escape");
+    await waitFor(
+      () => view.queryTestID("node-name-input-floating-node-side") === null,
+      "rename editor closed",
+    );
+
+    await click(view.byTestID("toolbar-library"));
+    await waitFor(() => Boolean(view.queryTestID("library-modal")), "library modal open");
+    const libraryModal = view.byTestID("library-modal");
+    const libraryEvent = await pressCtrlF(libraryModal);
+    expect(libraryEvent.defaultPrevented).toBe(false);
+    expect(view.queryTestID("canvas-search-bar")).toBeNull();
+    expect(view.queryTestID("library-modal")).not.toBeNull();
+    await pressKey(libraryModal, "Escape");
+    await waitFor(() => view.queryTestID("library-modal") === null, "library modal closed");
+
+    await click(view.byTestID("workspace-settings-button"));
+    await waitFor(() => Boolean(view.queryTestID("settings-modal")), "settings modal open");
+    const settingsModal = view.byTestID("settings-modal");
+    await pressCtrlF(settingsModal);
+    expect(view.queryTestID("canvas-search-bar")).toBeNull();
+    expect(view.queryTestID("settings-modal")).not.toBeNull();
+  });
+
+  test("locating a matched node clears a preselected edge in the same selection step", async () => {
+    const nodes = baseNodes().map((entry) =>
+      entry.node.id === "node-other"
+        ? {
+            ...entry,
+            node: {
+              ...entry.node,
+              node_references: [
+                { source_node_id: "node-low", source_type: "image", current_asset_id: "" },
+              ],
+            },
+          }
+        : entry,
+    );
+    const { view } = await mountSearchWorkspace({ nodes });
+    const edgeID = "node-low->node-other";
+    await waitFor(
+      () => canvasStore.getState().edges.some((edge) => edge.id === edgeID),
+      "reconciled canvas edge",
+    );
+    await act(async () => {
+      canvasStore.getState().applyFlowEdgeChanges([{ id: edgeID, type: "select", selected: true }]);
+    });
+    expect(canvasStore.getState().edges.filter((edge) => edge.selected).map((edge) => edge.id)).toEqual([
+      edgeID,
+    ]);
+
+    const canvas = canvasElement(view);
+    canvas.focus();
+    await pressCtrlF(canvas);
+    const input = view.byTestID<HTMLInputElement>("canvas-search-input");
+    await setInput(input, "雨夜");
+    await waitFor(
+      () => view.queryTestID("canvas-search-count")?.textContent === "1 / 3",
+      "first match located",
+    );
+    expect(selectedNodeIDs()).toEqual(["node-top"]);
+    expect(canvasStore.getState().edges.filter((edge) => edge.selected)).toEqual([]);
   });
 
   test("search input and close button block canvas shortcuts and pause canvas media", async () => {
@@ -504,6 +513,11 @@ describe("canvas node search integration", () => {
       () => view.queryTestID("canvas-search-count")?.textContent === "1 / 1",
       "single match count",
     );
+    expectCenteredOn(view, 80, 400);
+    const centeredTransform = viewportTransform(view);
+    await panCanvasWithWheel(view);
+    expect(viewportTransform(view)).not.toBe(centeredTransform);
+    expect(selectedNodeIDs()).toEqual(["node-low"]);
     const prevButton = view.byTestID<HTMLButtonElement>("canvas-search-prev");
     const nextButton = view.byTestID<HTMLButtonElement>("canvas-search-next");
     expect(prevButton.disabled).toBe(false);
@@ -522,6 +536,7 @@ describe("canvas node search integration", () => {
     input.focus();
     await pressKey(input, "Enter");
     await waitFor(() => selectedNodeIDs().join(",") === "node-low", "single match recenters");
+    expectCenteredOn(view, 80, 400);
     await waitFor(
       () => view.queryTestID("node-configuration-dock") === null,
       "other node panel closes on recenter",
@@ -537,6 +552,7 @@ describe("canvas node search integration", () => {
     );
     await click(nextButton);
     await waitFor(() => selectedNodeIDs().join(",") === "node-low", "single match button recenters");
+    expectCenteredOn(view, 80, 400);
     expect(document.activeElement).toBe(input);
 
     await setInput(input, "不存在");
@@ -612,6 +628,9 @@ describe("canvas node search integration", () => {
       "initial matches",
     );
     expect(selectedNodeIDs()).toEqual(["node-top"]);
+    expectCenteredOn(view, 80, 100);
+    const locatedTransform = viewportTransform(view);
+    const locatedViewport = viewportOf(view);
 
     await renameNodeViaUI(view, "node-side", "晴天-侧");
     await waitFor(
@@ -622,6 +641,8 @@ describe("canvas node search integration", () => {
     expect(nodeAttribute(view, "node-side", "data-search-match")).toBeNull();
     expect(selectedNodeIDs()).toEqual(["node-top"]);
     expect(document.activeElement).not.toBe(input);
+    expect(viewportTransform(view)).toBe(locatedTransform);
+    expect(viewportOf(view)).toEqual(locatedViewport);
 
     await renameNodeViaUI(view, "node-top", "晴天-主");
     await waitFor(
@@ -632,6 +653,8 @@ describe("canvas node search integration", () => {
     expect(nodeAttribute(view, "node-top", "data-search-match")).toBeNull();
     expect(selectedNodeIDs()).toEqual(["node-top"]);
     expect(document.activeElement).not.toBe(input);
+    expect(viewportTransform(view)).toBe(locatedTransform);
+    expect(viewportOf(view)).toEqual(locatedViewport);
 
     const added = makeCanvasNode({
       node: makeNode({ id: "node-new", name: "雨夜-新", type: "image" }),
@@ -660,6 +683,8 @@ describe("canvas node search integration", () => {
     expect(nodeAttribute(view, "node-new", "data-search-match")).toBe("match");
     expect(selectedNodeIDs()).toEqual(["node-top"]);
     expect(document.activeElement).not.toBe(input);
+    expect(viewportTransform(view)).toBe(locatedTransform);
+    expect(viewportOf(view)).toEqual(locatedViewport);
 
     harness.replaceNodes(harness.currentNodes().filter((entry) => entry.node.id !== "node-low"));
     await act(async () => {
@@ -681,6 +706,8 @@ describe("canvas node search integration", () => {
     expect(nodeAttribute(view, "node-new", "data-search-match")).toBe("current");
     expect(selectedNodeIDs()).toEqual(["node-top"]);
     expect(document.activeElement).not.toBe(input);
+    expect(viewportTransform(view)).toBe(locatedTransform);
+    expect(viewportOf(view)).toEqual(locatedViewport);
 
     await pressKey(window, "Escape");
     await waitFor(() => view.queryTestID("canvas-search-bar") === null, "close after passive sync");
@@ -691,6 +718,21 @@ describe("canvas node search integration", () => {
 async function dragNodeCard(view: RenderedView, nodeID: string, dx: number, dy: number): Promise<void> {
   const card = view.container.querySelector<HTMLElement>(`[data-canvas-main-card="${nodeID}"]`);
   if (!card) throw new Error(`missing card ${nodeID}`);
+  const flow = view.container.querySelector<HTMLElement>(".react-flow");
+  if (!flow) throw new Error("missing flow container");
+  // Happy-DOM 零尺寸容器会触发 React Flow 边缘自动平移，按桌面宽高提供真实容器边界以隔离节点拖拽对视口的影响
+  flow.getBoundingClientRect = () =>
+    ({
+      left: 0,
+      top: 0,
+      right: 1000,
+      bottom: 800,
+      width: 1000,
+      height: 800,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    }) as DOMRect;
   const startX = 100;
   const startY = 100;
   const fireMouse = async (
@@ -820,6 +862,9 @@ describe("canvas node search live sync", () => {
       "second match active",
     );
     expect(document.activeElement).toBe(input);
+    expectCenteredOn(view, 520, 100);
+    const steppedTransform = viewportTransform(view);
+    const steppedViewport = viewportOf(view);
 
     await dragNodeCard(view, "node-side", 0, 360);
     await waitFor(
@@ -836,6 +881,8 @@ describe("canvas node search live sync", () => {
     expect(nodeAttribute(view, "node-low", "data-search-match")).toBe("match");
     expect(nodeAttribute(view, "node-top", "data-search-match")).toBe("match");
     expect(document.activeElement).toBe(input);
+    expect(viewportTransform(view)).toBe(steppedTransform);
+    expect(viewportOf(view)).toEqual(steppedViewport);
 
     undoResult = {
       applied: true,
@@ -853,6 +900,8 @@ describe("canvas node search live sync", () => {
       "spatial order restored after undo",
     );
     expect(selectedNodeIDs()).toEqual(["node-side"]);
+    expect(viewportTransform(view)).toBe(steppedTransform);
+    expect(viewportOf(view)).toEqual(steppedViewport);
 
     input.focus();
     await pressKey(input, "Enter");
@@ -862,6 +911,7 @@ describe("canvas node search live sync", () => {
         selectedNodeIDs().join(",") === "node-low",
       "step follows restored order immediately after undo",
     );
+    expectCenteredOn(view, 80, 400);
   });
 
   test("first passive match from zero marks a candidate without stealing focus or handing off focus on close", async () => {

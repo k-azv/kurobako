@@ -32,7 +32,17 @@ from .harness import (
     make_app_env,
     wait_for,
 )
-from .remote_desktop import KEY_ENTER, KEY_ESC, KEY_F, RemoteDesktopSession
+from .remote_desktop import (
+    KEY_A,
+    KEY_ENTER,
+    KEY_ESC,
+    KEY_F,
+    KEY_O,
+    KEY_R,
+    KEY_SPACE,
+    KEY_U,
+    RemoteDesktopSession,
+)
 
 
 def _alpha_of(color: str) -> float | None:
@@ -201,32 +211,28 @@ def verify_canvas_search(
         opened_viewport = read_viewport(automation)
         assert all(abs(a - b) < 0.001 for a, b in zip(initial_viewport, opened_viewport)), (initial_viewport, opened_viewport)
 
-        query_text = "  AURORA  "
-        samples = automation.eval(
+        query_text = " aurora "
+        automation.eval(
+            "window.__searchInputProbe={samples:[],inputs:[],stop:false,done:false};"
             "const input=document.querySelector('[data-testid=canvas-search-input]');"
-            "const setter=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;"
-            f"setter.call(input,{json.dumps(query_text)});"
-            "input.dispatchEvent(new Event('input',{bubbles:true}));"
-            "const ws=document.querySelector('[data-testid=\"workspace\"]'),vp=document.querySelector('.react-flow__viewport');"
-            "const out=[];const started=performance.now();"
-            "await new Promise(resolve=>{const tick=()=>{"
-            "const m=new DOMMatrixReadOnly(getComputedStyle(vp).transform);"
-            "out.push({t:performance.now()-started,wsX:Number(ws.dataset.viewportX),wsY:Number(ws.dataset.viewportY),"
-            "wsZoom:Number(ws.dataset.viewportZoom),scale:m.a,tx:m.e,ty:m.f,"
-            "active:document.activeElement?.getAttribute('data-testid')??''});"
-            "if(performance.now()-started<600)requestAnimationFrame(tick);else resolve();};requestAnimationFrame(tick);});"
-            "return out;"
+            "window.__searchInputListener=e=>{if(e.target===input)"
+            "window.__searchInputProbe.inputs.push({value:input.value,trusted:e.isTrusted});};"
+            "window.addEventListener('input',window.__searchInputListener,true);"
+            "const tick=()=>{const ws=document.querySelector('[data-testid=\"workspace\"]'),vp=document.querySelector('.react-flow__viewport');"
+            "if(ws&&vp){const m=new DOMMatrixReadOnly(getComputedStyle(vp).transform);"
+            "window.__searchInputProbe.samples.push({scale:m.a,wsZoom:Number(ws.dataset.viewportZoom),tx:m.e,ty:m.f,"
+            "active:document.activeElement?.getAttribute('data-testid')??'',value:input.value});}"
+            "if(window.__searchInputProbe.stop){window.__searchInputProbe.done=true;return;}"
+            "requestAnimationFrame(tick);};requestAnimationFrame(tick);return true;"
         )
-        assert len(samples) >= 5, len(samples)
-        assert all(sample["active"] == "canvas-search-input" for sample in samples), samples[:3]
-        max_scale_drift = max(abs(sample["scale"] - initial_scale) for sample in samples)
-        assert max_scale_drift < 0.0005, (max_scale_drift, initial_scale, [(s["t"], s["scale"]) for s in samples])
-        max_zoom_drift = max(abs(sample["wsZoom"] - initial_viewport[2]) for sample in samples)
-        assert max_zoom_drift < 0.0005, (max_zoom_drift, initial_viewport[2], [(s["t"], s["wsZoom"]) for s in samples])
-        tx_span = max(sample["tx"] for sample in samples) - min(sample["tx"] for sample in samples)
-        ty_span = max(sample["ty"] for sample in samples) - min(sample["ty"] for sample in samples)
-        assert tx_span > 10 or ty_span > 10, (tx_span, ty_span)
-
+        query_keycodes = {" ": KEY_SPACE, "a": KEY_A, "o": KEY_O, "r": KEY_R, "u": KEY_U}
+        for char in query_text:
+            rd.press_keycode(query_keycodes[char])
+        wait_for(
+            automation,
+            f"return document.querySelector('[data-testid=canvas-search-input]')?.value==={json.dumps(query_text)};",
+            "trusted per-character search query",
+        )
         wait_for(
             automation,
             "return document.querySelector('[data-testid=canvas-search-count]')?.textContent.trim()==='1 / 2';",
@@ -240,6 +246,36 @@ def verify_canvas_search(
             "&&Math.abs((n.top+n.height/2)-(c.top+c.height/2))<2;",
             "first matching node centered in canvas",
         )
+        automation.eval("window.__searchInputProbe.stop=true;return true;")
+        wait_for(
+            automation,
+            "return window.__searchInputProbe.done===true;",
+            "search input probe finished",
+        )
+        input_probe = automation.eval(
+            "window.removeEventListener('input',window.__searchInputListener,true);"
+            "const p=window.__searchInputProbe;"
+            "delete window.__searchInputProbe;delete window.__searchInputListener;"
+            "return {samples:p.samples,inputs:p.inputs};"
+        )
+        samples = input_probe["samples"]
+        typed_inputs = input_probe["inputs"]
+        assert len(samples) >= 5, len(samples)
+        assert all(sample["active"] == "canvas-search-input" for sample in samples), samples[:3]
+        max_scale_drift = max(abs(sample["scale"] - initial_scale) for sample in samples)
+        assert max_scale_drift < 0.0005, (max_scale_drift, initial_scale, [(s["scale"], s["value"]) for s in samples])
+        max_zoom_drift = max(abs(sample["wsZoom"] - initial_viewport[2]) for sample in samples)
+        assert max_zoom_drift < 0.0005, (max_zoom_drift, initial_viewport[2], [(s["wsZoom"], s["value"]) for s in samples])
+        tx_span = max(sample["tx"] for sample in samples) - min(sample["tx"] for sample in samples)
+        ty_span = max(sample["ty"] for sample in samples) - min(sample["ty"] for sample in samples)
+        assert tx_span > 10 or ty_span > 10, (tx_span, ty_span)
+        typed_values = [entry["value"] for entry in typed_inputs]
+        assert len(typed_values) >= len(query_text), typed_values
+        assert all(entry["trusted"] for entry in typed_inputs), typed_inputs
+        assert typed_values[-len(query_text):] == [
+            query_text[: index + 1] for index in range(len(query_text))
+        ], typed_values
+
         centered = automation.eval(
             f"const c=document.querySelector('.ticket-canvas').getBoundingClientRect(),"
             f"n=document.querySelector('[data-id=\"{left_node}\"]').getBoundingClientRect();"

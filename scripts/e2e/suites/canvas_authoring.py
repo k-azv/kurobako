@@ -347,7 +347,6 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
     r2, r1 = rect(second_text), rect(first_text)
     drag_node(automation, second_text, r1["left"] - r2["left"], r1["top"] - r2["top"], inspect=lambda: _assert_higher_z(automation, second_text, first_text))
     flush_pending(automation)
-
     before_undo = mygo_call(automation, "Projects.GetCanvas", project)
     second_name = next(e["node"] for e in before_undo["nodes"] if e["node"]["id"] == second_text)["name"]
     _capture_layout_events(automation)
@@ -363,6 +362,7 @@ def _verify_drag_zindex_and_sync(automation: Automation, project: str, first_tex
         assert prev_rev < curr_rev, (prev_rev, curr_rev)
         prev_rev = curr_rev
         after_undo = mygo_call(automation, "Projects.GetCanvas", project)
+        assert after_undo["project"]["updated_at"] >= before_undo["project"]["updated_at"]
         before_undo["project"].pop("updated_at", None); after_undo["project"].pop("updated_at", None)
         assert after_undo == before_undo, (after_undo, before_undo)
         undo_flow.verify_notice_click_after_pan(
