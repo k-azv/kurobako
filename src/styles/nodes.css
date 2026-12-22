@@ -73,10 +73,6 @@
   -webkit-mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
   mask-image: linear-gradient(to bottom, var(--surface-canvas) 84%, transparent 100%);
 }
-.markdown-code-block {
-  scrollbar-width: thin;
-  scrollbar-color: var(--interactive-strong) transparent;
-}
 .markdown-preview ul {
   list-style-type: disc;
 }
@@ -176,7 +172,7 @@
   animation: audioDrawerIn var(--motion-normal) var(--motion-ease-optical);
 }
 .audio-version-drawer-exit {
-  animation: audioDrawerOut var(--motion-fast) var(--motion-ease-optical) forwards;
+  animation: audioDrawerIn var(--motion-fast) var(--motion-ease-optical) reverse forwards;
 }
 @keyframes audioDrawerIn {
   from {
@@ -188,19 +184,8 @@
     transform: translateY(0);
   }
 }
-@keyframes audioDrawerOut {
-  from {
-    opacity: 1;
-    transform: translateY(0);
-  }
-  to {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
 .audio-version-list {
   scrollbar-gutter: stable;
-  scrollbar-color: var(--interactive-strong) transparent;
 }
 
 /* 第 4 张卡片顶边从 max-h-[156px] 的 150px 处切入，在末 6px 完全置透避免收起键上方露出残边 */
@@ -237,9 +222,8 @@
     transform var(--motion-fast) var(--motion-ease-optical);
 }
 
-.audio-version-drawer:hover .audio-version-actions,
-.audio-version-drawer:focus-within .audio-version-actions,
-.audio-version-drawer[data-actions-expanded="true"] .audio-version-actions {
+.audio-version-drawer:is(:hover, :focus-within, [data-actions-expanded="true"])
+  .audio-version-actions {
   width: 38px;
   margin-left: 0;
   opacity: 1;

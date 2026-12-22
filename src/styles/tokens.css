@@ -89,18 +89,15 @@
   --corner-2xl: 22px;
   --corner-pill: 999px;
 
-  /* 收敛阴影扩散半径 + 1px 顶边微高光 + 零光晕双层光学选中环 */
+  /* 收敛阴影扩散半径 + 1px 顶边微高光 + 柔和光学微晕节点选中态 */
   --elevation-rim-subtle: inset 0 0 0 1px var(--rim-resting);
   --elevation-rim-highlight: inset 0 1px 0 0 var(--rim-highlight);
   --elevation-rim-strong: inset 0 0 0 1px var(--rim-focused);
-  --elevation-rim-disabled: inset 0 0 0 1px var(--border-disabled);
   --elevation-aperture-resting: none;
   --elevation-aperture-hover: none;
-  /* 收敛阴影扩散半径 + 1px 顶边微高光 + 柔和光学微晕节点选中态 */
   --elevation-aperture-focused:
     0 0 0 1px rgba(244, 246, 250, 0.64), 0 0 0 4px rgba(244, 246, 250, 0.11),
     0 14px 32px rgba(0, 0, 0, 0.62);
-  /* 阴影（保留零光晕双层节点选中环 + 1px 玻璃顶边微高光） */
   --elevation-floating-composer:
     0 20px 52px rgba(0, 0, 0, 0.72), inset 0 1px 0 0 var(--rim-highlight);
   --elevation-hud-pill: 0 8px 24px rgba(0, 0, 0, 0.52), inset 0 1px 0 0 var(--rim-highlight);
@@ -115,7 +112,6 @@
   --elevation-effort-thumb-locked: 0 0 0 1px color-mix(in srgb, var(--ink-primary) 18%, transparent);
   --elevation-effort-thumb-locked-off: 0 0 0 1px
     color-mix(in srgb, var(--ink-primary) 14%, transparent);
-  --effort-pill-bg: rgba(255, 255, 255, 0.025);
   --effort-pill-border: rgba(255, 255, 255, 0.08);
   --effort-pill-ink: #7c8596;
   --effort-pill-hover-bg: rgba(255, 255, 255, 0.06);
@@ -142,8 +138,6 @@
   --type-sm: 12px;
   --type-base: 13px;
   --type-md: 14px;
-  --type-lg: 16px;
-  --type-xl: 20px;
   --type-sans: Inter, "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
   --type-mono: "JetBrains Mono", "SFMono-Regular", monospace;
 }
@@ -260,7 +254,8 @@
     height: 6px;
   }
 
-  *::-webkit-scrollbar-track {
+  *::-webkit-scrollbar-track,
+  *::-webkit-scrollbar-corner {
     background: transparent;
   }
 
@@ -271,10 +266,6 @@
 
   *::-webkit-scrollbar-thumb:hover {
     background: var(--border-emphasis);
-  }
-
-  *::-webkit-scrollbar-corner {
-    background: transparent;
   }
 
   html,

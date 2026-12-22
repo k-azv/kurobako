@@ -28,15 +28,6 @@
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .task-progress[data-indeterminate="true"] .task-progress-fill {
-    width: 42%;
-    background: var(--status-running);
-    transform: translateX(0);
-    animation: none;
-  }
-}
-
 @media (max-height: 640px) {
   .workspace-top-hud {
     top: 8px;

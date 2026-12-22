@@ -52,18 +52,6 @@
   }
 }
 
-.node-configuration,
-.configuration-scroll-body,
-.configuration-feedback,
-.configuration-warning,
-.configuration-more-popover,
-.configuration-model-popover,
-.reference-picker-panel,
-.prompt-mention-menu {
-  scrollbar-width: thin;
-  scrollbar-color: var(--interactive-strong) transparent;
-}
-
 .prompt-mention-menu {
   backdrop-filter: blur(var(--blur-panel));
   -webkit-backdrop-filter: blur(var(--blur-panel));
@@ -106,12 +94,8 @@
   }
 }
 
-:where(:root[data-focus-modality="keyboard"]) .configuration-generate-slot:focus {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-:where(:root[data-focus-modality="keyboard"]) .configuration-text-pill:focus {
+:where(:root[data-focus-modality="keyboard"])
+  :is(.configuration-generate-slot, .configuration-text-pill):focus {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }

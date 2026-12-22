@@ -132,13 +132,15 @@
   stroke-width: 2.25;
 }
 
-.react-flow__connection-path {
+.react-flow__connection-path,
+.canvas-aggregate-wire-path {
   stroke: var(--canvas-connection);
   stroke-width: 1.75;
   stroke-linecap: round;
 }
 
-.canvas-connection-preview[data-snap="true"] {
+.canvas-connection-preview[data-snap="true"],
+.canvas-aggregate-wire-path[data-snap="true"] {
   stroke: var(--ink-primary);
   stroke-width: 2;
 }
@@ -283,14 +285,6 @@
 
 .canvas-aggregate-wire-path {
   fill: none;
-  stroke: var(--canvas-connection);
-  stroke-width: 1.75;
-  stroke-linecap: round;
-}
-
-.canvas-aggregate-wire-path[data-snap="true"] {
-  stroke: var(--ink-primary);
-  stroke-width: 2;
 }
 
 .canvas-aggregate-pill {
