@@ -206,7 +206,7 @@ function EffortSteppedSlider({
         )}
         role="slider"
         tabIndex={disabled || isFixed ? -1 : 0}
-        aria-label={messages.panelThinkingEffortLabel()}
+        aria-label="Thinking Effort"
         aria-valuemin={0}
         aria-valuemax={Math.max(0, options.length - 1)}
         aria-valuenow={currentIndex}
@@ -499,7 +499,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
   const providerSuffix = modelDisplay.provider ? ` ${modelDisplay.provider}` : "";
   const isEffortFixed = effortOptions.length === 1;
   const triggerAriaLabel = hasThinking
-    ? `${modelDisplay.name}${providerSuffix} ${messages.panelThinkingEffortLabel()} ${currentEffortLabel}`
+    ? `${modelDisplay.name}${providerSuffix} Thinking Effort ${currentEffortLabel}`
     : `${modelDisplay.name}${providerSuffix}`;
 
   let flatCounter = 0;
@@ -589,7 +589,7 @@ export const TextModelEffortControl = memo(function TextModelEffortControl({
           >
             <div className="flex items-center justify-between gap-2.5">
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-ink-secondary">
-                <span>{messages.panelThinkingEffortLabel()}</span>
+                <span>Thinking Effort</span>
                 {isEffortFixed ? (
                   <span className="inline-flex items-center gap-1 rounded-xs bg-interactive-subtle px-1.5 py-0.5 text-[11px] font-medium text-ink-muted">
                     <Lock size={10} aria-hidden="true" />

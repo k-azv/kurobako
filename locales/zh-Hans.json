@@ -1235,13 +1235,5 @@
   "providersUnsavedChangesHint": "有未保存的修改",
   "providersFilterTypeAriaLabel": "按类型筛选",
   "providersModelOverrideMaxOutputInvalid": "留空使用默认，填 0 使用 API 默认，或输入正整数",
-  "panelThinkingEffortLabel": "Thinking Effort",
-  "panelEffortOff": "Off",
-  "panelEffortMinimal": "Minimal",
-  "panelEffortLow": "Low",
-  "panelEffortMedium": "Medium",
-  "panelEffortHigh": "High",
-  "panelEffortXHigh": "XHigh",
-  "panelEffortMax": "Max",
   "panelEffortFixedHint": "模型固定"
 }

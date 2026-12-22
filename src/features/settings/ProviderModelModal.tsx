@@ -662,12 +662,12 @@ export function ProviderModelModal({
                   {displayReasoning ? (
                     <div className="flex flex-col gap-2" data-testid="provider-model-modal-efforts">
                       <span className="text-xs font-medium text-ink-secondary">
-                        {messages.panelThinkingEffortLabel()}
+                        Thinking Effort
                       </span>
                       <div
                         className="flex flex-nowrap items-center gap-1 overflow-x-auto py-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                         role="group"
-                        aria-label={messages.panelThinkingEffortLabel()}
+                        aria-label="Thinking Effort"
                       >
                         {candidateEfforts.map((level) => {
                           const pressed = activeEfforts.includes(level);

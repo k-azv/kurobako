@@ -6358,38 +6358,6 @@
   "@providersModelOverrideMaxOutputInvalid": {
     "description": "Inline validation error when max output tokens is invalid."
   },
-  "panelThinkingEffortLabel": "Thinking Effort",
-  "@panelThinkingEffortLabel": {
-    "description": "Heading and accessible label for the text model thinking effort control."
-  },
-  "panelEffortOff": "Off",
-  "@panelEffortOff": {
-    "description": "Thinking effort level label for off."
-  },
-  "panelEffortMinimal": "Minimal",
-  "@panelEffortMinimal": {
-    "description": "Thinking effort level label for minimal."
-  },
-  "panelEffortLow": "Low",
-  "@panelEffortLow": {
-    "description": "Thinking effort level label for low."
-  },
-  "panelEffortMedium": "Medium",
-  "@panelEffortMedium": {
-    "description": "Thinking effort level label for medium."
-  },
-  "panelEffortHigh": "High",
-  "@panelEffortHigh": {
-    "description": "Thinking effort level label for high."
-  },
-  "panelEffortXHigh": "XHigh",
-  "@panelEffortXHigh": {
-    "description": "Thinking effort level label for extra high."
-  },
-  "panelEffortMax": "Max",
-  "@panelEffortMax": {
-    "description": "Thinking effort level label for max."
-  },
   "panelEffortFixedHint": "Fixed",
   "@panelEffortFixedHint": {
     "description": "Short label indicating the model only supports a single fixed thinking effort level."

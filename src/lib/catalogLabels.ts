@@ -166,26 +166,21 @@ export function isStandardParameterKey(key: string): boolean {
   return STANDARD_PARAMETER_KEYS.has(key);
 }
 
+const REASONING_EFFORT_LABELS: Readonly<Record<string, string>> = {
+  off: "Off",
+  minimal: "Minimal",
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+  xhigh: "XHigh",
+  max: "Max",
+};
+
 export function reasoningEffortLabel(value: string): string {
-  const messages = activeMessages();
-  switch (value.trim().toLowerCase()) {
-    case "off":
-      return messages.panelEffortOff();
-    case "minimal":
-      return messages.panelEffortMinimal();
-    case "low":
-      return messages.panelEffortLow();
-    case "medium":
-      return messages.panelEffortMedium();
-    case "high":
-      return messages.panelEffortHigh();
-    case "xhigh":
-      return messages.panelEffortXHigh();
-    case "max":
-      return messages.panelEffortMax();
-    default:
-      return value;
-  }
+  const normalized = value.trim().toLowerCase();
+  return Object.hasOwn(REASONING_EFFORT_LABELS, normalized)
+    ? REASONING_EFFORT_LABELS[normalized]!
+    : value;
 }
 
 export function parameterLabel(
